@@ -148,6 +148,22 @@ describe('ManifestScreen', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('nothing to undo')
   })
 
+  it('offers MARK COMPLETE when every objective of an active contract is delivered', async () => {
+    const api = mockBca({}, { delivered: { 'C1:0': 64 } })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    const offer = screen.getByRole('group', { name: /CX-2291/ })
+    expect(offer).toHaveTextContent('ALL DELIVERED · MARK COMPLETE?')
+    fireEvent.click(within(offer).getByRole('button', { name: 'MARK COMPLETE' }))
+    expect(api.send).toHaveBeenCalledWith({ type: 'contract.ended', origin: 'user', id: 'C1', status: 'completed' })
+    await screen.findByRole('button', { name: 'UNDO' })
+  })
+
+  it('does not offer MARK COMPLETE while cargo is still due', () => {
+    mockBca({}, { delivered: { 'C1:0': 63 } })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    expect(screen.queryByText(/ALL DELIVERED/)).toBeNull()
+  })
+
   it('+ CONTRACT opens the quick fix drawer in new mode', () => {
     mockBca()
     render(<ManifestScreen onOpenSettings={() => {}} />)

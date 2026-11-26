@@ -35,6 +35,10 @@ export function destinationColor(locationId: string): number {
 
 export const activeContracts = (state: AppState): Contract[] => Object.values(state.contracts).filter((c) => c.status === 'active')
 
+/** Contracts with at least one objective where every objective is fully delivered. */
+export const fullyDelivered = (contracts: Contract[], state: AppState): Contract[] =>
+  contracts.filter((c) => c.objectives.length > 0 && c.objectives.every((o) => (state.delivered[o.id] ?? 0) >= o.scuTotal))
+
 /** Splits a conflict path into its owner objective id (null for a contract field) and field name. */
 export function parseConflictPath(path: string): { objectiveId: string | null; field: string } {
   if (!path.startsWith('objectives.')) return { objectiveId: null, field: path }

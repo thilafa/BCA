@@ -1,6 +1,6 @@
 import { matchLocation } from '../data/match'
 import type { ReferenceData } from '../data/reference'
-import { BOX_SIZES, type AppState, type Contract, type Objective, type Origin } from './types'
+import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin } from './types'
 
 export type EditableField = 'title' | 'reward' | 'maxBoxSize' | 'commodity' | 'scuTotal' | 'pickup' | 'destination'
 
@@ -26,6 +26,7 @@ const MAX_PARSE_WARNINGS = 50
 const ok = (state: AppState): ApplyResult => ({ ok: true, state })
 const fail = (error: string): ApplyResult => ({ ok: false, error })
 
+const END_STATUSES: readonly ContractStatus[] = ['completed', 'abandoned', 'failed']
 const CONTRACT_FIELDS: readonly EditableField[] = ['title', 'reward', 'maxBoxSize']
 const OBJECTIVE_FIELDS: readonly EditableField[] = ['commodity', 'scuTotal', 'pickup', 'destination']
 
@@ -271,7 +272,10 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
     case 'contract.ended': {
       const c = state.contracts[cmd.id]
       if (!c) return fail(`unknown contract ${cmd.id}`)
-      return ok(c.status === cmd.status ? state : withContract(state, { ...c, status: cmd.status }))
+      if (!END_STATUSES.includes(cmd.status)) return fail(`invalid end status ${String(cmd.status)}`)
+      // a user end (COMPLETE / ABANDON) owns the status like any other user edit
+      const next = writeField(c, 'status', c.status, cmd.status, cmd.origin, now, (x) => ({ ...x, status: cmd.status }))
+      return ok(next === c ? state : withContract(state, next))
     }
     case 'contract.reward':
       return editField(

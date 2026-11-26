@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
+import type { Command } from '@core/model/commands'
 import { useBca } from '../BcaProvider'
 import { QuickFix } from '../components/QuickFix'
 import { ManifestTable } from '../components/manifest/ManifestTable'
 import { HoldLoad, RunPanel } from '../components/manifest/SidePanels'
-import { activeContracts, boxesByObjective, groupByDestination, holdSegments, messageOf, summarize, type ObjectiveRow } from '../components/manifest/manifestModel'
+import { activeContracts, boxesByObjective, fullyDelivered, groupByDestination, holdSegments, messageOf, summarize, type ObjectiveRow } from '../components/manifest/manifestModel'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 
 export interface ManifestScreenProps {
@@ -33,17 +34,22 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
   const summary = summarize(contracts, plan)
   const load = plan.nextStop?.loadAfter ?? 0
 
-  const commitScu = async (row: ObjectiveRow, value: number): Promise<void> => {
+  /** sends one user command, showing a rejection's text; resolves true when it was accepted */
+  const sendUser = async (cmd: Command): Promise<boolean> => {
     setError(null)
     try {
-      const r = await track(() =>
-        send({ type: 'field.edit', origin: 'user', contractId: row.contract.id, objectiveId: row.objective.id, field: 'scuTotal', value })
-      )
-      if (r.ok) setEditing(null)
-      else setError(r.error ?? 'The server rejected the change')
+      const r = await track(() => send(cmd))
+      if (!r.ok) setError(r.error ?? 'The server rejected the change')
+      return r.ok
     } catch (e) {
       setError(messageOf(e))
+      return false
     }
+  }
+
+  const commitScu = async (row: ObjectiveRow, value: number): Promise<void> => {
+    const accepted = await sendUser({ type: 'field.edit', origin: 'user', contractId: row.contract.id, objectiveId: row.objective.id, field: 'scuTotal', value })
+    if (accepted) setEditing(null)
   }
 
   const doUndo = async (): Promise<void> => {
@@ -111,6 +117,16 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
             )}
           </div>
         )}
+        {fullyDelivered(contracts, state).map((c) => (
+          <div key={c.id} className="banner notice" role="group" aria-label={`${c.title} · ALL DELIVERED`}>
+            <span>
+              <span className="mono">{c.title}</span> · ALL DELIVERED · MARK COMPLETE?
+            </span>
+            <button type="button" className="primary touch-target" onClick={() => void sendUser({ type: 'contract.ended', origin: 'user', id: c.id, status: 'completed' })}>
+              MARK COMPLETE
+            </button>
+          </div>
+        ))}
         {groups.length === 0 && <p className="label">NO ACTIVE CONTRACTS · ADD ONE WITH + CONTRACT</p>}
         <ManifestTable
           groups={groups}

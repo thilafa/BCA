@@ -74,6 +74,44 @@ describe('log pipeline', () => {
     await until(() => Object.keys(store.state.contracts).length === before + 1)
   })
 
+  it('ends a log contract accepted in an earlier game session (startup pass and live tailing)', async () => {
+    // session 1: both contracts accepted
+    writeFileSync(file, FIXTURE.slice(0, 16).join('\n') + '\n')
+    pipeline = startLogPipeline({ store, path: file, createWatcher: fastWatcher })
+    pipeline.stop()
+    expect(store.state.contracts[FIRST]?.status).toBe('active')
+
+    // session 2: a new Game.log that never saw the accept lines
+    writeFileSync(file, FIXTURE[18]! + '\n')
+    pipeline = startLogPipeline({ store, path: file, createWatcher: fastWatcher })
+    expect(store.state.contracts[FIRST]?.status).toBe('completed')
+
+    appendFileSync(file, FIXTURE[19]! + '\n')
+    await until(() => store.state.contracts[SECOND]?.status === 'completed')
+  })
+
+  it('resync keeps ending contracts from earlier sessions', () => {
+    writeFileSync(file, FIXTURE.slice(0, 16).join('\n') + '\n')
+    pipeline = startLogPipeline({ store, path: file, createWatcher: fastWatcher })
+    writeFileSync(file, FIXTURE[19]! + '\n')
+    pipeline.resync()
+    expect(store.state.contracts[SECOND]?.status).toBe('completed')
+  })
+
+  it('does not let the log end a manual contract', () => {
+    store.dispatch({
+      type: 'contract.manual',
+      origin: 'user',
+      contract: {
+        id: FIRST, title: 'Manual', status: 'active', origin: 'user', acceptedAt: '2026-11-26T05:00:00.000Z', reward: null,
+        maxBoxSize: null, objectives: [], provenance: {}, conflicts: []
+      }
+    })
+    writeFileSync(file, FIXTURE[18]! + '\n')
+    pipeline = startLogPipeline({ store, path: file, createWatcher: fastWatcher })
+    expect(store.state.contracts[FIRST]?.status).toBe('active')
+  })
+
   it('applies the whole startup pass as one settled commit', () => {
     writeFileSync(file, FIXTURE.join('\n') + '\n')
     const settled = vi.spyOn(store, 'dispatchSettled')

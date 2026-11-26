@@ -9,6 +9,11 @@ import { applyFixEdits, buildFixCommands, fixProblems, fixValuesOf, messageOf, t
 import { Stepper } from './Stepper'
 
 const SCU_PICKS = [16, 32, 48, 64]
+/** a user end is an ordinary undoable command */
+const END_ACTIONS = [
+  ['COMPLETE', 'completed'],
+  ['ABANDON', 'abandoned']
+] as const
 
 export type Track = <T extends { ok: boolean }>(run: () => Promise<T>) => Promise<T>
 
@@ -189,6 +194,24 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
           />
           {problems.reward && <span className="amber">{problems.reward}</span>}
         </label>
+        {contract && (
+          <div className="fix-row" role="group" aria-label="END CONTRACT">
+            <span className="label">END CONTRACT</span>
+            <div className="segmented">
+              {END_ACTIONS.map(([label, status]) => (
+                <button
+                  key={status}
+                  type="button"
+                  className="touch-target"
+                  disabled={busy}
+                  onClick={() => void run([{ type: 'contract.ended', origin: 'user', id: contract.id, status }], false, onClose)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <ImpactPreview preview={pv} locations={locationById} />
         {error && (
           <p role="alert" className="amber">

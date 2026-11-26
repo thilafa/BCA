@@ -1,6 +1,6 @@
 import type { Command } from '@core/model/commands'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QuickFix } from '../../src/client/components/QuickFix'
 import { useBca } from '../../src/client/BcaProvider'
 import { bcaApi, contract, diff, planView } from './bcaFixtures'
@@ -25,6 +25,25 @@ const scuEdit = (value: number): unknown => ({
 })
 
 describe('QuickFix (existing contract)', () => {
+  it.each([
+    ['COMPLETE', 'completed'],
+    ['ABANDON', 'abandoned']
+  ] as const)('END CONTRACT %s sends one undoable user contract.ended and closes', async (label, status) => {
+    const api = mockBca()
+    const onClose = vi.fn()
+    render(<QuickFix contractId="C1" onClose={onClose} />)
+    const section = screen.getByRole('group', { name: 'END CONTRACT' })
+    fireEvent.click(within(section).getByRole('button', { name: label }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(api.send).toHaveBeenCalledWith({ type: 'contract.ended', origin: 'user', id: 'C1', status })
+  })
+
+  it('a new contract has no END CONTRACT section', () => {
+    mockBca()
+    render(<QuickFix contractId="new" onClose={() => {}} />)
+    expect(screen.queryByRole('group', { name: 'END CONTRACT' })).toBeNull()
+  })
+
   it('previews an SCU change, shows the STOPS delta and applies via one batch', async () => {
     const api = mockBca({
       preview: vi

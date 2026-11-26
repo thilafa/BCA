@@ -6,7 +6,7 @@ import { LogWatcher } from './logWatcher'
 export const LOG_NOT_FOUND = 'Game.log not found'
 
 export interface LogPipelineOptions {
-  store: Pick<Store, 'dispatchSettled'>
+  store: Pick<Store, 'dispatchSettled' | 'state'>
   /** null when no log could be resolved; the pipeline then only reports LOG_NOT_FOUND */
   path: string | null
   createWatcher?: (path: string) => LogWatcher
@@ -15,7 +15,7 @@ export interface LogPipelineOptions {
 
 export interface LogPipeline {
   readonly status: LogStatus
-  /** Re-reads the whole log with a fresh context, then keeps tailing with that context. */
+  /** Re-reads the whole log with a fresh (store-seeded) context, then keeps tailing with that context. */
   resync(): void
   stop(): void
 }
@@ -33,7 +33,16 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   }
 
   const watcher = (opts.createWatcher ?? ((p: string) => new LogWatcher(p)))(path)
-  let ctx: LogContext = createLogContext()
+  /**
+   * A fresh context that already knows every log contract in the store, so objective, end and
+   * reward lines for contracts accepted in an earlier game session (an earlier Game.log) still apply.
+   */
+  const seededContext = (): LogContext => {
+    const ctx = createLogContext()
+    for (const c of Object.values(store.state.contracts)) if (c.origin === 'log') ctx.haulingIds.add(c.id)
+    return ctx
+  }
+  let ctx: LogContext = seededContext()
   let status: LogStatus = { connected: false, path }
 
   // Log commands may legitimately fail (e.g. an end for a contract this log never accepted); those are skipped.
@@ -46,7 +55,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   /** Reads everything, then tails from the current end; both happen in one synchronous turn. */
   const resync = (): void => {
     watcher.stop()
-    ctx = createLogContext()
+    ctx = seededContext()
     store.dispatchSettled(linesToCommands(watcher.readAll(), ctx))
     watcher.start()
   }

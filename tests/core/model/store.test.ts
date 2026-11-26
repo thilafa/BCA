@@ -31,6 +31,14 @@ function seeded(): Store {
 }
 
 describe('Store', () => {
+  it('a user contract end is undoable', () => {
+    const s = seeded()
+    expect(s.dispatch({ type: 'contract.ended', origin: 'user', id: 'c1', status: 'completed' }).ok).toBe(true)
+    expect(s.state.contracts.c1.status).toBe('completed')
+    expect(s.undo()).toBe(true)
+    expect(s.state.contracts.c1.status).toBe('active')
+  })
+
   it('dispatch notifies subscribers once with the new plan', () => {
     const s = newStore()
     const fn = vi.fn()

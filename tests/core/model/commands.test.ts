@@ -238,6 +238,19 @@ describe('applyCommand', () => {
     expect(r.ok).toBe(false)
   })
 
+  it('a user can end a contract; the end records user provenance', () => {
+    const s = run(withObjective(), { type: 'contract.ended', origin: 'user', id: 'c1', status: 'abandoned' })
+    expect(s.contracts.c1.status).toBe('abandoned')
+    expect(s.contracts.c1.provenance.status).toMatchObject({ origin: 'user', at: NOW })
+  })
+
+  it('a log end never overrides a user end; a different log status is kept as a conflict', () => {
+    let s = run(withObjective(), { type: 'contract.ended', origin: 'user', id: 'c1', status: 'completed' })
+    s = run(s, { type: 'contract.ended', origin: 'log', id: 'c1', status: 'abandoned' })
+    expect(s.contracts.c1.status).toBe('completed')
+    expect(s.contracts.c1.conflicts).toMatchObject([{ path: 'status', current: 'completed', incoming: 'abandoned', origin: 'log' }])
+  })
+
   it('contract.ended with unchanged status is an identity no-op', () => {
     const s = run(withObjective(), { type: 'contract.ended', origin: 'log', id: 'c1', status: 'completed' })
     const r = applyCommand(s, { type: 'contract.ended', origin: 'log', id: 'c1', status: 'completed' }, ref, NOW)
