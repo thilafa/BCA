@@ -10,6 +10,8 @@ interface HistoryEntry {
   user: boolean
   /** timestamp used when the entry was first applied, reused on replay so provenance stays stable */
   now: string
+  /** replayed command by command, skipping failures, instead of all-or-nothing */
+  settled?: boolean
 }
 
 type Listener = (state: AppState, plan: PlanView) => void
@@ -25,6 +27,24 @@ function applyBatch(from: AppState, cmds: Command[], ref: ReferenceData, now: st
     state = r.state
   }
   return { ok: true, state }
+}
+
+/** Applies each command in order to a working copy, skipping those that fail. */
+function applySettled(from: AppState, cmds: Command[], ref: ReferenceData, now: string): { state: AppState; applied: Command[] } {
+  let state = from
+  const applied: Command[] = []
+  for (const cmd of cmds) {
+    const r = applyCommand(state, cmd, ref, now)
+    if (!r.ok) continue
+    state = r.state
+    applied.push(cmd)
+  }
+  return { state, applied }
+}
+
+function replayEntry(from: AppState, entry: HistoryEntry, ref: ReferenceData): ApplyResult {
+  if (!entry.settled) return applyBatch(from, entry.commands, ref, entry.now)
+  return { ok: true, state: applySettled(from, entry.commands, ref, entry.now).state }
 }
 
 export class Store {
@@ -74,6 +94,21 @@ export class Store {
     return r
   }
 
+  /**
+   * Applies the commands that succeed, in order, and skips the rest; commits once as ONE history
+   * entry and notifies once. Nothing changes (and nobody is notified) when none applies.
+   */
+  dispatchSettled(cmds: Command[]): { applied: number; skipped: number } {
+    const now = this.clock()
+    const { state, applied } = applySettled(this.current, cmds, this.ref, now)
+    if (applied.length > 0) {
+      this.history.push({ commands: applied, user: applied.some((c) => c.origin === 'user'), now, settled: true })
+      this.foldOverflow()
+      this.commit(state)
+    }
+    return { applied: applied.length, skipped: cmds.length - applied.length }
+  }
+
   preview(cmds: Command[]): { plan: PlanView; diff: PlanDiff } | { error: string } {
     const r = applyBatch(this.current, cmds, this.ref, this.clock())
     if (!r.ok) return { error: r.error }
@@ -96,7 +131,7 @@ export class Store {
     const warnings: string[] = []
     let state = this.base
     for (const entry of this.history) {
-      const r = applyBatch(state, entry.commands, this.ref, entry.now)
+      const r = replayEntry(state, entry, this.ref)
       if (r.ok) state = r.state
       else warnings.push(`skipped on replay: ${entry.commands.map((c) => c.type).join(', ')} (${r.error})`)
     }
@@ -121,7 +156,7 @@ export class Store {
   private foldOverflow(): void {
     while (this.history.length > MAX_HISTORY) {
       const entry = this.history.shift()!
-      const r = applyBatch(this.base, entry.commands, this.ref, entry.now)
+      const r = replayEntry(this.base, entry, this.ref)
       if (r.ok) this.base = r.state
     }
   }

@@ -48,6 +48,8 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
   const { updateSettings, resync } = useBca()
   const { error, busy, run } = useAction()
   const [manual, setManual] = useState(settings.logPath ?? '')
+  // follow the saved path when it changes (e.g. from another client or after choosing an install)
+  useEffect(() => setManual(settings.logPath ?? ''), [settings.logPath])
   const log = status?.log
   const installs = status?.installs ?? []
   const update = (patch: SettingsPatch): Promise<void> => run(() => updateSettings(patch))

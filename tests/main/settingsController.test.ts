@@ -1,0 +1,93 @@
+import { describe, expect, it, vi, type Mock } from 'vitest'
+import { DEFAULT_COSTS } from '@core/plan/travel'
+import type { SettingsPatch } from '@shared/protocol'
+import { createDefaultSettings, type Settings } from '../../src/main/settings'
+import { createSettingsController, type SettingsControllerDeps } from '../../src/main/settingsController'
+
+type MockDeps = { [K in keyof SettingsControllerDeps]: Mock<SettingsControllerDeps[K]> }
+
+function setup(over: Partial<MockDeps> = {}) {
+  const deps: MockDeps = {
+    save: vi.fn<(s: Settings) => Promise<void>>(async () => {}),
+    setCosts: vi.fn<SettingsControllerDeps['setCosts']>(),
+    restartLog: vi.fn<() => void>(),
+    restartServer: vi.fn<() => Promise<void>>(async () => {}),
+    broadcastStatus: vi.fn<() => void>(),
+    ...over
+  }
+  const initial = createDefaultSettings()
+  const controller = createSettingsController(initial, deps)
+  return { deps, initial, controller }
+}
+
+describe('settings controller', () => {
+  it('rejects invalid costs before changing or saving anything', async () => {
+    const { deps, initial, controller } = setup()
+    const patch = { costs: { ...DEFAULT_COSTS, stopCostGm: -5 } } as SettingsPatch
+    await expect(controller.apply(patch)).rejects.toThrow('costs.stopCostGm')
+    expect(controller.settings).toBe(initial)
+    expect(deps.save).not.toHaveBeenCalled()
+    expect(deps.setCosts).not.toHaveBeenCalled()
+  })
+
+  it('saves new costs first, then applies them and broadcasts', async () => {
+    const { deps, initial, controller } = setup()
+    deps.save.mockImplementation(async () => {
+      expect(controller.settings).toBe(initial) // not yet switched while the write is pending
+    })
+    await controller.apply({ costs: { ...DEFAULT_COSTS, gateHopGm: 80 } })
+    expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ costs: { ...DEFAULT_COSTS, gateHopGm: 80 } }))
+    expect(controller.settings.costs.gateHopGm).toBe(80)
+    expect(deps.setCosts).toHaveBeenCalledWith({ ...DEFAULT_COSTS, gateHopGm: 80 })
+    expect(deps.restartLog).not.toHaveBeenCalled()
+    expect(deps.broadcastStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed write leaves settings and side effects untouched', async () => {
+    const { deps, initial, controller } = setup({ save: vi.fn<(s: Settings) => Promise<void>>(async () => Promise.reject(new Error('EACCES'))) })
+    await expect(controller.apply({ logPath: 'D:\\Game.log' })).rejects.toThrow('EACCES')
+    expect(controller.settings).toBe(initial)
+    expect(deps.restartLog).not.toHaveBeenCalled()
+    expect(deps.broadcastStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('restarts the log only when the path or channel changes', async () => {
+    const { deps, controller } = setup()
+    await controller.apply({ logPath: null, channel: 'LIVE' })
+    expect(deps.restartLog).not.toHaveBeenCalled()
+    await controller.apply({ logPath: 'D:\\Game.log' })
+    expect(controller.settings.logPath).toBe('D:\\Game.log')
+    expect(deps.restartLog).toHaveBeenCalledTimes(1)
+    await controller.apply({ logPath: null, channel: 'PTU' })
+    expect(controller.settings).toMatchObject({ logPath: null, channel: 'PTU' })
+    expect(deps.restartLog).toHaveBeenCalledTimes(2)
+  })
+
+  it('enabling LAN saves, restarts the server and clears a previous error', async () => {
+    const restartServer = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('EADDRINUSE')).mockResolvedValue(undefined)
+    const { deps, controller } = setup({ restartServer })
+    await expect(controller.apply({ lanEnabled: true })).rejects.toThrow()
+    expect(controller.lanError).not.toBeNull()
+    await controller.apply({ lanEnabled: true })
+    expect(controller.settings.lan.enabled).toBe(true)
+    expect(deps.save).toHaveBeenLastCalledWith(expect.objectContaining({ lan: expect.objectContaining({ enabled: true }) }))
+    expect(controller.lanError).toBeNull()
+  })
+
+  it('a failed LAN restart reverts and saves the flag, records the error and rethrows', async () => {
+    const { deps, controller } = setup({ restartServer: vi.fn<() => Promise<void>>(async () => Promise.reject(new Error('listen EADDRINUSE'))) })
+    await expect(controller.apply({ lanEnabled: true })).rejects.toThrow('listen EADDRINUSE')
+    expect(deps.restartServer).toHaveBeenCalledTimes(1)
+    expect(controller.settings.lan.enabled).toBe(false)
+    expect(deps.save.mock.calls.map(([s]) => s.lan.enabled)).toEqual([true, false])
+    expect(controller.lanError).toBe('LAN enable failed: listen EADDRINUSE')
+    expect(deps.broadcastStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a lanEnabled patch that matches the current value', async () => {
+    const { deps, controller } = setup()
+    await controller.apply({ lanEnabled: false })
+    expect(deps.restartServer).not.toHaveBeenCalled()
+    expect(deps.save).not.toHaveBeenCalled()
+  })
+})

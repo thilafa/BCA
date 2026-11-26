@@ -74,14 +74,15 @@ describe('log pipeline', () => {
     await until(() => Object.keys(store.state.contracts).length === before + 1)
   })
 
-  it('falls back to one command at a time when the batch is rejected', () => {
+  it('applies the whole startup pass as one settled commit', () => {
     writeFileSync(file, FIXTURE.join('\n') + '\n')
-    const batch = vi.spyOn(store, 'dispatchAll').mockReturnValueOnce({ ok: false, error: '0: rejected' })
-    const single = vi.spyOn(store, 'dispatch')
+    const settled = vi.spyOn(store, 'dispatchSettled')
+    const notified = vi.fn()
+    store.subscribe(notified)
     pipeline = startLogPipeline({ store, path: file, createWatcher: fastWatcher })
-    const commands = batch.mock.calls[0]![0]
-    expect(commands.length).toBeGreaterThan(1)
-    expect(single.mock.calls.map(([c]) => c)).toEqual(commands)
+    expect(settled).toHaveBeenCalledTimes(1)
+    expect(settled.mock.calls[0]![0].length).toBeGreaterThan(1)
+    expect(notified).toHaveBeenCalledTimes(1)
     expect(Object.keys(store.state.contracts).length).toBeGreaterThan(0)
   })
 

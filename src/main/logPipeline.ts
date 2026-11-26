@@ -1,5 +1,4 @@
 import { createLogContext, linesToCommands, type LogContext } from '../core/log/toCommands'
-import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
 import type { LogStatus } from '../shared/protocol'
 import { LogWatcher } from './logWatcher'
@@ -7,7 +6,7 @@ import { LogWatcher } from './logWatcher'
 export const LOG_NOT_FOUND = 'Game.log not found'
 
 export interface LogPipelineOptions {
-  store: Pick<Store, 'dispatch' | 'dispatchAll'>
+  store: Pick<Store, 'dispatchSettled'>
   /** null when no log could be resolved; the pipeline then only reports LOG_NOT_FOUND */
   path: string | null
   createWatcher?: (path: string) => LogWatcher
@@ -19,13 +18,6 @@ export interface LogPipeline {
   /** Re-reads the whole log with a fresh context, then keeps tailing with that context. */
   resync(): void
   stop(): void
-}
-
-/** Log commands may legitimately fail (e.g. an end for a contract this log never accepted); those are skipped. */
-function dispatchLogCommands(store: LogPipelineOptions['store'], commands: Command[]): void {
-  if (commands.length === 0) return
-  if (store.dispatchAll(commands).ok) return
-  for (const command of commands) store.dispatch(command)
 }
 
 /**
@@ -44,7 +36,8 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   let ctx: LogContext = createLogContext()
   let status: LogStatus = { connected: false, path }
 
-  watcher.on('line', (line) => dispatchLogCommands(store, linesToCommands([line], ctx)))
+  // Log commands may legitimately fail (e.g. an end for a contract this log never accepted); those are skipped.
+  watcher.on('line', (line) => store.dispatchSettled(linesToCommands([line], ctx)))
   watcher.on('status', (s) => {
     status = s.error ? { connected: s.connected, path: s.path, error: s.error } : { connected: s.connected, path: s.path }
     opts.onStatus?.(status)
@@ -54,7 +47,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   const resync = (): void => {
     watcher.stop()
     ctx = createLogContext()
-    dispatchLogCommands(store, linesToCommands(watcher.readAll(), ctx))
+    store.dispatchSettled(linesToCommands(watcher.readAll(), ctx))
     watcher.start()
   }
 

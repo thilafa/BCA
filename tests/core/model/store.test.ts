@@ -187,4 +187,46 @@ describe('Store', () => {
     expect(undone).toBe(500)
     expect(s.state.contracts.c1.title).toBe('t99')
   })
+
+  describe('dispatchSettled', () => {
+    const endUnknown: Command = { type: 'contract.ended', origin: 'log', id: 'nope', status: 'failed' }
+
+    it('applies the commands that succeed, skips the rest, and notifies once', () => {
+      const s = newStore()
+      const fn = vi.fn()
+      s.subscribe(fn)
+      expect(s.dispatchSettled([accept, endUnknown, addObj])).toEqual({ applied: 2, skipped: 1 })
+      expect(s.state.contracts.c1.objectives).toHaveLength(1)
+      expect(fn).toHaveBeenCalledTimes(1)
+      expect(fn).toHaveBeenCalledWith(s.state, s.plan)
+    })
+
+    it('records one non-user entry that undo does not remove', () => {
+      const s = newStore()
+      s.dispatchSettled([accept, endUnknown, addObj])
+      expect(s.undo()).toBe(false)
+      expect(s.state.contracts.c1.objectives).toHaveLength(1)
+    })
+
+    it('replays a settled entry when undoing a later user edit', () => {
+      const s = newStore()
+      s.dispatchSettled([accept, endUnknown, addObj])
+      s.dispatch(rename('Mine'))
+      expect(s.undo()).toBe(true)
+      expect(s.state.contracts.c1.title).toBe('Haul')
+      expect(s.state.contracts.c1.objectives).toHaveLength(1)
+      expect(s.replayWarnings).toEqual([])
+    })
+
+    it('changes nothing and does not notify when every command fails', () => {
+      const s = newStore()
+      const before = s.state
+      const fn = vi.fn()
+      s.subscribe(fn)
+      expect(s.dispatchSettled([endUnknown])).toEqual({ applied: 0, skipped: 1 })
+      expect(s.dispatchSettled([])).toEqual({ applied: 0, skipped: 0 })
+      expect(s.state).toBe(before)
+      expect(fn).not.toHaveBeenCalled()
+    })
+  })
 })

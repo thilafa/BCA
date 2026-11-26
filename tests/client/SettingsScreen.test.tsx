@@ -172,6 +172,19 @@ describe('SettingsScreen', () => {
     await screen.findByRole('button', { name: 'RESYNC LOG' })
   })
 
+  it('the manual path field follows the saved log path', () => {
+    mockBca({ settings: settings({ logPath: 'D:/Old/Game.log' }) })
+    const { rerender } = render(<SettingsScreen />)
+    const input = within(section('LOG')).getByRole('textbox', { name: 'Manual log path' })
+    expect(input).toHaveValue('D:/Old/Game.log')
+    mockBca({ settings: settings({ logPath: 'E:/New/Game.log' }) })
+    rerender(<SettingsScreen />)
+    expect(input).toHaveValue('E:/New/Game.log')
+    mockBca({ settings: settings({ logPath: null }) })
+    rerender(<SettingsScreen />)
+    expect(input).toHaveValue('')
+  })
+
   it('shows the log error and a rejected resync inline', async () => {
     mockBca({
       status: status({ log: { connected: false, path: null, error: 'Game.log not found' }, installs: [] }),

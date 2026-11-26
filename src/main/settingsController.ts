@@ -1,0 +1,77 @@
+import type { CostSettings } from '../core/plan/travel'
+import type { SettingsPatch } from '../shared/protocol'
+import { applyCostsPatch, type Settings } from './settings'
+
+export interface SettingsControllerDeps {
+  save(settings: Settings): Promise<void>
+  setCosts(costs: CostSettings): void
+  /** restarts the log pipeline for the (new) path or channel; it resyncs on start */
+  restartLog(): void
+  /** rebinds the server for the current settings; on failure it has already rebound the previous address */
+  restartServer(): Promise<void>
+  broadcastStatus(): void
+}
+
+export interface SettingsController {
+  readonly settings: Settings
+  /** why the last LAN on/off change failed; null once one succeeds */
+  readonly lanError: string | null
+  /** Applies a whitelisted patch; rejects (with nothing changed for that step) when it cannot. */
+  apply(patch: SettingsPatch): Promise<void>
+}
+
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+const withLan = (s: Settings, enabled: boolean): Settings => ({ ...s, lan: { ...s.lan, enabled } })
+
+export function createSettingsController(initial: Settings, deps: SettingsControllerDeps): SettingsController {
+  let settings = initial
+  let lanError: string | null = null
+
+  const setLanEnabled = async (enabled: boolean): Promise<void> => {
+    const next = withLan(settings, enabled)
+    await deps.save(next)
+    settings = next
+    try {
+      await deps.restartServer()
+      lanError = null
+    } catch (e) {
+      // the server is back on its previous address; make the settings say so again
+      settings = withLan(settings, !enabled)
+      lanError = `LAN ${enabled ? 'enable' : 'disable'} failed: ${errorText(e)}`
+      await deps.save(settings).catch(() => {})
+      throw e
+    }
+  }
+
+  return {
+    get settings() {
+      return settings
+    },
+    get lanError() {
+      return lanError
+    },
+    async apply(patch) {
+      // validate everything before changing anything
+      const costs = patch.costs !== undefined ? applyCostsPatch(settings.costs, patch.costs as unknown as Record<string, unknown>) : null
+      const next: Settings = {
+        ...settings,
+        ...(costs && { costs }),
+        ...('logPath' in patch && { logPath: patch.logPath ?? null }),
+        ...(patch.channel !== undefined && { channel: patch.channel })
+      }
+      const changed = costs !== null || next.logPath !== settings.logPath || next.channel !== settings.channel
+      const logChanged = next.logPath !== settings.logPath || next.channel !== settings.channel
+      try {
+        if (changed) {
+          await deps.save(next)
+          settings = next
+          if (costs) deps.setCosts(costs)
+          if (logChanged) deps.restartLog()
+        }
+        if (patch.lanEnabled !== undefined && patch.lanEnabled !== settings.lan.enabled) await setLanEnabled(patch.lanEnabled)
+      } finally {
+        deps.broadcastStatus()
+      }
+    }
+  }
+}
