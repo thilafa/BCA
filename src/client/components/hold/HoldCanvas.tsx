@@ -1,7 +1,7 @@
 import { OrbitControls } from '@react-three/drei'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Vector3, type Group } from 'three'
+import { BackSide, Vector3, type Group } from 'three'
 import { bayCtx } from '@core/hold/frame'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { destinationColor } from '../manifest/manifestModel'
@@ -101,6 +101,7 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view,
   const dragRef = useRef<Drag | null>(null)
   const lastHit = useRef<BayHit | null>(null)
   const groups = useRef(new Map<string, Group>())
+  const canvas = useThree((s) => s.gl?.domElement)
   const byBox = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes])
 
   const snap = useCallback(
@@ -122,9 +123,10 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view,
     [byBox, placements, flip]
   )
 
-  const finish = useCallback((): void => {
+  // ends the drag; only a legal ghost under the pointer commits, a cancel or an off-bay release never
+  const finish = useCallback((commit = true): void => {
     const g = ghostRef.current
-    if (g && g.legal && dragRef.current) onMoveBox?.(g.placement)
+    if (commit && g && g.legal && dragRef.current) onMoveBox?.(g.placement)
     dragRef.current = null
     ghostRef.current = null
     lastHit.current = null
@@ -143,13 +145,24 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view,
     const up = (e: PointerEvent): void => {
       if (drag.pointerId === null || e.pointerId === drag.pointerId) finish()
     }
+    const cancel = (): void => finish(false)
+    const key = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') finish(false)
+    }
     window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('keydown', key)
+    // leaving the canvas drops the ghost: a release outside must not commit the last spot
+    const el = canvas as HTMLElement | undefined
+    const leave = (): void => snap(null, drag)
+    el?.addEventListener?.('pointerleave', leave)
     return () => {
       window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('keydown', key)
+      el?.removeEventListener?.('pointerleave', leave)
     }
-  }, [drag, finish])
+  }, [drag, finish, snap, canvas])
 
   const startDrag = (p: BoxPlacement, e: ThreeEvent<PointerEvent>): void => {
     e.stopPropagation()
@@ -177,6 +190,13 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view,
     <>
       <ambientLight intensity={1.1} />
       <directionalLight position={[6, 12, 8]} intensity={1.8} />
+      {drag && (
+        // behind every bay plane: a pointer over no loadable bay clears the ghost, so releasing there cancels
+        <mesh name="drag-catchall" onPointerMove={(e) => { e.stopPropagation(); snap(null, drag) }}>
+          <sphereGeometry args={[1000, 8, 6]} />
+          <meshBasicMaterial visible={false} side={BackSide} />
+        </mesh>
+      )}
       <CameraRig view={view} bays={hold.bays} anchored={hold.anchored} />
       {hold.bays.map((bay) => (
         <BayShell key={bay.id} bay={bay} anchored={hold.anchored} allBays={hold.bays} />
@@ -252,6 +272,9 @@ export default function HoldCanvas(props: HoldCanvasProps): React.JSX.Element {
   useEffect(() => {
     if (!props.onMoveBox) return
     const key = (e: KeyboardEvent): void => {
+      const t = e.target as HTMLElement | null
+      // typing in a field is not a turn
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return
       if (e.key === 'r' || e.key === 'R') setFlip((f) => !f)
     }
     window.addEventListener('keydown', key)

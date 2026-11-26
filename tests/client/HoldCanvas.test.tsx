@@ -1,4 +1,5 @@
 import ReactThreeTestRenderer from '@react-three/test-renderer'
+import { Vector3 } from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { HoldScene } from '../../src/client/components/hold/HoldCanvas'
@@ -78,5 +79,59 @@ describe('HoldScene', () => {
     expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
     expect(r.scene.findAllByProps({ name: 'drag-plane:b2' })).toHaveLength(1)
     expect(r.scene.findAllByProps({ name: 'drag-plane:ref' })).toHaveLength(0)
+  })
+
+  describe('ending a drag', () => {
+    const grab = { stopPropagation: () => {} }
+    // world point on the bay's plane; the unanchored lone bay sits at the origin, so bay-local = point + (2, 2, 4)
+    const over = (x: number, z: number) => ({
+      stopPropagation: () => {},
+      intersections: [{ object: { userData: { bayId: 'b1' } }, point: new Vector3(x, 0, z) }]
+    })
+    const release = (r: Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>, type = 'pointerup') =>
+      ReactThreeTestRenderer.act(async () => {
+        window.dispatchEvent(new Event(type))
+      })
+
+    async function start(onMoveBox: (p: BoxPlacement) => void) {
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={onMoveBox} />)
+      await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', grab)
+      return r
+    }
+
+    it('commits a legal ghost on release', async () => {
+      const moved: BoxPlacement[] = []
+      const r = await start((p) => moved.push(p))
+      await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', over(-1, -3))
+      expect(r.scene.findAllByProps({ name: 'ghost' })).toHaveLength(1)
+      await release(r)
+      expect(moved).toHaveLength(1)
+      expect(moved[0]).toMatchObject({ boxId: 'a', bayId: 'b1', x: 0, z: 0 })
+    })
+
+    it('commits nothing when the pointer left every bay before release', async () => {
+      const moved: BoxPlacement[] = []
+      const r = await start((p) => moved.push(p))
+      await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', over(-1, -3))
+      await r.fireEvent(r.scene.findByProps({ name: 'drag-catchall' }), 'pointerMove', { stopPropagation: () => {} })
+      expect(r.scene.findAllByProps({ name: 'ghost' })).toHaveLength(0)
+      await release(r)
+      expect(moved).toEqual([])
+      expect(r.scene.findAllByProps({ name: 'drag-catchall' })).toHaveLength(0)
+    })
+
+    it('Escape and pointer-cancel abandon the drag without committing', async () => {
+      for (const end of ['escape', 'pointercancel']) {
+        const moved: BoxPlacement[] = []
+        const r = await start((p) => moved.push(p))
+        await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', over(-1, -3))
+        await ReactThreeTestRenderer.act(async () => {
+          window.dispatchEvent(end === 'escape' ? new KeyboardEvent('keydown', { key: 'Escape' }) : new Event('pointercancel'))
+        })
+        await release(r)
+        expect(moved, end).toEqual([])
+        expect(r.scene.findAllByProps({ name: 'box:a' }), end).toHaveLength(1)
+      }
+    })
   })
 })

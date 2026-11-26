@@ -61,13 +61,13 @@ const posOf = (p: BoxPlacement, a: Axis): number => p[a]
 
 /**
  * Snaps a dragged box to the slot under `point` (bay-local cells; the component along the bay's up
- * axis is ignored — the box always comes to rest). Extents are the bay-frame ones the planner and
+ * axis is ignored â€” the box always comes to rest). Extents are the bay-frame ones the planner and
  * the reducer use (boxFrameExtents); `rotated` is honoured only for a box that can turn there. The
  * footprint centres on the point and rounds to whole cells, then clamps inside the bay. The box sits
  * on the highest top beneath its footprint (the floor when empty) and is legal only when: the point
  * is inside the bay, the bay is loadable and takes this size (and the box is no longer than the bay), the box fits the bay's height, and
  * every cell under it is carried by the floor or by a box of at least its own size whose top is
- * exactly at its base — never floating, overhanging or sitting on a smaller box.
+ * exactly at its base â€” never floating, overhanging or sitting on a smaller box.
  * `occupied` must not contain the dragged box itself.
  */
 export function snapToSlot(
