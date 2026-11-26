@@ -272,9 +272,14 @@ function fitAxis(xs: number[], zs: number[], slope: number): { distance: number;
  * three's lookAt with world up +Y.
  */
 export function cameraFrame(view: HoldCameraView, bounds: HoldBounds, fovDeg: number, aspect: number): CameraFrame {
+  return fitCamera(VIEW_DIR[view], bounds, fovDeg, aspect)
+}
+
+/** cameraFrame for any view direction (toward the camera; need not be unit length, must not be vertical) */
+export function fitCamera(direction: Vec3, bounds: HoldBounds, fovDeg: number, aspect: number): CameraFrame {
   const tanV = Math.tan((fovDeg * DEG) / 2)
   const tanH = tanV * aspect
-  const dir = unit(VIEW_DIR[view])
+  const dir = unit(direction)
   const at = (target: Vec3, distance: number): CameraFrame => ({
     target,
     position: [0, 1, 2].map((a) => target[a]! + dir[a]! * distance) as Vec3

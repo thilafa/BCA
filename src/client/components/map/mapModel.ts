@@ -36,6 +36,8 @@ export interface MapBody {
   pos: V3
   radius: number
   kind: Body['kind']
+  /** the parent body's id (moon -> planet); null for a planet, the star or a jump point */
+  parent: string | null
   approx: boolean
   /** surface outposts collapsed onto this body (MC-R1/MC-R4), for the body card */
   outposts: MapOutpost[]
@@ -187,6 +189,7 @@ export function buildMapModel(plan: PlanView, locations: Location[], bodies: Bod
     pos: transform(b.system, [b.x, b.y, b.z]),
     radius: b.radius * radiusScale(b.system),
     kind: b.kind,
+    parent: b.parent,
     approx: b.approx,
     outposts: outpostsOf.get(b.id) ?? []
   }))

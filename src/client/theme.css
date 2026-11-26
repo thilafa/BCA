@@ -1418,6 +1418,87 @@ button.primary {
   user-select: none;
 }
 
+/* 3D route map canvas: its labels are DOM, pinned to the wrapper (see hold/htmlTarget) */
+.map-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  touch-action: none;
+  user-select: none;
+}
+
+.map-loading {
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  letter-spacing: 0.16em;
+}
+
+.map-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  border: 2px solid var(--bg);
+  color: var(--bg);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.map-badge.selected {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.map-label {
+  display: inline-block;
+  transform: translate(16px, -50%);
+  color: var(--text-2);
+  font-family: var(--font-label);
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px var(--bg), 0 0 4px var(--bg);
+  pointer-events: none;
+}
+
+.map-label.stop {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.map-grid-label {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.map-cluster-tag {
+  display: inline-block;
+  padding: 4px 10px;
+  border: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  color: var(--text);
+  font-family: var(--font-label);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .hold-legend {
   /* a column beside the canvas, not over it: the camera fit fills the canvas edge to edge */
   flex: none;
