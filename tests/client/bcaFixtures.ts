@@ -150,6 +150,7 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     ships: [],
     locations: LOCATIONS,
     status: null,
+    local: true,
     send: vi.fn().mockResolvedValue({ ok: true }),
     sendBatch: vi.fn().mockResolvedValue({ ok: true }),
     preview: vi.fn().mockResolvedValue({ plan: planView(), diff: diff() }),

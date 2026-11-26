@@ -36,6 +36,7 @@ const status = (over: Partial<StatusMsg> = {}): StatusMsg => ({
   lanError: null,
   hotkeyError: null,
   keys: { claude: 'none', openai: 'none' },
+  keysUnreadable: { claude: false, openai: false },
   stateError: null,
   warnings: [],
   installs: [
@@ -298,6 +299,43 @@ describe('SCREEN READING section', () => {
     fireEvent.click(store)
     expect(api.updateSettings).toHaveBeenCalledWith({ capture: { storeCaptures: false } })
     await waitFor(() => expect(store).toBeEnabled())
+  })
+
+  it('an unreadable stored key shows an amber notice and can be cleared or set again', async () => {
+    const api = mockBca({ status: status({ keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: true, openai: false } }) })
+    render(<SettingsScreen />)
+    expect(reading()).toHaveTextContent("KEY CAN'T BE READ ON THIS PC — SET IT AGAIN")
+    const clear = within(reading()).getByRole('button', { name: 'CLEAR CLAUDE KEY' })
+    expect(clear).toBeEnabled()
+    fireEvent.click(clear)
+    expect(api.updateSettings).toHaveBeenCalledWith({ clearKey: 'claude' })
+    await waitFor(() => expect(clear).toBeEnabled())
+  })
+
+  it('shows an environment key as the source even when the stored one is unreadable', () => {
+    mockBca({ status: status({ keys: { claude: 'env', openai: 'none' }, keysUnreadable: { claude: true, openai: false } }) })
+    render(<SettingsScreen />)
+    expect(reading()).toHaveTextContent('KEY SET · ENVIRONMENT')
+    expect(reading()).toHaveTextContent("KEY CAN'T BE READ ON THIS PC")
+  })
+
+  it('on a LAN device the key fields are disabled with a note, status still shows', () => {
+    mockBca({ local: false, status: status({ keys: { claude: 'app', openai: 'none' } }) })
+    render(<SettingsScreen />)
+    expect(reading()).toHaveTextContent('KEY SET · IN APP')
+    expect(reading()).toHaveTextContent('API KEYS CAN ONLY BE CHANGED ON THIS PC')
+    expect(within(reading()).getByLabelText('CLAUDE API key')).toBeDisabled()
+    expect(within(reading()).getByRole('button', { name: 'SET CLAUDE KEY' })).toBeDisabled()
+    expect(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE KEY' })).toBeDisabled()
+  })
+
+  it('the key field asks password managers to stay out', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    const input = within(reading()).getByLabelText('CLAUDE API key')
+    expect(input).toHaveAttribute('autocomplete', 'new-password')
+    expect(input).toHaveAttribute('data-lpignore', 'true')
+    expect(input).toHaveAttribute('data-1p-ignore', 'true')
   })
 
   it('CALIBRATE calls onCalibrate', () => {

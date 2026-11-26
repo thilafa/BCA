@@ -9,7 +9,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
-import { NOTHING_TO_UNDO, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LogStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { KEYS_LOCAL_ONLY, NOTHING_TO_UNDO, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LogStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { validateKey } from './secrets'
 import type { Settings } from './settings'
@@ -32,6 +32,8 @@ export interface ServerOptions {
   getHotkeyError?: () => string | null
   /** where each provider's key comes from (never the key); absent = none */
   getKeyStatus?: () => Record<KeyProvider, KeySource>
+  /** stored keys that cannot be decrypted on this PC; absent = none */
+  getKeysUnreadable?: () => Record<KeyProvider, boolean>
   getNotices?: () => { stateError: string | null; warnings: string[] }
   /** Overrides settings().lan.port (tests use 0 for an ephemeral port). */
   port?: number
@@ -113,6 +115,7 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
   if (!isPlainObject(patch)) return { error: 'patch must be an object' }
   for (const k of Object.keys(patch)) if (!SETTINGS_KEYS.includes(k)) return { error: `unknown setting: ${k}` }
   const out: SettingsPatch = {}
+  if (('setKey' in patch || 'clearKey' in patch) && Object.keys(patch).length > 1) return { error: 'setKey and clearKey must be sent alone' }
   if ('logPath' in patch) {
     if (patch.logPath !== null && typeof patch.logPath !== 'string') return { error: 'logPath must be a string or null' }
     out.logPath = patch.logPath
@@ -285,6 +288,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       installs: opts.getInstalls?.() ?? [],
       hotkeyError: opts.getHotkeyError?.() ?? null,
       keys: opts.getKeyStatus?.() ?? { claude: 'none', openai: 'none' },
+      keysUnreadable: opts.getKeysUnreadable?.() ?? { claude: false, openai: false },
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
   }
@@ -354,6 +358,9 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       }
       send(ws, { type: 'ack', requestId, ok: true })
       return send(ws, { type: 'capture.preview', requestId, dataUrl: result.dataUrl })
+    }
+    if (msg.type === 'settings.update' && isPlainObject(msg.patch) && ('setKey' in msg.patch || 'clearKey' in msg.patch) && !localSockets.has(ws)) {
+      return send(ws, { type: 'ack', requestId, ok: false, error: KEYS_LOCAL_ONLY })
     }
     const cached = acks.get(requestId)
     if (cached) {
@@ -482,6 +489,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         ws.on('close', () => clients.delete(ws))
         ws.on('message', (data) => onMessage(ws, data.toString()))
         send(ws, snapshot())
+        send(ws, { type: 'session', local: localSockets.has(ws) })
         statusMsg().then((m) => send(ws, m), () => {})
       })
     })

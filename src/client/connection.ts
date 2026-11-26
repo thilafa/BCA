@@ -16,6 +16,8 @@ export interface ConnectionSnapshot {
   ships: Ship[]
   locations: Location[]
   status: StatusMsg | null
+  /** this connection is from the PC running BCA (API keys can only be changed there) */
+  local: boolean
 }
 
 export interface ConnectionOptions {
@@ -44,7 +46,8 @@ export class BcaConnection {
     settings: null,
     ships: [],
     locations: [],
-    status: null
+    status: null,
+    local: false
   }
   private listeners = new Set<() => void>()
   private pending = new Map<string, Pending>()
@@ -174,6 +177,9 @@ export class BcaConnection {
           ships: msg.ships,
           locations: msg.locations
         })
+        break
+      case 'session':
+        this.update({ local: msg.local })
         break
       case 'status':
         this.update({ status: msg })

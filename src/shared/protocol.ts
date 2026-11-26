@@ -6,6 +6,9 @@ import type { PlanDiff } from '@core/plan/diff'
 import type { CostSettings } from '@core/plan/travel'
 
 /** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
+/** The ack error for an API key change from a LAN device. */
+export const KEYS_LOCAL_ONLY = 'API KEYS CAN ONLY BE CHANGED ON THIS PC'
+
 export const NOTHING_TO_UNDO = 'NOTHING TO UNDO'
 
 /** A crop rectangle as fractions (0-1) of the captured frame, so it holds at any resolution. */
@@ -89,6 +92,8 @@ export interface InstallInfo {
 
 export type ServerMsg =
   | { type: 'snapshot'; state: AppState; plan: PlanView; settings: PublicSettings; ships: Ship[]; locations: Location[] }
+  /** sent once per connection after the snapshot: whether this connection is from this PC (only those may change API keys) */
+  | { type: 'session'; local: boolean }
   | { type: 'ack'; requestId: string; ok: boolean; error?: string }
   | { type: 'preview'; requestId: string; plan: PlanView; diff: PlanDiff }
   /** full game frame (at most 1920 px wide) for calibrating the crop; dataUrl is null with an error when it failed */
@@ -107,6 +112,8 @@ export type ServerMsg =
       hotkeyError: string | null
       /** where each provider's key comes from; never the key */
       keys: Record<KeyProvider, KeySource>
+      /** a key stored in the app cannot be decrypted on this PC; it has to be set again */
+      keysUnreadable: Record<KeyProvider, boolean>
       /** "STATE NOT SAVED: <reason>" while changes are not being saved; null once a save succeeds */
       stateError: string | null
       /** startup problems the user should see (state reset, settings file unreadable) */

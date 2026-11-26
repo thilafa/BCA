@@ -274,8 +274,8 @@ const PROVIDER_LABELS: { id: ReaderProvider; label: string }[] = [
 ]
 const KEY_SOURCE_TEXT: Record<KeySource, string> = { app: 'KEY SET · IN APP', env: 'KEY SET · ENVIRONMENT', none: 'NO KEY' }
 
-function KeyRow({ provider, label, source }: { provider: KeyProvider; label: string; source: KeySource }): React.JSX.Element {
-  const { updateSettings } = useBca()
+function KeyRow({ provider, label, source, unreadable }: { provider: KeyProvider; label: string; source: KeySource; unreadable: boolean }): React.JSX.Element {
+  const { updateSettings, local } = useBca()
   const { error, busy, run } = useAction()
   const [key, setKey] = useState('')
   const trimmed = key.trim()
@@ -290,28 +290,33 @@ function KeyRow({ provider, label, source }: { provider: KeyProvider; label: str
         <span className="label">{label} API KEY</span>
         <span className={`label ${source === 'none' ? 'amber' : ''}`}>{KEY_SOURCE_TEXT[source]}</span>
       </div>
+      {unreadable && <p className="label amber">KEY CAN'T BE READ ON THIS PC — SET IT AGAIN</p>}
       <div className="settings-row">
         <input
           className="field-input mono"
           type="password"
-          autoComplete="off"
+          autoComplete="new-password"
+          data-lpignore="true"
+          data-1p-ignore="true"
+          disabled={!local}
           aria-label={`${label} API key`}
           value={key}
           onChange={(e) => setKey(e.target.value)}
         />
-        <button type="button" className="touch-target" disabled={busy || trimmed === ''} aria-label={`SET ${label} KEY`} onClick={() => void set()}>
+        <button type="button" className="touch-target" disabled={!local || busy || trimmed === ''} aria-label={`SET ${label} KEY`} onClick={() => void set()}>
           SET
         </button>
         <button
           type="button"
           className="touch-target"
-          disabled={busy || source !== 'app'}
+          disabled={!local || busy || (source !== 'app' && !unreadable)}
           aria-label={`CLEAR ${label} KEY`}
           onClick={() => void run(() => updateSettings({ clearKey: provider }))}
         >
           CLEAR
         </button>
       </div>
+      {!local && <p className="label">API KEYS CAN ONLY BE CHANGED ON THIS PC</p>}
       <InlineError text={error} />
     </div>
   )
@@ -337,6 +342,7 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
   const { error, busy, run } = useAction()
   const { reader, capture } = settings
   const keys = status?.keys ?? { claude: 'none', openai: 'none' }
+  const unreadable = status?.keysUnreadable ?? { claude: false, openai: false }
   const patch = (p: SettingsPatch): Promise<void> => run(() => updateSettings(p))
 
   return (
@@ -360,8 +366,8 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
       <SavedTextRow label="Claude model" value={reader.claudeModel} onSave={(v) => patch({ reader: { claudeModel: v } })} />
       <h3 className="label">OPENAI MODEL</h3>
       <SavedTextRow label="OpenAI model" value={reader.openaiModel ?? ''} placeholder="not set" onSave={(v) => patch({ reader: { openaiModel: v } })} />
-      <KeyRow provider="claude" label="CLAUDE" source={keys.claude} />
-      <KeyRow provider="openai" label="OPENAI" source={keys.openai} />
+      <KeyRow provider="claude" label="CLAUDE" source={keys.claude} unreadable={unreadable.claude} />
+      <KeyRow provider="openai" label="OPENAI" source={keys.openai} unreadable={unreadable.openai} />
       <p className="label">KEYS ARE ENCRYPTED ON THIS PC AND NEVER SHOWN AGAIN · OCR NEEDS NO KEY</p>
       <h3 className="label">CAPTURE HOTKEY</h3>
       <SavedTextRow label="Capture hotkey" value={capture.hotkey} onSave={(v) => patch({ capture: { hotkey: v } })} />

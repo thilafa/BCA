@@ -188,14 +188,15 @@ describe('server websocket', () => {
     const c = await Client.open(server.port)
     const snap = await c.waitFor('snapshot')
     await c.waitFor('status')
-    expect(c.messages.map((m) => m.type)).toEqual(['snapshot', 'status'])
+    expect(c.messages.map((m) => m.type)).toEqual(['snapshot', 'session', 'status'])
+    expect(c.of('session')[0]).toEqual({ type: 'session', local: true })
     expect(snap.state).toEqual(store.state)
     expect(snap.ships.length).toBe(ref.ships.length)
     expect(snap.locations.length).toBe(ref.locations.length)
     expect(snap.settings.lanEnabled).toBe(false)
     expect(c.of('status')[0]).toEqual({
       type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null, installs: [],
-      hotkeyError: null, keys: { claude: 'none', openai: 'none' }, stateError: null, warnings: []
+      hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: []
     })
   })
 
@@ -605,6 +606,9 @@ describe('hardening', () => {
       { setKey: { provider: 'claude', key: 'k', extra: 1 } },
       { clearKey: 'gemini' },
       { clearKey: true },
+      { setKey: { provider: 'claude', key: 'k' }, channel: 'PTU' },
+      { clearKey: 'claude', reader: { provider: 'ocr' } },
+      { setKey: { provider: 'claude', key: 'k' }, clearKey: 'openai' },
       'nope',
       null
     ]
@@ -618,20 +622,25 @@ describe('hardening', () => {
     c.send({ type: 'settings.update', requestId: 'good', patch: good })
     await c.waitFor('ack', bads.length + 1)
     expect(onSettings).toHaveBeenCalledWith(good)
-    const keyed = { reader: { provider: 'ocr' as const }, setKey: { provider: 'openai' as const, key: 'sk-ok' } }
+    const keyed = { setKey: { provider: 'openai' as const, key: 'sk-ok' } }
     c.send({ type: 'settings.update', requestId: 'keyed', patch: keyed })
     c.send({ type: 'settings.update', requestId: 'cleared', patch: { clearKey: 'claude' } })
     await c.waitFor('ack', bads.length + 3)
+    expect(c.of('ack').slice(bads.length + 1).every((a) => a.ok)).toBe(true)
     expect(onSettings).toHaveBeenCalledWith(keyed)
     expect(onSettings).toHaveBeenCalledWith({ clearKey: 'claude' })
   })
 
-  it('never sends a stored key: snapshot and status carry only where the key comes from', async () => {
+  it('never sends a stored key: no message at all carries it, even when onSettings rejects', async () => {
     const SECRET = 'sk-ant-SECRET-never-leaves-main'
     const stored = new Set<string>()
+    let reject = false
     const leaky = await startServer({
-      store, ref, settings: () => settings, staticDir: dir, onSettings: async (patch) => { if (patch.setKey) stored.add(patch.setKey.key) },
-      onResync, port: 0, getKeyStatus: () => ({ claude: stored.size ? 'app' : 'none', openai: 'env' })
+      store, ref, settings: () => settings, staticDir: dir, onResync, port: 0, getKeyStatus: () => ({ claude: stored.size ? 'app' : 'none', openai: 'env' }),
+      onSettings: async (patch) => {
+        if (reject) throw new Error('KEY NOT SAVED: encryption unavailable')
+        if (patch.setKey) stored.add(patch.setKey.key)
+      }
     })
     try {
       const c = await Client.open(leaky.port)
@@ -639,10 +648,16 @@ describe('hardening', () => {
       await c.waitFor('ack')
       leaky.broadcastStatus()
       await c.waitFor('status', 2)
+      reject = true
+      c.send({ type: 'settings.update', requestId: 'k2', patch: { setKey: { provider: 'openai', key: SECRET } } })
+      await c.waitFor('ack', 2)
+      c.send({ type: 'settings.update', requestId: 'k3', patch: { setKey: { provider: 'openai', key: `${SECRET} with space` } } })
+      await c.waitFor('ack', 3)
+      expect(c.of('ack').map((a) => a.ok)).toEqual([true, false, false])
       expect(stored.has(SECRET)).toBe(true)
       expect(c.of('status').at(-1)?.keys).toEqual({ claude: 'app', openai: 'env' })
       expect(c.of('snapshot').at(-1)?.settings.reader).toEqual({ provider: 'claude', claudeModel: 'claude-opus-5-5', openaiModel: null })
-      expect(JSON.stringify(c.messages.filter((m) => m.type !== 'ack'))).not.toContain(SECRET)
+      expect(JSON.stringify(c.messages)).not.toContain('sk-ant-SECRET')
     } finally {
       await leaky.close()
     }
@@ -742,6 +757,25 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     local.send({ type: 'capture.preview', requestId: 'loc1' })
     await local.waitFor('capture.preview')
     expect(grab).toHaveBeenCalledTimes(1)
+  })
+
+  it('setKey and clearKey are refused for a paired LAN device without touching onSettings; the local PC may', async () => {
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('snapshot')
+    expect(await lan.waitFor('session')).toEqual({ type: 'session', local: false })
+    lan.send({ type: 'settings.update', requestId: 'lk1', patch: { setKey: { provider: 'claude', key: 'sk-lan-secret' } } })
+    lan.send({ type: 'settings.update', requestId: 'lk2', patch: { clearKey: 'claude' } })
+    await lan.waitFor('ack', 2)
+    expect(lan.of('ack').map((a) => a.error)).toEqual(['API KEYS CAN ONLY BE CHANGED ON THIS PC', 'API KEYS CAN ONLY BE CHANGED ON THIS PC'])
+    expect(JSON.stringify(lan.messages)).not.toContain('sk-lan-secret')
+    expect(onSettings).not.toHaveBeenCalled()
+    lan.send({ type: 'settings.update', requestId: 'lk3', patch: { channel: 'PTU' } }) // other settings still work from the LAN
+    expect((await lan.waitFor('ack', 3)).ok).toBe(true)
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'settings.update', requestId: 'lk4', patch: { clearKey: 'claude' } })
+    expect((await local.waitFor('ack')).ok).toBe(true)
+    expect(onSettings).toHaveBeenCalledWith({ clearKey: 'claude' })
   })
 
   it('survives an invalid frame sent after the upgrade, authorized or not', async () => {

@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createSecretStore, ENCRYPTION_UNAVAILABLE, keyStatus, type SafeStorageLike } from '../../src/main/secrets'
+import { createSecretStore, ENCRYPTION_UNAVAILABLE, keysUnreadable, keyStatus, type SafeStorageLike } from '../../src/main/secrets'
 import { applyReaderPatch, createDefaultSettings, DEFAULT_READER, loadSettings } from '../../src/main/settings'
 
 const KEY = 'sk-ant-api03-ABCDEFGHIJKLMNOP'
@@ -72,14 +72,66 @@ describe('secret store', () => {
     expect(store.has('openai')).toBe(false)
   })
 
-  it('a corrupt secrets file reads as empty, and an undecryptable blob reads as no key', async () => {
+  it('a corrupt secrets file is moved aside with a warning and reads as empty', async () => {
     writeFileSync(file, '{not json')
-    expect(createSecretStore(file, fakeStorage()).has('claude')).toBe(false)
+    const store = createSecretStore(file, fakeStorage())
+    expect(store.has('claude')).toBe(false)
+    expect(store.warning).toContain('SECRETS FILE WAS CORRUPT')
+    expect(existsSync(file + '.bad')).toBe(true)
+    expect(existsSync(file)).toBe(false)
+    await store.set('claude', KEY)
+    expect(createSecretStore(file, fakeStorage()).get('claude')).toBe(KEY)
+    expect(createSecretStore(file, fakeStorage()).warning).toBeNull()
+  })
+
+  it('an undecryptable blob is unreadable, not a key', () => {
     const throwing: SafeStorageLike = { ...fakeStorage(), decryptString: () => { throw new Error('bad blob') } }
     writeFileSync(file, JSON.stringify({ claude: Buffer.from('zz').toString('base64') }))
     const store = createSecretStore(file, throwing)
-    expect(store.has('claude')).toBe(true)
+    expect(store.has('claude')).toBe(false)
+    expect(store.unreadable('claude')).toBe(true)
     expect(store.get('claude')).toBeNull()
+    expect(keysUnreadable(store)).toEqual({ claude: true, openai: false })
+  })
+
+  it('a blob stored while encryption is now unavailable is unreadable', async () => {
+    await createSecretStore(file, fakeStorage()).set('claude', KEY)
+    const later = createSecretStore(file, fakeStorage(false))
+    expect(later.has('claude')).toBe(false)
+    expect(later.unreadable('claude')).toBe(true)
+  })
+
+  it('setting a key again replaces an unreadable one; clearing removes it', async () => {
+    writeFileSync(file, JSON.stringify({ openai: Buffer.from('zz').toString('base64') }))
+    const bad: SafeStorageLike = { ...fakeStorage(), decryptString: (b) => { if (b.toString() === 'zz') throw new Error('x'); return fakeStorage().decryptString(b) } }
+    const store = createSecretStore(file, bad)
+    expect(store.unreadable('openai')).toBe(true)
+    await store.set('openai', 'sk-new')
+    expect(store.unreadable('openai')).toBe(false)
+    expect(store.get('openai')).toBe('sk-new')
+  })
+
+  it('concurrent changes do not lose each other', async () => {
+    const store = createSecretStore(file, fakeStorage())
+    await Promise.all([store.set('claude', KEY), store.set('openai', 'sk-openai-1')])
+    expect(store.get('claude')).toBe(KEY)
+    expect(store.get('openai')).toBe('sk-openai-1')
+    const again = createSecretStore(file, fakeStorage())
+    expect(again.get('claude')).toBe(KEY)
+    expect(again.get('openai')).toBe('sk-openai-1')
+    await Promise.all([store.clear('claude'), store.set('claude', 'sk-2'), store.clear('openai')])
+    const last = createSecretStore(file, fakeStorage())
+    expect(last.get('claude')).toBe('sk-2')
+    expect(last.has('openai')).toBe(false)
+  })
+
+  it('a failed write leaves memory and file unchanged, and later changes still work', async () => {
+    const blocker = join(dir, 'blocker')
+    writeFileSync(blocker, 'x') // a file where the directory should be: every write fails
+    const store = createSecretStore(join(blocker, 'secrets.json'), fakeStorage())
+    await expect(store.set('claude', KEY)).rejects.toThrow()
+    expect(store.has('claude')).toBe(false)
+    await expect(store.set('claude', KEY)).rejects.toThrow() // chain not poisoned: fails for its own reason
   })
 })
 
@@ -91,6 +143,14 @@ describe('keyStatus', () => {
     await store.set('claude', KEY)
     expect(keyStatus(store, { ANTHROPIC_API_KEY: 'a', OPENAI_API_KEY: 'o' })).toEqual({ claude: 'app', openai: 'env' })
     expect(JSON.stringify(keyStatus(store, { ANTHROPIC_API_KEY: KEY }))).not.toContain(KEY)
+  })
+
+  it('an unreadable stored key is skipped: the environment key is the effective source, else none', async () => {
+    await createSecretStore(file, fakeStorage()).set('claude', KEY)
+    const store = createSecretStore(file, fakeStorage(false))
+    expect(keyStatus(store, { ANTHROPIC_API_KEY: 'a' }).claude).toBe('env')
+    expect(keyStatus(store, {}).claude).toBe('none')
+    expect(keysUnreadable(store).claude).toBe(true)
   })
 })
 

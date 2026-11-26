@@ -4,7 +4,7 @@ import { loadReferenceData } from '../core/data/load'
 import { capturePreview } from './capture/capture'
 import { createHotkey } from './capture/hotkey'
 import { detectInstalls, type DetectedInstall } from './installDetect'
-import { createSecretStore, keyStatus } from './secrets'
+import { createSecretStore, keysUnreadable, keyStatus } from './secrets'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
 import { startServer, type ServerHandle } from './server'
 import { openSettings, saveSettings } from './settings'
@@ -120,10 +120,11 @@ async function main(): Promise<void> {
     onCapturePreview: () => capturePreview(controller.settings.capture),
     getHotkeyError: () => hotkey.error,
     getKeyStatus: () => keyStatus(secrets),
+    getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
     getNotices: () => ({
       stateError: persistent.health.saveError,
-      warnings: [persistent.health.warning, opened.error].filter((w): w is string => w !== null)
+      warnings: [persistent.health.warning, opened.error, secrets.warning].filter((w): w is string => w !== null)
     }),
     allowedOrigins: devUrl ? [new URL(devUrl).origin] : []
   })
