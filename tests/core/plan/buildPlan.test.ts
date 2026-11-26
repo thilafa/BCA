@@ -17,7 +17,7 @@ const ships: Ship[] = [
   { name: 'Small', scu: 8, containerSizes: [1, 2, 4, 8, 16] },
   { name: 'Narrow', scu: 100, containerSizes: [1, 2, 4, 8] }
 ]
-const ref: ReferenceData = { locations, ships, commodities: [], locationById: new Map(locations.map((l) => [l.id, l])) }
+const ref: ReferenceData = { locations, ships, commodities: [], locationById: new Map(locations.map((l) => [l.id, l])), holdData: { grids: { ships: {} }, faces: { gridFaces: [] } } }
 
 const obj = (id: string, pickup: string | null, destination: string | null, scuTotal: number): Objective => ({
   id, commodity: 'Iron', rawCommodity: 'Iron', scuTotal, pickup, rawPickup: pickup ?? 'Nowhere',

@@ -1,0 +1,4468 @@
+{
+  "source": "SuperCargo Grid Markup",
+  "syncedAt": "2026-11-21T17:07:11.150Z",
+  "gridFaces": [
+    {
+      "ship": "Drake Ironclad",
+      "frame": {
+        "fore": "z-",
+        "starboard": "x+"
+      },
+      "bays": [
+        {
+          "id": "hold-center-1",
+          "faces": {
+            "z-": "exit",
+            "x+": "aisle",
+            "y+": "exit",
+            "x-": "wall",
+            "z+": "aisle",
+            "y-": "floor"
+          },
+          "x": -8,
+          "z": -14
+        },
+        {
+          "id": "hold-center-2",
+          "faces": {
+            "z-": "exit",
+            "x-": "aisle",
+            "y+": "aisle",
+            "x+": "wall",
+            "y-": "floor",
+            "z+": "aisle"
+          },
+          "x": 2,
+          "z": -14
+        },
+        {
+          "id": "hold-1",
+          "faces": {
+            "z-": "exit",
+            "y+": "exit",
+            "x+": "aisle",
+            "x-": "wall",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": -8,
+          "z": 7
+        },
+        {
+          "id": "hold-2",
+          "faces": {
+            "z-": "exit",
+            "y+": "exit",
+            "x-": "aisle",
+            "x+": "wall",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": 2,
+          "z": 7
+        },
+        {
+          "id": "lift-1",
+          "y": 0,
+          "faces": {
+            "z-": "wall",
+            "x+": "wall",
+            "y-": "floor",
+            "x-": "wall",
+            "z+": "exit",
+            "y+": "exit"
+          },
+          "z": -17,
+          "x": -7
+        },
+        {
+          "id": "lift-2",
+          "z": -17,
+          "faces": {
+            "y-": "floor",
+            "x+": "wall",
+            "z-": "wall",
+            "x-": "wall",
+            "z+": "exit",
+            "y+": "exit"
+          },
+          "x": 5
+        },
+        {
+          "id": "secure-hold-1",
+          "z": -21,
+          "y": 4,
+          "x": -4,
+          "faces": {
+            "z-": "exit",
+            "y+": "wall",
+            "z+": "wall",
+            "x-": "wall",
+            "x+": "wall",
+            "y-": "floor"
+          },
+          "hidden": true
+        },
+        {
+          "id": "secure-hold-3",
+          "y": 4,
+          "z": -25,
+          "x": -4,
+          "faces": {
+            "z+": "exit",
+            "y+": "wall",
+            "x-": "wall",
+            "x+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "hidden": true
+        },
+        {
+          "id": "secure-hold-2",
+          "y": 4,
+          "z": -21,
+          "x": 2,
+          "faces": {
+            "z-": "exit",
+            "y+": "wall",
+            "z+": "wall",
+            "x-": "wall",
+            "x+": "wall",
+            "y-": "floor"
+          },
+          "hidden": true
+        },
+        {
+          "id": "secure-hold-center",
+          "y": 4,
+          "x": -1,
+          "z": -25,
+          "faces": {
+            "z+": "exit",
+            "y+": "wall",
+            "x-": "wall",
+            "x+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "hidden": true
+        },
+        {
+          "id": "secure-hold-4",
+          "y": 4,
+          "x": 2,
+          "z": -25,
+          "faces": {
+            "z+": "exit",
+            "y+": "wall",
+            "x-": "wall",
+            "x+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "hidden": true
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "l": 31,
+        "w": 4,
+        "h": 6,
+        "z": -14,
+        "x": 15,
+        "y": 0
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Drake Ironclad Assault",
+      "frame": {
+        "fore": "z-",
+        "starboard": "x+"
+      },
+      "bays": [
+        {
+          "id": "hold-center-1",
+          "faces": {
+            "z-": "exit",
+            "x+": "aisle",
+            "y+": "exit",
+            "x-": "wall",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": -8,
+          "group": 0,
+          "z": -8.5
+        },
+        {
+          "id": "hold-center-2",
+          "faces": {
+            "z-": "exit",
+            "x-": "aisle",
+            "y+": "exit",
+            "x+": "wall",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "group": 0,
+          "x": 2,
+          "z": -8.5
+        },
+        {
+          "id": "lift-1",
+          "z": -11.5,
+          "faces": {
+            "z+": "exit",
+            "x-": "wall",
+            "z-": "wall",
+            "x+": "wall",
+            "y-": "floor",
+            "y+": "exit"
+          },
+          "x": -7,
+          "group": 0
+        },
+        {
+          "id": "lift-2",
+          "z": -11.5,
+          "faces": {
+            "x-": "wall",
+            "z+": "exit",
+            "y-": "floor",
+            "x+": "wall",
+            "z-": "wall",
+            "y+": "exit"
+          },
+          "x": 5,
+          "group": 0
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "w": 8,
+        "l": 20,
+        "x": 16,
+        "y": 0,
+        "z": -9
+      }
+    },
+    {
+      "ship": "Argo RAFT",
+      "bays": [
+        {
+          "id": "ic-192",
+          "faces": {
+            "y-": "exit",
+            "x-": "exit",
+            "z+": "exit",
+            "z-": "wall",
+            "x+": "exit",
+            "y+": "floor"
+          },
+          "x": -4,
+          "z": -6
+        }
+      ],
+      "frame": {
+        "fore": "z-",
+        "starboard": "x+"
+      },
+      "offGrid": {
+        "on": true,
+        "w": 1,
+        "l": 3,
+        "h": 1,
+        "x": -8,
+        "y": 0,
+        "z": -8
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Drake Golem Ox",
+      "bays": [
+        {
+          "id": "hold",
+          "faces": {
+            "y-": "exit",
+            "x+": "wall",
+            "x-": "wall",
+            "z+": "wall",
+            "y+": "floor",
+            "z-": "exit"
+          },
+          "x": -2,
+          "z": -4
+        }
+      ],
+      "frame": {
+        "fore": "z+",
+        "starboard": "x-"
+      },
+      "offGrid": {
+        "on": false
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Aegis Avenger Titan",
+      "bays": [
+        {
+          "id": "titan",
+          "faces": {
+            "x-": "wall",
+            "x+": "wall",
+            "y+": "wall",
+            "z-": "wall",
+            "z+": "exit",
+            "y-": "floor"
+          },
+          "x": -1,
+          "z": -2
+        }
+      ],
+      "offGrid": {
+        "on": false
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Aegis Avenger Titan Renegade",
+      "bays": [
+        {
+          "id": "titan",
+          "faces": {
+            "z+": "exit",
+            "x-": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -1,
+          "z": -2
+        }
+      ],
+      "offGrid": {
+        "on": false
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Aegis Hammerhead",
+      "bays": [
+        {
+          "id": "hold",
+          "faces": {
+            "z+": "exit",
+            "x-": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -2,
+          "z": -2.5
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 8,
+        "l": 8,
+        "h": 4,
+        "x": 6,
+        "y": 0,
+        "z": -4
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Aegis Idris-M",
+      "bays": [
+        {
+          "id": "hangar-16",
+          "faces": {
+            "x-": "exit",
+            "x+": "wall",
+            "z-": "wall",
+            "y+": "exit",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": 21.5
+        },
+        {
+          "id": "hangar-15",
+          "faces": {
+            "x-": "exit",
+            "y+": "exit",
+            "x+": "wall",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": 11.5
+        },
+        {
+          "id": "hangar-14",
+          "faces": {
+            "y+": "exit",
+            "x-": "exit",
+            "x+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": 6.5
+        },
+        {
+          "id": "hangar-13",
+          "faces": {
+            "x-": "exit",
+            "y+": "exit",
+            "x+": "wall",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": -1.5
+        },
+        {
+          "id": "hangar-12",
+          "faces": {
+            "x-": "exit",
+            "y+": "exit",
+            "x+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": -6.5
+        },
+        {
+          "id": "hangar-11",
+          "faces": {
+            "x-": "exit",
+            "y+": "exit",
+            "x+": "wall",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": -14.5
+        },
+        {
+          "id": "hangar-10",
+          "faces": {
+            "x-": "exit",
+            "y+": "exit",
+            "x+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": -19.5
+        },
+        {
+          "id": "hangar-9",
+          "faces": {
+            "x-": "exit",
+            "y+": "exit",
+            "x+": "wall",
+            "z+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": -25.5
+        },
+        {
+          "id": "hangar-8",
+          "faces": {
+            "x+": "exit",
+            "y+": "exit",
+            "x-": "wall",
+            "z-": "wall",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": 21.5
+        },
+        {
+          "id": "hangar-7",
+          "faces": {
+            "y+": "exit",
+            "x+": "exit",
+            "x-": "wall",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": 11.5
+        },
+        {
+          "id": "hangar-6",
+          "faces": {
+            "x+": "exit",
+            "y+": "exit",
+            "x-": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": 6.5
+        },
+        {
+          "id": "hangar-5",
+          "faces": {
+            "x+": "exit",
+            "y+": "exit",
+            "x-": "wall",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": -1.5
+        },
+        {
+          "id": "hangar-4",
+          "faces": {
+            "x+": "exit",
+            "y+": "exit",
+            "x-": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": -6.5
+        },
+        {
+          "id": "hangar-3",
+          "faces": {
+            "x+": "exit",
+            "y+": "exit",
+            "x-": "wall",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": -14.5
+        },
+        {
+          "id": "hangar-2",
+          "faces": {
+            "y+": "exit",
+            "x+": "exit",
+            "x-": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": -19.5
+        },
+        {
+          "id": "hangar-1",
+          "faces": {
+            "x+": "exit",
+            "y+": "exit",
+            "x-": "wall",
+            "z+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": -25.5
+        },
+        {
+          "id": "cargo-room-front",
+          "faces": {
+            "x-": "exit",
+            "z-": "aisle",
+            "z+": "wall",
+            "x+": "exit",
+            "y+": "exit",
+            "y-": "floor"
+          },
+          "y": 9,
+          "x": -7,
+          "z": 15.5,
+          "w": 14,
+          "l": 5
+        },
+        {
+          "id": "cargo-room-back",
+          "faces": {
+            "x-": "exit",
+            "z+": "aisle",
+            "z-": "wall",
+            "x+": "exit",
+            "y+": "exit",
+            "y-": "floor"
+          },
+          "y": 9,
+          "x": -9,
+          "z": 10.5,
+          "w": 18,
+          "l": 4
+        },
+        {
+          "id": "cargo-room-small-2",
+          "faces": {
+            "z+": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "x-": "wall",
+            "z-": "exit",
+            "y-": "floor"
+          },
+          "z": 20.5,
+          "y": 9,
+          "x": -7,
+          "w": 2,
+          "l": 1
+        },
+        {
+          "id": "cargo-room-medium",
+          "faces": {
+            "z+": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "x-": "wall",
+            "z-": "exit",
+            "y-": "floor"
+          },
+          "z": 20.5,
+          "y": 9,
+          "x": -2.5,
+          "w": 5,
+          "l": 1
+        },
+        {
+          "id": "cargo-room-small-1",
+          "faces": {
+            "z+": "wall",
+            "y+": "wall",
+            "x-": "wall",
+            "x+": "wall",
+            "z-": "exit",
+            "y-": "floor"
+          },
+          "x": 5,
+          "z": 20.5,
+          "y": 9,
+          "w": 2,
+          "l": 1
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 8,
+        "l": 8
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Aegis Idris-P",
+      "bays": [
+        {
+          "id": "hangar-8",
+          "faces": {
+            "z+": "wall",
+            "x-": "wall",
+            "z-": "wall",
+            "y+": "exit",
+            "x+": "exit",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": 21.5
+        },
+        {
+          "id": "hangar-16",
+          "faces": {
+            "z+": "wall",
+            "z-": "wall",
+            "x+": "wall",
+            "x-": "exit",
+            "y+": "exit",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": 21.5
+        },
+        {
+          "id": "hangar-15",
+          "faces": {
+            "z+": "wall",
+            "x+": "wall",
+            "y+": "exit",
+            "x-": "exit",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": 11.5
+        },
+        {
+          "id": "hangar-7",
+          "faces": {
+            "z+": "wall",
+            "x-": "wall",
+            "y+": "exit",
+            "x+": "exit",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": 11.5
+        },
+        {
+          "id": "hangar-5",
+          "faces": {
+            "z+": "wall",
+            "x-": "wall",
+            "x+": "exit",
+            "y+": "exit",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": -1.5
+        },
+        {
+          "id": "hangar-13",
+          "faces": {
+            "z+": "wall",
+            "x+": "wall",
+            "y+": "exit",
+            "x-": "exit",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": -1.5
+        },
+        {
+          "id": "hangar-11",
+          "faces": {
+            "z+": "wall",
+            "x+": "wall",
+            "x-": "exit",
+            "y+": "exit",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": -14.5
+        },
+        {
+          "id": "hangar-3",
+          "faces": {
+            "z+": "wall",
+            "x-": "wall",
+            "y+": "exit",
+            "x+": "exit",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": -14.5
+        },
+        {
+          "id": "hangar-1",
+          "faces": {
+            "z+": "wall",
+            "x-": "wall",
+            "z-": "wall",
+            "y+": "exit",
+            "x+": "exit",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": -25.5
+        },
+        {
+          "id": "hangar-9",
+          "faces": {
+            "z+": "wall",
+            "z-": "wall",
+            "x+": "wall",
+            "x-": "exit",
+            "y+": "exit",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": -25.5
+        },
+        {
+          "id": "hangar-6",
+          "faces": {
+            "x-": "wall",
+            "z-": "wall",
+            "y+": "exit",
+            "x+": "exit",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": 6.5
+        },
+        {
+          "id": "hangar-4",
+          "faces": {
+            "x-": "wall",
+            "z-": "wall",
+            "x+": "exit",
+            "y+": "exit",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": -6.5
+        },
+        {
+          "id": "hangar-2",
+          "faces": {
+            "x-": "wall",
+            "z-": "wall",
+            "y+": "exit",
+            "x+": "exit",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": -10,
+          "z": -19.5
+        },
+        {
+          "id": "hangar-10",
+          "faces": {
+            "z-": "wall",
+            "x+": "wall",
+            "y+": "exit",
+            "x-": "exit",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": -19.5
+        },
+        {
+          "id": "hangar-12",
+          "faces": {
+            "z-": "wall",
+            "x+": "wall",
+            "x-": "exit",
+            "y+": "exit",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": -6.5
+        },
+        {
+          "id": "hangar-14",
+          "faces": {
+            "z-": "wall",
+            "x+": "wall",
+            "x-": "exit",
+            "y+": "exit",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "x": 6,
+          "z": 6.5
+        },
+        {
+          "id": "cargo-room-small-2",
+          "faces": {
+            "z+": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "x-": "wall",
+            "z-": "exit",
+            "y-": "floor"
+          },
+          "z": 20.5,
+          "y": 9,
+          "w": 2,
+          "l": 1,
+          "x": -7
+        },
+        {
+          "id": "cargo-room-medium",
+          "faces": {
+            "z+": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "x-": "wall",
+            "z-": "exit",
+            "y-": "floor"
+          },
+          "z": 20.5,
+          "y": 9,
+          "w": 5,
+          "l": 1,
+          "x": -2.5
+        },
+        {
+          "id": "cargo-room-small-1",
+          "faces": {
+            "z+": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "x-": "wall",
+            "z-": "exit",
+            "y-": "floor"
+          },
+          "z": 20.5,
+          "y": 9,
+          "w": 2,
+          "l": 1,
+          "x": 5
+        },
+        {
+          "id": "cargo-room-front",
+          "faces": {
+            "z+": "wall",
+            "x+": "exit",
+            "y+": "exit",
+            "x-": "exit",
+            "z-": "aisle",
+            "y-": "floor"
+          },
+          "y": 9,
+          "w": 14,
+          "l": 5,
+          "x": -7,
+          "z": 15.5
+        },
+        {
+          "id": "cargo-room-back",
+          "faces": {
+            "x+": "exit",
+            "z+": "aisle",
+            "y+": "exit",
+            "x-": "exit",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "y": 9,
+          "w": 18,
+          "l": 4,
+          "x": -9,
+          "z": 10.5
+        },
+        {
+          "id": "bay-3-1",
+          "y": 9,
+          "faces": {
+            "x+": "exit",
+            "y+": "exit",
+            "z-": "exit",
+            "x-": "exit",
+            "z+": "exit",
+            "y-": "floor"
+          },
+          "x": -4,
+          "z": -10.5
+        },
+        {
+          "id": "bay-3-2",
+          "y": 9,
+          "faces": {
+            "y+": "exit",
+            "x+": "exit",
+            "z-": "exit",
+            "x-": "exit",
+            "z+": "exit",
+            "y-": "floor"
+          },
+          "x": 1,
+          "z": -10.5
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 8,
+        "l": 8
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Aegis Reclaimer",
+      "bays": [
+        {
+          "id": "salvage-front-temp-1",
+          "y": 9,
+          "faces": {
+            "x+": "aisle",
+            "y+": "exit",
+            "z-": "exit",
+            "x-": "wall",
+            "y-": "floor",
+            "z+": "wall"
+          },
+          "x": -6,
+          "z": 3.5
+        },
+        {
+          "id": "salvage-front-temp-2",
+          "y": 9,
+          "faces": {
+            "y+": "exit",
+            "x-": "aisle",
+            "z+": "wall",
+            "z-": "exit",
+            "x+": "wall",
+            "y-": "floor"
+          },
+          "x": 1,
+          "z": 3.5
+        },
+        {
+          "id": "salvage-rear-temp-1",
+          "y": 9,
+          "faces": {
+            "y+": "exit",
+            "x+": "aisle",
+            "z-": "wall",
+            "z+": "wall",
+            "x-": "wall",
+            "y-": "floor"
+          },
+          "x": -6,
+          "z": 14.5
+        },
+        {
+          "id": "salvage-rear-temp-2",
+          "y": 9,
+          "faces": {
+            "y+": "exit",
+            "z-": "wall",
+            "z+": "wall",
+            "x-": "aisle",
+            "x+": "wall",
+            "y-": "floor"
+          },
+          "x": 1,
+          "z": 14.5
+        },
+        {
+          "id": "small-4",
+          "faces": {
+            "x+": "wall",
+            "y+": "wall",
+            "y-": "floor",
+            "x-": "exit",
+            "z+": "wall",
+            "z-": "aisle"
+          },
+          "x": 1,
+          "z": -5.5
+        },
+        {
+          "id": "hold-4",
+          "faces": {
+            "x+": "wall",
+            "y+": "wall",
+            "y-": "floor",
+            "x-": "exit",
+            "z+": "aisle",
+            "z-": "aisle"
+          },
+          "x": 1,
+          "z": -10.5
+        },
+        {
+          "id": "hold-3",
+          "faces": {
+            "x+": "wall",
+            "y+": "wall",
+            "y-": "floor",
+            "x-": "exit",
+            "z+": "aisle",
+            "z-": "aisle"
+          },
+          "x": 1,
+          "z": -15.5
+        },
+        {
+          "id": "small-3",
+          "faces": {
+            "x+": "wall",
+            "y+": "wall",
+            "y-": "floor",
+            "x-": "exit",
+            "z+": "aisle",
+            "z-": "wall"
+          },
+          "x": 1,
+          "z": -19.5
+        },
+        {
+          "id": "small-1",
+          "faces": {
+            "y+": "wall",
+            "x-": "wall",
+            "y-": "floor",
+            "x+": "exit",
+            "z+": "aisle",
+            "z-": "wall"
+          },
+          "x": -4,
+          "z": -19.5
+        },
+        {
+          "id": "hold-1",
+          "faces": {
+            "y+": "wall",
+            "x-": "wall",
+            "y-": "floor",
+            "x+": "exit",
+            "z+": "aisle",
+            "z-": "aisle"
+          },
+          "x": -4,
+          "z": -15.5
+        },
+        {
+          "id": "small-2",
+          "faces": {
+            "y+": "wall",
+            "x-": "wall",
+            "y-": "floor",
+            "x+": "exit",
+            "z+": "wall",
+            "z-": "aisle"
+          },
+          "x": -4,
+          "z": -5.5
+        },
+        {
+          "id": "hold-2",
+          "faces": {
+            "y+": "wall",
+            "x-": "wall",
+            "y-": "floor",
+            "x+": "exit",
+            "z+": "aisle",
+            "z-": "aisle"
+          },
+          "x": -4,
+          "z": -10.5
+        }
+      ],
+      "anchored": true
+    },
+    {
+      "ship": "Anvil Asgard",
+      "bays": [
+        {
+          "id": "ic",
+          "faces": {
+            "z+": "exit",
+            "z-": "exit",
+            "x-": "exit",
+            "x+": "exit",
+            "y+": "wall",
+            "y-": "floor"
+          },
+          "x": -2.5,
+          "z": -4.5
+        }
+      ],
+      "anchored": true
+    },
+    {
+      "ship": "Anvil C8 Pisces",
+      "bays": [
+        {
+          "id": "hold-1",
+          "faces": {
+            "x+": "exit",
+            "y+": "exit",
+            "z+": "wall",
+            "x-": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -1.5,
+          "z": -1
+        },
+        {
+          "id": "hold-2",
+          "faces": {
+            "x-": "exit",
+            "y+": "exit",
+            "z+": "wall",
+            "z-": "wall",
+            "x+": "wall",
+            "y-": "floor"
+          },
+          "x": 0.5,
+          "z": -1
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 2,
+        "l": 2,
+        "h": 1,
+        "x": 5,
+        "y": 0,
+        "z": -1
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Anvil C8X Pisces Expedition",
+      "bays": [
+        {
+          "id": "hold-1",
+          "faces": {
+            "y-": "floor",
+            "y+": "exit",
+            "x+": "exit",
+            "z+": "wall",
+            "x-": "wall",
+            "z-": "wall"
+          },
+          "x": -1.5,
+          "z": -1
+        },
+        {
+          "id": "hold-2",
+          "faces": {
+            "y-": "floor",
+            "x-": "exit",
+            "y+": "exit",
+            "x+": "wall",
+            "z+": "wall",
+            "z-": "wall"
+          },
+          "x": 0.5,
+          "z": -1
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 2,
+        "l": 2,
+        "h": 1,
+        "x": 6,
+        "y": 0,
+        "z": -1
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Argo SRV",
+      "bays": [
+        {
+          "id": "hold",
+          "faces": {
+            "x-": "exit",
+            "x+": "exit",
+            "z+": "wall",
+            "y+": "wall",
+            "y-": "floor",
+            "z-": "wall"
+          },
+          "x": -2,
+          "z": -1.5
+        }
+      ],
+      "offGrid": {
+        "on": false
+      },
+      "anchored": true
+    },
+    {
+      "ship": "MISC Fortune",
+      "bays": [
+        {
+          "id": "side-1",
+          "y": 2.5,
+          "faces": {
+            "y+": "exit",
+            "z-": "exit",
+            "x-": "exit",
+            "y-": "exit",
+            "z+": "wall",
+            "x+": "floor"
+          },
+          "x": -2.5,
+          "w": 1,
+          "h": 2,
+          "l": 3,
+          "z": -5
+        },
+        {
+          "id": "side-2",
+          "y": 2.5,
+          "faces": {
+            "y+": "exit",
+            "z-": "exit",
+            "y-": "exit",
+            "x+": "exit",
+            "z+": "wall",
+            "x-": "floor"
+          },
+          "x": 1.5,
+          "w": 1,
+          "h": 2,
+          "l": 3,
+          "z": -5
+        },
+        {
+          "id": "lift",
+          "z": 3,
+          "faces": {
+            "z+": "exit",
+            "x-": "wall",
+            "x+": "wall",
+            "z-": "exit",
+            "y-": "floor",
+            "y+": "wall"
+          },
+          "x": -1
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 4,
+        "l": 4,
+        "h": 2,
+        "x": 8,
+        "y": 0,
+        "z": -2
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Crusader C2 Hercules Starlifter",
+      "bays": [
+        {
+          "id": "small-c2",
+          "faces": {
+            "z-": "exit",
+            "z+": "aisle",
+            "y+": "wall",
+            "x+": "aisle",
+            "x-": "aisle",
+            "y-": "floor"
+          },
+          "w": 6,
+          "h": 4,
+          "l": 9,
+          "x": -3,
+          "y": 0,
+          "z": -12.5
+        },
+        {
+          "id": "large-c2",
+          "faces": {
+            "z-": "aisle",
+            "z+": "exit",
+            "x+": "aisle",
+            "y+": "wall",
+            "x-": "aisle",
+            "y-": "floor"
+          },
+          "w": 8,
+          "h": 4,
+          "l": 15,
+          "x": -4,
+          "y": 0,
+          "z": -2.5
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "h": 4,
+        "x": 10,
+        "y": 0,
+        "z": -6,
+        "l": 14,
+        "w": 7
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Crusader M2 Hercules Starlifter",
+      "bays": [
+        {
+          "id": "small-m2",
+          "faces": {
+            "x+": "aisle",
+            "z-": "exit",
+            "y+": "wall",
+            "x-": "aisle",
+            "z+": "aisle",
+            "y-": "floor"
+          },
+          "w": 6,
+          "h": 3,
+          "l": 9,
+          "x": -3,
+          "y": 0,
+          "z": -13
+        },
+        {
+          "id": "large-m2",
+          "faces": {
+            "x-": "aisle",
+            "z-": "aisle",
+            "y+": "wall",
+            "x+": "aisle",
+            "z+": "exit",
+            "y-": "floor"
+          },
+          "w": 8,
+          "h": 3,
+          "l": 15,
+          "x": -4,
+          "y": 0,
+          "z": -2
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "h": 3,
+        "w": 8,
+        "l": 15,
+        "x": 10,
+        "y": 0,
+        "z": -7
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Crusader A2 Hercules Starlifter",
+      "bays": [
+        {
+          "id": "small-a2",
+          "faces": {
+            "z+": "exit",
+            "z-": "exit",
+            "x-": "aisle",
+            "x+": "aisle",
+            "y+": "wall",
+            "y-": "floor"
+          },
+          "x": -3,
+          "z": -9
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "h": 2,
+        "x": 8,
+        "y": 0,
+        "z": -5,
+        "l": 11,
+        "w": 3
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Crusader Intrepid",
+      "bays": [
+        {
+          "id": "hold-1",
+          "faces": {
+            "z+": "exit",
+            "x+": "wall",
+            "y+": "wall",
+            "x-": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -2,
+          "z": -2
+        },
+        {
+          "id": "hold-2",
+          "faces": {
+            "z+": "exit",
+            "y+": "wall",
+            "x-": "wall",
+            "z-": "wall",
+            "y-": "floor",
+            "x+": "wall"
+          },
+          "x": 1,
+          "z": -2
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 4,
+        "l": 8,
+        "h": 2,
+        "x": 7,
+        "y": 0,
+        "z": -4
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Crusader C1 Spirit",
+      "bays": [
+        {
+          "id": "hold-1",
+          "faces": {
+            "z+": "exit",
+            "x-": "wall",
+            "y+": "wall",
+            "z-": "wall",
+            "y-": "floor",
+            "x+": "aisle"
+          },
+          "x": -2.5,
+          "z": -4
+        },
+        {
+          "id": "hold-2",
+          "faces": {
+            "z+": "exit",
+            "x-": "aisle",
+            "y+": "wall",
+            "x+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": 0.5,
+          "z": -4
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "h": 2,
+        "l": 7,
+        "w": 2,
+        "x": 7,
+        "y": 0,
+        "z": -3
+      }
+    },
+    {
+      "ship": "Drake Clipper",
+      "bays": [
+        {
+          "id": "hold",
+          "faces": {
+            "z+": "exit",
+            "x+": "aisle",
+            "y+": "wall",
+            "x-": "wall",
+            "y-": "floor",
+            "z-": "wall"
+          },
+          "z": -1.5,
+          "x": -1
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 2,
+        "h": 2,
+        "l": 5,
+        "x": 6,
+        "y": 0,
+        "z": -2
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Drake Corsair",
+      "bays": [
+        {
+          "id": "hold",
+          "faces": {
+            "z+": "exit",
+            "y+": "wall",
+            "x-": "wall",
+            "x+": "wall",
+            "y-": "floor",
+            "z-": "wall"
+          },
+          "z": -4.5,
+          "x": -2
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "h": 2,
+        "l": 8,
+        "w": 4,
+        "x": 8,
+        "y": 0,
+        "z": -4
+      }
+    },
+    {
+      "ship": "RSI Salvation",
+      "bays": [
+        {
+          "id": "template",
+          "faces": {
+            "z+": "exit",
+            "y+": "wall",
+            "x-": "wall",
+            "x+": "wall",
+            "y-": "floor",
+            "z-": "wall"
+          },
+          "x": -1,
+          "z": -1.5
+        }
+      ],
+      "offGrid": {
+        "on": false
+      },
+      "anchored": true
+    },
+    {
+      "ship": "RSI Constellation Andromeda",
+      "bays": [
+        {
+          "id": "main",
+          "faces": {
+            "z+": "exit",
+            "z-": "exit",
+            "x-": "wall",
+            "y+": "wall",
+            "y-": "floor",
+            "x+": "wall"
+          },
+          "x": -2,
+          "z": -4
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "x": 8,
+        "y": 0,
+        "z": -4,
+        "h": 2,
+        "l": 8,
+        "w": 3
+      },
+      "anchored": true
+    },
+    {
+      "ship": "RSI Constellation Aquila",
+      "bays": [
+        {
+          "id": "main",
+          "faces": {
+            "z+": "exit",
+            "x+": "wall",
+            "y+": "wall",
+            "z-": "exit",
+            "x-": "wall",
+            "y-": "floor"
+          },
+          "x": -2,
+          "z": -4
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 3,
+        "l": 8,
+        "h": 2,
+        "x": 8,
+        "y": 0,
+        "z": -4
+      },
+      "anchored": true
+    },
+    {
+      "ship": "RSI Constellation Phoenix",
+      "bays": [
+        {
+          "id": "main",
+          "faces": {
+            "z+": "exit",
+            "z-": "exit",
+            "x-": "wall",
+            "x+": "wall",
+            "y-": "floor",
+            "y+": "wall"
+          },
+          "x": -2.5,
+          "z": -4
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 3,
+        "l": 8,
+        "h": 2,
+        "x": 8,
+        "y": 0,
+        "z": -4
+      },
+      "anchored": true
+    },
+    {
+      "ship": "RSI Constellation Phoenix Emerald",
+      "bays": [
+        {
+          "id": "main",
+          "faces": {
+            "z-": "exit",
+            "y-": "floor",
+            "x+": "wall",
+            "z+": "exit",
+            "y+": "wall",
+            "x-": "wall"
+          },
+          "x": -2.5,
+          "z": -4
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 3,
+        "l": 8,
+        "h": 2,
+        "x": 8,
+        "y": 0,
+        "z": -4
+      },
+      "anchored": true
+    },
+    {
+      "ship": "RSI Hermes",
+      "bays": [
+        {
+          "id": "rsi-hermes-cargo-inventory-main-1",
+          "faces": {
+            "x+": "aisle",
+            "z+": "exit",
+            "x-": "wall",
+            "z-": "wall",
+            "y-": "floor",
+            "y+": "wall"
+          },
+          "x": -6,
+          "z": -9
+        },
+        {
+          "id": "rsi-hermes-cargo-inventory-main-2",
+          "faces": {
+            "x-": "aisle",
+            "z+": "exit",
+            "x+": "wall",
+            "z-": "wall",
+            "y-": "floor",
+            "y+": "wall"
+          },
+          "x": 2,
+          "z": -9
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "x": 11,
+        "y": 0,
+        "z": -9,
+        "h": 2,
+        "l": 18,
+        "w": 4
+      }
+    },
+    {
+      "ship": "Drake Cutter",
+      "bays": [
+        {
+          "id": "4scu",
+          "w": 1,
+          "h": 2,
+          "l": 2,
+          "x": -0.5,
+          "y": 0,
+          "z": -1,
+          "faces": {
+            "x+": "exit",
+            "z+": "exit",
+            "y-": "floor",
+            "x-": "wall",
+            "z-": "wall",
+            "y+": "wall"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "h": 2,
+        "x": 6,
+        "y": 0,
+        "z": -3,
+        "l": 6,
+        "w": 2
+      }
+    },
+    {
+      "ship": "Drake Cutter Rambler",
+      "bays": [
+        {
+          "id": "2scu",
+          "faces": {
+            "z+": "exit",
+            "x+": "exit",
+            "y+": "wall",
+            "x-": "wall",
+            "y-": "floor",
+            "z-": "wall"
+          },
+          "z": -0.5,
+          "x": -0.5
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "h": 2,
+        "l": 4,
+        "w": 2,
+        "x": 4,
+        "y": 0,
+        "z": -2
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Drake Cutter Scout",
+      "bays": [
+        {
+          "id": "2scu",
+          "faces": {
+            "z+": "exit",
+            "x+": "exit",
+            "y+": "wall",
+            "y-": "floor",
+            "x-": "wall",
+            "z-": "wall"
+          },
+          "z": -0.5,
+          "x": -0.5
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "l": 4,
+        "w": 2,
+        "h": 2,
+        "x": 4,
+        "y": 0,
+        "z": -2
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Drake Vulture",
+      "bays": [
+        {
+          "id": "drak-vulture-cargo-inventory-main",
+          "faces": {
+            "z+": "exit",
+            "x+": "aisle",
+            "y+": "wall",
+            "x-": "wall",
+            "y-": "floor",
+            "z-": "wall"
+          },
+          "x": -1,
+          "z": -1.5
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 3,
+        "h": 2,
+        "l": 3,
+        "x": 6,
+        "y": 0,
+        "z": -1
+      },
+      "anchored": true
+    },
+    {
+      "ship": "MISC Freelancer MAX",
+      "bays": [
+        {
+          "id": "mid-1",
+          "z": -6.25,
+          "faces": {
+            "x+": "exit",
+            "y+": "wall",
+            "z-": "wall",
+            "x-": "wall",
+            "y-": "floor",
+            "z+": "wall"
+          },
+          "x": -2.5,
+          "w": 1,
+          "h": 3,
+          "l": 2,
+          "y": 0
+        },
+        {
+          "id": "mid-2",
+          "z": -6.25,
+          "faces": {
+            "x-": "exit",
+            "z-": "wall",
+            "y+": "wall",
+            "y-": "floor",
+            "z+": "wall",
+            "x+": "wall"
+          },
+          "x": 1.5,
+          "w": 1,
+          "h": 3,
+          "l": 2,
+          "y": 0
+        },
+        {
+          "id": "max-rear",
+          "faces": {
+            "z-": "wall",
+            "x+": "wall",
+            "x-": "wall",
+            "y+": "wall",
+            "y-": "floor",
+            "z+": "exit"
+          },
+          "x": -2,
+          "z": -2.75
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "h": 3,
+        "l": 9,
+        "w": 4,
+        "x": 8,
+        "y": 0,
+        "z": -4
+      },
+      "anchored": true
+    },
+    {
+      "ship": "MISC Freelancer",
+      "bays": [
+        {
+          "id": "rear",
+          "faces": {
+            "z+": "exit",
+            "y+": "wall",
+            "x+": "wall",
+            "y-": "floor",
+            "x-": "wall",
+            "z-": "wall"
+          },
+          "x": -1,
+          "z": -2
+        },
+        {
+          "id": "mid-1",
+          "faces": {
+            "x-": "wall",
+            "y+": "wall",
+            "z-": "wall",
+            "x+": "exit",
+            "y-": "floor",
+            "z+": "wall"
+          },
+          "x": -2,
+          "z": -7
+        },
+        {
+          "id": "mid-2",
+          "faces": {
+            "z-": "wall",
+            "y+": "wall",
+            "x-": "exit",
+            "x+": "wall",
+            "y-": "floor",
+            "z+": "wall"
+          },
+          "x": 1,
+          "z": -7
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 3,
+        "l": 9,
+        "h": 2,
+        "x": 7,
+        "y": 0,
+        "z": -4
+      },
+      "anchored": true
+    },
+    {
+      "ship": "MISC Freelancer DUR",
+      "bays": [
+        {
+          "id": "mid-1",
+          "faces": {
+            "x+": "exit",
+            "y+": "wall",
+            "z+": "wall",
+            "x-": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -2,
+          "z": -4.5
+        },
+        {
+          "id": "mid-2",
+          "faces": {
+            "x-": "exit",
+            "z+": "wall",
+            "y+": "wall",
+            "z-": "wall",
+            "y-": "floor",
+            "x+": "wall"
+          },
+          "x": 1,
+          "z": -4.5
+        },
+        {
+          "id": "dur-rear",
+          "faces": {
+            "y-": "floor",
+            "x-": "wall",
+            "x+": "wall",
+            "y+": "wall",
+            "z+": "exit",
+            "z-": "wall"
+          },
+          "x": -1,
+          "z": 0.5
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "l": 8,
+        "h": 3,
+        "w": 4,
+        "x": 8,
+        "y": 0,
+        "z": -4
+      },
+      "anchored": true
+    },
+    {
+      "ship": "MISC Freelancer MIS",
+      "bays": [
+        {
+          "id": "mid-1",
+          "faces": {
+            "x+": "exit",
+            "y+": "wall",
+            "x-": "wall",
+            "z+": "wall",
+            "y-": "floor",
+            "z-": "wall"
+          },
+          "x": -2,
+          "z": -4.5
+        },
+        {
+          "id": "mid-2",
+          "faces": {
+            "x-": "exit",
+            "z+": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "y-": "floor",
+            "z-": "wall"
+          },
+          "x": 1,
+          "z": -4.5
+        },
+        {
+          "id": "dur-rear",
+          "faces": {
+            "x-": "wall",
+            "y+": "wall",
+            "z+": "exit",
+            "x+": "wall",
+            "y-": "floor",
+            "z-": "wall"
+          },
+          "x": -1,
+          "z": 0.5
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "l": 4,
+        "h": 3,
+        "w": 3,
+        "x": 6,
+        "y": 0,
+        "z": -2
+      },
+      "anchored": true
+    },
+    {
+      "ship": "MISC Starlancer MAX",
+      "bays": [
+        {
+          "id": "max-template-1",
+          "z": -13.5,
+          "faces": {
+            "y+": "exit",
+            "x-": "exit",
+            "z+": "wall",
+            "x+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -3.5
+        },
+        {
+          "id": "max-template-2",
+          "z": -13.5,
+          "faces": {
+            "y+": "exit",
+            "x+": "exit",
+            "x-": "wall",
+            "z+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": 1.5
+        },
+        {
+          "id": "template-2",
+          "faces": {
+            "z-": "aisle",
+            "y+": "wall",
+            "x+": "wall",
+            "y-": "floor",
+            "z+": "exit",
+            "x-": "exit"
+          },
+          "x": 1.5,
+          "z": 5.5,
+          "group": 0
+        },
+        {
+          "id": "template-1",
+          "faces": {
+            "z-": "aisle",
+            "y+": "wall",
+            "x-": "wall",
+            "y-": "floor",
+            "x+": "exit",
+            "z+": "exit"
+          },
+          "x": -3.5,
+          "z": 5.5,
+          "group": 0
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "l": 8,
+        "w": 3,
+        "x": 10,
+        "y": 0,
+        "z": -4,
+        "h": 3
+      },
+      "anchored": true
+    },
+    {
+      "ship": "MISC Starlancer TAC",
+      "bays": [
+        {
+          "id": "template-1",
+          "faces": {
+            "z+": "exit",
+            "x+": "aisle",
+            "y+": "wall",
+            "x-": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -3,
+          "z": -4
+        },
+        {
+          "id": "template-2",
+          "faces": {
+            "z+": "exit",
+            "x-": "aisle",
+            "y+": "wall",
+            "x+": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": 1,
+          "z": -4
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "x": 8,
+        "y": 0,
+        "z": -4,
+        "h": 3,
+        "l": 8,
+        "w": 4
+      },
+      "anchored": true
+    },
+    {
+      "ship": "RSI Zeus Mk II CL",
+      "bays": [
+        {
+          "id": "cargo-left",
+          "w": 1,
+          "h": 2,
+          "l": 2,
+          "x": -4,
+          "y": 0,
+          "z": 0.5,
+          "faces": {
+            "z+": "exit",
+            "x+": "aisle",
+            "y+": "exit",
+            "z-": "exit",
+            "x-": "wall",
+            "y-": "floor"
+          }
+        },
+        {
+          "id": "cargo-right",
+          "w": 1,
+          "h": 2,
+          "l": 2,
+          "x": 3,
+          "y": 0,
+          "z": 0.5,
+          "faces": {
+            "z+": "exit",
+            "y+": "exit",
+            "x+": "wall",
+            "z-": "exit",
+            "y-": "floor",
+            "x-": "aisle"
+          }
+        },
+        {
+          "id": "cargo-main",
+          "faces": {
+            "z+": "exit",
+            "y+": "wall",
+            "x-": "aisle",
+            "x+": "aisle",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "x": -2.5,
+          "z": -4
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "l": 5,
+        "h": 3,
+        "w": 6,
+        "x": 9,
+        "y": 0,
+        "z": -2
+      },
+      "anchored": true
+    },
+    {
+      "ship": "MISC Hull A",
+      "bays": [
+        {
+          "id": "hold-1",
+          "y": 3,
+          "faces": {
+            "x+": "floor",
+            "z+": "exit",
+            "x-": "exit",
+            "y+": "exit",
+            "z-": "exit",
+            "y-": "exit"
+          },
+          "x": -4,
+          "z": -2
+        },
+        {
+          "id": "hold-3",
+          "y": 3,
+          "faces": {
+            "x-": "floor",
+            "z+": "exit",
+            "y-": "exit",
+            "z-": "exit",
+            "x+": "exit",
+            "y+": "exit"
+          },
+          "x": 2,
+          "z": -2
+        },
+        {
+          "id": "hold-2",
+          "faces": {
+            "x+": "floor",
+            "z+": "exit",
+            "x-": "exit",
+            "y+": "exit",
+            "z-": "exit",
+            "y-": "exit"
+          },
+          "x": -4,
+          "z": -2
+        },
+        {
+          "id": "hold-4",
+          "faces": {
+            "x-": "floor",
+            "z+": "exit",
+            "y-": "exit",
+            "z-": "exit",
+            "x+": "exit",
+            "y+": "exit"
+          },
+          "x": 2,
+          "z": -2
+        }
+      ],
+      "offGrid": {
+        "on": false
+      },
+      "anchored": true
+    },
+    {
+      "ship": "RSI Perseus",
+      "bays": [
+        {
+          "id": "hold",
+          "faces": {
+            "y+": "wall",
+            "y-": "floor",
+            "z+": "wall",
+            "z-": "wall",
+            "x-": "exit",
+            "x+": "exit"
+          },
+          "w": 8,
+          "h": 2,
+          "l": 6,
+          "x": -4,
+          "y": 0,
+          "z": -3
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "x": 9,
+        "y": 0,
+        "z": -4,
+        "l": 8,
+        "w": 6,
+        "h": 2
+      },
+      "anchored": true
+    },
+    {
+      "ship": "MISC Hull B",
+      "bays": [
+        {
+          "id": "hold-1",
+          "x": -3.8284271247461903,
+          "faces": {
+            "y+": "exit",
+            "z-": "exit",
+            "x-": "aisle",
+            "z+": "wall",
+            "y-": "floor"
+          },
+          "z": -8.25,
+          "group": 0,
+          "y": 7.414213562373096,
+          "rot": [
+            0,
+            0,
+            45
+          ]
+        },
+        {
+          "id": "hold-2",
+          "x": -2.4142135623730954,
+          "faces": {
+            "y-": "floor",
+            "y+": "exit",
+            "z-": "exit",
+            "x+": "aisle",
+            "z+": "wall"
+          },
+          "z": -8.25,
+          "group": 0,
+          "y": 8.82842712474619,
+          "rot": [
+            0,
+            0,
+            45
+          ]
+        },
+        {
+          "id": "hold-3",
+          "z": -8.25,
+          "faces": {
+            "y+": "aisle",
+            "z-": "exit",
+            "x+": "exit",
+            "y-": "exit",
+            "z+": "wall",
+            "x-": "floor"
+          },
+          "group": 1,
+          "w": 2,
+          "h": 2,
+          "l": 8,
+          "x": 0.4142135623730958,
+          "y": 8.82842712474619,
+          "rot": [
+            0,
+            0,
+            45
+          ]
+        },
+        {
+          "id": "hold-4",
+          "z": -8.25,
+          "faces": {
+            "y+": "wall",
+            "z-": "exit",
+            "y-": "aisle",
+            "z+": "wall",
+            "x-": "floor",
+            "x+": "exit"
+          },
+          "group": 1,
+          "w": 2,
+          "h": 2,
+          "l": 8,
+          "x": 1.8284271247461898,
+          "y": 7.414213562373096,
+          "rot": [
+            0,
+            0,
+            45
+          ]
+        },
+        {
+          "id": "hold-5",
+          "z": -8.25,
+          "faces": {
+            "z-": "exit",
+            "x+": "aisle",
+            "y+": "floor",
+            "z+": "wall",
+            "y-": "exit",
+            "x-": "aisle"
+          },
+          "x": 0.4142135623730958,
+          "group": 2,
+          "y": 3.17157287525381,
+          "rot": [
+            0,
+            0,
+            45
+          ],
+          "w": 2,
+          "h": 2,
+          "l": 8
+        },
+        {
+          "id": "hold-6",
+          "z": -8.25,
+          "faces": {
+            "y-": "exit",
+            "z-": "exit",
+            "y+": "floor",
+            "x-": "aisle",
+            "z+": "wall",
+            "x+": "aisle"
+          },
+          "x": 1.8284271247461898,
+          "group": 2,
+          "y": 4.585786437626904,
+          "rot": [
+            0,
+            0,
+            45
+          ],
+          "w": 2,
+          "h": 2,
+          "l": 8
+        },
+        {
+          "id": "hold-7",
+          "z": -8.25,
+          "faces": {
+            "y+": "wall",
+            "y-": "aisle",
+            "z-": "exit",
+            "z+": "wall",
+            "x+": "floor",
+            "x-": "exit"
+          },
+          "group": 3,
+          "y": 3.17157287525381,
+          "w": 2,
+          "h": 2,
+          "l": 8,
+          "x": -2.414213562373096,
+          "rot": [
+            0,
+            0,
+            45
+          ]
+        },
+        {
+          "id": "hold-8",
+          "z": -8.25,
+          "faces": {
+            "y-": "exit",
+            "z-": "exit",
+            "x-": "exit",
+            "z+": "wall",
+            "x+": "floor",
+            "y+": "aisle"
+          },
+          "group": 3,
+          "y": 4.585786437626904,
+          "w": 2,
+          "h": 2,
+          "l": 8,
+          "x": -3.82842712474619,
+          "rot": [
+            0,
+            0,
+            45
+          ]
+        },
+        {
+          "id": "hold-9",
+          "x": -3.8284271247461903,
+          "faces": {
+            "y-": "floor",
+            "y+": "exit",
+            "x-": "aisle",
+            "z+": "exit",
+            "z-": "wall"
+          },
+          "group": 0,
+          "z": 0.25,
+          "y": 7.414213562373096,
+          "rot": [
+            0,
+            0,
+            45
+          ]
+        },
+        {
+          "id": "hold-10",
+          "x": -2.4142135623730954,
+          "faces": {
+            "y-": "floor",
+            "y+": "exit",
+            "z+": "exit",
+            "x+": "aisle",
+            "z-": "wall"
+          },
+          "group": 0,
+          "z": 0.25,
+          "y": 8.82842712474619,
+          "rot": [
+            0,
+            0,
+            45
+          ]
+        },
+        {
+          "id": "hold-13",
+          "x": 0.4142135623730958,
+          "faces": {
+            "z+": "exit",
+            "x+": "aisle",
+            "y+": "floor",
+            "z-": "wall",
+            "y-": "exit",
+            "x-": "aisle"
+          },
+          "group": 2,
+          "y": 3.17157287525381,
+          "z": 0.25,
+          "rot": [
+            0,
+            0,
+            45
+          ],
+          "w": 2,
+          "h": 2,
+          "l": 8
+        },
+        {
+          "id": "hold-14",
+          "x": 1.8284271247461898,
+          "faces": {
+            "y-": "exit",
+            "z+": "exit",
+            "y+": "floor",
+            "x-": "aisle",
+            "z-": "wall",
+            "x+": "aisle"
+          },
+          "group": 2,
+          "y": 4.585786437626904,
+          "z": 0.25,
+          "rot": [
+            0,
+            0,
+            45
+          ],
+          "w": 2,
+          "h": 2,
+          "l": 8
+        },
+        {
+          "id": "hold-11",
+          "group": 1,
+          "faces": {
+            "y+": "aisle",
+            "z+": "exit",
+            "x+": "exit",
+            "y-": "exit",
+            "z-": "wall",
+            "x-": "floor"
+          },
+          "w": 2,
+          "h": 2,
+          "l": 8,
+          "x": 0.4142135623730958,
+          "y": 8.82842712474619,
+          "z": 0.25,
+          "rot": [
+            0,
+            0,
+            45
+          ]
+        },
+        {
+          "id": "hold-12",
+          "group": 1,
+          "faces": {
+            "y+": "wall",
+            "z+": "exit",
+            "z-": "wall",
+            "x-": "floor",
+            "x+": "exit",
+            "y-": "aisle"
+          },
+          "w": 2,
+          "h": 2,
+          "l": 8,
+          "x": 1.8284271247461898,
+          "y": 7.414213562373096,
+          "z": 0.25,
+          "rot": [
+            0,
+            0,
+            45
+          ]
+        },
+        {
+          "id": "hold-15",
+          "group": 3,
+          "faces": {
+            "y+": "wall",
+            "y-": "aisle",
+            "z+": "exit",
+            "z-": "wall",
+            "x+": "floor",
+            "x-": "exit"
+          },
+          "y": 3.17157287525381,
+          "w": 2,
+          "h": 2,
+          "l": 8,
+          "x": -2.414213562373096,
+          "z": 0.25,
+          "rot": [
+            0,
+            0,
+            45
+          ]
+        },
+        {
+          "id": "hold-16",
+          "group": 3,
+          "faces": {
+            "y+": "aisle",
+            "y-": "exit",
+            "z+": "exit",
+            "x-": "exit",
+            "z-": "wall",
+            "x+": "floor"
+          },
+          "y": 4.585786437626904,
+          "w": 2,
+          "h": 2,
+          "l": 8,
+          "x": -3.82842712474619,
+          "z": 0.25,
+          "rot": [
+            0,
+            0,
+            45
+          ]
+        }
+      ],
+      "offGrid": {
+        "on": false
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Aegis Redeemer",
+      "bays": [
+        {
+          "id": "hold",
+          "faces": {
+            "y+": "wall",
+            "y-": "floor",
+            "x+": "exit",
+            "z-": "wall",
+            "x-": "wall",
+            "z+": "wall"
+          }
+        }
+      ],
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "Anvil Carrack",
+      "bays": [
+        {
+          "id": "large-1",
+          "x": -7,
+          "z": -9,
+          "faces": {
+            "y-": "floor",
+            "x-": "exit",
+            "z-": "wall",
+            "z+": "wall",
+            "x+": "aisle",
+            "y+": "aisle"
+          }
+        },
+        {
+          "id": "medium-1",
+          "x": -2,
+          "z": -9,
+          "faces": {
+            "y-": "floor",
+            "x-": "exit",
+            "x+": "exit",
+            "z-": "wall",
+            "z+": "aisle",
+            "y+": "wall"
+          }
+        },
+        {
+          "id": "large-2",
+          "x": 3,
+          "z": -9,
+          "faces": {
+            "y-": "floor",
+            "x+": "exit",
+            "z-": "wall",
+            "z+": "wall",
+            "x-": "aisle",
+            "y+": "aisle"
+          }
+        },
+        {
+          "id": "large-3",
+          "x": -7,
+          "z": -2,
+          "faces": {
+            "y-": "floor",
+            "x-": "exit",
+            "z-": "wall",
+            "z+": "wall",
+            "x+": "aisle",
+            "y+": "aisle"
+          }
+        },
+        {
+          "id": "medium-2",
+          "x": -2,
+          "z": -2,
+          "faces": {
+            "y-": "floor",
+            "x-": "exit",
+            "x+": "exit",
+            "z-": "wall",
+            "z+": "aisle",
+            "y+": "wall"
+          }
+        },
+        {
+          "id": "large-4",
+          "x": 3,
+          "z": -2,
+          "faces": {
+            "y-": "floor",
+            "x+": "exit",
+            "z-": "wall",
+            "z+": "wall",
+            "x-": "aisle",
+            "y+": "aisle"
+          }
+        },
+        {
+          "id": "large-5",
+          "x": -7,
+          "z": 5,
+          "faces": {
+            "y-": "floor",
+            "x-": "exit",
+            "z-": "wall",
+            "z+": "wall",
+            "x+": "aisle",
+            "y+": "aisle"
+          }
+        },
+        {
+          "id": "medium-3",
+          "x": -2,
+          "z": 5,
+          "faces": {
+            "y-": "floor",
+            "x-": "exit",
+            "x+": "exit",
+            "z-": "wall",
+            "z+": "aisle",
+            "y+": "wall"
+          }
+        },
+        {
+          "id": "large-6",
+          "x": 3,
+          "z": 5,
+          "faces": {
+            "y-": "floor",
+            "x+": "exit",
+            "z-": "wall",
+            "z+": "wall",
+            "x-": "aisle",
+            "y+": "aisle"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "h": 2,
+        "w": 8,
+        "l": 6,
+        "x": 12,
+        "y": 0,
+        "z": -4
+      }
+    },
+    {
+      "ship": "Anvil Carrack Expedition",
+      "bays": [
+        {
+          "id": "large-1",
+          "x": -7,
+          "z": -9,
+          "faces": {
+            "y-": "floor",
+            "z+": "wall",
+            "x-": "exit",
+            "x+": "aisle",
+            "y+": "wall",
+            "z-": "wall"
+          }
+        },
+        {
+          "id": "medium-1",
+          "x": -2,
+          "z": -9,
+          "faces": {
+            "y-": "floor",
+            "z+": "wall",
+            "y+": "wall",
+            "z-": "wall",
+            "x-": "aisle",
+            "x+": "aisle"
+          }
+        },
+        {
+          "id": "large-2",
+          "x": 3,
+          "z": -9,
+          "faces": {
+            "y-": "floor",
+            "z+": "wall",
+            "x+": "exit",
+            "x-": "aisle",
+            "y+": "wall",
+            "z-": "wall"
+          }
+        },
+        {
+          "id": "large-3",
+          "x": -7,
+          "z": -2,
+          "faces": {
+            "y-": "floor",
+            "z+": "wall",
+            "x-": "exit",
+            "x+": "aisle",
+            "y+": "wall",
+            "z-": "wall"
+          }
+        },
+        {
+          "id": "medium-2",
+          "x": -2,
+          "z": -2,
+          "faces": {
+            "y-": "floor",
+            "z+": "wall",
+            "y+": "wall",
+            "z-": "wall",
+            "x-": "aisle",
+            "x+": "aisle"
+          }
+        },
+        {
+          "id": "large-4",
+          "x": 3,
+          "z": -2,
+          "faces": {
+            "y-": "floor",
+            "z+": "wall",
+            "x+": "exit",
+            "x-": "aisle",
+            "y+": "wall",
+            "z-": "wall"
+          }
+        },
+        {
+          "id": "large-5",
+          "x": -7,
+          "z": 5,
+          "faces": {
+            "y-": "floor",
+            "z+": "wall",
+            "x-": "exit",
+            "x+": "aisle",
+            "y+": "wall",
+            "z-": "wall"
+          }
+        },
+        {
+          "id": "medium-3",
+          "x": -2,
+          "z": 5,
+          "faces": {
+            "y-": "floor",
+            "z+": "wall",
+            "y+": "wall",
+            "z-": "wall",
+            "x-": "aisle",
+            "x+": "aisle"
+          }
+        },
+        {
+          "id": "large-6",
+          "x": 3,
+          "z": 5,
+          "faces": {
+            "y-": "floor",
+            "z+": "wall",
+            "x+": "exit",
+            "x-": "aisle",
+            "y+": "wall",
+            "z-": "wall"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "w": 8,
+        "l": 6,
+        "h": 2,
+        "x": 13,
+        "y": 0,
+        "z": -3
+      }
+    },
+    {
+      "ship": "Anvil F7C Hornet Mk II",
+      "bays": [
+        {
+          "id": "hold",
+          "x": -1,
+          "z": -0.5,
+          "faces": {
+            "y+": "exit",
+            "y-": "floor",
+            "z+": "wall",
+            "x-": "wall",
+            "z-": "wall",
+            "x+": "wall"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "Argo MPUV Cargo",
+      "bays": [
+        {
+          "id": "hold",
+          "faces": {
+            "z+": "exit",
+            "y-": "floor",
+            "x-": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "z-": "wall"
+          }
+        }
+      ],
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "Argo MPUV Tractor",
+      "bays": [
+        {
+          "id": "hold",
+          "faces": {
+            "y+": "floor",
+            "y-": "exit",
+            "z+": "exit",
+            "x+": "wall",
+            "z-": "wall",
+            "x-": "wall"
+          },
+          "x": -1,
+          "z": -2
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "Drake Cutlass Red",
+      "bays": [
+        {
+          "id": "right",
+          "x": -2,
+          "z": -1.5
+        },
+        {
+          "id": "left",
+          "x": 1,
+          "z": -1.5
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "w": 1,
+        "l": 3,
+        "h": 2,
+        "x": 6,
+        "y": 0,
+        "z": -1
+      }
+    },
+    {
+      "ship": "Gatac Railen",
+      "bays": [
+        {
+          "id": "is-64-1",
+          "y": 15,
+          "faces": {
+            "y+": "floor",
+            "y-": "exit",
+            "z-": "wall",
+            "x+": "wall",
+            "z+": "exit",
+            "x-": "exit"
+          },
+          "x": -9,
+          "z": -2,
+          "rot": [
+            45,
+            0,
+            270
+          ],
+          "w": 8,
+          "h": 2,
+          "l": 4
+        },
+        {
+          "id": "is-64-2",
+          "y": 14,
+          "faces": {
+            "x-": "floor",
+            "x+": "exit",
+            "y-": "wall",
+            "z+": "wall",
+            "y+": "exit",
+            "z-": "exit"
+          },
+          "x": 4,
+          "z": -4,
+          "rot": [
+            315,
+            180,
+            180
+          ]
+        },
+        {
+          "id": "is-128-1",
+          "w": 4,
+          "h": 4,
+          "l": 8,
+          "x": -4,
+          "y": 11,
+          "z": -1,
+          "faces": {
+            "y-": "floor",
+            "y+": "exit",
+            "x+": "aisle",
+            "z-": "exit",
+            "x-": "exit",
+            "z+": "wall"
+          },
+          "rot": [
+            135,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "is-128-2",
+          "x": 0,
+          "y": 11,
+          "z": -1,
+          "rot": [
+            135,
+            0,
+            0
+          ],
+          "faces": {
+            "y-": "floor",
+            "y+": "exit",
+            "x-": "aisle",
+            "z-": "exit",
+            "x+": "exit",
+            "z+": "wall"
+          }
+        },
+        {
+          "id": "is-128-3",
+          "x": -5,
+          "faces": {
+            "y+": "floor",
+            "y-": "exit",
+            "x+": "wall",
+            "z+": "exit",
+            "z-": "aisle",
+            "x-": "exit"
+          },
+          "z": -7,
+          "y": 4
+        },
+        {
+          "id": "is-128-4",
+          "z": -7,
+          "faces": {
+            "y+": "floor",
+            "y-": "exit",
+            "x-": "wall",
+            "z+": "exit",
+            "z-": "aisle",
+            "x+": "exit"
+          },
+          "y": 4,
+          "x": 1
+        }
+      ],
+      "offGrid": {
+        "on": false
+      },
+      "anchored": true
+    },
+    {
+      "ship": "Gatac Tyilui",
+      "bays": [
+        {
+          "id": "is-48-1",
+          "y": 10,
+          "faces": {
+            "y+": "floor",
+            "x-": "wall",
+            "z+": "wall",
+            "z-": "wall",
+            "x+": "wall",
+            "y-": "exit"
+          },
+          "x": -2,
+          "z": -3
+        },
+        {
+          "id": "is-48-2",
+          "x": -2,
+          "z": -3,
+          "faces": {
+            "y-": "floor",
+            "x+": "wall",
+            "z-": "wall",
+            "x-": "wall",
+            "z+": "wall",
+            "y+": "exit"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "w": 12,
+        "l": 8,
+        "x": 8,
+        "y": 0,
+        "z": -4
+      }
+    },
+    {
+      "ship": "MISC Starfarer",
+      "bays": [
+        {
+          "id": "side-alcove-1",
+          "w": 2,
+          "h": 2,
+          "l": 2,
+          "x": -5.5,
+          "y": 0,
+          "z": 1.5,
+          "faces": {
+            "y+": "wall",
+            "z+": "wall",
+            "x+": "exit",
+            "y-": "floor",
+            "z-": "aisle",
+            "x-": "wall"
+          }
+        },
+        {
+          "id": "side-1",
+          "w": 2,
+          "h": 5,
+          "l": 5,
+          "x": -5.5,
+          "y": 0,
+          "z": -3.5,
+          "faces": {
+            "z+": "aisle",
+            "y+": "wall",
+            "y-": "floor",
+            "x-": "wall",
+            "z-": "wall",
+            "x+": "exit"
+          }
+        },
+        {
+          "id": "side-2",
+          "w": 2,
+          "h": 5,
+          "l": 5,
+          "x": 3.5,
+          "y": 0,
+          "z": -3.5,
+          "faces": {
+            "x-": "exit",
+            "z+": "aisle",
+            "y+": "wall",
+            "y-": "floor",
+            "x+": "wall",
+            "z-": "wall"
+          }
+        },
+        {
+          "id": "side-alcove-2",
+          "w": 2,
+          "h": 2,
+          "l": 2,
+          "x": 3.5,
+          "y": 0,
+          "z": 1.5,
+          "faces": {
+            "y+": "wall",
+            "z+": "wall",
+            "x-": "exit",
+            "y-": "floor",
+            "x+": "wall",
+            "z-": "aisle"
+          }
+        },
+        {
+          "id": "center",
+          "x": -2.5,
+          "faces": {
+            "x-": "aisle",
+            "x+": "aisle",
+            "y+": "wall",
+            "z+": "exit",
+            "y-": "floor",
+            "z-": "wall"
+          },
+          "z": -3.5
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "w": 11,
+        "l": 2,
+        "x": 9.5,
+        "y": 0,
+        "z": -1,
+        "h": 5
+      }
+    },
+    {
+      "ship": "MISC Starfarer Gemini",
+      "bays": [
+        {
+          "id": "side-alcove-1",
+          "w": 2,
+          "h": 2,
+          "l": 2,
+          "x": 3.5,
+          "y": 0,
+          "z": 1.5,
+          "faces": {
+            "z-": "aisle",
+            "x-": "exit",
+            "x+": "wall",
+            "z+": "wall",
+            "y+": "wall",
+            "y-": "floor"
+          }
+        },
+        {
+          "id": "side-1",
+          "w": 2,
+          "h": 5,
+          "l": 5,
+          "x": 3.5,
+          "y": 0,
+          "z": -3.5,
+          "faces": {
+            "x-": "exit",
+            "z-": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "z+": "aisle",
+            "y-": "floor"
+          }
+        },
+        {
+          "id": "side-alcove-2",
+          "w": 2,
+          "h": 2,
+          "l": 2,
+          "x": -5.5,
+          "y": 0,
+          "z": 1.5,
+          "faces": {
+            "z-": "aisle",
+            "x+": "exit",
+            "z+": "wall",
+            "y+": "wall",
+            "x-": "wall",
+            "y-": "floor"
+          }
+        },
+        {
+          "id": "side-2",
+          "w": 2,
+          "h": 5,
+          "l": 5,
+          "x": -5.5,
+          "y": 0,
+          "z": -3.5,
+          "faces": {
+            "x+": "exit",
+            "z-": "wall",
+            "y+": "wall",
+            "z+": "aisle",
+            "x-": "wall",
+            "y-": "floor"
+          }
+        },
+        {
+          "id": "center",
+          "faces": {
+            "y+": "wall",
+            "z-": "wall",
+            "x+": "aisle",
+            "x-": "aisle",
+            "z+": "exit",
+            "y-": "floor"
+          },
+          "x": -2.5,
+          "z": -3.5
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "l": 2,
+        "h": 4,
+        "w": 12,
+        "x": 10.5,
+        "y": 0,
+        "z": -1
+      }
+    },
+    {
+      "ship": "Origin M80",
+      "bays": [
+        {
+          "id": "hold",
+          "x": -0.5,
+          "z": -1,
+          "faces": {
+            "z+": "wall",
+            "y+": "exit",
+            "x+": "wall",
+            "x-": "wall",
+            "z-": "wall",
+            "y-": "floor"
+          },
+          "y": 2,
+          "rot": [
+            45,
+            0,
+            0
+          ]
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "Origin 890 Jump",
+      "bays": [
+        {
+          "id": "rear",
+          "x": -3,
+          "z": 6.25,
+          "faces": {
+            "y-": "floor",
+            "z+": "exit",
+            "z-": "exit",
+            "x-": "exit",
+            "x+": "exit",
+            "y+": "exit"
+          }
+        },
+        {
+          "id": "hangar-wide-1",
+          "x": 4,
+          "z": -15.25,
+          "faces": {
+            "y-": "floor",
+            "z+": "aisle",
+            "x-": "exit",
+            "y+": "wall",
+            "x+": "wall",
+            "z-": "aisle"
+          },
+          "w": 3,
+          "h": 2,
+          "l": 5,
+          "y": 7
+        },
+        {
+          "id": "hangar-wide-2",
+          "x": -7,
+          "z": -15.25,
+          "faces": {
+            "y-": "floor",
+            "z+": "aisle",
+            "x+": "exit",
+            "y+": "wall",
+            "x-": "wall",
+            "z-": "aisle"
+          },
+          "w": 3,
+          "h": 2,
+          "l": 5,
+          "y": 7
+        },
+        {
+          "id": "hangar-1",
+          "x": 4,
+          "z": -22.25,
+          "faces": {
+            "y-": "floor",
+            "z+": "aisle",
+            "x-": "exit",
+            "y+": "wall",
+            "x+": "wall",
+            "z-": "aisle"
+          },
+          "w": 1,
+          "h": 2,
+          "l": 5,
+          "y": 7
+        },
+        {
+          "id": "hangar-2",
+          "x": -5,
+          "z": -22.25,
+          "faces": {
+            "y-": "floor",
+            "z+": "aisle",
+            "x+": "exit",
+            "y+": "wall",
+            "x-": "wall",
+            "z-": "aisle"
+          },
+          "w": 1,
+          "h": 2,
+          "l": 5,
+          "y": 7
+        },
+        {
+          "id": "hangar-3",
+          "x": 3,
+          "z": -29.25,
+          "faces": {
+            "y-": "floor",
+            "z+": "aisle",
+            "x-": "exit",
+            "y+": "wall",
+            "x+": "wall",
+            "z-": "wall"
+          },
+          "w": 1,
+          "h": 2,
+          "l": 5,
+          "y": 7
+        },
+        {
+          "id": "hangar-4",
+          "x": -4,
+          "z": -29.25,
+          "faces": {
+            "y-": "floor",
+            "z+": "aisle",
+            "x+": "exit",
+            "y+": "wall",
+            "x-": "wall",
+            "z-": "wall"
+          },
+          "w": 1,
+          "h": 2,
+          "l": 5,
+          "y": 7
+        }
+      ],
+      "anchored": true
+    },
+    {
+      "ship": "RSI Apollo Medivac",
+      "bays": [
+        {
+          "id": "rsi-apollo-cargo-inventory-main-1",
+          "faces": {
+            "y-": "floor",
+            "z-": "exit",
+            "y+": "wall",
+            "x-": "wall",
+            "x+": "wall",
+            "z+": "wall"
+          },
+          "x": -5,
+          "z": -2
+        },
+        {
+          "id": "rsi-apollo-cargo-inventory-main-2",
+          "faces": {
+            "y-": "floor",
+            "z-": "exit",
+            "x-": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "z+": "wall"
+          },
+          "x": 3,
+          "z": -2
+        }
+      ],
+      "offGrid": {
+        "on": true,
+        "w": 5,
+        "l": 4,
+        "h": 2,
+        "x": 10.5,
+        "y": 0,
+        "z": -2
+      },
+      "anchored": true
+    },
+    {
+      "ship": "RSI Aurora Mk I LN",
+      "bays": [
+        {
+          "id": "rsi-aurora-es-cargo-inventory-main",
+          "x": -0.5,
+          "z": -1.5,
+          "faces": {
+            "z+": "exit",
+            "z-": "wall",
+            "x-": "wall",
+            "x+": "wall",
+            "y+": "floor",
+            "y-": "exit"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "RSI Aurora Mk I MR",
+      "bays": [
+        {
+          "id": "rsi-aurora-es-cargo-inventory-main",
+          "x": -0.5,
+          "z": -1.5,
+          "faces": {
+            "z+": "exit",
+            "y-": "exit",
+            "y+": "floor",
+            "x-": "wall",
+            "x+": "wall",
+            "z-": "wall"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "RSI Aurora Mk I SE",
+      "bays": [
+        {
+          "id": "rsi-aurora-cl-cargo-inventory-main",
+          "faces": {
+            "y-": "exit",
+            "z+": "exit",
+            "y+": "floor",
+            "x-": "wall",
+            "x+": "wall",
+            "z-": "wall"
+          }
+        }
+      ],
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "RSI Aurora Mk I CL",
+      "bays": [
+        {
+          "id": "rsi-aurora-cl-cargo-inventory-main",
+          "faces": {
+            "y-": "exit",
+            "z+": "exit",
+            "y+": "floor",
+            "x-": "wall",
+            "x+": "wall",
+            "z-": "wall"
+          }
+        }
+      ],
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "RSI Aurora Mk I ES",
+      "bays": [
+        {
+          "id": "rsi-aurora-es-cargo-inventory-main",
+          "x": -0.5,
+          "z": -1.5,
+          "faces": {
+            "z+": "exit",
+            "y-": "exit",
+            "y+": "floor",
+            "x-": "wall",
+            "z-": "wall",
+            "x+": "wall"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "RSI Aurora Mk I LX",
+      "bays": [
+        {
+          "id": "rsi-aurora-es-cargo-inventory-main",
+          "x": -0.5,
+          "z": -1.5,
+          "faces": {
+            "z+": "exit",
+            "y-": "exit",
+            "x-": "wall",
+            "y+": "floor",
+            "x+": "wall",
+            "z-": "wall"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "RSI Aurora Mk II",
+      "bays": [
+        {
+          "id": "side-1",
+          "x": -1.25,
+          "faces": {
+            "y-": "floor",
+            "x+": "wall",
+            "x-": "exit",
+            "z+": "wall",
+            "y+": "wall",
+            "z-": "wall"
+          },
+          "z": 2.5
+        },
+        {
+          "id": "side-2",
+          "x": 0.25,
+          "faces": {
+            "y-": "floor",
+            "x-": "wall",
+            "x+": "exit",
+            "z+": "wall",
+            "y+": "wall",
+            "z-": "wall"
+          },
+          "z": 2.5
+        },
+        {
+          "id": "rack-1",
+          "x": -1.25,
+          "faces": {
+            "y-": "floor",
+            "x+": "wall",
+            "z-": "exit",
+            "x-": "wall",
+            "y+": "wall",
+            "z+": "wall"
+          },
+          "z": -3.5
+        },
+        {
+          "id": "rack-2",
+          "x": 0.25,
+          "faces": {
+            "y-": "floor",
+            "x-": "wall",
+            "z-": "exit",
+            "y+": "wall",
+            "x+": "wall",
+            "z+": "wall"
+          },
+          "z": -3.5
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "MISC Hull C",
+      "bays": [
+        {
+          "id": "bay-1-1",
+          "x": -3.500000000000001,
+          "y": 0,
+          "z": -6.5,
+          "rot": [
+            180,
+            270,
+            0
+          ],
+          "faces": {
+            "x-": "floor",
+            "z-": "exit",
+            "y+": "exit",
+            "z+": "exit",
+            "x+": "exit",
+            "y-": "wall"
+          },
+          "w": 6,
+          "h": 12,
+          "l": 8
+        },
+        {
+          "id": "bay-1-2",
+          "w": 6,
+          "h": 8,
+          "l": 12,
+          "x": -13.999999999999998,
+          "y": 12.5,
+          "z": -8.5,
+          "faces": {
+            "x+": "floor",
+            "x-": "exit",
+            "y+": "exit",
+            "z+": "exit",
+            "y-": "exit",
+            "z-": "wall"
+          },
+          "rot": [
+            0,
+            270,
+            0
+          ]
+        },
+        {
+          "id": "bay-1-3",
+          "w": 6,
+          "h": 8,
+          "l": 12,
+          "x": 6.999999999999998,
+          "y": 12.5,
+          "z": -8.500000000000002,
+          "faces": {
+            "x+": "floor",
+            "x-": "exit",
+            "y-": "exit",
+            "z-": "exit",
+            "y+": "exit",
+            "z+": "wall"
+          },
+          "rot": [
+            0,
+            270,
+            0
+          ]
+        },
+        {
+          "id": "bay-1-4",
+          "w": 6,
+          "h": 12,
+          "l": 8,
+          "x": -3.500000000000001,
+          "y": 21,
+          "z": -6.5,
+          "faces": {
+            "x+": "floor",
+            "x-": "exit",
+            "y+": "exit",
+            "z+": "exit",
+            "z-": "exit",
+            "y-": "wall"
+          },
+          "rot": [
+            0,
+            270,
+            0
+          ]
+        },
+        {
+          "id": "bay-2-1",
+          "w": 6,
+          "h": 12,
+          "l": 8,
+          "x": -3.4999999999999982,
+          "y": 0,
+          "z": 6.500000000000002,
+          "faces": {
+            "x-": "floor",
+            "x+": "exit",
+            "z+": "exit",
+            "y-": "exit",
+            "z-": "exit",
+            "y+": "wall"
+          },
+          "rot": [
+            0,
+            270,
+            0
+          ]
+        },
+        {
+          "id": "bay-2-2",
+          "w": 6,
+          "h": 8,
+          "l": 12,
+          "x": -14,
+          "y": 12.5,
+          "z": 4.499999999999998,
+          "faces": {
+            "x-": "floor",
+            "x+": "exit",
+            "y+": "exit",
+            "z+": "exit",
+            "y-": "exit",
+            "z-": "wall"
+          },
+          "rot": [
+            0,
+            270,
+            0
+          ]
+        },
+        {
+          "id": "bay-2-3",
+          "w": 6,
+          "h": 8,
+          "l": 12,
+          "x": 7.0000000000000036,
+          "y": 12.5,
+          "z": 4.4999999999999964,
+          "faces": {
+            "x-": "floor",
+            "x+": "exit",
+            "z-": "exit",
+            "y-": "exit",
+            "y+": "exit",
+            "z+": "wall"
+          },
+          "rot": [
+            0,
+            270,
+            0
+          ]
+        },
+        {
+          "id": "bay-2-4",
+          "w": 6,
+          "h": 12,
+          "l": 8,
+          "x": -3.4999999999999982,
+          "y": 21,
+          "z": 6.500000000000002,
+          "faces": {
+            "x-": "floor",
+            "x+": "exit",
+            "z+": "exit",
+            "y+": "exit",
+            "z-": "exit",
+            "y-": "wall"
+          },
+          "rot": [
+            0,
+            270,
+            0
+          ]
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "RSI Constellation Centaurus",
+      "bays": [
+        {
+          "id": "main",
+          "name": "Main",
+          "x": -3,
+          "y": 0,
+          "z": -5,
+          "w": 6,
+          "l": 10,
+          "h": 4,
+          "faces": {
+            "y+": "aisle",
+            "y-": "floor",
+            "z+": "exit",
+            "z-": "exit",
+            "x+": "wall",
+            "x-": "wall"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "l": 9,
+        "w": 6,
+        "h": 4,
+        "x": -12,
+        "y": 0,
+        "z": -4.5
+      }
+    },
+    {
+      "ship": "RSI Constellation Taurus",
+      "bays": [
+        {
+          "id": "main",
+          "x": -2,
+          "z": -10,
+          "faces": {
+            "y-": "floor",
+            "z+": "exit",
+            "z-": "exit",
+            "x+": "wall",
+            "x-": "wall",
+            "y+": "wall"
+          }
+        },
+        {
+          "id": "tail",
+          "x": -1,
+          "z": 7,
+          "faces": {
+            "y-": "floor",
+            "z+": "exit",
+            "z-": "exit",
+            "x+": "wall",
+            "x-": "wall",
+            "y+": "aisle"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "w": 4,
+        "l": 9,
+        "h": 2,
+        "x": -8,
+        "y": 0,
+        "z": -5.5
+      }
+    },
+    {
+      "ship": "Anvil Liberator",
+      "bays": [
+        {
+          "id": "garage-a",
+          "name": "Garage A",
+          "x": 2,
+          "y": 0,
+          "z": -3.75,
+          "w": 8,
+          "l": 6,
+          "h": 4,
+          "maxSize": 32,
+          "faces": {
+            "x-": "exit",
+            "y-": "floor",
+            "x+": "wall",
+            "z-": "wall",
+            "z+": "wall",
+            "y+": "wall"
+          }
+        },
+        {
+          "id": "garage-b",
+          "name": "Garage B",
+          "x": 2,
+          "y": 0,
+          "z": -9.75,
+          "w": 8,
+          "l": 4,
+          "h": 4,
+          "maxSize": 32,
+          "faces": {
+            "x-": "exit",
+            "z-": "wall",
+            "z+": "wall",
+            "x+": "wall",
+            "y-": "floor",
+            "y+": "wall"
+          }
+        },
+        {
+          "id": "hangar",
+          "name": "Hangar",
+          "x": 2,
+          "y": 0,
+          "z": 5.75,
+          "w": 5,
+          "l": 4,
+          "h": 4,
+          "maxSize": 16,
+          "faces": {
+            "x+": "wall",
+            "x-": "exit",
+            "y-": "floor",
+            "z+": "wall",
+            "z-": "wall",
+            "y+": "wall"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "x": -12,
+        "y": 0,
+        "z": -10,
+        "w": 10,
+        "l": 20
+      }
+    },
+    {
+      "ship": "Gatac Hyun",
+      "bays": [
+        {
+          "id": "main",
+          "name": "Cargo",
+          "x": -2,
+          "y": 0,
+          "z": -1,
+          "w": 4,
+          "l": 2,
+          "h": 4,
+          "maxSize": 8,
+          "faces": {
+            "z-": "exit",
+            "z+": "floor",
+            "x-": "wall",
+            "y+": "wall",
+            "x+": "wall",
+            "y-": "wall"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false,
+        "x": 0,
+        "w": 1,
+        "l": 1,
+        "h": 1,
+        "z": 0
+      }
+    },
+    {
+      "ship": "RSI Galaxy",
+      "bays": [
+        {
+          "id": "rear-left",
+          "name": "Rear Left",
+          "x": -7,
+          "y": 0,
+          "z": 8,
+          "w": 2,
+          "l": 4,
+          "h": 4,
+          "maxSize": 16,
+          "faces": {
+            "y-": "floor",
+            "x-": "wall",
+            "x+": "exit",
+            "y+": "wall",
+            "z-": "wall",
+            "z+": "wall"
+          }
+        },
+        {
+          "id": "rear-right",
+          "name": "Rear Right",
+          "x": 5,
+          "y": 0,
+          "z": 8,
+          "w": 2,
+          "l": 4,
+          "h": 4,
+          "maxSize": 16,
+          "faces": {
+            "y-": "floor",
+            "x-": "exit",
+            "z+": "wall",
+            "x+": "wall",
+            "y+": "wall",
+            "z-": "wall"
+          }
+        },
+        {
+          "id": "module-left",
+          "name": "Cargo Module Left",
+          "x": -9,
+          "y": 0,
+          "z": -12,
+          "w": 4,
+          "l": 16,
+          "h": 4,
+          "maxSize": 32,
+          "moduleId": "rsi-galaxy-cargo",
+          "faces": {
+            "x-": "wall",
+            "z-": "aisle",
+            "x+": "exit",
+            "y+": "aisle",
+            "z+": "wall",
+            "y-": "floor"
+          }
+        },
+        {
+          "id": "module-right",
+          "name": "Cargo Module Right",
+          "x": 5,
+          "y": 0,
+          "z": -12,
+          "w": 4,
+          "l": 16,
+          "h": 4,
+          "maxSize": 32,
+          "moduleId": "rsi-galaxy-cargo",
+          "faces": {
+            "x+": "wall",
+            "z-": "aisle",
+            "y+": "aisle",
+            "x-": "exit",
+            "z+": "wall",
+            "y-": "floor"
+          }
+        },
+        {
+          "id": "cargo-lift",
+          "name": "Cargo Lift",
+          "x": -3,
+          "y": 0,
+          "z": -10,
+          "w": 6,
+          "l": 12,
+          "h": 2,
+          "maxSize": 32,
+          "moduleId": "rsi-galaxy-cargo",
+          "faces": {
+            "y+": "aisle",
+            "z+": "wall",
+            "x-": "exit",
+            "x+": "exit",
+            "z-": "wall",
+            "y-": "floor"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": true,
+        "x": 11,
+        "y": 0,
+        "z": -6
+      }
+    },
+    {
+      "ship": "Argo MOTH",
+      "bays": [
+        {
+          "id": "elevator",
+          "x": -2,
+          "z": 3,
+          "faces": {
+            "y-": "floor",
+            "x-": "wall",
+            "z+": "exit",
+            "x+": "wall",
+            "y+": "aisle",
+            "z-": "exit"
+          }
+        },
+        {
+          "id": "side",
+          "x": -7,
+          "faces": {
+            "x+": "floor",
+            "y+": "wall",
+            "z-": "wall",
+            "x-": "exit",
+            "y-": "aisle",
+            "z+": "aisle"
+          },
+          "z": -7
+        },
+        {
+          "id": "right",
+          "x": 3,
+          "faces": {
+            "x-": "floor",
+            "y+": "wall",
+            "z-": "wall",
+            "y-": "aisle",
+            "x+": "exit",
+            "z+": "aisle"
+          },
+          "w": 4,
+          "h": 4,
+          "l": 6,
+          "y": 0,
+          "z": -7
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "Argo MOLE",
+      "bays": [
+        {
+          "id": "elevator",
+          "x": -2,
+          "z": -2,
+          "faces": {
+            "y+": "aisle",
+            "z+": "exit",
+            "z-": "exit",
+            "x+": "wall",
+            "x-": "wall",
+            "y-": "floor"
+          }
+        }
+      ],
+      "anchored": true,
+      "offGrid": {
+        "on": false
+      }
+    },
+    {
+      "ship": "Esperia Prowler Utility",
+      "bays": [
+        {
+          "id": "main-2",
+          "x": 1,
+          "z": -2,
+          "faces": {
+            "x+": "exit",
+            "x-": "floor",
+            "z+": "wall",
+            "z-": "wall",
+            "y+": "wall",
+            "y-": "wall"
+          }
+        },
+        {
+          "id": "main-1",
+          "x": -3,
+          "z": -2,
+          "faces": {
+            "x-": "exit",
+            "x+": "floor",
+            "z+": "wall",
+            "z-": "wall",
+            "y+": "wall",
+            "y-": "wall"
+          }
+        }
+      ],
+      "offGrid": {
+        "on": false
+      },
+      "anchored": true
+    },
+    {
+      "ship": "RSI Apollo Triage",
+      "bays": [
+        {
+          "id": "rsi-apollo-cargo-inventory-main-2",
+          "x": 4,
+          "z": -2,
+          "faces": {
+            "z+": "wall",
+            "y-": "floor",
+            "x-": "wall",
+            "y+": "wall",
+            "z-": "exit"
+          }
+        },
+        {
+          "id": "rsi-apollo-cargo-inventory-main-1",
+          "x": -6,
+          "z": -2,
+          "faces": {
+            "z+": "wall",
+            "y-": "floor",
+            "x+": "wall",
+            "x-": "wall",
+            "y+": "wall",
+            "z-": "exit"
+          }
+        }
+      ],
+      "anchored": true
+    }
+  ]
+}

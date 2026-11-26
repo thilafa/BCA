@@ -23,5 +23,7 @@ export function loadReferenceData(dir: string): ReferenceData {
     name: c.name,
     code: c.code
   }))
-  return { locations, ships, commodities, locationById: new Map(locations.map((l) => [l.id, l])) }
+  const readJson = (file: string): unknown => JSON.parse(readFileSync(join(dir, file), 'utf8'))
+  const holdData = { grids: readJson('cargo-grids.json'), faces: readJson('grid-faces.json') }
+  return { locations, ships, commodities, locationById: new Map(locations.map((l) => [l.id, l])), holdData }
 }

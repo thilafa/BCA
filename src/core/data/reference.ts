@@ -1,4 +1,6 @@
 // Adapted from SuperCargo (MIT) — src/shared/uexMap.ts, src/renderer/src/state/route.ts (data shapes, city list)
+import type { HoldData } from '../hold/types'
+
 export type SystemId = 'stanton' | 'pyro' | 'nyx'
 
 export interface Location {
@@ -31,6 +33,8 @@ export interface ReferenceData {
   ships: Ship[]
   commodities: Commodity[]
   locationById: Map<string, Location>
+  /** raw cargo-grid reference JSON; parsed per ship by holdFor */
+  holdData: HoldData
 }
 
 // isCity: the dataset cannot tell planet-surface cities from stations, so this is
