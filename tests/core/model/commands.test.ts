@@ -98,7 +98,7 @@ describe('applyCommand', () => {
   it('identical log write is a no-op', () => {
     const s = withObjective()
     const again = run(s, { type: 'field.edit', origin: 'log', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: 64 })
-    expect(again).toEqual(s)
+    expect(again).toBe(s)
   })
 
   it('rejects invalid edits and leaves state untouched', () => {
@@ -275,5 +275,15 @@ describe('applyCommand', () => {
     expect(stored.conflicts).toEqual([])
     expect(stored.objectives).not.toBe(contract.objectives)
     expect(stored.objectives[0]).not.toBe(contract.objectives[0])
+  })
+
+  it('log total below moved cargo becomes a conflict, not a failure', () => {
+    let s = run(withObjective(), { ...addObj, scuTotal: 60 } as Command)
+    s = run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 40 })
+    s = run(s, { ...addObj, scuTotal: 30 } as Command)
+    expect(s.contracts.c1.objectives[0].scuTotal).toBe(60)
+    expect(s.contracts.c1.conflicts).toEqual([
+      { path: 'objectives.c1:0.scuTotal', current: 60, incoming: 30, origin: 'log', at: NOW }
+    ])
   })
 })

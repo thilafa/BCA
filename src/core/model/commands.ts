@@ -71,13 +71,19 @@ function writeField(
       conflicts: next.conflicts.filter((x) => x.path !== path)
     }
   }
-  const others = c.conflicts.filter((x) => !(x.path === path && x.origin === origin))
-  if (current === value) return others.length === c.conflicts.length ? c : { ...c, conflicts: others }
-  if (c.provenance[path]?.origin === 'user') {
-    return { ...c, conflicts: [...others, { path, current, incoming: value, origin, at: now }] }
+  if (current === value) {
+    const others = c.conflicts.filter((x) => !(x.path === path && x.origin === origin))
+    return others.length === c.conflicts.length ? c : { ...c, conflicts: others }
   }
+  if (c.provenance[path]?.origin === 'user') return withConflict(c, path, current, value, origin, now)
   const next = apply(c)
   return { ...next, provenance: { ...next.provenance, [path]: { origin, at: now } } }
+}
+
+/** Stores a disagreement, replacing any earlier conflict on the same path from the same origin. */
+function withConflict(c: Contract, path: string, current: unknown, incoming: unknown, origin: Origin, now: string): Contract {
+  const others = c.conflicts.filter((x) => !(x.path === path && x.origin === origin))
+  return { ...c, conflicts: [...others, { path, current, incoming, origin, at: now }] }
 }
 
 function withContract(state: AppState, c: Contract): AppState {
@@ -96,8 +102,21 @@ function setObjectiveField(c: Contract, objectiveId: string, field: keyof Object
   return { ...c, objectives: c.objectives.map((o) => (o.id === objectiveId ? { ...o, [field]: value } : o)) }
 }
 
-function belowCargo(state: AppState, objectiveId: string, scuTotal: number): boolean {
-  return scuTotal < (state.aboard[objectiveId] ?? 0) + (state.delivered[objectiveId] ?? 0)
+/**
+ * Writes an objective's scuTotal. A value below the cargo already moved is rejected for the user
+ * and, for log/reader input, kept visible as a conflict instead of being applied or lost.
+ */
+function writeScuTotal(state: AppState, c: Contract, objective: Objective, value: number, origin: Origin, now: string): ApplyResult {
+  const path = `objectives.${objective.id}.scuTotal`
+  const moved = (state.aboard[objective.id] ?? 0) + (state.delivered[objective.id] ?? 0)
+  let next: Contract
+  if (value < moved) {
+    if (origin === 'user') return fail('scuTotal is below the cargo already aboard or delivered')
+    next = withConflict(c, path, objective.scuTotal, value, origin, now)
+  } else {
+    next = writeField(c, path, objective.scuTotal, value, origin, now, (x) => setObjectiveField(x, objective.id, 'scuTotal', value))
+  }
+  return ok(next === c ? state : withContract(state, next))
 }
 
 function editField(
@@ -123,9 +142,7 @@ function editField(
   if (!objective) return fail(`unknown objective ${cmd.objectiveId}`)
   const field = cmd.field as 'commodity' | 'scuTotal' | 'pickup' | 'destination'
   const objectiveId = cmd.objectiveId
-  if (field === 'scuTotal' && belowCargo(state, objectiveId, cmd.value as number)) {
-    return fail('scuTotal is below the cargo already aboard or delivered')
-  }
+  if (field === 'scuTotal') return writeScuTotal(state, c, objective, cmd.value as number, cmd.origin, now)
   const next = writeField(c, `objectives.${objectiveId}.${field}`, objective[field], cmd.value, cmd.origin, now, (x) =>
     setObjectiveField(x, objectiveId, field, cmd.value)
   )
@@ -145,11 +162,7 @@ function addObjective(
   if (invalid) return fail(invalid)
   const existing = c.objectives.find((o) => o.rawCommodity === cmd.commodity && o.rawDestination === cmd.rawDestination)
   if (existing) {
-    if (belowCargo(state, existing.id, cmd.scuTotal)) return fail('scuTotal is below the cargo already aboard or delivered')
-    const next = writeField(c, `objectives.${existing.id}.scuTotal`, existing.scuTotal, cmd.scuTotal, cmd.origin, now, (x) =>
-      setObjectiveField(x, existing.id, 'scuTotal', cmd.scuTotal)
-    )
-    return ok(next === c ? state : withContract(state, next))
+    return writeScuTotal(state, c, existing, cmd.scuTotal, cmd.origin, now)
   }
 
   const rawPickup = c.rawPickup ?? null
