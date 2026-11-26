@@ -123,7 +123,6 @@ describe('CONTRACTS view', () => {
     const c = card('CX-2291')
     expect(within(c).getAllByRole('row', { name: /^Pickup / })).toHaveLength(1)
     expect(within(c).getAllByRole('row', { name: /^Drop-off / })).toHaveLength(1)
-    expect(c).toHaveClass('compact')
   })
 
   it('an inline SCU edit sends exactly one leg.setScu batch', async () => {

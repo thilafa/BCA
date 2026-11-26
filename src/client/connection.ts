@@ -1,3 +1,4 @@
+import { setLocationColors } from './components/locationColors'
 import type { Ship, Location } from '@core/data/reference'
 import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
@@ -238,6 +239,8 @@ export class BcaConnection {
 
   private update(patch: Partial<ConnectionSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...patch }
+    // the shared location colors are in place before any subscriber re-renders
+    if (patch.state) setLocationColors(patch.state.locationColors)
     for (const l of this.listeners) l()
   }
 }

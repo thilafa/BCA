@@ -2,6 +2,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { BoxPlacement } from '../core/hold/types'
 import { legPath, singleLeg } from '../core/model/legs'
+import { sanitizeLocationColors, withLocationColors } from '../core/model/locationColors'
 import { emptyState, type AppState, type Contract } from '../core/model/types'
 
 const chains = new Map<string, Promise<void>>()
@@ -209,7 +210,15 @@ export function loadState(file: string): AppState {
               boxOffGrid: Array.isArray(parsed.boxOffGrid) ? parsed.boxOffGrid.filter((id) => typeof id === 'string') : []
             }
           : { ...withLegs(parsed), boxOffGrid: [] }
-      return { ...parsed, ...legs, version: 3, boxPlacements: placements.map, boxPins: pins.map, parseWarnings: warnings }
+      return withLocationColors({
+        ...parsed,
+        ...legs,
+        version: 3,
+        boxPlacements: placements.map,
+        boxPins: pins.map,
+        locationColors: sanitizeLocationColors((parsed as Partial<AppState>).locationColors),
+        parseWarnings: warnings
+      })
     }
   } catch {
     // fall through to quarantine

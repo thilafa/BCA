@@ -23,7 +23,7 @@ export interface LocationCardProps {
 export function LocationCard({ name, system = null, locationId = null, elevator = false, next = false, unmatched = false, heading = false }: LocationCardProps): React.JSX.Element {
   const nameClass = ['loc-name', 'ellipsis', heading ? 'dest-name' : '', unmatched ? 'amber' : '', next ? 'next' : ''].filter(Boolean).join(' ')
   return (
-    <div className="location-card">
+    <span className="location-card">
       <span className="loc-swatch" style={{ background: locationId && !unmatched ? locationColorVar(locationId) : 'var(--amber)' }} aria-hidden="true" />
       {heading ? (
         <h2 className={nameClass} title={name}>
@@ -38,6 +38,6 @@ export function LocationCard({ name, system = null, locationId = null, elevator 
       <span className="loc-elev-slot">
         <ElevatorBadge has={elevator} />
       </span>
-    </div>
+    </span>
   )
 }

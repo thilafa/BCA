@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ElevatorIcon } from './icons/ElevatorIcon'
 
 const LONG_PRESS_MS = 500
@@ -20,27 +20,45 @@ export function ElevatorBadge({ has, onToggle }: ElevatorBadgeProps): React.JSX.
   const longPressFired = useRef(false)
   const touch = useRef(false)
   const root = useRef<HTMLSpanElement>(null)
+  const pop = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const clear = (): void => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = null
   }
   useEffect(() => clear, [])
-  // an outside tap dismisses the popover
+  // an outside tap (or a scroll) dismisses the popover
   useEffect(() => {
     if (!open) return
     const outside = (e: Event): void => {
       if (!root.current?.contains(e.target as Node)) setOpen(false)
     }
+    const close = (): void => setOpen(false)
     document.addEventListener('pointerdown', outside)
-    return () => document.removeEventListener('pointerdown', outside)
+    document.addEventListener('scroll', close, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('scroll', close, true)
+    }
+  }, [open])
+  // fixed to the viewport so no scroll container clips it; right-aligned to the icon, clamped on screen
+  useLayoutEffect(() => {
+    if (!open || !root.current || !pop.current) return setPos(null)
+    const a = root.current.getBoundingClientRect()
+    const p = pop.current.getBoundingClientRect()
+    const margin = 8
+    const left = Math.max(margin, Math.min(a.right - p.width, window.innerWidth - p.width - margin))
+    const below = a.bottom + 6
+    const top = Math.max(margin, below + p.height > window.innerHeight - margin ? a.top - 6 - p.height : below)
+    setPos({ top, left })
   }, [open])
 
   if (!has && !onToggle) return null
   const label = has ? HAS_LABEL : NONE_LABEL
   const cls = `elevator-badge ${has ? 'has' : 'none slot'}`
   const popover = open && (
-    <span className="elevator-popover" role="tooltip">
+    <span ref={pop} className="elevator-popover" role="tooltip" style={pos ?? { top: 0, left: 0, visibility: 'hidden' }}>
       {label}
     </span>
   )
@@ -51,7 +69,12 @@ export function ElevatorBadge({ has, onToggle }: ElevatorBadgeProps): React.JSX.
 
   if (!onToggle) {
     return (
-      <span ref={root} className={cls} role="img" aria-label={label} {...hover} onClick={() => setOpen(true)}>
+      <span ref={root} className={cls} role="img" aria-label={label} {...hover} onClick={(e) => {
+          // inside a clickable option the tap shows the label and does not select the option
+          e.stopPropagation()
+          setOpen(true)
+        }}
+      >
         <ElevatorIcon />
         {popover}
       </span>

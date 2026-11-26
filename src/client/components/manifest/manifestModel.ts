@@ -141,8 +141,6 @@ export interface ContractCardModel {
   status: { text: string; cls: string }
   pickups: LegRowModel[]
   dropoffs: DropRowModel[]
-  /** one pickup and one drop-off: shown as one line each */
-  compact: boolean
 }
 
 /** One card per active contract: its pickups (every leg) and drop-offs (every objective). */
@@ -176,7 +174,7 @@ export function contractsModel(state: AppState, plan: PlanView, ref: Map<string,
       })
     }
     const anyUnmatched = pickups.some((p) => p.unmatched) || dropoffs.some((d) => d.unmatched)
-    return { contract, status: contractStatus(contract, state, plan, anyUnmatched), pickups, dropoffs, compact: pickups.length === 1 && dropoffs.length === 1 }
+    return { contract, status: contractStatus(contract, state, plan, anyUnmatched), pickups, dropoffs }
   })
 }
 

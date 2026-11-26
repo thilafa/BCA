@@ -4,6 +4,7 @@ import type { BoxPlacement } from '../hold/types'
 import { parseBoxId } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { rekeyObjective } from './boxIdentity'
+import { withLocationColors } from './locationColors'
 import { legPath, nextUserLegId, pickupsProblem, singleLeg, soleLeg } from './legs'
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
@@ -700,8 +701,16 @@ function setOffGrid(state: AppState, boxIds: string[], offGrid: boolean, ref: Re
   return ok({ ...released, boxOffGrid: [...new Set([...state.boxOffGrid, ...ids])] })
 }
 
-/** Pure reducer: never mutates `state`. Failed commands return `ok: false` and change nothing. */
+/**
+ * Pure reducer: never mutates `state`. Failed commands return `ok: false` and change nothing. After
+ * every command the location colors are brought up to date (deterministic, so replay and undo agree).
+ */
 export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, now: string): ApplyResult {
+  const r = reduce(state, cmd, ref, now)
+  return r.ok ? { ok: true, state: withLocationColors(r.state) } : r
+}
+
+function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string): ApplyResult {
   switch (cmd.type) {
     case 'contract.accepted': {
       if (state.contracts[cmd.id]) return ok(state)

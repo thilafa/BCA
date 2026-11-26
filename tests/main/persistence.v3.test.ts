@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { withLocationColors } from '../../src/core/model/locationColors'
 import { emptyState, type AppState } from '../../src/core/model/types'
 import { loadState, saveState } from '../../src/main/persistence'
 import { objective } from '../builders'
@@ -74,7 +75,7 @@ describe('state v3', () => {
         { id: 'c:0~u0', location: 'b', rawLocation: null, scu: null, source: 'user' }
       ]
     })
-    const s: AppState = {
+    const s: AppState = withLocationColors({
       ...emptyState(),
       contracts: {
         c: {
@@ -85,7 +86,7 @@ describe('state v3', () => {
       aboard: { 'c:0': 150 },
       collected: { 'c:0~p0': 150 },
       boxOffGrid: ['c:0#0', 'c:0#3']
-    }
+    })
     await saveState(file, s)
     expect(loadState(file)).toEqual(s)
   })

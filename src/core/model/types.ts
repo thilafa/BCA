@@ -88,6 +88,8 @@ export interface AppState {
   shipName: string | null
   manualOrder: string[] | null
   elevatorOverrides: Record<string, boolean>
+  /** location id -> palette index (1..12), assigned by core so every client shows the same colors; see locationColors.ts */
+  locationColors: Record<string, number>
   parseWarnings: { line: string; at: string }[]
   /** boxes confirmed physically aboard and where they sit, keyed by box id (`${objectiveId}#${k}`) */
   boxPlacements: Record<string, BoxPlacement>
@@ -110,6 +112,7 @@ export function emptyState(): AppState {
     shipName: null,
     manualOrder: null,
     elevatorOverrides: {},
+    locationColors: {},
     parseWarnings: [],
     boxPlacements: {},
     boxPins: {},

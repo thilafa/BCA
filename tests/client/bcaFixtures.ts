@@ -1,12 +1,14 @@
 import { vi } from 'vitest'
 import type { Location } from '@core/data/reference'
 import type { AppState, Contract } from '@core/model/types'
+import { withLocationColors } from '@core/model/locationColors'
 import { emptyState } from '@core/model/types'
 import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { HoldBox, HoldView } from '@core/hold/types'
 import type { BcaApi } from '../../src/client/BcaProvider'
 import { objective } from '../builders'
+import { setLocationColors } from '../../src/client/components/locationColors'
 
 const loc = (id: string, name: string, hasElevator = true): Location => ({
   id,
@@ -152,9 +154,12 @@ export const diff = (over: Partial<PlanDiff> = {}): PlanDiff => ({
 
 export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): BcaApi {
   const c = contract()
+  const colored = withLocationColors({ ...emptyState(), contracts: { [c.id]: c }, ...state })
+  // what the connection does when a snapshot arrives
+  setLocationColors(colored.locationColors)
   return {
     connected: true,
-    state: { ...emptyState(), contracts: { [c.id]: c }, ...state },
+    state: colored,
     plan: planView(),
     settings: null,
     ships: [],

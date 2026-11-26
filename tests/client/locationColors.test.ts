@@ -1,17 +1,7 @@
 import css from '../../src/client/theme.css?raw'
 import { beforeEach, describe, expect, it } from 'vitest'
-import {
-  LOCATION_PALETTE,
-  assignLocationColors,
-  locationColor,
-  locationColorVar,
-  resetLocationColors,
-  syncLocationColors
-} from '../../src/client/components/locationColors'
+import { LOCATION_PALETTE, locationColor, locationColorVar, setLocationColors } from '../../src/client/components/locationColors'
 import { boxFill } from '../../src/client/components/hold/holdGeometry'
-import { emptyState } from '@core/model/types'
-import { contract, planView } from './bcaFixtures'
-import { objective } from '../builders'
 
 const PANEL = '#151a1d'
 const RESERVED = ['#4fd1d9', '#f2a53a', '#e5484d', '#d946ef']
@@ -28,44 +18,32 @@ const contrast = (a: string, b: string): number => {
   return (hi + 0.05) / (lo + 0.05)
 }
 const distance = (a: string, b: string): number => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]!))
+const hue = (hex: string): number => {
+  const [r, g, b] = rgb(hex).map((v) => v / 255) as [number, number, number]
+  const max = Math.max(r, g, b)
+  const d = max - Math.min(r, g, b)
+  const h = d === 0 ? 0 : max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return (h * 60 + 360) % 360
+}
+const saturation = (hex: string): number => (Math.max(...rgb(hex)) - Math.min(...rgb(hex))) / Math.max(...rgb(hex))
+const hueGap = (a: string, b: string): number => {
+  const d = Math.abs(hue(a) - hue(b))
+  return Math.min(d, 360 - d)
+}
 
-beforeEach(() => {
-  localStorage.clear()
-  resetLocationColors()
-})
-
-describe('assignLocationColors', () => {
-  it('numbers new locations from 1 in route order', () => {
-    expect(assignLocationColors({}, ['a', 'b', 'c'])).toEqual({ a: 1, b: 2, c: 3 })
-  })
-
-  it('keeps previous assignments when the route is reordered', () => {
-    const first = assignLocationColors({}, ['a', 'b', 'c'])
-    expect(assignLocationColors(first, ['c', 'a', 'b'])).toEqual(first)
-  })
-
-  it('gives a new location the lowest free index and releases a location that left the run', () => {
-    const first = assignLocationColors({}, ['a', 'b', 'c'])
-    const after = assignLocationColors(first, ['a', 'c', 'd'])
-    expect(after).toEqual({ a: 1, c: 3, d: 2 })
-  })
-
-  it('cycles beyond 12 locations', () => {
-    const ids = Array.from({ length: 14 }, (_, i) => `l${i}`)
-    const map = assignLocationColors({}, ids)
-    expect(map.l11).toBe(12)
-    expect(map.l12).toBeGreaterThanOrEqual(1)
-    expect(map.l12).toBeLessThanOrEqual(12)
-    expect(Object.values(map).every((n) => n >= 1 && n <= 12)).toBe(true)
-  })
-})
+beforeEach(() => setLocationColors({}))
 
 describe('palette', () => {
   it('has 12 colors that avoid the reserved accents and read on the panel', () => {
     expect(LOCATION_PALETTE).toHaveLength(12)
     for (const hex of LOCATION_PALETTE) {
       expect(contrast(hex, PANEL)).toBeGreaterThanOrEqual(3)
-      for (const accent of RESERVED) expect(distance(hex, accent)).toBeGreaterThanOrEqual(40)
+      for (const accent of RESERVED) {
+        expect(distance(hex, accent)).toBeGreaterThanOrEqual(40)
+        // a saturated color keeps 25 degrees of hue from every accent; a muted one (low saturation) is far in RGB instead
+        if (saturation(hex) >= 0.45) expect(hueGap(hex, accent)).toBeGreaterThanOrEqual(25)
+        else expect(distance(hex, accent)).toBeGreaterThanOrEqual(60)
+      }
     }
   })
 
@@ -81,32 +59,19 @@ describe('palette', () => {
   })
 })
 
-describe('run-scoped colors', () => {
-  const objectiveAt = (id: string, pickup: string, destination: string) =>
-    objective({ id, scuTotal: 10, pickup, rawPickup: pickup, destination, rawDestination: destination })
 
-  it('gives a pickup-only stop its own color, distinct from the destination (screenshot bug)', () => {
-    const c = contract({ objectives: [objectiveAt('C1:0', 'ruin-station', 'patch-city')] })
-    syncLocationColors({ ...emptyState(), contracts: { C1: c } }, null)
-    expect(locationColor('ruin-station')).not.toBe(locationColor('patch-city'))
-    expect(locationColorVar('ruin-station')).toBe(`var(--loc-${locationColor('ruin-station')})`)
+describe('run colors from the snapshot', () => {
+  it('uses the assigned palette color for a place of the run', () => {
+    setLocationColors({ 'ruin-station': 2, 'patch-city': 5 })
+    expect(locationColor('ruin-station')).toBe(2)
+    expect(locationColorVar('ruin-station')).toBe('var(--loc-2)')
+    expect(locationColorVar('ruin-station')).not.toBe(locationColorVar('patch-city'))
   })
 
-  it('follows route order for new locations and persists per client', () => {
-    const c = contract({ objectives: [objectiveAt('C1:0', 'a', 'b')] })
-    const plan = planView({ stops: [{ ...planView().stops[0]!, locationId: 'b' }, { ...planView().stops[1]!, locationId: 'a' }] })
-    syncLocationColors({ ...emptyState(), contracts: { C1: c } }, plan)
-    expect([locationColor('b'), locationColor('a')]).toEqual([1, 2])
-    expect(JSON.parse(localStorage.getItem('bca.locationColors')!)).toEqual({ b: 1, a: 2 })
-    resetLocationColors() // a new session reads what the last one stored
-    expect(locationColor('a')).toBe(2)
-  })
-
-  it('does not reshuffle when the route is reordered', () => {
-    const c = contract({ objectives: [objectiveAt('C1:0', 'a', 'b')] })
-    const state = { ...emptyState(), contracts: { C1: c } }
-    syncLocationColors(state, planView({ stops: [{ ...planView().stops[0]!, locationId: 'a' }, { ...planView().stops[1]!, locationId: 'b' }] }))
-    syncLocationColors(state, planView({ stops: [{ ...planView().stops[0]!, locationId: 'b' }, { ...planView().stops[1]!, locationId: 'a' }] }))
-    expect([locationColor('a'), locationColor('b')]).toEqual([1, 2])
+  it('renders a place outside the run neutral steel', () => {
+    setLocationColors({ a: 1 })
+    expect(locationColor('elsewhere')).toBeNull()
+    expect(locationColorVar('elsewhere')).toBe('var(--dest-unknown)')
+    expect(boxFill(locationColor('elsewhere'))).toBe('#6b7479')
   })
 })

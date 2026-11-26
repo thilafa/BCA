@@ -290,10 +290,9 @@ button:disabled {
 }
 
 .elevator-popover {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 6px);
-  right: 0;
+  position: fixed; /* never clipped by a scroll container; placed and clamped by ElevatorBadge */
+  z-index: 50;
+  max-width: 280px;
   padding: 6px 10px;
   border: 1px solid var(--cyan);
   background: var(--bg);
@@ -301,11 +300,12 @@ button:disabled {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.1em;
-  white-space: nowrap;
+  white-space: normal;
   pointer-events: none;
 }
 
-.elevator-badge.slot + .elevator-popover {
+.elevator-badge.slot ~ .elevator-popover,
+.elevator-badge.slot > .elevator-popover {
   border-color: var(--text-2);
   color: var(--text-2);
 }
@@ -357,7 +357,7 @@ button:disabled {
   --loc-1: #c8b07f; /* sand */
   --loc-2: #8fae7e; /* sage */
   --loc-3: #6f8fc4; /* slate blue */
-  --loc-4: #b5653f; /* rust */
+  --loc-4: #a76b5e; /* clay */
   --loc-5: #a18bc4; /* lilac */
   --loc-6: #d48fa6; /* rose */
   --loc-7: #5fa89a; /* teal */
@@ -365,7 +365,7 @@ button:disabled {
   --loc-9: #7b6fc9; /* indigo */
   --loc-10: #b88f6e; /* tan */
   --loc-11: #6fae5a; /* green */
-  --loc-12: #4f8aa8; /* steel blue */
+  --loc-12: #7fc4a0; /* mint */
   --dest-unknown: #6b7479; /* steel: destination unknown */
 }
 
@@ -948,7 +948,7 @@ button.primary {
 }
 
 /* the screen fills the viewport below the top band; the page itself never scrolls */
-.screen:has(> .route-fixed) {
+.screen.screen-fixed {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -957,6 +957,13 @@ button.primary {
 .route-fixed {
   flex: 1;
   min-height: 0;
+}
+
+/* a long banner scrolls inside itself instead of squeezing the chart and the list */
+.route-fixed > .banner {
+  flex-shrink: 0;
+  max-height: 18vh;
+  overflow-y: auto;
 }
 
 .route-header {
@@ -1047,7 +1054,7 @@ button.primary {
 /* the stop list is the only scroller of the screen (touch scroll on tablets too) */
 .stop-scroll {
   flex: 1;
-  min-height: 0;
+  min-height: 160px;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -1870,7 +1877,7 @@ p.red {
 
 .contract-row {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(120px, auto) 150px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) 220px 150px; /* fixed tracks: every row shares the same columns */
   align-items: center;
   gap: 12px;
   min-height: 56px;

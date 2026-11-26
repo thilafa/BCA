@@ -91,7 +91,7 @@ function Shell(): React.JSX.Element {
           }}
         />
       )}
-      <main className="screen">
+      <main className={screen === 'route' ? 'screen screen-fixed' : 'screen'}>
         {screen === 'manifest' ? (
           <ManifestScreen onOpenSettings={() => setScreen('settings')} />
         ) : screen === 'route' ? (

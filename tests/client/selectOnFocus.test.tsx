@@ -47,8 +47,7 @@ describe('inline SCU editor', () => {
       contract: c,
       status: { text: 'PLANNED', cls: 'planned' },
       pickups: [{ objective: o, legId: o.pickups[0]!.id, commodity: 'Agricium', location: null, name: 'Port Tressler', unmatched: false, scu: 300, kind: 'known', collected: 0 }],
-      dropoffs: [],
-      compact: false
+      dropoffs: []
     }
     render(<ContractsView cards={[card]} onEdit={() => {}} onSetLegScu={onSetLegScu} />)
     fireEvent.click(screen.getByRole('button', { name: /^Edit SCU/ }))

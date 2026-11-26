@@ -5,7 +5,7 @@ import type { Location } from '@core/data/reference'
 import { ElevatorBadge } from '../../src/client/components/ElevatorBadge'
 import { LocationPicker } from '../../src/client/components/manifest/LocationPicker'
 import { StopList } from '../../src/client/components/route/StopList'
-import { locationColorVar, resetLocationColors } from '../../src/client/components/locationColors'
+import { locationColorVar, setLocationColors } from '../../src/client/components/locationColors'
 import { ManifestScreen } from '../../src/client/screens/ManifestScreen'
 import { RouteScreen } from '../../src/client/screens/RouteScreen'
 import { HoldScreen } from '../../src/client/screens/HoldScreen'
@@ -26,9 +26,11 @@ const tagOf = (el: Element): string => (el as HTMLElement).style.getPropertyValu
 beforeEach(() => {
   vi.mocked(useBca).mockReset()
   localStorage.clear()
-  resetLocationColors()
+  setLocationColors({})
 })
 afterEach(() => vi.useRealTimers())
+
+const rule = (selector: string): string => new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
 
 const FREIGHT = 'EXTERNAL FREIGHT ELEVATOR'
 const NONE = 'NO EXTERNAL ELEVATOR — LONG-PRESS TO OVERRIDE'
@@ -71,6 +73,18 @@ describe('elevator icon', () => {
     expect(screen.queryByRole('tooltip')).toBeNull()
   })
 
+  it('places the popover fixed to the viewport, clamped on screen, so no scroll container clips it', () => {
+    render(<ElevatorBadge has={false} onToggle={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: NONE }))
+    const tip = screen.getByRole('tooltip')
+    expect(tip.style.visibility).not.toBe('hidden')
+    expect(parseFloat(tip.style.left)).toBeGreaterThanOrEqual(8)
+    expect(parseFloat(tip.style.top)).toBeGreaterThanOrEqual(8)
+    expect(rule('.elevator-popover')).toMatch(/position:\s*fixed/)
+    expect(rule('.elevator-popover')).toMatch(/max-width:\s*280px/)
+    expect(rule('.elevator-popover')).toMatch(/white-space:\s*normal/)
+  })
+
   it('shows the override hint for the empty slot', () => {
     render(<ElevatorBadge has={false} onToggle={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: NONE }))
@@ -111,6 +125,7 @@ describe('StopList', () => {
   })
 
   it('gives a pickup-only stop its own color, different from the destination stop', () => {
+    setLocationColors({ tressler: 1, seraphim: 2 })
     renderList()
     const [pick, drop] = Array.from(document.querySelectorAll('.stop-card'))
     expect(tagOf(pick!)).toBe(locationColorVar('tressler'))
@@ -179,7 +194,28 @@ describe('location cards', () => {
     expect(name).toHaveClass('ellipsis')
   })
 
+  it('tapping the elevator icon of an option shows the label and does not select it', () => {
+    const onChange = vi.fn()
+    render(<LocationPicker label="Destination" value={null} raw={null} locations={locations} onChange={onChange} />)
+    fireEvent.click(document.querySelector('.picker-list [aria-label="EXTERNAL FREIGHT ELEVATOR"]')!)
+    expect(screen.getByRole('tooltip')).toHaveTextContent(FREIGHT)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(document.querySelector('.picker-list button div')).toBeNull()
+  })
+
+  it('renders locations outside the run in neutral steel and run locations in their color', () => {
+    setLocationColors({ seraphim: 4 })
+    render(<LocationPicker label="Destination" value={null} raw={null} locations={locations} onChange={() => {}} />)
+    const cards = Array.from(document.querySelectorAll('.picker-list .location-card'))
+    for (const card of cards) {
+      const swatch = card.querySelector('.loc-swatch') as HTMLElement
+      const inRun = card.querySelector('.loc-name')!.textContent === 'Seraphim Station'
+      expect(swatch.style.background).toBe(inRun ? 'var(--loc-4)' : 'var(--dest-unknown)')
+    }
+  })
+
   it('shows a color swatch from the location color', () => {
+    setLocationColors({ seraphim: 3 })
     render(<LocationPicker label="Destination" value="seraphim" raw={null} locations={locations} onChange={() => {}} />)
     const swatch = document.querySelector('.picker-value .loc-swatch') as HTMLElement
     expect(swatch.style.background).toBe(locationColorVar('seraphim'))
@@ -187,6 +223,12 @@ describe('location cards', () => {
 })
 
 describe('CONTRACTS grid', () => {
+  it('uses fixed column tracks so pickup and drop-off rows share their columns', () => {
+    const tracks = /grid-template-columns:([^;]*);/.exec(rule('.contract-row'))![1]!
+    expect(tracks).not.toMatch(/auto/)
+    expect(tracks.match(/\d+px/g)).toHaveLength(2)
+  })
+
   it('shares one grid between pickup and drop-off rows and colors pickup names', () => {
     mockBca()
     render(<ManifestScreen onOpenSettings={() => {}} />)
@@ -203,8 +245,6 @@ describe('CONTRACTS grid', () => {
 })
 
 describe('Route screen scrolling', () => {
-  const rule = (selector: string): string => new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
-
   it('uses a fixed-height layout, with the list in its own scroll container and the chart outside it', () => {
     mockBca()
     const { container } = render(<RouteScreen onOpenManifest={() => {}} />)
@@ -215,6 +255,13 @@ describe('Route screen scrolling', () => {
     expect(chart.closest('.stop-scroll')).toBeNull()
     expect(scroll.contains(chart)).toBe(false)
     expect(container.querySelector('.route-header')!.closest('.stop-scroll')).toBeNull()
+  })
+
+  it('caps a banner and keeps the list from collapsing', () => {
+    expect(rule('.route-fixed > .banner')).toMatch(/max-height:/)
+    expect(rule('.route-fixed > .banner')).toMatch(/overflow-y:\s*auto/)
+    expect(rule('.stop-scroll')).toMatch(/min-height:\s*[1-9]\d*px/)
+    expect(rule('.screen.screen-fixed')).toMatch(/overflow:\s*hidden/)
   })
 
   it('styles the list as the only scroller', () => {

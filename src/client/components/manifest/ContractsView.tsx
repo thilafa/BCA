@@ -148,7 +148,7 @@ function DropRow({ row }: { row: DropRowModel }): React.JSX.Element {
 function Card({ card, onEdit, onSetLegScu }: { card: ContractCardModel } & Omit<ContractsViewProps, 'cards'>): React.JSX.Element {
   const { contract, status } = card
   return (
-    <article className={`contract-card ${card.compact ? 'compact' : ''}`.trim()} role="group" aria-label={`${contract.title} · ${status.text}`}>
+    <article className="contract-card" role="group" aria-label={`${contract.title} · ${status.text}`}>
       <header className="card-head">
         <h2 className="mono">{contract.title}</h2>
         {contract.reward !== null && <span className="mono">{contract.reward} aUEC</span>}

@@ -3,6 +3,7 @@ import { buildPlan, type PlanView } from '../plan/buildPlan'
 import { diffPlans, type PlanDiff } from '../plan/diff'
 import type { CostSettings } from '../plan/travel'
 import { applyCommand, type ApplyResult, type Command } from './commands'
+import { withLocationColors } from './locationColors'
 import type { AppState } from './types'
 
 interface HistoryEntry {
@@ -61,9 +62,10 @@ export class Store {
     private costs: CostSettings,
     private readonly clock: () => string = () => new Date().toISOString()
   ) {
-    this.base = initial
-    this.current = initial
-    this.currentPlan = buildPlan(initial, ref, costs)
+    const colored = withLocationColors(initial)
+    this.base = colored
+    this.current = colored
+    this.currentPlan = buildPlan(colored, ref, costs)
   }
 
   get state(): AppState {
