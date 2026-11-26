@@ -1,0 +1,229 @@
+{
+  "source": "Hierarchy facts (which moon orbits which planet; Pyro IV is a moon of Pyro V) follow the Star Citizen Wiki, https://starcitizen.tools. Only facts are recorded. name matches Location.body in locations.json; source is the starmap.space ObjectContainer name.",
+  "bodies": [
+    {
+      "system": "stanton",
+      "name": "Hurston",
+      "source": "Hurston",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "stanton",
+      "name": "Arial",
+      "source": "Arial",
+      "kind": "moon",
+      "parent": "Hurston"
+    },
+    {
+      "system": "stanton",
+      "name": "Aberdeen",
+      "source": "Aberdeen",
+      "kind": "moon",
+      "parent": "Hurston"
+    },
+    {
+      "system": "stanton",
+      "name": "Magda",
+      "source": "Magda",
+      "kind": "moon",
+      "parent": "Hurston"
+    },
+    {
+      "system": "stanton",
+      "name": "Ita",
+      "source": "Ita",
+      "kind": "moon",
+      "parent": "Hurston"
+    },
+    {
+      "system": "stanton",
+      "name": "Crusader",
+      "source": "Crusader",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "stanton",
+      "name": "Cellin",
+      "source": "Cellin",
+      "kind": "moon",
+      "parent": "Crusader"
+    },
+    {
+      "system": "stanton",
+      "name": "Daymar",
+      "source": "Daymar",
+      "kind": "moon",
+      "parent": "Crusader"
+    },
+    {
+      "system": "stanton",
+      "name": "Yela",
+      "source": "Yela",
+      "kind": "moon",
+      "parent": "Crusader"
+    },
+    {
+      "system": "stanton",
+      "name": "ArcCorp",
+      "source": "ArcCorp",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "stanton",
+      "name": "Lyria",
+      "source": "Lyria",
+      "kind": "moon",
+      "parent": "ArcCorp"
+    },
+    {
+      "system": "stanton",
+      "name": "Wala",
+      "source": "Wala",
+      "kind": "moon",
+      "parent": "ArcCorp"
+    },
+    {
+      "system": "stanton",
+      "name": "microTech",
+      "source": "Microtech",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "stanton",
+      "name": "Calliope",
+      "source": "Calliope",
+      "kind": "moon",
+      "parent": "microTech"
+    },
+    {
+      "system": "stanton",
+      "name": "Clio",
+      "source": "Clio",
+      "kind": "moon",
+      "parent": "microTech"
+    },
+    {
+      "system": "stanton",
+      "name": "Euterpe",
+      "source": "Euterpe",
+      "kind": "moon",
+      "parent": "microTech"
+    },
+    {
+      "system": "pyro",
+      "name": "Pyro I",
+      "source": "Pyro1",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "pyro",
+      "name": "Pyro II",
+      "source": "Monox",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "pyro",
+      "name": "Pyro III",
+      "source": "Bloom",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "pyro",
+      "name": "Pyro V",
+      "source": "Pyro5",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "pyro",
+      "name": "Pyro IV",
+      "source": "Pyro4",
+      "kind": "moon",
+      "parent": "Pyro V"
+    },
+    {
+      "system": "pyro",
+      "name": "Ignis",
+      "source": "Ignis",
+      "kind": "moon",
+      "parent": "Pyro V"
+    },
+    {
+      "system": "pyro",
+      "name": "Vatra",
+      "source": "Vatra",
+      "kind": "moon",
+      "parent": "Pyro V"
+    },
+    {
+      "system": "pyro",
+      "name": "Adir",
+      "source": "Adir",
+      "kind": "moon",
+      "parent": "Pyro V"
+    },
+    {
+      "system": "pyro",
+      "name": "Fairo",
+      "source": "Fairo",
+      "kind": "moon",
+      "parent": "Pyro V"
+    },
+    {
+      "system": "pyro",
+      "name": "Fuego",
+      "source": "Fuego",
+      "kind": "moon",
+      "parent": "Pyro V"
+    },
+    {
+      "system": "pyro",
+      "name": "Vuur",
+      "source": "Vuur",
+      "kind": "moon",
+      "parent": "Pyro V"
+    },
+    {
+      "system": "pyro",
+      "name": "Pyro VI",
+      "source": "Terminus",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "nyx",
+      "name": "Delamar",
+      "source": "Delamar",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "nyx",
+      "name": "Nyx I",
+      "source": "Nyx I",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "nyx",
+      "name": "Nyx II",
+      "source": "Nyx2",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "nyx",
+      "name": "Nyx III",
+      "source": "Nyx3",
+      "kind": "planet",
+      "parent": null
+    }
+  ]
+}

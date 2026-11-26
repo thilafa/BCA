@@ -53,6 +53,19 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## starmap.space
+
+`data/reference/bodies.json` holds planet, moon, star and jump-point positions and radii (metres, in-game system frame) derived by
+`scripts/fetch-bodies.mjs` from the starmap.space object-container API (https://starmap.space/api/v4/oc/index.php, docs
+https://starmap.space/api/docs.php). The script runs at build time only, one request per system with the User-Agent `BCA-data-script`,
+and the app never calls the API. The derived file carries the fetch date in its `source` header. Data: starmap.space.
+
+starmap.space states no license for this JSON and does not require attribution; reuse has not yet been confirmed with the maintainer.
+The owner will ask the maintainer to confirm it in writing (open item).
+
+`data/reference/body-parents.json` is BCA's own table of which moon orbits which planet. Only facts are recorded (for example, Pyro IV is a
+moon of Pyro V); they follow the Star Citizen Wiki (https://starcitizen.tools). No wiki text or data file is copied.
+
 ## PaddleOCR models
 
 The local contract reader runs PaddleOCR models by the PaddlePaddle authors, used under the Apache License 2.0

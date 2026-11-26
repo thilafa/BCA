@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { normalizeLocations } from './reference'
+import type { Body } from './bodies'
 import type { Commodity, ReferenceData, Ship } from './reference'
 
 function readList(dir: string, file: string, key: string): unknown[] {
@@ -23,7 +24,8 @@ export function loadReferenceData(dir: string): ReferenceData {
     name: c.name,
     code: c.code
   }))
+  const bodies = readList(dir, 'bodies.json', 'bodies') as Body[]
   const readJson = (file: string): unknown => JSON.parse(readFileSync(join(dir, file), 'utf8'))
   const holdData = { grids: readJson('cargo-grids.json'), faces: readJson('grid-faces.json') }
-  return { locations, ships, commodities, locationById: new Map(locations.map((l) => [l.id, l])), holdData }
+  return { locations, ships, commodities, bodies, locationById: new Map(locations.map((l) => [l.id, l])), holdData }
 }

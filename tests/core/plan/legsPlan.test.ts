@@ -30,7 +30,7 @@ const loc = (id: string, x: number): Location => ({
 const lineLocations = [loc('A', 0), loc('B', 1), loc('E', 1.5), loc('C', 2), loc('D', 3)]
 const lineShips: Ship[] = [{ name: 'C2', scu: 696, containerSizes: [1, 2, 4, 8, 16, 24, 32] }]
 const line: ReferenceData = {
-  locations: lineLocations, ships: lineShips, commodities: [], locationById: new Map(lineLocations.map((l) => [l.id, l])),
+  locations: lineLocations, ships: lineShips, commodities: [], bodies: [], locationById: new Map(lineLocations.map((l) => [l.id, l])),
   holdData: { grids: { ships: {} }, faces: { gridFaces: [] } }
 }
 

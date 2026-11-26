@@ -373,7 +373,7 @@ const loc = (id: string, x: number): Location => ({
 const locations = [loc('A', 0), loc('B', 0.05), loc('C', 1)]
 const ships: Ship[] = [{ name: 'C2', scu: 696, containerSizes: [1, 2, 4, 8, 16, 24, 32] }]
 const ref: ReferenceData = {
-  locations, ships, commodities: [], locationById: new Map(locations.map((l) => [l.id, l])),
+  locations, ships, commodities: [], bodies: [], locationById: new Map(locations.map((l) => [l.id, l])),
   holdData: { grids: { ships: {} }, faces: { gridFaces: [] } }
 }
 const contract = (id: string, objectives: Objective[], acceptedAt: string): Contract => ({

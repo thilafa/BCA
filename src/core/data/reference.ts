@@ -1,5 +1,6 @@
 // Adapted from SuperCargo (MIT) — src/shared/uexMap.ts, src/renderer/src/state/route.ts (data shapes, city list)
 import type { HoldData } from '../hold/types'
+import type { Body } from './bodies'
 
 export type SystemId = 'stanton' | 'pyro' | 'nyx'
 
@@ -32,6 +33,8 @@ export interface ReferenceData {
   locations: Location[]
   ships: Ship[]
   commodities: Commodity[]
+  /** star, planets, moons and jump points in the system frame (data/reference/bodies.json) */
+  bodies: Body[]
   locationById: Map<string, Location>
   /** raw cargo-grid reference JSON; parsed per ship by holdFor */
   holdData: HoldData

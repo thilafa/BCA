@@ -21,6 +21,7 @@ const ref: ReferenceData = {
   locations,
   ships: [ship],
   commodities: [],
+  bodies: [],
   locationById: new Map(locations.map((l) => [l.id, l])),
   holdData: {
     grids: { ships: { Test: { layout: 'sccargo', grids: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 16, h: 2, scu: 64 }] } } },

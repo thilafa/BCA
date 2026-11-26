@@ -1,0 +1,559 @@
+{
+  "source": {
+    "provider": "starmap.space",
+    "endpoint": "https://starmap.space/api/v4/oc/index.php?system=<Stanton|Pyro|Nyx>",
+    "data": "object containers (XCoord/YCoord/ZCoord and BodyRadius, metres); parents from body-parents.json",
+    "fetchedAt": "2026-11-26",
+    "star": "pinned to the system origin; the source star row for Stanton is offset",
+    "axisTransform": {
+      "stanton": {
+        "perm": [
+          0,
+          1,
+          2
+        ],
+        "sign": [
+          1,
+          1,
+          1
+        ]
+      },
+      "pyro": {
+        "perm": [
+          0,
+          1,
+          2
+        ],
+        "sign": [
+          1,
+          1,
+          1
+        ],
+        "rotZDeg": 85.22954297842396
+      },
+      "nyx": {
+        "perm": [
+          0,
+          1,
+          2
+        ],
+        "sign": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    "frameCheck": {
+      "stanton": "11/11",
+      "pyro": "8/8",
+      "nyx": "no located outposts"
+    }
+  },
+  "bodies": [
+    {
+      "system": "stanton",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "radius": 696000000,
+      "approx": false,
+      "id": "stanton-star",
+      "name": "Stanton Star",
+      "kind": "star",
+      "parent": null
+    },
+    {
+      "system": "stanton",
+      "x": -18930539540,
+      "y": -2610158765,
+      "z": 0,
+      "radius": 295000,
+      "approx": false,
+      "id": "stanton-daymar",
+      "name": "Daymar",
+      "kind": "moon",
+      "parent": "stanton-crusader"
+    },
+    {
+      "system": "stanton",
+      "x": 22462085252,
+      "y": 37185744964,
+      "z": 0,
+      "radius": 1000000,
+      "approx": false,
+      "id": "stanton-microtech",
+      "name": "microTech",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "stanton",
+      "x": 18703607170,
+      "y": -22121650134,
+      "z": 0,
+      "radius": 223000,
+      "approx": false,
+      "id": "stanton-lyria",
+      "name": "Lyria",
+      "kind": "moon",
+      "parent": "stanton-arccorp"
+    },
+    {
+      "system": "stanton",
+      "x": 18379649310,
+      "y": -22000466768,
+      "z": 0,
+      "radius": 283000,
+      "approx": false,
+      "id": "stanton-wala",
+      "name": "Wala",
+      "kind": "moon",
+      "parent": "stanton-arccorp"
+    },
+    {
+      "system": "stanton",
+      "x": 12892673308,
+      "y": -31476128,
+      "z": 0,
+      "radius": 344500,
+      "approx": false,
+      "id": "stanton-arial",
+      "name": "Arial",
+      "kind": "moon",
+      "parent": "stanton-hurston"
+    },
+    {
+      "system": "stanton",
+      "x": -18962176000,
+      "y": -2664960000,
+      "z": 0,
+      "radius": 7450000,
+      "approx": false,
+      "id": "stanton-crusader",
+      "name": "Crusader",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "stanton",
+      "x": 12830194716,
+      "y": 114913608,
+      "z": 0,
+      "radius": 325000,
+      "approx": false,
+      "id": "stanton-ita",
+      "name": "Ita",
+      "kind": "moon",
+      "parent": "stanton-hurston"
+    },
+    {
+      "system": "stanton",
+      "x": 22398369308,
+      "y": 37168840679,
+      "z": 0,
+      "radius": 240000,
+      "approx": false,
+      "id": "stanton-calliope",
+      "name": "Calliope",
+      "kind": "moon",
+      "parent": "stanton-microtech"
+    },
+    {
+      "system": "stanton",
+      "x": -18987611119,
+      "y": -2709009661,
+      "z": 0,
+      "radius": 260000,
+      "approx": false,
+      "id": "stanton-cellin",
+      "name": "Cellin",
+      "kind": "moon",
+      "parent": "stanton-crusader"
+    },
+    {
+      "system": "stanton",
+      "x": 22488109736,
+      "y": 37081123565,
+      "z": 0,
+      "radius": 213000,
+      "approx": false,
+      "id": "stanton-euterpe",
+      "name": "Euterpe",
+      "kind": "moon",
+      "parent": "stanton-microtech"
+    },
+    {
+      "system": "stanton",
+      "x": 22476728221,
+      "y": 37091020074,
+      "z": 0,
+      "radius": 337170,
+      "approx": false,
+      "id": "stanton-clio",
+      "name": "Clio",
+      "kind": "moon",
+      "parent": "stanton-microtech"
+    },
+    {
+      "system": "stanton",
+      "x": 12850457093,
+      "y": 0,
+      "z": 0,
+      "radius": 1000000,
+      "approx": false,
+      "id": "stanton-hurston",
+      "name": "Hurston",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "stanton",
+      "x": 18587664740,
+      "y": -22151916920,
+      "z": 0,
+      "radius": 800000,
+      "approx": false,
+      "id": "stanton-arccorp",
+      "name": "ArcCorp",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "stanton",
+      "x": 12905757636,
+      "y": 40955550,
+      "z": 0,
+      "radius": 274000,
+      "approx": false,
+      "id": "stanton-aberdeen",
+      "name": "Aberdeen",
+      "kind": "moon",
+      "parent": "stanton-hurston"
+    },
+    {
+      "system": "stanton",
+      "x": 12792686359,
+      "y": -74464581,
+      "z": 0,
+      "radius": 340830,
+      "approx": false,
+      "id": "stanton-magda",
+      "name": "Magda",
+      "kind": "moon",
+      "parent": "stanton-hurston"
+    },
+    {
+      "system": "stanton",
+      "x": -19022916799,
+      "y": -2613996152,
+      "z": 0,
+      "radius": 313000,
+      "approx": false,
+      "id": "stanton-yela",
+      "name": "Yela",
+      "kind": "moon",
+      "parent": "stanton-crusader"
+    },
+    {
+      "system": "stanton",
+      "x": -62284282868.18451,
+      "y": 23467602586.872375,
+      "z": 20198396608,
+      "radius": 0,
+      "approx": false,
+      "id": "stanton-jumppoint-magnus",
+      "name": "Jumppoint Magnus",
+      "kind": "jumppoint",
+      "parent": null
+    },
+    {
+      "system": "stanton",
+      "x": 3310491639.802189,
+      "y": -27979408221.456882,
+      "z": -2676285679,
+      "radius": 0,
+      "approx": false,
+      "id": "stanton-stanton-pyro-jump-point",
+      "name": "Stanton-Pyro Jump Point",
+      "kind": "jumppoint",
+      "parent": null
+    },
+    {
+      "system": "stanton",
+      "x": 51118221616.90332,
+      "y": -5269981303.113817,
+      "z": -4339551619,
+      "radius": 0,
+      "approx": false,
+      "id": "stanton-jumppoint-terra",
+      "name": "Jumppoint Terra",
+      "kind": "jumppoint",
+      "parent": null
+    },
+    {
+      "system": "pyro",
+      "x": -52336819776.57945,
+      "y": -43917870788.98242,
+      "z": 0,
+      "radius": 285000,
+      "approx": false,
+      "id": "pyro-pyro-vi",
+      "name": "Pyro VI",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "pyro",
+      "x": 42164392298.88762,
+      "y": -7582820411.526865,
+      "z": 0,
+      "radius": 452830,
+      "approx": false,
+      "id": "pyro-vuur",
+      "name": "Vuur",
+      "kind": "moon",
+      "parent": "pyro-pyro-v"
+    },
+    {
+      "system": "pyro",
+      "x": 42364467881.52322,
+      "y": -7328699299.831915,
+      "z": 0,
+      "radius": 465670,
+      "approx": false,
+      "id": "pyro-fuego",
+      "name": "Fuego",
+      "kind": "moon",
+      "parent": "pyro-pyro-v"
+    },
+    {
+      "system": "pyro",
+      "x": 42403096113.83147,
+      "y": -7498823788.497396,
+      "z": 0,
+      "radius": 392240,
+      "approx": false,
+      "id": "pyro-fairo",
+      "name": "Fairo",
+      "kind": "moon",
+      "parent": "pyro-pyro-v"
+    },
+    {
+      "system": "pyro",
+      "x": 42263750490.625305,
+      "y": -7355946566.180143,
+      "z": 0,
+      "radius": 431000,
+      "approx": false,
+      "id": "pyro-adir",
+      "name": "Adir",
+      "kind": "moon",
+      "parent": "pyro-pyro-v"
+    },
+    {
+      "system": "pyro",
+      "x": 42216697027.28915,
+      "y": -7426473608.728659,
+      "z": 0,
+      "radius": 365810,
+      "approx": false,
+      "id": "pyro-vatra",
+      "name": "Vatra",
+      "kind": "moon",
+      "parent": "pyro-pyro-v"
+    },
+    {
+      "system": "pyro",
+      "x": 42296848180.64965,
+      "y": -7508923126.623446,
+      "z": 0,
+      "radius": 393170,
+      "approx": false,
+      "id": "pyro-ignis",
+      "name": "Ignis",
+      "kind": "moon",
+      "parent": "pyro-pyro-v"
+    },
+    {
+      "system": "pyro",
+      "x": 42285237786.144516,
+      "y": -7454861613.410876,
+      "z": 0,
+      "radius": 7812300,
+      "approx": false,
+      "id": "pyro-pyro-v",
+      "name": "Pyro V",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "pyro",
+      "x": 42614402647.633736,
+      "y": -7273318205.759577,
+      "z": 0,
+      "radius": 321400,
+      "approx": false,
+      "id": "pyro-pyro-iv",
+      "name": "Pyro IV",
+      "kind": "moon",
+      "parent": "pyro-pyro-v"
+    },
+    {
+      "system": "pyro",
+      "x": -8900917798.938046,
+      "y": -15417065161.10484,
+      "z": 0,
+      "radius": 413900,
+      "approx": false,
+      "id": "pyro-pyro-iii",
+      "name": "Pyro III",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "pyro",
+      "x": 9198453524.505608,
+      "y": 5310683693.524546,
+      "z": 0,
+      "radius": 529500,
+      "approx": false,
+      "id": "pyro-pyro-ii",
+      "name": "Pyro II",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "pyro",
+      "x": 1719972079.4480948,
+      "y": -8091992332.1946,
+      "z": 0,
+      "radius": 411700,
+      "approx": false,
+      "id": "pyro-pyro-i",
+      "name": "Pyro I",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "pyro",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "radius": 570720,
+      "approx": false,
+      "id": "pyro-star",
+      "name": "Pyro Star",
+      "kind": "star",
+      "parent": null
+    },
+    {
+      "system": "pyro",
+      "x": -37608949224.2935,
+      "y": 37436037914.33175,
+      "z": 0,
+      "radius": 0,
+      "approx": false,
+      "id": "pyro-pyro-stanton-jump-point",
+      "name": "Pyro-Stanton Jump Point",
+      "kind": "jumppoint",
+      "parent": null
+    },
+    {
+      "system": "pyro",
+      "x": 32993741623.313507,
+      "y": -38151917205.523506,
+      "z": 0,
+      "radius": 0,
+      "approx": false,
+      "id": "pyro-pyro-nyx-jump-point",
+      "name": "Pyro - Nyx Jump Point",
+      "kind": "jumppoint",
+      "parent": null
+    },
+    {
+      "system": "nyx",
+      "x": -9641675714.700216,
+      "y": -11490740300.80168,
+      "z": -113972.0625,
+      "radius": 65000,
+      "approx": false,
+      "id": "nyx-delamar",
+      "name": "Delamar",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "nyx",
+      "x": 6469339219.763,
+      "y": -3794425469.167,
+      "z": 0,
+      "radius": 1000000,
+      "approx": false,
+      "id": "nyx-nyx-i",
+      "name": "Nyx I",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "nyx",
+      "x": -3591210930.5393,
+      "y": 9866771446.5951,
+      "z": 0,
+      "radius": 300000,
+      "approx": false,
+      "id": "nyx-nyx-ii",
+      "name": "Nyx II",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "nyx",
+      "x": -29109694335.707,
+      "y": -24425930756.452,
+      "z": 0,
+      "radius": 300000,
+      "approx": false,
+      "id": "nyx-nyx-iii",
+      "name": "Nyx III",
+      "kind": "planet",
+      "parent": null
+    },
+    {
+      "system": "nyx",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "radius": 500000,
+      "approx": false,
+      "id": "nyx-star",
+      "name": "Nyx Star",
+      "kind": "star",
+      "parent": null
+    },
+    {
+      "system": "nyx",
+      "x": -13499935650.449425,
+      "y": -23382715137.804523,
+      "z": 0,
+      "radius": 0,
+      "approx": false,
+      "id": "nyx-nyx-castra-jump-point",
+      "name": "Nyx - Castra Jump Point",
+      "kind": "jumppoint",
+      "parent": null
+    },
+    {
+      "system": "nyx",
+      "x": -12000043844.931711,
+      "y": 20784584131.46289,
+      "z": 0,
+      "radius": 0,
+      "approx": false,
+      "id": "nyx-jumppoint-nyx-pyro",
+      "name": "Jumppoint Nyx Pyro",
+      "kind": "jumppoint",
+      "parent": null
+    }
+  ]
+}
