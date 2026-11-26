@@ -164,7 +164,8 @@ export function suggestLocations(raw: string, locations: Location[], limit = 3):
 }
 
 /** Case-insensitive filter on name or id; an empty query lists the first `limit` by name. */
-export function filterLocations(query: string, locations: Location[], limit = 8): Location[] {
+export const LOCATION_LIST_LIMIT = 8
+export function filterLocations(query: string, locations: Location[], limit = LOCATION_LIST_LIMIT): Location[] {
   const q = query.trim().toLowerCase()
   const sorted = [...locations].sort((a, b) => a.name.localeCompare(b.name))
   const hits = q ? sorted.filter((l) => l.name.toLowerCase().includes(q) || l.id.toLowerCase().includes(q)) : sorted

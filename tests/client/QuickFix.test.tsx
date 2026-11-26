@@ -1,3 +1,4 @@
+import type { Command } from '@core/model/commands'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QuickFix } from '../../src/client/components/QuickFix'
@@ -179,15 +180,31 @@ describe('QuickFix (new contract)', () => {
     expect(cmd.contract.id).toMatch(/^[0-9a-f-]{36}$/)
   })
 
-  it('calls preview a bounded number of times (no request loop)', async () => {
-    const api = mockBca()
-    render(<QuickFix contractId="new" onClose={() => {}} />)
-    fireEvent.change(screen.getByLabelText('Commodity'), { target: { value: 'Scrap' } })
-    fireEvent.click(screen.getByRole('button', { name: 'SCU 32' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Destination: Seraphim Station' }))
-    await screen.findByRole('region', { name: 'IMPACT PREVIEW' })
-    await new Promise((r) => setTimeout(r, 80))
-    expect(api.preview).toHaveBeenCalledTimes(1)
+  it('previews a new contract once with a stable acceptedAt even when the clock moves between renders', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-26T10:00:00.000Z') })
+    try {
+      const calls: string[] = []
+      const preview = vi.fn(async (cmds: Command[]) => {
+        const cmd = cmds[0]
+        if (cmd?.type === 'contract.manual') calls.push(cmd.contract.acceptedAt)
+        // every preview moves the clock, so a per-render timestamp would change the command key
+        if (calls.length < 5) vi.setSystemTime(Date.now() + 10) // bounded, so a regression fails the count instead of looping forever
+        await new Promise((r) => setTimeout(r, 0))
+        return { plan: planView(), diff: diff() }
+      })
+      mockBca({ preview })
+      render(<QuickFix contractId="new" onClose={() => {}} />)
+      fireEvent.change(screen.getByLabelText('Commodity'), { target: { value: 'Scrap' } })
+      fireEvent.click(screen.getByRole('button', { name: 'SCU 32' }))
+      vi.setSystemTime(Date.now() + 10)
+      fireEvent.click(screen.getByRole('button', { name: 'Destination: Seraphim Station' }))
+      await screen.findByRole('region', { name: 'IMPACT PREVIEW' })
+      await new Promise((r) => setTimeout(r, 80))
+      expect(preview).toHaveBeenCalledTimes(1)
+      expect(new Set(calls).size).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

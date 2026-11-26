@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Location } from '@core/data/reference'
-import { filterLocations, suggestLocations } from './manifestModel'
+import { LOCATION_LIST_LIMIT, filterLocations, suggestLocations } from './manifestModel'
 
 export interface LocationPickerProps {
   /** "Destination" or "Pickup": names the controls */
@@ -56,7 +56,7 @@ export function LocationPicker({ label, value, raw, locations, onChange }: Locat
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      {query.trim() === '' && <p className="label">TYPE TO SEARCH · SHOWING FIRST 8</p>}
+      {query.trim() === '' && <p className="label">TYPE TO SEARCH · SHOWING FIRST {LOCATION_LIST_LIMIT}</p>}
       <ul className="picker-list">
         {filterLocations(query, locations).map((l) => (
           <li key={l.id}>
