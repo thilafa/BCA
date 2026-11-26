@@ -1,8 +1,5 @@
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { loadReferenceData } from '@core/data/load'
 import { solveRoute, type RouteInput, type RouteJob, type RouteResult } from '@core/plan/route'
-import { DEFAULT_COSTS, stopCost, travelMatrix } from '@core/plan/travel'
 
 /** nodes on a line at the given positions; travel = |dx| */
 function lineMatrix(xs: number[]): number[][] {
@@ -88,8 +85,6 @@ function randomJobs(rand: () => number, count: number, nodes: number, scu: [numb
     return { id: `j${i}`, pickup, dest, scu: scu[0] + Math.floor(rand() * (scu[1] - scu[0] + 1)) }
   })
 }
-
-const data = loadReferenceData(resolve(__dirname, '../../../data/reference'))
 
 describe('solveRoute', () => {
   it('precedence: every pickup stop comes before its drop stop', () => {
@@ -346,23 +341,6 @@ describe('solveRoute', () => {
     expect(res.unfittable).toEqual([])
     expectValidPlan(res, inp)
     expect(solveRoute(inp)).toEqual(res)
-  })
-
-  it('performance: 10 random jobs over 20 Pyro nodes in < 200 ms', () => {
-    const pyro = data.locations.filter((l) => l.system === 'pyro' && l.pos !== null).slice(0, 20)
-    expect(pyro).toHaveLength(20)
-    const travel = travelMatrix(pyro, data.locations, DEFAULT_COSTS)
-    const costs = pyro.map((l) => stopCost(l, DEFAULT_COSTS, l.hasElevator))
-    for (const [seed, capacity] of [[1, 696], [2, Infinity]] as const) {
-      const rand = prng(seed)
-      const inp = input({ travel, stopCost: costs, capacity, start: 0, jobs: randomJobs(rand, 10, 20, [30, 300]) })
-      const t0 = performance.now()
-      const res = solveRoute(inp)
-      const ms = performance.now() - t0
-      expect(ms).toBeLessThan(200)
-      expect(res.unfittable).toEqual([])
-      expectValidPlan(res, inp)
-    }
   })
 })
 

@@ -1,6 +1,4 @@
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { loadReferenceData } from '@core/data/load'
 import type { Location, ReferenceData, Ship } from '@core/data/reference'
 import { emptyState } from '@core/model/types'
 import type { AppState, Contract, Objective } from '@core/model/types'
@@ -247,30 +245,5 @@ describe('buildPlan', () => {
     const plan = buildPlan(s, ref, DEFAULT_COSTS)
     expect(plan.stops[0].locationId).toBe('B')
     expect(plan.stops[0].legGm).toBe(0)
-  })
-})
-
-describe('buildPlan performance', () => {
-  it('plans 10 contracts on real Pyro locations in under 200 ms', () => {
-    const data = loadReferenceData(resolve(__dirname, '../../../data/reference'))
-    const pyro = data.locations.filter((l) => l.system === 'pyro' && l.pos !== null)
-    let seed = 12345
-    const rand = (n: number): number => {
-      seed = (seed * 1664525 + 1013904223) % 4294967296
-      return Math.floor((seed / 4294967296) * n)
-    }
-    const contracts = Array.from({ length: 10 }, (_, i) => {
-      const from = pyro[rand(pyro.length)]
-      let to = pyro[rand(pyro.length)]
-      if (to.id === from.id) to = pyro[(pyro.indexOf(to) + 1) % pyro.length]
-      return contract(`c${i}`, [obj(`o${i}`, from.id, to.id, 8 + rand(40))])
-    })
-    const s = stateOf(contracts, { shipName: 'Drake Caterpillar', currentLocation: pyro[0].id })
-    buildPlan(s, data, DEFAULT_COSTS)
-    const t0 = performance.now()
-    const plan = buildPlan(s, data, DEFAULT_COSTS)
-    const ms = performance.now() - t0
-    expect(plan.stops.length).toBeGreaterThan(0)
-    expect(ms).toBeLessThan(200)
   })
 })

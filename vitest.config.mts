@@ -15,7 +15,7 @@ export default defineConfig({
           name: 'node',
           environment: 'node',
           include: ['tests/**/*.test.ts'],
-          exclude: ['tests/client/**']
+          exclude: ['tests/client/**', 'tests/perf/**']
         }
       },
       {
@@ -25,6 +25,17 @@ export default defineConfig({
           environment: 'jsdom',
           include: ['tests/client/**/*.test.{ts,tsx}'],
           setupFiles: ['tests/client/setup.ts']
+        }
+      },
+      {
+        // timing tests: one file at a time, after the other projects have finished
+        resolve: { alias },
+        test: {
+          name: 'perf',
+          environment: 'node',
+          include: ['tests/perf/**/*.test.ts'],
+          fileParallelism: false,
+          sequence: { groupOrder: 1 }
         }
       }
     ]

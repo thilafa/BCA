@@ -22,6 +22,7 @@
     "src/shared/**/*",
     "tests/core/**/*",
     "tests/main/**/*",
+    "tests/perf/**/*",
     "tests/*.ts"
   ]
 }
