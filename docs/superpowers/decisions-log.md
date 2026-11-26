@@ -49,3 +49,32 @@ asked.
 - **Route never claims "no contracts" while hiding cargo** - unroutable objectives get an amber
   banner pointing to the Manifest.
 - **New pairing code** button in Settings rotates the tablet token (useful if you stream).
+
+## Plan 2
+- **Pickups/destinations from log coordinates.** The log's marker positions now fill origins and
+  destinations the text couldn't (unmatched destinations 29 → 10 of 55, missing pickups 42 → 15 on
+  your fixtures). Matching is exact to within 1 m on the marker's Z coordinate and refuses any
+  place that shares coordinates with another (e.g. Orison/August Dunlow), so it never guesses.
+  Only contracts with a single pickup or drop use this.
+- **REVIEW — one-to-many "Pyro System" contracts.** Contracts whose drops all read "Pyro System"
+  collapse into one objective; the per-drop destinations come from markers only for single-drop
+  shapes. Worth looking at once you run such a contract.
+- **Box identity is stable.** Each contract's boxes are numbered over its full total, so a
+  partial delivery never renumbers them. When you pull boxes in unload order (nearest the ramp
+  first), BCA re-assigns the remaining physical positions by box size, so the 3D view keeps
+  showing where things really are.
+- **REVIEW — cargo grids need an in-game check.** The grids of your five ships (Ironclad, Railen,
+  C2, Hull B, Hull C) come from sc-cargo.space data (via SuperCargo). Hull C is modelled the way
+  SuperCargo does it: 8 normal bays arranged around the spindle, each with its own floor and exit.
+  Please compare the 3D view with the real ship on your next run.
+- **REVIEW — 6 and 12 SCU containers.** The ship data lists 6 and 12 SCU container sizes for the
+  Hull B (and 6 for the Tyilui), but BCA only knows the box dimensions of 1/2/4/8/16/24/32. Until
+  the real 6/12 dimensions are confirmed in game, BCA plans those contracts with the known sizes.
+- **Box identity is per segment.** Delivered, aboard and still-waiting cargo are each split into
+  boxes on their own, so recording a partial pickup or turn-in in any order never shows a box that
+  isn't there and never traps the route at a stop (found by fuzz-testing the full cycle).
+- **REVIEW — ships with only large containers** (e.g. Gatac Hyun, 8 SCU only): an amount that isn't
+  a multiple of the container size is rounded up to whole boxes, so the hold shows slightly more
+  SCU than you carry. Tell me how the game actually packs those.
+- **Known small issue carried into Plan 3:** if you untick a big box at pickup, a smaller box's
+  planned spot on top of it could be confirmed "floating"; fixed as Plan 3's first task.
