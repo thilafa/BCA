@@ -56,30 +56,44 @@ describe('state persistence', () => {
     expect(existsSync(file)).toBe(true)
   })
 
-  it('round-trips placements and quarantines malformed placement maps', async () => {
+  it('round-trips placements; a malformed entry is dropped alone with a warning, not the whole state', async () => {
     const file = join(dir, 'state.json')
     const p = { boxId: 'o#0', bayId: 'b', x: 0, y: 0, z: 0, w: 1, l: 1, h: 1, rotated: false }
-    const s = { ...emptyState(), boxPlacements: { 'o#0': p }, boxPins: { 'o#1': { ...p, boxId: 'o#1' } } }
+    const s = { ...emptyState(), aboard: { o: 2 }, boxPlacements: { 'o#0': p }, boxPins: { 'o#1': { ...p, boxId: 'o#1' } } }
     await saveState(file, s)
     expect(loadState(file)).toEqual(s)
-    writeFileSync(file, JSON.stringify({ ...s, boxPins: { 'o#1': { boxId: 'o#1' } } }))
-    expect(loadState(file)).toEqual(emptyState())
-    expect(existsSync(file + '.bad')).toBe(true)
+    writeFileSync(file, JSON.stringify({ ...s, boxPins: { 'o#1': { boxId: 'o#1' }, 'o#2': { ...p, boxId: 'o#2' } } }))
+    const loaded = loadState(file)
+    expect(loaded.aboard).toEqual({ o: 2 })
+    expect(loaded.boxPlacements).toEqual({ 'o#0': p })
+    expect(loaded.boxPins).toEqual({ 'o#2': { ...p, boxId: 'o#2' } })
+    expect(loaded.parseWarnings).toEqual([{ line: 'PLACEMENTS DROPPED: 1 malformed saved entry', at: expect.any(String) }])
+    expect(existsSync(file + '.bad')).toBe(false)
   })
 
-  it('a v2 file without the placement maps defaults them; keys, coordinates and sizes are validated', () => {
+  it('a v2 file without the placement maps defaults them; keys, coordinates and sizes are validated per entry', () => {
     const file = join(dir, 'state.json')
     const { boxPlacements: _p, boxPins: _q, ...bare } = emptyState()
     writeFileSync(file, JSON.stringify(bare))
     expect(loadState(file)).toEqual(emptyState())
     expect(existsSync(file + '.bad')).toBe(false)
     const p = { boxId: 'o#0', bayId: 'b', x: 0, y: 0, z: 0, w: 1, l: 1, h: 1, rotated: false }
-    for (const bad of [{ 'other#0': p }, { 'o#0': { ...p, x: -1 } }, { 'o#0': { ...p, y: 0.5 } }, { 'o#0': { ...p, w: 0 } }]) {
-      writeFileSync(file, JSON.stringify({ ...emptyState(), boxPins: bad }))
-      expect(loadState(file)).toEqual(emptyState())
-      expect(existsSync(file + '.bad')).toBe(true)
-      rmSync(file + '.bad')
+    for (const bad of [{ 'other#0': p }, { 'o#0': { ...p, x: -1 } }, { 'o#0': { ...p, y: 0.5 } }, { 'o#0': { ...p, w: 0 } }, 5, [p]]) {
+      writeFileSync(file, JSON.stringify({ ...emptyState(), shipName: 'kept', boxPins: bad }))
+      const loaded = loadState(file)
+      expect(loaded.shipName).toBe('kept')
+      expect(loaded.boxPins).toEqual({})
+      expect(loaded.parseWarnings).toHaveLength(1)
+      expect(existsSync(file + '.bad')).toBe(false)
     }
+  })
+
+  it('a malformed state that cannot be moved aside throws and is left in place (never saved over)', () => {
+    const file = join(dir, 'state.json')
+    writeFileSync(file, '{not json')
+    mkdirSync(join(file + '.bad', 'occupied'), { recursive: true }) // the rename onto .bad fails
+    expect(() => loadState(file)).toThrow(/could not be moved aside/)
+    expect(readFileSync(file, 'utf8')).toBe('{not json')
   })
 
   it('missing second key counts as corrupt; bad location type too', () => {

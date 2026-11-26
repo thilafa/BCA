@@ -43,6 +43,18 @@ describe('openPersistentStore', () => {
     p.stop()
   })
 
+  it('never saves over a malformed state file that could not be moved aside', async () => {
+    writeFileSync(file, '{not json')
+    mkdirSync(join(file + '.bad', 'occupied'), { recursive: true }) // the rename onto .bad fails
+    const p = open()
+    expect(p.store.state).toEqual(emptyState())
+    expect(p.health.saveError).toBe('STATE NOT SAVED: state.json is malformed and could not be moved aside; restart BCA once it can be moved aside')
+    p.store.dispatch(ship)
+    await p.flush()
+    expect(readFileSync(file, 'utf8')).toBe('{not json')
+    p.stop()
+  })
+
   it('moves a state that cannot be planned aside and starts empty with a warning', () => {
     const broken = { ...emptyState(), contracts: { x: { id: 'x', status: 'active', acceptedAt: 'a', objectives: 5 } } }
     writeFileSync(file, JSON.stringify(broken))

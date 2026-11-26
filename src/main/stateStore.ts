@@ -3,7 +3,7 @@ import type { ReferenceData } from '../core/data/reference'
 import { Store } from '../core/model/store'
 import { emptyState, type AppState } from '../core/model/types'
 import type { CostSettings } from '../core/plan/travel'
-import { debouncedSaver, loadState, quarantine, saveState } from './persistence'
+import { debouncedSaver, loadState, quarantine, saveState, UnmovableFileError } from './persistence'
 
 /** What the user must know about the saved state; shown in the status message and the top band. */
 export interface StateHealth {
@@ -35,8 +35,9 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
 
 /**
  * Opens the store over state.json and keeps it saved:
- * - an unreadable file (anything but "missing") is left untouched: the session starts empty and is
- *   never saved over it (restart once the file can be read);
+ * - an unreadable file (anything but "missing"), or a malformed one that could not be moved aside,
+ *   is left untouched: the session starts empty and is never saved over it (restart once it can be
+ *   read / moved aside);
  * - a state that cannot be planned is moved aside as `.bad` and the session starts empty with a warning;
  *   one that cannot be moved aside is left untouched and never saved over, like an unreadable file;
  * - a failed save shows as STATE NOT SAVED until a later save succeeds.
@@ -57,7 +58,8 @@ export function openPersistentStore(opts: PersistentStoreOptions): PersistentSto
     loaded = loadState(file)
   } catch (e) {
     writable = false
-    health = { ...health, saveError: `STATE NOT SAVED: ${errorText(e)}; restart BCA once it can be read` }
+    const when = e instanceof UnmovableFileError ? 'it can be moved aside' : 'it can be read'
+    health = { ...health, saveError: `STATE NOT SAVED: ${errorText(e)}; restart BCA once ${when}` }
   }
 
   let store: Store

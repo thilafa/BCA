@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import type { BoxPlacement } from '../core/hold/types'
 import { emptyState, type AppState } from '../core/model/types'
 
 const chains = new Map<string, Promise<void>>()
@@ -113,9 +114,16 @@ const isPlacement = (v: unknown): boolean =>
   [v.w, v.l, v.h].every((n) => Number.isInteger(n) && (n as number) >= 1) &&
   typeof v.rotated === 'boolean'
 
-/** A file may lack the maps (they default to empty); when present they must map each box id to its placement. */
-const optionalPlacements = (v: unknown): boolean =>
-  v === undefined || (isObject(v) && Object.entries(v).every(([key, p]) => isPlacement(p) && (p as { boxId: string }).boxId === key))
+/**
+ * A placement map as saved: entries that are not a placement under their own box id are dropped one
+ * by one (a map that is not an object at all is dropped whole); `dropped` counts them.
+ */
+function placementsOf(v: unknown): { map: Record<string, BoxPlacement>; dropped: number } {
+  if (v === undefined) return { map: {}, dropped: 0 }
+  if (!isObject(v)) return { map: {}, dropped: 1 }
+  const kept = Object.entries(v).filter(([key, p]) => isPlacement(p) && (p as { boxId: string }).boxId === key)
+  return { map: Object.fromEntries(kept) as Record<string, BoxPlacement>, dropped: Object.keys(v).length - kept.length }
+}
 
 function isAppState(v: unknown): v is AppState {
   return (
@@ -128,27 +136,44 @@ function isAppState(v: unknown): v is AppState {
     Array.isArray(v.parseWarnings) &&
     (v.currentLocation === null || typeof v.currentLocation === 'string') &&
     (v.shipName === null || typeof v.shipName === 'string') &&
-    (v.manualOrder === null || Array.isArray(v.manualOrder)) &&
-    optionalPlacements(v.boxPlacements) &&
-    optionalPlacements(v.boxPins)
+    (v.manualOrder === null || Array.isArray(v.manualOrder))
   )
+}
+
+/** A malformed state file that could not be moved aside: it must be left untouched and never saved over. */
+export class UnmovableFileError extends Error {
+  constructor(readonly file: string) {
+    super(`${path.basename(file)} is malformed and could not be moved aside`)
+    this.name = 'UnmovableFileError'
+  }
 }
 
 /**
  * Loads saved state. A missing file is a fresh start; unparseable or malformed content is moved
- * aside as `.bad`; a file that cannot be read at all (locked, permissions, ...) throws
- * UnreadableFileError and is left untouched.
+ * aside as `.bad` (when that fails it throws UnmovableFileError and leaves the file in place); a
+ * file that cannot be read at all (locked, permissions, ...) throws UnreadableFileError and is left
+ * untouched. A malformed placement or pin entry is dropped on its own with a warning: the rest of
+ * the state (contracts, counts) is kept.
  */
 export function loadState(file: string): AppState {
   const text = readIfExists(file)
   if (text === null) return emptyState()
   try {
     const parsed: unknown = JSON.parse(text)
-    // a v1 file (before hold planning) upgrades in memory and is saved as v2 on the next save
-    if (isAppState(parsed)) return { ...parsed, version: 2, boxPlacements: parsed.boxPlacements ?? {}, boxPins: parsed.boxPins ?? {} }
+    if (isAppState(parsed)) {
+      const placements = placementsOf((parsed as Partial<AppState>).boxPlacements)
+      const pins = placementsOf((parsed as Partial<AppState>).boxPins)
+      const dropped = placements.dropped + pins.dropped
+      const warnings =
+        dropped === 0
+          ? parsed.parseWarnings
+          : [...parsed.parseWarnings, { line: `PLACEMENTS DROPPED: ${dropped} malformed saved ${dropped === 1 ? 'entry' : 'entries'}`, at: new Date().toISOString() }]
+      // a v1 file (before hold planning) upgrades in memory and is saved as v2 on the next save
+      return { ...parsed, version: 2, boxPlacements: placements.map, boxPins: pins.map, parseWarnings: warnings }
+    }
   } catch {
     // fall through to quarantine
   }
-  quarantine(file)
+  if (!quarantine(file)) throw new UnmovableFileError(file)
   return emptyState()
 }
