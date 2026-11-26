@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { selectOnFocusProps } from './selectOnFocus'
 
 export interface StepperProps {
@@ -27,6 +27,8 @@ const decimals = (n: number): number => (String(n).split('.')[1] ?? '').length
 export function Stepper({ value, min, max, step, values, bigStep, onCommit, amberWhenEdited, label }: StepperProps): React.JSX.Element {
   /** the text being edited; null while showing the committed value */
   const [draft, setDraft] = useState<string | null>(null)
+  const [reselect, setReselect] = useState(0)
+  const input = useRef<HTMLInputElement>(null)
   const text = draft ?? String(value)
   const edited = draft !== null && draft !== String(value)
   const parsed = text !== '' && Number.isFinite(Number(text)) ? Number(text) : null
@@ -37,6 +39,11 @@ export function Stepper({ value, min, max, step, values, bigStep, onCommit, ambe
 
   // Drop a stale draft once the committed value catches up with it.
   useEffect(() => setDraft((d) => (d !== null && d !== '' && Number(d) === value ? null : d)), [value])
+
+  // after a commit or revert the next typing replaces the value, so the field selects it again once it has rendered
+  useEffect(() => {
+    if (reselect > 0) input.current?.select()
+  }, [reselect])
 
   const move = (dir: 1 | -1, size: number): void => {
     const places = Math.max(decimals(size), decimals(base))
@@ -52,9 +59,15 @@ export function Stepper({ value, min, max, step, values, bigStep, onCommit, ambe
   }
   const confirm = (): void => {
     if (edited && valid) onCommit(parsed)
-    if (!edited || valid) setDraft(null)
+    if (!edited || valid) {
+      setDraft(null)
+      setReselect((n) => n + 1)
+    }
   }
-  const cancel = (): void => setDraft(null)
+  const cancel = (): void => {
+    setDraft(null)
+    setReselect((n) => n + 1)
+  }
   const fractional = decimals(step) > 0
   const big = bigStep !== undefined && !values
   const canDown = base > min && (values === undefined || values.some((v) => v < base))
@@ -92,8 +105,16 @@ export function Stepper({ value, min, max, step, values, bigStep, onCommit, ambe
         autoComplete="off"
         aria-label={`${label ?? 'Stepper'} value`}
         aria-invalid={invalid ? true : undefined}
+        ref={input}
         value={text}
         {...selectOnFocusProps}
+        onMouseUp={(e) => {
+          // with nothing being edited a click selects the value (typing replaces it); with a draft it places the caret
+          if (draft === null) {
+            e.currentTarget.select()
+            e.preventDefault()
+          } else selectOnFocusProps.onMouseUp(e)
+        }}
         onChange={(e) => {
           const raw = e.target.value.replace(fractional ? /[^\d.]/g : /\D/g, '')
           setDraft(raw.replace(/^([^.]*\.[^.]*)\..*$/, '$1'))

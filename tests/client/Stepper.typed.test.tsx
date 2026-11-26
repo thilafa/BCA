@@ -95,6 +95,38 @@ describe('Stepper typed entry', () => {
     expect(onCommit).toHaveBeenCalledWith(8)
   })
 
+  it('Enter then blur commits exactly once', () => {
+    const onCommit = vi.fn()
+    render(<Stepper value={64} min={1} max={9999} step={1} onCommit={onCommit} />)
+    type('173')
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    fireEvent.blur(field())
+    expect(onCommit).toHaveBeenCalledTimes(1)
+  })
+
+  it('re-selects the whole value after Enter and after Escape, so the next typing replaces it', () => {
+    render(<Stepper value={64} min={1} max={9999} step={1} onCommit={() => {}} />)
+    type('173')
+    field().setSelectionRange(3, 3)
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    expect([field().selectionStart, field().selectionEnd]).toEqual([0, field().value.length])
+    type('90')
+    field().setSelectionRange(2, 2)
+    fireEvent.keyDown(field(), { key: 'Escape' })
+    expect([field().selectionStart, field().selectionEnd]).toEqual([0, 2])
+  })
+
+  it('a click into the focused field selects all without a draft, but places the caret with one', () => {
+    render(<Stepper value={64} min={1} max={9999} step={1} onCommit={() => {}} />)
+    field().setSelectionRange(2, 2)
+    fireEvent.mouseUp(field())
+    expect([field().selectionStart, field().selectionEnd]).toEqual([0, 2])
+    type('173')
+    field().setSelectionRange(1, 1)
+    fireEvent.mouseUp(field())
+    expect([field().selectionStart, field().selectionEnd]).toEqual([1, 1])
+  })
+
   it('the ± buttons step from a typed value', () => {
     render(<Stepper value={64} min={1} max={9999} step={1} onCommit={() => {}} />)
     type('100')
