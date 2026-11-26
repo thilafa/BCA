@@ -397,3 +397,43 @@ Rules:
   - DROP-OFFS renders as before (the existing manifest tests pass unchanged);
   - the draft-id collision test.
 - [ ] Implement, PASS, `npx electron-vite build`, commit `feat(client): manifest views by contract, pickup and drop-off`.
+
+### Task 6c: Typed entry and select-all editing (owner feedback, rulings MP-R13/MP-R14)
+
+**Files:**
+- Modify:
+  - `src/client/components/Stepper.tsx`: a real input;
+  - `src/client/components/QuickFix.tsx`: remove the `SCU_PICKS` 16/32/48/64; label and helper text;
+  - every text/number input in `src/client`: select-all on focus through one shared helper;
+  - `components/manifest/ContractsView.tsx`: the inline editor's in-flight guard.
+- Create `src/client/components/selectOnFocus.ts`.
+- Tests: `tests/client/Stepper.typed.test.tsx` and `tests/client/selectOnFocus.test.tsx`.
+
+**Interfaces:**
+- `function selectAllOnFocus(e: React.FocusEvent<HTMLInputElement>): void`
+- `const selectOnFocusProps: { onFocus; onMouseUp }`: prevents the mouseup from collapsing the selection, so a click selects everything.
+
+Rules:
+- **Stepper value input:**
+  - `inputMode="numeric"`, `type="text"` with a digits-only filter;
+  - focus or click selects the whole value, so typing replaces it;
+  - Enter or ✓ commits, Escape reverts, blur commits when valid;
+  - an invalid value (empty, out of min/max, or not on `values` when `values` is given) is outlined red and never committed;
+  - the ± buttons keep working.
+- **Quick Fix SCU field:**
+  - label `TOTAL SCU (CONTRACT)`, with helper text `ANY AMOUNT — BOX SIZE IS MAX BOX SIZE BELOW`;
+  - the quick picks are removed;
+  - add `±10` buttons beside `±1` (all ≥ 56 px).
+- **App-wide:** every editable input selects its whole content on focus, including the location search boxes.
+- **Carried minor (Task 6b re-review):** the inline SCU editor guards against a double commit (Enter followed by a click on SET).
+
+- [ ] **Tests (first, RED):**
+  - focus selects all (`selectionStart` 0, `selectionEnd` = length);
+  - typing `173` after focus gives 173, not 64173;
+  - Escape restores;
+  - an invalid value shows red and does not call `onCommit`;
+  - `±10` steps;
+  - the Quick Fix label and helper text, with no 16/32/48/64 buttons;
+  - a location search box selects all on focus;
+  - a double commit sends one batch.
+- [ ] Implement, PASS, `npx electron-vite build`, commit `feat(client): type into every number field; focus selects all`.
