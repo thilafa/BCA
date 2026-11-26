@@ -15,7 +15,7 @@ export interface RouteScreenProps {
 }
 
 export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Element {
-  const { state, plan, locations, send, sendBatch } = useBca()
+  const { state, plan, locations, send, sendBatch, openContractDetail } = useBca()
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -116,6 +116,8 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
                 capacity={plan.capacity}
                 locationById={locationById}
                 nextIndex={nextIndex}
+                contractTitle={(id) => state.contracts[id]?.title ?? id}
+                onOpenContract={openContractDetail}
                 onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
                 onToggleElevator={(id, has) =>
                   void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')

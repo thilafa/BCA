@@ -13,9 +13,12 @@ export interface StopListProps {
   nextIndex: number
   onReorder: (from: number, to: number) => void
   onToggleElevator: (locationId: string, has: boolean) => void
+  /** with `onOpenContract`, each stop card lists its contracts as buttons that open the contract detail panel */
+  contractTitle?: (contractId: string) => string
+  onOpenContract?: (contractId: string) => void
 }
 
-export function StopList({ stops, capacity, locationById, nextIndex, onReorder, onToggleElevator }: StopListProps): React.JSX.Element {
+export function StopList({ stops, capacity, locationById, nextIndex, onReorder, onToggleElevator, contractTitle, onOpenContract }: StopListProps): React.JSX.Element {
   const listRef = useRef<HTMLOListElement>(null)
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null)
 
@@ -81,6 +84,18 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
                   {s.loadAfter} / {capacity ?? '—'}
                 </span>
               </div>
+              {onOpenContract && (
+                <div className="stop-contracts">
+                  {[...new Set([...s.picks, ...s.drops].map((l) => l.contractId))].map((id) => {
+                    const title = contractTitle?.(id) ?? id
+                    return (
+                      <button key={id} type="button" className="chip touch-target mono" aria-label={`Open contract ${title}`} onClick={() => onOpenContract(id)}>
+                        {title}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
             </div>
             <div className="stop-move">
               <button type="button" className="touch-target" aria-label={`Move stop ${i + 1} up`} disabled={i === 0} onClick={() => onReorder(i, i - 1)}>

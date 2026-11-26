@@ -18,10 +18,12 @@ export interface StopChecklistProps {
   onToggle: (boxId: string) => void
   /** tapping a row body highlights its box in 3D */
   onSelect: (boxId: string) => void
+  /** opens the contract detail panel of a row's contract */
+  onOpenContract?: (contractId: string) => void
 }
 
 /** One box per row: a big checkbox (really pulled / loaded) and a body that selects the box in 3D. */
-export function StopChecklist({ title, rows, totalColor, checked, disabled, selected, onToggle, onSelect }: StopChecklistProps): React.JSX.Element {
+export function StopChecklist({ title, rows, totalColor, checked, disabled, selected, onToggle, onSelect, onOpenContract }: StopChecklistProps): React.JSX.Element {
   const verb = title === 'UNLOAD HERE' ? 'Unloaded' : 'Loaded'
   return (
     <section className="checklist panel" aria-label={title}>
@@ -60,6 +62,11 @@ export function StopChecklist({ title, rows, totalColor, checked, disabled, sele
                     <span style={{ color: `var(--dest-${destinationColor(r.destId)})` }}>→ {r.destination}</span>
                   )}
                 </button>
+                {onOpenContract && r.contractId !== '' && (
+                  <button type="button" className="check-contract touch-target" aria-label={`Open contract ${r.contract}`} onClick={() => onOpenContract(r.contractId)}>
+                    ⓘ
+                  </button>
+                )}
               </li>
             )
           })}

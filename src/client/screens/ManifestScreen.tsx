@@ -15,7 +15,7 @@ export interface ManifestScreenProps {
 }
 
 export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.JSX.Element {
-  const { state, plan, locations, send, undo } = useBca()
+  const { state, plan, locations, send, undo, openContractDetail } = useBca()
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [editing, setEditing] = useState<string | null>(null)
   const [fix, setFix] = useState<string | null>(null)
@@ -166,6 +166,7 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
           onEditScu={setEditing}
           onCommitScu={(row, v) => void commitScu(row, v)}
           onOpenFix={setFix}
+          onOpenDetail={openContractDetail}
         />
       </div>
 

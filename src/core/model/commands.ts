@@ -4,7 +4,7 @@ import type { BoxPlacement } from '../hold/types'
 import { parseBoxId } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { rekeyObjective } from './boxIdentity'
-import { legPath, pickupsProblem, singleLeg, soleLeg } from './legs'
+import { legPath, nextUserLegId, pickupsProblem, singleLeg, soleLeg } from './legs'
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 

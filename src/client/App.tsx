@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { matchReadCandidates } from '@core/reader/normalize'
 import { BcaProvider, useBca } from './BcaProvider'
 import { ReadBanner } from './components/ReadBanner'
+import { ContractDetail } from './components/manifest/ContractDetail'
 import { ReadReview } from './components/ReadReview'
 import { hasReadData } from './components/readModel'
 import { messageOf } from './components/manifest/manifestModel'
@@ -88,6 +89,7 @@ function Shell(): React.JSX.Element {
           <SettingsScreen onCalibrate={() => setScreen('calibrate')} />
         )}
       </main>
+      {bca.contractDetailId && <ContractDetail key={bca.contractDetailId} contractId={bca.contractDetailId} onClose={bca.closeContractDetail} />}
       {reviewing && read && hasReadData(read) && <ReadReview key={read.id} read={read} onClose={closeReview} />}
     </div>
   )

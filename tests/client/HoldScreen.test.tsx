@@ -282,7 +282,7 @@ describe('HoldScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'TOP' }))
     expect(lastCanvas().view).toBe('top')
     // a row body selects its box
-    fireEvent.click(within(region('UNLOAD HERE')).getAllByRole('button')[1]!)
+    fireEvent.click(within(region('UNLOAD HERE')).getAllByRole('button', { pressed: false })[1]!)
     expect(lastCanvas().selected).toBe('C1:0#1')
     // dragging a box on the arrival view sends box.move
     const moved = box16('C1:0#0', 12)

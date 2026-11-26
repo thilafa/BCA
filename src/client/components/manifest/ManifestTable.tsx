@@ -3,7 +3,7 @@ import type { AppState } from '@core/model/types'
 import { objectivePickup, soleLeg } from '@core/model/legs'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { Stepper } from '../Stepper'
-import { UNMATCHED, destinationColor, formatBoxes, parseConflictPath, type DestinationGroup, type ObjectiveRow } from './manifestModel'
+import { UNMATCHED, destinationColor, formatBoxes, parseConflictPath, unknownLegCount, type DestinationGroup, type ObjectiveRow } from './manifestModel'
 
 export interface ManifestTableProps {
   groups: DestinationGroup[]
@@ -15,6 +15,8 @@ export interface ManifestTableProps {
   onEditScu: (objectiveId: string | null) => void
   onCommitScu: (row: ObjectiveRow, value: number) => void
   onOpenFix: (contractId: string) => void
+  /** opens the contract detail panel */
+  onOpenDetail: (contractId: string) => void
 }
 
 /**
@@ -38,7 +40,7 @@ function statusOf(row: ObjectiveRow, state: AppState): { text: string; cls: stri
 
 const colorOf = (id: string): React.CSSProperties => ({ '--tag': `var(--dest-${destinationColor(id)})` }) as React.CSSProperties
 
-function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, onOpenFix, destinations }: ManifestTableProps & { row: ObjectiveRow; destinations: Set<string> }): React.JSX.Element {
+function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, onOpenFix, onOpenDetail, destinations }: ManifestTableProps & { row: ObjectiveRow; destinations: Set<string> }): React.JSX.Element {
   const o = row.objective
   const delivered = state.delivered[o.id] ?? 0
   const moved = delivered + (state.aboard[o.id] ?? 0)
@@ -46,6 +48,8 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
   const amberIf = (field: string): string => (row.conflictFields.has(field) ? 'amber' : '')
   const pickup = objectivePickup(o)
   const pickupName = pickup ? (locations.get(pickup)?.name ?? pickup) : null
+  const pickups = o.pickups.length
+  const unknownLegs = unknownLegCount(o)
   const maxBoxUnknown = row.contract.maxBoxSize === null
   // a pickup that is also a destination in this run wears that destination's color
   const pickupIsDest = pickup !== null && !row.pickupUnmatched && destinations.has(pickup)
@@ -55,6 +59,11 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
         <button type="button" className={`cell-btn touch-target ${amberIf('title')}`} aria-label={`Fix contract ${row.contract.title}`} onClick={() => onOpenFix(row.contract.id)}>
           {row.contract.title}
         </button>
+        {row.contract.objectives.length > 1 && (
+          <button type="button" className="chip touch-target mono" onClick={() => onOpenDetail(row.contract.id)}>
+            {row.contract.objectives.length} DROP-OFFS
+          </button>
+        )}
         {row.destinationUnmatched && <div className="mono amber raw">{o.rawDestination}</div>}
       </td>
       <td className={amberIf('commodity')}>{o.commodity}</td>
@@ -99,7 +108,20 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
         className={`mono ${row.pickupUnmatched ? 'amber' : ''} ${amberIf('pickup')} ${pickupIsDest ? 'pickup-dest' : ''}`}
         style={pickupIsDest ? colorOf(pickup!) : undefined}
       >
-        {pickupName ?? soleLeg(o)?.rawLocation ?? '—'}
+        {pickups > 1 ? (
+          <>
+            <button type="button" className="cell-btn touch-target mono" onClick={() => onOpenDetail(row.contract.id)}>
+              {pickups} PICKUPS
+            </button>
+            {unknownLegs > 0 && (
+              <button type="button" className="chip amber touch-target mono" title="Pickup amounts not known yet" onClick={() => onOpenDetail(row.contract.id)}>
+                {unknownLegs} ?
+              </button>
+            )}
+          </>
+        ) : (
+          (pickupName ?? soleLeg(o)?.rawLocation ?? '—')
+        )}
       </td>
       <td>
         <span className={`status ${status.cls}`}>{status.text}</span>

@@ -44,7 +44,7 @@ export interface QuickFixProps {
 const passThrough: Track = (run) => run()
 
 export function QuickFix({ contractId, onClose, track = passThrough, read, newContractId, onAddAsNew, beforeApply, notice = null }: QuickFixProps): React.JSX.Element {
-  const { state, locations, send, sendBatch, preview } = useBca()
+  const { state, locations, send, sendBatch, preview, openContractDetail } = useBca()
   const isNew = contractId === 'new'
   const [newId] = useState(() => newContractId ?? crypto.randomUUID())
   const [acceptedAt] = useState(() => new Date().toISOString())
@@ -218,16 +218,30 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
               </div>
               <div className="fix-row">
                 <span className="label">PICKUP</span>
-                <LocationPicker
-                  label={`Pickup${sfx}`}
-                  value={o.pickup}
-                  raw={draft?.raw[id]?.pickup ?? (live && soleLeg(live)?.rawLocation) ?? null}
-                  rawSource={draft?.raw[id]?.pickup != null ? 'screen' : 'log'}
-                  was={was(`${id}.pickup`)}
-                  uncertain={check(`${id}.pickup`)}
-                  locations={locations}
-                  onChange={(v) => editObjective(id, { pickup: v })}
-                />
+                {live && live.pickups.length > 1 ? (
+                  // the single pickup field cannot express several legs: they are edited in the contract panel
+                  <button
+                    type="button"
+                    className="touch-target"
+                    onClick={() => {
+                      openContractDetail(contractId)
+                      onClose()
+                    }}
+                  >
+                    {live.pickups.length} PICKUPS — EDIT IN CONTRACT
+                  </button>
+                ) : (
+                  <LocationPicker
+                    label={`Pickup${sfx}`}
+                    value={o.pickup}
+                    raw={draft?.raw[id]?.pickup ?? (live && soleLeg(live)?.rawLocation) ?? null}
+                    rawSource={draft?.raw[id]?.pickup != null ? 'screen' : 'log'}
+                    was={was(`${id}.pickup`)}
+                    uncertain={check(`${id}.pickup`)}
+                    locations={locations}
+                    onChange={(v) => editObjective(id, { pickup: v })}
+                  />
+                )}
               </div>
               <div className="fix-row">
                 <span className="label">SCU</span>

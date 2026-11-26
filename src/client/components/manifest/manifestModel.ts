@@ -79,7 +79,8 @@ export function groupByDestination(contracts: Contract[], plan: PlanView): Desti
         objective,
         conflictFields,
         destinationUnmatched,
-        pickupUnmatched: objectivePickup(objective) === null || unmatched.has(`${objective.id}:pickup`)
+        // with several pickups, any one without a known location counts
+        pickupUnmatched: objective.pickups.some((l) => l.location === null) || unmatched.has(`${objective.id}:pickup`)
       }
       const key = destinationUnmatched ? UNMATCHED : (objective.destination as string)
       groups.set(key, [...(groups.get(key) ?? []), row])
@@ -94,6 +95,9 @@ export function groupByDestination(contracts: Contract[], plan: PlanView): Desti
   // UNMATCHED first, then by destination id for a stable order
   return result.sort((a, b) => (a.key === UNMATCHED ? -1 : b.key === UNMATCHED ? 1 : a.key.localeCompare(b.key)))
 }
+
+/** How many of an objective's pickup amounts are unknown (estimated from the others). */
+export const unknownLegCount = (o: Objective): number => o.pickups.filter((l) => l.scu === null).length
 
 /** Boxes per objective: pickup lines when the plan picks it up, otherwise the aboard cargo's drop lines. */
 export function boxesByObjective(plan: PlanView): Map<string, number[]> {
@@ -330,6 +334,8 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
     const e = edits.objectives[o.id] ?? {}
     for (const field of ['commodity', 'scuTotal', 'pickup', 'destination'] as const) {
       const value = e[field]
+      // several pickups are edited in the contract detail panel; `field.edit pickup` would reject the batch
+      if (field === 'pickup' && o.pickups.length > 1) continue
       if (value === undefined || value === null || value === (field === 'pickup' ? objectivePickup(o) : o[field])) continue
       if (field === 'commodity') {
         const trimmed = String(value).trim()

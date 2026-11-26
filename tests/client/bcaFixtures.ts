@@ -169,6 +169,9 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     readNow: vi.fn().mockResolvedValue({ ok: true }),
     capturePreview: vi.fn().mockResolvedValue('data:image/png;base64,AAAA'),
     dismissRead: vi.fn(),
+    contractDetailId: null,
+    openContractDetail: vi.fn(),
+    closeContractDetail: vi.fn(),
     ...over
   }
 }

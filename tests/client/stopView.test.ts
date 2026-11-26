@@ -41,7 +41,7 @@ describe('boxInfo', () => {
   it('names the commodity, contract title and destination', () => {
     const view = { boxes: [{ id: 'C1:0#0', size: 16, objectiveId: 'C1:0', contractId: 'C1', destId: 'seraphim', commodity: 'Agricium' }], boxSizes: {} }
     expect(boxInfo('C1:0#0', view, state, byId)).toEqual({
-      id: 'C1:0#0', objectiveId: 'C1:0', size: 16, commodity: 'Agricium', contract: 'CX-2291', destination: 'Seraphim Station', destId: 'seraphim'
+      id: 'C1:0#0', objectiveId: 'C1:0', contractId: 'C1', size: 16, commodity: 'Agricium', contract: 'CX-2291', destination: 'Seraphim Station', destId: 'seraphim'
     })
   })
 

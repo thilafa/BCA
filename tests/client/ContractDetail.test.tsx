@@ -1,0 +1,341 @@
+import type { PickupLeg } from '@core/model/types'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { ContractDetail } from '../../src/client/components/manifest/ContractDetail'
+import { ManifestScreen } from '../../src/client/screens/ManifestScreen'
+import { QuickFix } from '../../src/client/components/QuickFix'
+import { StopList } from '../../src/client/components/route/StopList'
+import { StopChecklist } from '../../src/client/components/hold/StopChecklist'
+import { useBca } from '../../src/client/BcaProvider'
+import { objective } from '../builders'
+import { bcaApi, contract, diff, LOCATIONS, planView } from './bcaFixtures'
+
+vi.mock('../../src/client/BcaProvider', async (orig) => ({ ...(await orig<object>()), useBca: vi.fn() }))
+
+const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> => {
+  const api = bcaApi(...args)
+  vi.mocked(useBca).mockReturnValue(api)
+  return api
+}
+
+beforeEach(() => vi.mocked(useBca).mockReset())
+
+const leg = (n: number, scu: number | null = null, over: Partial<PickupLeg> = {}): PickupLeg => ({
+  id: `C2:0~p${n}`,
+  location: ['tressler', 'everus', 'seraphim'][n] ?? null,
+  rawLocation: null,
+  scu,
+  source: 'log',
+  ...over
+})
+
+/** 300 SCU of Agricium to Seraphim picked up at three places */
+const multi = (legs: PickupLeg[] = [leg(0), leg(1), leg(2)]) =>
+  contract({
+    id: 'C2',
+    title: 'CX-3000',
+    reward: 480000,
+    objectives: [objective({ id: 'C2:0', commodity: 'Agricium', scuTotal: 300, destination: 'seraphim', rawDestination: 'Seraphim Station', pickups: legs })]
+  })
+
+const open = (c = multi(), state: Parameters<typeof bcaApi>[1] = {}, over: Parameters<typeof bcaApi>[0] = {}) => {
+  const api = mockBca(over, { contracts: { [c.id]: c }, ...state })
+  const onClose = vi.fn()
+  render(<ContractDetail contractId={c.id} onClose={onClose} />)
+  return { api, onClose }
+}
+
+const row = (n: number): HTMLElement => screen.getByRole('row', { name: `Pickup ${n}` })
+const setScu = (n: number, value: string): void => void fireEvent.change(screen.getByLabelText(`Pickup ${n} SCU`), { target: { value } })
+
+describe('ContractDetail', () => {
+  it('shows the title, the reward and one amber EST row per unknown pickup', () => {
+    open()
+    expect(screen.getByRole('dialog', { name: /CX-3000/ })).toBeInTheDocument()
+    expect(screen.getByText('480000 aUEC')).toBeInTheDocument()
+    expect(screen.getAllByRole('row', { name: /^Pickup \d$/ })).toHaveLength(3)
+    for (const n of [1, 2, 3]) {
+      const badge = within(row(n)).getByText('EST')
+      expect(badge).toHaveClass('amber')
+      expect(row(n)).toHaveTextContent('100')
+    }
+    expect(within(row(1)).getByText('Port Tressler')).toBeInTheDocument()
+  })
+
+  it('a single unknown pickup is DEDUCED from what the others hold', () => {
+    open(multi([leg(0, 100), leg(1, 50), leg(2)]))
+    expect(within(row(3)).getByText('DEDUCED')).toHaveClass('amber')
+    expect(row(3)).toHaveTextContent('150')
+    expect(within(row(1)).queryByText('EST')).toBeNull()
+  })
+
+  it('setting 150 on one row shows the others as EST 75', () => {
+    open()
+    setScu(1, '150')
+    expect(within(row(1)).queryByText('EST')).toBeNull()
+    for (const n of [2, 3]) {
+      expect(within(row(n)).getByText('EST')).toHaveClass('amber')
+      expect(row(n)).toHaveTextContent('75')
+    }
+  })
+
+  it('APPLY sends exactly one user batch with the leg.setScu', async () => {
+    const { api, onClose } = open()
+    setScu(1, '150')
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    expect(api.sendBatch).toHaveBeenCalledWith([{ type: 'leg.setScu', origin: 'user', objectiveId: 'C2:0', legId: 'C2:0~p0', scu: 150 }])
+    expect(api.send).not.toHaveBeenCalled()
+  })
+
+  it('previews the change before APPLY', async () => {
+    const { api } = open(multi(), {}, { preview: vi.fn().mockResolvedValue({ plan: planView(), diff: diff({ stopCountDelta: 1 }) }) })
+    setScu(1, '150')
+    await waitFor(() => expect(api.preview).toHaveBeenCalledWith([expect.objectContaining({ type: 'leg.setScu', scu: 150 })]))
+    expect(await screen.findByRole('region', { name: 'IMPACT PREVIEW' })).toHaveTextContent('STOPS+1')
+  })
+
+  it('250 with 150 known is more than the total: message shown and APPLY disabled', () => {
+    open()
+    setScu(1, '150')
+    setScu(2, '250')
+    expect(screen.getByText('MORE THAN THE CONTRACT TOTAL (300 SCU)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'APPLY & RECALCULATE' })).toBeDisabled()
+    setScu(2, '150')
+    expect(screen.queryByText('MORE THAN THE CONTRACT TOTAL (300 SCU)')).toBeNull()
+    expect(screen.getByRole('button', { name: 'APPLY & RECALCULATE' })).toBeEnabled()
+  })
+
+  it('shows a rejected batch inline in red and stays open', async () => {
+    const { onClose } = open(multi(), {}, { sendBatch: vi.fn().mockResolvedValue({ ok: false, error: 'MORE THAN THE CONTRACT TOTAL (300 SCU)' }) })
+    setScu(1, '150')
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('MORE THAN THE CONTRACT TOTAL (300 SCU)')
+    expect(alert).toHaveClass('red')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('DISCARD closes without sending', () => {
+    const { api, onClose } = open()
+    setScu(1, '150')
+    fireEvent.click(screen.getByRole('button', { name: 'DISCARD' }))
+    expect(onClose).toHaveBeenCalled()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('clearing an amount makes the pickup an estimate again', () => {
+    open(multi([leg(0, 150), leg(1), leg(2)]))
+    setScu(1, '')
+    expect(within(row(1)).getByText('EST')).toBeInTheDocument()
+    expect(row(1)).toHaveTextContent('100')
+  })
+
+  it('shows collected, and a collected pickup cannot be removed', () => {
+    open(multi([leg(0, 100), leg(1), leg(2)]), { collected: { 'C2:0~p0': 40 } })
+    expect(row(1)).toHaveTextContent('40')
+    expect(within(row(1)).getByRole('button', { name: 'Remove pickup 1' })).toBeDisabled()
+    expect(within(row(2)).getByRole('button', { name: 'Remove pickup 2' })).toBeEnabled()
+  })
+
+  it('NONE HERE settles a pickup at what was collected there', async () => {
+    const { api } = open(multi([leg(0), leg(1), leg(2)]), { collected: { 'C2:0~p0': 40 } })
+    fireEvent.click(within(row(1)).getByRole('button', { name: 'NONE HERE' }))
+    expect(within(row(1)).queryByText('EST')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledWith([{ type: 'leg.setScu', origin: 'user', objectiveId: 'C2:0', legId: 'C2:0~p0', scu: 40 }])
+  })
+
+  it('removes a pickup and adds one at a chosen location in the same batch', async () => {
+    const { api } = open()
+    fireEvent.click(within(row(3)).getByRole('button', { name: 'Remove pickup 3' }))
+    expect(screen.queryByRole('row', { name: 'Pickup 3' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '+ PICKUP' }))
+    fireEvent.click(within(row(3)).getByRole('button', { name: 'Pickup 3 location' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Pickup 3: Everus Harbor Annex' }))
+    setScu(3, '60')
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalledTimes(1))
+    expect(api.sendBatch).toHaveBeenCalledWith([
+      { type: 'leg.add', origin: 'user', objectiveId: 'C2:0', location: 'everus-annex' },
+      { type: 'leg.remove', origin: 'user', objectiveId: 'C2:0', legId: 'C2:0~p2' },
+      { type: 'leg.setScu', origin: 'user', objectiveId: 'C2:0', legId: 'C2:0~u0', scu: 60 }
+    ])
+  })
+
+  it('a pickup added to a single-pickup contract turns the original into an estimate', () => {
+    open(contract())
+    expect(within(row(1)).queryByText('EST')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '+ PICKUP' }))
+    expect(within(row(1)).getByText('EST')).toBeInTheDocument()
+    expect(within(row(2)).getByText('EST')).toBeInTheDocument()
+  })
+
+  it('changing a location sends leg.setLocation', async () => {
+    const { api } = open()
+    fireEvent.click(screen.getByRole('button', { name: 'Pickup 2 location' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Pickup 2: Seraphim Station' }))
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledWith([{ type: 'leg.setLocation', origin: 'user', objectiveId: 'C2:0', legId: 'C2:0~p1', location: 'seraphim' }])
+  })
+
+  it('lists the drop-offs with their delivered amounts and the totals', () => {
+    const c = multi([leg(0, 100), leg(1), leg(2)])
+    c.objectives.push(objective({ id: 'C2:1', commodity: 'Agricium', scuTotal: 40, destination: 'everus', pickup: 'tressler' }))
+    open(c, { delivered: { 'C2:0': 20 } })
+    const drops = screen.getByRole('table', { name: 'DROP-OFFS' })
+    expect(within(drops).getByText('Seraphim Station')).toBeInTheDocument()
+    expect(within(drops).getByText('Everus Harbor')).toBeInTheDocument()
+    expect(within(drops).getAllByRole('row')).toHaveLength(3)
+    expect(drops).toHaveTextContent('20')
+    expect(screen.getByLabelText('TOTALS Agricium Seraphim Station')).toHaveTextContent('300 SCU')
+  })
+
+  it('says so when the contract is gone', () => {
+    mockBca()
+    render(<ContractDetail contractId="nope" onClose={() => {}} />)
+    expect(screen.getByText('This contract no longer exists.')).toBeInTheDocument()
+  })
+})
+
+describe('manifest rows', () => {
+  const scene = (c = multi([leg(0, 100), leg(1), leg(2)])) => {
+    const api = mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0 }) }, { contracts: { [c.id]: c } })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    return api
+  }
+
+  it('a multi-pickup row shows N PICKUPS and the unknown count chip, both opening the panel', () => {
+    const api = scene()
+    fireEvent.click(screen.getByRole('button', { name: /3 PICKUPS/ }))
+    expect(api.openContractDetail).toHaveBeenCalledWith('C2')
+    const chip = screen.getByText('2 ?')
+    expect(chip).toHaveClass('amber')
+    fireEvent.click(chip)
+    expect(api.openContractDetail).toHaveBeenCalledTimes(2)
+  })
+
+  it('no unknown chip when every pickup amount is known', () => {
+    scene(multi([leg(0, 100), leg(1, 100), leg(2, 100)]))
+    expect(screen.getByRole('button', { name: /3 PICKUPS/ })).toBeInTheDocument()
+    expect(screen.queryByText(/\d \?$/)).toBeNull()
+  })
+
+  it('a pickup without a location makes the row NO MATCH', () => {
+    scene(multi([leg(0, 100), leg(1, null, { location: null }), leg(2)]))
+    expect(screen.getByText('NO MATCH')).toBeInTheDocument()
+  })
+
+  it('a single-pickup contract with two objectives shows 2 DROP-OFFS', () => {
+    const c = contract()
+    c.objectives.push(objective({ id: 'C1:1', commodity: 'Agricium', scuTotal: 16, pickup: 'tressler', destination: 'everus', rawDestination: 'Everus Harbor' }))
+    const api = scene(c)
+    const chips = screen.getAllByRole('button', { name: /2 DROP-OFFS/ })
+    expect(chips).toHaveLength(2)
+    fireEvent.click(chips[0]!)
+    expect(api.openContractDetail).toHaveBeenCalledWith('C1')
+    expect(screen.queryByText(/PICKUPS/)).toBeNull()
+  })
+
+  it('a plain contract shows neither chip', () => {
+    scene(contract())
+    expect(screen.queryByText(/DROP-OFFS|PICKUPS/)).toBeNull()
+  })
+})
+
+describe('Quick Fix on a multi-pickup contract', () => {
+  it('offers no pickup field and links to the panel', () => {
+    const c = multi([leg(0, 100), leg(1), leg(2)])
+    const api = mockBca({}, { contracts: { C2: c } })
+    const onClose = vi.fn()
+    render(<QuickFix contractId="C2" onClose={onClose} />)
+    expect(screen.queryByRole('button', { name: /^Pickup: / })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '3 PICKUPS — EDIT IN CONTRACT' }))
+    expect(api.openContractDetail).toHaveBeenCalledWith('C2')
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('still applies its other edits without a pickup command', async () => {
+    const api = mockBca({}, { contracts: { C2: multi() } })
+    render(<QuickFix contractId="C2" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'SCU 48' }))
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
+    expect(cmds.some((x) => x.type === 'field.edit' && x.field === 'pickup')).toBe(false)
+    expect(cmds).toEqual([expect.objectContaining({ field: 'scuTotal', value: 48 })])
+  })
+
+  it('a single-pickup contract keeps its pickup field', () => {
+    mockBca()
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    expect(screen.getByRole('button', { name: 'Pickup: Port Tressler' })).toBeInTheDocument()
+    expect(screen.queryByText(/EDIT IN CONTRACT/)).toBeNull()
+  })
+})
+
+describe('opening the panel from route and hold', () => {
+  it('a route stop card lists its contracts; tapping one opens the panel', () => {
+    const openContract = vi.fn()
+    render(
+      <StopList
+        stops={planView().stops}
+        capacity={696}
+        locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
+        nextIndex={0}
+        onReorder={() => {}}
+        onToggleElevator={() => {}}
+        contractTitle={(id) => (id === 'C1' ? 'CX-2291' : id)}
+        onOpenContract={openContract}
+      />
+    )
+    const buttons = screen.getAllByRole('button', { name: 'Open contract CX-2291' })
+    expect(buttons).toHaveLength(2)
+    fireEvent.click(buttons[0]!)
+    expect(openContract).toHaveBeenCalledWith('C1')
+  })
+
+  it('a hold checklist row opens its contract', () => {
+    const openContract = vi.fn()
+    render(
+      <StopChecklist
+        title="LOAD HERE"
+        rows={[{ id: 'C1:0#0', objectiveId: 'C1:0', contractId: 'C1', size: 16, commodity: 'Agricium', contract: 'CX-2291', destination: 'Seraphim Station', destId: 'seraphim', badge: 1 }]}
+        checked={new Set()}
+        disabled={false}
+        selected={null}
+        onToggle={() => {}}
+        onSelect={() => {}}
+        onOpenContract={openContract}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open contract CX-2291' }))
+    expect(openContract).toHaveBeenCalledWith('C1')
+  })
+})
+
+describe('BcaProvider panel state', () => {
+  it('openContractDetail and closeContractDetail drive contractDetailId', async () => {
+    const { BcaProvider, useBca: realUse } = await vi.importActual<typeof import('../../src/client/BcaProvider')>('../../src/client/BcaProvider')
+    const snap = { connected: false, state: null, plan: null, settings: null, ships: [], locations: [], status: null, local: false, read: null }
+    const conn = { connect: vi.fn(), dispose: vi.fn(), subscribe: () => () => {}, getSnapshot: () => snap }
+    let api: ReturnType<typeof realUse> | null = null
+    const Probe = (): null => {
+      api = realUse()
+      return null
+    }
+    render(
+      <BcaProvider connection={conn as never}>
+        <Probe />
+      </BcaProvider>
+    )
+    expect(api!.contractDetailId).toBeNull()
+    act(() => api!.openContractDetail('C9'))
+    expect(api!.contractDetailId).toBe('C9')
+    act(() => api!.closeContractDetail())
+    expect(api!.contractDetailId).toBeNull()
+  })
+})

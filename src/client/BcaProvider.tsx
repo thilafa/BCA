@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Command } from '@core/model/commands'
 import type { PlanDiff } from '@core/plan/diff'
 import type { PlanView } from '@core/plan/buildPlan'
@@ -17,9 +17,23 @@ export interface BcaApi extends ConnectionSnapshot {
   readNow(): Promise<AckResult>
   capturePreview(): Promise<string>
   dismissRead(): void
+  /** the contract whose detail panel is open, if any */
+  contractDetailId: string | null
+  /** opens the contract detail panel (from a manifest row, route stop card, hold list or a map) */
+  openContractDetail(contractId: string): void
+  closeContractDetail(): void
 }
 
+interface ContractDetailState {
+  id: string | null
+  open(contractId: string): void
+  close(): void
+}
+
+type ConnectionActions = Omit<BcaApi, keyof ConnectionSnapshot | 'contractDetailId' | 'openContractDetail' | 'closeContractDetail'>
+
 const ConnectionContext = createContext<BcaConnection | null>(null)
+const ContractDetailContext = createContext<ContractDetailState | null>(null)
 
 export function BcaProvider({ children, connection }: { children: ReactNode; connection?: BcaConnection }): React.JSX.Element {
   const conn = useMemo(() => connection ?? new BcaConnection(), [connection])
@@ -27,14 +41,23 @@ export function BcaProvider({ children, connection }: { children: ReactNode; con
     conn.connect()
     return () => conn.dispose()
   }, [conn])
-  return <ConnectionContext.Provider value={conn}>{children}</ConnectionContext.Provider>
+  const [detailId, setDetailId] = useState<string | null>(null)
+  const open = useCallback((id: string) => setDetailId(id), [])
+  const close = useCallback(() => setDetailId(null), [])
+  const detail = useMemo(() => ({ id: detailId, open, close }), [detailId, open, close])
+  return (
+    <ConnectionContext.Provider value={conn}>
+      <ContractDetailContext.Provider value={detail}>{children}</ContractDetailContext.Provider>
+    </ConnectionContext.Provider>
+  )
 }
 
 export function useBca(): BcaApi {
   const conn = useContext(ConnectionContext)
-  if (!conn) throw new Error('useBca must be used inside <BcaProvider>')
+  const detail = useContext(ContractDetailContext)
+  if (!conn || !detail) throw new Error('useBca must be used inside <BcaProvider>')
   const snap = useSyncExternalStore(conn.subscribe, conn.getSnapshot)
-  const actions = useMemo<Omit<BcaApi, keyof ConnectionSnapshot>>(
+  const actions = useMemo<ConnectionActions>(
     () => ({
       send: (cmd) => conn.send(cmd),
       sendBatch: (cmds, readId) => conn.sendBatch(cmds, readId),
@@ -48,5 +71,9 @@ export function useBca(): BcaApi {
     }),
     [conn]
   )
-  return useMemo(() => ({ ...snap, ...actions }), [snap, actions])
+  const { id: contractDetailId, open, close } = detail
+  return useMemo(
+    () => ({ ...snap, ...actions, contractDetailId, openContractDetail: open, closeContractDetail: close }),
+    [snap, actions, contractDetailId, open, close]
+  )
 }

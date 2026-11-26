@@ -33,7 +33,7 @@ const kept = (ids: string[], listed: string[]): string[] => ids.filter((id) => l
  * there, and STOP COMPLETE, which sends what was ticked as one batch.
  */
 export function HoldScreen(): React.JSX.Element {
-  const { state, plan, locations, send, sendBatch } = useBca()
+  const { state, plan, locations, send, sendBatch, openContractDetail } = useBca()
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   // stops after the next one; > 0 is a read-only preview
   const [offset, setOffset] = useState(0)
@@ -221,6 +221,7 @@ export function HoldScreen(): React.JSX.Element {
                   selected={selected}
                   onToggle={(id) => setChecks({ ...checks, [side]: toggled(checks[side], id) })}
                   onSelect={select}
+                  onOpenContract={openContractDetail}
                 />
               )
             })}

@@ -1616,3 +1616,51 @@ button.primary {
   min-height: 64px;
   font-weight: 700;
 }
+
+/* Contract detail panel */
+p.red {
+  color: var(--red);
+}
+
+.detail-objective {
+  display: grid;
+  gap: 10px;
+}
+
+.detail-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.detail-table td,
+.detail-table th {
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: middle;
+  border-top: 1px solid var(--hairline);
+}
+
+.detail-table .field-input {
+  width: 96px;
+}
+
+.est-badge {
+  padding: 2px 8px;
+  border: 1px solid var(--amber);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.detail-totals {
+  margin: 0;
+}
+
+.stop-contracts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.check-row .check-contract {
+  min-width: 56px;
+}

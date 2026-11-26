@@ -99,6 +99,13 @@ export function pickupsProblem(objectiveId: string, scuTotal: number, legs: read
   return null
 }
 
+/** The id `leg.add` gives the next user-added pickup: `${objectiveId}~u${k}`, k after the highest k present. */
+export function nextUserLegId(objectiveId: string, legIds: readonly string[]): string {
+  const prefix = `${objectiveId}~u`
+  const used = legIds.filter((id) => id.startsWith(prefix)).map((id) => Number(id.slice(prefix.length)))
+  return `${prefix}${Math.max(-1, ...used.filter(Number.isInteger)) + 1}`
+}
+
 /** The objective's only leg, or null when it has several. */
 export const soleLeg = (o: Objective): PickupLeg | null => (o.pickups.length === 1 ? o.pickups[0]! : null)
 

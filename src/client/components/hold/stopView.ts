@@ -6,6 +6,7 @@ import type { AppState } from '@core/model/types'
 export interface BoxInfo {
   id: string
   objectiveId: string
+  contractId: string
   size: number
   commodity: string
   /** contract title */
@@ -24,11 +25,12 @@ export function boxInfo(id: string, view: Pick<HoldView, 'boxes' | 'boxSizes'>, 
   if (!box) {
     const objectiveId = objectiveOfId(id)
     const size = view.boxSizes[objectiveId]?.[Number(id.slice(id.lastIndexOf('#') + 1))] ?? 0
-    return { id, objectiveId, size, commodity: id, contract: '—', destination: null, destId: null }
+    return { id, objectiveId, contractId: '', size, commodity: id, contract: '—', destination: null, destId: null }
   }
   return {
     id,
     objectiveId: box.objectiveId,
+    contractId: box.contractId,
     size: box.size,
     commodity: box.commodity,
     contract: state.contracts[box.contractId]?.title ?? box.contractId,

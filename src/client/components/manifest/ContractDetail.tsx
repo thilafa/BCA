@@ -1,0 +1,257 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { Command } from '@core/model/commands'
+import type { Objective } from '@core/model/types'
+import { useBca } from '../../BcaProvider'
+import type { Track } from '../QuickFix'
+import { ImpactPreview, type PreviewState } from './ImpactPreview'
+import { LocationPicker } from './LocationPicker'
+import { addDraftLeg, draftAmounts, draftTotals, detailCommands, initialDrafts, overTotalMessage, type LegDrafts } from './contractDetailModel'
+import { destinationColor, messageOf } from './manifestModel'
+
+export interface ContractDetailProps {
+  contractId: string
+  onClose: () => void
+  /** wraps the user batch so the screen can announce a resulting route change */
+  track?: Track
+}
+
+const passThrough: Track = (run) => run()
+
+/**
+ * A contract's pickups and drop-offs, editable as one batch: amounts, locations, added and removed
+ * pickups. Nothing is sent before APPLY & RECALCULATE. Standalone: it only needs a contract id.
+ */
+export function ContractDetail({ contractId, onClose, track = passThrough }: ContractDetailProps): React.JSX.Element {
+  const { state, locations, sendBatch, preview } = useBca()
+  const contract = state?.contracts[contractId] ?? null
+  const [drafts, setDrafts] = useState<LegDrafts>(() => (contract ? initialDrafts(contract) : {}))
+  /** the pickup whose location list is open: `objectiveId/legId` */
+  const [picking, setPicking] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [pv, setPv] = useState<PreviewState>({ status: 'idle' })
+  const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
+
+  const commands: Command[] = contract && state ? detailCommands(contract, state, drafts) : []
+  const commandKey = JSON.stringify(commands)
+
+  useEffect(() => {
+    if (commands.length === 0) {
+      setPv({ status: 'idle' })
+      return
+    }
+    let cancelled = false
+    setPv({ status: 'loading' })
+    preview(commands).then(
+      (r) => !cancelled && setPv({ status: 'ok', plan: r.plan, diff: r.diff }),
+      (e: unknown) => !cancelled && setPv({ status: 'error', error: messageOf(e) })
+    )
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- commandKey is the commands' identity
+  }, [commandKey])
+
+  if (!contract || !state) {
+    return (
+      <aside className="drawer panel" role="dialog" aria-label="Contract">
+        <p className="amber">This contract no longer exists.</p>
+        <button type="button" className="touch-target" onClick={onClose}>
+          CLOSE
+        </button>
+      </aside>
+    )
+  }
+
+  const nameOf = (id: string | null): string | null => (id === null ? null : (locationById.get(id)?.name ?? id))
+  const edit = (objectiveId: string, fn: (legs: LegDrafts[string]) => LegDrafts[string]): void =>
+    setDrafts((d) => ({ ...d, [objectiveId]: fn(d[objectiveId] ?? []) }))
+  const problems = contract.objectives.map((o) => overTotalMessage(o, drafts[o.id] ?? []))
+  const invalid = problems.some((p) => p !== null)
+  const several = contract.objectives.length > 1
+
+  const apply = async (): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await track(() => sendBatch(commands))
+      if (!result.ok) setError(result.error ?? 'The server rejected the change')
+      else onClose()
+    } catch (e) {
+      setError(messageOf(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const pickups = (o: Objective, oi: number): React.JSX.Element => {
+    const legs = drafts[o.id] ?? []
+    const amounts = draftAmounts(o, legs)
+    const totals = draftTotals(o, legs, state)
+    return (
+      <section key={o.id} className="detail-objective" aria-label={`Pickups ${o.commodity} ${oi + 1}`}>
+        <h3 className="label">
+          PICKUPS{several ? ` · ${o.commodity} ${o.scuTotal} SCU` : ''}
+        </h3>
+        <table className="detail-table" aria-label={several ? `PICKUPS ${oi + 1}` : 'PICKUPS'}>
+          <thead>
+            <tr>
+              {['LOCATION', 'SCU', 'COLLECTED', '', ''].map((h, i) => (
+                <th key={i} className="label">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {legs.map((l, i) => {
+              const tag = several ? `Pickup ${i + 1} · ${oi + 1}` : `Pickup ${i + 1}`
+              const amount = amounts[i]!
+              const collected = state.collected[l.id] ?? 0
+              const key = `${o.id}/${l.id}`
+              return [
+                <tr key={l.id} aria-label={tag}>
+                  <td>
+                    <button type="button" className={`cell-btn touch-target ${l.location === null ? 'amber' : ''}`} aria-label={`${tag} location`} aria-expanded={picking === key} onClick={() => setPicking(picking === key ? null : key)}>
+                      {nameOf(l.location) ?? (l.rawLocation ? `'${l.rawLocation}'` : 'NO LOCATION')}
+                    </button>
+                  </td>
+                  <td>
+                    <div className="scu-line">
+                      <input
+                        className={`field-input mono touch-target ${amount.kind === 'known' ? '' : 'amber'}`}
+                        inputMode="numeric"
+                        aria-label={`${tag} SCU`}
+                        placeholder={String(amount.scu)}
+                        value={l.scu === null ? '' : String(l.scu)}
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, '').slice(0, 5)
+                          edit(o.id, (all) => all.map((x) => (x.id === l.id ? { ...x, scu: digits === '' ? null : Number(digits) } : x)))
+                        }}
+                      />
+                      {amount.kind !== 'known' && (
+                        <>
+                          <span className="est-badge amber mono">{amount.kind === 'deduced' ? 'DEDUCED' : 'EST'}</span>
+                          <span className="mono amber">{amount.scu}</span>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                  <td className="mono">{collected}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="touch-target"
+                      disabled={l.scu === collected}
+                      onClick={() => edit(o.id, (all) => all.map((x) => (x.id === l.id ? { ...x, scu: collected } : x)))}
+                    >
+                      NONE HERE
+                    </button>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="touch-target"
+                      aria-label={`Remove pickup ${i + 1}`}
+                      disabled={collected > 0 || legs.length === 1}
+                      onClick={() => edit(o.id, (all) => all.filter((x) => x.id !== l.id))}
+                    >
+                      ✕
+                    </button>
+                  </td>
+                </tr>,
+                picking === key && (
+                  <tr key={`${l.id}/picker`}>
+                    <td colSpan={5}>
+                      <LocationPicker
+                        label={tag}
+                        value={l.location}
+                        raw={l.rawLocation}
+                        locations={locations}
+                        onChange={(id) => {
+                          edit(o.id, (all) => all.map((x) => (x.id === l.id ? { ...x, location: id } : x)))
+                          setPicking(null)
+                        }}
+                      />
+                    </td>
+                  </tr>
+                )
+              ]
+            })}
+          </tbody>
+        </table>
+        <button type="button" className="touch-target" onClick={() => edit(o.id, (all) => addDraftLeg(contract, o.id, all, state.collected))}>
+          + PICKUP
+        </button>
+        {problems[oi] && (
+          <p role="alert" className="red">
+            {problems[oi]}
+          </p>
+        )}
+        <p className="detail-totals mono" role="group" aria-label={`TOTALS ${o.commodity} ${nameOf(o.destination) ?? '?'}`}>
+          TOTAL {o.scuTotal} SCU · KNOWN {totals.known}
+          {totals.estimated > 0 && <span className="amber"> · ESTIMATED {totals.estimated}</span>} · COLLECTED {totals.collected} · DELIVERED {totals.delivered}
+        </p>
+      </section>
+    )
+  }
+
+  return (
+    <aside className="drawer panel" role="dialog" aria-label={`Contract ${contract.title}`}>
+      <header className="drawer-head">
+        <div>
+          <h2>CONTRACT</h2>
+          <p className="label mono">{contract.title}</p>
+          <strong className="mono">{contract.reward === null ? 'REWARD ?' : `${contract.reward} aUEC`}</strong>
+        </div>
+        <button type="button" className="touch-target" aria-label="Close" onClick={onClose}>
+          ✕
+        </button>
+      </header>
+
+      <div className="drawer-body">
+        {contract.objectives.map(pickups)}
+        <section aria-label="Drop-offs">
+          <h3 className="label">DROP-OFFS</h3>
+          <table className="detail-table" aria-label="DROP-OFFS">
+            <thead>
+              <tr>
+                {['DESTINATION', 'SCU', 'DELIVERED'].map((h) => (
+                  <th key={h} className="label">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {contract.objectives.map((o) => (
+                <tr key={o.id}>
+                  <td style={o.destination ? { color: `var(--dest-${destinationColor(o.destination)})` } : undefined} className={o.destination ? '' : 'amber'}>
+                    {nameOf(o.destination) ?? o.rawDestination ?? 'NO DESTINATION'}
+                  </td>
+                  <td className="mono">{o.scuTotal}</td>
+                  <td className="mono">{state.delivered[o.id] ?? 0}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+        <ImpactPreview preview={pv} locations={locationById} />
+        {error && (
+          <p role="alert" className="red">
+            {error}
+          </p>
+        )}
+      </div>
+
+      <footer className="drawer-foot">
+        <button type="button" className="primary touch-target" disabled={busy || invalid || commands.length === 0} onClick={() => void apply()}>
+          APPLY &amp; RECALCULATE
+        </button>
+        <button type="button" className="touch-target" onClick={onClose}>
+          DISCARD
+        </button>
+      </footer>
+    </aside>
+  )
+}
