@@ -1664,3 +1664,115 @@ p.red {
 .check-row .check-contract {
   min-width: 56px;
 }
+
+/* manifest views: CONTRACTS | PICKUPS | DROP-OFFS */
+.view-selector {
+  margin-bottom: 12px;
+}
+
+.view-selector button {
+  min-width: 140px;
+  min-height: 56px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.contract-cards {
+  display: grid;
+  gap: 14px;
+}
+
+.contract-card {
+  border: 1px solid var(--hairline);
+  border-left: 8px solid var(--text-2); /* neutral bar: destination colors are for destinations */
+  background: var(--panel);
+  padding: 8px 14px 12px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.card-head h2 {
+  margin: 0;
+  font-size: 26px;
+  letter-spacing: 0.08em;
+}
+
+.card-head button {
+  margin-left: auto;
+}
+
+.contract-card h3 {
+  margin: 10px 0 2px;
+}
+
+.card-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.card-table td {
+  padding: 2px 8px;
+  border-top: 1px solid var(--hairline);
+  vertical-align: middle;
+}
+
+.contract-card.compact .card-table td {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.card-table .status {
+  margin-left: 8px;
+}
+
+.dest-text,
+.dest-chip {
+  color: var(--tag);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.dest-chip {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid var(--tag);
+  white-space: nowrap;
+}
+
+.dest-chip.amber {
+  --tag: var(--amber);
+}
+
+/* pickup groups name a place to load, not a destination: bone, cyan for the next stop, amber if unmatched */
+.pickup-group {
+  --tag: var(--text-2);
+}
+
+.pickup-group.unmatched {
+  --tag: var(--amber);
+}
+
+.pickup-group .dest-head h2 {
+  color: var(--text);
+}
+
+.pickup-group .dest-head h2.next {
+  color: var(--cyan);
+}
+
+.pickup-group .dest-head h2.amber {
+  color: var(--amber);
+}
+
+.pickup-group .dest-head .elevator-badge {
+  margin-left: 0;
+}
+
+.pickup-group .dest-meta {
+  margin-left: auto;
+}

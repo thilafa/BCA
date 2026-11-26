@@ -4,8 +4,24 @@ import { NOTHING_TO_UNDO } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import { QuickFix } from '../components/QuickFix'
 import { ManifestTable } from '../components/manifest/ManifestTable'
+import { ContractsView } from '../components/manifest/ContractsView'
+import { PickupsView } from '../components/manifest/PickupsView'
 import { HoldLoad, RunPanel } from '../components/manifest/SidePanels'
-import { activeContracts, boxesByObjective, fullyDelivered, groupByDestination, holdSegments, messageOf, summarize, type ObjectiveRow } from '../components/manifest/manifestModel'
+import {
+  MANIFEST_VIEWS,
+  activeContracts,
+  boxesByObjective,
+  contractsModel,
+  fullyDelivered,
+  groupByDestination,
+  holdSegments,
+  messageOf,
+  parseManifestView,
+  pickupsModel,
+  summarize,
+  type ManifestView,
+  type ObjectiveRow
+} from '../components/manifest/manifestModel'
 import { NoticeText } from '../components/manifest/NoticeText'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 
@@ -14,8 +30,19 @@ export interface ManifestScreenProps {
   onOpenSettings: () => void
 }
 
+const VIEW_KEY = 'bca.manifestView'
+
+/** The view this client used last (localStorage can be unavailable). */
+function storedView(): ManifestView {
+  try {
+    return parseManifestView(localStorage.getItem(VIEW_KEY))
+  } catch {
+    return parseManifestView(null)
+  }
+}
+
 export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.JSX.Element {
-  const { state, plan, locations, send, undo, openContractDetail } = useBca()
+  const { state, plan, locations, send, sendBatch, undo, openContractDetail } = useBca()
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [editing, setEditing] = useState<string | null>(null)
   const [fix, setFix] = useState<string | null>(null)
@@ -23,6 +50,7 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
   /** a neutral message, e.g. NOTHING TO UNDO */
   const [info, setInfo] = useState<string | null>(null)
   const [showWarnings, setShowWarnings] = useState(false)
+  const [view, setView] = useState<ManifestView>(storedView)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
 
   if (!state || !plan) {
@@ -51,6 +79,25 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
     }
   }
 
+  const chooseView = (next: ManifestView): void => {
+    setView(next)
+    try {
+      localStorage.setItem(VIEW_KEY, next)
+    } catch {
+      // the choice then lasts until the screen closes
+    }
+  }
+
+  /** one pickup's amount as one user batch; resolves to the rejection text, or null when accepted */
+  const setLegScu = async (objectiveId: string, legId: string, scu: number): Promise<string | null> => {
+    try {
+      const r = await track(() => sendBatch([{ type: 'leg.setScu', origin: 'user', objectiveId, legId, scu }]))
+      return r.ok ? null : (r.error ?? 'The server rejected the change')
+    } catch (e) {
+      return messageOf(e)
+    }
+  }
+
   const commitScu = async (row: ObjectiveRow, value: number): Promise<void> => {
     const accepted = await sendUser({ type: 'field.edit', origin: 'user', contractId: row.contract.id, objectiveId: row.objective.id, field: 'scuTotal', value })
     if (accepted) setEditing(null)
@@ -74,6 +121,13 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
   return (
     <div className="manifest">
       <div className="manifest-main">
+        <div className="segmented view-selector" role="group" aria-label="MANIFEST VIEW">
+          {MANIFEST_VIEWS.map((v) => (
+            <button key={v.view} type="button" className="touch-target" aria-pressed={view === v.view} onClick={() => chooseView(v.view)}>
+              {v.label}
+            </button>
+          ))}
+        </div>
         {plan.capacity === null && (
           <div className="banner red" role="alert">
             <span>NO SHIP SELECTED</span>
@@ -157,17 +211,21 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
             </div>
           ))}
         {contracts.length === 0 && <p className="label">NO ACTIVE CONTRACTS · ADD ONE WITH + CONTRACT</p>}
-        <ManifestTable
-          groups={groups}
-          state={state}
-          locations={locationById}
-          boxes={boxesByObjective(plan)}
-          editing={editing}
-          onEditScu={setEditing}
-          onCommitScu={(row, v) => void commitScu(row, v)}
-          onOpenFix={setFix}
-          onOpenDetail={openContractDetail}
-        />
+        {view === 'contracts' && <ContractsView cards={contractsModel(state, plan, locationById)} onEdit={openContractDetail} onSetLegScu={setLegScu} />}
+        {view === 'pickups' && <PickupsView groups={pickupsModel(state, plan, locationById)} />}
+        {view === 'dropoffs' && (
+          <ManifestTable
+            groups={groups}
+            state={state}
+            locations={locationById}
+            boxes={boxesByObjective(plan)}
+            editing={editing}
+            onEditScu={setEditing}
+            onCommitScu={(row, v) => void commitScu(row, v)}
+            onOpenFix={setFix}
+            onOpenDetail={openContractDetail}
+          />
+        )}
       </div>
 
       <aside className="manifest-side">

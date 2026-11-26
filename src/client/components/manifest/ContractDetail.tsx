@@ -5,7 +5,7 @@ import { useBca } from '../../BcaProvider'
 import type { Track } from '../QuickFix'
 import { ImpactPreview, type PreviewState } from './ImpactPreview'
 import { LocationPicker } from './LocationPicker'
-import { addDraftLeg, detailCommands, draftAmounts, draftTotals, initialDrafts, overTotalMessage, removeDraftLeg, shownLegs, type LegDraft, type LegDrafts, type ObjectiveDraft } from './contractDetailModel'
+import { addDraftLeg, detailCommands, draftAmounts, draftTotals, emptyDraft, initialDrafts, overTotalMessage, removeDraftLeg, shownLegs, type LegDraft, type LegDrafts, type ObjectiveDraft } from './contractDetailModel'
 import { destinationColor, messageOf } from './manifestModel'
 
 export interface ContractDetailProps {
@@ -65,11 +65,11 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
 
   const nameOf = (id: string | null): string | null => (id === null ? null : (locationById.get(id)?.name ?? id))
   const edit = (objectiveId: string, fn: (draft: ObjectiveDraft) => ObjectiveDraft): void =>
-    setDrafts((d) => ({ ...d, [objectiveId]: fn(d[objectiveId] ?? { legs: [], removed: [] }) }))
+    setDrafts((d) => ({ ...d, [objectiveId]: fn(d[objectiveId] ?? emptyDraft()) }))
   /** changes one pickup of the draft */
   const editLeg = (objectiveId: string, legId: string, patch: Partial<LegDraft>): void =>
     edit(objectiveId, (d) => ({ ...d, legs: d.legs.map((x) => (x.id === legId ? { ...x, ...patch } : x)) }))
-  const legsOf = (o: Objective): LegDraft[] => shownLegs(contract, o.id, drafts[o.id] ?? { legs: [], removed: [] }, state.collected)
+  const legsOf = (o: Objective): LegDraft[] => shownLegs(contract, o.id, drafts[o.id] ?? emptyDraft(), state.collected)
   const problems = contract.objectives.map((o) => overTotalMessage(o, legsOf(o)))
   const invalid = problems.some((p) => p !== null)
   const several = contract.objectives.length > 1

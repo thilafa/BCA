@@ -1,6 +1,6 @@
 import type { Location } from '@core/data/reference'
 import type { Command, EditableField, ManualContract } from '@core/model/commands'
-import { objectivePickup, singleLeg } from '@core/model/legs'
+import { legAmounts, legsToCollect, objectivePickup, singleLeg, type LegAmount } from '@core/model/legs'
 import type { AppState, Contract, Objective } from '@core/model/types'
 import type { CargoLine, PlanView } from '@core/plan/buildPlan'
 
@@ -94,6 +94,166 @@ export function groupByDestination(contracts: Contract[], plan: PlanView): Desti
   }))
   // UNMATCHED first, then by destination id for a stable order
   return result.sort((a, b) => (a.key === UNMATCHED ? -1 : b.key === UNMATCHED ? 1 : a.key.localeCompare(b.key)))
+}
+
+export type ManifestView = 'contracts' | 'pickups' | 'dropoffs'
+export const MANIFEST_VIEWS: readonly { view: ManifestView; label: string }[] = [
+  { view: 'contracts', label: 'CONTRACTS' },
+  { view: 'pickups', label: 'PICKUPS' },
+  { view: 'dropoffs', label: 'DROP-OFFS' }
+]
+export const DEFAULT_MANIFEST_VIEW: ManifestView = 'contracts'
+
+/** A stored view choice, or the default for anything that is not one. */
+export const parseManifestView = (raw: string | null): ManifestView => MANIFEST_VIEWS.find((v) => v.view === raw)?.view ?? DEFAULT_MANIFEST_VIEW
+
+/** The contract's status pill: the worst state of its objectives. */
+function contractStatus(contract: Contract, state: AppState, plan: PlanView, unmatched: boolean): { text: string; cls: string } {
+  const objectives = contract.objectives
+  if (contract.conflicts.length > 0) return { text: 'CONFLICT', cls: 'conflict' }
+  if (unmatched || objectives.some((o) => plan.unmatched.some((u) => u.objectiveId === o.id))) return { text: 'NO MATCH', cls: 'unmatched' }
+  if (objectives.length > 0 && objectives.every((o) => (state.delivered[o.id] ?? 0) >= o.scuTotal)) return { text: 'DONE', cls: 'done' }
+  if (objectives.some((o) => (state.aboard[o.id] ?? 0) > 0)) return { text: 'ABOARD', cls: 'aboard' }
+  return { text: 'PLANNED', cls: 'planned' }
+}
+
+export interface LegRowModel {
+  objective: Objective
+  legId: string
+  commodity: string
+  location: string | null
+  /** the location's name, the raw log text, or null */
+  name: string | null
+  unmatched: boolean
+  scu: number
+  kind: LegAmount['kind']
+  collected: number
+}
+
+export interface DropRowModel {
+  objectiveId: string
+  commodity: string
+  destination: string | null
+  name: string | null
+  unmatched: boolean
+  scu: number
+  delivered: number
+}
+
+export interface ContractCardModel {
+  contract: Contract
+  status: { text: string; cls: string }
+  pickups: LegRowModel[]
+  dropoffs: DropRowModel[]
+  /** one pickup and one drop-off: shown as one line each */
+  compact: boolean
+}
+
+/** One card per active contract: its pickups (every leg) and drop-offs (every objective). */
+export function contractsModel(state: AppState, plan: PlanView, ref: Map<string, Location>): ContractCardModel[] {
+  return activeContracts(state).map((contract) => {
+    const pickups: LegRowModel[] = []
+    const dropoffs: DropRowModel[] = []
+    for (const o of contract.objectives) {
+      const amounts = legAmounts(o)
+      o.pickups.forEach((l, i) => {
+        pickups.push({
+          objective: o,
+          legId: l.id,
+          commodity: o.commodity,
+          location: l.location,
+          name: l.location === null ? l.rawLocation : (ref.get(l.location)?.name ?? l.location),
+          unmatched: l.location === null || !ref.has(l.location),
+          scu: amounts[i]!.scu,
+          kind: amounts[i]!.kind,
+          collected: state.collected[l.id] ?? 0
+        })
+      })
+      dropoffs.push({
+        objectiveId: o.id,
+        commodity: o.commodity,
+        destination: o.destination,
+        name: o.destination === null ? o.rawDestination : (ref.get(o.destination)?.name ?? o.destination),
+        unmatched: o.destination === null || !ref.has(o.destination),
+        scu: o.scuTotal,
+        delivered: state.delivered[o.id] ?? 0
+      })
+    }
+    const anyUnmatched = pickups.some((p) => p.unmatched) || dropoffs.some((d) => d.unmatched)
+    return { contract, status: contractStatus(contract, state, plan, anyUnmatched), pickups, dropoffs, compact: pickups.length === 1 && dropoffs.length === 1 }
+  })
+}
+
+export interface PickupRowModel {
+  contractId: string
+  contractTitle: string
+  objectiveId: string
+  legId: string
+  commodity: string
+  scu: number
+  kind: LegAmount['kind']
+  destination: string | null
+  destinationName: string | null
+  destinationUnmatched: boolean
+}
+
+export interface PickupGroupModel {
+  /** location id, or UNMATCHED */
+  key: string
+  name: string
+  /** null for the UNMATCHED group */
+  hasElevator: boolean | null
+  /** the next stop of the route */
+  isNext: boolean
+  /** SCU still to collect here */
+  scu: number
+  /** some of it is an estimate */
+  estimated: boolean
+  rows: PickupRowModel[]
+}
+
+/**
+ * What is still to collect, by pickup location: groups in the order the route first reaches them,
+ * then locations the route does not visit, then the legs without a known location.
+ */
+export function pickupsModel(state: AppState, plan: PlanView, ref: Map<string, Location>): PickupGroupModel[] {
+  const groups = new Map<string, PickupGroupModel>()
+  for (const contract of activeContracts(state)) {
+    for (const o of contract.objectives) {
+      const moved = (state.aboard[o.id] ?? 0) + (state.delivered[o.id] ?? 0)
+      for (const { leg, scu, kind } of legsToCollect(o, state.collected, moved)) {
+        const loc = leg.location === null ? undefined : ref.get(leg.location)
+        const key = loc ? loc.id : UNMATCHED
+        const group: PickupGroupModel = groups.get(key) ?? {
+          key,
+          name: loc ? loc.name : 'UNMATCHED PICKUP',
+          hasElevator: loc ? (state.elevatorOverrides[loc.id] ?? loc.hasElevator) : null,
+          isNext: loc !== undefined && plan.nextStop?.locationId === key,
+          scu: 0,
+          estimated: false,
+          rows: []
+        }
+        group.rows.push({
+          contractId: contract.id,
+          contractTitle: contract.title,
+          objectiveId: o.id,
+          legId: leg.id,
+          commodity: o.commodity,
+          scu,
+          kind,
+          destination: o.destination,
+          destinationName: o.destination === null ? o.rawDestination : (ref.get(o.destination)?.name ?? o.destination),
+          destinationUnmatched: o.destination === null || !ref.has(o.destination)
+        })
+        group.scu += scu
+        group.estimated ||= kind !== 'known'
+        groups.set(key, group)
+      }
+    }
+  }
+  const stopIndex = (key: string): number => plan.stops.findIndex((s) => s.locationId === key)
+  const rank = (g: PickupGroupModel): number => (g.key === UNMATCHED ? 2 : stopIndex(g.key) < 0 ? 1 : 0)
+  return [...groups.values()].sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? stopIndex(a.key) - stopIndex(b.key) : a.name.localeCompare(b.name)))
 }
 
 /** How many of an objective's pickup amounts are unknown (estimated from the others). */

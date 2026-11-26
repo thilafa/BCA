@@ -292,12 +292,13 @@ describe('manifest rows', () => {
     expect(chips).toHaveLength(2)
     fireEvent.click(chips[0]!)
     expect(api.openContractDetail).toHaveBeenCalledWith('C1')
-    expect(screen.queryByText(/PICKUPS/)).toBeNull()
+    // (the PICKUPS segment of the view selector is not a chip)
+    expect(screen.queryByText(/\d PICKUPS/)).toBeNull()
   })
 
   it('a plain contract shows neither chip', () => {
     scene(contract())
-    expect(screen.queryByText(/DROP-OFFS|PICKUPS/)).toBeNull()
+    expect(screen.queryByText(/\d (DROP-OFFS|PICKUPS)/)).toBeNull()
   })
 })
 

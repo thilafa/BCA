@@ -21,7 +21,11 @@ export interface ObjectiveDraft {
   legs: LegDraft[]
   /** ids of pickups the owner removed (every one the panel knew about is in `legs` or here) */
   removed: string[]
+  /** the number the next added pickup gets (`new:N`); only grows, so an id is never reused */
+  nextNew: number
 }
+
+export const emptyDraft = (): ObjectiveDraft => ({ legs: [], removed: [], nextNew: 0 })
 
 /** The edited pickups of each objective, by objective id. */
 export type LegDrafts = Record<string, ObjectiveDraft>
@@ -30,17 +34,17 @@ const NEW_PREFIX = 'new:'
 
 export const initialDrafts = (contract: Contract): LegDrafts =>
   Object.fromEntries(
-    contract.objectives.map((o) => [o.id, { removed: [], legs: o.pickups.map((l): LegDraft => ({ ...l, isNew: false, scuEdited: false, locationEdited: false })) }])
+    contract.objectives.map((o) => [o.id, { ...emptyDraft(), legs: o.pickups.map((l): LegDraft => ({ ...l, isNew: false, scuEdited: false, locationEdited: false })) }])
   )
 
 /** `+ PICKUP`: an unknown pickup with no location yet. */
 export function addDraftLeg(draft: ObjectiveDraft): ObjectiveDraft {
-  const fresh = draft.legs.filter((l) => l.isNew).length
-  const added: LegDraft = { id: `${NEW_PREFIX}${fresh}`, location: null, rawLocation: null, scu: null, source: 'user', isNew: true, scuEdited: false, locationEdited: true }
-  return { ...draft, legs: [...draft.legs, added] }
+  const added: LegDraft = { id: `${NEW_PREFIX}${draft.nextNew}`, location: null, rawLocation: null, scu: null, source: 'user', isNew: true, scuEdited: false, locationEdited: true }
+  return { ...draft, legs: [...draft.legs, added], nextNew: draft.nextNew + 1 }
 }
 
 export const removeDraftLeg = (draft: ObjectiveDraft, id: string): ObjectiveDraft => ({
+  ...draft,
   legs: draft.legs.filter((l) => l.id !== id),
   removed: draft.legs.some((l) => l.id === id && !l.isNew) ? [...draft.removed, id] : draft.removed
 })
@@ -72,10 +76,10 @@ const withLegs = (o: Objective, legs: readonly LegDraft[]): Objective => ({
 /** The SCU of each leg, in order (the same estimates the planner makes). */
 export const draftAmounts = (o: Objective, legs: readonly LegDraft[]): LegAmount[] => legAmounts(withLegs(o, legs))
 
-const knownSum = (legs: readonly LegDraft[]): number => legs.reduce((sum, l) => sum + (l.scu ?? 0), 0)
+const knownSum = (legs: readonly { scu: number | null }[]): number => legs.reduce((sum, l) => sum + (l.scu ?? 0), 0)
 
 /** The reducer's rejection text for amounts that add up past the contract total, or null. */
-export const overTotalMessage = (o: Objective, legs: readonly LegDraft[]): string | null =>
+export const overTotalMessage = (o: Objective, legs: readonly { scu: number | null }[]): string | null =>
   knownSum(legs) > o.scuTotal ? `MORE THAN THE CONTRACT TOTAL (${o.scuTotal} SCU)` : null
 
 /** What is known, estimated, collected and delivered of an objective's draft. */
