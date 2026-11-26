@@ -5,8 +5,8 @@ built as a sequence of plans. Each plan ends with working, testable software.
 
 | # | Plan | Delivers | Status |
 |---|---|---|---|
-| 1 | [Foundation](2026-11-26-plan-1-foundation.md) | Reference data, domain model with commands/undo, rolling route solver, log tracking, persistence, LAN server, Manifest / Route / Quick Fix (manual) / Settings on desktop and tablet | Planned |
-| 2 | Hold & Stop view | Grid packing per ship, unload order, 3D Stop view, partial pickups/turn-ins, box drag in 3D, priority-ship grid verification (Ironclad, Railen, C2, Hull B, Hull C) | Not written |
+| 1 | [Foundation](2026-11-26-plan-1-foundation.md) | Reference data, domain model with commands/undo, rolling route solver, log tracking, persistence, LAN server, Manifest / Route / Quick Fix (manual) / Settings on desktop and tablet | Done — branch `plan-1-foundation` |
+| 2 | [Hold & Stop view](2026-11-27-plan-2-hold.md) | Grid packing per ship, unload order, 3D Stop view, partial pickups/turn-ins, box drag in 3D, priority-ship grid verification (Ironclad, Railen, C2, Hull B, Hull C) | Written |
 | 3 | Screen reading | Hotkey/button capture, crop calibration, `Reader` with Claude (default) / OpenAI providers and PaddleOCR baseline, Quick Fix integration, reader evaluation script | Not written |
 | 4 | Packaging & updates | Windows installer, auto-update from GitHub Releases, public-repo readiness check | Not written |
 | — | Later | Overlay, Planner mode, 5.0 telemetry API | Not designed in detail |
