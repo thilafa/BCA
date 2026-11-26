@@ -10,7 +10,8 @@
     "build": "electron-vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "fetch:ocr": "node scripts/fetch-ocr-models.mjs"
+    "fetch:ocr": "node scripts/fetch-ocr-models.mjs",
+    "eval:reader": "node scripts/eval-reader.mjs"
   },
   "devDependencies": {
     "@react-three/test-renderer": "^9.1.1",

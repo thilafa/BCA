@@ -4,9 +4,13 @@ import type { RawRead, Reader } from '../../core/reader/types'
 import { READ_TIMEOUT_MS, ReaderFailed, ReaderRefused, ReaderUnavailable, toReaderError, withDeadline, type EngineDeps } from './engine'
 import { buildPrompt, ContractReadSchema, toRawRead, type ContractRead } from './prompt'
 
+/** whether the model has a server-side fallback (Haiku does not, and the API rejects the param for it) */
+const supportsFallback = (model: string): boolean => !model.startsWith('claude-haiku-')
+
 /**
  * The Messages request. It goes through the beta namespace for server-side refusal fallbacks: when the
  * model declines for policy reasons the API retries on its default fallback model inside the same call.
+ * Claude Haiku has no server-side fallback, so it gets neither the beta nor the param.
  * Thinking is left at the model default (claude-opus-5-5 rejects a disabled thinking config), with low effort.
  */
 function buildRequest(model: string, png: Uint8Array, hints: { locations: string[]; commodities: string[] }) {
@@ -14,8 +18,7 @@ function buildRequest(model: string, png: Uint8Array, hints: { locations: string
   return {
     model,
     max_tokens: 4096,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default' as const,
+    ...(supportsFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
     output_config: { format: betaZodOutputFormat(ContractReadSchema), effort: 'low' as const },
     system: prompt.system,
     messages: [
@@ -38,7 +41,7 @@ export interface ClaudeResponse {
   /** text blocks, and a `fallback` block (with the model it switched `to`) at each hop where a model declined */
   content: { type: string; text?: string; to?: { model: string } }[]
   /** a `fallback_message` entry (with its model) marks a response served by a fallback model */
-  usage?: { iterations?: { type: string; model?: string | null }[] | null }
+  usage?: { input_tokens?: number; output_tokens?: number; iterations?: { type: string; model?: string | null }[] | null }
 }
 
 /** The part of the SDK client the engine uses; tests inject a fake. */
@@ -47,7 +50,7 @@ export interface ClaudeClient {
 }
 
 /** `apiKey` undefined lets the SDK resolve credentials itself (ANTHROPIC_API_KEY). */
-function sdkClient(apiKey: string | undefined): ClaudeClient {
+export function sdkClient(apiKey: string | undefined): ClaudeClient {
   const client = new Anthropic({ ...(apiKey !== undefined ? { apiKey } : {}), timeout: READ_TIMEOUT_MS, maxRetries: 1 })
   return { create: (request, options) => client.beta.messages.create(request, options) }
 }

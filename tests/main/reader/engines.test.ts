@@ -50,12 +50,12 @@ describe('Claude engine', () => {
   it('sends the image block before the text, the schema, the model and the limits', async () => {
     const create = claudeOk()
     const createClient = vi.fn((_apiKey?: string): ClaudeClient => ({ create }))
-    const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings({ claudeModel: 'claude-haiku-5-5' }), env: {}, createClient })
+    const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings(), env: {}, createClient })
     await reader.read(PNG, HINTS)
 
     expect(createClient).toHaveBeenCalledWith(CLAUDE_KEY)
     const [req, opts] = create.mock.calls[0]
-    expect(req.model).toBe('claude-haiku-5-5')
+    expect(req.model).toBe('claude-opus-5-5')
     expect(req.max_tokens).toBe(4096)
     expect(req.output_config.effort).toBe('low')
     expect(req.output_config.format.type).toBe('json_schema')
@@ -69,6 +69,26 @@ describe('Claude engine', () => {
     expect(content[1].type).toBe('text')
     expect(content[1].type === 'text' && content[1].text).toContain('Seraphim Station')
     expect(opts.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it.each([
+    ['claude-opus-5-5', true],
+    ['claude-sonnet-5-5', true],
+    ['claude-haiku-5-5', false]
+  ])('%s: server-side fallback beta and param sent: %s', async (claudeModel, sent) => {
+    const create = claudeOk()
+    const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings({ claudeModel }), env: {}, createClient: () => ({ create }) })
+    await reader.read(PNG, HINTS)
+    const [req] = create.mock.calls[0]
+    expect(req.model).toBe(claudeModel)
+    if (sent) {
+      expect(req.betas).toEqual(['server-side-fallback-2026-07-01'])
+      expect(req.fallbacks).toBe('default')
+    } else {
+      // Claude Haiku has no server-side fallback: the API must not get the param
+      expect(req).not.toHaveProperty('betas')
+      expect(req).not.toHaveProperty('fallbacks')
+    }
   })
 
   it('returns the read with nulls passed through, confidence keyed by field path and the model that answered', async () => {
