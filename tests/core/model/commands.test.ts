@@ -183,6 +183,11 @@ describe('applyCommand', () => {
     expect(s.manualOrder).toBeNull()
   })
 
+  it('does not record the same parse warning twice', () => {
+    const warn: Command = { type: 'parse.warning', origin: 'log', line: 'l', at: NOW }
+    expect(run(run(emptyState(), warn), warn).parseWarnings).toHaveLength(1)
+  })
+
   it('keeps only the last 50 parse warnings', () => {
     let s = emptyState()
     for (let i = 0; i < 55; i++) s = run(s, { type: 'parse.warning', origin: 'log', line: `l${i}`, at: NOW })

@@ -4,3 +4,4 @@ dist/
 *.log
 out/
 coverage/
+!tests/fixtures/logs/*.log

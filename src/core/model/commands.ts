@@ -302,6 +302,8 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
       if (cmd.name !== null && !ref.ships.some((s) => s.name === cmd.name)) return fail(`unknown ship ${cmd.name}`)
       return ok({ ...state, shipName: cmd.name })
     case 'parse.warning':
+      // a resync replays the same lines, so an identical warning is not recorded twice
+      if (state.parseWarnings.some((w) => w.line === cmd.line && w.at === cmd.at)) return ok(state)
       return ok({ ...state, parseWarnings: [...state.parseWarnings, { line: cmd.line, at: cmd.at }].slice(-MAX_PARSE_WARNINGS) })
   }
 }
