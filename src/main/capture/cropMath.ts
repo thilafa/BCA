@@ -1,0 +1,79 @@
+// Adapted from SuperCargo (MIT) — src/main/capture.ts (isMostlyBlack, displayKey, cropImage rect math)
+import type { CaptureCrop } from '../../shared/protocol'
+
+export interface PixelRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+const MIN_CROP_PX = 4
+const LIT_CHANNEL = 16
+const MAX_SAMPLES = 5000
+
+/** A crop is valid when it is a finite fraction rect inside the frame: w,h > 0, x,y >= 0, x+w <= 1, y+h <= 1. */
+export function isValidCrop(c: unknown): c is CaptureCrop {
+  if (typeof c !== 'object' || c === null) return false
+  const { x, y, w, h } = c as Record<string, unknown>
+  if (![x, y, w, h].every((n) => typeof n === 'number' && Number.isFinite(n))) return false
+  const [cx, cy, cw, ch] = [x, y, w, h] as number[]
+  return cx! >= 0 && cy! >= 0 && cw! > 0 && ch! > 0 && cx! + cw! <= 1 && cy! + ch! <= 1
+}
+
+/**
+ * Fraction crop to a pixel rect inside a width x height frame. No crop, or one that rounds to less than
+ * 4 px either way, yields the whole frame.
+ */
+export function cropRect(crop: CaptureCrop | null, width: number, height: number): PixelRect {
+  const whole: PixelRect = { x: 0, y: 0, width, height }
+  if (!crop) return whole
+  const x = Math.min(Math.max(0, Math.round(crop.x * width)), width)
+  const y = Math.min(Math.max(0, Math.round(crop.y * height)), height)
+  const w = Math.min(Math.round(crop.w * width), width - x)
+  const h = Math.min(Math.round(crop.h * height), height - y)
+  return w < MIN_CROP_PX || h < MIN_CROP_PX ? whole : { x, y, width: w, height: h }
+}
+
+/** Exclusive fullscreen returns a black frame; true when under 1% of sampled pixels are lit. `bgra` is raw 4 bytes per pixel. */
+export function isMostlyBlack(bgra: Uint8Array, width: number, height: number): boolean {
+  if (width < 4 || height < 4) return true
+  const pixels = Math.floor(bgra.length / 4)
+  const stride = Math.max(1, Math.floor(pixels / MAX_SAMPLES))
+  let lit = 0
+  let checked = 0
+  for (let p = 0; p < pixels; p += stride) {
+    const i = p * 4
+    checked++
+    if (bgra[i]! > LIT_CHANNEL || bgra[i + 1]! > LIT_CHANNEL || bgra[i + 2]! > LIT_CHANNEL) lit++
+  }
+  return checked > 0 && lit / checked < 0.01
+}
+
+/** Display ids are reassigned across reboots, so a display is keyed by position and resolution. */
+export function displayKey(b: { x: number; y: number; width: number; height: number }): string {
+  return `${b.x}_${b.y}_${b.width}x${b.height}`
+}
+
+const MODIFIERS = new Set(['command', 'cmd', 'control', 'ctrl', 'commandorcontrol', 'cmdorctrl', 'alt', 'option', 'altgr', 'shift', 'super', 'meta'])
+const NAMED_KEYS = new Set([
+  'space', 'tab', 'capslock', 'numlock', 'scrolllock', 'backspace', 'delete', 'insert', 'return', 'enter',
+  'up', 'down', 'left', 'right', 'home', 'end', 'pageup', 'pagedown', 'escape', 'esc', 'plus',
+  'printscreen', 'pause'
+])
+const KEY = /^(?:[a-z0-9]|f(?:[1-9]|1\d|2[0-4])|num(?:[0-9]|dec|add|sub|mult|div)|[`\-=[\]\\;',./])$/
+
+/** Electron accelerator syntax: unique modifiers and exactly one trailing key, joined by '+'. */
+export function isValidAccelerator(value: unknown): value is string {
+  if (typeof value !== 'string' || value.trim() === '' || value !== value.trim()) return false
+  const parts = value.split('+')
+  const key = parts.pop()!.toLowerCase()
+  if (!(KEY.test(key) || NAMED_KEYS.has(key))) return false
+  const seen = new Set<string>()
+  for (const part of parts) {
+    const m = part.toLowerCase()
+    if (!MODIFIERS.has(m) || seen.has(m)) return false
+    seen.add(m)
+  }
+  return true
+}

@@ -1,6 +1,8 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, shell } from 'electron'
 import { loadReferenceData } from '../core/data/load'
+import { capturePreview } from './capture/capture'
+import { createHotkey } from './capture/hotkey'
 import { detectInstalls, type DetectedInstall } from './installDetect'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
 import { startServer, type ServerHandle } from './server'
@@ -71,6 +73,10 @@ async function main(): Promise<void> {
   const { store } = persistent
   for (const problem of [persistent.health.saveError, persistent.health.warning]) if (problem) console.error(`BCA: ${problem}`)
 
+  /** Placeholder until the contract read exists: the hotkey only logs. */
+  const onCaptureRequested = (): void => console.log('BCA: capture requested (not wired yet)')
+  const hotkey = createHotkey(onCaptureRequested)
+
   let installs: DetectedInstall[] = []
   let pipeline: LogPipeline | null = null
 
@@ -79,6 +85,10 @@ async function main(): Promise<void> {
     setCosts: (costs) => store.setCosts(costs),
     restartLog: () => startLog(),
     restartServer: () => server!.restart(),
+    captureChanged: (capture) => {
+      if (hotkey.set(capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
+      server?.broadcastStatus()
+    },
     broadcastStatus: () => server?.broadcastStatus()
   })
 
@@ -99,6 +109,8 @@ async function main(): Promise<void> {
     onResync: () => pipeline?.resync(),
     getLogStatus: () => pipeline?.status ?? { connected: false, path: null },
     getInstalls: () => installs,
+    onCapturePreview: () => capturePreview(controller.settings.capture),
+    getHotkeyError: () => hotkey.error,
     getLanError: () => controller.lanError,
     getNotices: () => ({
       stateError: persistent.health.saveError,
@@ -106,6 +118,7 @@ async function main(): Promise<void> {
     }),
     allowedOrigins: devUrl ? [new URL(devUrl).origin] : []
   })
+  if (hotkey.set(controller.settings.capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
   console.log(`BCA: core server listening on http://127.0.0.1:${server.port}/`)
 
   const windowUrl = devUrl ?? `http://127.0.0.1:${server.port}/`
@@ -135,6 +148,7 @@ async function main(): Promise<void> {
     e.preventDefault()
     quitting = true
     pipeline?.stop()
+    hotkey.dispose()
     persistent.stop()
     void (server?.close() ?? Promise.resolve())
       .catch(logError('closing the server failed'))

@@ -25,6 +25,10 @@ export interface ServerOptions {
   /** why the last LAN on/off change failed, if it did */
   getLanError?: () => string | null
   /** state save error and startup warnings for the status message */
+  /** captures the full game frame for calibration; absent = capture unavailable */
+  onCapturePreview?: () => Promise<{ dataUrl: string } | { error: string }>
+  /** why the capture hotkey is not registered, if it is not */
+  getHotkeyError?: () => string | null
   getNotices?: () => { stateError: string | null; warnings: string[] }
   /** Overrides settings().lan.port (tests use 0 for an ephemeral port). */
   port?: number
@@ -45,8 +49,8 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync']
-const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'rotateToken']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'rotateToken', 'capture']
 const COOKIE_NAME = 'bca_token'
 const ACK_CACHE_SIZE = 1000
 const MAX_PAYLOAD = 1024 * 1024
@@ -117,6 +121,10 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
     if (!isPlainObject(patch.costs)) return { error: 'costs must be an object' }
     out.costs = patch.costs as unknown as SettingsPatch['costs']
   }
+  if ('capture' in patch) {
+    if (!isPlainObject(patch.capture)) return { error: 'capture must be an object' }
+    out.capture = patch.capture as SettingsPatch['capture'] // field values are validated by the settings controller
+  }
   if ('lanEnabled' in patch) {
     if (typeof patch.lanEnabled !== 'boolean') return { error: 'lanEnabled must be a boolean' }
     out.lanEnabled = patch.lanEnabled
@@ -167,7 +175,8 @@ const toPublic = (s: Settings): PublicSettings => ({
   logPath: s.logPath,
   channel: s.channel,
   costs: s.costs,
-  lanEnabled: s.lan.enabled
+  lanEnabled: s.lan.enabled,
+  capture: s.capture
 })
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -253,6 +262,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       lanQr: await qrFor(url).catch(() => null),
       lanError: opts.getLanError?.() ?? null,
       installs: opts.getInstalls?.() ?? [],
+      hotkeyError: opts.getHotkeyError?.() ?? null,
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
   }
@@ -300,6 +310,21 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         send(ws, { type: 'ack', requestId, ok: false, error: errorText(e) })
       }
       return
+    }
+    if (msg.type === 'capture.preview') {
+      // a screen grab changes no state: no ack caching, every request captures anew
+      let result: { dataUrl: string } | { error: string }
+      try {
+        result = opts.onCapturePreview ? await opts.onCapturePreview() : { error: 'capture is not available' }
+      } catch (e) {
+        result = { error: errorText(e) }
+      }
+      if ('error' in result) {
+        send(ws, { type: 'ack', requestId, ok: false, error: result.error })
+        return send(ws, { type: 'capture.preview', requestId, dataUrl: null, error: result.error })
+      }
+      send(ws, { type: 'ack', requestId, ok: true })
+      return send(ws, { type: 'capture.preview', requestId, dataUrl: result.dataUrl })
     }
     const cached = acks.get(requestId)
     if (cached) {

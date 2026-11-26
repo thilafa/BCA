@@ -23,6 +23,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   channel: 'LIVE',
   costs: { ...DEFAULT_COSTS },
   lanEnabled: false,
+  capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
   ...over
 })
 
@@ -32,6 +33,7 @@ const status = (over: Partial<StatusMsg> = {}): StatusMsg => ({
   lanUrl: null,
   lanQr: null,
   lanError: null,
+  hotkeyError: null,
   stateError: null,
   warnings: [],
   installs: [

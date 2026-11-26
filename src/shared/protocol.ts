@@ -8,15 +8,40 @@ import type { CostSettings } from '@core/plan/travel'
 /** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
 export const NOTHING_TO_UNDO = 'NOTHING TO UNDO'
 
+/** A crop rectangle as fractions (0-1) of the captured frame, so it holds at any resolution. */
+export interface CaptureCrop {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface CaptureSettings {
+  /** display used when the game window cannot be captured; null = no display fallback */
+  displayId: string | null
+  /** contract panel region; null = whole frame */
+  crop: CaptureCrop | null
+  /** Electron accelerator for the capture hotkey */
+  hotkey: string
+  storeCaptures: boolean
+}
+
+/** Capture errors shown to the user. */
+export const CAPTURE_WINDOW_NOT_FOUND = 'STAR CITIZEN WINDOW NOT FOUND'
+export const CAPTURE_BLACK_FRAME = 'SET THE GAME TO BORDERLESS WINDOWED'
+
 /** Settings as seen by clients; never carries the LAN token. */
 export interface PublicSettings {
   logPath: string | null
   channel: string
   costs: CostSettings
   lanEnabled: boolean
+  capture: CaptureSettings
 }
 
 export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' | 'costs'>> & {
+  /** fields to change; the merged result is validated as a whole */
+  capture?: Partial<CaptureSettings>
   lanEnabled?: boolean
   /** replaces the LAN pairing token; every paired device has to pair again */
   rotateToken?: true
@@ -30,6 +55,7 @@ export type ClientMsg =
   | { type: 'undo'; requestId: string }
   | { type: 'settings.update'; requestId: string; patch: SettingsPatch }
   | { type: 'log.resync'; requestId: string }
+  | { type: 'capture.preview'; requestId: string }
 
 export interface LogStatus {
   connected: boolean
@@ -47,6 +73,8 @@ export type ServerMsg =
   | { type: 'snapshot'; state: AppState; plan: PlanView; settings: PublicSettings; ships: Ship[]; locations: Location[] }
   | { type: 'ack'; requestId: string; ok: boolean; error?: string }
   | { type: 'preview'; requestId: string; plan: PlanView; diff: PlanDiff }
+  /** full game frame (at most 1920 px wide) for calibrating the crop; dataUrl is null with an error when it failed */
+  | { type: 'capture.preview'; requestId: string; dataUrl: string | null; error?: string }
   | {
       type: 'status'
       log: LogStatus
@@ -57,6 +85,8 @@ export type ServerMsg =
       /** why the last LAN on/off change failed; null once a change succeeds */
       lanError: string | null
       installs: InstallInfo[]
+      /** why the capture hotkey is not registered; null while it is */
+      hotkeyError: string | null
       /** "STATE NOT SAVED: <reason>" while changes are not being saved; null once a save succeeds */
       stateError: string | null
       /** startup problems the user should see (state reset, settings file unreadable) */

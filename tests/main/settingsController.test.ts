@@ -12,6 +12,7 @@ function setup(over: Partial<MockDeps> = {}) {
     setCosts: vi.fn<SettingsControllerDeps['setCosts']>(),
     restartLog: vi.fn<() => void>(),
     restartServer: vi.fn<() => Promise<void>>(async () => {}),
+    captureChanged: vi.fn<SettingsControllerDeps['captureChanged']>(),
     broadcastStatus: vi.fn<() => void>(),
     ...over
   }
@@ -103,6 +104,25 @@ describe('settings controller', () => {
     expect(deps.save.mock.calls.map(([s]) => s.lan.enabled)).toEqual([true, false])
     expect(controller.lanError).toBe('LAN enable failed: listen EADDRINUSE')
     expect(deps.broadcastStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('applies a capture patch: saves, then tells the hotkey owner about the merged settings', async () => {
+    const { deps, controller } = setup()
+    await controller.apply({ capture: { hotkey: 'F8', crop: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 } } })
+    const expected = { displayId: null, crop: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 }, hotkey: 'F8', storeCaptures: true }
+    expect(controller.settings.capture).toEqual(expected)
+    expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ capture: expected }))
+    expect(deps.captureChanged).toHaveBeenCalledWith(expected)
+    expect(deps.restartLog).not.toHaveBeenCalled()
+  })
+
+  it('rejects an invalid capture patch before changing or saving anything', async () => {
+    const { deps, initial, controller } = setup()
+    await expect(controller.apply({ capture: { crop: { x: 0.8, y: 0, w: 0.5, h: 1 } } })).rejects.toThrow('capture.crop')
+    await expect(controller.apply({ capture: { hotkey: '' } })).rejects.toThrow('capture.hotkey')
+    expect(controller.settings).toBe(initial)
+    expect(deps.save).not.toHaveBeenCalled()
+    expect(deps.captureChanged).not.toHaveBeenCalled()
   })
 
   it('ignores a lanEnabled patch that matches the current value', async () => {

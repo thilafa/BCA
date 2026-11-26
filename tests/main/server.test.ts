@@ -113,6 +113,59 @@ describe('isAuthorized', () => {
   })
 })
 
+describe('capture.preview', () => {
+  let capturing: ServerHandle
+  let result: { dataUrl: string } | { error: string }
+  beforeEach(async () => {
+    result = { dataUrl: 'data:image/png;base64,AAAA' }
+    capturing = await startServer({
+      store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0,
+      onCapturePreview: async () => result,
+      getHotkeyError: () => 'HOTKEY F9 NOT REGISTERED'
+    })
+  })
+  afterEach(() => capturing.close())
+
+  it('acks and sends the frame, capturing anew for a repeated requestId', async () => {
+    const c = await Client.open(capturing.port)
+    await c.waitFor('snapshot')
+    c.send({ type: 'capture.preview', requestId: 'p1' })
+    expect(await c.waitFor('capture.preview')).toEqual({ type: 'capture.preview', requestId: 'p1', dataUrl: 'data:image/png;base64,AAAA' })
+    expect(c.of('ack')).toEqual([{ type: 'ack', requestId: 'p1', ok: true }])
+    result = { dataUrl: 'data:image/png;base64,BBBB' }
+    c.send({ type: 'capture.preview', requestId: 'p1' })
+    expect((await c.waitFor('capture.preview', 2)).dataUrl).toBe('data:image/png;base64,BBBB')
+  })
+
+  it('reports a capture error in both the ack and the preview message', async () => {
+    result = { error: 'SET THE GAME TO BORDERLESS WINDOWED' }
+    const c = await Client.open(capturing.port)
+    await c.waitFor('snapshot')
+    c.send({ type: 'capture.preview', requestId: 'p2' })
+    expect(await c.waitFor('capture.preview')).toEqual({ type: 'capture.preview', requestId: 'p2', dataUrl: null, error: 'SET THE GAME TO BORDERLESS WINDOWED' })
+    expect(c.of('ack')).toEqual([{ type: 'ack', requestId: 'p2', ok: false, error: 'SET THE GAME TO BORDERLESS WINDOWED' }])
+  })
+
+  it('a throwing capture becomes an error, not a hang', async () => {
+    const c = await Client.open(capturing.port)
+    await c.waitFor('snapshot')
+    const bad = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapturePreview: async () => Promise.reject(new Error('boom')) })
+    try {
+      const c2 = await Client.open(bad.port)
+      await c2.waitFor('snapshot')
+      c2.send({ type: 'capture.preview', requestId: 'p3' })
+      expect((await c2.waitFor('capture.preview')).error).toBe('boom')
+    } finally {
+      await bad.close()
+    }
+  })
+
+  it('status carries the hotkey error', async () => {
+    const c = await Client.open(capturing.port)
+    expect((await c.waitFor('status')).hotkeyError).toBe('HOTKEY F9 NOT REGISTERED')
+  })
+})
+
 describe('server websocket', () => {
   it('sends snapshot then status on connect', async () => {
     const c = await Client.open(server.port)
@@ -125,7 +178,7 @@ describe('server websocket', () => {
     expect(snap.settings.lanEnabled).toBe(false)
     expect(c.of('status')[0]).toEqual({
       type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null, installs: [],
-      stateError: null, warnings: []
+      hotkeyError: null, stateError: null, warnings: []
     })
   })
 
@@ -522,6 +575,8 @@ describe('hardening', () => {
       { lanEnabled: 'yes' },
       { rotateToken: false },
       { rotateToken: 'yes' },
+      { capture: 'x' },
+      { capture: [] },
       'nope',
       null
     ]

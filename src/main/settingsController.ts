@@ -1,6 +1,6 @@
 import type { CostSettings } from '../core/plan/travel'
 import type { SettingsPatch } from '../shared/protocol'
-import { applyCostsPatch, generateToken, type Settings } from './settings'
+import { applyCapturePatch, applyCostsPatch, generateToken, type Settings } from './settings'
 
 export interface SettingsControllerDeps {
   save(settings: Settings): Promise<void>
@@ -9,6 +9,8 @@ export interface SettingsControllerDeps {
   restartLog(): void
   /** rebinds the server for the current settings; on failure it has already rebound the previous address */
   restartServer(): Promise<void>
+  /** the capture settings changed (already saved); re-register the hotkey for them */
+  captureChanged(capture: Settings['capture']): void
   broadcastStatus(): void
 }
 
@@ -61,19 +63,22 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
     async apply(patch) {
       // validate everything before changing anything
       const costs = patch.costs !== undefined ? applyCostsPatch(settings.costs, patch.costs as unknown as Record<string, unknown>) : null
+      const capture = patch.capture !== undefined ? applyCapturePatch(settings.capture, patch.capture as Record<string, unknown>) : null
       const next: Settings = {
         ...settings,
         ...(costs && { costs }),
+        ...(capture && { capture }),
         ...('logPath' in patch && { logPath: patch.logPath ?? null }),
         ...(patch.channel !== undefined && { channel: patch.channel })
       }
-      const changed = costs !== null || next.logPath !== settings.logPath || next.channel !== settings.channel
+      const changed = costs !== null || capture !== null || next.logPath !== settings.logPath || next.channel !== settings.channel
       const logChanged = next.logPath !== settings.logPath || next.channel !== settings.channel
       try {
         if (changed) {
           await deps.save(next)
           settings = next
           if (costs) deps.setCosts(costs)
+          if (capture) deps.captureChanged(capture)
           if (logChanged) deps.restartLog()
         }
         if (patch.lanEnabled !== undefined && patch.lanEnabled !== settings.lan.enabled) await setLanEnabled(patch.lanEnabled)

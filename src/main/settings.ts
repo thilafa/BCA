@@ -1,4 +1,6 @@
 import * as crypto from 'node:crypto'
+import type { CaptureSettings } from '../shared/protocol'
+import { isValidAccelerator, isValidCrop } from './capture/cropMath'
 import { DEFAULT_COSTS, type CostSettings } from '../core/plan/travel'
 import { isObject, quarantine, readIfExists, UnreadableFileError, writeFileAtomic, writeFileAtomicSync } from './persistence'
 
@@ -7,14 +9,18 @@ export interface Settings {
   channel: string
   costs: CostSettings
   lan: { enabled: boolean; port: number; token: string }
+  capture: CaptureSettings
 }
+
+export const DEFAULT_CAPTURE: Readonly<CaptureSettings> = Object.freeze({ displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true })
 
 /** Static defaults; the LAN token is empty here and generated per install by createDefaultSettings. */
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   logPath: null,
   channel: 'LIVE',
   costs: Object.freeze({ ...DEFAULT_COSTS }),
-  lan: Object.freeze({ enabled: false, port: 4787, token: '' })
+  lan: Object.freeze({ enabled: false, port: 4787, token: '' }),
+  capture: DEFAULT_CAPTURE
 })
 
 export const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
@@ -24,8 +30,32 @@ export function createDefaultSettings(): Settings {
     logPath: DEFAULT_SETTINGS.logPath,
     channel: DEFAULT_SETTINGS.channel,
     costs: { ...DEFAULT_SETTINGS.costs },
-    lan: { ...DEFAULT_SETTINGS.lan, token: generateToken() }
+    lan: { ...DEFAULT_SETTINGS.lan, token: generateToken() },
+    capture: { ...DEFAULT_CAPTURE }
   }
+}
+
+/** Field by field: an invalid field falls back to `base`, so one bad value never discards the rest. */
+function mergeCapture(base: CaptureSettings, over: unknown): CaptureSettings {
+  if (!isObject(over)) return { ...base }
+  return {
+    displayId: over.displayId === null || typeof over.displayId === 'string' ? over.displayId : base.displayId,
+    crop: over.crop === null ? null : isValidCrop(over.crop) ? { x: over.crop.x, y: over.crop.y, w: over.crop.w, h: over.crop.h } : base.crop,
+    hotkey: isValidAccelerator(over.hotkey) ? over.hotkey : base.hotkey,
+    storeCaptures: typeof over.storeCaptures === 'boolean' ? over.storeCaptures : base.storeCaptures
+  }
+}
+
+const CAPTURE_KEYS = ['displayId', 'crop', 'hotkey', 'storeCaptures']
+
+/** Returns `current` with the patch applied; throws when a given field is invalid. */
+export function applyCapturePatch(current: CaptureSettings, patch: Record<string, unknown>): CaptureSettings {
+  for (const k of Object.keys(patch)) if (!CAPTURE_KEYS.includes(k)) throw new Error(`unknown capture setting: ${k}`)
+  if ('displayId' in patch && patch.displayId !== null && typeof patch.displayId !== 'string') throw new Error('capture.displayId must be a string or null')
+  if ('crop' in patch && patch.crop !== null && !isValidCrop(patch.crop)) throw new Error('capture.crop must be null or a fraction rect with w,h > 0 inside the frame')
+  if ('hotkey' in patch && !isValidAccelerator(patch.hotkey)) throw new Error('capture.hotkey is not a valid accelerator')
+  if ('storeCaptures' in patch && typeof patch.storeCaptures !== 'boolean') throw new Error('capture.storeCaptures must be a boolean')
+  return mergeCapture(current, patch)
 }
 
 function validValue(key: string, value: unknown): boolean {
@@ -75,7 +105,8 @@ function merge(raw: unknown): Settings {
     logPath: typeof raw.logPath === 'string' ? raw.logPath : null,
     channel: typeof raw.channel === 'string' ? raw.channel : base.channel,
     costs: mergeKnown(base.costs, raw.costs),
-    lan
+    lan,
+    capture: mergeCapture(base.capture, raw.capture)
   }
 }
 
