@@ -262,7 +262,7 @@ Estimation policy: the owner chose estimate + warning over worst-case reservatio
    - Editing a collected leg's `scu` later (detail panel) also adjusts aboard by the difference.
      This is a user write, undoable.
    - **Skipped leg** (the route passed it without collecting): it stays in the plan as a pickup
-     job. The owner can mark it "NONE HERE", which sets scu = 0, or remove it.
+     job. The owner can mark it "NONE HERE", which sets scu to what was collected there (0 if nothing; ruling MP-R10), or remove it.
    - **Reordered pickups:** no special rule. Legs are independent jobs.
 4. **Deduced and invalid totals.**
    - A deduced leg is planned with its deduced value, exactly like a known one. Picking it up is
