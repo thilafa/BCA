@@ -77,13 +77,15 @@ export function snapToSlot(
   occupied: Occupied[],
   rotated = false
 ): SnapResult {
-  const frame = (rotated ? boxFrameExtents(bay, box.size, true) : null) ?? boxFrameExtents(bay, box.size, false) ?? { w: 1, l: 1, h: 1 }
+  const plain = boxFrameExtents(bay, box.size, false)
+  // a size without known dimensions is dragged as one cell and never legal
+  const frame = (rotated ? boxFrameExtents(bay, box.size, true) : null) ?? plain ?? { w: 1, l: 1, h: 1 }
   const turned = rotated && boxFrameExtents(bay, box.size, true) !== null
   const { up, upFlip } = bayCtx(bay, 0)
   const [a1, a2] = AXES.filter((a) => a !== up) as [Axis, Axis]
   const ext: Record<Axis, number> = { x: frame.w, y: frame.h, z: frame.l }
   const pos: Record<Axis, number> = { x: 0, y: 0, z: 0 }
-  let legal = bay.autoLoad
+  let legal = bay.autoLoad && plain !== null
   for (const a of [a1, a2]) {
     const len = lenOf(bay, a)
     if (point[a] < 0 || point[a] > len || ext[a] > len) legal = false

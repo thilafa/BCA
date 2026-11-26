@@ -73,6 +73,15 @@ function exitDistance(bay: Bay, p: BoxPlacement): number {
 }
 
 describe('buildHoldView', () => {
+  it('MISC Hull B: cargo is split only into box sizes with known dimensions, so every box gets a spot', () => {
+    // Hull B lists 6 and 12 SCU containers; 28 SCU would otherwise be 16 + 12
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 28), obj('o2', 'A', 'B', 6)])], { shipName: 'MISC Hull B' })
+    const { hold } = holdOf(state)
+    expect(hold.boxes.map((b) => b.size)).toEqual([16, 8, 4, 4, 2])
+    expect(hold.steps[0]!.unplaced).toEqual([])
+    expect(hold.warnings).toEqual([])
+  })
+
   it('two-stop C2 run: loads at the pickup, unloads at the drop nearest the exit first, then top-down', () => {
     const state = stateOf([
       contract('c1', [obj('o1', 'A', 'B', 64)]),

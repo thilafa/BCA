@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { boxSegments, splitIntoBoxes } from '@core/plan/boxes'
+import { allowedBoxSizes, boxSegments, splitIntoBoxes } from '@core/plan/boxes'
 import { BOX_SIZES } from '@core/model/types'
 
 describe('splitIntoBoxes', () => {
@@ -30,6 +30,16 @@ describe('splitIntoBoxes', () => {
 
   it('returns nothing when no allowed size fits under the max', () => {
     expect(splitIntoBoxes(5, 1, [2, 4])).toEqual([])
+  })
+})
+
+describe('allowedBoxSizes', () => {
+  it('keeps only the sizes the hold planner knows the shape of', () => {
+    // MISC Hull B lists 6 and 12 SCU containers, which have no known box dimensions
+    expect(allowedBoxSizes({ name: 'Hull B', scu: 512, containerSizes: [1, 2, 4, 6, 8, 12, 16, 32] })).toEqual([1, 2, 4, 8, 16, 32])
+    expect(allowedBoxSizes(null)).toEqual([...BOX_SIZES])
+    // nothing known left: every known size, as for a ship that lists none
+    expect(allowedBoxSizes({ name: 'Odd', scu: 10, containerSizes: [6, 12] })).toEqual([...BOX_SIZES])
   })
 })
 

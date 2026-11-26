@@ -56,6 +56,10 @@ describe('snapToSlot', () => {
     expect(r.placement).toMatchObject({ x: 2, z: 6 })
   })
 
+  it('is illegal for a box size without known dimensions (12 SCU)', () => {
+    expect(snapToSlot(bay(), { id: 'n', size: 12 }, at(2, 4), []).legal).toBe(false)
+  })
+
   it('is illegal when the point is outside the bay', () => {
     expect(snapToSlot(bay(), box, at(5, 3), []).legal).toBe(false)
     expect(snapToSlot(bay(), box, at(2, -1), []).legal).toBe(false)

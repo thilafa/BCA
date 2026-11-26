@@ -391,9 +391,10 @@ export function placementProblem(
   if (opts.aboard && id.index >= seg.aboard[1]) return `box ${p.boxId} is not aboard`
   const bay = bayOf(state, p.bayId, ref)
   if (typeof bay === 'string') return bay
+  const plain = boxFrameExtents(bay, size, false)
+  if (!plain) return `box ${p.boxId} has a size without known dimensions (${size} SCU)`
   const fit = typeof p.rotated === 'boolean' ? boxFrameExtents(bay, size, p.rotated) : null
   if (!fit || p.w !== fit.w || p.l !== fit.l || p.h !== fit.h) {
-    const plain = boxFrameExtents(bay, size, false)!
     const turn = boxFrameExtents(bay, size, true)
     return `box ${p.boxId} must be ${plain.w}x${plain.l}x${plain.h}${turn ? ` or turned ${turn.w}x${turn.l}x${turn.h}` : ''} (${size} SCU, in ${bay.id}'s frame)`
   }

@@ -1,5 +1,6 @@
 // Adapted from SuperCargo (MIT) — src/shared/box.ts (calculateBoxes)
 import type { Ship } from '../data/reference'
+import { BOX_DIMS } from '../hold/boxGeometry'
 import { BOX_SIZES } from '../model/types'
 import type { Contract, Objective } from '../model/types'
 
@@ -24,9 +25,14 @@ export function splitIntoBoxes(scu: number, maxBoxSize: number, allowedSizes: re
   return boxes
 }
 
-/** Box sizes the ship accepts (every known size when it lists none). */
+/**
+ * Box sizes the ship accepts that the hold planner knows the shape of (BOX_DIMS); every known size
+ * when the ship lists none of those. MISC Hull B lists 6 and 12 SCU containers, which have no
+ * known dimensions: its cargo is split into the other sizes instead.
+ */
 export function allowedBoxSizes(ship: Ship | null): number[] {
-  return ship && ship.containerSizes.length > 0 ? ship.containerSizes : [...BOX_SIZES]
+  const known = (ship?.containerSizes ?? []).filter((s) => BOX_DIMS[s] !== undefined)
+  return known.length > 0 ? known : [...BOX_SIZES]
 }
 
 /** Largest box a contract's cargo is split into: the contract limit, capped by the ship's largest. */
