@@ -1,0 +1,218 @@
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { loadReferenceData } from '@core/data/load'
+import type { Location, ReferenceData, Ship } from '@core/data/reference'
+import type { Bay, BoxPlacement, HoldView } from '@core/hold/types'
+import { emptyState } from '@core/model/types'
+import type { AppState, Contract, Objective } from '@core/model/types'
+import { buildPlan } from '@core/plan/buildPlan'
+import { DEFAULT_COSTS } from '@core/plan/travel'
+
+const real = loadReferenceData(resolve(__dirname, '../../../data/reference'))
+const C2 = 'Crusader C2 Hercules Starlifter'
+
+const GM = 1e9
+const loc = (id: string, x: number): Location => ({
+  id, name: `${id} Station`, system: 'stanton', pos: { x: x * GM, y: 0, z: 0 }, body: null, maxContainerSize: 32,
+  hasElevator: true, isCity: false, isGateway: false, aliases: []
+})
+const locations = [loc('A', 0), loc('B', 10), loc('C', 20)]
+const extraShips: Ship[] = [
+  { name: 'Hauler', scu: 100, containerSizes: [1, 2, 4, 8, 16, 24, 32] },
+  { name: 'Shuttle', scu: 40, containerSizes: [1, 2, 4, 8, 16, 24, 32] },
+  { name: 'Box', scu: 100, containerSizes: [16] }
+]
+/** real ships and cargo grids, synthetic locations; 'Box' has one 2x4x2 bay (room for a single 16) */
+const ref: ReferenceData = {
+  ...real,
+  locations,
+  ships: [...real.ships, ...extraShips],
+  locationById: new Map(locations.map((l) => [l.id, l])),
+  holdData: {
+    grids: {
+      ships: {
+        ...(real.holdData.grids as { ships: Record<string, unknown> }).ships,
+        Box: { layout: 'sccargo', grids: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, scu: 16 }] }
+      }
+    },
+    faces: real.holdData.faces
+  }
+}
+
+const obj = (id: string, pickup: string, destination: string, scuTotal: number): Objective => ({
+  id, commodity: 'Iron', rawCommodity: 'Iron', scuTotal, pickup, rawPickup: pickup, destination, rawDestination: destination
+})
+const contract = (id: string, objectives: Objective[], opts: Partial<Contract> = {}): Contract => ({
+  id, title: id, status: 'active', origin: 'user', acceptedAt: '2026-11-26T10:00:00Z', reward: null,
+  maxBoxSize: null, objectives, provenance: {}, conflicts: [], ...opts
+})
+const stateOf = (contracts: Contract[], opts: Partial<AppState> = {}): AppState => ({
+  ...emptyState(),
+  contracts: Object.fromEntries(contracts.map((c) => [c.id, c])),
+  shipName: C2,
+  currentLocation: 'A',
+  ...opts
+})
+const holdOf = (state: AppState): { hold: HoldView; stops: string[] } => {
+  const plan = buildPlan(state, ref, DEFAULT_COSTS)
+  return { hold: plan.hold, stops: plan.stops.map((s) => s.locationId) }
+}
+
+/** cells between a placed box and its bay's exit face */
+function exitDistance(bay: Bay, p: BoxPlacement): number {
+  const { axis, dir } = bay.exit
+  if (axis === 'z') return dir === -1 ? p.z : bay.l - (p.z + p.l)
+  return dir === -1 ? p.x : bay.w - (p.x + p.w)
+}
+
+describe('buildHoldView', () => {
+  it('two-stop C2 run: loads at the pickup, unloads at the drop nearest the exit first, then top-down', () => {
+    const state = stateOf([
+      contract('c1', [obj('o1', 'A', 'B', 64)]),
+      contract('c2', [obj('o2', 'A', 'B', 32)], { maxBoxSize: 4 })
+    ])
+    const { hold, stops } = holdOf(state)
+    expect(stops).toEqual(['A', 'B'])
+    expect(hold.warnings).toEqual([])
+    expect(hold.hold?.ship).toBe(C2)
+    const ids = ['o1#0', 'o1#1', ...Array.from({ length: 8 }, (_, k) => `o2#${k}`)]
+    expect(hold.boxes.map((b) => b.id)).toEqual(ids)
+    expect(hold.boxes.map((b) => b.size)).toEqual([32, 32, 4, 4, 4, 4, 4, 4, 4, 4])
+    expect(hold.boxes.every((b) => b.destId === 'B')).toBe(true)
+    expect(hold.steps.map((s) => s.stopIndex)).toEqual([0, 1])
+
+    const [atA, atB] = hold.steps
+    expect([...atA!.load].sort()).toEqual([...ids].sort())
+    expect(atA!.unload).toEqual([])
+    expect(atA!.unplaced).toEqual([])
+    expect(atA!.placements.map((p) => p.boxId).sort()).toEqual([...ids].sort())
+
+    expect(atB!.load).toEqual([])
+    expect(atB!.placements).toEqual([])
+    expect(atB!.unload.map((u) => u.order)).toEqual(ids.map((_, i) => i + 1))
+    const bays = new Map(hold.hold!.bays.map((b) => [b.id, b]))
+    const at = new Map(atA!.placements.map((p) => [p.boxId, p]))
+    // [distance to the exit, minus the box top]: must rise along the unload order
+    const keys = atB!.unload.map((u) => {
+      const p = at.get(u.boxId)!
+      return [exitDistance(bays.get(p.bayId)!, p), -(p.y + p.h)] as const
+    })
+    expect(new Set(keys.map(([d]) => d)).size).toBeGreaterThan(1)
+    for (let i = 1; i < keys.length; i++) {
+      const [d0, t0] = keys[i - 1]!
+      const [d1, t1] = keys[i]!
+      expect(d0 < d1 || (d0 === d1 && t0 <= t1)).toBe(true)
+    }
+  })
+
+  it('aboard boxes with stored placements appear in current and keep their coordinates in every step', () => {
+    const placed: BoxPlacement = { boxId: 'o1#0', bayId: 'large-c2', x: 0, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false }
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'C', 64)]), contract('c2', [obj('o2', 'B', 'C', 32)])], {
+      aboard: { o1: 32 },
+      boxPlacements: { 'o1#0': placed }
+    })
+    const { hold, stops } = holdOf(state)
+    expect(stops).toEqual(['A', 'B', 'C'])
+    expect(hold.warnings).toEqual([])
+    expect(hold.current).toEqual([placed])
+    expect(hold.steps[0]!.load).toEqual(['o1#1'])
+    expect(hold.steps[1]!.load).toEqual(['o2#0'])
+    for (const step of hold.steps.slice(0, 2)) expect(step.placements.find((p) => p.boxId === 'o1#0')).toEqual(placed)
+    expect(hold.steps[2]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#0', 'o1#1', 'o2#0'])
+  })
+
+  it('an aboard box without a placement is planned before the route and unloaded at its first stop', () => {
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 16)])], { aboard: { o1: 16 }, currentLocation: 'A' })
+    const { hold, stops } = holdOf(state)
+    expect(stops).toEqual(['B'])
+    expect(hold.current).toEqual([])
+    expect(hold.steps[0]!.load).toEqual([])
+    expect(hold.steps[0]!.unload).toEqual([{ boxId: 'o1#0', order: 1 }])
+    expect(hold.steps[0]!.unplaced).toEqual([])
+    expect(hold.warnings).toEqual([])
+  })
+
+  it('stale placements are not fixed and are counted in a warning', () => {
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 64)])], {
+      aboard: { o1: 32 },
+      boxPlacements: {
+        // wrong extents for a 32-SCU box
+        'o1#0': { boxId: 'o1#0', bayId: 'large-c2', x: 0, y: 0, z: 0, w: 2, l: 2, h: 2, rotated: false },
+        // o1#1 is not aboard
+        'o1#1': { boxId: 'o1#1', bayId: 'large-c2', x: 4, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false }
+      }
+    })
+    const { hold } = holdOf(state)
+    expect(hold.current).toEqual([])
+    expect(hold.warnings).toEqual(['2 PLACEMENTS NO LONGER VALID'])
+    expect(hold.steps[0]!.load).toEqual(['o1#1'])
+    expect(hold.steps[0]!.placements.map((p) => p.boxId).sort()).toEqual(['o1#0', 'o1#1'])
+  })
+
+  it('aboard SCU off a box boundary rounds up to whole boxes with a warning', () => {
+    // 40 SCU splits into 32 + 8; 8 aboard covers part of box #0, so #0 counts as aboard
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 40)])], { aboard: { o1: 8 } })
+    const { hold, stops } = holdOf(state)
+    expect(stops).toEqual(['A', 'B'])
+    expect(hold.warnings).toEqual(['ABOARD SCU NOT ON A BOX BOUNDARY'])
+    expect(hold.steps[0]!.load).toEqual(['o1#1'])
+    expect(hold.steps[0]!.placements.map((p) => p.boxId).sort()).toEqual(['o1#0', 'o1#1'])
+    expect(hold.steps[1]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#0', 'o1#1'])
+  })
+
+  it('a cargo split over several trips loads and drops every box exactly once', () => {
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 96)], { maxBoxSize: 16 })], { shipName: 'Shuttle' })
+    const { hold, stops } = holdOf(state)
+    expect(stops).toEqual(['A', 'B', 'A', 'B', 'A', 'B'])
+    const loads = hold.steps.flatMap((s) => s.load.map((id) => [id, s.stopIndex] as const))
+    const drops = hold.steps.flatMap((s) => s.unload.map((u) => [u.boxId, s.stopIndex] as const))
+    const ids = ['o1#0', 'o1#1', 'o1#2', 'o1#3', 'o1#4', 'o1#5']
+    expect(loads.map(([id]) => id).sort()).toEqual(ids)
+    expect(drops.map(([id]) => id).sort()).toEqual(ids)
+    for (const [id, at] of loads) {
+      expect(stops[at]).toBe('A')
+      const dropAt = drops.find(([d]) => d === id)![1]
+      expect(dropAt).toBe(at + 1)
+    }
+  })
+
+  it('no ship: hold null, NO SHIP SELECTED, steps still list loads and unloads', () => {
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 16)])], { shipName: null })
+    const { hold } = holdOf(state)
+    expect(hold.hold).toBeNull()
+    expect(hold.warnings).toEqual(['NO SHIP SELECTED'])
+    expect(hold.current).toEqual([])
+    expect(hold.steps[0]!.load).toEqual(['o1#0'])
+    expect(hold.steps[0]!.placements).toEqual([])
+    expect(hold.steps[1]!.unload).toEqual([{ boxId: 'o1#0', order: 1 }])
+  })
+
+  it('a ship without a mapped grid falls back to one bay with GRID NOT MAPPED', () => {
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 16)])], { shipName: 'Hauler' })
+    const { hold } = holdOf(state)
+    expect(hold.hold?.layout).toBe('fallback')
+    expect(hold.warnings).toEqual(['GRID NOT MAPPED'])
+    expect(hold.steps[0]!.placements.map((p) => p.boxId)).toEqual(['o1#0'])
+  })
+
+  it('boxes without a spot are listed as unplaced with one warning at the stop that loads them', () => {
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 32)])], { shipName: 'Box' })
+    const { hold } = holdOf(state)
+    expect(hold.steps[0]!.load.sort()).toEqual(['o1#0', 'o1#1'])
+    expect(hold.steps[0]!.placements).toHaveLength(1)
+    expect(hold.steps[0]!.unplaced).toHaveLength(1)
+    expect(hold.warnings).toEqual(["1 BOX DOESN'T FIT THE DELIVERY-ORDER LAYOUT AT A Station"])
+    // the unplaced box is still unloaded, after the placed one
+    const unload = hold.steps[1]!.unload
+    expect(unload.map((u) => u.order)).toEqual([1, 2])
+    expect(unload[1]!.boxId).toBe(hold.steps[0]!.unplaced[0])
+  })
+
+  it('an empty plan gives an empty hold view', () => {
+    const { hold } = holdOf(stateOf([]))
+    expect(hold.steps).toEqual([])
+    expect(hold.boxes).toEqual([])
+    expect(hold.current).toEqual([])
+    expect(hold.warnings).toEqual([])
+  })
+})

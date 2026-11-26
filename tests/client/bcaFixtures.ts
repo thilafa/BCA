@@ -89,6 +89,7 @@ export function planView(over: Partial<PlanView> = {}): PlanView {
     unfittable: [],
     unmatched: [],
     method: 'exact',
+    hold: { hold: null, boxes: [], current: [], steps: [], warnings: [] },
     ...over
   }
 }

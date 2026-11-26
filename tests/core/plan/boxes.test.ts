@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { splitIntoBoxes } from '@core/plan/boxes'
+import { aboardBoxCount, splitIntoBoxes } from '@core/plan/boxes'
 import { BOX_SIZES } from '@core/model/types'
 
 describe('splitIntoBoxes', () => {
@@ -30,5 +30,18 @@ describe('splitIntoBoxes', () => {
 
   it('returns nothing when no allowed size fits under the max', () => {
     expect(splitIntoBoxes(5, 1, [2, 4])).toEqual([])
+  })
+})
+
+describe('aboardBoxCount', () => {
+  it('counts the leading boxes the aboard SCU covers', () => {
+    expect(aboardBoxCount([32, 32, 8], 0)).toEqual({ count: 0, exact: true })
+    expect(aboardBoxCount([32, 32, 8], 64)).toEqual({ count: 2, exact: true })
+    expect(aboardBoxCount([32, 32, 8], 72)).toEqual({ count: 3, exact: true })
+  })
+
+  it('rounds up to the partly covered box when aboard is off a box boundary', () => {
+    expect(aboardBoxCount([32, 8], 8)).toEqual({ count: 1, exact: false })
+    expect(aboardBoxCount([32, 32, 8], 40)).toEqual({ count: 2, exact: false })
   })
 })

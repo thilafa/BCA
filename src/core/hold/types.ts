@@ -84,8 +84,8 @@ export interface Concession {
   kind: ConcessionKind
 }
 
-/** The hold after one route stop: boxes aboard, where they sit, and what could not be placed. */
-export interface HoldStep {
+/** The hold after one planner event: boxes aboard, where they sit, and what could not be placed. */
+export interface PlannerStep {
   placements: BoxPlacement[]
   /** aboard at this step but no physical spot found */
   unplaced: string[]
@@ -93,7 +93,7 @@ export interface HoldStep {
 }
 
 export interface PlanHoldResult {
-  steps: HoldStep[]
+  steps: PlannerStep[]
 }
 
 /** A box confirmed physically aboard: never moved. */
@@ -110,4 +110,46 @@ export interface PlanHoldOpts {
   fixed: FixedBox[]
   /** user-dragged targets for boxes not yet loaded: honored when legal, else ignored */
   pins: BoxPlacement[]
+}
+
+/** One box of the route: `${objectiveId}#${k}` over the objective's boxesOf split. */
+export interface HoldBox {
+  id: string
+  size: number
+  objectiveId: string
+  contractId: string
+  /** null when the objective's destination is not a known location (aboard cargo still takes room) */
+  destId: string | null
+  commodity: string
+}
+
+/** A box to pull at a stop; order 1 = first to pull. */
+export interface UnloadItem {
+  boxId: string
+  order: number
+}
+
+/** The hold at one plan stop (same index as PlanView.stops). */
+export interface HoldStep {
+  stopIndex: number
+  /** where every box aboard sits after the stop */
+  placements: BoxPlacement[]
+  /** box ids picked up here */
+  load: string[]
+  /** box ids delivered here, nearest the bay exit first, then top-down */
+  unload: UnloadItem[]
+  /** aboard after the stop but no spot in the delivery-order layout */
+  unplaced: string[]
+  concessions: Concession[]
+}
+
+/** The selected ship's hold along the route. */
+export interface HoldView {
+  /** null when no ship is selected */
+  hold: ShipHold | null
+  boxes: HoldBox[]
+  /** confirmed, still-valid placements of the boxes aboard now */
+  current: BoxPlacement[]
+  steps: HoldStep[]
+  warnings: string[]
 }

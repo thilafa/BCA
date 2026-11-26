@@ -107,3 +107,16 @@ describe('buildPlan performance', () => {
     expect(medianMs(() => buildPlan(state, data, DEFAULT_COSTS))).toBeLessThan(BUDGET_MS)
   })
 })
+
+describe('buildPlan with the hold performance', () => {
+  it('plans 10 contracts and their hold on a C2 in < 200 ms (median of 5)', () => {
+    const state: AppState = { ...pyroRun(10, 12345), shipName: 'Crusader C2 Hercules Starlifter' }
+    const plan = buildPlan(state, data, DEFAULT_COSTS)
+    expect(plan.unfittable).toEqual([])
+    expect(plan.hold.hold?.ship).toBe('Crusader C2 Hercules Starlifter')
+    expect(plan.hold.steps).toHaveLength(plan.stops.length)
+    expect(plan.hold.steps.flatMap((s) => s.load).length).toBeGreaterThanOrEqual(10)
+    expect(plan.hold.warnings).toEqual([])
+    expect(medianMs(() => buildPlan(state, data, DEFAULT_COSTS))).toBeLessThan(BUDGET_MS)
+  })
+})

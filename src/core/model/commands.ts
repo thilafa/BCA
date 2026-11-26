@@ -3,9 +3,7 @@ import type { ReferenceData } from '../data/reference'
 import { BOX_DIMS } from '../hold/boxGeometry'
 import { holdFor } from '../hold/grids'
 import type { BoxPlacement, Bay } from '../hold/types'
-import type { Ship } from '../data/reference'
-import { allowedBoxSizes, maxBoxFor } from '../plan/buildPlan'
-import { splitIntoBoxes } from '../plan/boxes'
+import { boxesOf } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type Provenance } from './types'
 
@@ -321,12 +319,6 @@ function releaseBoxes(state: AppState, drop: (boxId: string) => boolean): AppSta
   return { ...state, boxPlacements: withoutKeys(state.boxPlacements, drop), boxPins: withoutKeys(state.boxPins, drop) }
 }
 
-/** Box sizes (SCU) of what is left to carry of an objective, by box index k; the rules buildPlan uses. */
-function boxesOf(objective: Objective, c: Contract, ship: Ship | null, delivered: number): number[] {
-  const allowed = allowedBoxSizes(ship)
-  return splitIntoBoxes(objective.scuTotal - delivered, maxBoxFor(c, allowed), allowed)
-}
-
 /**
  * After an objective's total shrank: releases the boxes whose index is beyond the objective's new box
  * count (what is left to carry, split with the same box rules buildPlan uses).
@@ -351,8 +343,17 @@ function bayOf(state: AppState, bayId: string, ref: ReferenceData): Bay | string
 
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0
 
-/** Error message when `p` is not a legal spot for its box, else null. `others` are the boxes it must not overlap. */
-function checkPlacement(state: AppState, p: BoxPlacement, others: readonly BoxPlacement[], ref: ReferenceData): string | null {
+/**
+ * Error message when `p` is not a legal spot for its box on the selected ship, else null: a known
+ * box id at its current size and extents, inside a loadable bay, clear of `others`. Pure; the
+ * route hold view uses it to re-validate stored placements.
+ */
+export function placementProblem(
+  state: AppState,
+  p: BoxPlacement,
+  ref: ReferenceData,
+  others: readonly BoxPlacement[] = []
+): string | null {
   const id = typeof p.boxId === 'string' ? parseBoxId(p.boxId) : null
   if (!id) return `invalid box id ${String(p.boxId)}`
   const found = findObjective(state, id.objectiveId)
@@ -387,7 +388,7 @@ function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: Refere
   for (const p of placements) {
     const objectiveId = typeof p?.boxId === 'string' ? parseBoxId(p.boxId)?.objectiveId : undefined
     if (objectiveId !== undefined && (state.aboard[objectiveId] ?? 0) <= 0) return fail(`nothing of ${objectiveId} is aboard`)
-    const invalid = checkPlacement(state, p, Object.values(placed), ref)
+    const invalid = placementProblem(state, p, ref, Object.values(placed))
     if (invalid) return fail(invalid)
     placed[p.boxId] = p
   }
@@ -395,7 +396,7 @@ function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: Refere
 }
 
 function moveBox(state: AppState, p: BoxPlacement, ref: ReferenceData): ApplyResult {
-  const invalid = checkPlacement(state, p, Object.values(state.boxPlacements), ref)
+  const invalid = placementProblem(state, p, ref, Object.values(state.boxPlacements))
   if (invalid) return fail(invalid)
   const aboard = state.aboard[parseBoxId(p.boxId)!.objectiveId] ?? 0
   if (aboard > 0 && p.boxId in state.boxPlacements) {
@@ -438,7 +439,7 @@ function selectShip(state: AppState, name: string | null, ref: ReferenceData, no
   const ship = name === null ? null : ref.ships.find((s) => s.name === name)
   const moved = { ...state, shipName: name }
   // an entry stays only when it is still a legal spot on the new ship (a bay id can exist on both with another size)
-  const stale = (map: Record<string, BoxPlacement>) => (id: string) => checkPlacement(moved, map[id], [], ref) !== null
+  const stale = (map: Record<string, BoxPlacement>) => (id: string) => placementProblem(moved, map[id], ref) !== null
   const next = {
     ...moved,
     boxPlacements: withoutKeys(state.boxPlacements, stale(state.boxPlacements)),

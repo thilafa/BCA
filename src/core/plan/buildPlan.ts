@@ -1,7 +1,8 @@
-import type { Location, ReferenceData, Ship } from '../data/reference'
-import { BOX_SIZES } from '../model/types'
+import type { Location, ReferenceData } from '../data/reference'
+import { buildHoldView } from '../hold/routeHold'
+import type { HoldView } from '../hold/types'
 import type { AppState, Contract, Objective } from '../model/types'
-import { splitIntoBoxes } from './boxes'
+import { allowedBoxSizes, maxBoxFor, splitIntoBoxes } from './boxes'
 import { solveRoute } from './route'
 import type { RouteJob, RouteResult } from './route'
 import { stopCost, travelMatrix } from './travel'
@@ -37,6 +38,8 @@ export interface PlanView {
   unfittable: CargoLine[]
   unmatched: { contractId: string; objectiveId: string; field: 'pickup' | 'destination'; raw: string | null }[]
   method: RouteResult['method'] | 'empty'
+  /** the selected ship's hold along the stops (same indices) */
+  hold: HoldView
 }
 
 /** a solver job plus the cargo it stands for and the locations it moves between */
@@ -138,17 +141,8 @@ function completeManualOrder(
   return result
 }
 
-/** Box sizes the ship accepts (every known size when it lists none). */
-export function allowedBoxSizes(ship: Ship | null): number[] {
-  return ship && ship.containerSizes.length > 0 ? ship.containerSizes : [...BOX_SIZES]
-}
-
-/** Largest box a contract's cargo is split into: the contract limit, capped by the ship's largest. */
-export function maxBoxFor(contract: Contract, allowed: readonly number[]): number {
-  return Math.min(contract.maxBoxSize ?? 32, Math.max(...allowed))
-}
-
-export function buildPlan(state: AppState, ref: ReferenceData, costs: CostSettings): PlanView {
+/** the route part of the plan: stops, travel and what could not be routed */
+function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Omit<PlanView, 'hold'> {
   const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
   const allowed = allowedBoxSizes(ship)
   const capacity = ship ? ship.scu : Infinity
@@ -283,4 +277,9 @@ export function buildPlan(state: AppState, ref: ReferenceData, costs: CostSettin
     unmatched,
     method: result.method
   }
+}
+
+export function buildPlan(state: AppState, ref: ReferenceData, costs: CostSettings): PlanView {
+  const route = planRoute(state, ref, costs)
+  return { ...route, hold: buildHoldView(route, state, ref) }
 }

@@ -23,10 +23,10 @@ import type {
   ConcessionKind,
   FixedBox,
   HoldEvent,
-  HoldStep,
   PlanBox,
   PlanHoldOpts,
-  PlanHoldResult
+  PlanHoldResult,
+  PlannerStep
 } from './types'
 
 interface Pass {
@@ -272,8 +272,8 @@ export function planHold(bays: Bay[], events: HoldEvent[], opts: PlanHoldOpts): 
     }
   }
 
-  const steps: HoldStep[] = events.map((_, i) => {
-    const step: HoldStep = { placements: [], unplaced: [], concessions: [] }
+  const steps: PlannerStep[] = events.map((_, i) => {
+    const step: PlannerStep = { placements: [], unplaced: [], concessions: [] }
     const aboard = new Set<string>()
     for (const box of boxOf.values()) {
       if (loadOf(box.id) > i || dropOf(box.id) <= i) continue
