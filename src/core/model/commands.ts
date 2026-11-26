@@ -3,7 +3,7 @@ import type { ReferenceData } from '../data/reference'
 import { BOX_DIMS } from '../hold/boxGeometry'
 import { holdFor } from '../hold/grids'
 import type { BoxPlacement, Bay } from '../hold/types'
-import { boxesOf } from '../plan/boxes'
+import { boxSegments, boxesOf, type BoxSegments } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type Provenance } from './types'
 
@@ -183,7 +183,7 @@ function writeScuTotal(
   }
   if (next === c) return ok(state)
   const written = withContract(state, next)
-  return ok(value < objective.scuTotal ? releaseBeyondBoxCount(written, next, objective.id, ref) : written)
+  return ok(releaseStale(written, objective.id, ref))
 }
 
 function editField(
@@ -282,7 +282,11 @@ function fillFromMarkers(
   return next
 }
 
-function moveCargo(state: AppState, cmd: Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' }>): ApplyResult {
+function moveCargo(
+  state: AppState,
+  cmd: Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' }>,
+  ref: ReferenceData
+): ApplyResult {
   const found = findObjective(state, cmd.objectiveId)
   if (!found) return fail(`unknown objective ${cmd.objectiveId}`)
   if (!Number.isInteger(cmd.scu) || cmd.scu <= 0) return fail('scu must be an integer > 0')
@@ -298,7 +302,7 @@ function moveCargo(state: AppState, cmd: Extract<Command, { type: 'cargo.pickedU
     aboard: { ...state.aboard, [cmd.objectiveId]: aboard - cmd.scu },
     delivered: { ...state.delivered, [cmd.objectiveId]: delivered + cmd.scu }
   }
-  return ok(aboard - cmd.scu === 0 ? releasePlacementsOf(next, cmd.objectiveId) : next)
+  return ok(releaseStale(next, cmd.objectiveId, ref))
 }
 
 /** Splits a box id `${objectiveId}#${k}`; null when it is not in that form. */
@@ -319,18 +323,37 @@ function releaseBoxes(state: AppState, drop: (boxId: string) => boolean): AppSta
   return { ...state, boxPlacements: withoutKeys(state.boxPlacements, drop), boxPins: withoutKeys(state.boxPins, drop) }
 }
 
-/**
- * After an objective's total shrank: releases the boxes whose index is beyond the objective's new box
- * count (what is left to carry, split with the same box rules buildPlan uses).
- */
-function releaseBeyondBoxCount(state: AppState, c: Contract, objectiveId: string, ref: ReferenceData): AppState {
-  const objective = c.objectives.find((o) => o.id === objectiveId)!
+/** An objective's box sizes on the selected ship and which indices are delivered, aboard and waiting. */
+function segmentsOf(state: AppState, objective: Objective, c: Contract, ref: ReferenceData): { sizes: number[]; seg: BoxSegments } {
   const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
-  const count = boxesOf(objective, c, ship, state.delivered[objectiveId] ?? 0).length
-  return releaseBoxes(state, (id) => {
+  const sizes = boxesOf(objective, c, ship)
+  return { sizes, seg: boxSegments(sizes, state.delivered[objective.id] ?? 0, state.aboard[objective.id] ?? 0) }
+}
+
+/**
+ * After an objective's counts or total changed: releases its confirmed placements outside the aboard
+ * segment (delivered, back to waiting, or beyond the box count) and its pins of delivered boxes or
+ * boxes beyond the count.
+ */
+function releaseStale(state: AppState, objectiveId: string, ref: ReferenceData): AppState {
+  const found = findObjective(state, objectiveId)
+  if (!found) return state
+  const { sizes, seg } = segmentsOf(state, found.objective, found.contract, ref)
+  const [d, a] = seg.aboard
+  const indexOf = (id: string): number | null => {
     const p = parseBoxId(id)
-    return p !== null && p.objectiveId === objectiveId && p.index >= count
-  })
+    return p !== null && p.objectiveId === objectiveId ? p.index : null
+  }
+  const placementGone = (id: string): boolean => {
+    const k = indexOf(id)
+    return k !== null && (k < d || k >= a)
+  }
+  const pinGone = (id: string): boolean => {
+    const k = indexOf(id)
+    return k !== null && (k < d || k >= sizes.length)
+  }
+  if (!Object.keys(state.boxPlacements).some(placementGone) && !Object.keys(state.boxPins).some(pinGone)) return state
+  return { ...state, boxPlacements: withoutKeys(state.boxPlacements, placementGone), boxPins: withoutKeys(state.boxPins, pinGone) }
 }
 
 function bayOf(state: AppState, bayId: string, ref: ReferenceData): Bay | string {
@@ -344,24 +367,28 @@ function bayOf(state: AppState, bayId: string, ref: ReferenceData): Bay | string
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0
 
 /**
- * Error message when `p` is not a legal spot for its box on the selected ship, else null: a known
- * box id at its current size and extents, inside a loadable bay, clear of `others`. Pure; the
- * route hold view uses it to re-validate stored placements.
+ * Error message when `p` is not a legal spot for its box on the selected ship, else null: a known,
+ * not yet delivered box id (`aboard`: in the aboard segment) at its size and extents, inside a
+ * loadable bay, clear of `others`. Pure; the route hold view uses it to re-validate stored
+ * placements.
  */
 export function placementProblem(
   state: AppState,
   p: BoxPlacement,
   ref: ReferenceData,
-  others: readonly BoxPlacement[] = []
+  others: readonly BoxPlacement[] = [],
+  opts: { aboard?: boolean } = {}
 ): string | null {
   const id = typeof p.boxId === 'string' ? parseBoxId(p.boxId) : null
   if (!id) return `invalid box id ${String(p.boxId)}`
   const found = findObjective(state, id.objectiveId)
   if (!found) return `unknown objective for box ${p.boxId}`
   if (![p.x, p.y, p.z, p.w, p.l, p.h].every(isCount) || p.w < 1 || p.l < 1 || p.h < 1) return `box ${p.boxId} has invalid coordinates`
-  const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
-  const size = boxesOf(found.objective, found.contract, ship, state.delivered[id.objectiveId] ?? 0)[id.index]
+  const { sizes, seg } = segmentsOf(state, found.objective, found.contract, ref)
+  const size = sizes[id.index]
   if (size === undefined) return `box ${p.boxId} is beyond the objective's box count`
+  if (id.index < seg.delivered[1]) return `box ${p.boxId} is already delivered`
+  if (opts.aboard && id.index >= seg.aboard[1]) return `box ${p.boxId} is not aboard`
   const d = BOX_DIMS[size]
   const turned = p.rotated === true
   const expected = turned ? { w: d.l, l: d.w, h: d.h } : d
@@ -386,9 +413,7 @@ function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: Refere
   if (!Array.isArray(placements)) return fail('placements must be a list')
   const placed = { ...state.boxPlacements }
   for (const p of placements) {
-    const objectiveId = typeof p?.boxId === 'string' ? parseBoxId(p.boxId)?.objectiveId : undefined
-    if (objectiveId !== undefined && (state.aboard[objectiveId] ?? 0) <= 0) return fail(`nothing of ${objectiveId} is aboard`)
-    const invalid = placementProblem(state, p, ref, Object.values(placed))
+    const invalid = placementProblem(state, p, ref, Object.values(placed), { aboard: true })
     if (invalid) return fail(invalid)
     placed[p.boxId] = p
   }
@@ -398,21 +423,13 @@ function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: Refere
 function moveBox(state: AppState, p: BoxPlacement, ref: ReferenceData): ApplyResult {
   const invalid = placementProblem(state, p, ref, Object.values(state.boxPlacements))
   if (invalid) return fail(invalid)
-  const aboard = state.aboard[parseBoxId(p.boxId)!.objectiveId] ?? 0
-  if (aboard > 0 && p.boxId in state.boxPlacements) {
+  if (p.boxId in state.boxPlacements && placementProblem(state, p, ref, [], { aboard: true }) === null) {
     return ok({ ...state, boxPlacements: { ...state.boxPlacements, [p.boxId]: p } })
   }
   return ok({ ...state, boxPins: { ...state.boxPins, [p.boxId]: p } })
 }
 
-/** Confirmed placements of an objective's boxes (nothing of it is aboard any more); pins stay. */
-function releasePlacementsOf(state: AppState, objectiveId: string): AppState {
-  const mine = (id: string): boolean => parseBoxId(id)?.objectiveId === objectiveId
-  if (!Object.keys(state.boxPlacements).some(mine)) return state
-  return { ...state, boxPlacements: withoutKeys(state.boxPlacements, mine) }
-}
-
-function setAboard(state: AppState, objectiveId: string, scu: number): ApplyResult {
+function setAboard(state: AppState, objectiveId: string, scu: number, ref: ReferenceData): ApplyResult {
   const found = findObjective(state, objectiveId)
   if (!found) return fail(`unknown objective ${objectiveId}`)
   const delivered = state.delivered[objectiveId] ?? 0
@@ -420,17 +437,17 @@ function setAboard(state: AppState, objectiveId: string, scu: number): ApplyResu
     return fail('aboard must be an integer between 0 and the SCU not yet delivered')
   }
   const next = { ...state, aboard: { ...state.aboard, [objectiveId]: scu } }
-  return ok(scu === 0 ? releasePlacementsOf(next, objectiveId) : next)
+  return ok(releaseStale(next, objectiveId, ref))
 }
 
-function setDelivered(state: AppState, objectiveId: string, scu: number): ApplyResult {
+function setDelivered(state: AppState, objectiveId: string, scu: number, ref: ReferenceData): ApplyResult {
   const found = findObjective(state, objectiveId)
   if (!found) return fail(`unknown objective ${objectiveId}`)
   const total = found.objective.scuTotal
   if (!Number.isInteger(scu) || scu < 0 || scu > total) return fail('delivered must be an integer between 0 and the objective total')
   const aboard = Math.min(state.aboard[objectiveId] ?? 0, total - scu)
   const next = { ...state, delivered: { ...state.delivered, [objectiveId]: scu }, aboard: { ...state.aboard, [objectiveId]: aboard } }
-  return ok(aboard === 0 ? releasePlacementsOf(next, objectiveId) : next)
+  return ok(releaseStale(next, objectiveId, ref))
 }
 
 /** Switching ship drops placements and pins that are no longer a legal spot on the new ship. */
@@ -521,7 +538,12 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
       if (!END_STATUSES.includes(cmd.status)) return fail(`invalid end status ${String(cmd.status)}`)
       // a user end (COMPLETE / ABANDON) owns the status like any other user edit
       const next = writeField(c, 'status', c.status, cmd.status, cmd.origin, now, (x) => ({ ...x, status: cmd.status }))
-      return ok(next === c ? state : withContract(state, next))
+      if (next === c) return ok(state)
+      const written = withContract(state, next)
+      if (!END_STATUSES.includes(next.status)) return ok(written)
+      // an ended contract's boxes are no longer planned: drop their placements and pins
+      const mine = new Set(next.objectives.map((o) => o.id))
+      return ok(releaseBoxes(written, (id) => mine.has(parseBoxId(id)?.objectiveId ?? '')))
     }
     case 'contract.reward':
       return editField(
@@ -536,7 +558,7 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
       return editField(state, cmd, ref, now)
     case 'cargo.pickedUp':
     case 'cargo.delivered':
-      return moveCargo(state, cmd)
+      return moveCargo(state, cmd, ref)
     case 'route.setManualOrder':
       if (cmd.order !== null && cmd.order.some((id) => !ref.locationById.has(id))) return fail('order contains an unknown location')
       return ok({ ...state, manualOrder: cmd.order })
@@ -562,9 +584,9 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
       return ok(releaseBoxes(state, (id) => ids.has(id)))
     }
     case 'cargo.setAboard':
-      return cmd.origin === 'user' ? setAboard(state, cmd.objectiveId, cmd.scu) : fail('cargo corrections are user-only')
+      return cmd.origin === 'user' ? setAboard(state, cmd.objectiveId, cmd.scu, ref) : fail('cargo corrections are user-only')
     case 'cargo.setDelivered':
-      return cmd.origin === 'user' ? setDelivered(state, cmd.objectiveId, cmd.scu) : fail('cargo corrections are user-only')
+      return cmd.origin === 'user' ? setDelivered(state, cmd.objectiveId, cmd.scu, ref) : fail('cargo corrections are user-only')
     case 'parse.warning':
       // a resync replays the same lines, so an identical warning is not recorded twice
       if (state.parseWarnings.some((w) => w.line === cmd.line && w.at === cmd.at)) return ok(state)

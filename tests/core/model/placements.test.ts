@@ -45,18 +45,22 @@ function setup(): AppState {
   s = run(s, { type: 'ship.select', origin: 'user', name: SHIP })
   return run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 32 })
 }
+// both 32 SCU boxes aboard
+const full = (): AppState => run(setup(), { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 32 })
+const deliver = (scu: number, origin: 'user' | 'log' = 'user'): Command => ({ type: 'cargo.delivered', origin, objectiveId: 'c1:0', scu })
 
 describe('hold placements', () => {
   it('box.placeConfirmed records placements and clears matching pins', () => {
     let s = run(setup(), move(place('c1:0#1', 4, 0, 0)))
     expect(s.boxPins['c1:0#1']).toBeDefined()
+    s = run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 32 })
     s = run(s, placed([place('c1:0#0'), place('c1:0#1', 4, 0, 0)]))
     expect(Object.keys(s.boxPlacements)).toEqual(['c1:0#0', 'c1:0#1'])
     expect(s.boxPins).toEqual({})
   })
 
   it('box.placeConfirmed rejects bad spots', () => {
-    const s = setup()
+    const s = full()
     expect(fails(s, placed([place('c1:0#0', 0, 0, 0, 2, 8, 2, 'no-such-bay')]))).toBe(true)
     expect(fails(s, placed([place('c1:0#0', bay.w, 0, 0)]))).toBe(true) // outside the bay
     expect(fails(s, placed([place('c1:0#0', -1)]))).toBe(true)
@@ -78,7 +82,8 @@ describe('hold placements', () => {
     expect(fails(s, move(place('c1:0#1', 0, 0, 0, 2, 2, 2)))).toBe(true) // pins too
     expect(fails(s, placed([{ ...place('c1:0#0'), rotated: 'yes' as unknown as boolean }]))).toBe(true)
     // a 1x1x1 box cannot be turned
-    const tiny = run(s, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: 33 })
+    let tiny = run(s, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: 33 })
+    tiny = run(tiny, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 1 })
     expect(fails(tiny, placed([{ ...place('c1:0#1', 0, 0, 0, 1, 1, 1), rotated: true }]))).toBe(true)
     expect(fails(tiny, placed([place('c1:0#1', 0, 0, 0, 1, 1, 1)]))).toBe(false)
   })
@@ -89,16 +94,43 @@ describe('hold placements', () => {
     expect(fails(s, move(place('c1:0#2', 0, 0, 0, 2, 8, 2)))).toBe(true)
   })
 
-  it('confirming a box needs cargo aboard', () => {
+  it('confirming a box needs it in the aboard segment', () => {
     const idle = run(setup(), { type: 'cargo.setAboard', origin: 'user', objectiveId: 'c1:0', scu: 0 })
     expect(fails(idle, placed([place('c1:0#0')]))).toBe(true)
+    // 32 of 64 aboard: box #0 is aboard, box #1 still waits at the pickup
+    expect(fails(setup(), placed([place('c1:0#1', 4, 0, 0)]))).toBe(true)
+    // after delivering box #0 it can be neither confirmed nor pinned
+    const done = run(setup(), deliver(32))
+    expect(fails(done, placed([place('c1:0#0')]))).toBe(true)
+    expect(fails(done, move(place('c1:0#0')))).toBe(true)
+  })
+
+  it('a partial delivery releases only the delivered boxes and never renumbers the rest', () => {
+    let s = run(full(), placed([place('c1:0#0'), place('c1:0#1', 4, 0, 0)]))
+    s = run(s, deliver(32))
+    expect(Object.keys(s.boxPlacements)).toEqual(['c1:0#1'])
+    expect(s.boxPlacements['c1:0#1']).toEqual(place('c1:0#1', 4, 0, 0))
+  })
+
+  it('lowering aboard releases the boxes that left the aboard segment', () => {
+    const s = run(full(), placed([place('c1:0#0'), place('c1:0#1', 4, 0, 0)]))
+    const lowered = run(s, { type: 'cargo.setAboard', origin: 'user', objectiveId: 'c1:0', scu: 32 })
+    expect(Object.keys(lowered.boxPlacements)).toEqual(['c1:0#0'])
+  })
+
+  it('an ended contract releases its placements and pins', () => {
+    let s = run(setup(), placed([place('c1:0#0')]))
+    s = run(s, move(place('c1:0#1', 4, 0, 0)))
+    s = run(s, { type: 'contract.ended', origin: 'log', id: 'c1', status: 'abandoned' })
+    expect(s.boxPlacements).toEqual({})
+    expect(s.boxPins).toEqual({})
   })
 
   it('delivering the last aboard cargo releases the objective placements', () => {
     let s = run(setup(), placed([place('c1:0#0')]))
-    s = run(s, { type: 'cargo.delivered', origin: 'user', objectiveId: 'c1:0', scu: 16 })
+    s = run(s, deliver(16)) // half of box #0 delivered: the rest of it is still aboard
     expect(Object.keys(s.boxPlacements)).toEqual(['c1:0#0'])
-    s = run(s, { type: 'cargo.delivered', origin: 'log', objectiveId: 'c1:0', scu: 16 })
+    s = run(s, deliver(16, 'log'))
     expect(s.boxPlacements).toEqual({})
   })
 
@@ -181,7 +213,9 @@ describe('hold placements', () => {
     expect(s.aboard['c1:0']).toBe(14)
     expect(fails(s, set(65))).toBe(true)
     expect(fails(s, set(-1))).toBe(true)
-    s = run(s, placed([place('c1:0#0', 0, 0, 0, 2, 2, 2)])) // 14 SCU left to carry: boxes 8, 4, 2
+    // ids index the full total (32 + 32): 50 delivered covers box #0, box #1 holds the 14 aboard
+    expect(fails(s, placed([place('c1:0#0')]))).toBe(true)
+    s = run(s, placed([place('c1:0#1')]))
     s = run(s, set(64))
     expect(s.aboard['c1:0']).toBe(0)
     expect(s.boxPlacements).toEqual({})

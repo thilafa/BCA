@@ -2,7 +2,7 @@ import type { ReferenceData } from '../data/reference'
 import { placementProblem } from '../model/commands'
 import type { AppState } from '../model/types'
 import type { PlanView } from '../plan/buildPlan'
-import { aboardBoxCount, boxesOf } from '../plan/boxes'
+import { boxSegments, boxesOf } from '../plan/boxes'
 import { bayCtx, fromPlacement, type BayCtx } from './frame'
 import { holdFor } from './grids'
 import { planHold } from './planner'
@@ -44,16 +44,17 @@ function unloadOrder(ids: string[], at: Map<string, BoxPlacement>, ctxOf: Map<st
  * The selected ship's hold along the plan: which boxes load and unload at every stop, where each
  * box sits after it, and the order to pull this stop's boxes.
  *
- * Box identity: an objective's boxes are `${objectiveId}#${k}` over boxesOf (what is left to
- * carry). The aboard boxes are the leading ones (aboardBoxCount; aboard SCU off a box boundary
- * rounds up with a warning), the rest wait at the pickup. Plan cargo lines map onto these ids by
- * size, in route order; an objective's last drop line delivers all of its boxes still aboard.
+ * Box identity: an objective's boxes are `${objectiveId}#${k}` over boxesOf (its whole total), and
+ * boxSegments (the rule the reducer uses) says which are delivered, aboard and waiting; SCU off a box
+ * boundary rounds up to aboard with a warning. Plan cargo lines map onto these ids by size, in route
+ * order; an objective's last pick line loads all of its boxes still waiting (unless part of it is
+ * unfittable) and its last drop line delivers all of its boxes still aboard.
  *
  * Aboard boxes with a confirmed placement that is still legal stay fixed; the other aboard boxes
  * (no or stale placement) are planned as loaded in a planner event before the first stop, so the
  * hold before every stop is known and stop i is planner event i + 1.
  */
-export function buildHoldView(plan: Pick<PlanView, 'stops'>, state: AppState, ref: ReferenceData): HoldView {
+export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, state: AppState, ref: ReferenceData): HoldView {
   const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
   const hold = ship ? holdFor(ship.name, ref.holdData, ship.scu) : null
   const warnings: string[] = []
@@ -65,33 +66,42 @@ export function buildHoldView(plan: Pick<PlanView, 'stops'>, state: AppState, re
   const onboard = new Map<string, string[]>()
   const waiting = new Map<string, string[]>()
   const aboardNow: string[] = []
+  const active = new Set<string>()
   let offBoundary = false
   const contracts = Object.values(state.contracts)
     .filter((c) => c.status === 'active')
     .sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt))
   for (const contract of contracts) {
     for (const obj of contract.objectives) {
-      const sizes = boxesOf(obj, contract, ship, state.delivered[obj.id] ?? 0)
-      if (sizes.length === 0) continue
+      active.add(obj.id)
+      const sizes = boxesOf(obj, contract, ship)
+      const seg = boxSegments(sizes, state.delivered[obj.id] ?? 0, state.aboard[obj.id] ?? 0)
+      if (seg.offBoundary) offBoundary = true
       const destId = obj.destination !== null && ref.locationById.has(obj.destination) ? obj.destination : null
-      const ids = sizes.map((size, k) => {
+      const ids: string[] = []
+      for (let k = seg.aboard[0]; k < sizes.length; k++) {
         const id = `${obj.id}#${k}`
-        boxes.push({ id, size, objectiveId: obj.id, contractId: contract.id, destId, commodity: obj.commodity })
-        sizeOf.set(id, size)
-        return id
-      })
-      const { count, exact } = aboardBoxCount(sizes, state.aboard[obj.id] ?? 0)
-      if (!exact) offBoundary = true
-      onboard.set(obj.id, ids.slice(0, count))
-      waiting.set(obj.id, ids.slice(count))
-      aboardNow.push(...ids.slice(0, count))
+        boxes.push({ id, size: sizes[k]!, objectiveId: obj.id, contractId: contract.id, destId, commodity: obj.commodity })
+        sizeOf.set(id, sizes[k]!)
+        ids.push(id)
+      }
+      const aboardCount = seg.aboard[1] - seg.aboard[0]
+      onboard.set(obj.id, ids.slice(0, aboardCount))
+      waiting.set(obj.id, ids.slice(aboardCount))
+      aboardNow.push(...ids.slice(0, aboardCount))
     }
   }
   if (offBoundary) warnings.push('ABOARD SCU NOT ON A BOX BOUNDARY')
 
   // map plan lines onto box ids, stop by stop (drops before picks, as at the terminal)
   const lastDrop = new Map<string, number>()
-  plan.stops.forEach((s, i) => s.drops.forEach((l) => lastDrop.set(l.objectiveId, i)))
+  const lastPick = new Map<string, number>()
+  plan.stops.forEach((s, i) => {
+    s.drops.forEach((l) => lastDrop.set(l.objectiveId, i))
+    s.picks.forEach((l) => lastPick.set(l.objectiveId, i))
+  })
+  // an objective with unfittable cargo keeps its boxes beyond the plan's lines waiting
+  const partial = new Set(plan.unfittable.map((l) => l.objectiveId))
   const loads: string[][] = []
   const drops: string[][] = []
   plan.stops.forEach((stop, i) => {
@@ -105,7 +115,8 @@ export function buildHoldView(plan: Pick<PlanView, 'stops'>, state: AppState, re
     for (const line of stop.picks) {
       const queue = waiting.get(line.objectiveId)
       if (!queue) continue
-      const got = take(queue, line.boxes, sizeOf)
+      const sweep = lastPick.get(line.objectiveId) === i && !partial.has(line.objectiveId)
+      const got = sweep ? queue.splice(0) : take(queue, line.boxes, sizeOf)
       onboard.get(line.objectiveId)!.push(...got)
       loaded.push(...got)
     }
@@ -132,9 +143,14 @@ export function buildHoldView(plan: Pick<PlanView, 'stops'>, state: AppState, re
   const fixedAt: BoxPlacement[] = []
   for (const id of aboardNow) {
     const p = state.boxPlacements[id]
-    if (p && p.boxId === id && placementProblem(state, p, ref, fixedAt) === null) fixedAt.push(p)
+    if (p && p.boxId === id && placementProblem(state, p, ref, fixedAt, { aboard: true }) === null) fixedAt.push(p)
   }
-  const stale = Object.keys(state.boxPlacements).length - fixedAt.length
+  const fixedIds = new Set(fixedAt.map((p) => p.boxId))
+  // only active objectives count: an ended contract's leftovers are not part of the run
+  const stale = Object.keys(state.boxPlacements).filter((id) => {
+    const at = id.lastIndexOf('#')
+    return at > 0 && active.has(id.slice(0, at)) && !fixedIds.has(id)
+  }).length
   if (stale > 0) warnings.push(plural(stale, 'PLACEMENT NO LONGER VALID', 'PLACEMENTS NO LONGER VALID'))
   if (plan.stops.length === 0) return { hold, boxes, current: fixedAt, steps: [], warnings }
 
@@ -149,7 +165,6 @@ export function buildHoldView(plan: Pick<PlanView, 'stops'>, state: AppState, re
     boxOf.set(id, box)
     return box
   }
-  const fixedIds = new Set(fixedAt.map((p) => p.boxId))
   const fixed: FixedBox[] = fixedAt.map((placement) => ({ box: planBox(placement.boxId), placement }))
   const events: HoldEvent[] = [
     { load: aboardNow.filter((id) => !fixedIds.has(id)).map(planBox), drop: [] },
@@ -170,7 +185,7 @@ export function buildHoldView(plan: Pick<PlanView, 'stops'>, state: AppState, re
     const n = new Set(fresh).size
     fresh.forEach((id) => reported.add(id))
     if (n === 0) return
-    const name = ref.locationById.get(stop.locationId)?.name ?? stop.locationId
+    const name = (ref.locationById.get(stop.locationId)?.name ?? stop.locationId).toUpperCase()
     warnings.push(`${plural(n, "BOX DOESN'T", "BOXES DON'T")} FIT THE DELIVERY-ORDER LAYOUT AT ${name}`)
   })
 

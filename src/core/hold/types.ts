@@ -112,7 +112,7 @@ export interface PlanHoldOpts {
   pins: BoxPlacement[]
 }
 
-/** One box of the route: `${objectiveId}#${k}` over the objective's boxesOf split. */
+/** One box still to carry (aboard or waiting): `${objectiveId}#${k}`, k indexing boxesOf over the full total. */
 export interface HoldBox {
   id: string
   size: number

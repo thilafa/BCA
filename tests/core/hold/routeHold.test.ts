@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import type { Location, ReferenceData, Ship } from '@core/data/reference'
 import type { Bay, BoxPlacement, HoldView } from '@core/hold/types'
+import { applyCommand, type Command } from '@core/model/commands'
 import { emptyState } from '@core/model/types'
 import type { AppState, Contract, Objective } from '@core/model/types'
 import { buildPlan } from '@core/plan/buildPlan'
@@ -53,6 +54,12 @@ const stateOf = (contracts: Contract[], opts: Partial<AppState> = {}): AppState 
   currentLocation: 'A',
   ...opts
 })
+function run(state: AppState, cmd: Command): AppState {
+  const r = applyCommand(state, cmd, ref, '2026-11-26T11:00:00Z')
+  if (!r.ok) throw new Error(r.error)
+  return r.state
+}
+const bigBox = (boxId: string, x: number): BoxPlacement => ({ boxId, bayId: 'large-c2', x, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false })
 const holdOf = (state: AppState): { hold: HoldView; stops: string[] } => {
   const plan = buildPlan(state, ref, DEFAULT_COSTS)
   return { hold: plan.hold, stops: plan.stops.map((s) => s.locationId) }
@@ -133,9 +140,12 @@ describe('buildHoldView', () => {
   })
 
   it('stale placements are not fixed and are counted in a warning', () => {
-    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 64)])], {
+    const ended = contract('c9', [obj('o9', 'A', 'B', 32)], { status: 'completed' })
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 64)]), ended], {
       aboard: { o1: 32 },
       boxPlacements: {
+        // an ended contract's leftover is not counted
+        'o9#0': { boxId: 'o9#0', bayId: 'large-c2', x: 6, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false },
         // wrong extents for a 32-SCU box
         'o1#0': { boxId: 'o1#0', bayId: 'large-c2', x: 0, y: 0, z: 0, w: 2, l: 2, h: 2, rotated: false },
         // o1#1 is not aboard
@@ -158,6 +168,48 @@ describe('buildHoldView', () => {
     expect(hold.steps[0]!.load).toEqual(['o1#1'])
     expect(hold.steps[0]!.placements.map((p) => p.boxId).sort()).toEqual(['o1#0', 'o1#1'])
     expect(hold.steps[1]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#0', 'o1#1'])
+  })
+
+  it('the last pick line loads every box still waiting when aboard SCU is off a box boundary', () => {
+    // 52 SCU splits into 32 + 16 + 4; 20 aboard rounds up to box #0, so #1 and #2 wait
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 52)])], { aboard: { o1: 20 } })
+    const { hold, stops } = holdOf(state)
+    expect(stops).toEqual(['A', 'B'])
+    expect(hold.warnings).toEqual(['ABOARD SCU NOT ON A BOX BOUNDARY'])
+    expect(hold.steps[0]!.load.sort()).toEqual(['o1#1', 'o1#2'])
+    expect(hold.steps[1]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#0', 'o1#1', 'o1#2'])
+  })
+
+  it('a placement the reducer accepts is fixed in the view', () => {
+    let s = stateOf([contract('c1', [obj('o1', 'A', 'B', 64)])])
+    s = run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'o1', scu: 32 })
+    s = run(s, { type: 'box.placeConfirmed', origin: 'user', placements: [bigBox('o1#0', 0)] })
+    const { hold } = holdOf(s)
+    expect(hold.current).toEqual([bigBox('o1#0', 0)])
+    expect(hold.warnings).toEqual([])
+    expect(hold.steps[0]!.placements.find((p) => p.boxId === 'o1#0')).toEqual(bigBox('o1#0', 0))
+  })
+
+  it('a partial delivery keeps the remaining boxes, ids and placements', () => {
+    let s = stateOf([contract('c1', [obj('o1', 'A', 'B', 64)])], { currentLocation: 'C' })
+    s = run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'o1', scu: 64 })
+    s = run(s, { type: 'box.placeConfirmed', origin: 'user', placements: [bigBox('o1#0', 0), bigBox('o1#1', 4)] })
+    s = run(s, { type: 'cargo.delivered', origin: 'log', objectiveId: 'o1', scu: 32 })
+    expect(Object.keys(s.boxPlacements)).toEqual(['o1#1'])
+    const { hold, stops } = holdOf(s)
+    expect(stops).toEqual(['B'])
+    expect(hold.boxes.map((b) => b.id)).toEqual(['o1#1'])
+    expect(hold.current).toEqual([bigBox('o1#1', 4)])
+    expect(hold.warnings).toEqual([])
+    expect(hold.steps[0]!.unload).toEqual([{ boxId: 'o1#1', order: 1 }])
+  })
+
+  it('is deterministic: the same state gives the same ids and steps', () => {
+    const state = stateOf(
+      [contract('c1', [obj('o1', 'A', 'C', 64)]), contract('c2', [obj('o2', 'B', 'C', 40)], { maxBoxSize: 8 })],
+      { aboard: { o1: 32 }, boxPlacements: { 'o1#0': bigBox('o1#0', 0) } }
+    )
+    expect(holdOf(state).hold).toEqual(holdOf(state).hold)
   })
 
   it('a cargo split over several trips loads and drops every box exactly once', () => {
@@ -201,7 +253,7 @@ describe('buildHoldView', () => {
     expect(hold.steps[0]!.load.sort()).toEqual(['o1#0', 'o1#1'])
     expect(hold.steps[0]!.placements).toHaveLength(1)
     expect(hold.steps[0]!.unplaced).toHaveLength(1)
-    expect(hold.warnings).toEqual(["1 BOX DOESN'T FIT THE DELIVERY-ORDER LAYOUT AT A Station"])
+    expect(hold.warnings).toEqual(["1 BOX DOESN'T FIT THE DELIVERY-ORDER LAYOUT AT A STATION"])
     // the unplaced box is still unloaded, after the placed one
     const unload = hold.steps[1]!.unload
     expect(unload.map((u) => u.order)).toEqual([1, 2])

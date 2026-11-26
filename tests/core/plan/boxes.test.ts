@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aboardBoxCount, splitIntoBoxes } from '@core/plan/boxes'
+import { boxSegments, splitIntoBoxes } from '@core/plan/boxes'
 import { BOX_SIZES } from '@core/model/types'
 
 describe('splitIntoBoxes', () => {
@@ -33,15 +33,26 @@ describe('splitIntoBoxes', () => {
   })
 })
 
-describe('aboardBoxCount', () => {
-  it('counts the leading boxes the aboard SCU covers', () => {
-    expect(aboardBoxCount([32, 32, 8], 0)).toEqual({ count: 0, exact: true })
-    expect(aboardBoxCount([32, 32, 8], 64)).toEqual({ count: 2, exact: true })
-    expect(aboardBoxCount([32, 32, 8], 72)).toEqual({ count: 3, exact: true })
+describe('boxSegments', () => {
+  const seg = (d: number, a: number, n: number, offBoundary = false) => ({
+    delivered: [0, d], aboard: [d, a], waiting: [a, n], offBoundary
   })
 
-  it('rounds up to the partly covered box when aboard is off a box boundary', () => {
-    expect(aboardBoxCount([32, 8], 8)).toEqual({ count: 1, exact: false })
-    expect(aboardBoxCount([32, 32, 8], 40)).toEqual({ count: 2, exact: false })
+  it('splits box indices into delivered, aboard and waiting on box boundaries', () => {
+    expect(boxSegments([32, 32, 8], 0, 0)).toEqual(seg(0, 0, 3))
+    expect(boxSegments([32, 32, 8], 0, 64)).toEqual(seg(0, 2, 3))
+    expect(boxSegments([32, 32, 8], 32, 32)).toEqual(seg(1, 2, 3))
+    expect(boxSegments([32, 32, 8], 32, 40)).toEqual(seg(1, 3, 3))
+    expect(boxSegments([32, 32, 8], 72, 0)).toEqual(seg(3, 3, 3))
+    expect(boxSegments([], 0, 0)).toEqual(seg(0, 0, 0))
+  })
+
+  it('a partly covered box counts as aboard and flags the segment off a boundary', () => {
+    expect(boxSegments([32, 8], 0, 8)).toEqual(seg(0, 1, 2, true))
+    expect(boxSegments([32, 16, 4], 0, 20)).toEqual(seg(0, 1, 3, true))
+    // half of box #0 delivered, the other half still aboard
+    expect(boxSegments([32, 32], 16, 16)).toEqual(seg(0, 1, 2, true))
+    // half delivered, nothing aboard: the box is not aboard
+    expect(boxSegments([32, 32], 16, 0)).toEqual(seg(0, 0, 2, true))
   })
 })
