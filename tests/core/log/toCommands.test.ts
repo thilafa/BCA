@@ -84,16 +84,16 @@ describe('toCommands', () => {
         type: 'objective.added', origin: 'log', contractId: expect.stringMatching(/^ad41986f/), commodity: 'Potassium', scuTotal: 420,
         rawDestination: 'Ruin Station above Pyro VI',
         destPos: { x: expect.any(Number), y: expect.any(Number), z: expect.closeTo(-100477.9, 0) },
-        pickupPos: { x: expect.any(Number), y: expect.any(Number), z: expect.closeTo(17665446.1, 0) }
+        pickupLegs: [{ index: 0, pos: { x: expect.any(Number), y: expect.any(Number), z: expect.closeTo(17665446.1, 0) } }]
       }
     ])
   })
 
-  it('leaves out the pickup position of a many-to-one contract', () => {
+  it('adds one pickup leg per marker of a many-to-one contract', () => {
     const lines = readFileSync(resolve(__dirname, '../../fixtures/logs/run-09.log'), 'utf8').split(/\r?\n/).filter(Boolean)
     const first = linesToCommands(lines, createLogContext()).find((c) => c.type === 'objective.added' && c.contractId === MID)
     expect(first).toMatchObject({ destPos: { z: expect.closeTo(6727.8, 0) } })
-    expect(first).not.toHaveProperty('pickupPos')
+    expect(first).toMatchObject({ pickupLegs: [{ index: 0, pos: expect.any(Object) }, { index: 1, pos: expect.any(Object) }] })
   })
 
   it.each([

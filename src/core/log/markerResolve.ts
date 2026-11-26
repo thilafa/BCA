@@ -57,3 +57,14 @@ export function soleMarker(entry: MarkerEntry, kind: 'pickup' | 'dropoff'): Mark
   const [shape, points] = kind === 'pickup' ? [ONE_PICKUP, entry.pickups] : [ONE_DROPOFF, entry.dropoffs]
   return hasShape(entry.contractName, shape) && points.length === 1 ? points[0]! : null
 }
+
+/**
+ * The pickup markers of a contract, by marker index, one pickup leg each: every marker when it has
+ * several; the lone marker only when the contract's shape says it has one pickup (as `soleMarker`),
+ * since slots can still be missing from the log; otherwise none.
+ */
+export function pickupMarkers(entry: MarkerEntry): { index: number; point: MarkerPoint }[] {
+  const sorted = [...entry.pickups].sort((a, b) => a.index - b.index)
+  const points = sorted.length > 1 || soleMarker(entry, 'pickup') ? sorted : []
+  return points.map((point) => ({ index: point.index, point }))
+}

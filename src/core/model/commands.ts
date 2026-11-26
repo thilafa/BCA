@@ -25,9 +25,10 @@ export type Command =
       commodity: string
       scuTotal: number
       rawDestination: string
-      /** log marker position of the contract's only dropoff / pickup; fills a field text matching left null */
+      /** log marker position of the contract's only dropoff; fills a field text matching left null */
       destPos?: MarkerPos
-      pickupPos?: MarkerPos
+      /** the contract's pickup markers (see pickupMarkers): one leg `~p${index}` each; a position that matches no location is null */
+      pickupLegs?: { index: number; pos: MarkerPos | null }[]
     }
   | { type: 'contract.ended'; origin: Origin; id: string; status: 'completed' | 'abandoned' | 'failed' }
   | { type: 'contract.reward'; origin: Origin; id: string; amount: number }
@@ -281,19 +282,28 @@ function addObjective(
     const r = writeScuTotal(state, c, existing, cmd.scuTotal, cmd.origin, now, ref)
     if (!r.ok) return r
     const current = r.state.contracts[c.id]!
-    const filled = fillFromMarkers(current, existing.id, cmd, ref, now)
+    const filled = fillFromMarkers(current, existing.id, cmd, ref, now, r.state.collected)
     return filled === current ? r : ok(withContract(r.state, filled))
   }
 
   const rawPickup = c.rawPickup ?? null
   const id = `${c.id}:${c.objectives.length}`
-  const pickup = singleLeg(id, rawPickup ? (matchLocation(rawPickup, ref.locations)?.id ?? null) : null, rawPickup, cmd.scuTotal)
+  const markers = cmd.pickupLegs ?? []
+  if (!Array.isArray(markers) || markers.some((m, i) => !Number.isInteger(m?.index) || m.index < 0 || markers.findIndex((x) => x.index === m.index) !== i)) {
+    return fail('pickupLegs must list distinct marker indices')
+  }
+  const textMatch = rawPickup ? (matchLocation(rawPickup, ref.locations)?.id ?? null) : null
+  const single = singleLeg(id, textMatch, rawPickup, cmd.scuTotal)
+  const pickups: PickupLeg[] =
+    markers.length > 1
+      ? markers.map((m): PickupLeg => ({ id: `${id}~p${m.index}`, location: null, rawLocation: null, scu: null, source: 'log' }))
+      : [markers.length === 1 ? { ...single, id: `${id}~p${markers[0]!.index}` } : single]
   const objective: Objective = {
     id,
     commodity: cmd.commodity,
     rawCommodity: cmd.commodity,
     scuTotal: cmd.scuTotal,
-    pickups: [pickup],
+    pickups,
     destination: matchLocation(cmd.rawDestination, ref.locations)?.id ?? null,
     rawDestination: cmd.rawDestination
   }
@@ -301,35 +311,52 @@ function addObjective(
   const provenance = { ...c.provenance }
   provenance[`objectives.${id}.commodity`] = stamp
   provenance[`objectives.${id}.scuTotal`] = stamp
-  if (pickup.location !== null) provenance[legPath(id, pickup.id, 'location')] = stamp
+  for (const leg of pickups) if (leg.location !== null) provenance[legPath(id, leg.id, 'location')] = stamp
   if (objective.destination !== null) provenance[`objectives.${id}.destination`] = stamp
   const added = { ...c, objectives: [...c.objectives, objective], provenance }
-  return ok(withContract(state, fillFromMarkers(added, objective.id, cmd, ref, now)))
+  return ok(withContract(state, fillFromMarkers(added, objective.id, cmd, ref, now, state.collected)))
 }
 
 /**
  * Last step of the resolution order (user value -> text match -> marker position -> null): fills a
- * pickup/destination that is still null from the log marker position. A null field has no user
- * value (users can only set known ids), so nothing is ever overwritten.
+ * pickup legs and the destination that are still null from the log marker positions. Each pickup
+ * marker is the leg `${objectiveId}~p${index}`; a missing one is added (never renumbering the others,
+ * a single leg turning multi by MP-R1). A position never replaces a value the owner set: it raises a
+ * conflict instead, and a replay of the same markers adds nothing.
  */
 function fillFromMarkers(
   c: Contract,
   objectiveId: string,
   cmd: Extract<Command, { type: 'objective.added' }>,
   ref: ReferenceData,
-  now: string
+  now: string,
+  collected: Record<string, number>
 ): Contract {
-  const objective = c.objectives.find((o) => o.id === objectiveId)
-  if (!objective) return c
+  const found = c.objectives.find((o) => o.id === objectiveId)
+  if (!found) return c
+  let objective = found
   let next = c
   const stamp = (path: string): void => {
     next = { ...next, provenance: { ...next.provenance, [path]: { origin: 'log', at: now } } }
   }
-  const only = soleLeg(objective)
-  const pickupHit = cmd.pickupPos && only?.location === null ? locationAt(cmd.pickupPos, ref.locations) : null
-  if (only && pickupHit) {
-    next = setLeg(next, objectiveId, only.id, { location: pickupHit.id })
-    stamp(legPath(objectiveId, only.id, 'location'))
+  const markers = cmd.pickupLegs ?? []
+  // the lone marker of a one-pickup contract belongs to the objective's single leg, whatever its index
+  const only = soleLeg(found)
+  const legIdOf = (index: number): string => (markers.length === 1 && only?.source === 'single' ? only.id : `${objectiveId}~p${index}`)
+  const missing = markers.filter((m) => !found.pickups.some((l) => l.id === legIdOf(m.index)))
+  if (missing.length > 0) {
+    const added = missing.map((m): PickupLeg => ({ id: legIdOf(m.index), location: null, rawLocation: null, scu: null, source: 'log' }))
+    next = setObjectiveField(next, objectiveId, 'pickups', [...unsingle(next, found, collected, 'log'), ...added])
+    objective = next.objectives.find((o) => o.id === objectiveId)!
+  }
+  for (const m of markers) {
+    const leg = objective.pickups.find((l) => l.id === legIdOf(m.index))!
+    const hit = m.pos ? locationAt(m.pos, ref.locations) : null
+    const path = legPath(objectiveId, leg.id, 'location')
+    // only a null leg or one the owner set takes part: a text match or an earlier log value stays
+    if (hit && (leg.location === null || next.provenance[path]?.origin === 'user')) {
+      next = writeField(next, path, leg.location, hit.id, 'log', now, (x) => setLeg(x, objectiveId, leg.id, { location: hit.id }))
+    }
   }
   const destHit = cmd.destPos && objective.destination === null ? locationAt(cmd.destPos, ref.locations) : null
   if (destHit) {
@@ -529,6 +556,16 @@ function addManual(state: AppState, contract: ManualContract, ref: ReferenceData
   )
 }
 
+/**
+ * MP-R1: an objective with a single leg stops carrying the whole total once it gets another. That leg
+ * takes `source` and its amount becomes unknown, unless it was entered (user/reader) or cargo was
+ * already collected there. Other legs are returned as they are.
+ */
+function unsingle(c: Contract, objective: Objective, collected: Record<string, number>, source: PickupLeg['source']): PickupLeg[] {
+  const keepsAmount = (l: PickupLeg): boolean => scuOwned(c, objective.id, l.id) || (collected[l.id] ?? 0) > 0
+  return objective.pickups.map((l): PickupLeg => (l.source === 'single' ? { ...l, source, scu: keepsAmount(l) ? l.scu : null } : l))
+}
+
 function findLeg(state: AppState, objectiveId: string, legId: string): { contract: Contract; objective: Objective; leg: PickupLeg } | string {
   const found = findObjective(state, objectiveId)
   if (!found) return `unknown objective ${objectiveId}`
@@ -592,9 +629,7 @@ function addLeg(state: AppState, cmd: Extract<Command, { type: 'leg.add' }>, ref
   const k = Math.max(-1, ...used.filter(Number.isInteger)) + 1
   const leg: PickupLeg = { id: `${prefix}${k}`, location: cmd.location, rawLocation: null, scu: null, source: 'user' }
   const provenance = leg.location === null ? c.provenance : { ...c.provenance, [legPath(objective.id, leg.id, 'location')]: { origin: 'user' as const, at: now } }
-  const keepsAmount = (l: PickupLeg): boolean => scuOwned(c, objective.id, l.id) || (state.collected[l.id] ?? 0) > 0
-  const before = objective.pickups.map((l): PickupLeg => (l.source === 'single' ? { ...l, source: 'user', scu: keepsAmount(l) ? l.scu : null } : l))
-  const objectives = c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: [...before, leg] } : o))
+  const objectives = c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: [...unsingle(c, objective, state.collected, 'user'), leg] } : o))
   return ok(withContract(state, { ...c, objectives, provenance }))
 }
 

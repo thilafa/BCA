@@ -52,7 +52,7 @@ function ingest(store: Store, lines: string[], markers = true): void {
 
 function withoutPositions(c: Command): Command {
   if (c.type !== 'objective.added') return c
-  const { destPos: _d, pickupPos: _p, ...rest } = c
+  const { destPos: _d, pickupLegs: _p, ...rest } = c
   return rest
 }
 

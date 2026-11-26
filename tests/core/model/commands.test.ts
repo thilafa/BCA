@@ -215,7 +215,7 @@ describe('applyCommand', () => {
     const noPickupText = run(emptyState(), { ...accept, rawPickup: null } as Command)
 
     it('fill a destination and pickup the text left null, with log provenance', () => {
-      const s = run(noPickupText, { ...unmatched, destPos: posAt('Ruin Station'), pickupPos: posAt('Gaslight') } as Command)
+      const s = run(noPickupText, { ...unmatched, destPos: posAt('Ruin Station'), pickupLegs: [{ index: 0, pos: posAt('Gaslight') }] } as Command)
       const o = s.contracts.c1.objectives[0]
       expect(o).toMatchObject({ destination: ruinId, rawDestination: 'Pyro System' })
       expect(soleLeg(o)).toMatchObject({ location: gaslightId, rawLocation: null })
@@ -224,7 +224,7 @@ describe('applyCommand', () => {
     })
 
     it('never override a text match', () => {
-      const s = run(run(emptyState(), accept), { ...addObj, destPos: posAt('Gaslight'), pickupPos: posAt('Gaslight') } as Command)
+      const s = run(run(emptyState(), accept), { ...addObj, destPos: posAt('Gaslight'), pickupLegs: [{ index: 0, pos: posAt('Gaslight') }] } as Command)
       expect(s.contracts.c1.objectives[0]).toMatchObject({ destination: ruinId })
       expect(objectivePickup(s.contracts.c1.objectives[0])).toBe('area18')
     })

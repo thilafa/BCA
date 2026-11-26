@@ -1,6 +1,6 @@
 import type { Command } from '../model/commands'
 import type { AppState } from '../model/types'
-import { soleMarker } from './markerResolve'
+import { pickupMarkers, soleMarker } from './markerResolve'
 import { EPOCH, looksLikeContractEvent, parseLine, parseTimestamp, type MarkerEntry, type MarkerPoint, type ParsedLine } from './parser'
 
 /** Mutable state carried across lines; create one per pass over a log. */
@@ -56,7 +56,7 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
       if (!ctx.haulingIds.has(event.missionId)) return []
       const marker = ctx.markers.get(event.missionId)
       const dropoff = marker ? soleMarker(marker, 'dropoff') : null
-      const pickup = marker ? soleMarker(marker, 'pickup') : null
+      const pickups = marker ? pickupMarkers(marker) : []
       return [
         {
           type: 'objective.added',
@@ -66,7 +66,7 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
           scuTotal: event.scuAmount,
           rawDestination: event.destination,
           ...(dropoff && { destPos: positionOf(dropoff) }),
-          ...(pickup && { pickupPos: positionOf(pickup) })
+          ...(pickups.length > 0 && { pickupLegs: pickups.map((p) => ({ index: p.index, pos: positionOf(p.point) })) })
         }
       ]
     }

@@ -58,7 +58,7 @@ describe('locationAt', () => {
         if (c.type !== 'objective.added') continue
         const pairs: [string | null | undefined, { x: number; y: number; z: number } | undefined][] = [
           [c.rawDestination, c.destPos],
-          [rawPickup.get(c.contractId), c.pickupPos]
+          [rawPickup.get(c.contractId), c.pickupLegs?.length === 1 ? c.pickupLegs[0]!.pos ?? undefined : undefined]
         ]
         for (const [raw, pos] of pairs) {
           const byText = raw ? matchLocation(raw, ref.locations)?.id : undefined
