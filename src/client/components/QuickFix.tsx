@@ -9,7 +9,7 @@ import { ImpactPreview, type PreviewState } from './manifest/ImpactPreview'
 import { LocationPicker } from './manifest/LocationPicker'
 import { applyFixEdits, buildFixCommands, draftObjectiveId, fixProblems, fixValuesOf, messageOf, type FixEdits, type FixObjective } from './manifest/manifestModel'
 import { PickupProposals } from './PickupProposals'
-import { planLegs } from './readLegs'
+import { initialSkips, planLegs, skipKey, skippedOf } from './readLegs'
 import { draftFromRead, newObjectiveIds, pairObjectives, type ReadDraft } from './readModel'
 import { selectOnFocusProps } from './selectOnFocus'
 import { Stepper } from './Stepper'
@@ -62,6 +62,9 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     return draftFromRead(read, targets)
   })
   const [edits, setEdits] = useState<FixEdits>(draft?.edits ?? { objectives: {} })
+  /** proposed pickups the owner leaves out (the reader's unsure ones start out left out) */
+  const [skipped, setSkipped] = useState<Set<string>>(() => initialSkips(draft?.legs ?? {}))
+  const toggleSkip = (key: string): void => setSkipped((s) => (s.has(key) ? new Set([...s].filter((k) => k !== key)) : new Set(s).add(key)))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pv, setPv] = useState<PreviewState>({ status: 'idle' })
@@ -111,7 +114,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   const editObjective = (id: string, patch: Partial<FixObjective>): void =>
     setEdits((e) => ({ ...e, objectives: { ...e.objectives, [id]: { ...e.objectives[id], ...patch } } }))
 
-  const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits, locations: locationById, title: draft?.title ?? null, legs: draft?.legs })
+  const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits, locations: locationById, title: draft?.title ?? null, legs: draft?.legs, skipped })
   const commandKey = JSON.stringify(commands)
   const problems = fixProblems(contract, edits)
   const invalid = Object.keys(problems.commodity).length > 0 || problems.reward !== null
@@ -162,7 +165,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   /** what applying the read's pickup list does per objective (it has several pickups) */
   const legRows = (id: string, live: Objective | undefined) => {
     const proposals = draft?.legs[id]
-    return proposals ? planLegs(live ?? null, now.objectives[id]?.scuTotal ?? live?.scuTotal ?? null, proposals).rows : null
+    return proposals ? planLegs(live ?? null, now.objectives[id]?.scuTotal ?? live?.scuTotal ?? null, proposals, skippedOf(skipped, id)).rows : null
   }
   return (
     <aside className="drawer panel" role="dialog" aria-label={isNew ? 'New contract' : `Fix contract ${contract?.title ?? ''}`}>
@@ -227,7 +230,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
               </div>
               <div className="fix-row">
                 <span className="label">PICKUP</span>
-                {proposed && <PickupProposals rows={proposed} locations={locationById} />}
+                {proposed && <PickupProposals rows={proposed} locations={locationById} onToggle={(j) => toggleSkip(skipKey(id, j))} />}
                 {live && live.pickups.length > 1 ? (
                   // the single pickup field cannot express several legs: they are edited in the contract panel
                   <button

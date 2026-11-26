@@ -15,8 +15,8 @@ export interface ProposedLeg {
 
 export interface ProposedLegRow {
   proposed: ProposedLeg
-  /** known: a leg already at this place; fills: a leg without a place gets it; new: a pickup is added; unrecognized: nothing to send */
-  kind: 'known' | 'fills' | 'new' | 'unrecognized'
+  /** known: a leg already at this place; fills: a leg without a place gets it; new: a pickup is added; unrecognized: nothing to send; skipped: the owner left it out */
+  kind: 'known' | 'fills' | 'new' | 'unrecognized' | 'skipped'
   /** the leg it lands on; null for a new or unrecognized pickup */
   legId: string | null
   /** the amount the leg has once this is applied (a known amount is never changed), null when unknown */
@@ -36,12 +36,13 @@ export const overTotalMessage = (total: number): string => `MORE THAN THE CONTRA
  * What applying a read's pickup list does to one objective (`objective` null: a new contract's, whose pickups
  * are all new): each listed place goes to the leg already there, else to a leg without a place, else becomes a
  * new pickup; a place nothing matched proposes nothing. A known amount is never changed and an unknown one is
- * filled when the screen shows it, unless the known amounts would then pass `scuTotal`.
+ * filled when the screen shows it, unless the known amounts would then pass `scuTotal`. A skipped proposal
+ * (by index) sends nothing and changes nothing.
  */
-export function planLegs(objective: Objective | null, scuTotal: number | null, proposals: readonly ProposedLeg[]): LegPlan {
-  const first = planWith(objective, scuTotal, proposals, false)
+export function planLegs(objective: Objective | null, scuTotal: number | null, proposals: readonly ProposedLeg[], skipped: ReadonlySet<number> = new Set()): LegPlan {
+  const first = planWith(objective, scuTotal, proposals, skipped, false)
   // adding a pickup makes a single leg's amount unknown (it no longer carries the whole total)
-  return objective && first.rows.some((r) => r.kind === 'new') ? planWith(objective, scuTotal, proposals, true) : first
+  return objective && first.rows.some((r) => r.kind === 'new') ? planWith(objective, scuTotal, proposals, skipped, true) : first
 }
 
 interface LegPlan {
@@ -49,13 +50,14 @@ interface LegPlan {
   commands: Command[]
 }
 
-function planWith(objective: Objective | null, scuTotal: number | null, proposals: readonly ProposedLeg[], adds: boolean): LegPlan {
+function planWith(objective: Objective | null, scuTotal: number | null, proposals: readonly ProposedLeg[], skipped: ReadonlySet<number>, adds: boolean): LegPlan {
   const legs = objective?.pickups ?? []
   const used = new Set<string>()
   const ids = legs.map((l) => l.id)
   let known = legs.reduce((sum, l) => sum + (adds && l.source === 'single' ? 0 : (l.scu ?? 0)), 0)
   const commands: Command[] = []
-  const rows = proposals.map((p): ProposedLegRow => {
+  const rows = proposals.map((p, index): ProposedLegRow => {
+    if (skipped.has(index)) return { proposed: p, kind: 'skipped', legId: null, scu: null, disagrees: false, over: null, changes: false }
     if (p.location === null) return { proposed: p, kind: 'unrecognized', legId: null, scu: null, disagrees: false, over: null, changes: false }
     const free = (match: (l: (typeof legs)[number]) => boolean) => legs.find((l) => !used.has(l.id) && match(l))
     const existing = free((l) => l.location === p.location) ?? free((l) => l.location === null)
@@ -88,3 +90,10 @@ function planWith(objective: Objective | null, scuTotal: number | null, proposal
   })
   return { rows, commands }
 }
+
+/** The keys of the proposals the owner skips: "<objectiveId>|<index>"; a proposal the reader was unsure of starts skipped. */
+export const skipKey = (objectiveId: string, index: number): string => `${objectiveId}|${index}`
+export const initialSkips = (legs: Readonly<Record<string, readonly ProposedLeg[]>>): Set<string> =>
+  new Set(Object.entries(legs).flatMap(([id, ps]) => ps.flatMap((p, j) => (p.uncertain && p.location !== null ? [skipKey(id, j)] : []))))
+export const skippedOf = (keys: ReadonlySet<string>, objectiveId: string): Set<number> =>
+  new Set([...keys].flatMap((k) => (k.startsWith(`${objectiveId}|`) ? [Number(k.slice(objectiveId.length + 1))] : [])))

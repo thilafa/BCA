@@ -4,7 +4,7 @@ import { legAmounts, legsToCollect, objectivePickup, singleLeg, type LegAmount }
 import type { AppState, Contract, Objective, PickupLeg } from '@core/model/types'
 import type { CargoLine, PlanView } from '@core/plan/buildPlan'
 import { locationColorVar } from '../locationColors'
-import { planLegs, type ProposedLeg } from '../readLegs'
+import { planLegs, skippedOf, type ProposedLeg } from '../readLegs'
 
 /** Sentinel group key for objectives whose destination is not a known location. */
 export const UNMATCHED = 'UNMATCHED'
@@ -428,8 +428,8 @@ export function fixProblems(contract: Contract | null, edits: FixEdits): { commo
 }
 
 /** A new contract's pickups from a read that lists several: reader legs in screen order; null without any recognized place. */
-function proposedPickups(objectiveId: string, scuTotal: number, proposals: readonly ProposedLeg[] | undefined): PickupLeg[] | null {
-  const rows = proposals ? planLegs(null, scuTotal, proposals).rows.filter((r) => r.kind === 'new') : []
+function proposedPickups(objectiveId: string, scuTotal: number, proposals: readonly ProposedLeg[] | undefined, skipped: ReadonlySet<number>): PickupLeg[] | null {
+  const rows = proposals ? planLegs(null, scuTotal, proposals, skipped).rows.filter((r) => r.kind === 'new') : []
   if (rows.length === 0) return null
   return rows.map((r, j): PickupLeg => ({ id: `${objectiveId}~p${j}`, location: r.proposed.location, rawLocation: r.proposed.rawLocation, scu: r.scu, source: 'reader' }))
 }
@@ -446,10 +446,12 @@ export interface BuildFixArgs {
   title?: string | null
   /** pickup places a screen read lists (several) per objective; proposed as legs (see planLegs) */
   legs?: Record<string, ProposedLeg[]>
+  /** proposals the owner skips, see skipKey */
+  skipped?: ReadonlySet<string>
 }
 
 /** The commands that apply the user's edits; empty when nothing changed or a new contract is incomplete. */
-export function buildFixCommands({ contract, newId, acceptedAt, now, edits, locations, title, legs = {} }: BuildFixArgs): Command[] {
+export function buildFixCommands({ contract, newId, acceptedAt, now, edits, locations, title, legs = {}, skipped = new Set() }: BuildFixArgs): Command[] {
   if (!contract) {
     const name = (id: string | null): string | null => (id ? (locations.get(id)?.name ?? id) : null)
     // an objective left entirely blank is not part of the draft; a started one has to be complete
@@ -460,7 +462,7 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
       commodity: o.commodity.trim(),
       rawCommodity: o.commodity.trim(),
       scuTotal: o.scuTotal!,
-      pickups: proposedPickups(id, o.scuTotal!, legs[id]) ?? [singleLeg(id, o.pickup, name(o.pickup), o.scuTotal!)],
+      pickups: proposedPickups(id, o.scuTotal!, legs[id], skippedOf(skipped, id)) ?? [singleLeg(id, o.pickup, name(o.pickup), o.scuTotal!)],
       destination: o.destination,
       rawDestination: name(o.destination)
     }))
@@ -516,7 +518,7 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
     }
     // a read's pickup list, after the objective's own edits (a new total counts)
     const proposals = legs[o.id]
-    if (proposals) out.push(...planLegs(o, now.objectives[o.id]?.scuTotal ?? o.scuTotal, proposals).commands)
+    if (proposals) out.push(...planLegs(o, now.objectives[o.id]?.scuTotal ?? o.scuTotal, proposals, skippedOf(skipped, o.id)).commands)
   }
   if (edits.maxBoxSize !== undefined && edits.maxBoxSize !== contract.maxBoxSize) out.push(edit(null, 'maxBoxSize', edits.maxBoxSize))
   if (edits.reward !== undefined && edits.reward !== '' && Number(edits.reward) !== contract.reward) out.push(edit(null, 'reward', Number(edits.reward)))

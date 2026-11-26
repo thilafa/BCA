@@ -299,6 +299,36 @@ describe('QuickFix from a read with a pickup list', () => {
     expect(await batchOf(api)).toEqual([{ type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'seraphim' }])
   })
 
+  it('each proposed pickup has a KEEP/SKIP toggle: skipping one sends only the other', async () => {
+    const api = mockBca({}, withLegs(60, leg(0, 'tressler')))
+    render(<QuickFix contractId="C1" read={listRead(60, pk('tressler'), pk('everus'), pk('seraphim'))} onClose={() => {}} />)
+    const skips = screen.getAllByRole('button', { name: /^SKIP / })
+    expect(skips).toHaveLength(2)
+    fireEvent.click(skips[0]!)
+    expect(screen.getByRole('button', { name: /^KEEP Everus Harbor/ })).toBeInTheDocument()
+    expect(await batchOf(api)).toEqual([{ type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'seraphim' }])
+  })
+
+  it('a pickup the reader was unsure of starts skipped, and KEEP brings it back', async () => {
+    const api = mockBca({}, withLegs(60, leg(0, 'tressler')))
+    const r = listRead(60, pk('tressler'), pk('everus'))
+    render(<QuickFix contractId="C1" read={{ ...r, fields: { ...r.fields, uncertain: ['objectives.0.pickups.1.location'] } }} onClose={() => {}} />)
+    expect(screen.getByRole('button', { name: /^KEEP Everus Harbor/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'APPLY & RECALCULATE' })).toBeDisabled() // nothing kept
+    fireEvent.click(screen.getByRole('button', { name: /^KEEP Everus Harbor/ }))
+    expect(await batchOf(api)).toEqual([{ type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'everus' }])
+  })
+
+  it('a place listed twice is one proposal, and a place the contract has gets no new leg', async () => {
+    const api = mockBca({}, withLegs(60, leg(0, 'tressler'), leg(1, 'everus')))
+    render(<QuickFix contractId="C1" read={listRead(60, pk('everus'), pk('seraphim'), pk('seraphim', 5), pk('everus'))} onClose={() => {}} />)
+    expect(screen.getByRole('list', { name: 'Pickups from screen' }).querySelectorAll('li')).toHaveLength(2)
+    expect(await batchOf(api)).toEqual([
+      { type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'seraphim' },
+      { type: 'leg.setScu', origin: 'user', objectiveId: 'C1:0', legId: 'C1:0~u0', scu: 5 }
+    ])
+  })
+
   it('an unrecognized pickup is shown amber with the read text and proposes nothing', async () => {
     const api = mockBca({}, withLegs(60, leg(0, 'tressler'), leg(1, null)))
     const r = listRead(60, pk('tressler'), { locationId: null, rawLocation: 'Prt Tresler', scu: null })

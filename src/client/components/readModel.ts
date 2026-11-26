@@ -56,16 +56,24 @@ export function draftFromRead(read: ReadResult, targets: (string | null)[]): Rea
     if (o.commodity !== null) e.commodity = o.commodity
     if (o.scuTotal !== null) e.scuTotal = o.scuTotal
     const listed = o.pickups ?? []
-    // several pickups are proposed as legs; one (or none) stays the objective's pickup field
-    if (listed.length >= 2) {
-      legs[id] = listed.map((p, j) => ({
+    // a place listed twice is one proposal (the first, taking the amount of a later one if it has none)
+    const proposals: ProposedLeg[] = []
+    listed.forEach((p, j) => {
+      const next: ProposedLeg = {
         location: p.locationId,
         rawLocation: p.rawLocation,
         scu: p.scu,
         uncertain: fields.uncertain.includes(`objectives.${i}.pickups.${j}.location`) || fields.uncertain.includes(`objectives.${i}.pickups.${j}.scu`)
-      }))
+      }
+      const same = next.location === null ? undefined : proposals.find((q) => q.location === next.location)
+      if (same) same.scu ??= next.scu
+      else proposals.push(next)
+    })
+    // several pickups are proposed as legs; one (or none) stays the objective's pickup field
+    if (proposals.length >= 2) {
+      legs[id] = proposals
     } else {
-      const only = listed.length === 1 ? listed[0]!.locationId : o.pickupId
+      const only = proposals.length === 1 ? proposals[0]!.location : o.pickupId
       if (only !== null) e.pickup = only
     }
     if (o.destinationId !== null) e.destination = o.destinationId
