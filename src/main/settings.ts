@@ -1,8 +1,7 @@
 import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
-import * as path from 'node:path'
 import { DEFAULT_COSTS, type CostSettings } from '../core/plan/travel'
-import { quarantine, writeFileAtomic } from './persistence'
+import { isObject, quarantine, writeFileAtomic, writeFileAtomicSync } from './persistence'
 
 export interface Settings {
   logPath: string | null
@@ -30,7 +29,13 @@ export function createDefaultSettings(): Settings {
   }
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+function validValue(key: string, value: unknown): boolean {
+  if (typeof value !== 'number') return true
+  if (!Number.isFinite(value)) return false
+  if (key === 'port') return Number.isInteger(value) && value >= 1 && value <= 65535
+  if (key === 'nearFullPct' || key === 'nearEmptyPct') return value >= 0 && value <= 1
+  return value >= 0
+}
 
 /** Keeps only keys present in `defaults`, taking file values of the same primitive type. */
 function mergeKnown<T extends object>(defaults: T, over: unknown): T {
@@ -38,7 +43,7 @@ function mergeKnown<T extends object>(defaults: T, over: unknown): T {
   if (isObject(over)) {
     for (const key of Object.keys(defaults)) {
       const value = over[key]
-      if (typeof value === typeof out[key]) out[key] = value
+      if (typeof value === typeof out[key] && validValue(key, value)) out[key] = value
     }
   }
   return out as T
@@ -66,12 +71,16 @@ export function loadSettings(file: string): Settings {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') exists = false
     else quarantine(file)
   }
+  if (exists && raw !== undefined && !isObject(raw)) quarantine(file)
   const settings = merge(raw)
   const hadToken = isObject(raw) && isObject(raw.lan) && typeof raw.lan.token === 'string' && raw.lan.token !== ''
   if (!exists || !hadToken) {
     // Persist immediately so the generated token stays stable across loads.
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, JSON.stringify(settings), 'utf8')
+    try {
+      writeFileAtomicSync(file, JSON.stringify(settings))
+    } catch {
+      // read-only location: keep running with the in-memory settings
+    }
   }
   return settings
 }

@@ -47,6 +47,24 @@ describe('state persistence', () => {
     expect(loadState(file)).toEqual(emptyState())
   })
 
+  it('missing second key counts as corrupt; bad location type too', () => {
+    const file = join(dir, 'state.json')
+    writeFileSync(file, JSON.stringify({ ...emptyState(), parseWarnings: {} }))
+    expect(loadState(file)).toEqual(emptyState())
+    writeFileSync(file, JSON.stringify({ ...emptyState(), shipName: 5 }))
+    expect(loadState(file)).toEqual(emptyState())
+  })
+
+  it('a rejected save does not break later saves', async () => {
+    const blocker = join(dir, 'blocker')
+    writeFileSync(blocker, 'x')
+    const bad = join(blocker, 'state.json')
+    await expect(saveState(bad, emptyState())).rejects.toThrow()
+    rmSync(blocker)
+    await saveState(bad, { ...emptyState(), shipName: 'ok' })
+    expect(loadState(bad).shipName).toBe('ok')
+  })
+
   it('concurrent saves do not interleave; last call wins', async () => {
     const file = join(dir, 'state.json')
     const a = { ...emptyState(), shipName: 'A' }
@@ -105,5 +123,44 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.lan.token).toBe('')
     expect(createDefaultSettings().lan.token).not.toBe(createDefaultSettings().lan.token)
     expect(createDefaultSettings().costs).not.toBe(DEFAULT_COSTS)
+  })
+
+  it('non-object JSON is quarantined and replaced', () => {
+    for (const text of ['[]', 'null', '42', '"x"']) {
+      const file = join(dir, 'settings.json')
+      writeFileSync(file, text)
+      const s = loadSettings(file)
+      expect(readFileSync(file + '.bad', 'utf8')).toBe(text)
+      expect(loadSettings(file).lan.token).toBe(s.lan.token)
+    }
+  })
+
+  it('backfills an empty or missing token and rewrites the file', () => {
+    const file = join(dir, 'settings.json')
+    writeFileSync(file, JSON.stringify({ lan: { enabled: true, token: '' } }))
+    const s = loadSettings(file)
+    expect(s.lan.token).toHaveLength(24)
+    expect(JSON.parse(readFileSync(file, 'utf8')).lan.token).toBe(s.lan.token)
+    writeFileSync(file, JSON.stringify({ channel: 'EPTU' }))
+    const t = loadSettings(file)
+    expect(JSON.parse(readFileSync(file, 'utf8')).lan.token).toBe(t.lan.token)
+  })
+
+  it('invalid values fall back per key', () => {
+    const file = join(dir, 'settings.json')
+    writeFileSync(
+      file,
+      JSON.stringify({ costs: { stopCostGm: -1, nearFullPct: 2, gateHopGm: 70 }, lan: { port: 70000, token: 'abc' } })
+    )
+    const s = loadSettings(file)
+    expect(s.costs).toEqual({ ...DEFAULT_COSTS, gateHopGm: 70 })
+    expect(s.lan.port).toBe(4787)
+    expect(s.lan.token).toBe('abc')
+  })
+
+  it('unwritable settings location does not crash loading', () => {
+    const blocker = join(dir, 'blocker')
+    writeFileSync(blocker, 'x')
+    expect(loadSettings(join(blocker, 'settings.json')).lan.token).toHaveLength(24)
   })
 })

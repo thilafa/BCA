@@ -4,9 +4,27 @@ import { emptyState, type AppState } from '../core/model/types'
 
 const chains = new Map<string, Promise<void>>()
 
+const chainKey = (file: string): string => (process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file))
+
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** Synchronous atomic write (tmp + rename); removes the tmp file on failure and rethrows. */
+export function writeFileAtomicSync(file: string, text: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tmp = file + '.tmp'
+  try {
+    fs.writeFileSync(tmp, text, 'utf8')
+    fs.renameSync(tmp, file)
+  } catch (e) {
+    fs.rmSync(tmp, { force: true })
+    throw e
+  }
+}
+
 /** Atomic write (tmp + rename), serialized per file so the last call wins. */
 export function writeFileAtomic(file: string, text: string): Promise<void> {
-  const prev = chains.get(file) ?? Promise.resolve()
+  const key = chainKey(file)
+  const prev = chains.get(key) ?? Promise.resolve()
   const next = prev.then(async () => {
     await fs.promises.mkdir(path.dirname(file), { recursive: true })
     const tmp = file + '.tmp'
@@ -14,9 +32,9 @@ export function writeFileAtomic(file: string, text: string): Promise<void> {
     await fs.promises.rename(tmp, file)
   })
   const tail = next.catch(() => undefined)
-  chains.set(file, tail)
+  chains.set(key, tail)
   void tail.then(() => {
-    if (chains.get(file) === tail) chains.delete(file)
+    if (chains.get(key) === tail) chains.delete(key)
   })
   return next
 }
@@ -34,8 +52,6 @@ export function saveState(file: string, state: AppState): Promise<void> {
   return writeFileAtomic(file, JSON.stringify(state))
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-
 function isAppState(v: unknown): v is AppState {
   return (
     isObject(v) &&
@@ -44,7 +60,10 @@ function isAppState(v: unknown): v is AppState {
     isObject(v.aboard) &&
     isObject(v.delivered) &&
     isObject(v.elevatorOverrides) &&
-    Array.isArray(v.parseWarnings)
+    Array.isArray(v.parseWarnings) &&
+    (v.currentLocation === null || typeof v.currentLocation === 'string') &&
+    (v.shipName === null || typeof v.shipName === 'string') &&
+    (v.manualOrder === null || Array.isArray(v.manualOrder))
   )
 }
 
