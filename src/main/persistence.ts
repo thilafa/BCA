@@ -39,12 +39,14 @@ export function writeFileAtomic(file: string, text: string): Promise<void> {
   return next
 }
 
-/** Moves an unreadable file aside as `<file>.bad`, replacing any older backup. */
-export function quarantine(file: string): void {
+/** Moves an unreadable file aside as `<file>.bad`, replacing any older backup; false when that failed. */
+export function quarantine(file: string): boolean {
   try {
     fs.renameSync(file, file + '.bad')
+    return true
   } catch {
     // best effort: a failed backup must not prevent starting with defaults
+    return false
   }
 }
 

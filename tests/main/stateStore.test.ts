@@ -54,6 +54,20 @@ describe('openPersistentStore', () => {
     p.stop()
   })
 
+  it('never saves over a state that cannot be planned when it could not be moved aside', async () => {
+    const broken = JSON.stringify({ ...emptyState(), contracts: { x: { id: 'x', status: 'active', acceptedAt: 'a', objectives: 5 } } })
+    writeFileSync(file, broken)
+    mkdirSync(join(file + '.bad', 'occupied'), { recursive: true }) // the rename onto .bad fails
+    const p = open()
+    expect(p.store.state).toEqual(emptyState())
+    expect(p.health.warning).toMatch(/^STATE RESET: saved state could not be planned .*could not be moved aside$/)
+    expect(p.health.saveError).toMatch(/^STATE NOT SAVED: /)
+    p.store.dispatch(ship)
+    await p.flush()
+    expect(readFileSync(file, 'utf8')).toBe(broken)
+    p.stop()
+  })
+
   it('reports a failed save until a later save succeeds', async () => {
     const onHealth = vi.fn()
     const p = open(onHealth)

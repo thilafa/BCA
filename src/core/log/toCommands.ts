@@ -1,6 +1,7 @@
 import type { Command } from '../model/commands'
 import type { AppState } from '../model/types'
-import { EPOCH, looksLikeContractEvent, parseLine, parseTimestamp, type MarkerEntry, type ParsedLine } from './parser'
+import { soleMarker } from './markerResolve'
+import { EPOCH, looksLikeContractEvent, parseLine, parseTimestamp, type MarkerEntry, type MarkerPoint, type ParsedLine } from './parser'
 
 /** Mutable state carried across lines; create one per pass over a log. */
 export interface LogContext {
@@ -27,6 +28,8 @@ export function logContextFor(state: AppState): LogContext {
   return ctx
 }
 
+const positionOf = ({ x, y, z }: MarkerPoint) => ({ x, y, z })
+
 /** Maps one parsed line to commands. Only hauling contracts produce any. */
 export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
   if (!parsed) return []
@@ -51,6 +54,9 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
       ctx.lastCompletedId = null
       const { event } = parsed
       if (!ctx.haulingIds.has(event.missionId)) return []
+      const marker = ctx.markers.get(event.missionId)
+      const dropoff = marker ? soleMarker(marker, 'dropoff') : null
+      const pickup = marker ? soleMarker(marker, 'pickup') : null
       return [
         {
           type: 'objective.added',
@@ -58,7 +64,9 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
           contractId: event.missionId,
           commodity: event.commodity,
           scuTotal: event.scuAmount,
-          rawDestination: event.destination
+          rawDestination: event.destination,
+          ...(dropoff && { destPos: positionOf(dropoff) }),
+          ...(pickup && { pickupPos: positionOf(pickup) })
         }
       ]
     }

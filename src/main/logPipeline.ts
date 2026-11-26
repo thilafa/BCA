@@ -1,3 +1,4 @@
+import { EPOCH, parseTimestamp } from '../core/log/parser'
 import { linesToCommands, logContextFor, type LogContext } from '../core/log/toCommands'
 import type { Store } from '../core/model/store'
 import type { LogStatus } from '../shared/protocol'
@@ -36,8 +37,24 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   let ctx: LogContext = logContextFor(store.state)
   let status: LogStatus = { connected: false, path }
 
-  // Log commands may legitimately fail (e.g. an end for a contract this log never accepted); those are skipped.
-  watcher.on('line', (line) => store.dispatchSettled(linesToCommands([line], ctx)))
+  /** Records what could not be applied as a parse warning; best effort, the log keeps flowing either way. */
+  const warn = (line: string): void => {
+    try {
+      store.dispatchSettled([{ type: 'parse.warning', origin: 'log', line, at: parseTimestamp(line) ?? ctx.lastTimestamp ?? EPOCH }])
+    } catch {
+      // nothing more can be done for this line
+    }
+  }
+
+  // Log commands may legitimately fail (e.g. an end for a contract this log never accepted); those are
+  // skipped. A dispatch that throws (e.g. a state that cannot be planned) only costs this line.
+  watcher.on('line', (line) => {
+    try {
+      store.dispatchSettled(linesToCommands([line], ctx))
+    } catch {
+      warn(line)
+    }
+  })
   watcher.on('status', (s) => {
     status = s.error ? { connected: s.connected, path: s.path, error: s.error } : { connected: s.connected, path: s.path }
     opts.onStatus?.(status)
@@ -48,9 +65,15 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     watcher.stop()
     ctx = logContextFor(store.state)
     const { lines, offset } = watcher.readAll()
-    store.dispatchSettled(linesToCommands(lines, ctx))
-    // continue right after the last complete line, so a line being written now is not lost
-    watcher.start(offset)
+    try {
+      store.dispatchSettled(linesToCommands(lines, ctx))
+    } catch (e) {
+      // a throwing pass must never keep the app from starting or stop the tailing
+      warn(`BCA could not apply the log (${lines.length} lines): ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      // continue right after the last complete line, so a line being written now is not lost
+      watcher.start(offset)
+    }
   }
 
   resync()

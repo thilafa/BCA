@@ -1,12 +1,23 @@
 import { matchLocation } from '../data/match'
 import type { ReferenceData } from '../data/reference'
+import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type Provenance } from './types'
 
 export type EditableField = 'title' | 'reward' | 'maxBoxSize' | 'commodity' | 'scuTotal' | 'pickup' | 'destination'
 
 export type Command =
   | { type: 'contract.accepted'; origin: Origin; id: string; title: string; acceptedAt: string; rawPickup: string | null }
-  | { type: 'objective.added'; origin: Origin; contractId: string; commodity: string; scuTotal: number; rawDestination: string }
+  | {
+      type: 'objective.added'
+      origin: Origin
+      contractId: string
+      commodity: string
+      scuTotal: number
+      rawDestination: string
+      /** log marker position of the contract's only dropoff / pickup; fills a field text matching left null */
+      destPos?: MarkerPos
+      pickupPos?: MarkerPos
+    }
   | { type: 'contract.ended'; origin: Origin; id: string; status: 'completed' | 'abandoned' | 'failed' }
   | { type: 'contract.reward'; origin: Origin; id: string; amount: number }
   | { type: 'contract.manual'; origin: 'user'; contract: Contract }
@@ -52,7 +63,7 @@ function validate(field: EditableField, value: unknown, ref: ReferenceData): str
 
 /**
  * Writes one value under the user-wins rule. A user write always applies, records provenance (keeping
- * the last incoming value seen) and clears conflicts on the path. A non-user write that equals the
+ * the incoming values seen) and clears conflicts on the path. A non-user write that equals the
  * current value is a no-op; one that differs from a user-owned value is a conflict unless that same
  * value was already seen (so a resolved conflict does not return on resync); otherwise it applies.
  */
@@ -68,7 +79,8 @@ function writeField(
   const prev = c.provenance[path]
   if (origin === 'user') {
     const next = apply(c)
-    const stamp: Provenance = prev?.lastIncoming === undefined ? { origin, at: now } : { origin, at: now, lastIncoming: prev.lastIncoming }
+    const seen = seenOn(prev)
+    const stamp: Provenance = seen.length === 0 ? { origin, at: now } : { origin, at: now, seenIncoming: seen }
     return {
       ...next,
       provenance: { ...next.provenance, [path]: stamp },
@@ -86,20 +98,33 @@ function writeField(
   return { ...next, provenance: { ...next.provenance, [path]: { origin, at: now } } }
 }
 
-/** Records `value` as the last incoming value seen on `path` (needs an existing provenance entry). */
+/** How many incoming values a path remembers; the oldest is forgotten first. */
+const MAX_SEEN_INCOMING = 8
+
+/** The incoming values already seen on a path (a pre-seenIncoming state file kept only the last one). */
+function seenOn(p: Provenance | undefined): unknown[] {
+  if (!p) return []
+  return p.seenIncoming ?? (p.lastIncoming === undefined ? [] : [p.lastIncoming])
+}
+
+/** Adds `value` to the incoming values seen on `path` (needs an existing provenance entry). */
 function rememberIncoming(c: Contract, path: string, value: unknown): Contract {
   const p = c.provenance[path]
-  if (!p || p.lastIncoming === value) return c
-  return { ...c, provenance: { ...c.provenance, [path]: { ...p, lastIncoming: value } } }
+  if (!p) return c
+  const seen = seenOn(p)
+  if (seen.includes(value)) return c
+  const { lastIncoming: _legacy, ...rest } = p
+  const stamp: Provenance = { ...rest, seenIncoming: [...seen, value].slice(-MAX_SEEN_INCOMING) }
+  return { ...c, provenance: { ...c.provenance, [path]: stamp } }
 }
 
 /**
  * Raises (or refreshes) a conflict for an incoming value that differs from the current one, unless it
- * equals the last incoming value already seen on the path: that one was shown before and is either
- * still listed or was resolved by the user.
+ * equals an incoming value already seen on the path: that one was shown before and is either still
+ * listed or was resolved by the user.
  */
 function conflictIfNew(c: Contract, path: string, current: unknown, incoming: unknown, origin: Origin, now: string): Contract {
-  if (c.provenance[path]?.lastIncoming === incoming) return c
+  if (seenOn(c.provenance[path]).includes(incoming)) return c
   return rememberIncoming(withConflict(c, path, current, incoming, origin, now), path, incoming)
 }
 
@@ -185,7 +210,11 @@ function addObjective(
   if (invalid) return fail(invalid)
   const existing = c.objectives.find((o) => o.rawCommodity === cmd.commodity && o.rawDestination === cmd.rawDestination)
   if (existing) {
-    return writeScuTotal(state, c, existing, cmd.scuTotal, cmd.origin, now)
+    const r = writeScuTotal(state, c, existing, cmd.scuTotal, cmd.origin, now)
+    if (!r.ok) return r
+    const current = r.state.contracts[c.id]!
+    const filled = fillFromMarkers(current, existing.id, cmd, ref, now)
+    return filled === current ? r : ok(withContract(r.state, filled))
   }
 
   const rawPickup = c.rawPickup ?? null
@@ -206,7 +235,32 @@ function addObjective(
       provenance[`objectives.${objective.id}.${field}`] = stamp
     }
   }
-  return ok(withContract(state, { ...c, objectives: [...c.objectives, objective], provenance }))
+  const added = { ...c, objectives: [...c.objectives, objective], provenance }
+  return ok(withContract(state, fillFromMarkers(added, objective.id, cmd, ref, now)))
+}
+
+/**
+ * Last step of the resolution order (user value -> text match -> marker position -> null): fills a
+ * pickup/destination that is still null from the log marker position. A null field has no user
+ * value (users can only set known ids), so nothing is ever overwritten.
+ */
+function fillFromMarkers(
+  c: Contract,
+  objectiveId: string,
+  cmd: Extract<Command, { type: 'objective.added' }>,
+  ref: ReferenceData,
+  now: string
+): Contract {
+  let next = c
+  for (const [field, pos] of [['pickup', cmd.pickupPos], ['destination', cmd.destPos]] as const) {
+    const objective = next.objectives.find((o) => o.id === objectiveId)
+    if (!pos || !objective || objective[field] !== null) continue
+    const hit = locationAt(pos, ref.locations)
+    if (!hit) continue
+    next = setObjectiveField(next, objectiveId, field, hit.id)
+    next = { ...next, provenance: { ...next.provenance, [`objectives.${objectiveId}.${field}`]: { origin: 'log', at: now } } }
+  }
+  return next
 }
 
 function moveCargo(state: AppState, cmd: Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' }>): ApplyResult {

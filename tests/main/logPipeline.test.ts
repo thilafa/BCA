@@ -134,6 +134,34 @@ describe('log pipeline', () => {
     expect(Object.keys(store.state.contracts).length).toBeGreaterThan(0)
   })
 
+  it('a dispatch that throws at startup is a parse warning, and tailing still starts', async () => {
+    writeFileSync(file, FIXTURE.slice(0, 15).join('\n') + '\n')
+    vi.spyOn(store, 'dispatchSettled').mockImplementationOnce(() => {
+      throw new Error('plan exploded')
+    })
+    pipeline = startLogPipeline({ store, path: file, createWatcher: fastWatcher })
+    expect(store.state.parseWarnings).toEqual([{ line: expect.stringContaining('plan exploded'), at: expect.any(String) }])
+
+    const renamed = (line: string): string => line.replaceAll(FIRST, '00000000-0000-4000-8000-000000000001')
+    appendFileSync(file, renamed(FIXTURE[1]!) + '\n' + renamed(FIXTURE[12]!) + '\n')
+    await until(() => store.state.contracts['00000000-0000-4000-8000-000000000001'] !== undefined)
+  })
+
+  it('a live line whose dispatch throws is a parse warning, and tailing goes on', async () => {
+    writeFileSync(file, FIXTURE.slice(0, 15).join('\n') + '\n')
+    pipeline = startLogPipeline({ store, path: file, createWatcher: fastWatcher })
+    vi.spyOn(store, 'dispatchSettled').mockImplementationOnce(() => {
+      throw new Error('plan exploded')
+    })
+    appendFileSync(file, FIXTURE[15] + '\n')
+    await until(() => store.state.parseWarnings.length === 1)
+    expect(store.state.parseWarnings[0]!.line).toBe(FIXTURE[15])
+    expect(store.state.contracts[SECOND]?.objectives).toHaveLength(0)
+
+    appendFileSync(file, FIXTURE[18]! + '\n')
+    await until(() => store.state.contracts[FIRST]?.status === 'completed')
+  })
+
   it('reports status changes from the watcher', async () => {
     writeFileSync(file, '')
     const seen: LogStatus[] = []

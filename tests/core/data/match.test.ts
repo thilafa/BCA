@@ -83,6 +83,14 @@ describe('matchLocation: game destination wording', () => {
     expect(nameOf('Green Glade Station at the L1 Lagrange of Hurston')).toBe('HUR-L1 Green Glade Station')
   })
 
+  it('accepts a Lagrange station only when its name matches too, never by the code alone', () => {
+    expect(nameOf('Nowhere Station at the L1 Lagrange of Hurston')).toBeNull()
+  })
+
+  it('tries the full name before stripping "outpost"', () => {
+    expect(nameOf('Rayari Kaltag Research Outpost on Calliope')).toBe('Rayari Kaltag Research Outpost')
+  })
+
   it('never accepts a fuzzy or digit-mismatched name after stripping', () => {
     expect(nameOf('Ruin Statoin above Pyro VI')).toBeNull()
     expect(nameOf('ArcCorp Mining 046 on Lyria')).toBeNull()

@@ -143,8 +143,12 @@ function parseWording(raw: string): Wording {
     name = m[1]!
     qualifier = m[2]!
   }
-  const bare = dropThe(name).replace(/\s+outpost$/i, '')
-  return { names: lagrange ? [bare, `${lagrange} ${bare}`, lagrange] : [bare], qualifier }
+  // "Rayari Kaltag Research Outpost" is the dataset name; "the Gallete Farms outpost" is not
+  const full = dropThe(name)
+  const stripped = full.replace(/\s+outpost$/i, '')
+  const bare = stripped === full ? [full] : [full, stripped]
+  // a Lagrange station is accepted only by its name: the bare code would match any station there
+  return { names: lagrange ? bare.flatMap((n) => [n, `${lagrange} ${n}`]) : bare, qualifier }
 }
 
 /** "Stanton Gateway (Pyro)" -> "Stanton Gateway" */

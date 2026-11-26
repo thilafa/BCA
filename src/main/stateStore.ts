@@ -38,6 +38,7 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * - an unreadable file (anything but "missing") is left untouched: the session starts empty and is
  *   never saved over it (restart once the file can be read);
  * - a state that cannot be planned is moved aside as `.bad` and the session starts empty with a warning;
+ *   one that cannot be moved aside is left untouched and never saved over, like an unreadable file;
  * - a failed save shows as STATE NOT SAVED until a later save succeeds.
  */
 export function openPersistentStore(opts: PersistentStoreOptions): PersistentStore {
@@ -63,9 +64,18 @@ export function openPersistentStore(opts: PersistentStoreOptions): PersistentSto
   try {
     store = new Store(loaded, ref, costs)
   } catch (e) {
-    quarantine(file)
     store = new Store(emptyState(), ref, costs)
-    health = { ...health, warning: `STATE RESET: saved state could not be planned (${errorText(e)}); moved to ${path.basename(file)}.bad` }
+    const reason = `STATE RESET: saved state could not be planned (${errorText(e)})`
+    if (quarantine(file)) {
+      health = { ...health, warning: `${reason}; moved to ${path.basename(file)}.bad` }
+    } else {
+      // it is still in place: saving would overwrite it
+      writable = false
+      health = {
+        saveError: `STATE NOT SAVED: ${path.basename(file)} could not be moved aside; restart BCA once it can be`,
+        warning: `${reason}; it could not be moved aside`
+      }
+    }
   }
 
   const save = async (): Promise<void> => {

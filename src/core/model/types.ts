@@ -6,9 +6,12 @@ export interface Provenance {
   /** ISO timestamp */
   at: string
   /**
-   * The last log/reader value already raised as a conflict (or met a user value) on this path. The same
-   * value arriving again (e.g. on a resync) raises no new conflict; user writes keep it.
+   * The most recent log/reader values already raised as a conflict (or that met a user value) on this
+   * path, oldest first, at most MAX_SEEN_INCOMING. Any of them arriving again (e.g. on a resync)
+   * raises no new conflict; user writes keep them.
    */
+  seenIncoming?: unknown[]
+  /** @deprecated state files written before seenIncoming; read as `seenIncoming: [lastIncoming]` */
   lastIncoming?: unknown
 }
 

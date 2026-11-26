@@ -205,6 +205,77 @@ describe('applyCommand', () => {
     }
   })
 
+  describe('marker positions', () => {
+    const zOf = (name: string) => ref.locations.find((l) => l.name === name)!.pos!.z
+    // marker x/y are in a body-local frame; only z joins the dataset
+    const posAt = (name: string) => ({ x: 123.4, y: -567.8, z: zOf(name) })
+    const gaslightId = ref.locations.find((l) => l.name === 'Gaslight')!.id
+    const unmatched = { ...addObj, rawDestination: 'Pyro System' } as Command
+    const noPickupText = run(emptyState(), { ...accept, rawPickup: null } as Command)
+
+    it('fill a destination and pickup the text left null, with log provenance', () => {
+      const s = run(noPickupText, { ...unmatched, destPos: posAt('Ruin Station'), pickupPos: posAt('Gaslight') } as Command)
+      const o = s.contracts.c1.objectives[0]
+      expect(o).toMatchObject({ destination: ruinId, rawDestination: 'Pyro System', pickup: gaslightId, rawPickup: null })
+      expect(s.contracts.c1.provenance['objectives.c1:0.destination']).toEqual({ origin: 'log', at: NOW })
+      expect(s.contracts.c1.provenance['objectives.c1:0.pickup']).toEqual({ origin: 'log', at: NOW })
+    })
+
+    it('never override a text match', () => {
+      const s = run(run(emptyState(), accept), { ...addObj, destPos: posAt('Gaslight'), pickupPos: posAt('Gaslight') } as Command)
+      expect(s.contracts.c1.objectives[0]).toMatchObject({ destination: ruinId, pickup: 'area18' })
+    })
+
+    it('leave the field null when the position matches no single location', () => {
+      const s = run(noPickupText, { ...unmatched, destPos: { x: 0, y: 0, z: zOf('Ruin Station') + 500 } } as Command)
+      expect(s.contracts.c1.objectives[0].destination).toBeNull()
+      expect(s.contracts.c1.provenance['objectives.c1:0.destination']).toBeUndefined()
+    })
+
+    it('fill a still-null field when the objective is sent again, idempotently', () => {
+      let s = run(noPickupText, unmatched)
+      expect(s.contracts.c1.objectives[0].destination).toBeNull()
+      const withPos = { ...unmatched, destPos: posAt('Ruin Station') } as Command
+      s = run(s, withPos)
+      expect(s.contracts.c1.objectives).toHaveLength(1)
+      expect(s.contracts.c1.objectives[0].destination).toBe(ruinId)
+      expect(run(s, withPos)).toBe(s)
+    })
+
+    it('never replace a user value', () => {
+      let s = run(noPickupText, unmatched)
+      s = run(s, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'destination', value: gaslightId })
+      const edited = s
+      s = run(s, { ...unmatched, destPos: posAt('Ruin Station') } as Command)
+      expect(s).toBe(edited)
+      expect(s.contracts.c1.objectives[0].destination).toBe(gaslightId)
+      expect(s.contracts.c1.conflicts).toEqual([])
+    })
+  })
+
+  it('remembers every incoming value raised on a path, so none comes back after KEEP MINE', () => {
+    const edit = (origin: 'user' | 'log', value: number): Command =>
+      ({ type: 'field.edit', origin, contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value })
+    let s = run(withObjective(), edit('user', 56))
+    s = run(run(s, edit('log', 70)), edit('log', 80))
+    s = run(s, edit('user', 56)) // KEEP MINE
+    expect(s.contracts.c1.conflicts).toEqual([])
+    const resolved = s
+    s = run(run(s, edit('log', 70)), edit('log', 80))
+    expect(s).toBe(resolved)
+    expect(run(s, edit('log', 90)).contracts.c1.conflicts).toMatchObject([{ incoming: 90 }])
+  })
+
+  it('reads the single lastIncoming of an older state file as a seen value', () => {
+    let s = run(withObjective(), { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: 56 })
+    const path = 'objectives.c1:0.scuTotal'
+    const c1 = s.contracts.c1
+    s = { ...s, contracts: { c1: { ...c1, provenance: { ...c1.provenance, [path]: { origin: 'user', at: NOW, lastIncoming: 70 } } } } }
+    const edit = (value: number): Command => ({ type: 'field.edit', origin: 'log', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value })
+    expect(run(s, edit(70))).toBe(s)
+    expect(run(s, edit(80)).contracts.c1.provenance[path]).toEqual({ origin: 'user', at: NOW, seenIncoming: [70, 80] })
+  })
+
   it('re-sent objective.added after a user commodity edit does not duplicate', () => {
     const s = run(withObjective(), { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'commodity', value: 'Gold' })
     const again = run(s, addObj)
