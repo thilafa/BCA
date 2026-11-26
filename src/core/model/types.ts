@@ -5,6 +5,11 @@ export interface Provenance {
   origin: Origin
   /** ISO timestamp */
   at: string
+  /**
+   * The last log/reader value already raised as a conflict (or met a user value) on this path. The same
+   * value arriving again (e.g. on a resync) raises no new conflict; user writes keep it.
+   */
+  lastIncoming?: unknown
 }
 
 /**

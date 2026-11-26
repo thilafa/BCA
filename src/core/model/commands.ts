@@ -1,6 +1,6 @@
 import { matchLocation } from '../data/match'
 import type { ReferenceData } from '../data/reference'
-import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin } from './types'
+import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type Provenance } from './types'
 
 export type EditableField = 'title' | 'reward' | 'maxBoxSize' | 'commodity' | 'scuTotal' | 'pickup' | 'destination'
 
@@ -51,9 +51,10 @@ function validate(field: EditableField, value: unknown, ref: ReferenceData): str
 }
 
 /**
- * Writes one value under the user-wins rule. A user write always applies, records provenance and
- * clears conflicts on the path. A non-user write that equals the current value is a no-op; one that
- * differs from a user-owned value is stored as a conflict; otherwise it applies.
+ * Writes one value under the user-wins rule. A user write always applies, records provenance (keeping
+ * the last incoming value seen) and clears conflicts on the path. A non-user write that equals the
+ * current value is a no-op; one that differs from a user-owned value is a conflict unless that same
+ * value was already seen (so a resolved conflict does not return on resync); otherwise it applies.
  */
 function writeField(
   c: Contract,
@@ -64,21 +65,42 @@ function writeField(
   now: string,
   apply: (c: Contract) => Contract
 ): Contract {
+  const prev = c.provenance[path]
   if (origin === 'user') {
     const next = apply(c)
+    const stamp: Provenance = prev?.lastIncoming === undefined ? { origin, at: now } : { origin, at: now, lastIncoming: prev.lastIncoming }
     return {
       ...next,
-      provenance: { ...next.provenance, [path]: { origin, at: now } },
+      provenance: { ...next.provenance, [path]: stamp },
       conflicts: next.conflicts.filter((x) => x.path !== path)
     }
   }
+  const userOwned = prev?.origin === 'user'
   if (current === value) {
     const others = c.conflicts.filter((x) => !(x.path === path && x.origin === origin))
-    return others.length === c.conflicts.length ? c : { ...c, conflicts: others }
+    const agreed = others.length === c.conflicts.length ? c : { ...c, conflicts: others }
+    return userOwned ? rememberIncoming(agreed, path, value) : agreed
   }
-  if (c.provenance[path]?.origin === 'user') return withConflict(c, path, current, value, origin, now)
+  if (userOwned) return conflictIfNew(c, path, current, value, origin, now)
   const next = apply(c)
   return { ...next, provenance: { ...next.provenance, [path]: { origin, at: now } } }
+}
+
+/** Records `value` as the last incoming value seen on `path` (needs an existing provenance entry). */
+function rememberIncoming(c: Contract, path: string, value: unknown): Contract {
+  const p = c.provenance[path]
+  if (!p || p.lastIncoming === value) return c
+  return { ...c, provenance: { ...c.provenance, [path]: { ...p, lastIncoming: value } } }
+}
+
+/**
+ * Raises (or refreshes) a conflict for an incoming value that differs from the current one, unless it
+ * equals the last incoming value already seen on the path: that one was shown before and is either
+ * still listed or was resolved by the user.
+ */
+function conflictIfNew(c: Contract, path: string, current: unknown, incoming: unknown, origin: Origin, now: string): Contract {
+  if (c.provenance[path]?.lastIncoming === incoming) return c
+  return rememberIncoming(withConflict(c, path, current, incoming, origin, now), path, incoming)
 }
 
 /** Stores a disagreement, replacing any earlier conflict on the same path from the same origin. */
@@ -113,7 +135,7 @@ function writeScuTotal(state: AppState, c: Contract, objective: Objective, value
   let next: Contract
   if (value < moved) {
     if (origin === 'user') return fail('scuTotal is below the cargo already aboard or delivered')
-    next = withConflict(c, path, objective.scuTotal, value, origin, now)
+    next = conflictIfNew(c, path, objective.scuTotal, value, origin, now)
   } else {
     next = writeField(c, path, objective.scuTotal, value, origin, now, (x) => setObjectiveField(x, objective.id, 'scuTotal', value))
   }

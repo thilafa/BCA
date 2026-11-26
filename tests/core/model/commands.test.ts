@@ -232,6 +232,45 @@ describe('applyCommand', () => {
     expect(s.contracts.c1.conflicts).toEqual([])
   })
 
+  it('a resolved conflict does not come back when the log repeats the same value', () => {
+    const user = (value: number): Command =>
+      ({ type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value })
+    const resync = (scuTotal: number): Command => ({ ...addObj, scuTotal } as Command)
+    let s = run(run(emptyState(), accept), resync(32))
+    s = run(s, user(33))
+    s = run(s, resync(32))
+    expect(s.contracts.c1.conflicts).toMatchObject([{ path: 'objectives.c1:0.scuTotal', current: 33, incoming: 32 }])
+    s = run(s, user(33)) // KEEP MINE
+    expect(s.contracts.c1.conflicts).toEqual([])
+    const resolved = s
+    s = run(s, resync(32))
+    expect(s).toBe(resolved)
+    s = run(s, resync(34))
+    expect(s.contracts.c1.conflicts).toMatchObject([{ path: 'objectives.c1:0.scuTotal', current: 33, incoming: 34 }])
+  })
+
+  it('a resolved reward conflict does not come back either', () => {
+    const reward = (origin: 'user' | 'log', amount: number): Command =>
+      origin === 'log'
+        ? { type: 'contract.reward', origin, id: 'c1', amount }
+        : { type: 'field.edit', origin, contractId: 'c1', objectiveId: null, field: 'reward', value: amount }
+    let s = run(withObjective(), reward('log', 1000))
+    s = run(run(s, reward('user', 1200)), reward('log', 1000))
+    expect(s.contracts.c1.conflicts).toHaveLength(1)
+    s = run(run(s, reward('user', 1200)), reward('log', 1000))
+    expect(s.contracts.c1.conflicts).toEqual([])
+    expect(s.contracts.c1.reward).toBe(1200)
+  })
+
+  it('a log total below moved cargo raises its conflict once', () => {
+    let s = run(withObjective(), { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 40 })
+    s = run(s, { ...addObj, scuTotal: 30 } as Command)
+    expect(s.contracts.c1.conflicts).toHaveLength(1)
+    s = run(s, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: 64 })
+    s = run(s, { ...addObj, scuTotal: 30 } as Command)
+    expect(s.contracts.c1.conflicts).toEqual([])
+  })
+
   it('rejects scuTotal below cargo already moved', () => {
     const s = run(withObjective(), { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 40 })
     const r = applyCommand(s, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: 39 }, ref, NOW)
