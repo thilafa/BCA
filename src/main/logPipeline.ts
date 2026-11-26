@@ -1,4 +1,4 @@
-import { createLogContext, linesToCommands, type LogContext } from '../core/log/toCommands'
+import { linesToCommands, logContextFor, type LogContext } from '../core/log/toCommands'
 import type { Store } from '../core/model/store'
 import type { LogStatus } from '../shared/protocol'
 import { LogWatcher } from './logWatcher'
@@ -33,16 +33,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   }
 
   const watcher = (opts.createWatcher ?? ((p: string) => new LogWatcher(p)))(path)
-  /**
-   * A fresh context that already knows every log contract in the store, so objective, end and
-   * reward lines for contracts accepted in an earlier game session (an earlier Game.log) still apply.
-   */
-  const seededContext = (): LogContext => {
-    const ctx = createLogContext()
-    for (const c of Object.values(store.state.contracts)) if (c.origin === 'log') ctx.haulingIds.add(c.id)
-    return ctx
-  }
-  let ctx: LogContext = seededContext()
+  let ctx: LogContext = logContextFor(store.state)
   let status: LogStatus = { connected: false, path }
 
   // Log commands may legitimately fail (e.g. an end for a contract this log never accepted); those are skipped.
@@ -55,7 +46,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   /** Reads everything, then tails from the current end; both happen in one synchronous turn. */
   const resync = (): void => {
     watcher.stop()
-    ctx = seededContext()
+    ctx = logContextFor(store.state)
     store.dispatchSettled(linesToCommands(watcher.readAll(), ctx))
     watcher.start()
   }

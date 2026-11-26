@@ -1,4 +1,5 @@
 import type { Command } from '../model/commands'
+import type { AppState } from '../model/types'
 import { EPOCH, looksLikeContractEvent, parseLine, parseTimestamp, type MarkerEntry, type ParsedLine } from './parser'
 
 /** Mutable state carried across lines; create one per pass over a log. */
@@ -14,6 +15,16 @@ export interface LogContext {
 
 export function createLogContext(): LogContext {
   return { lastCompletedId: null, haulingIds: new Set(), markers: new Map(), lastTimestamp: null }
+}
+
+/**
+ * A fresh context that already knows every log contract in `state`, so objective, end and reward
+ * lines for contracts accepted in an earlier game session (an earlier Game.log) still apply.
+ */
+export function logContextFor(state: AppState): LogContext {
+  const ctx = createLogContext()
+  for (const c of Object.values(state.contracts)) if (c.origin === 'log') ctx.haulingIds.add(c.id)
+  return ctx
 }
 
 /** Maps one parsed line to commands. Only hauling contracts produce any. */
