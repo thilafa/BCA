@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { Body } from '@core/data/bodies'
 import type { Location } from '@core/data/reference'
 import { emptyState } from '@core/model/types'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { objective } from '../../builders'
 import { buildMapModel, cullLabels, stopCard, systemSummary } from '../../../src/client/components/map/mapModel'
-import { LOCATION_PALETTE, setLocationColors } from '../../../src/client/components/locationColors'
+import { LOCATION_PALETTE } from '../../../src/client/components/locationColors'
 import { contract, line, planView } from '../bcaFixtures'
 
 const KM = 1000
@@ -75,14 +75,14 @@ const LOCATIONS: Location[] = [
   loc('hurston-port', 'stanton', 12_000_000 * KM + 1000 * KM, 0, { name: 'Hurston Port', body: 'Hurston' })
 ]
 
-beforeEach(() => setLocationColors({ 'bloom-port': 3, 'hurston-port': 5, 'free-station': 1 }))
+const COLORS = { 'bloom-port': 3, 'hurston-port': 5, 'free-station': 1 }
 
 const planOf = (stops: PlanStop[]) => planView({ stops, stopCount: stops.length })
 
 describe('buildMapModel placement', () => {
   it('collapses surface outposts onto their body marker, labeled BODY · OUTPOST, stacking the stops', () => {
     const plan = planOf([stop('bloom-port', { drops: [drop(10)] }), stop('free-station'), stop('bloom-camp', { picks: [line()] })])
-    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'system', system: 'pyro' })
+    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'system', system: 'pyro' }, COLORS)
     const marker = m.markers.find((x) => x.kind === 'outpost')!
     expect(marker.name).toBe('Bloom · 2 OUTPOSTS')
     expect(marker.stopNumbers).toEqual([1, 3])
@@ -99,12 +99,12 @@ describe('buildMapModel placement', () => {
   })
 
   it('labels a single outpost <BODY> · <OUTPOST>', () => {
-    const m = buildMapModel(planOf([stop('bloom-camp')]), LOCATIONS, BODIES, { mode: 'system', system: 'pyro' })
+    const m = buildMapModel(planOf([stop('bloom-camp')]), LOCATIONS, BODIES, { mode: 'system', system: 'pyro' }, COLORS)
     expect(m.markers.find((x) => x.kind === 'outpost')!.name).toBe('Bloom · Bloom Camp')
   })
 
   it('draws a location far off its body (data error) at the body, but an orbital station at its own position', () => {
-    const m = buildMapModel(planOf([stop('ruin-mirror'), stop('bloom-orbit')]), LOCATIONS, BODIES, { mode: 'system', system: 'pyro' })
+    const m = buildMapModel(planOf([stop('ruin-mirror'), stop('bloom-orbit')]), LOCATIONS, BODIES, { mode: 'system', system: 'pyro' }, COLORS)
     expect(m.markers.find((x) => x.locationId === 'body:pyro-ruin')!.pos).toEqual([-20_000_000 * KM, 0, 0])
     const orbit = m.markers.find((x) => x.locationId === 'bloom-orbit')!
     expect(orbit.kind).toBe('station')
@@ -113,32 +113,57 @@ describe('buildMapModel placement', () => {
 
   it('a stop without coordinates goes to unplaced and the segments join its neighbours', () => {
     const plan = planOf([stop('free-station'), stop('no-coords'), stop('bloom-orbit')])
-    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'system', system: 'pyro' })
+    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'system', system: 'pyro' }, COLORS)
     expect(m.unplaced).toEqual([2])
     expect(m.routeSegments).toHaveLength(1)
     expect(m.routeSegments[0]).toMatchObject({ stopFrom: 1, stopTo: 3 })
   })
 
-  it('colors: a delivery uses its server-assigned color, a pickup-only stop and an out-of-run place are steel', () => {
+  it('colors: every run location, pickup-only included, uses its server-assigned color; others are steel', () => {
     const plan = planOf([stop('bloom-port', { drops: [drop(4)] }), stop('free-station', { picks: [line()] })])
-    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'system', system: 'pyro' })
+    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'system', system: 'pyro' }, COLORS)
     expect(m.markers.find((x) => x.kind === 'outpost')!.color).toBe(LOCATION_PALETTE[2])
-    expect(m.markers.find((x) => x.locationId === 'free-station')!.color).toBeNull()
+    expect(m.markers.find((x) => x.locationId === 'free-station')!.color).toBe(LOCATION_PALETTE[0])
     expect(m.markers.find((x) => x.locationId === 'bloom-orbit')!.color).toBeNull()
   })
 
   it('draws estimated bodies as approx', () => {
     const approx = BODIES.map((b) => (b.id === 'pyro-bloom' ? { ...b, approx: true } : b))
-    const m = buildMapModel(planOf([stop('bloom-camp')]), LOCATIONS, approx, { mode: 'system', system: 'pyro' })
+    const m = buildMapModel(planOf([stop('bloom-camp')]), LOCATIONS, approx, { mode: 'system', system: 'pyro' }, COLORS)
     expect(m.bodies.find((b) => b.id === 'pyro-bloom')!.approx).toBe(true)
     expect(m.markers.find((x) => x.kind === 'outpost')!.approx).toBe(true)
+  })
+})
+
+describe('MC-R7 and jump points', () => {
+  it('a location with no coordinates but a known body is drawn at the body; with neither it is unplaced', () => {
+    const extra = [
+      ...LOCATIONS,
+      loc('bloom-nocoord', 'pyro', 0, 0, { name: 'Bloom Nowhere', body: 'Bloom', pos: null }),
+      loc('ghost', 'pyro', 0, 0, { name: 'Ghost', body: 'Nonexistent', pos: null })
+    ]
+    const m = buildMapModel(planOf([stop('bloom-nocoord'), stop('ghost')]), extra, BODIES, { mode: 'system', system: 'pyro' }, COLORS)
+    expect(m.unplaced).toEqual([2])
+    const marker = m.markers.find((x) => x.kind === 'outpost')!
+    expect(marker.name).toBe('Bloom · Bloom Nowhere')
+    expect(marker.pos).toEqual([10_000_000 * KM, 0, 0])
+  })
+
+  it('drops a jump-point body when a gateway marker covers that pair, keeps one without', () => {
+    const jps = [
+      body('pyro-jp-stanton', 'pyro', -30_000_000 * KM, 0, 0, { kind: 'jumppoint', name: 'Pyro Jump Point → Stanton' }),
+      body('pyro-jp-nyx', 'pyro', 5, 0, 0, { kind: 'jumppoint', name: 'Pyro Jump Point → Nyx' })
+    ]
+    const m = buildMapModel(planOf([]), LOCATIONS, [...BODIES, ...jps], { mode: 'system', system: 'pyro' }, COLORS)
+    expect(m.bodies.map((b) => b.id)).not.toContain('pyro-jp-stanton')
+    expect(m.bodies.map((b) => b.id)).toContain('pyro-jp-nyx')
   })
 })
 
 describe('buildMapModel views', () => {
   it('a Pyro to Stanton route gives Pyro segments plus an exit at Stanton Gateway (Pyro)', () => {
     const plan = planOf([stop('free-station'), stop('bloom-orbit'), stop('hurston-port', { drops: [drop(8)] })])
-    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'system', system: 'pyro' })
+    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'system', system: 'pyro' }, COLORS)
     expect(m.exits).toEqual([{ gatewayId: 'stanton-gw-pyro', toSystem: 'stanton', pos: [-30_000_000 * KM, 0, 0] }])
     // free -> orbit, then orbit -> the gateway
     expect(m.routeSegments.map((s) => [s.stopFrom, s.stopTo])).toEqual([
@@ -152,7 +177,7 @@ describe('buildMapModel views', () => {
 
   it('in ALL the same route crosses on a lane between the clusters, Stanton left, Pyro center, Nyx right', () => {
     const plan = planOf([stop('free-station'), stop('hurston-port', { drops: [drop(8)] })])
-    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'all' })
+    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'all' }, COLORS)
     expect(m.clusters!.map((c) => c.system)).toEqual(['stanton', 'pyro', 'nyx'])
     const [stanton, pyro, nyx] = m.clusters!
     expect(stanton!.offset[0]).toBeLessThan(pyro!.offset[0])
@@ -165,7 +190,7 @@ describe('buildMapModel views', () => {
   })
 
   it('in ALL every cluster is scaled to the same scene size', () => {
-    const m = buildMapModel(planOf([stop('free-station')]), LOCATIONS, BODIES, { mode: 'all' })
+    const m = buildMapModel(planOf([stop('free-station')]), LOCATIONS, BODIES, { mode: 'all' }, COLORS)
     const reach = (system: string): number => {
       const c = m.clusters!.find((x) => x.system === system)!
       const points = [...m.bodies.filter((b) => b.id.startsWith(system) && b.kind !== 'star').map((b) => b.pos), ...m.markers.filter((k) => k.kind === 'gateway' && Math.abs(k.pos[0] - c.offset[0]) < 1500).map((k) => k.pos)]
@@ -178,7 +203,7 @@ describe('buildMapModel views', () => {
 
   it('focus on a body includes only its locations and moons, relative to the body center', () => {
     const plan = planOf([stop('bloom-port'), stop('moon-camp'), stop('free-station'), stop('ruin-mirror')])
-    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'focus', system: 'pyro', bodyId: 'pyro-bloom' })
+    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'focus', system: 'pyro', bodyId: 'pyro-bloom' }, COLORS)
     expect(m.bodies.map((b) => b.id).sort()).toEqual(['pyro-bloom', 'pyro-moon-a'])
     expect(m.bodies.find((b) => b.id === 'pyro-bloom')!.pos).toEqual([0, 0, 0])
     expect(m.markers.map((x) => x.locationId).sort()).toEqual(['bloom-orbit', 'body:pyro-bloom', 'body:pyro-moon-a'])
@@ -187,7 +212,7 @@ describe('buildMapModel views', () => {
   })
 
   it('an empty plan has zero bounds', () => {
-    const m = buildMapModel(planOf([]), [], [], { mode: 'system', system: 'pyro' })
+    const m = buildMapModel(planOf([]), [], [], { mode: 'system', system: 'pyro' }, COLORS)
     expect(m.bounds).toEqual({ min: [0, 0, 0], max: [0, 0, 0] })
   })
 })

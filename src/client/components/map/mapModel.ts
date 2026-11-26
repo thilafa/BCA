@@ -2,7 +2,7 @@ import type { Body } from '@core/data/bodies'
 import type { Location, SystemId } from '@core/data/reference'
 import type { AppState } from '@core/model/types'
 import type { CargoLine, PlanView } from '@core/plan/buildPlan'
-import { LOCATION_PALETTE, locationColor } from '../locationColors'
+import { LOCATION_PALETTE } from '../locationColors'
 
 export type V3 = [number, number, number]
 
@@ -17,7 +17,7 @@ export interface MapMarker {
   kind: 'station' | 'outpost' | 'gateway'
   /** 1-based plan positions of the stops here, in plan order */
   stopNumbers: number[]
-  /** palette hex of the location's server-assigned color when the stop delivers here; null = neutral steel */
+  /** palette hex of the location's server-assigned color (AppState.locationColors); null = outside the run, neutral steel */
   color: string | null
   approx: boolean
   /** collapsed marker: the outposts it stands for that have stops */
@@ -95,13 +95,15 @@ interface Placed {
 }
 
 function place(l: Location, bodies: Body[]): Placed | null {
-  if (!l.pos || !l.system) return null
-  const own: V3 = [l.pos.x, l.pos.y, l.pos.z]
+  if (!l.system) return null
   const bodyName = l.body
   const body =
     l.isGateway || !bodyName
       ? null
       : (bodies.find((b) => b.system === l.system && (b.kind === 'planet' || b.kind === 'moon') && lc(b.name) === lc(bodyName)) ?? null)
+  // MC-R7: no coordinates but a known body: drawn at the body, like a surface outpost
+  if (!l.pos) return body ? { loc: l, system: l.system, pos: [body.x, body.y, body.z], body, surface: true } : null
+  const own: V3 = [l.pos.x, l.pos.y, l.pos.z]
   if (!body) return { loc: l, system: l.system, pos: own, body: null, surface: false }
   const d = dist(own, [body.x, body.y, body.z])
   const surface = d <= SURFACE_RATIO * body.radius || d > 2 * body.radius + DATA_ERROR_SLACK_M
@@ -122,17 +124,15 @@ export function systemSummary(plan: PlanView, system: SystemId, locations: Locat
   return `${name} · ${here.length} ${here.length === 1 ? 'STOP' : 'STOPS'} · ${scu} SCU DROP`
 }
 
-export function buildMapModel(plan: PlanView, locations: Location[], bodies: Body[], view: MapView): MapModel {
+export function buildMapModel(plan: PlanView, locations: Location[], bodies: Body[], view: MapView, colors: Record<string, number> = {}): MapModel {
   const placedById = new Map<string, Placed>()
   for (const l of locations) {
     const p = place(l, bodies)
     if (p) placedById.set(l.id, p)
   }
   const stopNumbers = new Map<string, number[]>()
-  const delivers = new Set<string>()
   plan.stops.forEach((s, i) => {
     stopNumbers.set(s.locationId, [...(stopNumbers.get(s.locationId) ?? []), i + 1])
-    if (s.drops.length > 0) delivers.add(s.locationId)
   })
   const unplaced = plan.stops.flatMap((s, i) => (placedById.has(s.locationId) ? [] : [i + 1]))
 
@@ -175,7 +175,13 @@ export function buildMapModel(plan: PlanView, locations: Location[], bodies: Bod
     list.push({ locationId: p.loc.id, name: p.loc.name, stopNumbers: stopNumbers.get(p.loc.id) ?? [] })
     outpostsOf.set(p.body.id, list)
   }
-  const mapBodies: MapBody[] = bodies.filter(bodyScope).map((b) => ({
+  // a jump point whose gateway is a marker is not drawn twice (the gateway is the marker)
+  const covered = (b: Body): boolean => {
+    if (b.kind !== 'jumppoint') return false
+    const target = ALL_ORDER.find((s) => lc(b.name).endsWith(`→ ${s}`))
+    return target !== undefined && gatewayTo(locations, b.system, target) !== null
+  }
+  const mapBodies: MapBody[] = bodies.filter((b) => bodyScope(b) && !covered(b)).map((b) => ({
     id: b.id,
     name: b.name,
     pos: transform(b.system, [b.x, b.y, b.z]),
@@ -203,21 +209,21 @@ export function buildMapModel(plan: PlanView, locations: Location[], bodies: Bod
       pos: transform(p.system, p.pos),
       kind: p.loc.isGateway ? 'gateway' : 'station',
       stopNumbers: numbers,
-      color: delivers.has(p.loc.id) ? colorHex(locationColor(p.loc.id)) : null,
+      color: colorHex(colors[p.loc.id]),
       approx: p.body?.approx ?? false
     })
   }
   for (const [bodyId, members] of collapsed) {
     const first = members[0]!
     const body = first.body!
-    const withDrop = members.find((m) => delivers.has(m.loc.id))
+    const colored = members.find((m) => colors[m.loc.id] !== undefined)
     markers.push({
       locationId: `body:${bodyId}`,
       name: members.length === 1 ? `${body.name} · ${first.loc.name}` : `${body.name} · ${members.length} OUTPOSTS`,
       pos: transform(body.system, [body.x, body.y, body.z]),
       kind: 'outpost',
       stopNumbers: members.flatMap((m) => stopNumbers.get(m.loc.id) ?? []).sort((a, b) => a - b),
-      color: withDrop ? colorHex(locationColor(withDrop.loc.id)) : null,
+      color: colored ? colorHex(colors[colored.loc.id]) : null,
       approx: body.approx,
       members: members.map((m) => m.loc.id)
     })
