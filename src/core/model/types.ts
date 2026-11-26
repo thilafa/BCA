@@ -38,6 +38,8 @@ export interface Contract {
   reward: number | null
   maxBoxSize: number | null
   objectives: Objective[]
+  /** raw pickup text from the log; objectives added later inherit it */
+  rawPickup?: string | null
   /** keyed by the same path format as Conflict.path */
   provenance: Record<string, Provenance>
   conflicts: Conflict[]

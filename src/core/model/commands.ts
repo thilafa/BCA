@@ -1,0 +1,254 @@
+import { matchLocation } from '../data/match'
+import type { ReferenceData } from '../data/reference'
+import { BOX_SIZES, type AppState, type Contract, type Objective, type Origin } from './types'
+
+export type EditableField = 'title' | 'reward' | 'maxBoxSize' | 'commodity' | 'scuTotal' | 'pickup' | 'destination'
+
+export type Command =
+  | { type: 'contract.accepted'; origin: Origin; id: string; title: string; acceptedAt: string; rawPickup: string | null }
+  | { type: 'objective.added'; origin: Origin; contractId: string; commodity: string; scuTotal: number; rawDestination: string }
+  | { type: 'contract.ended'; origin: Origin; id: string; status: 'completed' | 'abandoned' | 'failed' }
+  | { type: 'contract.reward'; origin: Origin; id: string; amount: number }
+  | { type: 'contract.manual'; origin: 'user'; contract: Contract }
+  | { type: 'field.edit'; origin: Origin; contractId: string; objectiveId: string | null; field: EditableField; value: unknown }
+  | { type: 'cargo.pickedUp'; origin: Origin; objectiveId: string; scu: number }
+  | { type: 'cargo.delivered'; origin: Origin; objectiveId: string; scu: number }
+  | { type: 'route.setManualOrder'; origin: 'user'; order: string[] | null }
+  | { type: 'location.setCurrent'; origin: Origin; id: string | null }
+  | { type: 'location.setElevatorOverride'; origin: 'user'; id: string; value: boolean | null }
+  | { type: 'ship.select'; origin: 'user'; name: string | null }
+  | { type: 'parse.warning'; origin: 'log'; line: string; at: string }
+
+export type ApplyResult = { ok: true; state: AppState } | { ok: false; error: string }
+
+const MAX_PARSE_WARNINGS = 50
+
+const ok = (state: AppState): ApplyResult => ({ ok: true, state })
+const fail = (error: string): ApplyResult => ({ ok: false, error })
+
+const CONTRACT_FIELDS: readonly EditableField[] = ['title', 'reward', 'maxBoxSize']
+const OBJECTIVE_FIELDS: readonly EditableField[] = ['commodity', 'scuTotal', 'pickup', 'destination']
+
+const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
+
+/** Returns an error message, or null when `value` is acceptable for `field`. */
+function validate(field: EditableField, value: unknown, ref: ReferenceData): string | null {
+  switch (field) {
+    case 'title':
+    case 'commodity':
+      return isNonEmptyString(value) ? null : `${field} must be a non-empty string`
+    case 'scuTotal':
+      return Number.isInteger(value) && (value as number) >= 1 ? null : 'scuTotal must be an integer >= 1'
+    case 'reward':
+      return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? null : 'reward must be a number >= 0'
+    case 'maxBoxSize':
+      return (BOX_SIZES as readonly unknown[]).includes(value) ? null : 'maxBoxSize must be one of the known box sizes'
+    case 'pickup':
+    case 'destination':
+      return typeof value === 'string' && ref.locationById.has(value) ? null : `${field} must be a known location id`
+  }
+}
+
+/**
+ * Writes one value under the user-wins rule. A user write always applies, records provenance and
+ * clears conflicts on the path. A non-user write that equals the current value is a no-op; one that
+ * differs from a user-owned value is stored as a conflict; otherwise it applies.
+ */
+function writeField(
+  c: Contract,
+  path: string,
+  current: unknown,
+  value: unknown,
+  origin: Origin,
+  now: string,
+  apply: (c: Contract) => Contract
+): Contract {
+  if (origin === 'user') {
+    const next = apply(c)
+    return {
+      ...next,
+      provenance: { ...next.provenance, [path]: { origin, at: now } },
+      conflicts: next.conflicts.filter((x) => x.path !== path)
+    }
+  }
+  if (current === value) return c
+  if (c.provenance[path]?.origin === 'user') {
+    if (c.conflicts.some((x) => x.path === path && x.incoming === value && x.origin === origin)) return c
+    return { ...c, conflicts: [...c.conflicts, { path, current, incoming: value, origin, at: now }] }
+  }
+  const next = apply(c)
+  return { ...next, provenance: { ...next.provenance, [path]: { origin, at: now } } }
+}
+
+function withContract(state: AppState, c: Contract): AppState {
+  return { ...state, contracts: { ...state.contracts, [c.id]: c } }
+}
+
+function findObjective(state: AppState, objectiveId: string): { contract: Contract; objective: Objective } | null {
+  for (const contract of Object.values(state.contracts)) {
+    const objective = contract.objectives.find((o) => o.id === objectiveId)
+    if (objective) return { contract, objective }
+  }
+  return null
+}
+
+function setObjectiveField(c: Contract, objectiveId: string, field: keyof Objective, value: unknown): Contract {
+  return { ...c, objectives: c.objectives.map((o) => (o.id === objectiveId ? { ...o, [field]: value } : o)) }
+}
+
+function editField(
+  state: AppState,
+  cmd: Extract<Command, { type: 'field.edit' }>,
+  ref: ReferenceData,
+  now: string
+): ApplyResult {
+  const c = state.contracts[cmd.contractId]
+  if (!c) return fail(`unknown contract ${cmd.contractId}`)
+  const invalid = validate(cmd.field, cmd.value, ref)
+  if (invalid) return fail(invalid)
+
+  if (cmd.objectiveId === null) {
+    if (!CONTRACT_FIELDS.includes(cmd.field)) return fail(`${cmd.field} needs an objectiveId`)
+    const field = cmd.field as 'title' | 'reward' | 'maxBoxSize'
+    const next = writeField(c, field, c[field], cmd.value, cmd.origin, now, (x) => ({ ...x, [field]: cmd.value }))
+    return ok(next === c ? state : withContract(state, next))
+  }
+
+  if (!OBJECTIVE_FIELDS.includes(cmd.field)) return fail(`${cmd.field} is a contract field`)
+  const objective = c.objectives.find((o) => o.id === cmd.objectiveId)
+  if (!objective) return fail(`unknown objective ${cmd.objectiveId}`)
+  const field = cmd.field as 'commodity' | 'scuTotal' | 'pickup' | 'destination'
+  const objectiveId = cmd.objectiveId
+  const next = writeField(c, `objectives.${objectiveId}.${field}`, objective[field], cmd.value, cmd.origin, now, (x) =>
+    setObjectiveField(x, objectiveId, field, cmd.value)
+  )
+  return ok(next === c ? state : withContract(state, next))
+}
+
+function addObjective(
+  state: AppState,
+  cmd: Extract<Command, { type: 'objective.added' }>,
+  ref: ReferenceData,
+  now: string
+): ApplyResult {
+  const c = state.contracts[cmd.contractId]
+  if (!c) return fail(`unknown contract ${cmd.contractId}`)
+  if (!isNonEmptyString(cmd.commodity)) return fail('commodity must be a non-empty string')
+  const invalid = validate('scuTotal', cmd.scuTotal, ref)
+  if (invalid) return fail(invalid)
+  if (c.objectives.some((o) => o.commodity === cmd.commodity && o.rawDestination === cmd.rawDestination)) return ok(state)
+
+  const rawPickup = c.rawPickup ?? null
+  const objective: Objective = {
+    id: `${c.id}:${c.objectives.length}`,
+    commodity: cmd.commodity,
+    scuTotal: cmd.scuTotal,
+    pickup: rawPickup ? (matchLocation(rawPickup, ref.locations)?.id ?? null) : null,
+    rawPickup,
+    destination: matchLocation(cmd.rawDestination, ref.locations)?.id ?? null,
+    rawDestination: cmd.rawDestination
+  }
+  const stamp = { origin: cmd.origin, at: now }
+  const provenance = { ...c.provenance }
+  for (const field of ['commodity', 'scuTotal', 'pickup', 'destination'] as const) {
+    if (field === 'commodity' || field === 'scuTotal' || objective[field] !== null) {
+      provenance[`objectives.${objective.id}.${field}`] = stamp
+    }
+  }
+  return ok(withContract(state, { ...c, objectives: [...c.objectives, objective], provenance }))
+}
+
+function moveCargo(state: AppState, cmd: Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' }>): ApplyResult {
+  const found = findObjective(state, cmd.objectiveId)
+  if (!found) return fail(`unknown objective ${cmd.objectiveId}`)
+  if (!Number.isFinite(cmd.scu) || cmd.scu <= 0) return fail('scu must be > 0')
+  const aboard = state.aboard[cmd.objectiveId] ?? 0
+  const delivered = state.delivered[cmd.objectiveId] ?? 0
+  if (cmd.type === 'cargo.pickedUp') {
+    if (aboard + delivered + cmd.scu > found.objective.scuTotal) return fail('picked up more than the objective total')
+    return ok({ ...state, aboard: { ...state.aboard, [cmd.objectiveId]: aboard + cmd.scu } })
+  }
+  if (cmd.scu > aboard) return fail('delivered more than is aboard')
+  return ok({
+    ...state,
+    aboard: { ...state.aboard, [cmd.objectiveId]: aboard - cmd.scu },
+    delivered: { ...state.delivered, [cmd.objectiveId]: delivered + cmd.scu }
+  })
+}
+
+function addManual(state: AppState, contract: Contract, now: string): ApplyResult {
+  if (state.contracts[contract.id]) return fail(`contract ${contract.id} already exists`)
+  const stamp = { origin: 'user' as const, at: now }
+  const provenance: Contract['provenance'] = { ...contract.provenance, title: stamp }
+  if (contract.reward !== null) provenance.reward = stamp
+  if (contract.maxBoxSize !== null) provenance.maxBoxSize = stamp
+  for (const o of contract.objectives) {
+    provenance[`objectives.${o.id}.commodity`] = stamp
+    provenance[`objectives.${o.id}.scuTotal`] = stamp
+    if (o.pickup !== null) provenance[`objectives.${o.id}.pickup`] = stamp
+    if (o.destination !== null) provenance[`objectives.${o.id}.destination`] = stamp
+  }
+  return ok(withContract(state, { ...contract, origin: 'user', rawPickup: contract.rawPickup ?? null, provenance }))
+}
+
+/** Pure reducer: never mutates `state`. Failed commands return `ok: false` and change nothing. */
+export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, now: string): ApplyResult {
+  switch (cmd.type) {
+    case 'contract.accepted': {
+      if (state.contracts[cmd.id]) return ok(state)
+      const stamp = { origin: cmd.origin, at: now }
+      return ok(
+        withContract(state, {
+          id: cmd.id,
+          title: cmd.title,
+          status: 'active',
+          origin: cmd.origin,
+          acceptedAt: cmd.acceptedAt,
+          reward: null,
+          maxBoxSize: null,
+          objectives: [],
+          rawPickup: cmd.rawPickup,
+          provenance: { title: stamp },
+          conflicts: []
+        })
+      )
+    }
+    case 'objective.added':
+      return addObjective(state, cmd, ref, now)
+    case 'contract.ended': {
+      const c = state.contracts[cmd.id]
+      if (!c) return fail(`unknown contract ${cmd.id}`)
+      return ok(withContract(state, { ...c, status: cmd.status }))
+    }
+    case 'contract.reward':
+      return editField(
+        state,
+        { type: 'field.edit', origin: cmd.origin, contractId: cmd.id, objectiveId: null, field: 'reward', value: cmd.amount },
+        ref,
+        now
+      )
+    case 'contract.manual':
+      return addManual(state, cmd.contract, now)
+    case 'field.edit':
+      return editField(state, cmd, ref, now)
+    case 'cargo.pickedUp':
+    case 'cargo.delivered':
+      return moveCargo(state, cmd)
+    case 'route.setManualOrder':
+      if (cmd.order !== null && cmd.order.some((id) => !ref.locationById.has(id))) return fail('order contains an unknown location')
+      return ok({ ...state, manualOrder: cmd.order })
+    case 'location.setCurrent':
+      if (cmd.id !== null && !ref.locationById.has(cmd.id)) return fail(`unknown location ${cmd.id}`)
+      return ok({ ...state, currentLocation: cmd.id })
+    case 'location.setElevatorOverride': {
+      if (!ref.locationById.has(cmd.id)) return fail(`unknown location ${cmd.id}`)
+      const { [cmd.id]: _removed, ...rest } = state.elevatorOverrides
+      return ok({ ...state, elevatorOverrides: cmd.value === null ? rest : { ...rest, [cmd.id]: cmd.value } })
+    }
+    case 'ship.select':
+      if (cmd.name !== null && !ref.ships.some((s) => s.name === cmd.name)) return fail(`unknown ship ${cmd.name}`)
+      return ok({ ...state, shipName: cmd.name })
+    case 'parse.warning':
+      return ok({ ...state, parseWarnings: [...state.parseWarnings, { line: cmd.line, at: cmd.at }].slice(-MAX_PARSE_WARNINGS) })
+  }
+}
