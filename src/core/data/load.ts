@@ -1,0 +1,27 @@
+// Adapted from SuperCargo (MIT) — src/shared/uexMap.ts (data shapes)
+// Node-only loader (main process and tests). Not importable from the client bundle.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { normalizeLocations } from './reference'
+import type { Commodity, ReferenceData, Ship } from './reference'
+
+function readList(dir: string, file: string, key: string): unknown[] {
+  const parsed = JSON.parse(readFileSync(join(dir, file), 'utf8')) as Record<string, unknown>
+  const list = parsed[key]
+  if (!Array.isArray(list)) throw new Error(`${file}: missing "${key}" array`)
+  return list
+}
+
+export function loadReferenceData(dir: string): ReferenceData {
+  const locations = normalizeLocations(readList(dir, 'locations.json', 'locations'))
+  const ships = (readList(dir, 'ships.json', 'ships') as Ship[]).map((s) => ({
+    name: s.name,
+    scu: s.scu,
+    containerSizes: s.containerSizes ?? []
+  }))
+  const commodities = (readList(dir, 'commodities.json', 'commodities') as Commodity[]).map((c) => ({
+    name: c.name,
+    code: c.code
+  }))
+  return { locations, ships, commodities, locationById: new Map(locations.map((l) => [l.id, l])) }
+}

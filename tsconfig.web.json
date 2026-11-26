@@ -10,11 +10,12 @@
     "skipLibCheck": true,
     "esModuleInterop": true,
     "isolatedModules": true,
-    "types": ["vite/client", "node"],
+    "types": ["vite/client"],
     "paths": {
       "@core/*": ["./src/core/*"],
       "@shared/*": ["./src/shared/*"]
     }
   },
-  "include": ["src/client/**/*", "src/core/**/*", "src/shared/**/*", "tests/client/**/*"]
+  "include": ["src/client/**/*", "src/core/**/*", "src/shared/**/*", "tests/client/**/*"],
+  "exclude": ["src/core/data/load.ts"]
 }

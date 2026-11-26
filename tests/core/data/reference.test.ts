@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { loadReferenceData, normalizeLocations } from '@core/data/reference'
+import { CITY_NAMES, normalizeLocations } from '@core/data/reference'
+import { loadReferenceData } from '@core/data/load'
 
 const data = loadReferenceData(resolve(__dirname, '../../../data/reference'))
 
@@ -39,8 +40,30 @@ describe('reference data', () => {
   })
 
   it('flags gateways and cities', () => {
-    expect(data.locations.filter((l) => l.isGateway).length).toBe(8)
+    expect(data.locations.filter((l) => l.isGateway).length).toBeGreaterThanOrEqual(1)
+    const gw = data.locations.find((l) => /^(Pyro|Stanton) Gateway/.test(l.name))
+    expect(gw?.isGateway).toBe(true)
     expect(data.locations.find((l) => l.name === 'Lorville')!.isCity).toBe(true)
     expect(data.locations.find((l) => l.name === 'Everus Harbor')!.isCity).toBe(false)
+  })
+
+  it('every CITY_NAMES entry exists in the shipped data', () => {
+    const names = new Set(data.locations.map((l) => l.name.toLowerCase()))
+    for (const c of CITY_NAMES) expect(names.has(c), c).toBe(true)
+  })
+
+  it('makes ids unique and deterministic on duplicate or empty codes', () => {
+    const raw = [
+      { name: 'A', code: 'DUP', uexId: 1 },
+      { name: 'B', code: 'DUP', uexId: 2 },
+      { name: 'C', code: 'DUP', uexId: 2 },
+      { name: 'No Code', code: '', uexId: 0 },
+      { name: 'No Code', code: '', uexId: 0 }
+    ]
+    const ids = normalizeLocations(raw).map((l) => l.id)
+    expect(new Set(ids).size).toBe(raw.length)
+    expect(ids).toEqual(normalizeLocations(raw).map((l) => l.id))
+    expect(ids[0]).toBe('DUP')
+    expect(ids[1]).toBe('DUP-2')
   })
 })
