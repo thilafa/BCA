@@ -1,0 +1,101 @@
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { loadReferenceData } from '@core/data/load'
+import { normalizeRead } from '@core/reader/normalize'
+import { parseOcrLines } from '../../../src/main/reader/paddleParse'
+import { CLEAN_SINGLE, line, MULTI_WRAPPED, NOISY, PANEL_LIST } from './ocrFixtures'
+
+const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
+
+describe('parseOcrLines', () => {
+  it('reads labels with their values in a second column', () => {
+    const raw = parseOcrLines(CLEAN_SINGLE)
+    expect(raw).toEqual({
+      title: 'Covalex Shipping: Local Delivery',
+      issuer: 'Covalex Independent Contractors',
+      reward: '184,250',
+      maxBoxSize: '16',
+      objectives: [{ commodity: 'Agricium', scu: '0/64', pickup: 'Baijini Point', destination: 'Seraphim Station' }],
+      confidence: {
+        title: 0.97,
+        issuer: 0.97,
+        reward: 0.97,
+        maxBoxSize: 0.97,
+        'objectives.0.commodity': 0.97,
+        'objectives.0.scu': 0.97,
+        'objectives.0.pickup': 0.97,
+        'objectives.0.destination': 0.97
+      }
+    })
+  })
+
+  it('reads inline and below-label values, bullets, wrapped destinations and several objectives', () => {
+    const raw = parseOcrLines(MULTI_WRAPPED)
+    expect(raw.title).toBe('Senior | Medium Haul | from Everus Harbor')
+    expect(raw.issuer).toBe('Red Wind Linehaul')
+    expect(raw.reward).toBe('325,250')
+    expect(raw.maxBoxSize).toBe('8')
+    expect(raw.objectives).toEqual([
+      { commodity: 'Hydrogen Fuel', scu: '0/58', pickup: 'Everus Harbor', destination: 'HUR-L1 Green Glade Station' },
+      { commodity: 'Quantum Fuel', scu: '12/121', pickup: 'Everus Harbor', destination: 'Port Tressler' }
+    ])
+  })
+
+  it('keeps noisy reads but never guesses: misread separators are unconfident, missing values are null', () => {
+    const raw = parseOcrLines(NOISY)
+    expect(raw.title).toBe('Bounty Hunter Wanted: Hauler')
+    expect(raw.confidence.title).toBe(0.62)
+    expect(raw.issuer).toBeNull()
+    expect(raw.reward).toBe('184.250')
+    expect(raw.confidence.reward).toBe(0.9) // the less sure of label and value
+    expect(raw.maxBoxSize).toBeNull() // the label has no value next to or below it
+    expect(raw.objectives).toEqual([
+      { commodity: 'Agricium', scu: '0/64', pickup: 'Baijini Point', destination: 'Seraphim Statlon' },
+      { commodity: 'Scrap', scu: '0/32', pickup: null, destination: 'Port Olisar' }
+    ])
+    expect(raw.confidence['objectives.0.scu']).toBe(0.5) // "0I64": the slash was a guess
+    expect(raw.confidence['objectives.0.pickup']).toBe(0.91) // two boxes on one row, the weaker one counts
+    expect(raw.confidence['objectives.0.destination']).toBe(0.88)
+    expect(raw.confidence['objectives.1.pickup']).toBeUndefined()
+  })
+
+  it('reads the objective list format (commodity above "<destination>: <done>/<total> SCU")', () => {
+    const raw = parseOcrLines(PANEL_LIST)
+    expect(raw.title).toBe('Covalex Shipping: Interstellar Run')
+    expect(raw.reward).toBe('52,500')
+    expect(raw.objectives).toEqual([
+      { commodity: 'Medical Supplies', scu: '0/24', pickup: null, destination: 'Port Tressler' },
+      { commodity: 'Scrap', scu: '4/16', pickup: null, destination: 'Everus Harbor' }
+    ])
+  })
+
+  it('finds the box size in the description when there is no label', () => {
+    const raw = parseOcrLines([line('Reward 1,000', 20), line('Deliver the 12 cargo boxes (all 4 SCU or smaller) to a freight elevator.', 60, 40, 0.92)])
+    expect(raw.maxBoxSize).toBe('4')
+    expect(raw.confidence.maxBoxSize).toBe(0.92)
+  })
+
+  it('gives nulls for what it cannot find', () => {
+    expect(parseOcrLines([])).toEqual({ title: null, issuer: null, reward: null, maxBoxSize: null, objectives: [], confidence: {} })
+    // no label anywhere: the layout is not recognized, so not even the top line is taken as the title
+    expect(parseOcrLines([line('Some window', 20), line('Other text', 60)]).title).toBeNull()
+    // a reward that does not read as a whole number is passed on whole, never cut down to a smaller one
+    expect(parseOcrLines([line('Reward 184,25O aUEC', 20)]).reward).toBe('184,25')
+    // a label without a value never takes the next label's value
+    const bare = parseOcrLines([line('Reward', 20), line('Max Container Size: 8 SCU', 48)])
+    expect(bare.reward).toBeNull()
+    expect(bare.maxBoxSize).toBe('8')
+  })
+
+  it('feeds normalizeRead: confident clean reads are certain, guesses are amber', () => {
+    const clean = normalizeRead(parseOcrLines(CLEAN_SINGLE), ref, null)
+    expect(clean.reward).toBe(184250)
+    expect(clean.maxBoxSize).toBe(16)
+    expect(clean.objectives[0]).toMatchObject({ commodity: 'Agricium', scuTotal: 64 })
+    expect(clean.objectives[0]!.destinationId).not.toBeNull()
+
+    const noisy = normalizeRead(parseOcrLines(NOISY), ref, null)
+    expect(noisy.objectives[0]!.scuTotal).toBe(64)
+    expect(noisy.uncertain).toEqual(expect.arrayContaining(['title', 'maxBoxSize', 'objectives.0.scuTotal']))
+  })
+})

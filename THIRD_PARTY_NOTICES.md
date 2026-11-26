@@ -26,6 +26,7 @@ BCA adapts portions of SuperCargo, used under the MIT License.
 - `data/reference/grid-faces.json` — from SuperCargo `data/uex/grid-faces.json` (authored per-bay exit/floor markup)
 - `src/core/hold/boxGeometry.ts` — `BOX_DIMS` from SuperCargo `src/shared/boxGeometry.ts`
 - `src/core/hold/frame.ts`, `src/core/hold/rules.ts`, `src/core/hold/spots.ts`, `src/core/hold/seat.ts` and `src/core/hold/planner.ts` — `planHold` and the helpers it needs, adapted from SuperCargo `src/shared/hold.ts`
+- `src/main/reader/paddleParse.ts` — the lenient reward label, slash look-alikes, the "<destination>: <done>/<total> SCU" list format, the "or smaller" box size and pickups grouped by commodity adapted from SuperCargo `src/shared/ocrParse.ts` (`parseOcrText`, `parseReward`)
 - `src/client/components/hold/holdGeometry.ts`, `BayShell.tsx` and `BoxMesh.tsx` — `bayTransform`/`boxWorldPosition` (`center`, `bayRot`), the bay shell and the box block adapted from SuperCargo `src/renderer/src/pages/CargoGridPage.tsx` (`center`, `bayRot`, `GridShell`, `Box`)
 
 ### SuperCargo license
@@ -51,3 +52,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## PaddleOCR models
+
+The local contract reader runs PaddleOCR models by the PaddlePaddle authors, used under the Apache License 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). They are not stored in this repository: `scripts/fetch-ocr-models.mjs`
+downloads them, pinned and hash-checked, into `resources/ocr/`, for the installer to ship unmodified.
+
+- `resources/ocr/det.onnx` — PP-OCRv5_mobile_det, from https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx
+- `resources/ocr/rec.onnx` and `resources/ocr/rec.yml` — en_PP-OCRv5_mobile_rec, from https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx

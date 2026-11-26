@@ -11,9 +11,10 @@ import type { Command } from '@core/model/commands'
 import { Store } from '@core/model/store'
 import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
+import type { ReadResult } from '@core/reader/types'
 import type { ClientMsg, ServerMsg, SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
-import { isAuthorized, pickLanAddress, startServer, type InterfaceMap, type ServerHandle } from '../../src/main/server'
+import { isAuthorized, pickLanAddress, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 
 const ref = loadReferenceData(resolve(__dirname, '../../data/reference'))
 const TOKEN = 'tok-secret-123'
@@ -180,6 +181,93 @@ describe('capture.preview', () => {
   it('status carries the hotkey error', async () => {
     const c = await Client.open(capturing.port)
     expect((await c.waitFor('status')).hotkeyError).toBe('HOTKEY F9 NOT REGISTERED')
+  })
+})
+
+describe('read.request', () => {
+  const readResult = (over: Partial<ReadResult> = {}): ReadResult => ({
+    id: 'r1',
+    at: '2026-11-26T10:00:00.000Z',
+    engine: 'paddle',
+    model: null,
+    ms: 40,
+    fields: { title: 'Haul', reward: 1000, maxBoxSize: null, objectives: [], uncertain: ['maxBoxSize'] },
+    matchedContractId: null,
+    ...over
+  })
+  let reading: ServerHandle
+  let onRead: Mock<() => Promise<ReadOutcome>>
+  beforeEach(async () => {
+    onRead = vi.fn(async (): Promise<ReadOutcome> => ({ result: readResult() }))
+    reading = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onRead })
+  })
+  afterEach(() => reading.close())
+
+  it('acks the requester and broadcasts the result to every client', async () => {
+    const a = await Client.open(reading.port)
+    const b = await Client.open(reading.port)
+    await a.waitFor('snapshot')
+    await b.waitFor('snapshot')
+    a.send({ type: 'read.request', requestId: 'q1' })
+    expect(await a.waitFor('read.result')).toEqual({ type: 'read.result', result: readResult() })
+    expect(await b.waitFor('read.result')).toEqual({ type: 'read.result', result: readResult() })
+    expect(a.of('ack')).toEqual([{ type: 'ack', requestId: 'q1', ok: true }])
+    expect(b.of('ack')).toEqual([])
+  })
+
+  it('a capture error fails the ack and still reaches every client as a result', async () => {
+    const failed = readResult({ fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, error: 'SET THE GAME TO BORDERLESS WINDOWED' })
+    onRead.mockResolvedValue({ result: failed, captureError: 'SET THE GAME TO BORDERLESS WINDOWED' })
+    const a = await Client.open(reading.port)
+    const b = await Client.open(reading.port)
+    await b.waitFor('snapshot')
+    a.send({ type: 'read.request', requestId: 'q2' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q2', ok: false, error: 'SET THE GAME TO BORDERLESS WINDOWED' })
+    expect((await b.waitFor('read.result')).result.error).toBe('SET THE GAME TO BORDERLESS WINDOWED')
+  })
+
+  it('requests during a read share it: one read, one broadcast, an ack each', async () => {
+    let release!: () => void
+    onRead.mockImplementation(() => new Promise((r) => (release = () => r({ result: readResult() }))))
+    const a = await Client.open(reading.port)
+    const b = await Client.open(reading.port)
+    await a.waitFor('snapshot')
+    await b.waitFor('snapshot')
+    a.send({ type: 'read.request', requestId: 'q3' })
+    b.send({ type: 'read.request', requestId: 'q4' })
+    await settle()
+    const hotkey = reading.requestRead()
+    release()
+    await hotkey
+    await a.waitFor('ack')
+    await b.waitFor('ack')
+    await settle()
+    expect(onRead).toHaveBeenCalledTimes(1)
+    expect(a.of('read.result')).toHaveLength(1)
+    expect(b.of('read.result')).toHaveLength(1)
+    expect(b.of('ack')).toEqual([{ type: 'ack', requestId: 'q4', ok: true }])
+    // the next request reads anew
+    onRead.mockImplementation(async () => ({ result: readResult() }))
+    a.send({ type: 'read.request', requestId: 'q5' })
+    await a.waitFor('read.result', 2)
+    expect(onRead).toHaveBeenCalledTimes(2)
+  })
+
+  it('the hotkey path broadcasts without an ack; a throwing read becomes a failed result', async () => {
+    onRead.mockRejectedValue(new Error('boom'))
+    const a = await Client.open(reading.port)
+    await a.waitFor('snapshot')
+    const outcome = await reading.requestRead()
+    expect(outcome.result.error).toBe('boom')
+    expect((await a.waitFor('read.result')).result.error).toBe('boom')
+    expect(a.of('ack')).toEqual([])
+  })
+
+  it('without a reader the request is refused', async () => {
+    const c = await Client.open(server.port)
+    await c.waitFor('snapshot')
+    c.send({ type: 'read.request', requestId: 'q6' })
+    expect(await c.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q6', ok: false, error: 'contract reading is not available' })
   })
 })
 
@@ -757,6 +845,18 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     local.send({ type: 'capture.preview', requestId: 'loc1' })
     await local.waitFor('capture.preview')
     expect(grab).toHaveBeenCalledTimes(1)
+  })
+
+  it('read.request works from a paired LAN device (the tablet SCAN button)', async () => {
+    await server.close()
+    const onRead = vi.fn(async () => ({ result: { id: 'r', at: '2026-11-26T10:00:00.000Z', engine: 'paddle' as const, model: null, ms: 1, fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, matchedContractId: null } }))
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onRead })
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('snapshot')
+    lan.send({ type: 'read.request', requestId: 'lr1' })
+    expect((await lan.waitFor('ack')).ok).toBe(true)
+    expect((await lan.waitFor('read.result')).result.id).toBe('r')
+    expect(onRead).toHaveBeenCalledTimes(1)
   })
 
   it('setKey and clearKey are refused for a paired LAN device without touching onSettings; the local PC may', async () => {

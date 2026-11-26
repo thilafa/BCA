@@ -9,10 +9,18 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
+import type { ReadResult } from '../core/reader/types'
 import { KEYS_LOCAL_ONLY, NOTHING_TO_UNDO, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LogStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
+import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
 import type { Settings } from './settings'
+
+/** A finished contract read; `captureError` is set when the screen could not be captured (the result carries it too). */
+export interface ReadOutcome {
+  result: ReadResult
+  captureError?: string
+}
 
 export interface ServerOptions {
   store: Store
@@ -28,6 +36,8 @@ export interface ServerOptions {
   /** state save error and startup warnings for the status message */
   /** captures the full game frame for calibration; absent = capture unavailable */
   onCapturePreview?: () => Promise<{ dataUrl: string } | { error: string }>
+  /** captures the contract and reads it; absent = reading unavailable */
+  onRead?: () => Promise<ReadOutcome>
   /** why the capture hotkey is not registered, if it is not */
   getHotkeyError?: () => string | null
   /** where each provider's key comes from (never the key); absent = none */
@@ -49,12 +59,15 @@ export interface ServerHandle {
   lanUrl(): string | null
   qrDataUrl(): Promise<string | null>
   broadcastStatus(): void
+  /** Reads the contract (the hotkey's path) and sends the result to every client; joins a read already running. */
+  requestRead(): Promise<ReadOutcome>
 }
 
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request']
+const READ_UNAVAILABLE = 'contract reading is not available'
 const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'rotateToken', 'capture', 'reader', 'setKey', 'clearKey']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 const COOKIE_NAME = 'bca_token'
@@ -328,6 +341,24 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   /** connections from this PC; screenshots are never sent to LAN devices */
   const localSockets = new WeakSet<WebSocket>()
 
+  let reading: Promise<ReadOutcome> | null = null
+  /** One read at a time: a request while one runs gets the same outcome, and the result is broadcast once. */
+  const requestRead = (): Promise<ReadOutcome> => {
+    reading ??= (async (): Promise<ReadOutcome> => {
+      let outcome: ReadOutcome
+      try {
+        if (!opts.onRead) throw new Error(READ_UNAVAILABLE)
+        outcome = await opts.onRead()
+      } catch (e) {
+        const error = errorText(e)
+        outcome = { result: failedRead(error, { provider: () => opts.settings().reader.provider }), captureError: error }
+      }
+      broadcast({ type: 'read.result', result: outcome.result })
+      return outcome
+    })().finally(() => (reading = null))
+    return reading
+  }
+
   async function handle(ws: WebSocket, msg: ClientMsg): Promise<void> {
     const requestId = msg.requestId
     if (msg.type === 'preview') {
@@ -358,6 +389,13 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       }
       send(ws, { type: 'ack', requestId, ok: true })
       return send(ws, { type: 'capture.preview', requestId, dataUrl: result.dataUrl })
+    }
+    if (msg.type === 'read.request') {
+      // allowed from LAN devices too: only the cropped contract is read and clients get structured fields, never
+      // the image; a read changes no state, so no ack caching
+      if (!opts.onRead) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
+      const outcome = await requestRead()
+      return send(ws, outcome.captureError === undefined ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: outcome.captureError })
     }
     if (msg.type === 'settings.update' && isPlainObject(msg.patch) && ('setKey' in msg.patch || 'clearKey' in msg.patch) && !localSockets.has(ws)) {
       return send(ws, { type: 'ack', requestId, ok: false, error: KEYS_LOCAL_ONLY })
@@ -550,6 +588,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     },
     lanUrl,
     qrDataUrl: () => qrFor(lanUrl()),
-    broadcastStatus: () => void statusMsg().then(broadcast, () => {})
+    broadcastStatus: () => void statusMsg().then(broadcast, () => {}),
+    requestRead
   }
 }

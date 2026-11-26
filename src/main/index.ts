@@ -1,12 +1,17 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
 import { loadReferenceData } from '../core/data/load'
-import { capturePreview } from './capture/capture'
+import { captureContract, capturePreview } from './capture/capture'
 import { createHotkey } from './capture/hotkey'
 import { detectInstalls, type DetectedInstall } from './installDetect'
 import { createSecretStore, keysUnreadable, keyStatus } from './secrets'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
-import { startServer, type ServerHandle } from './server'
+import { createCaptureStore } from './reader/captureStore'
+import { createClaudeReader } from './reader/claude'
+import { createOpenAIReader } from './reader/openai'
+import { failedRead, readContract, type OrchestratorDeps } from './reader/orchestrator'
+import { createPaddleReader, type Bitmap } from './reader/paddle'
+import { startServer, type ReadOutcome, type ServerHandle } from './server'
 import { openSettings, saveSettings } from './settings'
 import { createSettingsController } from './settingsController'
 import { openPersistentStore } from './stateStore'
@@ -20,6 +25,19 @@ let mainWindow: BrowserWindow | null = null
 function referenceDir(): string {
   // packaged builds ship data/reference as an extra resource next to app.asar
   return app.isPackaged ? join(process.resourcesPath, 'data', 'reference') : join(app.getAppPath(), 'data', 'reference')
+}
+
+function ocrModelDir(): string {
+  // packaged builds ship the OCR models as an extra resource next to app.asar; in development
+  // `npm run fetch:ocr` puts them in resources/ocr
+  return app.isPackaged ? join(process.resourcesPath, 'ocr') : join(app.getAppPath(), 'resources', 'ocr')
+}
+
+/** PNG to raw pixels for the OCR engine (nativeImage bitmaps are BGRA on Windows). */
+function decodeBitmap(png: Uint8Array): Bitmap {
+  const img = nativeImage.createFromBuffer(Buffer.from(png))
+  const { width, height } = img.getSize()
+  return { width, height, data: img.toBitmap() }
 }
 
 function createWindow(url: string): BrowserWindow {
@@ -75,9 +93,8 @@ async function main(): Promise<void> {
   const { store } = persistent
   for (const problem of [persistent.health.saveError, persistent.health.warning]) if (problem) console.error(`BCA: ${problem}`)
 
-  /** Placeholder until the contract read exists: the hotkey only logs. */
-  const onCaptureRequested = (): void => console.log('BCA: capture requested (not wired yet)')
-  const hotkey = createHotkey(onCaptureRequested)
+  // the hotkey reads like a client's read.request: one read at a time, the result sent to every client
+  const hotkey = createHotkey(() => void server?.requestRead())
   let registeredHotkey = initialSettings.capture.hotkey
 
   let installs: DetectedInstall[] = []
@@ -100,6 +117,30 @@ async function main(): Promise<void> {
     broadcastStatus: () => server?.broadcastStatus()
   })
 
+  const readerSettings = () => controller.settings.reader
+  const readDeps: OrchestratorDeps = {
+    engines: {
+      claude: createClaudeReader({ secrets, settings: readerSettings }),
+      openai: createOpenAIReader({ secrets, settings: readerSettings }),
+      paddle: createPaddleReader({ modelDir: ocrModelDir(), decode: decodeBitmap })
+    },
+    provider: () => controller.settings.reader.provider,
+    ref,
+    state: () => store.state,
+    // reader errors carry only scrubbed messages
+    onEngineError: (engine, e) => console.error(`BCA: ${engine} read failed: ${e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error'}`)
+  }
+  const captures = createCaptureStore({ dir: join(userData, 'captures'), enabled: () => controller.settings.capture.storeCaptures })
+
+  /** Captures the contract region of the game screen and reads it; a capture error becomes a failed result. */
+  async function performRead(): Promise<ReadOutcome> {
+    const capture = await captureContract(controller.settings)
+    if ('error' in capture) return { result: failedRead(capture.error, readDeps), captureError: capture.error }
+    const result = await readContract(capture.png, readDeps)
+    captures.save(capture.png, result).catch(logError('saving the capture failed'))
+    return { result }
+  }
+
   function startLog(): void {
     pipeline?.stop()
     const { logPath, channel } = controller.settings
@@ -118,6 +159,7 @@ async function main(): Promise<void> {
     getLogStatus: () => pipeline?.status ?? { connected: false, path: null },
     getInstalls: () => installs,
     onCapturePreview: () => capturePreview(controller.settings.capture),
+    onRead: performRead,
     getHotkeyError: () => hotkey.error,
     getKeyStatus: () => keyStatus(secrets),
     getKeysUnreadable: () => keysUnreadable(secrets),

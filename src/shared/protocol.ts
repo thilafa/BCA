@@ -4,6 +4,7 @@ import type { AppState } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { CostSettings } from '@core/plan/travel'
+import type { ReadResult } from '@core/reader/types'
 
 /** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
 /** The ack error for an API key change from a LAN device. */
@@ -77,6 +78,8 @@ export type ClientMsg =
   | { type: 'settings.update'; requestId: string; patch: SettingsPatch }
   | { type: 'log.resync'; requestId: string }
   | { type: 'capture.preview'; requestId: string }
+  /** captures the game screen on this PC and reads the contract; any authorized client may ask (the tablet's SCAN) */
+  | { type: 'read.request'; requestId: string }
 
 export interface LogStatus {
   connected: boolean
@@ -98,6 +101,8 @@ export type ServerMsg =
   | { type: 'preview'; requestId: string; plan: PlanView; diff: PlanDiff }
   /** full game frame (at most 1920 px wide) for calibrating the crop; dataUrl is null with an error when it failed */
   | { type: 'capture.preview'; requestId: string; dataUrl: string | null; error?: string }
+  /** a contract read, sent to every client; when nothing was read the fields are empty and `error` says why */
+  | { type: 'read.result'; result: ReadResult }
   | {
       type: 'status'
       log: LogStatus
