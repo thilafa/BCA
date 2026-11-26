@@ -2,7 +2,7 @@ import type { Location } from '@core/data/reference'
 import type { AppState } from '@core/model/types'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { Stepper } from '../Stepper'
-import { UNMATCHED, destinationColor, formatBoxes, type DestinationGroup, type ObjectiveRow } from './manifestModel'
+import { UNMATCHED, destinationColor, formatBoxes, parseConflictPath, type DestinationGroup, type ObjectiveRow } from './manifestModel'
 
 export interface ManifestTableProps {
   groups: DestinationGroup[]
@@ -16,16 +16,24 @@ export interface ManifestTableProps {
   onOpenFix: (contractId: string) => void
 }
 
+/** the user changed a value of this objective (contract-level edits do not count) */
+const userEdited = (row: ObjectiveRow): boolean =>
+  Object.entries(row.contract.provenance).some(([path, p]) => p.origin === 'user' && parseConflictPath(path).objectiveId === row.objective.id)
+
+/** Pill variants: ABOARD cyan filled, EDITED amber filled, PLANNED cyan outline, NO MATCH amber outline + glyph. */
 function statusOf(row: ObjectiveRow, state: AppState): { text: string; cls: string } {
   const o = row.objective
-  if (row.conflictFields.size > 0) return { text: 'CONFLICT', cls: 'amber' }
-  if (row.destinationUnmatched || row.pickupUnmatched) return { text: 'NO MATCH', cls: 'amber' }
+  if (row.conflictFields.size > 0) return { text: 'CONFLICT', cls: 'edited' }
+  if (row.destinationUnmatched || row.pickupUnmatched) return { text: 'NO MATCH', cls: 'unmatched' }
   if ((state.delivered[o.id] ?? 0) >= o.scuTotal) return { text: 'DONE', cls: 'done' }
-  if ((state.aboard[o.id] ?? 0) > 0) return { text: 'ABOARD', cls: 'cyan' }
-  return { text: 'PLANNED', cls: 'cyan' }
+  if ((state.aboard[o.id] ?? 0) > 0) return { text: 'ABOARD', cls: 'aboard' }
+  if (userEdited(row)) return { text: 'EDITED', cls: 'edited' }
+  return { text: 'PLANNED', cls: 'planned' }
 }
 
-function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, onOpenFix }: ManifestTableProps & { row: ObjectiveRow }): React.JSX.Element {
+const colorOf = (id: string): React.CSSProperties => ({ '--tag': `var(--dest-${destinationColor(id)})` }) as React.CSSProperties
+
+function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, onOpenFix, destinations }: ManifestTableProps & { row: ObjectiveRow; destinations: Set<string> }): React.JSX.Element {
   const o = row.objective
   const delivered = state.delivered[o.id] ?? 0
   const moved = delivered + (state.aboard[o.id] ?? 0)
@@ -33,6 +41,8 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
   const amberIf = (field: string): string => (row.conflictFields.has(field) ? 'amber' : '')
   const pickupName = o.pickup ? (locations.get(o.pickup)?.name ?? o.pickup) : null
   const maxBoxUnknown = row.contract.maxBoxSize === null
+  // a pickup that is also a destination in this run wears that destination's color
+  const pickupIsDest = o.pickup !== null && !row.pickupUnmatched && destinations.has(o.pickup)
   return (
     <tr>
       <td>
@@ -65,7 +75,8 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
             aria-label={`Edit SCU ${o.commodity} ${delivered} of ${o.scuTotal}`}
             onClick={() => onEditScu(o.id)}
           >
-            {delivered} / {o.scuTotal}
+            <b className="scu-picked">{delivered}</b>
+            <span className="scu-total"> / {o.scuTotal}</span>
           </button>
         )}
       </td>
@@ -78,7 +89,12 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
         {/* the split assumed 32 SCU boxes; the contract never said */}
         {maxBoxUnknown && <span className="box-chip mono amber">MAX BOX ?</span>}
       </td>
-      <td className={`mono ${row.pickupUnmatched ? 'amber' : ''} ${amberIf('pickup')}`}>{pickupName ?? o.rawPickup ?? '—'}</td>
+      <td
+        className={`mono ${row.pickupUnmatched ? 'amber' : ''} ${amberIf('pickup')} ${pickupIsDest ? 'pickup-dest' : ''}`}
+        style={pickupIsDest ? colorOf(o.pickup!) : undefined}
+      >
+        {pickupName ?? o.rawPickup ?? '—'}
+      </td>
       <td>
         <span className={`status ${status.cls}`}>{status.text}</span>
       </td>
@@ -88,6 +104,7 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
 
 export function ManifestTable(props: ManifestTableProps): React.JSX.Element {
   const { groups, locations } = props
+  const destinations = new Set(groups.map((g) => g.key).filter((k) => k !== UNMATCHED))
   return (
     <div className="manifest-groups">
       {groups.map((g) => {
@@ -101,11 +118,11 @@ export function ManifestTable(props: ManifestTableProps): React.JSX.Element {
             style={{ '--tag': g.key === UNMATCHED ? 'var(--amber)' : `var(--dest-${destinationColor(g.key)})` } as React.CSSProperties}
           >
             <header className="dest-head">
-              <i className="swatch" />
-              <h2 className={g.key === UNMATCHED ? 'amber' : ''}>{title}</h2>
-              <span className="mono">
-                {g.contractCount} {g.contractCount === 1 ? 'CONTRACT' : 'CONTRACTS'} · {g.scu} SCU
+              <h2 className={`dest-name ${g.key === UNMATCHED ? 'amber' : ''}`.trim()}>{title}</h2>
+              <span className="dest-meta label">
+                {g.contractCount} {g.contractCount === 1 ? 'CONTRACT' : 'CONTRACTS'} ·{' '}
               </span>
+              <strong className="dest-total mono">{g.scu} SCU</strong>
               {loc && <ElevatorBadge has={props.state.elevatorOverrides[loc.id] ?? loc.hasElevator} />}
             </header>
             <table>
@@ -120,7 +137,7 @@ export function ManifestTable(props: ManifestTableProps): React.JSX.Element {
               </thead>
               <tbody>
                 {g.rows.map((r) => (
-                  <Row key={r.objective.id} {...props} row={r} />
+                  <Row key={r.objective.id} {...props} destinations={destinations} row={r} />
                 ))}
               </tbody>
             </table>

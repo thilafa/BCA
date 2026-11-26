@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Location, SystemId } from '@core/data/reference'
 import type { PlanView } from '@core/plan/buildPlan'
+import { destinationColor } from '../manifest/manifestModel'
 import { buildChartModel, CHART_SIZE, defaultSystem, projectSystem, SYSTEM_TABS } from './routeModel'
 
 export interface SystemChartProps {
@@ -51,7 +52,7 @@ export function SystemChart({ plan, locations, system, currentLocation }: System
           </g>
         ))}
         {model.stops.map((s) => (
-          <g key={s.number} className="chart-stop" data-testid="chart-stop">
+          <g key={s.number} className="chart-stop" data-testid="chart-stop" style={{ '--tag': `var(--dest-${destinationColor(s.point.id)})` } as React.CSSProperties}>
             <title>{s.point.name}</title>
             <rect x={s.point.x - HALF} y={s.point.y - HALF} width={HALF * 2} height={HALF * 2} />
             <text x={s.point.x} y={s.point.y + 5} textAnchor="middle">

@@ -28,6 +28,7 @@ export function HoldTimeline({ stops, capacity }: HoldTimelineProps): React.JSX.
                 <span className="hold-fill" style={{ height: `${pct * 100}%` }} />
               </span>
               <span className="hold-index mono">{i + 1}</span>
+              <span className="hold-pct mono">{capacity === null ? '—' : `${Math.round(pct * 100)}%`}</span>
             </li>
           )
         })}

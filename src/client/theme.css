@@ -169,6 +169,7 @@ button:disabled {
 
 .tab[aria-current='page'] {
   color: var(--cyan);
+  font-weight: 700;
   border-bottom: 3px solid var(--cyan);
 }
 
@@ -188,6 +189,11 @@ button:disabled {
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+  color: var(--text);
+}
+
+.chip-ship {
+  font-weight: 700;
   color: var(--text);
 }
 
@@ -330,8 +336,13 @@ button.primary {
   text-transform: uppercase;
 }
 
-.banner span {
+.banner > span {
   flex: 1;
+}
+
+.notice-add {
+  color: var(--cyan);
+  font-weight: 700;
 }
 
 .banner.red {
@@ -354,6 +365,7 @@ button.primary {
 
 .dest-group {
   border: 1px solid var(--hairline);
+  border-left: 8px solid var(--tag); /* the color bar spans the whole group */
   background: var(--panel);
   margin-bottom: 14px;
 }
@@ -368,11 +380,27 @@ button.primary {
 }
 
 .dest-head h2 {
-  flex: 1;
   margin: 0;
-  font-size: 20px;
-  letter-spacing: 0.1em;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
+  color: var(--tag);
+}
+
+.dest-head .elevator-badge {
+  margin-left: auto;
+}
+
+.dest-meta {
+  white-space: pre;
+}
+
+.dest-total {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--text);
 }
 
 .swatch {
@@ -390,6 +418,14 @@ button.primary {
 .dest-group table {
   width: 100%;
   border-collapse: collapse;
+}
+
+.dest-group th {
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-2);
 }
 
 .dest-group th,
@@ -428,20 +464,60 @@ button.primary {
   border-color: var(--amber);
 }
 
+.scu-picked {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.scu-total {
+  font-size: 18px;
+  color: var(--text-2);
+  white-space: pre;
+}
+
+.pickup-dest {
+  color: var(--tag);
+  font-weight: 600;
+}
+
 .inline-edit {
   display: inline-flex;
   gap: 6px;
 }
 
 .status {
+  display: inline-block;
   padding: 4px 10px;
   border: 1px solid currentColor;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.1em;
 }
 
-.status.cyan {
+/* filled = a state the hauler has acted on */
+.status.aboard {
+  background: var(--cyan);
+  border-color: var(--cyan);
+  color: var(--bg);
+}
+
+.status.edited {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--bg);
+}
+
+/* outline = still to come / needs a look */
+.status.planned {
   color: var(--cyan);
+}
+
+.status.unmatched {
+  color: var(--amber);
+}
+
+.status.unmatched::before {
+  content: '\26A0\00a0';
 }
 
 .status.done {
@@ -456,6 +532,18 @@ button.primary {
   margin: 0 0 10px;
   font-size: 30px;
   font-weight: 700;
+}
+
+.load-picked {
+  font-size: 44px;
+  line-height: 1;
+  color: var(--text);
+}
+
+.load-cap {
+  font-size: 28px;
+  color: var(--text-2);
+  white-space: pre;
 }
 
 .load-bar {
@@ -512,8 +600,64 @@ button.primary {
 
 .run-rows dd {
   margin: 0;
-  font-size: 22px;
   font-weight: 700;
+}
+
+.run-value {
+  font-size: 30px;
+  color: var(--text);
+}
+
+.run-unit {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: pre;
+}
+
+.chip-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip-pick,
+.chip-drop {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid currentColor;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.chip-pick {
+  color: var(--cyan);
+}
+
+.chip-drop {
+  color: var(--tag);
+}
+
+.next-card {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--cyan);
+  border-left: 6px solid var(--tag);
+}
+
+.next-card .label {
+  color: var(--cyan);
+}
+
+.next-card-name {
+  font-size: 34px;
+  line-height: 1.05;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tag);
 }
 
 /* Quick fix drawer */
@@ -706,15 +850,35 @@ button.primary {
 }
 
 .next-name {
-  font-size: 30px;
+  font-size: 44px;
+  line-height: 1;
+  font-weight: 700;
+  color: var(--cyan);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
 .route-totals {
   display: flex;
-  gap: 16px;
-  color: var(--text-2);
+  gap: 22px;
+}
+
+.total {
+  display: inline-flex;
+  flex-direction: column-reverse; /* the value reads first; the label sits under it */
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.total-value {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+}
+
+.total-label {
+  font-size: 13px;
 }
 
 .stop-done {
@@ -774,9 +938,13 @@ button.primary {
 }
 
 .chart-stop rect {
-  fill: var(--bg);
+  fill: var(--tag);
   stroke: var(--route);
   stroke-width: 2;
+}
+
+.chart-stop text {
+  fill: var(--bg);
 }
 
 .chart-stop text,
@@ -844,8 +1012,11 @@ button.primary {
 }
 
 .stop-number {
-  font-size: 28px;
+  min-width: 1.1ch;
+  font-size: 44px;
   font-weight: 700;
+  line-height: 1;
+  color: var(--text);
 }
 
 .stop-body {
@@ -861,8 +1032,9 @@ button.primary {
 }
 
 .stop-name {
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--tag);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -875,11 +1047,13 @@ button.primary {
 }
 
 .stop-meta .plus {
-  color: var(--text);
+  color: var(--cyan);
+  font-weight: 700;
 }
 
 .stop-meta .minus {
-  color: var(--cyan);
+  color: var(--tag);
+  font-weight: 700;
 }
 
 .stop-move {
@@ -895,7 +1069,7 @@ button.primary {
 .hold-bars {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: 40px;
+  grid-auto-columns: 48px;
   justify-content: start;
   gap: 8px;
   margin: 8px 0;
@@ -922,7 +1096,19 @@ button.primary {
 .hold-fill {
   display: block;
   width: 100%;
-  background: var(--text-2);
+  background: var(--cyan);
+}
+
+.hold-pct {
+  order: -1; /* above the bar; kept after the track in the DOM */
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.hold-bar.near-full .hold-pct {
+  color: var(--amber);
 }
 
 .hold-bar.near-full .hold-track {

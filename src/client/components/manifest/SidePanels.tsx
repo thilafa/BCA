@@ -1,4 +1,5 @@
 import type { Location } from '@core/data/reference'
+import type { PlanStop } from '@core/plan/buildPlan'
 import { UNMATCHED, destinationColor, type LoadSegment, type RunSummary } from './manifestModel'
 
 const colorVar = (key: string): string => (key === UNMATCHED ? 'var(--amber)' : `var(--dest-${destinationColor(key)})`)
@@ -16,7 +17,8 @@ export function HoldLoad({ load, capacity, segments, locations }: HoldLoadProps)
     <section className="panel side-panel" aria-label="HOLD LOAD">
       <h2 className="label">HOLD LOAD</h2>
       <p className="big mono">
-        {load} / {capacity} SCU
+        <strong className="load-picked">{load}</strong>
+        <span className="load-cap"> / {capacity} SCU</span>
       </p>
       <div className="load-bar" role="img" aria-label={`${load} of ${capacity} SCU`}>
         {segments.map((s) => (
@@ -43,7 +45,17 @@ export function HoldLoad({ load, capacity, segments, locations }: HoldLoadProps)
   )
 }
 
-export function RunPanel({ summary }: { summary: RunSummary }): React.JSX.Element {
+export interface RunPanelProps {
+  summary: RunSummary
+  /** the stop to head for; the NEXT STOP card is left out without one */
+  next?: PlanStop | null
+  locations?: Map<string, Location>
+}
+
+/** Value, then its small unit. */
+const RUN_UNIT = /^(.*?)(?: (aUEC|Gm))?$/
+
+export function RunPanel({ summary, next = null, locations }: RunPanelProps): React.JSX.Element {
   const rows: [string, string][] = [
     ['REWARD', summary.reward === null ? '—' : `${summary.reward.toLocaleString('en-US')} aUEC`],
     ['STOPS', String(summary.stops)],
@@ -54,13 +66,29 @@ export function RunPanel({ summary }: { summary: RunSummary }): React.JSX.Elemen
     <section className="panel side-panel" aria-label="RUN">
       <h2 className="label">RUN</h2>
       <dl className="run-rows">
-        {rows.map(([k, v]) => (
-          <div key={k}>
-            <dt className="label">{k}</dt>
-            <dd className="mono">{v}</dd>
-          </div>
-        ))}
+        {rows.map(([k, v]) => {
+          const [, value, unit] = RUN_UNIT.exec(v)!
+          return (
+            <div key={k}>
+              <dt className="label">{k}</dt>
+              <dd className="mono">
+                <span className="run-value">{value}</span>
+                {unit && <span className="run-unit"> {unit}</span>}
+              </dd>
+            </div>
+          )
+        })}
       </dl>
+      {next && (
+        <div className="next-card" style={{ '--tag': colorVar(next.locationId) } as React.CSSProperties}>
+          <span className="label">NEXT STOP</span>
+          <strong className="next-card-name">{locations?.get(next.locationId)?.name ?? next.locationId}</strong>
+          <span className="chip-row">
+            <span className="chip-pick mono">PICK {next.picks.length}</span>
+            <span className="chip-drop mono">DROP {next.drops.length}</span>
+          </span>
+        </div>
+      )}
     </section>
   )
 }

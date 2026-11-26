@@ -60,7 +60,7 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
         <span className={`chip ${logOk ? 'ok' : 'bad'}`} data-testid="log-chip">
           <i className="dot" /> LOG{!logOk && log?.error ? ` · ${log.error}` : ''}
         </span>
-        <span className={`chip ${ship ? '' : 'bad'}`} data-testid="ship-chip">
+        <span className={`chip chip-ship ${ship ? '' : 'bad'}`} data-testid="ship-chip">
           {ship ?? 'NO SHIP'}
         </span>
       </div>

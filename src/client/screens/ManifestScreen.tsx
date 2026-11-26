@@ -6,6 +6,7 @@ import { QuickFix } from '../components/QuickFix'
 import { ManifestTable } from '../components/manifest/ManifestTable'
 import { HoldLoad, RunPanel } from '../components/manifest/SidePanels'
 import { activeContracts, boxesByObjective, fullyDelivered, groupByDestination, holdSegments, messageOf, summarize, type ObjectiveRow } from '../components/manifest/manifestModel'
+import { NoticeText } from '../components/manifest/NoticeText'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 
 export interface ManifestScreenProps {
@@ -95,7 +96,9 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
         )}
         {notice && (
           <div className="banner notice" role="status">
-            <span>{notice}</span>
+            <span>
+              <NoticeText text={notice} />
+            </span>
             <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={dismiss}>
               ✕
             </button>
@@ -168,7 +171,7 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
 
       <aside className="manifest-side">
         {plan.capacity !== null && <HoldLoad load={load} capacity={plan.capacity} segments={holdSegments(state, plan)} locations={locationById} />}
-        <RunPanel summary={summary} />
+        <RunPanel summary={summary} next={plan.nextStop} locations={locationById} />
       </aside>
 
       <footer className="bottom-bar">

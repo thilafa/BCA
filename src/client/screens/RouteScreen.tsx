@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useBca } from '../BcaProvider'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
+import { NoticeText } from '../components/manifest/NoticeText'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 import { HoldTimeline } from '../components/route/HoldTimeline'
 import { RouteHeader } from '../components/route/RouteHeader'
@@ -90,7 +91,9 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
       )}
       {notice && (
         <div className="banner notice" role="status">
-          <span>{notice}</span>
+          <span>
+            <NoticeText text={notice} />
+          </span>
           <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={dismiss}>
             ✕
           </button>

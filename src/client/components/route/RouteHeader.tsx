@@ -1,6 +1,7 @@
 import type { Location } from '@core/data/reference'
 import type { PlanView } from '@core/plan/buildPlan'
 import { ElevatorBadge } from '../ElevatorBadge'
+import { destinationColor } from '../manifest/manifestModel'
 import { sumScu } from './routeModel'
 
 const METHOD_LABEL: Record<PlanView['method'], string> = { exact: 'EXACT', heuristic: 'HEURISTIC', manual: 'MANUAL', empty: '—' }
@@ -26,8 +27,14 @@ export function RouteHeader({ plan, locationById, manual, busy, emptyText, onSto
         {next ? (
           <>
             <strong className="next-name">{locationById.get(next.locationId)?.name ?? next.locationId}</strong>
-            <span className="mono">
-              PICK {next.picks.length} ({sumScu(next.picks)} SCU) · DROP {next.drops.length} ({sumScu(next.drops)} SCU)
+            <span className="chip-row mono">
+              <span className="chip-pick">
+                PICK {next.picks.length} ({sumScu(next.picks)} SCU)
+              </span>
+              {' · '}
+              <span className="chip-drop" style={{ '--tag': `var(--dest-${destinationColor(next.locationId)})` } as React.CSSProperties}>
+                DROP {next.drops.length} ({sumScu(next.drops)} SCU)
+              </span>
             </span>
             <ElevatorBadge has={next.hasElevator} />
           </>
@@ -36,9 +43,18 @@ export function RouteHeader({ plan, locationById, manual, busy, emptyText, onSto
         )}
       </div>
       <div className="route-totals mono">
-        <span>{plan.stopCount} STOPS</span>
-        <span>{plan.travelGm.toFixed(1)} Gm</span>
-        <span>{METHOD_LABEL[plan.method]}</span>
+        <span className="total">
+          <span className="total-value">{plan.stopCount}</span> <span className="total-label label">STOPS</span>
+        </span>
+        <span className="total">
+          <span className="total-value">
+            {plan.travelGm.toFixed(1)} <span className="run-unit">Gm</span>
+          </span>
+          <span className="total-label label">DISTANCE</span>
+        </span>
+        <span className="total">
+          <span className="total-value">{METHOD_LABEL[plan.method]}</span> <span className="total-label label">ROUTE</span>
+        </span>
       </div>
       <button type="button" className="primary touch-target stop-done" disabled={!next || busy} onClick={onStopDone}>
         STOP DONE
