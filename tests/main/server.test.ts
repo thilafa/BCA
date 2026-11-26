@@ -854,6 +854,9 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect(cookie).toMatch(/SameSite=Strict/)
     expect((await rawGet(ip, server.port, '/assets/app.js', { Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
     expect((await rawGet(ip, server.port, '/', { Cookie: 'bca_token=nope' })).status).toBe(401)
+    // the manifest is fetched with the page cookie (crossorigin="use-credentials"); without it the gate holds
+    expect((await rawGet(ip, server.port, '/manifest.webmanifest')).status).toBe(401)
+    expect((await rawGet(ip, server.port, '/manifest.webmanifest', { Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
     expect((await rawGet(ip, server.port, '/', { Host: 'evil.example', Cookie: `bca_token=${TOKEN}` })).status).toBe(403)
   })
 

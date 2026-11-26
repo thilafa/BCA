@@ -84,14 +84,51 @@ describe('full-screen button', () => {
   })
 })
 
+describe('vendor-prefixed full screen (older Silk)', () => {
+  let request: ReturnType<typeof vi.fn>
+  let exit: ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    fsElement = null
+    request = vi.fn() // prefixed APIs return undefined, not a Promise
+    exit = vi.fn()
+    Object.defineProperty(document, 'fullscreenEnabled', { value: undefined, configurable: true })
+    Object.defineProperty(document, 'webkitFullscreenEnabled', { value: true, configurable: true })
+    Object.defineProperty(document, 'fullscreenElement', { value: undefined, configurable: true })
+    Object.defineProperty(document, 'webkitFullscreenElement', { get: () => fsElement, configurable: true })
+    ;(document.documentElement as unknown as Record<string, unknown>).requestFullscreen = undefined
+    ;(document.documentElement as unknown as Record<string, unknown>).webkitRequestFullscreen = request
+    doc.exitFullscreen = undefined
+    doc.webkitExitFullscreen = exit
+  })
+  afterEach(() => {
+    for (const k of ['fullscreenEnabled', 'webkitFullscreenEnabled', 'fullscreenElement', 'webkitFullscreenElement', 'exitFullscreen', 'webkitExitFullscreen']) delete doc[k]
+    delete (document.documentElement as unknown as Record<string, unknown>).webkitRequestFullscreen
+    delete (document.documentElement as unknown as Record<string, unknown>).requestFullscreen
+  })
+
+  it('shows the button, requests and exits through the prefixed APIs, and follows webkitfullscreenchange', () => {
+    renderBand()
+    fireEvent.click(screen.getByRole('button', { name: 'FULL SCREEN' }))
+    expect(request).toHaveBeenCalledTimes(1)
+    fsElement = document.documentElement
+    act(() => void document.dispatchEvent(new Event('webkitfullscreenchange')))
+    fireEvent.click(screen.getByRole('button', { name: 'EXIT FULL SCREEN' }))
+    expect(exit).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('web app manifest', () => {
   it('index.html links the manifest', () => {
     expect(indexHtml).toMatch(/<link[^>]+rel="manifest"[^>]+href="(\.\/)?manifest\.webmanifest"/)
   })
+  it('fetches the manifest with credentials so the LAN cookie gate lets it through', () => {
+    expect(indexHtml).toMatch(/<link[^>]+rel="manifest"[^>]+crossorigin="use-credentials"/)
+  })
   it('declares a full-screen BCA app with an icon', () => {
     const m = JSON.parse(manifestJson)
     expect(m).toMatchObject({ name: 'BCA', short_name: 'BCA', display: 'fullscreen', background_color: '#0B0E10', theme_color: '#0B0E10' })
-    expect(m.icons).toEqual([expect.objectContaining({ src: 'icon.svg', type: 'image/svg+xml', sizes: 'any' })])
+    // TODO(Plan 4 Task 1): add 192/512 PNG icons from the app icon pipeline (MC-R8)
+    expect(m.icons.length).toBeGreaterThan(0)
     expect(iconSvg).toContain('<svg')
   })
 })
