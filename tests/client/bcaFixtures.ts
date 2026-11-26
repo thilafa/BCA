@@ -103,7 +103,6 @@ export function holdViewOf(stops: PlanStop[]): HoldView {
     })
     return {
       stopIndex,
-      arrival: { placements: [], unplaced: [], concessions: [] },
       placements: [],
       load,
       unload: unload.map((boxId, i) => ({ boxId, order: i + 1 })),

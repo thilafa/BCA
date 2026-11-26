@@ -272,7 +272,7 @@ describe('buildHoldView', () => {
     expect(unload[1]!.boxId).toBe(hold.steps[0]!.unplaced[0])
   })
 
-  it('arrival is the hold before the stop: the boxes aboard then, including those delivered there', () => {
+  it('initial is the hold before the first stop: every box aboard, confirmed or planned; steps carry no arrival copy', () => {
     // o1 aboard without a placement: planned before the route, delivered at B (the first stop)
     const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 16)]), contract('c2', [obj('o2', 'B', 'C', 16)])], {
       aboard: { o1: 16 },
@@ -280,17 +280,16 @@ describe('buildHoldView', () => {
     })
     const { hold, stops } = holdOf(state)
     expect(stops).toEqual(['B', 'C'])
-    const [atB, atC] = hold.steps
-    expect(atB!.arrival.placements.map((p) => p.boxId)).toEqual(['o1#0'])
-    expect(atB!.arrival.unplaced).toEqual([])
-    expect(atB!.placements.map((p) => p.boxId)).toEqual(['o2#0'])
-    // later stops arrive with the hold the previous stop left
-    expect(atC!.arrival).toEqual({ placements: atB!.placements, unplaced: atB!.unplaced, concessions: atB!.concessions })
+    expect(hold.initial.placements.map((p) => p.boxId)).toEqual(['o1#0'])
+    expect(hold.initial.unplaced).toEqual([])
+    expect(hold.steps[0]!.placements.map((p) => p.boxId)).toEqual(['o2#0'])
+    // later stops arrive with the hold the previous stop left: the snapshot does not repeat it
+    for (const step of hold.steps) expect(step).not.toHaveProperty('arrival')
   })
 
-  it('no ship: every arrival is empty', () => {
-    const { hold } = holdOf(stateOf([contract('c1', [obj('o1', 'A', 'B', 16)])], { shipName: null }))
-    expect(hold.steps.map((s) => s.arrival)).toEqual(hold.steps.map(() => ({ placements: [], unplaced: [], concessions: [] })))
+  it('no ship: the initial hold is empty', () => {
+    const { hold } = holdOf(stateOf([contract('c1', [obj('o1', 'A', 'B', 16)])], { shipName: null, aboard: { o1: 16 } }))
+    expect(hold.initial).toEqual({ placements: [], unplaced: [], concessions: [] })
   })
 
   it('an empty plan gives an empty hold view', () => {

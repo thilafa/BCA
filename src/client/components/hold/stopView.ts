@@ -1,5 +1,5 @@
 import type { Location } from '@core/data/reference'
-import type { ConcessionKind, HoldStep, HoldView } from '@core/hold/types'
+import type { ConcessionKind, HoldStep, HoldView, PlannerStep } from '@core/hold/types'
 import type { AppState } from '@core/model/types'
 
 /** One box as the stop view lists it. */
@@ -56,8 +56,11 @@ export interface HoldIssue {
   kind: 'unplaced' | ConcessionKind
 }
 
+/** The hold on arrival at stop `i`: the initial hold for the first stop, else the hold stop i - 1 leaves. */
+export const arrivalOf = (view: Pick<HoldView, 'initial' | 'steps'>, i: number): PlannerStep => (i === 0 ? view.initial : (view.steps[i - 1] ?? view.initial))
+
 /** Boxes without a spot and concessions on arrival and after the stop, each box and kind once. */
-export function holdIssues(step: HoldStep): HoldIssue[] {
+export function holdIssues(arrival: PlannerStep, step: HoldStep): HoldIssue[] {
   const seen = new Set<string>()
   const out: HoldIssue[] = []
   const add = (boxId: string, kind: HoldIssue['kind']): void => {
@@ -66,7 +69,7 @@ export function holdIssues(step: HoldStep): HoldIssue[] {
     seen.add(key)
     out.push({ boxId, kind })
   }
-  for (const s of [step.arrival, step]) s.unplaced.forEach((id) => add(id, 'unplaced'))
-  for (const s of [step.arrival, step]) s.concessions.forEach((c) => add(c.boxId, c.kind))
+  for (const s of [arrival, step]) s.unplaced.forEach((id) => add(id, 'unplaced'))
+  for (const s of [arrival, step]) s.concessions.forEach((c) => add(c.boxId, c.kind))
   return out
 }

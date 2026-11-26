@@ -132,11 +132,6 @@ export interface UnloadItem {
 /** The hold at one plan stop (same index as PlanView.stops). */
 export interface HoldStep {
   stopIndex: number
-  /**
-   * the hold on arrival, before this stop's drops and loads: the planner step before it (stop 0:
-   * the boxes aboard before the route, including unconfirmed ones planned there)
-   */
-  arrival: PlannerStep
   /** where every box aboard sits after the stop */
   placements: BoxPlacement[]
   /** box ids picked up here */
@@ -159,7 +154,8 @@ export interface HoldView {
   current: BoxPlacement[]
   /**
    * the hold before the first stop: every box aboard now, confirmed ones at their spots and the
-   * others where the planner puts them (empty without a ship)
+   * others where the planner puts them (empty without a ship). Stop i > 0 arrives with the hold
+   * steps[i - 1] leaves, so steps carry no copy of it.
    */
   initial: PlannerStep
   steps: HoldStep[]

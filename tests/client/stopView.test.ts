@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HoldStep } from '@core/hold/types'
 import { emptyState } from '@core/model/types'
-import { boxesForScu, boxInfo, holdIssues } from '../../src/client/components/hold/stopView'
+import { boxesForScu, boxInfo, arrivalOf, holdIssues } from '../../src/client/components/hold/stopView'
 import { contract, LOCATIONS } from './bcaFixtures'
 
 const boxes = (...sizes: number[]) => sizes.map((size, k) => ({ id: `o#${k}`, size }))
@@ -35,18 +35,28 @@ describe('boxInfo', () => {
   })
 })
 
+describe('arrivalOf', () => {
+  it('is the initial hold for the first stop, then the hold the previous stop leaves', () => {
+    const initial = { placements: [], unplaced: ['a'], concessions: [] }
+    const step = (i: number): HoldStep => ({ stopIndex: i, placements: [], load: [], unload: [], unplaced: [`s${i}`], concessions: [] })
+    const view = { initial, steps: [step(0), step(1)] }
+    expect(arrivalOf(view, 0)).toBe(initial)
+    expect(arrivalOf(view, 1)).toBe(view.steps[0])
+  })
+})
+
 describe('holdIssues', () => {
   it('merges arrival and after-stop issues, each box and kind once', () => {
+    const arrival = { placements: [], unplaced: ['a'], concessions: [{ boxId: 'b', kind: 'peel' as const }] }
     const step: HoldStep = {
       stopIndex: 0,
-      arrival: { placements: [], unplaced: ['a'], concessions: [{ boxId: 'b', kind: 'peel' }] },
       placements: [],
       load: [],
       unload: [],
       unplaced: ['a', 'c'],
       concessions: [{ boxId: 'b', kind: 'peel' }, { boxId: 'd', kind: 'dig' }]
     }
-    expect(holdIssues(step)).toEqual([
+    expect(holdIssues(arrival, step)).toEqual([
       { boxId: 'a', kind: 'unplaced' },
       { boxId: 'c', kind: 'unplaced' },
       { boxId: 'b', kind: 'peel' },

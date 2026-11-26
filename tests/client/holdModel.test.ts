@@ -177,7 +177,7 @@ const stopAt = (locationId: string, picks: string[] = []): PlanStop => ({
   legGm: 0,
   flags: []
 })
-const stepOf = (over: Partial<HoldStep>): HoldStep => ({ stopIndex: 0, arrival: { placements: [], unplaced: [], concessions: [] }, placements: [], load: [], unload: [], unplaced: [], concessions: [], ...over })
+const stepOf = (over: Partial<HoldStep>): HoldStep => ({ stopIndex: 0, placements: [], load: [], unload: [], unplaced: [], concessions: [], ...over })
 const order = (ids: string[]) => ids.map((boxId, i) => ({ boxId, order: i + 1 }))
 const boxesOf = (sizes: Record<string, number[]>): HoldBox[] =>
   Object.entries(sizes).flatMap(([o, list]) => list.map((size, k) => ({ id: `${o}#${k}`, size, objectiveId: o, contractId: 'c', destId: null, commodity: 'Iron' })))

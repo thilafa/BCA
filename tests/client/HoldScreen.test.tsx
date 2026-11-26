@@ -210,9 +210,8 @@ describe('HoldScreen', () => {
 
   it('lists unplaced boxes in red and concessions in amber', () => {
     const { stops, hold } = dropThree()
-    const step = hold.steps[0]!
-    const steps = [{ ...step, arrival: { placements: [box16('C1:0#0', 0)], unplaced: ['C1:0#1'], concessions: [{ boxId: 'C1:0#2', kind: 'peel' as const }] } }, hold.steps[1]!]
-    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship, steps } }) }, { aboard: { 'C1:0': 48 } })
+    const initial = { placements: [box16('C1:0#0', 0)], unplaced: ['C1:0#1'], concessions: [{ boxId: 'C1:0#2', kind: 'peel' as const }] }
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship, initial } }) }, { aboard: { 'C1:0': 48 } })
     render(<HoldScreen />)
     const issues = screen.getByRole('list', { name: 'Hold issues' })
     const unplaced = within(issues).getByText(/DOESN'T FIT THE DELIVERY-ORDER LAYOUT/).closest('li')!
@@ -225,8 +224,8 @@ describe('HoldScreen', () => {
   it('3D: BEFORE shows the arrival hold with unload order; AFTER LOADING the planned hold; a tapped row is selected', async () => {
     const { stops, hold } = dropThree()
     const arrival = { placements: [box16('C1:0#0', 0), box16('C1:0#1', 4), box16('C1:0#2', 8)], unplaced: [], concessions: [] }
-    const steps = [{ ...hold.steps[0]!, arrival }, { ...hold.steps[1]!, arrival: { placements: [], unplaced: [], concessions: [] }, placements: [box16('C1:0#3', 0)] }]
-    const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship, steps } }) }, { aboard: { 'C1:0': 48 } })
+    const steps = [hold.steps[0]!, { ...hold.steps[1]!, placements: [box16('C1:0#3', 0)] }]
+    const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship, initial: arrival, steps } }) }, { aboard: { 'C1:0': 48 } })
     render(<HoldScreen />)
     expect(lastCanvas().placements).toEqual(arrival.placements)
     expect(lastCanvas().highlight).toEqual({ 'C1:0#0': 1, 'C1:0#1': 2, 'C1:0#2': 3 })
@@ -246,6 +245,15 @@ describe('HoldScreen', () => {
     expect(screen.getByText('NUMBERS = LOAD HERE ROWS')).toBeInTheDocument()
     // boxes delivered here are hidden after loading: a drop there could overlap one still aboard
     expect(lastCanvas().onMoveBox).toBeUndefined()
+  })
+
+  it('a later stop arrives with the hold the previous stop leaves', () => {
+    const base = holdViewOf(planView().stops)
+    const left = [box16('C1:0#0', 0), box16('C1:0#1', 4)]
+    mockBca({ plan: planView({ hold: { ...base, hold: ship, steps: [{ ...base.steps[0]!, placements: left }, base.steps[1]!] } }) })
+    render(<HoldScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+    expect(lastCanvas().placements).toEqual(left)
   })
 
   it('arrows browse later stops as a read-only PREVIEW', () => {

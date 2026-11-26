@@ -10,7 +10,7 @@ import { LazyHoldCanvas } from '../components/hold/LazyHoldCanvas'
 import { PartialTurnIn } from '../components/hold/PartialTurnIn'
 import { StopChecklist, type ChecklistRow } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
-import { boxInfo, holdIssues, type BoxInfo } from '../components/hold/stopView'
+import { arrivalOf, boxInfo, holdIssues, type BoxInfo } from '../components/hold/stopView'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 
 const VIEWS: { id: HoldCameraView; label: string }[] = [
@@ -86,12 +86,13 @@ export function HoldScreen(): React.JSX.Element {
     setPhase(step?.load.includes(boxId) ? 'after' : 'before')
   }
 
-  // 3D data mapping (routeHold): a box keeps one spot for its whole time aboard. BEFORE shows
-  // step.arrival (the planner step before this stop: everything aboard on arrival, including the
-  // boxes delivered here) with this stop's unloads badged in pull order; AFTER LOADING shows
-  // step.placements (the planner step for this stop: what stays aboard plus this stop's loads at
-  // their planned spots) with the loads badged by their LOAD HERE row number.
-  const placements: BoxPlacement[] = step ? (phase === 'before' ? step.arrival.placements : step.placements) : []
+  // 3D data mapping (routeHold): a box keeps one spot for its whole time aboard. BEFORE shows the
+  // hold on arrival (hold.initial for the next stop, else the hold the previous stop leaves:
+  // everything aboard on arrival, including the boxes delivered here) with this stop's unloads
+  // badged in pull order; AFTER LOADING shows step.placements (what stays aboard plus this stop's
+  // loads at their planned spots) with the loads badged by their LOAD HERE row number.
+  const arrival = step ? arrivalOf(plan.hold, index) : null
+  const placements: BoxPlacement[] = step ? (phase === 'before' ? arrival!.placements : step.placements) : []
   const highlight: Record<string, number> = Object.fromEntries(phase === 'before' ? unloadRows.map((r) => [r.id, r.badge]) : loadRows.map((r) => [r.id, r.badge]))
 
   const complete = (): void => {
@@ -177,7 +178,7 @@ export function HoldScreen(): React.JSX.Element {
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>
               )}
             </div>
-            {step && <HoldIssues issues={holdIssues(step)} info={info} />}
+            {step && arrival && <HoldIssues issues={holdIssues(arrival, step)} info={info} />}
           </div>
           <div className="hold-side">
             {(['UNLOAD HERE', 'LOAD HERE'] as const).map((title) => {
