@@ -7,6 +7,7 @@ import {
   fixProblems,
   groupByDestination,
   holdSegments,
+  parseConflictPath,
   suggestLocations
 } from '../../src/client/components/manifest/manifestModel'
 import { describeRecalc } from '../../src/client/components/manifest/useRecalcNotice'
@@ -112,5 +113,16 @@ describe('buildFixCommands', () => {
       commodity: { 'C1:0': 'Commodity is required' },
       reward: 'Reward needs a number'
     })
+  })
+})
+
+describe('parseConflictPath', () => {
+  it('reads pickup leg paths as the pickup field of their objective, other paths as before', () => {
+    expect(parseConflictPath('objectives.C1:0.pickups.C1:0~p2.location')).toEqual({ objectiveId: 'C1:0', field: 'pickup', legId: 'C1:0~p2' })
+    expect(parseConflictPath('objectives.C1:0.pickups.C1:0~u0.scu')).toEqual({ objectiveId: 'C1:0', field: 'pickupScu', legId: 'C1:0~u0' })
+    expect(parseConflictPath('objectives.C1:0.destination')).toEqual({ objectiveId: 'C1:0', field: 'destination' })
+    // only a literal '.pickups.' segment is a leg path
+    expect(parseConflictPath('objectives.C1:0Xpickups.C1:0~p0.scu')).toEqual({ objectiveId: 'C1:0Xpickups.C1:0~p0', field: 'scu' })
+    expect(parseConflictPath('reward')).toEqual({ objectiveId: null, field: 'reward' })
   })
 })

@@ -1,5 +1,6 @@
 import type { Command, EditableField, ManualContract, ManualObjective } from '../core/model/commands'
 import type { BoxPlacement } from '../core/hold/types'
+import { pickupsProblem } from '../core/model/legs'
 import type { PickupLeg } from '../core/model/types'
 
 /**
@@ -49,12 +50,18 @@ function objective(raw: unknown): ManualObjective {
   if (!isObject(raw)) throw new Error('objectives must be objects')
   const commodity = str(raw, 'commodity')
   if (raw.pickups !== undefined && !Array.isArray(raw.pickups)) throw new Error('pickups must be an array')
+  const id = str(raw, 'id')
+  const scuTotal = num(raw, 'scuTotal')
+  const pickups = raw.pickups === undefined ? undefined : raw.pickups.map(leg)
+  // the leg id scheme and the single-leg rule; the reducer checks the rest against the state
+  const problem = pickups === undefined ? null : pickupsProblem(id, scuTotal, pickups)
+  if (problem) throw new Error(problem)
   return {
-    id: str(raw, 'id'),
+    id,
     commodity,
     rawCommodity: raw.rawCommodity === undefined ? commodity : str(raw, 'rawCommodity'),
-    scuTotal: num(raw, 'scuTotal'),
-    ...(raw.pickups === undefined ? {} : { pickups: raw.pickups.map(leg) }),
+    scuTotal,
+    ...(pickups === undefined ? {} : { pickups }),
     destination: strOrNull(raw, 'destination'),
     rawDestination: strOrNull(raw, 'rawDestination')
   }

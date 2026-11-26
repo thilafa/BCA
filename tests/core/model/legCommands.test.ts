@@ -48,6 +48,11 @@ function threePickups(): AppState {
   }
   return run(emptyState(), { type: 'contract.manual', origin: 'user', contract })
 }
+/** Iron 64 to Ruin Station, picked up at Port Tressler: the log's single leg */
+function logSingle(): AppState {
+  const s = run(emptyState(), { type: 'contract.accepted', origin: 'log', id: 'c1', title: 'Haul', acceptedAt: NOW, rawPickup: 'Port Tressler' })
+  return run(s, { type: 'objective.added', origin: 'log', contractId: 'c1', commodity: 'Iron', scuTotal: 64, rawDestination: 'Ruin Station' })
+}
 const setScu = (legId: string, scu: number | null, origin: 'user' | 'log' | 'reader' = 'user'): Command => ({ type: 'leg.setScu', origin, objectiveId: 'm:0', legId, scu })
 const pickedUp = (legId: string, scu: number): Command => ({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'm:0', scu, legId })
 const legsOf = (s: AppState): PickupLeg[] => s.contracts.m!.objectives[0]!.pickups
@@ -133,9 +138,45 @@ describe('field.edit pickup', () => {
     s = run(s, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: 80 })
     expect(s.contracts.c1!.objectives[0]!.pickups[0]!.scu).toBe(80)
   })
+
+  it('a single leg amount the owner entered is kept when the log total changes', () => {
+    let s = logSingle()
+    s = run(s, { type: 'leg.setScu', origin: 'user', objectiveId: 'c1:0', legId: 'c1:0~p0', scu: 50 })
+    s = run(s, { type: 'objective.added', origin: 'log', contractId: 'c1', commodity: 'Iron', scuTotal: 80, rawDestination: 'Ruin Station' })
+    expect(s.contracts.c1!.objectives[0]!.scuTotal).toBe(80)
+    expect(s.contracts.c1!.objectives[0]!.pickups[0]!.scu).toBe(50)
+    expect(s.contracts.c1!.provenance['objectives.c1:0.pickups.c1:0~p0.scu']).toMatchObject({ origin: 'user' })
+  })
 })
 
 describe('leg.add / leg.remove', () => {
+  const add: Command = { type: 'leg.add', origin: 'user', objectiveId: 'c1:0', location: ruin }
+  const legs1 = (s: AppState) => s.contracts.c1!.objectives[0]!
+
+  it('a second pickup turns a fresh single leg unknown: both are estimates', () => {
+    const s = run(logSingle(), add)
+    expect(legs1(s).pickups).toEqual([
+      { id: 'c1:0~p0', location: tressler, rawLocation: 'Port Tressler', scu: null, source: 'user' },
+      { id: 'c1:0~u0', location: ruin, rawLocation: null, scu: null, source: 'user' }
+    ])
+    expect(legAmounts(legs1(s)).map((a) => [a.scu, a.kind])).toEqual([[32, 'estimated'], [32, 'estimated']])
+  })
+
+  it('a collected single leg keeps its amount when a pickup is added', () => {
+    let s = run(logSingle(), { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 10 })
+    s = run(s, add)
+    expect(legs1(s).pickups[0]).toMatchObject({ scu: 64, source: 'user' })
+    expect(legAmounts(legs1(s))[0]).toEqual({ legId: 'c1:0~p0', scu: 64, kind: 'known' })
+  })
+
+  it('a single leg amount the owner or the reader entered stays known when a pickup is added', () => {
+    for (const origin of ['user', 'reader'] as const) {
+      let s = run(logSingle(), { type: 'leg.setScu', origin, objectiveId: 'c1:0', legId: 'c1:0~p0', scu: 40 })
+      s = run(s, add)
+      expect(legAmounts(legs1(s)).map((a) => [a.scu, a.kind])).toEqual([[40, 'known'], [24, 'deduced']])
+    }
+  })
+
   it('adds unknown user legs with fresh ids', () => {
     let s = run(threePickups(), { type: 'leg.add', origin: 'user', objectiveId: 'm:0', location: ruin })
     s = run(s, { type: 'leg.add', origin: 'user', objectiveId: 'm:0', location: null })
@@ -187,6 +228,38 @@ describe('leg.setLocation provenance', () => {
 })
 
 describe('contract.manual legs', () => {
+  const manual = (pickups: PickupLeg[], id = 'n', objectiveId = 'n:0'): Command => ({
+    type: 'contract.manual', origin: 'user',
+    contract: {
+      id, title: 'Manual', status: 'active', origin: 'user', acceptedAt: NOW, reward: null, maxBoxSize: null,
+      objectives: [{ id: objectiveId, commodity: 'Gold', rawCommodity: 'Gold', scuTotal: 8, destination: ruin, rawDestination: 'Ruin Station', pickups }],
+      provenance: {}, conflicts: []
+    }
+  })
+  const l = (id: string, over: Partial<PickupLeg> = {}): PickupLeg => ({ id, location: null, rawLocation: null, scu: null, source: 'user', ...over })
+
+  it('accepts legs that follow the id scheme', () => {
+    expect(applyCommand(emptyState(), manual([l('n:0~p0'), l('n:0~p3', { source: 'log' }), l('n:0~u1')]), ref, NOW).ok).toBe(true)
+    expect(applyCommand(emptyState(), manual([l('n:0~p0', { scu: 8, source: 'single' })]), ref, NOW).ok).toBe(true)
+  })
+
+  it('rejects leg ids outside the scheme', () => {
+    for (const id of ['n:0~p0#1', 'x:0~p0', 'n:0~q0', 'n:0~p', 'n:0~p01', 'n:0~u-1', 'n:0']) {
+      expect(reject(emptyState(), manual([l(id)])), id).toMatch(/pickup id/)
+    }
+  })
+
+  it('rejects a leg id already used anywhere in the state', () => {
+    const s = run(emptyState(), manual([l('n:0~p0'), l('n:0~p1')]))
+    expect(reject(s, manual([l('n:0~p1')], 'n2'))).toMatch(/pickup id/)
+  })
+
+  it('allows a single leg only alone and carrying the whole total', () => {
+    expect(reject(emptyState(), manual([l('n:0~p0', { scu: 8, source: 'single' }), l('n:0~u0')]))).toMatch(/single/)
+    expect(reject(emptyState(), manual([l('n:0~p0', { scu: 5, source: 'single' })]))).toMatch(/single/)
+    expect(reject(emptyState(), manual([l('n:0~p0', { scu: null, source: 'single' })]))).toMatch(/single/)
+  })
+
   it('an objective without pickups gets one single leg for its total', () => {
     const contract: ManualContract = {
       id: 'm1', title: 'Manual', status: 'active', origin: 'user', acceptedAt: NOW, reward: null, maxBoxSize: null,

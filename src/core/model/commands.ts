@@ -4,7 +4,7 @@ import type { BoxPlacement } from '../hold/types'
 import { parseBoxId } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { rekeyObjective } from './boxIdentity'
-import { legPath, singleLeg, soleLeg } from './legs'
+import { legPath, pickupsProblem, singleLeg, soleLeg } from './legs'
 import { findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
@@ -187,11 +187,17 @@ function setLeg(c: Contract, objectiveId: string, legId: string, patch: Partial<
   }
 }
 
-/** A new total; an objective's single leg carries the whole of it. */
+/** A leg amount the owner entered or the reader saw: never replaced by a derived value. */
+const scuOwned = (c: Contract, objectiveId: string, legId: string): boolean => {
+  const origin = c.provenance[legPath(objectiveId, legId, 'scu')]?.origin
+  return origin === 'user' || origin === 'reader'
+}
+
+/** A new total; an objective's single leg carries the whole of it, unless its amount was entered. */
 function setScuTotal(c: Contract, objectiveId: string, value: number): Contract {
   const next = setObjectiveField(c, objectiveId, 'scuTotal', value)
   const only = soleLeg(next.objectives.find((o) => o.id === objectiveId)!)
-  return only?.source === 'single' ? setLeg(next, objectiveId, only.id, { scu: value }) : next
+  return only?.source === 'single' && !scuOwned(c, objectiveId, only.id) ? setLeg(next, objectiveId, only.id, { scu: value }) : next
 }
 
 /**
@@ -455,15 +461,17 @@ function selectShip(state: AppState, name: string | null, ref: ReferenceData, no
 
 const LEG_SOURCES: readonly PickupLeg['source'][] = ['log', 'reader', 'user', 'single']
 
-/** Returns an error message, or null when the legs are a valid pickup list for `objective`. */
-function legsProblem(objectiveId: string, scuTotal: number, legs: PickupLeg[], ref: ReferenceData): string | null {
-  if (!Array.isArray(legs) || legs.length === 0) return `objective ${objectiveId} needs at least one pickup`
-  const ids = new Set<string>()
+/**
+ * Returns an error message, or null when the legs are a valid pickup list for the objective. Leg ids
+ * key `collected`, so one already used anywhere (`taken`) is rejected too.
+ */
+function legsProblem(objectiveId: string, scuTotal: number, legs: PickupLeg[], ref: ReferenceData, taken: ReadonlySet<string>): string | null {
+  if (!Array.isArray(legs)) return 'pickups must be a list'
+  const shape = pickupsProblem(objectiveId, scuTotal, legs)
+  if (shape) return shape
   for (const l of legs) {
-    if (!isNonEmptyString(l.id) || ids.has(l.id)) return `invalid or duplicate pickup id ${l.id}`
-    ids.add(l.id)
+    if (taken.has(l.id)) return `invalid or duplicate pickup id ${l.id}`
     if (l.location !== null && !ref.locationById.has(l.location)) return 'pickup location must be a known location id'
-    if (l.scu !== null && !(Number.isInteger(l.scu) && l.scu >= 0)) return 'pickup scu must be an integer >= 0 or null'
     if (!LEG_SOURCES.includes(l.source)) return `invalid pickup source ${String(l.source)}`
   }
   return knownScu(legs) > scuTotal ? overTotal(scuTotal) : null
@@ -478,10 +486,12 @@ function addManual(state: AppState, contract: ManualContract, ref: ReferenceData
   if (!invalid && contract.reward !== null) invalid = validate('reward', contract.reward, ref)
   if (!invalid && contract.maxBoxSize !== null) invalid = validate('maxBoxSize', contract.maxBoxSize, ref)
   const ids = new Set<string>()
+  const legIds = new Set(Object.values(state.contracts).flatMap((c) => c.objectives.flatMap((o) => o.pickups.map((l) => l.id))))
   for (const o of contract.objectives) {
     if (invalid) break
     invalid = validate('commodity', o.commodity, ref) ?? validate('scuTotal', o.scuTotal, ref)
-    if (!invalid && o.pickups !== undefined) invalid = legsProblem(o.id, o.scuTotal, o.pickups, ref)
+    if (!invalid && o.pickups !== undefined) invalid = legsProblem(o.id, o.scuTotal, o.pickups, ref, legIds)
+    for (const l of o.pickups ?? []) legIds.add(l.id)
     if (!invalid && o.destination !== null) invalid = validate('destination', o.destination, ref)
     if (!invalid && (!isNonEmptyString(o.id) || ids.has(o.id))) invalid = `invalid or duplicate objective id ${o.id}`
     ids.add(o.id)
@@ -567,7 +577,11 @@ function setLegScu(state: AppState, cmd: Extract<Command, { type: 'leg.setScu' }
   return ok(rekeyObjective(state, moved, objective.id, ref))
 }
 
-/** A pickup the owner adds: unknown amount, id `${objectiveId}~u${k}` with k never reused. */
+/**
+ * A pickup the owner adds: unknown amount, id `${objectiveId}~u${k}` after the highest k present.
+ * A single leg stops carrying the whole total (MP-R1): its amount becomes unknown too, unless it was
+ * entered (user/reader) or cargo was already collected there.
+ */
 function addLeg(state: AppState, cmd: Extract<Command, { type: 'leg.add' }>, ref: ReferenceData, now: string): ApplyResult {
   const found = findObjective(state, cmd.objectiveId)
   if (!found) return fail(`unknown objective ${cmd.objectiveId}`)
@@ -578,7 +592,9 @@ function addLeg(state: AppState, cmd: Extract<Command, { type: 'leg.add' }>, ref
   const k = Math.max(-1, ...used.filter(Number.isInteger)) + 1
   const leg: PickupLeg = { id: `${prefix}${k}`, location: cmd.location, rawLocation: null, scu: null, source: 'user' }
   const provenance = leg.location === null ? c.provenance : { ...c.provenance, [legPath(objective.id, leg.id, 'location')]: { origin: 'user' as const, at: now } }
-  const objectives = c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: [...o.pickups, leg] } : o))
+  const keepsAmount = (l: PickupLeg): boolean => scuOwned(c, objective.id, l.id) || (state.collected[l.id] ?? 0) > 0
+  const before = objective.pickups.map((l): PickupLeg => (l.source === 'single' ? { ...l, source: 'user', scu: keepsAmount(l) ? l.scu : null } : l))
+  const objectives = c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: [...before, leg] } : o))
   return ok(withContract(state, { ...c, objectives, provenance }))
 }
 

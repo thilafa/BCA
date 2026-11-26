@@ -47,7 +47,7 @@ export const activeContracts = (state: AppState): Contract[] => Object.values(st
 export const fullyDelivered = (contracts: Contract[], state: AppState): Contract[] =>
   contracts.filter((c) => c.objectives.length > 0 && c.objectives.every((o) => (state.delivered[o.id] ?? 0) >= o.scuTotal))
 
-const LEG_PATH = /^objectives.(.+).pickups.(.+).(location|scu)$/
+const LEG_PATH = /^objectives\.(.+)\.pickups\.(.+)\.(location|scu)$/
 
 /**
  * Splits a conflict path into its owner objective id (null for a contract field) and field name. A

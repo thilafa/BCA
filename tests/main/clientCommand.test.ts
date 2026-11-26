@@ -65,6 +65,19 @@ describe('parseClientCommand', () => {
     expect(err({ type: 'contract.manual', contract: { ...manual, objectives: [{ ...bare, pickups: [{ id: 'a', location: null, rawLocation: null, scu: null, source: 'hack' }] }] } })).toMatch(/source/)
   })
 
+  it('holds manual legs to the id scheme and the single-leg rule', () => {
+    const o = manual.objectives[0]!
+    const withLegs = (pickups: unknown[]) => ({ type: 'contract.manual', contract: { ...manual, objectives: [{ ...o, pickups }] } })
+    const leg = (id: string, over: object = {}) => ({ id, location: null, rawLocation: null, scu: null, source: 'user', ...over })
+    expect(ok(withLegs([leg('m1:0~p0'), leg('m1:0~u2')]))).toMatchObject({ type: 'contract.manual' })
+    expect(err(withLegs([leg('m1:0~p0#0')]))).toMatch(/pickup id/)
+    expect(err(withLegs([leg('other:0~p0')]))).toMatch(/pickup id/)
+    expect(err(withLegs([leg('m1:0~p0'), leg('m1:0~p0')]))).toMatch(/pickup id/)
+    expect(err(withLegs([leg('m1:0~p0', { scu: 1.5 })]))).toMatch(/scu/)
+    expect(err(withLegs([leg('m1:0~p0', { scu: 7, source: 'single' })]))).toMatch(/single/)
+    expect(err(withLegs([leg('m1:0~p0', { scu: 8, source: 'single' }), leg('m1:0~u0')]))).toMatch(/single/)
+  })
+
   it('rebuilds the pickup leg and off-grid commands with origin user', () => {
     expect(ok({ type: 'leg.setScu', origin: 'reader', objectiveId: 'o', legId: 'o~p1', scu: 150, x: 1 })).toEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'o', legId: 'o~p1', scu: 150 })
     expect(ok({ type: 'leg.setScu', objectiveId: 'o', legId: 'o~p1', scu: null })).toMatchObject({ scu: null })
