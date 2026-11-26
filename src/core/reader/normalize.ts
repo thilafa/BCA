@@ -1,16 +1,27 @@
 import { matchLocation, normalize } from '../data/match'
 import type { ReferenceData, Ship } from '../data/reference'
-import { BOX_SIZES, type AppState } from '../model/types'
+import { BOX_SIZES, type AppState, type Contract } from '../model/types'
 import { allowedBoxSizes } from '../plan/boxes'
 import type { RawRead, ReadFields } from './types'
 
 const MIN_CONFIDENCE = 0.8
 
-/** "184,250 aUEC", "184.250" -> 184250. Only whole numbers with thousands groups; "1.2M" is not guessed. */
+/** a currency sign (¤, $, …) or the game's currency name, before or after the amount */
+const CURRENCY = String.raw`(?:\p{Sc}|a?uec)`
+const CURRENCY_AROUND = new RegExp(String.raw`^${CURRENCY}?\s*(.*?)\s*${CURRENCY}?$`, 'iu')
+/** whole numbers, grouped in thousands by one separator used throughout */
+const GROUPED = /^\d{1,3}(?:,\d{3})+$|^\d{1,3}(?:\.\d{3})+$|^\d{1,3}(?: \d{3})+$|^\d+$/
+
+/**
+ * "¤ 325,250", "aUEC 184,250", "184 250" (NBSP or thin space), "325.250" -> the whole number. A decimal or
+ * mixed separators ("1,250.50"), a suffix like "1.2M" or any other text is not guessed: null.
+ */
 function parseReward(text: string | null): number | null {
-  const t = (text ?? '').replace(/\s*a?uec\s*$/i, '').trim()
-  if (!/^\d{1,3}(?:[,. ]\d{3})+$|^\d+$/.test(t)) return null
-  const n = Number(t.replace(/[,. ]/g, ''))
+  // \s includes NBSP, figure, thin and narrow no-break spaces, which games and models use as group separators
+  const spaced = (text ?? '').replace(/\s/g, ' ').trim()
+  const amount = CURRENCY_AROUND.exec(spaced)?.[1] ?? ''
+  if (!GROUPED.test(amount)) return null
+  const n = Number(amount.replace(/[,. ]/g, ''))
   return n > 0 ? n : null
 }
 
@@ -21,8 +32,9 @@ function parseScu(text: string | null): number | null {
   return n > 0 ? n : null
 }
 
+/** "16", "16 SCU", "16 SCU or smaller", "16 SCU in size or smaller", "Up to 16 SCU" -> 16, if the ship takes that box. */
 function parseMaxBox(text: string | null, ship: Ship | null): number | null {
-  const m = /^\s*(\d+)\s*(?:scu)?\s*$/i.exec(text ?? '')
+  const m = /^\s*(?:up\s+to\s+)?(\d+)\s*(?:scu)?(?:\s+(?:in\s+size\s+)?or\s+smaller)?\s*$/i.exec(text ?? '')
   if (!m) return null
   const n = Number(m[1])
   return (BOX_SIZES as readonly number[]).includes(n) && allowedBoxSizes(ship).includes(n) ? n : null
@@ -81,22 +93,54 @@ function objectiveKey(objectives: { commodity: string | null; destination: strin
   return parts.sort().join('\n')
 }
 
+type ReadObjective = ReadFields['objectives'][number]
+type ContractObjective = Contract['objectives'][number]
+
+/** A read objective agrees with a contract objective on every field both of them know. */
+const agrees = (r: ReadObjective, o: ContractObjective): boolean =>
+  (r.commodity === null || r.commodity.toLowerCase() === o.commodity.toLowerCase()) &&
+  (r.destinationId === null || o.destination === null || r.destinationId === o.destination)
+
 /**
- * The active contract a read belongs to: the one with the same normalized title, else the one whose
- * objectives are the same multiset of (commodity, destination, SCU). More than one candidate at a
- * step, or none, gives null.
+ * The read's objectives do not contradict the contract's: the same set of (commodity, destination), where a
+ * field the read left null matches anything. SCU is not compared (a different SCU is a value to review). No
+ * objectives on either side contradict nothing.
  */
-export function matchReadToContract(fields: ReadFields, state: AppState): string | null {
+function compatible(fields: ReadFields, contract: Contract): boolean {
+  const read = fields.objectives.filter((r) => r.commodity !== null || r.destinationId !== null)
+  if (read.length === 0 || contract.objectives.length === 0) return true
+  return read.every((r) => contract.objectives.some((o) => agrees(r, o))) && contract.objectives.every((o) => read.some((r) => agrees(r, o)))
+}
+
+const readKey = (fields: ReadFields): string | null =>
+  objectiveKey(fields.objectives.map((o) => ({ commodity: o.commodity, destination: o.destinationId, scuTotal: o.scuTotal })))
+
+/**
+ * The active contracts a read may belong to, matched against the state as it is now (call it again when the
+ * state changes):
+ * - a contract with the same normalized title whose objectives do not contradict the read's; several such are
+ *   narrowed to the one with exactly the read's (commodity, destination, SCU) multiset, if there is one;
+ * - when no active contract has the read's title (or there is no title), the contracts whose objectives are
+ *   exactly the read's multiset.
+ * One id is a match; none is a new contract; several are for the owner to choose from.
+ */
+export function matchReadCandidates(fields: ReadFields, state: AppState): string[] {
   const active = Object.values(state.contracts).filter((c) => c.status === 'active')
+  const key = readKey(fields)
+  const sameSet = (c: Contract): boolean => key !== null && objectiveKey(c.objectives) === key
 
   const title = fields.title === null ? '' : normalize(fields.title)
-  if (title) {
-    const byTitle = active.filter((c) => normalize(c.title) === title)
-    if (byTitle.length > 0) return byTitle.length === 1 ? byTitle[0]!.id : null
+  const byTitle = title ? active.filter((c) => normalize(c.title) === title) : []
+  if (byTitle.length > 0) {
+    const fitting = byTitle.filter((c) => compatible(fields, c))
+    const exact = fitting.filter(sameSet)
+    return (fitting.length > 1 && exact.length === 1 ? exact : fitting).map((c) => c.id)
   }
+  return active.filter(sameSet).map((c) => c.id)
+}
 
-  const key = objectiveKey(fields.objectives.map((o) => ({ commodity: o.commodity, destination: o.destinationId, scuTotal: o.scuTotal })))
-  if (key === null) return null
-  const bySet = active.filter((c) => objectiveKey(c.objectives) === key)
-  return bySet.length === 1 ? bySet[0]!.id : null
+/** The one active contract a read belongs to, or null (a new contract, or a choice for the owner); see matchReadCandidates. */
+export function matchReadToContract(fields: ReadFields, state: AppState): string | null {
+  const candidates = matchReadCandidates(fields, state)
+  return candidates.length === 1 ? candidates[0]! : null
 }

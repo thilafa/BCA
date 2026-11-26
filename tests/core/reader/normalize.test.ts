@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import type { Ship } from '@core/data/reference'
 import { emptyState, type AppState, type Contract } from '@core/model/types'
-import { matchReadToContract, normalizeRead } from '@core/reader/normalize'
+import { matchReadCandidates, matchReadToContract, normalizeRead } from '@core/reader/normalize'
 import type { RawRead, ReadFields } from '@core/reader/types'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
@@ -65,7 +65,30 @@ describe('normalizeRead', () => {
     expect(f.uncertain).not.toContain('reward')
   })
 
-  it.each(['1.2M', '', null, 'abc', '12.5', '0'])('reward %j is null and uncertain', (text) => {
+  // what an AI copies from the screen "with separators and units", and the OCR fixtures' value strings
+  it.each([
+    ['¤ 325,250', 325250],
+    ['¤325,250', 325250],
+    ['325,250 ¤', 325250],
+    ['aUEC 184,250', 184250],
+    ['UEC 184,250', 184250],
+    ['184,250 UEC', 184250],
+    ['184,250aUEC', 184250],
+    ['$ 52,500', 52500],
+    ['184\u00a0250', 184250],
+    ['184\u202f250 aUEC', 184250],
+    ['184\u2009250', 184250],
+    ['184 250', 184250],
+    ['325.250', 325250],
+    ['1.250.000', 1250000],
+    ['¤\u00a01,250,000', 1250000]
+  ])('parses an AI-copied reward %j as %d', (text, value) => {
+    const f = normalizeRead(raw({ reward: text }), ref, ship)
+    expect(f.reward).toBe(value)
+    expect(f.uncertain).not.toContain('reward')
+  })
+
+  it.each(['1.2M', '', null, 'abc', '12.5', '0', '1,250.50', '1,250.000', '184,25', '¤', 'aUEC', 'Reward 52,500 aUEC', '52,500 aUEC + bonus'])('reward %j is null and uncertain', (text) => {
     const f = normalizeRead(raw({ reward: text }), ref, ship)
     expect(f.reward).toBeNull()
     expect(f.uncertain).toContain('reward')
@@ -74,6 +97,27 @@ describe('normalizeRead', () => {
   it('max box "16 SCU" is 16; "20" is not a box size', () => {
     expect(normalizeRead(raw({ maxBoxSize: '16 SCU' }), ref, ship).maxBoxSize).toBe(16)
     const f = normalizeRead(raw({ maxBoxSize: '20' }), ref, ship)
+    expect(f.maxBoxSize).toBeNull()
+    expect(f.uncertain).toContain('maxBoxSize')
+  })
+
+  it.each([
+    ['16 SCU', 16],
+    ['16SCU', 16],
+    ['16', 16],
+    ['16 SCU or smaller', 16],
+    ['16 SCU in size or smaller', 16],
+    ['Up to 16 SCU', 16],
+    ['up to 8 scu', 8],
+    ['8 SCU', 8]
+  ])('max box %j is %d', (text, value) => {
+    const f = normalizeRead(raw({ maxBoxSize: text }), ref, ship)
+    expect(f.maxBoxSize).toBe(value)
+    expect(f.uncertain).not.toContain('maxBoxSize')
+  })
+
+  it.each(['1 6 SCU', '16 SCU or larger', 'about 16', 'Up to', 'SCU', '', null])('max box %j is null and uncertain', (text) => {
+    const f = normalizeRead(raw({ maxBoxSize: text }), ref, ship)
     expect(f.maxBoxSize).toBeNull()
     expect(f.uncertain).toContain('maxBoxSize')
   })
@@ -189,24 +233,94 @@ function fields(title: string | null, objs: Obj[]): ReadFields {
   }
 }
 
-describe('matchReadToContract', () => {
-  it('matches the active contract with the same normalized title', () => {
+/** A read objective whose commodity or destination the reader left null. */
+function partial(title: string | null, objs: [commodity: string | null, destination: string | null, scu: number | null][]): ReadFields {
+  return {
+    title,
+    reward: null,
+    maxBoxSize: null,
+    objectives: objs.map(([c, d, s]) => ({ commodity: c, scuTotal: s, pickupId: null, rawPickup: null, destinationId: d, rawDestination: d })),
+    uncertain: []
+  }
+}
+
+describe('matchReadCandidates / matchReadToContract', () => {
+  it('matches the active contract with the same normalized title and the same commodity+destination set', () => {
     const s = stateOf(contract('a', 'Haul Cargo - Stanton', [['Gold', 'X', 8]]), contract('b', 'Other', [['Gold', 'X', 8]]))
-    expect(matchReadToContract(fields('  haul cargo  stanton ', []), s)).toBe('a')
+    expect(matchReadToContract(fields('  haul cargo  stanton ', [['gold', 'X', 8]]), s)).toBe('a')
+    expect(matchReadCandidates(fields('Haul Cargo - Stanton', [['Gold', 'X', 8]]), s)).toEqual(['a'])
   })
 
-  it('title wins over an objective-set match elsewhere', () => {
-    const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]]), contract('b', 'Beta', [['Gold', 'Y', 4]]))
-    expect(matchReadToContract(fields('Beta', [['Gold', 'X', 8]]), s)).toBe('b')
+  it('a title match with no objectives read, or on a contract the log gave no objectives, is a match', () => {
+    const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]]), contract('b', 'Beta', []))
+    expect(matchReadToContract(fields('Alpha', []), s)).toBe('a')
+    expect(matchReadToContract(fields('Beta', [['Iron', 'Y', 4]]), s)).toBe('b')
   })
 
-  it('falls back to an identical objective set (multiset, commodity case-insensitive)', () => {
+  it('a different SCU does not contradict (it is a field to review, not another contract)', () => {
+    const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]]))
+    expect(matchReadToContract(fields('Alpha', [['Gold', 'X', 48]]), s)).toBe('a')
+  })
+
+  it('a same-title contract whose objectives contradict the read is not a match, and the title does not fall back elsewhere', () => {
+    const s = stateOf(contract('a', 'Covalex Local Delivery', [['Gold', 'X', 8]]), contract('b', 'Beta', [['Iron', 'Y', 4]]))
+    // another offer with the same templated title: different commodity, or different destination
+    expect(matchReadCandidates(fields('Covalex Local Delivery', [['Iron', 'X', 8]]), s)).toEqual([])
+    expect(matchReadCandidates(fields('Covalex Local Delivery', [['Gold', 'Y', 8]]), s)).toEqual([])
+    // b has exactly the read's objectives but another title: the read's title says it is not b
+    expect(matchReadToContract(fields('Covalex Local Delivery', [['Iron', 'Y', 4]]), s)).toBeNull()
+  })
+
+  it('the objective sets must be the same: an extra or a missing commodity+destination contradicts', () => {
+    const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4]]))
+    expect(matchReadToContract(fields('Alpha', [['Gold', 'X', 8]]), s)).toBeNull()
+    expect(matchReadToContract(fields('Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4], ['Tin', 'Z', 2]]), s)).toBeNull()
+    expect(matchReadToContract(fields('Alpha', [['Iron', 'Y', 4], ['Gold', 'X', 8]]), s)).toBe('a')
+  })
+
+  it('fields the read left null do not contradict', () => {
+    const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4]]))
+    expect(matchReadToContract(partial('Alpha', [[null, 'X', 8], ['Iron', null, null]]), s)).toBe('a')
+    expect(matchReadToContract(partial('Alpha', [[null, null, null], ['Gold', 'X', 8], ['Iron', 'Y', 4]]), s)).toBe('a')
+    expect(matchReadToContract(partial('Alpha', [[null, 'Z', 8], ['Iron', 'Y', 4]]), s)).toBeNull()
+  })
+
+  it('same-title ties are resolved by the objective set', () => {
+    const s = stateOf(
+      contract('a', 'Alpha', [['Gold', 'X', 8]]),
+      contract('b', 'alpha', [['Iron', 'Y', 4]]),
+      contract('c', 'ALPHA', [['Iron', 'Y', 16]])
+    )
+    expect(matchReadToContract(fields('Alpha', [['Gold', 'X', 8]]), s)).toBe('a')
+    // b and c are both compatible; the full set with SCU picks one
+    expect(matchReadToContract(fields('Alpha', [['Iron', 'Y', 16]]), s)).toBe('c')
+  })
+
+  it('a tie the objective set cannot resolve is no match, and the candidates are listed for a picker', () => {
+    const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]]), contract('b', 'alpha', [['Gold', 'X', 8]]), contract('c', 'Alpha', [['Iron', 'Y', 4]]))
+    expect(matchReadToContract(fields('Alpha', [['Gold', 'X', 8]]), s)).toBeNull()
+    expect(matchReadCandidates(fields('Alpha', [['Gold', 'X', 8]]), s)).toEqual(['a', 'b'])
+    expect(matchReadCandidates(fields('Alpha', []), s)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('without a title hit, falls back to an identical objective set (multiset, commodity case-insensitive)', () => {
     const s = stateOf(
       contract('a', 'Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4], ['Gold', 'X', 8]]),
       contract('b', 'Beta', [['Gold', 'X', 8]])
     )
     expect(matchReadToContract(fields('Unreadable', [['Gold', 'X', 8], ['gold', 'X', 8], ['Iron', 'Y', 4]]), s)).toBe('a')
     expect(matchReadToContract(fields(null, [['Gold', 'X', 8], ['Iron', 'Y', 4]]), s)).toBeNull()
+    const twinSets = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]]), contract('b', 'Beta', [['Gold', 'X', 8]]))
+    expect(matchReadToContract(fields(null, [['Gold', 'X', 8]]), twinSets)).toBeNull()
+    expect(matchReadCandidates(fields(null, [['Gold', 'X', 8]]), twinSets)).toEqual(['a', 'b'])
+  })
+
+  it('never matches on an incomplete objective set without a title, or on nothing', () => {
+    const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]]))
+    const f = fields(null, [['Gold', 'X', 8]])
+    expect(matchReadToContract({ ...f, objectives: [{ ...f.objectives[0]!, destinationId: null }] }, s)).toBeNull()
+    expect(matchReadToContract({ ...f, objectives: [{ ...f.objectives[0]!, scuTotal: null }] }, s)).toBeNull()
+    expect(matchReadToContract(fields(null, []), s)).toBeNull()
   })
 
   it('ignores contracts that are not active', () => {
@@ -214,18 +328,13 @@ describe('matchReadToContract', () => {
     expect(matchReadToContract(fields('Alpha', [['Gold', 'X', 8]]), s)).toBeNull()
   })
 
-  it('ties return null', () => {
-    const twinTitles = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]]), contract('b', 'alpha', [['Iron', 'Y', 4]]))
-    expect(matchReadToContract(fields('Alpha', []), twinTitles)).toBeNull()
-    const twinSets = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]]), contract('b', 'Beta', [['Gold', 'X', 8]]))
-    expect(matchReadToContract(fields(null, [['Gold', 'X', 8]]), twinSets)).toBeNull()
-  })
-
-  it('never matches on an incomplete objective (unknown destination or SCU) or an empty set', () => {
-    const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]]))
-    const f = fields(null, [['Gold', 'X', 8]])
-    expect(matchReadToContract({ ...f, objectives: [{ ...f.objectives[0]!, destinationId: null }] }, s)).toBeNull()
-    expect(matchReadToContract({ ...f, objectives: [{ ...f.objectives[0]!, scuTotal: null }] }, s)).toBeNull()
-    expect(matchReadToContract(fields(null, []), s)).toBeNull()
+  it('a read whose contract has ended since is a NEW CONTRACT, unless another active contract matches it', () => {
+    const read = fields('Alpha', [['Gold', 'X', 8]])
+    const before = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]]))
+    expect(matchReadToContract(read, before)).toBe('a')
+    const ended = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]], 'abandoned'))
+    expect(matchReadCandidates(read, ended)).toEqual([])
+    const another = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]], 'completed'), contract('n', 'Alpha', [['Gold', 'X', 8]]))
+    expect(matchReadToContract(read, another)).toBe('n')
   })
 })

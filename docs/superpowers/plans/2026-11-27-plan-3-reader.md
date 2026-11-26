@@ -74,9 +74,11 @@ interface ReadFields { title: string | null; reward: number | null; maxBoxSize: 
 interface ReadResult { id: string; at: string; engine: 'claude' | 'openai' | 'paddle'; model: string | null; ms: number; fields: ReadFields; matchedContractId: string | null; error?: string }
 interface Reader { id: ReadResult['engine']; available(): Promise<boolean>; read(png: Buffer, hints: { locations: string[]; commodities: string[] }): Promise<RawRead> }
 function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | null): ReadFields
-function matchReadToContract(fields: ReadFields, state: AppState): string | null    // active contract with same title or same objective set
+function matchReadCandidates(fields: ReadFields, state: AppState): string[]           // see the matching rule below
+function matchReadToContract(fields: ReadFields, state: AppState): string | null    // the one candidate, else null
 ```
 - [ ] **Tests:** reward parsing ("184,250 aUEC" → 184250; "184.250" → 184250; "1.2M" → null + uncertain; "" → null); max box "16 SCU" → 16, "20" → null + uncertain (not in BOX_SIZES); SCU "0/64" → 64; destinations through `matchLocation` (unknown → null id + raw + uncertain); confidence < 0.8 → uncertain; matchReadToContract by title, else by identical objective set, else null.
+- **Matching rule (superseded by the final-review fix wave, I-1/I-2):** a read matches an active contract only when the normalized title matches AND the read's objectives don't contradict it (the same commodity+destination set, ignoring fields the read left null; SCU is a value to review, not a contradiction); same-title ties are resolved by the exact (commodity, destination, SCU) multiset; when no active contract has the read's title (or there is no title), an identical objective multiset is the fallback. Several candidates are not auto-matched: the drawer offers a picker plus ADD AS NEW CONTRACT. Clients match against the current state (when the drawer opens and again before APPLY), not the read-time `matchedContractId`.
 - [ ] Implement, PASS, commit `feat(reader): read types and normalization`.
 
 ### Task 2: Capture and calibration

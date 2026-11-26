@@ -43,6 +43,7 @@ export interface ReadResult {
   model: string | null
   ms: number
   fields: ReadFields
+  /** the match when the screen was read (kept with stored captures); clients re-match against the current state */
   matchedContractId: string | null
   error?: string
 }
