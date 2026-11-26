@@ -87,3 +87,6 @@ asked.
   (fetched at runtime from their API, not bundled). The models are CIG assets, so before using them
   ask FleetYards for an OK and keep attribution. Aligning the cargo grids to the hull also needs
   per-ship offsets. Proposed as a post-v1 item, not scheduled.
+- **REVIEW — starmap.space data reuse.** The 3D map (Plan 3c) takes planet/moon/jump-point
+  positions from the starmap.space object-container API at build time, committed as derived JSON
+  with attribution. The API states no license; please ask its maintainer to confirm reuse.
