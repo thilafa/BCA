@@ -1,6 +1,6 @@
 import { matchLocation } from '../data/match'
 import type { ReferenceData } from '../data/reference'
-import { BOX_DIMS } from '../hold/boxGeometry'
+import { boxFrameExtents } from '../hold/frame'
 import { holdFor } from '../hold/grids'
 import type { BoxPlacement, Bay } from '../hold/types'
 import { boxSegments, boxesOf, type BoxSegments } from '../plan/boxes'
@@ -389,14 +389,14 @@ export function placementProblem(
   if (size === undefined) return `box ${p.boxId} is beyond the objective's box count`
   if (id.index < seg.delivered[1]) return `box ${p.boxId} is already delivered`
   if (opts.aboard && id.index >= seg.aboard[1]) return `box ${p.boxId} is not aboard`
-  const d = BOX_DIMS[size]
-  const turned = p.rotated === true
-  const expected = turned ? { w: d.l, l: d.w, h: d.h } : d
-  if (typeof p.rotated !== 'boolean' || (turned && d.w === d.l) || p.w !== expected.w || p.l !== expected.l || p.h !== expected.h) {
-    return `box ${p.boxId} must be ${expected.w}x${expected.l}x${expected.h} (${size} SCU${turned ? ', turned' : ''})`
-  }
   const bay = bayOf(state, p.bayId, ref)
   if (typeof bay === 'string') return bay
+  const fit = typeof p.rotated === 'boolean' ? boxFrameExtents(bay, size, p.rotated) : null
+  if (!fit || p.w !== fit.w || p.l !== fit.l || p.h !== fit.h) {
+    const plain = boxFrameExtents(bay, size, false)!
+    const turn = boxFrameExtents(bay, size, true)
+    return `box ${p.boxId} must be ${plain.w}x${plain.l}x${plain.h}${turn ? ` or turned ${turn.w}x${turn.l}x${turn.h}` : ''} (${size} SCU, in ${bay.id}'s frame)`
+  }
   if (p.x + p.w > bay.w || p.y + p.h > bay.h || p.z + p.l > bay.l) return `box ${p.boxId} does not fit inside ${bay.id}`
   const clash = others.find(
     (o) =>

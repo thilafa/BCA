@@ -13,7 +13,10 @@ import {
   boxWorldPosition,
   cameraPosition,
   holdBounds,
+  pickTargetBay,
+  type BayHit,
   snapToSlot,
+  type Occupied,
   type HoldCameraView,
   type SnapResult
 } from './holdGeometry'
@@ -21,7 +24,6 @@ import {
 const FOV = 45
 const CYAN = '#4fd1d9'
 const RED = '#e5484d'
-const AXIS_INDEX = { x: 0, y: 1, z: 2 }
 const GHOST_GAP = 0.06
 
 export interface HoldCanvasProps {
@@ -39,8 +41,10 @@ export interface HoldCanvasProps {
 
 interface Drag {
   boxId: string
-  bay: Bay
-  rotated: boolean
+  /** pointer that started the drag: a second finger (the TURN button) must not end it */
+  pointerId: number | null
+  /** orientation the box had when picked up */
+  turned: boolean
 }
 
 interface OrbitHandle {
@@ -48,13 +52,21 @@ interface OrbitHandle {
   update: () => void
 }
 
-/** Camera preset: places the camera on every view/bounds change; the orbit controls take over after. */
+/**
+ * Camera preset: frames the hold when the preset or the hold itself changes (not on a resize or a
+ * new array of the same bays); the orbit controls take over after.
+ */
 function CameraRig({ view, bays, anchored }: { view: HoldCameraView; bays: Bay[]; anchored: boolean }): null {
   const camera = useThree((s) => s.camera)
-  const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height))
   const controls = useThree((s) => s.controls) as OrbitHandle | null
-  const bounds = useMemo(() => holdBounds(bays, anchored), [bays, anchored])
+  const size = useThree((s) => s.size)
+  const latest = useRef({ bays, anchored, aspect: 1 })
+  latest.current = { bays, anchored, aspect: size.width / Math.max(1, size.height) }
+  const holdKey = bays.map((b) => b.id).join('|')
+  const ready = controls !== null
   useEffect(() => {
+    const { bays: now, anchored: fixed, aspect } = latest.current
+    const bounds = holdBounds(now, fixed)
     camera.position.set(...cameraPosition(view, bounds, FOV, aspect))
     camera.near = Math.max(0.1, bounds.radius / 100)
     camera.far = bounds.radius * 20
@@ -65,35 +77,49 @@ function CameraRig({ view, bays, anchored }: { view: HoldCameraView; bays: Bay[]
     } else {
       camera.lookAt(...bounds.center)
     }
-  }, [camera, controls, view, bounds, aspect])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on preset / hold / controls arrival
+  }, [camera, view, holdKey, ready])
   return null
 }
 
 export interface HoldSceneProps extends HoldCanvasProps {
+  /** turns the held box 90 degrees from how it was picked up (TURN button / R key) */
+  flip?: boolean
   /** lets the controls be switched off the instant a drag starts */
   onDragChange?: (dragging: boolean) => void
 }
 
-/** Everything inside the canvas: bays, boxes, the drag plane and the ghost. */
-export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view, onMoveBox, onDragChange }: HoldSceneProps): React.JSX.Element {
+/** Plane size [w, h] before it is turned to lie across the bay's up axis. */
+const planeSize = (bay: Bay, up: 'x' | 'y' | 'z'): [number, number] =>
+  up === 'y' ? [bay.w, bay.l] : up === 'x' ? [bay.l, bay.h] : [bay.w, bay.h]
+
+/** Everything inside the canvas: bays, boxes, a drag plane per loadable bay and the ghost. */
+export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view, onMoveBox, flip = false, onDragChange }: HoldSceneProps): React.JSX.Element {
   const [drag, setDrag] = useState<Drag | null>(null)
   const [ghost, setGhost] = useState<SnapResult | null>(null)
   const ghostRef = useRef<SnapResult | null>(null)
   const dragRef = useRef<Drag | null>(null)
-  const lastPoint = useRef<{ x: number; y: number; z: number } | null>(null)
+  const lastHit = useRef<BayHit | null>(null)
   const groups = useRef(new Map<string, Group>())
   const byBox = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes])
-  const bayById = useMemo(() => new Map(hold.bays.map((b) => [b.id, b])), [hold.bays])
 
   const snap = useCallback(
-    (point: { x: number; y: number; z: number }, d: Drag): void => {
+    (hit: BayHit | null, d: Drag): void => {
+      lastHit.current = hit
+      if (!hit) {
+        ghostRef.current = null
+        setGhost(null)
+        return
+      }
+      const rest: Occupied[] = placements
+        .filter((p) => p.boxId !== d.boxId)
+        .map((p) => ({ ...p, size: byBox.get(p.boxId)?.size ?? p.w * p.l * p.h }))
       const size = byBox.get(d.boxId)?.size ?? 1
-      const rest = placements.filter((p) => p.boxId !== d.boxId)
-      const result = snapToSlot(d.bay, { id: d.boxId, size }, point, rest, d.rotated)
+      const result = snapToSlot(hit.bay, { id: d.boxId, size }, hit.point, rest, d.turned !== flip)
       ghostRef.current = result
       setGhost(result)
     },
-    [byBox, placements]
+    [byBox, placements, flip]
   )
 
   const finish = useCallback((): void => {
@@ -101,48 +127,50 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view,
     if (g && g.legal && dragRef.current) onMoveBox?.(g.placement)
     dragRef.current = null
     ghostRef.current = null
-    lastPoint.current = null
+    lastHit.current = null
     setDrag(null)
     setGhost(null)
     onDragChange?.(false)
   }, [onMoveBox, onDragChange])
 
+  // a turn while the pointer rests re-snaps the ghost
+  useEffect(() => {
+    if (drag && lastHit.current) snap(lastHit.current, drag)
+  }, [flip, drag, snap])
+
   useEffect(() => {
     if (!drag) return
-    const up = (): void => finish()
-    // R turns the held box 90 degrees on the floor
-    const key = (e: KeyboardEvent): void => {
-      if (e.key !== 'r' && e.key !== 'R') return
-      const next = { ...drag, rotated: !drag.rotated }
-      dragRef.current = next
-      setDrag(next)
-      if (lastPoint.current) snap(lastPoint.current, next)
+    const up = (e: PointerEvent): void => {
+      if (drag.pointerId === null || e.pointerId === drag.pointerId) finish()
     }
     window.addEventListener('pointerup', up)
-    window.addEventListener('keydown', key)
+    window.addEventListener('pointercancel', up)
     return () => {
       window.removeEventListener('pointerup', up)
-      window.removeEventListener('keydown', key)
+      window.removeEventListener('pointercancel', up)
     }
-  }, [drag, finish, snap])
+  }, [drag, finish])
 
   const startDrag = (p: BoxPlacement, e: ThreeEvent<PointerEvent>): void => {
-    const bay = bayById.get(p.bayId)
-    if (!bay) return
     e.stopPropagation()
-    const next = { boxId: p.boxId, bay, rotated: p.rotated }
+    const next = { boxId: p.boxId, pointerId: e.nativeEvent?.pointerId ?? null, turned: p.rotated }
     dragRef.current = next
     setDrag(next)
     onDragChange?.(true)
   }
 
+  // every loadable bay has a plane; the nearest bay whose footprint holds the pointer is the target
   const onPlaneMove = (e: ThreeEvent<PointerEvent>, d: Drag): void => {
-    const group = groups.current.get(d.bay.id)
-    if (!group) return
-    const local = group.worldToLocal(new Vector3().copy(e.point))
-    const point = { x: local.x + d.bay.w / 2, y: local.y + d.bay.h / 2, z: local.z + d.bay.l / 2 }
-    lastPoint.current = point
-    snap(point, d)
+    e.stopPropagation()
+    const hits: BayHit[] = []
+    for (const i of e.intersections) {
+      const bay = hold.bays.find((b) => b.id === i.object.userData.bayId)
+      const group = bay && groups.current.get(bay.id)
+      if (!bay || !group) continue
+      const local = group.worldToLocal(new Vector3().copy(i.point))
+      hits.push({ bay, point: { x: local.x + bay.w / 2, y: local.y + bay.h / 2, z: local.z + bay.l / 2 } })
+    }
+    snap(pickTargetBay(hits), d)
   }
 
   return (
@@ -156,7 +184,6 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view,
       {hold.bays.map((bay) => {
         const { position, rotation } = bayTransform(bay, hold.anchored, hold.bays)
         const up = bayCtx(bay, 0).up
-        const dragged = drag && drag.bay.id === bay.id ? placements.find((p) => p.boxId === drag.boxId) : undefined
         return (
           <group
             key={bay.id}
@@ -168,7 +195,8 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view,
             }}
           >
             {placements
-              .filter((p) => p.bayId === bay.id)
+              // the held box is shown as the ghost only
+              .filter((p) => p.bayId === bay.id && p.boxId !== drag?.boxId)
               .map((p) => {
                 const box = byBox.get(p.boxId)
                 const known = box !== undefined && box.destId !== null
@@ -186,15 +214,14 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view,
                   />
                 )
               })}
-            {drag && dragged && (
-              // at the held box's mid-height, so the pointer ray and the box agree on screen
+            {drag && bay.autoLoad && (
               <mesh
-                position={boxWorldPosition(dragged, bay).map((c, i) => (i === AXIS_INDEX[up] ? c : 0)) as [number, number, number]}
+                userData={{ bayId: bay.id }}
                 rotation={up === 'y' ? [-Math.PI / 2, 0, 0] : up === 'x' ? [0, Math.PI / 2, 0] : [0, 0, 0]}
                 onPointerMove={(e) => onPlaneMove(e, drag)}
-                name="drag-plane"
+                name={`drag-plane:${bay.id}`}
               >
-                <planeGeometry args={[400, 400]} />
+                <planeGeometry args={planeSize(bay, up)} />
                 <meshBasicMaterial visible={false} />
               </mesh>
             )}
@@ -214,18 +241,34 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view,
 /** The 3D hold: bays, boxes by destination, camera presets, optional drag to re-place a box. */
 export default function HoldCanvas(props: HoldCanvasProps): React.JSX.Element {
   const [dragging, setDragging] = useState(false)
+  const [flip, setFlip] = useState(false)
   const controls = useRef<{ enabled: boolean } | null>(null)
   const onDragChange = (d: boolean): void => {
     // switch the controls off at once: the orbit handler already saw this pointer-down
     if (controls.current) controls.current.enabled = !d
     setDragging(d)
+    if (!d) setFlip(false)
   }
+  useEffect(() => {
+    if (!props.onMoveBox) return
+    const key = (e: KeyboardEvent): void => {
+      if (e.key === 'r' || e.key === 'R') setFlip((f) => !f)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [props.onMoveBox])
   return (
     <div className="hold-canvas" data-view={props.view}>
       <Canvas dpr={[1, 2]} gl={{ antialias: true }} camera={{ fov: FOV, position: [20, 16, 20] }} frameloop="demand">
         <OrbitControls ref={controls as never} makeDefault enabled={!dragging} enableDamping={false} />
-        <HoldScene {...props} onDragChange={onDragChange} />
+        <HoldScene {...props} flip={flip} onDragChange={onDragChange} />
       </Canvas>
+      {props.onMoveBox && (
+        // pointer-down, not click: a second finger can turn the box while the first holds it
+        <button type="button" className={`hold-turn${flip ? ' on' : ''}`} aria-pressed={flip} onPointerDown={() => setFlip((f) => !f)}>
+          TURN
+        </button>
+      )}
     </div>
   )
 }

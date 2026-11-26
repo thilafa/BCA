@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import { BOX_DIMS } from '@core/hold/boxGeometry'
+import { boxFrameExtents } from '@core/hold/frame'
 import { holdFor } from '@core/hold/grids'
 import { planHold } from '@core/hold/planner'
 import type { Bay, BoxPlacement, FixedBox, HoldEvent, PlanBox, PlanHoldResult } from '@core/hold/types'
@@ -52,7 +53,8 @@ function expectSound(bays: Bay[], events: HoldEvent[], result: PlanHoldResult, f
       // height stands on the floor face; the footprint may turn
       expect(size(up), `${p.boxId} height`).toBe(dims.h)
       expect([size(cross), size(depth)].sort()).toEqual([dims.w, dims.l].sort())
-      if (up === 'y') expect({ w: p.w, l: p.l, h: p.h }).toEqual(p.rotated ? { w: dims.l, l: dims.w, h: dims.h } : dims)
+      // the rotated flag is the turn in the bay's own frame
+      expect({ w: p.w, l: p.l, h: p.h }, `${p.boxId} frame extents`).toEqual(boxFrameExtents(bay, sizeOf.get(p.boxId)!, p.rotated))
     }
     for (let i = 0; i < step.placements.length; i++)
       for (let j = i + 1; j < step.placements.length; j++) {

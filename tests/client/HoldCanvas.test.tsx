@@ -52,7 +52,7 @@ describe('HoldScene', () => {
 
   it('shows no drag plane while idle', async () => {
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} />)
-    expect(r.scene.findAllByProps({ name: 'drag-plane' })).toHaveLength(0)
+    expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
     expect(r.scene.findAllByProps({ name: 'ghost' })).toHaveLength(0)
   })
 
@@ -60,9 +60,23 @@ describe('HoldScene', () => {
     const down = { stopPropagation: () => {} }
     const live = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} />)
     await live.fireEvent(live.scene.findByProps({ name: 'box:a' }), 'pointerDown', down)
-    expect(live.scene.findAllByProps({ name: 'drag-plane' })).toHaveLength(1)
+    expect(live.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
+    // the held box leaves its spot: only the ghost stands in for it
+    expect(live.scene.findAllByProps({ name: 'box:a' })).toHaveLength(0)
     const still = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
     await still.fireEvent(still.scene.findByProps({ name: 'box:a' }), 'pointerDown', down)
-    expect(still.scene.findAllByProps({ name: 'drag-plane' })).toHaveLength(0)
+    expect(still.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+  })
+
+  it('gives every loadable bay a drag plane and none to a reference-only bay', async () => {
+    const two: ShipHold = {
+      ...hold,
+      bays: [bay, { ...bay, id: 'b2', x: 6 }, { ...bay, id: 'ref', x: 12, autoLoad: false }]
+    }
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={two} onMoveBox={() => {}} />)
+    await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', { stopPropagation: () => {} })
+    expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
+    expect(r.scene.findAllByProps({ name: 'drag-plane:b2' })).toHaveLength(1)
+    expect(r.scene.findAllByProps({ name: 'drag-plane:ref' })).toHaveLength(0)
   })
 })

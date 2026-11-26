@@ -1,6 +1,5 @@
 // bayTransform/boxLocalPosition adapted from SuperCargo (MIT) â€” src/renderer/src/pages/CargoGridPage.tsx (center, bayRot)
-import { BOX_DIMS } from '@core/hold/boxGeometry'
-import { bayCtx } from '@core/hold/frame'
+import { bayCtx, boxFrameExtents } from '@core/hold/frame'
 import type { Bay, BoxPlacement } from '@core/hold/types'
 
 export type Vec3 = [number, number, number]
@@ -51,6 +50,9 @@ export interface SnapResult {
   legal: boolean
 }
 
+/** A box already standing in the hold; `size` (SCU) decides what it may carry. */
+export type Occupied = BoxPlacement & { size: number }
+
 type Axis = 'x' | 'y' | 'z'
 const AXES: Axis[] = ['x', 'y', 'z']
 const lenOf = (b: Bay, a: Axis): number => (a === 'x' ? b.w : a === 'y' ? b.h : b.l)
@@ -59,49 +61,47 @@ const posOf = (p: BoxPlacement, a: Axis): number => p[a]
 
 /**
  * Snaps a dragged box to the slot under `point` (bay-local cells; the component along the bay's up
- * axis is ignored â€” the box always comes to rest). The footprint centres on the point and rounds to
- * whole cells, then clamps inside the bay. The box sits on the highest top beneath its footprint
- * (the floor when empty) and is legal only when: the point is inside the bay, the box fits the
- * bay's size limit and height, it overlaps no `occupied` box (it rests on top of whatever lies beneath rather than through it), and every cell under it is carried
- * (the floor or a box top exactly at its base) â€” never floating or overhanging.
+ * axis is ignored — the box always comes to rest). Extents are the bay-frame ones the planner and
+ * the reducer use (boxFrameExtents); `rotated` is honoured only for a box that can turn there. The
+ * footprint centres on the point and rounds to whole cells, then clamps inside the bay. The box sits
+ * on the highest top beneath its footprint (the floor when empty) and is legal only when: the point
+ * is inside the bay, the bay is loadable and takes this size (and the box is no longer than the bay), the box fits the bay's height, and
+ * every cell under it is carried by the floor or by a box of at least its own size whose top is
+ * exactly at its base — never floating, overhanging or sitting on a smaller box.
  * `occupied` must not contain the dragged box itself.
  */
 export function snapToSlot(
   bay: Bay,
   box: { id: string; size: number },
   point: { x: number; y: number; z: number },
-  occupied: BoxPlacement[],
+  occupied: Occupied[],
   rotated = false
 ): SnapResult {
-  const dims = BOX_DIMS[box.size] ?? { w: 1, l: 1, h: 1 }
+  const frame = (rotated ? boxFrameExtents(bay, box.size, true) : null) ?? boxFrameExtents(bay, box.size, false) ?? { w: 1, l: 1, h: 1 }
+  const turned = rotated && boxFrameExtents(bay, box.size, true) !== null
   const { up, upFlip } = bayCtx(bay, 0)
   const [a1, a2] = AXES.filter((a) => a !== up) as [Axis, Axis]
-  const ext: Record<Axis, number> = { x: 0, y: 0, z: 0 }
-  ext[up] = dims.h
-  ext[a1] = rotated ? dims.l : dims.w
-  ext[a2] = rotated ? dims.w : dims.l
-
+  const ext: Record<Axis, number> = { x: frame.w, y: frame.h, z: frame.l }
   const pos: Record<Axis, number> = { x: 0, y: 0, z: 0 }
-  let legal = true
+  let legal = bay.autoLoad
   for (const a of [a1, a2]) {
     const len = lenOf(bay, a)
-    if (point[a] < 0 || point[a] > len) legal = false
+    if (point[a] < 0 || point[a] > len || ext[a] > len) legal = false
     pos[a] = Math.max(0, Math.min(len - ext[a], Math.round(point[a] - ext[a] / 2)))
   }
 
-  // up axis in the frame measured off the floor (flipped when the floor is the plus face)
+  // up axis measured off the floor face (flipped when the floor is the plus face)
   const upLen = lenOf(bay, up)
-  const rivals = occupied.filter((o) => o.bayId === bay.id)
   const base = (o: BoxPlacement): number => (upFlip ? upLen - (posOf(o, up) + extOf(o, up)) : posOf(o, up))
-  const under = rivals.filter(
+  const under = occupied.filter(
     (o) =>
+      o.bayId === bay.id &&
       pos[a1] < posOf(o, a1) + extOf(o, a1) && posOf(o, a1) < pos[a1] + ext[a1] &&
       pos[a2] < posOf(o, a2) + extOf(o, a2) && posOf(o, a2) < pos[a2] + ext[a2]
   )
   const rest = under.reduce((top, o) => Math.max(top, base(o) + extOf(o, up)), 0)
   if (rest + ext[up] > upLen) legal = false
   if (bay.maxSize !== null && box.size > bay.maxSize) legal = false
-  // every cell under the footprint must be carried at exactly `rest`
   if (rest > 0) {
     for (let i = 0; i < ext[a1] && legal; i++) {
       for (let j = 0; j < ext[a2] && legal; j++) {
@@ -109,6 +109,7 @@ export function snapToSlot(
         const c2 = pos[a2] + j
         const carried = under.some(
           (o) =>
+            o.size >= box.size &&
             base(o) + extOf(o, up) === rest &&
             c1 >= posOf(o, a1) && c1 < posOf(o, a1) + extOf(o, a1) &&
             c2 >= posOf(o, a2) && c2 < posOf(o, a2) + extOf(o, a2)
@@ -120,19 +121,28 @@ export function snapToSlot(
   pos[up] = upFlip ? upLen - (rest + ext[up]) : rest
 
   return {
-    placement: {
-      boxId: box.id,
-      bayId: bay.id,
-      x: pos.x,
-      y: pos.y,
-      z: pos.z,
-      w: ext.x,
-      l: ext.z,
-      h: ext.y,
-      rotated
-    },
+    placement: { boxId: box.id, bayId: bay.id, x: pos.x, y: pos.y, z: pos.z, w: ext.x, l: ext.z, h: ext.y, rotated: turned },
     legal
   }
+}
+
+/** The pointer's hit on one bay's drag plane, as a bay-local point (cells from the bay's min corner). */
+export interface BayHit {
+  bay: Bay
+  point: { x: number; y: number; z: number }
+}
+
+/**
+ * The drop target under the pointer: the nearest hit (hits come nearest first) on a loadable bay
+ * whose floor footprint contains the point; null when the pointer is over no loadable bay.
+ */
+export function pickTargetBay(hits: BayHit[]): BayHit | null {
+  for (const h of hits) {
+    if (!h.bay.autoLoad) continue
+    const [a1, a2] = AXES.filter((a) => a !== bayCtx(h.bay, 0).up) as [Axis, Axis]
+    if ([a1, a2].every((a) => h.point[a] >= 0 && h.point[a] <= lenOf(h.bay, a))) return h
+  }
+  return null
 }
 
 export type HoldCameraView = 'iso' | 'top' | 'side'

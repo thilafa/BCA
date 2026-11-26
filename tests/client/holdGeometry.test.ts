@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { Bay, BoxPlacement } from '@core/hold/types'
-import { bayTransform, boxFill, boxWorldPosition, cameraPosition, holdBounds, snapToSlot } from '../../src/client/components/hold/holdGeometry'
+import { bayTransform, boxFill, boxWorldPosition, cameraPosition, holdBounds, pickTargetBay, snapToSlot, type Occupied } from '../../src/client/components/hold/holdGeometry'
 
 const bay = (over: Partial<Bay> = {}): Bay => ({
   id: 'b1', name: 'Bay', x: 0, y: 0, z: 0, w: 4, l: 8, h: 4, scu: 128, maxSize: null, group: 0,
   autoLoad: true, moduleId: null, exit: { axis: 'z', dir: -1 }, floor: 'y-', rot: [0, 0, 0], ...over
 })
-const placed = (over: Partial<BoxPlacement>): BoxPlacement => ({
-  boxId: 'o', bayId: 'b1', x: 0, y: 0, z: 0, w: 2, l: 2, h: 1, rotated: false, ...over
-})
+const placed = (over: Partial<BoxPlacement>): Occupied => {
+  const p: BoxPlacement = { boxId: 'o', bayId: 'b1', x: 0, y: 0, z: 0, w: 2, l: 2, h: 1, rotated: false, ...over }
+  return { ...p, size: p.w * p.l * p.h }
+}
 const at = (x: number, z: number, y = 0) => ({ x, y, z })
 
 describe('bayTransform', () => {
@@ -101,7 +102,7 @@ describe('snapToSlot', () => {
     const first = snapToSlot(ceil, box, at(1, 1), [])
     expect(first.legal).toBe(true)
     expect(first.placement.y).toBe(3) // 4 high bay, 1 high box against the y+ face
-    const second = snapToSlot(ceil, box, at(1, 1), [first.placement])
+    const second = snapToSlot(ceil, box, at(1, 1), [{ ...first.placement, size: 4 }])
     expect(second.legal).toBe(true)
     expect(second.placement.y).toBe(2)
   })
@@ -111,6 +112,22 @@ describe('snapToSlot', () => {
     const r = snapToSlot(wall, box, at(0, 2), [])
     // up axis is x, so the 1-high extent is along x; the 2x2 footprint spans y and z
     expect(r.placement).toMatchObject({ w: 1, h: 2, l: 2, x: 0 })
+    // the across axis points skyward: turning would stand the box on end, so it never turns
+    expect(snapToSlot(wall, { id: 'n', size: 2 }, at(0, 2), [], true).placement.rotated).toBe(false)
+  })
+
+  it('never turns a square box', () => {
+    for (const size of [1, 4, 8]) expect(snapToSlot(bay(), { id: 'n', size }, at(2, 4), [], true).placement.rotated).toBe(false)
+  })
+
+  it('only rests on a box of at least its own size', () => {
+    const small = placed({ x: 0, z: 0, w: 1, l: 2, h: 1 }) // size 2
+    expect(snapToSlot(bay(), { id: 'n', size: 2 }, at(0.5, 1), [small]).legal).toBe(true)
+    expect(snapToSlot(bay(), { id: 'n', size: 4 }, at(1, 1), [{ ...placed({ x: 0, z: 0, w: 2, l: 2, h: 1 }), size: 2 }]).legal).toBe(false)
+  })
+
+  it('is illegal in a bay that is not loadable', () => {
+    expect(snapToSlot(bay({ autoLoad: false }), box, at(2, 2), []).legal).toBe(false)
   })
 })
 
@@ -147,5 +164,29 @@ describe('boxFill', () => {
     expect(boxFill(1)).toBe('#c8b07f')
     expect(boxFill(5)).toBe('#a18bc4')
     expect(boxFill(null)).toBe('#6b7479')
+  })
+})
+
+describe('pickTargetBay', () => {
+  const a = bay({ id: 'a' })
+  const b = bay({ id: 'b', x: 6 })
+  const ref = bay({ id: 'ref', autoLoad: false })
+
+  it('takes the nearest hit that is inside a loadable bay footprint', () => {
+    const hit = pickTargetBay([
+      { bay: a, point: { x: 9, y: 0, z: 1 } }, // outside a's footprint
+      { bay: ref, point: { x: 1, y: 0, z: 1 } }, // not loadable
+      { bay: b, point: { x: 1, y: 0, z: 1 } }
+    ])
+    expect(hit?.bay.id).toBe('b')
+  })
+
+  it('is null over no loadable bay', () => {
+    expect(pickTargetBay([])).toBeNull()
+    expect(pickTargetBay([{ bay: a, point: { x: -1, y: 0, z: 1 } }])).toBeNull()
+  })
+
+  it('ignores the up-axis component of the point', () => {
+    expect(pickTargetBay([{ bay: a, point: { x: 1, y: 99, z: 1 } }])?.bay.id).toBe('a')
   })
 })

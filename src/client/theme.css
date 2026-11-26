@@ -1044,3 +1044,18 @@ button.primary {
   pointer-events: none;
   user-select: none;
 }
+
+.hold-turn {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  letter-spacing: 0.16em;
+  touch-action: manipulation;
+}
+
+.hold-turn.on {
+  color: var(--cyan);
+  border-color: var(--cyan);
+}

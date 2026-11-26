@@ -74,6 +74,24 @@ export function bayCtx(bay: Bay, idx: number): BayCtx {
   }
 }
 
+/**
+ * A box's extents in bay axes, as the planner emits them (w along x, l along z, h along y): the
+ * across axis (neither exit nor up) carries the box's w, the exit axis its l, the up axis its h. A
+ * horizontal turn swaps across and depth; null when the box cannot turn (square, or the across axis
+ * points skyward in a wall-floored bay, where turning would stand it on end) or the size is unknown.
+ */
+export function boxFrameExtents(bay: Bay, size: number, turned: boolean): { w: number; l: number; h: number } | null {
+  const dims = BOX_DIMS[size]
+  if (!dims) return null
+  const ctx = bayCtx(bay, 0)
+  if (turned && (dims.w === dims.l || ctx.cross === 'y')) return null
+  const ext = { x: 0, y: 0, z: 0 }
+  ext[ctx.cross] = turned ? dims.l : dims.w
+  ext[ctx.depth] = turned ? dims.w : dims.l
+  ext[ctx.up] = dims.h
+  return { w: ext.x, l: ext.z, h: ext.y }
+}
+
 export function markSolo(bays: BayCtx[]): void {
   for (const b of bays) b.solo = !bays.some((o) => o !== b && o.bay.group === b.bay.group)
 }
@@ -99,7 +117,8 @@ export function toPlacement(b: BayCtx, s: Slot): BoxPlacement {
     w: ext.x,
     l: ext.z,
     h: ext.y,
-    rotated: !!dims && ext.x !== dims.w
+    // turned = the across (cw) extent is the box's long side, whatever bay axis across is
+    rotated: !!dims && s.cw !== dims.w
   }
 }
 
