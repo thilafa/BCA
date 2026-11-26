@@ -90,3 +90,10 @@ asked.
 - **REVIEW — starmap.space data reuse.** The 3D map (Plan 3c) takes planet/moon/jump-point
   positions from the starmap.space object-container API at build time, committed as derived JSON
   with attribution. The API states no license; please ask its maintainer to confirm reuse.
+- **Owner request (2026-11-26): HTTPS on the LAN** so tablets get a secure context (installable app,
+  fullscreen app icon). Chosen approach (controller, pending owner objection): BCA creates its own small
+  local certificate authority once, keeps its key encrypted with safeStorage, and issues a server
+  certificate for the PC's LAN addresses (re-issued when they change). The owner installs the CA once on
+  each tablet (download link + QR from Settings). Plain HTTP keeps working as a fallback. Scheduled as a
+  Plan 4 task together with the web app manifest. Alternatives rejected: self-signed per-run certificate
+  (warning every time, no PWA), public DNS tricks / tunnels (external services, published keys).
