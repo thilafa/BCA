@@ -82,3 +82,8 @@ asked.
   count as one bigger box (e.g. 16 aboard + a log pickup of 16 → one 32), BCA forgets their two
   confirmed spots and re-plans that box rather than inventing a position. A box whose support was
   pulled out from under it is also re-planned instead of being shown floating.
+- **Later — ship hologram overlay (Cargo Vector style).** Research in
+  `docs/research/2026-11-27-ship-hologram.md`: the likely source is FleetYards' holo GLB models
+  (fetched at runtime from their API, not bundled). The models are CIG assets, so before using them
+  ask FleetYards for an OK and keep attribution. Aligning the cargo grids to the hull also needs
+  per-ship offsets. Proposed as a post-v1 item, not scheduled.
