@@ -54,6 +54,17 @@ function plannedRuns({ engines, models }) {
   return runs
 }
 
+/** A label's pickups: [{ "location": "<name>" | "locationId": "<id>", "scu": <number> | null }] */
+function labelPickups(file, i, pickups, matchLocation, locations) {
+  if (!Array.isArray(pickups)) throw new Error(`${file}: objectives.${i}.pickups must be a list`)
+  return pickups.map((p, j) => {
+    let locationId = p.locationId ?? null
+    if (locationId === null && p.location != null) locationId = matchLocation(String(p.location), locations)?.id ?? null
+    if (locationId === null) throw new Error(`${file}: objectives.${i}.pickups.${j} needs a known location or locationId`)
+    return { locationId, scu: p.scu ?? null }
+  })
+}
+
 /** The labelled captures: each "<id>.label.json" with its "<id>.png", the label turned into expected fields. */
 function loadLabels(dir, matchLocation, locations) {
   if (!existsSync(dir)) throw new Error(`captures folder not found: ${dir}`)
@@ -79,7 +90,10 @@ function loadLabels(dir, matchLocation, locations) {
           destinationId = matchLocation(String(o.destination), locations)?.id ?? null
           if (destinationId === null) throw new Error(`${file}: objectives.${i}.destination "${o.destination}" is not a known location`)
         }
-        return { commodity: o.commodity ?? null, scuTotal: o.scuTotal ?? null, destinationId }
+        const expected = { commodity: o.commodity ?? null, scuTotal: o.scuTotal ?? null, destinationId }
+        // optional: the places (and any known amounts) the contract says to collect at
+        if (o.pickups !== undefined) expected.pickups = labelPickups(file, i, o.pickups, matchLocation, locations)
+        return expected
       })
     }
     out.push({ id, png, expected })
@@ -189,13 +203,13 @@ async function main() {
       })
     }
 
-    const header = ['Engine / model', 'Reads', 'Failed', 'Accuracy', 'Title', 'Reward', 'Max box', 'Commodity', 'SCU', 'Destination', 'Mean ms', 'Cost']
+    const header = ['Engine / model', 'Reads', 'Failed', 'Accuracy', 'Title', 'Reward', 'Max box', 'Commodity', 'SCU', 'Destination', 'Pickups', 'Mean ms', 'Cost']
     const rows = results.map((r) => [
       r.label,
       r.reads,
       r.failed,
       pct(r.sum.accuracy),
-      ...['title', 'reward', 'maxBoxSize', 'commodity', 'scuTotal', 'destination'].map((k) => ratio(r.sum, k)),
+      ...['title', 'reward', 'maxBoxSize', 'commodity', 'scuTotal', 'destination', 'pickups'].map((k) => ratio(r.sum, k)),
       Math.round(r.ms),
       r.cost
     ])

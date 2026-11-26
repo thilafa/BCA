@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Command } from '@core/model/commands'
 import { soleLeg } from '@core/model/legs'
-import { BOX_SIZES } from '@core/model/types'
+import { BOX_SIZES, type Objective } from '@core/model/types'
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
 import { ConflictList } from './manifest/ConflictList'
 import { ImpactPreview, type PreviewState } from './manifest/ImpactPreview'
 import { LocationPicker } from './manifest/LocationPicker'
 import { applyFixEdits, buildFixCommands, draftObjectiveId, fixProblems, fixValuesOf, messageOf, type FixEdits, type FixObjective } from './manifest/manifestModel'
+import { PickupProposals } from './PickupProposals'
+import { planLegs } from './readLegs'
 import { draftFromRead, newObjectiveIds, pairObjectives, type ReadDraft } from './readModel'
 import { selectOnFocusProps } from './selectOnFocus'
 import { Stepper } from './Stepper'
@@ -109,7 +111,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   const editObjective = (id: string, patch: Partial<FixObjective>): void =>
     setEdits((e) => ({ ...e, objectives: { ...e.objectives, [id]: { ...e.objectives[id], ...patch } } }))
 
-  const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits, locations: locationById, title: draft?.title ?? null })
+  const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits, locations: locationById, title: draft?.title ?? null, legs: draft?.legs })
   const commandKey = JSON.stringify(commands)
   const problems = fixProblems(contract, edits)
   const invalid = Object.keys(problems.commodity).length > 0 || problems.reward !== null
@@ -157,6 +159,11 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   }
 
   const multi = objectiveIds.length > 1
+  /** what applying the read's pickup list does per objective (it has several pickups) */
+  const legRows = (id: string, live: Objective | undefined) => {
+    const proposals = draft?.legs[id]
+    return proposals ? planLegs(live ?? null, now.objectives[id]?.scuTotal ?? live?.scuTotal ?? null, proposals).rows : null
+  }
   return (
     <aside className="drawer panel" role="dialog" aria-label={isNew ? 'New contract' : `Fix contract ${contract?.title ?? ''}`}>
       <header className="drawer-head">
@@ -188,6 +195,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
           const o = now.objectives[id]!
           const live = contract?.objectives.find((x) => x.id === id)
           const sfx = multi ? ` ${i + 1}` : ''
+          const proposed = legRows(id, live)
           return (
             <fieldset key={id} className="fix-objective">
               {multi && <legend className="label">OBJECTIVE {i + 1}</legend>}
@@ -219,6 +227,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
               </div>
               <div className="fix-row">
                 <span className="label">PICKUP</span>
+                {proposed && <PickupProposals rows={proposed} locations={locationById} />}
                 {live && live.pickups.length > 1 ? (
                   // the single pickup field cannot express several legs: they are edited in the contract panel
                   <button
@@ -231,7 +240,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
                   >
                     {live.pickups.length} PICKUPS — EDIT IN CONTRACT
                   </button>
-                ) : (
+                ) : proposed ? null : (
                   <LocationPicker
                     label={`Pickup${sfx}`}
                     value={o.pickup}

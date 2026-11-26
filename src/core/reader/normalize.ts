@@ -2,7 +2,7 @@ import { matchLocation, normalize } from '../data/match'
 import type { ReferenceData, Ship } from '../data/reference'
 import { BOX_SIZES, type AppState, type Contract } from '../model/types'
 import { allowedBoxSizes } from '../plan/boxes'
-import type { RawRead, ReadFields } from './types'
+import type { RawRead, ReadFields, ReadPickup } from './types'
 
 const MIN_CONFIDENCE = 0.8
 
@@ -68,15 +68,37 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
     const scuTotal = parseScu(o.scu)
     flag(`${p}.scuTotal`, `${p}.scu`, scuTotal !== null)
 
-    const rawPickup = clean(o.pickup)
-    const pickupId = rawPickup === null ? null : (matchLocation(rawPickup, ref.locations)?.id ?? null)
-    flag(`${p}.pickup`, `${p}.pickup`, pickupId !== null)
+    // the pickup list; the single pickup is only a fallback for a read that lists none. Entries with neither
+    // location nor amount are dropped, and the paths of the others count from 0 in what is kept.
+    const pickups: ReadPickup[] = []
+    for (const [j, rp] of (o.pickups ?? []).entries()) {
+      const rawLocation = clean(rp.location)
+      const rawAmount = clean(rp.scu)
+      if (rawLocation === null && rawAmount === null) continue
+      const at = `${p}.pickups.${pickups.length}`
+      const locationId = rawLocation === null ? null : (matchLocation(rawLocation, ref.locations)?.id ?? null)
+      // a pickup place nothing matched is flagged; no place at all (only an amount) is the missing field of the list
+      flag(`${at}.location`, `${p}.pickups.${j}.location`, locationId !== null)
+      // an amount is usually not shown: absent is expected, an unreadable or unconfident one is not
+      const scu = parseScu(rawAmount)
+      if (rawAmount !== null) flag(`${at}.scu`, `${p}.pickups.${j}.scu`, scu !== null)
+      pickups.push({ locationId, rawLocation, scu })
+    }
+    if (pickups.length === 0) {
+      const rawLocation = clean(o.pickup)
+      if (rawLocation !== null) {
+        const locationId = matchLocation(rawLocation, ref.locations)?.id ?? null
+        flag(`${p}.pickup`, `${p}.pickup`, locationId !== null)
+        pickups.push({ locationId, rawLocation, scu: null })
+      }
+    }
+    const sole = pickups.length === 1 ? pickups[0]! : null
 
     const rawDestination = clean(o.destination)
     const destinationId = rawDestination === null ? null : (matchLocation(rawDestination, ref.locations)?.id ?? null)
     flag(`${p}.destination`, `${p}.destination`, destinationId !== null)
 
-    return { commodity: known?.name ?? text, scuTotal, pickupId, rawPickup, destinationId, rawDestination }
+    return { commodity: known?.name ?? text, scuTotal, pickupId: sole?.locationId ?? null, rawPickup: sole?.rawLocation ?? null, pickups, destinationId, rawDestination }
   })
 
   return { title, reward, maxBoxSize, objectives, uncertain }
@@ -100,6 +122,8 @@ type ContractObjective = Contract['objectives'][number]
  * A read row agrees with a contract objective when each field the row knows equals the objective's. A commodity
  * the reference data did not recognize (kept as raw text) is flagged uncertain.
  * A contract objective the log left without a destination is not contradicted by a read one.
+ * A read pickup list contradicts only through a confident location the objective's pickups lack, and only
+ * when every one of them has a known location (a leg without one could be that place).
  */
 function agrees(r: ReadObjective, index: number, uncertain: readonly string[], o: ContractObjective): boolean {
   // a field flagged uncertain (unrecognized, misread or unconfident) counts as unknown and never blocks a match
@@ -107,7 +131,9 @@ function agrees(r: ReadObjective, index: number, uncertain: readonly string[], o
   return (
     (r.commodity === null || !known('commodity') || r.commodity.toLowerCase() === o.commodity.toLowerCase()) &&
     (r.destinationId === null || !known('destination') || o.destination === null || r.destinationId === o.destination) &&
-    (r.scuTotal === null || !known('scuTotal') || r.scuTotal === o.scuTotal)
+    (r.scuTotal === null || !known('scuTotal') || r.scuTotal === o.scuTotal) &&
+    (o.pickups.some((l) => l.location === null) ||
+      (r.pickups ?? []).every((p, j) => p.locationId === null || !known(`pickups.${j}.location`) || o.pickups.some((l) => l.location === p.locationId)))
   )
 }
 

@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import type { Ship } from '@core/data/reference'
-import { emptyState, type AppState, type Contract } from '@core/model/types'
+import { emptyState, type AppState, type Contract, type PickupLeg } from '@core/model/types'
 import { matchReadCandidates, matchReadToContract, normalizeRead } from '@core/reader/normalize'
 import type { RawRead, ReadFields } from '@core/reader/types'
 import { objective } from '../../builders'
@@ -46,6 +46,7 @@ describe('normalizeRead', () => {
           scuTotal: 64,
           pickupId: idOf('Everus Harbor'),
           rawPickup: 'Everus Harbor',
+          pickups: [{ locationId: idOf('Everus Harbor'), rawLocation: 'Everus Harbor', scu: null }],
           destinationId: idOf('Ruin Station'),
           rawDestination: 'Ruin Station'
         }
@@ -195,6 +196,66 @@ describe('normalizeRead', () => {
     const f = normalizeRead(raw({ title: '  ' }), ref, ship)
     expect(f.title).toBeNull()
     expect(f.uncertain).toContain('title')
+  })
+})
+
+describe('normalizeRead pickups', () => {
+  const pickupConf = (n: number, c = CONF) => Object.fromEntries(Array.from({ length: n }, (_, j) => [`objectives.0.pickups.${j}.location`, c]))
+  const withPickups = (pickups: { location: string | null; scu: string | null }[], over: Partial<RawRead> = {}): RawRead => {
+    const base = raw()
+    return raw({
+      objectives: [{ ...base.objectives[0]!, pickup: null, pickups }],
+      confidence: { ...base.confidence, ...pickupConf(pickups.length) },
+      ...over
+    })
+  }
+
+  it('matches every pickup location through the strict matcher, in screen order', () => {
+    const f = normalizeRead(withPickups([{ location: 'Everus Harbor', scu: null }, { location: 'Port Tressler', scu: null }]), ref, ship)
+    expect(f.objectives[0]!.pickups!).toEqual([
+      { locationId: idOf('Everus Harbor'), rawLocation: 'Everus Harbor', scu: null },
+      { locationId: idOf('Port Tressler'), rawLocation: 'Port Tressler', scu: null }
+    ])
+    expect(f.uncertain).toEqual([])
+  })
+
+  it('a location nothing matches stays raw text and is uncertain; a low-confidence one is uncertain too', () => {
+    const f = normalizeRead(
+      withPickups([{ location: 'Totally Unknown Outpost 999', scu: null }, { location: 'Port Tressler', scu: null }], {
+        confidence: { ...raw().confidence, 'objectives.0.pickups.0.location': CONF, 'objectives.0.pickups.1.location': 0.4 }
+      }),
+      ref,
+      ship
+    )
+    expect(f.objectives[0]!.pickups![0]).toEqual({ locationId: null, rawLocation: 'Totally Unknown Outpost 999', scu: null })
+    expect(f.uncertain).toEqual(expect.arrayContaining(['objectives.0.pickups.0.location', 'objectives.0.pickups.1.location']))
+  })
+
+  it('an amount is read like a total; an absent one is expected, not uncertain; an unreadable one is', () => {
+    const f = normalizeRead(
+      withPickups([{ location: 'Everus Harbor', scu: '20 SCU' }, { location: 'Port Tressler', scu: null }, { location: 'Ruin Station', scu: 'lots' }], {
+        confidence: { ...raw().confidence, ...pickupConf(3), 'objectives.0.pickups.0.scu': CONF, 'objectives.0.pickups.2.scu': CONF }
+      }),
+      ref,
+      ship
+    )
+    expect(f.objectives[0]!.pickups!.map((p) => p.scu)).toEqual([20, null, null])
+    expect(f.uncertain).toContain('objectives.0.pickups.2.scu')
+    expect(f.uncertain).not.toContain('objectives.0.pickups.0.scu')
+    expect(f.uncertain).not.toContain('objectives.0.pickups.1.scu')
+  })
+
+  it('a pickup with neither location nor amount is dropped', () => {
+    const f = normalizeRead(withPickups([{ location: null, scu: null }, { location: 'Everus Harbor', scu: null }]), ref, ship)
+    expect(f.objectives[0]!.pickups!).toHaveLength(1)
+  })
+
+  it('the single pickup is only a fallback when the list is empty, and a list wins over it', () => {
+    const fallback = normalizeRead(raw(), ref, ship)
+    expect(fallback.objectives[0]!.pickups).toEqual([{ locationId: idOf('Everus Harbor'), rawLocation: 'Everus Harbor', scu: null }])
+    const both = normalizeRead(withPickups([{ location: 'Port Tressler', scu: null }, { location: 'Ruin Station', scu: null }]), ref, ship)
+    expect(both.objectives[0]!.pickups!.map((p) => p.locationId)).toEqual([idOf('Port Tressler'), idOf('Ruin Station')])
+    expect(both.objectives[0]!.pickupId).toBeNull() // no single pickup with several
   })
 })
 
@@ -375,5 +436,44 @@ describe('matchReadCandidates / matchReadToContract', () => {
     expect(matchReadCandidates(read, ended)).toEqual([])
     const another = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]], 'completed'), contract('n', 'Alpha', [['Gold', 'X', 8]]))
     expect(matchReadToContract(read, another)).toBe('n')
+  })
+})
+
+describe('matching a read with a pickup list', () => {
+  const leg = (id: string, location: string | null, scu: number | null = null): PickupLeg => ({ id, location, rawLocation: null, scu, source: 'log' })
+  const withLegs = (...legs: (string | null)[]): Contract => {
+    const c = contract('a', 'Alpha', [['Gold', 'X', 60]])
+    return { ...c, objectives: [objective({ id: 'a-o0', commodity: 'Gold', scuTotal: 60, destination: 'X', pickups: legs.map((l, i) => leg(`a-o0~p${i}`, l)) })] }
+  }
+  const read = (...locs: string[]): ReadFields => {
+    const f = fields('Alpha', [['Gold', 'X', 60]])
+    return { ...f, objectives: [{ ...f.objectives[0]!, pickups: locs.map((l) => ({ locationId: l, rawLocation: l, scu: null })) }] }
+  }
+
+  it('a read pickup that is one of the contract legs agrees; a subset or the full list too', () => {
+    const s = stateOf(withLegs('P', 'Q', 'R'))
+    expect(matchReadToContract(read('Q'), s)).toBe('a')
+    expect(matchReadToContract(read('R', 'P', 'Q'), s)).toBe('a')
+  })
+
+  it('a confident location that is not among the legs contradicts, when every leg has a known location', () => {
+    expect(matchReadCandidates(read('P', 'Z'), stateOf(withLegs('P', 'Q')))).toEqual([])
+  })
+
+  it('a leg whose location is unknown could be that place: nothing contradicts', () => {
+    expect(matchReadToContract(read('P', 'Z'), stateOf(withLegs('P', null)))).toBe('a')
+  })
+
+  it('an unconfident or unmatched pickup location never contradicts', () => {
+    const s = stateOf(withLegs('P', 'Q'))
+    expect(matchReadToContract({ ...read('P', 'Z'), uncertain: ['objectives.0.pickups.1.location'] }, s)).toBe('a')
+    const unmatched = read('P')
+    unmatched.objectives[0]!.pickups!.push({ locationId: null, rawLocation: 'Prt Tresler', scu: null })
+    expect(matchReadToContract(unmatched, s)).toBe('a')
+  })
+
+  it('a read without pickups, or the legacy single pickup fields, match as before', () => {
+    const s = stateOf(withLegs('P', 'Q'))
+    expect(matchReadToContract(fields('Alpha', [['Gold', 'X', 60]]), s)).toBe('a')
   })
 })

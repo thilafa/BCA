@@ -251,6 +251,6 @@ describe.skipIf(!hasModels)('PaddleOCR with the real models', () => {
     expect(raw.issuer).toBe('Covalex Independent Contractors')
     expect(raw.reward).toBe('184,250')
     expect(raw.maxBoxSize).toBe('16')
-    expect(raw.objectives).toEqual([{ commodity: 'Agricium', scu: '0/64', pickup: 'Baijini Point', destination: 'Seraphim Station' }])
+    expect(raw.objectives).toEqual([{ commodity: 'Agricium', scu: '0/64', pickup: null, pickups: [{ location: 'Baijini Point', scu: null }], destination: 'Seraphim Station' }])
   }, 30_000)
 })

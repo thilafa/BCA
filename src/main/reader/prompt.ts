@@ -10,7 +10,14 @@ export const ContractReadSchema = z.object({
   issuer: Field,
   reward: Field,
   maxBoxSize: Field,
-  objectives: z.array(z.object({ commodity: Field, scu: Field, pickup: Field, destination: Field }))
+  objectives: z.array(
+    z.object({
+      commodity: Field,
+      scu: Field,
+      pickups: z.array(z.object({ location: Field, scu: Field })),
+      destination: Field
+    })
+  )
 })
 export type ContractRead = z.infer<typeof ContractReadSchema>
 
@@ -20,7 +27,8 @@ Rules:
 - Report only what is visible in the image. Never guess, infer or complete a value: if a field is missing, cut off, blurry or ambiguous, its text is null.
 - Copy numbers exactly as printed, with their separators and units (for example "184,250" or "0/64 SCU"); do not convert, round or add them up.
 - title: the contract title. issuer: who offers the contract. reward: the reward amount. maxBoxSize: the maximum container size, in SCU.
-- objectives: one entry per cargo objective, in screen order: commodity, scu (the quantity as printed), pickup (where the cargo is collected) and destination (where it is delivered). A part an objective does not show is null.
+- objectives: one entry per cargo objective, in screen order: commodity, scu (the quantity as printed), pickups, and destination (where it is delivered). A part an objective does not show is null.
+- pickups: one entry per place the contract says to collect that cargo ("Collect X from A", "Collect X from B": two entries), in screen order, each with its location and scu. The amount to collect at one place is usually not shown: its scu is then null, which is expected. An objective with no pickup shown has an empty list.
 - confidence: from 0 to 1, how sure you are that the text is exactly what is printed. Use a low value for anything partly legible.
 - The lists of known location and commodity names help you recognize names that are on screen. Use a name from a list only when that name is visible in the image; never fill a field from a list alone.`
 
@@ -72,7 +80,11 @@ export function toRawRead(read: ContractRead): RawRead {
     objectives: read.objectives.map((o, i) => ({
       commodity: take(`objectives.${i}.commodity`, o.commodity),
       scu: take(`objectives.${i}.scu`, o.scu),
-      pickup: take(`objectives.${i}.pickup`, o.pickup),
+      pickup: null,
+      pickups: o.pickups.map((p, j) => ({
+        location: take(`objectives.${i}.pickups.${j}.location`, p.location),
+        scu: take(`objectives.${i}.pickups.${j}.scu`, p.scu)
+      })),
       destination: take(`objectives.${i}.destination`, o.destination)
     })),
     confidence

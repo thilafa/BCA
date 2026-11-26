@@ -20,7 +20,7 @@ const PARSED: ContractRead = {
   issuer: field(null, 0),
   reward: field('184,250'),
   maxBoxSize: field('16', 0.6),
-  objectives: [{ commodity: field('Agricium'), scu: field('0/64'), pickup: field(null, 0.1), destination: field('Baijini Point', 1.7) }]
+  objectives: [{ commodity: field('Agricium'), scu: field('0/64'), pickups: [], destination: field('Baijini Point', 1.7) }]
 }
 
 const settings = (over: Partial<ReaderSettings> = {}): (() => ReaderSettings) => () => ({
@@ -46,7 +46,7 @@ describe('Claude engine', () => {
   })
   const text = (t: string) => ({ type: 'text', text: t })
   const fallback = (to: string) => ({ type: 'fallback', from: { model: 'claude-opus-5-5' }, to: { model: to } })
-  const claudeOk = () => vi.fn<ClaudeClient['create']>(async () => answer([text(JSON.stringify(PARSED))]))
+  const claudeOk = (parsed: ContractRead = PARSED) => vi.fn<ClaudeClient['create']>(async () => answer([text(JSON.stringify(parsed))]))
   const engine = (create: ClaudeClient['create'], keys: Partial<Record<'claude' | 'openai', string>> = { claude: CLAUDE_KEY }, env: NodeJS.ProcessEnv = {}) =>
     createClaudeReader({ secrets: secrets(keys), settings: settings(), env, createClient: () => ({ create }) })
 
@@ -105,11 +105,40 @@ describe('Claude engine', () => {
     const raw = await engine(claudeOk()).read(PNG, HINTS)
     expect(raw.title).toBe('Covalex Shipping: Local Delivery')
     expect(raw.issuer).toBeNull()
-    expect(raw.objectives).toEqual([{ commodity: 'Agricium', scu: '0/64', pickup: null, destination: 'Baijini Point' }])
+    expect(raw.objectives).toEqual([{ commodity: 'Agricium', scu: '0/64', pickup: null, pickups: [], destination: 'Baijini Point' }])
     expect(raw.confidence['maxBoxSize']).toBe(0.6)
     expect(raw.confidence['objectives.0.scu']).toBe(0.95)
     expect(raw.confidence['objectives.0.destination']).toBe(1) // clamped to 0..1
     expect(raw.model).toBe('claude-opus-5-5')
+  })
+
+  it('maps each pickup of an objective with its own confidence, in order', async () => {
+    const parsed: ContractRead = {
+      ...PARSED,
+      objectives: [
+        {
+          ...PARSED.objectives[0]!,
+          pickups: [
+            { location: field('Baijini Point', 0.9), scu: field('20', 0.7) },
+            { location: field('Port Tressler', 0.85), scu: field(null, 0) }
+          ]
+        }
+      ]
+    }
+    const raw = await engine(claudeOk(parsed)).read(PNG, HINTS)
+    expect(raw.objectives[0]!.pickups).toEqual([
+      { location: 'Baijini Point', scu: '20' },
+      { location: 'Port Tressler', scu: null }
+    ])
+    expect(raw.confidence['objectives.0.pickups.0.location']).toBe(0.9)
+    expect(raw.confidence['objectives.0.pickups.0.scu']).toBe(0.7)
+    expect(raw.confidence['objectives.0.pickups.1.location']).toBe(0.85)
+  })
+
+  it('the prompt asks for the pickup list and says amounts are usually not shown', () => {
+    const { system } = buildPrompt(HINTS)
+    expect(system).toMatch(/pickups/)
+    expect(system).toMatch(/usually not shown/)
   })
 
   it("reads the answer after a fallback hop, ignoring the declining model's partial text, and reports the model that answered", async () => {

@@ -43,7 +43,9 @@ engine/model, so you can pick the model that is good enough and cheap enough. It
 ```
 
 `destination` is a location name (matched the way the app matches it); `destinationId` takes a reference-data id
-instead. Objectives are compared in the order they are listed. Captures and labels are your data: keep them out of git.
+instead. An objective may add `"pickups": [{ "location": "Port Tressler", "scu": 40 }, { "location": "Everus Harbor" }]`
+(or `locationId`); leave it out and its pickups are not scored. Every place must be read (order aside), and an
+amount is compared only when the label gives one. Objectives are compared in the order they are listed. Captures and labels are your data: keep them out of git.
 
 **Run it.**
 

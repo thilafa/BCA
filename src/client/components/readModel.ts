@@ -1,6 +1,7 @@
 import type { AppState } from '@core/model/types'
 import type { ReadResult } from '@core/reader/types'
 import type { FixEdits, FixObjective } from './manifest/manifestModel'
+import type { ProposedLeg } from './readLegs'
 
 export const ENGINE_LABELS: Record<ReadResult['engine'], string> = { claude: 'CLAUDE', openai: 'OPENAI', paddle: 'OCR' }
 
@@ -25,6 +26,8 @@ export interface ReadDraft {
   uncertain: Set<string>
   /** the read's own text per objective, for the pickers' "SCREEN READ" line */
   raw: Record<string, { pickup: string | null; destination: string | null }>
+  /** per objective the read lists several pickups for: the places to propose as legs (one pickup goes through the pickup field) */
+  legs: Record<string, ProposedLeg[]>
   /** the title read from the screen; names a new contract */
   title: string | null
 }
@@ -45,13 +48,26 @@ export function draftFromRead(read: ReadResult, targets: (string | null)[]): Rea
   if (fields.uncertain.includes('reward')) uncertain.add('reward')
   if (fields.uncertain.includes('maxBoxSize')) uncertain.add('maxBoxSize')
   const raw: ReadDraft['raw'] = {}
+  const legs: ReadDraft['legs'] = {}
   fields.objectives.forEach((o, i) => {
     const id = targets[i]
     if (!id) return
     const e: Partial<FixObjective> = {}
     if (o.commodity !== null) e.commodity = o.commodity
     if (o.scuTotal !== null) e.scuTotal = o.scuTotal
-    if (o.pickupId !== null) e.pickup = o.pickupId
+    const listed = o.pickups ?? []
+    // several pickups are proposed as legs; one (or none) stays the objective's pickup field
+    if (listed.length >= 2) {
+      legs[id] = listed.map((p, j) => ({
+        location: p.locationId,
+        rawLocation: p.rawLocation,
+        scu: p.scu,
+        uncertain: fields.uncertain.includes(`objectives.${i}.pickups.${j}.location`) || fields.uncertain.includes(`objectives.${i}.pickups.${j}.scu`)
+      }))
+    } else {
+      const only = listed.length === 1 ? listed[0]!.locationId : o.pickupId
+      if (only !== null) e.pickup = only
+    }
     if (o.destinationId !== null) e.destination = o.destinationId
     edits.objectives[id] = e
     raw[id] = { pickup: o.rawPickup, destination: o.rawDestination }
@@ -60,8 +76,10 @@ export function draftFromRead(read: ReadResult, targets: (string | null)[]): Rea
       const field = m && Number(m[1]) === i ? FIELD_OF[m[2]!] : undefined
       if (field) uncertain.add(`${id}.${field}`)
     }
+    // the one listed pickup is the pickup field
+    if (listed.length === 1 && fields.uncertain.includes(`objectives.${i}.pickups.0.location`)) uncertain.add(`${id}.pickup`)
   })
-  return { edits, uncertain, raw, title: fields.title }
+  return { edits, uncertain, raw, legs, title: fields.title }
 }
 
 /** Pairs each read objective with an objective of the matched contract: same commodity, destination and SCU first, then in order. */

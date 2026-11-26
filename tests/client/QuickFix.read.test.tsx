@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QuickFix } from '../../src/client/components/QuickFix'
 import { useBca } from '../../src/client/BcaProvider'
+import type { PickupLeg } from '@core/model/types'
 import { objective as objectiveOf } from '../builders'
 import { bcaApi } from './bcaFixtures'
 import { read } from './readFixtures'
@@ -232,5 +233,98 @@ describe('QuickFix from a read, unmatched', () => {
     const r = read({ matchedContractId: null, fields: fields({ objectives: [objective({ scuTotal: null })] }) })
     render(<QuickFix contractId="new" read={r} onClose={() => {}} />)
     expect(screen.getByRole('button', { name: 'APPLY & RECALCULATE' })).toBeDisabled()
+  })
+})
+
+describe('QuickFix from a read with a pickup list', () => {
+  const leg = (n: number, location: string | null, scu: number | null = null): PickupLeg => ({ id: `C1:0~p${n}`, location, rawLocation: null, scu, source: 'log' })
+  const pk = (locationId: string | null, scu: number | null = null) => ({ locationId, rawLocation: locationId, scu })
+  const withLegs = (scuTotal: number, ...legs: PickupLeg[]) => ({
+    contracts: {
+      C1: {
+        ...bcaApi().state!.contracts.C1!,
+        objectives: [objectiveOf({ id: 'C1:0', commodity: 'Agricium', scuTotal, pickups: legs, destination: 'seraphim', rawDestination: 'Seraphim Station' })]
+      }
+    }
+  })
+  const listRead = (scuTotal: number, ...pickups: ReturnType<typeof pk>[]) =>
+    read({ fields: fields({ objectives: [objective({ scuTotal, pickupId: null, rawPickup: null, pickups })] }) })
+  const batchOf = async (api: ReturnType<typeof bcaApi>) => {
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    return vi.mocked(api.sendBatch).mock.calls[0]![0]
+  }
+
+  it('fills the unknown locations of a matched 3-leg contract and leaves known amounts and locations alone', async () => {
+    const api = mockBca({}, withLegs(60, leg(0, 'tressler', 20), leg(1, null), leg(2, null)))
+    // the read disagrees with the known 20 SCU at Tressler: the known amount stays
+    render(<QuickFix contractId="C1" read={listRead(60, pk('tressler', 25), pk('everus', 15), pk('everus-annex'))} onClose={() => {}} />)
+    expect(api.sendBatch).not.toHaveBeenCalled()
+    const rows = screen.getByRole('list', { name: 'Pickups from screen' })
+    expect(rows.textContent).toContain('Everus Harbor')
+    expect(rows.querySelectorAll('li.amber')).toHaveLength(3)
+    expect(await batchOf(api)).toEqual([
+      { type: 'leg.setLocation', origin: 'user', objectiveId: 'C1:0', legId: 'C1:0~p1', location: 'everus', rawLocation: 'everus' },
+      { type: 'leg.setScu', origin: 'user', objectiveId: 'C1:0', legId: 'C1:0~p1', scu: 15 },
+      { type: 'leg.setLocation', origin: 'user', objectiveId: 'C1:0', legId: 'C1:0~p2', location: 'everus-annex', rawLocation: 'everus-annex' }
+    ])
+  })
+
+  it('a read pickup no leg has becomes a new leg with its amount, in order', async () => {
+    const api = mockBca({}, withLegs(60, leg(0, 'tressler', 20)))
+    render(<QuickFix contractId="C1" read={listRead(60, pk('tressler'), pk('everus', 10), pk('seraphim'))} onClose={() => {}} />)
+    expect(await batchOf(api)).toEqual([
+      { type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'everus' },
+      { type: 'leg.setScu', origin: 'user', objectiveId: 'C1:0', legId: 'C1:0~u0', scu: 10 },
+      { type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'seraphim' }
+    ])
+  })
+
+  it('an amount over the remaining total is red with the command message, is not sent, and the rest still applies', async () => {
+    const api = mockBca({}, withLegs(60, leg(0, 'tressler', 50)))
+    render(<QuickFix contractId="C1" read={listRead(60, pk('tressler'), pk('everus', 30))} onClose={() => {}} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('MORE THAN THE CONTRACT TOTAL (60 SCU)')
+    expect(screen.getByRole('alert')).toHaveClass('red-text')
+    expect(await batchOf(api)).toEqual([{ type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'everus' }])
+  })
+
+  it('an unrecognized pickup is shown amber with the read text and proposes nothing', async () => {
+    const api = mockBca({}, withLegs(60, leg(0, 'tressler'), leg(1, null)))
+    const r = listRead(60, pk('tressler'), { locationId: null, rawLocation: 'Prt Tresler', scu: null })
+    render(<QuickFix contractId="C1" read={{ ...r, fields: { ...r.fields, uncertain: ['objectives.0.pickups.1.location'] } }} onClose={() => {}} />)
+    expect(screen.getByText(/Prt Tresler/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'APPLY & RECALCULATE' })).toBeDisabled() // nothing to send
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('a new contract from a read with two pickups sends reader legs', async () => {
+    const api = mockBca()
+    const r = read({ matchedContractId: null, fields: fields({ objectives: [objective({ scuTotal: 60, pickupId: null, rawPickup: null, pickups: [pk('tressler', 40), pk('everus')] })] }) })
+    render(<QuickFix contractId="new" newContractId="read-R1" read={r} onClose={() => {}} />)
+    const [cmd] = await batchOf(api)
+    expect(cmd).toMatchObject({
+      type: 'contract.manual',
+      contract: {
+        objectives: [
+          {
+            id: 'read-R1:0',
+            scuTotal: 60,
+            pickups: [
+              { id: 'read-R1:0~p0', location: 'tressler', scu: 40, source: 'reader' },
+              { id: 'read-R1:0~p1', location: 'everus', scu: null, source: 'reader' }
+            ]
+          }
+        ]
+      }
+    })
+  })
+
+  it('one read pickup still goes through the single pickup field, as before', async () => {
+    const api = mockBca()
+    const cmds = await (async () => {
+      render(<QuickFix contractId="C1" read={listRead(64, pk('everus'))} onClose={() => {}} />)
+      return batchOf(api)
+    })()
+    expect(cmds).toEqual([{ type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:0', field: 'pickup', value: 'everus' }])
   })
 })

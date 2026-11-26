@@ -152,7 +152,8 @@ interface Objective {
   commodity: Found
   scu: Found | null
   destination: Found
-  pickup: Found | null
+  /** every place its cargo is collected, in screen order */
+  pickups: Found[]
 }
 
 function objectives(lines: Line[]): Objective[] {
@@ -174,7 +175,7 @@ function objectives(lines: Line[]): Objective[] {
         commodity: { text: clean(deliver[2]!), confidence: s.confidence },
         scu: scu ? { text: scu.text, confidence: scu.guessed ? Math.min(GUESSED, s.confidence) : s.confidence } : null,
         destination: { text: clean(deliver[3]!), confidence: s.confidence },
-        pickup: null
+        pickups: []
       })
       continue
     }
@@ -192,18 +193,19 @@ function objectives(lines: Line[]): Objective[] {
       commodity: { text: clean(strip(above.text)), confidence: above.confidence },
       scu: { text: m[2]!.replace(/\s+/g, ''), confidence: l.confidence },
       destination: { text: clean(m[1]!), confidence: l.confidence },
-      pickup: null
+      pickups: []
     })
   })
 
-  // pickups by commodity: one place for all of its objectives, or one per objective in screen order
+  // pickups by commodity: with one objective every place listed is a pickup of it (a place named twice counts
+  // once); with several, one place for all of them, or one per objective in screen order, else none (ambiguous)
   const byCommodity = new Map<string, Found[]>()
   for (const c of collects) byCommodity.set(c.commodity, [...(byCommodity.get(c.commodity) ?? []), c.pickup])
   for (const [commodity, pickups] of byCommodity) {
     const objs = out.filter((o) => o.commodity.text.toLowerCase() === commodity)
-    const places = new Set(pickups.map((p) => p.text.toLowerCase()))
-    if (places.size === 1) for (const o of objs) o.pickup = pickups[0]!
-    else if (pickups.length === objs.length) objs.forEach((o, k) => (o.pickup = pickups[k]!))
+    const places = pickups.filter((p, k) => pickups.findIndex((q) => q.text.toLowerCase() === p.text.toLowerCase()) === k)
+    if (objs.length === 1 || places.length === 1) for (const o of objs) o.pickups = places
+    else if (pickups.length === objs.length) objs.forEach((o, k) => (o.pickups = [pickups[k]!]))
   }
   return out
 }
@@ -252,7 +254,9 @@ export function parseOcrLines(input: OcrLine[]): RawRead {
   const objs = objectives(lines).map((o, i) => ({
     commodity: take(`objectives.${i}.commodity`, o.commodity),
     scu: take(`objectives.${i}.scu`, o.scu),
-    pickup: take(`objectives.${i}.pickup`, o.pickup),
+    pickup: null,
+    // amounts are not on the screen
+    pickups: o.pickups.filter((p) => p.text !== '').map((p, j) => ({ location: take(`objectives.${i}.pickups.${j}.location`, p), scu: null })),
     destination: take(`objectives.${i}.destination`, o.destination)
   }))
 

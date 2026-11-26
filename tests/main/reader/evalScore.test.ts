@@ -95,6 +95,51 @@ describe('scoreRead', () => {
   })
 })
 
+describe('scoreRead pickups', () => {
+  const labelled = (pickups: { locationId: string; scu: number | null }[]): ExpectedFields => ({
+    ...EXPECTED,
+    objectives: [{ ...EXPECTED.objectives[0]!, pickups }, EXPECTED.objectives[1]!]
+  })
+  const readWith = (pickups: { locationId: string | null; scu: number | null }[]): ReadFields => {
+    const r = read()
+    r.objectives[0] = { ...r.objectives[0]!, pickups: pickups.map((p) => ({ ...p, rawLocation: p.locationId })) }
+    return r
+  }
+  const pickupScore = (e: ExpectedFields, a: ReadFields | null) => scoreRead(e, a).fields.find((f) => f.path === 'objectives.0.pickups')
+
+  it('a label without pickups scores exactly as before: no pickups entry', () => {
+    const s = scoreRead(EXPECTED, readWith([{ locationId: 'tressler', scu: null }]))
+    expect(s.fields.some((f) => f.kind === 'pickups')).toBe(false)
+    expect(s.fields).toHaveLength(9)
+  })
+
+  it('scores the location set, ignoring order and repeats', () => {
+    const want = labelled([{ locationId: 'tressler', scu: null }, { locationId: 'everus', scu: null }])
+    expect(pickupScore(want, readWith([{ locationId: 'everus', scu: null }, { locationId: 'tressler', scu: null }, { locationId: 'everus', scu: null }]))).toEqual({
+      path: 'objectives.0.pickups',
+      kind: 'pickups',
+      correct: true
+    })
+    expect(pickupScore(want, readWith([{ locationId: 'tressler', scu: null }]))!.correct).toBe(false)
+    expect(pickupScore(want, readWith([{ locationId: 'tressler', scu: null }, { locationId: 'everus', scu: null }, { locationId: 'seraphim', scu: null }]))!.correct).toBe(false)
+    expect(pickupScore(want, readWith([{ locationId: null, scu: null }, { locationId: 'everus', scu: null }]))!.correct).toBe(false)
+  })
+
+  it('compares an amount only where the label has one; the read may leave others out', () => {
+    const want = labelled([{ locationId: 'tressler', scu: 40 }, { locationId: 'everus', scu: null }])
+    expect(pickupScore(want, readWith([{ locationId: 'tressler', scu: 40 }, { locationId: 'everus', scu: 12 }]))!.correct).toBe(true)
+    expect(pickupScore(want, readWith([{ locationId: 'tressler', scu: 30 }, { locationId: 'everus', scu: null }]))!.correct).toBe(false)
+    expect(pickupScore(want, readWith([{ locationId: 'tressler', scu: null }, { locationId: 'everus', scu: null }]))!.correct).toBe(false)
+  })
+
+  it('a read without a pickup list, or a failed read, is wrong; the summary counts the kind', () => {
+    const want = labelled([{ locationId: 'tressler', scu: null }])
+    expect(pickupScore(want, read())!.correct).toBe(false)
+    expect(pickupScore(want, null)!.correct).toBe(false)
+    expect(summarizeScores([scoreRead(want, readWith([{ locationId: 'tressler', scu: null }]))]).byKind.pickups).toEqual({ correct: 1, total: 1 })
+  })
+})
+
 describe('summarizeScores', () => {
   it('gives overall accuracy and accuracy per kind of field', () => {
     const exact = scoreRead(EXPECTED, read())

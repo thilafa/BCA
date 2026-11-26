@@ -1,12 +1,27 @@
+/** One place an objective's cargo is collected, as text: its amount is usually not shown (null). */
+export interface RawPickup {
+  location: string | null
+  scu: string | null
+}
+
 /** What a reader engine (AI or OCR) saw on the contract screen, as text; nothing is validated yet. */
 export interface RawRead {
   title: string | null
   issuer: string | null
   reward: string | null
   maxBoxSize: string | null
-  objectives: { commodity: string | null; scu: string | null; pickup: string | null; destination: string | null }[]
+  objectives: {
+    commodity: string | null
+    scu: string | null
+    /** the single pickup place; only a fallback for a read that lists no `pickups` */
+    pickup: string | null
+    /** every "Collect X from <place>" of the objective, in screen order */
+    pickups?: RawPickup[]
+    destination: string | null
+  }[]
   /**
-   * 0..1 per field, keyed "title", "reward", "maxBoxSize" and "objectives.<i>.<commodity|scu|pickup|destination>".
+   * 0..1 per field, keyed "title", "reward", "maxBoxSize", "objectives.<i>.<commodity|scu|pickup|destination>" and
+   * "objectives.<i>.pickups.<j>.<location|scu>".
    * A field without an entry counts as unconfident.
    */
   confidence: Record<string, number>
@@ -19,6 +34,13 @@ export interface RawRead {
   note?: string
 }
 
+/** A pickup of a read objective: the location through the strict matcher (null: unmatched), the text as read, the amount if shown. */
+export interface ReadPickup {
+  locationId: string | null
+  rawLocation: string | null
+  scu: number | null
+}
+
 export interface ReadFields {
   title: string | null
   reward: number | null
@@ -26,12 +48,16 @@ export interface ReadFields {
   objectives: {
     commodity: string | null
     scuTotal: number | null
+    /** the single pickup, when the read has exactly one; null with several (see pickups) */
     pickupId: string | null
     rawPickup: string | null
+    /** every pickup read, in screen order; absent in reads stored before pickup lists (see readPickups) */
+    pickups?: ReadPickup[]
     destinationId: string | null
     rawDestination: string | null
   }[]
-  /** field paths to show amber: "title", "reward", "maxBoxSize", "objectives.<i>.<commodity|scuTotal|pickup|destination>" */
+  /** field paths to show amber: "title", "reward", "maxBoxSize", "objectives.<i>.<commodity|scuTotal|pickup|destination>" and
+   * "objectives.<i>.pickups.<j>.<location|scu>" */
   uncertain: string[]
 }
 

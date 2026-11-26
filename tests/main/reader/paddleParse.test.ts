@@ -15,7 +15,7 @@ describe('parseOcrLines', () => {
       issuer: 'Covalex Independent Contractors',
       reward: '184,250',
       maxBoxSize: '16',
-      objectives: [{ commodity: 'Agricium', scu: '0/64', pickup: 'Baijini Point', destination: 'Seraphim Station' }],
+      objectives: [{ commodity: 'Agricium', scu: '0/64', pickup: null, pickups: [{ location: 'Baijini Point', scu: null }], destination: 'Seraphim Station' }],
       confidence: {
         title: 0.97,
         issuer: 0.97,
@@ -23,7 +23,7 @@ describe('parseOcrLines', () => {
         maxBoxSize: 0.97,
         'objectives.0.commodity': 0.97,
         'objectives.0.scu': 0.97,
-        'objectives.0.pickup': 0.97,
+        'objectives.0.pickups.0.location': 0.97,
         'objectives.0.destination': 0.97
       }
     })
@@ -36,8 +36,8 @@ describe('parseOcrLines', () => {
     expect(raw.reward).toBe('325,250')
     expect(raw.maxBoxSize).toBe('8')
     expect(raw.objectives).toEqual([
-      { commodity: 'Hydrogen Fuel', scu: '0/58', pickup: 'Everus Harbor', destination: 'HUR-L1 Green Glade Station' },
-      { commodity: 'Quantum Fuel', scu: '12/121', pickup: 'Everus Harbor', destination: 'Port Tressler' }
+      { commodity: 'Hydrogen Fuel', scu: '0/58', pickup: null, pickups: [{ location: 'Everus Harbor', scu: null }], destination: 'HUR-L1 Green Glade Station' },
+      { commodity: 'Quantum Fuel', scu: '12/121', pickup: null, pickups: [{ location: 'Everus Harbor', scu: null }], destination: 'Port Tressler' }
     ])
   })
 
@@ -50,13 +50,13 @@ describe('parseOcrLines', () => {
     expect(raw.confidence.reward).toBe(0.9) // the less sure of label and value
     expect(raw.maxBoxSize).toBeNull() // the label has no value next to or below it
     expect(raw.objectives).toEqual([
-      { commodity: 'Agricium', scu: '0/64', pickup: 'Baijini Point', destination: 'Seraphim Statlon' },
-      { commodity: 'Scrap', scu: '0/32', pickup: null, destination: 'Port Olisar' }
+      { commodity: 'Agricium', scu: '0/64', pickup: null, pickups: [{ location: 'Baijini Point', scu: null }], destination: 'Seraphim Statlon' },
+      { commodity: 'Scrap', scu: '0/32', pickup: null, pickups: [], destination: 'Port Olisar' }
     ])
     expect(raw.confidence['objectives.0.scu']).toBe(0.5) // "0I64": the slash was a guess
-    expect(raw.confidence['objectives.0.pickup']).toBe(0.91) // two boxes on one row, the weaker one counts
+    expect(raw.confidence['objectives.0.pickups.0.location']).toBe(0.91) // two boxes on one row, the weaker one counts
     expect(raw.confidence['objectives.0.destination']).toBe(0.88)
-    expect(raw.confidence['objectives.1.pickup']).toBeUndefined()
+    expect(raw.confidence['objectives.1.pickups.0.location']).toBeUndefined()
   })
 
   it('reads the objective list format (commodity above "<destination>: <done>/<total> SCU")', () => {
@@ -64,9 +64,44 @@ describe('parseOcrLines', () => {
     expect(raw.title).toBe('Covalex Shipping: Interstellar Run')
     expect(raw.reward).toBe('52,500')
     expect(raw.objectives).toEqual([
-      { commodity: 'Medical Supplies', scu: '0/24', pickup: null, destination: 'Port Tressler' },
-      { commodity: 'Scrap', scu: '4/16', pickup: null, destination: 'Everus Harbor' }
+      { commodity: 'Medical Supplies', scu: '0/24', pickup: null, pickups: [], destination: 'Port Tressler' },
+      { commodity: 'Scrap', scu: '4/16', pickup: null, pickups: [], destination: 'Everus Harbor' }
     ])
+  })
+
+  it('every "Collect X from …" line of a commodity is a pickup of its objective; amounts are not shown, so null', () => {
+    const raw = parseOcrLines([
+      line('Reward 1,000', 20),
+      line('Collect Agricium from Baijini Point', 60),
+      line('Collect Agricium from Port Tressler', 90, 40, 0.8),
+      line('Collect Agricium from Baijini Point', 120),
+      line('Deliver 0/64 SCU of Agricium to Seraphim Station', 150)
+    ])
+    expect(raw.objectives).toEqual([
+      {
+        commodity: 'Agricium',
+        scu: '0/64',
+        pickup: null,
+        pickups: [
+          { location: 'Baijini Point', scu: null },
+          { location: 'Port Tressler', scu: null }
+        ],
+        destination: 'Seraphim Station'
+      }
+    ])
+    expect(raw.confidence['objectives.0.pickups.0.location']).toBe(0.97)
+    expect(raw.confidence['objectives.0.pickups.1.location']).toBe(0.8)
+  })
+
+  it('pickups still go one per objective when several objectives share a commodity and there is one place for each', () => {
+    const raw = parseOcrLines([
+      line('Reward 1,000', 20),
+      line('Collect Scrap from Everus Harbor', 60),
+      line('Collect Scrap from Port Tressler', 90),
+      line('Deliver 0/8 SCU of Scrap to Seraphim Station', 120),
+      line('Deliver 0/4 SCU of Scrap to Port Olisar', 150)
+    ])
+    expect(raw.objectives.map((o) => o.pickups)).toEqual([[{ location: 'Everus Harbor', scu: null }], [{ location: 'Port Tressler', scu: null }]])
   })
 
   it('a count without a slash is never a confident total', () => {
