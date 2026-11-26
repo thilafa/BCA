@@ -82,10 +82,26 @@ describe('LogWatcher', () => {
     expect(statuses.at(-1)).toEqual({ connected: true, path: file })
   })
 
-  it('readAll returns the whole current file', () => {
+  it('readAll returns the complete lines and the byte offset after the last newline', () => {
     writeFileSync(file, 'x\r\ny\n\nz\n')
     watcher = new LogWatcher(file, POLL)
-    expect(watcher.readAll()).toEqual(['x', 'y', 'z'])
+    expect(watcher.readAll()).toEqual({ lines: ['x', 'y', 'z'], offset: 8 })
+    writeFileSync(file, 'é\npart')
+    expect(watcher.readAll()).toEqual({ lines: ['é'], offset: 3 })
+    rmSync(file)
+    expect(watcher.readAll()).toEqual({ lines: [], offset: 0 })
+  })
+
+  it('start(offset) tails from that offset, so a line still being written is not lost', async () => {
+    writeFileSync(file, 'done\nhalf of a li')
+    const lines: string[] = []
+    watcher = new LogWatcher(file, POLL)
+    watcher.on('line', (l) => lines.push(l))
+    const { offset } = watcher.readAll()
+    watcher.start(offset)
+    appendFileSync(file, 'ne\nnext\n')
+    await until(() => lines.length === 2)
+    expect(lines).toEqual(['half of a line', 'next'])
   })
 
   it('stops emitting after stop()', async () => {

@@ -43,12 +43,14 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     opts.onStatus?.(status)
   })
 
-  /** Reads everything, then tails from the current end; both happen in one synchronous turn. */
+  /** Reads every complete line, then tails from just after it; both happen in one synchronous turn. */
   const resync = (): void => {
     watcher.stop()
     ctx = logContextFor(store.state)
-    store.dispatchSettled(linesToCommands(watcher.readAll(), ctx))
-    watcher.start()
+    const { lines, offset } = watcher.readAll()
+    store.dispatchSettled(linesToCommands(lines, ctx))
+    // continue right after the last complete line, so a line being written now is not lost
+    watcher.start(offset)
   }
 
   resync()

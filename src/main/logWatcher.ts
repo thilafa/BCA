@@ -30,6 +30,8 @@ export class LogWatcher extends EventEmitter {
   private connected: boolean | null = null
   private lastError: string | undefined
   private pending = ''
+  /** where the first poll after start() begins; null = the current end of the file */
+  private startOffset: number | null = null
   private decoder = new StringDecoder('utf8')
 
   constructor(
@@ -39,8 +41,10 @@ export class LogWatcher extends EventEmitter {
     super()
   }
 
-  start(): void {
+  /** Starts tailing; with `offset` (from readAll) it continues from there instead of the current end. */
+  start(offset?: number): void {
     this.stop()
+    this.startOffset = offset ?? null
     this.tick()
     this.timer = setInterval(() => this.tick(), this.pollMs)
   }
@@ -54,13 +58,20 @@ export class LogWatcher extends EventEmitter {
     this.resetBuffer()
   }
 
-  /** The whole current file as lines, for resync. Empty when the file cannot be read. */
-  readAll(): string[] {
+  /**
+   * The current file's complete lines, for resync, and the byte offset just after the last newline:
+   * pass it to start() so a line still being written is read once it is complete. Empty (offset 0)
+   * when the file cannot be read.
+   */
+  readAll(): { lines: string[]; offset: number } {
+    let buf: Buffer
     try {
-      return fs.readFileSync(this.path, 'utf8').split(/\r?\n/).filter(Boolean)
+      buf = fs.readFileSync(this.path)
     } catch {
-      return []
+      return { lines: [], offset: 0 }
     }
+    const offset = buf.lastIndexOf(0x0a) + 1
+    return { lines: buf.subarray(0, offset).toString('utf8').split(/\r?\n/).filter(Boolean), offset }
   }
 
   private resetBuffer(): void {
@@ -86,8 +97,8 @@ export class LogWatcher extends EventEmitter {
     }
 
     if (!this.seen) {
-      // existing content at start is not replayed; a file that shows up later is read whole
-      this.position = this.connected === null ? st.size : 0
+      // existing content at start is not replayed (unless start() named an offset); a file that shows up later is read whole
+      this.position = this.connected === null ? Math.min(this.startOffset ?? st.size, st.size) : 0
       this.lastIno = st.ino
       this.resetBuffer()
       this.seen = true

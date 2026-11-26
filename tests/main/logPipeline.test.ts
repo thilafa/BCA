@@ -112,6 +112,16 @@ describe('log pipeline', () => {
     expect(store.state.contracts[FIRST]?.status).toBe('active')
   })
 
+  it('a line being written during the startup pass is read once it is complete', async () => {
+    const accept = FIXTURE[12]!
+    const cut = Math.floor(accept.length / 2)
+    writeFileSync(file, FIXTURE.slice(0, 12).join('\n') + '\n' + accept.slice(0, cut))
+    pipeline = startLogPipeline({ store, path: file, createWatcher: fastWatcher })
+    expect(store.state.contracts[FIRST]).toBeUndefined()
+    appendFileSync(file, accept.slice(cut) + '\n')
+    await until(() => store.state.contracts[FIRST] !== undefined)
+  })
+
   it('applies the whole startup pass as one settled commit', () => {
     writeFileSync(file, FIXTURE.join('\n') + '\n')
     const settled = vi.spyOn(store, 'dispatchSettled')
