@@ -1,3 +1,4 @@
+import { baseLevel } from '@core/hold/support'
 import type { HoldStep, HoldView } from '@core/hold/types'
 import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
@@ -17,7 +18,7 @@ export interface StopChecks {
  */
 export interface StopContext {
   state: AppState
-  hold: Pick<HoldView, 'boxes' | 'current' | 'initial'>
+  hold: Pick<HoldView, 'boxes' | 'current' | 'initial'> & Partial<Pick<HoldView, 'hold'>>
 }
 
 const sum = (xs: number[]): number => xs.reduce((a, b) => a + b, 0)
@@ -38,7 +39,8 @@ const sum = (xs: number[]): number => xs.reduce((a, b) => a + b, 0)
  * 4. location.setCurrent and, in manual mode, the manual order without this stop's first visit.
  *
  * Deliveries come before pickups, as at the terminal: the boxes pulled at a stop are the ones aboard
- * on arrival.
+ * on arrival. Pickups are ordered carriers first (lower base, then larger box), because the reducer
+ * confirms a spot only when the boxes under it are already confirmed.
  */
 export function stopCompleteCommands(step: HoldStep, stop: PlanStop, checked: StopChecks, locationId: string, context: StopContext): Command[] {
   const { state, hold } = context
@@ -72,8 +74,18 @@ export function stopCompleteCommands(step: HoldStep, stop: PlanStop, checked: St
     if (scu > 0) commands.push({ type: 'cargo.delivered', origin: 'user', objectiveId: o, scu, boxIds })
   }
   const plannedAt = new Map(step.placements.map((p) => [p.boxId, p]))
-  for (const o of touched) {
-    const boxIds = of(loaded, o)
+  const bays = new Map((context.hold.hold?.bays ?? []).map((b) => [b.id, b]))
+  const level = (id: string): number => {
+    const p = plannedAt.get(id)
+    const bay = p ? bays.get(p.bayId) : undefined
+    return p && bay ? baseLevel(bay, p) : 0
+  }
+  const carriersFirst = (a: string, b: string): number => level(a) - level(b) || sizeOf(b) - sizeOf(a)
+  const loadOrder = touched
+    .map((o) => ({ o, ids: of(loaded, o).sort(carriersFirst) }))
+    .filter(({ ids }) => ids.length > 0)
+    .sort((a, b) => carriersFirst(a.ids[0]!, b.ids[0]!))
+  for (const { o, ids: boxIds } of loadOrder) {
     const total = totalOf(o)
     const left = total === null ? Infinity : Math.max(0, total - (state.aboard[o] ?? 0) - (state.delivered[o] ?? 0))
     const scu = Math.min(sum(boxIds.map(sizeOf)), left)

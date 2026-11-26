@@ -2,7 +2,7 @@ import type { ReferenceData } from '../data/reference'
 import { pullOrder } from '../hold/pullOrder'
 import type { BoxPlacement } from '../hold/types'
 import { boxIdOf, parseBoxId, type ObjectiveBoxes } from '../plan/boxes'
-import { baysOf, boxesIn, findObjective, placementProblem } from './placement'
+import { baysOf, boxesIn, findObjective, placementProblem, supportProblem } from './placement'
 import type { AppState } from './types'
 
 /** Which boxes a cargo command moved, by their ids before the command (STOP COMPLETE knows them). */
@@ -123,7 +123,9 @@ const waitingScu = (state: AppState, objectiveId: string, total: number): number
  *    size, largest first, stable by old id. A placement left without a new id of its size is
  *    dropped (its box no longer exists in the split, e.g. after ADJUST ABOARD or a box limit edit).
  * 3. `placements` of `added` boxes take the remaining new ids of their size, in hint order; a spot
- *    that is not legal (still taken, outside the bay) is not confirmed: the next plan places it.
+ *    that is not legal (still taken, outside the bay) or not supported by the placements confirmed
+ *    so far (other objectives', including ones a batch confirmed earlier, and this one's) is not
+ *    confirmed: the next plan places it. A batch must therefore load carriers first.
  * 4. Pins of waiting boxes are carried the same way over the waiting segment; boxes that came
  *    aboard leave it (the hinted ones first, else unpinned boxes first).
  *
@@ -166,7 +168,7 @@ export function rekeyObjective(before: AppState, after: AppState, objectiveId: s
     const free = newAboard.find((t) => t.size === box?.size && !(t.id in placements))
     if (!box || !spot || !free) continue
     const p = { ...spot, boxId: free.id }
-    if (placementProblem(after, p, ref, placed, { aboard: true }) !== null) continue
+    if ((placementProblem(after, p, ref, placed, { aboard: true }) ?? supportProblem(after, p, ref, placed)) !== null) continue
     placements[free.id] = p
     placed.push(p)
   }

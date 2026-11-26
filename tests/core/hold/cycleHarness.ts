@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
+import { isSupported } from '@core/hold/support'
 import type { BoxPlacement } from '@core/hold/types'
 import { applyCommand, type Command } from '@core/model/commands'
+import { baysOf } from '@core/model/placement'
 import type { AppState } from '@core/model/types'
 import { buildPlan, type PlanView } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
@@ -47,12 +49,30 @@ export class Cycle {
     return buildPlan(this.state, ref, DEFAULT_COSTS)
   }
 
+  private trail(): string {
+    return `\n${this.log.join('\n')}`
+  }
+
+  /** the hinted spots a pickup confirmed rest on the floor or on boxes confirmed at that moment */
+  private checkHinted(label: string, before: AppState, after: AppState, hinted: readonly BoxPlacement[]): void {
+    const was = new Set(Object.values(before.boxPlacements).map(spotKey))
+    const hints = new Set(hinted.map(spotKey))
+    const now = Object.values(after.boxPlacements)
+    const bays = baysOf(after, ref)
+    for (const q of now) {
+      const bay = bays.find((b) => b.id === q.bayId)
+      if (was.has(spotKey(q)) || !hints.has(spotKey(q)) || !bay) continue
+      expect(isSupported(bay, q, now), `${label}: ${q.boxId} confirmed floating at ${spotKey(q)}${this.trail()}`).toBe(true)
+    }
+  }
+
   /** applies commands in order; any rejection fails the run with the step that caused it */
   apply(label: string, cmds: Command[]): void {
     let s = this.state
     cmds.forEach((c, i) => {
       const r = applyCommand(s, c, ref, NOW)
       if (!r.ok) throw new Error(`${label}: command #${i} ${c.type} rejected: ${r.error}\n${this.log.join('\n')}`)
+      if (c.type === 'cargo.pickedUp') this.checkHinted(label, s, r.state, c.placements ?? [])
       s = r.state
     })
     this.log.push(label)

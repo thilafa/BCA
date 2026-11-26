@@ -61,6 +61,39 @@ const types = (cmds: Command[]): string[] => cmds.map((c) => c.type)
 const spot = (p: BoxPlacement): string => `${p.bayId}:${p.x},${p.y},${p.z}:${p.w}x${p.l}x${p.h}`
 const spotsOf = (ps: BoxPlacement[]): string[] => ps.map(spot).sort()
 
+describe('stopCompleteCommands orders pickups carriers first', () => {
+  // a bay two 16-SCU boxes tall: the second box of the stack rests on the first
+  const tall: ReferenceData = {
+    ...ref,
+    holdData: { grids: { ships: { Test: { layout: 'sccargo', grids: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 4, h: 4, scu: 32 }] } } }, faces: { gridFaces: [] } }
+  }
+
+  it('two objectives stacked: the box on the floor is picked up first even when ticked last, and every spot is confirmed', () => {
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 16)]), contract('c2', [obj('o2', 'A', 'B', 16)])])
+    const plan = buildPlan(state, tall, DEFAULT_COSTS)
+    const step = plan.hold.steps[0]!
+    expect(step.placements).toHaveLength(2)
+    const up = [...step.placements].sort((a, b) => a.y - b.y)
+    const [low, high] = [up[0]!, up[1]!]
+    expect(high.y).toBeGreaterThan(low.y)
+    // ticked carried-box first
+    const load = [high.boxId, low.boxId]
+    const ctxFor = { state, hold: { ...plan.hold } }
+    const cmds = stopCompleteCommands(step, plan.stops[0]!, { unload: [], load }, 'A', ctxFor)
+    const order = cmds.flatMap((c) => (c.type === 'cargo.pickedUp' ? [c.boxIds[0]] : []))
+    // the carrier is the box whose spot the other rests on: the reducer must confirm both
+    let s = state
+    cmds.forEach((c, i) => {
+      const r = applyCommand(s, c, tall, NOW)
+      if (!r.ok) throw new Error(`${i}: ${r.error}`)
+      s = r.state
+    })
+    expect(Object.keys(s.boxPlacements)).toHaveLength(2)
+    expect(spotsOf(Object.values(s.boxPlacements))).toEqual(spotsOf(step.placements))
+    expect(order).toHaveLength(2)
+  })
+})
+
 describe('stopCompleteCommands on the real plan', () => {
   it('everything checked: the cargo commands name the loaded boxes and carry their planned spots', () => {
     const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 64)])])
