@@ -172,6 +172,15 @@ describe('hold placements', () => {
     expect(fails(setup(), placed([place('c1:0#0', 0, 0, 0, 2, 8, 2, shown.id)]))).toBe(true)
   })
 
+  it('box.move of an aboard box without a confirmed spot confirms it there (never a pin)', () => {
+    const s = run(setup(), move(place('c1:0#0', 4, 0, 0)))
+    expect(s.boxPlacements).toEqual({ 'c1:0#0': place('c1:0#0', 4, 0, 0) })
+    expect(s.boxPins).toEqual({})
+    // a stale pin on that box goes
+    const pinned = { ...setup(), boxPins: { 'c1:0#0': place('c1:0#0') } }
+    expect(run(pinned, move(place('c1:0#0', 4, 0, 0))).boxPins).toEqual({})
+  })
+
   it('box.move updates a placement of an aboard box, else pins', () => {
     let s = run(setup(), placed([place('c1:0#0')]))
     s = run(s, move(place('c1:0#0', 4, 0, 0)))

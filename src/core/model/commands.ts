@@ -350,11 +350,15 @@ function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: Refere
   return ok({ ...state, boxPlacements: placed, boxPins: withoutKeys(state.boxPins, (id) => id in placed) })
 }
 
+/**
+ * A drag: a box aboard (confirmed or not) is confirmed at the new spot — the owner moved a real box;
+ * a box still waiting gets a pin, the planner's target for loading it.
+ */
 function moveBox(state: AppState, p: BoxPlacement, ref: ReferenceData): ApplyResult {
   const invalid = placementProblem(state, p, ref, Object.values(state.boxPlacements))
   if (invalid) return fail(invalid)
-  if (p.boxId in state.boxPlacements && placementProblem(state, p, ref, [], { aboard: true }) === null) {
-    return ok({ ...state, boxPlacements: { ...state.boxPlacements, [p.boxId]: p } })
+  if (placementProblem(state, p, ref, [], { aboard: true }) === null) {
+    return ok({ ...state, boxPlacements: { ...state.boxPlacements, [p.boxId]: p }, boxPins: withoutKeys(state.boxPins, (id) => id === p.boxId) })
   }
   return ok({ ...state, boxPins: { ...state.boxPins, [p.boxId]: p } })
 }

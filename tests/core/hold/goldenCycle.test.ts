@@ -103,7 +103,9 @@ describe.each(SHIPS)('golden full cycle on %s', (ship) => {
     c.check(`switch back to ${ship}`)
     if (c.plan().stops.length > 0) {
       c.completeStop('first stop after switching back')
-      // every box still aboard of the objectives that stop touched is confirmed again
+      // the stop confirmed every box still aboard (where the hold view showed it) and every box loaded
+      const p = c.plan()
+      expect(p.hold.current.length, c.log.join(' | ')).toBe(aboardIds(p).size - p.hold.initial.unplaced.length)
     }
 
     await c.restart('restart')
