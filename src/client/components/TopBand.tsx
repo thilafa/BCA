@@ -1,4 +1,5 @@
 import type { LogStatus } from '@shared/protocol'
+import { FullscreenButton } from './FullscreenButton'
 
 export type ScreenId = 'manifest' | 'route' | 'hold' | 'settings' | 'calibrate'
 
@@ -49,6 +50,7 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
       <button type="button" className="scan-btn touch-target primary" disabled={scanning || !connected} onClick={() => onScan?.()}>
         {scanning ? 'READING…' : 'SCAN'}
       </button>
+      <FullscreenButton />
       <div className="chips" role="group" aria-label="Status">
         {!connected && (
           <span className="chip bad" role="status">

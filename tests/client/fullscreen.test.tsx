@@ -1,0 +1,97 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { TopBand } from '../../src/client/components/TopBand'
+import indexHtml from '../../src/client/index.html?raw'
+import manifestJson from '../../src/client/public/manifest.webmanifest?raw'
+import iconSvg from '../../src/client/public/icon.svg?raw'
+
+const doc = document as unknown as Record<string, unknown>
+let fsElement: Element | null
+
+function setSupport(enabled: boolean | undefined): void {
+  Object.defineProperty(document, 'fullscreenEnabled', { value: enabled, configurable: true })
+}
+
+function renderBand(): void {
+  render(<TopBand active="manifest" log={{ connected: true, path: 'p' }} ship="Caterpillar" />)
+}
+
+describe('full-screen button', () => {
+  let request: ReturnType<typeof vi.fn>
+  let exit: ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    fsElement = null
+    request = vi.fn(() => Promise.resolve())
+    exit = vi.fn(() => Promise.resolve())
+    setSupport(true)
+    Object.defineProperty(document, 'fullscreenElement', { get: () => fsElement, configurable: true })
+    document.documentElement.requestFullscreen = request as never
+    doc.exitFullscreen = exit
+  })
+  afterEach(() => {
+    delete doc.fullscreenEnabled
+    delete doc.fullscreenElement
+    delete doc.exitFullscreen
+  })
+
+  it('requests full screen on the document element when pressed', () => {
+    renderBand()
+    fireEvent.click(screen.getByRole('button', { name: 'FULL SCREEN' }))
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(exit).not.toHaveBeenCalled()
+  })
+
+  it('exits full screen on the second press', () => {
+    renderBand()
+    fireEvent.click(screen.getByRole('button', { name: 'FULL SCREEN' }))
+    fsElement = document.documentElement
+    act(() => void document.dispatchEvent(new Event('fullscreenchange')))
+    fireEvent.click(screen.getByRole('button', { name: 'EXIT FULL SCREEN' }))
+    expect(exit).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('is hidden when full screen is unsupported', () => {
+    setSupport(false)
+    renderBand()
+    expect(screen.queryByRole('button', { name: /FULL SCREEN/ })).toBeNull()
+  })
+
+  it('is hidden inside the Electron window', () => {
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome/130 Electron/33.0.0 Safari/537.36')
+    renderBand()
+    expect(screen.queryByRole('button', { name: /FULL SCREEN/ })).toBeNull()
+    ua.mockRestore()
+  })
+
+  it('has a touch-sized, icon-only button whose label follows fullscreenchange (e.g. a swipe out)', () => {
+    renderBand()
+    const btn = screen.getByRole('button', { name: 'FULL SCREEN' })
+    expect(btn).toHaveClass('touch-target')
+    expect(btn).toHaveTextContent('⛶')
+    fsElement = document.documentElement
+    act(() => void document.dispatchEvent(new Event('fullscreenchange')))
+    expect(screen.getByRole('button', { name: 'EXIT FULL SCREEN' })).toBeInTheDocument()
+    fsElement = null
+    act(() => void document.dispatchEvent(new Event('fullscreenchange')))
+    expect(screen.getByRole('button', { name: 'FULL SCREEN' })).toBeInTheDocument()
+  })
+
+  it('shows the label in the shared popover on tap', () => {
+    renderBand()
+    fireEvent.click(screen.getByRole('button', { name: 'FULL SCREEN' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent('FULL SCREEN')
+  })
+})
+
+describe('web app manifest', () => {
+  it('index.html links the manifest', () => {
+    expect(indexHtml).toMatch(/<link[^>]+rel="manifest"[^>]+href="(\.\/)?manifest\.webmanifest"/)
+  })
+  it('declares a full-screen BCA app with an icon', () => {
+    const m = JSON.parse(manifestJson)
+    expect(m).toMatchObject({ name: 'BCA', short_name: 'BCA', display: 'fullscreen', background_color: '#0B0E10', theme_color: '#0B0E10' })
+    expect(m.icons).toEqual([expect.objectContaining({ src: 'icon.svg', type: 'image/svg+xml', sizes: 'any' })])
+    expect(iconSvg).toContain('<svg')
+  })
+})

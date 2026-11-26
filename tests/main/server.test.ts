@@ -75,6 +75,7 @@ beforeEach(async () => {
   mkdirSync(join(dir, 'assets'))
   writeFileSync(join(dir, 'index.html'), '<html>spa</html>')
   writeFileSync(join(dir, 'assets', 'app.js'), 'console.log(1)')
+  writeFileSync(join(dir, 'manifest.webmanifest'), '{}')
   writeFileSync(join(dir, 'secret.txt'), 'outside')
   sockets = []
   store = new Store(emptyState(), ref, DEFAULT_COSTS)
@@ -563,6 +564,12 @@ describe('server http', () => {
     expect(spa.headers.get('content-type')).toContain('text/html')
     expect(await spa.text()).toBe('<html>spa</html>')
     expect((await fetch(url('/assets/missing.js'))).status).toBe(404)
+  })
+
+  it('serves the web app manifest as application/manifest+json', async () => {
+    const res = await fetch(url('/manifest.webmanifest'))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toContain('application/manifest+json')
   })
 
   it('answers HEAD without a body and refuses other methods', async () => {

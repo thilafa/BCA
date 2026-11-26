@@ -2058,3 +2058,10 @@ p.red {
   display: grid;
   gap: 6px;
 }
+
+/* Full-screen toggle (tablet browsers): icon only, label in the shared popover */
+.fullscreen-btn {
+  min-width: var(--touch);
+  font-size: 26px;
+  line-height: 1;
+}
