@@ -488,3 +488,14 @@ Rules:
   - picker options share the `location-card` class, and a long name gets the ellipsis class and a `title`;
   - CONTRACTS pickup and drop-off rows share the grid class, and pickup names carry their location color.
 - [ ] Implement, PASS, `npx electron-vite build`, commit `feat(ui): a color per location, elevator icon, consistent location cards`.
+
+**Task 6d addendum (owner feedback 8, ruling MP-R20) — Route screen scrolling:**
+- The Route screen fills the viewport below the top band.
+- The left pane (the chart, and later the 3D map) never scrolls with the page. Only the right stop list scrolls, in its own container (`overflow-y: auto`), and the NEXT STOP header stays put.
+- The same applies on tablets (touch scroll inside the list) and at 800 px widths.
+- Contract chips on stop cards stay on one line with an ellipsis plus `title` (seen: "COVALEX SHIPPING: LOCAL DELIVERY" wrapping to two lines).
+- Tests:
+  - the route layout container has the fixed-height class;
+  - the list container has its own overflow;
+  - the chart container is not inside the scroll container;
+  - long contract chips have the ellipsis class.
