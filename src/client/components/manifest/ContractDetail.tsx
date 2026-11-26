@@ -4,6 +4,7 @@ import type { Objective } from '@core/model/types'
 import { useBca } from '../../BcaProvider'
 import type { Track } from '../QuickFix'
 import { ImpactPreview, type PreviewState } from './ImpactPreview'
+import { selectOnFocusProps } from '../selectOnFocus'
 import { LocationPicker } from './LocationPicker'
 import { addDraftLeg, detailCommands, draftAmounts, draftTotals, emptyDraft, initialDrafts, overTotalMessage, removeDraftLeg, shownLegs, type LegDraft, type LegDrafts, type ObjectiveDraft } from './contractDetailModel'
 import { destinationColor, messageOf } from './manifestModel'
@@ -127,6 +128,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
                         inputMode="numeric"
                         aria-label={`${tag} SCU`}
                         placeholder={String(amount.scu)}
+                        {...selectOnFocusProps}
                         value={l.scu === null ? '' : String(l.scu)}
                         onChange={(e) => {
                           const digits = e.target.value.replace(/\D/g, '').slice(0, 5)

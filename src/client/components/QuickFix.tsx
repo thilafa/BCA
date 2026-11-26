@@ -9,9 +9,9 @@ import { ImpactPreview, type PreviewState } from './manifest/ImpactPreview'
 import { LocationPicker } from './manifest/LocationPicker'
 import { applyFixEdits, buildFixCommands, draftObjectiveId, fixProblems, fixValuesOf, messageOf, type FixEdits, type FixObjective } from './manifest/manifestModel'
 import { draftFromRead, newObjectiveIds, pairObjectives, type ReadDraft } from './readModel'
+import { selectOnFocusProps } from './selectOnFocus'
 import { Stepper } from './Stepper'
 
-const SCU_PICKS = [16, 32, 48, 64]
 /** a user end is an ordinary undoable command */
 const END_ACTIONS = [
   ['COMPLETE', 'completed'],
@@ -198,6 +198,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
                   aria-label={`Commodity${sfx}`}
                   aria-invalid={problems.commodity[id] ? true : undefined}
                   value={o.commodity}
+                  {...selectOnFocusProps}
                   onChange={(e) => editObjective(id, { commodity: e.target.value })}
                 />
                 {was(`${id}.commodity`) !== null && <span className="was amber mono">WAS {was(`${id}.commodity`)}</span>}
@@ -244,19 +245,13 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
                 )}
               </div>
               <div className="fix-row">
-                <span className="label">SCU</span>
+                <span className="label">TOTAL SCU (CONTRACT)</span>
                 <div>
                   <div className={`scu-line ${check(`${id}.scuTotal`) ? 'unsure' : ''}`}>
-                    <Stepper label={`SCU${sfx}`} value={o.scuTotal ?? 0} min={1} max={9999} step={1} amberWhenEdited onCommit={(v) => editObjective(id, { scuTotal: v })} />
+                    <Stepper label={`SCU${sfx}`} value={o.scuTotal ?? 0} min={1} max={9999} step={1} bigStep={10} amberWhenEdited onCommit={(v) => editObjective(id, { scuTotal: v })} />
                     {live && o.scuTotal !== live.scuTotal && <span className="was amber mono">WAS {live.scuTotal}</span>}
                   </div>
-                  <div className="quick-picks">
-                    {SCU_PICKS.map((n) => (
-                      <button key={n} type="button" className={`touch-target mono ${o.scuTotal === n ? 'on' : ''}`} aria-label={`SCU ${n}${sfx}`.trim()} onClick={() => editObjective(id, { scuTotal: n })}>
-                        {n}
-                      </button>
-                    ))}
-                  </div>
+                  <p className="label">ANY AMOUNT — BOX SIZE IS MAX BOX SIZE BELOW</p>
                 </div>
               </div>
             </fieldset>
@@ -289,6 +284,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
             inputMode="numeric"
             placeholder="aUEC"
             value={now.reward}
+            {...selectOnFocusProps}
             onChange={(e) => setEdits((x) => ({ ...x, reward: e.target.value.replace(/\D/g, '') }))}
           />
           {was('reward') !== null && <span className="was amber mono">WAS {was('reward')}</span>}

@@ -18,6 +18,13 @@ const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> 
   return api
 }
 
+/** type a total into the SCU field and commit it with Enter */
+const typeTotal = (n: number): void => {
+  const input = screen.getByRole('textbox', { name: 'SCU value' })
+  fireEvent.change(input, { target: { value: String(n) } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+}
+
 beforeEach(() => vi.mocked(useBca).mockReset())
 
 const leg = (n: number, scu: number | null = null, over: Partial<PickupLeg> = {}): PickupLeg => ({
@@ -317,7 +324,7 @@ describe('Quick Fix on a multi-pickup contract', () => {
   it('still applies its other edits without a pickup command', async () => {
     const api = mockBca({}, { contracts: { C2: multi() } })
     render(<QuickFix contractId="C2" onClose={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'SCU 48' }))
+    typeTotal(48)
     fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
     await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
     const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]

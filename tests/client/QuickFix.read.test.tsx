@@ -14,6 +14,13 @@ const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> 
   return api
 }
 
+/** type a total into the SCU field and commit it with Enter */
+const setScu = (n: number): void => {
+  const input = screen.getByRole('textbox', { name: 'SCU value' })
+  fireEvent.change(input, { target: { value: String(n) } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+}
+
 beforeEach(() => vi.mocked(useBca).mockReset())
 
 const fields = (over: Partial<ReturnType<typeof read>['fields']>): ReturnType<typeof read>['fields'] => ({ ...read().fields, ...over })
@@ -63,7 +70,7 @@ describe('QuickFix from a read, matched contract', () => {
     const r = read({ fields: fields({ reward: null, uncertain: ['reward', 'objectives.0.scuTotal'], objectives: [objective({ scuTotal: 48 })] }) })
     render(<QuickFix contractId="C1" read={r} onClose={() => {}} />)
     expect(screen.getByLabelText('Reward')).toHaveValue('210000')
-    fireEvent.click(screen.getByRole('button', { name: 'SCU 32' }))
+    setScu(32)
     expect(screen.getByRole('group', { name: 'SCU' }).parentElement).not.toHaveClass('unsure')
   })
 

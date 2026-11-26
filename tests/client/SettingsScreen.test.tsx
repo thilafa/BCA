@@ -159,7 +159,7 @@ describe('SettingsScreen', () => {
     render(<SettingsScreen />)
     const costs = section('ROUTE COSTS')
     const nearEmpty = within(costs).getByRole('group', { name: 'Near-empty %' })
-    expect(within(nearEmpty).getByTestId('stepper-value')).toHaveTextContent('30')
+    expect(within(nearEmpty).getByTestId('stepper-value')).toHaveValue('30')
     fireEvent.click(within(nearEmpty).getByRole('button', { name: 'Increase' }))
     fireEvent.click(within(nearEmpty).getByRole('button', { name: 'Confirm' }))
     expect(api.updateSettings).toHaveBeenCalledWith({ costs: { ...DEFAULT_COSTS, nearEmptyPct: 0.35 } })

@@ -229,11 +229,19 @@ button:disabled {
 }
 
 .stepper-value {
+  width: 96px;
   min-width: 72px;
-  display: grid;
-  place-items: center;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-align: center;
   font-size: 24px;
   font-weight: 700;
+}
+
+.stepper[data-invalid='true'] {
+  outline: 2px solid var(--red);
 }
 
 .stepper button.confirm {
@@ -777,7 +785,6 @@ button.primary {
 }
 
 .picker-suggestions,
-.quick-picks,
 .segmented {
   display: flex;
   flex-wrap: wrap;
@@ -805,7 +812,6 @@ button.primary {
 
 .picker-list button[aria-pressed='true'],
 .segmented button[aria-pressed='true'],
-.quick-picks button.on,
 .segmented button.on {
   color: var(--cyan);
   border-color: var(--cyan);

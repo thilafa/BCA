@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Location } from '@core/data/reference'
+import { selectOnFocusProps } from '../selectOnFocus'
 import { LOCATION_LIST_LIMIT, filterLocations, suggestLocations } from './manifestModel'
 
 export interface LocationPickerProps {
@@ -61,6 +62,7 @@ export function LocationPicker({ label, value, raw, rawSource = 'log', was = nul
         placeholder="Search name or id"
         aria-label={`Search ${label.toLowerCase()}`}
         value={query}
+        {...selectOnFocusProps}
         onChange={(e) => setQuery(e.target.value)}
       />
       {query.trim() === '' && <p className="label">TYPE TO SEARCH · SHOWING FIRST {LOCATION_LIST_LIMIT}</p>}

@@ -4,6 +4,7 @@ import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
 import type { KeyProvider, KeySource, PublicSettings, ReaderProvider, SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import type { AckResult, StatusMsg } from '../connection'
+import { selectOnFocusProps } from '../components/selectOnFocus'
 import { Stepper } from '../components/Stepper'
 import { LocationPicker } from '../components/manifest/LocationPicker'
 import { messageOf } from '../components/manifest/manifestModel'
@@ -91,6 +92,7 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
           aria-label="Manual log path"
           placeholder="C:\…\StarCitizen\LIVE\Game.log"
           value={manual}
+          {...selectOnFocusProps}
           onChange={(e) => setManual(e.target.value)}
         />
         <button type="button" className="touch-target" disabled={busy || manual.trim() === ''} onClick={() => void update({ logPath: manual.trim() })}>
@@ -124,6 +126,7 @@ function ShipSection({ ships, shipName }: { ships: Ship[]; shipName: string | nu
         placeholder="Search ship name"
         aria-label="Search ships"
         value={query}
+        {...selectOnFocusProps}
         onChange={(e) => setQuery(e.target.value)}
       />
       {query.trim() === '' && <p className="label">TYPE TO SEARCH · SHOWING FIRST {SHIP_LIST_LIMIT}</p>}
@@ -329,7 +332,7 @@ function SavedTextRow({ label, value, placeholder, onSave }: { label: string; va
   const trimmed = text.trim()
   return (
     <div className="settings-row">
-      <input className="field-input mono" type="text" aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} />
+      <input className="field-input mono" type="text" aria-label={label} placeholder={placeholder} value={text} {...selectOnFocusProps} onChange={(e) => setText(e.target.value)} />
       <button type="button" className="touch-target" aria-label={`SAVE ${label}`} disabled={trimmed === '' || trimmed === value} onClick={() => void onSave(trimmed)}>
         SAVE
       </button>

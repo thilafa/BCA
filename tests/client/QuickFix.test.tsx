@@ -13,6 +13,13 @@ const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> 
   return api
 }
 
+/** type a total into the SCU field and commit it with Enter */
+const setScu = (n: number): void => {
+  const input = screen.getByRole('textbox', { name: 'SCU value' })
+  fireEvent.change(input, { target: { value: String(n) } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+}
+
 beforeEach(() => vi.mocked(useBca).mockReset())
 
 const scuEdit = (value: number): unknown => ({
@@ -52,7 +59,7 @@ describe('QuickFix (existing contract)', () => {
     })
     const onClose = vi.fn()
     render(<QuickFix contractId="C1" onClose={onClose} />)
-    fireEvent.click(screen.getByRole('button', { name: 'SCU 48' }))
+    setScu(48)
     await waitFor(() => expect(api.preview).toHaveBeenCalledWith([scuEdit(48)]))
     const preview = await screen.findByRole('region', { name: 'IMPACT PREVIEW' })
     await waitFor(() => expect(preview).toHaveTextContent('STOPS+1'))
@@ -91,7 +98,7 @@ describe('QuickFix (existing contract)', () => {
     })
     const onClose = vi.fn()
     render(<QuickFix contractId="C1" onClose={onClose} />)
-    fireEvent.click(screen.getByRole('button', { name: 'SCU 16' }))
+    setScu(16)
     expect(await screen.findByText('scuTotal is below the cargo already aboard')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
     expect(await screen.findByText('rejected by server')).toBeInTheDocument()
@@ -103,7 +110,7 @@ describe('QuickFix (existing contract)', () => {
     const api = mockBca()
     const onClose = vi.fn()
     render(<QuickFix contractId="C1" onClose={onClose} />)
-    fireEvent.click(screen.getByRole('button', { name: 'SCU 32' }))
+    setScu(32)
     fireEvent.click(screen.getByRole('button', { name: 'DISCARD' }))
     expect(onClose).toHaveBeenCalled()
     expect(api.send).not.toHaveBeenCalled()
@@ -171,7 +178,7 @@ describe('QuickFix (contract with no parsed objectives)', () => {
     render(<QuickFix contractId="C1" onClose={onClose} />)
     const apply = screen.getByRole('button', { name: 'APPLY & RECALCULATE' })
     fireEvent.change(screen.getByLabelText('Commodity'), { target: { value: 'Waste' } })
-    fireEvent.click(screen.getByRole('button', { name: 'SCU 48' }))
+    setScu(48)
     expect(apply).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Destination: Seraphim Station' }))
     fireEvent.click(screen.getByRole('button', { name: 'Pickup: Port Tressler' }))
@@ -194,7 +201,7 @@ describe('QuickFix (new contract)', () => {
     expect(apply).toBeDisabled()
     fireEvent.change(screen.getByLabelText('Commodity'), { target: { value: 'Scrap' } })
     expect(apply).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'SCU 32' }))
+    setScu(32)
     expect(apply).toBeDisabled()
     fireEvent.change(screen.getByLabelText('Search destination'), { target: { value: 'sera' } })
     fireEvent.click(screen.getByRole('button', { name: 'Destination: Seraphim Station' }))
@@ -235,7 +242,7 @@ describe('QuickFix (new contract)', () => {
       mockBca({ preview })
       render(<QuickFix contractId="new" onClose={() => {}} />)
       fireEvent.change(screen.getByLabelText('Commodity'), { target: { value: 'Scrap' } })
-      fireEvent.click(screen.getByRole('button', { name: 'SCU 32' }))
+      setScu(32)
       vi.setSystemTime(Date.now() + 10)
       fireEvent.click(screen.getByRole('button', { name: 'Destination: Seraphim Station' }))
       await screen.findByRole('region', { name: 'IMPACT PREVIEW' })
@@ -252,7 +259,7 @@ describe('QuickFix invalid fields', () => {
   it('flags a cleared commodity amber with a reason and disables Apply', () => {
     mockBca()
     render(<QuickFix contractId="C1" onClose={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'SCU 32' }))
+    setScu(32)
     const apply = screen.getByRole('button', { name: 'APPLY & RECALCULATE' })
     expect(apply).toBeEnabled()
     fireEvent.change(screen.getByLabelText('Commodity'), { target: { value: '  ' } })

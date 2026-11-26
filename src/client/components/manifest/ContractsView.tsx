@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { selectOnFocusProps } from '../selectOnFocus'
 import { overTotalMessage } from './contractDetailModel'
 import { destinationColor, type ContractCardModel, type DropRowModel, type LegRowModel } from './manifestModel'
 
@@ -36,6 +37,8 @@ function PickupRow({ row, onSetLegScu }: { row: LegRowModel; onSetLegScu: Contra
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
+  /** a commit is in flight: Enter and then a click on SET must send one batch */
+  const committing = useRef(false)
   const label = placeName(row.name)
   const open = (): void => {
     const known = row.objective.pickups.find((l) => l.id === row.legId)?.scu ?? null
@@ -49,9 +52,15 @@ function PickupRow({ row, onSetLegScu }: { row: LegRowModel; onSetLegScu: Contra
     const others = row.objective.pickups.map((l) => (l.id === row.legId ? { scu } : l))
     const problem = overTotalMessage(row.objective, others)
     if (problem) return setError(problem)
-    const rejected = await onSetLegScu(row.objective.id, row.legId, scu)
-    if (rejected) setError(rejected)
-    else setEditing(false)
+    if (committing.current) return
+    committing.current = true
+    try {
+      const rejected = await onSetLegScu(row.objective.id, row.legId, scu)
+      if (rejected) setError(rejected)
+      else setEditing(false)
+    } finally {
+      committing.current = false
+    }
   }
   return (
     <>
@@ -70,7 +79,7 @@ function PickupRow({ row, onSetLegScu }: { row: LegRowModel; onSetLegScu: Contra
                 aria-label={`SCU ${label}`}
                 value={text}
                 autoFocus
-                onFocus={(e) => e.currentTarget.select()}
+                {...selectOnFocusProps}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void commit()
                   else if (e.key === 'Escape') setEditing(false)
