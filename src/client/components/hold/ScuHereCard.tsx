@@ -1,5 +1,6 @@
+import { useEffect, useRef } from 'react'
 import { Stepper } from '../Stepper'
-import type { ScuHereLeg } from './holdModel'
+import { typedInvalid, type ScuHereLeg } from './holdModel'
 
 /** what the stepper accepts: the total check is the card's, so an amount over it is shown, never swallowed */
 const ANY_AMOUNT = 99999
@@ -12,10 +13,9 @@ export interface ScuHereCardProps {
   onType: (scu: number) => void
   onConfirm: (scu: number) => void
   onNoneHere: () => void
+  /** changes (> 0) when a STOP button needs this amount first: the amount field takes the focus */
+  focusRequest?: number
 }
-
-/** a typed amount the reducer would refuse: more than the contract total allows at this leg */
-export const typedInvalid = (leg: ScuHereLeg, typed: number | undefined): boolean => typed !== undefined && typed > leg.max
 
 /**
  * SCU HERE? at a pickup whose amount is not known: the amount prefilled (an estimate amber, a deduced
@@ -23,19 +23,23 @@ export const typedInvalid = (leg: ScuHereLeg, typed: number | undefined): boolea
  * An amount over the contract total shows in red as soon as it is entered, and CONFIRM sends nothing.
  * A re-estimate (another device, another leg recorded) moves the prefill, never the owner's entry.
  */
-export function ScuHereCard({ leg, typed, busy, onType, onConfirm, onNoneHere }: ScuHereCardProps): React.JSX.Element {
+export function ScuHereCard({ leg, typed, busy, onType, onConfirm, onNoneHere, focusRequest = 0 }: ScuHereCardProps): React.JSX.Element {
   /** the owner entered the amount: it is theirs, no longer the estimate */
   const entered = typed !== undefined
   const value = typed ?? leg.scu
   const error = typedInvalid(leg, typed) ? `MORE THAN THE CONTRACT TOTAL (${leg.scuTotal} SCU)` : null
   const amber = leg.kind === 'estimated' && !entered
+  const root = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (focusRequest) root.current?.querySelector('input')?.focus()
+  }, [focusRequest])
 
   const confirm = (): void => {
     if (error === null) onConfirm(value)
   }
 
   return (
-    <section className="scu-here panel" aria-label="SCU HERE?">
+    <section ref={root} className="scu-here panel" aria-label="SCU HERE?">
       <h2 className="checklist-title">SCU HERE?</h2>
       <p className="scu-here-what">
         <span>{leg.commodity}</span>

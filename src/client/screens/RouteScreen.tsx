@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useBca } from '../BcaProvider'
+import { ENTER_SCU_HERE, legsAwaitingScu, scuHereLegs, typedFor, typedInvalid } from '../components/hold/holdModel'
+import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 import { NoticeText } from '../components/manifest/NoticeText'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
@@ -12,10 +14,16 @@ import { SystemChart } from '../components/route/SystemChart'
 export interface RouteScreenProps {
   /** opens the MANIFEST screen (used by the NOT ROUTED banner) */
   onOpenManifest: () => void
+  /**
+   * STOP DONE needs SCU HERE? first (a pickup the stop loads has only an estimate): opens the Hold
+   * screen at that stop with the card focused (MP-R27)
+   */
+  onEnterScuHere?: () => void
 }
 
-export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Element {
-  const { state, plan, locations, send, sendBatch, openContractDetail } = useBca()
+export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps): React.JSX.Element {
+  const { state, plan, locations, ships, send, sendBatch, openContractDetail } = useBca()
+  const drafts = useScuHereDrafts(state)
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -55,6 +63,24 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
   const current = state.currentLocation ? locationById.get(state.currentLocation) : undefined
   const showChart = plan.stops.length > 0 || (current?.pos != null && current.system !== null)
 
+  // STOP DONE never records an estimate as a leg's amount (MP-R27): the owner's typed amounts are
+  // recorded as CONFIRM would; a loaded leg with only an estimate (or a refused typed amount) sends the
+  // owner to SCU HERE? first
+  const stopDone = (): void => {
+    if (!next || !step) return
+    const asks = scuHereLegs(state, next, ships)
+    if (legsAwaitingScu(asks, next, drafts.typed).length > 0 || asks.some((l) => typedInvalid(l, drafts.typed[l.legId]))) {
+      if (onEnterScuHere) onEnterScuHere()
+      else setError(ENTER_SCU_HERE)
+      return
+    }
+    void run(async () => {
+      const r = await sendBatch(stopDoneCommands(step, next, { state, hold: plan.hold, entered: typedFor(asks, drafts.typed) }))
+      if (r.ok) drafts.forget(asks.map((l) => l.legId))
+      return r
+    }, 'The server rejected the stop')
+  }
+
   return (
     <div className="route-screen route-fixed">
       <RouteHeader
@@ -63,7 +89,7 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
         manual={state.manualOrder !== null}
         busy={busy}
         emptyText={emptyText}
-        onStopDone={() => next && step && void run(() => sendBatch(stopDoneCommands(step, next, { state, hold: plan.hold })), 'The server rejected the stop')}
+        onStopDone={stopDone}
         onAuto={() => void setOrder(null)}
         onManual={() => void setOrder(plan.stops.map((s) => s.locationId))}
       />

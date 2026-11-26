@@ -315,3 +315,22 @@ export function scuHereLegs(state: AppState, stop: Pick<PlanStop, 'locationId' |
     })
   )
 }
+
+/** what a STOP button says when a pickup it loads has only an estimate and no amount entered (MP-R27) */
+export const ENTER_SCU_HERE = 'ENTER SCU HERE FIRST'
+
+/** a typed SCU HERE? amount the reducer would refuse: more than the contract total allows at this leg */
+export const typedInvalid = (leg: ScuHereLeg, typed: number | undefined): boolean => typed !== undefined && typed > leg.max
+
+/**
+ * The SCU HERE? legs a STOP button cannot complete the stop without (MP-R27): legs the stop loads
+ * whose amount is only an estimate and that the owner has not typed. A deduced amount is not an
+ * estimate (it follows from the known legs), so STOP COMPLETE may record it.
+ */
+export function legsAwaitingScu(asks: readonly ScuHereLeg[], stop: Pick<PlanStop, 'picks'>, typed: Readonly<Record<string, number>>): ScuHereLeg[] {
+  return asks.filter((l) => l.kind === 'estimated' && typed[l.legId] === undefined && stop.picks.some((p) => p.legId === l.legId))
+}
+
+/** the typed amounts of the asked legs: what STOP COMPLETE records as CONFIRM would (MP-R26) */
+export const typedFor = (asks: readonly ScuHereLeg[], typed: Readonly<Record<string, number>>): Record<string, number> =>
+  Object.fromEntries(asks.flatMap((l) => (typed[l.legId] !== undefined ? [[l.legId, typed[l.legId]!]] : [])))

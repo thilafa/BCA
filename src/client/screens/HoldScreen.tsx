@@ -7,10 +7,22 @@ import { AdjustAboard } from '../components/hold/AdjustAboard'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
 import { HoldIssues } from '../components/hold/HoldIssues'
 import { HoldLegend } from '../components/hold/HoldLegend'
-import { allChecked, confirmLegCommands, scuHereLegs, stopCompleteCommands, type ScuHereLeg, type StopChecks } from '../components/hold/holdModel'
+import {
+  allChecked,
+  confirmLegCommands,
+  ENTER_SCU_HERE,
+  legsAwaitingScu,
+  scuHereLegs,
+  stopCompleteCommands,
+  typedFor,
+  typedInvalid,
+  type ScuHereLeg,
+  type StopChecks
+} from '../components/hold/holdModel'
 import { LazyHoldCanvas } from '../components/hold/LazyHoldCanvas'
 import { PartialTurnIn } from '../components/hold/PartialTurnIn'
-import { ScuHereCard, typedInvalid } from '../components/hold/ScuHereCard'
+import { ScuHereCard } from '../components/hold/ScuHereCard'
+import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
 import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, boxInfo, holdIssues, holdLegend, type BoxInfo } from '../components/hold/stopView'
@@ -31,11 +43,16 @@ const toggled = (ids: string[], id: string): string[] => (ids.includes(id) ? ids
 const without = (ids: string[], drop: string[]): string[] => ids.filter((id) => !drop.includes(id))
 const kept = (ids: string[], listed: string[]): string[] => ids.filter((id) => listed.includes(id))
 
+export interface HoldScreenProps {
+  /** opened by another screen's STOP button that needs SCU HERE? first: shown, and the card focused */
+  notice?: string | null
+}
+
 /**
  * The stop view kept open while unloading: the selected stop's hold in 3D, what to pull and load
  * there, and STOP COMPLETE, which sends what was ticked as one batch.
  */
-export function HoldScreen(): React.JSX.Element {
+export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.Element {
   const { state, plan, locations, ships, send, sendBatch, openContractDetail } = useBca()
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   // stops after the next one; > 0 is a read-only preview
@@ -49,9 +66,15 @@ export function HoldScreen(): React.JSX.Element {
   const [drawer, setDrawer] = useState<'partial' | 'aboard' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  // SCU HERE? amounts typed at the next stop and not confirmed yet, by leg id: STOP COMPLETE records them
-  // as CONFIRM would (MP-R26); forgotten once the next stop changes or the amount is sent
-  const [typed, setTyped] = useState<Record<string, number>>({})
+  // SCU HERE? amounts typed and not confirmed yet, by leg id, kept app-wide: STOP COMPLETE records them as
+  // CONFIRM would (MP-R26, MP-R27)
+  const drafts = useScuHereDrafts(state)
+  const typed = drafts.typed
+  // a STOP button needs an amount first: the notice shown and the card focused (MP-R27)
+  // (it belongs to the stop it was given at)
+  const [ask, setAsk] = useState<{ text: string; n: number; place: string | null } | null>(
+    notice ? { text: notice, n: 1, place: plan?.stops[0]?.locationId ?? null } : null
+  )
 
   // unticks belong to the next stop: forget those whose box it no longer lists (ids are positional
   // and change once cargo moves, so a stale id could name another box)
@@ -65,10 +88,6 @@ export function HoldScreen(): React.JSX.Element {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nextKey stands for the next stop's rows
   }, [nextKey])
-  const nextPlace = plan?.stops[0]?.locationId ?? null
-  useEffect(() => {
-    setTyped((t) => (Object.keys(t).length === 0 ? t : {}))
-  }, [nextPlace])
 
   if (!state || !plan) {
     return (
@@ -125,12 +144,9 @@ export function HoldScreen(): React.JSX.Element {
 
   // SCU HERE? for each pickup the next stop loads whose amount is not known yet
   const asks = stop && !preview ? scuHereLegs(state, stop, ships) : []
-  const typedHere: Record<string, number> = Object.fromEntries(asks.flatMap((l) => (typed[l.legId] !== undefined ? [[l.legId, typed[l.legId]!]] : [])))
-  const forget = (legId: string): void =>
-    setTyped((t) => {
-      const { [legId]: _sent, ...rest } = t
-      return rest
-    })
+  const typedHere = typedFor(asks, typed)
+  const awaiting = stop ? legsAwaitingScu(asks, stop, typed) : []
+  const asking = ask !== null && awaiting.length > 0 && ask.place === (stops[0]?.locationId ?? null) ? ask : null
 
   const complete = (): void => {
     if (!stop || !step) {
@@ -142,13 +158,18 @@ export function HoldScreen(): React.JSX.Element {
       setError('FIX SCU HERE FIRST')
       return
     }
+    // an estimate is never recorded as the leg's amount (MP-R27)
+    if (awaiting.length > 0) {
+      setAsk((a) => ({ text: ENTER_SCU_HERE, n: (a?.n ?? 0) + 1, place: stop.locationId }))
+      return
+    }
     setSelected(null)
     void run(async () => {
       const r = await sendBatch(stopCompleteCommands(step, stop, checks, stop.locationId, { state, hold: plan.hold, entered: typedHere }))
       // the next stop starts with every row ticked and nothing typed
       if (r.ok) {
         setUnticked(NO_CHECKS)
-        setTyped({})
+        drafts.forget(asks.map((l) => l.legId))
       }
       return r
     }, 'The server rejected the stop')
@@ -160,7 +181,7 @@ export function HoldScreen(): React.JSX.Element {
   const confirmLeg = (leg: ScuHereLeg, scu: number, at: PlanStop): void =>
     void run(async () => {
       const r = await sendBatch(confirmLegCommands(step, leg, scu, { state, hold: plan.hold, stop: at }))
-      if (r.ok) forget(leg.legId)
+      if (r.ok) drafts.forget([leg.legId])
       return r
     }, 'The server rejected the amount')
   // NONE HERE: nothing (more) here, i.e. what was collected there (MP-R10); on the stop's last work it
@@ -209,6 +230,11 @@ export function HoldScreen(): React.JSX.Element {
       {error && (
         <div className="banner red" role="alert">
           <span>{error}</span>
+        </div>
+      )}
+      {asking && (
+        <div className="banner amber" role="alert">
+          <span>{asking.text}</span>
         </div>
       )}
       {plan.hold.warnings.map((w) => (
@@ -272,7 +298,8 @@ export function HoldScreen(): React.JSX.Element {
                 leg={leg}
                 typed={typedHere[leg.legId]}
                 busy={busy}
-                onType={(scu) => setTyped((t) => ({ ...t, [leg.legId]: scu }))}
+                focusRequest={asking && leg.legId === awaiting[0]?.legId ? asking.n : 0}
+                onType={(scu) => drafts.type(leg.legId, scu)}
                 onConfirm={(scu) => confirmLeg(leg, scu, stop)}
                 onNoneHere={() => noneHere(leg, stop)}
               />

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Command } from '@core/model/commands'
 import type { PickupLeg } from '@core/model/types'
 import type { PlanStop } from '@core/plan/buildPlan'
@@ -233,15 +233,16 @@ describe('SCU HERE?', () => {
 })
 
 describe('STOP COMPLETE on a pickup with several legs', () => {
-  it('credits the leg (legId) and records its planned amount after the pickup', () => {
-    const api = mountAt(undefined, [pick('M:0~p0', 100, EST_100, true)])
+  it('credits the leg (legId) and records its deduced amount after the pickup (an estimate is never recorded: MP-R27)', () => {
+    const DEDUCED_30 = [16, 8, 4, 2]
+    const api = mountAt([leg('M:0~p0', 'tressler'), leg('M:0~p1', 'everus', 150), leg('M:0~p2', 'seraphim', 120)], [pick('M:0~p0', 30, DEDUCED_30, false)])
     fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
     const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
     const types = cmds.map((c) => c.type)
     expect(cmds.filter((c) => c.type === 'cargo.pickedUp')).toEqual([
-      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 100, boxIds: EST_100.map((_, k) => `M:0~p0#${k}`), placements: [] }
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 30, boxIds: DEDUCED_30.map((_, k) => `M:0~p0#${k}`), placements: [] }
     ])
-    expect(cmds).toContainEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 100 })
+    expect(cmds).toContainEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 30 })
     expect(types.indexOf('cargo.pickedUp')).toBeLessThan(types.indexOf('leg.setScu'))
     expect(types.indexOf('leg.setScu')).toBeLessThan(types.indexOf('location.setCurrent'))
   })
@@ -320,24 +321,20 @@ describe('STOP COMPLETE with a typed SCU HERE? amount (MP-R26)', () => {
     expect(cmds[1]).toEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 0 })
   })
 
-  it('without a typed amount STOP COMPLETE records the plan\'s amount as before', () => {
+  it('without a typed amount the estimate is never recorded: STOP COMPLETE sends nothing (MP-R27)', () => {
     const { api } = mountWithUnload()
     fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
-    const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
-    expect(cmds.filter((c) => c.type === 'leg.setScu')).toEqual([{ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 100 }])
+    expect(api.sendBatch).not.toHaveBeenCalled()
+    expect(screen.getAllByRole('alert').some((a) => a.textContent === 'ENTER SCU HERE FIRST')).toBe(true)
   })
 
-  it('a typed amount is forgotten once the next stop changes', () => {
-    const { view, stops } = mountWithUnload()
+  it('a typed amount is forgotten once STOP COMPLETE sent it', async () => {
+    const { api } = mountWithUnload()
     typeScu('150')
-    // the stop is done elsewhere (another device): the next stop is Seraphim
-    const rest = stops.slice(1)
-    mockBca({ plan: planView({ stops: rest, nextStop: rest[0]!, hold: holdViewOf(rest) }) }, { contracts: { M: multi(), C1: contract() } })
-    view.rerender(<HoldScreen />)
-    expect(screen.queryByRole('region', { name: 'SCU HERE?' })).toBeNull()
-    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: holdViewOf(stops) }) }, { contracts: { M: multi(), C1: contract() }, aboard: { 'C1:0': 16 } })
-    view.rerender(<HoldScreen />)
-    expect(valueInput()).toHaveValue('100')
+    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    // the mock state does not move: the card is back on the estimate, not the sent amount
+    await waitFor(() => expect(valueInput()).toHaveValue('100'))
   })
 })
 

@@ -4,6 +4,8 @@ import { BcaProvider, useBca } from './BcaProvider'
 import { ReadBanner } from './components/ReadBanner'
 import { ContractDetail } from './components/manifest/ContractDetail'
 import { ReadReview } from './components/ReadReview'
+import { ENTER_SCU_HERE } from './components/hold/holdModel'
+import { ScuHereDraftsProvider } from './components/hold/scuHereDrafts'
 import { hasReadData } from './components/readModel'
 import { messageOf } from './components/manifest/manifestModel'
 import { NoticeText } from './components/manifest/NoticeText'
@@ -17,7 +19,13 @@ import { SettingsScreen } from './screens/SettingsScreen'
 
 function Shell(): React.JSX.Element {
   const bca = useBca()
-  const [screen, setScreen] = useState<ScreenId>('manifest')
+  const [screen, setScreenNow] = useState<ScreenId>('manifest')
+  /** the notice the Hold screen opens with when a STOP button sent the owner there (MP-R27) */
+  const [holdNotice, setHoldNotice] = useState<string | null>(null)
+  const setScreen = (next: ScreenId): void => {
+    setHoldNotice(null)
+    setScreenNow(next)
+  }
   const shipName = bca.state?.shipName ?? null
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
@@ -95,11 +103,17 @@ function Shell(): React.JSX.Element {
         {screen === 'manifest' ? (
           <ManifestScreen onOpenSettings={() => setScreen('settings')} />
         ) : screen === 'route' ? (
-          <RouteScreen onOpenManifest={() => setScreen('manifest')} />
+          <RouteScreen
+            onOpenManifest={() => setScreen('manifest')}
+            onEnterScuHere={() => {
+              setScreenNow('hold')
+              setHoldNotice(ENTER_SCU_HERE)
+            }}
+          />
         ) : screen === 'calibrate' ? (
           <CalibrateScreen onBack={() => setScreen('settings')} />
         ) : screen === 'hold' ? (
-          <HoldScreen />
+          <HoldScreen notice={holdNotice} />
         ) : (
           <SettingsScreen onCalibrate={() => setScreen('calibrate')} />
         )}
@@ -110,10 +124,17 @@ function Shell(): React.JSX.Element {
   )
 }
 
+/** the typed SCU HERE? amounts, shared by every screen (MP-R27) */
+function SharedDrafts({ children }: { children: React.ReactNode }): React.JSX.Element {
+  return <ScuHereDraftsProvider state={useBca().state}>{children}</ScuHereDraftsProvider>
+}
+
 export function App(): React.JSX.Element {
   return (
     <BcaProvider>
-      <Shell />
+      <SharedDrafts>
+        <Shell />
+      </SharedDrafts>
     </BcaProvider>
   )
 }
