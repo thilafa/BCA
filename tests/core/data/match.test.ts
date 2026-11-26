@@ -28,6 +28,30 @@ describe('matchLocation', () => {
     expect(matchLocation('  ', data.locations)).toBeNull()
   })
 
+  it('rejects digit-mismatched stations instead of guessing', () => {
+    expect(matchLocation('ArcCorp Mining 046', data.locations)).toBeNull()
+    expect(matchLocation('ArcCorp Mining 0S6', data.locations)).toBeNull()
+  })
+
+  it('maps an exact numbered station to itself', () => {
+    expect(matchLocation('ArcCorp Mining 045', data.locations)).toEqual({ id: idOf('ArcCorp Mining 045'), score: 1 })
+  })
+
+  it('returns null when two different locations are near-tied', () => {
+    const base = data.locations[0]
+    const locs = [
+      { ...base, id: 'a', name: 'Seraphim Station', aliases: [] },
+      { ...base, id: 'b', name: 'Seraphim Statian', aliases: [] }
+    ]
+    expect(matchLocation('Seraphim Statien', locs)).toBeNull()
+  })
+
+  it('does not let a substring map to a longer name', () => {
+    expect(matchLocation('Lorville', data.locations)).toEqual({ id: idOf('Lorville'), score: 1 })
+    const locs = data.locations.filter((l) => l.name !== 'Lorville')
+    expect(matchLocation('Lorville', locs)?.id).not.toBe(idOf('Reclamation and Disposal in Lorville'))
+  })
+
   it('matches by alias and by id with score 1, first in list order on ties', () => {
     const base = data.locations[0]
     const locs = [

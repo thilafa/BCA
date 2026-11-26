@@ -12,17 +12,13 @@ export function normalize(s: string): string {
     .trim()
 }
 
-// look-alikes; same-group swaps cost less
-const CONFUSABLE_GROUPS = ['il1|', 'o0', 's5']
-const confusableGroup = new Map<string, number>()
-CONFUSABLE_GROUPS.forEach((g, i) => {
-  for (const ch of g) confusableGroup.set(ch, i)
-})
+// OCR look-alikes among letters only; digits are never folded (digit sequences must match exactly)
+const CONFUSABLE_LETTERS = new Set(['i', 'l'])
 function subCost(a: number, b: number): number {
   if (a === b) return 0
-  const ga = confusableGroup.get(String.fromCharCode(a))
-  const gb = confusableGroup.get(String.fromCharCode(b))
-  return ga !== undefined && ga === gb ? 0.4 : 1
+  const ca = String.fromCharCode(a)
+  const cb = String.fromCharCode(b)
+  return CONFUSABLE_LETTERS.has(ca) && CONFUSABLE_LETTERS.has(cb) ? 0.4 : 1
 }
 
 function confusableDistance(a: string, b: string): number {
@@ -57,28 +53,48 @@ export function similarity(a: string, b: string): number {
 
   const dist = confusableDistance(na, nb)
   const longest = Math.max(na.length, nb.length)
-  let score = 1 - dist / longest
-
-  // tiny fragments don't count ("lon" is in "Long Forest")
-  if (Math.min(na.length, nb.length) >= 4 && (na.includes(nb) || nb.includes(na))) {
-    score = Math.max(score, 0.85)
-  }
-  return score
+  return 1 - dist / longest
 }
+
+const digitRuns = (n: string): string[] => n.match(/\d+/g) ?? []
+
+function digitsCompatible(a: string, b: string): boolean {
+  const da = digitRuns(a)
+  const db = digitRuns(b)
+  return da.length === db.length && da.every((d, i) => d === db[i])
+}
+
+const AMBIGUITY_MARGIN = 0.05
 
 /**
  * Match raw log/reader text to a known location by name, id or alias.
- * An exact (normalized) match scores 1; otherwise the best similarity >= 0.85.
- * Ties resolve to the earliest location in list order.
+ * An exact (normalized) match scores 1 (ties keep list order). Otherwise the best
+ * similarity >= 0.85 wins, provided digit sequences are identical and it beats the
+ * best other location by at least 0.05; doubtful input returns null.
  */
 export function matchLocation(raw: string, locations: Location[]): { id: string; score: number } | null {
-  if (!normalize(raw)) return null
-  let best: { id: string; score: number } | null = null
+  const input = normalize(raw)
+  if (!input) return null
+  const scored: { id: string; score: number }[] = []
   for (const loc of locations) {
+    let best = 0
     for (const candidate of [loc.name, loc.id, ...loc.aliases]) {
-      const score = similarity(raw, candidate)
-      if (score >= ACCEPT_THRESHOLD && (!best || score > best.score)) best = { id: loc.id, score }
+      const nc = normalize(candidate)
+      let score = similarity(input, nc)
+      if (score < 1 && !digitsCompatible(input, nc)) score = 0
+      if (score > best) best = score
     }
+    if (best > 0) scored.push({ id: loc.id, score: best })
   }
-  return best
+  let top: { id: string; score: number } | null = null
+  let second = 0
+  for (const c of scored) {
+    if (!top || c.score > top.score) {
+      if (top) second = Math.max(second, top.score)
+      top = c
+    } else second = Math.max(second, c.score)
+  }
+  if (!top || top.score < ACCEPT_THRESHOLD) return null
+  if (top.score < 1 && top.score - second < AMBIGUITY_MARGIN) return null
+  return top
 }
