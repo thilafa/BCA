@@ -15,6 +15,7 @@ export interface PublicSettings {
 
 export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' | 'costs'>> & { lanEnabled?: boolean }
 
+/** requestIds must be globally unique (use UUIDs): the server dedupes by requestId across all connections. */
 export type ClientMsg =
   | { type: 'command'; requestId: string; command: Command }
   | { type: 'batch'; requestId: string; commands: Command[] }

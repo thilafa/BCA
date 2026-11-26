@@ -21,11 +21,14 @@ export interface ServerOptions {
   getLogStatus?: () => LogStatus
   /** Overrides settings().lan.port (tests use 0 for an ephemeral port). */
   port?: number
+  /** Extra browser origins allowed to connect (e.g. the Vite dev server), beyond the server's own. */
+  allowedOrigins?: string[]
 }
 
 export interface ServerHandle {
   port: number
   close(): Promise<void>
+  /** Closes and listens again with the current settings; if that fails, rebinds with the previous bind and rejects with the error. */
   restart(): Promise<void>
   lanUrl(): string | null
   qrDataUrl(): Promise<string | null>
@@ -36,6 +39,8 @@ type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled']
+const COOKIE_NAME = 'bca_token'
 const ACK_CACHE_SIZE = 1000
 const MAX_PAYLOAD = 1024 * 1024
 
@@ -55,7 +60,61 @@ const CONTENT_TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.woff2': 'font/woff2',
-  '.json': 'application/json; charset=utf-8'
+  '.json': 'application/json; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+  '.map': 'application/json; charset=utf-8',
+  '.woff': 'font/woff',
+  '.txt': 'text/plain; charset=utf-8'
+}
+
+/** Parses the request target; null when it is not a valid URL (e.g. `//`). */
+function safeUrl(req: http.IncomingMessage): URL | null {
+  try {
+    return new URL(req.url ?? '/', 'http://localhost')
+  } catch {
+    return null
+  }
+}
+
+function cookieToken(req: http.IncomingMessage): string | null {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const i = part.indexOf('=')
+    if (i > 0 && part.slice(0, i).trim() === COOKIE_NAME) {
+      try {
+        return decodeURIComponent(part.slice(i + 1).trim())
+      } catch {
+        return null
+      }
+    }
+  }
+  return null
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** Returns a sanitized patch, or an error message. */
+function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string } {
+  if (!isPlainObject(patch)) return { error: 'patch must be an object' }
+  for (const k of Object.keys(patch)) if (!SETTINGS_KEYS.includes(k)) return { error: `unknown setting: ${k}` }
+  const out: SettingsPatch = {}
+  if ('logPath' in patch) {
+    if (patch.logPath !== null && typeof patch.logPath !== 'string') return { error: 'logPath must be a string or null' }
+    out.logPath = patch.logPath
+  }
+  if ('channel' in patch) {
+    if (typeof patch.channel !== 'string' || patch.channel.trim() === '') return { error: 'channel must be a non-empty string' }
+    out.channel = patch.channel
+  }
+  if ('costs' in patch) {
+    if (!isPlainObject(patch.costs)) return { error: 'costs must be an object' }
+    out.costs = patch.costs as unknown as SettingsPatch['costs']
+  }
+  if ('lanEnabled' in patch) {
+    if (typeof patch.lanEnabled !== 'boolean') return { error: 'lanEnabled must be a boolean' }
+    out.lanEnabled = patch.lanEnabled
+  }
+  return { patch: out }
 }
 
 function firstPrivateIPv4(): string | null {
@@ -81,14 +140,34 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
 export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const { store, ref } = opts
   const clients = new Set<WebSocket>()
-  const acks = new Map<string, Ack>()
+  const acks = new Map<string, Ack>() // LRU: hits refresh recency
+  const pending = new Map<string, Promise<Ack>>()
+  let lastBind = { host: '127.0.0.1', port: 0 }
   let httpServer: http.Server | null = null
   let wss: WebSocketServer | null = null
   let boundPort = 0
 
-  const authorized = (req: http.IncomingMessage): boolean => {
-    const token = new URL(req.url ?? '/', 'http://localhost').searchParams.get('token')
-    return isAuthorized(req.socket.remoteAddress, token, opts.settings().lan.token)
+  /** Host must be one of this server's own addresses (DNS-rebinding guard); a present Origin must match it or be allowed. */
+  const hostAndOriginOk = (req: http.IncomingMessage): boolean => {
+    const host = req.headers.host
+    if (!host) return false
+    const own = [`127.0.0.1:${boundPort}`, `localhost:${boundPort}`, `[::1]:${boundPort}`]
+    if (opts.settings().lan.enabled) {
+      const ip = firstPrivateIPv4()
+      if (ip) own.push(`${ip}:${boundPort}`)
+    }
+    if (!own.includes(host.toLowerCase())) return false
+    const origin = req.headers.origin
+    if (origin === undefined) return true
+    return origin.toLowerCase() === `http://${host.toLowerCase()}` || (opts.allowedOrigins ?? []).includes(origin)
+  }
+  const authorizedBy = (req: http.IncomingMessage, url: URL): 'query' | 'cookie' | 'loopback' | null => {
+    const addr = req.socket.remoteAddress
+    const token = opts.settings().lan.token
+    if (isAuthorized(addr, null, token)) return 'loopback'
+    if (isAuthorized(addr, url.searchParams.get('token'), token)) return 'query'
+    if (isAuthorized(addr, cookieToken(req), token)) return 'cookie'
+    return null
   }
 
   const send = (ws: WebSocket, msg: ServerMsg): void => {
@@ -110,7 +189,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     const { lan } = opts.settings()
     if (!lan.enabled) return null
     const ip = firstPrivateIPv4()
-    return ip ? `http://${ip}:${boundPort}/?token=${lan.token}` : null
+    return ip ? `http://${ip}:${boundPort}/?token=${encodeURIComponent(lan.token)}` : null
   }
   const statusMsg = (): ServerMsg => ({
     type: 'status',
@@ -118,41 +197,67 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     lanUrl: lanUrl()
   })
 
-  async function handle(ws: WebSocket, msg: ClientMsg): Promise<void> {
+  /** Executes a state-changing message and returns its ack. */
+  async function execute(msg: ClientMsg): Promise<Ack> {
     const requestId = msg.requestId
-    const cached = acks.get(requestId)
-    if (cached) return send(ws, cached)
-    const ack = (ok: boolean, error?: string): void => {
-      const a: Ack = error === undefined ? { type: 'ack', requestId, ok } : { type: 'ack', requestId, ok, error }
-      acks.set(requestId, a)
-      if (acks.size > ACK_CACHE_SIZE) acks.delete(acks.keys().next().value as string)
-      send(ws, a)
-    }
     try {
       switch (msg.type) {
         case 'command':
         case 'batch': {
           const r = msg.type === 'command' ? store.dispatch(msg.command) : store.dispatchAll(msg.commands)
-          return r.ok ? ack(true) : ack(false, r.error)
-        }
-        case 'preview': {
-          const r = store.preview(msg.commands)
-          if ('error' in r) return send(ws, { type: 'ack', requestId, ok: false, error: r.error })
-          return send(ws, { type: 'preview', requestId, plan: r.plan, diff: r.diff })
+          return r.ok ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: r.error }
         }
         case 'undo':
-          return ack(store.undo())
-        case 'settings.update':
-          await opts.onSettings(msg.patch)
-          ack(true)
-          broadcast(snapshot())
-          return
+          return { type: 'ack', requestId, ok: store.undo() }
+        case 'settings.update': {
+          const checked = checkPatch(msg.patch)
+          if ('error' in checked) return { type: 'ack', requestId, ok: false, error: checked.error }
+          await opts.onSettings(checked.patch)
+          return { type: 'ack', requestId, ok: true }
+        }
         case 'log.resync':
           opts.onResync()
-          return ack(true)
+          return { type: 'ack', requestId, ok: true }
+        default:
+          return { type: 'ack', requestId, ok: false, error: 'unsupported message' }
       }
     } catch (e) {
-      ack(false, errorText(e))
+      return { type: 'ack', requestId, ok: false, error: errorText(e) }
+    }
+  }
+
+  async function handle(ws: WebSocket, msg: ClientMsg): Promise<void> {
+    const requestId = msg.requestId
+    if (msg.type === 'preview') {
+      try {
+        const r = store.preview(msg.commands)
+        send(ws, 'error' in r ? { type: 'ack', requestId, ok: false, error: r.error } : { type: 'preview', requestId, plan: r.plan, diff: r.diff })
+      } catch (e) {
+        send(ws, { type: 'ack', requestId, ok: false, error: errorText(e) })
+      }
+      return
+    }
+    const cached = acks.get(requestId)
+    if (cached) {
+      acks.delete(requestId)
+      acks.set(requestId, cached)
+      return send(ws, cached)
+    }
+    const inflight = pending.get(requestId)
+    if (inflight) return send(ws, await inflight)
+    const run = execute(msg)
+    pending.set(requestId, run)
+    const ack = await run
+    pending.delete(requestId)
+    acks.set(requestId, ack)
+    if (acks.size > ACK_CACHE_SIZE) acks.delete(acks.keys().next().value as string)
+    send(ws, ack)
+    if (msg.type === 'settings.update' && ack.ok) {
+      try {
+        broadcast(snapshot())
+      } catch {
+        // a failed broadcast must not turn a successful ack into a second one
+      }
     }
   }
 
@@ -168,17 +273,17 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     if (typeof m.type !== 'string' || !MESSAGE_TYPES.includes(m.type)) {
       return send(ws, { type: 'ack', requestId: m.requestId, ok: false, error: `unknown message type: ${String(m.type)}` })
     }
-    void handle(ws, msg as ClientMsg)
+    handle(ws, msg as ClientMsg).catch(() => {})
   }
 
-  function serveStatic(req: http.IncomingMessage, res: http.ServerResponse): void {
+  function serveStatic(req: http.IncomingMessage, url: URL, res: http.ServerResponse): void {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD' }).end()
       return
     }
     let pathname: string
     try {
-      pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+      pathname = decodeURIComponent(url.pathname)
     } catch {
       res.writeHead(400).end()
       return
@@ -201,7 +306,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       }
       res.writeHead(200, {
         'Content-Type': CONTENT_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
-        'Content-Length': st.size
+        'Content-Length': st.size,
+        'X-Content-Type-Options': 'nosniff'
       })
       if (req.method === 'HEAD') return void res.end()
       fs.createReadStream(file)
@@ -210,30 +316,51 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     })
   }
 
-  async function listen(): Promise<void> {
+  async function listen(bind?: { host: string; port: number }): Promise<void> {
     const { lan } = opts.settings()
+    const { host, port } = bind ?? { host: lan.enabled ? '0.0.0.0' : '127.0.0.1', port: opts.port ?? lan.port }
     const server = http.createServer((req, res) => {
-      if (!authorized(req)) {
+      const url = safeUrl(req)
+      if (!url) {
+        res.writeHead(400, { 'Content-Type': 'text/plain' }).end('Bad Request')
+        return
+      }
+      if (!hostAndOriginOk(req)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Forbidden')
+        return
+      }
+      const how = authorizedBy(req, url)
+      if (!how) {
         res.writeHead(401, { 'Content-Type': 'text/plain' }).end('Unauthorized')
         return
       }
-      serveStatic(req, res)
+      if (how === 'query') {
+        res.setHeader('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(opts.settings().lan.token)}; HttpOnly; SameSite=Strict; Path=/`)
+      }
+      serveStatic(req, url, res)
+    })
+    server.on('clientError', (_err, socket) => {
+      if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
+      else socket.destroy()
     })
     const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD })
     server.on('upgrade', (req, socket, head) => {
-      const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
-      if (pathname !== '/ws') {
+      socket.on('error', () => {})
+      const url = safeUrl(req)
+      if (!url || url.pathname !== '/ws') {
         socket.destroy()
         return
       }
       sockets.handleUpgrade(req, socket, head, (ws) => {
-        if (!authorized(req)) {
-          ws.close(4401, 'Unauthorized')
-          return
+        ws.on('error', () => clients.delete(ws))
+        const reject = (code: number, reason: string): void => {
+          ws.close(code, reason)
+          setTimeout(() => ws.terminate(), 1000).unref()
         }
+        if (!hostAndOriginOk(req)) return reject(4403, 'Forbidden')
+        if (!authorizedBy(req, url)) return reject(4401, 'Unauthorized')
         clients.add(ws)
         ws.on('close', () => clients.delete(ws))
-        ws.on('error', () => clients.delete(ws))
         ws.on('message', (data) => onMessage(ws, data.toString()))
         send(ws, snapshot())
         send(ws, statusMsg())
@@ -241,11 +368,12 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     })
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
-      server.listen(opts.port ?? lan.port, lan.enabled ? '0.0.0.0' : '127.0.0.1', () => {
+      server.listen(port, host, () => {
         server.off('error', reject)
         resolve()
       })
     })
+    lastBind = { host, port }
     boundPort = (server.address() as net.AddressInfo).port
     httpServer = server
     wss = sockets
@@ -284,8 +412,14 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       await shutdown()
     },
     async restart() {
+      const previous = lastBind
       await shutdown()
-      await listen()
+      try {
+        await listen()
+      } catch (e) {
+        await listen(previous).catch(() => {})
+        throw e
+      }
     },
     lanUrl,
     async qrDataUrl() {

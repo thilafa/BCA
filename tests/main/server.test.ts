@@ -1,3 +1,6 @@
+import * as http from 'node:http'
+import * as net from 'node:net'
+import { networkInterfaces } from 'node:os'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -35,8 +38,8 @@ class Client {
     ws.on('message', (d) => this.messages.push(JSON.parse(d.toString()) as ServerMsg))
     ws.on('close', (code) => (this.closeCode = code))
   }
-  static async open(port: number, query = ''): Promise<Client> {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws${query}`)
+  static async open(port: number, query = '', o: { host?: string; headers?: Record<string, string> } = {}): Promise<Client> {
+    const ws = new WebSocket(`ws://${o.host ?? '127.0.0.1'}:${port}/ws${query}`, { headers: o.headers })
     const c = new Client(ws)
     sockets.push(c)
     await new Promise<void>((res, rej) => {
@@ -312,9 +315,9 @@ describe('server http', () => {
     const inner = join(dir, 'assets')
     await server.close()
     server = await startServer({ store, ref, settings: () => settings, staticDir: inner, onSettings, onResync, port: 0 })
-    for (const p of ['/..%2fsecret.txt', '/%2e%2e/secret.txt', '/..%5csecret.txt']) {
+    for (const p of ['/..%2fsecret.txt', '/%2e%2e/secret.txt', '/..%5csecret.txt', '/C:%5cWindows%5cwin.ini']) {
       const r = await fetch(url(p))
-      expect(r.status).not.toBe(200)
+      expect([403, 404]).toContain(r.status)
       expect(await r.text()).not.toBe('outside')
     }
   })
@@ -348,5 +351,197 @@ describe('lifecycle and LAN', () => {
     const again = await Client.open(server.port)
     await again.waitFor('snapshot')
     expect((await again.waitFor('snapshot')).settings.lanEnabled).toBe(true)
+  })
+})
+
+function rawGet(
+  host: string, port: number, path: string, headers: Record<string, string> = {}
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    http.get({ host, port, path, headers }, (res) => {
+      let body = ''
+      res.on('data', (d) => (body += d))
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }))
+    }).on('error', reject)
+  })
+}
+
+function lanIp(): string | null {
+  for (const addrs of Object.values(networkInterfaces())) {
+    for (const a of addrs ?? []) {
+      if (a.family !== 'IPv4' || a.internal) continue
+      const [p, q] = a.address.split('.').map(Number)
+      if (p === 10 || (p === 172 && q >= 16 && q <= 31) || (p === 192 && q === 168)) return a.address
+    }
+  }
+  return null
+}
+
+/** Raw TCP exchange: sends `data`, resolves with everything received until the peer closes or `ms` passes. */
+function rawExchange(host: string, port: number, data: string, ms = 300): Promise<string> {
+  return new Promise((resolve) => {
+    const sock = net.connect(port, host, () => sock.write(data))
+    let out = ''
+    sock.on('data', (d) => (out += d.toString('latin1')))
+    sock.on('error', () => {})
+    sock.on('close', () => resolve(out))
+    setTimeout(() => {
+      sock.destroy()
+      resolve(out)
+    }, ms)
+  })
+}
+
+describe('hardening', () => {
+  it('invalid request targets get 400 and the server keeps answering', async () => {
+    for (const target of ['//', '//[', '//a:99999/x']) {
+      const out = await rawExchange('127.0.0.1', server.port, `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\nConnection: close\r\n\r\n`)
+      expect(out.startsWith('HTTP/1.1 400')).toBe(true)
+      const up = await rawExchange(
+        '127.0.0.1', server.port,
+        `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`
+      )
+      expect(up).not.toContain('101')
+    }
+    expect((await fetch(url('/'))).status).toBe(200)
+  })
+
+  it('rejects foreign Origin and Host on HTTP and websocket; accepts matching ones', async () => {
+    expect((await rawGet('127.0.0.1', server.port, '/', { Origin: 'http://evil.example' })).status).toBe(403)
+    expect((await rawGet('127.0.0.1', server.port, '/', { Host: 'evil.example' })).status).toBe(403)
+    expect((await rawGet('127.0.0.1', server.port, '/', { Origin: `http://127.0.0.1:${server.port}` })).status).toBe(200)
+    expect((await rawGet('127.0.0.1', server.port, '/', { Origin: `http://localhost:${server.port}`, Host: `localhost:${server.port}` })).status).toBe(200)
+
+    const evil = await Client.open(server.port, '', { headers: { Origin: 'http://evil.example' } })
+    await until(() => evil.closeCode !== null)
+    expect(evil.closeCode).toBe(4403)
+    expect(evil.messages).toHaveLength(0)
+    const rebind = await Client.open(server.port, '', { headers: { Host: 'evil.example' } })
+    await until(() => rebind.closeCode !== null)
+    expect(rebind.closeCode).toBe(4403)
+    const good = await Client.open(server.port, '', { headers: { Origin: `http://127.0.0.1:${server.port}` } })
+    await good.waitFor('snapshot')
+  })
+
+  it('honours allowedOrigins', async () => {
+    await server.close()
+    server = await startServer({
+      store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0,
+      allowedOrigins: ['http://localhost:5173']
+    })
+    expect((await rawGet('127.0.0.1', server.port, '/', { Origin: 'http://localhost:5173' })).status).toBe(200)
+    expect((await rawGet('127.0.0.1', server.port, '/', { Origin: 'http://localhost:5174' })).status).toBe(403)
+    const c = await Client.open(server.port, '', { headers: { Origin: 'http://localhost:5173' } })
+    await c.waitFor('snapshot')
+  })
+
+  it('settings.update whitelists and validates the patch', async () => {
+    const c = await Client.open(server.port)
+    await c.waitFor('snapshot')
+    const bads: unknown[] = [
+      { lan: { token: 'x' } },
+      { channel: 'LIVE', lan: { enabled: true } },
+      { channel: '' },
+      { channel: 5 },
+      { logPath: 3 },
+      { costs: [] },
+      { costs: null },
+      { lanEnabled: 'yes' },
+      'nope',
+      null
+    ]
+    for (let i = 0; i < bads.length; i++) {
+      c.send(JSON.stringify({ type: 'settings.update', requestId: `s${i}`, patch: bads[i] }))
+    }
+    await c.waitFor('ack', bads.length)
+    expect(c.of('ack').every((a) => !a.ok)).toBe(true)
+    expect(onSettings).not.toHaveBeenCalled()
+    const good = { logPath: null, channel: 'PTU', costs: { a: 1 } as never, lanEnabled: true }
+    c.send({ type: 'settings.update', requestId: 'good', patch: good })
+    await c.waitFor('ack', bads.length + 1)
+    expect(onSettings).toHaveBeenCalledWith(good)
+  })
+
+  it('an in-flight requestId is applied once and the repeat gets the same ack', async () => {
+    const c = await Client.open(server.port)
+    await c.waitFor('snapshot')
+    let release!: () => void
+    onSettings.mockImplementationOnce(() => new Promise<void>((r) => (release = r)))
+    c.send({ type: 'settings.update', requestId: 'slow', patch: { channel: 'PTU' } })
+    await until(() => onSettings.mock.calls.length === 1)
+    c.send({ type: 'settings.update', requestId: 'slow', patch: { channel: 'PTU' } })
+    await settle()
+    release()
+    await c.waitFor('ack', 2)
+    expect(onSettings).toHaveBeenCalledTimes(1)
+    expect(c.of('ack')[0]).toEqual(c.of('ack')[1])
+  })
+
+  it('restart failure rebinds with the previous bind and rejects', async () => {
+    const blocker = net.createServer()
+    await new Promise<void>((r) => blocker.listen(0, '127.0.0.1', () => r()))
+    const busy = (blocker.address() as net.AddressInfo).port
+    await server.close()
+    settings = { ...settings, lan: { ...settings.lan, port: 0 } }
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync })
+    settings = { ...settings, lan: { ...settings.lan, port: busy } }
+    await expect(server.restart()).rejects.toThrow()
+    expect((await rawGet('127.0.0.1', server.port, '/')).status).toBe(200)
+    blocker.close()
+  })
+})
+
+describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
+  const ip = lanIp()!
+  const upgrade = (query: string) =>
+    `GET /ws${query} HTTP/1.1\r\nHost: ${ip}:PORT\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`
+
+  beforeEach(async () => {
+    await server.close()
+    settings = { ...settings, lan: { ...settings.lan, enabled: true } }
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0 })
+  })
+
+  it('HTTP: 401 without token, cookie on first token request, cookie alone then works', async () => {
+    expect((await rawGet(ip, server.port, '/')).status).toBe(401)
+    expect((await rawGet(ip, server.port, '/?token=wrong')).status).toBe(401)
+    const first = await rawGet(ip, server.port, `/?token=${TOKEN}`)
+    expect(first.status).toBe(200)
+    const cookie = String(first.headers['set-cookie']?.[0])
+    expect(cookie).toContain(`bca_token=${TOKEN}`)
+    expect(cookie).toMatch(/HttpOnly/)
+    expect(cookie).toMatch(/SameSite=Strict/)
+    expect((await rawGet(ip, server.port, '/assets/app.js', { Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
+    expect((await rawGet(ip, server.port, '/', { Cookie: 'bca_token=nope' })).status).toBe(401)
+    expect((await rawGet(ip, server.port, '/', { Host: 'evil.example', Cookie: `bca_token=${TOKEN}` })).status).toBe(403)
+  })
+
+  it('lanUrl points at the private address with the encoded token', () => {
+    expect(server.lanUrl()).toBe(`http://${ip}:${server.port}/?token=${encodeURIComponent(TOKEN)}`)
+  })
+
+  it('WS: closes 4401 without a token, accepts token or cookie', async () => {
+    const no = await Client.open(server.port, '', { host: ip })
+    await until(() => no.closeCode !== null)
+    expect(no.closeCode).toBe(4401)
+    expect(no.messages).toHaveLength(0)
+    const viaQuery = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await viaQuery.waitFor('snapshot')
+    const viaCookie = await Client.open(server.port, '', { host: ip, headers: { Cookie: `bca_token=${TOKEN}` } })
+    await viaCookie.waitFor('snapshot')
+  })
+
+  it('survives an invalid frame sent after the upgrade, authorized or not', async () => {
+    for (const query of ['', `?token=${TOKEN}`]) {
+      const sock = net.connect(server.port, ip)
+      sock.on('error', () => {})
+      await new Promise<void>((r) => sock.once('connect', () => r()))
+      sock.write(upgrade(query).replace('PORT', String(server.port)))
+      await new Promise<void>((r) => sock.once('data', () => r()))
+      sock.write(Buffer.from([0x81, 0x02, 0x68, 0x69]))
+      await settle()
+      sock.destroy()
+      expect((await rawGet(ip, server.port, `/?token=${TOKEN}`)).status).toBe(200)
+    }
   })
 })
