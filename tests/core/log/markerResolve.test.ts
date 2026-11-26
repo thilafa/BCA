@@ -146,4 +146,14 @@ describe('soleMarker', () => {
     expect(soleMarker(entry('HaulCargo_AToB_X', [point(0, 1), point(1, 3)], []), 'dropoff')).toBeNull()
     expect(soleMarker(entry('HaulCargo_AToB_X', [], []), 'pickup')).toBeNull()
   })
+
+  it('reads the shape from whole `_`-delimited tokens only', () => {
+    const one = [point(0, 1)]
+    // "DataToBase" contains "aToB", "Multi2ToSingleX" / "XSingleToMulti" are not shape tokens
+    for (const name of ['HaulCargo_DataToBase_X', 'HaulCargo_Multi2ToSingleX_Y', 'HaulCargo_XSingleToMulti2_Y', 'HaulCargoAToB_X']) {
+      expect(soleMarker(entry(name, one, one), 'dropoff'), name).toBeNull()
+      expect(soleMarker(entry(name, one, one), 'pickup'), name).toBeNull()
+    }
+    expect(soleMarker(entry('Hauling_atob', one, one), 'pickup')).toEqual(point(0, 1))
+  })
 })

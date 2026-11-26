@@ -40,10 +40,12 @@ export function locationAt(pos: MarkerPos, locations: Location[], maxM: number =
   return best
 }
 
-// The contract definition name gives its shape: "AToB" / "AtoB" (one pickup, one dropoff),
-// "Multi3ToSingle" (one dropoff), "SingleToMulti2" (one pickup). Intro contracts name no shape.
-const ONE_DROPOFF = /AtoB|ToSingle/i
-const ONE_PICKUP = /AtoB|SingleTo/i
+// The contract definition name gives its shape in one `_`-delimited token: "AToB" / "AtoB" (one
+// pickup, one dropoff), "Multi3ToSingle" (one dropoff), "SingleToMulti2" (one pickup). Intro
+// contracts name no shape. Whole tokens only: "DataToBase" is not "AtoB".
+const ONE_DROPOFF = /^(AtoB|[A-Za-z]+\d*ToSingle)$/i
+const ONE_PICKUP = /^(AtoB|SingleTo[A-Za-z]+\d*)$/i
+const hasShape = (contractName: string, shape: RegExp): boolean => contractName.split('_').some((token) => shape.test(token))
 
 /**
  * The marker of a contract's only pickup or dropoff, which then applies to every objective; null
@@ -53,5 +55,5 @@ const ONE_PICKUP = /AtoB|SingleTo/i
  */
 export function soleMarker(entry: MarkerEntry, kind: 'pickup' | 'dropoff'): MarkerPoint | null {
   const [shape, points] = kind === 'pickup' ? [ONE_PICKUP, entry.pickups] : [ONE_DROPOFF, entry.dropoffs]
-  return shape.test(entry.contractName) && points.length === 1 ? points[0]! : null
+  return hasShape(entry.contractName, shape) && points.length === 1 ? points[0]! : null
 }
