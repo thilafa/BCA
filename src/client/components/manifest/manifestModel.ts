@@ -1,5 +1,6 @@
 import type { Location } from '@core/data/reference'
-import type { Command, EditableField } from '@core/model/commands'
+import type { Command, EditableField, ManualContract } from '@core/model/commands'
+import { objectivePickup, singleLeg } from '@core/model/legs'
 import type { AppState, Contract, Objective } from '@core/model/types'
 import type { CargoLine, PlanView } from '@core/plan/buildPlan'
 
@@ -46,9 +47,16 @@ export const activeContracts = (state: AppState): Contract[] => Object.values(st
 export const fullyDelivered = (contracts: Contract[], state: AppState): Contract[] =>
   contracts.filter((c) => c.objectives.length > 0 && c.objectives.every((o) => (state.delivered[o.id] ?? 0) >= o.scuTotal))
 
-/** Splits a conflict path into its owner objective id (null for a contract field) and field name. */
-export function parseConflictPath(path: string): { objectiveId: string | null; field: string } {
+const LEG_PATH = /^objectives.(.+).pickups.(.+).(location|scu)$/
+
+/**
+ * Splits a conflict path into its owner objective id (null for a contract field) and field name. A
+ * pickup leg's location reads as the field `pickup`, its amount as `pickupScu`, with the leg id.
+ */
+export function parseConflictPath(path: string): { objectiveId: string | null; field: string; legId?: string } {
   if (!path.startsWith('objectives.')) return { objectiveId: null, field: path }
+  const leg = LEG_PATH.exec(path)
+  if (leg) return { objectiveId: leg[1]!, field: leg[3] === 'location' ? 'pickup' : 'pickupScu', legId: leg[2]! }
   const rest = path.slice('objectives.'.length)
   const cut = rest.lastIndexOf('.')
   return { objectiveId: rest.slice(0, cut), field: rest.slice(cut + 1) }
@@ -71,7 +79,7 @@ export function groupByDestination(contracts: Contract[], plan: PlanView): Desti
         objective,
         conflictFields,
         destinationUnmatched,
-        pickupUnmatched: objective.pickup === null || unmatched.has(`${objective.id}:pickup`)
+        pickupUnmatched: objectivePickup(objective) === null || unmatched.has(`${objective.id}:pickup`)
       }
       const key = destinationUnmatched ? UNMATCHED : (objective.destination as string)
       groups.set(key, [...(groups.get(key) ?? []), row])
@@ -228,7 +236,7 @@ export function fixValuesOf(contract: Contract | null, newObjectiveId: string): 
     contract.objectives.length === 0
       ? { [draftObjectiveId(contract.id)]: blankObjective() }
       : Object.fromEntries(
-          contract.objectives.map((o) => [o.id, { commodity: o.commodity, scuTotal: o.scuTotal, pickup: o.pickup, destination: o.destination }])
+          contract.objectives.map((o) => [o.id, { commodity: o.commodity, scuTotal: o.scuTotal, pickup: objectivePickup(o), destination: o.destination }])
         )
   return { maxBoxSize: contract.maxBoxSize, reward: contract.reward === null ? '' : String(contract.reward), objectives }
 }
@@ -276,13 +284,12 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
       commodity: o.commodity.trim(),
       rawCommodity: o.commodity.trim(),
       scuTotal: o.scuTotal!,
-      pickup: o.pickup,
-      rawPickup: name(o.pickup),
+      pickups: [singleLeg(id, o.pickup, name(o.pickup), o.scuTotal!)],
       destination: o.destination,
       rawDestination: name(o.destination)
     }))
     const first = objectives[0]!
-    const draft: Contract = {
+    const draft: ManualContract = {
       id: newId,
       title: title?.trim() || `${first.commodity} to ${name(first.destination)}`,
       status: 'active',
@@ -291,7 +298,7 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
       reward: now.reward === '' ? null : Number(now.reward),
       maxBoxSize: now.maxBoxSize,
       objectives,
-      rawPickup: first.rawPickup,
+      rawPickup: first.pickups[0]!.rawLocation,
       provenance: {},
       conflicts: []
     }
@@ -323,7 +330,7 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
     const e = edits.objectives[o.id] ?? {}
     for (const field of ['commodity', 'scuTotal', 'pickup', 'destination'] as const) {
       const value = e[field]
-      if (value === undefined || value === null || value === o[field]) continue
+      if (value === undefined || value === null || value === (field === 'pickup' ? objectivePickup(o) : o[field])) continue
       if (field === 'commodity') {
         const trimmed = String(value).trim()
         if (trimmed !== '' && trimmed !== o.commodity) out.push(edit(o.id, field, trimmed))

@@ -5,6 +5,7 @@ import type { Ship } from '@core/data/reference'
 import { emptyState, type AppState, type Contract } from '@core/model/types'
 import { matchReadCandidates, matchReadToContract, normalizeRead } from '@core/reader/normalize'
 import type { RawRead, ReadFields } from '@core/reader/types'
+import { objective } from '../../builders'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
 const idOf = (name: string) => ref.locations.find((l) => l.name === name)!.id
@@ -208,16 +209,7 @@ function contract(id: string, title: string, objectives: Obj[], status: Contract
     acceptedAt: '2026-01-01T00:00:00Z',
     reward: null,
     maxBoxSize: null,
-    objectives: objectives.map(([c, dest, scu], i) => ({
-      id: `${id}-o${i}`,
-      commodity: c,
-      rawCommodity: c,
-      scuTotal: scu,
-      pickup: null,
-      rawPickup: null,
-      destination: dest,
-      rawDestination: dest
-    })),
+    objectives: objectives.map(([c, dest, scu], i) => objective({ id: `${id}-o${i}`, commodity: c, scuTotal: scu, destination: dest, rawDestination: dest })),
     provenance: {},
     conflicts: []
   }

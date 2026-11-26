@@ -1,8 +1,9 @@
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
-import { applyCommand, type Command } from '@core/model/commands'
-import { emptyState, type AppState, type Contract } from '@core/model/types'
+import { applyCommand, type Command, type ManualContract } from '@core/model/commands'
+import { objectivePickup, soleLeg } from '@core/model/legs'
+import { emptyState, type AppState } from '@core/model/types'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
 const ruinId = ref.locations.find((l) => l.name === 'Ruin Station')!.id
@@ -133,8 +134,8 @@ describe('applyCommand', () => {
     const s = run(withObjective(), {
       type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'pickup', value: ruinId
     })
-    expect(s.contracts.c1.objectives[0].pickup).toBe(ruinId)
-    expect(s.contracts.c1.objectives[0].rawPickup).toBe('Area 18')
+    expect(objectivePickup(s.contracts.c1.objectives[0])).toBe(ruinId)
+    expect(soleLeg(s.contracts.c1.objectives[0])?.rawLocation).toBe('Area 18')
   })
 
   it('tracks aboard and delivered cargo', () => {
@@ -155,9 +156,9 @@ describe('applyCommand', () => {
   })
 
   it('adds a manual contract with user provenance', () => {
-    const contract: Contract = {
+    const contract: ManualContract = {
       id: 'm1', title: 'Manual', status: 'active', origin: 'user', acceptedAt: NOW, reward: 10, maxBoxSize: 8,
-      objectives: [{ id: 'm1:0', commodity: 'Gold', rawCommodity: 'Gold', scuTotal: 8, pickup: null, rawPickup: null, destination: ruinId, rawDestination: 'Ruin Station' }],
+      objectives: [{ id: 'm1:0', commodity: 'Gold', rawCommodity: 'Gold', scuTotal: 8, destination: ruinId, rawDestination: 'Ruin Station' }],
       provenance: {}, conflicts: []
     }
     const s = run(emptyState(), { type: 'contract.manual', origin: 'user', contract })
@@ -198,9 +199,9 @@ describe('applyCommand', () => {
   it('inherited rawPickup resolves pickup and objective.added stamps provenance', () => {
     const s = run(run(emptyState(), { ...accept, rawPickup: 'Ruin Station' } as Command), addObj)
     const o = s.contracts.c1.objectives[0]
-    expect(o.pickup).toBe(ruinId)
-    expect(o.rawPickup).toBe('Ruin Station')
-    for (const f of ['commodity', 'scuTotal', 'pickup', 'destination']) {
+    expect(objectivePickup(o)).toBe(ruinId)
+    expect(soleLeg(o)?.rawLocation).toBe('Ruin Station')
+    for (const f of ['commodity', 'scuTotal', 'pickups.c1:0~p0.location', 'destination']) {
       expect(s.contracts.c1.provenance[`objectives.c1:0.${f}`]).toEqual({ origin: 'log', at: NOW })
     }
   })
@@ -216,14 +217,16 @@ describe('applyCommand', () => {
     it('fill a destination and pickup the text left null, with log provenance', () => {
       const s = run(noPickupText, { ...unmatched, destPos: posAt('Ruin Station'), pickupPos: posAt('Gaslight') } as Command)
       const o = s.contracts.c1.objectives[0]
-      expect(o).toMatchObject({ destination: ruinId, rawDestination: 'Pyro System', pickup: gaslightId, rawPickup: null })
+      expect(o).toMatchObject({ destination: ruinId, rawDestination: 'Pyro System' })
+      expect(soleLeg(o)).toMatchObject({ location: gaslightId, rawLocation: null })
       expect(s.contracts.c1.provenance['objectives.c1:0.destination']).toEqual({ origin: 'log', at: NOW })
-      expect(s.contracts.c1.provenance['objectives.c1:0.pickup']).toEqual({ origin: 'log', at: NOW })
+      expect(s.contracts.c1.provenance['objectives.c1:0.pickups.c1:0~p0.location']).toEqual({ origin: 'log', at: NOW })
     })
 
     it('never override a text match', () => {
       const s = run(run(emptyState(), accept), { ...addObj, destPos: posAt('Gaslight'), pickupPos: posAt('Gaslight') } as Command)
-      expect(s.contracts.c1.objectives[0]).toMatchObject({ destination: ruinId, pickup: 'area18' })
+      expect(s.contracts.c1.objectives[0]).toMatchObject({ destination: ruinId })
+      expect(objectivePickup(s.contracts.c1.objectives[0])).toBe('area18')
     })
 
     it('leave the field null when the position matches no single location', () => {
@@ -368,13 +371,13 @@ describe('applyCommand', () => {
   })
 
   it('rejects invalid manual contracts', () => {
-    const good: Contract = {
+    const good: ManualContract = {
       id: 'm2', title: 'Manual', status: 'active', origin: 'user', acceptedAt: NOW, reward: 10, maxBoxSize: 8,
-      objectives: [{ id: 'm2:0', commodity: 'Gold', rawCommodity: 'Gold', scuTotal: 8, pickup: null, rawPickup: null, destination: ruinId, rawDestination: null }],
+      objectives: [{ id: 'm2:0', commodity: 'Gold', rawCommodity: 'Gold', scuTotal: 8, destination: ruinId, rawDestination: null }],
       provenance: {}, conflicts: []
     }
     const o = good.objectives[0]
-    const variants: Contract[] = [
+    const variants: ManualContract[] = [
       { ...good, title: ' ' },
       { ...good, reward: -1 },
       { ...good, maxBoxSize: 3 },
@@ -382,7 +385,9 @@ describe('applyCommand', () => {
       { ...good, objectives: [{ ...o, scuTotal: 0 }] },
       { ...good, objectives: [{ ...o, scuTotal: 1.5 }] },
       { ...good, objectives: [{ ...o, destination: 'nope' }] },
-      { ...good, objectives: [{ ...o, pickup: 'nope' }] },
+      { ...good, objectives: [{ ...o, pickups: [{ id: 'm2:0~p0', location: 'nope', rawLocation: null, scu: 8, source: 'single' }] }] },
+      { ...good, objectives: [{ ...o, pickups: [] }] },
+      { ...good, objectives: [{ ...o, pickups: [{ id: 'm2:0~p0', location: null, rawLocation: null, scu: 9, source: 'single' }] }] },
       { ...good, objectives: [o, { ...o }] }
     ]
     for (const contract of variants) {
@@ -392,9 +397,9 @@ describe('applyCommand', () => {
   })
 
   it('manual contract is normalized and does not alias caller arrays', () => {
-    const contract: Contract = {
+    const contract: ManualContract = {
       id: 'm3', title: 'Manual', status: 'failed', origin: 'log', acceptedAt: NOW, reward: null, maxBoxSize: null,
-      objectives: [{ id: 'm3:0', commodity: 'Gold', rawCommodity: 'Gold', scuTotal: 8, pickup: null, rawPickup: null, destination: null, rawDestination: null }],
+      objectives: [{ id: 'm3:0', commodity: 'Gold', rawCommodity: 'Gold', scuTotal: 8, destination: null, rawDestination: null }],
       provenance: {}, conflicts: [{ path: 'title', current: 1, incoming: 2, origin: 'log', at: NOW }]
     }
     const stored = run(emptyState(), { type: 'contract.manual', origin: 'user', contract }).contracts.m3

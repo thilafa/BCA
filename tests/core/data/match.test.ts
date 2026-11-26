@@ -147,7 +147,7 @@ describe('matchLocation: game destination wording', () => {
 describe('emptyState', () => {
   it('returns a fresh independent state', () => {
     const a = emptyState()
-    expect(a).toMatchObject({ version: 2, contracts: {}, currentLocation: null, manualOrder: null, boxPlacements: {}, boxPins: {} })
+    expect(a).toMatchObject({ version: 3, contracts: {}, currentLocation: null, manualOrder: null, boxPlacements: {}, boxPins: {}, collected: {}, boxOffGrid: [] })
     a.contracts.x = {} as never
     expect(emptyState().contracts).toEqual({})
   })

@@ -2,6 +2,7 @@ import type { Location, ReferenceData } from '../data/reference'
 import { buildHoldView } from '../hold/routeHold'
 import type { HoldView } from '../hold/types'
 import type { AppState, Contract, Objective } from '../model/types'
+import { objectivePickup, soleLeg } from '../model/legs'
 import { objectiveBoxes } from './boxes'
 import { solveRoute } from './route'
 import type { RouteJob, RouteResult } from './route'
@@ -158,12 +159,15 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
   for (const contract of contracts) {
     for (const obj of contract.objectives) {
       const aboard = state.aboard[obj.id] ?? 0
+      // until the route plans legs, an objective is picked up at its single pickup (several: unmatched)
+      const pickup = objectivePickup(obj)
+      const rawPickup = soleLeg(obj)?.rawLocation ?? null
       const waiting = Math.max(0, obj.scuTotal - (state.delivered[obj.id] ?? 0) - aboard)
       if (waiting <= 0 && aboard <= 0) continue
       if (!known(obj.destination)) {
         unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'destination', raw: obj.rawDestination })
-        if (waiting > 0 && !known(obj.pickup)) {
-          unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'pickup', raw: obj.rawPickup })
+        if (waiting > 0 && !known(pickup)) {
+          unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'pickup', raw: rawPickup })
         }
         continue
       }
@@ -177,11 +181,11 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
       const boxes = objectiveBoxes(obj, contract, ship, state.delivered[obj.id] ?? 0, aboard)
       if (aboard > 0) add(null, boxes.sizes.slice(...boxes.aboard))
       if (waiting > 0) {
-        if (!known(obj.pickup)) {
-          unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'pickup', raw: obj.rawPickup })
+        if (!known(pickup)) {
+          unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'pickup', raw: rawPickup })
         } else {
           const { chunks, oversized } = chunkBoxes(boxes.sizes.slice(...boxes.waiting), capacity)
-          for (const chunk of chunks) add(obj.pickup, chunk)
+          for (const chunk of chunks) add(pickup, chunk)
           if (oversized.length > 0) oversize.push(lineOf(contract, obj, oversized))
         }
       }

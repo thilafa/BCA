@@ -8,6 +8,7 @@ import { emptyState } from '@core/model/types'
 import type { AppState, Contract, Objective } from '@core/model/types'
 import { buildPlan } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
+import { objective } from '../../builders'
 
 const real = loadReferenceData(resolve(__dirname, '../../../data/reference'))
 const C2 = 'Crusader C2 Hercules Starlifter'
@@ -40,9 +41,8 @@ const ref: ReferenceData = {
   }
 }
 
-const obj = (id: string, pickup: string, destination: string, scuTotal: number): Objective => ({
-  id, commodity: 'Iron', rawCommodity: 'Iron', scuTotal, pickup, rawPickup: pickup, destination, rawDestination: destination
-})
+const obj = (id: string, pickup: string, destination: string, scuTotal: number): Objective =>
+  objective({ id, scuTotal, pickup, rawPickup: pickup, destination, rawDestination: destination })
 const contract = (id: string, objectives: Objective[], opts: Partial<Contract> = {}): Contract => ({
   id, title: id, status: 'active', origin: 'user', acceptedAt: '2026-11-26T10:00:00Z', reward: null,
   maxBoxSize: null, objectives, provenance: {}, conflicts: [], ...opts

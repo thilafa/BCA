@@ -5,6 +5,7 @@ import { applyCommand, type Command } from '@core/model/commands'
 import { emptyState, type AppState, type Contract, type Objective } from '@core/model/types'
 import { buildPlan, type PlanStop } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
+import { objective } from '../builders'
 import { allChecked, stopCompleteCommands, type StopContext } from '../../src/client/components/hold/holdModel'
 import { stopDoneCommands } from '../../src/client/components/route/routeModel'
 
@@ -28,9 +29,8 @@ const ref: ReferenceData = {
 }
 const NOW = '2026-11-27T10:00:00Z'
 
-const obj = (id: string, pickup: string, destination: string, scuTotal: number): Objective => ({
-  id, commodity: 'Iron', rawCommodity: 'Iron', scuTotal, pickup, rawPickup: pickup, destination, rawDestination: destination
-})
+const obj = (id: string, pickup: string, destination: string, scuTotal: number): Objective =>
+  objective({ id, scuTotal, pickup, rawPickup: pickup, destination, rawDestination: destination })
 const contract = (id: string, objectives: Objective[]): Contract => ({
   id, title: id, status: 'active', origin: 'user', acceptedAt: '2026-11-27T09:00:00Z', reward: null,
   maxBoxSize: 16, objectives, provenance: {}, conflicts: []

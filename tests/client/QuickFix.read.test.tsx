@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QuickFix } from '../../src/client/components/QuickFix'
 import { useBca } from '../../src/client/BcaProvider'
+import { objective as objectiveOf } from '../builders'
 import { bcaApi } from './bcaFixtures'
 import { read } from './readFixtures'
 
@@ -69,8 +70,8 @@ describe('QuickFix from a read, matched contract', () => {
   it('pairs read objectives with the contract objectives by commodity, destination and SCU, not by order', async () => {
     const two = {
       objectives: [
-        { id: 'C1:0', commodity: 'Agricium', rawCommodity: 'Agricium', scuTotal: 64, pickup: 'tressler', rawPickup: 'Port Tressler', destination: 'seraphim', rawDestination: 'Seraphim Station' },
-        { id: 'C1:1', commodity: 'Scrap', rawCommodity: 'Scrap', scuTotal: 32, pickup: 'tressler', rawPickup: 'Port Tressler', destination: 'everus', rawDestination: 'Everus Harbor' }
+        objectiveOf({ id: 'C1:0', commodity: 'Agricium', scuTotal: 64, pickup: 'tressler', rawPickup: 'Port Tressler', destination: 'seraphim', rawDestination: 'Seraphim Station' }),
+        objectiveOf({ id: 'C1:1', commodity: 'Scrap', scuTotal: 32, pickup: 'tressler', rawPickup: 'Port Tressler', destination: 'everus', rawDestination: 'Everus Harbor' })
       ]
     }
     const api = mockBca({}, { contracts: { C1: { ...bcaApi().state!.contracts.C1!, ...two } } })
@@ -200,7 +201,7 @@ describe('QuickFix from a read, unmatched', () => {
     expect(cmd).toMatchObject({
       type: 'contract.manual',
       origin: 'user',
-      contract: { title: 'CX-9999', reward: 99000, maxBoxSize: 16, objectives: [{ commodity: 'Scrap', scuTotal: 8, destination: 'everus', pickup: null }] }
+      contract: { title: 'CX-9999', reward: 99000, maxBoxSize: 16, objectives: [{ commodity: 'Scrap', scuTotal: 8, destination: 'everus', pickups: [{ location: null, scu: 8, source: 'single' }] }] }
     })
   })
 

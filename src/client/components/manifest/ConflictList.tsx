@@ -23,7 +23,15 @@ function show(field: string, value: unknown, locations: Map<string, Location>): 
 export function ConflictList({ contract, locations, disabled, onResolve }: ConflictListProps): React.JSX.Element | null {
   if (contract.conflicts.length === 0) return null
   const resolve = (c: Conflict, value: unknown): void => {
-    const { objectiveId, field } = parseConflictPath(c.path)
+    const { objectiveId, field, legId } = parseConflictPath(c.path)
+    if (legId !== undefined && objectiveId !== null) {
+      onResolve(
+        field === 'pickup'
+          ? { type: 'leg.setLocation', origin: 'user', objectiveId, legId, location: value as string | null }
+          : { type: 'leg.setScu', origin: 'user', objectiveId, legId, scu: value as number | null }
+      )
+      return
+    }
     onResolve({ type: 'field.edit', origin: 'user', contractId: contract.id, objectiveId, field: field as EditableField, value })
   }
   return (

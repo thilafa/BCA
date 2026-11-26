@@ -1,5 +1,6 @@
 import type { Location } from '@core/data/reference'
 import type { AppState } from '@core/model/types'
+import { objectivePickup, soleLeg } from '@core/model/legs'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { Stepper } from '../Stepper'
 import { UNMATCHED, destinationColor, formatBoxes, parseConflictPath, type DestinationGroup, type ObjectiveRow } from './manifestModel'
@@ -43,10 +44,11 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
   const moved = delivered + (state.aboard[o.id] ?? 0)
   const status = statusOf(row, state)
   const amberIf = (field: string): string => (row.conflictFields.has(field) ? 'amber' : '')
-  const pickupName = o.pickup ? (locations.get(o.pickup)?.name ?? o.pickup) : null
+  const pickup = objectivePickup(o)
+  const pickupName = pickup ? (locations.get(pickup)?.name ?? pickup) : null
   const maxBoxUnknown = row.contract.maxBoxSize === null
   // a pickup that is also a destination in this run wears that destination's color
-  const pickupIsDest = o.pickup !== null && !row.pickupUnmatched && destinations.has(o.pickup)
+  const pickupIsDest = pickup !== null && !row.pickupUnmatched && destinations.has(pickup)
   return (
     <tr>
       <td>
@@ -95,9 +97,9 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
       </td>
       <td
         className={`mono ${row.pickupUnmatched ? 'amber' : ''} ${amberIf('pickup')} ${pickupIsDest ? 'pickup-dest' : ''}`}
-        style={pickupIsDest ? colorOf(o.pickup!) : undefined}
+        style={pickupIsDest ? colorOf(pickup!) : undefined}
       >
-        {pickupName ?? o.rawPickup ?? '—'}
+        {pickupName ?? soleLeg(o)?.rawLocation ?? '—'}
       </td>
       <td>
         <span className={`status ${status.cls}`}>{status.text}</span>

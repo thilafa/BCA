@@ -4,6 +4,7 @@ import { emptyState } from '@core/model/types'
 import type { AppState, Contract, Objective } from '@core/model/types'
 import { buildPlan } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
+import { objective } from '../../builders'
 
 const GM = 1e9
 const loc = (id: string, x: number, opts: Partial<Location> = {}): Location => ({
@@ -19,10 +20,8 @@ const ships: Ship[] = [
 ]
 const ref: ReferenceData = { locations, ships, commodities: [], locationById: new Map(locations.map((l) => [l.id, l])), holdData: { grids: { ships: {} }, faces: { gridFaces: [] } } }
 
-const obj = (id: string, pickup: string | null, destination: string | null, scuTotal: number): Objective => ({
-  id, commodity: 'Iron', rawCommodity: 'Iron', scuTotal, pickup, rawPickup: pickup ?? 'Nowhere',
-  destination, rawDestination: destination ?? 'Elsewhere'
-})
+const obj = (id: string, pickup: string | null, destination: string | null, scuTotal: number): Objective =>
+  objective({ id, scuTotal, pickup, rawPickup: pickup ?? 'Nowhere', destination, rawDestination: destination ?? 'Elsewhere' })
 const contract = (id: string, objectives: Objective[], opts: Partial<Contract> = {}): Contract => ({
   id, title: id, status: 'active', origin: 'user', acceptedAt: '2026-11-26T10:00:00Z', reward: null,
   maxBoxSize: null, objectives, provenance: {}, conflicts: [], ...opts

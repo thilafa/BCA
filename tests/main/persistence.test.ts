@@ -39,7 +39,7 @@ describe('state persistence', () => {
 
   it('wrong version or missing keys counts as corrupt', () => {
     const file = join(dir, 'state.json')
-    writeFileSync(file, JSON.stringify({ ...emptyState(), version: 3 }))
+    writeFileSync(file, JSON.stringify({ ...emptyState(), version: 4 }))
     expect(loadState(file)).toEqual(emptyState())
     expect(existsSync(file + '.bad')).toBe(true)
     const { contracts: _c, ...partial } = emptyState()

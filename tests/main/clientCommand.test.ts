@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Command } from '@core/model/commands'
-import type { Contract } from '@core/model/types'
+import type { Command, ManualContract } from '@core/model/commands'
 import { parseClientCommand } from '../../src/main/clientCommand'
 
 const ok = (raw: unknown): Command => {
@@ -14,10 +13,10 @@ const err = (raw: unknown): string => {
   return r.error
 }
 
-const manual: Contract = {
+const manual: ManualContract = {
   id: 'm1', title: 'Manual', status: 'active', origin: 'user', acceptedAt: '2026-11-26T10:00:00.000Z', reward: 10, maxBoxSize: 8,
   objectives: [
-    { id: 'm1:0', commodity: 'Gold', rawCommodity: 'Gold', scuTotal: 8, pickup: null, rawPickup: null, destination: 'x', rawDestination: 'X' }
+    { id: 'm1:0', commodity: 'Gold', rawCommodity: 'Gold', scuTotal: 8, pickups: [{ id: 'm1:0~p0', location: 'p', rawLocation: 'P', scu: 8, source: 'single' }], destination: 'x', rawDestination: 'X' }
   ],
   rawPickup: null, provenance: {}, conflicts: []
 }
@@ -58,6 +57,24 @@ describe('parseClientCommand', () => {
     expect(err({ type: 'route.setManualOrder', order: ['a', 1] })).toMatch(/order/)
     expect(err({ type: 'contract.manual', contract: { ...manual, objectives: 'x' } })).toMatch(/objectives/)
     expect(err({ type: 'contract.manual', contract: { ...manual, reward: '10' } })).toMatch(/reward/)
+  })
+
+  it('a manual objective may leave its pickups to the default', () => {
+    const { pickups: _p, ...bare } = manual.objectives[0]!
+    expect(ok({ type: 'contract.manual', contract: { ...manual, objectives: [bare] } })).toEqual({ type: 'contract.manual', origin: 'user', contract: { ...manual, objectives: [bare] } })
+    expect(err({ type: 'contract.manual', contract: { ...manual, objectives: [{ ...bare, pickups: [{ id: 'a', location: null, rawLocation: null, scu: null, source: 'hack' }] }] } })).toMatch(/source/)
+  })
+
+  it('rebuilds the pickup leg and off-grid commands with origin user', () => {
+    expect(ok({ type: 'leg.setScu', origin: 'reader', objectiveId: 'o', legId: 'o~p1', scu: 150, x: 1 })).toEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'o', legId: 'o~p1', scu: 150 })
+    expect(ok({ type: 'leg.setScu', objectiveId: 'o', legId: 'o~p1', scu: null })).toMatchObject({ scu: null })
+    expect(ok({ type: 'leg.setLocation', objectiveId: 'o', legId: 'o~p1', location: 'a', rawLocation: 'A' })).toEqual({ type: 'leg.setLocation', origin: 'user', objectiveId: 'o', legId: 'o~p1', location: 'a' })
+    expect(ok({ type: 'leg.add', objectiveId: 'o', location: null })).toEqual({ type: 'leg.add', origin: 'user', objectiveId: 'o', location: null })
+    expect(ok({ type: 'leg.remove', objectiveId: 'o', legId: 'o~u0' })).toEqual({ type: 'leg.remove', origin: 'user', objectiveId: 'o', legId: 'o~u0' })
+    expect(ok({ type: 'box.setOffGrid', boxIds: ['o#0'], offGrid: true })).toEqual({ type: 'box.setOffGrid', origin: 'user', boxIds: ['o#0'], offGrid: true })
+    expect(ok({ type: 'cargo.pickedUp', objectiveId: 'o', scu: 4, legId: 'o~p1' })).toEqual({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'o', scu: 4, legId: 'o~p1' })
+    expect(err({ type: 'leg.setScu', objectiveId: 'o', legId: 'o~p1', scu: '1' })).toMatch(/scu/)
+    expect(err({ type: 'box.setOffGrid', boxIds: ['o#0'], offGrid: 'yes' })).toMatch(/offGrid/)
   })
 
   describe('placement commands', () => {

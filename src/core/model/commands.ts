@@ -4,10 +4,15 @@ import type { BoxPlacement } from '../hold/types'
 import { parseBoxId } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { rekeyObjective } from './boxIdentity'
+import { legPath, singleLeg, soleLeg } from './legs'
 import { findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
-import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type Provenance } from './types'
+import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
 export { placementProblem } from './placement'
+
+/** A manual contract as a client sends it: an objective without `pickups` gets one single leg for its total. */
+export type ManualObjective = Omit<Objective, 'pickups'> & { pickups?: PickupLeg[] }
+export type ManualContract = Omit<Contract, 'objectives'> & { objectives: ManualObjective[] }
 
 export type EditableField = 'title' | 'reward' | 'maxBoxSize' | 'commodity' | 'scuTotal' | 'pickup' | 'destination'
 
@@ -26,7 +31,7 @@ export type Command =
     }
   | { type: 'contract.ended'; origin: Origin; id: string; status: 'completed' | 'abandoned' | 'failed' }
   | { type: 'contract.reward'; origin: Origin; id: string; amount: number }
-  | { type: 'contract.manual'; origin: 'user'; contract: Contract }
+  | { type: 'contract.manual'; origin: 'user'; contract: ManualContract }
   | { type: 'field.edit'; origin: Origin; contractId: string; objectiveId: string | null; field: EditableField; value: unknown }
   | {
       type: 'cargo.pickedUp'
@@ -36,6 +41,8 @@ export type Command =
       /** which waiting boxes came aboard (ids before the command) and where they now sit; see rekeyObjective */
       boxIds?: string[]
       placements?: BoxPlacement[]
+      /** the pickup leg the cargo came from (default: the objective's only leg); adds to its `collected` */
+      legId?: string
     }
   | {
       type: 'cargo.delivered'
@@ -55,6 +62,11 @@ export type Command =
   | { type: 'cargo.setDelivered'; origin: 'user'; objectiveId: string; scu: number }
   | { type: 'ship.select'; origin: 'user'; name: string | null }
   | { type: 'parse.warning'; origin: 'log'; line: string; at: string }
+  | { type: 'leg.setScu'; origin: Origin; objectiveId: string; legId: string; scu: number | null }
+  | { type: 'leg.add'; origin: 'user'; objectiveId: string; location: string | null }
+  | { type: 'leg.remove'; origin: 'user'; objectiveId: string; legId: string }
+  | { type: 'leg.setLocation'; origin: Origin; objectiveId: string; legId: string; location: string | null; rawLocation?: string | null }
+  | { type: 'box.setOffGrid'; origin: 'user'; boxIds: string[]; offGrid: boolean }
 
 export type ApplyResult = { ok: true; state: AppState } | { ok: false; error: string }
 
@@ -168,6 +180,20 @@ function setObjectiveField(c: Contract, objectiveId: string, field: keyof Object
   return { ...c, objectives: c.objectives.map((o) => (o.id === objectiveId ? { ...o, [field]: value } : o)) }
 }
 
+function setLeg(c: Contract, objectiveId: string, legId: string, patch: Partial<PickupLeg>): Contract {
+  return {
+    ...c,
+    objectives: c.objectives.map((o) => (o.id === objectiveId ? { ...o, pickups: o.pickups.map((l) => (l.id === legId ? { ...l, ...patch } : l)) } : o))
+  }
+}
+
+/** A new total; an objective's single leg carries the whole of it. */
+function setScuTotal(c: Contract, objectiveId: string, value: number): Contract {
+  const next = setObjectiveField(c, objectiveId, 'scuTotal', value)
+  const only = soleLeg(next.objectives.find((o) => o.id === objectiveId)!)
+  return only?.source === 'single' ? setLeg(next, objectiveId, only.id, { scu: value }) : next
+}
+
 /**
  * Writes an objective's scuTotal. A value below the cargo already moved is rejected for the user
  * and, for log/reader input, kept visible as a conflict instead of being applied or lost.
@@ -188,7 +214,7 @@ function writeScuTotal(
     if (origin === 'user') return fail('scuTotal is below the cargo already aboard or delivered')
     next = conflictIfNew(c, path, objective.scuTotal, value, origin, now)
   } else {
-    next = writeField(c, path, objective.scuTotal, value, origin, now, (x) => setObjectiveField(x, objective.id, 'scuTotal', value))
+    next = writeField(c, path, objective.scuTotal, value, origin, now, (x) => setScuTotal(x, objective.id, value))
   }
   if (next === c) return ok(state)
   return ok(rekeyObjective(state, withContract(state, next), objective.id, ref))
@@ -221,6 +247,12 @@ function editField(
   const field = cmd.field as 'commodity' | 'scuTotal' | 'pickup' | 'destination'
   const objectiveId = cmd.objectiveId
   if (field === 'scuTotal') return writeScuTotal(state, c, objective, cmd.value as number, cmd.origin, now, ref)
+  if (field === 'pickup') {
+    // the objective-level pickup is its single leg's location; several legs are edited one by one
+    const only = soleLeg(objective)
+    if (!only) return fail('pickup can only be edited on an objective with one pickup; edit its pickups instead')
+    return ok(writeLegLocation(state, c, objectiveId, only, cmd.value as string, undefined, cmd.origin, now))
+  }
   const next = writeField(c, `objectives.${objectiveId}.${field}`, objective[field], cmd.value, cmd.origin, now, (x) =>
     setObjectiveField(x, objectiveId, field, cmd.value)
   )
@@ -248,23 +280,23 @@ function addObjective(
   }
 
   const rawPickup = c.rawPickup ?? null
+  const id = `${c.id}:${c.objectives.length}`
+  const pickup = singleLeg(id, rawPickup ? (matchLocation(rawPickup, ref.locations)?.id ?? null) : null, rawPickup, cmd.scuTotal)
   const objective: Objective = {
-    id: `${c.id}:${c.objectives.length}`,
+    id,
     commodity: cmd.commodity,
     rawCommodity: cmd.commodity,
     scuTotal: cmd.scuTotal,
-    pickup: rawPickup ? (matchLocation(rawPickup, ref.locations)?.id ?? null) : null,
-    rawPickup,
+    pickups: [pickup],
     destination: matchLocation(cmd.rawDestination, ref.locations)?.id ?? null,
     rawDestination: cmd.rawDestination
   }
   const stamp = { origin: cmd.origin, at: now }
   const provenance = { ...c.provenance }
-  for (const field of ['commodity', 'scuTotal', 'pickup', 'destination'] as const) {
-    if (field === 'commodity' || field === 'scuTotal' || objective[field] !== null) {
-      provenance[`objectives.${objective.id}.${field}`] = stamp
-    }
-  }
+  provenance[`objectives.${id}.commodity`] = stamp
+  provenance[`objectives.${id}.scuTotal`] = stamp
+  if (pickup.location !== null) provenance[legPath(id, pickup.id, 'location')] = stamp
+  if (objective.destination !== null) provenance[`objectives.${id}.destination`] = stamp
   const added = { ...c, objectives: [...c.objectives, objective], provenance }
   return ok(withContract(state, fillFromMarkers(added, objective.id, cmd, ref, now)))
 }
@@ -281,14 +313,22 @@ function fillFromMarkers(
   ref: ReferenceData,
   now: string
 ): Contract {
+  const objective = c.objectives.find((o) => o.id === objectiveId)
+  if (!objective) return c
   let next = c
-  for (const [field, pos] of [['pickup', cmd.pickupPos], ['destination', cmd.destPos]] as const) {
-    const objective = next.objectives.find((o) => o.id === objectiveId)
-    if (!pos || !objective || objective[field] !== null) continue
-    const hit = locationAt(pos, ref.locations)
-    if (!hit) continue
-    next = setObjectiveField(next, objectiveId, field, hit.id)
-    next = { ...next, provenance: { ...next.provenance, [`objectives.${objectiveId}.${field}`]: { origin: 'log', at: now } } }
+  const stamp = (path: string): void => {
+    next = { ...next, provenance: { ...next.provenance, [path]: { origin: 'log', at: now } } }
+  }
+  const only = soleLeg(objective)
+  const pickupHit = cmd.pickupPos && only?.location === null ? locationAt(cmd.pickupPos, ref.locations) : null
+  if (only && pickupHit) {
+    next = setLeg(next, objectiveId, only.id, { location: pickupHit.id })
+    stamp(legPath(objectiveId, only.id, 'location'))
+  }
+  const destHit = cmd.destPos && objective.destination === null ? locationAt(cmd.destPos, ref.locations) : null
+  if (destHit) {
+    next = setObjectiveField(next, objectiveId, 'destination', destHit.id)
+    stamp(`objectives.${objectiveId}.destination`)
   }
   return next
 }
@@ -309,7 +349,10 @@ function moveCargo(
   if (cmd.type === 'cargo.pickedUp') {
     if (cmd.placements !== undefined && !Array.isArray(cmd.placements)) return fail('placements must be a list')
     if (aboard + delivered + cmd.scu > found.objective.scuTotal) return fail('picked up more than the objective total')
-    const next = { ...state, aboard: { ...state.aboard, [cmd.objectiveId]: aboard + cmd.scu } }
+    const legId = cmd.legId ?? soleLeg(found.objective)?.id ?? null
+    if (legId !== null && !found.objective.pickups.some((l) => l.id === legId)) return fail(`unknown pickup ${legId} of objective ${cmd.objectiveId}`)
+    const collected = legId === null ? state.collected : { ...state.collected, [legId]: (state.collected[legId] ?? 0) + cmd.scu }
+    const next = { ...state, aboard: { ...state.aboard, [cmd.objectiveId]: aboard + cmd.scu }, collected }
     return ok(rekeyObjective(state, next, cmd.objectiveId, ref, { added: cmd.boxIds, placements: cmd.placements }))
   }
   if (cmd.scu > aboard) return fail('delivered more than is aboard')
@@ -410,7 +453,26 @@ function selectShip(state: AppState, name: string | null, ref: ReferenceData, no
   return { ...next, parseWarnings: warnings.slice(-MAX_PARSE_WARNINGS) }
 }
 
-function addManual(state: AppState, contract: Contract, ref: ReferenceData, now: string): ApplyResult {
+const LEG_SOURCES: readonly PickupLeg['source'][] = ['log', 'reader', 'user', 'single']
+
+/** Returns an error message, or null when the legs are a valid pickup list for `objective`. */
+function legsProblem(objectiveId: string, scuTotal: number, legs: PickupLeg[], ref: ReferenceData): string | null {
+  if (!Array.isArray(legs) || legs.length === 0) return `objective ${objectiveId} needs at least one pickup`
+  const ids = new Set<string>()
+  for (const l of legs) {
+    if (!isNonEmptyString(l.id) || ids.has(l.id)) return `invalid or duplicate pickup id ${l.id}`
+    ids.add(l.id)
+    if (l.location !== null && !ref.locationById.has(l.location)) return 'pickup location must be a known location id'
+    if (l.scu !== null && !(Number.isInteger(l.scu) && l.scu >= 0)) return 'pickup scu must be an integer >= 0 or null'
+    if (!LEG_SOURCES.includes(l.source)) return `invalid pickup source ${String(l.source)}`
+  }
+  return knownScu(legs) > scuTotal ? overTotal(scuTotal) : null
+}
+
+const knownScu = (legs: PickupLeg[]): number => legs.reduce((sum, l) => sum + (l.scu ?? 0), 0)
+const overTotal = (scuTotal: number): string => `MORE THAN THE CONTRACT TOTAL (${scuTotal} SCU)`
+
+function addManual(state: AppState, contract: ManualContract, ref: ReferenceData, now: string): ApplyResult {
   if (state.contracts[contract.id]) return fail(`contract ${contract.id} already exists`)
   let invalid = validate('title', contract.title, ref)
   if (!invalid && contract.reward !== null) invalid = validate('reward', contract.reward, ref)
@@ -419,7 +481,7 @@ function addManual(state: AppState, contract: Contract, ref: ReferenceData, now:
   for (const o of contract.objectives) {
     if (invalid) break
     invalid = validate('commodity', o.commodity, ref) ?? validate('scuTotal', o.scuTotal, ref)
-    if (!invalid && o.pickup !== null) invalid = validate('pickup', o.pickup, ref)
+    if (!invalid && o.pickups !== undefined) invalid = legsProblem(o.id, o.scuTotal, o.pickups, ref)
     if (!invalid && o.destination !== null) invalid = validate('destination', o.destination, ref)
     if (!invalid && (!isNonEmptyString(o.id) || ids.has(o.id))) invalid = `invalid or duplicate objective id ${o.id}`
     ids.add(o.id)
@@ -430,11 +492,18 @@ function addManual(state: AppState, contract: Contract, ref: ReferenceData, now:
   const provenance: Contract['provenance'] = { title: stamp }
   if (contract.reward !== null) provenance.reward = stamp
   if (contract.maxBoxSize !== null) provenance.maxBoxSize = stamp
-  const objectives = contract.objectives.map((o) => ({ ...o, rawCommodity: o.commodity }))
+  const objectives: Objective[] = contract.objectives.map((o) => ({
+    ...o,
+    rawCommodity: o.commodity,
+    pickups: o.pickups ? o.pickups.map((l) => ({ ...l })) : [singleLeg(o.id, null, null, o.scuTotal)]
+  }))
   for (const o of objectives) {
     provenance[`objectives.${o.id}.commodity`] = stamp
     provenance[`objectives.${o.id}.scuTotal`] = stamp
-    if (o.pickup !== null) provenance[`objectives.${o.id}.pickup`] = stamp
+    for (const l of o.pickups) {
+      if (l.location !== null) provenance[legPath(o.id, l.id, 'location')] = stamp
+      if (l.scu !== null && l.source !== 'single') provenance[legPath(o.id, l.id, 'scu')] = stamp
+    }
     if (o.destination !== null) provenance[`objectives.${o.id}.destination`] = stamp
   }
   return ok(
@@ -448,6 +517,95 @@ function addManual(state: AppState, contract: Contract, ref: ReferenceData, now:
       conflicts: []
     })
   )
+}
+
+function findLeg(state: AppState, objectiveId: string, legId: string): { contract: Contract; objective: Objective; leg: PickupLeg } | string {
+  const found = findObjective(state, objectiveId)
+  if (!found) return `unknown objective ${objectiveId}`
+  const leg = found.objective.pickups.find((l) => l.id === legId)
+  return leg ? { ...found, leg } : `unknown pickup ${legId} of objective ${objectiveId}`
+}
+
+/** Writes a leg's location under the user-wins rule; the raw text, when given, is kept as read. */
+function writeLegLocation(
+  state: AppState,
+  c: Contract,
+  objectiveId: string,
+  leg: PickupLeg,
+  location: string | null,
+  rawLocation: string | null | undefined,
+  origin: Origin,
+  now: string
+): AppState {
+  let next = writeField(c, legPath(objectiveId, leg.id, 'location'), leg.location, location, origin, now, (x) => setLeg(x, objectiveId, leg.id, { location }))
+  if (rawLocation !== undefined && rawLocation !== leg.rawLocation) next = setLeg(next, objectiveId, leg.id, { rawLocation })
+  return next === c ? state : withContract(state, next)
+}
+
+/**
+ * Records how much a leg holds (null: unknown again). The known legs may not add up past the
+ * objective total. On a leg already collected, the entry corrects what was collected there, and
+ * aboard follows by the difference.
+ */
+function setLegScu(state: AppState, cmd: Extract<Command, { type: 'leg.setScu' }>, ref: ReferenceData, now: string): ApplyResult {
+  const found = findLeg(state, cmd.objectiveId, cmd.legId)
+  if (typeof found === 'string') return fail(found)
+  const { contract: c, objective, leg } = found
+  const scu = cmd.scu
+  if (scu !== null && !(Number.isInteger(scu) && scu >= 0)) return fail('scu must be an integer >= 0 or null')
+  const collected = state.collected[leg.id] ?? 0
+  if (scu === null && collected > 0) return fail('a pickup with collected cargo needs its SCU')
+  if (scu !== null && knownScu(objective.pickups.filter((l) => l.id !== leg.id)) + scu > objective.scuTotal) return fail(overTotal(objective.scuTotal))
+
+  const next = writeField(c, legPath(objective.id, leg.id, 'scu'), leg.scu, scu, cmd.origin, now, (x) => setLeg(x, objective.id, leg.id, { scu }))
+  const written = next === c ? state : withContract(state, next)
+  const stored = next.objectives.find((o) => o.id === objective.id)!.pickups.find((l) => l.id === leg.id)!.scu
+  if (scu === null || stored !== scu || collected === 0 || collected === scu) return ok(written)
+  const delivered = state.delivered[objective.id] ?? 0
+  const aboard = Math.min(Math.max(0, (state.aboard[objective.id] ?? 0) + scu - collected), objective.scuTotal - delivered)
+  const moved = { ...written, aboard: { ...written.aboard, [objective.id]: aboard }, collected: { ...written.collected, [leg.id]: scu } }
+  return ok(rekeyObjective(state, moved, objective.id, ref))
+}
+
+/** A pickup the owner adds: unknown amount, id `${objectiveId}~u${k}` with k never reused. */
+function addLeg(state: AppState, cmd: Extract<Command, { type: 'leg.add' }>, ref: ReferenceData, now: string): ApplyResult {
+  const found = findObjective(state, cmd.objectiveId)
+  if (!found) return fail(`unknown objective ${cmd.objectiveId}`)
+  if (cmd.location !== null && !ref.locationById.has(cmd.location)) return fail('location must be a known location id')
+  const { contract: c, objective } = found
+  const prefix = `${objective.id}~u`
+  const used = objective.pickups.filter((l) => l.id.startsWith(prefix)).map((l) => Number(l.id.slice(prefix.length)))
+  const k = Math.max(-1, ...used.filter(Number.isInteger)) + 1
+  const leg: PickupLeg = { id: `${prefix}${k}`, location: cmd.location, rawLocation: null, scu: null, source: 'user' }
+  const provenance = leg.location === null ? c.provenance : { ...c.provenance, [legPath(objective.id, leg.id, 'location')]: { origin: 'user' as const, at: now } }
+  const objectives = c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: [...o.pickups, leg] } : o))
+  return ok(withContract(state, { ...c, objectives, provenance }))
+}
+
+/** Drops a pickup nothing was collected at, with its provenance, conflicts and waiting-box pins. */
+function removeLeg(state: AppState, cmd: Extract<Command, { type: 'leg.remove' }>, ref: ReferenceData): ApplyResult {
+  const found = findLeg(state, cmd.objectiveId, cmd.legId)
+  if (typeof found === 'string') return fail(found)
+  const { contract: c, objective, leg } = found
+  if ((state.collected[leg.id] ?? 0) > 0) return fail('a pickup with collected cargo cannot be removed')
+  if (objective.pickups.length === 1) return fail('an objective needs at least one pickup')
+  const prefix = `objectives.${objective.id}.pickups.${leg.id}.`
+  const next: Contract = {
+    ...c,
+    objectives: c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: o.pickups.filter((l) => l.id !== leg.id) } : o)),
+    provenance: withoutKeys(c.provenance, (path) => path.startsWith(prefix)),
+    conflicts: c.conflicts.filter((x) => !x.path.startsWith(prefix))
+  }
+  const written = { ...withContract(state, next), collected: withoutKeys(state.collected, (id) => id === leg.id) }
+  return ok(releaseBoxes(written, (id) => id.startsWith(`${leg.id}#`), ref))
+}
+
+function setOffGrid(state: AppState, boxIds: string[], offGrid: boolean): ApplyResult {
+  if (!Array.isArray(boxIds) || !isIdList(boxIds)) return fail('boxIds must be a list of box ids')
+  if (typeof offGrid !== 'boolean') return fail('offGrid must be a boolean')
+  const drop = new Set(boxIds)
+  const boxOffGrid = offGrid ? [...new Set([...state.boxOffGrid, ...boxIds])] : state.boxOffGrid.filter((id) => !drop.has(id))
+  return ok({ ...state, boxOffGrid })
 }
 
 /** Pure reducer: never mutates `state`. Failed commands return `ok: false` and change nothing. */
@@ -519,6 +677,20 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
       return cmd.origin === 'user' ? placeConfirmed(state, cmd.placements, ref) : fail('box commands are user-only')
     case 'box.move':
       return cmd.origin === 'user' ? moveBox(state, cmd.placement, ref) : fail('box commands are user-only')
+    case 'box.setOffGrid':
+      return cmd.origin === 'user' ? setOffGrid(state, cmd.boxIds, cmd.offGrid) : fail('box commands are user-only')
+    case 'leg.setScu':
+      return setLegScu(state, cmd, ref, now)
+    case 'leg.setLocation': {
+      if (cmd.location !== null && !ref.locationById.has(cmd.location)) return fail('location must be a known location id')
+      const found = findLeg(state, cmd.objectiveId, cmd.legId)
+      if (typeof found === 'string') return fail(found)
+      return ok(writeLegLocation(state, found.contract, cmd.objectiveId, found.leg, cmd.location, cmd.rawLocation, cmd.origin, now))
+    }
+    case 'leg.add':
+      return cmd.origin === 'user' ? addLeg(state, cmd, ref, now) : fail('adding a pickup is user-only')
+    case 'leg.remove':
+      return cmd.origin === 'user' ? removeLeg(state, cmd, ref) : fail('removing a pickup is user-only')
     case 'box.release': {
       if (cmd.origin !== 'user') return fail('box commands are user-only')
       if (!Array.isArray(cmd.boxIds)) return fail('boxIds must be a list')

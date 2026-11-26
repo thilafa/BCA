@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Command } from '@core/model/commands'
+import { soleLeg } from '@core/model/legs'
 import { BOX_SIZES } from '@core/model/types'
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
@@ -220,7 +221,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
                 <LocationPicker
                   label={`Pickup${sfx}`}
                   value={o.pickup}
-                  raw={draft?.raw[id]?.pickup ?? live?.rawPickup ?? null}
+                  raw={draft?.raw[id]?.pickup ?? (live && soleLeg(live)?.rawLocation) ?? null}
                   rawSource={draft?.raw[id]?.pickup != null ? 'screen' : 'log'}
                   was={was(`${id}.pickup`)}
                   uncertain={check(`${id}.pickup`)}

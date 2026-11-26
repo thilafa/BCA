@@ -10,6 +10,7 @@ import { NoticeText } from '../../src/client/components/manifest/NoticeText'
 import { destinationColor } from '../../src/client/components/manifest/manifestModel'
 import { useBca } from '../../src/client/BcaProvider'
 import { bcaApi, contract, LOCATIONS, planView } from './bcaFixtures'
+import { objective } from '../builders'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
@@ -44,7 +45,7 @@ describe('Manifest accents', () => {
 
   it('tints the pickup with its destination color only when it is also a destination in the run', () => {
     const c = contract()
-    const second = { ...c.objectives[0]!, id: 'C1:1', pickup: 'seraphim', destination: 'tressler', rawPickup: 'Seraphim Station' }
+    const second = objective({ ...c.objectives[0]!, pickups: undefined, id: 'C1:1', pickup: 'seraphim', destination: 'tressler', rawPickup: 'Seraphim Station' })
     mockBca({}, { contracts: { C1: { ...c, objectives: [c.objectives[0]!, second] } } })
     render(<ManifestScreen onOpenSettings={() => {}} />)
     const tinted = Array.from(document.querySelectorAll('td.pickup-dest'))

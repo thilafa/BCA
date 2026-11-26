@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { allowedBoxSizes, objectiveBoxes, parseBoxId, splitIntoBoxes } from '@core/plan/boxes'
 import { BOX_SIZES, type Contract, type Objective } from '@core/model/types'
+import { objective } from '../../builders'
 
 describe('splitIntoBoxes', () => {
   it('splits greedily, largest first', () => {
@@ -44,9 +45,7 @@ describe('allowedBoxSizes', () => {
 })
 
 describe('objectiveBoxes', () => {
-  const obj = (scuTotal: number): Objective => ({
-    id: 'o', commodity: 'Iron', rawCommodity: 'Iron', scuTotal, pickup: null, rawPickup: null, destination: null, rawDestination: null
-  })
+  const obj = (scuTotal: number): Objective => objective({ id: 'o', scuTotal })
   const contract = (maxBoxSize: number | null): Contract => ({
     id: 'c', title: 'c', status: 'active', origin: 'user', acceptedAt: '', reward: null, maxBoxSize, objectives: [], provenance: {}, conflicts: []
   })

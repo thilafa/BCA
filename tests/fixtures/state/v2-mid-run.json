@@ -1,0 +1,174 @@
+{
+  "version": 2,
+  "contracts": {
+    "A": {
+      "id": "A",
+      "title": "A",
+      "status": "active",
+      "origin": "log",
+      "acceptedAt": "2026-11-26T09:00:00.000Z",
+      "reward": null,
+      "maxBoxSize": 32,
+      "objectives": [
+        {
+          "id": "A:0",
+          "commodity": "Iron",
+          "rawCommodity": "Iron",
+          "scuTotal": 40,
+          "pickup": "Everus Harbor",
+          "rawPickup": "Everus Harbor",
+          "destination": "Seraphim",
+          "rawDestination": "Seraphim Station"
+        },
+        {
+          "id": "A:1",
+          "commodity": "Gold",
+          "rawCommodity": "Gold",
+          "scuTotal": 56,
+          "pickup": "Everus Harbor",
+          "rawPickup": "Everus Harbor",
+          "destination": "Port Tressler",
+          "rawDestination": "Port Tressler"
+        }
+      ],
+      "rawPickup": "Everus Harbor",
+      "provenance": {
+        "title": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        },
+        "objectives.A:0.commodity": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        },
+        "objectives.A:0.scuTotal": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        },
+        "objectives.A:0.pickup": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        },
+        "objectives.A:0.destination": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        },
+        "objectives.A:1.commodity": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        },
+        "objectives.A:1.scuTotal": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        },
+        "objectives.A:1.pickup": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        },
+        "objectives.A:1.destination": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        },
+        "maxBoxSize": {
+          "origin": "user",
+          "at": "2026-11-26T10:00:00.000Z"
+        }
+      },
+      "conflicts": []
+    },
+    "B": {
+      "id": "B",
+      "title": "B",
+      "status": "active",
+      "origin": "log",
+      "acceptedAt": "2026-11-26T09:05:00.000Z",
+      "reward": null,
+      "maxBoxSize": null,
+      "objectives": [
+        {
+          "id": "B:0",
+          "commodity": "Agricium",
+          "rawCommodity": "Agricium",
+          "scuTotal": 24,
+          "pickup": "Port Tressler",
+          "rawPickup": "Port Tressler",
+          "destination": "Everus Harbor",
+          "rawDestination": "Everus Harbor"
+        }
+      ],
+      "rawPickup": "Port Tressler",
+      "provenance": {
+        "title": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        },
+        "objectives.B:0.commodity": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        },
+        "objectives.B:0.scuTotal": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        },
+        "objectives.B:0.pickup": {
+          "origin": "user",
+          "at": "2026-11-26T10:00:00.000Z",
+          "seenIncoming": [
+            "Seraphim"
+          ]
+        },
+        "objectives.B:0.destination": {
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        }
+      },
+      "conflicts": [
+        {
+          "path": "objectives.B:0.pickup",
+          "current": "Port Tressler",
+          "incoming": "Seraphim",
+          "origin": "log",
+          "at": "2026-11-26T10:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "aboard": {
+    "A:1": 0,
+    "B:0": 24
+  },
+  "delivered": {
+    "A:1": 56
+  },
+  "currentLocation": "Port Tressler",
+  "shipName": "Crusader C2 Hercules Starlifter",
+  "manualOrder": null,
+  "elevatorOverrides": {},
+  "parseWarnings": [],
+  "boxPlacements": {
+    "B:0#0": {
+      "boxId": "B:0#0",
+      "bayId": "large-c2",
+      "x": 0,
+      "y": 0,
+      "z": 13,
+      "w": 6,
+      "l": 2,
+      "h": 2,
+      "rotated": true
+    }
+  },
+  "boxPins": {
+    "A:0#0": {
+      "boxId": "A:0#0",
+      "bayId": "small-c2",
+      "x": 0,
+      "y": 0,
+      "z": 1,
+      "w": 2,
+      "l": 8,
+      "h": 2,
+      "rotated": false
+    }
+  }
+}

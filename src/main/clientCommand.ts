@@ -1,6 +1,6 @@
-import type { Command, EditableField } from '../core/model/commands'
+import type { Command, EditableField, ManualContract, ManualObjective } from '../core/model/commands'
 import type { BoxPlacement } from '../core/hold/types'
-import type { Contract, Objective } from '../core/model/types'
+import type { PickupLeg } from '../core/model/types'
 
 /**
  * Validates a command sent by a client (the window or a LAN tablet) and rebuilds it from its known
@@ -36,16 +36,25 @@ function numOrNull(o: Fields, key: string): number | null {
   return o[key] === null || o[key] === undefined ? null : num(o, key)
 }
 
-function objective(raw: unknown): Objective {
+const LEG_SOURCES: readonly PickupLeg['source'][] = ['log', 'reader', 'user', 'single']
+
+function leg(raw: unknown): PickupLeg {
+  if (!isObject(raw)) throw new Error('pickups must be objects')
+  const source = str(raw, 'source') as PickupLeg['source']
+  if (!LEG_SOURCES.includes(source)) throw new Error(`invalid pickup source ${source}`)
+  return { id: str(raw, 'id'), location: strOrNull(raw, 'location'), rawLocation: strOrNull(raw, 'rawLocation'), scu: numOrNull(raw, 'scu'), source }
+}
+
+function objective(raw: unknown): ManualObjective {
   if (!isObject(raw)) throw new Error('objectives must be objects')
   const commodity = str(raw, 'commodity')
+  if (raw.pickups !== undefined && !Array.isArray(raw.pickups)) throw new Error('pickups must be an array')
   return {
     id: str(raw, 'id'),
     commodity,
     rawCommodity: raw.rawCommodity === undefined ? commodity : str(raw, 'rawCommodity'),
     scuTotal: num(raw, 'scuTotal'),
-    pickup: strOrNull(raw, 'pickup'),
-    rawPickup: strOrNull(raw, 'rawPickup'),
+    ...(raw.pickups === undefined ? {} : { pickups: raw.pickups.map(leg) }),
     destination: strOrNull(raw, 'destination'),
     rawDestination: strOrNull(raw, 'rawDestination')
   }
@@ -76,7 +85,7 @@ function idList(o: Fields, key: string): string[] {
 /** the optional box hints of a cargo command (which boxes moved, ids as the client saw them) */
 const boxIds = (o: Fields): { boxIds?: string[] } => (o.boxIds === undefined ? {} : { boxIds: idList(o, 'boxIds') })
 
-function contract(raw: unknown): Contract {
+function contract(raw: unknown): ManualContract {
   if (!isObject(raw)) throw new Error('contract must be an object')
   if (!Array.isArray(raw.objectives)) throw new Error('objectives must be an array')
   return {
@@ -126,7 +135,8 @@ function build(raw: unknown): Command {
       return { type: raw.type, origin, contractId: str(raw, 'contractId'), objectiveId: raw.objectiveId, field, value: raw.value }
     }
     case 'cargo.pickedUp': {
-      const cmd: Command = { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu'), ...boxIds(raw) }
+      const legId = raw.legId === undefined ? {} : { legId: str(raw, 'legId') }
+      const cmd: Command = { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu'), ...boxIds(raw), ...legId }
       if (raw.placements === undefined) return cmd
       if (!Array.isArray(raw.placements)) throw new Error('placements must be an array')
       return { ...cmd, placements: raw.placements.map(placement) }
@@ -156,6 +166,17 @@ function build(raw: unknown): Command {
       return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu') }
     case 'ship.select':
       return { type: raw.type, origin, name: strOrNull(raw, 'name') }
+    case 'leg.setScu':
+      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), legId: str(raw, 'legId'), scu: numOrNull(raw, 'scu') }
+    case 'leg.setLocation':
+      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), legId: str(raw, 'legId'), location: strOrNull(raw, 'location') }
+    case 'leg.add':
+      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), location: strOrNull(raw, 'location') }
+    case 'leg.remove':
+      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), legId: str(raw, 'legId') }
+    case 'box.setOffGrid':
+      if (typeof raw.offGrid !== 'boolean') throw new Error('offGrid must be a boolean')
+      return { type: raw.type, origin, boxIds: idList(raw, 'boxIds'), offGrid: raw.offGrid }
     default:
       // parse.warning and anything unknown: only the log produces those
       throw new Error(`unknown command type: ${String(raw.type)}`)

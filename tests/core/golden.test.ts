@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import { linesToCommands, logContextFor } from '@core/log/toCommands'
 import type { Command } from '@core/model/commands'
+import { objectivePickup } from '@core/model/legs'
 import { Store } from '@core/model/store'
 import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
@@ -59,7 +60,7 @@ function nullCounts(store: Store): Counts {
   const objectives = Object.values(store.state.contracts).flatMap((c) => c.objectives)
   return {
     destination: objectives.filter((o) => o.destination === null).length,
-    pickup: objectives.filter((o) => o.pickup === null).length
+    pickup: objectives.filter((o) => objectivePickup(o) === null).length
   }
 }
 
@@ -92,7 +93,7 @@ describe.each(FIXTURES)('golden %s', (fixture) => {
       for (const o of c.objectives) {
         const before = textOnly[c.id]!.objectives.find((x) => x.id === o.id)!
         if (before.destination !== null) expect(o.destination).toBe(before.destination)
-        if (before.pickup !== null) expect(o.pickup).toBe(before.pickup)
+        if (objectivePickup(before) !== null) expect(objectivePickup(o)).toBe(objectivePickup(before))
       }
     }
   })

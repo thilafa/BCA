@@ -7,6 +7,7 @@ import { emptyState, type AppState, type Contract } from '@core/model/types'
 import { buildPlan } from '@core/plan/buildPlan'
 import { solveRoute, type RouteJob } from '@core/plan/route'
 import { DEFAULT_COSTS, stopCost, travelMatrix } from '@core/plan/travel'
+import { objective } from '../builders'
 
 const BUDGET_MS = 200
 const data = loadReferenceData(resolve(__dirname, '../../data/reference'))
@@ -58,8 +59,7 @@ function pyroRun(count: number, seed: number): AppState {
       id: `c${i}`, title: `c${i}`, status: 'active', origin: 'user', acceptedAt: `2026-11-26T10:${String(i).padStart(2, '0')}:00Z`,
       reward: null, maxBoxSize: null, provenance: {}, conflicts: [],
       objectives: [
-        { id: `o${i}`, commodity: 'Iron', rawCommodity: 'Iron', scuTotal: 8 + Math.floor(rand() * 40),
-          pickup: from.id, rawPickup: from.name, destination: to.id, rawDestination: to.name }
+        objective({ id: `o${i}`, scuTotal: 8 + Math.floor(rand() * 40), pickup: from.id, rawPickup: from.name, destination: to.id, rawDestination: to.name })
       ]
     }
   })

@@ -4,6 +4,7 @@ import { App } from '../../src/client/App'
 import { useBca } from '../../src/client/BcaProvider'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { CAPTURE_NO_CROP } from '@shared/protocol'
+import { objective } from '../builders'
 import { bcaApi, contract } from './bcaFixtures'
 import { read } from './readFixtures'
 
@@ -37,7 +38,7 @@ const OTHER = read({
 const LOGGED = contract({
   id: 'L9',
   title: 'CX-9999',
-  objectives: [{ id: 'L9:0', commodity: 'Scrap', rawCommodity: 'Scrap', scuTotal: 8, pickup: 'tressler', rawPickup: 'Port Tressler', destination: 'everus', rawDestination: 'Everus Harbor' }]
+  objectives: [objective({ id: 'L9:0', commodity: 'Scrap', scuTotal: 8, pickup: 'tressler', rawPickup: 'Port Tressler', destination: 'everus', rawDestination: 'Everus Harbor' })]
 })
 const withContracts = (...cs: ReturnType<typeof contract>[]) => ({ contracts: Object.fromEntries(cs.map((c) => [c.id, c])) })
 

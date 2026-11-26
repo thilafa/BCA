@@ -6,6 +6,7 @@ import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { HoldBox, HoldView } from '@core/hold/types'
 import type { BcaApi } from '../../src/client/BcaProvider'
+import { objective } from '../builders'
 
 const loc = (id: string, name: string, hasElevator = true): Location => ({
   id,
@@ -37,16 +38,15 @@ export function contract(over: Partial<Contract> = {}): Contract {
     reward: 210000,
     maxBoxSize: 16,
     objectives: [
-      {
+      objective({
         id: 'C1:0',
         commodity: 'Agricium',
-        rawCommodity: 'Agricium',
         scuTotal: 64,
         pickup: 'tressler',
         rawPickup: 'Port Tressler',
         destination: 'seraphim',
         rawDestination: 'Seraphim Station'
-      }
+      })
     ],
     rawPickup: 'Port Tressler',
     provenance: {},

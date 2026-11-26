@@ -1,7 +1,8 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { BoxPlacement } from '../core/hold/types'
-import { emptyState, type AppState } from '../core/model/types'
+import { legPath, singleLeg } from '../core/model/legs'
+import { emptyState, type AppState, type Contract } from '../core/model/types'
 
 const chains = new Map<string, Promise<void>>()
 
@@ -128,7 +129,7 @@ function placementsOf(v: unknown): { map: Record<string, BoxPlacement>; dropped:
 function isAppState(v: unknown): v is AppState {
   return (
     isObject(v) &&
-    (v.version === 1 || v.version === 2) &&
+    (v.version === 1 || v.version === 2 || v.version === 3) &&
     isObject(v.contracts) &&
     isObject(v.aboard) &&
     isObject(v.delivered) &&
@@ -138,6 +139,38 @@ function isAppState(v: unknown): v is AppState {
     (v.shipName === null || typeof v.shipName === 'string') &&
     (v.manualOrder === null || Array.isArray(v.manualOrder))
   )
+}
+
+const amount = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
+
+/**
+ * v1/v2 → v3: each objective's pickup becomes its single leg `${objectiveId}~p0` carrying the whole
+ * total, with the pickup's provenance and conflicts moved onto the leg location path; that leg has
+ * collected what is aboard or delivered. Aboard, delivered and every box id stay as they were.
+ */
+function withLegs(parsed: AppState): Pick<AppState, 'contracts' | 'collected'> {
+  const counted = (map: Record<string, unknown>, id: string): number => (amount(map[id]) ? map[id] : 0)
+  const collected: Record<string, number> = {}
+  const contracts: Record<string, Contract> = {}
+  for (const [id, c] of Object.entries(parsed.contracts)) {
+    if (!isObject(c) || !Array.isArray(c.objectives)) {
+      contracts[id] = c
+      continue
+    }
+    const renamed = new Map<string, string>()
+    const objectives = c.objectives.map((o) => {
+      const { pickup, rawPickup, ...rest } = o as typeof o & { pickup?: string | null; rawPickup?: string | null }
+      const leg = singleLeg(o.id, pickup ?? null, rawPickup ?? null, o.scuTotal)
+      renamed.set(`objectives.${o.id}.pickup`, legPath(o.id, leg.id, 'location'))
+      const moved = counted(parsed.aboard, o.id) + counted(parsed.delivered, o.id)
+      if (moved > 0) collected[leg.id] = moved
+      return { ...rest, pickups: [leg] }
+    })
+    const provenance = Object.fromEntries(Object.entries(c.provenance ?? {}).map(([path, v]) => [renamed.get(path) ?? path, v]))
+    const conflicts = (c.conflicts ?? []).map((x) => (renamed.has(x.path) ? { ...x, path: renamed.get(x.path)! } : x))
+    contracts[id] = { ...c, objectives, provenance, conflicts }
+  }
+  return { contracts, collected }
 }
 
 /** A malformed state file that could not be moved aside: it must be left untouched and never saved over. */
@@ -168,8 +201,15 @@ export function loadState(file: string): AppState {
         dropped === 0
           ? parsed.parseWarnings
           : [...parsed.parseWarnings, { line: `PLACEMENTS DROPPED: ${dropped} malformed saved ${dropped === 1 ? 'entry' : 'entries'}`, at: new Date().toISOString() }]
-      // a v1 file (before hold planning) upgrades in memory and is saved as v2 on the next save
-      return { ...parsed, version: 2, boxPlacements: placements.map, boxPins: pins.map, parseWarnings: warnings }
+      // older files (v1 before hold planning, v2 before pickup legs) upgrade in memory and are saved as v3 on the next save
+      const legs =
+        parsed.version === 3
+          ? {
+              collected: Object.fromEntries(Object.entries(isObject(parsed.collected) ? parsed.collected : {}).filter(([, n]) => amount(n))),
+              boxOffGrid: Array.isArray(parsed.boxOffGrid) ? parsed.boxOffGrid.filter((id) => typeof id === 'string') : []
+            }
+          : { ...withLegs(parsed), boxOffGrid: [] }
+      return { ...parsed, ...legs, version: 3, boxPlacements: placements.map, boxPins: pins.map, parseWarnings: warnings }
     }
   } catch {
     // fall through to quarantine
