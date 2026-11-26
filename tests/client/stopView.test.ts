@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HoldStep } from '@core/hold/types'
 import { emptyState } from '@core/model/types'
-import { boxesForScu, boxInfo, arrivalOf, holdIssues } from '../../src/client/components/hold/stopView'
+import { achievableScu, arrivalOf, boxesForScu, boxInfo, holdIssues } from '../../src/client/components/hold/stopView'
 import { contract, LOCATIONS } from './bcaFixtures'
 
 const boxes = (...sizes: number[]) => sizes.map((size, k) => ({ id: `o#${k}`, size }))
@@ -15,6 +15,21 @@ describe('boxesForScu', () => {
 
   it('skips a box that would overshoot so a smaller one can make up the amount', () => {
     expect(boxesForScu(boxes(32, 8), 8)).toEqual(['o#1'])
+  })
+
+  it('finds an exact combination when walking in order would miss it, preferring earlier boxes', () => {
+    // 8 first in pull order: 32 needs the second box alone
+    expect(boxesForScu(boxes(8, 32), 32)).toEqual(['o#1'])
+    expect(boxesForScu(boxes(8, 16, 16, 32), 48)).toEqual(['o#1', 'o#3'])
+    expect(boxesForScu(boxes(8, 32), 40)).toEqual(['o#0', 'o#1'])
+  })
+})
+
+describe('achievableScu', () => {
+  it('lists every SCU whole boxes can add up to, ascending', () => {
+    expect(achievableScu(boxes(8, 32))).toEqual([0, 8, 32, 40])
+    expect(achievableScu(boxes(16, 16, 16))).toEqual([0, 16, 32, 48])
+    expect(achievableScu([])).toEqual([0])
   })
 })
 

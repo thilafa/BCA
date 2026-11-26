@@ -1,7 +1,7 @@
 import { Stepper } from '../Stepper'
 import { HoldDrawer } from './HoldDrawer'
 import type { StopChecks } from './holdModel'
-import { boxesForScu, scuOf, type BoxInfo } from './stopView'
+import { achievableScu, boxesForScu, scuOf, type BoxInfo } from './stopView'
 
 export interface PartialTurnInProps {
   /** this stop's unload boxes in pull order and load boxes in list order */
@@ -15,7 +15,8 @@ export interface PartialTurnInProps {
 /** an objective's boxes at this stop: checked SCU, the stepper bounds and the re-check */
 function ScuStepper({ title, label, boxes, checked, onPick }: { title: string; label: string; boxes: BoxInfo[]; checked: string[]; onPick: (ids: string[]) => void }): React.JSX.Element {
   const on = new Set(checked)
-  const step = Math.min(...boxes.map((b) => b.size))
+  // only amounts whole boxes add up to (8 + 32: 0, 8, 32, 40)
+  const values = achievableScu(boxes)
   return (
     <div className="fix-row">
       <span className="label">{title}</span>
@@ -24,7 +25,8 @@ function ScuStepper({ title, label, boxes, checked, onPick }: { title: string; l
         value={scuOf(boxes.filter((b) => on.has(b.id)))}
         min={0}
         max={scuOf(boxes)}
-        step={step}
+        step={Math.min(...boxes.map((b) => b.size))}
+        values={values}
         onCommit={(scu) => onPick(boxesForScu(boxes, scu))}
       />
     </div>

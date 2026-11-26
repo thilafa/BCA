@@ -147,6 +147,22 @@ describe('HoldScreen', () => {
     await screen.findByRole('button', { name: /STOP COMPLETE/ })
   })
 
+  it('PARTIAL TURN-IN with mixed sizes steps through the amounts whole boxes make (32 + 8: 40, 32, 8, 0)', () => {
+    const stops = [{ ...dropStop, drops: [line({ scu: 40, boxes: [32, 8] })] }]
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: holdViewOf(stops) }) }, { aboard: { 'C1:0': 40 } })
+    render(<HoldScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'PARTIAL TURN-IN' }))
+    const delivered = within(screen.getByRole('dialog', { name: 'Partial turn-in' })).getByRole('group', { name: /Delivered SCU/ })
+    const dec = within(delivered).getByRole('button', { name: 'Decrease' })
+    fireEvent.click(dec)
+    expect(within(delivered).getByTestId('stepper-value')).toHaveTextContent('32')
+    fireEvent.click(dec)
+    expect(within(delivered).getByTestId('stepper-value')).toHaveTextContent('8')
+    fireEvent.click(within(delivered).getByRole('button', { name: 'Confirm' }))
+    // only the 8-SCU box is ticked
+    expect(checkboxes('UNLOAD HERE').map((r) => r.checked)).toEqual([false, true])
+  })
+
   it('ADJUST ABOARD sends cargo.setAboard for the objective right away', async () => {
     const api = mockBca({}, { aboard: { 'C1:0': 32 } })
     render(<HoldScreen />)

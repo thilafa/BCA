@@ -13,6 +13,22 @@ describe('Stepper', () => {
     expect(onCommit).toHaveBeenCalledWith(49)
   })
 
+  it('steps through the given values only (e.g. the SCU whole boxes can add up to)', () => {
+    const onCommit = vi.fn()
+    render(<Stepper value={40} min={0} max={40} step={8} values={[0, 8, 32, 40]} onCommit={onCommit} />)
+    const dec = screen.getByRole('button', { name: 'Decrease' })
+    fireEvent.click(dec)
+    expect(screen.getByTestId('stepper-value')).toHaveTextContent('32')
+    fireEvent.click(dec)
+    expect(screen.getByTestId('stepper-value')).toHaveTextContent('8')
+    fireEvent.click(screen.getByRole('button', { name: 'Increase' }))
+    expect(screen.getByTestId('stepper-value')).toHaveTextContent('32')
+    fireEvent.click(dec)
+    fireEvent.click(dec)
+    expect(screen.getByTestId('stepper-value')).toHaveTextContent('0')
+    expect(dec).toBeDisabled()
+  })
+
   it('cancels with Escape', () => {
     const onCommit = vi.fn()
     render(<Stepper value={48} min={0} max={100} step={1} onCommit={onCommit} />)

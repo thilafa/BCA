@@ -5,6 +5,8 @@ export interface StepperProps {
   min: number
   max: number
   step: number
+  /** when given, the only values the buttons step through (ascending); `step` is then unused */
+  values?: number[]
   onCommit: (value: number) => void
   /** Outline amber while the pending value differs from the committed one. */
   amberWhenEdited?: boolean
@@ -15,7 +17,7 @@ const clamp = (v: number, min: number, max: number): number => Math.min(max, Mat
 const decimals = (n: number): number => (String(n).split('.')[1] ?? '').length
 
 /** Touch number editor: edits stay local until confirmed (check button or Enter); Escape or cancel discards them. */
-export function Stepper({ value, min, max, step, onCommit, amberWhenEdited, label }: StepperProps): React.JSX.Element {
+export function Stepper({ value, min, max, step, values, onCommit, amberWhenEdited, label }: StepperProps): React.JSX.Element {
   const [pending, setPending] = useState<number | null>(null)
   const shown = pending ?? value
   const edited = pending !== null && pending !== value
@@ -24,6 +26,11 @@ export function Stepper({ value, min, max, step, onCommit, amberWhenEdited, labe
   useEffect(() => setPending((p) => (p === value ? null : p)), [value])
 
   const nudge = (dir: 1 | -1): void => {
+    if (values && values.length > 0) {
+      const to = dir === 1 ? values.find((v) => v > shown) : [...values].reverse().find((v) => v < shown)
+      if (to !== undefined) setPending(clamp(to, min, max))
+      return
+    }
     const places = Math.max(decimals(step), decimals(shown))
     setPending(clamp(Number((shown + dir * step).toFixed(places)), min, max))
   }
@@ -48,13 +55,13 @@ export function Stepper({ value, min, max, step, onCommit, amberWhenEdited, labe
         }
       }}
     >
-      <button type="button" className="touch-target" aria-label="Decrease" disabled={shown <= min} onClick={() => nudge(-1)}>
+      <button type="button" className="touch-target" aria-label="Decrease" disabled={shown <= min || (values !== undefined && !values.some((v) => v < shown))} onClick={() => nudge(-1)}>
         −
       </button>
       <output className="stepper-value mono" data-testid="stepper-value" aria-live="polite">
         {shown}
       </output>
-      <button type="button" className="touch-target" aria-label="Increase" disabled={shown >= max} onClick={() => nudge(1)}>
+      <button type="button" className="touch-target" aria-label="Increase" disabled={shown >= max || (values !== undefined && !values.some((v) => v > shown))} onClick={() => nudge(1)}>
         +
       </button>
       {edited && (
