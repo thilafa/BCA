@@ -1,0 +1,48 @@
+/** What a reader engine (AI or OCR) saw on the contract screen, as text; nothing is validated yet. */
+export interface RawRead {
+  title: string | null
+  issuer: string | null
+  reward: string | null
+  maxBoxSize: string | null
+  objectives: { commodity: string | null; scu: string | null; pickup: string | null; destination: string | null }[]
+  /**
+   * 0..1 per field, keyed "title", "reward", "maxBoxSize" and "objectives.<i>.<commodity|scu|pickup|destination>".
+   * A field without an entry counts as unconfident.
+   */
+  confidence: Record<string, number>
+}
+
+export interface ReadFields {
+  title: string | null
+  reward: number | null
+  maxBoxSize: number | null
+  objectives: {
+    commodity: string | null
+    scuTotal: number | null
+    pickupId: string | null
+    rawPickup: string | null
+    destinationId: string | null
+    rawDestination: string | null
+  }[]
+  /** field paths to show amber: "title", "reward", "maxBoxSize", "objectives.<i>.<commodity|scuTotal|pickup|destination>" */
+  uncertain: string[]
+}
+
+export interface ReadResult {
+  id: string
+  /** ISO timestamp */
+  at: string
+  engine: 'claude' | 'openai' | 'paddle'
+  model: string | null
+  ms: number
+  fields: ReadFields
+  matchedContractId: string | null
+  error?: string
+}
+
+/** A reader engine; implementations live in the main process. `png` is a Uint8Array (a Node Buffer fits) because src/core has no Node types. */
+export interface Reader {
+  id: ReadResult['engine']
+  available(): Promise<boolean>
+  read(png: Uint8Array, hints: { locations: string[]; commodities: string[] }): Promise<RawRead>
+}
