@@ -6,6 +6,9 @@ export const LOCATION_COLOR_COUNT = 12
 /**
  * Keeps every previous assignment whose location is still in the run; new locations take the lowest
  * free index (1..12) in order, and past 12 locations the indexes cycle.
+ *
+ * Stable while the state moves forward. UNDO replays from the base without the undone entry, so a
+ * location that took its index after the undone one may take a lower index then (accepted, M-3).
  */
 export function assignLocationColors(prev: Record<string, number>, runLocations: string[]): Record<string, number> {
   const next: Record<string, number> = {}
