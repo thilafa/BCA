@@ -109,11 +109,13 @@ const isPlacement = (v: unknown): boolean =>
   isObject(v) &&
   typeof v.boxId === 'string' &&
   typeof v.bayId === 'string' &&
-  [v.x, v.y, v.z, v.w, v.l, v.h].every((n) => typeof n === 'number' && Number.isFinite(n)) &&
+  [v.x, v.y, v.z].every((n) => Number.isInteger(n) && (n as number) >= 0) &&
+  [v.w, v.l, v.h].every((n) => Number.isInteger(n) && (n as number) >= 1) &&
   typeof v.rotated === 'boolean'
 
-/** A v1 file has no placement maps; when present they must be maps of placements. */
-const optionalPlacements = (v: unknown): boolean => v === undefined || (isObject(v) && Object.values(v).every(isPlacement))
+/** A file may lack the maps (they default to empty); when present they must map each box id to its placement. */
+const optionalPlacements = (v: unknown): boolean =>
+  v === undefined || (isObject(v) && Object.entries(v).every(([key, p]) => isPlacement(p) && (p as { boxId: string }).boxId === key))
 
 function isAppState(v: unknown): v is AppState {
   return (

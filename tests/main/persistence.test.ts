@@ -67,6 +67,21 @@ describe('state persistence', () => {
     expect(existsSync(file + '.bad')).toBe(true)
   })
 
+  it('a v2 file without the placement maps defaults them; keys, coordinates and sizes are validated', () => {
+    const file = join(dir, 'state.json')
+    const { boxPlacements: _p, boxPins: _q, ...bare } = emptyState()
+    writeFileSync(file, JSON.stringify(bare))
+    expect(loadState(file)).toEqual(emptyState())
+    expect(existsSync(file + '.bad')).toBe(false)
+    const p = { boxId: 'o#0', bayId: 'b', x: 0, y: 0, z: 0, w: 1, l: 1, h: 1, rotated: false }
+    for (const bad of [{ 'other#0': p }, { 'o#0': { ...p, x: -1 } }, { 'o#0': { ...p, y: 0.5 } }, { 'o#0': { ...p, w: 0 } }]) {
+      writeFileSync(file, JSON.stringify({ ...emptyState(), boxPins: bad }))
+      expect(loadState(file)).toEqual(emptyState())
+      expect(existsSync(file + '.bad')).toBe(true)
+      rmSync(file + '.bad')
+    }
+  })
+
   it('missing second key counts as corrupt; bad location type too', () => {
     const file = join(dir, 'state.json')
     writeFileSync(file, JSON.stringify({ ...emptyState(), parseWarnings: {} }))

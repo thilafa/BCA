@@ -30,7 +30,7 @@ const scuOf = (name: string): number => ref.ships.find((s) => s.name === name)!.
 const bays = (name: string) => holdFor(name, ref.holdData, scuOf(name)).bays
 const bay = bays(SHIP).find((b) => b.autoLoad)!
 
-const place = (boxId: string, x = 0, y = 0, z = 0, w = 2, l = 2, h = 2, bayId = bay.id): BoxPlacement => ({
+const place = (boxId: string, x = 0, y = 0, z = 0, w = 2, l = 8, h = 2, bayId = bay.id): BoxPlacement => ({
   boxId, bayId, x, y, z, w, l, h, rotated: false
 })
 const placed = (p: BoxPlacement[]): Command => ({ type: 'box.placeConfirmed', origin: 'user', placements: p })
@@ -57,10 +57,10 @@ describe('hold placements', () => {
 
   it('box.placeConfirmed rejects bad spots', () => {
     const s = setup()
-    expect(fails(s, placed([place('c1:0#0', 0, 0, 0, 2, 2, 2, 'no-such-bay')]))).toBe(true)
+    expect(fails(s, placed([place('c1:0#0', 0, 0, 0, 2, 8, 2, 'no-such-bay')]))).toBe(true)
     expect(fails(s, placed([place('c1:0#0', bay.w, 0, 0)]))).toBe(true) // outside the bay
     expect(fails(s, placed([place('c1:0#0', -1)]))).toBe(true)
-    expect(fails(s, placed([place('c1:0#0', 0, 0, 0, 0, 2, 2)]))).toBe(true)
+    expect(fails(s, placed([place('c1:0#0', 0, 0, 0, 0, 8, 2)]))).toBe(true)
     expect(fails(s, placed([place('ghost:9#0')]))).toBe(true) // unknown objective
     expect(fails(s, placed([place('nohash')]))).toBe(true)
     expect(fails(s, placed([place('c1:0#0'), place('c1:0#1', 1, 1, 1)]))).toBe(true) // overlap inside the batch
@@ -68,10 +68,66 @@ describe('hold placements', () => {
     expect(fails({ ...s, shipName: null }, placed([place('c1:0#0')]))).toBe(true)
   })
 
+  it('placement size must match the box, honoring rotation', () => {
+    const s = setup() // boxes c1:0#0 and #1 are 32 SCU = 2x8x2
+    expect(fails(s, placed([place('c1:0#0', 0, 0, 0, 2, 2, 2)]))).toBe(true) // wrong size
+    expect(fails(s, placed([place('c1:0#0', 0, 0, 0, 8, 2, 2)]))).toBe(true) // swapped but not flagged
+    const turned = { ...place('c1:0#0', 0, 0, 0, 8, 2, 2), rotated: true }
+    expect(fails(s, placed([turned]))).toBe(bay.w < 8)
+    expect(fails(s, placed([{ ...place('c1:0#0'), rotated: true }]))).toBe(true) // flagged but not swapped
+    expect(fails(s, move(place('c1:0#1', 0, 0, 0, 2, 2, 2)))).toBe(true) // pins too
+    expect(fails(s, placed([{ ...place('c1:0#0'), rotated: 'yes' as unknown as boolean }]))).toBe(true)
+    // a 1x1x1 box cannot be turned
+    const tiny = run(s, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: 33 })
+    expect(fails(tiny, placed([{ ...place('c1:0#1', 0, 0, 0, 1, 1, 1), rotated: true }]))).toBe(true)
+    expect(fails(tiny, placed([place('c1:0#1', 0, 0, 0, 1, 1, 1)]))).toBe(false)
+  })
+
+  it('a box index beyond the objective box count is rejected', () => {
+    const s = setup()
+    expect(fails(s, placed([place('c1:0#2', 0, 0, 0, 2, 8, 2)]))).toBe(true)
+    expect(fails(s, move(place('c1:0#2', 0, 0, 0, 2, 8, 2)))).toBe(true)
+  })
+
+  it('confirming a box needs cargo aboard', () => {
+    const idle = run(setup(), { type: 'cargo.setAboard', origin: 'user', objectiveId: 'c1:0', scu: 0 })
+    expect(fails(idle, placed([place('c1:0#0')]))).toBe(true)
+  })
+
+  it('delivering the last aboard cargo releases the objective placements', () => {
+    let s = run(setup(), placed([place('c1:0#0')]))
+    s = run(s, { type: 'cargo.delivered', origin: 'user', objectiveId: 'c1:0', scu: 16 })
+    expect(Object.keys(s.boxPlacements)).toEqual(['c1:0#0'])
+    s = run(s, { type: 'cargo.delivered', origin: 'log', objectiveId: 'c1:0', scu: 16 })
+    expect(s.boxPlacements).toEqual({})
+  })
+
+  it('ship switch drops a placement whose bay id exists on the new ship but no longer fits', () => {
+    // both ships are gridless, so they share the bay id 'hold' at different sizes (8x5x2 vs 8x1x2)
+    const big = 'Aegis Retaliator Bomber'
+    const small = 'C.O. Mustang Alpha Vindicator'
+    expect(bays(big)[0].id).toBe(bays(small)[0].id)
+    let s = run(emptyState(), { type: 'contract.accepted', origin: 'log', id: 'c1', title: 'Haul', acceptedAt: '2026-11-26T09:00:00Z', rawPickup: 'Area 18' })
+    s = run(s, { type: 'objective.added', origin: 'log', contractId: 'c1', commodity: 'Iron', scuTotal: 2, rawDestination: 'Ruin Station' })
+    s = run(s, { type: 'ship.select', origin: 'user', name: big })
+    s = run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 2 })
+    const box = (z: number): BoxPlacement => ({ boxId: 'c1:0#0', bayId: 'hold', x: 0, y: 0, z, w: 1, l: 2, h: 1, rotated: false })
+    s = run(s, placed([box(3)]))
+    const dropped = run(s, { type: 'ship.select', origin: 'user', name: small }) // z 3..5 is outside 8x1x2
+    expect(dropped.boxPlacements).toEqual({})
+    expect(dropped.parseWarnings.at(-1)?.line).toBe('PLACEMENTS CLEARED: ship changed')
+    // turned (2x1x1) at z 0 it is still legal in the 1-long bay: kept, no warning
+    const turned: BoxPlacement = { ...box(0), w: 2, l: 1, rotated: true }
+    s = run(run(s, { type: 'box.release', origin: 'user', boxIds: ['c1:0#0'] }), placed([turned]))
+    const kept = run(s, { type: 'ship.select', origin: 'user', name: small })
+    expect(kept.boxPlacements['c1:0#0']).toEqual(turned)
+    expect(kept.parseWarnings).toEqual([])
+  })
+
   it('a bay that is not auto-loaded is rejected', () => {
     const shown = bays(SHIP).find((b) => !b.autoLoad)
     if (!shown) return
-    expect(fails(setup(), placed([place('c1:0#0', 0, 0, 0, 1, 1, 1, shown.id)]))).toBe(true)
+    expect(fails(setup(), placed([place('c1:0#0', 0, 0, 0, 2, 8, 2, shown.id)]))).toBe(true)
   })
 
   it('box.move updates a placement of an aboard box, else pins', () => {
@@ -125,7 +181,7 @@ describe('hold placements', () => {
     expect(s.aboard['c1:0']).toBe(14)
     expect(fails(s, set(65))).toBe(true)
     expect(fails(s, set(-1))).toBe(true)
-    s = run(s, placed([place('c1:0#0')]))
+    s = run(s, placed([place('c1:0#0', 0, 0, 0, 2, 2, 2)])) // 14 SCU left to carry: boxes 8, 4, 2
     s = run(s, set(64))
     expect(s.aboard['c1:0']).toBe(0)
     expect(s.boxPlacements).toEqual({})

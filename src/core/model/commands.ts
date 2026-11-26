@@ -1,7 +1,9 @@
 import { matchLocation } from '../data/match'
 import type { ReferenceData } from '../data/reference'
+import { BOX_DIMS } from '../hold/boxGeometry'
 import { holdFor } from '../hold/grids'
 import type { BoxPlacement, Bay } from '../hold/types'
+import type { Ship } from '../data/reference'
 import { allowedBoxSizes, maxBoxFor } from '../plan/buildPlan'
 import { splitIntoBoxes } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
@@ -293,11 +295,12 @@ function moveCargo(state: AppState, cmd: Extract<Command, { type: 'cargo.pickedU
     return ok({ ...state, aboard: { ...state.aboard, [cmd.objectiveId]: aboard + cmd.scu } })
   }
   if (cmd.scu > aboard) return fail('delivered more than is aboard')
-  return ok({
+  const next = {
     ...state,
     aboard: { ...state.aboard, [cmd.objectiveId]: aboard - cmd.scu },
     delivered: { ...state.delivered, [cmd.objectiveId]: delivered + cmd.scu }
-  })
+  }
+  return ok(aboard - cmd.scu === 0 ? releasePlacementsOf(next, cmd.objectiveId) : next)
 }
 
 /** Splits a box id `${objectiveId}#${k}`; null when it is not in that form. */
@@ -318,6 +321,12 @@ function releaseBoxes(state: AppState, drop: (boxId: string) => boolean): AppSta
   return { ...state, boxPlacements: withoutKeys(state.boxPlacements, drop), boxPins: withoutKeys(state.boxPins, drop) }
 }
 
+/** Box sizes (SCU) of what is left to carry of an objective, by box index k; the rules buildPlan uses. */
+function boxesOf(objective: Objective, c: Contract, ship: Ship | null, delivered: number): number[] {
+  const allowed = allowedBoxSizes(ship)
+  return splitIntoBoxes(objective.scuTotal - delivered, maxBoxFor(c, allowed), allowed)
+}
+
 /**
  * After an objective's total shrank: releases the boxes whose index is beyond the objective's new box
  * count (what is left to carry, split with the same box rules buildPlan uses).
@@ -325,9 +334,7 @@ function releaseBoxes(state: AppState, drop: (boxId: string) => boolean): AppSta
 function releaseBeyondBoxCount(state: AppState, c: Contract, objectiveId: string, ref: ReferenceData): AppState {
   const objective = c.objectives.find((o) => o.id === objectiveId)!
   const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
-  const allowed = allowedBoxSizes(ship)
-  const remaining = objective.scuTotal - (state.delivered[objectiveId] ?? 0)
-  const count = splitIntoBoxes(remaining, maxBoxFor(c, allowed), allowed).length
+  const count = boxesOf(objective, c, ship, state.delivered[objectiveId] ?? 0).length
   return releaseBoxes(state, (id) => {
     const p = parseBoxId(id)
     return p !== null && p.objectiveId === objectiveId && p.index >= count
@@ -348,8 +355,18 @@ const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number
 function checkPlacement(state: AppState, p: BoxPlacement, others: readonly BoxPlacement[], ref: ReferenceData): string | null {
   const id = typeof p.boxId === 'string' ? parseBoxId(p.boxId) : null
   if (!id) return `invalid box id ${String(p.boxId)}`
-  if (!findObjective(state, id.objectiveId)) return `unknown objective for box ${p.boxId}`
+  const found = findObjective(state, id.objectiveId)
+  if (!found) return `unknown objective for box ${p.boxId}`
   if (![p.x, p.y, p.z, p.w, p.l, p.h].every(isCount) || p.w < 1 || p.l < 1 || p.h < 1) return `box ${p.boxId} has invalid coordinates`
+  const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
+  const size = boxesOf(found.objective, found.contract, ship, state.delivered[id.objectiveId] ?? 0)[id.index]
+  if (size === undefined) return `box ${p.boxId} is beyond the objective's box count`
+  const d = BOX_DIMS[size]
+  const turned = p.rotated === true
+  const expected = turned ? { w: d.l, l: d.w, h: d.h } : d
+  if (typeof p.rotated !== 'boolean' || (turned && d.w === d.l) || p.w !== expected.w || p.l !== expected.l || p.h !== expected.h) {
+    return `box ${p.boxId} must be ${expected.w}x${expected.l}x${expected.h} (${size} SCU${turned ? ', turned' : ''})`
+  }
   const bay = bayOf(state, p.bayId, ref)
   if (typeof bay === 'string') return bay
   if (p.x + p.w > bay.w || p.y + p.h > bay.h || p.z + p.l > bay.l) return `box ${p.boxId} does not fit inside ${bay.id}`
@@ -368,6 +385,8 @@ function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: Refere
   if (!Array.isArray(placements)) return fail('placements must be a list')
   const placed = { ...state.boxPlacements }
   for (const p of placements) {
+    const objectiveId = typeof p?.boxId === 'string' ? parseBoxId(p.boxId)?.objectiveId : undefined
+    if (objectiveId !== undefined && (state.aboard[objectiveId] ?? 0) <= 0) return fail(`nothing of ${objectiveId} is aboard`)
     const invalid = checkPlacement(state, p, Object.values(placed), ref)
     if (invalid) return fail(invalid)
     placed[p.boxId] = p
@@ -413,15 +432,15 @@ function setDelivered(state: AppState, objectiveId: string, scu: number): ApplyR
   return ok(aboard === 0 ? releasePlacementsOf(next, objectiveId) : next)
 }
 
-/** Switching ship drops placements and pins in bays the new ship does not have. */
+/** Switching ship drops placements and pins that are no longer a legal spot on the new ship. */
 function selectShip(state: AppState, name: string | null, ref: ReferenceData, now: string): AppState {
   if (name === state.shipName) return state
   const ship = name === null ? null : ref.ships.find((s) => s.name === name)
-  const bays = new Set(ship ? holdFor(ship.name, ref.holdData, ship.scu).bays.map((b) => b.id) : [])
-  const stale = (map: Record<string, BoxPlacement>) => (id: string) => !bays.has(map[id].bayId)
+  const moved = { ...state, shipName: name }
+  // an entry stays only when it is still a legal spot on the new ship (a bay id can exist on both with another size)
+  const stale = (map: Record<string, BoxPlacement>) => (id: string) => checkPlacement(moved, map[id], [], ref) !== null
   const next = {
-    ...state,
-    shipName: name,
+    ...moved,
     boxPlacements: withoutKeys(state.boxPlacements, stale(state.boxPlacements)),
     boxPins: withoutKeys(state.boxPins, stale(state.boxPins))
   }
