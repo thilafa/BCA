@@ -57,8 +57,8 @@ export interface PlanBox {
 }
 
 /**
- * The pseudo-bay of boxes aboard but off the grid (the owner's toggles and what the full hold cannot
- * take): no geometry, never support-checked. An off-grid placement's x is its slot on the pad
+ * The pseudo-bay of boxes aboard but off the grid (the owner's toggles and the excess over the
+ * grid): no geometry, never support-checked. An off-grid placement's x is its slot on the pad
  * (0..), y = z = 0, and w/l/h are the box's own extents.
  */
 export const OFFGRID_BAY = 'offgrid'
@@ -98,7 +98,7 @@ export interface PlannerStep {
   offGrid: BoxPlacement[]
   /** off-grid box ids that would fit on the grid from this step until their drop: MOVE BACK TO GRID */
   moveBack: string[]
-  /** aboard at this step but no bay of the grid can take the box at all (size or shape) */
+  /** aboard at this step on the grid's share but no physical spot found (the delivery-order layout's limit) */
   unplaced: string[]
   concessions: Concession[]
 }
@@ -123,9 +123,11 @@ export interface PlanHoldOpts {
   pins: BoxPlacement[]
   /**
    * boxes the owner keeps off the grid for their whole stay: they win over a fixed spot or a pin.
-   * Beyond them, whatever the grid cannot take goes off-grid too (see planHold).
+   * Beyond them, the excess over `capacity` goes off-grid too (see withOffGrid).
    */
   offGridPinned?: readonly string[]
+  /** SCU the grid holds before boxes go off it (default: the loadable bays' cells) */
+  capacity?: number
 }
 
 /** One box still to carry: aboard `${objectiveId}#${k}` or waiting `${legId}#${k}`, k as in objectiveBoxes. */
@@ -158,7 +160,7 @@ export interface HoldStep {
   offGrid: BoxPlacement[]
   /** off-grid boxes that would fit on the grid after the stop: a suggestion, never applied */
   moveBack: string[]
-  /** aboard after the stop but no bay can take the box at all */
+  /** aboard after the stop on the grid's share but no spot in the delivery-order layout */
   unplaced: string[]
   concessions: Concession[]
 }

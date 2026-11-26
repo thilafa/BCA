@@ -41,7 +41,7 @@ function take(queue: string[], sizes: readonly number[], sizeOf: Map<string, num
  * hold before every stop is known and stop i is planner event i + 1.
  *
  * Off the grid (planHold): the owner's toggles (`state.boxOffGrid`) of boxes aboard, over any stored
- * spot, and whatever the full grid cannot take, recomputed on every plan.
+ * spot, and the excess over the ship's SCU, recomputed on every plan. Off-grid boxes are pulled first.
  */
 export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, state: AppState, ref: ReferenceData): HoldView {
   const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
@@ -161,11 +161,13 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     { load: aboardNow.filter((id) => !fixedIds.has(id)).map(planBox), drop: [] },
     ...plan.stops.map((_, i) => ({ load: loads[i]!.map(planBox), drop: drops[i]! }))
   ]
-  const planned = planHold(hold.bays, events, { fixed, pins: Object.values(state.boxPins), offGridPinned: toggled }).steps
+  // the excess over the ship's SCU goes off-grid: what the route counts (PlanView.offGridScu)
+  const planned = planHold(hold.bays, events, { fixed, pins: Object.values(state.boxPins), offGridPinned: toggled, capacity: ship!.scu }).steps
 
   const byExit = (i: number): UnloadItem[] => {
     const before = new Map(planned[i]!.placements.map((p) => [p.boxId, p]))
-    return pullOrder(drops[i]!, before, hold.bays, (id) => sizeOf.get(id)!).map((boxId, k) => ({ boxId, order: k + 1 }))
+    const offGrid = new Set(planned[i]!.offGrid.map((p) => p.boxId))
+    return pullOrder(drops[i]!, before, hold.bays, (id) => sizeOf.get(id)!, offGrid).map((boxId, k) => ({ boxId, order: k + 1 }))
   }
 
   // each box without a spot is reported once, at the stop that loads it (aboard ones at the first stop)

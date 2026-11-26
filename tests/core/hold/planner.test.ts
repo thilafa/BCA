@@ -269,7 +269,7 @@ describe('planHold', () => {
     expectSound(C2, events, result)
   })
 
-  it('puts boxes the full hold cannot take off the grid at every step they should be aboard', () => {
+  it('puts the volume excess off the grid and lists the boxes the layout cannot seat as unplaced, at every step they should be aboard', () => {
     const many = boxes('u', 32, 24, 0)
     const events: HoldEvent[] = [
       { load: many, drop: [] },
@@ -278,11 +278,14 @@ describe('planHold', () => {
     ]
     const result = planHold(C2, events, NONE)
     const [s0, s1, s2] = result.steps
-    expect(s0!.unplaced).toEqual([])
-    expect(s0!.placements.length + s0!.offGrid.length).toBe(24)
-    expect(s0!.offGrid.length).toBeGreaterThan(0)
+    // 768 on 696: three 32s off the grid; 21 more than the 20 that physically fit leaves one unplaced
+    expect(s0!.offGrid).toHaveLength(3)
+    expect(s0!.placements.length + s0!.offGrid.length + s0!.unplaced.length).toBe(24)
+    expect(s0!.unplaced.length).toBeGreaterThan(0)
     expect(s1!.offGrid).toEqual(s0!.offGrid)
+    expect(s1!.unplaced).toEqual(s0!.unplaced)
     expect(s2!.offGrid).toEqual([])
+    expect(s2!.unplaced).toEqual([])
     expect(s2!.placements).toEqual([])
     expectSound(C2, events, result)
   })

@@ -75,13 +75,12 @@ function overGrid(): AppState {
   ])
 }
 
-/** every box aboard now appears exactly once on the grid or off it, and nothing is unplaced */
+/** every box aboard now appears exactly once: on the grid, off it, or unplaced (a layout miss) */
 function expectAllAccounted(p: PlanView, state: AppState): void {
-  const ids = [...p.hold.initial.placements, ...p.hold.initial.offGrid].map((q) => q.boxId)
+  const ids = [...p.hold.initial.placements, ...p.hold.initial.offGrid].map((q) => q.boxId).concat(p.hold.initial.unplaced)
   expect(new Set(ids).size).toBe(ids.length)
-  expect(p.hold.initial.unplaced).toEqual([])
-  const scu = [...p.hold.initial.placements, ...p.hold.initial.offGrid].reduce((a, q) => a + volume(q), 0)
-  expect(scu).toBe(Object.values(state.aboard).reduce((a, n) => a + n, 0))
+  const sizeOf = new Map(p.hold.boxes.map((b) => [b.id, b.size]))
+  expect(ids.reduce((a, id) => a + sizeOf.get(id)!, 0)).toBe(Object.values(state.aboard).reduce((a, n) => a + n, 0))
 }
 
 describe('off-grid boxes in the hold', () => {
@@ -95,7 +94,8 @@ describe('off-grid boxes in the hold', () => {
     expect(p.hold.current.map(spotKey).sort()).toEqual(confirmed.map(spotKey).sort())
     expect(p.hold.initial.placements.filter((q) => q.boxId.startsWith('a:0#')).map(spotKey).sort()).toEqual(confirmed.map(spotKey).sort())
     const off = p.hold.initial.offGrid
-    expect(off.reduce((a, q) => a + volume(q), 0)).toBeGreaterThanOrEqual(64)
+    // only the volume excess goes off-grid: exactly what the route counts (two 32s here)
+    expect(off.reduce((a, q) => a + volume(q), 0)).toBe(64)
     expect(off.some((q) => q.boxId.startsWith('a:0#'))).toBe(false)
     // soonest-delivered first: no unconfirmed box left on the grid is delivered before an off-grid one
     const drop = dropStops(p)
@@ -127,6 +127,70 @@ describe('off-grid boxes in the hold', () => {
     expect([...after.moveBack].sort()).toEqual([...off].sort())
   })
 
+  it('the stop delivering off-grid boxes pulls them first', () => {
+    const p = plan(overGrid())
+    const off = new Set(p.hold.initial.offGrid.map((q) => q.boxId))
+    const step = p.hold.steps.find((s) => s.unload.some((u) => off.has(u.boxId)))!
+    const unload = step.unload.map((u) => u.boxId)
+    const offHere = unload.filter((id) => off.has(id))
+    expect(offHere.length).toBe(off.size)
+    expect(unload.slice(0, offHere.length)).toEqual(offHere)
+  })
+
+  it('the 760 SCU an owner says is aboard: automatic off-grid is the volume excess, layout misses stay unplaced and warn', () => {
+    const state = overGrid()
+    const p = plan(state)
+    const auto = p.hold.initial.offGrid.reduce((a, q) => a + volume(q), 0)
+    expect(auto).toBeGreaterThanOrEqual(p.offGridScu)
+    expect(auto - 32).toBeLessThan(p.offGridScu)
+    const missed = p.hold.initial.unplaced.length
+    expect(p.hold.warnings.some((w) => w.includes('DELIVERY-ORDER LAYOUT'))).toBe(missed > 0)
+  })
+
+  it('a delivery without box ids takes the off-grid boxes of the objective first', () => {
+    // a:0 is 16 + 16: one confirmed on the grid, one toggled off it
+    const base: AppState = {
+      ...emptyState(),
+      contracts: { a: { ...contract('a', [cargo('a:0', 32, seraphim)], '2026-11-26T09:00:00Z'), maxBoxSize: 16 } },
+      aboard: { 'a:0': 32 },
+      collected: { 'a:0~p0': 32 },
+      shipName: SHIP,
+      currentLocation: everus
+    }
+    const at = plan(base).hold.initial.placements.find((q) => q.boxId === 'a:0#0')!
+    const state = run(base, [
+      { type: 'box.placeConfirmed', origin: 'user', placements: [at] },
+      { type: 'box.setOffGrid', origin: 'user', boxIds: ['a:0#1'], offGrid: true }
+    ])
+    const after = run(state, [{ type: 'cargo.delivered', origin: 'log', objectiveId: 'a:0', scu: 16 }])
+    expect(after.boxOffGrid).toEqual([])
+    expect(Object.values(after.boxPlacements).map(spotKey)).toEqual([spotKey(at)])
+  })
+
+  it("over the grid, a delivery without box ids takes the objective's unconfirmed (off-grid) boxes before its confirmed ones", () => {
+    // a:0 64 for Everus (delivered first), one 32 confirmed; b:0 680 unconfirmed: 744 on 696
+    const base: AppState = {
+      ...emptyState(),
+      contracts: {
+        a: contract('a', [cargo('a:0', 64, everus)], '2026-11-26T09:00:00Z'),
+        b: contract('b', [cargo('b:0', 680, baijini)], '2026-11-26T09:01:00Z')
+      },
+      aboard: { 'a:0': 64 },
+      collected: { 'a:0~p0': 64 },
+      shipName: SHIP,
+      currentLocation: everus
+    }
+    const at = plan(base).hold.initial.placements.find((q) => q.boxId === 'a:0#0')!
+    const state = run(base, [
+      { type: 'box.placeConfirmed', origin: 'user', placements: [at] },
+      { type: 'cargo.setAboard', origin: 'user', objectiveId: 'b:0', scu: 680 }
+    ])
+    // 48 over: a:0's unconfirmed 32 (delivered first), then the least of b:0 that covers the rest
+    expect(plan(state).hold.initial.offGrid.map((q) => q.boxId)).toEqual(['a:0#1', 'b:0#0'])
+    const after = run(state, [{ type: 'cargo.delivered', origin: 'log', objectiveId: 'a:0', scu: 32 }])
+    expect(Object.values(after.boxPlacements).map(spotKey)).toEqual([spotKey(at)])
+  })
+
   it('a toggled box stays off-grid even where it fits, until it is delivered', () => {
     const base: AppState = {
       ...emptyState(),
@@ -150,7 +214,8 @@ describe('off-grid boxes in the hold', () => {
     expect(p.hold.initial.moveBack).toEqual(['a:0#1'])
     expect(p.stops.map((s) => s.locationId)).toEqual([seraphim])
     expect(p.hold.steps[0]!.offGrid).toEqual([])
-    expect(p.hold.steps[0]!.unload.map((u) => u.boxId).sort()).toEqual(['a:0#0', 'a:0#1'])
+    // the off-grid box comes off first
+    expect(p.hold.steps[0]!.unload.map((u) => u.boxId)).toEqual(['a:0#1', 'a:0#0'])
   })
 
   it('MOVE BACK by hand: box.move onto a bay clears the toggle; toggling back off and on works', () => {
@@ -281,11 +346,10 @@ describe('planHold off-grid', () => {
       { load: [], drop: late.map((b) => b.id) }
     ]
     const [s0, s1, s2] = planHold(C2, events, { fixed: [], pins: [] }).steps
-    expect(s0!.unplaced).toEqual([])
+    // the volume excess (72) in whole boxes: three early 32s; a layout miss stays unplaced
     const off = s0!.offGrid.map((q) => q.boxId)
-    expect(off.length).toBeGreaterThanOrEqual(3)
-    expect(off.every((id) => id.startsWith('e-'))).toBe(true)
-    expect(s0!.placements.length + off.length).toBe(24)
+    expect(off).toEqual(['e-32-0', 'e-32-1', 'e-32-2'])
+    expect(s0!.placements.length + off.length + s0!.unplaced.length).toBe(24)
     // the early boxes leave at step 1: the hold has room, nothing is off-grid any more
     expect(s1!.offGrid).toEqual([])
     expect(s1!.placements).toHaveLength(12)

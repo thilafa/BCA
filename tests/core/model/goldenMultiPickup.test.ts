@@ -71,17 +71,27 @@ function complete(c: Cycle, label: string, entered: Record<string, number> = {},
   c.check(label)
 }
 
+/** automatic off-grid SCU (the owner's toggles aside) == PlanView.offGridScu, rounded up to whole boxes, none spare */
+function expectAutoOffGrid(p: PlanView, state: AppState, trail: string): number {
+  const toggled = new Set(state.boxOffGrid)
+  const sizes = p.hold.initial.offGrid.filter((q) => !toggled.has(q.boxId)).map((q) => q.w * q.l * q.h)
+  const auto = sizes.reduce((a, n) => a + n, 0)
+  expect(auto, trail).toBeGreaterThanOrEqual(p.offGridScu)
+  if (sizes.length > 0) expect(auto - Math.min(...sizes), trail).toBeLessThan(p.offGridScu)
+  return auto
+}
+
 /** the invariants of every step (the harness checks the box identity ones after each operation) */
 function invariants(c: Cycle, label: string, finishing = true): void {
   const p = c.plan()
   const trail = `${label}\n${c.log.join('\n')}`
   const aboard = Object.values(c.state.aboard).reduce((a, n) => a + n, 0)
-  // hold boxes aboard, on the grid and off it, are exactly the SCU aboard
+  // hold boxes aboard, on the grid, off it and unplaced (layout misses), are exactly the SCU aboard
   const sizeOf = new Map(p.hold.boxes.map((b) => [b.id, b.size]))
-  expect(p.hold.initial.unplaced, trail).toEqual([])
   const held = [...aboardIds(p)].reduce((a, id) => a + sizeOf.get(id)!, 0)
   expect(held, trail).toBe(aboard)
-  expect(p.hold.initial.offGrid.reduce((a, q) => a + q.w * q.l * q.h, 0), trail).toBeGreaterThanOrEqual(p.offGridScu)
+  // the automatic off-grid boxes are what the route counts over the grid, in whole boxes, none spare
+  expectAutoOffGrid(p, c.state, trail)
   // no stop raises the load while over the grid, unless the plan says it is forced
   let load = aboard
   for (const s of p.stops) {
@@ -136,7 +146,8 @@ describe('golden multi-pickup cycle on the C2', () => {
     expect(c.state.aboard['M:0']).toBe(150)
     const over = c.plan()
     expect(over.offGridScu).toBe(580 + 150 - GRID)
-    expect(over.hold.initial.offGrid.length).toBeGreaterThan(0)
+    // 34 SCU off the grid, in whole boxes
+    expect(expectAutoOffGrid(over, c.state, 'over the grid')).toBeGreaterThanOrEqual(34)
     // the boxes off the grid are unconfirmed ones; every confirmed spot is fixed on the grid
     const confirmed = new Set(Object.keys(c.state.boxPlacements))
     expect(over.hold.initial.offGrid.filter((q) => confirmed.has(q.boxId))).toEqual([])

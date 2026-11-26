@@ -2,7 +2,7 @@ import type { ReferenceData } from '../data/reference'
 import { pullOrder } from '../hold/pullOrder'
 import type { BoxPlacement } from '../hold/types'
 import { boxIdOf, parseBoxId, type ObjectiveBoxes } from '../plan/boxes'
-import { baysOf, boxesIn, findObjective, placementProblem, supportFixpoint, supportProblem } from './placement'
+import { baysOf, boxesIn, findObjective, placementProblem, shipOf, supportFixpoint, supportProblem } from './placement'
 import type { AppState } from './types'
 
 /** Which boxes a cargo command moved, by their ids before the command (STOP COMPLETE knows them). */
@@ -112,13 +112,28 @@ function matchBySize(sources: Box[], targets: Box[]): [Box, Box][] {
 }
 
 /**
+ * The objective's aboard boxes the reducer takes as off the grid: the owner's toggles and, while the
+ * boxes aboard are over the ship's SCU, its boxes without a confirmed spot (the plan's automatic
+ * off-grid boxes are unconfirmed ones; which ones exactly depends on the route, which the reducer
+ * does not have).
+ */
+function offGridGuess(state: AppState, aboard: Box[], spots: ReadonlyMap<string, BoxPlacement>, ref: ReferenceData): Set<string> {
+  const toggled = new Set(state.boxOffGrid)
+  const ship = shipOf(state, ref)
+  const active = Object.values(state.contracts).filter((c) => c.status === 'active').flatMap((c) => c.objectives)
+  const over = ship !== null && active.reduce((n, o) => n + (state.aboard[o.id] ?? 0), 0) > ship.scu
+  return new Set(aboard.filter((b) => toggled.has(b.id) || (over && !spots.has(b.id))).map((b) => b.id))
+}
+
+/**
  * Carries an objective's physical boxes across any change of its counts (pick-up, delivery,
  * corrections), total, box size limit or ship, from `before` to `after`. Box ids are positional
  * (plan/boxes objectiveBoxes), so they change with the counts; the spots must not:
  *
  * 1. Which aboard boxes left: the `removed` hints first; when the aboard SCU dropped by more than
- *    those, the rest is taken in pull order — boxes nearest their bay's exit first, then top-down,
- *    unconfirmed boxes last (the order the owner physically pulls them) — choosing the first
+ *    those, the rest is taken in pull order — off-grid boxes first (offGridGuess), then boxes
+ *    nearest their bay's exit, then top-down, unconfirmed boxes last (the order the owner
+ *    physically pulls them) — choosing the first
  *    combination whose sizes sum to exactly the SCU that left (more only when none does).
  * 2. The confirmed placements of the boxes still aboard move to the new aboard-segment ids by box
  *    size, largest first, stable by old id. A placement left without a new id of its size is
@@ -155,7 +170,9 @@ export function rekeyObjective(before: AppState, after: AppState, objectiveId: s
     return p ? [[b.id, p] as const] : []
   }))
   const byId = new Map(oldAboard.map((b) => [b.id, b]))
-  const order = pullOrder(oldAboard.map((b) => b.id), spots, baysOf(before, ref), (id) => byId.get(id)!.size).map((id) => byId.get(id)!)
+  const order = pullOrder(oldAboard.map((b) => b.id), spots, baysOf(before, ref), (id) => byId.get(id)!.size, offGridGuess(before, oldAboard, spots, ref)).map(
+    (id) => byId.get(id)!
+  )
   const aboardLeft = Math.max(0, (before.aboard[objectiveId] ?? 0) - (after.aboard[objectiveId] ?? 0))
   const gone = leaving(oldAboard, hints.removed, aboardLeft, order)
   const newAboard = segment(objectiveId, now, now.aboard)
