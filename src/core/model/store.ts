@@ -1,0 +1,140 @@
+import type { ReferenceData } from '../data/reference'
+import { buildPlan, type PlanView } from '../plan/buildPlan'
+import { diffPlans, type PlanDiff } from '../plan/diff'
+import type { CostSettings } from '../plan/travel'
+import { applyCommand, type ApplyResult, type Command } from './commands'
+import type { AppState } from './types'
+
+interface HistoryEntry {
+  commands: Command[]
+  user: boolean
+  /** timestamp used when the entry was first applied, reused on replay so provenance stays stable */
+  now: string
+}
+
+type Listener = (state: AppState, plan: PlanView) => void
+
+const MAX_HISTORY = 500
+
+/** Applies a batch to `from` atomically; on failure returns the error prefixed with the failing index. */
+function applyBatch(from: AppState, cmds: Command[], ref: ReferenceData, now: string): ApplyResult {
+  let state = from
+  for (let i = 0; i < cmds.length; i++) {
+    const r = applyCommand(state, cmds[i], ref, now)
+    if (!r.ok) return { ok: false, error: `${i}: ${r.error}` }
+    state = r.state
+  }
+  return { ok: true, state }
+}
+
+export class Store {
+  private base: AppState
+  private current: AppState
+  private currentPlan: PlanView
+  private history: HistoryEntry[] = []
+  private listeners = new Set<Listener>()
+  private warnings: string[] = []
+
+  constructor(
+    initial: AppState,
+    private readonly ref: ReferenceData,
+    private costs: CostSettings,
+    private readonly clock: () => string = () => new Date().toISOString()
+  ) {
+    this.base = initial
+    this.current = initial
+    this.currentPlan = buildPlan(initial, ref, costs)
+  }
+
+  get state(): AppState {
+    return this.current
+  }
+
+  get plan(): PlanView {
+    return this.currentPlan
+  }
+
+  /** Entries skipped by the most recent undo because they no longer applied. */
+  get replayWarnings(): string[] {
+    return this.warnings
+  }
+
+  dispatch(cmd: Command): ApplyResult {
+    return this.dispatchAll([cmd])
+  }
+
+  /** Applies the batch atomically as ONE history entry; on failure nothing changes. */
+  dispatchAll(cmds: Command[]): ApplyResult {
+    const now = this.clock()
+    const r = applyBatch(this.current, cmds, this.ref, now)
+    if (!r.ok) return r
+    this.history.push({ commands: cmds, user: cmds.some((c) => c.origin === 'user'), now })
+    this.foldOverflow()
+    this.commit(r.state)
+    return r
+  }
+
+  preview(cmds: Command[]): { plan: PlanView; diff: PlanDiff } | { error: string } {
+    const r = applyBatch(this.current, cmds, this.ref, this.clock())
+    if (!r.ok) return { error: r.error }
+    const plan = buildPlan(r.state, this.ref, this.costs)
+    return { plan, diff: diffPlans(this.currentPlan, plan) }
+  }
+
+  /** Removes the last user entry and replays everything else, so later log commands keep their effect. */
+  undo(): boolean {
+    let index = -1
+    for (let i = this.history.length - 1; i >= 0; i--) {
+      if (this.history[i].user) {
+        index = i
+        break
+      }
+    }
+    if (index < 0) return false
+    this.history.splice(index, 1)
+
+    const warnings: string[] = []
+    let state = this.base
+    for (const entry of this.history) {
+      const r = applyBatch(state, entry.commands, this.ref, entry.now)
+      if (r.ok) state = r.state
+      else warnings.push(`skipped on replay: ${entry.commands.map((c) => c.type).join(', ')} (${r.error})`)
+    }
+    this.warnings = warnings
+    this.commit(state)
+    return true
+  }
+
+  setCosts(costs: CostSettings): void {
+    this.costs = costs
+    this.commit(this.current)
+  }
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn)
+    return () => {
+      this.listeners.delete(fn)
+    }
+  }
+
+  /** Oldest entries beyond the cap become part of the base and can no longer be undone. */
+  private foldOverflow(): void {
+    while (this.history.length > MAX_HISTORY) {
+      const entry = this.history.shift()!
+      const r = applyBatch(this.base, entry.commands, this.ref, entry.now)
+      if (r.ok) this.base = r.state
+    }
+  }
+
+  private commit(state: AppState): void {
+    this.current = state
+    this.currentPlan = buildPlan(state, this.ref, this.costs)
+    for (const fn of [...this.listeners]) {
+      try {
+        fn(this.current, this.currentPlan)
+      } catch {
+        // a faulty subscriber must not affect the others
+      }
+    }
+  }
+}
