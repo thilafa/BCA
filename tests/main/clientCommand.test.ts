@@ -77,5 +77,19 @@ describe('parseClientCommand', () => {
       expect(err({ type: 'box.release', boxIds: [1] })).toMatch(/boxIds/)
       expect(err({ type: 'cargo.setAboard', objectiveId: 'o', scu: '3' })).toMatch(/scu/)
     })
+    it('keeps the optional box hints of cargo commands, validated', () => {
+      expect(ok({ type: 'cargo.delivered', objectiveId: 'o', scu: 8, boxIds: ['o#1'], placements: [p] })).toEqual({
+        type: 'cargo.delivered', origin: 'user', objectiveId: 'o', scu: 8, boxIds: ['o#1']
+      })
+      expect(ok({ type: 'cargo.pickedUp', objectiveId: 'o', scu: 8, boxIds: ['o:0#0'], placements: [{ ...p, extra: 1 }] })).toEqual({
+        type: 'cargo.pickedUp', origin: 'user', objectiveId: 'o', scu: 8, boxIds: ['o:0#0'], placements: [p]
+      })
+      // without hints the command stays as before
+      expect(ok({ type: 'cargo.delivered', objectiveId: 'o', scu: 8 })).toEqual({ type: 'cargo.delivered', origin: 'user', objectiveId: 'o', scu: 8 })
+      expect(err({ type: 'cargo.delivered', objectiveId: 'o', scu: 8, boxIds: 'o#1' })).toMatch(/boxIds/)
+      expect(err({ type: 'cargo.pickedUp', objectiveId: 'o', scu: 8, boxIds: [2] })).toMatch(/boxIds/)
+      expect(err({ type: 'cargo.pickedUp', objectiveId: 'o', scu: 8, placements: {} })).toMatch(/placements/)
+      expect(err({ type: 'cargo.pickedUp', objectiveId: 'o', scu: 8, placements: [{ ...p, y: 'up' }] })).toMatch(/y must be/)
+    })
   })
 })

@@ -169,25 +169,27 @@ describe('buildHoldView', () => {
     expect(hold.steps[0]!.placements.map((p) => p.boxId).sort()).toEqual(['o1#0', 'o1#1'])
   })
 
-  it('aboard SCU off a box boundary rounds up to whole boxes with a warning', () => {
-    // 40 SCU splits into 32 + 8; 8 aboard covers part of box #0, so #0 counts as aboard
+  it('aboard and waiting SCU split on their own: the plan lines are exactly the hold boxes', () => {
+    // 40 SCU with 8 aboard: aboard [8] = #0, waiting [32] = #1 — never a 32 counted aboard for 8 SCU
     const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 40)])], { aboard: { o1: 8 } })
     const { hold, stops } = holdOf(state)
     expect(stops).toEqual(['A', 'B'])
-    expect(hold.warnings).toEqual(['ABOARD SCU NOT ON A BOX BOUNDARY'])
+    expect(hold.warnings).toEqual([])
+    expect(hold.boxSizes).toEqual({ o1: [8, 32] })
+    expect(hold.initial.placements.map((p) => p.boxId)).toEqual(['o1#0'])
     expect(hold.steps[0]!.load).toEqual(['o1#1'])
-    expect(hold.steps[0]!.placements.map((p) => p.boxId).sort()).toEqual(['o1#0', 'o1#1'])
     expect(hold.steps[1]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#0', 'o1#1'])
   })
 
-  it('the last pick line loads every box still waiting when aboard SCU is off a box boundary', () => {
-    // 52 SCU splits into 32 + 16 + 4; 20 aboard rounds up to box #0, so #1 and #2 wait
-    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 52)])], { aboard: { o1: 20 } })
+  it('a delivered segment off the old boundaries leaves whole boxes aboard and waiting', () => {
+    // 52 SCU, 8 delivered and 20 aboard: delivered [8], aboard [16, 4], waiting [24]
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 52)])], { delivered: { o1: 8 }, aboard: { o1: 20 } })
     const { hold, stops } = holdOf(state)
     expect(stops).toEqual(['A', 'B'])
-    expect(hold.warnings).toEqual(['ABOARD SCU NOT ON A BOX BOUNDARY'])
-    expect(hold.steps[0]!.load.sort()).toEqual(['o1#1', 'o1#2'])
-    expect(hold.steps[1]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#0', 'o1#1', 'o1#2'])
+    expect(hold.warnings).toEqual([])
+    expect(hold.boxSizes).toEqual({ o1: [8, 16, 4, 24] })
+    expect(hold.steps[0]!.load).toEqual(['o1#3'])
+    expect(hold.steps[1]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#1', 'o1#2', 'o1#3'])
   })
 
   it('a placement the reducer accepts is fixed in the view', () => {
@@ -200,7 +202,7 @@ describe('buildHoldView', () => {
     expect(hold.steps[0]!.placements.find((p) => p.boxId === 'o1#0')).toEqual(bigBox('o1#0', 0))
   })
 
-  it('a partial delivery keeps the remaining boxes, ids and placements', () => {
+  it('a partial delivery keeps the remaining box and its spot under its new id', () => {
     let s = stateOf([contract('c1', [obj('o1', 'A', 'B', 64)])], { currentLocation: 'C' })
     s = run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'o1', scu: 64 })
     s = run(s, { type: 'box.placeConfirmed', origin: 'user', placements: [bigBox('o1#0', 0), bigBox('o1#1', 4)] })

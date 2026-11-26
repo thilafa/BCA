@@ -37,7 +37,7 @@ describe('stopDoneCommands', () => {
   const done = (stop: PlanStop, state: Partial<AppState> = {}) =>
     stopDoneCommands(holdViewOf([stop]).steps[0]!, stop, { state: { ...emptyState(), ...state }, hold: holdViewOf([stop]) })
 
-  it('drops aboard cargo first, then picks, then drops of cargo picked up here, then setCurrent', () => {
+  it('drops first, as at the terminal, then picks, then setCurrent; each cargo command names its boxes', () => {
     const stop = {
       ...planView().stops[0]!,
       locationId: 'seraphim',
@@ -45,9 +45,9 @@ describe('stopDoneCommands', () => {
       drops: [line({ objectiveId: 'A', scu: 4, boxes: [4] }), line({ objectiveId: 'B', scu: 16, boxes: [16] })]
     }
     expect(done(stop, { aboard: { A: 4, B: 16 } })).toEqual([
-      { type: 'cargo.delivered', origin: 'user', objectiveId: 'B', scu: 16 },
-      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'A', scu: 8 },
-      { type: 'cargo.delivered', origin: 'user', objectiveId: 'A', scu: 4 },
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'A', scu: 4, boxIds: ['A#0'] },
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'B', scu: 16, boxIds: ['B#0'] },
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'A', scu: 8, boxIds: ['A#1'], placements: [] },
       { type: 'location.setCurrent', origin: 'user', id: 'seraphim' }
     ])
   })

@@ -111,7 +111,7 @@ export function holdViewOf(stops: PlanStop[]): HoldView {
       concessions: []
     }
   })
-  return { hold: null, boxes, boxSizes, current: [], steps, warnings: [] }
+  return { hold: null, boxes, boxSizes, current: [], initial: { placements: [], unplaced: [], concessions: [] }, steps, warnings: [] }
 }
 
 export function planView(over: Partial<PlanView> = {}): PlanView {

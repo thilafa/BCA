@@ -113,7 +113,7 @@ describe('hold placements', () => {
     expect(fails(done, move(place('c1:0#0')))).toBe(true)
   })
 
-  it('a partial delivery releases only the delivered boxes and never renumbers the rest', () => {
+  it('a partial delivery without box ids removes the box nearest the exit; the other keeps its spot under its new id', () => {
     let s = run(full(), placed([place('c1:0#0'), place('c1:0#1', 4, 0, 0)]))
     s = run(s, deliver(32))
     expect(Object.keys(s.boxPlacements)).toEqual(['c1:0#1'])
@@ -134,10 +134,12 @@ describe('hold placements', () => {
     expect(s.boxPins).toEqual({})
   })
 
-  it('delivering the last aboard cargo releases the objective placements', () => {
+  it('delivering part of a box releases that box; delivering the last aboard cargo leaves nothing placed', () => {
     let s = run(setup(), placed([place('c1:0#0')]))
-    s = run(s, deliver(16)) // half of box #0 delivered: the rest of it is still aboard
-    expect(Object.keys(s.boxPlacements)).toEqual(['c1:0#0'])
+    // 16 of the one 32-SCU box: no aboard boxes sum to 16, so the box nearest the exit left; 16 stays aboard as a new box
+    s = run(s, deliver(16))
+    expect(s.boxPlacements).toEqual({})
+    s = run(s, placed([{ ...place('c1:0#1', 0, 0, 0, 2, 4, 2) }]))
     s = run(s, deliver(16, 'log'))
     expect(s.boxPlacements).toEqual({})
   })
@@ -208,7 +210,8 @@ describe('hold placements', () => {
     expect(fails(s, set(-1))).toBe(true)
     expect(fails(s, set(1.5))).toBe(true)
     expect(fails(s, { type: 'cargo.setAboard', origin: 'user', objectiveId: 'nope', scu: 1 })).toBe(true)
-    s = run(s, placed([place('c1:0#0')]))
+    // 4 delivered = box #0, the 16 aboard = box #1
+    s = run(s, placed([place('c1:0#1', 0, 0, 0, 2, 4, 2)]))
     expect(run(s, set(0)).boxPlacements).toEqual({})
   })
 
@@ -221,9 +224,9 @@ describe('hold placements', () => {
     expect(s.aboard['c1:0']).toBe(14)
     expect(fails(s, set(65))).toBe(true)
     expect(fails(s, set(-1))).toBe(true)
-    // ids index the full total (32 + 32): 50 delivered covers box #0, box #1 holds the 14 aboard
-    expect(fails(s, placed([place('c1:0#0')]))).toBe(true)
-    s = run(s, placed([place('c1:0#1')]))
+    // delivered 50 = 32 + 16 + 2 (#0..#2), aboard 14 = 8 + 4 + 2 (#3..#5)
+    expect(fails(s, placed([place('c1:0#0', 0, 0, 0, 2, 8, 2)]))).toBe(true)
+    s = run(s, placed([place('c1:0#3', 0, 0, 0, 2, 2, 2)]))
     s = run(s, set(64))
     expect(s.aboard['c1:0']).toBe(0)
     expect(s.boxPlacements).toEqual({})

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { allowedBoxSizes, boxSegments, splitIntoBoxes } from '@core/plan/boxes'
-import { BOX_SIZES } from '@core/model/types'
+import { allowedBoxSizes, objectiveBoxes, parseBoxId, splitIntoBoxes } from '@core/plan/boxes'
+import { BOX_SIZES, type Contract, type Objective } from '@core/model/types'
 
 describe('splitIntoBoxes', () => {
   it('splits greedily, largest first', () => {
@@ -43,26 +43,35 @@ describe('allowedBoxSizes', () => {
   })
 })
 
-describe('boxSegments', () => {
-  const seg = (d: number, a: number, n: number, offBoundary = false) => ({
-    delivered: [0, d], aboard: [d, a], waiting: [a, n], offBoundary
+describe('objectiveBoxes', () => {
+  const obj = (scuTotal: number): Objective => ({
+    id: 'o', commodity: 'Iron', rawCommodity: 'Iron', scuTotal, pickup: null, rawPickup: null, destination: null, rawDestination: null
+  })
+  const contract = (maxBoxSize: number | null): Contract => ({
+    id: 'c', title: 'c', status: 'active', origin: 'user', acceptedAt: '', reward: null, maxBoxSize, objectives: [], provenance: {}, conflicts: []
+  })
+  const of = (total: number, delivered: number, aboard: number, max: number | null = 32) => objectiveBoxes(obj(total), contract(max), null, delivered, aboard)
+
+  it('splits delivered, aboard and waiting SCU each on its own: every segment is on box boundaries', () => {
+    expect(of(72, 0, 0)).toEqual({ sizes: [32, 32, 8], delivered: [0, 0], aboard: [0, 0], waiting: [0, 3] })
+    // 40 = 32 + 8 with the 8 delivered first: the 32 stays a whole box aboard
+    expect(of(40, 8, 32)).toEqual({ sizes: [8, 32], delivered: [0, 1], aboard: [1, 2], waiting: [2, 2] })
+    // the 32 left waiting at the pickup, the 8 aboard
+    expect(of(40, 0, 8)).toEqual({ sizes: [8, 32], delivered: [0, 0], aboard: [0, 1], waiting: [1, 2] })
+    // ADJUST ABOARD 40 of 64 with 16-SCU boxes
+    expect(of(64, 0, 40, 16)).toEqual({ sizes: [16, 16, 8, 16, 8], delivered: [0, 0], aboard: [0, 3], waiting: [3, 5] })
+    expect(of(0, 0, 0)).toEqual({ sizes: [], delivered: [0, 0], aboard: [0, 0], waiting: [0, 0] })
   })
 
-  it('splits box indices into delivered, aboard and waiting on box boundaries', () => {
-    expect(boxSegments([32, 32, 8], 0, 0)).toEqual(seg(0, 0, 3))
-    expect(boxSegments([32, 32, 8], 0, 64)).toEqual(seg(0, 2, 3))
-    expect(boxSegments([32, 32, 8], 32, 32)).toEqual(seg(1, 2, 3))
-    expect(boxSegments([32, 32, 8], 32, 40)).toEqual(seg(1, 3, 3))
-    expect(boxSegments([32, 32, 8], 72, 0)).toEqual(seg(3, 3, 3))
-    expect(boxSegments([], 0, 0)).toEqual(seg(0, 0, 0))
+  it('a total below the cargo moved leaves nothing waiting', () => {
+    expect(of(16, 0, 32).waiting).toEqual([1, 1])
   })
+})
 
-  it('a partly covered box counts as aboard and flags the segment off a boundary', () => {
-    expect(boxSegments([32, 8], 0, 8)).toEqual(seg(0, 1, 2, true))
-    expect(boxSegments([32, 16, 4], 0, 20)).toEqual(seg(0, 1, 3, true))
-    // half of box #0 delivered, the other half still aboard
-    expect(boxSegments([32, 32], 16, 16)).toEqual(seg(0, 1, 2, true))
-    // half delivered, nothing aboard: the box is not aboard
-    expect(boxSegments([32, 32], 16, 0)).toEqual(seg(0, 0, 2, true))
+describe('parseBoxId', () => {
+  it('splits `${objectiveId}#${k}` and rejects anything else', () => {
+    expect(parseBoxId('c1:0#12')).toEqual({ objectiveId: 'c1:0', index: 12 })
+    expect(parseBoxId('a#b#3')).toEqual({ objectiveId: 'a#b', index: 3 })
+    for (const bad of ['nohash', '#3', 'o#', 'o#-1', 'o#1.5', 'o# 2']) expect(parseBoxId(bad)).toBeNull()
   })
 })

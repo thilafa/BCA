@@ -2,7 +2,7 @@ import type { Location, ReferenceData } from '../data/reference'
 import { buildHoldView } from '../hold/routeHold'
 import type { HoldView } from '../hold/types'
 import type { AppState, Contract, Objective } from '../model/types'
-import { allowedBoxSizes, maxBoxFor, splitIntoBoxes } from './boxes'
+import { objectiveBoxes } from './boxes'
 import { solveRoute } from './route'
 import type { RouteJob, RouteResult } from './route'
 import { stopCost, travelMatrix } from './travel'
@@ -144,7 +144,6 @@ function completeManualOrder(
 /** the route part of the plan: stops, travel and what could not be routed */
 function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Omit<PlanView, 'hold'> {
   const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
-  const allowed = allowedBoxSizes(ship)
   const capacity = ship ? ship.scu : Infinity
 
   const unmatched: PlanView['unmatched'] = []
@@ -157,7 +156,6 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
     .sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt))
 
   for (const contract of contracts) {
-    const maxBox = maxBoxFor(contract, allowed)
     for (const obj of contract.objectives) {
       const aboard = state.aboard[obj.id] ?? 0
       const waiting = Math.max(0, obj.scuTotal - (state.delivered[obj.id] ?? 0) - aboard)
@@ -175,12 +173,14 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
         const line = lineOf(contract, obj, boxes)
         planned.push({ job: { id: `${obj.id}#${k++}`, pickup: null, dest: -1, scu: line.scu }, line, pickupId, destId })
       }
-      if (aboard > 0) add(null, splitIntoBoxes(aboard, maxBox, allowed))
+      // the same boxes the hold view and the reducer use: aboard and waiting SCU split on their own
+      const boxes = objectiveBoxes(obj, contract, ship, state.delivered[obj.id] ?? 0, aboard)
+      if (aboard > 0) add(null, boxes.sizes.slice(...boxes.aboard))
       if (waiting > 0) {
         if (!known(obj.pickup)) {
           unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'pickup', raw: obj.rawPickup })
         } else {
-          const { chunks, oversized } = chunkBoxes(splitIntoBoxes(waiting, maxBox, allowed), capacity)
+          const { chunks, oversized } = chunkBoxes(boxes.sizes.slice(...boxes.waiting), capacity)
           for (const chunk of chunks) add(obj.pickup, chunk)
           if (oversized.length > 0) oversize.push(lineOf(contract, obj, oversized))
         }

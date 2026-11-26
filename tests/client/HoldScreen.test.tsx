@@ -62,7 +62,9 @@ describe('HoldScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     const cmds = commandsOf(api)
-    expect(cmds.filter((c) => c.type === 'cargo.delivered')).toEqual([{ type: 'cargo.delivered', origin: 'user', objectiveId: 'C1:0', scu: 32 }])
+    expect(cmds.filter((c) => c.type === 'cargo.delivered')).toEqual([
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'C1:0', scu: 32, boxIds: ['C1:0#0', 'C1:0#2'] }
+    ])
     expect(cmds).toContainEqual({ type: 'location.setCurrent', origin: 'user', id: 'seraphim' })
     await screen.findByRole('button', { name: /STOP COMPLETE/ })
   })
@@ -76,7 +78,9 @@ describe('HoldScreen', () => {
     fireEvent.click(rows[3]!)
     expect(rows[3]!.checked).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
-    expect(commandsOf(api).filter((c) => c.type === 'cargo.pickedUp')).toEqual([{ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'C1:0', scu: 48 }])
+    expect(commandsOf(api).filter((c) => c.type === 'cargo.pickedUp')).toEqual([
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'C1:0', scu: 48, boxIds: ['C1:0#0', 'C1:0#1', 'C1:0#2'], placements: [] }
+    ])
     await screen.findByRole('button', { name: /STOP COMPLETE/ })
   })
 
@@ -105,7 +109,9 @@ describe('HoldScreen', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(checkboxes('UNLOAD HERE').map((r) => r.checked)).toEqual([true, true, false])
     fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
-    expect(commandsOf(api).filter((c) => c.type === 'cargo.delivered')).toEqual([{ type: 'cargo.delivered', origin: 'user', objectiveId: 'C1:0', scu: 32 }])
+    expect(commandsOf(api).filter((c) => c.type === 'cargo.delivered')).toEqual([
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'C1:0', scu: 32, boxIds: ['C1:0#0', 'C1:0#1'] }
+    ])
     expect(api.send).not.toHaveBeenCalled()
     await screen.findByRole('button', { name: /STOP COMPLETE/ })
   })

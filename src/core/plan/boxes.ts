@@ -40,47 +40,41 @@ export function maxBoxFor(contract: Contract, allowed: readonly number[]): numbe
   return Math.min(contract.maxBoxSize ?? 32, Math.max(...allowed))
 }
 
-/**
- * Box sizes (SCU) of an objective's whole total, by box index k: box ids are `${objectiveId}#${k}`.
- * Indexed over the full total so delivering part of it never renumbers the boxes still to carry;
- * boxSegments says which indices are delivered, aboard and waiting.
- */
-export function boxesOf(objective: Objective, contract: Contract, ship: Ship | null): number[] {
-  const allowed = allowedBoxSizes(ship)
-  return splitIntoBoxes(objective.scuTotal, maxBoxFor(contract, allowed), allowed)
-}
-
-/** Box index ranges [from, to) of an objective's boxes. */
-export interface BoxSegments {
+/** An objective's boxes; box ids are `${objectiveId}#${k}`, k indexing `sizes`. */
+export interface ObjectiveBoxes {
+  /** box sizes (SCU): the delivered segment, then the aboard segment, then the waiting segment */
+  sizes: number[]
+  /** index ranges [from, to) of each segment in `sizes` */
   delivered: [number, number]
   aboard: [number, number]
   waiting: [number, number]
-  /** delivered or aboard SCU ends inside a box: that box counts as aboard */
-  offBoundary: boolean
 }
 
 /**
- * The one rule mapping SCU counts onto box indices (shared by the reducer and the hold view).
- * Boxes lie end to end over the total in index order; the first `deliveredScu` are delivered and
- * the next `aboardScu` aboard. A box is delivered once wholly covered by the delivered SCU; any
- * other box touching the aboard SCU is aboard (so a partly covered box rounds up to aboard and
- * offBoundary is set); the rest wait.
+ * The one rule mapping an objective's SCU counts onto boxes, shared by the route plan, the hold view
+ * and the reducer: delivered SCU, aboard SCU and waiting SCU (total − delivered − aboard) are each
+ * split on their own with the same size rule (splitIntoBoxes), so every segment lies on box
+ * boundaries and the route plan's aboard and waiting lines are exactly the hold's boxes.
+ *
+ * Ids are positional (delivered boxes first, then aboard, then waiting), so they change when the
+ * counts do: the reducer re-keys confirmed placements onto the new ids (model/boxIdentity).
  */
-export function boxSegments(sizes: readonly number[], deliveredScu: number, aboardScu: number): BoxSegments {
-  const n = sizes.length
-  const starts: number[] = []
-  let at = 0
-  for (const size of sizes) {
-    starts.push(at)
-    at += size
-  }
-  const end = (k: number): number => (k + 1 < n ? starts[k + 1]! : at)
-  let d = 0
-  while (d < n && end(d) <= deliveredScu) d++
-  let a = d
-  const aboardEnd = deliveredScu + aboardScu
-  if (aboardScu > 0) while (a < n && starts[a]! < aboardEnd) a++
-  const onBoundary = (scu: number): boolean => scu >= at || scu <= 0 || starts.includes(scu)
-  const offBoundary = !onBoundary(deliveredScu) || (aboardScu > 0 && !onBoundary(aboardEnd))
-  return { delivered: [0, d], aboard: [d, a], waiting: [a, n], offBoundary }
+export function objectiveBoxes(objective: Objective, contract: Contract, ship: Ship | null, deliveredScu: number, aboardScu: number): ObjectiveBoxes {
+  const allowed = allowedBoxSizes(ship)
+  const max = maxBoxFor(contract, allowed)
+  const split = (scu: number): number[] => splitIntoBoxes(scu, max, allowed)
+  const delivered = split(deliveredScu)
+  const aboard = split(aboardScu)
+  const waiting = split(objective.scuTotal - deliveredScu - aboardScu)
+  const d = delivered.length
+  const a = d + aboard.length
+  return { sizes: [...delivered, ...aboard, ...waiting], delivered: [0, d], aboard: [d, a], waiting: [a, a + waiting.length] }
+}
+
+export const boxIdOf = (objectiveId: string, k: number): string => `${objectiveId}#${k}`
+
+/** Splits a box id `${objectiveId}#${k}`; null when it is not in that form. */
+export function parseBoxId(boxId: string): { objectiveId: string; index: number } | null {
+  const m = /^(.+)#(\d+)$/.exec(boxId)
+  return m ? { objectiveId: m[1]!, index: Number(m[2]) } : null
 }

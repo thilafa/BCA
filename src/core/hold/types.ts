@@ -112,7 +112,7 @@ export interface PlanHoldOpts {
   pins: BoxPlacement[]
 }
 
-/** One box still to carry (aboard or waiting): `${objectiveId}#${k}`, k indexing boxesOf over the full total. */
+/** One box still to carry (aboard or waiting): `${objectiveId}#${k}`, k indexing objectiveBoxes' sizes. */
 export interface HoldBox {
   id: string
   size: number
@@ -153,10 +153,15 @@ export interface HoldView {
   /** null when no ship is selected */
   hold: ShipHold | null
   boxes: HoldBox[]
-  /** box sizes (SCU) of every active objective's whole total, by box index k (boxesOf) */
+  /** box sizes (SCU) of every active objective by box index k: delivered, aboard, then waiting (objectiveBoxes) */
   boxSizes: Record<string, number[]>
   /** confirmed, still-valid placements of the boxes aboard now */
   current: BoxPlacement[]
+  /**
+   * the hold before the first stop: every box aboard now, confirmed ones at their spots and the
+   * others where the planner puts them (empty without a ship)
+   */
+  initial: PlannerStep
   steps: HoldStep[]
   warnings: string[]
 }

@@ -95,8 +95,8 @@ describe('RouteScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     expect(api.sendBatch).toHaveBeenCalledWith([
-      { type: 'cargo.delivered', origin: 'user', objectiveId: 'C2:0', scu: 8 },
-      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'C1:0', scu: 64 },
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'C2:0', scu: 8, boxIds: ['C2:0#0'] },
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'C1:0', scu: 64, boxIds: ['C1:0#0', 'C1:0#1', 'C1:0#2', 'C1:0#3'], placements: [] },
       { type: 'location.setCurrent', origin: 'user', id: 'tressler' }
     ])
     await screen.findByRole('button', { name: 'STOP DONE' })

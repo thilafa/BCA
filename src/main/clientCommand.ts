@@ -67,6 +67,15 @@ function placement(raw: unknown): BoxPlacement {
   }
 }
 
+function idList(o: Fields, key: string): string[] {
+  const v = o[key]
+  if (!Array.isArray(v) || !v.every((id) => typeof id === 'string')) throw new Error(`${key} must be a list of strings`)
+  return [...(v as string[])]
+}
+
+/** the optional box hints of a cargo command (which boxes moved, ids as the client saw them) */
+const boxIds = (o: Fields): { boxIds?: string[] } => (o.boxIds === undefined ? {} : { boxIds: idList(o, 'boxIds') })
+
 function contract(raw: unknown): Contract {
   if (!isObject(raw)) throw new Error('contract must be an object')
   if (!Array.isArray(raw.objectives)) throw new Error('objectives must be an array')
@@ -116,9 +125,14 @@ function build(raw: unknown): Command {
       if (raw.objectiveId !== null && typeof raw.objectiveId !== 'string') throw new Error('objectiveId must be a string or null')
       return { type: raw.type, origin, contractId: str(raw, 'contractId'), objectiveId: raw.objectiveId, field, value: raw.value }
     }
-    case 'cargo.pickedUp':
+    case 'cargo.pickedUp': {
+      const cmd: Command = { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu'), ...boxIds(raw) }
+      if (raw.placements === undefined) return cmd
+      if (!Array.isArray(raw.placements)) throw new Error('placements must be an array')
+      return { ...cmd, placements: raw.placements.map(placement) }
+    }
     case 'cargo.delivered':
-      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu') }
+      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu'), ...boxIds(raw) }
     case 'route.setManualOrder': {
       const order = raw.order
       if (order !== null && !(Array.isArray(order) && order.every((id) => typeof id === 'string'))) throw new Error('order must be a list of ids or null')
@@ -136,8 +150,7 @@ function build(raw: unknown): Command {
     case 'box.move':
       return { type: raw.type, origin, placement: placement(raw.placement) }
     case 'box.release':
-      if (!Array.isArray(raw.boxIds) || !raw.boxIds.every((id) => typeof id === 'string')) throw new Error('boxIds must be a list of strings')
-      return { type: raw.type, origin, boxIds: [...(raw.boxIds as string[])] }
+      return { type: raw.type, origin, boxIds: idList(raw, 'boxIds') }
     case 'cargo.setAboard':
     case 'cargo.setDelivered':
       return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu') }
