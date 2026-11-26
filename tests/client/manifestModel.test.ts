@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest'
+import { emptyState } from '@core/model/types'
+import {
+  UNMATCHED,
+  buildFixCommands,
+  destinationColor,
+  fixProblems,
+  groupByDestination,
+  holdSegments,
+  suggestLocations
+} from '../../src/client/components/manifest/manifestModel'
+import { describeRecalc } from '../../src/client/components/manifest/useRecalcNotice'
+import { LOCATIONS, contract, planView } from './bcaFixtures'
+
+describe('destinationColor', () => {
+  it('is deterministic and within 1..5', () => {
+    for (const id of ['seraphim', 'everus', 'x', '']) {
+      expect(destinationColor(id)).toBe(destinationColor(id))
+      expect(destinationColor(id)).toBeGreaterThanOrEqual(1)
+      expect(destinationColor(id)).toBeLessThanOrEqual(5)
+    }
+  })
+})
+
+describe('suggestLocations', () => {
+  it('ranks by shared words, best first, and drops zero-overlap names', () => {
+    const names = suggestLocations('Everus Harbour Annex', LOCATIONS).map((l) => l.name)
+    expect(names).toEqual(['Everus Harbor Annex', 'Everus Harbor'])
+    expect(suggestLocations('zzz', LOCATIONS)).toEqual([])
+  })
+})
+
+describe('groupByDestination', () => {
+  it('puts UNMATCHED first', () => {
+    const c = contract()
+    const unmatched = contract({ id: 'C2', objectives: [{ ...c.objectives[0]!, id: 'C2:0', destination: null }] })
+    const groups = groupByDestination([c, unmatched], planView())
+    expect(groups.map((g) => g.key)).toEqual([UNMATCHED, 'seraphim'])
+  })
+})
+
+describe('holdSegments', () => {
+  it('splits the load after the next stop by destination', () => {
+    const state = { ...emptyState(), contracts: { C1: contract() }, aboard: { 'C1:0': 10 } }
+    const plan = planView()
+    // 10 aboard + 64 picked up at the next stop
+    expect(holdSegments(state, plan)).toEqual([{ key: 'seraphim', scu: 74 }])
+    expect(holdSegments(state, { ...plan, nextStop: null })).toEqual([])
+  })
+})
+
+describe('describeRecalc', () => {
+  it('signs the Gm delta and returns null when the sequence is unchanged', () => {
+    const before = planView()
+    const swapped = { ...before, stops: [before.stops[1]!, before.stops[0]!] }
+    expect(describeRecalc(before, { ...swapped, travelGm: 14 })).toBe('ROUTE RECALCULATED · 2 STOPS REORDERED · +4.0 Gm')
+    expect(describeRecalc(before, { ...before, travelGm: 99 })).toBeNull()
+  })
+})
+
+describe('buildFixCommands', () => {
+  const locations = new Map(LOCATIONS.map((l) => [l.id, l]))
+  const newArgs = (edits = {}) => ({
+    contract: null,
+    newId: 'N',
+    acceptedAt: '2026-11-26T00:00:00.000Z',
+    now: { maxBoxSize: null, reward: '', objectives: { 'N:0': { commodity: 'Scrap', scuTotal: 8, pickup: null, destination: 'seraphim' } } },
+    edits: { objectives: {}, ...edits },
+    locations
+  })
+  it('is stable for identical input (no time-dependent output)', () => {
+    expect(JSON.stringify(buildFixCommands(newArgs()))).toBe(JSON.stringify(buildFixCommands(newArgs())))
+  })
+  it('skips unchanged and cleared values for an existing contract', () => {
+    const c = contract()
+    const cmds = buildFixCommands({
+      contract: c,
+      newId: 'x',
+      acceptedAt: 'x',
+      now: { maxBoxSize: 16, reward: '', objectives: {} },
+      edits: { reward: '', objectives: { 'C1:0': { scuTotal: 64, commodity: ' ' } } },
+      locations
+    })
+    expect(cmds).toEqual([])
+    expect(fixProblems(c, { reward: '', objectives: { 'C1:0': { commodity: ' ' } } })).toEqual({
+      commodity: { 'C1:0': 'Commodity is required' },
+      reward: 'Reward needs a number'
+    })
+  })
+})

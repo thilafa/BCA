@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Command, EditableField } from '@core/model/commands'
-import { BOX_SIZES, type Contract } from '@core/model/types'
+import type { Command } from '@core/model/commands'
+import { BOX_SIZES } from '@core/model/types'
 import { useBca } from '../BcaProvider'
 import { ConflictList } from './manifest/ConflictList'
 import { ImpactPreview, type PreviewState } from './manifest/ImpactPreview'
 import { LocationPicker } from './manifest/LocationPicker'
+import { applyFixEdits, buildFixCommands, fixProblems, fixValuesOf, messageOf, type FixEdits, type FixObjective } from './manifest/manifestModel'
 import { Stepper } from './Stepper'
 
 const SCU_PICKS = [16, 32, 48, 64]
@@ -18,121 +19,30 @@ export interface QuickFixProps {
   track?: Track
 }
 
-interface ObjectiveValues {
-  commodity: string
-  scuTotal: number | null
-  pickup: string | null
-  destination: string | null
-}
-interface Values {
-  maxBoxSize: number | null
-  reward: string
-  objectives: Record<string, ObjectiveValues>
-}
-/** Only what the user changed; everything else keeps following the live contract. */
-interface Edits {
-  maxBoxSize?: number
-  reward?: string
-  objectives: Record<string, Partial<ObjectiveValues>>
-}
-
 const passThrough: Track = (run) => run()
-
-function valuesOf(contract: Contract | null, newObjectiveId: string): Values {
-  if (!contract) {
-    return { maxBoxSize: null, reward: '', objectives: { [newObjectiveId]: { commodity: '', scuTotal: null, pickup: null, destination: null } } }
-  }
-  return {
-    maxBoxSize: contract.maxBoxSize,
-    reward: contract.reward === null ? '' : String(contract.reward),
-    objectives: Object.fromEntries(
-      contract.objectives.map((o) => [o.id, { commodity: o.commodity, scuTotal: o.scuTotal, pickup: o.pickup, destination: o.destination }])
-    )
-  }
-}
-
-const rewardOf = (text: string): number | null => (text === '' ? null : Number(text))
 
 export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixProps): React.JSX.Element {
   const { state, locations, send, sendBatch, preview } = useBca()
   const isNew = contractId === 'new'
   const [newId] = useState(() => crypto.randomUUID())
+  const [acceptedAt] = useState(() => new Date().toISOString())
   const contract = isNew ? null : (state?.contracts[contractId] ?? null)
   const objectiveIds = isNew ? [`${newId}:0`] : (contract?.objectives.map((o) => o.id) ?? [])
-  const base = valuesOf(contract, `${newId}:0`)
-  const [edits, setEdits] = useState<Edits>({ objectives: {} })
+  const base = fixValuesOf(contract, `${newId}:0`)
+  const [edits, setEdits] = useState<FixEdits>({ objectives: {} })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pv, setPv] = useState<PreviewState>({ status: 'idle' })
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
 
-  const now: Values = {
-    maxBoxSize: edits.maxBoxSize ?? base.maxBoxSize,
-    reward: edits.reward ?? base.reward,
-    objectives: Object.fromEntries(objectiveIds.map((id) => [id, { ...base.objectives[id]!, ...edits.objectives[id] }]))
-  }
-  const editObjective = (id: string, patch: Partial<ObjectiveValues>): void =>
+  const now = applyFixEdits(base, edits, objectiveIds)
+  const editObjective = (id: string, patch: Partial<FixObjective>): void =>
     setEdits((e) => ({ ...e, objectives: { ...e.objectives, [id]: { ...e.objectives[id], ...patch } } }))
 
-  const commands = buildCommands()
+  const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits, locations: locationById })
   const commandKey = JSON.stringify(commands)
-
-  function buildCommands(): Command[] {
-    if (isNew) {
-      const o = now.objectives[`${newId}:0`]
-      if (!o || !o.commodity.trim() || !o.scuTotal || !o.destination) return []
-      const name = (id: string | null): string | null => (id ? (locationById.get(id)?.name ?? id) : null)
-      const pickupName = name(o.pickup)
-      const commodity = o.commodity.trim()
-      const draft: Contract = {
-        id: newId,
-        title: `${commodity} to ${name(o.destination)}`,
-        status: 'active',
-        origin: 'user',
-        acceptedAt: new Date().toISOString(),
-        reward: rewardOf(now.reward),
-        maxBoxSize: now.maxBoxSize,
-        objectives: [
-          {
-            id: `${newId}:0`,
-            commodity,
-            rawCommodity: commodity,
-            scuTotal: o.scuTotal,
-            pickup: o.pickup,
-            rawPickup: pickupName,
-            destination: o.destination,
-            rawDestination: name(o.destination)
-          }
-        ],
-        rawPickup: pickupName,
-        provenance: {},
-        conflicts: []
-      }
-      return [{ type: 'contract.manual', origin: 'user', contract: draft }]
-    }
-    if (!contract) return []
-    const edit = (objectiveId: string | null, field: EditableField, value: unknown): Command => ({
-      type: 'field.edit',
-      origin: 'user',
-      contractId: contract.id,
-      objectiveId,
-      field,
-      value
-    })
-    const out: Command[] = []
-    for (const o of contract.objectives) {
-      const e = edits.objectives[o.id] ?? {}
-      for (const field of ['commodity', 'scuTotal', 'pickup', 'destination'] as const) {
-        const value = e[field]
-        if (value !== undefined && value !== null && value !== o[field] && (field !== 'commodity' || String(value).trim() !== '')) {
-          out.push(edit(o.id, field, field === 'commodity' ? String(value).trim() : value))
-        }
-      }
-    }
-    if (edits.maxBoxSize !== undefined && edits.maxBoxSize !== contract.maxBoxSize) out.push(edit(null, 'maxBoxSize', edits.maxBoxSize))
-    if (edits.reward !== undefined && edits.reward !== '' && Number(edits.reward) !== contract.reward) out.push(edit(null, 'reward', Number(edits.reward)))
-    return out
-  }
+  const problems = fixProblems(contract, edits)
+  const invalid = Object.keys(problems.commodity).length > 0 || problems.reward !== null
 
   useEffect(() => {
     if (commands.length === 0) {
@@ -143,7 +53,7 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
     setPv({ status: 'loading' })
     preview(commands).then(
       (r) => !cancelled && setPv({ status: 'ok', plan: r.plan, diff: r.diff }),
-      (e: unknown) => !cancelled && setPv({ status: 'error', error: e instanceof Error ? e.message : String(e) })
+      (e: unknown) => !cancelled && setPv({ status: 'error', error: messageOf(e) })
     )
     return () => {
       cancelled = true
@@ -159,7 +69,7 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
       if (!result.ok) setError(result.error ?? 'The server rejected the change')
       else then?.()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(messageOf(e))
     } finally {
       setBusy(false)
     }
@@ -202,11 +112,13 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
               <label className="fix-row">
                 <span className="label">COMMODITY</span>
                 <input
-                  className="field-input"
+                  className={`field-input ${problems.commodity[id] ? 'amber' : ''}`}
                   aria-label={`Commodity${sfx}`}
+                  aria-invalid={problems.commodity[id] ? true : undefined}
                   value={o.commodity}
                   onChange={(e) => editObjective(id, { commodity: e.target.value })}
                 />
+                {problems.commodity[id] && <span className="amber">{problems.commodity[id]}</span>}
               </label>
               <div className="fix-row">
                 <span className="label">DESTINATION</span>
@@ -267,13 +179,15 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
         <label className="fix-row">
           <span className="label">REWARD</span>
           <input
-            className="field-input mono"
+            className={`field-input mono ${problems.reward ? 'amber' : ''}`}
+            aria-invalid={problems.reward ? true : undefined}
             aria-label="Reward"
             inputMode="numeric"
             placeholder="aUEC"
             value={now.reward}
             onChange={(e) => setEdits((x) => ({ ...x, reward: e.target.value.replace(/\D/g, '') }))}
           />
+          {problems.reward && <span className="amber">{problems.reward}</span>}
         </label>
         <ImpactPreview preview={pv} locations={locationById} />
         {error && (
@@ -284,7 +198,7 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
       </div>
 
       <footer className="drawer-foot">
-        <button type="button" className="primary touch-target" disabled={busy || commands.length === 0} onClick={() => void run(commands, true, onClose)}>
+        <button type="button" className="primary touch-target" disabled={busy || invalid || commands.length === 0} onClick={() => void run(commands, true, onClose)}>
           APPLY &amp; RECALCULATE
         </button>
         <button type="button" className="touch-target" onClick={onClose}>

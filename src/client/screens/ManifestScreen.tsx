@@ -3,15 +3,13 @@ import { useBca } from '../BcaProvider'
 import { QuickFix } from '../components/QuickFix'
 import { ManifestTable } from '../components/manifest/ManifestTable'
 import { HoldLoad, RunPanel } from '../components/manifest/SidePanels'
-import { activeContracts, boxesByObjective, groupByDestination, holdSegments, summarize, type ObjectiveRow } from '../components/manifest/manifestModel'
+import { activeContracts, boxesByObjective, groupByDestination, holdSegments, messageOf, summarize, type ObjectiveRow } from '../components/manifest/manifestModel'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 
 export interface ManifestScreenProps {
   /** opens the SETTINGS screen (used by the NO SHIP SELECTED banner) */
   onOpenSettings: () => void
 }
-
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.JSX.Element {
   const { state, plan, locations, send, undo } = useBca()
@@ -106,8 +104,8 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
             </button>
             {showWarnings && (
               <ul className="warnings mono">
-                {state.parseWarnings.map((w) => (
-                  <li key={`${w.at}:${w.line}`}>{w.line}</li>
+                {state.parseWarnings.map((w, i) => (
+                  <li key={`${i}:${w.at}`}>{w.line}</li>
                 ))}
               </ul>
             )}

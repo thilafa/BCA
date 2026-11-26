@@ -56,6 +56,7 @@ export function LocationPicker({ label, value, raw, locations, onChange }: Locat
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
+      {query.trim() === '' && <p className="label">TYPE TO SEARCH · SHOWING FIRST 8</p>}
       <ul className="picker-list">
         {filterLocations(query, locations).map((l) => (
           <li key={l.id}>

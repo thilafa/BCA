@@ -1,4 +1,5 @@
 import type { Location } from '@core/data/reference'
+import type { Command, EditableField } from '@core/model/commands'
 import type { AppState, Contract, Objective } from '@core/model/types'
 import type { CargoLine, PlanView } from '@core/plan/buildPlan'
 
@@ -168,4 +169,126 @@ export function filterLocations(query: string, locations: Location[], limit = 8)
   const sorted = [...locations].sort((a, b) => a.name.localeCompare(b.name))
   const hits = q ? sorted.filter((l) => l.name.toLowerCase().includes(q) || l.id.toLowerCase().includes(q)) : sorted
   return hits.slice(0, limit)
+}
+
+export const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+export interface FixObjective {
+  commodity: string
+  scuTotal: number | null
+  pickup: string | null
+  destination: string | null
+}
+export interface FixValues {
+  maxBoxSize: number | null
+  reward: string
+  objectives: Record<string, FixObjective>
+}
+/** Only what the user changed; everything else keeps following the live contract. */
+export interface FixEdits {
+  maxBoxSize?: number
+  reward?: string
+  objectives: Record<string, Partial<FixObjective>>
+}
+
+/** Current values of a contract, or blank defaults for a new one (`contract` null). */
+export function fixValuesOf(contract: Contract | null, newObjectiveId: string): FixValues {
+  if (!contract) {
+    return { maxBoxSize: null, reward: '', objectives: { [newObjectiveId]: { commodity: '', scuTotal: null, pickup: null, destination: null } } }
+  }
+  return {
+    maxBoxSize: contract.maxBoxSize,
+    reward: contract.reward === null ? '' : String(contract.reward),
+    objectives: Object.fromEntries(
+      contract.objectives.map((o) => [o.id, { commodity: o.commodity, scuTotal: o.scuTotal, pickup: o.pickup, destination: o.destination }])
+    )
+  }
+}
+
+export function applyFixEdits(base: FixValues, edits: FixEdits, objectiveIds: string[]): FixValues {
+  return {
+    maxBoxSize: edits.maxBoxSize ?? base.maxBoxSize,
+    reward: edits.reward ?? base.reward,
+    objectives: Object.fromEntries(objectiveIds.map((id) => [id, { ...base.objectives[id]!, ...edits.objectives[id] }]))
+  }
+}
+
+/** Edits that cannot be expressed (a cleared required value), each with a short reason. */
+export function fixProblems(contract: Contract | null, edits: FixEdits): { commodity: Record<string, string>; reward: string | null } {
+  const commodity: Record<string, string> = {}
+  for (const [id, e] of Object.entries(edits.objectives)) {
+    if (e.commodity !== undefined && e.commodity.trim() === '') commodity[id] = 'Commodity is required'
+  }
+  // an existing contract's reward cannot be cleared; a new one may stay empty
+  const reward = contract !== null && edits.reward === '' ? 'Reward needs a number' : null
+  return { commodity, reward }
+}
+
+export interface BuildFixArgs {
+  /** null creates a new contract */
+  contract: Contract | null
+  newId: string
+  acceptedAt: string
+  now: FixValues
+  edits: FixEdits
+  locations: Map<string, Location>
+}
+
+/** The commands that apply the user's edits; empty when nothing changed or a new contract is incomplete. */
+export function buildFixCommands({ contract, newId, acceptedAt, now, edits, locations }: BuildFixArgs): Command[] {
+  if (!contract) {
+    const o = now.objectives[`${newId}:0`]
+    if (!o || !o.commodity.trim() || !o.scuTotal || !o.destination) return []
+    const name = (id: string | null): string | null => (id ? (locations.get(id)?.name ?? id) : null)
+    const pickupName = name(o.pickup)
+    const commodity = o.commodity.trim()
+    const draft: Contract = {
+      id: newId,
+      title: `${commodity} to ${name(o.destination)}`,
+      status: 'active',
+      origin: 'user',
+      acceptedAt,
+      reward: now.reward === '' ? null : Number(now.reward),
+      maxBoxSize: now.maxBoxSize,
+      objectives: [
+        {
+          id: `${newId}:0`,
+          commodity,
+          rawCommodity: commodity,
+          scuTotal: o.scuTotal,
+          pickup: o.pickup,
+          rawPickup: pickupName,
+          destination: o.destination,
+          rawDestination: name(o.destination)
+        }
+      ],
+      rawPickup: pickupName,
+      provenance: {},
+      conflicts: []
+    }
+    return [{ type: 'contract.manual', origin: 'user', contract: draft }]
+  }
+  const edit = (objectiveId: string | null, field: EditableField, value: unknown): Command => ({
+    type: 'field.edit',
+    origin: 'user',
+    contractId: contract.id,
+    objectiveId,
+    field,
+    value
+  })
+  const out: Command[] = []
+  for (const o of contract.objectives) {
+    const e = edits.objectives[o.id] ?? {}
+    for (const field of ['commodity', 'scuTotal', 'pickup', 'destination'] as const) {
+      const value = e[field]
+      if (value === undefined || value === null || value === o[field]) continue
+      if (field === 'commodity') {
+        const trimmed = String(value).trim()
+        if (trimmed !== '' && trimmed !== o.commodity) out.push(edit(o.id, field, trimmed))
+      } else out.push(edit(o.id, field, value))
+    }
+  }
+  if (edits.maxBoxSize !== undefined && edits.maxBoxSize !== contract.maxBoxSize) out.push(edit(null, 'maxBoxSize', edits.maxBoxSize))
+  if (edits.reward !== undefined && edits.reward !== '' && Number(edits.reward) !== contract.reward) out.push(edit(null, 'reward', Number(edits.reward)))
+  return out
 }

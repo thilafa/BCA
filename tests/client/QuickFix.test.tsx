@@ -178,4 +178,37 @@ describe('QuickFix (new contract)', () => {
     })
     expect(cmd.contract.id).toMatch(/^[0-9a-f-]{36}$/)
   })
+
+  it('calls preview a bounded number of times (no request loop)', async () => {
+    const api = mockBca()
+    render(<QuickFix contractId="new" onClose={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Commodity'), { target: { value: 'Scrap' } })
+    fireEvent.click(screen.getByRole('button', { name: 'SCU 32' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Destination: Seraphim Station' }))
+    await screen.findByRole('region', { name: 'IMPACT PREVIEW' })
+    await new Promise((r) => setTimeout(r, 80))
+    expect(api.preview).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('QuickFix invalid fields', () => {
+  it('flags a cleared commodity amber with a reason and disables Apply', () => {
+    mockBca()
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'SCU 32' }))
+    const apply = screen.getByRole('button', { name: 'APPLY & RECALCULATE' })
+    expect(apply).toBeEnabled()
+    fireEvent.change(screen.getByLabelText('Commodity'), { target: { value: '  ' } })
+    expect(screen.getByLabelText('Commodity')).toHaveClass('amber')
+    expect(screen.getByText('Commodity is required')).toBeInTheDocument()
+    expect(apply).toBeDisabled()
+  })
+
+  it('flags a cleared reward on an existing contract and disables Apply', () => {
+    mockBca()
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Reward'), { target: { value: '' } })
+    expect(screen.getByText('Reward needs a number')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'APPLY & RECALCULATE' })).toBeDisabled()
+  })
 })

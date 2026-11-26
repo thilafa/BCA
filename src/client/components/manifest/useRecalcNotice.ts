@@ -14,6 +14,8 @@ export function describeRecalc(before: PlanView, after: PlanView): string | null
   const b = sequence(after)
   if (a.length === b.length && a.every((id, i) => id === b[i])) return null
   const d = diffPlans(before, after)
+  // diffPlans compares what happens at each location, so a pure reorder reports no changed locations;
+  // count the stops whose position moved instead so the notice never says "0 STOPS REORDERED".
   const moved = d.changedLocations.length || b.filter((id, i) => id !== a[i]).length
   const sign = d.travelGmDelta < 0 ? '-' : '+'
   return `ROUTE RECALCULATED · ${moved} STOPS REORDERED · ${sign}${Math.abs(d.travelGmDelta).toFixed(1)} Gm`
