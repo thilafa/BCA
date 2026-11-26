@@ -42,7 +42,8 @@ export function Stepper({ value, min, max, step, values, bigStep, onCommit, ambe
 
   // after a commit or revert the next typing replaces the value, so the field selects it again once it has rendered
   useEffect(() => {
-    if (reselect > 0) input.current?.select()
+    // never after a blur: select() on a field that lost focus to another one would pull focus back
+    if (reselect > 0 && input.current && document.activeElement === input.current) input.current.select()
   }, [reselect])
 
   const move = (dir: 1 | -1, size: number): void => {

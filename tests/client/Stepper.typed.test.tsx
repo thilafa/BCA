@@ -9,7 +9,7 @@ vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
 const field = (): HTMLInputElement => screen.getByRole('textbox', { name: /value$/ }) as HTMLInputElement
 const type = (text: string): void => {
-  fireEvent.focus(field())
+  field().focus()
   fireEvent.change(field(), { target: { value: text } })
 }
 
@@ -114,6 +114,27 @@ describe('Stepper typed entry', () => {
     field().setSelectionRange(2, 2)
     fireEvent.keyDown(field(), { key: 'Escape' })
     expect([field().selectionStart, field().selectionEnd]).toEqual([0, 2])
+  })
+
+  it('blurring to another field after typing leaves focus and typing with that field', () => {
+    const onCommit = vi.fn()
+    render(
+      <>
+        <Stepper value={64} min={1} max={9999} step={1} onCommit={onCommit} />
+        <input aria-label="Reward" />
+      </>
+    )
+    type('50')
+    // a real browser's select() focuses the field, which would pull focus back: it must not run after the blur
+    const select = vi.spyOn(HTMLInputElement.prototype, 'select')
+    const reward = screen.getByLabelText('Reward') as HTMLInputElement
+    reward.focus()
+    fireEvent.change(reward, { target: { value: '1000' } })
+    expect(onCommit).toHaveBeenCalledWith(50)
+    expect(document.activeElement).toBe(reward)
+    expect(reward).toHaveValue('1000')
+    expect(select.mock.contexts).not.toContain(field())
+    select.mockRestore()
   })
 
   it('a click into the focused field selects all without a draft, but places the caret with one', () => {
