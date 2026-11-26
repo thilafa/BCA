@@ -11,7 +11,10 @@ open. Nothing here is implemented yet.
 - **Visual direction:** "Forged Avionics" — see [visual-direction.md](visual-direction.md).
 - **Language:** everything in the repository and the app is in English.
 - **Screen reading is in v1.** Typical runs stack up to ~10 contracts; typing max box size and
-  reward for each is too much friction. Which engine is still open (below).
+  reward for each is too much friction.
+- **Reader engine: vision LLM (option C) as primary, local PaddleOCR (option A) as offline
+  fallback**, behind one `Reader` interface. Which Claude model to use is decided after
+  measuring both on real captures.
 
 ## Overlay (wanted, later than v1 core)
 
