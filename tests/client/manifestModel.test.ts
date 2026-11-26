@@ -10,7 +10,7 @@ import {
   suggestLocations
 } from '../../src/client/components/manifest/manifestModel'
 import { describeRecalc } from '../../src/client/components/manifest/useRecalcNotice'
-import { LOCATIONS, contract, planView } from './bcaFixtures'
+import { LOCATIONS, contract, line, planView } from './bcaFixtures'
 
 describe('destinationColor', () => {
   it('is deterministic and within 1..5', () => {
@@ -40,11 +40,17 @@ describe('groupByDestination', () => {
 })
 
 describe('holdSegments', () => {
-  it('splits the load after the next stop by destination', () => {
-    const state = { ...emptyState(), contracts: { C1: contract() }, aboard: { 'C1:0': 10 } }
-    const plan = planView()
-    // 10 aboard + 64 picked up at the next stop
-    expect(holdSegments(state, plan)).toEqual([{ key: 'seraphim', scu: 74 }])
+  it('splits the planned load after the next stop by destination, matching loadAfter', () => {
+    const ended = contract({ id: 'C9', status: 'completed', objectives: [{ ...contract().objectives[0]!, id: 'C9:0' }] })
+    // C9's 30 SCU still count as aboard, but its contract has ended so the plan does not carry them
+    const state = { ...emptyState(), contracts: { C1: contract(), C9: ended }, aboard: { 'C1:0': 10, 'C9:0': 30 } }
+    const [first, second] = planView().stops
+    // 10 aboard + 64 picked up at the next stop, all dropped at seraphim
+    const stops = [{ ...first!, loadAfter: 74 }, { ...second!, drops: [line({ scu: 74, boxes: [32, 32, 8, 2] })] }]
+    const plan = planView({ stops, nextStop: stops[0] })
+    const segments = holdSegments(state, plan)
+    expect(segments).toEqual([{ key: 'seraphim', scu: 74 }])
+    expect(segments.reduce((a, s) => a + s.scu, 0)).toBe(plan.nextStop!.loadAfter)
     expect(holdSegments(state, { ...plan, nextStop: null })).toEqual([])
   })
 })

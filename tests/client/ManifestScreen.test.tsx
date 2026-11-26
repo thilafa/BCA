@@ -164,6 +164,25 @@ describe('ManifestScreen', () => {
     expect(screen.queryByText(/ALL DELIVERED/)).toBeNull()
   })
 
+  it('shows an active contract with no parsed objectives as an amber row that opens Quick Fix', () => {
+    const empty = contract({ id: 'C2', title: 'Rookie Hauler Needed', objectives: [] })
+    mockBca({}, { contracts: { C1: contract(), C2: empty } })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    const row = screen.getByRole('group', { name: /NO OBJECTIVES PARSED/ })
+    expect(row).toHaveClass('amber')
+    expect(row).toHaveTextContent('Rookie Hauler Needed')
+    fireEvent.click(within(row).getByRole('button', { name: 'FIX' }))
+    expect(screen.getByRole('dialog', { name: /Fix contract Rookie Hauler Needed/ })).toBeInTheDocument()
+  })
+
+  it('marks the box chips amber with MAX BOX ? when the max box size is unknown', () => {
+    mockBca({}, { contracts: { C1: contract({ maxBoxSize: null }) } })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    const group = screen.getByRole('region', { name: /Seraphim Station/ })
+    expect(within(group).getByText('MAX BOX ?')).toHaveClass('amber')
+    expect(within(group).getByText('4×16')).toHaveClass('amber')
+  })
+
   it('+ CONTRACT opens the quick fix drawer in new mode', () => {
     mockBca()
     render(<ManifestScreen onOpenSettings={() => {}} />)

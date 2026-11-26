@@ -127,7 +127,19 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
             </button>
           </div>
         ))}
-        {groups.length === 0 && <p className="label">NO ACTIVE CONTRACTS · ADD ONE WITH + CONTRACT</p>}
+        {contracts
+          .filter((c) => c.objectives.length === 0)
+          .map((c) => (
+            <div key={c.id} className="banner amber" role="group" aria-label={`${c.title} · NO OBJECTIVES PARSED`}>
+              <span>
+                NO OBJECTIVES PARSED · <span className="mono">{c.title}</span>
+              </span>
+              <button type="button" className="touch-target" onClick={() => setFix(c.id)}>
+                FIX
+              </button>
+            </div>
+          ))}
+        {contracts.length === 0 && <p className="label">NO ACTIVE CONTRACTS · ADD ONE WITH + CONTRACT</p>}
         <ManifestTable
           groups={groups}
           state={state}

@@ -124,13 +124,21 @@ export interface LoadSegment {
   scu: number
 }
 
-/** What is in the hold after the next stop, split by the destination it is bound for. */
+/**
+ * What is in the hold after the next stop, split by the destination it is bound for. Only planned
+ * cargo counts (what the plan drops but never picks is aboard now), so the total equals the next
+ * stop's loadAfter; cargo of ended contracts or with no route is left out.
+ */
 export function holdSegments(state: AppState, plan: PlanView): LoadSegment[] {
   const next = plan.nextStop
   if (!next) return []
   let upTo = plan.stops.indexOf(next)
   if (upTo < 0) upTo = Math.max(0, plan.stops.findIndex((s) => s.locationId === next.locationId))
-  const hold = new Map<string, number>(Object.entries(state.aboard))
+  const hold = new Map<string, number>()
+  for (const s of plan.stops) {
+    for (const l of s.drops) hold.set(l.objectiveId, (hold.get(l.objectiveId) ?? 0) + l.scu)
+    for (const l of s.picks) hold.set(l.objectiveId, (hold.get(l.objectiveId) ?? 0) - l.scu)
+  }
   for (const s of plan.stops.slice(0, upTo + 1)) {
     for (const l of s.picks) hold.set(l.objectiveId, (hold.get(l.objectiveId) ?? 0) + l.scu)
     for (const l of s.drops) hold.set(l.objectiveId, (hold.get(l.objectiveId) ?? 0) - l.scu)
@@ -196,18 +204,26 @@ export interface FixEdits {
   objectives: Record<string, Partial<FixObjective>>
 }
 
-/** Current values of a contract, or blank defaults for a new one (`contract` null). */
+const blankObjective = (): FixObjective => ({ commodity: '', scuTotal: null, pickup: null, destination: null })
+
+/** The id of the objective the drawer drafts: the new contract's, or the first one of a contract with none. */
+export const draftObjectiveId = (contractId: string): string => `${contractId}:0`
+
+/**
+ * Current values of a contract, or blank defaults for a new one (`contract` null). A contract with no
+ * parsed objectives gets one blank draft objective (`draftObjectiveId`) so the user can add it.
+ */
 export function fixValuesOf(contract: Contract | null, newObjectiveId: string): FixValues {
   if (!contract) {
-    return { maxBoxSize: null, reward: '', objectives: { [newObjectiveId]: { commodity: '', scuTotal: null, pickup: null, destination: null } } }
+    return { maxBoxSize: null, reward: '', objectives: { [newObjectiveId]: blankObjective() } }
   }
-  return {
-    maxBoxSize: contract.maxBoxSize,
-    reward: contract.reward === null ? '' : String(contract.reward),
-    objectives: Object.fromEntries(
-      contract.objectives.map((o) => [o.id, { commodity: o.commodity, scuTotal: o.scuTotal, pickup: o.pickup, destination: o.destination }])
-    )
-  }
+  const objectives: Record<string, FixObjective> =
+    contract.objectives.length === 0
+      ? { [draftObjectiveId(contract.id)]: blankObjective() }
+      : Object.fromEntries(
+          contract.objectives.map((o) => [o.id, { commodity: o.commodity, scuTotal: o.scuTotal, pickup: o.pickup, destination: o.destination }])
+        )
+  return { maxBoxSize: contract.maxBoxSize, reward: contract.reward === null ? '' : String(contract.reward), objectives }
 }
 
 export function applyFixEdits(base: FixValues, edits: FixEdits, objectiveIds: string[]): FixValues {
@@ -282,6 +298,19 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
     value
   })
   const out: Command[] = []
+  if (contract.objectives.length === 0) {
+    // the first objective of a contract the log gave none: added once commodity, SCU and destination are set
+    const id = draftObjectiveId(contract.id)
+    const o = now.objectives[id]
+    const commodity = o?.commodity.trim() ?? ''
+    if (o && commodity && o.scuTotal && o.destination) {
+      const name = locations.get(o.destination)?.name ?? o.destination
+      out.push({ type: 'objective.added', origin: 'user', contractId: contract.id, commodity, scuTotal: o.scuTotal, rawDestination: name })
+      // the raw name resolves to the destination; these pin the picked locations exactly
+      out.push(edit(id, 'destination', o.destination))
+      if (o.pickup) out.push(edit(id, 'pickup', o.pickup))
+    }
+  }
   for (const o of contract.objectives) {
     const e = edits.objectives[o.id] ?? {}
     for (const field of ['commodity', 'scuTotal', 'pickup', 'destination'] as const) {

@@ -164,6 +164,27 @@ describe('QuickFix (existing contract)', () => {
   })
 })
 
+describe('QuickFix (contract with no parsed objectives)', () => {
+  it('adds the first objective as one user batch', async () => {
+    const api = mockBca({}, { contracts: { C1: contract({ objectives: [], rawPickup: null }) } })
+    const onClose = vi.fn()
+    render(<QuickFix contractId="C1" onClose={onClose} />)
+    const apply = screen.getByRole('button', { name: 'APPLY & RECALCULATE' })
+    fireEvent.change(screen.getByLabelText('Commodity'), { target: { value: 'Waste' } })
+    fireEvent.click(screen.getByRole('button', { name: 'SCU 48' }))
+    expect(apply).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Destination: Seraphim Station' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Pickup: Port Tressler' }))
+    fireEvent.click(apply)
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledWith([
+      { type: 'objective.added', origin: 'user', contractId: 'C1', commodity: 'Waste', scuTotal: 48, rawDestination: 'Seraphim Station' },
+      { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:0', field: 'destination', value: 'seraphim' },
+      { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:0', field: 'pickup', value: 'tressler' }
+    ])
+  })
+})
+
 describe('QuickFix (new contract)', () => {
   it('requires commodity, SCU and destination before Apply enables, then sends contract.manual', async () => {
     const api = mockBca()

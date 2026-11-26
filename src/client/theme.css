@@ -423,6 +423,10 @@ button.primary {
   font-size: 15px;
 }
 
+.box-chip.amber {
+  border-color: var(--amber);
+}
+
 .inline-edit {
   display: inline-flex;
   gap: 6px;

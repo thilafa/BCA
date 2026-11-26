@@ -5,7 +5,7 @@ import { useBca } from '../BcaProvider'
 import { ConflictList } from './manifest/ConflictList'
 import { ImpactPreview, type PreviewState } from './manifest/ImpactPreview'
 import { LocationPicker } from './manifest/LocationPicker'
-import { applyFixEdits, buildFixCommands, fixProblems, fixValuesOf, messageOf, type FixEdits, type FixObjective } from './manifest/manifestModel'
+import { applyFixEdits, buildFixCommands, draftObjectiveId, fixProblems, fixValuesOf, messageOf, type FixEdits, type FixObjective } from './manifest/manifestModel'
 import { Stepper } from './Stepper'
 
 const SCU_PICKS = [16, 32, 48, 64]
@@ -32,8 +32,9 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
   const [newId] = useState(() => crypto.randomUUID())
   const [acceptedAt] = useState(() => new Date().toISOString())
   const contract = isNew ? null : (state?.contracts[contractId] ?? null)
-  const objectiveIds = isNew ? [`${newId}:0`] : (contract?.objectives.map((o) => o.id) ?? [])
-  const base = fixValuesOf(contract, `${newId}:0`)
+  const base = fixValuesOf(contract, draftObjectiveId(newId))
+  // a contract the log gave no objectives drafts its first one
+  const objectiveIds = contract ? Object.keys(base.objectives) : isNew ? [draftObjectiveId(newId)] : []
   const [edits, setEdits] = useState<FixEdits>({ objectives: {} })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

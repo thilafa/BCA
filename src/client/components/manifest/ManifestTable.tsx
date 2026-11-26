@@ -32,6 +32,7 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
   const status = statusOf(row, state)
   const amberIf = (field: string): string => (row.conflictFields.has(field) ? 'amber' : '')
   const pickupName = o.pickup ? (locations.get(o.pickup)?.name ?? o.pickup) : null
+  const maxBoxUnknown = row.contract.maxBoxSize === null
   return (
     <tr>
       <td>
@@ -70,10 +71,12 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
       </td>
       <td className="boxes">
         {formatBoxes(boxes.get(o.id) ?? []).map((b) => (
-          <span key={b} className="box-chip mono">
+          <span key={b} className={`box-chip mono ${maxBoxUnknown ? 'amber' : ''}`}>
             {b}
           </span>
         ))}
+        {/* the split assumed 32 SCU boxes; the contract never said */}
+        {maxBoxUnknown && <span className="box-chip mono amber">MAX BOX ?</span>}
       </td>
       <td className={`mono ${row.pickupUnmatched ? 'amber' : ''} ${amberIf('pickup')}`}>{pickupName ?? o.rawPickup ?? '—'}</td>
       <td>
