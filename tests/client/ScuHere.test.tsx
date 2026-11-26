@@ -119,6 +119,29 @@ describe('SCU HERE?', () => {
     expect(vi.mocked(api.sendBatch).mock.calls[0]![0].map((c) => c.type)).toEqual(['cargo.pickedUp', 'leg.setScu'])
   })
 
+  it('a plan update keeps a typed amount; an untouched card follows the new estimate', () => {
+    const at = (legs: PickupLeg[], scu: number) => {
+      const stops = [stopAt('tressler', { picks: [pick('M:0~p0', scu, [scu], true), line()], loadAfter: scu + 64 })]
+      mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: holdViewOf(stops) }) }, { contracts: { M: multi(legs) } })
+    }
+    const before = [leg('M:0~p0', 'tressler'), leg('M:0~p1', 'everus'), leg('M:0~p2', 'seraphim')]
+    // another device records 120 at Everus: the estimate here becomes 90
+    const after = [leg('M:0~p0', 'tressler'), leg('M:0~p1', 'everus', 120), leg('M:0~p2', 'seraphim')]
+    at(before, 100)
+    const typed = render(<HoldScreen />)
+    typeScu('150')
+    at(after, 90)
+    typed.rerender(<HoldScreen />)
+    expect(valueInput()).toHaveValue('150')
+    typed.unmount()
+    at(before, 100)
+    const untouched = render(<HoldScreen />)
+    expect(valueInput()).toHaveValue('100')
+    at(after, 90)
+    untouched.rerender(<HoldScreen />)
+    expect(valueInput()).toHaveValue('90')
+  })
+
   it('CONFIRM below the estimate hints only the planned boxes that make up the amount', () => {
     const api = mountAt(undefined, [pick('M:0~p0', 100, EST_100, true)])
     typeScu('36')

@@ -177,27 +177,36 @@ export const allChecked = (step: HoldStep): StopChecks => ({ unload: step.unload
  * HERE order) and their planned spots, so the reducer re-keys them onto the aboard ids with their
  * spots; then leg.setScu records the amount. 0 only records the amount (nothing to pick up).
  *
- * When the leg was the stop's last work (nothing else to load or unload there), the batch also arrives
- * at the stop as STOP COMPLETE does (location.setCurrent, manual order), so the route moves on (MP-R17).
+ * When the leg was the stop's last work (nothing else to load or unload there), CONFIRM completes the
+ * stop (MP-R17): the batch is STOP COMPLETE's with only these boxes loaded (the boxes aboard settled
+ * at their arrival spots first, then the pickup, then the arrival), with the owner's amount on the
+ * pickup and leg.setScu right after the pickups.
  */
 export function confirmLegCommands(
   step: HoldStep | undefined,
   leg: { objectiveId: string; legId: string },
   scu: number,
-  context: { state: AppState; hold: Pick<HoldView, 'boxes' | 'hold'>; locationId: string }
+  context: StopContext & { stop: PlanStop }
 ): Command[] {
   const { objectiveId, legId } = leg
-  const { state, hold, locationId } = context
+  const { state, hold, stop } = context
   const setScu: Command = { type: 'leg.setScu', origin: 'user', objectiveId, legId, scu }
-  const done = step !== undefined && step.unload.length === 0 && step.load.every((id) => parseBoxId(id)?.legId === legId)
-  const arrive = done ? arriveCommands(state, locationId) : []
-  if (scu <= 0) return [setScu, ...arrive]
   const size = new Map(hold.boxes.map((b) => [b.id, b.size]))
   const ofLeg = (step?.load ?? []).filter((id) => size.has(id) && parseBoxId(id)?.legId === legId)
-  const boxIds = step ? boxesForScu(ofLeg.map((id) => ({ id, size: size.get(id)! })), scu).sort(carriersFirstAt(step, hold)) : []
+  const boxIds = step && scu > 0 ? boxesForScu(ofLeg.map((id) => ({ id, size: size.get(id)! })), scu).sort(carriersFirstAt(step, hold)) : []
   const plannedAt = new Map((step?.placements ?? []).map((p) => [p.boxId, p]))
   const placements = boxIds.flatMap((id) => (plannedAt.has(id) ? [plannedAt.get(id)!] : []))
-  return [{ type: 'cargo.pickedUp', origin: 'user', objectiveId, legId, scu, boxIds, placements }, setScu, ...arrive]
+  const pickedUp: Command = { type: 'cargo.pickedUp', origin: 'user', objectiveId, legId, scu, boxIds, placements }
+
+  const done = step !== undefined && step.unload.length === 0 && step.load.every((id) => parseBoxId(id)?.legId === legId)
+  if (!done) return scu > 0 ? [pickedUp, setScu] : [setScu]
+  // the stop's completion with these boxes; the owner's amount replaces the planned one
+  const batch = stopCompleteCommands(step, stop, { unload: [], load: boxIds }, stop.locationId, { state, hold }).filter(
+    (cmd) => !(cmd.type === 'cargo.pickedUp' && cmd.objectiveId === objectiveId) && !(cmd.type === 'leg.setScu' && cmd.legId === legId)
+  )
+  const arrival = batch.findIndex((cmd) => cmd.type === 'location.setCurrent')
+  batch.splice(arrival, 0, ...(scu > 0 ? [pickedUp, setScu] : [setScu]))
+  return batch
 }
 
 /** A pickup leg the stop asks SCU HERE? about. */

@@ -7,7 +7,7 @@ import { Store } from '@core/model/store'
 import { emptyState, type AppState, type PickupLeg } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
-import { allChecked, stopCompleteCommands } from '../../../src/client/components/hold/holdModel'
+import { allChecked, confirmLegCommands, stopCompleteCommands } from '../../../src/client/components/hold/holdModel'
 import { Cycle, NOW, accept, aboardIds, locId, ref, spotKey } from '../hold/cycleHarness'
 
 const SHIP = 'Crusader C2 Hercules Starlifter'
@@ -140,8 +140,35 @@ describe('golden multi-pickup cycle on the C2', () => {
     // 1. SCU HERE? 150 at the first pickup (planned 100 EST): over the grid
     const first = legAtNextStop(c.plan(), 'M:0')
     expect(first, c.log.join('\n')).toEqual({ legId: 'M:0~p0', scu: 100, estimated: true })
-    complete(c, 'confirm 150 at the first pickup', { 'M:0~p0': 150 })
+    // the leg is stop A's only work: the Hold screen's CONFIRM itself completes the stop (MP-R17)
+    const beforeFirst = c.state
+    const atA = c.plan()
+    const confirm150 = confirmLegCommands(atA.hold.steps[0], { objectiveId: 'M:0', legId: 'M:0~p0' }, 150, { state: c.state, hold: atA.hold, stop: atA.stops[0]! })
+    expect(confirm150.map((cmd) => cmd.type)).toEqual(['box.placeConfirmed', 'cargo.pickedUp', 'leg.setScu', 'location.setCurrent'])
+    c.apply('confirm 150 at the first pickup', confirm150)
+    c.checkSpots('confirm 150 at the first pickup', beforeFirst, new Set(), new Set([...atA.hold.initial.placements, ...atA.hold.steps[0]!.placements].map(spotKey)))
+    c.check('confirm 150 at the first pickup')
+    // after the stop every box aboard on arrival is confirmed where it sat, and the leg's boxes kept planned spots
+    for (const q of atA.hold.initial.placements) expect(c.state.boxPlacements[q.boxId], q.boxId).toEqual(q)
+    const plannedM = new Map(atA.hold.steps[0]!.placements.filter((q) => q.boxId.startsWith('M:0~p0#')).map((q) => [spotKey(q), q]))
+    const confirmedM = Object.values(c.state.boxPlacements).filter((q) => q.boxId.startsWith('M:0#'))
+    expect(confirmedM.length).toBeGreaterThan(0)
+    for (const q of confirmedM) expect(plannedM.has(spotKey(q)), q.boxId).toBe(true)
+    expect(c.state.currentLocation).toBe(A)
     expect(c.state.aboard['M:0']).toBe(150)
+
+    // UNDO of the CONFIRM is one step back: estimates, waiting ids and placements as before
+    {
+      const store = new Store(beforeFirst, ref, DEFAULT_COSTS, () => NOW)
+      const planBefore = store.plan
+      expect(store.dispatchAll(confirm150).ok).toBe(true)
+      expect(store.state).toEqual(c.state)
+      expect(store.undo()).toBe(true)
+      expect(store.state).toEqual(beforeFirst)
+      expect(store.state.contracts.M!.objectives[0]!.pickups.map((l) => l.scu)).toEqual([null, null, null])
+      expect(store.plan.hold).toEqual(planBefore.hold)
+      expect(legAtNextStop(store.plan, 'M:0')).toEqual({ legId: 'M:0~p0', scu: 100, estimated: true })
+    }
     const over = c.plan()
     expect(over.offGridScu).toBe(580 + 150 - GRID)
     // a drop-first route exists: the "no raise while over" check below is not vacuous

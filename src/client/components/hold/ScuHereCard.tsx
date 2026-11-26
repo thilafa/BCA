@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Stepper } from '../Stepper'
 import type { ScuHereLeg } from './holdModel'
 
@@ -23,6 +23,10 @@ export function ScuHereCard({ leg, busy, onConfirm, onNoneHere }: ScuHereCardPro
   const [entered, setEntered] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const amber = leg.kind === 'estimated' && !entered
+  // a re-estimate (another device, another leg recorded) moves the prefill, never the owner's entry
+  useEffect(() => {
+    if (!entered) setValue(leg.scu)
+  }, [leg.scu, entered])
 
   const confirm = (): void => {
     if (value > leg.max) {
