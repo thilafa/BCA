@@ -869,7 +869,7 @@ button.primary {
 }
 
 .stop-meta .plus {
-  color: var(--amber);
+  color: var(--text);
 }
 
 .stop-meta .minus {
@@ -885,23 +885,31 @@ button.primary {
   padding: 8px 0;
 }
 
+/* a compact row of equal-width bars; the fill grows from the bottom of a fixed-height track */
 .hold-bars {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  height: 96px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 40px;
+  justify-content: start;
+  gap: 8px;
   margin: 8px 0;
   padding: 0;
   list-style: none;
+  overflow-x: auto;
 }
 
 .hold-bar {
-  position: relative;
-  flex: 1;
-  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.hold-track {
   display: flex;
   align-items: flex-end;
-  border: 1px solid transparent;
+  height: 64px;
+  border: 1px solid var(--hairline);
   background: var(--bg);
 }
 
@@ -911,22 +919,17 @@ button.primary {
   background: var(--text-2);
 }
 
-.hold-bar.near-full {
-  border-color: var(--amber);
-  border-width: 2px;
+.hold-bar.near-full .hold-track {
+  border: 2px solid var(--amber);
 }
 
-.hold-bar.near-empty {
+.hold-bar.near-empty .hold-track {
   border: 1px dashed var(--text-2);
 }
 
 .hold-index {
-  position: absolute;
-  top: -1.2em;
-  left: 0;
-  right: 0;
   text-align: center;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-2);
 }
 

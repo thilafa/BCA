@@ -8,7 +8,7 @@ export interface HoldTimelineProps {
 
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n))
 
-/** One bar per stop: how full the hold is after that stop. */
+/** A compact row of equal-width bars, one per stop: how full the hold is after that stop, stop number below. */
 export function HoldTimeline({ stops, capacity }: HoldTimelineProps): React.JSX.Element {
   return (
     <section className="hold-timeline" aria-label="Hold timeline">
@@ -24,7 +24,9 @@ export function HoldTimeline({ stops, capacity }: HoldTimelineProps): React.JSX.
               data-testid="hold-bar"
               title={capacity === null ? `Stop ${i + 1}` : `Stop ${i + 1}: ${s.loadAfter} / ${capacity} SCU`}
             >
-              <span className="hold-fill" style={{ height: `${pct * 100}%` }} />
+              <span className="hold-track">
+                <span className="hold-fill" style={{ height: `${pct * 100}%` }} />
+              </span>
               <span className="hold-index mono">{i + 1}</span>
             </li>
           )

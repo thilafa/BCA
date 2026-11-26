@@ -21,6 +21,17 @@ describe('HoldTimeline', () => {
     expect(bars[1]!.querySelector('.hold-fill')).toHaveStyle({ height: '95%' })
   })
 
+  it('draws each fill inside a fixed track with the stop number under it', () => {
+    render(<HoldTimeline stops={stops()} capacity={696} />)
+    screen.getAllByTestId('hold-bar').forEach((bar, i) => {
+      const [track, index] = Array.from(bar.children)
+      expect(track).toHaveClass('hold-track')
+      expect(track!.querySelector('.hold-fill')).not.toBeNull()
+      expect(index).toHaveClass('hold-index')
+      expect(index).toHaveTextContent(String(i + 1))
+    })
+  })
+
   it('marks near-full and near-empty stops and clamps overfull loads', () => {
     const s = stops()
     s[0] = { ...s[0]!, loadPct: 1.4 }
