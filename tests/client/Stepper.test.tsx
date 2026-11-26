@@ -60,4 +60,25 @@ describe('Stepper', () => {
     rerender(<Stepper value={3} min={0} max={9} step={1} onCommit={() => {}} />)
     expect(screen.getByRole('group')).not.toHaveAttribute('data-edited')
   })
+
+  it('does not commit when Enter is pressed on a button; Enter on + still steps', () => {
+    const onCommit = vi.fn()
+    render(<Stepper value={5} min={0} max={100} step={1} onCommit={onCommit} />)
+    const inc = screen.getByRole('button', { name: 'Increase' })
+    fireEvent.click(inc)
+    fireEvent.keyDown(inc, { key: 'Enter' })
+    expect(onCommit).not.toHaveBeenCalled()
+    fireEvent.click(inc)
+    expect(screen.getByTestId('stepper-value')).toHaveTextContent('7')
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Enter' })
+    expect(onCommit).not.toHaveBeenCalled()
+  })
+
+  it('rounds to step precision', () => {
+    render(<Stepper value={0.1} min={0} max={1} step={0.1} onCommit={() => {}} />)
+    const inc = screen.getByRole('button', { name: 'Increase' })
+    fireEvent.click(inc)
+    fireEvent.click(inc)
+    expect(screen.getByTestId('stepper-value')).toHaveTextContent('0.3')
+  })
 })

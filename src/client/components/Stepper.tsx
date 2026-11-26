@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 export interface StepperProps {
   value: number
@@ -12,6 +12,7 @@ export interface StepperProps {
 }
 
 const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v))
+const decimals = (n: number): number => (String(n).split('.')[1] ?? '').length
 
 /** Touch number editor: edits stay local until confirmed (check button or Enter); Escape or cancel discards them. */
 export function Stepper({ value, min, max, step, onCommit, amberWhenEdited, label }: StepperProps): React.JSX.Element {
@@ -19,7 +20,13 @@ export function Stepper({ value, min, max, step, onCommit, amberWhenEdited, labe
   const shown = pending ?? value
   const edited = pending !== null && pending !== value
 
-  const nudge = (dir: 1 | -1): void => setPending(clamp(shown + dir * step, min, max))
+  // Drop a stale pending value once the committed value catches up with it.
+  useEffect(() => setPending((p) => (p === value ? null : p)), [value])
+
+  const nudge = (dir: 1 | -1): void => {
+    const places = Math.max(decimals(step), decimals(shown))
+    setPending(clamp(Number((shown + dir * step).toFixed(places)), min, max))
+  }
   const confirm = (): void => {
     if (pending !== null && pending !== value) onCommit(pending)
     setPending(null)
@@ -33,7 +40,7 @@ export function Stepper({ value, min, max, step, onCommit, amberWhenEdited, labe
       className="stepper"
       data-edited={amberWhenEdited && edited ? 'true' : undefined}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') confirm()
+        if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) confirm()
         else if (e.key === 'Escape') cancel()
       }}
     >

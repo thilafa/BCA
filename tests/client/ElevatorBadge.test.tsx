@@ -26,8 +26,34 @@ describe('ElevatorBadge', () => {
     vi.advanceTimersByTime(500)
     expect(onToggle).toHaveBeenCalledTimes(1)
     fireEvent.pointerUp(el)
+    expect(onToggle).toHaveBeenCalledTimes(1)
+  })
+
+  it('toggles on right-click', () => {
+    const onToggle = vi.fn()
+    render(<ElevatorBadge has onToggle={onToggle} />)
+    fireEvent.contextMenu(screen.getByRole('button'))
+    expect(onToggle).toHaveBeenCalledTimes(1)
+  })
+
+  it('toggles once when a touch long press is followed by a contextmenu event', () => {
+    vi.useFakeTimers()
+    const onToggle = vi.fn()
+    render(<ElevatorBadge has onToggle={onToggle} />)
+    const el = screen.getByRole('button')
+    fireEvent.pointerDown(el, { pointerType: 'touch' })
+    vi.advanceTimersByTime(500)
     fireEvent.contextMenu(el)
-    expect(onToggle).toHaveBeenCalledTimes(2)
+    fireEvent.pointerUp(el, { pointerType: 'touch' })
+    expect(onToggle).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores auto-repeated Enter and shows a visible hold hint', () => {
+    const onToggle = vi.fn()
+    render(<ElevatorBadge has onToggle={onToggle} />)
+    fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter', repeat: true })
+    expect(onToggle).not.toHaveBeenCalled()
+    expect(screen.getByText('HOLD')).toBeInTheDocument()
   })
 
   it('toggles with Enter', () => {

@@ -83,8 +83,10 @@ button:disabled {
 
 /* Square panel with 45-degree chamfered corners */
 .panel {
-  background: var(--panel);
-  padding: 16px 20px;
+  position: relative;
+  isolation: isolate;
+  background: var(--hairline); /* shows as the 1px border, including along the chamfers */
+  padding: 17px 21px;
   clip-path: polygon(
     var(--chamfer) 0,
     calc(100% - var(--chamfer)) 0,
@@ -95,7 +97,25 @@ button:disabled {
     0 calc(100% - var(--chamfer)),
     0 var(--chamfer)
   );
-  border: 1px solid var(--hairline);
+}
+
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  background: var(--panel);
+  --c: calc(var(--chamfer) - 0.59px);
+  clip-path: polygon(
+    var(--c) 0,
+    calc(100% - var(--c)) 0,
+    100% var(--c),
+    100% calc(100% - var(--c)),
+    calc(100% - var(--c)) 100%,
+    var(--c) 100%,
+    0 calc(100% - var(--c)),
+    0 var(--c)
+  );
 }
 
 .shell {
@@ -230,5 +250,15 @@ button:disabled {
 }
 
 .elevator-badge.none {
+  color: var(--text-2);
+}
+
+.elevator-badge {
+  gap: 8px;
+}
+
+.hold-hint {
+  font-size: 11px;
+  letter-spacing: 0.16em;
   color: var(--text-2);
 }

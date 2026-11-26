@@ -10,6 +10,8 @@ export interface ElevatorBadgeProps {
 
 export function ElevatorBadge({ has, onToggle }: ElevatorBadgeProps): React.JSX.Element {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const longPressFired = useRef(false)
+  const touch = useRef(false)
   const clear = (): void => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = null
@@ -24,11 +26,13 @@ export function ElevatorBadge({ has, onToggle }: ElevatorBadgeProps): React.JSX.
     <button
       type="button"
       className={`${cls} touch-target`}
-      title="Long-press to override"
-      onPointerDown={() => {
+      onPointerDown={(e) => {
         clear()
+        longPressFired.current = false
+        touch.current = e.pointerType === 'touch'
         timer.current = setTimeout(() => {
           timer.current = null
+          longPressFired.current = true
           onToggle()
         }, LONG_PRESS_MS)
       }}
@@ -37,13 +41,18 @@ export function ElevatorBadge({ has, onToggle }: ElevatorBadgeProps): React.JSX.
       onPointerCancel={clear}
       onContextMenu={(e) => {
         e.preventDefault()
+        // On touch the long press already toggled; its follow-up contextmenu must not toggle again.
+        if (longPressFired.current || touch.current) return
         onToggle()
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') onToggle()
+        if (e.key === 'Enter' && !e.repeat) onToggle()
       }}
     >
-      {text}
+      <span>{text}</span>
+      <span className="hold-hint" aria-hidden="true">
+        HOLD
+      </span>
     </button>
   )
 }

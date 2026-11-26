@@ -29,9 +29,8 @@ export function useBca(): BcaApi {
   const conn = useContext(ConnectionContext)
   if (!conn) throw new Error('useBca must be used inside <BcaProvider>')
   const snap = useSyncExternalStore(conn.subscribe, conn.getSnapshot)
-  return useMemo(
+  const actions = useMemo<Omit<BcaApi, keyof ConnectionSnapshot>>(
     () => ({
-      ...snap,
       send: (cmd) => conn.send(cmd),
       sendBatch: (cmds) => conn.sendBatch(cmds),
       preview: (cmds) => conn.preview(cmds),
@@ -39,6 +38,7 @@ export function useBca(): BcaApi {
       updateSettings: (patch) => conn.updateSettings(patch),
       resync: () => conn.resync()
     }),
-    [conn, snap]
+    [conn]
   )
+  return useMemo(() => ({ ...snap, ...actions }), [snap, actions])
 }

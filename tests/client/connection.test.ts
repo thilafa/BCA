@@ -146,6 +146,45 @@ describe('BcaConnection', () => {
     await expect(c.updateSettings({ lanEnabled: true })).rejects.toThrow('disconnected')
   })
 
+  it('rejects undo/settings/resync/preview with the server error when ack is not ok', async () => {
+    const c = make()
+    c.connect()
+    const s = MockSocket.all[0]
+    s.open()
+    const fail = (i: number, error?: string): void =>
+      s.receive({ type: 'ack', requestId: (s.sent[i] as { requestId: string }).requestId, ok: false, error })
+    const calls = [c.undo(), c.updateSettings({ lanEnabled: true }), c.resync(), c.preview([])]
+    const checks = [
+      expect(calls[0]).rejects.toThrow('nothing to undo'),
+      expect(calls[1]).rejects.toThrow('bad patch'),
+      expect(calls[2]).rejects.toThrow('request failed'),
+      expect(calls[3]).rejects.toThrow('invalid command')
+    ]
+    fail(0, 'nothing to undo')
+    fail(1, 'bad patch')
+    fail(2)
+    fail(3, 'invalid command')
+    await Promise.all(checks)
+  })
+
+  it('ignores malformed frames', () => {
+    const c = make()
+    c.connect()
+    const s = MockSocket.all[0]
+    s.open()
+    expect(() => s.onmessage?.({ data: 'not json' })).not.toThrow()
+    expect(c.getSnapshot().connected).toBe(true)
+  })
+
+  it('rejects a request that gets no response within 15 s', async () => {
+    const c = make()
+    c.connect()
+    MockSocket.all[0].open()
+    const caught = expect(c.undo()).rejects.toThrow('timeout')
+    vi.advanceTimersByTime(15000)
+    await caught
+  })
+
   it('notifies subscribers and exposes status messages', () => {
     const c = make()
     const cb = vi.fn()

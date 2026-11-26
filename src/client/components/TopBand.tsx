@@ -20,7 +20,7 @@ export function TopBand({ active, log, ship, connected = true, onSelect }: TopBa
   const logOk = log?.connected === true
   return (
     <header className="top-band">
-      <div className="wordmark" aria-label="BCA">
+      <div className="wordmark" role="img" aria-label="BCA">
         BCA
       </div>
       <nav className="tabs" aria-label="Screens">
@@ -36,7 +36,7 @@ export function TopBand({ active, log, ship, connected = true, onSelect }: TopBa
           </button>
         ))}
       </nav>
-      <div className="chips">
+      <div className="chips" role="group" aria-label="Status">
         {!connected && (
           <span className="chip bad" role="status">
             <i className="dot" /> CONNECTION LOST

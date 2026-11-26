@@ -26,6 +26,7 @@ export interface ConnectionOptions {
 const MIN_DELAY_MS = 500
 const MAX_DELAY_MS = 5000
 const OPEN = 1
+const REQUEST_TIMEOUT_MS = 15000
 
 interface Pending {
   resolve: (msg: ServerMsg) => void
@@ -79,7 +80,15 @@ export class BcaConnection {
       this.delay = MIN_DELAY_MS
       this.update({ connected: true })
     }
-    socket.onmessage = (e) => this.handle(JSON.parse(String(e.data)) as ServerMsg)
+    socket.onmessage = (e) => {
+      let msg: ServerMsg
+      try {
+        msg = JSON.parse(String(e.data)) as ServerMsg
+      } catch {
+        return // ignore malformed frames
+      }
+      this.handle(msg)
+    }
     socket.onclose = () => {
       if (this.socket !== socket) return
       this.socket = null
@@ -110,20 +119,26 @@ export class BcaConnection {
 
   async preview(commands: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }> {
     const msg = await this.request({ type: 'preview', commands })
+    if (msg.type === 'ack') throw new Error(msg.error ?? 'request failed')
     if (msg.type !== 'preview') throw new Error('unexpected response')
     return { plan: msg.plan, diff: msg.diff }
   }
 
   async undo(): Promise<void> {
-    await this.ack({ type: 'undo' })
+    await this.ackOrThrow({ type: 'undo' })
   }
 
   async updateSettings(patch: SettingsPatch): Promise<void> {
-    await this.ack({ type: 'settings.update', patch })
+    await this.ackOrThrow({ type: 'settings.update', patch })
   }
 
   async resync(): Promise<void> {
-    await this.ack({ type: 'log.resync' })
+    await this.ackOrThrow({ type: 'log.resync' })
+  }
+
+  private async ackOrThrow(body: DistributiveOmit<ClientMsg, 'requestId'>): Promise<void> {
+    const res = await this.ack(body)
+    if (!res.ok) throw new Error(res.error ?? 'request failed')
   }
 
   private async ack(body: DistributiveOmit<ClientMsg, 'requestId'>): Promise<AckResult> {
@@ -137,7 +152,14 @@ export class BcaConnection {
     if (!socket || socket.readyState !== OPEN) return Promise.reject(new Error('disconnected'))
     const requestId = crypto.randomUUID()
     return new Promise((resolve, reject) => {
-      this.pending.set(requestId, { resolve, reject })
+      const timer = setTimeout(() => {
+        this.pending.delete(requestId)
+        reject(new Error('timeout'))
+      }, REQUEST_TIMEOUT_MS)
+      this.pending.set(requestId, {
+        resolve: (m) => (clearTimeout(timer), resolve(m)),
+        reject: (e) => (clearTimeout(timer), reject(e))
+      })
       socket.send(JSON.stringify({ ...body, requestId }))
     })
   }
