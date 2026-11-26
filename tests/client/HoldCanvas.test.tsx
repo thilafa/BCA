@@ -1,8 +1,10 @@
 import ReactThreeTestRenderer from '@react-three/test-renderer'
-import { Vector3 } from 'three'
+import { Raycaster, Vector3, type Object3D } from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { HoldScene } from '../../src/client/components/hold/HoldCanvas'
+import { boxFill, dimmedFill } from '../../src/client/components/hold/holdGeometry'
+import { destinationColor } from '../../src/client/components/manifest/manifestModel'
 
 // the test renderer's CJS build require()s three, which logs a one-off deprecation warning
 vi.hoisted(() => {
@@ -12,9 +14,22 @@ vi.hoisted(() => {
 // drei's Html needs a real DOM canvas parent; the scene graph is what is under test here
 vi.mock('@react-three/drei', () => ({
   Html: () => null,
-  Edges: ({ color }: { color: string }) => <lineSegments name="outline" userData={{ color }} />,
+  // like drei's own Edges, the outline is never a pick target
+  Edges: ({ color }: { color: string }) => <lineSegments name="outline" userData={{ color }} raycast={() => null} />,
   OrbitControls: () => null
 }))
+
+// the size label draws on a 2D canvas, which jsdom lacks: a blank texture stands in
+const labels = vi.hoisted(() => ({ texts: [] as string[] }))
+vi.mock('../../src/client/components/hold/sizeLabel', async () => {
+  const { Texture } = await import('three')
+  return {
+    sizeLabelTexture: (text: string) => {
+      labels.texts.push(text)
+      return new Texture()
+    }
+  }
+})
 
 const bay: Bay = {
   id: 'b1', name: 'Bay', x: 0, y: 0, z: 0, w: 4, l: 8, h: 4, scu: 128, maxSize: null, group: 0,
@@ -63,6 +78,36 @@ describe('HoldScene', () => {
     // a 2 x 2 x 1 box: one interior boundary across x and one across z, on four faces each
     const count = (seams[0]!.instance as unknown as { geometry: { getAttribute: (a: string) => { count: number } } }).geometry.getAttribute('position').count
     expect(count).toBe(8 * 2)
+  })
+
+  it('lays a size label on every box top face', async () => {
+    labels.texts = []
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
+    expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'size-label' })).toHaveLength(1)
+    expect(r.scene.findByProps({ name: 'box:b' }).findAllByProps({ name: 'size-label' })).toHaveLength(1)
+    expect(labels.texts).toContain('4')
+  })
+
+  it('never picks a decoration: a ray past seams, floor grid, ruler and labels hits only solid meshes', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
+    const scene = r.scene.instance as unknown as Object3D
+    scene.updateMatrixWorld(true)
+    const hit = (x: number, z: number): Object3D[] =>
+      new Raycaster(new Vector3(x, 10, z), new Vector3(0, -1, 0)).intersectObject(scene, true).map((i) => i.object)
+    // straight down through box a (bay at the origin: box a spans x -2..0, z -4..-2) and over bare floor
+    for (const objects of [hit(-1, -3), hit(1.5, 3.5), hit(-2.4, -4)]) {
+      expect(objects.filter((o) => (o as { isLine?: boolean }).isLine).map((o) => o.name)).toEqual([])
+      expect(objects.filter((o) => o.name === 'size-label')).toEqual([])
+    }
+    expect(hit(-1, -3).some((o) => o.name === 'box:a')).toBe(true)
+  })
+
+  it('desaturates dimmed boxes toward steel; highlighted boxes keep their full destination color', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} boxes={[box('a', 'seraphim'), box('b', 'tressler')]} />)
+    const color = (id: string) =>
+      '#' + (r.scene.findByProps({ name: `box:${id}` }).instance as unknown as { material: { color: { getHexString: () => string } } }).material.color.getHexString()
+    expect(color('a')).toBe(boxFill(destinationColor('seraphim')))
+    expect(color('b')).toBe(dimmedFill(boxFill(destinationColor('tressler'))))
   })
 
   it('dims boxes that are not highlighted and outlines highlighted and unknown ones', async () => {

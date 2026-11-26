@@ -11,8 +11,8 @@ import {
   bayTransform,
   boxFill,
   boxWorldPosition,
-  cameraPosition,
-  coveredTops,
+  cameraFrame,
+  dimmedFill,
   holdBounds,
   pickTargetBay,
   type BayHit,
@@ -33,7 +33,7 @@ export interface HoldCanvasProps {
   boxes: HoldBox[]
   /** box id -> unload order (1 = first); highlighted boxes get a badge and an outline */
   highlight: Record<string, number>
-  /** draw every non-highlighted box at 30 % opacity */
+  /** draw every non-highlighted box at 30 % opacity, its color mixed toward steel */
   dimOthers: boolean
   /** the box picked in a list: cyan outline, never dimmed */
   selected?: string | null
@@ -56,8 +56,8 @@ interface OrbitHandle {
 }
 
 /**
- * Camera preset: frames the hold when the preset or the hold itself changes (not on a resize or a
- * new array of the same bays); the orbit controls take over after.
+ * Camera preset: frames the whole hold when the preset, the hold itself or the canvas size changes
+ * (not on a new array of the same bays); the orbit controls take over after.
  */
 function CameraRig({ view, bays, anchored }: { view: HoldCameraView; bays: Bay[]; anchored: boolean }): null {
   const camera = useThree((s) => s.camera)
@@ -70,18 +70,19 @@ function CameraRig({ view, bays, anchored }: { view: HoldCameraView; bays: Bay[]
   useEffect(() => {
     const { bays: now, anchored: fixed, aspect } = latest.current
     const bounds = holdBounds(now, fixed)
-    camera.position.set(...cameraPosition(view, bounds, FOV, aspect))
+    const frame = cameraFrame(view, bounds, FOV, aspect)
+    camera.position.set(...frame.position)
     camera.near = Math.max(0.1, bounds.radius / 100)
     camera.far = bounds.radius * 20
     camera.updateProjectionMatrix()
     if (controls) {
-      controls.target.set(...bounds.center)
+      controls.target.set(...frame.target)
       controls.update()
     } else {
-      camera.lookAt(...bounds.center)
+      camera.lookAt(...frame.target)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on preset / hold / controls arrival
-  }, [camera, view, holdKey, ready])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on preset / hold / size / controls arrival
+  }, [camera, view, holdKey, ready, size.width, size.height])
   return null
 }
 
@@ -211,7 +212,6 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
         const up = bayCtx(bay, 0).up
         // the held box is shown as the ghost only
         const shown = placements.filter((p) => p.bayId === bay.id && p.boxId !== drag?.boxId)
-        const covered = coveredTops(shown, bay)
         return (
           <group
             key={bay.id}
@@ -227,17 +227,19 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
               const known = box !== undefined && box.destId !== null
               const order = highlight[p.boxId]
               const picked = p.boxId === selected
+              const dimmed = dimOthers && order === undefined && !picked
+              const fill = boxFill(known ? destinationColor(box.destId!) : null)
               return (
                 <BoxMesh
                   key={p.boxId}
                   placement={p}
                   bay={bay}
-                  color={boxFill(known ? destinationColor(box.destId!) : null)}
+                  // only the boxes in play keep a saturated destination color
+                  color={dimmed ? dimmedFill(fill) : fill}
                   unknown={!known}
                   badge={order}
                   selected={picked}
-                  dimmed={dimOthers && order === undefined && !picked}
-                  covered={covered.has(p.boxId)}
+                  dimmed={dimmed}
                   onPointerDown={onMoveBox ? (e) => startDrag(p, e) : undefined}
                 />
               )

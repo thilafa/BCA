@@ -1009,6 +1009,8 @@ button.primary {
 /* 3D hold canvas */
 .hold-canvas {
   position: relative;
+  flex: 1;
+  min-width: 0;
   width: 100%;
   height: 100%;
   min-height: 320px;
@@ -1038,43 +1040,24 @@ button.primary {
   user-select: none;
 }
 
-.hold-box-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  pointer-events: none;
-  user-select: none;
-}
-
-.hold-box-label.dim {
-  opacity: 0.45;
-}
-
-.hold-size {
-  color: var(--text);
+.hold-ruler-label {
+  color: var(--text-2);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   font-size: 14px;
   text-shadow: 0 1px 2px var(--bg);
-}
-
-.hold-ruler-label {
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
   pointer-events: none;
   user-select: none;
 }
 
 .hold-legend {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
+  /* a column beside the canvas, not over it: the camera fit fills the canvas edge to edge */
+  flex: none;
+  align-self: flex-end;
   display: grid;
   gap: 6px;
-  max-width: 280px;
+  width: 200px;
   padding: 10px 12px;
   background: color-mix(in srgb, var(--panel) 88%, transparent);
   border: 1px solid var(--hairline);
@@ -1224,9 +1207,10 @@ button.primary {
 }
 
 .hold-viewport {
-  position: relative;
   flex: 1;
   display: flex;
+  gap: 10px;
+  min-width: 0;
   min-height: 360px;
 }
 

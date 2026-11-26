@@ -1,10 +1,11 @@
 // Adapted from SuperCargo (MIT) — src/renderer/src/pages/CargoGridPage.tsx (GridShell)
 import { Html } from '@react-three/drei'
-import { useEffect, useMemo } from 'react'
-import { BoxGeometry, BufferGeometry, EdgesGeometry, Float32BufferAttribute } from 'three'
+import { useFrame } from '@react-three/fiber'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { BoxGeometry, BufferGeometry, EdgesGeometry, Float32BufferAttribute, Vector3, type Group } from 'three'
 import { bayCtx } from '@core/hold/frame'
 import type { Bay } from '@core/hold/types'
-import { bayTransform, floorGridSegments, heightRuler, type Vec3 } from './holdGeometry'
+import { bayTransform, floorGridSegments, heightRuler, noRaycast, rulerLabelStep, type Vec3 } from './holdGeometry'
 
 const CYAN = '#4fd1d9'
 const AMBER = '#f2a53a'
@@ -50,24 +51,39 @@ export function BayShell({ bay, anchored, allBays, rulerLabels = false }: BayShe
   const geometry = useMemo(() => new BoxGeometry(bay.w, bay.h, bay.l), [bay.w, bay.h, bay.l])
   const edges = useMemo(() => new EdgesGeometry(geometry), [geometry])
   const grid = useLines(useMemo(() => floorGridSegments(bay), [bay]))
-  const ruler = useMemo(() => heightRuler(bay), [bay])
+  const group = useRef<Group>(null)
+  // ruler numbers thin out (every 2nd / 4th) when the ticks sit too close on screen
+  const [step, setStep] = useState(1)
+  const ruler = useMemo(() => heightRuler(bay, step), [bay, step])
   const rulerLines = useLines(ruler.segments)
+  // the first two levels' screen distance decides the step; a bay one SCU high needs none
+  const levels = useMemo(() => heightRuler(bay).labels.slice(0, 2), [bay])
+  const probe = useMemo(() => [new Vector3(), new Vector3()] as const, [])
+  useFrame(({ camera, size }) => {
+    const g = group.current
+    if (!rulerLabels || !g || levels.length < 2) return
+    const screen = (v: Vector3, at: Vec3): Vector3 => g.localToWorld(v.set(...at)).project(camera)
+    const a = screen(probe[0], levels[0]!.position)
+    const b = screen(probe[1], levels[1]!.position)
+    const next = rulerLabelStep(Math.hypot(((a.x - b.x) * size.width) / 2, ((a.y - b.y) * size.height) / 2))
+    if (next !== step) setStep(next)
+  })
   const { position, rotation } = bayTransform(bay, anchored, allBays)
   const line = bay.autoLoad ? HULL : AMBER
   const strip = exitStrip(bay)
   return (
-    <group position={position} rotation={rotation} name={`bay:${bay.id}`}>
-      <lineSegments geometry={edges}>
+    <group ref={group} position={position} rotation={rotation} name={`bay:${bay.id}`}>
+      <lineSegments geometry={edges} raycast={noRaycast}>
         <lineBasicMaterial color={line} transparent opacity={0.9} />
       </lineSegments>
       <mesh geometry={geometry}>
         <meshBasicMaterial color={line} transparent opacity={0.04} depthWrite={false} />
       </mesh>
-      <lineSegments geometry={grid} name={`floor-grid:${bay.id}`}>
+      <lineSegments geometry={grid} name={`floor-grid:${bay.id}`} raycast={noRaycast}>
         <lineBasicMaterial color={bay.autoLoad ? GRID : AMBER} transparent opacity={0.45} depthWrite={false} />
       </lineSegments>
-      <lineSegments geometry={rulerLines} name={`ruler:${bay.id}`}>
-        <lineBasicMaterial color={line} transparent opacity={0.9} />
+      <lineSegments geometry={rulerLines} name={`ruler:${bay.id}`} raycast={noRaycast}>
+        <lineBasicMaterial color={line} />
       </lineSegments>
       {rulerLabels &&
         ruler.labels.map((t) => (

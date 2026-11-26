@@ -1,19 +1,24 @@
+import { Euler, PerspectiveCamera, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { BOX_DIMS } from '@core/hold/boxGeometry'
 import type { Bay, BoxPlacement } from '@core/hold/types'
 import {
+  badgeOffset,
   bayTransform,
   boxFill,
   boxSeamSegments,
   boxWorldPosition,
-  cameraPosition,
-  coveredTops,
+  cameraFrame,
+  dimmedFill,
   floorGridSegments,
   heightRuler,
   holdBounds,
   pickTargetBay,
+  rulerLabelStep,
   snapToSlot,
   topFaceOffset,
+  topLabelPlane,
+  type HoldCameraView,
   type Occupied
 } from '../../src/client/components/hold/holdGeometry'
 
@@ -150,7 +155,7 @@ describe('snapToSlot', () => {
   })
 })
 
-describe('holdBounds and cameraPosition', () => {
+describe('holdBounds and cameraFrame', () => {
   it('bounds an unanchored hold around its centre', () => {
     const b = holdBounds([bay()], false)
     expect(b.center).toEqual([0, 0, 0])
@@ -163,18 +168,18 @@ describe('holdBounds and cameraPosition', () => {
 
   it('frames the hold: each preset looks along its own axis from outside the bounds', () => {
     const b = holdBounds([bay()], false)
-    const top = cameraPosition('top', b, 45, 1.5)
+    const top = cameraFrame('top', b, 45, 1.5).position
     expect(top[1]).toBeGreaterThan(b.radius)
     expect(Math.abs(top[0])).toBeLessThan(1e-6)
-    const side = cameraPosition('side', b, 45, 1.5)
+    const side = cameraFrame('side', b, 45, 1.5).position
     expect(side[0]).toBeGreaterThan(b.radius)
-    const iso = cameraPosition('iso', b, 45, 1.5)
+    const iso = cameraFrame('iso', b, 45, 1.5).position
     expect(iso.every((c) => c > 0)).toBe(true)
   })
 
   it('backs off further for a narrower canvas', () => {
     const b = holdBounds([bay()], false)
-    expect(cameraPosition('iso', b, 45, 0.5)[1]).toBeGreaterThan(cameraPosition('iso', b, 45, 2)[1])
+    expect(cameraFrame('iso', b, 45, 0.5).position[1]).toBeGreaterThan(cameraFrame('iso', b, 45, 2).position[1])
   })
 })
 
@@ -321,26 +326,125 @@ describe('topFaceOffset', () => {
   })
 })
 
-describe('coveredTops', () => {
-  it('lists boxes with another box resting over the middle of their top face', () => {
-    const under = placed({ boxId: 'under', x: 0, z: 0, w: 2, l: 4, h: 2 })
-    const on = placed({ boxId: 'on', x: 0, y: 2, z: 0, w: 2, l: 2, h: 2 }) // covers z 0..2: the middle (z 2) is on its edge
-    const free = placed({ boxId: 'free', x: 2, z: 0, w: 2, l: 2, h: 1 })
-    const covered = coveredTops([under, on, free], bay())
-    expect([...covered]).toEqual(['under'])
+describe('topLabelPlane', () => {
+  const GAP = 0.06
+  const turn = (v: [number, number, number], rotation: [number, number, number]) =>
+    new Vector3(...v).applyEuler(new Euler(...rotation)).toArray().map((c) => Math.round(c * 1e6) / 1e6 + 0)
+  const normalOf = (rotation: [number, number, number]) => turn([0, 0, 1], rotation)
+  /** the axis the label's text runs along */
+  const textAxisOf = (rotation: [number, number, number]) => turn([1, 0, 0], rotation).map(Math.abs)
+
+  it('lies on the drawn top face, facing away from the floor, a 2:1 plane inside the footprint', () => {
+    const plane = topLabelPlane(placed({ w: 2, l: 8, h: 2 }), bay(), GAP)
+    expect(plane.position[1]).toBeGreaterThan(1 - GAP / 2)
+    expect(plane.position[1]).toBeLessThan(1)
+    expect(plane.position[0]).toBe(0)
+    expect(plane.position[2]).toBe(0)
+    expect(normalOf(plane.rotation)).toEqual([0, 1, 0])
+    expect(plane.width).toBeCloseTo(2 * plane.height)
+    // the text runs along the long (z) side, and its short side fits the 2-wide footprint with a margin
+    expect(textAxisOf(plane.rotation)).toEqual([0, 0, 1])
+    expect(plane.height).toBeLessThan(2 - GAP)
+    expect(plane.height).toBeGreaterThan(1.4)
   })
 
-  it('ignores a box that rests off the middle, or in another bay', () => {
-    const under = placed({ boxId: 'under', x: 0, z: 0, w: 2, l: 8, h: 1 })
-    const corner = placed({ boxId: 'corner', x: 0, y: 1, z: 0, w: 2, l: 2, h: 1 })
-    const elsewhere = placed({ boxId: 'x', bayId: 'b2', x: 0, y: 1, z: 2, w: 2, l: 4, h: 1 })
-    expect(coveredTops([under, corner, elsewhere], bay()).size).toBe(0)
+  it('stays inside a square footprint', () => {
+    const plane = topLabelPlane(placed({ w: 2, l: 2, h: 2 }), bay(), GAP)
+    expect(plane.width).toBeLessThan(2 - GAP)
+    expect(plane.width).toBeCloseTo(2 * plane.height)
+    expect(textAxisOf(plane.rotation)).toEqual([1, 0, 0])
   })
 
-  it('measures up off the real floor of a plus-floored bay', () => {
-    const ceil = bay({ floor: 'y+' })
-    const first = placed({ boxId: 'first', x: 0, y: 3, z: 0, w: 2, l: 2, h: 1 })
-    const second = placed({ boxId: 'second', x: 0, y: 2, z: 0, w: 2, l: 2, h: 1 })
-    expect([...coveredTops([first, second], ceil)]).toEqual(['first'])
+  it('faces the real up of wall-floored and plus-floored bays, text along the long side', () => {
+    const wall = topLabelPlane(placed({ w: 1, l: 4, h: 2 }), bay({ floor: 'x-' }), GAP)
+    expect(normalOf(wall.rotation)).toEqual([1, 0, 0])
+    expect(textAxisOf(wall.rotation)).toEqual([0, 0, 1])
+    const tall = topLabelPlane(placed({ w: 1, l: 2, h: 4 }), bay({ floor: 'x+' }), GAP)
+    expect(normalOf(tall.rotation)).toEqual([-1, 0, 0])
+    expect(textAxisOf(tall.rotation)).toEqual([0, 1, 0])
+    const ceil = topLabelPlane(placed({ w: 4, l: 2, h: 1 }), bay({ floor: 'y+' }), GAP)
+    expect(normalOf(ceil.rotation)).toEqual([0, -1, 0])
+    expect(textAxisOf(ceil.rotation)).toEqual([1, 0, 0])
+    expect(ceil.position[1]).toBeLessThan(-0.5 + GAP / 2)
+    // a z floor with an x exit: up runs along z
+    const zed = topLabelPlane(placed({ w: 2, l: 1, h: 4 }), bay({ floor: 'z+', exit: { axis: 'x', dir: 1 } }), GAP)
+    expect(normalOf(zed.rotation)).toEqual([0, 0, -1])
+    expect(textAxisOf(zed.rotation)).toEqual([0, 1, 0])
+  })
+})
+
+describe('badgeOffset', () => {
+  it('anchors the order badge at the top-face corner on the exit side and the high across side, clear of the ruler', () => {
+    expect(badgeOffset(placed({ w: 2, l: 4, h: 2 }), bay())).toEqual([1, 1, -2])
+    expect(badgeOffset(placed({ w: 2, l: 4, h: 2 }), bay({ exit: { axis: 'z', dir: 1 } }))).toEqual([1, 1, 2])
+    // x- floor: up x, across y, depth z
+    expect(badgeOffset(placed({ w: 1, l: 2, h: 2 }), bay({ floor: 'x-' }))).toEqual([0.5, 1, -1])
+  })
+})
+
+describe('dimmedFill', () => {
+  it('mixes a fill 40 % toward steel grey', () => {
+    expect(dimmedFill('#c8b07f')).toBe('#a3987d')
+    expect(dimmedFill('#6b7479')).toBe('#6b7479')
+  })
+})
+
+describe('rulerLabelStep', () => {
+  it('numbers every tick when they are far enough apart, else every 2nd or 4th', () => {
+    expect(rulerLabelStep(30)).toBe(1)
+    expect(rulerLabelStep(18)).toBe(1)
+    expect(rulerLabelStep(12)).toBe(2)
+    expect(rulerLabelStep(6)).toBe(4)
+    expect(rulerLabelStep(1)).toBe(4)
+  })
+
+  it('heightRuler labels only the stepped levels but keeps every tick', () => {
+    const r = heightRuler(bay({ h: 6 }), 2)
+    expect(r.labels.map((t) => t.value)).toEqual([2, 4, 6])
+    expect(r.segments.length / 6).toBe(1 + 7)
+  })
+})
+
+describe('camera fit', () => {
+  const MARGIN = 0.1
+  const views: HoldCameraView[] = ['iso', 'top', 'side']
+  const fit = (bays: Bay[], view: HoldCameraView, aspect: number) => {
+    const bounds = holdBounds(bays, false)
+    const cam = new PerspectiveCamera(45, aspect, 0.01, 10000)
+    const frame = cameraFrame(view, bounds, 45, aspect)
+    cam.position.set(...frame.position)
+    cam.lookAt(...frame.target)
+    cam.updateMatrixWorld()
+    return bounds.corners.map((c) => new Vector3(...c).project(cam))
+  }
+  // a C2-like hold: two bays end to end
+  const c2 = [bay({ id: 'a', w: 8, l: 15, h: 4, z: 0 }), bay({ id: 'b', x: 1, w: 6, l: 9, h: 4, z: 16 })]
+
+  it('frames every bay corner inside the viewport with a margin, centred and tight, for each view and aspect', () => {
+    for (const view of views) {
+      for (const aspect of [0.6, 1.33, 2.2]) {
+        const ndc = fit(c2, view, aspect)
+        const span = (axis: 'x' | 'y') => [Math.min(...ndc.map((p) => p[axis])), Math.max(...ndc.map((p) => p[axis]))] as const
+        const [x0, x1] = span('x')
+        const [y0, y1] = span('y')
+        const label = `${view} ${aspect}`
+        for (const v of [x0, x1, y0, y1]) expect(Math.abs(v), label).toBeLessThanOrEqual(1 - MARGIN + 1e-6)
+        // centred on the hold's projection, and filling the view up to the margin on the binding axis
+        expect(Math.abs(x0 + x1), label).toBeLessThan(1e-6)
+        expect(Math.abs(y0 + y1), label).toBeLessThan(1e-6)
+        expect(Math.max(x1, y1), label).toBeGreaterThan(1 - MARGIN - 1e-6)
+        expect(ndc.every((p) => p.z > -1 && p.z < 1), label).toBe(true)
+      }
+    }
+  })
+
+  it('counts a spun bay by its turned corners', () => {
+    const spun = holdBounds([bay({ w: 2, l: 8, h: 2, rot: [0, 90, 0] })], false)
+    const xs = spun.corners.map((c) => c[0])
+    const zs = spun.corners.map((c) => c[2])
+    // 90 degrees about y: the 8-long side now runs along x
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(8)
+    expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(2)
+    expect(spun.corners).toHaveLength(8)
   })
 })
