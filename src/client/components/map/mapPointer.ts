@@ -65,3 +65,24 @@ export class FocusGate {
     this.onFocus(id)
   }
 }
+
+/** a click that moved farther than this (px) since its press was a pan, not a pick; a finger drifts more than a mouse */
+export const CLICK_SLOP = 6
+export const TAP_SLOP = 12
+
+/** r3f's click `delta` (px between press and release) is a pick, not the end of a drag */
+export const isClick = (delta: number | undefined, pointerType: string | undefined): boolean => (delta ?? 0) <= (pointerType === 'touch' ? TAP_SLOP : CLICK_SLOP)
+
+/**
+ * Where a card or tooltip beside a marker goes so it stays inside the canvas: to the right of the
+ * marker unless only the left has room, and shifted vertically (dy, px) off the top or bottom edge,
+ * the top edge winning when it is taller than the canvas.
+ */
+export function overlayPlacement(at: Px, box: { w: number; h: number }, view: { width: number; height: number }, gap: number, margin = 8): { side: 'right' | 'left'; dy: number } {
+  const fitsRight = at[0] + gap + box.w <= view.width - margin
+  const fitsLeft = at[0] - gap - box.w >= margin
+  const top = at[1] - box.h / 2
+  const down = margin - top
+  const up = view.height - margin - (top + box.h)
+  return { side: fitsRight || !fitsLeft ? 'right' : 'left', dy: Math.max(down, Math.min(0, up)) }
+}

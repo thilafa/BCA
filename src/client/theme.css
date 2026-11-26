@@ -1424,6 +1424,14 @@ button.primary {
 }
 
 /* 3D route map canvas: its labels are DOM, pinned to the wrapper (see hold/htmlTarget) */
+
+/*
+ * drei Html's wrapper divs (MapHtml) never take the pointer, so a click or wheel on a badge or label
+ * reaches the canvas under it; only a card, a tooltip and the FOCUS chip opt back in
+ */
+.map-html {
+  pointer-events: none;
+}
 .map-canvas {
   position: relative;
   flex: 1;
@@ -1493,6 +1501,7 @@ button.primary {
 }
 
 .map-focus-chip {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -1611,7 +1620,13 @@ button.primary {
 
 /* a stop's card, beside its marker */
 .map-card-anchor {
-  transform: translate(28px, -50%);
+  pointer-events: auto;
+  /* beside the marker, kept inside the canvas: data-side and --dy are set every frame (overlayPlacement) */
+  transform: translate(28px, calc(-50% + var(--dy, 0px)));
+}
+
+.map-card-anchor[data-side='left'] {
+  transform: translate(calc(-100% - 28px), calc(-50% + var(--dy, 0px)));
 }
 
 .map-card {
@@ -1690,7 +1705,12 @@ button.primary {
 
 /* a place's tooltip (no stop there) */
 .map-tip-anchor {
-  transform: translate(18px, -50%);
+  pointer-events: auto;
+  transform: translate(18px, calc(-50% + var(--dy, 0px)));
+}
+
+.map-tip-anchor[data-side='left'] {
+  transform: translate(calc(-100% - 18px), calc(-50% + var(--dy, 0px)));
 }
 
 .map-tooltip {
@@ -2139,6 +2159,15 @@ p.red {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* a chip that is a button is still a 56 px touch target (.chip and .chip.ellipsis come after .touch-target) */
+.chip.touch-target {
+  min-height: var(--touch);
+}
+
+.chip.ellipsis.touch-target {
+  line-height: calc(var(--touch) - 2px);
 }
 
 .check-row .check-contract {

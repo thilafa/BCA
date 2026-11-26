@@ -31,8 +31,8 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
   const [busy, setBusy] = useState(false)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   // the 3D map and the stop list share the view and the selected stop
-  const map = useRouteMap(plan, state, locations, bodies)
   const webgl = useMemo(hasWebGL, [])
+  const map = useRouteMap(plan, state, locations, bodies, webgl)
 
   if (!state || !plan) {
     return (

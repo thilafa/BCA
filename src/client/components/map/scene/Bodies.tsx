@@ -1,24 +1,20 @@
 // The star, planets and moons of the 3D route map: matte spheres, orbit rings, pick spheres, and the
 // focus path (double click, touch double tap, or the FOCUS chip).
-import { Html } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useRef, useState } from 'react'
 import type { BufferGeometry, Group, LineLoop } from 'three'
 import { noRaycast } from '../../hold/holdGeometry'
-import { useHtmlTarget } from '../../hold/htmlTarget'
 import { inflatedRadius, orbitRing, type V3 } from '../mapGeometry'
 import type { MapBody, MapView } from '../mapModel'
-import { FocusGate, nearestOnScreen } from '../mapPointer'
+import { FocusGate, isClick, nearestOnScreen } from '../mapPointer'
 import {
   BODY_PICK_PX,
   BONE,
   CHIP_LINGER_MS,
-  CLICK_SLOP,
   ORBIT,
   PLANET_BONUS_PX,
   STAR,
   STEEL,
-  TAP_SLOP,
   lineGeometry,
   stopUnder,
   useGeometry,
@@ -26,6 +22,7 @@ import {
   useScreenScale,
   type WorldBody
 } from './kit'
+import { MapHtml } from './MapHtml'
 
 /** body tones: neutral greys only (MC-R2: nothing outside the run takes a hue) */
 const BODY_TONES = ['#8b9095', '#7f878c', '#979c9e', '#868d90']
@@ -159,9 +156,8 @@ export function BodyView({ body, mode, geometries, events }: { body: WorldBody; 
 
 /** A planet's or moon's name with a FOCUS button: the focus path that works on any device. */
 export function FocusChip({ body, onFocus, onHold }: { body: WorldBody; onFocus: () => void; onHold: (held: boolean) => void }): React.JSX.Element {
-  const htmlTarget = useHtmlTarget()
   return (
-    <Html portal={htmlTarget} position={body.world} pointerEvents="auto" zIndexRange={[40, 30]}>
+    <MapHtml position={body.world} zIndexRange={[40, 30]}>
       <span className="map-focus-chip" onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)}>
         <span className="map-focus-name">{body.name}</span>
         {body.approx && <span className="map-focus-est amber">≈ POSITION ESTIMATED</span>}
@@ -169,7 +165,7 @@ export function FocusChip({ body, onFocus, onHold }: { body: WorldBody; onFocus:
           FOCUS
         </button>
       </span>
-    </Html>
+    </MapHtml>
   )
 }
 
@@ -204,7 +200,7 @@ export function useBodyFocus(bodies: WorldBody[], viewKey: string, onFocus: ((bo
     click: (e, own) => {
       const n = native(e)
       const touch = n.pointerType === 'touch'
-      if ((e.delta ?? 0) > (touch ? TAP_SLOP : CLICK_SLOP)) return
+      if (!isClick(e.delta, n.pointerType)) return
       const b = bodyAt(e, own)
       // a stop marker in front of or on the body takes the click (it selects the stop): no chip
       if (!stopUnder(e)) {

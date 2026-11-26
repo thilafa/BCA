@@ -25,9 +25,6 @@ export const EXIT_PX = 16
 export const BODY_PICK_PX = 28
 /** when pick areas overlap, a planet wins over a moon closer than this (px) to the pointer */
 export const PLANET_BONUS_PX = 12
-/** a click that moved farther than this (px) was a pan, not a pick; a finger drifts more than a mouse */
-export const CLICK_SLOP = 6
-export const TAP_SLOP = 12
 /** a FOCUS chip opened by hovering closes this long (ms) after the pointer leaves body and chip */
 export const CHIP_LINGER_MS = 1200
 /** labels closer than this (px) to a higher-priority one are hidden */

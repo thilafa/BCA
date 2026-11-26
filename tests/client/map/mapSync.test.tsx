@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import type { Body } from '@core/data/bodies'
 import type { Location } from '@core/data/reference'
 import { useBca } from '../../../src/client/BcaProvider'
 import type { MapCanvasProps, MapCommands } from '../../../src/client/components/map/MapCanvas'
 import { buildMapModel, type MapView } from '../../../src/client/components/map/mapModel'
 import { viewForStop } from '../../../src/client/components/map/mapSync'
+import { useRouteMap } from '../../../src/client/components/map/RouteMap'
 import { RouteScreen } from '../../../src/client/screens/RouteScreen'
 import { bcaApi, line, LOCATIONS, planView } from '../bcaFixtures'
 
@@ -158,6 +159,27 @@ describe('list ↔ map sync on the Route screen', () => {
     expect(card).toHaveTextContent('PICK ? SCU AGRICIUM (EST 100)')
     fireEvent.click(within(card).getByRole('button', { name: 'SCU HERE?' }))
     expect(onEnterScuHere).toHaveBeenCalledTimes(1)
+  })
+
+  it("another stop's card starts with its contract chooser closed", () => {
+    const two = [line(), line({ contractId: 'C2', objectiveId: 'C2:0', commodity: 'Tin' })]
+    const plan = planView({ stops: [{ ...planView().stops[0]!, picks: two }, { ...planView().stops[1]!, drops: two }] })
+    mockBca({ locations: PLACED, bodies: BODIES, plan })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'MAP STOP 1' }))
+    fireEvent.click(within(screen.getByRole('region', { name: 'STOP 1' })).getByRole('button', { name: 'OPEN CONTRACTS' }))
+    expect(within(screen.getByRole('region', { name: 'STOP 1' })).getByRole('button', { name: 'Open contract C2' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'MAP STOP 2' }))
+    expect(within(screen.getByRole('region', { name: 'STOP 2' })).queryByRole('button', { name: 'Open contract C2' })).toBeNull()
+  })
+
+  it('builds no 3D model without WebGL (the 2D chart is shown instead)', () => {
+    const plan = planView()
+    const state = bcaApi().state
+    const off = renderHook(() => useRouteMap(plan, state, PLACED, BODIES, false))
+    expect(off.result.current.model.markers).toEqual([])
+    const on = renderHook(() => useRouteMap(plan, state, PLACED, BODIES, true))
+    expect(on.result.current.model.markers.length).toBeGreaterThan(0)
   })
 
   it('FIT ROUTE and RESET VIEW drive the map; a tab and BACK TO SYSTEM change the view', () => {

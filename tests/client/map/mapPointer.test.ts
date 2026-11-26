@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FocusGate, isDoubleTap, nearestOnScreen } from '../../../src/client/components/map/mapPointer'
+import { FocusGate, isClick, isDoubleTap, nearestOnScreen, overlayPlacement } from '../../../src/client/components/map/mapPointer'
 
 describe('nearestOnScreen', () => {
   it('picks the candidate whose screen point is nearest the pointer, whatever the order (depth) it came in', () => {
@@ -65,5 +65,36 @@ describe('FocusGate', () => {
     gate.doubleClick('pyro-v', 1000)
     expect(first).not.toHaveBeenCalled()
     expect(later).toHaveBeenCalledWith('pyro-v')
+  })
+})
+
+describe('isClick (the click / drag threshold)', () => {
+  it('a press and release up to 6 px apart is a mouse click, farther is the end of a pan; a finger may drift 12 px', () => {
+    expect(isClick(0, 'mouse')).toBe(true)
+    expect(isClick(6, 'mouse')).toBe(true)
+    expect(isClick(7, 'mouse')).toBe(false)
+    expect(isClick(12, 'touch')).toBe(true)
+    expect(isClick(13, 'touch')).toBe(false)
+    expect(isClick(5, 'pen')).toBe(true)
+  })
+
+  it('an event without a delta (none measured) is a click', () => {
+    expect(isClick(undefined, undefined)).toBe(true)
+  })
+})
+
+describe('overlayPlacement (a card or tooltip stays inside the canvas)', () => {
+  const view = { width: 1000, height: 600 }
+  it('goes right of its marker when it fits there', () => {
+    expect(overlayPlacement([100, 300], { w: 300, h: 200 }, view, 28)).toEqual({ side: 'right', dy: 0 })
+  })
+  it('flips to the left at the right edge, and stays right when neither side fits', () => {
+    expect(overlayPlacement([900, 300], { w: 300, h: 200 }, view, 28).side).toBe('left')
+    expect(overlayPlacement([500, 300], { w: 900, h: 200 }, view, 28).side).toBe('right')
+  })
+  it('shifts down off the top edge and up off the bottom edge (8 px margin); the top wins when it is too tall', () => {
+    expect(overlayPlacement([100, 20], { w: 100, h: 200 }, view, 18).dy).toBe(88)
+    expect(overlayPlacement([100, 580], { w: 100, h: 200 }, view, 18).dy).toBe(-88)
+    expect(overlayPlacement([100, 300], { w: 100, h: 800 }, view, 18).dy).toBe(108)
   })
 })

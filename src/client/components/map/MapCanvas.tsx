@@ -113,7 +113,7 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
         <BodyView key={b.id} body={b} mode={view.mode} geometries={geometries} events={focus.events} />
       ))}
       <RouteLine points={route} />
-      <Markers markers={markers} selectedStop={selectedStop} onSelectStop={onSelectStop} card={card} tooltip={placeTooltip && ((i) => placeTooltip(model.markers[i]!))} />
+      <Markers markers={markers} viewKey={viewKey} selectedStop={selectedStop} onSelectStop={onSelectStop} card={card} tooltip={placeTooltip && ((i) => placeTooltip(model.markers[i]!))} />
       {exits.map((x) => (
         <ExitArrow key={x.id} id={x.id} world={x.world} star={nearestStar(x.world) ?? [0, 0, 0]} />
       ))}

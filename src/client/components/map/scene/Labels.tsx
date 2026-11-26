@@ -1,17 +1,15 @@
 // The DOM text of the 3D route map: place and body names culled by priority, and the polar grid with
 // its distance rings.
-import { Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useMemo, useRef, useState } from 'react'
 import { noRaycast } from '../../hold/holdGeometry'
-import { useHtmlTarget } from '../../hold/htmlTarget'
 import { gridRings, polarGridSegments, type V3 } from '../mapGeometry'
 import { cullLabels } from '../mapModel'
 import { GRID, LABEL_MIN_PX, fmt, lineGeometry, scratch, useGeometry } from './kit'
+import { MapHtml } from './MapHtml'
 
 /** The polar grid on the ecliptic with its distance rings labelled in the view's unit. */
 export function PolarGrid({ extent, unit }: { extent: number; unit: string }): React.JSX.Element {
-  const htmlTarget = useHtmlTarget()
   const { radii } = useMemo(() => gridRings(extent), [extent])
   const geometry = useGeometry(() => lineGeometry(polarGridSegments(radii)), [radii])
   return (
@@ -20,11 +18,11 @@ export function PolarGrid({ extent, unit }: { extent: number; unit: string }): R
         <lineBasicMaterial color={GRID} transparent opacity={0.7} depthWrite={false} />
       </lineSegments>
       {radii.map((r) => (
-        <Html key={r} portal={htmlTarget} position={[0, 0, -r]} center pointerEvents="none" zIndexRange={[5, 0]}>
+        <MapHtml key={r} position={[0, 0, -r]} center zIndexRange={[5, 0]}>
           <span className="map-grid-label">
             {fmt(r)} {unit}
           </span>
-        </Html>
+        </MapHtml>
       ))}
     </group>
   )
@@ -39,7 +37,6 @@ export interface LabelItem {
 
 /** Place and body names, culled every frame so none sits within LABEL_MIN_PX of a higher-priority one. */
 export function Labels({ items }: { items: LabelItem[] }): React.JSX.Element {
-  const htmlTarget = useHtmlTarget()
   const camera = useThree((s) => s.camera)
   const size = useThree((s) => s.size)
   const invalidate = useThree((s) => s.invalidate)
@@ -66,9 +63,9 @@ export function Labels({ items }: { items: LabelItem[] }): React.JSX.Element {
       {items
         .filter((it) => shown.has(it.id))
         .map((it) => (
-          <Html key={it.id} portal={htmlTarget} position={it.world} pointerEvents="none" zIndexRange={[15, 5]}>
+          <MapHtml key={it.id} position={it.world} zIndexRange={[15, 5]}>
             <span className={`map-label${it.priority >= 5 ? ' stop' : ''}`}>{it.text}</span>
-          </Html>
+          </MapHtml>
         ))}
     </group>
   )

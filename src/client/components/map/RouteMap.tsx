@@ -33,15 +33,16 @@ export interface RouteMapSync {
 /**
  * The map view and the selected stop for the Route screen. The view opens on the next stop's system;
  * a selection belongs to its stop, so it ends when the plan moves another stop into that position.
+ * Without the map (`enabled` false: no WebGL) no model is built.
  */
-export function useRouteMap(plan: PlanView | null, state: AppState | null, locations: Location[], bodies: Body[]): RouteMapSync {
+export function useRouteMap(plan: PlanView | null, state: AppState | null, locations: Location[], bodies: Body[], enabled = true): RouteMapSync {
   const [picked, setView] = useState<MapView | null>(null)
   const [selected, setSelected] = useState<{ n: number; locationId: string } | null>(null)
   const commands = useRef<MapCommands | null>(null)
   const opening = defaultSystem(plan, locations, state?.currentLocation ?? null)
   const view = useMemo<MapView>(() => picked ?? { mode: 'system', system: opening }, [picked, opening])
   const colors = state?.locationColors
-  const model = useMemo(() => (plan ? buildMapModel(plan, locations, bodies, view, colors) : NO_MODEL), [plan, locations, bodies, view, colors])
+  const model = useMemo(() => (plan && enabled ? buildMapModel(plan, locations, bodies, view, colors) : NO_MODEL), [plan, locations, bodies, view, colors, enabled])
   const selectedStop = selected && plan?.stops[selected.n - 1]?.locationId === selected.locationId ? selected.n : null
   const select = (n: number): void => {
     const stop = plan?.stops[n - 1]
@@ -87,6 +88,8 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
   const card =
     selectedStop !== null && stop ? (
       <WaypointCard
+        // another stop (even on the same marker) starts with its chooser closed
+        key={selectedStop}
         card={stopCard(plan, selectedStop - 1, state, locations)}
         contracts={[...new Set([...stop.picks, ...stop.drops].map((l) => l.contractId))].map((id) => ({ id, title: state.contracts[id]?.title ?? id }))}
         onOpenContract={onOpenContract}

@@ -1,13 +1,13 @@
 // The route of the 3D route map: the magenta polyline, the exit arrows at the gateways it leaves or
 // enters by, and in ALL view the jump lanes and each cluster's summary tag.
-import { Html, Line } from '@react-three/drei'
+import { Line } from '@react-three/drei'
 import { useMemo, useRef } from 'react'
 import { Quaternion, Vector3, type Group } from 'three'
 import { noRaycast } from '../../hold/holdGeometry'
-import { useHtmlTarget } from '../../hold/htmlTarget'
 import { UNIT_M, toWorld, type V3 } from '../mapGeometry'
 import { CLUSTER_SIZE, type MapModel } from '../mapModel'
 import { ABOVE_BODIES, BONE, EXIT_PX, ROUTE, STEEL, useScreenScale } from './kit'
+import { MapHtml } from './MapHtml'
 
 /** The route as one magenta screen-space line of segments, drawn above the bodies. */
 export function RouteLine({ points }: { points: V3[] }): React.JSX.Element | null {
@@ -46,7 +46,6 @@ const CLUSTER_TAG_OFFSET = (1.3 * CLUSTER_SIZE) / UNIT_M.all
 
 /** ALL view: dashed jump lanes labelled JUMP between the clusters, and each cluster's summary tag above it. */
 export function Lanes({ model, unit }: { model: MapModel; unit: number }): React.JSX.Element {
-  const htmlTarget = useHtmlTarget()
   return (
     <group name="lanes">
       {model.lanes?.map((l, i) => {
@@ -54,18 +53,18 @@ export function Lanes({ model, unit }: { model: MapModel; unit: number }): React
         return (
           <group key={i}>
             <Line name="lane" points={[a, b]} color={STEEL} lineWidth={1.5} dashed dashSize={1} gapSize={0.6} raycast={noRaycast} />
-            <Html portal={htmlTarget} position={[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]} center pointerEvents="none" zIndexRange={[5, 0]}>
+            <MapHtml position={[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]} center zIndexRange={[5, 0]}>
               <span className="map-grid-label">JUMP</span>
-            </Html>
+            </MapHtml>
           </group>
         )
       })}
       {model.clusters?.map((c) => {
         const o = toWorld(c.offset, unit)
         return (
-          <Html key={c.system} portal={htmlTarget} position={[o[0], o[1], o[2] - CLUSTER_TAG_OFFSET]} center pointerEvents="none" zIndexRange={[15, 5]}>
+          <MapHtml key={c.system} position={[o[0], o[1], o[2] - CLUSTER_TAG_OFFSET]} center zIndexRange={[15, 5]}>
             <span className="map-cluster-tag">{c.summary}</span>
-          </Html>
+          </MapHtml>
         )
       })}
     </group>

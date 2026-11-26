@@ -360,6 +360,43 @@ describe('MapScene', () => {
       expect(htmlWith('POSITION ESTIMATED')).toBeUndefined()
     })
 
+    it('keeps a tapped tooltip through a new snapshot of the same view (new marker objects), and closes it on another view', async () => {
+      const placeTooltip = (m: { name: string }) => <span>{`TIP ${m.name}`}</span>
+      drei.html = []
+      const r = await render({ placeTooltip })
+      await fire(r, 'marker-hits', 'click', { instanceId: 1, nativeEvent: { pointerType: 'touch' } })
+      expect(htmlWith('TIP Checkmate')).toBeDefined()
+      drei.html = []
+      const broadcast: MapModel = { ...model, markers: model.markers.map((m) => ({ ...m })) }
+      await r.update(<MapScene model={broadcast} view={view} placeTooltip={placeTooltip} />)
+      expect(htmlWith('TIP Checkmate')).toBeDefined()
+      drei.html = []
+      await r.update(<MapScene model={broadcast} view={{ mode: 'system', system: 'stanton' }} placeTooltip={placeTooltip} />)
+      expect(htmlWith('TIP Checkmate')).toBeUndefined()
+    })
+
+    it('a finger leaving the pick square does not start the hover linger: a tapped tooltip stays', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        const placeTooltip = (m: { name: string }) => <span>{`TIP ${m.name}`}</span>
+        const r = await render({ placeTooltip })
+        await fire(r, 'marker-hits', 'click', { instanceId: 1, nativeEvent: { pointerType: 'touch' } })
+        await fire(r, 'marker-hits', 'pointerOut', { nativeEvent: { pointerType: 'touch' } })
+        await ReactThreeTestRenderer.act(async () => void vi.advanceTimersByTime(5000))
+        drei.html = []
+        await r.update(<MapScene model={model} view={view} placeTooltip={placeTooltip} />)
+        expect(htmlWith('TIP Checkmate')).toBeDefined()
+        // a mouse leaving does start it
+        await fire(r, 'marker-hits', 'pointerOut', { nativeEvent: { pointerType: 'mouse' } })
+        await ReactThreeTestRenderer.act(async () => void vi.advanceTimersByTime(5000))
+        drei.html = []
+        await r.update(<MapScene model={model} view={view} placeTooltip={placeTooltip} />)
+        expect(htmlWith('TIP Checkmate')).toBeUndefined()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     describe('view commands (the ref handle)', () => {
       const camera = { current: null as PerspectiveCamera | null }
       function Probe(): null {
@@ -430,9 +467,14 @@ describe('MapScene', () => {
   it('pins every HTML label to the one element it is given', async () => {
     const target = { current: document.createElement('div') }
     drei.portals = []
-    const r = await render({ htmlTarget: target })
-    expect(drei.portals.length).toBeGreaterThanOrEqual(3)
+    drei.html = []
+    // with a card and a tooltip open too
+    const r = await render({ htmlTarget: target, selectedStop: 1, card: <div>CARD</div>, placeTooltip: () => <span>TIP</span> })
+    await r.fireEvent(r.scene.findByProps({ name: 'marker-hits' }), 'click', { instanceId: 1, delta: 0, nativeEvent: { pointerType: 'touch' }, stopPropagation: () => {} })
+    expect(drei.portals.length).toBeGreaterThanOrEqual(5)
     expect(drei.portals.every((p) => p === target)).toBe(true)
+    // and every one's wrapper lets the pointer through to the canvas (see mapHtmlHits.test.tsx)
+    expect(drei.html.every((h) => h.wrapperClass === 'map-html')).toBe(true)
     await r.unmount()
   })
 })
