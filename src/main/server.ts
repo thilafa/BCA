@@ -46,7 +46,7 @@ type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync']
-const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'rotateToken']
 const COOKIE_NAME = 'bca_token'
 const ACK_CACHE_SIZE = 1000
 const MAX_PAYLOAD = 1024 * 1024
@@ -120,6 +120,10 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
   if ('lanEnabled' in patch) {
     if (typeof patch.lanEnabled !== 'boolean') return { error: 'lanEnabled must be a boolean' }
     out.lanEnabled = patch.lanEnabled
+  }
+  if ('rotateToken' in patch) {
+    if (patch.rotateToken !== true) return { error: 'rotateToken must be true' }
+    out.rotateToken = true
   }
   return { patch: out }
 }

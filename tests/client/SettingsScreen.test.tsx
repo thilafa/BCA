@@ -112,6 +112,20 @@ describe('SettingsScreen', () => {
     expect(lan).not.toHaveTextContent(LAN_URL)
   })
 
+  it('NEW PAIRING CODE asks the server to rotate the token (only while LAN is on)', async () => {
+    const api = mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
+    render(<SettingsScreen />)
+    fireEvent.click(within(section('TABLET / LAN')).getByRole('button', { name: 'NEW PAIRING CODE' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ rotateToken: true })
+    await screen.findByRole('button', { name: 'NEW PAIRING CODE' })
+  })
+
+  it('has no NEW PAIRING CODE while LAN is off', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    expect(screen.queryByRole('button', { name: 'NEW PAIRING CODE' })).toBeNull()
+  })
+
   it('shows the LAN failure the server reports', () => {
     mockBca({ status: status({ lanError: 'LAN enable failed: listen EADDRINUSE' }) })
     render(<SettingsScreen />)

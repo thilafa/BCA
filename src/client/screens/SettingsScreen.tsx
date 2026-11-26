@@ -214,7 +214,7 @@ function CostsSection({ costs }: { costs: CostSettings }): React.JSX.Element {
   )
 }
 
-/** Turning LAN on or off restarts the server, which drops this connection before the ack arrives. */
+/** Turning LAN on or off (or a new pairing code) restarts the server, which drops this connection before the ack arrives. */
 const isExpectedReconnect = (message: string): boolean => message === 'disconnected'
 
 function LanSection({ enabled, status }: { enabled: boolean; status: StatusMsg | null }): React.JSX.Element {
@@ -250,6 +250,10 @@ function LanSection({ enabled, status }: { enabled: boolean; status: StatusMsg |
           <button type="button" className="touch-target" onClick={() => setShown((s) => !s)}>
             {shown ? 'HIDE' : 'SHOW'}
           </button>
+          <button type="button" className="touch-target" disabled={busy} onClick={() => void run(() => updateSettings({ rotateToken: true }))}>
+            NEW PAIRING CODE
+          </button>
+          <p className="label">A NEW CODE DISCONNECTS EVERY PAIRED DEVICE</p>
           {shown && (
             <div className="lan-pairing">
               {qr && <img src={qr} alt="Pairing QR code" width={200} height={200} />}

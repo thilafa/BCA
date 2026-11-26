@@ -16,7 +16,11 @@ export interface PublicSettings {
   lanEnabled: boolean
 }
 
-export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' | 'costs'>> & { lanEnabled?: boolean }
+export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' | 'costs'>> & {
+  lanEnabled?: boolean
+  /** replaces the LAN pairing token; every paired device has to pair again */
+  rotateToken?: true
+}
 
 /** requestIds must be globally unique (use UUIDs): the server dedupes by requestId across all connections. */
 export type ClientMsg =

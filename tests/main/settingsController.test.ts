@@ -21,6 +21,27 @@ function setup(over: Partial<MockDeps> = {}) {
 }
 
 describe('settings controller', () => {
+  it('rotateToken saves a new pairing token, then restarts the server so old devices must re-pair', async () => {
+    const { deps, initial, controller } = setup()
+    deps.restartServer.mockImplementation(async () => {
+      expect(controller.settings.lan.token).not.toBe(initial.lan.token) // the server rebinds with the new token
+    })
+    await controller.apply({ rotateToken: true })
+    const token = controller.settings.lan.token
+    expect(token).not.toBe(initial.lan.token)
+    expect(token).toHaveLength(24)
+    expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ lan: { ...initial.lan, token } }))
+    expect(deps.restartServer).toHaveBeenCalledTimes(1)
+    expect(deps.broadcastStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('a rotation whose save fails keeps the old token and does not restart', async () => {
+    const { deps, initial, controller } = setup({ save: vi.fn<(s: Settings) => Promise<void>>(async () => Promise.reject(new Error('EACCES'))) })
+    await expect(controller.apply({ rotateToken: true })).rejects.toThrow('EACCES')
+    expect(controller.settings.lan.token).toBe(initial.lan.token)
+    expect(deps.restartServer).not.toHaveBeenCalled()
+  })
+
   it('rejects invalid costs before changing or saving anything', async () => {
     const { deps, initial, controller } = setup()
     const patch = { costs: { ...DEFAULT_COSTS, stopCostGm: -5 } } as SettingsPatch

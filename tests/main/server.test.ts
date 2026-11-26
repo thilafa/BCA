@@ -520,6 +520,8 @@ describe('hardening', () => {
       { costs: [] },
       { costs: null },
       { lanEnabled: 'yes' },
+      { rotateToken: false },
+      { rotateToken: 'yes' },
       'nope',
       null
     ]
@@ -529,7 +531,7 @@ describe('hardening', () => {
     await c.waitFor('ack', bads.length)
     expect(c.of('ack').every((a) => !a.ok)).toBe(true)
     expect(onSettings).not.toHaveBeenCalled()
-    const good = { logPath: null, channel: 'PTU', costs: { a: 1 } as never, lanEnabled: true }
+    const good = { logPath: null, channel: 'PTU', costs: { a: 1 } as never, lanEnabled: true, rotateToken: true as const }
     c.send({ type: 'settings.update', requestId: 'good', patch: good })
     await c.waitFor('ack', bads.length + 1)
     expect(onSettings).toHaveBeenCalledWith(good)

@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   lan: Object.freeze({ enabled: false, port: 4787, token: '' })
 })
 
-const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
+export const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
 
 export function createDefaultSettings(): Settings {
   return {

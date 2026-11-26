@@ -1,6 +1,6 @@
 import type { CostSettings } from '../core/plan/travel'
 import type { SettingsPatch } from '../shared/protocol'
-import { applyCostsPatch, type Settings } from './settings'
+import { applyCostsPatch, generateToken, type Settings } from './settings'
 
 export interface SettingsControllerDeps {
   save(settings: Settings): Promise<void>
@@ -43,6 +43,14 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
     }
   }
 
+  /** New pairing token: saved first, then the server restarts so every connected device is dropped and must pair again. */
+  const rotateToken = async (): Promise<void> => {
+    const next: Settings = { ...settings, lan: { ...settings.lan, token: generateToken() } }
+    await deps.save(next)
+    settings = next
+    await deps.restartServer()
+  }
+
   return {
     get settings() {
       return settings
@@ -69,6 +77,7 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
           if (logChanged) deps.restartLog()
         }
         if (patch.lanEnabled !== undefined && patch.lanEnabled !== settings.lan.enabled) await setLanEnabled(patch.lanEnabled)
+        if (patch.rotateToken) await rotateToken()
       } finally {
         deps.broadcastStatus()
       }
