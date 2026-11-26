@@ -78,3 +78,7 @@ asked.
   SCU than you carry. Tell me how the game actually packs those.
 - **Known small issue carried into Plan 3:** if you untick a big box at pickup, a smaller box's
   planned spot on top of it could be confirmed "floating"; fixed as Plan 3's first task.
+- **Merging after corrections (accepted).** If you correct amounts so that two aboard boxes now
+  count as one bigger box (e.g. 16 aboard + a log pickup of 16 → one 32), BCA forgets their two
+  confirmed spots and re-plans that box rather than inventing a position. A box whose support was
+  pulled out from under it is also re-planned instead of being shown floating.
