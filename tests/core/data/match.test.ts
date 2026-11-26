@@ -1,7 +1,9 @@
-import { resolve } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import { matchLocation } from '@core/data/match'
+import { createLogContext, linesToCommands } from '@core/log/toCommands'
 import { emptyState } from '@core/model/types'
 
 const data = loadReferenceData(resolve(__dirname, '../../../data/reference'))
@@ -61,6 +63,76 @@ describe('matchLocation', () => {
     expect(matchLocation('the alpha spot', locs)).toEqual({ id: 'aaa', score: 1 })
     expect(matchLocation('BBB', locs)).toEqual({ id: 'bbb', score: 1 })
     expect(matchLocation('Alpha Depot', locs)?.id).toBe('aaa')
+  })
+})
+
+describe('matchLocation: game destination wording', () => {
+  const nameOf = (raw: string): string | null => {
+    const m = matchLocation(raw, data.locations)
+    return m ? data.locationById.get(m.id)!.name : null
+  }
+
+  it('strips "above <body>", "at the L<n> Lagrange of <body>", "on <body>", a leading "the" and "outpost"', () => {
+    expect(nameOf('Ruin Station above Pyro VI')).toBe('Ruin Station')
+    expect(nameOf('Gaslight at the L2 Lagrange of Pyro V')).toBe('Gaslight')
+    expect(nameOf('the Hickes Research outpost on Cellin')).toBe('Hickes Research Outpost')
+    expect(nameOf('the Gallete Farms outpost on Cellin')).toBe('Gallete Farms')
+  })
+
+  it("uses the dataset's Lagrange codes for the body", () => {
+    expect(nameOf('Green Glade Station at the L1 Lagrange of Hurston')).toBe('HUR-L1 Green Glade Station')
+  })
+
+  it('never accepts a fuzzy or digit-mismatched name after stripping', () => {
+    expect(nameOf('Ruin Statoin above Pyro VI')).toBeNull()
+    expect(nameOf('ArcCorp Mining 046 on Lyria')).toBeNull()
+  })
+
+  it('rejects a qualifier that contradicts the location', () => {
+    expect(nameOf('Ruin Station above Hurston')).toBeNull()
+  })
+
+  it('keeps an ambiguous name null unless a body/system qualifier picks one', () => {
+    expect(nameOf('Stanton Gateway')).toBeNull()
+    expect(nameOf('Stanton Gateway above Pyro VI')).toBe('Stanton Gateway (Pyro)')
+    expect(nameOf('Terra Gateway')).toBe('Terra Gateway (Stanton)')
+  })
+
+  it('maps every distinct destination/pickup string in the log fixtures as expected', () => {
+    const dir = resolve(__dirname, '../../fixtures/logs')
+    const seen = new Set<string>()
+    for (const f of readdirSync(dir)) {
+      const lines = readFileSync(join(dir, f), 'utf8').split(/\r?\n/).filter(Boolean)
+      for (const c of linesToCommands(lines, createLogContext())) {
+        if (c.type === 'contract.accepted' && c.rawPickup) seen.add(c.rawPickup)
+        if (c.type === 'objective.added') seen.add(c.rawDestination)
+      }
+    }
+    const expected: Record<string, string | null> = {
+      'HDPC-Cassillo': 'HDPC-Cassillo',
+      'Teasa Spaceport': 'Teasa Spaceport',
+      'Hickes Research Outpost': 'Hickes Research Outpost',
+      // not in the reference dataset
+      'the Terra Mills outpost on Cellin': null,
+      'Seraphim Station': 'Seraphim Station',
+      'August Dunlow Spaceport': 'August Dunlow Spaceport',
+      'Ruin Station above Pyro VI': 'Ruin Station',
+      // a whole system is not a stop
+      'Stanton System': null,
+      'Pyro System': null,
+      'Baijini Point': 'Baijini Point',
+      Orison: 'Orison',
+      'Canard View': 'Canard View',
+      'Sunset Mesa': 'Sunset Mesa',
+      'Gaslight at the L2 Lagrange of Pyro V': 'Gaslight',
+      "Chawla's Beach": "Chawla's Beach",
+      'Ruin Station': 'Ruin Station',
+      Gaslight: 'Gaslight',
+      // exists in Nyx and in Pyro; the log gives no qualifier
+      'Stanton Gateway': null
+    }
+    expect([...seen].sort()).toEqual(Object.keys(expected).sort())
+    for (const raw of seen) expect([raw, nameOf(raw)]).toEqual([raw, expected[raw]])
   })
 })
 

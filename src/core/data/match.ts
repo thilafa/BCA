@@ -66,15 +66,26 @@ function digitsCompatible(a: string, b: string): boolean {
 
 const AMBIGUITY_MARGIN = 0.05
 
+export type LocationMatch = { id: string; score: number }
+
 /**
  * Match raw log/reader text to a known location by name, id or alias.
- * An exact (normalized) match scores 1 (ties keep list order). Otherwise the best
- * similarity >= 0.85 wins, provided digit sequences are identical and it beats the
- * best other location by at least 0.05; doubtful input returns null.
+ * 1. An exact (normalized) match scores 1 (ties keep list order).
+ * 2. Game wording ("Ruin Station above Pyro VI", "Gaslight at the L2 Lagrange of Pyro V",
+ *    "the Terra Mills outpost on Cellin") is reduced to its place name, which must then match
+ *    EXACTLY (see matchStructural).
+ * 3. Otherwise the best similarity >= 0.85 wins, provided digit sequences are identical and it
+ *    beats the best other location by at least 0.05; doubtful input returns null.
  */
-export function matchLocation(raw: string, locations: Location[]): { id: string; score: number } | null {
+export function matchLocation(raw: string, locations: Location[]): LocationMatch | null {
   const input = normalize(raw)
   if (!input) return null
+  const exact = locations.find((l) => [l.name, l.id, ...l.aliases].some((c) => normalize(c) === input))
+  if (exact) return { id: exact.id, score: 1 }
+  return matchStructural(raw, locations) ?? matchFuzzy(input, locations)
+}
+
+function matchFuzzy(input: string, locations: Location[]): LocationMatch | null {
   const scored: { id: string; score: number }[] = []
   for (const loc of locations) {
     let best = 0
@@ -97,4 +108,84 @@ export function matchLocation(raw: string, locations: Location[]): { id: string;
   if (!top || top.score < ACCEPT_THRESHOLD) return null
   if (top.score < 1 && top.score - second < AMBIGUITY_MARGIN) return null
   return top
+}
+
+// ---------------------------------------------------------------------------------------------
+// structural matching of game wording
+
+const SYSTEM_NAMES: readonly string[] = ['stanton', 'pyro', 'nyx']
+/** "<name> at the L2 Lagrange of <body>" */
+const LAGRANGE = /^(.+?)\s+at\s+the\s+l(\d)\s+lagrange(?:\s+point)?\s+of\s+(.+)$/i
+/** "<name> above <body>" / "<name> on <body>" (the last such word: qualifiers are short) */
+const ABOVE_ON = /^(.+)\s+(?:above|on)\s+(.+)$/i
+
+interface Wording {
+  /** place-name candidates, most literal first */
+  names: string[]
+  /** the body or system the wording places it at, e.g. "Pyro VI" */
+  qualifier: string | null
+}
+
+const dropThe = (s: string): string => s.replace(/^the\s+/i, '')
+
+/** Reduces game wording to place-name candidates and the body/system qualifier it names. */
+function parseWording(raw: string): Wording {
+  let name = dropThe(raw.trim())
+  let qualifier: string | null = null
+  let lagrange: string | null = null
+  let m: RegExpExecArray | null
+  if ((m = LAGRANGE.exec(name))) {
+    name = m[1]!
+    qualifier = m[3]!
+    // the dataset names Lagrange stations "<BODY3>-L<n> <name>" with code "<BODY3>-L<n>" (e.g. HUR-L1)
+    lagrange = `${qualifier.replace(/[^a-z]/gi, '').slice(0, 3).toUpperCase()}-L${m[2]}`
+  } else if ((m = ABOVE_ON.exec(name))) {
+    name = m[1]!
+    qualifier = m[2]!
+  }
+  const bare = dropThe(name).replace(/\s+outpost$/i, '')
+  return { names: lagrange ? [bare, `${lagrange} ${bare}`, lagrange] : [bare], qualifier }
+}
+
+/** "Stanton Gateway (Pyro)" -> "Stanton Gateway" */
+const withoutParenthetical = (name: string): string => name.replace(/\s*\([^)]*\)\s*$/, '')
+
+function exactHits(name: string, locations: Location[]): Location[] {
+  const n = normalize(name)
+  if (!n) return []
+  return locations.filter(
+    (l) => [l.name, l.id, ...l.aliases].some((c) => normalize(c) === n) || normalize(withoutParenthetical(l.name)) === n
+  )
+}
+
+/** The system a qualifier points at: the system of a body with that name, else a leading system name. */
+function systemOfQualifier(qualifier: string, locations: Location[]): string | null {
+  const q = normalize(qualifier)
+  const systems = new Set(locations.filter((l) => l.body !== null && l.system !== null && normalize(l.body) === q).map((l) => l.system))
+  if (systems.size === 1) return [...systems][0]!
+  const first = q.split(' ')[0]!
+  return SYSTEM_NAMES.includes(first) ? first : null
+}
+
+/**
+ * Exact match of the place name inside game wording. A name shared by several locations (e.g.
+ * "Stanton Gateway" in Nyx and in Pyro) only resolves when the qualifier picks exactly one, and a
+ * qualifier that contradicts the only candidate's system rejects it. Never fuzzy.
+ */
+function matchStructural(raw: string, locations: Location[]): LocationMatch | null {
+  const { names, qualifier } = parseWording(raw)
+  let hits: Location[] = []
+  for (const name of names) {
+    hits = exactHits(name, locations)
+    if (hits.length > 0) break
+  }
+  if (qualifier !== null) {
+    const system = systemOfQualifier(qualifier, locations)
+    if (system !== null) hits = hits.filter((l) => l.system === null || l.system === system)
+    const q = normalize(qualifier)
+    const onBody = hits.filter((l) => l.body !== null && normalize(l.body) === q)
+    if (hits.length > 1 && onBody.length > 0) hits = onBody
+  }
+  const ids = [...new Set(hits.map((l) => l.id))]
+  return ids.length === 1 ? { id: ids[0]!, score: 1 } : null
 }
