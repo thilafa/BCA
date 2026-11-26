@@ -147,8 +147,6 @@ describe('capture.preview', () => {
   })
 
   it('a throwing capture becomes an error, not a hang', async () => {
-    const c = await Client.open(capturing.port)
-    await c.waitFor('snapshot')
     const bad = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapturePreview: async () => Promise.reject(new Error('boom')) })
     try {
       const c2 = await Client.open(bad.port)
@@ -157,6 +155,25 @@ describe('capture.preview', () => {
       expect((await c2.waitFor('capture.preview')).error).toBe('boom')
     } finally {
       await bad.close()
+    }
+  })
+
+  it('concurrent preview requests share one capture', async () => {
+    let release!: () => void
+    const grab = vi.fn(() => new Promise<{ dataUrl: string }>((r) => (release = () => r({ dataUrl: 'data:image/jpeg;base64,AA' }))))
+    const shared = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapturePreview: grab })
+    try {
+      const c = await Client.open(shared.port)
+      await c.waitFor('snapshot')
+      c.send({ type: 'capture.preview', requestId: 'a' })
+      c.send({ type: 'capture.preview', requestId: 'b' })
+      await settle()
+      release()
+      await c.waitFor('capture.preview', 2)
+      expect(grab).toHaveBeenCalledTimes(1)
+      expect(c.of('capture.preview').map((m) => m.requestId).sort()).toEqual(['a', 'b'])
+    } finally {
+      await shared.close()
     }
   })
 
@@ -669,6 +686,23 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     await viaQuery.waitFor('snapshot')
     const viaCookie = await Client.open(server.port, '', { host: ip, headers: { Cookie: `bca_token=${TOKEN}` } })
     await viaCookie.waitFor('snapshot')
+  })
+
+  it('capture.preview is refused for a paired LAN device and never captures', async () => {
+    await server.close()
+    const grab = vi.fn(async () => ({ dataUrl: 'data:image/jpeg;base64,AA' }))
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapturePreview: grab })
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('snapshot')
+    lan.send({ type: 'capture.preview', requestId: 'lan1' })
+    expect((await lan.waitFor('ack')).error).toBe('CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC')
+    expect(lan.of('capture.preview')).toEqual([])
+    expect(grab).not.toHaveBeenCalled()
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'capture.preview', requestId: 'loc1' })
+    await local.waitFor('capture.preview')
+    expect(grab).toHaveBeenCalledTimes(1)
   })
 
   it('survives an invalid frame sent after the upgrade, authorized or not', async () => {

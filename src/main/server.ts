@@ -51,6 +51,7 @@ type Ack = Extract<ServerMsg, { type: 'ack' }>
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview']
 const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'rotateToken', 'capture']
+const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 const COOKIE_NAME = 'bca_token'
 const ACK_CACHE_SIZE = 1000
 const MAX_PAYLOAD = 1024 * 1024
@@ -298,6 +299,10 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     }
   }
 
+  let capturing: Promise<{ dataUrl: string } | { error: string }> | null = null
+  /** connections from this PC; screenshots are never sent to LAN devices */
+  const localSockets = new WeakSet<WebSocket>()
+
   async function handle(ws: WebSocket, msg: ClientMsg): Promise<void> {
     const requestId = msg.requestId
     if (msg.type === 'preview') {
@@ -312,13 +317,16 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       return
     }
     if (msg.type === 'capture.preview') {
-      // a screen grab changes no state: no ack caching, every request captures anew
-      let result: { dataUrl: string } | { error: string }
-      try {
-        result = opts.onCapturePreview ? await opts.onCapturePreview() : { error: 'capture is not available' }
-      } catch (e) {
-        result = { error: errorText(e) }
-      }
+      // a screen grab changes no state: no ack caching; requests arriving during a grab share it
+      if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: CAPTURE_LOCAL_ONLY })
+      capturing ??= (async (): Promise<{ dataUrl: string } | { error: string }> => {
+        try {
+          return opts.onCapturePreview ? await opts.onCapturePreview() : { error: 'capture is not available' }
+        } catch (e) {
+          return { error: errorText(e) }
+        }
+      })().finally(() => (capturing = null))
+      const result = await capturing
       if ('error' in result) {
         send(ws, { type: 'ack', requestId, ok: false, error: result.error })
         return send(ws, { type: 'capture.preview', requestId, dataUrl: null, error: result.error })
@@ -449,6 +457,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         if (!hostAndOriginOk(req)) return reject(4403, 'Forbidden')
         if (!authorizedBy(req, url)) return reject(4401, 'Unauthorized')
         clients.add(ws)
+        if (req.socket.remoteAddress && LOOPBACK.has(req.socket.remoteAddress)) localSockets.add(ws)
         ws.on('close', () => clients.delete(ws))
         ws.on('message', (data) => onMessage(ws, data.toString()))
         send(ws, snapshot())

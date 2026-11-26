@@ -28,10 +28,12 @@ export function isValidCrop(c: unknown): c is CaptureCrop {
 export function cropRect(crop: CaptureCrop | null, width: number, height: number): PixelRect {
   const whole: PixelRect = { x: 0, y: 0, width, height }
   if (!crop) return whole
-  const x = Math.min(Math.max(0, Math.round(crop.x * width)), width)
-  const y = Math.min(Math.max(0, Math.round(crop.y * height)), height)
-  const w = Math.min(Math.round(crop.w * width), width - x)
-  const h = Math.min(Math.round(crop.h * height), height - y)
+  // clip the rect to the frame (a negative origin shrinks it rather than shifting it)
+  const x0 = Math.min(Math.max(0, Math.round(crop.x * width)), width)
+  const y0 = Math.min(Math.max(0, Math.round(crop.y * height)), height)
+  const x1 = Math.min(Math.round((crop.x + crop.w) * width), width)
+  const y1 = Math.min(Math.round((crop.y + crop.h) * height), height)
+  const [x, y, w, h] = [x0, y0, x1 - x0, y1 - y0]
   return w < MIN_CROP_PX || h < MIN_CROP_PX ? whole : { x, y, width: w, height: h }
 }
 

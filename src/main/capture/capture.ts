@@ -4,6 +4,8 @@ import { CAPTURE_BLACK_FRAME, CAPTURE_WINDOW_NOT_FOUND, type CaptureSettings } f
 import { cropRect, displayKey, isMostlyBlack } from './cropMath'
 
 const GAME_WINDOW = /star\s*citizen/i
+const GAME_TITLE = /^\s*star\s*citizen\b/i
+const PREVIEW_JPEG_QUALITY = 80
 const PREVIEW_MAX_WIDTH = 1920
 
 type Frame = { image: NativeImage } | { error: string }
@@ -25,9 +27,10 @@ async function windowFrame(): Promise<NativeImage | null> {
   const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: Math.round(width), height: Math.round(height) } })
   const matches = sources.filter((s) => GAME_WINDOW.test(s.name) && !s.thumbnail.isEmpty())
   if (matches.length === 0) return null
-  // the biggest match is the game, not a tooltip or child window
+  // a window titled just "Star Citizen" is the game; otherwise (e.g. a browser tab about it) the biggest match wins
+  const exact = matches.filter((s) => GAME_TITLE.test(s.name))
   const area = (img: NativeImage): number => img.getSize().width * img.getSize().height
-  return matches.reduce((a, b) => (area(b.thumbnail) > area(a.thumbnail) ? b : a)).thumbnail
+  return (exact.length > 0 ? exact : matches).reduce((a, b) => (area(b.thumbnail) > area(a.thumbnail) ? b : a)).thumbnail
 }
 
 async function displayFrame(displayId: string): Promise<NativeImage | null> {
@@ -64,13 +67,13 @@ async function captureFrame(settings: CaptureSettings): Promise<Frame> {
   return isBlack(display) ? { error: CAPTURE_BLACK_FRAME } : { image: display }
 }
 
-/** The whole frame, scaled down to at most 1920 px wide, as a PNG data URL for calibrating the crop. */
+/** The whole frame, scaled down to at most 1920 px wide, as a JPEG data URL for calibrating the crop. */
 export async function capturePreview(settings: CaptureSettings): Promise<{ dataUrl: string } | { error: string }> {
   const frame = await captureFrame(settings)
   if ('error' in frame) return frame
   const { width } = frame.image.getSize()
   const img = width > PREVIEW_MAX_WIDTH ? frame.image.resize({ width: PREVIEW_MAX_WIDTH, quality: 'good' }) : frame.image
-  return { dataUrl: img.toDataURL() }
+  return { dataUrl: `data:image/jpeg;base64,${img.toJPEG(PREVIEW_JPEG_QUALITY).toString('base64')}` }
 }
 
 /** The contract region (the configured crop, or the whole frame) as a PNG at native resolution. */

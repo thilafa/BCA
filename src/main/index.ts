@@ -76,6 +76,7 @@ async function main(): Promise<void> {
   /** Placeholder until the contract read exists: the hotkey only logs. */
   const onCaptureRequested = (): void => console.log('BCA: capture requested (not wired yet)')
   const hotkey = createHotkey(onCaptureRequested)
+  let registeredHotkey = initialSettings.capture.hotkey
 
   let installs: DetectedInstall[] = []
   let pipeline: LogPipeline | null = null
@@ -86,7 +87,10 @@ async function main(): Promise<void> {
     restartLog: () => startLog(),
     restartServer: () => server!.restart(),
     captureChanged: (capture) => {
-      if (hotkey.set(capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
+      if (capture.hotkey !== registeredHotkey) {
+        registeredHotkey = capture.hotkey
+        if (hotkey.set(capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
+      }
       server?.broadcastStatus()
     },
     broadcastStatus: () => server?.broadcastStatus()

@@ -42,6 +42,9 @@ describe('cropRect', () => {
   it('clamps an out-of-range rect into the frame', () => {
     expect(cropRect({ x: -0.5, y: 0.5, w: 2, h: 2 }, 100, 100)).toEqual({ x: 0, y: 50, width: 100, height: 50 })
   })
+  it('a negative origin shrinks the rect instead of shifting it', () => {
+    expect(cropRect({ x: -0.25, y: 0, w: 0.5, h: 1 } as never, 100, 100)).toEqual({ x: 0, y: 0, width: 25, height: 100 })
+  })
   it('a crop under 4 px falls back to the whole frame', () => {
     expect(cropRect({ x: 0.1, y: 0.1, w: 0.001, h: 0.5 }, 1000, 1000)).toEqual({ x: 0, y: 0, width: 1000, height: 1000 })
   })
