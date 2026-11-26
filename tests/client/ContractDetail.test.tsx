@@ -41,8 +41,8 @@ const multi = (legs: PickupLeg[] = [leg(0), leg(1), leg(2)]) =>
 const open = (c = multi(), state: Parameters<typeof bcaApi>[1] = {}, over: Parameters<typeof bcaApi>[0] = {}) => {
   const api = mockBca(over, { contracts: { [c.id]: c }, ...state })
   const onClose = vi.fn()
-  render(<ContractDetail contractId={c.id} onClose={onClose} />)
-  return { api, onClose }
+  const view = render(<ContractDetail contractId={c.id} onClose={onClose} />)
+  return { api, onClose, view }
 }
 
 const row = (n: number): HTMLElement => screen.getByRole('row', { name: `Pickup ${n}` })
@@ -148,6 +148,16 @@ describe('ContractDetail', () => {
     expect(api.sendBatch).toHaveBeenCalledWith([{ type: 'leg.setScu', origin: 'user', objectiveId: 'C2:0', legId: 'C2:0~p0', scu: 40 }])
   })
 
+  it('NONE HERE on a pickup with nothing collected settles it at 0 SCU', async () => {
+    const { api } = open()
+    const none = within(row(2)).getByRole('button', { name: 'NONE HERE' })
+    expect(none).toHaveAttribute('title', 'Nothing more here: the amount becomes what was collected')
+    fireEvent.click(none)
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledWith([{ type: 'leg.setScu', origin: 'user', objectiveId: 'C2:0', legId: 'C2:0~p1', scu: 0 }])
+  })
+
   it('removes a pickup and adds one at a chosen location in the same batch', async () => {
     const { api } = open()
     fireEvent.click(within(row(3)).getByRole('button', { name: 'Remove pickup 3' }))
@@ -162,6 +172,51 @@ describe('ContractDetail', () => {
       { type: 'leg.add', origin: 'user', objectiveId: 'C2:0', location: 'everus-annex' },
       { type: 'leg.remove', origin: 'user', objectiveId: 'C2:0', legId: 'C2:0~p2' },
       { type: 'leg.setScu', origin: 'user', objectiveId: 'C2:0', legId: 'C2:0~u0', scu: 60 }
+    ])
+  })
+
+  it('applies only what the owner changed, whatever changed live while the panel was open', async () => {
+    const { api, view } = open()
+    // meanwhile the log confirms pickup 2 (80 SCU) and adds a fourth pickup
+    const live = multi([leg(0), leg(1, 80), leg(2), leg(3, null, { location: 'everus-annex' })])
+    const later = { ...api, state: { ...api.state!, contracts: { C2: live }, collected: { 'C2:0~p1': 80 } } }
+    vi.mocked(useBca).mockReturnValue(later)
+    view.rerender(<ContractDetail contractId="C2" onClose={() => {}} />)
+    setScu(1, '50')
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalledTimes(1))
+    expect(api.sendBatch).toHaveBeenCalledWith([{ type: 'leg.setScu', origin: 'user', objectiveId: 'C2:0', legId: 'C2:0~p0', scu: 50 }])
+  })
+
+  it('a pickup the owner removed that is already gone live is not removed again', async () => {
+    const { api, view } = open()
+    fireEvent.click(within(row(3)).getByRole('button', { name: 'Remove pickup 3' }))
+    setScu(1, '10')
+    vi.mocked(useBca).mockReturnValue({ ...api, state: { ...api.state!, contracts: { C2: multi([leg(0), leg(1)]) } } })
+    view.rerender(<ContractDetail contractId="C2" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalledTimes(1))
+    expect(api.sendBatch).toHaveBeenCalledWith([{ type: 'leg.setScu', origin: 'user', objectiveId: 'C2:0', legId: 'C2:0~p0', scu: 10 }])
+  })
+
+  it('adding a pickup and removing it again leaves nothing to apply', () => {
+    const { api } = open(contract())
+    fireEvent.click(screen.getByRole('button', { name: '+ PICKUP' }))
+    fireEvent.click(within(row(2)).getByRole('button', { name: 'Remove pickup 2' }))
+    expect(within(row(1)).queryByText('EST')).toBeNull()
+    expect(screen.getByRole('button', { name: 'APPLY & RECALCULATE' })).toBeDisabled()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('typing the leg total back in after adding a pickup is still an edit', async () => {
+    const { api } = open(contract())
+    fireEvent.click(screen.getByRole('button', { name: '+ PICKUP' }))
+    setScu(1, '64')
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledWith([
+      { type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: null },
+      { type: 'leg.setScu', origin: 'user', objectiveId: 'C1:0', legId: 'C1:0~p0', scu: 64 }
     ])
   })
 

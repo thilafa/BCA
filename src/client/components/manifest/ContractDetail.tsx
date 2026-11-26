@@ -5,7 +5,7 @@ import { useBca } from '../../BcaProvider'
 import type { Track } from '../QuickFix'
 import { ImpactPreview, type PreviewState } from './ImpactPreview'
 import { LocationPicker } from './LocationPicker'
-import { addDraftLeg, draftAmounts, draftTotals, detailCommands, initialDrafts, overTotalMessage, type LegDrafts } from './contractDetailModel'
+import { addDraftLeg, detailCommands, draftAmounts, draftTotals, initialDrafts, overTotalMessage, removeDraftLeg, shownLegs, type LegDraft, type LegDrafts, type ObjectiveDraft } from './contractDetailModel'
 import { destinationColor, messageOf } from './manifestModel'
 
 export interface ContractDetailProps {
@@ -64,9 +64,13 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
   }
 
   const nameOf = (id: string | null): string | null => (id === null ? null : (locationById.get(id)?.name ?? id))
-  const edit = (objectiveId: string, fn: (legs: LegDrafts[string]) => LegDrafts[string]): void =>
-    setDrafts((d) => ({ ...d, [objectiveId]: fn(d[objectiveId] ?? []) }))
-  const problems = contract.objectives.map((o) => overTotalMessage(o, drafts[o.id] ?? []))
+  const edit = (objectiveId: string, fn: (draft: ObjectiveDraft) => ObjectiveDraft): void =>
+    setDrafts((d) => ({ ...d, [objectiveId]: fn(d[objectiveId] ?? { legs: [], removed: [] }) }))
+  /** changes one pickup of the draft */
+  const editLeg = (objectiveId: string, legId: string, patch: Partial<LegDraft>): void =>
+    edit(objectiveId, (d) => ({ ...d, legs: d.legs.map((x) => (x.id === legId ? { ...x, ...patch } : x)) }))
+  const legsOf = (o: Objective): LegDraft[] => shownLegs(contract, o.id, drafts[o.id] ?? { legs: [], removed: [] }, state.collected)
+  const problems = contract.objectives.map((o) => overTotalMessage(o, legsOf(o)))
   const invalid = problems.some((p) => p !== null)
   const several = contract.objectives.length > 1
 
@@ -85,7 +89,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
   }
 
   const pickups = (o: Objective, oi: number): React.JSX.Element => {
-    const legs = drafts[o.id] ?? []
+    const legs = legsOf(o)
     const amounts = draftAmounts(o, legs)
     const totals = draftTotals(o, legs, state)
     return (
@@ -126,7 +130,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
                         value={l.scu === null ? '' : String(l.scu)}
                         onChange={(e) => {
                           const digits = e.target.value.replace(/\D/g, '').slice(0, 5)
-                          edit(o.id, (all) => all.map((x) => (x.id === l.id ? { ...x, scu: digits === '' ? null : Number(digits) } : x)))
+                          editLeg(o.id, l.id, { scu: digits === '' ? null : Number(digits), scuEdited: true })
                         }}
                       />
                       {amount.kind !== 'known' && (
@@ -142,8 +146,9 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
                     <button
                       type="button"
                       className="touch-target"
+                      title="Nothing more here: the amount becomes what was collected"
                       disabled={l.scu === collected}
-                      onClick={() => edit(o.id, (all) => all.map((x) => (x.id === l.id ? { ...x, scu: collected } : x)))}
+                      onClick={() => editLeg(o.id, l.id, { scu: collected, scuEdited: true })}
                     >
                       NONE HERE
                     </button>
@@ -154,7 +159,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
                       className="touch-target"
                       aria-label={`Remove pickup ${i + 1}`}
                       disabled={collected > 0 || legs.length === 1}
-                      onClick={() => edit(o.id, (all) => all.filter((x) => x.id !== l.id))}
+                      onClick={() => edit(o.id, (d) => removeDraftLeg(d, l.id))}
                     >
                       ✕
                     </button>
@@ -169,7 +174,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
                         raw={l.rawLocation}
                         locations={locations}
                         onChange={(id) => {
-                          edit(o.id, (all) => all.map((x) => (x.id === l.id ? { ...x, location: id } : x)))
+                          editLeg(o.id, l.id, { location: id, locationEdited: true })
                           setPicking(null)
                         }}
                       />
@@ -180,7 +185,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
             })}
           </tbody>
         </table>
-        <button type="button" className="touch-target" onClick={() => edit(o.id, (all) => addDraftLeg(contract, o.id, all, state.collected))}>
+        <button type="button" className="touch-target" onClick={() => edit(o.id, addDraftLeg)}>
           + PICKUP
         </button>
         {problems[oi] && (

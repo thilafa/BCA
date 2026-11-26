@@ -656,10 +656,7 @@ function addLeg(state: AppState, cmd: Extract<Command, { type: 'leg.add' }>, ref
   if (!found) return fail(`unknown objective ${cmd.objectiveId}`)
   if (cmd.location !== null && !ref.locationById.has(cmd.location)) return fail('location must be a known location id')
   const { contract: c, objective } = found
-  const prefix = `${objective.id}~u`
-  const used = objective.pickups.filter((l) => l.id.startsWith(prefix)).map((l) => Number(l.id.slice(prefix.length)))
-  const k = Math.max(-1, ...used.filter(Number.isInteger)) + 1
-  const leg: PickupLeg = { id: `${prefix}${k}`, location: cmd.location, rawLocation: null, scu: null, source: 'user' }
+  const leg: PickupLeg = { id: nextUserLegId(objective.id, objective.pickups.map((l) => l.id)), location: cmd.location, rawLocation: null, scu: null, source: 'user' }
   const provenance = leg.location === null ? c.provenance : { ...c.provenance, [legPath(objective.id, leg.id, 'location')]: { origin: 'user' as const, at: now } }
   const objectives = c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: [...unsingle(c, objective, state.collected, 'user'), leg] } : o))
   return ok(withContract(state, { ...c, objectives, provenance }))

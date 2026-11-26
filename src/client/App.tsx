@@ -6,6 +6,8 @@ import { ContractDetail } from './components/manifest/ContractDetail'
 import { ReadReview } from './components/ReadReview'
 import { hasReadData } from './components/readModel'
 import { messageOf } from './components/manifest/manifestModel'
+import { NoticeText } from './components/manifest/NoticeText'
+import { useRecalcNotice } from './components/manifest/useRecalcNotice'
 import { TopBand, type ScreenId } from './components/TopBand'
 import { CalibrateScreen } from './screens/CalibrateScreen'
 import { HoldScreen } from './screens/HoldScreen'
@@ -20,6 +22,8 @@ function Shell(): React.JSX.Element {
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
   const [reviewing, setReviewing] = useState(false)
+  /** the route-change notice of an APPLY from the contract panel (screens keep their own for theirs) */
+  const panel = useRecalcNotice(bca.plan)
   const readId = useRef<string | null>(null)
   readId.current = bca.read?.id ?? null
 
@@ -63,6 +67,16 @@ function Shell(): React.JSX.Element {
           </button>
         </div>
       )}
+      {panel.notice && (
+        <div className="banner notice" role="status">
+          <span>
+            <NoticeText text={panel.notice} />
+          </span>
+          <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={panel.dismiss}>
+            ✕
+          </button>
+        </div>
+      )}
       {read && (
         <ReadBanner
           read={read}
@@ -89,7 +103,7 @@ function Shell(): React.JSX.Element {
           <SettingsScreen onCalibrate={() => setScreen('calibrate')} />
         )}
       </main>
-      {bca.contractDetailId && <ContractDetail key={bca.contractDetailId} contractId={bca.contractDetailId} onClose={bca.closeContractDetail} />}
+      {bca.contractDetailId && <ContractDetail key={bca.contractDetailId} contractId={bca.contractDetailId} onClose={bca.closeContractDetail} track={panel.track} />}
       {reviewing && read && hasReadData(read) && <ReadReview key={read.id} read={read} onClose={closeReview} />}
     </div>
   )
