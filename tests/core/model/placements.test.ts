@@ -235,6 +235,21 @@ describe('hold placements', () => {
     expect(fails(s, move(place('c1:0#0', 1, 0, 0)))).toBe(false)
   })
 
+  it('releasing a carrier unconfirms the box resting on it, and so does ending its contract', () => {
+    const stacked = run(full(), placed([place('c1:0#0'), place('c1:0#1', 0, 2, 0)]))
+    const released = run(stacked, { type: 'box.release', origin: 'user', boxIds: ['c1:0#0'] })
+    expect(released.boxPlacements).toEqual({})
+    // a passenger of another contract: the carrier's contract ends, the passenger is unconfirmed
+    let s = run(setup(), placed([place('c1:0#0')]))
+    s = run(s, { type: 'contract.accepted', origin: 'log', id: 'c2', title: 'Other', acceptedAt: '2026-11-26T09:30:00Z', rawPickup: 'Area 18' })
+    s = run(s, { type: 'objective.added', origin: 'log', contractId: 'c2', commodity: 'Iron', scuTotal: 1, rawDestination: 'Ruin Station' })
+    s = run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c2:0', scu: 1 })
+    s = run(s, placed([place('c2:0#0', 0, 2, 0, 1, 1, 1)]))
+    expect(s.boxPlacements['c2:0#0']).toBeDefined()
+    const ended = run(s, { type: 'contract.ended', origin: 'log', id: 'c1', status: 'abandoned' })
+    expect(ended.boxPlacements).toEqual({})
+  })
+
   it('box.release drops placements and pins', () => {
     let s = run(setup(), placed([place('c1:0#0')]))
     s = run(s, move(place('c1:0#1', 4, 0, 0)))

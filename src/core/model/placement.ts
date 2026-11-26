@@ -109,3 +109,25 @@ export function strandedProblem(state: AppState, before: readonly BoxPlacement[]
   }
   return null
 }
+
+/**
+ * `placed` pruned to a support fixpoint: a confirmed spot that no longer rests on the floor or on
+ * confirmed boxes at least its size (its carrier left, was dropped by a re-split, or was never
+ * confirmed) is dropped, repeatedly, so whole stacks go. Dropped boxes are unconfirmed, never moved:
+ * the next plan places them.
+ */
+export function supportFixpoint(state: AppState, placed: Record<string, BoxPlacement>, ref: ReferenceData): Record<string, BoxPlacement> {
+  const bays = new Map(baysOf(state, ref).map((b) => [b.id, b]))
+  const out = { ...placed }
+  for (let changed = true; changed; ) {
+    changed = false
+    const now = Object.values(out)
+    for (const p of now) {
+      const bay = bays.get(p.bayId)
+      if (!bay || isSupported(bay, p, now)) continue
+      delete out[p.boxId]
+      changed = true
+    }
+  }
+  return out
+}

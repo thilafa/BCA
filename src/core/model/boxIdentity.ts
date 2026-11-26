@@ -1,9 +1,8 @@
 import type { ReferenceData } from '../data/reference'
 import { pullOrder } from '../hold/pullOrder'
-import { isSupported } from '../hold/support'
 import type { BoxPlacement } from '../hold/types'
 import { boxIdOf, parseBoxId, type ObjectiveBoxes } from '../plan/boxes'
-import { baysOf, boxesIn, findObjective, placementProblem, supportProblem } from './placement'
+import { baysOf, boxesIn, findObjective, placementProblem, supportFixpoint, supportProblem } from './placement'
 import type { AppState } from './types'
 
 /** Which boxes a cargo command moved, by their ids before the command (STOP COMPLETE knows them). */
@@ -110,28 +109,6 @@ function matchBySize(sources: Box[], targets: Box[]): [Box, Box][] {
 
 const waitingScu = (state: AppState, objectiveId: string, total: number): number =>
   Math.max(0, total - (state.delivered[objectiveId] ?? 0) - (state.aboard[objectiveId] ?? 0))
-
-/**
- * `placed` pruned to a support fixpoint: a confirmed spot that no longer rests on the floor or on
- * confirmed boxes at least its size (its carrier left, was dropped by a re-split, or was never
- * confirmed) is dropped, repeatedly, so whole stacks go. Dropped boxes are unconfirmed, never moved:
- * the next plan places them.
- */
-function supportFixpoint(state: AppState, placed: Record<string, BoxPlacement>, ref: ReferenceData): Record<string, BoxPlacement> {
-  const bays = new Map(baysOf(state, ref).map((b) => [b.id, b]))
-  const out = { ...placed }
-  for (let changed = true; changed; ) {
-    changed = false
-    const now = Object.values(out)
-    for (const p of now) {
-      const bay = bays.get(p.bayId)
-      if (!bay || isSupported(bay, p, now)) continue
-      delete out[p.boxId]
-      changed = true
-    }
-  }
-  return out
-}
 
 /**
  * Carries an objective's physical boxes across any change of its counts (pick-up, delivery,

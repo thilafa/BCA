@@ -71,8 +71,15 @@ describe('seeded cycle fuzzer', () => {
       } else if (roll < 0.92 && o) {
         const contractId = o.id.slice(0, o.id.lastIndexOf(':'))
         c.op(`${label} box limit`, [{ type: 'field.edit', origin: 'user', contractId, objectiveId: null, field: 'maxBoxSize', value: any([32, 24, 16, 8, 4]) }])
-      } else if (roll < 0.96) {
+      } else if (roll < 0.94) {
         await c.restart(`${label} restart`)
+      } else if (roll < 0.97) {
+        // release a confirmed box (a carrier too): the boxes resting on it are unconfirmed with it
+        const confirmed = Object.keys(c.state.boxPlacements)
+        if (confirmed.length > 0) c.op(`${label} release`, [{ type: 'box.release', origin: 'user', boxIds: [any(confirmed)] }], { guessed: true })
+      } else if (roll < 0.98 && o) {
+        const contractId = o.id.slice(0, o.id.lastIndexOf(':'))
+        c.op(`${label} end ${contractId}`, [{ type: 'contract.ended', origin: 'user', id: contractId, status: any(['completed', 'abandoned', 'failed'] as const) }], { guessed: true })
       } else {
         const ship = any(SHIPS)
         c.apply(`${label} ship ${ship}`, [{ type: 'ship.select', origin: 'user', name: ship }])

@@ -4,7 +4,7 @@ import type { BoxPlacement } from '../hold/types'
 import { parseBoxId } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { rekeyObjective } from './boxIdentity'
-import { findObjective, placementProblem, strandedProblem, supportProblem } from './placement'
+import { findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type Provenance } from './types'
 
 export { placementProblem } from './placement'
@@ -325,11 +325,12 @@ function withoutKeys<T>(map: Record<string, T>, drop: (key: string) => boolean):
   return Object.fromEntries(Object.entries(map).filter(([k]) => !drop(k)))
 }
 
-/** Drops placements and pins of the matching boxes. */
-function releaseBoxes(state: AppState, drop: (boxId: string) => boolean): AppState {
+/** Drops placements and pins of the matching boxes, and the confirmed boxes left without support. */
+function releaseBoxes(state: AppState, drop: (boxId: string) => boolean, ref: ReferenceData): AppState {
   const hit = (map: Record<string, BoxPlacement>): boolean => Object.keys(map).some(drop)
   if (!hit(state.boxPlacements) && !hit(state.boxPins)) return state
-  return { ...state, boxPlacements: withoutKeys(state.boxPlacements, drop), boxPins: withoutKeys(state.boxPins, drop) }
+  // a box that rested on a released one is unconfirmed too (support fixpoint)
+  return { ...state, boxPlacements: supportFixpoint(state, withoutKeys(state.boxPlacements, drop), ref), boxPins: withoutKeys(state.boxPins, drop) }
 }
 
 /**
@@ -400,7 +401,7 @@ function selectShip(state: AppState, name: string | null, ref: ReferenceData, no
   const stale = (map: Record<string, BoxPlacement>) => (id: string) => placementProblem(moved, map[id]!, ref) !== null
   const next = {
     ...moved,
-    boxPlacements: withoutKeys(moved.boxPlacements, stale(moved.boxPlacements)),
+    boxPlacements: supportFixpoint(moved, withoutKeys(moved.boxPlacements, stale(moved.boxPlacements)), ref),
     boxPins: withoutKeys(moved.boxPins, stale(moved.boxPins))
   }
   const count = (s: AppState): number => Object.keys(s.boxPlacements).length + Object.keys(s.boxPins).length
@@ -484,7 +485,7 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
       if (!END_STATUSES.includes(next.status)) return ok(written)
       // an ended contract's boxes are no longer planned: drop their placements and pins
       const mine = new Set(next.objectives.map((o) => o.id))
-      return ok(releaseBoxes(written, (id) => mine.has(parseBoxId(id)?.objectiveId ?? '')))
+      return ok(releaseBoxes(written, (id) => mine.has(parseBoxId(id)?.objectiveId ?? ''), ref))
     }
     case 'contract.reward':
       return editField(
@@ -522,7 +523,7 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
       if (cmd.origin !== 'user') return fail('box commands are user-only')
       if (!Array.isArray(cmd.boxIds)) return fail('boxIds must be a list')
       const ids = new Set(cmd.boxIds)
-      return ok(releaseBoxes(state, (id) => ids.has(id)))
+      return ok(releaseBoxes(state, (id) => ids.has(id), ref))
     }
     case 'cargo.setAboard':
       return cmd.origin === 'user' ? setAboard(state, cmd.objectiveId, cmd.scu, ref) : fail('cargo corrections are user-only')
