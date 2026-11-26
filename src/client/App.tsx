@@ -11,7 +11,15 @@ function Shell(): React.JSX.Element {
   const shipName = bca.state?.shipName ?? null
   return (
     <div className="shell">
-      <TopBand active={screen} log={bca.status?.log} ship={shipName} connected={bca.connected} onSelect={setScreen} />
+      <TopBand
+        active={screen}
+        log={bca.status?.log}
+        ship={shipName}
+        connected={bca.connected}
+        stateError={bca.status?.stateError ?? null}
+        warnings={bca.status?.warnings ?? []}
+        onSelect={setScreen}
+      />
       <main className="screen">
         {screen === 'manifest' ? (
           <ManifestScreen onOpenSettings={() => setScreen('settings')} />

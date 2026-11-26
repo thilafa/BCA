@@ -124,7 +124,8 @@ describe('server websocket', () => {
     expect(snap.locations.length).toBe(ref.locations.length)
     expect(snap.settings.lanEnabled).toBe(false)
     expect(c.of('status')[0]).toEqual({
-      type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null, installs: []
+      type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null, installs: [],
+      stateError: null, warnings: []
     })
   })
 
@@ -325,6 +326,20 @@ describe('server websocket', () => {
     lanError = 'LAN enable failed: boom'
     server.broadcastStatus()
     expect((await c.waitFor('status', 2)).lanError).toBe('LAN enable failed: boom')
+  })
+
+  it('status carries the state save error and startup warnings', async () => {
+    await server.close()
+    let notices = { stateError: null as string | null, warnings: ['STATE RESET: x'] }
+    server = await startServer({
+      store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0,
+      getNotices: () => notices
+    })
+    const c = await Client.open(server.port)
+    expect(await c.waitFor('status')).toMatchObject({ stateError: null, warnings: ['STATE RESET: x'] })
+    notices = { stateError: 'STATE NOT SAVED: EACCES', warnings: [] }
+    server.broadcastStatus()
+    expect(await c.waitFor('status', 2)).toMatchObject({ stateError: 'STATE NOT SAVED: EACCES', warnings: [] })
   })
 
   it('rejects a websocket path other than /ws', async () => {

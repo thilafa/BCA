@@ -13,10 +13,14 @@ export interface TopBandProps {
   log: LogStatus | null | undefined
   ship: string | null
   connected?: boolean
+  /** "STATE NOT SAVED: ..." while state is not being saved */
+  stateError?: string | null
+  /** startup problems, e.g. the saved state was reset */
+  warnings?: string[]
   onSelect?: (screen: ScreenId) => void
 }
 
-export function TopBand({ active, log, ship, connected = true, onSelect }: TopBandProps): React.JSX.Element {
+export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect }: TopBandProps): React.JSX.Element {
   const logOk = log?.connected === true
   return (
     <header className="top-band">
@@ -42,6 +46,16 @@ export function TopBand({ active, log, ship, connected = true, onSelect }: TopBa
             <i className="dot" /> CONNECTION LOST
           </span>
         )}
+        {stateError && (
+          <span className="chip bad" data-testid="state-chip">
+            <i className="dot" /> {stateError}
+          </span>
+        )}
+        {warnings.map((w) => (
+          <span key={w} className="chip amber">
+            {w}
+          </span>
+        ))}
         <span className={`chip ${logOk ? 'ok' : 'bad'}`} data-testid="log-chip">
           <i className="dot" /> LOG{!logOk && log?.error ? ` · ${log.error}` : ''}
         </span>

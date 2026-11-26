@@ -1,11 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyState } from '../../src/core/model/types'
 import { DEFAULT_COSTS } from '../../src/core/plan/travel'
-import { debouncedSaver, loadState, saveState } from '../../src/main/persistence'
-import { DEFAULT_SETTINGS, applyCostsPatch, createDefaultSettings, loadSettings, saveSettings } from '../../src/main/settings'
+import { debouncedSaver, loadState, saveState, UnreadableFileError } from '../../src/main/persistence'
+import { DEFAULT_SETTINGS, applyCostsPatch, createDefaultSettings, loadSettings, openSettings, saveSettings } from '../../src/main/settings'
 
 let dir = ''
 beforeEach(() => {
@@ -53,6 +53,14 @@ describe('state persistence', () => {
     expect(loadState(file)).toEqual(emptyState())
     writeFileSync(file, JSON.stringify({ ...emptyState(), shipName: 5 }))
     expect(loadState(file)).toEqual(emptyState())
+  })
+
+  it('an unreadable state file (not missing) throws and is left untouched', () => {
+    const file = join(dir, 'state.json')
+    mkdirSync(file)
+    expect(() => loadState(file)).toThrow(UnreadableFileError)
+    expect(statSync(file).isDirectory()).toBe(true)
+    expect(existsSync(file + '.bad')).toBe(false)
   })
 
   it('a rejected save does not break later saves', async () => {
@@ -156,6 +164,19 @@ describe('settings', () => {
     expect(s.costs).toEqual({ ...DEFAULT_COSTS, gateHopGm: 70 })
     expect(s.lan.port).toBe(4787)
     expect(s.lan.token).toBe('abc')
+  })
+
+  it('an unreadable settings file is left untouched and gets no new token', () => {
+    const file = join(dir, 'settings.json')
+    mkdirSync(file) // reading a directory fails with EISDIR, not ENOENT
+    expect(() => loadSettings(file)).toThrow(UnreadableFileError)
+    const opened = openSettings(file)
+    expect(opened.writable).toBe(false)
+    expect(opened.error).toMatch(/^SETTINGS NOT SAVED: settings.json could not be read/)
+    expect(opened.settings.lan.token).toBe('')
+    expect(statSync(file).isDirectory()).toBe(true)
+    expect(existsSync(file + '.bad')).toBe(false)
+    expect(openSettings(join(dir, 'fresh.json'))).toMatchObject({ writable: true, error: null })
   })
 
   it('unwritable settings location does not crash loading', () => {

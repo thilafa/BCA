@@ -1,7 +1,6 @@
 import * as crypto from 'node:crypto'
-import * as fs from 'node:fs'
 import { DEFAULT_COSTS, type CostSettings } from '../core/plan/travel'
-import { isObject, quarantine, writeFileAtomic, writeFileAtomicSync } from './persistence'
+import { isObject, quarantine, readIfExists, UnreadableFileError, writeFileAtomic, writeFileAtomicSync } from './persistence'
 
 export interface Settings {
   logPath: string | null
@@ -80,14 +79,21 @@ function merge(raw: unknown): Settings {
   }
 }
 
+/**
+ * Loads settings, merging the file over defaults. A missing file or one without a token gets a new
+ * token, persisted at once; unparseable content is moved aside as `.bad`. A file that cannot be read
+ * at all throws UnreadableFileError and is left untouched (see openSettings).
+ */
 export function loadSettings(file: string): Settings {
+  const text = readIfExists(file)
+  const exists = text !== null
   let raw: unknown = undefined
-  let exists = true
-  try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') exists = false
-    else quarantine(file)
+  if (text !== null) {
+    try {
+      raw = JSON.parse(text)
+    } catch {
+      quarantine(file)
+    }
   }
   if (exists && raw !== undefined && !isObject(raw)) quarantine(file)
   const settings = merge(raw)
@@ -101,6 +107,28 @@ export function loadSettings(file: string): Settings {
     }
   }
   return settings
+}
+
+export interface OpenedSettings {
+  settings: Settings
+  /** false when the file exists but could not be read: it must never be saved over */
+  writable: boolean
+  /** why the file is not writable, for the log and the user */
+  error: string | null
+}
+
+/**
+ * Settings for startup. An unreadable file is left untouched: defaults in memory, no LAN token (so no
+ * device can pair with a token that was never saved) and `writable` false.
+ */
+export function openSettings(file: string): OpenedSettings {
+  try {
+    return { settings: loadSettings(file), writable: true, error: null }
+  } catch (e) {
+    if (!(e instanceof UnreadableFileError)) throw e
+    const defaults = createDefaultSettings()
+    return { settings: { ...defaults, lan: { ...defaults.lan, token: '' } }, writable: false, error: `SETTINGS NOT SAVED: ${e.message}` }
+  }
 }
 
 export function saveSettings(file: string, s: Settings): Promise<void> {

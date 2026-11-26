@@ -50,4 +50,8 @@ export type ServerMsg =
       /** why the last LAN on/off change failed; null once a change succeeds */
       lanError: string | null
       installs: InstallInfo[]
+      /** "STATE NOT SAVED: <reason>" while changes are not being saved; null once a save succeeds */
+      stateError: string | null
+      /** startup problems the user should see (state reset, settings file unreadable) */
+      warnings: string[]
     }

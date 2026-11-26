@@ -24,6 +24,8 @@ export interface ServerOptions {
   getInstalls?: () => InstallInfo[]
   /** why the last LAN on/off change failed, if it did */
   getLanError?: () => string | null
+  /** state save error and startup warnings for the status message */
+  getNotices?: () => { stateError: string | null; warnings: string[] }
   /** Overrides settings().lan.port (tests use 0 for an ephemeral port). */
   port?: number
   /** Extra browser origins allowed to connect (e.g. the Vite dev server), beyond the server's own. */
@@ -246,7 +248,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       lanUrl: url,
       lanQr: await qrFor(url).catch(() => null),
       lanError: opts.getLanError?.() ?? null,
-      installs: opts.getInstalls?.() ?? []
+      installs: opts.getInstalls?.() ?? [],
+      ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
   }
 

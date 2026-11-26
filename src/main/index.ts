@@ -1,13 +1,12 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, shell } from 'electron'
 import { loadReferenceData } from '../core/data/load'
-import { Store } from '../core/model/store'
 import { detectInstalls, type DetectedInstall } from './installDetect'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
-import { debouncedSaver, loadState, saveState } from './persistence'
 import { startServer, type ServerHandle } from './server'
-import { loadSettings, saveSettings } from './settings'
+import { openSettings, saveSettings } from './settings'
 import { createSettingsController } from './settingsController'
+import { openPersistentStore } from './stateStore'
 
 const SAVE_DEBOUNCE_MS = 250
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -53,19 +52,30 @@ async function main(): Promise<void> {
   const userData = app.getPath('userData')
   const settingsFile = join(userData, 'settings.json')
   const stateFile = join(userData, 'state.json')
-  const initialSettings = loadSettings(settingsFile)
+  // an unreadable settings file is left alone: defaults in memory, never saved over
+  const opened = openSettings(settingsFile)
+  if (opened.error) console.error(`BCA: ${opened.error}`)
+  const initialSettings = opened.settings
   const ref = loadReferenceData(referenceDir())
-  const store = new Store(loadState(stateFile), ref, initialSettings.costs)
-
-  const saver = debouncedSaver(() => saveState(stateFile, store.state), SAVE_DEBOUNCE_MS, logError('saving state failed'))
-  const stopSaving = store.subscribe(() => saver.schedule())
+  let server: ServerHandle | null = null
+  const persistent = openPersistentStore({
+    file: stateFile,
+    ref,
+    costs: initialSettings.costs,
+    debounceMs: SAVE_DEBOUNCE_MS,
+    onHealth: (health) => {
+      if (health.saveError) console.error(`BCA: ${health.saveError}`)
+      server?.broadcastStatus()
+    }
+  })
+  const { store } = persistent
+  for (const problem of [persistent.health.saveError, persistent.health.warning]) if (problem) console.error(`BCA: ${problem}`)
 
   let installs: DetectedInstall[] = []
   let pipeline: LogPipeline | null = null
-  let server: ServerHandle | null = null
 
   const controller = createSettingsController(initialSettings, {
-    save: (s) => saveSettings(settingsFile, s),
+    save: (s) => (opened.writable ? saveSettings(settingsFile, s) : Promise.reject(new Error(opened.error ?? 'settings not saved'))),
     setCosts: (costs) => store.setCosts(costs),
     restartLog: () => startLog(),
     restartServer: () => server!.restart(),
@@ -90,6 +100,10 @@ async function main(): Promise<void> {
     getLogStatus: () => pipeline?.status ?? { connected: false, path: null },
     getInstalls: () => installs,
     getLanError: () => controller.lanError,
+    getNotices: () => ({
+      stateError: persistent.health.saveError,
+      warnings: [persistent.health.warning, opened.error].filter((w): w is string => w !== null)
+    }),
     allowedOrigins: devUrl ? [new URL(devUrl).origin] : []
   })
   console.log(`BCA: core server listening on http://127.0.0.1:${server.port}/`)
@@ -121,10 +135,10 @@ async function main(): Promise<void> {
     e.preventDefault()
     quitting = true
     pipeline?.stop()
-    stopSaving()
+    persistent.stop()
     void (server?.close() ?? Promise.resolve())
       .catch(logError('closing the server failed'))
-      .then(() => saver.flush())
+      .then(() => persistent.flush())
       .catch(logError('saving state failed'))
       .finally(() => app.quit())
   })

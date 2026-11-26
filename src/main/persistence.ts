@@ -81,6 +81,28 @@ export function debouncedSaver(save: () => Promise<void>, ms: number, onError: (
   }
 }
 
+/** A file that exists (or may exist) but could not be read: it must be left untouched and never saved over. */
+export class UnreadableFileError extends Error {
+  constructor(
+    readonly file: string,
+    cause: unknown
+  ) {
+    super(`${path.basename(file)} could not be read (${(cause as NodeJS.ErrnoException)?.code ?? String(cause)})`)
+    this.name = 'UnreadableFileError'
+  }
+}
+
+/** Reads a text file; null when it does not exist; throws UnreadableFileError for any other failure. */
+export function readIfExists(file: string): string | null {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null
+    throw new UnreadableFileError(file, e)
+  }
+}
+
 function isAppState(v: unknown): v is AppState {
   return (
     isObject(v) &&
@@ -96,13 +118,14 @@ function isAppState(v: unknown): v is AppState {
   )
 }
 
+/**
+ * Loads saved state. A missing file is a fresh start; unparseable or malformed content is moved
+ * aside as `.bad`; a file that cannot be read at all (locked, permissions, ...) throws
+ * UnreadableFileError and is left untouched.
+ */
 export function loadState(file: string): AppState {
-  let text: string
-  try {
-    text = fs.readFileSync(file, 'utf8')
-  } catch {
-    return emptyState()
-  }
+  const text = readIfExists(file)
+  if (text === null) return emptyState()
   try {
     const parsed: unknown = JSON.parse(text)
     if (isAppState(parsed)) return parsed

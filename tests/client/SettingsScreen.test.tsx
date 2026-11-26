@@ -32,6 +32,8 @@ const status = (over: Partial<StatusMsg> = {}): StatusMsg => ({
   lanUrl: null,
   lanQr: null,
   lanError: null,
+  stateError: null,
+  warnings: [],
   installs: [
     { channel: 'LIVE', logPath: 'C:\\SC\\LIVE\\Game.log' },
     { channel: 'PTU', logPath: 'C:\\SC\\PTU\\Game.log' }

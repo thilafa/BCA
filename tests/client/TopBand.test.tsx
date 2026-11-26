@@ -19,6 +19,26 @@ describe('TopBand', () => {
     expect(screen.queryByText('CONNECTION LOST')).toBeNull()
   })
 
+  it('shows a red STATE NOT SAVED chip and amber warning chips', () => {
+    render(
+      <TopBand
+        active="manifest"
+        log={null}
+        ship="Caterpillar"
+        stateError="STATE NOT SAVED: EACCES"
+        warnings={['STATE RESET: saved state could not be planned (x); moved to state.json.bad']}
+      />
+    )
+    expect(screen.getByTestId('state-chip')).toHaveTextContent('STATE NOT SAVED: EACCES')
+    expect(screen.getByTestId('state-chip')).toHaveClass('bad')
+    expect(screen.getByText(/STATE RESET/)).toHaveClass('amber')
+  })
+
+  it('has no state chip while saves succeed', () => {
+    render(<TopBand active="manifest" log={null} ship="Caterpillar" />)
+    expect(screen.queryByTestId('state-chip')).toBeNull()
+  })
+
   it('shows the connection indicator when the socket is down', () => {
     render(<TopBand active="manifest" log={null} ship={null} connected={false} />)
     expect(screen.getByRole('status')).toHaveTextContent('CONNECTION LOST')

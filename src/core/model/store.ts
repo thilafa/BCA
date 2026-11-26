@@ -88,9 +88,10 @@ export class Store {
     const now = this.clock()
     const r = applyBatch(this.current, cmds, this.ref, now)
     if (!r.ok) return r
+    // commit first: if the plan cannot be built it throws and neither state nor history changes
+    this.commit(r.state)
     this.history.push({ commands: cmds, user: cmds.some((c) => c.origin === 'user'), now })
     this.foldOverflow()
-    this.commit(r.state)
     return r
   }
 
@@ -102,9 +103,9 @@ export class Store {
     const now = this.clock()
     const { state, applied } = applySettled(this.current, cmds, this.ref, now)
     if (applied.length > 0) {
+      this.commit(state)
       this.history.push({ commands: applied, user: applied.some((c) => c.origin === 'user'), now, settled: true })
       this.foldOverflow()
-      this.commit(state)
     }
     return { applied: applied.length, skipped: cmds.length - applied.length }
   }
@@ -126,23 +127,24 @@ export class Store {
       }
     }
     if (index < 0) return false
-    this.history.splice(index, 1)
+    const history = this.history.filter((_, i) => i !== index)
 
     const warnings: string[] = []
     let state = this.base
-    for (const entry of this.history) {
+    for (const entry of history) {
       const r = replayEntry(state, entry, this.ref)
       if (r.ok) state = r.state
       else warnings.push(`skipped on replay: ${entry.commands.map((c) => c.type).join(', ')} (${r.error})`)
     }
-    this.warnings = warnings
     this.commit(state)
+    this.history = history
+    this.warnings = warnings
     return true
   }
 
   setCosts(costs: CostSettings): void {
+    this.commit(this.current, costs)
     this.costs = costs
-    this.commit(this.current)
   }
 
   subscribe(fn: Listener): () => void {
@@ -161,9 +163,11 @@ export class Store {
     }
   }
 
-  private commit(state: AppState): void {
+  /** Builds the plan first, so a state that cannot be planned is never committed (the error propagates). */
+  private commit(state: AppState, costs: CostSettings = this.costs): void {
+    const plan = buildPlan(state, this.ref, costs)
     this.current = state
-    this.currentPlan = buildPlan(state, this.ref, this.costs)
+    this.currentPlan = plan
     for (const fn of [...this.listeners]) {
       try {
         fn(this.current, this.currentPlan)
