@@ -11,7 +11,7 @@ import { createClaudeReader } from './reader/claude'
 import { createOpenAIReader } from './reader/openai'
 import { failedRead, readContract, type OrchestratorDeps } from './reader/orchestrator'
 import { createPaddleReader, type Bitmap } from './reader/paddle'
-import { startServer, type ReadOutcome, type ServerHandle } from './server'
+import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
 import { openSettings, saveSettings } from './settings'
 import { createSettingsController } from './settingsController'
 import { openPersistentStore } from './stateStore'
@@ -19,6 +19,11 @@ import { openPersistentStore } from './stateStore'
 const SAVE_DEBOUNCE_MS = 250
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const logError = (what: string) => (e: unknown) => console.error(`BCA: ${what}:`, errorText(e))
+/** "Name: message", with the cause's message when there is one (reader errors carry only scrubbed messages) */
+const describe = (e: unknown): string => {
+  if (!(e instanceof Error)) return 'unknown error'
+  return e.cause === undefined ? `${e.name}: ${e.message}` : `${e.name}: ${e.message} (${errorText(e.cause)})`
+}
 
 let mainWindow: BrowserWindow | null = null
 
@@ -128,17 +133,25 @@ async function main(): Promise<void> {
     ref,
     state: () => store.state,
     // reader errors carry only scrubbed messages
-    onEngineError: (engine, e) => console.error(`BCA: ${engine} read failed: ${e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error'}`)
+    onEngineError: (engine, e) => console.error(`BCA: ${engine} read failed: ${describe(e)}`)
   }
   const captures = createCaptureStore({ dir: join(userData, 'captures'), enabled: () => controller.settings.capture.storeCaptures })
 
-  /** Captures the contract region of the game screen and reads it; a capture error becomes a failed result. */
+  /**
+   * Captures the contract region of the game screen and reads it. A capture error becomes a failed result with
+   * that error; anything thrown is logged here and clients only see READ FAILED.
+   */
   async function performRead(): Promise<ReadOutcome> {
-    const capture = await captureContract(controller.settings)
-    if ('error' in capture) return { result: failedRead(capture.error, readDeps), captureError: capture.error }
-    const result = await readContract(capture.png, readDeps)
-    captures.save(capture.png, result).catch(logError('saving the capture failed'))
-    return { result }
+    try {
+      const capture = await captureContract(controller.settings)
+      if ('error' in capture) return { result: failedRead(capture.error, readDeps), error: capture.error }
+      const result = await readContract(capture.png, readDeps)
+      captures.save(capture.png, result).catch(logError('saving the capture failed'))
+      return { result }
+    } catch (e) {
+      logError('reading the contract failed')(e)
+      return { result: failedRead(READ_FAILED, readDeps), error: READ_FAILED }
+    }
   }
 
   function startLog(): void {

@@ -217,7 +217,7 @@ describe('read.request', () => {
 
   it('a capture error fails the ack and still reaches every client as a result', async () => {
     const failed = readResult({ fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, error: 'SET THE GAME TO BORDERLESS WINDOWED' })
-    onRead.mockResolvedValue({ result: failed, captureError: 'SET THE GAME TO BORDERLESS WINDOWED' })
+    onRead.mockResolvedValue({ result: failed, error: 'SET THE GAME TO BORDERLESS WINDOWED' })
     const a = await Client.open(reading.port)
     const b = await Client.open(reading.port)
     await b.waitFor('snapshot')
@@ -253,14 +253,23 @@ describe('read.request', () => {
     expect(onRead).toHaveBeenCalledTimes(2)
   })
 
-  it('the hotkey path broadcasts without an ack; a throwing read becomes a failed result', async () => {
-    onRead.mockRejectedValue(new Error('boom'))
+  it('the hotkey path broadcasts without an ack; a throwing read becomes a failed result with a fixed message', async () => {
+    onRead.mockRejectedValue(new Error('boom C:\Users\someone\secret.txt'))
     const a = await Client.open(reading.port)
     await a.waitFor('snapshot')
     const outcome = await reading.requestRead()
-    expect(outcome.result.error).toBe('boom')
-    expect((await a.waitFor('read.result')).result.error).toBe('boom')
+    expect(outcome).toMatchObject({ error: 'READ FAILED', result: { error: 'READ FAILED' } })
+    expect((await a.waitFor('read.result')).result.error).toBe('READ FAILED')
+    expect(JSON.stringify(a.messages)).not.toContain('boom')
     expect(a.of('ack')).toEqual([])
+  })
+
+  it('a thrown read fails the requester ack with the fixed message', async () => {
+    onRead.mockRejectedValue(new Error('boom'))
+    const a = await Client.open(reading.port)
+    await a.waitFor('snapshot')
+    a.send({ type: 'read.request', requestId: 'q7' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q7', ok: false, error: 'READ FAILED' })
   })
 
   it('without a reader the request is refused', async () => {

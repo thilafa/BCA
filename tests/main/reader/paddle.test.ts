@@ -212,11 +212,21 @@ describe('createPaddleReader', () => {
     expect(loadModel).toHaveBeenCalledTimes(2) // det and rec, once each
   })
 
-  it('a model that fails to load is ReaderFailed, and the next read tries again', async () => {
+  it('says so when nothing was recognized', async () => {
     install()
-    const loadModel = vi.fn(async (): Promise<OcrModel> => Promise.reject(new Error('bad model')))
+    const r = reader(async (file) => (file.endsWith(OCR_FILES.det) ? fakeDet([]) : fakeRec([])))
+    const raw = await r.read(new Uint8Array([1]), { locations: [], commodities: [] })
+    expect(raw).toMatchObject({ title: null, reward: null, objectives: [], note: 'NOTHING RECOGNIZED — CHECK THE CROP' })
+  })
+
+  it('a model that fails to load is ReaderFailed with the original error as its cause, and the next read tries again', async () => {
+    install()
+    const bad = new Error('bad model')
+    const loadModel = vi.fn(async (): Promise<OcrModel> => Promise.reject(bad))
     const r = reader(loadModel)
-    await expect(r.read(new Uint8Array([1]), { locations: [], commodities: [] })).rejects.toBeInstanceOf(ReaderFailed)
+    const first = await r.read(new Uint8Array([1]), { locations: [], commodities: [] }).catch((e: unknown) => e)
+    expect(first).toBeInstanceOf(ReaderFailed)
+    expect((first as Error).cause).toBe(bad)
     await expect(r.read(new Uint8Array([1]), { locations: [], commodities: [] })).rejects.toBeInstanceOf(ReaderFailed)
     expect(loadModel.mock.calls.length).toBeGreaterThan(2)
   })

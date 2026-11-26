@@ -32,6 +32,12 @@ async function fetchFile(file) {
   }
   const res = await fetch(file.url, { redirect: 'follow' })
   if (!res.ok) throw new Error(`${file.name}: HTTP ${res.status} from ${file.url}`)
+  // refuse a wrong size before reading the body; the hash below is still the real check
+  const length = res.headers.get('content-length')
+  if (length !== null && Number(length) !== file.size) {
+    await res.body?.cancel()
+    throw new Error(`${file.name}: the server announced ${length} bytes; expected ${file.size}`)
+  }
   const buf = Buffer.from(await res.arrayBuffer())
   if (!verified(buf, file)) {
     throw new Error(`${file.name}: got ${buf.length} bytes with SHA-256 ${sha256(buf)}; expected ${file.size} bytes with ${file.sha256}`)

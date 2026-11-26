@@ -1,5 +1,6 @@
 // Keeps each read's capture and result for later evaluation: `<id>.png` and `<id>.read.json` in one folder.
-// The owner may add `<id>.label.json` (the true values) by hand; nothing else is ever written here.
+// The owner may add `<id>.label.json` (the true values) by hand; labelled captures are never pruned. Nothing else
+// is ever written here.
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ReadResult } from '../../core/reader/types'
@@ -18,20 +19,26 @@ const idOf = (file: string): string => file.slice(0, file.indexOf('.') < 0 ? fil
 export function createCaptureStore(opts: { dir: string; enabled: () => boolean; maxFiles?: number }): CaptureStore {
   const maxFiles = opts.maxFiles ?? MAX_CAPTURE_FILES
 
-  /** Removes whole captures, oldest first (by their oldest file), until at most maxFiles files remain. */
+  /**
+   * Removes whole captures, oldest first (by their oldest file), until at most maxFiles files remain. A capture
+   * the owner labelled (`<id>.label.json`) is never removed, and only files are counted or removed.
+   */
   async function prune(): Promise<void> {
-    const files = await readdir(opts.dir)
+    const entries = await readdir(opts.dir, { withFileTypes: true })
+    const files = entries.filter((e) => e.isFile()).map((e) => e.name)
     if (files.length <= maxFiles) return
-    const captures = new Map<string, { files: string[]; mtime: number }>()
+    const captures = new Map<string, { files: string[]; mtime: number; labelled: boolean }>()
     for (const file of files) {
       const { mtimeMs } = await stat(join(opts.dir, file))
-      const c = captures.get(idOf(file)) ?? { files: [], mtime: Infinity }
+      const c = captures.get(idOf(file)) ?? { files: [], mtime: Infinity, labelled: false }
       c.files.push(file)
       c.mtime = Math.min(c.mtime, mtimeMs)
+      c.labelled ||= file.endsWith('.label.json')
       captures.set(idOf(file), c)
     }
     let count = files.length
-    for (const c of [...captures.values()].sort((a, b) => a.mtime - b.mtime)) {
+    const prunable = [...captures.values()].filter((c) => !c.labelled)
+    for (const c of prunable.sort((a, b) => a.mtime - b.mtime)) {
       if (count <= maxFiles) break
       for (const file of c.files) await rm(join(opts.dir, file), { force: true })
       count -= c.files.length

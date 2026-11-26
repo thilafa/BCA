@@ -47,23 +47,24 @@ export function failedRead(error: string, deps: Pick<OrchestratorDeps, 'provider
 }
 
 /**
- * Reads the contract in `png` with the first engine that is available and succeeds. Each failed engine is
- * named in `error` as "<engine>: <ErrorName>" (never with the error's message); engines skipped as unavailable
- * are named only when no engine read anything.
+ * Reads the contract in `png` with the first engine that is available and succeeds. `error` is the banner text:
+ * every engine tried before it that failed or was skipped, as "<engine>: <ErrorName>" (never the error's
+ * message; a skipped engine is "ReaderUnavailable", so the owner sees the AI did not run), then the reading
+ * engine's note (e.g. nothing recognized), joined with "; ".
  */
 export async function readContract(png: Uint8Array, deps: OrchestratorDeps): Promise<ReadResult> {
   const now = deps.now ?? (() => performance.now())
   const started = now()
   const { ref } = deps
   const hints = { locations: ref.locations.map((l) => l.name), commodities: ref.commodities.map((c) => c.name) }
-  /** in engine order; skipped engines are reported only when nothing was read */
-  const problems: { text: string; skipped: boolean }[] = []
+  /** engines that failed or were skipped, in engine order */
+  const problems: string[] = []
   const order = engineOrder(deps.provider())
 
   for (const id of order) {
     const engine = deps.engines[id]
     if (!(await engine.available().catch(() => false))) {
-      problems.push({ text: `${id}: ReaderUnavailable`, skipped: true })
+      problems.push(`${id}: ReaderUnavailable`)
       continue
     }
     let raw: RawRead
@@ -71,11 +72,11 @@ export async function readContract(png: Uint8Array, deps: OrchestratorDeps): Pro
       raw = await engine.read(png, hints)
     } catch (e) {
       const name = READER_ERRORS.some((type) => e instanceof type) ? (e as Error).name : 'ReaderFailed'
-      problems.push({ text: `${id}: ${name}`, skipped: false })
+      problems.push(`${id}: ${name}`)
       deps.onEngineError?.(id, e)
       continue
     }
-    const failures = problems.filter((p) => !p.skipped).map((p) => p.text)
+    const remarks = raw.note ? [...problems, raw.note] : problems
     const state = deps.state()
     const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
     const fields = normalizeRead(raw, ref, ship)
@@ -87,9 +88,9 @@ export async function readContract(png: Uint8Array, deps: OrchestratorDeps): Pro
       ms: Math.round(now() - started),
       fields,
       matchedContractId: matchReadToContract(fields, state),
-      ...(failures.length > 0 ? { error: failures.join('; ') } : {})
+      ...(remarks.length > 0 ? { error: remarks.join('; ') } : {})
     }
   }
 
-  return { ...failedRead(problems.map((p) => p.text).join('; '), deps), engine: order[order.length - 1]!, ms: Math.round(now() - started) }
+  return { ...failedRead(problems.join('; '), deps), engine: order[order.length - 1]!, ms: Math.round(now() - started) }
 }

@@ -30,6 +30,8 @@ const DB_THRESH = 0.3
 const DB_BOX_THRESH = 0.6
 const DB_UNCLIP = 1.5
 const MIN_BOX_SIDE = 3
+/** the note of an OCR read that found no contract field: usually the crop misses the contract panel */
+export const NOTHING_RECOGNIZED = 'NOTHING RECOGNIZED — CHECK THE CROP'
 // recognition (en_PP-OCRv5 rec config): 48 px high strips, at least 320 wide, normalized to -1..1
 const REC_HEIGHT = 48
 const REC_MIN_WIDTH = 320
@@ -247,19 +249,23 @@ export function createPaddleReader(deps: PaddleDeps): Reader {
     available: async () => installed(),
     async read(png): Promise<RawRead> {
       if (!installed()) throw new ReaderUnavailable('OCR MODELS ARE NOT INSTALLED')
+      // the original error is kept as the cause for the main-process log: local paths and runtime messages only, no secrets
       let loaded: Awaited<ReturnType<typeof models>>
       try {
         loaded = await models()
-      } catch {
-        throw new ReaderFailed('OCR MODELS COULD NOT BE LOADED')
+      } catch (e) {
+        throw new ReaderFailed('OCR MODELS COULD NOT BE LOADED', { cause: e })
       }
+      let raw: RawRead
       try {
         const img = deps.decode(png)
         if (img.width === 0 || img.height === 0) throw new Error('empty image')
-        return parseOcrLines(await recognizeLines(img, loaded, loaded.dict))
-      } catch {
-        throw new ReaderFailed('OCR COULD NOT READ THE IMAGE')
+        raw = parseOcrLines(await recognizeLines(img, loaded, loaded.dict))
+      } catch (e) {
+        throw new ReaderFailed('OCR COULD NOT READ THE IMAGE', { cause: e })
       }
+      const found = [raw.title, raw.issuer, raw.reward, raw.maxBoxSize].some((v) => v !== null) || raw.objectives.length > 0
+      return found ? raw : { ...raw, note: NOTHING_RECOGNIZED }
     }
   }
 }

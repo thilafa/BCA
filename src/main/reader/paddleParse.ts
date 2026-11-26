@@ -133,13 +133,18 @@ function sentences(lines: Line[]): Found[] {
   return out
 }
 
-/** "0/64" as read; "0I64" or "0164" (a misread slash) as a guess; null when it is not a count. */
+/**
+ * The count of a Deliver sentence. Only "<done>/<total>" is read as printed. A slash misread as a letter
+ * ("0I64"), or as a digit after the leading 0 ("0164", "0764"), is split there as a guess; any other count
+ * without a slash is passed on as a guess too, so it never becomes a confident total.
+ */
 function scuText(raw: string): { text: string; guessed: boolean } | null {
   const t = raw.replace(/\s+/g, '')
   let m = /^(\d+)\/(\d+)$/.exec(t)
   if (m) return { text: `${m[1]}/${m[2]}`, guessed: false }
-  if ((m = /^(\d+)$/.exec(t))) return { text: m[1]!, guessed: false }
-  if ((m = /^(\d+?)[|lI\\71](\d+)$/.exec(t))) return { text: `${m[1]}/${m[2]}`, guessed: true }
+  if ((m = /^(\d+)[|lI\\](\d+)$/.exec(t))) return { text: `${m[1]}/${m[2]}`, guessed: true }
+  if ((m = /^0[17](\d+)$/.exec(t))) return { text: `0/${m[1]}`, guessed: true }
+  if ((m = /^(\d+)$/.exec(t))) return { text: m[1]!, guessed: true }
   return null
 }
 
@@ -203,9 +208,13 @@ function objectives(lines: Line[]): Objective[] {
   return out
 }
 
-/** The first number of a reward value, whole ("184,250"); normalizeRead decides whether it is one. */
-const rewardText = (value: string): string | null => /\d[\d.,]*/.exec(value)?.[0].replace(/[.,]$/, '') ?? null
-const boxText = (value: string): string | null => /^\D{0,3}(\d+)\s*(?:scu)?\b/i.exec(value)?.[1] ?? null
+/**
+ * The number a reward value starts with (after at most a currency sign), whole with its group separators
+ * ("184,250", "184 250"); normalizeRead decides whether it is one.
+ */
+const rewardText = (value: string): string | null => /^\D{0,3}(\d(?:[\d.,]|\s(?=\d))*)/.exec(value)?.[1]!.replace(/[.,]$/, '') ?? null
+/** The number a box size value starts with; "1 6 SCU" (a number split by OCR) is not one. */
+const boxText = (value: string): string | null => /^\D{0,3}(\d+)(?!\s*\d)\s*(?:scu)?\b/i.exec(value)?.[1] ?? null
 
 /**
  * Lines of a mobiGlas contract screen, as OCR found them, to a RawRead. Fields are found by their labels

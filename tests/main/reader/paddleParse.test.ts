@@ -69,6 +69,27 @@ describe('parseOcrLines', () => {
     ])
   })
 
+  it('a count without a slash is never a confident total', () => {
+    const read = (scu: string) => parseOcrLines([line('Reward 1,000', 20), line(`Deliver ${scu} SCU of Agricium to Seraphim Station`, 60)])
+    for (const misread of ['0164', '0764']) {
+      const raw = read(misread)
+      expect(raw.objectives[0]!.scu).toBe('0/64') // the 1 or 7 after the leading 0 was the slash
+      expect(raw.confidence['objectives.0.scu']).toBeLessThanOrEqual(0.5)
+      expect(normalizeRead(raw, ref, null).uncertain).toContain('objectives.0.scuTotal')
+    }
+    const bare = read('164')
+    expect(bare.objectives[0]!.scu).toBe('164')
+    expect(bare.confidence['objectives.0.scu']).toBeLessThanOrEqual(0.5)
+    expect(read('0/164').confidence['objectives.0.scu']).toBe(0.97)
+  })
+
+  it('takes a reward or box size only from the start of the value, whole', () => {
+    expect(parseOcrLines([line('Reward', 20), line('184 250 aUEC', 20, 300)]).reward).toBe('184 250')
+    expect(parseOcrLines([line('Reward', 20), line('Tier 2 bonus 184,250', 20, 300)]).reward).toBeNull()
+    expect(parseOcrLines([line('Max Container Size', 20), line('1 6 SCU', 20, 300)]).maxBoxSize).toBeNull()
+    expect(parseOcrLines([line('Max Container Size', 20), line('16 SCU', 20, 300)]).maxBoxSize).toBe('16')
+  })
+
   it('finds the box size in the description when there is no label', () => {
     const raw = parseOcrLines([line('Reward 1,000', 20), line('Deliver the 12 cargo boxes (all 4 SCU or smaller) to a freight elevator.', 60, 40, 0.92)])
     expect(raw.maxBoxSize).toBe('4')

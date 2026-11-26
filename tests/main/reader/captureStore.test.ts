@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -36,19 +36,31 @@ describe('captureStore', () => {
   })
 
   it('prunes the oldest captures, with all their files, to stay within the file limit', async () => {
+    const store = createCaptureStore({ dir, enabled: () => true, maxFiles: 4 })
+    for (const id of ['old', 'mid']) await store.save(PNG, result(id))
+    // make the order unambiguous: "old" is the oldest, "mid" next
+    const t = Date.now() / 1000
+    for (const f of ['old.png', 'old.read.json']) utimesSync(join(dir, f), t - 300, t - 300)
+    for (const f of ['mid.png', 'mid.read.json']) utimesSync(join(dir, f), t - 200, t - 200)
+
+    await store.save(PNG, result('new')) // 6 files: "old" goes
+    expect(readdirSync(dir).sort()).toEqual(['mid.png', 'mid.read.json', 'new.png', 'new.read.json'])
+  })
+
+  it('never prunes a capture the owner labelled, nor anything that is not a file', async () => {
     const store = createCaptureStore({ dir, enabled: () => true, maxFiles: 5 })
     for (const id of ['old', 'mid']) await store.save(PNG, result(id))
     writeFileSync(join(dir, 'old.label.json'), '{}') // added by the owner for evaluation
-    // make the order unambiguous: "old" is the oldest, "mid" next
+    mkdirSync(join(dir, 'notes.d'))
     const t = Date.now() / 1000
-    for (const f of ['old.png', 'old.read.json', 'old.label.json']) utimesSync(join(dir, f), t - 300, t - 300)
+    for (const f of ['old.png', 'old.read.json', 'old.label.json', 'notes.d']) utimesSync(join(dir, f), t - 300, t - 300)
     for (const f of ['mid.png', 'mid.read.json']) utimesSync(join(dir, f), t - 200, t - 200)
 
-    await store.save(PNG, result('new')) // 7 files: "old" (3 files) goes
-    expect(readdirSync(dir).sort()).toEqual(['mid.png', 'mid.read.json', 'new.png', 'new.read.json'])
+    await store.save(PNG, result('new')) // 7 files: the labelled "old" stays, "mid" goes
+    expect(readdirSync(dir).sort()).toEqual(['new.png', 'new.read.json', 'notes.d', 'old.label.json', 'old.png', 'old.read.json'])
 
-    await store.save(PNG, result('newer')) // 6 files: "mid" goes
-    expect(readdirSync(dir).sort()).toEqual(['new.png', 'new.read.json', 'newer.png', 'newer.read.json'])
+    await store.save(PNG, result('newer')) // 7 files again: the oldest unlabelled capture, "new", goes
+    expect(readdirSync(dir).sort()).toEqual(['newer.png', 'newer.read.json', 'notes.d', 'old.label.json', 'old.png', 'old.read.json'])
   })
 
   it('never writes outside its folder', async () => {

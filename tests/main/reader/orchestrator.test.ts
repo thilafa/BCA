@@ -123,12 +123,24 @@ describe('readContract', () => {
     expect(result.error).toBeUndefined()
   })
 
-  it('skips an unavailable engine without reporting it when another one reads', async () => {
+  it('skips an unavailable AI engine and says so, so the owner knows the AI did not run', async () => {
     const { engines, deps } = setup('claude', { claude: fakeEngine('claude', { available: false }) })
     const result = await readContract(PNG, deps)
     expect(engines.claude.read).not.toHaveBeenCalled()
     expect(result.engine).toBe('paddle')
-    expect(result.error).toBeUndefined()
+    expect(result.fields.reward).toBe(184250)
+    expect(result.error).toBe('claude: ReaderUnavailable')
+  })
+
+  it("passes on the engine's note after any engine problems", async () => {
+    const empty: RawRead = { title: null, issuer: null, reward: null, maxBoxSize: null, objectives: [], confidence: {}, note: 'NOTHING RECOGNIZED — CHECK THE CROP' }
+    const { deps } = setup('openai', {
+      openai: fakeEngine('openai', { read: failing(new ReaderTimeout('slow')) }),
+      paddle: fakeEngine('paddle', { read: async () => empty })
+    })
+    const result = await readContract(PNG, deps)
+    expect(result.engine).toBe('paddle')
+    expect(result.error).toBe('openai: ReaderTimeout; NOTHING RECOGNIZED — CHECK THE CROP')
   })
 
   it('an engine whose availability check throws is skipped', async () => {

@@ -15,6 +15,8 @@ export interface RawRead {
    * actually answered, which differs from the configured one when the provider fell back to another model.
    */
   model?: string
+  /** a remark for the owner's banner (e.g. that nothing was recognized); passed on in ReadResult.error */
+  note?: string
 }
 
 export interface ReadFields {

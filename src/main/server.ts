@@ -16,11 +16,17 @@ import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
 import type { Settings } from './settings'
 
-/** A finished contract read; `captureError` is set when the screen could not be captured (the result carries it too). */
+/**
+ * A finished contract read. `error` is set when the read could not run (the capture failed, or "READ FAILED");
+ * the requester's ack fails with it and the result carries it too.
+ */
 export interface ReadOutcome {
   result: ReadResult
-  captureError?: string
+  error?: string
 }
+
+/** What clients see when reading threw: never the exception's own text. */
+export const READ_FAILED = 'READ FAILED'
 
 export interface ServerOptions {
   store: Store
@@ -346,12 +352,11 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const requestRead = (): Promise<ReadOutcome> => {
     reading ??= (async (): Promise<ReadOutcome> => {
       let outcome: ReadOutcome
+      const failed = (error: string): ReadOutcome => ({ result: failedRead(error, { provider: () => opts.settings().reader.provider }), error })
       try {
-        if (!opts.onRead) throw new Error(READ_UNAVAILABLE)
-        outcome = await opts.onRead()
-      } catch (e) {
-        const error = errorText(e)
-        outcome = { result: failedRead(error, { provider: () => opts.settings().reader.provider }), captureError: error }
+        outcome = opts.onRead ? await opts.onRead() : failed(READ_UNAVAILABLE)
+      } catch {
+        outcome = failed(READ_FAILED)
       }
       broadcast({ type: 'read.result', result: outcome.result })
       return outcome
@@ -395,7 +400,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       // the image; a read changes no state, so no ack caching
       if (!opts.onRead) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
       const outcome = await requestRead()
-      return send(ws, outcome.captureError === undefined ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: outcome.captureError })
+      return send(ws, outcome.error === undefined ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: outcome.error })
     }
     if (msg.type === 'settings.update' && isPlainObject(msg.patch) && ('setKey' in msg.patch || 'clearKey' in msg.patch) && !localSockets.has(ws)) {
       return send(ws, { type: 'ack', requestId, ok: false, error: KEYS_LOCAL_ONLY })
