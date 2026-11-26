@@ -1,5 +1,5 @@
 import * as crypto from 'node:crypto'
-import type { CaptureSettings } from '../shared/protocol'
+import type { CaptureSettings, ReaderSettings } from '../shared/protocol'
 import { isValidAccelerator, isValidCrop } from './capture/cropMath'
 import { DEFAULT_COSTS, type CostSettings } from '../core/plan/travel'
 import { isObject, quarantine, readIfExists, UnreadableFileError, writeFileAtomic, writeFileAtomicSync } from './persistence'
@@ -10,9 +10,12 @@ export interface Settings {
   costs: CostSettings
   lan: { enabled: boolean; port: number; token: string }
   capture: CaptureSettings
+  reader: ReaderSettings
 }
 
 export const DEFAULT_CAPTURE: Readonly<CaptureSettings> = Object.freeze({ displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true })
+
+export const DEFAULT_READER: Readonly<ReaderSettings> = Object.freeze({ provider: 'claude', claudeModel: 'claude-opus-5-5', openaiModel: null })
 
 /** Static defaults; the LAN token is empty here and generated per install by createDefaultSettings. */
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
@@ -20,7 +23,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   channel: 'LIVE',
   costs: Object.freeze({ ...DEFAULT_COSTS }),
   lan: Object.freeze({ enabled: false, port: 4787, token: '' }),
-  capture: DEFAULT_CAPTURE
+  capture: DEFAULT_CAPTURE,
+  reader: DEFAULT_READER
 })
 
 export const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
@@ -31,7 +35,8 @@ export function createDefaultSettings(): Settings {
     channel: DEFAULT_SETTINGS.channel,
     costs: { ...DEFAULT_SETTINGS.costs },
     lan: { ...DEFAULT_SETTINGS.lan, token: generateToken() },
-    capture: { ...DEFAULT_CAPTURE }
+    capture: { ...DEFAULT_CAPTURE },
+    reader: { ...DEFAULT_READER }
   }
 }
 
@@ -56,6 +61,30 @@ export function applyCapturePatch(current: CaptureSettings, patch: Record<string
   if ('hotkey' in patch && !isValidAccelerator(patch.hotkey)) throw new Error('capture.hotkey is not a valid accelerator')
   if ('storeCaptures' in patch && typeof patch.storeCaptures !== 'boolean') throw new Error('capture.storeCaptures must be a boolean')
   return mergeCapture(current, patch)
+}
+
+const PROVIDERS = ['claude', 'openai', 'ocr']
+const MAX_MODEL_LENGTH = 100
+const modelName = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' && v.trim().length <= MAX_MODEL_LENGTH ? v.trim() : null)
+
+function mergeReader(base: ReaderSettings, over: unknown): ReaderSettings {
+  if (!isObject(over)) return { ...base }
+  return {
+    provider: typeof over.provider === 'string' && PROVIDERS.includes(over.provider) ? (over.provider as ReaderSettings['provider']) : base.provider,
+    claudeModel: modelName(over.claudeModel) ?? base.claudeModel,
+    openaiModel: over.openaiModel === null ? null : (modelName(over.openaiModel) ?? base.openaiModel)
+  }
+}
+
+const READER_KEYS = ['provider', 'claudeModel', 'openaiModel']
+
+/** Returns `current` with the patch applied; throws when a given field is invalid. */
+export function applyReaderPatch(current: ReaderSettings, patch: Record<string, unknown>): ReaderSettings {
+  for (const k of Object.keys(patch)) if (!READER_KEYS.includes(k)) throw new Error(`unknown reader setting: ${k}`)
+  if ('provider' in patch && !(typeof patch.provider === 'string' && PROVIDERS.includes(patch.provider))) throw new Error('reader.provider must be claude, openai or ocr')
+  if ('claudeModel' in patch && modelName(patch.claudeModel) === null) throw new Error(`reader.claudeModel must be a non-empty string of at most ${MAX_MODEL_LENGTH} characters`)
+  if ('openaiModel' in patch && patch.openaiModel !== null && modelName(patch.openaiModel) === null) throw new Error(`reader.openaiModel must be null or a non-empty string of at most ${MAX_MODEL_LENGTH} characters`)
+  return mergeReader(current, patch)
 }
 
 function validValue(key: string, value: unknown): boolean {
@@ -106,7 +135,8 @@ function merge(raw: unknown): Settings {
     channel: typeof raw.channel === 'string' ? raw.channel : base.channel,
     costs: mergeKnown(base.costs, raw.costs),
     lan,
-    capture: mergeCapture(base.capture, raw.capture)
+    capture: mergeCapture(base.capture, raw.capture),
+    reader: mergeReader(base.reader, raw.reader)
   }
 }
 

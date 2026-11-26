@@ -639,6 +639,7 @@ button.primary {
 }
 
 .picker-list button[aria-pressed='true'],
+.segmented button[aria-pressed='true'],
 .quick-picks button.on,
 .segmented button.on {
   color: var(--cyan);

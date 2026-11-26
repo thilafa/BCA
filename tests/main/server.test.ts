@@ -195,7 +195,7 @@ describe('server websocket', () => {
     expect(snap.settings.lanEnabled).toBe(false)
     expect(c.of('status')[0]).toEqual({
       type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null, installs: [],
-      hotkeyError: null, stateError: null, warnings: []
+      hotkeyError: null, keys: { claude: 'none', openai: 'none' }, stateError: null, warnings: []
     })
   })
 
@@ -594,6 +594,17 @@ describe('hardening', () => {
       { rotateToken: 'yes' },
       { capture: 'x' },
       { capture: [] },
+      { reader: 'x' },
+      { reader: [] },
+      { setKey: 'sk-x' },
+      { setKey: { provider: 'gemini', key: 'k' } },
+      { setKey: { provider: 'claude', key: '' } },
+      { setKey: { provider: 'claude', key: 'has space' } },
+      { setKey: { provider: 'claude', key: 'k'.repeat(501) } },
+      { setKey: { provider: 'claude', key: 5 } },
+      { setKey: { provider: 'claude', key: 'k', extra: 1 } },
+      { clearKey: 'gemini' },
+      { clearKey: true },
       'nope',
       null
     ]
@@ -607,6 +618,34 @@ describe('hardening', () => {
     c.send({ type: 'settings.update', requestId: 'good', patch: good })
     await c.waitFor('ack', bads.length + 1)
     expect(onSettings).toHaveBeenCalledWith(good)
+    const keyed = { reader: { provider: 'ocr' as const }, setKey: { provider: 'openai' as const, key: 'sk-ok' } }
+    c.send({ type: 'settings.update', requestId: 'keyed', patch: keyed })
+    c.send({ type: 'settings.update', requestId: 'cleared', patch: { clearKey: 'claude' } })
+    await c.waitFor('ack', bads.length + 3)
+    expect(onSettings).toHaveBeenCalledWith(keyed)
+    expect(onSettings).toHaveBeenCalledWith({ clearKey: 'claude' })
+  })
+
+  it('never sends a stored key: snapshot and status carry only where the key comes from', async () => {
+    const SECRET = 'sk-ant-SECRET-never-leaves-main'
+    const stored = new Set<string>()
+    const leaky = await startServer({
+      store, ref, settings: () => settings, staticDir: dir, onSettings: async (patch) => { if (patch.setKey) stored.add(patch.setKey.key) },
+      onResync, port: 0, getKeyStatus: () => ({ claude: stored.size ? 'app' : 'none', openai: 'env' })
+    })
+    try {
+      const c = await Client.open(leaky.port)
+      c.send({ type: 'settings.update', requestId: 'k1', patch: { setKey: { provider: 'claude', key: SECRET } } })
+      await c.waitFor('ack')
+      leaky.broadcastStatus()
+      await c.waitFor('status', 2)
+      expect(stored.has(SECRET)).toBe(true)
+      expect(c.of('status').at(-1)?.keys).toEqual({ claude: 'app', openai: 'env' })
+      expect(c.of('snapshot').at(-1)?.settings.reader).toEqual({ provider: 'claude', claudeModel: 'claude-opus-5-5', openaiModel: null })
+      expect(JSON.stringify(c.messages.filter((m) => m.type !== 'ack'))).not.toContain(SECRET)
+    } finally {
+      await leaky.close()
+    }
   })
 
   it('an in-flight requestId is applied once and the repeat gets the same ack', async () => {

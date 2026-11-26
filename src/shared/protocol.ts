@@ -26,6 +26,19 @@ export interface CaptureSettings {
   storeCaptures: boolean
 }
 
+export type ReaderProvider = 'claude' | 'openai' | 'ocr'
+/** Providers whose API key can be stored. */
+export type KeyProvider = 'claude' | 'openai'
+/** Where a provider's key comes from: typed in the app, the environment, or nowhere. Never the key itself. */
+export type KeySource = 'app' | 'env' | 'none'
+
+export interface ReaderSettings {
+  provider: ReaderProvider
+  claudeModel: string
+  /** null until the owner picks a model */
+  openaiModel: string | null
+}
+
 /** Capture errors shown to the user. */
 export const CAPTURE_WINDOW_NOT_FOUND = 'STAR CITIZEN WINDOW NOT FOUND'
 export const CAPTURE_BLACK_FRAME = 'SET THE GAME TO BORDERLESS WINDOWED'
@@ -37,11 +50,16 @@ export interface PublicSettings {
   costs: CostSettings
   lanEnabled: boolean
   capture: CaptureSettings
+  reader: ReaderSettings
 }
 
 export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' | 'costs'>> & {
   /** fields to change; the merged result is validated as a whole */
   capture?: Partial<CaptureSettings>
+  reader?: Partial<ReaderSettings>
+  /** stores an API key encrypted; the key is never echoed back */
+  setKey?: { provider: KeyProvider; key: string }
+  clearKey?: KeyProvider
   lanEnabled?: boolean
   /** replaces the LAN pairing token; every paired device has to pair again */
   rotateToken?: true
@@ -87,6 +105,8 @@ export type ServerMsg =
       installs: InstallInfo[]
       /** why the capture hotkey is not registered; null while it is */
       hotkeyError: string | null
+      /** where each provider's key comes from; never the key */
+      keys: Record<KeyProvider, KeySource>
       /** "STATE NOT SAVED: <reason>" while changes are not being saved; null once a save succeeds */
       stateError: string | null
       /** startup problems the user should see (state reset, settings file unreadable) */

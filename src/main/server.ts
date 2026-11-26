@@ -9,8 +9,9 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
-import { NOTHING_TO_UNDO, type ClientMsg, type InstallInfo, type LogStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { NOTHING_TO_UNDO, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LogStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
+import { validateKey } from './secrets'
 import type { Settings } from './settings'
 
 export interface ServerOptions {
@@ -29,6 +30,8 @@ export interface ServerOptions {
   onCapturePreview?: () => Promise<{ dataUrl: string } | { error: string }>
   /** why the capture hotkey is not registered, if it is not */
   getHotkeyError?: () => string | null
+  /** where each provider's key comes from (never the key); absent = none */
+  getKeyStatus?: () => Record<KeyProvider, KeySource>
   getNotices?: () => { stateError: string | null; warnings: string[] }
   /** Overrides settings().lan.port (tests use 0 for an ephemeral port). */
   port?: number
@@ -50,7 +53,7 @@ type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview']
-const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'rotateToken', 'capture']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'rotateToken', 'capture', 'reader', 'setKey', 'clearKey']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 const COOKIE_NAME = 'bca_token'
 const ACK_CACHE_SIZE = 1000
@@ -126,6 +129,22 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
     if (!isPlainObject(patch.capture)) return { error: 'capture must be an object' }
     out.capture = patch.capture as SettingsPatch['capture'] // field values are validated by the settings controller
   }
+  if ('reader' in patch) {
+    if (!isPlainObject(patch.reader)) return { error: 'reader must be an object' }
+    out.reader = patch.reader as SettingsPatch['reader'] // field values are validated by the settings controller
+  }
+  if ('setKey' in patch) {
+    const k = patch.setKey
+    if (!isPlainObject(k) || Object.keys(k).some((f) => f !== 'provider' && f !== 'key')) return { error: 'setKey must be { provider, key }' }
+    if (k.provider !== 'claude' && k.provider !== 'openai') return { error: 'setKey.provider must be claude or openai' }
+    const problem = validateKey(k.key)
+    if (problem) return { error: problem }
+    out.setKey = { provider: k.provider, key: k.key as string }
+  }
+  if ('clearKey' in patch) {
+    if (patch.clearKey !== 'claude' && patch.clearKey !== 'openai') return { error: 'clearKey must be claude or openai' }
+    out.clearKey = patch.clearKey
+  }
   if ('lanEnabled' in patch) {
     if (typeof patch.lanEnabled !== 'boolean') return { error: 'lanEnabled must be a boolean' }
     out.lanEnabled = patch.lanEnabled
@@ -177,7 +196,8 @@ const toPublic = (s: Settings): PublicSettings => ({
   channel: s.channel,
   costs: s.costs,
   lanEnabled: s.lan.enabled,
-  capture: s.capture
+  capture: s.capture,
+  reader: s.reader
 })
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -264,6 +284,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       lanError: opts.getLanError?.() ?? null,
       installs: opts.getInstalls?.() ?? [],
       hotkeyError: opts.getHotkeyError?.() ?? null,
+      keys: opts.getKeyStatus?.() ?? { claude: 'none', openai: 'none' },
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
   }

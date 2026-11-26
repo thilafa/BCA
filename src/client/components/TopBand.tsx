@@ -1,6 +1,6 @@
 import type { LogStatus } from '@shared/protocol'
 
-export type ScreenId = 'manifest' | 'route' | 'hold' | 'settings'
+export type ScreenId = 'manifest' | 'route' | 'hold' | 'settings' | 'calibrate'
 
 const TABS: { id: ScreenId; label: string }[] = [
   { id: 'manifest', label: 'MANIFEST' },

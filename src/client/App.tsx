@@ -26,10 +26,17 @@ function Shell(): React.JSX.Element {
           <ManifestScreen onOpenSettings={() => setScreen('settings')} />
         ) : screen === 'route' ? (
           <RouteScreen onOpenManifest={() => setScreen('manifest')} />
+        ) : screen === 'calibrate' ? (
+          <section className="panel placeholder" aria-label="CALIBRATE">
+            <p className="label">CALIBRATION COMES NEXT</p>
+            <button type="button" className="touch-target" onClick={() => setScreen('settings')}>
+              BACK TO SETTINGS
+            </button>
+          </section>
         ) : screen === 'hold' ? (
           <HoldScreen />
         ) : (
-          <SettingsScreen />
+          <SettingsScreen onCalibrate={() => setScreen('calibrate')} />
         )}
       </main>
     </div>

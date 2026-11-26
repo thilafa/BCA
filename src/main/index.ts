@@ -1,9 +1,10 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, shell } from 'electron'
+import { app, BrowserWindow, dialog, safeStorage, shell } from 'electron'
 import { loadReferenceData } from '../core/data/load'
 import { capturePreview } from './capture/capture'
 import { createHotkey } from './capture/hotkey'
 import { detectInstalls, type DetectedInstall } from './installDetect'
+import { createSecretStore, keyStatus } from './secrets'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
 import { startServer, type ServerHandle } from './server'
 import { openSettings, saveSettings } from './settings'
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
   const userData = app.getPath('userData')
   const settingsFile = join(userData, 'settings.json')
   const stateFile = join(userData, 'state.json')
+  const secrets = createSecretStore(join(userData, 'secrets.json'), safeStorage)
   // an unreadable settings file is left alone: defaults in memory, never saved over
   const opened = openSettings(settingsFile)
   if (opened.error) console.error(`BCA: ${opened.error}`)
@@ -93,6 +95,8 @@ async function main(): Promise<void> {
       }
       server?.broadcastStatus()
     },
+    setKey: (provider, key) => secrets.set(provider, key),
+    clearKey: (provider) => secrets.clear(provider),
     broadcastStatus: () => server?.broadcastStatus()
   })
 
@@ -115,6 +119,7 @@ async function main(): Promise<void> {
     getInstalls: () => installs,
     onCapturePreview: () => capturePreview(controller.settings.capture),
     getHotkeyError: () => hotkey.error,
+    getKeyStatus: () => keyStatus(secrets),
     getLanError: () => controller.lanError,
     getNotices: () => ({
       stateError: persistent.health.saveError,

@@ -13,6 +13,8 @@ function setup(over: Partial<MockDeps> = {}) {
     restartLog: vi.fn<() => void>(),
     restartServer: vi.fn<() => Promise<void>>(async () => {}),
     captureChanged: vi.fn<SettingsControllerDeps['captureChanged']>(),
+    setKey: vi.fn<SettingsControllerDeps['setKey']>(async () => {}),
+    clearKey: vi.fn<SettingsControllerDeps['clearKey']>(async () => {}),
     broadcastStatus: vi.fn<() => void>(),
     ...over
   }
@@ -114,6 +116,38 @@ describe('settings controller', () => {
     expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ capture: expected }))
     expect(deps.captureChanged).toHaveBeenCalledWith(expected)
     expect(deps.restartLog).not.toHaveBeenCalled()
+  })
+
+  it('applies a reader patch: saves it and leaves keys alone', async () => {
+    const { deps, controller } = setup()
+    await controller.apply({ reader: { provider: 'ocr', claudeModel: ' claude-haiku-5-5 ' } })
+    expect(controller.settings.reader).toEqual({ provider: 'ocr', claudeModel: 'claude-haiku-5-5', openaiModel: null })
+    expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ reader: controller.settings.reader }))
+    expect(deps.setKey).not.toHaveBeenCalled()
+  })
+
+  it.each([[{ provider: 'gemini' }], [{ claudeModel: '' }], [{ claudeModel: 'x'.repeat(101) }], [{ openaiModel: 5 }], [{ other: 1 }]])('rejects reader patch %j without saving', async (reader) => {
+    const { deps, initial, controller } = setup()
+    await expect(controller.apply({ reader } as SettingsPatch)).rejects.toThrow('reader')
+    expect(controller.settings).toBe(initial)
+    expect(deps.save).not.toHaveBeenCalled()
+  })
+
+  it('setKey and clearKey go to the secret store, never into the saved settings', async () => {
+    const { deps, controller } = setup()
+    await controller.apply({ setKey: { provider: 'claude', key: 'sk-secret-1' } })
+    expect(deps.setKey).toHaveBeenCalledWith('claude', 'sk-secret-1')
+    expect(deps.save).not.toHaveBeenCalled()
+    expect(JSON.stringify(controller.settings)).not.toContain('sk-secret-1')
+    await controller.apply({ clearKey: 'claude' })
+    expect(deps.clearKey).toHaveBeenCalledWith('claude')
+    expect(deps.broadcastStatus).toHaveBeenCalledTimes(2)
+  })
+
+  it('a failing setKey rejects and still broadcasts status', async () => {
+    const { deps, controller } = setup({ setKey: vi.fn<SettingsControllerDeps['setKey']>(async () => Promise.reject(new Error('KEY NOT SAVED'))) })
+    await expect(controller.apply({ setKey: { provider: 'openai', key: 'k' } })).rejects.toThrow('KEY NOT SAVED')
+    expect(deps.broadcastStatus).toHaveBeenCalledTimes(1)
   })
 
   it('rejects an invalid capture patch before changing or saving anything', async () => {

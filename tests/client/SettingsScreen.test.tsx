@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { PublicSettings } from '@shared/protocol'
@@ -24,6 +24,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   costs: { ...DEFAULT_COSTS },
   lanEnabled: false,
   capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
+  reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', openaiModel: null },
   ...over
 })
 
@@ -34,6 +35,7 @@ const status = (over: Partial<StatusMsg> = {}): StatusMsg => ({
   lanQr: null,
   lanError: null,
   hotkeyError: null,
+  keys: { claude: 'none', openai: 'none' },
   stateError: null,
   warnings: [],
   installs: [
@@ -214,5 +216,95 @@ describe('SettingsScreen', () => {
     expect(log).toHaveTextContent('NO INSTALLS DETECTED')
     fireEvent.click(within(log).getByRole('button', { name: 'RESYNC LOG' }))
     expect(await within(log).findByRole('alert')).toHaveTextContent('disconnected')
+  })
+})
+
+describe('SCREEN READING section', () => {
+  const reading = (): HTMLElement => section('SCREEN READING')
+
+  it('the provider control shows the saved provider and sends a reader patch', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    expect(within(reading()).getByRole('button', { name: 'CLAUDE' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(reading()).getByRole('button', { name: 'OCR ONLY' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ reader: { provider: 'ocr' } })
+    await within(reading()).findByRole('button', { name: 'OCR ONLY' })
+  })
+
+  it('saves model names trimmed, only when changed', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    const save = within(reading()).getByRole('button', { name: 'SAVE Claude model' })
+    expect(save).toBeDisabled()
+    fireEvent.change(within(reading()).getByRole('textbox', { name: 'Claude model' }), { target: { value: ' claude-haiku-5-5 ' } })
+    fireEvent.click(save)
+    expect(api.updateSettings).toHaveBeenCalledWith({ reader: { claudeModel: 'claude-haiku-5-5' } })
+    fireEvent.change(within(reading()).getByRole('textbox', { name: 'OpenAI model' }), { target: { value: 'gpt-x' } })
+    fireEvent.click(within(reading()).getByRole('button', { name: 'SAVE OpenAI model' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ reader: { openaiModel: 'gpt-x' } })
+    await within(reading()).findByRole('button', { name: 'SAVE OpenAI model' })
+  })
+
+  it('SET sends the key from a password field and then empties it; the key is not shown anywhere', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    const input = within(reading()).getByLabelText('CLAUDE API key') as HTMLInputElement
+    expect(input.type).toBe('password')
+    const set = within(reading()).getByRole('button', { name: 'SET CLAUDE KEY' })
+    expect(set).toBeDisabled()
+    fireEvent.change(input, { target: { value: ' sk-ant-secret ' } })
+    fireEvent.click(set)
+    expect(api.updateSettings).toHaveBeenCalledWith({ setKey: { provider: 'claude', key: 'sk-ant-secret' } })
+    await waitFor(() => expect(input.value).toBe(''))
+    expect(reading()).not.toHaveTextContent('sk-ant-secret')
+  })
+
+  it('keeps the typed key and shows the error when SET is rejected', async () => {
+    mockBca({ updateSettings: vi.fn().mockRejectedValue(new Error('KEY NOT SAVED: this PC cannot encrypt secrets')) })
+    render(<SettingsScreen />)
+    const input = within(reading()).getByLabelText('OPENAI API key') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'sk-x' } })
+    fireEvent.click(within(reading()).getByRole('button', { name: 'SET OPENAI KEY' }))
+    expect(await within(reading()).findByRole('alert')).toHaveTextContent('KEY NOT SAVED')
+    expect(input.value).toBe('sk-x')
+  })
+
+  it('shows where each key comes from; CLEAR is only for an in-app key and sends clearKey', async () => {
+    const api = mockBca({ status: status({ keys: { claude: 'app', openai: 'env' } }) })
+    render(<SettingsScreen />)
+    expect(reading()).toHaveTextContent('KEY SET · IN APP')
+    expect(reading()).toHaveTextContent('KEY SET · ENVIRONMENT')
+    expect(within(reading()).getByRole('button', { name: 'CLEAR OPENAI KEY' })).toBeDisabled()
+    fireEvent.click(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE KEY' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ clearKey: 'claude' })
+    await within(reading()).findByRole('button', { name: 'CLEAR CLAUDE KEY' })
+  })
+
+  it('says NO KEY when there is none', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    expect(reading()).toHaveTextContent('NO KEY')
+    expect(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE KEY' })).toBeDisabled()
+  })
+
+  it('saves the capture hotkey and toggles storeCaptures', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    fireEvent.change(within(reading()).getByRole('textbox', { name: 'Capture hotkey' }), { target: { value: 'F8' } })
+    fireEvent.click(within(reading()).getByRole('button', { name: 'SAVE Capture hotkey' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ capture: { hotkey: 'F8' } })
+    const store = within(reading()).getByRole('button', { name: 'STORE CAPTURES · ON' })
+    await waitFor(() => expect(store).toBeEnabled()) // one request at a time
+    fireEvent.click(store)
+    expect(api.updateSettings).toHaveBeenCalledWith({ capture: { storeCaptures: false } })
+    await waitFor(() => expect(store).toBeEnabled())
+  })
+
+  it('CALIBRATE calls onCalibrate', () => {
+    mockBca()
+    const onCalibrate = vi.fn()
+    render(<SettingsScreen onCalibrate={onCalibrate} />)
+    fireEvent.click(within(reading()).getByRole('button', { name: 'CALIBRATE' }))
+    expect(onCalibrate).toHaveBeenCalledTimes(1)
   })
 })

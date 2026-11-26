@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Location, Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
-import type { PublicSettings, SettingsPatch } from '@shared/protocol'
+import type { KeyProvider, KeySource, PublicSettings, ReaderProvider, SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import type { AckResult, StatusMsg } from '../connection'
 import { Stepper } from '../components/Stepper'
@@ -267,7 +267,123 @@ function LanSection({ enabled, status }: { enabled: boolean; status: StatusMsg |
   )
 }
 
-export function SettingsScreen(): React.JSX.Element {
+const PROVIDER_LABELS: { id: ReaderProvider; label: string }[] = [
+  { id: 'claude', label: 'CLAUDE' },
+  { id: 'openai', label: 'OPENAI' },
+  { id: 'ocr', label: 'OCR ONLY' }
+]
+const KEY_SOURCE_TEXT: Record<KeySource, string> = { app: 'KEY SET · IN APP', env: 'KEY SET · ENVIRONMENT', none: 'NO KEY' }
+
+function KeyRow({ provider, label, source }: { provider: KeyProvider; label: string; source: KeySource }): React.JSX.Element {
+  const { updateSettings } = useBca()
+  const { error, busy, run } = useAction()
+  const [key, setKey] = useState('')
+  const trimmed = key.trim()
+  const set = (): Promise<void> =>
+    run(async () => {
+      await updateSettings({ setKey: { provider, key: trimmed } })
+      setKey('') // the key is never kept or shown after it is sent
+    })
+  return (
+    <div className="key-row">
+      <div className="settings-row">
+        <span className="label">{label} API KEY</span>
+        <span className={`label ${source === 'none' ? 'amber' : ''}`}>{KEY_SOURCE_TEXT[source]}</span>
+      </div>
+      <div className="settings-row">
+        <input
+          className="field-input mono"
+          type="password"
+          autoComplete="off"
+          aria-label={`${label} API key`}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+        />
+        <button type="button" className="touch-target" disabled={busy || trimmed === ''} aria-label={`SET ${label} KEY`} onClick={() => void set()}>
+          SET
+        </button>
+        <button
+          type="button"
+          className="touch-target"
+          disabled={busy || source !== 'app'}
+          aria-label={`CLEAR ${label} KEY`}
+          onClick={() => void run(() => updateSettings({ clearKey: provider }))}
+        >
+          CLEAR
+        </button>
+      </div>
+      <InlineError text={error} />
+    </div>
+  )
+}
+
+/** A text input with its own SAVE button; follows the saved value when it changes elsewhere. */
+function SavedTextRow({ label, value, placeholder, onSave }: { label: string; value: string; placeholder?: string; onSave: (v: string) => Promise<void> }): React.JSX.Element {
+  const [text, setText] = useState(value)
+  useEffect(() => setText(value), [value])
+  const trimmed = text.trim()
+  return (
+    <div className="settings-row">
+      <input className="field-input mono" type="text" aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} />
+      <button type="button" className="touch-target" aria-label={`SAVE ${label}`} disabled={trimmed === '' || trimmed === value} onClick={() => void onSave(trimmed)}>
+        SAVE
+      </button>
+    </div>
+  )
+}
+
+function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSettings; status: StatusMsg | null; onCalibrate?: () => void }): React.JSX.Element {
+  const { updateSettings } = useBca()
+  const { error, busy, run } = useAction()
+  const { reader, capture } = settings
+  const keys = status?.keys ?? { claude: 'none', openai: 'none' }
+  const patch = (p: SettingsPatch): Promise<void> => run(() => updateSettings(p))
+
+  return (
+    <section className="panel settings-section" aria-label="SCREEN READING">
+      <h2 className="label">SCREEN READING</h2>
+      <div className="segmented" role="group" aria-label="Reader provider">
+        {PROVIDER_LABELS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className="touch-target"
+            aria-pressed={reader.provider === p.id}
+            disabled={busy}
+            onClick={() => void patch({ reader: { provider: p.id } })}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <h3 className="label">CLAUDE MODEL</h3>
+      <SavedTextRow label="Claude model" value={reader.claudeModel} onSave={(v) => patch({ reader: { claudeModel: v } })} />
+      <h3 className="label">OPENAI MODEL</h3>
+      <SavedTextRow label="OpenAI model" value={reader.openaiModel ?? ''} placeholder="not set" onSave={(v) => patch({ reader: { openaiModel: v } })} />
+      <KeyRow provider="claude" label="CLAUDE" source={keys.claude} />
+      <KeyRow provider="openai" label="OPENAI" source={keys.openai} />
+      <p className="label">KEYS ARE ENCRYPTED ON THIS PC AND NEVER SHOWN AGAIN · OCR NEEDS NO KEY</p>
+      <h3 className="label">CAPTURE HOTKEY</h3>
+      <SavedTextRow label="Capture hotkey" value={capture.hotkey} onSave={(v) => patch({ capture: { hotkey: v } })} />
+      {status?.hotkeyError && <p className="label amber">{status.hotkeyError}</p>}
+      <button
+        type="button"
+        className="touch-target"
+        aria-pressed={capture.storeCaptures}
+        disabled={busy}
+        onClick={() => void patch({ capture: { storeCaptures: !capture.storeCaptures } })}
+      >
+        STORE CAPTURES · {capture.storeCaptures ? 'ON' : 'OFF'}
+      </button>
+      <button type="button" className="touch-target primary" onClick={() => onCalibrate?.()}>
+        CALIBRATE
+      </button>
+      <InlineError text={error} />
+    </section>
+  )
+}
+
+export function SettingsScreen({ onCalibrate }: { onCalibrate?: () => void } = {}): React.JSX.Element {
   const { state, settings, status, ships, locations } = useBca()
 
   if (!state || !settings) {
@@ -290,6 +406,7 @@ export function SettingsScreen(): React.JSX.Element {
       </div>
       <div className="settings-col">
         <CostsSection costs={settings.costs} />
+        <ReaderSection settings={settings} status={status} onCalibrate={onCalibrate} />
       </div>
     </div>
   )
