@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { BcaProvider, useBca } from './BcaProvider'
 import { TopBand, type ScreenId } from './components/TopBand'
+import { ManifestScreen } from './screens/ManifestScreen'
 
 const TITLES: Record<ScreenId, string> = { manifest: 'MANIFEST', route: 'ROUTE', settings: 'SETTINGS' }
 
@@ -12,10 +13,14 @@ function Shell(): React.JSX.Element {
     <div className="shell">
       <TopBand active={screen} log={bca.status?.log} ship={shipName} connected={bca.connected} onSelect={setScreen} />
       <main className="screen">
-        <section className="panel placeholder" aria-label={TITLES[screen]}>
-          <h1 className="label">{TITLES[screen]}</h1>
-          <p>Screen not built yet.</p>
-        </section>
+        {screen === 'manifest' ? (
+          <ManifestScreen onOpenSettings={() => setScreen('settings')} />
+        ) : (
+          <section className="panel placeholder" aria-label={TITLES[screen]}>
+            <h1 className="label">{TITLES[screen]}</h1>
+            <p>Screen not built yet.</p>
+          </section>
+        )}
       </main>
     </div>
   )

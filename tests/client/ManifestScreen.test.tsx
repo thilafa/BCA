@@ -1,0 +1,157 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { ManifestScreen } from '../../src/client/screens/ManifestScreen'
+import { useBca } from '../../src/client/BcaProvider'
+import { bcaApi, contract, line, planView } from './bcaFixtures'
+
+vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
+
+const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> => {
+  const api = bcaApi(...args)
+  vi.mocked(useBca).mockReturnValue(api)
+  return api
+}
+
+beforeEach(() => vi.mocked(useBca).mockReset())
+afterEach(() => vi.useRealTimers())
+
+describe('ManifestScreen', () => {
+  it('tapping a SCU cell opens an inline Stepper and confirming sends one user field.edit', async () => {
+    const api = mockBca()
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /edit scu/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(api.send).toHaveBeenCalledTimes(1)
+    expect(api.send).toHaveBeenCalledWith({
+      type: 'field.edit',
+      origin: 'user',
+      contractId: 'C1',
+      objectiveId: 'C1:0',
+      field: 'scuTotal',
+      value: 63
+    })
+    await screen.findByRole('button', { name: /edit scu/i })
+  })
+
+  it('shows the server error when an inline edit is rejected', async () => {
+    mockBca({ send: vi.fn().mockResolvedValue({ ok: false, error: 'scuTotal is below the cargo already aboard' }) })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /edit scu/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('scuTotal is below the cargo already aboard')
+  })
+
+  it('renders an unmatched destination as raw text in the amber UNMATCHED group', () => {
+    const c = contract()
+    const obj = { ...c.objectives[0]!, destination: null, rawDestination: 'Everus Harbour' }
+    mockBca(
+      { plan: planView({ unmatched: [{ contractId: 'C1', objectiveId: 'C1:0', field: 'destination', raw: 'Everus Harbour' }] }) },
+      { contracts: { C1: { ...c, objectives: [obj] } } }
+    )
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    expect(screen.getByText('UNMATCHED')).toHaveClass('amber')
+    expect(screen.getByText('Everus Harbour')).toHaveClass('amber')
+  })
+
+  it('groups active contracts by destination with totals and shows boxes as count x size', () => {
+    const done = contract({ id: 'C2', title: 'DONE-1', status: 'completed' })
+    mockBca({}, { contracts: { C1: contract(), C2: done } })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    const group = screen.getByRole('region', { name: /Seraphim Station/ })
+    expect(group).toHaveTextContent('1 CONTRACT')
+    expect(group).toHaveTextContent('64 SCU')
+    expect(within(group).getByText('4×16')).toBeInTheDocument()
+    expect(screen.queryByText('DONE-1')).toBeNull()
+  })
+
+  it('marks a field with a conflict amber', () => {
+    const c = contract({
+      conflicts: [{ path: 'objectives.C1:0.scuTotal', current: 64, incoming: 80, origin: 'log', at: 'x' }]
+    })
+    mockBca({}, { contracts: { C1: c } })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    expect(screen.getByRole('button', { name: /edit scu/i })).toHaveClass('amber')
+  })
+
+  it('shows a red NO SHIP SELECTED banner linking to Settings when capacity is null', () => {
+    mockBca({ plan: planView({ capacity: null }) })
+    const onOpenSettings = vi.fn()
+    render(<ManifestScreen onOpenSettings={onOpenSettings} />)
+    const banner = screen.getByText(/NO SHIP SELECTED/).closest('[role="alert"]') as HTMLElement
+    expect(banner).toHaveClass('red')
+    fireEvent.click(within(banner).getByRole('button', { name: /settings/i }))
+    expect(onOpenSettings).toHaveBeenCalled()
+  })
+
+  it('lists unfittable cargo in an amber banner', () => {
+    mockBca({ plan: planView({ unfittable: [line({ commodity: 'Quantanium', scu: 32, boxes: [32] })] }) })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    const banner = screen.getByText(/UNFITTABLE/).closest('[role="alert"]') as HTMLElement
+    expect(banner).toHaveClass('amber')
+    expect(banner).toHaveTextContent('Quantanium')
+  })
+
+  it('computes the run summary and the hold load', () => {
+    mockBca()
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    const run = screen.getByRole('region', { name: 'RUN' })
+    expect(run).toHaveTextContent('210,000')
+    expect(within(run).getByText('STOPS').nextSibling).toHaveTextContent('2')
+    expect(within(run).getByText('BOXES').nextSibling).toHaveTextContent('4')
+    expect(screen.getByRole('region', { name: 'HOLD LOAD' })).toHaveTextContent('64 / 696 SCU')
+  })
+
+  it('shows a parse warning chip that lists the raw lines', () => {
+    mockBca({}, { parseWarnings: [{ line: 'weird log line', at: 't' }] })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    const chip = screen.getByRole('button', { name: '1 LOG WARNINGS' })
+    expect(chip).toHaveClass('amber')
+    fireEvent.click(chip)
+    expect(screen.getByText('weird log line')).toBeInTheDocument()
+  })
+
+  it('shows ROUTE RECALCULATED after a user edit reorders stops, then auto-hides', async () => {
+    vi.useFakeTimers()
+    const api = mockBca()
+    const { rerender } = render(<ManifestScreen onOpenSettings={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /edit scu/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Increase' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    })
+    expect(api.send).toHaveBeenCalled()
+    const next = planView()
+    const reordered = { ...next, stops: [next.stops[1]!, next.stops[0]!], travelGm: -24 }
+    vi.mocked(useBca).mockReturnValue({ ...api, plan: reordered })
+    rerender(<ManifestScreen onOpenSettings={() => {}} />)
+    expect(screen.getByRole('status')).toHaveTextContent('ROUTE RECALCULATED · 2 STOPS REORDERED · -34.0 Gm')
+    act(() => void vi.advanceTimersByTime(8100))
+    expect(screen.queryByText(/ROUTE RECALCULATED/)).toBeNull()
+  })
+
+  it('does not show the notice for plan changes the user did not cause', () => {
+    const api = mockBca()
+    const { rerender } = render(<ManifestScreen onOpenSettings={() => {}} />)
+    const next = planView()
+    vi.mocked(useBca).mockReturnValue({ ...api, plan: { ...next, stops: [next.stops[1]!, next.stops[0]!] } })
+    rerender(<ManifestScreen onOpenSettings={() => {}} />)
+    expect(screen.queryByText(/ROUTE RECALCULATED/)).toBeNull()
+  })
+
+  it('UNDO calls undo and shows the error text if it rejects', async () => {
+    const api = mockBca({ undo: vi.fn().mockRejectedValue(new Error('nothing to undo')) })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'UNDO' }))
+    expect(api.undo).toHaveBeenCalled()
+    expect(await screen.findByRole('alert')).toHaveTextContent('nothing to undo')
+  })
+
+  it('+ CONTRACT opens the quick fix drawer in new mode', () => {
+    mockBca()
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+    expect(screen.getByRole('dialog', { name: /new contract/i })).toBeInTheDocument()
+  })
+})

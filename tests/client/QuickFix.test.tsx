@@ -1,0 +1,181 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QuickFix } from '../../src/client/components/QuickFix'
+import { useBca } from '../../src/client/BcaProvider'
+import { bcaApi, contract, diff, planView } from './bcaFixtures'
+
+vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
+
+const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> => {
+  const api = bcaApi(...args)
+  vi.mocked(useBca).mockReturnValue(api)
+  return api
+}
+
+beforeEach(() => vi.mocked(useBca).mockReset())
+
+const scuEdit = (value: number): unknown => ({
+  type: 'field.edit',
+  origin: 'user',
+  contractId: 'C1',
+  objectiveId: 'C1:0',
+  field: 'scuTotal',
+  value
+})
+
+describe('QuickFix (existing contract)', () => {
+  it('previews an SCU change, shows the STOPS delta and applies via one batch', async () => {
+    const api = mockBca({
+      preview: vi
+        .fn()
+        .mockResolvedValue({ plan: planView(), diff: diff({ stopCountDelta: 1, travelGmDelta: -34.2, changedLocations: ['everus'] }) })
+    })
+    const onClose = vi.fn()
+    render(<QuickFix contractId="C1" onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: 'SCU 48' }))
+    await waitFor(() => expect(api.preview).toHaveBeenCalledWith([scuEdit(48)]))
+    const preview = await screen.findByRole('region', { name: 'IMPACT PREVIEW' })
+    await waitFor(() => expect(preview).toHaveTextContent('STOPS+1'))
+    expect(preview).toHaveTextContent('-34.2 Gm')
+    expect(preview).toHaveTextContent('Everus Harbor')
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    expect(api.sendBatch).toHaveBeenCalledWith([scuEdit(48)])
+    expect(api.send).not.toHaveBeenCalled()
+  })
+
+  it('batches every changed field (box size, reward, destination) into one atomic call', async () => {
+    const api = mockBca()
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Max box size 8' }))
+    fireEvent.change(screen.getByLabelText('Reward'), { target: { value: '300000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Destination: Everus Harbor' }))
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalledTimes(1))
+    const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
+    expect(cmds).toEqual(
+      expect.arrayContaining([
+        { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: null, field: 'maxBoxSize', value: 8 },
+        { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: null, field: 'reward', value: 300000 },
+        { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:0', field: 'destination', value: 'everus' }
+      ])
+    )
+    expect(cmds).toHaveLength(3)
+  })
+
+  it('shows the server error from a rejected preview and a rejected apply', async () => {
+    const api = mockBca({
+      preview: vi.fn().mockRejectedValue(new Error('scuTotal is below the cargo already aboard')),
+      sendBatch: vi.fn().mockResolvedValue({ ok: false, error: 'rejected by server' })
+    })
+    const onClose = vi.fn()
+    render(<QuickFix contractId="C1" onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: 'SCU 16' }))
+    expect(await screen.findByText('scuTotal is below the cargo already aboard')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    expect(await screen.findByText('rejected by server')).toBeInTheDocument()
+    expect(api.sendBatch).toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('DISCARD sends nothing and closes', () => {
+    const api = mockBca()
+    const onClose = vi.fn()
+    render(<QuickFix contractId="C1" onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: 'SCU 32' }))
+    fireEvent.click(screen.getByRole('button', { name: 'DISCARD' }))
+    expect(onClose).toHaveBeenCalled()
+    expect(api.send).not.toHaveBeenCalled()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('shows the raw text and up to 3 suggestions for an unmatched destination', () => {
+    const c = contract()
+    const obj = { ...c.objectives[0]!, destination: null, rawDestination: 'Everus Harbour Annex Dock' }
+    mockBca({}, { contracts: { C1: { ...c, objectives: [obj] } } })
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    expect(screen.getByText(/Everus Harbour Annex Dock/)).toHaveClass('amber')
+    const suggestions = screen.getAllByRole('button', { name: /^Suggest: / })
+    expect(suggestions.length).toBeLessThanOrEqual(3)
+    expect(suggestions[0]).toHaveAccessibleName('Suggest: Everus Harbor Annex')
+  })
+
+  it('filters locations by typed text', () => {
+    mockBca()
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Search destination'), { target: { value: 'tress' } })
+    expect(screen.getByRole('button', { name: 'Destination: Port Tressler' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Destination: Everus Harbor' })).toBeNull()
+  })
+
+  it('"keep mine" sends a user field.edit with the current value', async () => {
+    const c = contract({ conflicts: [{ path: 'objectives.C1:0.scuTotal', current: 64, incoming: 80, origin: 'log', at: 'x' }] })
+    const api = mockBca({}, { contracts: { C1: c } })
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'KEEP MINE' }))
+    await waitFor(() => expect(api.send).toHaveBeenCalledWith(scuEdit(64)))
+    expect(api.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('"take incoming" sends a user field.edit with the incoming value', async () => {
+    const c = contract({ conflicts: [{ path: 'objectives.C1:0.scuTotal', current: 64, incoming: 80, origin: 'log', at: 'x' }] })
+    const api = mockBca({}, { contracts: { C1: c } })
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'TAKE INCOMING' }))
+    await waitFor(() => expect(api.send).toHaveBeenCalledWith(scuEdit(80)))
+  })
+
+  it('resolves a contract-level conflict (reward) with a null objectiveId', async () => {
+    const c = contract({ conflicts: [{ path: 'reward', current: 210000, incoming: 1, origin: 'reader', at: 'x' }] })
+    const api = mockBca({}, { contracts: { C1: c } })
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'TAKE INCOMING' }))
+    await waitFor(() =>
+      expect(api.send).toHaveBeenCalledWith({
+        type: 'field.edit',
+        origin: 'user',
+        contractId: 'C1',
+        objectiveId: null,
+        field: 'reward',
+        value: 1
+      })
+    )
+  })
+})
+
+describe('QuickFix (new contract)', () => {
+  it('requires commodity, SCU and destination before Apply enables, then sends contract.manual', async () => {
+    const api = mockBca()
+    const onClose = vi.fn()
+    render(<QuickFix contractId="new" onClose={onClose} />)
+    const apply = screen.getByRole('button', { name: 'APPLY & RECALCULATE' })
+    expect(apply).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Commodity'), { target: { value: 'Scrap' } })
+    expect(apply).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'SCU 32' }))
+    expect(apply).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Search destination'), { target: { value: 'sera' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Destination: Seraphim Station' }))
+    expect(apply).toBeEnabled()
+    fireEvent.click(apply)
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
+    expect(cmds).toHaveLength(1)
+    const cmd = cmds[0]!
+    expect(cmd.type).toBe('contract.manual')
+    if (cmd.type !== 'contract.manual') return
+    expect(cmd.origin).toBe('user')
+    expect(cmd.contract).toMatchObject({
+      status: 'active',
+      origin: 'user',
+      reward: null,
+      provenance: {},
+      conflicts: [],
+      objectives: [
+        { id: `${cmd.contract.id}:0`, commodity: 'Scrap', rawCommodity: 'Scrap', scuTotal: 32, destination: 'seraphim', rawDestination: 'Seraphim Station' }
+      ]
+    })
+    expect(cmd.contract.id).toMatch(/^[0-9a-f-]{36}$/)
+  })
+})
