@@ -1,0 +1,72 @@
+import type { Location } from '@core/data/reference'
+import type { ConcessionKind, HoldStep, HoldView } from '@core/hold/types'
+import type { AppState } from '@core/model/types'
+
+/** One box as the stop view lists it. */
+export interface BoxInfo {
+  id: string
+  objectiveId: string
+  size: number
+  commodity: string
+  /** contract title */
+  contract: string
+  /** destination name; null when unknown */
+  destination: string | null
+}
+
+const objectiveOfId = (id: string): string => id.slice(0, Math.max(0, id.lastIndexOf('#')))
+
+/** What a box is, from the route hold view; a box the view does not list still shows its id and size. */
+export function boxInfo(id: string, view: Pick<HoldView, 'boxes' | 'boxSizes'>, state: AppState, locationById: Map<string, Location>): BoxInfo {
+  const box = view.boxes.find((b) => b.id === id)
+  if (!box) {
+    const objectiveId = objectiveOfId(id)
+    const size = view.boxSizes[objectiveId]?.[Number(id.slice(id.lastIndexOf('#') + 1))] ?? 0
+    return { id, objectiveId, size, commodity: id, contract: '—', destination: null }
+  }
+  return {
+    id,
+    objectiveId: box.objectiveId,
+    size: box.size,
+    commodity: box.commodity,
+    contract: state.contracts[box.contractId]?.title ?? box.contractId,
+    destination: box.destId === null ? null : (locationById.get(box.destId)?.name ?? box.destId)
+  }
+}
+
+export const scuOf = (boxes: { size: number }[]): number => boxes.reduce((a, b) => a + b.size, 0)
+
+/**
+ * Whole boxes, walked in the given order, whose SCU adds up to at most `scu`: a box that would
+ * overshoot is skipped, so a smaller one further down can still make up the amount.
+ */
+export function boxesForScu(boxes: { id: string; size: number }[], scu: number): string[] {
+  const out: string[] = []
+  let sum = 0
+  for (const b of boxes) {
+    if (sum + b.size > scu) continue
+    out.push(b.id)
+    sum += b.size
+  }
+  return out
+}
+
+export interface HoldIssue {
+  boxId: string
+  kind: 'unplaced' | ConcessionKind
+}
+
+/** Boxes without a spot and concessions on arrival and after the stop, each box and kind once. */
+export function holdIssues(step: HoldStep): HoldIssue[] {
+  const seen = new Set<string>()
+  const out: HoldIssue[] = []
+  const add = (boxId: string, kind: HoldIssue['kind']): void => {
+    const key = `${boxId}|${kind}`
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({ boxId, kind })
+  }
+  for (const s of [step.arrival, step]) s.unplaced.forEach((id) => add(id, 'unplaced'))
+  for (const s of [step.arrival, step]) s.concessions.forEach((c) => add(c.boxId, c.kind))
+  return out
+}

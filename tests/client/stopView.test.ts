@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest'
+import type { HoldStep } from '@core/hold/types'
+import { emptyState } from '@core/model/types'
+import { boxesForScu, boxInfo, holdIssues } from '../../src/client/components/hold/stopView'
+import { contract, LOCATIONS } from './bcaFixtures'
+
+const boxes = (...sizes: number[]) => sizes.map((size, k) => ({ id: `o#${k}`, size }))
+
+describe('boxesForScu', () => {
+  it('takes whole boxes in order up to the amount', () => {
+    expect(boxesForScu(boxes(16, 16, 16), 32)).toEqual(['o#0', 'o#1'])
+    expect(boxesForScu(boxes(16, 16, 16), 31)).toEqual(['o#0'])
+    expect(boxesForScu(boxes(16, 16, 16), 0)).toEqual([])
+  })
+
+  it('skips a box that would overshoot so a smaller one can make up the amount', () => {
+    expect(boxesForScu(boxes(32, 8), 8)).toEqual(['o#1'])
+  })
+})
+
+describe('boxInfo', () => {
+  const c = contract()
+  const state = { ...emptyState(), contracts: { [c.id]: c } }
+  const byId = new Map(LOCATIONS.map((l) => [l.id, l]))
+
+  it('names the commodity, contract title and destination', () => {
+    const view = { boxes: [{ id: 'C1:0#0', size: 16, objectiveId: 'C1:0', contractId: 'C1', destId: 'seraphim', commodity: 'Agricium' }], boxSizes: {} }
+    expect(boxInfo('C1:0#0', view, state, byId)).toEqual({
+      id: 'C1:0#0', objectiveId: 'C1:0', size: 16, commodity: 'Agricium', contract: 'CX-2291', destination: 'Seraphim Station'
+    })
+  })
+
+  it('still shows the id and size of a box the view does not list', () => {
+    expect(boxInfo('C1:0#1', { boxes: [], boxSizes: { 'C1:0': [16, 8] } }, state, byId)).toMatchObject({ objectiveId: 'C1:0', size: 8, destination: null })
+  })
+})
+
+describe('holdIssues', () => {
+  it('merges arrival and after-stop issues, each box and kind once', () => {
+    const step: HoldStep = {
+      stopIndex: 0,
+      arrival: { placements: [], unplaced: ['a'], concessions: [{ boxId: 'b', kind: 'peel' }] },
+      placements: [],
+      load: [],
+      unload: [],
+      unplaced: ['a', 'c'],
+      concessions: [{ boxId: 'b', kind: 'peel' }, { boxId: 'd', kind: 'dig' }]
+    }
+    expect(holdIssues(step)).toEqual([
+      { boxId: 'a', kind: 'unplaced' },
+      { boxId: 'c', kind: 'unplaced' },
+      { boxId: 'b', kind: 'peel' },
+      { boxId: 'd', kind: 'dig' }
+    ])
+  })
+})

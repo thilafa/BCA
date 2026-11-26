@@ -168,7 +168,7 @@ const stopAt = (locationId: string, picks: string[] = []): PlanStop => ({
   legGm: 0,
   flags: []
 })
-const stepOf = (over: Partial<HoldStep>): HoldStep => ({ stopIndex: 0, placements: [], load: [], unload: [], unplaced: [], concessions: [], ...over })
+const stepOf = (over: Partial<HoldStep>): HoldStep => ({ stopIndex: 0, arrival: { placements: [], unplaced: [], concessions: [] }, placements: [], load: [], unload: [], unplaced: [], concessions: [], ...over })
 const order = (ids: string[]) => ids.map((boxId, i) => ({ boxId, order: i + 1 }))
 
 describe('stopCompleteCommands batch shape', () => {

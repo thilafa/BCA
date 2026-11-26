@@ -129,6 +129,7 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
   const steps = (planned: PlannerStep[] | null, order: (i: number) => UnloadItem[]): HoldStep[] =>
     plan.stops.map((_, i) => ({
       stopIndex: i,
+      arrival: planned ? planned[i]! : { placements: [], unplaced: [], concessions: [] },
       placements: planned?.[i + 1]!.placements ?? [],
       load: loads[i]!,
       unload: order(i),

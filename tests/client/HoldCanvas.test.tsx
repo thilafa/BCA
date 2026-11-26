@@ -51,6 +51,14 @@ describe('HoldScene', () => {
     expect(outlines.sort()).toEqual(['#dce0d8', '#f2a53a'])
   })
 
+  it('outlines the selected box in cyan and never dims it', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} selected="b" />)
+    const box = r.scene.findByProps({ name: 'box:b' })
+    expect((box.instance as unknown as { material: { opacity: number } }).material.opacity).toBe(1)
+    const outlines = box.findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)
+    expect(outlines).toEqual(['#4fd1d9'])
+  })
+
   it('shows no drag plane while idle', async () => {
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} />)
     expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)

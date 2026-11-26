@@ -34,6 +34,8 @@ export interface HoldCanvasProps {
   highlight: Record<string, number>
   /** draw every non-highlighted box at 25 % opacity */
   dimOthers: boolean
+  /** the box picked in a list: cyan outline, never dimmed */
+  selected?: string | null
   view: HoldCameraView
   /** enables dragging; called with the new placement on a legal drop */
   onMoveBox?: (placement: BoxPlacement) => void
@@ -94,7 +96,7 @@ const planeSize = (bay: Bay, up: 'x' | 'y' | 'z'): [number, number] =>
   up === 'y' ? [bay.w, bay.l] : up === 'x' ? [bay.l, bay.h] : [bay.w, bay.h]
 
 /** Everything inside the canvas: bays, boxes, a drag plane per loadable bay and the ghost. */
-export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view, onMoveBox, flip = false, onDragChange }: HoldSceneProps): React.JSX.Element {
+export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selected = null, view, onMoveBox, flip = false, onDragChange }: HoldSceneProps): React.JSX.Element {
   const [drag, setDrag] = useState<Drag | null>(null)
   const [ghost, setGhost] = useState<SnapResult | null>(null)
   const ghostRef = useRef<SnapResult | null>(null)
@@ -221,6 +223,7 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view,
                 const box = byBox.get(p.boxId)
                 const known = box !== undefined && box.destId !== null
                 const order = highlight[p.boxId]
+                const picked = p.boxId === selected
                 return (
                   <BoxMesh
                     key={p.boxId}
@@ -229,7 +232,8 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, view,
                     color={boxFill(known ? destinationColor(box.destId!) : null)}
                     unknown={!known}
                     badge={order}
-                    dimmed={dimOthers && order === undefined}
+                    selected={picked}
+                    dimmed={dimOthers && order === undefined && !picked}
                     onPointerDown={onMoveBox ? (e) => startDrag(p, e) : undefined}
                   />
                 )

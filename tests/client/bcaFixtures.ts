@@ -4,7 +4,7 @@ import type { AppState, Contract } from '@core/model/types'
 import { emptyState } from '@core/model/types'
 import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
-import type { HoldView } from '@core/hold/types'
+import type { HoldBox, HoldView } from '@core/hold/types'
 import type { BcaApi } from '../../src/client/BcaProvider'
 
 const loc = (id: string, name: string, hasElevator = true): Location => ({
@@ -82,25 +82,36 @@ const stop = (locationId: string, over: Partial<PlanStop> = {}): PlanStop => ({
  */
 export function holdViewOf(stops: PlanStop[]): HoldView {
   const boxSizes: Record<string, number[]> = {}
+  const boxes: HoldBox[] = []
   const onboard = new Map<string, string[]>()
-  const fresh = (objectiveId: string, size: number): string => {
-    const sizes = (boxSizes[objectiveId] ??= [])
+  const fresh = (l: CargoLine, size: number): string => {
+    const sizes = (boxSizes[l.objectiveId] ??= [])
     sizes.push(size)
-    return `${objectiveId}#${sizes.length - 1}`
+    const id = `${l.objectiveId}#${sizes.length - 1}`
+    boxes.push({ id, size, objectiveId: l.objectiveId, contractId: l.contractId, destId: null, commodity: l.commodity })
+    return id
   }
   const steps = stops.map((s, stopIndex) => {
     const unload = s.drops.flatMap((l) => {
       const queue = onboard.get(l.objectiveId) ?? []
-      return l.boxes.map((size) => queue.shift() ?? fresh(l.objectiveId, size))
+      return l.boxes.map((size) => queue.shift() ?? fresh(l, size))
     })
     const load = s.picks.flatMap((l) => {
-      const ids = l.boxes.map((size) => fresh(l.objectiveId, size))
+      const ids = l.boxes.map((size) => fresh(l, size))
       onboard.set(l.objectiveId, [...(onboard.get(l.objectiveId) ?? []), ...ids])
       return ids
     })
-    return { stopIndex, placements: [], load, unload: unload.map((boxId, i) => ({ boxId, order: i + 1 })), unplaced: [], concessions: [] }
+    return {
+      stopIndex,
+      arrival: { placements: [], unplaced: [], concessions: [] },
+      placements: [],
+      load,
+      unload: unload.map((boxId, i) => ({ boxId, order: i + 1 })),
+      unplaced: [],
+      concessions: []
+    }
   })
-  return { hold: null, boxes: [], boxSizes, current: [], steps, warnings: [] }
+  return { hold: null, boxes, boxSizes, current: [], steps, warnings: [] }
 }
 
 export function planView(over: Partial<PlanView> = {}): PlanView {

@@ -132,6 +132,11 @@ export interface UnloadItem {
 /** The hold at one plan stop (same index as PlanView.stops). */
 export interface HoldStep {
   stopIndex: number
+  /**
+   * the hold on arrival, before this stop's drops and loads: the planner step before it (stop 0:
+   * the boxes aboard before the route, including unconfirmed ones planned there)
+   */
+  arrival: PlannerStep
   /** where every box aboard sits after the stop */
   placements: BoxPlacement[]
   /** box ids picked up here */

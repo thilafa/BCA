@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { TopBand } from '../../src/client/components/TopBand'
 
 describe('TopBand', () => {
@@ -42,5 +42,15 @@ describe('TopBand', () => {
   it('shows the connection indicator when the socket is down', () => {
     render(<TopBand active="manifest" log={null} ship={null} connected={false} />)
     expect(screen.getByRole('status')).toHaveTextContent('CONNECTION LOST')
+  })
+
+  it('has a HOLD tab between ROUTE and SETTINGS that selects the hold screen', () => {
+    const onSelect = vi.fn()
+    render(<TopBand active="hold" log={null} ship={null} onSelect={onSelect} />)
+    const tabs = within(screen.getByRole('navigation', { name: 'Screens' })).getAllByRole('button')
+    expect(tabs.map((t) => t.textContent)).toEqual(['MANIFEST', 'ROUTE', 'HOLD', 'SETTINGS'])
+    expect(screen.getByRole('button', { name: 'HOLD' })).toHaveAttribute('aria-current', 'page')
+    fireEvent.click(screen.getByRole('button', { name: 'HOLD' }))
+    expect(onSelect).toHaveBeenCalledWith('hold')
   })
 })

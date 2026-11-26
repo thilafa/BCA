@@ -261,6 +261,27 @@ describe('buildHoldView', () => {
     expect(unload[1]!.boxId).toBe(hold.steps[0]!.unplaced[0])
   })
 
+  it('arrival is the hold before the stop: the boxes aboard then, including those delivered there', () => {
+    // o1 aboard without a placement: planned before the route, delivered at B (the first stop)
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 16)]), contract('c2', [obj('o2', 'B', 'C', 16)])], {
+      aboard: { o1: 16 },
+      currentLocation: 'A'
+    })
+    const { hold, stops } = holdOf(state)
+    expect(stops).toEqual(['B', 'C'])
+    const [atB, atC] = hold.steps
+    expect(atB!.arrival.placements.map((p) => p.boxId)).toEqual(['o1#0'])
+    expect(atB!.arrival.unplaced).toEqual([])
+    expect(atB!.placements.map((p) => p.boxId)).toEqual(['o2#0'])
+    // later stops arrive with the hold the previous stop left
+    expect(atC!.arrival).toEqual({ placements: atB!.placements, unplaced: atB!.unplaced, concessions: atB!.concessions })
+  })
+
+  it('no ship: every arrival is empty', () => {
+    const { hold } = holdOf(stateOf([contract('c1', [obj('o1', 'A', 'B', 16)])], { shipName: null }))
+    expect(hold.steps.map((s) => s.arrival)).toEqual(hold.steps.map(() => ({ placements: [], unplaced: [], concessions: [] })))
+  })
+
   it('an empty plan gives an empty hold view', () => {
     const { hold } = holdOf(stateOf([]))
     expect(hold.steps).toEqual([])

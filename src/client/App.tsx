@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { BcaProvider, useBca } from './BcaProvider'
 import { TopBand, type ScreenId } from './components/TopBand'
+import { HoldScreen } from './screens/HoldScreen'
 import { ManifestScreen } from './screens/ManifestScreen'
 import { RouteScreen } from './screens/RouteScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
@@ -25,6 +26,8 @@ function Shell(): React.JSX.Element {
           <ManifestScreen onOpenSettings={() => setScreen('settings')} />
         ) : screen === 'route' ? (
           <RouteScreen onOpenManifest={() => setScreen('manifest')} />
+        ) : screen === 'hold' ? (
+          <HoldScreen />
         ) : (
           <SettingsScreen />
         )}
