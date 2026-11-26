@@ -36,14 +36,14 @@ function findSpot(
         t.y = y
         if (rivals.some((r) => cellsClash(t, r))) continue
         if (y > 0) {
-          // only rests on its own stop's boxes (or anchors) for the whole window, never a smaller one
+          // only rests on its own stop's boxes for the whole window, never a smaller one
           let held = true
           for (let dc = 0; dc < cwf && held; dc++)
             for (let dd = 0; dd < dlf && held; dd++) {
               const under = rivals.find(
                 (r) => r.y + r.h === y && c + dc >= r.c && c + dc < r.c + r.cw && d + dd >= r.d && d + dd < r.d + r.dl
               )
-              if (!under || !(under.anchor || (under.stop === t.stop && containsWindow(under, t) && under.box.size >= t.box.size)))
+              if (!under || !(under.stop === t.stop && containsWindow(under, t) && under.box.size >= t.box.size))
                 held = false
             }
           if (!held) continue
@@ -84,7 +84,7 @@ export function bestFace(bay: BayCtx, rivals: Slot[], probe: Slot, relax: Relax,
   if (!dims) return null
   // the unit's reserved depth zone starts past every co-aboard earlier delivery
   let zone = 0
-  for (const s of rivals) if (!s.anchor && s.drop < probe.drop) zone = Math.max(zone, s.d + s.dl)
+  for (const s of rivals) if (s.drop < probe.drop) zone = Math.max(zone, s.d + s.dl)
   // wall-floored bay: cross axis points skyward, so the long side stays on the level depth axis
   const faces: Array<[number, number]> =
     dims.w === dims.l || bay.cross === 'y' ? [[dims.w, dims.l]] : [[dims.w, dims.l], [dims.l, dims.w]]
@@ -122,7 +122,7 @@ export function scanSpot(
   const across = cHi - cLo
 
   let blockEnd = d0
-  for (const r of rivals) if (!r.anchor && r.stop === probe.stop) blockEnd = Math.max(blockEnd, r.d + r.dl)
+  for (const r of rivals) if (r.stop === probe.stop) blockEnd = Math.max(blockEnd, r.d + r.dl)
   const capped = blockEnd > d0 ? Math.min(blockEnd, dHi) : dHi
 
   const underAt = (c: number, d: number, y: number): Slot | undefined =>
@@ -134,7 +134,7 @@ export function scanSpot(
     for (let dd = 0; dd < t.dl; dd++)
       for (let dc = 0; dc < t.cw; dc++) {
         const u = underAt(t.c + dc, t.d + dd, t.y)
-        if (u && !u.anchor && u.stop !== t.stop) return false
+        if (u && u.stop !== t.stop) return false
       }
     return true
   }

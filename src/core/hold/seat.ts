@@ -43,7 +43,7 @@ export function seatUnit(
   for (const [bayIdx, subset] of byBay) {
     const bay = cfg.find((b) => b.idx === bayIdx)!
     let d0 = Math.min(...first.filter((s) => s.bay === bayIdx).map((s) => s.d))
-    for (const s of slots) if (s.bay === bayIdx && !s.anchor && s.stop === unit[0]!.dropIndex) d0 = Math.min(d0, s.d)
+    for (const s of slots) if (s.bay === bayIdx && s.stop === unit[0]!.dropIndex) d0 = Math.min(d0, s.d)
     for (const box of [...subset].sort(unitOrder)) {
       const probe = probeFor(box, load, drop)
       const rivals = slots.concat(placed).filter((s) => s.bay === bayIdx && windowsOverlap(s, probe))
@@ -110,7 +110,7 @@ export function seatBlock(bay: BayCtx, slots: Slot[], unit: PlanBox[], load: num
           const dLo = Math.min(...got.map((s) => s.d))
           const dHi = Math.max(...got.map((s) => s.d + s.dl))
           const outOfOrder = rivals.some((r) => {
-            if (r.anchor || r.stop === stop || !spans(r.d, r.d + r.dl, dLo, dHi)) return false
+            if (r.stop === stop || !spans(r.d, r.d + r.dl, dLo, dHi)) return false
             return (r.c + r.cw <= lo && r.drop > drop) || (r.c >= hi && r.drop < drop)
           })
           if (!outOfOrder) return got

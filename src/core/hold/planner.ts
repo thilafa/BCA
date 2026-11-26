@@ -7,7 +7,6 @@ import {
   fromPlacement,
   holds,
   markSolo,
-  NEVER,
   toPlacement,
   touches,
   windowsOverlap,
@@ -17,7 +16,18 @@ import {
 import { extractIssues, fits, type Relax } from './rules'
 import { seatBlock, seatConceding, seatUnit } from './seat'
 import { bestFace, scanSpot } from './spots'
-import type { Bay, BoxPlacement, Concession, ConcessionKind, HoldEvent, HoldStep, PlanBox, PlanHoldOpts, PlanHoldResult } from './types'
+import type {
+  Bay,
+  BoxPlacement,
+  Concession,
+  ConcessionKind,
+  FixedBox,
+  HoldEvent,
+  HoldStep,
+  PlanBox,
+  PlanHoldOpts,
+  PlanHoldResult
+} from './types'
 
 interface Pass {
   slots: Slot[]
@@ -28,17 +38,23 @@ interface Pass {
   concessions: Concession[]
 }
 
-/** what a box's aboard window looks like, from the route's events */
+/** every box's aboard window [load, drop) in event indices */
 interface Windows {
   boxOf: Map<string, PlanBox>
   loadOf: (id: string) => number
   dropOf: (id: string) => number
 }
 
-function windowsOf(events: HoldEvent[]): Windows {
+// a fixed box is aboard before the first event (load -1) and leaves at the first event dropping it
+function windowsOf(events: HoldEvent[], fixed: FixedBox[]): Windows {
   const boxOf = new Map<string, PlanBox>()
   const loadAt = new Map<string, number>()
   const dropAt = new Map<string, number>()
+  for (const { box } of fixed)
+    if (!boxOf.has(box.id)) {
+      boxOf.set(box.id, box)
+      loadAt.set(box.id, -1)
+    }
   events.forEach((ev, i) => {
     for (const b of ev.load) {
       if (!boxOf.has(b.id)) boxOf.set(b.id, b)
@@ -51,27 +67,25 @@ function windowsOf(events: HoldEvent[]): Windows {
 
 /**
  * Seeds the hold with physical facts and legal pins. A fixed box keeps its spot whatever
- * it touches (one with no load event blocks the whole run). A pin is honored only inside
+ * it touches, in any bay; one naming an unknown bay is planned like any other aboard box.
+ * A pin is honored only inside
  * a loadable bay, at its box's dimensions, within maxSize, clear of every seeded box and
  * resting on the floor or on seeded boxes that carry it for its whole stay.
  */
-function seed(all: BayCtx[], w: Windows, fixed: BoxPlacement[], pins: BoxPlacement[]): { seeds: Slot[]; fixedAt: Map<string, BoxPlacement> } {
+function seed(all: BayCtx[], w: Windows, fixed: FixedBox[], pins: BoxPlacement[]): { seeds: Slot[]; fixedAt: Map<string, BoxPlacement> } {
   const bayById = new Map(all.map((b) => [b.bay.id, b]))
   const seeds: Slot[] = []
   const fixedAt = new Map<string, BoxPlacement>()
   const taken = new Set<string>()
-  for (const p of fixed) {
+  for (const { box, placement: p } of fixed) {
     const bay = bayById.get(p.bayId)
-    if (!bay || taken.has(p.boxId)) continue
-    const box = w.boxOf.get(p.boxId)
-    const s = box
-      ? fromPlacement(bay, p, box, w.loadOf(box.id), w.dropOf(box.id), false)
-      : fromPlacement(bay, p, { id: p.boxId, size: p.w * p.l * p.h, dropIndex: -1, group: '' }, -1, NEVER, true)
+    if (!bay || taken.has(box.id)) continue
+    const s = fromPlacement(bay, p, w.boxOf.get(box.id)!, w.loadOf(box.id), w.dropOf(box.id))
     s.pinned = true
     s.fixed = true
     seeds.push(s)
-    taken.add(p.boxId)
-    fixedAt.set(p.boxId, p)
+    taken.add(box.id)
+    fixedAt.set(box.id, { ...p, boxId: box.id })
   }
   const candidates: Slot[] = []
   for (const p of pins) {
@@ -80,7 +94,7 @@ function seed(all: BayCtx[], w: Windows, fixed: BoxPlacement[], pins: BoxPlaceme
     const dims = box && BOX_DIMS[box.size]
     if (!bay || !bay.bay.autoLoad || !box || !dims || taken.has(box.id)) continue
     if (bay.bay.maxSize !== null && box.size > bay.bay.maxSize) continue
-    const t = fromPlacement(bay, p, box, w.loadOf(box.id), w.dropOf(box.id), false)
+    const t = fromPlacement(bay, p, box, w.loadOf(box.id), w.dropOf(box.id))
     const canTurn = dims.w !== dims.l && bay.cross !== 'y'
     const shaped = t.h === dims.h && ((t.cw === dims.w && t.dl === dims.l) || (canTurn && t.cw === dims.l && t.dl === dims.w))
     const whole = [t.c, t.d, t.y].every(Number.isInteger)
@@ -124,7 +138,7 @@ export function planHold(bays: Bay[], events: HoldEvent[], opts: PlanHoldOpts): 
   const all = bays.map((b, i) => bayCtx(b, i))
   const loadable = all.filter((b) => b.bay.autoLoad)
   markSolo(loadable)
-  const w = windowsOf(events)
+  const w = windowsOf(events, opts.fixed)
   const { boxOf, loadOf, dropOf } = w
   const { seeds, fixedAt } = seed(all, w, opts.fixed, opts.pins)
   const seeded = new Set(seeds.map((s) => s.box.id))
@@ -142,7 +156,7 @@ export function planHold(bays: Bay[], events: HoldEvent[], opts: PlanHoldOpts): 
 
   const runPass = (queue: PlanBox[][], shaping: boolean, row = 0): Pass => {
     const slots = seeds.map((s) => ({ ...s }))
-    const byBox = new Map(slots.filter((s) => !s.anchor).map((s) => [s.box.id, s]))
+    const byBox = new Map(slots.map((s) => [s.box.id, s]))
     const open: BayCtx[] = []
     const failedUnits = new Set<string>()
     let homeless = 0
@@ -202,11 +216,11 @@ export function planHold(bays: Bay[], events: HoldEvent[], opts: PlanHoldOpts): 
   }
 
   // blocks win unless they cost boxes
-  const soloDepth = (p: Pass): number => Math.max(0, ...p.slots.filter((s) => !s.anchor && all[s.bay]!.solo).map((s) => s.d + s.dl))
+  const soloDepth = (p: Pass): number => Math.max(0, ...p.slots.filter((s) => all[s.bay]!.solo).map((s) => s.d + s.dl))
   const stuck = (p: Pass): number => {
     const conceded = new Set(p.concessions.map((c) => c.boxId))
     const steps = new Set<number>()
-    for (const s of p.slots) if (!s.anchor && s.drop < events.length) steps.add(s.drop)
+    for (const s of p.slots) if (s.drop < events.length) steps.add(s.drop)
     let n = 0
     for (const step of steps)
       n += extractIssues(all, p.slots, step).filter((st) => !conceded.has(st.id) && !st.blockers.some((b) => conceded.has(b))).length
@@ -244,13 +258,18 @@ export function planHold(bays: Bay[], events: HoldEvent[], opts: PlanHoldOpts): 
   tidyTiny(pass, all)
 
   const concessions = pass.concessions.filter((c) => !moved.has(c.boxId))
-  // pins and fixed boxes bind physics only; report the order they break
+  // pins and fixed boxes bind physics only; report the order they break, unless the box on
+  // the other side of the conflict already carries the concession (each box listed once)
+  const conceded = new Set(concessions.map((c) => c.boxId))
   for (const s of pass.slots) {
-    if (!s.pinned || s.anchor) continue
-    const rivals = pass.slots.filter((q) => q !== s && q.bay === s.bay && windowsOverlap(q, s))
+    if (!s.pinned || conceded.has(s.box.id)) continue
+    const rivals = pass.slots.filter((q) => q !== s && q.bay === s.bay && windowsOverlap(q, s) && !conceded.has(q.box.id))
     const aboardAtLoad = rivals.filter((r) => r.load < s.load && r.drop > s.load)
     const tier = TIERS.find(([relax]) => fits(all[s.bay]!, rivals, s, aboardAtLoad, false, relax))
-    if (tier?.[1]) concessions.push({ boxId: s.box.id, kind: tier[1] })
+    if (tier?.[1]) {
+      concessions.push({ boxId: s.box.id, kind: tier[1] })
+      conceded.add(s.box.id)
+    }
   }
 
   const steps: HoldStep[] = events.map((_, i) => {
@@ -275,13 +294,13 @@ export function planHold(bays: Bay[], events: HoldEvent[], opts: PlanHoldOpts): 
 function reunite(p: Pass, all: BayCtx[], loadable: BayCtx[], shaped: boolean, lastDrop: number): Set<string> {
   const moved = new Set<string>()
   const byStop = new Map<number, Slot[]>()
-  for (const s of p.slots) if (!s.anchor) (byStop.get(s.stop) ?? byStop.set(s.stop, []).get(s.stop)!).push(s)
+  for (const s of p.slots) (byStop.get(s.stop) ?? byStop.set(s.stop, []).get(s.stop)!).push(s)
   const seatIn = (s: Slot, bayIdx: number): Slot | null => {
     const rivals = p.slots.filter((q) => q !== s && q.bay === bayIdx && windowsOverlap(q, s))
     const probe: Slot = { ...s, bay: -1, c: 0, d: 0, y: 0, cw: 0, dl: 0, h: 0 }
     if (!shaped) return bestFace(all[bayIdx]!, rivals, probe, {})?.slot ?? null
     let d0 = Infinity
-    for (const q of p.slots) if (q !== s && q.bay === bayIdx && !q.anchor && q.stop === s.stop) d0 = Math.min(d0, q.d)
+    for (const q of p.slots) if (q !== s && q.bay === bayIdx && q.stop === s.stop) d0 = Math.min(d0, q.d)
     const start = isFinite(d0) ? d0 : 0
     const deep = s.drop === lastDrop
     // family can also grow toward the door once rows a delivery freed are fair game
@@ -326,7 +345,7 @@ function reunite(p: Pass, all: BayCtx[], loadable: BayCtx[], shaped: boolean, la
       // a short-stay squatter can poison whole-window rows by a hair; try re-homing it elsewhere, then retry
       const units = new Map<string, Slot[]>()
       for (const q of p.slots)
-        if (!q.anchor && !q.pinned && q.bay === homeIdx && q.stop !== group[0]!.stop) {
+        if (!q.pinned && q.bay === homeIdx && q.stop !== group[0]!.stop) {
           const key = `${q.stop}@${q.load}`
           ;(units.get(key) ?? units.set(key, []).get(key)!).push(q)
         }
@@ -357,7 +376,7 @@ function tidyTiny(p: Pass, all: BayCtx[]): void {
     for (const r of rivals) if (r.stop === t.stop && touches(t, r)) n++
     return n ? n + (t.c === 0 ? 1 : 0) : 0
   }
-  const tiny = p.slots.filter((s) => !s.anchor && !s.pinned && s.box.size <= 4).sort((a, b) => b.box.size - a.box.size)
+  const tiny = p.slots.filter((s) => !s.pinned && s.box.size <= 4).sort((a, b) => b.box.size - a.box.size)
   for (const s of tiny) {
     const rider = p.slots.some(
       (q) =>

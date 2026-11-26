@@ -4,9 +4,6 @@ import type { Bay, BoxPlacement, PlanBox } from './types'
 
 export type Axis = 'x' | 'y' | 'z'
 
-/** aboard window end of a box that never leaves */
-export const NEVER = 1 << 29
-
 /**
  * A bay seen in its own frame: d runs inward from the exit, c across, y up off the floor
  * face. Each maps to one bay axis, flipped when its face sits on the plus side, so any
@@ -42,10 +39,8 @@ export interface Slot {
   h: number
   load: number
   drop: number
-  /** delivery identity (PlanBox.dropIndex); -1 for an anchor */
+  /** delivery identity (PlanBox.dropIndex) */
   stop: number
-  /** a fixed box with no load event: blocks all run, supports anything, no delivery order */
-  anchor: boolean
   /** placed by hand or physically confirmed: physics binds it, zoning aesthetics don't */
   pinned?: boolean
   /** physically confirmed: never moves */
@@ -108,7 +103,7 @@ export function toPlacement(b: BayCtx, s: Slot): BoxPlacement {
   }
 }
 
-export function fromPlacement(b: BayCtx, p: BoxPlacement, box: PlanBox, load: number, drop: number, anchor: boolean): Slot {
+export function fromPlacement(b: BayCtx, p: BoxPlacement, box: PlanBox, load: number, drop: number): Slot {
   const pos = { x: p.x, y: p.y, z: p.z }
   const ext = { x: p.w, y: p.h, z: p.l }
   const get = (axis: Axis, flip: boolean): { at: number; size: number } => ({
@@ -129,14 +124,13 @@ export function fromPlacement(b: BayCtx, p: BoxPlacement, box: PlanBox, load: nu
     h: y.size,
     load,
     drop,
-    stop: anchor ? -1 : box.dropIndex,
-    anchor
+    stop: box.dropIndex
   }
 }
 
 /** an empty probe for `box`, to be positioned by a spot search */
 export const probeFor = (box: PlanBox, load: number, drop: number): Slot => ({
-  box, bay: -1, c: 0, d: 0, y: 0, cw: 0, dl: 0, h: 0, load, drop, stop: box.dropIndex, anchor: false
+  box, bay: -1, c: 0, d: 0, y: 0, cw: 0, dl: 0, h: 0, load, drop, stop: box.dropIndex
 })
 
 export const spans = (a0: number, a1: number, b0: number, b1: number): boolean => a0 < b1 && b0 < a1
@@ -149,11 +143,11 @@ export const windowsOverlap = (a: Slot, b: Slot): boolean => a.load < b.drop && 
 export const containsWindow = (a: Slot, b: Slot): boolean => a.load <= b.load && a.drop >= b.drop
 // one-bay holds share rows, not columns
 export const sharesRow = (bay: BayCtx, t: Slot, r: Slot): boolean =>
-  !r.anchor && r.stop !== t.stop && spans(t.d, t.d + t.dl, r.d, r.d + r.dl) && (!bay.solo || spans(t.c, t.c + t.cw, r.c, r.c + r.cw))
+  r.stop !== t.stop && spans(t.d, t.d + t.dl, r.d, r.d + r.dl) && (!bay.solo || spans(t.c, t.c + t.cw, r.c, r.c + r.cw))
 
 /** `under` can carry `t` for t's whole stay */
 export const holds = (under: Slot, t: Slot): boolean =>
-  under.anchor || ((under.stop === t.stop || !!under.pinned) && containsWindow(under, t) && under.box.size >= t.box.size)
+  (under.stop === t.stop || !!under.pinned) && containsWindow(under, t) && under.box.size >= t.box.size
 
 export const touches = (a: Slot, b: Slot): boolean => {
   const oc = spans(a.c, a.c + a.cw, b.c, b.c + b.cw)

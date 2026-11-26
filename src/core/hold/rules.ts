@@ -56,13 +56,13 @@ const flankSide = (a: Slot, b: Slot, onC: boolean, lo: boolean): boolean => {
 // game bug: a flanked box won't release; don't complete a flank pair around a box leaving before t
 export function makesSandwich(rivals: Slot[], t: Slot): boolean {
   for (const r of rivals) {
-    if (!r.anchor && r.drop >= t.drop) continue
+    if (r.drop >= t.drop) continue
     for (const onC of [true, false]) {
       const tLo = flankSide(t, r, onC, true)
       const tHi = flankSide(t, r, onC, false)
       if (!tLo && !tHi) continue
       const otherSide = (lo: boolean): boolean =>
-        rivals.some((q) => q !== r && (q.anchor || q.drop > r.drop) && flankSide(q, r, onC, lo))
+        rivals.some((q) => q !== r && q.drop > r.drop && flankSide(q, r, onC, lo))
       if ((tLo && (tHi || otherSide(false))) || (tHi && otherSide(true))) return true
     }
   }

@@ -4,7 +4,7 @@ import { loadReferenceData } from '@core/data/load'
 import { BOX_DIMS } from '@core/hold/boxGeometry'
 import { holdFor } from '@core/hold/grids'
 import { planHold } from '@core/hold/planner'
-import type { Bay, BoxPlacement, HoldEvent, PlanBox, PlanHoldResult } from '@core/hold/types'
+import type { Bay, BoxPlacement, FixedBox, HoldEvent, PlanBox, PlanHoldResult } from '@core/hold/types'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
 const C2 = holdFor('Crusader C2 Hercules Starlifter', ref.holdData, 0).bays
@@ -14,18 +14,32 @@ function boxes(prefix: string, size: number, count: number, dropIndex: number): 
   return Array.from({ length: count }, (_, i) => ({ id: `${prefix}-${size}-${i}`, size, dropIndex, group: prefix }))
 }
 
-/** the drop event index of every box */
-function dropSteps(events: HoldEvent[]): Map<string, number> {
+/** the drop event index of every box (events.length = never dropped) */
+function dropSteps(events: HoldEvent[]): (id: string) => number {
   const at = new Map<string, number>()
   events.forEach((ev, i) => ev.drop.forEach((id) => at.set(id, i)))
-  return at
+  return (id) => at.get(id) ?? events.length
 }
 
 const overlaps = (a0: number, a1: number, b0: number, b1: number): boolean => a0 < b1 && b0 < a1
 
-function expectSound(bays: Bay[], events: HoldEvent[], result: PlanHoldResult): void {
+type Axis = 'x' | 'y' | 'z'
+/** a bay's own axes: depth along the exit, up off the floor face (a floor on the exit axis keeps y up) */
+function axesOf(bay: Bay): { depth: Axis; up: Axis; cross: Axis } {
+  const depth = bay.exit.axis
+  const floorAxis = bay.floor[0] as Axis
+  const up = floorAxis === depth ? 'y' : floorAxis
+  const cross = (['x', 'y', 'z'] as Axis[]).find((a) => a !== up && a !== depth)!
+  return { depth, up, cross }
+}
+const extent = (bay: Bay, a: Axis): number => (a === 'x' ? bay.w : a === 'y' ? bay.h : bay.l)
+/** [start, end) of a placement along one bay axis */
+const span = (p: BoxPlacement, a: Axis): [number, number] =>
+  a === 'x' ? [p.x, p.x + p.w] : a === 'y' ? [p.y, p.y + p.h] : [p.z, p.z + p.l]
+
+function expectSound(bays: Bay[], events: HoldEvent[], result: PlanHoldResult, fixed: FixedBox[] = []): void {
   const byId = new Map(bays.map((b) => [b.id, b]))
-  const sizeOf = new Map(events.flatMap((ev) => ev.load).map((b) => [b.id, b.size]))
+  const sizeOf = new Map([...events.flatMap((ev) => ev.load), ...fixed.map((f) => f.box)].map((b) => [b.id, b.size]))
   result.steps.forEach((step) => {
     for (const p of step.placements) {
       const bay = byId.get(p.bayId)!
@@ -33,17 +47,18 @@ function expectSound(bays: Bay[], events: HoldEvent[], result: PlanHoldResult): 
       expect(p.x >= 0 && p.y >= 0 && p.z >= 0, `${p.boxId} inside`).toBe(true)
       expect(p.x + p.w <= bay.w && p.y + p.h <= bay.h && p.z + p.l <= bay.l, `${p.boxId} inside`).toBe(true)
       const dims = BOX_DIMS[sizeOf.get(p.boxId)!]!
-      expect({ w: p.w, l: p.l, h: p.h }).toEqual(p.rotated ? { w: dims.l, l: dims.w, h: dims.h } : dims)
+      const { up, cross, depth } = axesOf(bay)
+      const size = (a: Axis): number => span(p, a)[1] - span(p, a)[0]
+      // height stands on the floor face; the footprint may turn
+      expect(size(up), `${p.boxId} height`).toBe(dims.h)
+      expect([size(cross), size(depth)].sort()).toEqual([dims.w, dims.l].sort())
+      if (up === 'y') expect({ w: p.w, l: p.l, h: p.h }).toEqual(p.rotated ? { w: dims.l, l: dims.w, h: dims.h } : dims)
     }
     for (let i = 0; i < step.placements.length; i++)
       for (let j = i + 1; j < step.placements.length; j++) {
         const a = step.placements[i]!
         const b = step.placements[j]!
-        const clash =
-          a.bayId === b.bayId &&
-          overlaps(a.x, a.x + a.w, b.x, b.x + b.w) &&
-          overlaps(a.y, a.y + a.h, b.y, b.y + b.h) &&
-          overlaps(a.z, a.z + a.l, b.z, b.z + b.l)
+        const clash = a.bayId === b.bayId && (['x', 'y', 'z'] as Axis[]).every((ax) => overlaps(...span(a, ax), ...span(b, ax)))
         expect(clash, `${a.boxId} overlaps ${b.boxId}`).toBe(false)
       }
   })
@@ -52,7 +67,7 @@ function expectSound(bays: Bay[], events: HoldEvent[], result: PlanHoldResult): 
 /** every pair in one lane (same across and height span) where the box nearer the exit leaves later */
 function laneViolations(bays: Bay[], events: HoldEvent[], result: PlanHoldResult): string[] {
   const byId = new Map(bays.map((b) => [b.id, b]))
-  const drop = dropSteps(events)
+  const dropOf = dropSteps(events)
   const bad: string[] = []
   result.steps.forEach((step, i) => {
     const conceded = new Set(step.concessions.map((c) => c.boxId))
@@ -60,19 +75,16 @@ function laneViolations(bays: Bay[], events: HoldEvent[], result: PlanHoldResult
       for (const b of step.placements) {
         if (a === b || a.bayId !== b.bayId) continue
         const bay = byId.get(a.bayId)!
-        const alongZ = bay.exit.axis === 'z'
-        const len = alongZ ? bay.l : bay.w
+        const { depth, up, cross } = axesOf(bay)
+        const len = extent(bay, depth)
         // [start, end) measured inward from the exit
-        const depth = (p: BoxPlacement): [number, number] => {
-          const at = alongZ ? p.z : p.x
-          const size = alongZ ? p.l : p.w
-          return bay.exit.dir === -1 ? [at, at + size] : [len - at - size, len - at]
+        const inward = (p: BoxPlacement): [number, number] => {
+          const [s0, s1] = span(p, depth)
+          return bay.exit.dir === -1 ? [s0, s1] : [len - s1, len - s0]
         }
-        const across = (p: BoxPlacement): [number, number] => (alongZ ? [p.x, p.x + p.w] : [p.z, p.z + p.l])
-        const sameLane =
-          overlaps(...across(a), ...across(b)) && overlaps(a.y, a.y + a.h, b.y, b.y + b.h)
-        const bInFront = depth(b)[1] <= depth(a)[0]
-        if (sameLane && bInFront && drop.get(b.boxId)! > drop.get(a.boxId)! && !conceded.has(a.boxId) && !conceded.has(b.boxId))
+        const sameLane = overlaps(...span(a, cross), ...span(b, cross)) && overlaps(...span(a, up), ...span(b, up))
+        const bInFront = inward(b)[1] <= inward(a)[0]
+        if (sameLane && bInFront && dropOf(b.boxId) > dropOf(a.boxId) && !conceded.has(a.boxId) && !conceded.has(b.boxId))
           bad.push(`step ${i}: ${b.boxId} blocks ${a.boxId}`)
       }
   })
@@ -113,8 +125,27 @@ describe('planHold', () => {
     const pin: BoxPlacement = { boxId: 'b-1-0', bayId: 'lane', x: 0, y: 0, z: 0, w: 1, l: 1, h: 1, rotated: false }
     const result = planHold([lane], events, { fixed: [], pins: [pin] })
     expect(result.steps[0]!.unplaced).toEqual([])
-    expect(result.steps[0]!.concessions).toContainEqual({ boxId: 'a-1-0', kind: 'peel' })
+    // listed once, on the planned box; the pin it conflicts with is not listed again
+    expect(result.steps[0]!.concessions).toEqual([{ boxId: 'a-1-0', kind: 'peel' }])
     expect(laneViolations([lane], events, result)).toEqual([])
+  })
+
+  it('Gatac Railen (ceiling- and wall-floored bays): delivery order holds unless conceded', () => {
+    const railen = holdFor('Gatac Railen', ref.holdData, 0).bays
+    expect(railen.some((b) => b.floor !== 'y-')).toBe(true)
+    const result = planHold(railen, THREE_DROPS, NONE)
+    expect(result.steps[0]!.unplaced).toEqual([])
+    expectSound(railen, THREE_DROPS, result)
+    expect(laneViolations(railen, THREE_DROPS, result)).toEqual([])
+
+    // a wall-floored bay on its own: up runs along x, so lanes are judged across y and x
+    const wall = railen.filter((b) => b.floor === 'x-')
+    expect(wall).toHaveLength(1)
+    const events = deliveryRun([boxes('a', 8, 2, 0), boxes('b', 16, 1, 1), [...boxes('c', 4, 2, 2), ...boxes('c', 2, 2, 2)]])
+    const walled = planHold(wall, events, NONE)
+    expect(walled.steps[0]!.unplaced).toEqual([])
+    expectSound(wall, events, walled)
+    expect(laneViolations(wall, events, walled)).toEqual([])
   })
 
   it('a box is aboard from its load step until its drop step', () => {
@@ -127,21 +158,61 @@ describe('planHold', () => {
   })
 
   it('fixed boxes keep their exact coordinates across re-plans', () => {
+    // already aboard: no load event, delivered at event 1
     const big = boxes('f', 32, 1, 1)[0]!
     const at: BoxPlacement = { boxId: big.id, bayId: 'large-c2', x: 0, y: 0, z: 3, w: 8, l: 2, h: 2, rotated: true }
     const first: HoldEvent[] = [
-      { load: [big, ...boxes('g', 16, 4, 0)], drop: [] },
-      { load: boxes('h', 8, 6, 2), drop: boxes('g', 16, 4, 0).map((b) => b.id) },
-      { load: [], drop: [big.id] },
+      { load: boxes('g', 16, 4, 0), drop: [] },
+      { load: boxes('h', 8, 6, 2), drop: [big.id] },
+      { load: [], drop: boxes('g', 16, 4, 0).map((b) => b.id) },
       { load: [], drop: boxes('h', 8, 6, 2).map((b) => b.id) }
     ]
     const second: HoldEvent[] = [{ ...first[0]!, load: [...first[0]!.load, ...boxes('k', 24, 3, 0)] }, ...first.slice(1)]
+    const fixed = [{ box: big, placement: at }]
     for (const events of [first, second]) {
-      const result = planHold(C2, events, { fixed: [at], pins: [] })
-      for (const i of [0, 1]) expect(result.steps[i]!.placements.find((p) => p.boxId === big.id)).toEqual(at)
-      expect(result.steps[2]!.placements.find((p) => p.boxId === big.id)).toBeUndefined()
-      expectSound(C2, events, result)
+      const result = planHold(C2, events, { fixed, pins: [] })
+      expect(result.steps[0]!.placements.find((p) => p.boxId === big.id)).toEqual(at)
+      expect(result.steps[1]!.placements.find((p) => p.boxId === big.id)).toBeUndefined()
+      expect(result.steps[0]!.unplaced).toEqual([])
+      expectSound(C2, events, result, fixed)
     }
+  })
+
+  // 12 boxes of 16 SCU filling Small C2 (6x9x4): 3 across, 2 deep, 2 high
+  const smallC2 = C2.find((b) => b.id === 'small-c2')!
+  const aboard = boxes('s', 16, 12, 0).map((box, i) => ({
+    box,
+    placement: {
+      boxId: box.id, bayId: 'small-c2', x: (i % 3) * 2, y: Math.floor(i / 6) * 2, z: (Math.floor(i / 3) % 2) * 4,
+      w: 2, l: 4, h: 2, rotated: false
+    }
+  }))
+
+  it('fixed boxes aboard with no load event free their space once dropped', () => {
+    // regression: they were permanent invisible anchors, so new cargo found Small C2 full
+    const events: HoldEvent[] = [
+      { load: boxes('n', 32, 2, 1), drop: aboard.map((f) => f.box.id) },
+      { load: [], drop: boxes('n', 32, 2, 1).map((b) => b.id) }
+    ]
+    const result = planHold([smallC2], events, { fixed: aboard, pins: [] })
+    expect(result.steps[0]!.unplaced).toEqual([])
+    expect(result.steps[0]!.placements.map((p) => p.boxId).sort()).toEqual(['n-32-0', 'n-32-1'])
+    expect(result.steps[1]!.placements).toEqual([])
+  })
+
+  it('fixed boxes appear at every step until their drop, and to the end when never dropped', () => {
+    const [first, rest] = [aboard.slice(0, 6), aboard.slice(6)]
+    const events: HoldEvent[] = [
+      { load: [], drop: [] },
+      { load: [], drop: first.map((f) => f.box.id) },
+      { load: [], drop: [] }
+    ]
+    const result = planHold([smallC2], events, { fixed: aboard, pins: [] })
+    const at = (fs: typeof aboard) => fs.map((f) => f.placement)
+    expect(result.steps[0]!.placements).toEqual(at(aboard))
+    expect(result.steps[1]!.placements).toEqual(at(rest))
+    expect(result.steps[2]!.placements).toEqual(at(rest))
+    for (const step of result.steps) expect(step.unplaced).toEqual([])
   })
 
   it('a fixed box may sit in a reference-only bay; planned boxes never go there', () => {
@@ -149,10 +220,9 @@ describe('planHold', () => {
     const bays = [...C2, pad]
     const kept = boxes('p', 8, 1, 0)[0]!
     const at: BoxPlacement = { boxId: kept.id, bayId: 'pad', x: 0, y: 0, z: 0, w: 2, l: 2, h: 2, rotated: false }
-    const events = deliveryRun([[kept, ...boxes('q', 32, 6, 0)]])
-    const result = planHold(bays, events, { fixed: [at], pins: [] })
-    expect(result.steps[0]!.placements.find((p) => p.boxId === kept.id)).toEqual(at)
-    expect(result.steps[0]!.placements.filter((p) => p.bayId === 'pad')).toHaveLength(1)
+    const events = deliveryRun([boxes('q', 32, 6, 0)])
+    const result = planHold(bays, events, { fixed: [{ box: kept, placement: at }], pins: [] })
+    for (const step of result.steps) expect(step.placements.filter((p) => p.bayId === 'pad')).toEqual([at])
   })
 
   it('respects a bay maxSize', () => {
@@ -173,7 +243,7 @@ describe('planHold', () => {
 
   it('ignores an illegal pin (outside the bay, or overlapping) and places the box normally', () => {
     const events = deliveryRun([boxes('a', 16, 2, 0), boxes('b', 16, 2, 1)])
-    const fixed: BoxPlacement = { boxId: 'b-16-0', bayId: 'small-c2', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
+    const fixed = { box: events[0]!.load.find((b) => b.id === 'b-16-0')!, placement: { boxId: 'b-16-0', bayId: 'small-c2', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false } }
     const outside: BoxPlacement = { boxId: 'a-16-0', bayId: 'small-c2', x: 5, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
     const overlapping: BoxPlacement = { boxId: 'a-16-1', bayId: 'small-c2', x: 1, y: 0, z: 2, w: 2, l: 4, h: 2, rotated: false }
     const result = planHold(C2, events, { fixed: [fixed], pins: [outside, overlapping] })

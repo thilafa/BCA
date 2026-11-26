@@ -96,9 +96,18 @@ export interface PlanHoldResult {
   steps: HoldStep[]
 }
 
+/** A box confirmed physically aboard: never moved. */
+export interface FixedBox {
+  box: PlanBox
+  placement: BoxPlacement
+}
+
 export interface PlanHoldOpts {
-  /** physically confirmed boxes: never moved */
-  fixed: BoxPlacement[]
+  /**
+   * boxes already aboard: aboard from step 0 at their exact placement until the event that
+   * drops them (or to the end when none does); they need no load event
+   */
+  fixed: FixedBox[]
   /** user-dragged targets for boxes not yet loaded: honored when legal, else ignored */
   pins: BoxPlacement[]
 }
