@@ -35,7 +35,8 @@ const snap = (tag: string): ServerMsg =>
     plan: { tag },
     settings: { lanEnabled: false },
     ships: [],
-    locations: []
+    locations: [],
+    bodies: [{ tag }]
   }) as unknown as ServerMsg
 
 const tagOf = (c: BcaConnection): string => (c.getSnapshot().state as unknown as { tag: string }).tag
@@ -84,6 +85,8 @@ describe('BcaConnection', () => {
     s3.open()
     s3.receive(snap('two'))
     expect(tagOf(c)).toBe('two')
+    // the map's bodies come with the snapshot, like the locations
+    expect(c.getSnapshot().bodies).toEqual([{ tag: 'two' }])
     expect(c.getSnapshot().connected).toBe(true)
   })
 

@@ -288,7 +288,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     plan: store.plan,
     settings: toPublic(opts.settings()),
     ships: ref.ships,
-    locations: ref.locations
+    locations: ref.locations,
+    bodies: ref.bodies
   })
   const lanUrl = (): string | null => {
     const { lan } = opts.settings()

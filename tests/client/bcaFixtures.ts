@@ -164,6 +164,7 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     settings: null,
     ships: [],
     locations: LOCATIONS,
+    bodies: [],
     status: null,
     local: true,
     read: null,

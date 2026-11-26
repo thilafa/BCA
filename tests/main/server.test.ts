@@ -291,6 +291,9 @@ describe('server websocket', () => {
     expect(snap.state).toEqual(store.state)
     expect(snap.ships.length).toBe(ref.ships.length)
     expect(snap.locations.length).toBe(ref.locations.length)
+    // the 3D route map's star, planets, moons and jump points
+    expect(snap.bodies.length).toBe(ref.bodies.length)
+    expect(snap.bodies.length).toBeGreaterThan(0)
     expect(snap.settings.lanEnabled).toBe(false)
     expect(c.of('status')[0]).toEqual({
       type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null, installs: [],

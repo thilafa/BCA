@@ -1,3 +1,4 @@
+import type { Body } from '@core/data/bodies'
 import type { Ship, Location } from '@core/data/reference'
 import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
@@ -97,7 +98,8 @@ export interface InstallInfo {
 }
 
 export type ServerMsg =
-  | { type: 'snapshot'; state: AppState; plan: PlanView; settings: PublicSettings; ships: Ship[]; locations: Location[] }
+  /** `bodies`: the star, planets, moons and jump points the 3D route map draws */
+  | { type: 'snapshot'; state: AppState; plan: PlanView; settings: PublicSettings; ships: Ship[]; locations: Location[]; bodies: Body[] }
   /** sent once per connection after the snapshot: whether this connection is from this PC (only those may change API keys) */
   | { type: 'session'; local: boolean }
   | { type: 'ack'; requestId: string; ok: boolean; error?: string }

@@ -383,7 +383,7 @@ describe('opening the panel from route and hold', () => {
 describe('BcaProvider panel state', () => {
   it('openContractDetail and closeContractDetail drive contractDetailId', async () => {
     const { BcaProvider, useBca: realUse } = await vi.importActual<typeof import('../../src/client/BcaProvider')>('../../src/client/BcaProvider')
-    const snap = { connected: false, state: null, plan: null, settings: null, ships: [], locations: [], status: null, local: false, read: null }
+    const snap = { connected: false, state: null, plan: null, settings: null, ships: [], locations: [], bodies: [], status: null, local: false, read: null }
     const conn = { connect: vi.fn(), dispose: vi.fn(), subscribe: () => () => {}, getSnapshot: () => snap }
     let api: ReturnType<typeof realUse> | null = null
     const Probe = (): null => {

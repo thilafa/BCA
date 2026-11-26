@@ -1,4 +1,5 @@
 import { setLocationColors } from './components/locationColors'
+import type { Body } from '@core/data/bodies'
 import type { Ship, Location } from '@core/data/reference'
 import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
@@ -17,6 +18,8 @@ export interface ConnectionSnapshot {
   settings: PublicSettings | null
   ships: Ship[]
   locations: Location[]
+  /** the star, planets, moons and jump points the 3D route map draws */
+  bodies: Body[]
   status: StatusMsg | null
   /** this connection is from the PC running BCA (API keys can only be changed there) */
   local: boolean
@@ -54,6 +57,7 @@ export class BcaConnection {
     settings: null,
     ships: [],
     locations: [],
+    bodies: [],
     status: null,
     local: false,
     read: null
@@ -204,7 +208,8 @@ export class BcaConnection {
           plan: msg.plan,
           settings: msg.settings,
           ships: msg.ships,
-          locations: msg.locations
+          locations: msg.locations,
+          bodies: msg.bodies
         })
         break
       case 'session':
