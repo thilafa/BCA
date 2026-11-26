@@ -1,7 +1,7 @@
 import type { Command } from '../model/commands'
 import type { AppState } from '../model/types'
 import { pickupMarkers, soleMarker } from './markerResolve'
-import { EPOCH, looksLikeContractEvent, parseLine, parseTimestamp, type MarkerEntry, type MarkerPoint, type ParsedLine } from './parser'
+import { EPOCH, looksLikeContractEvent, parseLine, parseTimestamp, type MarkerEntry, type MarkerPoint, type ObjectiveEvent, type ParsedLine } from './parser'
 
 /** Mutable state carried across lines; create one per pass over a log. */
 export interface LogContext {
@@ -12,10 +12,12 @@ export interface LogContext {
   markers: Map<string, MarkerEntry>
   /** most recent line timestamp; stands in for lines that carry none */
   lastTimestamp: string | null
+  /** objectives already turned into commands, per mission, with the marker positions they carried */
+  sent: Map<string, { objectives: ObjectiveEvent[]; sig: string }>
 }
 
 export function createLogContext(): LogContext {
-  return { lastCompletedId: null, haulingIds: new Set(), markers: new Map(), lastTimestamp: null }
+  return { lastCompletedId: null, haulingIds: new Set(), markers: new Map(), lastTimestamp: null, sent: new Map() }
 }
 
 /**
@@ -29,6 +31,25 @@ export function logContextFor(state: AppState): LogContext {
 }
 
 const positionOf = ({ x, y, z }: MarkerPoint) => ({ x, y, z })
+
+/** The marker positions an objective command carries; a change means a late marker arrived. */
+const markerSignature = (marker: MarkerEntry | undefined): string =>
+  marker ? JSON.stringify([soleMarker(marker, 'dropoff')?.index ?? null, pickupMarkers(marker).map((p) => p.index)]) : ''
+
+function objectiveCommand(event: ObjectiveEvent, marker: MarkerEntry | undefined): Command {
+  const dropoff = marker ? soleMarker(marker, 'dropoff') : null
+  const pickups = marker ? pickupMarkers(marker) : []
+  return {
+    type: 'objective.added',
+    origin: 'log',
+    contractId: event.missionId,
+    commodity: event.commodity,
+    scuTotal: event.scuAmount,
+    rawDestination: event.destination,
+    ...(dropoff && { destPos: positionOf(dropoff) }),
+    ...(pickups.length > 0 && { pickupLegs: pickups.map((p) => ({ index: p.index, pos: positionOf(p.point) })) })
+  }
+}
 
 /** Maps one parsed line to commands. Only hauling contracts produce any. */
 export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
@@ -55,20 +76,17 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
       const { event } = parsed
       if (!ctx.haulingIds.has(event.missionId)) return []
       const marker = ctx.markers.get(event.missionId)
-      const dropoff = marker ? soleMarker(marker, 'dropoff') : null
-      const pickups = marker ? pickupMarkers(marker) : []
-      return [
-        {
-          type: 'objective.added',
-          origin: 'log',
-          contractId: event.missionId,
-          commodity: event.commodity,
-          scuTotal: event.scuAmount,
-          rawDestination: event.destination,
-          ...(dropoff && { destPos: positionOf(dropoff) }),
-          ...(pickups.length > 0 && { pickupLegs: pickups.map((p) => ({ index: p.index, pos: positionOf(p.point) })) })
-        }
-      ]
+      const known = ctx.sent.get(event.missionId)?.objectives ?? []
+      ctx.sent.set(event.missionId, { objectives: [...known.filter((o) => o.commodity !== event.commodity || o.destination !== event.destination), event], sig: markerSignature(marker) })
+      return [objectiveCommand(event, marker)]
+    }
+    case 'marker': {
+      // a marker that arrives after its contract's objectives adds its legs and fills its positions now
+      const sent = ctx.sent.get(parsed.missionId)
+      const marker = ctx.markers.get(parsed.missionId)
+      if (!sent || !marker || sent.sig === markerSignature(marker)) return []
+      sent.sig = markerSignature(marker)
+      return sent.objectives.map((o) => objectiveCommand(o, marker))
     }
     case 'ended': {
       ctx.lastCompletedId = null

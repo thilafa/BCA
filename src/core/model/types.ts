@@ -53,6 +53,8 @@ export interface Objective {
   scuTotal: number
   /** at least one */
   pickups: PickupLeg[]
+  /** marker legs the owner removed; the log never adds them back */
+  removedLegs?: string[]
   destination: string | null
   rawDestination: string | null
 }

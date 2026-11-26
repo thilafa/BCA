@@ -343,14 +343,16 @@ function fillFromMarkers(
   // the lone marker of a one-pickup contract belongs to the objective's single leg, whatever its index
   const only = soleLeg(found)
   const legIdOf = (index: number): string => (markers.length === 1 && only?.source === 'single' ? only.id : `${objectiveId}~p${index}`)
-  const missing = markers.filter((m) => !found.pickups.some((l) => l.id === legIdOf(m.index)))
+  const removed = found.removedLegs ?? []
+  const missing = markers.filter((m) => !found.pickups.some((l) => l.id === legIdOf(m.index)) && !removed.includes(legIdOf(m.index)))
   if (missing.length > 0) {
     const added = missing.map((m): PickupLeg => ({ id: legIdOf(m.index), location: null, rawLocation: null, scu: null, source: 'log' }))
     next = setObjectiveField(next, objectiveId, 'pickups', [...unsingle(next, found, collected, 'log'), ...added])
     objective = next.objectives.find((o) => o.id === objectiveId)!
   }
   for (const m of markers) {
-    const leg = objective.pickups.find((l) => l.id === legIdOf(m.index))!
+    const leg = objective.pickups.find((l) => l.id === legIdOf(m.index))
+    if (!leg) continue // removed by the owner
     const hit = m.pos ? locationAt(m.pos, ref.locations) : null
     const path = legPath(objectiveId, leg.id, 'location')
     // only a null leg or one the owner set takes part: a text match or an earlier log value stays
@@ -643,7 +645,7 @@ function removeLeg(state: AppState, cmd: Extract<Command, { type: 'leg.remove' }
   const prefix = `objectives.${objective.id}.pickups.${leg.id}.`
   const next: Contract = {
     ...c,
-    objectives: c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: o.pickups.filter((l) => l.id !== leg.id) } : o)),
+    objectives: c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: o.pickups.filter((l) => l.id !== leg.id), removedLegs: [...new Set([...(o.removedLegs ?? []), leg.id])] } : o)),
     provenance: withoutKeys(c.provenance, (path) => path.startsWith(prefix)),
     conflicts: c.conflicts.filter((x) => !x.path.startsWith(prefix))
   }

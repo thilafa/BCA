@@ -7,7 +7,13 @@ import { pickupMarkers } from '@core/log/markerResolve'
 import type { MarkerEntry } from '@core/log/parser'
 import { applyCommand, type Command } from '@core/model/commands'
 import { legAmounts } from '@core/model/legs'
+import { Store } from '@core/model/store'
 import { emptyState, type AppState } from '@core/model/types'
+import { DEFAULT_COSTS } from '@core/plan/travel'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { loadState, saveState } from '../../../src/main/persistence'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
 const NOW = '2026-11-26T10:00:00.000Z'
@@ -194,5 +200,70 @@ describe('the fixture logs', () => {
     }
     expect(singles).toBeGreaterThan(10)
     expect(multis).toBeGreaterThan(3)
+  })
+})
+
+describe('owner removals and late markers', () => {
+  const full = [...pickupLines(PICKUPS), dropoff, accepted, objective]
+  const remove = (legId: string): Command => ({ type: 'leg.remove', origin: 'user', objectiveId: OID, legId })
+
+  it('a removed leg stays removed after a resync', () => {
+    const removed = apply(ingest(emptyState(), full), remove(`${OID}~p1`))
+    expect(objectiveOf(removed).pickups.map((l) => l.id)).toEqual([`${OID}~p0`, `${OID}~p2`])
+    const again = ingest(ingest(removed, full), full)
+    expect(objectiveOf(again).pickups.map((l) => l.id)).toEqual([`${OID}~p0`, `${OID}~p2`])
+  })
+
+  it('the removal survives a restart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bca-removed-'))
+    try {
+      const file = join(dir, 'state.json')
+      await saveState(file, apply(ingest(emptyState(), full), remove(`${OID}~p1`)))
+      expect(objectiveOf(ingest(loadState(file), full)).pickups).toHaveLength(2)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('undo of the removal brings the leg back, and a resync keeps it once', () => {
+    const store = new Store(emptyState(), ref, DEFAULT_COSTS, () => NOW)
+    store.dispatchSettled(linesToCommands(full, createLogContext()))
+    expect(store.dispatch(remove(`${OID}~p1`)).ok).toBe(true)
+    expect(objectiveOf(store.state).pickups).toHaveLength(2)
+    expect(store.undo()).toBe(true)
+    expect(objectiveOf(store.state).pickups.map((l) => l.id)).toContain(`${OID}~p1`)
+    expect(objectiveOf(store.state).removedLegs ?? []).toEqual([])
+    store.dispatchSettled(linesToCommands(full, createLogContext()))
+    expect(objectiveOf(store.state).pickups).toHaveLength(3)
+  })
+
+  it('markers parsed after the objective line add their legs as they arrive, without a resync', () => {
+    const ctx = createLogContext()
+    const store = new Store(emptyState(), ref, DEFAULT_COSTS, () => NOW)
+    const feed = (lines: string[]): void => void store.dispatchSettled(linesToCommands(lines, ctx))
+    feed([dropoff, accepted, objective])
+    expect(objectiveOf(store.state).pickups).toHaveLength(1)
+    feed([marker('pickup', 0, zOf(PICKUPS[0]!))])
+    feed([marker('pickup', 1, zOf(PICKUPS[1]!))])
+    expect(objectiveOf(store.state).pickups.map((l) => [l.id, l.location])).toEqual([
+      [`${OID}~p0`, locId(PICKUPS[0]!)],
+      [`${OID}~p1`, locId(PICKUPS[1]!)]
+    ])
+    feed([marker('pickup', 2, zOf(PICKUPS[2]!))])
+    expect(objectiveOf(store.state).pickups).toHaveLength(3)
+    expect(objectiveOf(store.state).pickups.map((l) => l.scu)).toEqual([null, null, null])
+  })
+
+  it('a user-set single pickup that a marker disagrees with keeps its value and raises one conflict', () => {
+    const atob = 'RedWind_Pyro_Iron_CargoHauling_AtoB'
+    const lines = [marker('pickup', 0, zOf('Gaslight'), atob), marker('dropoff', 0, zOf('Ruin Station'), atob), accepted, objective]
+    const once = ingest(emptyState(), lines)
+    const legId = `${OID}~p0`
+    const set = apply(once, { type: 'leg.setLocation', origin: 'user', objectiveId: OID, legId, location: locId('Ashland') })
+    const again = ingest(ingest(set, lines), lines)
+    expect(objectiveOf(again).pickups[0]!.location).toBe(locId('Ashland'))
+    expect(again.contracts[MID]!.conflicts).toMatchObject([
+      { path: `objectives.${OID}.pickups.${legId}.location`, current: locId('Ashland'), incoming: locId('Gaslight') }
+    ])
   })
 })
