@@ -1,4 +1,5 @@
 import type { PlanStop } from '@core/plan/buildPlan'
+import { loadText } from './routeModel'
 
 export interface HoldTimelineProps {
   stops: PlanStop[]
@@ -8,7 +9,11 @@ export interface HoldTimelineProps {
 
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n))
 
-/** A compact row of equal-width bars, one per stop: how full the hold is after that stop, stop number below. */
+/**
+ * A compact row of equal-width bars, one per stop: how full the hold is after that stop, stop number
+ * below. The tooltip gives the load (its range when estimates are involved); a stop whose worst case
+ * would not fit is outlined amber (MAY NOT FIT).
+ */
 export function HoldTimeline({ stops, capacity }: HoldTimelineProps): React.JSX.Element {
   return (
     <section className="hold-timeline" aria-label="Hold timeline">
@@ -20,9 +25,9 @@ export function HoldTimeline({ stops, capacity }: HoldTimelineProps): React.JSX.
           return (
             <li
               key={`${i}-${s.locationId}`}
-              className={`hold-bar ${flag}`.trim()}
+              className={['hold-bar', flag, s.mayNotFit ? 'may-not-fit' : ''].filter(Boolean).join(' ')}
               data-testid="hold-bar"
-              title={capacity === null ? `Stop ${i + 1}` : `Stop ${i + 1}: ${s.loadAfter} / ${capacity} SCU`}
+              title={capacity === null ? `Stop ${i + 1}` : `Stop ${i + 1}: ${loadText(s)} / ${capacity} SCU${s.mayNotFit ? ' · MAY NOT FIT' : ''}`}
             >
               <span className="hold-track">
                 <span className="hold-fill" style={{ height: `${pct * 100}%` }} />

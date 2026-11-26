@@ -62,6 +62,12 @@ export function unroutedObjectives(plan: PlanView, state: AppState): UnroutedObj
 
 export const sumScu = (lines: { scu: number }[]): number => lines.reduce((a, l) => a + l.scu, 0)
 
+/** estimates are involved in the load leaving a stop: its range is open (PlanStop.loadRange) */
+export const ranged = (s: Pick<PlanStop, 'loadRange'>): boolean => s.loadRange.max > s.loadRange.min
+
+/** the load leaving a stop: its range ("224–310") when estimates are involved, else the planned load */
+export const loadText = (s: Pick<PlanStop, 'loadAfter' | 'loadRange'>): string => (ranged(s) ? `${s.loadRange.min}–${s.loadRange.max}` : String(s.loadAfter))
+
 export interface ChartPoint {
   id: string
   name: string

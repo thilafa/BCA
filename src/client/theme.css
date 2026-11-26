@@ -430,6 +430,11 @@ button.primary {
   flex: 1;
 }
 
+.banner > span.banner-note {
+  flex: 0 1 auto;
+  font-weight: 500;
+}
+
 .notice-add {
   color: var(--cyan);
   font-weight: 700;
@@ -1287,6 +1292,12 @@ button.primary {
 
 .hold-bar.near-empty .hold-track {
   border: 1px dashed var(--text-2);
+}
+
+/* the worst case would not fit after this stop (MAY NOT FIT) */
+.hold-bar.may-not-fit .hold-track {
+  outline: 2px dashed var(--amber);
+  outline-offset: 2px;
 }
 
 .hold-index {

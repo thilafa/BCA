@@ -3,7 +3,7 @@ import type { Location } from '@core/data/reference'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
-import { sumScu } from './routeModel'
+import { loadText, ranged, sumScu } from './routeModel'
 
 export interface StopListProps {
   stops: PlanStop[]
@@ -79,9 +79,9 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
                   <span className={`plus ${s.picks.length === 0 ? 'zero' : ''}`.trim()}>{s.picks.length === 0 ? '0' : `+${sumScu(s.picks)}`}</span> /{' '}
                   <span className={`minus ${s.drops.length === 0 ? 'zero' : ''}`.trim()}>{s.drops.length === 0 ? '0' : `−${sumScu(s.drops)}`}</span>
                 </span>
-                <span>
-                  {s.loadAfter} / {capacity ?? '—'}
-                </span>
+                {/* estimates involved: the load's range in amber (spec G4) */}
+                <span className={ranged(s) ? 'amber' : undefined}>{`${loadText(s)} / ${capacity ?? '—'}`}</span>
+                {s.mayNotFit && <span className="chip amber">MAY NOT FIT</span>}
               </div>
               {onOpenContract && (
                 <div className="stop-contracts">

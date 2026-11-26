@@ -8,7 +8,9 @@ import { HoldIssues } from '../../src/client/components/hold/HoldIssues'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
 import { HoldLoad } from '../../src/client/components/manifest/SidePanels'
 import { UNMATCHED, holdSegments } from '../../src/client/components/manifest/manifestModel'
+import { HoldTimeline } from '../../src/client/components/route/HoldTimeline'
 import { RouteHeader } from '../../src/client/components/route/RouteHeader'
+import { StopList } from '../../src/client/components/route/StopList'
 import { TopBand } from '../../src/client/components/TopBand'
 import { objective } from '../builders'
 import { LOCATIONS, bcaApi, contract, line, planView } from './bcaFixtures'
@@ -98,6 +100,19 @@ describe('route header banners', () => {
     header({ offGridScu: 64, overflowForced: true })
     expect(screen.getByText('NO ROUTE WITHOUT LOADING OVER THE GRID').closest('.banner')).toHaveClass('red')
     expect(screen.getByText('OFF-GRID — DROP FIRST')).toBeInTheDocument()
+  })
+
+  it('in MANUAL mode the forced banner names the owner order as the cause (M-6)', () => {
+    render(
+      <RouteHeader plan={planView({ offGridScu: 64, overflowForced: true, method: 'manual' })} locationById={locations} manual busy={false} emptyText="" onStopDone={vi.fn()} onAuto={vi.fn()} onManual={vi.fn()} />
+    )
+    const banner = screen.getByText('NO ROUTE WITHOUT LOADING OVER THE GRID').closest('.banner')
+    expect(banner).toHaveTextContent('YOUR ORDER LOADS OVER THE GRID')
+  })
+
+  it('in automatic mode the forced banner has no manual-order line', () => {
+    header({ offGridScu: 64, overflowForced: true })
+    expect(screen.queryByText('YOUR ORDER LOADS OVER THE GRID')).toBeNull()
   })
 
   it('no banner on the grid', () => {
@@ -242,5 +257,38 @@ describe('layout misses near full (MP-R9)', () => {
     )
     render(<HoldScreen />)
     expect(screen.getByText(/NO PLANNED SPOT — PLACE WHERE IT FITS/)).toHaveClass('amber')
+  })
+})
+
+describe('load range and MAY NOT FIT per stop on the Route screen (M-2)', () => {
+  const ranged = (): PlanStop[] => {
+    const [a, b] = planView().stops
+    return [
+      { ...a!, loadAfter: 224, loadRange: { min: 224, max: 310 }, mayNotFit: false },
+      { ...b!, loadAfter: 640, loadPct: 0.92, loadRange: { min: 640, max: 760 }, mayNotFit: true },
+      { ...b!, loadAfter: 0, loadPct: 0, loadRange: { min: 0, max: 0 }, mayNotFit: false }
+    ]
+  }
+
+  it('each stop card shows its load range in amber and MAY NOT FIT where the worst case would not fit', () => {
+    render(<StopList stops={ranged()} capacity={696} locationById={locations} nextIndex={0} onReorder={() => {}} onToggleElevator={() => {}} />)
+    const [first, second, third] = screen.getAllByRole('listitem')
+    expect(within(first!).getByText('224–310 / 696')).toHaveClass('amber')
+    expect(within(first!).queryByText('MAY NOT FIT')).toBeNull()
+    expect(within(second!).getByText('640–760 / 696')).toHaveClass('amber')
+    expect(within(second!).getByText('MAY NOT FIT')).toHaveClass('chip', 'amber')
+    // a known load keeps its plain "load / capacity"
+    expect(within(third!).getByText('0 / 696')).not.toHaveClass('amber')
+    expect(within(third!).queryByText('MAY NOT FIT')).toBeNull()
+  })
+
+  it('the hold timeline outlines a MAY NOT FIT stop in amber and gives its range in the tooltip', () => {
+    render(<HoldTimeline stops={ranged()} capacity={696} />)
+    const [first, second, third] = screen.getAllByTestId('hold-bar')
+    expect(second).toHaveClass('may-not-fit')
+    expect(second).toHaveAttribute('title', 'Stop 2: 640–760 / 696 SCU · MAY NOT FIT')
+    expect(first).not.toHaveClass('may-not-fit')
+    expect(first).toHaveAttribute('title', 'Stop 1: 224–310 / 696 SCU')
+    expect(third).toHaveAttribute('title', 'Stop 3: 0 / 696 SCU')
   })
 })

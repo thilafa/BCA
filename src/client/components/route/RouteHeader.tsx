@@ -32,6 +32,8 @@ export function RouteHeader(props: RouteHeaderProps): React.JSX.Element {
       {plan.overflowForced && (
         <div className="banner red" role="alert">
           <span>NO ROUTE WITHOUT LOADING OVER THE GRID</span>
+          {/* in MANUAL mode the owner's order is the cause, not the absence of a route */}
+          {props.manual && <span className="banner-note">YOUR ORDER LOADS OVER THE GRID</span>}
         </div>
       )}
     </>
