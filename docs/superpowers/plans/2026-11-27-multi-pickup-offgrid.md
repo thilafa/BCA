@@ -437,3 +437,54 @@ Rules:
   - a location search box selects all on focus;
   - a double commit sends one batch.
 - [ ] Implement, PASS, `npx electron-vite build`, commit `feat(client): type into every number field; focus selects all`.
+
+### Task 6d: Visual polish — location colors, elevator icon, consistent cards (owner feedback, rulings MP-R16, MP-R18, MP-R19)
+
+**Files:**
+- Modify:
+  - `src/client/components/manifest/manifestModel.ts`: replace the hashed `destinationColor` with a run-scoped location color assignment;
+  - `theme.css`: palette tokens `--loc-1..--loc-12`;
+  - `ElevatorBadge.tsx`: the icon and the label popover;
+  - `manifest/LocationPicker.tsx` and a new shared `LocationCard.tsx`;
+  - `manifest/ContractsView.tsx`, `PickupsView.tsx`, `ManifestTable.tsx`;
+  - the route and hold components that read the color (grep `destinationColor`);
+  - `THIRD_PARTY_NOTICES.md`.
+- Create: `src/client/components/icons/ElevatorIcon.tsx` (inline SVG, Lucide "boxes", ISC) and `src/client/components/locationColors.ts`.
+- Tests: `tests/client/locationColors.test.ts` and `tests/client/visualPolish.test.tsx`.
+
+**Location colors (MP-R19, owner choice B):**
+- Every location in the current run, whether pickup, drop-off or both, gets its own color. Color means "this place" everywhere: manifest (all three views), route stop cards and chart badges, hold boxes (a box takes its destination's color), and later the 3D map.
+- The palette has 12 muted, mutually distinguishable colors. It never uses the reserved accents: cyan `#4FD1D9` (action/next), amber `#F2A53A` (edited/uncertain), red `#E5484D` (error) or magenta `#D946EF` (route line). Each color needs ≥ 3:1 contrast on the panel `#151A1D` (test it).
+- **Assignment** is stable and run-scoped:
+  - `assignLocationColors(prev: Record<string, number>, runLocations: string[]): Record<string, number>` keeps every existing assignment whose location is still in the run;
+  - new locations take the lowest free index, in route order;
+  - beyond 12 locations, indexes cycle (accepted);
+  - the map is persisted per client (localStorage `bca.locationColors`), so reordering the route never reshuffles colors.
+- This supersedes visual-pass ruling VP-R5 ("pickup-only stops stay steel"). Pickup-only stops now show their own color.
+
+**Elevator (MP-R16, MP-R18):**
+- The `EXT ELEV` text chip becomes the `ElevatorIcon` (Lucide "boxes") inside the same cyan chip frame.
+- No chip renders when a location has no external elevator. In the Route StopList, where the badge is interactive (long-press toggles the override), "no elevator" renders a faint fixed-width dashed slot with no text.
+- A label popover shows on hover (desktop) and on tap (touch; an outside tap dismisses it): `EXTERNAL FREIGHT ELEVATOR`, or `NO EXTERNAL ELEVATOR — LONG-PRESS TO OVERRIDE` for the slot. `aria-label` carries the same text.
+- In the StopList, a tap shows the label and a long-press still toggles the override.
+- The SVG is copied from the official `lucide-static` package on the npm registry with its version pinned. No runtime dependency is added. Add the ISC notice.
+
+**Consistent cards (MP-R16):**
+- One `LocationCard` is used for picker options, the selected value and manifest group headers:
+  - `width: 100%`, `min-height: 56px`, a single line;
+  - the name is truncated with an ellipsis and its full text goes in `title`;
+  - fixed columns: [color swatch | name | system | elevator slot].
+- **CONTRACTS card refactor:** one grid for pickups and drop-offs, with identical columns `[location (its color) | commodity | SCU | COLLECTED/DELIVERED]`, identical row heights and the app's spacing tokens.
+  - Section markers: `↑ PICK` (cyan) and `↓ DROP` (steel).
+  - Pickup location names show in their location color, like destinations.
+
+- [ ] **Tests (first, RED):**
+  - `assignLocationColors` keeps previous assignments when the route is reordered and gives new locations the lowest free index;
+  - the palette avoids the reserved accents and meets 3:1 contrast;
+  - in a run where Ruin Station is pickup-only and Patch City a destination, they get different colors (the screenshot bug);
+  - no `NO EXT ELEV` text is rendered anywhere (Manifest, Route, Hold screens);
+  - the elevator icon has the label popover on hover and tap;
+  - in the StopList, a long-press still toggles;
+  - picker options share the `location-card` class, and a long name gets the ellipsis class and a `title`;
+  - CONTRACTS pickup and drop-off rows share the grid class, and pickup names carry their location color.
+- [ ] Implement, PASS, `npx electron-vite build`, commit `feat(ui): a color per location, elevator icon, consistent location cards`.
