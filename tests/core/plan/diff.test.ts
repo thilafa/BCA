@@ -3,10 +3,10 @@ import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
 import { diffPlans } from '@core/plan/diff'
 
 const line = (objectiveId: string, scu: number): CargoLine => ({
-  contractId: 'c', objectiveId, commodity: 'Iron', scu, boxes: [scu]
+  contractId: 'c', objectiveId, legId: null, commodity: 'Iron', scu, boxes: [scu], estimated: false
 })
 const stop = (locationId: string, picks: CargoLine[] = [], drops: CargoLine[] = []): PlanStop => ({
-  locationId, picks, drops, loadAfter: 0, loadPct: 0, hasElevator: true, legGm: 0, flags: []
+  locationId, picks, drops, loadAfter: 0, loadRange: { min: 0, max: 0 }, mayNotFit: false, loadPct: 0, hasElevator: true, legGm: 0, flags: []
 })
 const plan = (stops: PlanStop[], travelGm: number): PlanView => ({
   stops, nextStop: stops[0] ?? null, stopCount: stops.length, travelGm, capacity: 100,

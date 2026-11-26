@@ -42,6 +42,39 @@ export function legAmounts(objective: Objective, orderHint: readonly string[] = 
   })
 }
 
+/** What is still to be collected at one pickup leg. */
+export interface LegToCollect {
+  leg: PickupLeg
+  scu: number
+  kind: LegAmount['kind']
+  /** cut down so the objective is never planned past what it has left (MP-R2) */
+  trimmed: boolean
+}
+
+/**
+ * The SCU still to collect at each leg, in leg order, legs with nothing left omitted: the leg's
+ * amount (legAmounts) less what was collected there. The total never exceeds what the objective has
+ * left (scuTotal − `moved`, the SCU aboard plus delivered): any excess, e.g. after ADJUST ABOARD on
+ * an objective with several legs, is trimmed from the last legs. A single leg keeps
+ * collected = aboard + delivered, so its share is exactly the objective's waiting SCU.
+ */
+export function legsToCollect(objective: Objective, collected: Readonly<Record<string, number>>, moved: number): LegToCollect[] {
+  const amounts = legAmounts(objective)
+  const left = objective.pickups.map((l, i) => Math.max(0, amounts[i]!.scu - (collected[l.id] ?? 0)))
+  let excess = left.reduce((a, b) => a + b, 0) - Math.max(0, objective.scuTotal - moved)
+  const trimmed = new Set<number>()
+  for (let i = left.length - 1; i >= 0 && excess > 0; i--) {
+    const cut = Math.min(left[i]!, excess)
+    if (cut === 0) continue
+    left[i] = left[i]! - cut
+    excess -= cut
+    trimmed.add(i)
+  }
+  return objective.pickups.flatMap((leg, i): LegToCollect[] =>
+    left[i]! > 0 ? [{ leg, scu: left[i]!, kind: amounts[i]!.kind, trimmed: trimmed.has(i) }] : []
+  )
+}
+
 /** `${objectiveId}~p${N}` (log marker N) or `${objectiveId}~u${k}` (added by the owner), never with a `#`. */
 const LEG_SUFFIX = /^~[pu](0|[1-9]\d*)$/
 export const isLegIdOf = (objectiveId: string, legId: string): boolean =>

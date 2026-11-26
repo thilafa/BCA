@@ -101,7 +101,7 @@ describe('buildPlan', () => {
   it('flags cargo whose box is larger than the hold', () => {
     const s = stateOf([contract('c1', [obj('o1', 'A', 'B', 16)], { maxBoxSize: 16 })], { shipName: 'Small' })
     const plan = buildPlan(s, ref, DEFAULT_COSTS)
-    expect(plan.unfittable).toEqual([{ contractId: 'c1', objectiveId: 'o1', commodity: 'Iron', scu: 16, boxes: [16] }])
+    expect(plan.unfittable).toEqual([{ contractId: 'c1', objectiveId: 'o1', legId: 'o1~p0', commodity: 'Iron', scu: 16, boxes: [16], estimated: false }])
     expect(plan.stops).toEqual([])
     expect(plan.method).toBe('empty')
   })
@@ -190,7 +190,7 @@ describe('buildPlan', () => {
   it('lists an objective once in unfittable', () => {
     const s = stateOf([contract('c1', [obj('o1', 'A', 'B', 32)], { maxBoxSize: 16 })], { shipName: 'Small' })
     const plan = buildPlan(s, ref, DEFAULT_COSTS)
-    expect(plan.unfittable).toEqual([{ contractId: 'c1', objectiveId: 'o1', commodity: 'Iron', scu: 32, boxes: [16, 16] }])
+    expect(plan.unfittable).toEqual([{ contractId: 'c1', objectiveId: 'o1', legId: 'o1~p0', commodity: 'Iron', scu: 32, boxes: [16, 16], estimated: false }])
   })
 
   it('an empty manual order means automatic planning', () => {

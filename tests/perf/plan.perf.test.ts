@@ -98,6 +98,23 @@ describe('buildPlan performance', () => {
     expect(medianMs(() => buildPlan(state, data, DEFAULT_COSTS))).toBeLessThan(BUDGET_MS)
   })
 
+  it('plans 10 contracts, 3 of them with 3 pickups each, in < 200 ms (median of 5)', () => {
+    const base = pyroRun(10, 12345)
+    const rand = prng(99)
+    const pick = () => pyro[Math.floor(rand() * pyro.length)]!
+    const contracts = Object.values(base.contracts).map((c, i) => {
+      if (i >= 3) return c
+      const o = c.objectives[0]!
+      const pickups = [0, 1, 2].map((n) => ({ id: `${o.id}~p${n}`, location: pick().id, rawLocation: null, scu: null, source: 'log' as const }))
+      return { ...c, objectives: [{ ...o, scuTotal: 90 + Math.floor(rand() * 60), pickups }] }
+    })
+    const state: AppState = { ...base, contracts: Object.fromEntries(contracts.map((c) => [c.id, c])) }
+    const plan = buildPlan(state, data, DEFAULT_COSTS)
+    expect(plan.unfittable).toEqual([])
+    expect(plan.stops.flatMap((s) => s.picks).filter((l) => l.estimated)).toHaveLength(9)
+    expect(medianMs(() => buildPlan(state, data, DEFAULT_COSTS))).toBeLessThan(BUDGET_MS)
+  })
+
   it('plans a realistic 24-contract Pyro run with the heuristic in < 200 ms (median of 5)', () => {
     const state = pyroRun(24, 777)
     const plan = buildPlan(state, data, DEFAULT_COSTS)

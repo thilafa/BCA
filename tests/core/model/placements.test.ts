@@ -56,8 +56,8 @@ const deliver = (scu: number, origin: 'user' | 'log' = 'user'): Command => ({ ty
 
 describe('hold placements', () => {
   it('box.placeConfirmed records placements and clears matching pins', () => {
-    let s = run(setup(), move(place('c1:0#1', 4, 0, 0)))
-    expect(s.boxPins['c1:0#1']).toBeDefined()
+    let s = run(setup(), move(place('c1:0~p0#0', 4, 0, 0)))
+    expect(s.boxPins['c1:0~p0#0']).toBeDefined()
     s = run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 32 })
     s = run(s, placed([place('c1:0#0'), place('c1:0#1', 4, 0, 0)]))
     expect(Object.keys(s.boxPlacements)).toEqual(['c1:0#0', 'c1:0#1'])
@@ -92,7 +92,7 @@ describe('hold placements', () => {
     const turned = { ...place('c1:0#0', 0, 0, 0, 8, 2, 2), rotated: true }
     expect(fails(s, placed([turned]))).toBe(bay.w < 8)
     expect(fails(s, placed([{ ...place('c1:0#0'), rotated: true }]))).toBe(true) // flagged but not swapped
-    expect(fails(s, move(place('c1:0#1', 0, 0, 0, 2, 2, 2)))).toBe(true) // pins too
+    expect(fails(s, move(place('c1:0~p0#0', 0, 0, 0, 2, 2, 2)))).toBe(true) // pins too
     expect(fails(s, placed([{ ...place('c1:0#0'), rotated: 'yes' as unknown as boolean }]))).toBe(true)
     // a 1x1x1 box cannot be turned
     let tiny = run(s, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: 33 })
@@ -110,8 +110,8 @@ describe('hold placements', () => {
   it('confirming a box needs it in the aboard segment', () => {
     const idle = run(setup(), { type: 'cargo.setAboard', origin: 'user', objectiveId: 'c1:0', scu: 0 })
     expect(fails(idle, placed([place('c1:0#0')]))).toBe(true)
-    // 32 of 64 aboard: box #0 is aboard, box #1 still waits at the pickup
-    expect(fails(setup(), placed([place('c1:0#1', 4, 0, 0)]))).toBe(true)
+    // 32 of 64 aboard: box #0 is aboard, the other 32 still waits at the pickup (its leg's box)
+    expect(fails(setup(), placed([place('c1:0~p0#0', 4, 0, 0)]))).toBe(true)
     // after delivering box #0 it can be neither confirmed nor pinned
     const done = run(setup(), deliver(32))
     expect(fails(done, placed([place('c1:0#0')]))).toBe(true)
@@ -133,7 +133,7 @@ describe('hold placements', () => {
 
   it('an ended contract releases its placements and pins', () => {
     let s = run(setup(), placed([place('c1:0#0')]))
-    s = run(s, move(place('c1:0#1', 4, 0, 0)))
+    s = run(s, move(place('c1:0~p0#0', 4, 0, 0)))
     s = run(s, { type: 'contract.ended', origin: 'log', id: 'c1', status: 'abandoned' })
     expect(s.boxPlacements).toEqual({})
     expect(s.boxPins).toEqual({})
@@ -192,7 +192,7 @@ describe('hold placements', () => {
     expect(placementProblemOf(stacked, move(place('c1:0#0', 4, 0, 0)))).toMatch(/carries c1:0#1/)
     // a pin of a waiting box is only a planner target: no support check
     const half = run(setup(), placed([place('c1:0#0')]))
-    expect(run(half, move(place('c1:0#1', 4, 2, 0))).boxPins['c1:0#1']).toBeDefined()
+    expect(run(half, move(place('c1:0~p0#0', 4, 2, 0))).boxPins['c1:0~p0#0']).toBeDefined()
   })
 
   it('a smaller box cannot carry a larger one', () => {
@@ -220,18 +220,18 @@ describe('hold placements', () => {
     s = run(s, move(place('c1:0#0', 4, 0, 0)))
     expect(s.boxPlacements['c1:0#0'].x).toBe(4)
     expect(s.boxPins).toEqual({})
-    s = run(s, move(place('c1:0#1', bay.w - 2, 0, 0)))
-    expect(s.boxPins['c1:0#1'].x).toBe(bay.w - 2)
+    s = run(s, move(place('c1:0~p0#0', bay.w - 2, 0, 0)))
+    expect(s.boxPins['c1:0~p0#0'].x).toBe(bay.w - 2)
     expect(Object.keys(s.boxPlacements)).toEqual(['c1:0#0'])
     // nothing aboard: even a known box id is a pin
     const idle = run(setup(), { type: 'cargo.setAboard', origin: 'user', objectiveId: 'c1:0', scu: 0 })
-    expect(run(idle, move(place('c1:0#0'))).boxPins['c1:0#0']).toBeDefined()
+    expect(run(idle, move(place('c1:0~p0#0'))).boxPins['c1:0~p0#0']).toBeDefined()
   })
 
   it('box.move rejects overlap with confirmed boxes and out-of-bay coordinates, but allows moving onto its own spot', () => {
     const s = run(setup(), placed([place('c1:0#0')]))
-    expect(fails(s, move(place('c1:0#1', 1, 0, 0)))).toBe(true)
-    expect(fails(s, move(place('c1:0#1', 0, 0, bay.l)))).toBe(true)
+    expect(fails(s, move(place('c1:0~p0#0', 1, 0, 0)))).toBe(true)
+    expect(fails(s, move(place('c1:0~p0#0', 0, 0, bay.l)))).toBe(true)
     expect(fails(s, move(place('c1:0#0', 1, 0, 0)))).toBe(false)
   })
 
@@ -252,8 +252,8 @@ describe('hold placements', () => {
 
   it('box.release drops placements and pins', () => {
     let s = run(setup(), placed([place('c1:0#0')]))
-    s = run(s, move(place('c1:0#1', 4, 0, 0)))
-    s = run(s, { type: 'box.release', origin: 'user', boxIds: ['c1:0#0', 'c1:0#1', 'unknown#0'] })
+    s = run(s, move(place('c1:0~p0#0', 4, 0, 0)))
+    s = run(s, { type: 'box.release', origin: 'user', boxIds: ['c1:0#0', 'c1:0~p0#0', 'unknown#0'] })
     expect(s.boxPlacements).toEqual({})
     expect(s.boxPins).toEqual({})
   })
@@ -293,7 +293,7 @@ describe('hold placements', () => {
   it('edit after placement keeps surviving boxes', () => {
     // 64 SCU on this ship splits into two 32 SCU boxes: c1:0#0 and c1:0#1
     let s = run(setup(), placed([place('c1:0#0', 0, 0, 0, 2, 8, 2)]))
-    s = run(s, move(place('c1:0#1', 4, 0, 0, 2, 8, 2)))
+    s = run(s, move(place('c1:0~p0#0', 4, 0, 0, 2, 8, 2)))
     const edit = (value: number): Command => ({ type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value })
     const shrunk = run(s, edit(32))
     expect(shrunk.contracts.c1.objectives[0].scuTotal).toBe(32)
@@ -301,13 +301,13 @@ describe('hold placements', () => {
     expect(shrunk.boxPins).toEqual({})
     const grown = run(s, edit(96))
     expect(Object.keys(grown.boxPlacements)).toEqual(['c1:0#0'])
-    expect(Object.keys(grown.boxPins)).toEqual(['c1:0#1'])
+    expect(Object.keys(grown.boxPins)).toEqual(['c1:0~p0#0'])
   })
 
   it('ship switch drops foreign placements and records a warning', () => {
     expect(bays(OTHER_SHIP).some((b) => b.id === bay.id)).toBe(false)
     let s = run(setup(), placed([place('c1:0#0')]))
-    s = run(s, move(place('c1:0#1', 4, 0, 0)))
+    s = run(s, move(place('c1:0~p0#0', 4, 0, 0)))
     expect(run(s, { type: 'ship.select', origin: 'user', name: SHIP })).toEqual(s)
     const switched = run(s, { type: 'ship.select', origin: 'user', name: OTHER_SHIP })
     expect(switched.shipName).toBe(OTHER_SHIP)

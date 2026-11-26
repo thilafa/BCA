@@ -58,9 +58,11 @@ export function contract(over: Partial<Contract> = {}): Contract {
 export const line = (over: Partial<CargoLine> = {}): CargoLine => ({
   contractId: 'C1',
   objectiveId: 'C1:0',
+  legId: null,
   commodity: 'Agricium',
   scu: 64,
   boxes: [16, 16, 16, 16],
+  estimated: false,
   ...over
 })
 
@@ -69,6 +71,8 @@ const stop = (locationId: string, over: Partial<PlanStop> = {}): PlanStop => ({
   picks: [],
   drops: [],
   loadAfter: 0,
+  loadRange: { min: 0, max: 0 },
+  mayNotFit: false,
   loadPct: 0,
   hasElevator: true,
   legGm: 1,

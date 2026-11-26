@@ -20,7 +20,7 @@ export const shipOf = (state: AppState, ref: ReferenceData): Ship | null => ref.
 export function boxesIn(state: AppState, objectiveId: string, ref: ReferenceData): ObjectiveBoxes | null {
   const found = findObjective(state, objectiveId)
   if (!found) return null
-  return objectiveBoxes(found.objective, found.contract, shipOf(state, ref), state.delivered[objectiveId] ?? 0, state.aboard[objectiveId] ?? 0)
+  return objectiveBoxes(found.objective, found.contract, shipOf(state, ref), state.delivered[objectiveId] ?? 0, state.aboard[objectiveId] ?? 0, state.collected)
 }
 
 /** The selected ship's bays (none without a ship). */
@@ -56,10 +56,11 @@ export function placementProblem(
   const boxes = boxesIn(state, id.objectiveId, ref)
   if (!boxes) return `unknown objective for box ${p.boxId}`
   if (![p.x, p.y, p.z, p.w, p.l, p.h].every(isCount) || p.w < 1 || p.l < 1 || p.h < 1) return `box ${p.boxId} has invalid coordinates`
-  const size = boxes.sizes[id.index]
+  // a waiting box belongs to its leg; the objective's own ids are delivered or aboard
+  const size = id.legId === null ? boxes.sizes[id.index] : boxes.waitingByLeg.find((l) => l.legId === id.legId)?.sizes[id.index]
   if (size === undefined) return `box ${p.boxId} is beyond the objective's box count`
-  if (id.index < boxes.delivered[1]) return `box ${p.boxId} is already delivered`
-  if (opts.aboard && id.index >= boxes.aboard[1]) return `box ${p.boxId} is not aboard`
+  if (id.legId === null && id.index < boxes.delivered[1]) return `box ${p.boxId} is already delivered`
+  if (opts.aboard && id.legId !== null) return `box ${p.boxId} is not aboard`
   const bay = bayOf(state, p.bayId, ref)
   if (typeof bay === 'string') return bay
   if (bay.maxSize !== null && size > bay.maxSize) return `${bay.id} takes boxes up to ${bay.maxSize} SCU`

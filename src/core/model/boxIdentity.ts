@@ -24,6 +24,10 @@ interface Box {
 const segment = (objectiveId: string, boxes: ObjectiveBoxes, [from, to]: [number, number]): Box[] =>
   Array.from({ length: to - from }, (_, i) => ({ id: boxIdOf(objectiveId, from + i), index: from + i, size: boxes.sizes[from + i]! }))
 
+/** each leg's waiting boxes, `${legId}#${k}` */
+const waitingByLeg = (boxes: ObjectiveBoxes): Map<string, Box[]> =>
+  new Map(boxes.waitingByLeg.map((l) => [l.legId, l.sizes.map((size, k) => ({ id: boxIdOf(l.legId, k), index: k, size }))]))
+
 const sumOf = (boxes: Box[]): number => boxes.reduce((a, b) => a + b.size, 0)
 
 /**
@@ -107,9 +111,6 @@ function matchBySize(sources: Box[], targets: Box[]): [Box, Box][] {
   return pairs
 }
 
-const waitingScu = (state: AppState, objectiveId: string, total: number): number =>
-  Math.max(0, total - (state.delivered[objectiveId] ?? 0) - (state.aboard[objectiveId] ?? 0))
-
 /**
  * Carries an objective's physical boxes across any change of its counts (pick-up, delivery,
  * corrections), total, box size limit or ship, from `before` to `after`. Box ids are positional
@@ -122,12 +123,14 @@ const waitingScu = (state: AppState, objectiveId: string, total: number): number
  * 2. The confirmed placements of the boxes still aboard move to the new aboard-segment ids by box
  *    size, largest first, stable by old id. A placement left without a new id of its size is
  *    dropped (its box no longer exists in the split, e.g. after ADJUST ABOARD or a box limit edit).
- * 3. `placements` of `added` boxes take the remaining new ids of their size, in hint order; a spot
- *    that is not legal (still taken, outside the bay) or not supported by the placements confirmed
- *    so far (other objectives', including ones a batch confirmed earlier, and this one's) is not
- *    confirmed: the next plan places it. A batch must therefore load carriers first.
- * 4. Pins of waiting boxes are carried the same way over the waiting segment; boxes that came
- *    aboard leave it (the hinted ones first, else unpinned boxes first).
+ * 3. `placements` of `added` boxes (waiting ids `${legId}#${k}`) take the remaining new aboard ids
+ *    of their size, in hint order; a spot that is not legal (still taken, outside the bay) or not
+ *    supported by the placements confirmed so far (other objectives', including ones a batch
+ *    confirmed earlier, and this one's) is not confirmed: the next plan places it. A batch must
+ *    therefore load carriers first.
+ * 4. Pins of waiting boxes are carried the same way over each leg's waiting boxes; when a leg's
+ *    waiting SCU shrinks (boxes came aboard, or its estimate went down), boxes leave it: the hinted
+ *    ones first, else unpinned boxes first.
  *
  * 5. The confirmed spots are pruned to a support fixpoint (supportFixpoint).
  *
@@ -159,8 +162,9 @@ export function rekeyObjective(before: AppState, after: AppState, objectiveId: s
   for (const [from, to] of matchBySize(staying, newAboard)) placements[to.id] = { ...spots.get(from.id)!, boxId: to.id }
 
   // 3: spots of the boxes that came aboard
-  const oldWaiting = segment(objectiveId, was, was.waiting)
-  const waitingById = new Map(oldWaiting.map((b) => [b.id, b]))
+  const oldLegs = waitingByLeg(was)
+  const newLegs = waitingByLeg(now)
+  const waitingById = new Map([...oldLegs.values()].flat().map((b) => [b.id, b]))
   const others = othersIn(after.boxPlacements)
   const placed = [...Object.values(others), ...Object.values(placements)]
   const given = Array.isArray(hints.placements) ? hints.placements : []
@@ -175,17 +179,21 @@ export function rekeyObjective(before: AppState, after: AppState, objectiveId: s
     placed.push(p)
   }
 
-  // 4: pins of the boxes still waiting
-  const pins = new Map(oldWaiting.flatMap((b) => {
-    const p = stored(before.boxPins, b.id)
-    return p ? [[b.id, p] as const] : []
-  }))
-  const waitingLeft = Math.max(0, waitingScu(before, objectiveId, findObjective(before, objectiveId)!.objective.scuTotal) - waitingScu(after, objectiveId, found.objective.scuTotal))
-  const unpinnedFirst = [...oldWaiting.filter((b) => !pins.has(b.id)), ...oldWaiting.filter((b) => pins.has(b.id))]
-  const picked = leaving(oldWaiting, hints.added, waitingLeft, unpinnedFirst)
+  // 4: pins of the boxes still waiting, leg by leg
   const newPins: Record<string, BoxPlacement> = {}
-  const waiting = oldWaiting.filter((b) => !picked.has(b.id) && pins.has(b.id))
-  for (const [from, to] of matchBySize(waiting, segment(objectiveId, now, now.waiting))) newPins[to.id] = { ...pins.get(from.id)!, boxId: to.id }
+  for (const [legId, oldWaiting] of oldLegs) {
+    const pins = new Map(oldWaiting.flatMap((b) => {
+      const p = stored(before.boxPins, b.id)
+      return p ? [[b.id, p] as const] : []
+    }))
+    if (pins.size === 0) continue
+    const newWaiting = newLegs.get(legId) ?? []
+    const waitingLeft = Math.max(0, sumOf(oldWaiting) - sumOf(newWaiting))
+    const unpinnedFirst = [...oldWaiting.filter((b) => !pins.has(b.id)), ...oldWaiting.filter((b) => pins.has(b.id))]
+    const picked = leaving(oldWaiting, hints.added, waitingLeft, unpinnedFirst)
+    const waiting = oldWaiting.filter((b) => !picked.has(b.id) && pins.has(b.id))
+    for (const [from, to] of matchBySize(waiting, newWaiting)) newPins[to.id] = { ...pins.get(from.id)!, boxId: to.id }
+  }
 
   return { ...after, boxPlacements: supportFixpoint(after, { ...others, ...placements }, ref), boxPins: { ...othersIn(after.boxPins), ...newPins } }
 }

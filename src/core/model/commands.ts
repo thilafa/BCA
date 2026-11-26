@@ -455,8 +455,21 @@ function setAboard(state: AppState, objectiveId: string, scu: number, ref: Refer
   if (!Number.isInteger(scu) || scu < 0 || scu > found.objective.scuTotal - delivered) {
     return fail('aboard must be an integer between 0 and the SCU not yet delivered')
   }
-  const next = { ...state, aboard: { ...state.aboard, [objectiveId]: scu } }
+  const next = withSoleCollected({ ...state, aboard: { ...state.aboard, [objectiveId]: scu } }, found.objective)
   return ok(rekeyObjective(state, next, objectiveId, ref))
+}
+
+/**
+ * MP-R2: an objective with one pickup has collected there everything aboard or delivered, so ADJUST
+ * ABOARD / DELIVERED keep its leg's `collected` with them. With several legs the edit does not say
+ * which leg it concerns: `collected` stays, and the plan never picks more than the objective has left.
+ */
+function withSoleCollected(state: AppState, objective: Objective): AppState {
+  const only = soleLeg(objective)
+  if (!only) return state
+  const moved = (state.aboard[objective.id] ?? 0) + (state.delivered[objective.id] ?? 0)
+  const rest = withoutKeys(state.collected, (id) => id === only.id)
+  return { ...state, collected: moved > 0 ? { ...rest, [only.id]: moved } : rest }
 }
 
 function setDelivered(state: AppState, objectiveId: string, scu: number, ref: ReferenceData): ApplyResult {
@@ -465,7 +478,7 @@ function setDelivered(state: AppState, objectiveId: string, scu: number, ref: Re
   const total = found.objective.scuTotal
   if (!Number.isInteger(scu) || scu < 0 || scu > total) return fail('delivered must be an integer between 0 and the objective total')
   const aboard = Math.min(state.aboard[objectiveId] ?? 0, total - scu)
-  const next = { ...state, delivered: { ...state.delivered, [objectiveId]: scu }, aboard: { ...state.aboard, [objectiveId]: aboard } }
+  const next = withSoleCollected({ ...state, delivered: { ...state.delivered, [objectiveId]: scu }, aboard: { ...state.aboard, [objectiveId]: aboard } }, found.objective)
   return ok(rekeyObjective(state, next, objectiveId, ref))
 }
 

@@ -2,7 +2,7 @@ import type { Location, ReferenceData } from '../data/reference'
 import { buildHoldView } from '../hold/routeHold'
 import type { HoldView } from '../hold/types'
 import type { AppState, Contract, Objective } from '../model/types'
-import { objectivePickup, soleLeg } from '../model/legs'
+import { legsToCollect } from '../model/legs'
 import { objectiveBoxes } from './boxes'
 import { solveRoute } from './route'
 import type { RouteJob, RouteResult } from './route'
@@ -12,9 +12,13 @@ import type { CostSettings } from './travel'
 export interface CargoLine {
   contractId: string
   objectiveId: string
+  /** the pickup leg a pick line loads from; null on drop lines (delivery is per objective) */
+  legId: string | null
   commodity: string
   scu: number
   boxes: number[]
+  /** the SCU is an estimate (legAmounts), not known: an unknown leg's share, or cut down to what the objective has left */
+  estimated: boolean
 }
 
 export interface PlanStop {
@@ -22,6 +26,13 @@ export interface PlanStop {
   picks: CargoLine[]
   drops: CargoLine[]
   loadAfter: number
+  /**
+   * the load leaving here: `min` as planned, `max` the worst case when an unknown leg turns out to
+   * hold its objective's whole unknown remainder (same stop order, not re-solved)
+   */
+  loadRange: { min: number; max: number }
+  /** loadRange.max is above the hold's capacity */
+  mayNotFit: boolean
   loadPct: number
   hasElevator: boolean
   /** travel from the previous stop (the start for the first stop), Gm */
@@ -73,22 +84,62 @@ function chunkBoxes(boxes: number[], capacity: number): { chunks: number[][]; ov
   return { chunks, oversized }
 }
 
-function lineOf(contract: Contract, obj: Objective, boxes: number[]): CargoLine {
-  return { contractId: contract.id, objectiveId: obj.id, commodity: obj.commodity, scu: sum(boxes), boxes }
+function lineOf(contract: Contract, obj: Objective, legId: string | null, boxes: number[], estimated: boolean): CargoLine {
+  return { contractId: contract.id, objectiveId: obj.id, legId, commodity: obj.commodity, scu: sum(boxes), boxes, estimated }
 }
 
-/** merges lines of the same objective, keeping first-seen order */
-function mergeLines(lines: CargoLine[]): CargoLine[] {
-  const byObjective = new Map<string, CargoLine>()
+/**
+ * merges lines of the same objective, keeping first-seen order: per leg (`byLeg`, pick lines), or
+ * per objective with no leg (drop lines: delivery is per objective)
+ */
+function mergeLines(lines: CargoLine[], byLeg: boolean): CargoLine[] {
+  const merged = new Map<string, CargoLine>()
   for (const l of lines) {
-    const prev = byObjective.get(l.objectiveId)
-    if (!prev) byObjective.set(l.objectiveId, { ...l, boxes: [...l.boxes] })
+    const key = byLeg ? `${l.objectiveId}|${l.legId ?? ''}` : l.objectiveId
+    const prev = merged.get(key)
+    if (!prev) merged.set(key, { ...l, legId: byLeg ? l.legId : null, boxes: [...l.boxes] })
     else {
       prev.scu += l.scu
       prev.boxes = [...prev.boxes, ...l.boxes].sort((a, b) => b - a)
+      prev.estimated ||= l.estimated
     }
   }
-  return [...byObjective.values()]
+  return [...merged.values()]
+}
+
+/** an objective with two or more unknown legs still to collect: the jobs of those legs and their unknown total */
+interface UnknownLegs {
+  /** job ids per unknown leg */
+  legs: string[][]
+  /** SCU the unknown legs hold between them */
+  remainder: number
+}
+
+/**
+ * The worst-case load leaving each stop (PlanStop.loadRange.max). For each objective with two or more
+ * unknown legs, each unknown leg in turn takes the whole remainder and the others none, on the same
+ * stop order: that leg's cargo is aboard from its first pick to its last drop. Objectives vary
+ * independently, so their worst cases add up; never below the planned load.
+ */
+function worstLoads(stops: RouteResult['stops'], jobScu: Map<string, number>, unknown: UnknownLegs[]): number[] {
+  const pickAt = new Map<string, number>()
+  const dropAt = new Map<string, number>()
+  stops.forEach((s, i) => {
+    s.pick.forEach((id) => pickAt.set(id, i))
+    s.drop.forEach((id) => dropAt.set(id, i))
+  })
+  const aboardAt = (id: string, i: number): boolean => pickAt.has(id) && pickAt.get(id)! <= i && i < (dropAt.get(id) ?? Infinity)
+  return stops.map((s, i) => {
+    let extra = 0
+    for (const o of unknown) {
+      const routed = o.legs.map((ids) => ids.filter((id) => pickAt.has(id))).filter((ids) => ids.length > 0)
+      const planned = sum(routed.flat().filter((id) => aboardAt(id, i)).map((id) => jobScu.get(id)!))
+      // some leg can hold the whole remainder here when it is between its first pick and last drop
+      const holds = routed.some((ids) => Math.min(...ids.map((id) => pickAt.get(id)!)) <= i && i < Math.max(...ids.map((id) => dropAt.get(id) ?? Infinity)))
+      if (holds) extra += Math.max(0, o.remainder - planned)
+    }
+    return s.loadAfter + extra
+  })
 }
 
 /**
@@ -156,39 +207,48 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
     .filter((c) => c.status === 'active')
     .sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt))
 
+  const unknownLegs: UnknownLegs[] = []
   for (const contract of contracts) {
     for (const obj of contract.objectives) {
       const aboard = state.aboard[obj.id] ?? 0
-      // until the route plans legs, an objective is picked up at its single pickup (several: unmatched)
-      const pickup = objectivePickup(obj)
-      const rawPickup = soleLeg(obj)?.rawLocation ?? null
-      const waiting = Math.max(0, obj.scuTotal - (state.delivered[obj.id] ?? 0) - aboard)
-      if (waiting <= 0 && aboard <= 0) continue
+      const delivered = state.delivered[obj.id] ?? 0
+      const legs = legsToCollect(obj, state.collected, aboard + delivered)
+      if (legs.length === 0 && aboard <= 0) continue
+      const unmatchedPickups = (): void => {
+        for (const l of legs) {
+          if (!known(l.leg.location)) unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'pickup', raw: l.leg.rawLocation })
+        }
+      }
       if (!known(obj.destination)) {
         unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'destination', raw: obj.rawDestination })
-        if (waiting > 0 && !known(pickup)) {
-          unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'pickup', raw: rawPickup })
-        }
+        unmatchedPickups()
         continue
       }
       const destId = obj.destination
-      let k = 0
-      const add = (pickupId: string | null, boxes: number[]): void => {
-        const line = lineOf(contract, obj, boxes)
-        planned.push({ job: { id: `${obj.id}#${k++}`, pickup: null, dest: -1, scu: line.scu }, line, pickupId, destId })
+      const add = (id: string, legId: string | null, pickupId: string | null, boxes: number[], estimated: boolean): void => {
+        const line = lineOf(contract, obj, legId, boxes, estimated)
+        planned.push({ job: { id, pickup: null, dest: -1, scu: line.scu }, line, pickupId, destId })
       }
-      // the same boxes the hold view and the reducer use: aboard and waiting SCU split on their own
-      const boxes = objectiveBoxes(obj, contract, ship, state.delivered[obj.id] ?? 0, aboard)
-      if (aboard > 0) add(null, boxes.sizes.slice(...boxes.aboard))
-      if (waiting > 0) {
-        if (!known(pickup)) {
-          unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'pickup', raw: rawPickup })
-        } else {
-          const { chunks, oversized } = chunkBoxes(boxes.sizes.slice(...boxes.waiting), capacity)
-          for (const chunk of chunks) add(pickup, chunk)
-          if (oversized.length > 0) oversize.push(lineOf(contract, obj, oversized))
-        }
-      }
+      // the same boxes the hold view and the reducer use: aboard SCU and each leg's waiting SCU split on their own
+      const boxes = objectiveBoxes(obj, contract, ship, delivered, aboard, state.collected)
+      // one drop-only job for the cargo aboard, one pickup job per leg (a leg larger than the hold: per hold-sized chunk)
+      if (aboard > 0) add(obj.id, null, null, boxes.sizes.slice(...boxes.aboard), false)
+      unmatchedPickups()
+      const unknownJobs: string[][] = []
+      legs.forEach((l, i) => {
+        if (!known(l.leg.location)) return
+        const estimated = l.kind === 'estimated' || l.trimmed
+        const { chunks, oversized } = chunkBoxes(boxes.waitingByLeg[i]!.sizes, capacity)
+        const ids = chunks.map((chunk, k) => {
+          const id = k === 0 ? l.leg.id : `${l.leg.id}/${k}`
+          add(id, l.leg.id, l.leg.location, chunk, estimated)
+          return id
+        })
+        if (oversized.length > 0) oversize.push(lineOf(contract, obj, l.leg.id, oversized, estimated))
+        if (l.leg.scu === null) unknownJobs.push(ids)
+      })
+      const unknown = legs.filter((l) => l.leg.scu === null)
+      if (unknown.length >= 2) unknownLegs.push({ legs: unknownJobs, remainder: sum(unknown.map((l) => l.scu)) })
     }
   }
 
@@ -200,7 +260,7 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
       stopCount: 0,
       travelGm: 0,
       capacity: capacityOut,
-      unfittable: mergeLines(oversize),
+      unfittable: mergeLines(oversize, true),
       unmatched,
       method: 'empty'
     }
@@ -241,7 +301,8 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
   })
 
   const byJob = new Map(planned.map((p) => [p.job.id, p.line]))
-  const linesOf = (jobIds: string[]): CargoLine[] => mergeLines(jobIds.map((id) => byJob.get(id)!))
+  const linesOf = (jobIds: string[], byLeg: boolean): CargoLine[] => mergeLines(jobIds.map((id) => byJob.get(id)!), byLeg)
+  const worst = worstLoads(result.stops, new Map(planned.map((p) => [p.job.id, p.job.scu])), unknownLegs)
 
   let at = start
   let travelGm = 0
@@ -261,9 +322,11 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
     }
     return {
       locationId: locs[s.node].id,
-      picks: linesOf(s.pick),
-      drops: linesOf(s.drop),
+      picks: linesOf(s.pick, true),
+      drops: linesOf(s.drop, false),
       loadAfter: s.loadAfter,
+      loadRange: { min: s.loadAfter, max: worst[i]! },
+      mayNotFit: worst[i]! > capacity,
       loadPct,
       hasElevator: elevator[s.node],
       legGm,
@@ -277,7 +340,7 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
     stopCount: stops.length,
     travelGm,
     capacity: capacityOut,
-    unfittable: mergeLines([...oversize, ...result.unfittable.map((id) => byJob.get(id)!)]),
+    unfittable: mergeLines([...oversize, ...result.unfittable.map((id) => byJob.get(id)!)], true),
     unmatched,
     method: result.method
   }

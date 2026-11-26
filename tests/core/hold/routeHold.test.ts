@@ -91,10 +91,10 @@ describe('buildHoldView', () => {
     expect(stops).toEqual(['A', 'B'])
     expect(hold.warnings).toEqual([])
     expect(hold.hold?.ship).toBe(C2)
-    const ids = ['o1#0', 'o1#1', ...Array.from({ length: 8 }, (_, k) => `o2#${k}`)]
+    const ids = ['o1~p0#0', 'o1~p0#1', ...Array.from({ length: 8 }, (_, k) => `o2~p0#${k}`)]
     expect(hold.boxes.map((b) => b.id)).toEqual(ids)
     expect(hold.boxes.map((b) => b.size)).toEqual([32, 32, 4, 4, 4, 4, 4, 4, 4, 4])
-    expect(hold.boxSizes).toEqual({ o1: [32, 32], o2: [4, 4, 4, 4, 4, 4, 4, 4] })
+    expect(hold.boxSizes).toEqual({ o1: [], 'o1~p0': [32, 32], o2: [], 'o2~p0': [4, 4, 4, 4, 4, 4, 4, 4] })
     expect(hold.boxes.every((b) => b.destId === 'B')).toBe(true)
     expect(hold.steps.map((s) => s.stopIndex)).toEqual([0, 1])
 
@@ -132,10 +132,10 @@ describe('buildHoldView', () => {
     expect(stops).toEqual(['A', 'B', 'C'])
     expect(hold.warnings).toEqual([])
     expect(hold.current).toEqual([placed])
-    expect(hold.steps[0]!.load).toEqual(['o1#1'])
-    expect(hold.steps[1]!.load).toEqual(['o2#0'])
+    expect(hold.steps[0]!.load).toEqual(['o1~p0#0'])
+    expect(hold.steps[1]!.load).toEqual(['o2~p0#0'])
     for (const step of hold.steps.slice(0, 2)) expect(step.placements.find((p) => p.boxId === 'o1#0')).toEqual(placed)
-    expect(hold.steps[2]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#0', 'o1#1', 'o2#0'])
+    expect(hold.steps[2]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#0', 'o1~p0#0', 'o2~p0#0'])
   })
 
   it('an aboard box without a placement is planned before the route and unloaded at its first stop', () => {
@@ -158,38 +158,38 @@ describe('buildHoldView', () => {
         'o9#0': { boxId: 'o9#0', bayId: 'large-c2', x: 6, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false },
         // wrong extents for a 32-SCU box
         'o1#0': { boxId: 'o1#0', bayId: 'large-c2', x: 0, y: 0, z: 0, w: 2, l: 2, h: 2, rotated: false },
-        // o1#1 is not aboard
+        // o1#1 is not aboard (its 32 still waits at the pickup)
         'o1#1': { boxId: 'o1#1', bayId: 'large-c2', x: 4, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false }
       }
     })
     const { hold } = holdOf(state)
     expect(hold.current).toEqual([])
     expect(hold.warnings).toEqual(['2 PLACEMENTS NO LONGER VALID'])
-    expect(hold.steps[0]!.load).toEqual(['o1#1'])
-    expect(hold.steps[0]!.placements.map((p) => p.boxId).sort()).toEqual(['o1#0', 'o1#1'])
+    expect(hold.steps[0]!.load).toEqual(['o1~p0#0'])
+    expect(hold.steps[0]!.placements.map((p) => p.boxId).sort()).toEqual(['o1#0', 'o1~p0#0'])
   })
 
   it('aboard and waiting SCU split on their own: the plan lines are exactly the hold boxes', () => {
-    // 40 SCU with 8 aboard: aboard [8] = #0, waiting [32] = #1 — never a 32 counted aboard for 8 SCU
+    // 40 SCU with 8 aboard: aboard [8] = #0, waiting [32] = the leg's ~p0#0 — never a 32 counted aboard for 8 SCU
     const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 40)])], { aboard: { o1: 8 } })
     const { hold, stops } = holdOf(state)
     expect(stops).toEqual(['A', 'B'])
     expect(hold.warnings).toEqual([])
-    expect(hold.boxSizes).toEqual({ o1: [8, 32] })
+    expect(hold.boxSizes).toEqual({ o1: [8], 'o1~p0': [32] })
     expect(hold.initial.placements.map((p) => p.boxId)).toEqual(['o1#0'])
-    expect(hold.steps[0]!.load).toEqual(['o1#1'])
-    expect(hold.steps[1]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#0', 'o1#1'])
+    expect(hold.steps[0]!.load).toEqual(['o1~p0#0'])
+    expect(hold.steps[1]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#0', 'o1~p0#0'])
   })
 
   it('a delivered segment off the old boundaries leaves whole boxes aboard and waiting', () => {
-    // 52 SCU, 8 delivered and 20 aboard: delivered [8], aboard [16, 4], waiting [24]
+    // 52 SCU, 8 delivered and 20 aboard: delivered [8], aboard [16, 4], waiting [24] (~p0#0)
     const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 52)])], { delivered: { o1: 8 }, aboard: { o1: 20 } })
     const { hold, stops } = holdOf(state)
     expect(stops).toEqual(['A', 'B'])
     expect(hold.warnings).toEqual([])
-    expect(hold.boxSizes).toEqual({ o1: [8, 16, 4, 24] })
-    expect(hold.steps[0]!.load).toEqual(['o1#3'])
-    expect(hold.steps[1]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#1', 'o1#2', 'o1#3'])
+    expect(hold.boxSizes).toEqual({ o1: [8, 16, 4], 'o1~p0': [24] })
+    expect(hold.steps[0]!.load).toEqual(['o1~p0#0'])
+    expect(hold.steps[1]!.unload.map((u) => u.boxId).sort()).toEqual(['o1#1', 'o1#2', 'o1~p0#0'])
   })
 
   it('a placement the reducer accepts is fixed in the view', () => {
@@ -230,7 +230,7 @@ describe('buildHoldView', () => {
     expect(stops).toEqual(['A', 'B', 'A', 'B', 'A', 'B'])
     const loads = hold.steps.flatMap((s) => s.load.map((id) => [id, s.stopIndex] as const))
     const drops = hold.steps.flatMap((s) => s.unload.map((u) => [u.boxId, s.stopIndex] as const))
-    const ids = ['o1#0', 'o1#1', 'o1#2', 'o1#3', 'o1#4', 'o1#5']
+    const ids = ['o1~p0#0', 'o1~p0#1', 'o1~p0#2', 'o1~p0#3', 'o1~p0#4', 'o1~p0#5']
     expect(loads.map(([id]) => id).sort()).toEqual(ids)
     expect(drops.map(([id]) => id).sort()).toEqual(ids)
     for (const [id, at] of loads) {
@@ -246,9 +246,9 @@ describe('buildHoldView', () => {
     expect(hold.hold).toBeNull()
     expect(hold.warnings).toEqual(['NO SHIP SELECTED'])
     expect(hold.current).toEqual([])
-    expect(hold.steps[0]!.load).toEqual(['o1#0'])
+    expect(hold.steps[0]!.load).toEqual(['o1~p0#0'])
     expect(hold.steps[0]!.placements).toEqual([])
-    expect(hold.steps[1]!.unload).toEqual([{ boxId: 'o1#0', order: 1 }])
+    expect(hold.steps[1]!.unload).toEqual([{ boxId: 'o1~p0#0', order: 1 }])
   })
 
   it('a ship without a mapped grid falls back to one bay with GRID NOT MAPPED', () => {
@@ -256,13 +256,13 @@ describe('buildHoldView', () => {
     const { hold } = holdOf(state)
     expect(hold.hold?.layout).toBe('fallback')
     expect(hold.warnings).toEqual(['GRID NOT MAPPED'])
-    expect(hold.steps[0]!.placements.map((p) => p.boxId)).toEqual(['o1#0'])
+    expect(hold.steps[0]!.placements.map((p) => p.boxId)).toEqual(['o1~p0#0'])
   })
 
   it('boxes without a spot are listed as unplaced with one warning at the stop that loads them', () => {
     const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 32)])], { shipName: 'Box' })
     const { hold } = holdOf(state)
-    expect(hold.steps[0]!.load.sort()).toEqual(['o1#0', 'o1#1'])
+    expect(hold.steps[0]!.load.sort()).toEqual(['o1~p0#0', 'o1~p0#1'])
     expect(hold.steps[0]!.placements).toHaveLength(1)
     expect(hold.steps[0]!.unplaced).toHaveLength(1)
     expect(hold.warnings).toEqual(["1 BOX DOESN'T FIT THE DELIVERY-ORDER LAYOUT AT A STATION"])
@@ -282,7 +282,7 @@ describe('buildHoldView', () => {
     expect(stops).toEqual(['B', 'C'])
     expect(hold.initial.placements.map((p) => p.boxId)).toEqual(['o1#0'])
     expect(hold.initial.unplaced).toEqual([])
-    expect(hold.steps[0]!.placements.map((p) => p.boxId)).toEqual(['o2#0'])
+    expect(hold.steps[0]!.placements.map((p) => p.boxId)).toEqual(['o2~p0#0'])
     // later stops arrive with the hold the previous stop left: the snapshot does not repeat it
     for (const step of hold.steps) expect(step).not.toHaveProperty('arrival')
   })

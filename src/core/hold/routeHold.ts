@@ -1,7 +1,7 @@
 import type { ReferenceData } from '../data/reference'
 import { placementProblem } from '../model/placement'
 import type { AppState } from '../model/types'
-import type { PlanView } from '../plan/buildPlan'
+import type { CargoLine, PlanView } from '../plan/buildPlan'
 import { boxIdOf, objectiveBoxes, parseBoxId } from '../plan/boxes'
 import { holdFor } from './grids'
 import { planHold } from './planner'
@@ -29,11 +29,12 @@ function take(queue: string[], sizes: readonly number[], sizeOf: Map<string, num
  * The selected ship's hold along the plan: which boxes load and unload at every stop, where each
  * box sits after it, and the order to pull this stop's boxes.
  *
- * Box identity: an objective's boxes are `${objectiveId}#${k}` over objectiveBoxes (the rule the
- * route plan and the reducer use): delivered, aboard and waiting SCU each split on their own, so the
- * plan's aboard and waiting lines are exactly these boxes. Plan cargo lines map onto the ids by
- * size, in route order; an objective's last pick line loads all of its boxes still waiting (unless
- * part of it is unfittable) and its last drop line delivers all of its boxes still aboard.
+ * Box identity, over objectiveBoxes (the rule the route plan and the reducer use): aboard boxes are
+ * `${objectiveId}#${k}` and waiting boxes `${legId}#${k}`, delivered, aboard and each leg's waiting
+ * SCU split on their own, so the plan's aboard and waiting lines are exactly these boxes. Plan cargo
+ * lines map onto the ids by size, in route order; a leg's last pick line loads all of its boxes
+ * still waiting (unless part of it is unfittable) and an objective's last drop line delivers all of
+ * its boxes still aboard.
  *
  * Aboard boxes with a confirmed placement that is still legal stay fixed; the other aboard boxes
  * (no or stale placement) are planned as loaded in a planner event before the first stop, so the
@@ -59,32 +60,37 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
   for (const contract of contracts) {
     for (const obj of contract.objectives) {
       active.add(obj.id)
-      const split = objectiveBoxes(obj, contract, ship, state.delivered[obj.id] ?? 0, state.aboard[obj.id] ?? 0)
+      const split = objectiveBoxes(obj, contract, ship, state.delivered[obj.id] ?? 0, state.aboard[obj.id] ?? 0, state.collected)
       boxSizes[obj.id] = split.sizes
       const destId = obj.destination !== null && ref.locationById.has(obj.destination) ? obj.destination : null
-      const ids: string[] = []
-      for (let k = split.aboard[0]; k < split.sizes.length; k++) {
-        const id = boxIdOf(obj.id, k)
-        boxes.push({ id, size: split.sizes[k]!, objectiveId: obj.id, contractId: contract.id, destId, commodity: obj.commodity })
-        sizeOf.set(id, split.sizes[k]!)
-        ids.push(id)
+      const add = (ownerId: string, sizes: number[], from: number): string[] =>
+        sizes.slice(from).map((size, i) => {
+          const id = boxIdOf(ownerId, from + i)
+          boxes.push({ id, size, objectiveId: obj.id, contractId: contract.id, destId, commodity: obj.commodity })
+          sizeOf.set(id, size)
+          return id
+        })
+      const aboardIds = add(obj.id, split.sizes, split.aboard[0])
+      onboard.set(obj.id, aboardIds)
+      aboardNow.push(...aboardIds)
+      for (const leg of split.waitingByLeg) {
+        boxSizes[leg.legId] = leg.sizes
+        waiting.set(leg.legId, add(leg.legId, leg.sizes, 0))
       }
-      const aboardCount = split.aboard[1] - split.aboard[0]
-      onboard.set(obj.id, ids.slice(0, aboardCount))
-      waiting.set(obj.id, ids.slice(aboardCount))
-      aboardNow.push(...ids.slice(0, aboardCount))
     }
   }
 
   // map plan lines onto box ids, stop by stop (drops before picks, as at the terminal)
+  // waiting boxes are per leg (pick lines name it), aboard boxes per objective
+  const pickKey = (l: CargoLine): string => l.legId ?? l.objectiveId
   const lastDrop = new Map<string, number>()
   const lastPick = new Map<string, number>()
   plan.stops.forEach((s, i) => {
     s.drops.forEach((l) => lastDrop.set(l.objectiveId, i))
-    s.picks.forEach((l) => lastPick.set(l.objectiveId, i))
+    s.picks.forEach((l) => lastPick.set(pickKey(l), i))
   })
-  // an objective with unfittable cargo keeps its boxes beyond the plan's lines waiting
-  const partial = new Set(plan.unfittable.map((l) => l.objectiveId))
+  // a leg with unfittable cargo keeps its boxes beyond the plan's lines waiting
+  const partial = new Set(plan.unfittable.map(pickKey))
   const loads: string[][] = []
   const drops: string[][] = []
   plan.stops.forEach((stop, i) => {
@@ -96,9 +102,9 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     }
     const loaded: string[] = []
     for (const line of stop.picks) {
-      const queue = waiting.get(line.objectiveId)
+      const queue = waiting.get(pickKey(line))
       if (!queue) continue
-      const sweep = lastPick.get(line.objectiveId) === i && !partial.has(line.objectiveId)
+      const sweep = lastPick.get(pickKey(line)) === i && !partial.has(pickKey(line))
       const got = sweep ? queue.splice(0) : take(queue, line.boxes, sizeOf)
       onboard.get(line.objectiveId)!.push(...got)
       loaded.push(...got)

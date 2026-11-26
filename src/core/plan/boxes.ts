@@ -1,6 +1,7 @@
 // Adapted from SuperCargo (MIT) — src/shared/box.ts (calculateBoxes)
 import type { Ship } from '../data/reference'
 import { BOX_DIMS } from '../hold/boxGeometry'
+import { legsToCollect } from '../model/legs'
 import { BOX_SIZES } from '../model/types'
 import type { Contract, Objective } from '../model/types'
 
@@ -40,41 +41,63 @@ export function maxBoxFor(contract: Contract, allowed: readonly number[]): numbe
   return Math.min(contract.maxBoxSize ?? 32, Math.max(...allowed))
 }
 
-/** An objective's boxes; box ids are `${objectiveId}#${k}`, k indexing `sizes`. */
+/**
+ * An objective's boxes. Delivered and aboard boxes are the objective's own, ids
+ * `${objectiveId}#${k}` with k indexing `sizes`; waiting boxes belong to a pickup leg, ids
+ * `${legId}#${k}` with k indexing that leg's `sizes`.
+ */
 export interface ObjectiveBoxes {
-  /** box sizes (SCU): the delivered segment, then the aboard segment, then the waiting segment */
+  /** box sizes (SCU): the delivered segment, then the aboard segment */
   sizes: number[]
   /** index ranges [from, to) of each segment in `sizes` */
   delivered: [number, number]
   aboard: [number, number]
-  waiting: [number, number]
+  /** the waiting cargo of every leg with some left to collect (legsToCollect), in leg order */
+  waitingByLeg: { legId: string; sizes: number[] }[]
 }
 
 /**
  * The one rule mapping an objective's SCU counts onto boxes, shared by the route plan, the hold view
- * and the reducer: delivered SCU, aboard SCU and waiting SCU (total − delivered − aboard) are each
- * split on their own with the same size rule (splitIntoBoxes), so every segment lies on box
- * boundaries and the route plan's aboard and waiting lines are exactly the hold's boxes.
+ * and the reducer: delivered SCU, aboard SCU and each leg's waiting SCU (legsToCollect) are split on
+ * their own with the same size rule (splitIntoBoxes), so every segment lies on box boundaries and the
+ * route plan's aboard and waiting lines are exactly the hold's boxes.
  *
- * Ids are positional (delivered boxes first, then aboard, then waiting), so they change when the
- * counts do: the reducer re-keys confirmed placements onto the new ids (model/boxIdentity).
+ * Ids are positional (delivered boxes first, then aboard; each leg's waiting boxes from 0), so they
+ * change when the counts do: the reducer re-keys confirmed placements and pins onto the new ids
+ * (model/boxIdentity).
  */
-export function objectiveBoxes(objective: Objective, contract: Contract, ship: Ship | null, deliveredScu: number, aboardScu: number): ObjectiveBoxes {
+export function objectiveBoxes(
+  objective: Objective,
+  contract: Contract,
+  ship: Ship | null,
+  deliveredScu: number,
+  aboardScu: number,
+  collected: Readonly<Record<string, number>>
+): ObjectiveBoxes {
   const allowed = allowedBoxSizes(ship)
   const max = maxBoxFor(contract, allowed)
   const split = (scu: number): number[] => splitIntoBoxes(scu, max, allowed)
   const delivered = split(deliveredScu)
   const aboard = split(aboardScu)
-  const waiting = split(objective.scuTotal - deliveredScu - aboardScu)
   const d = delivered.length
   const a = d + aboard.length
-  return { sizes: [...delivered, ...aboard, ...waiting], delivered: [0, d], aboard: [d, a], waiting: [a, a + waiting.length] }
+  const waitingByLeg = legsToCollect(objective, collected, deliveredScu + aboardScu).map((l) => ({ legId: l.leg.id, sizes: split(l.scu) }))
+  return { sizes: [...delivered, ...aboard], delivered: [0, d], aboard: [d, a], waitingByLeg }
 }
 
-export const boxIdOf = (objectiveId: string, k: number): string => `${objectiveId}#${k}`
+/** `${objectiveId}#${k}` for an aboard or delivered box, `${legId}#${k}` for a waiting one */
+export const boxIdOf = (ownerId: string, k: number): string => `${ownerId}#${k}`
 
-/** Splits a box id `${objectiveId}#${k}`; null when it is not in that form. */
-export function parseBoxId(boxId: string): { objectiveId: string; index: number } | null {
+const LEG_OF = /^(.+)~[pu](?:0|[1-9]\d*)$/
+
+/**
+ * Splits a box id: `${objectiveId}#${k}` (legId null) or a waiting box `${legId}#${k}`, whose leg id
+ * is `${objectiveId}~p${N}` or `${objectiveId}~u${N}`. Null when it is in neither form.
+ */
+export function parseBoxId(boxId: string): { objectiveId: string; legId: string | null; index: number } | null {
   const m = /^(.+)#(\d+)$/.exec(boxId)
-  return m ? { objectiveId: m[1]!, index: Number(m[2]) } : null
+  if (!m) return null
+  const owner = m[1]!
+  const leg = LEG_OF.exec(owner)
+  return { objectiveId: leg ? leg[1]! : owner, legId: leg ? owner : null, index: Number(m[2]) }
 }

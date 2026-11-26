@@ -69,11 +69,11 @@ describe('box identity across amount changes (rekeyObjective)', () => {
   })
 
   it('a pickup with box ids confirms their spots on the new ids; the 8 picked first keeps its spot', () => {
-    // the 32 was not handed out: only the 8 (#1 of the waiting 32 + 8) came aboard
-    let s = run(setup(40), pick(8, ['c1:0#1'], [{ ...at('c1:0#1', 0, 8) }]))
+    // the 32 was not handed out: only the 8 (~p0#1 of the waiting 32 + 8) came aboard
+    let s = run(setup(40), pick(8, ['c1:0~p0#1'], [{ ...at('c1:0~p0#1', 0, 8) }]))
     expect(spots(s)).toEqual({ 'c1:0#0': spot(at('x', 0, 8)) })
-    // later the 32 (waiting #1 now) comes aboard: aboard [32, 8] = #0, #1
-    s = run(s, pick(32, ['c1:0#1'], [at('c1:0#1', 2, 32)]))
+    // later the 32 (waiting ~p0#0 now) comes aboard: aboard [32, 8] = #0, #1
+    s = run(s, pick(32, ['c1:0~p0#0'], [at('c1:0~p0#0', 2, 32)]))
     expect(spots(s)).toEqual({ 'c1:0#0': spot(at('x', 2, 32)), 'c1:0#1': spot(at('x', 0, 8)) })
   })
 
@@ -109,12 +109,12 @@ describe('box identity across amount changes (rekeyObjective)', () => {
   })
 
   it('pins of waiting boxes follow their box when an earlier one is picked', () => {
-    // 40 waiting = 32 (#0) + 8 (#1); the 8 is pinned
-    let s = run(setup(40), { type: 'box.move', origin: 'user', placement: at('c1:0#1', 0, 8) })
-    expect(Object.keys(s.boxPins)).toEqual(['c1:0#1'])
-    // the 32 comes aboard: waiting is now just the 8 at #1 (aboard [32] = #0)
-    s = run(s, pick(32, ['c1:0#0']))
-    expect(Object.keys(s.boxPins)).toEqual(['c1:0#1'])
-    expect(spot(s.boxPins['c1:0#1']!)).toBe(spot(at('x', 0, 8)))
+    // 40 waiting at the leg = 32 (~p0#0) + 8 (~p0#1); the 8 is pinned
+    let s = run(setup(40), { type: 'box.move', origin: 'user', placement: at('c1:0~p0#1', 0, 8) })
+    expect(Object.keys(s.boxPins)).toEqual(['c1:0~p0#1'])
+    // the 32 comes aboard: the leg's waiting is now just the 8 at ~p0#0 (aboard [32] = #0)
+    s = run(s, pick(32, ['c1:0~p0#0']))
+    expect(Object.keys(s.boxPins)).toEqual(['c1:0~p0#0'])
+    expect(spot(s.boxPins['c1:0~p0#0']!)).toBe(spot(at('x', 0, 8)))
   })
 })

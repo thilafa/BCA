@@ -153,7 +153,7 @@ describe('stopCompleteCommands on the real plan', () => {
     const next = buildPlan(after, ref, DEFAULT_COSTS)
     expect(next.stops[0]!.locationId).toBe('A')
     expect(next.stops[0]!.picks).toEqual([expect.objectContaining({ objectiveId: 'o1', scu: 16 })])
-    expect(next.hold.steps[0]!.load).toEqual(['o1#3'])
+    expect(next.hold.steps[0]!.load).toEqual(['o1~p0#0'])
     expect(next.hold.warnings).toEqual([])
     expect(next.hold.current.map((p) => p.boxId).sort()).toEqual(['o1#0', 'o1#1', 'o1#2'])
   })
@@ -221,9 +221,11 @@ describe('stopCompleteCommands on the real plan', () => {
 /** a hand-built stop for the command shape alone */
 const stopAt = (locationId: string, picks: string[] = []): PlanStop => ({
   locationId,
-  picks: picks.map((objectiveId) => ({ contractId: 'c', objectiveId, commodity: 'Iron', scu: 0, boxes: [] })),
+  picks: picks.map((objectiveId) => ({ contractId: 'c', objectiveId, legId: null, commodity: 'Iron', scu: 0, boxes: [], estimated: false })),
   drops: [],
   loadAfter: 0,
+  loadRange: { min: 0, max: 0 },
+  mayNotFit: false,
   loadPct: 0,
   hasElevator: true,
   legGm: 0,

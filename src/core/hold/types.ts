@@ -112,7 +112,7 @@ export interface PlanHoldOpts {
   pins: BoxPlacement[]
 }
 
-/** One box still to carry (aboard or waiting): `${objectiveId}#${k}`, k indexing objectiveBoxes' sizes. */
+/** One box still to carry: aboard `${objectiveId}#${k}` or waiting `${legId}#${k}`, k as in objectiveBoxes. */
 export interface HoldBox {
   id: string
   size: number
@@ -148,7 +148,10 @@ export interface HoldView {
   /** null when no ship is selected */
   hold: ShipHold | null
   boxes: HoldBox[]
-  /** box sizes (SCU) of every active objective by box index k: delivered, aboard, then waiting (objectiveBoxes) */
+  /**
+   * box sizes (SCU) by box index k (objectiveBoxes): keyed by objective id, its delivered then aboard
+   * boxes; keyed by leg id, that leg's waiting boxes
+   */
   boxSizes: Record<string, number[]>
   /** confirmed, still-valid placements of the boxes aboard now */
   current: BoxPlacement[]
