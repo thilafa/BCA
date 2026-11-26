@@ -169,11 +169,22 @@ describe('SCU HERE?', () => {
     expect(api.sendBatch).not.toHaveBeenCalled()
   })
 
-  it('NONE HERE sends leg.setScu 0', () => {
-    const api = mountAt(undefined, [pick('M:0~p0', 100, EST_100, true)])
+  it('NONE HERE with other work left at the stop sends only leg.setScu 0', () => {
+    const api = mountAt(undefined, [pick('M:0~p0', 100, EST_100, true), line()])
     fireEvent.click(within(card()).getByRole('button', { name: 'NONE HERE' }))
-    expect(api.send).toHaveBeenCalledWith({ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 0 })
-    expect(api.sendBatch).not.toHaveBeenCalled()
+    expect(vi.mocked(api.sendBatch).mock.calls[0]![0]).toEqual([{ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 0 }])
+    expect(api.send).not.toHaveBeenCalled()
+  })
+
+  it('NONE HERE on the stop\'s last work arrives there like a finishing CONFIRM (MP-R21)', () => {
+    const api = mountAt(undefined, [pick('M:0~p0', 100, EST_100, true)], { manualOrder: ['tressler', 'seraphim'] })
+    fireEvent.click(within(card()).getByRole('button', { name: 'NONE HERE' }))
+    expect(vi.mocked(api.sendBatch).mock.calls[0]![0]).toEqual([
+      { type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 0 },
+      { type: 'location.setCurrent', origin: 'user', id: 'tressler' },
+      { type: 'route.setManualOrder', origin: 'user', order: ['seraphim'] }
+    ] satisfies Command[])
+    expect(api.send).not.toHaveBeenCalled()
   })
 
   it('a deduced amount is prefilled plain, not amber', () => {

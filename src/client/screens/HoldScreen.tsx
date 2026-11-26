@@ -136,8 +136,9 @@ export function HoldScreen(): React.JSX.Element {
   const asks = stop && !preview ? scuHereLegs(state, stop.locationId, ships) : []
   const confirmLeg = (leg: ScuHereLeg, scu: number, at: PlanStop): void =>
     void run(() => sendBatch(confirmLegCommands(step, leg, scu, { state, hold: plan.hold, stop: at })), 'The server rejected the amount')
-  const noneHere = (leg: ScuHereLeg): void =>
-    void run(() => send({ type: 'leg.setScu', origin: 'user', objectiveId: leg.objectiveId, legId: leg.legId, scu: 0 }), 'The server rejected the amount')
+  // NONE HERE: nothing (more) here, i.e. what was collected there (MP-R10); on the stop's last work it
+  // completes the stop like a finishing CONFIRM (MP-R21)
+  const noneHere = (leg: ScuHereLeg, at: PlanStop): void => confirmLeg(leg, state.collected[leg.legId] ?? 0, at)
 
   // off the grid: the owner's toggles of boxes aboard now, and the boxes off it on arrival
   const now = plan.hold.initial
@@ -244,7 +245,7 @@ export function HoldScreen(): React.JSX.Element {
                 leg={leg}
                 busy={busy}
                 onConfirm={(scu) => confirmLeg(leg, scu, stop)}
-                onNoneHere={() => noneHere(leg)}
+                onNoneHere={() => noneHere(leg, stop)}
               />
             ))}
             {(['UNLOAD HERE', 'LOAD HERE'] as const).map((title) => {
