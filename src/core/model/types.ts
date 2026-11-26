@@ -1,0 +1,74 @@
+export type Origin = 'log' | 'reader' | 'user'
+export type ContractStatus = 'candidate' | 'active' | 'completed' | 'abandoned' | 'failed'
+
+export interface Provenance {
+  origin: Origin
+  /** ISO timestamp */
+  at: string
+}
+
+/**
+ * A disagreement between a user-owned value and incoming log/reader data.
+ * `path` is `"<field>"` for contract fields, `"objectives.<objectiveId>.<field>"` for objective fields.
+ */
+export interface Conflict {
+  path: string
+  current: unknown
+  incoming: unknown
+  origin: Origin
+  at: string
+}
+
+export interface Objective {
+  id: string
+  commodity: string
+  scuTotal: number
+  pickup: string | null
+  rawPickup: string | null
+  destination: string | null
+  rawDestination: string | null
+}
+
+export interface Contract {
+  id: string
+  title: string
+  status: ContractStatus
+  origin: Origin
+  acceptedAt: string
+  reward: number | null
+  maxBoxSize: number | null
+  objectives: Objective[]
+  /** keyed by the same path format as Conflict.path */
+  provenance: Record<string, Provenance>
+  conflicts: Conflict[]
+}
+
+export interface AppState {
+  version: 1
+  contracts: Record<string, Contract>
+  /** keyed by objective id, SCU */
+  aboard: Record<string, number>
+  /** keyed by objective id, SCU */
+  delivered: Record<string, number>
+  currentLocation: string | null
+  shipName: string | null
+  manualOrder: string[] | null
+  elevatorOverrides: Record<string, boolean>
+  parseWarnings: { line: string; at: string }[]
+}
+
+export const BOX_SIZES = [1, 2, 4, 8, 16, 24, 32] as const
+
+export function emptyState(): AppState {
+  return {
+    version: 1,
+    contracts: {},
+    aboard: {},
+    delivered: {},
+    currentLocation: null,
+    shipName: null,
+    manualOrder: null,
+    elevatorOverrides: {},
+    parseWarnings: []
+  }
+}

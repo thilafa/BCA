@@ -11,6 +11,7 @@ BCA adapts portions of SuperCargo, used under the MIT License.
 - `data/reference/ships.json` — from SuperCargo `data/uex/ships.json` (upstream data: UEXcorp, https://uexcorp.space)
 - `data/reference/commodities.json` — from SuperCargo `data/uex/commodities.json` (upstream data: UEXcorp, https://uexcorp.space)
 - `src/core/data/reference.ts` and `src/core/data/load.ts` — data shapes and city list adapted from SuperCargo `src/shared/uexMap.ts` and `src/renderer/src/state/route.ts`
+- `src/core/data/match.ts` — `normalize`, `similarity` and the match loop adapted from SuperCargo `src/shared/fuzzy.ts`
 
 ### SuperCargo license
 
