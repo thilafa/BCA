@@ -1,5 +1,5 @@
 // bayTransform/boxLocalPosition adapted from SuperCargo (MIT) — src/renderer/src/pages/CargoGridPage.tsx (center, bayRot)
-import { bayCtx, boxFrameExtents } from '@core/hold/frame'
+import { bayCtx, boxFrameExtents, type BayCtx } from '@core/hold/frame'
 import { isSupported } from '@core/hold/support'
 import type { Bay, BoxPlacement } from '@core/hold/types'
 
@@ -182,3 +182,117 @@ const UNKNOWN_HEX = '#6b7479'
 
 /** Box fill from a color index (destinationColor); null = destination unknown: steel grey. */
 export const boxFill = (index: number | null): string => (index === null ? UNKNOWN_HEX : DEST_HEX[(index - 1) % DEST_HEX.length]!)
+
+const AXIS_INDEX: Record<Axis, number> = { x: 0, y: 1, z: 2 }
+
+/**
+ * A point in the bay frame — c across and d along the exit axis (both from the low side), u up off
+ * the real floor — in the bay group's centred axes. Wall-floored bays map u onto their own floor axis.
+ */
+function framePoint(ctx: BayCtx, c: number, d: number, u: number): Vec3 {
+  const out: Vec3 = [0, 0, 0]
+  out[AXIS_INDEX[ctx.cross]] = c - ctx.cw / 2
+  out[AXIS_INDEX[ctx.depth]] = d - ctx.dl / 2
+  out[AXIS_INDEX[ctx.up]] = ctx.upFlip ? ctx.h / 2 - u : u - ctx.h / 2
+  return out
+}
+
+/** Floor lines sit this far above the floor face so they never fight with it. */
+const FLOOR_LIFT = 0.01
+
+/**
+ * The 1-SCU floor lattice of a bay as line-segment endpoints (x, y, z per vertex, two vertices per
+ * line) in the bay group's centred axes: a line at every whole cell across and along the exit axis,
+ * on the bay's real floor face — one merged geometry per bay.
+ */
+export function floorGridSegments(bay: Bay): Float32Array {
+  const ctx = bayCtx(bay, 0)
+  const out: number[] = []
+  for (let c = 0; c <= ctx.cw; c++) out.push(...framePoint(ctx, c, 0, FLOOR_LIFT), ...framePoint(ctx, c, ctx.dl, FLOOR_LIFT))
+  for (let d = 0; d <= ctx.dl; d++) out.push(...framePoint(ctx, 0, d, FLOOR_LIFT), ...framePoint(ctx, ctx.cw, d, FLOOR_LIFT))
+  return new Float32Array(out)
+}
+
+/** How far the ruler spine stands off the bay's low across side, its tick length and label gap. */
+const RULER_GAP = 0.5
+const RULER_TICK = 0.25
+const RULER_LABEL_GAP = 0.45
+
+export interface HeightRuler {
+  /** spine plus a tick at every level 0..h, as line-segment endpoints */
+  segments: Float32Array
+  /** one number per SCU of height (1..h) beside its tick */
+  labels: { value: number; position: Vec3 }[]
+}
+
+/** A tick ruler up the exit-side vertical edge of a bay, just outside its low across side. */
+export function heightRuler(bay: Bay): HeightRuler {
+  const ctx = bayCtx(bay, 0)
+  const d = ctx.depthFlip ? ctx.dl : 0
+  const spine = -RULER_GAP
+  const segments = [...framePoint(ctx, spine, d, 0), ...framePoint(ctx, spine, d, ctx.h)]
+  const labels: HeightRuler['labels'] = []
+  for (let u = 0; u <= ctx.h; u++) {
+    segments.push(...framePoint(ctx, spine, d, u), ...framePoint(ctx, spine + RULER_TICK, d, u))
+    if (u > 0) labels.push({ value: u, position: framePoint(ctx, spine - RULER_LABEL_GAP, d, u) })
+  }
+  return { segments: new Float32Array(segments), labels }
+}
+
+/** Seams sit this far outside the drawn faces so they never fight with them. */
+const SEAM_LIFT = 0.004
+
+/**
+ * Seams at every interior SCU cell boundary on all six faces of a box, as line-segment endpoints in
+ * box-centred axes. `ext` is the box's extent per bay axis (w along x, l along z, h along y); `gap`
+ * is how much smaller than its cells the box is drawn.
+ */
+export function boxSeamSegments(ext: { w: number; l: number; h: number }, gap: number): Float32Array {
+  const e: Vec3 = [ext.w, ext.h, ext.l]
+  const half = e.map((v) => (v - gap) / 2) as Vec3
+  const out: number[] = []
+  for (let n = 0; n < 3; n++) {
+    for (const side of [-1, 1]) {
+      for (const a of [0, 1, 2].filter((i) => i !== n)) {
+        // a seam cuts axis a at a cell boundary and runs along the remaining axis b
+        const b = 3 - n - a
+        for (let k = 1; k < e[a]!; k++) {
+          const p: Vec3 = [0, 0, 0]
+          const q: Vec3 = [0, 0, 0]
+          p[n] = q[n] = side * (half[n]! + SEAM_LIFT)
+          p[a] = q[a] = k - e[a]! / 2
+          p[b] = -half[b]!
+          q[b] = half[b]!
+          out.push(...p, ...q)
+        }
+      }
+    }
+  }
+  return new Float32Array(out)
+}
+
+/** From a box's centre to the middle of its top face, along the bay's up axis (away from the floor). */
+export function topFaceOffset(p: BoxPlacement, bay: Bay): Vec3 {
+  const { up, upFlip } = bayCtx(bay, 0)
+  const out: Vec3 = [0, 0, 0]
+  out[AXIS_INDEX[up]] = ((upFlip ? -1 : 1) * extOf(p, up)) / 2
+  return out
+}
+
+/** Ids of boxes in `bay` with another box resting over the middle of their top face. */
+export function coveredTops(placements: BoxPlacement[], bay: Bay): Set<string> {
+  const { up, upFlip } = bayCtx(bay, 0)
+  const [a1, a2] = AXES.filter((a) => a !== up) as [Axis, Axis]
+  const upLen = lenOf(bay, up)
+  const base = (o: BoxPlacement): number => (upFlip ? upLen - (posOf(o, up) + extOf(o, up)) : posOf(o, up))
+  const inBay = placements.filter((o) => o.bayId === bay.id)
+  const holdsPoint = (o: BoxPlacement, a: Axis, v: number): boolean => posOf(o, a) <= v && v <= posOf(o, a) + extOf(o, a)
+  const covered = new Set<string>()
+  for (const p of inBay) {
+    const top = base(p) + extOf(p, up)
+    const m1 = posOf(p, a1) + extOf(p, a1) / 2
+    const m2 = posOf(p, a2) + extOf(p, a2) / 2
+    if (inBay.some((o) => o !== p && base(o) === top && holdsPoint(o, a1, m1) && holdsPoint(o, a2, m2))) covered.add(p.boxId)
+  }
+  return covered
+}

@@ -12,6 +12,7 @@ import {
   boxFill,
   boxWorldPosition,
   cameraPosition,
+  coveredTops,
   holdBounds,
   pickTargetBay,
   type BayHit,
@@ -32,7 +33,7 @@ export interface HoldCanvasProps {
   boxes: HoldBox[]
   /** box id -> unload order (1 = first); highlighted boxes get a badge and an outline */
   highlight: Record<string, number>
-  /** draw every non-highlighted box at 25 % opacity */
+  /** draw every non-highlighted box at 30 % opacity */
   dimOthers: boolean
   /** the box picked in a list: cyan outline, never dimmed */
   selected?: string | null
@@ -105,6 +106,8 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
   const groups = useRef(new Map<string, Group>())
   const canvas = useThree((s) => s.gl?.domElement)
   const byBox = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes])
+  // one bay numbers its height ruler: the first loadable one
+  const rulerBay = hold.bays.find((b) => b.autoLoad) ?? hold.bays[0]
 
   const snap = useCallback(
     (hit: BayHit | null, d: Drag): void => {
@@ -201,11 +204,14 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
       )}
       <CameraRig view={view} bays={hold.bays} anchored={hold.anchored} />
       {hold.bays.map((bay) => (
-        <BayShell key={bay.id} bay={bay} anchored={hold.anchored} allBays={hold.bays} />
+        <BayShell key={bay.id} bay={bay} anchored={hold.anchored} allBays={hold.bays} rulerLabels={bay.id === rulerBay?.id} />
       ))}
       {hold.bays.map((bay) => {
         const { position, rotation } = bayTransform(bay, hold.anchored, hold.bays)
         const up = bayCtx(bay, 0).up
+        // the held box is shown as the ghost only
+        const shown = placements.filter((p) => p.bayId === bay.id && p.boxId !== drag?.boxId)
+        const covered = coveredTops(shown, bay)
         return (
           <group
             key={bay.id}
@@ -216,28 +222,26 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
               else groups.current.delete(bay.id)
             }}
           >
-            {placements
-              // the held box is shown as the ghost only
-              .filter((p) => p.bayId === bay.id && p.boxId !== drag?.boxId)
-              .map((p) => {
-                const box = byBox.get(p.boxId)
-                const known = box !== undefined && box.destId !== null
-                const order = highlight[p.boxId]
-                const picked = p.boxId === selected
-                return (
-                  <BoxMesh
-                    key={p.boxId}
-                    placement={p}
-                    bay={bay}
-                    color={boxFill(known ? destinationColor(box.destId!) : null)}
-                    unknown={!known}
-                    badge={order}
-                    selected={picked}
-                    dimmed={dimOthers && order === undefined && !picked}
-                    onPointerDown={onMoveBox ? (e) => startDrag(p, e) : undefined}
-                  />
-                )
-              })}
+            {shown.map((p) => {
+              const box = byBox.get(p.boxId)
+              const known = box !== undefined && box.destId !== null
+              const order = highlight[p.boxId]
+              const picked = p.boxId === selected
+              return (
+                <BoxMesh
+                  key={p.boxId}
+                  placement={p}
+                  bay={bay}
+                  color={boxFill(known ? destinationColor(box.destId!) : null)}
+                  unknown={!known}
+                  badge={order}
+                  selected={picked}
+                  dimmed={dimOthers && order === undefined && !picked}
+                  covered={covered.has(p.boxId)}
+                  onPointerDown={onMoveBox ? (e) => startDrag(p, e) : undefined}
+                />
+              )
+            })}
             {drag && bay.autoLoad && (
               <mesh
                 userData={{ bayId: bay.id }}

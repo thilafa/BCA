@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HoldStep } from '@core/hold/types'
 import { emptyState } from '@core/model/types'
-import { achievableScu, arrivalOf, boxesForScu, boxInfo, holdIssues } from '../../src/client/components/hold/stopView'
+import { achievableScu, arrivalOf, boxesForScu, boxInfo, holdIssues, holdLegend } from '../../src/client/components/hold/stopView'
 import { contract, LOCATIONS } from './bcaFixtures'
 
 const boxes = (...sizes: number[]) => sizes.map((size, k) => ({ id: `o#${k}`, size }))
@@ -41,12 +41,36 @@ describe('boxInfo', () => {
   it('names the commodity, contract title and destination', () => {
     const view = { boxes: [{ id: 'C1:0#0', size: 16, objectiveId: 'C1:0', contractId: 'C1', destId: 'seraphim', commodity: 'Agricium' }], boxSizes: {} }
     expect(boxInfo('C1:0#0', view, state, byId)).toEqual({
-      id: 'C1:0#0', objectiveId: 'C1:0', size: 16, commodity: 'Agricium', contract: 'CX-2291', destination: 'Seraphim Station'
+      id: 'C1:0#0', objectiveId: 'C1:0', size: 16, commodity: 'Agricium', contract: 'CX-2291', destination: 'Seraphim Station', destId: 'seraphim'
     })
   })
 
   it('still shows the id and size of a box the view does not list', () => {
-    expect(boxInfo('C1:0#1', { boxes: [], boxSizes: { 'C1:0': [16, 8] } }, state, byId)).toMatchObject({ objectiveId: 'C1:0', size: 8, destination: null })
+    expect(boxInfo('C1:0#1', { boxes: [], boxSizes: { 'C1:0': [16, 8] } }, state, byId)).toMatchObject({ objectiveId: 'C1:0', size: 8, destination: null, destId: null })
+  })
+})
+
+describe('holdLegend', () => {
+  const byId = new Map(LOCATIONS.map((l) => [l.id, l]))
+  const held = (id: string, destId: string | null) => ({ id, size: 16, objectiveId: 'o', contractId: 'c', destId, commodity: 'x' })
+  const at = (boxId: string) => ({ boxId, bayId: 'b', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false })
+  const boxes = [held('a', 'tressler'), held('b', 'seraphim'), held('c', 'everus'), held('d', null), held('e', 'tressler'), held('f', 'ghost')]
+
+  it('keys each destination on view once: this stop first, then by name, unknown last', () => {
+    const legend = holdLegend(['a', 'b', 'c', 'd', 'e'].map(at), boxes, byId, 'seraphim')
+    expect(legend.map((e) => [e.name, e.here])).toEqual([
+      ['Seraphim Station', true],
+      ['Everus Harbor', false],
+      ['Port Tressler', false],
+      ['UNKNOWN DESTINATION', false]
+    ])
+    expect(legend[0]!.key).toBe('seraphim')
+    expect(legend[3]!.key).toBeNull()
+  })
+
+  it('lists only boxes in the view and names an unlisted location by its id', () => {
+    expect(holdLegend([at('f')], boxes, byId, 'seraphim').map((e) => e.name)).toEqual(['ghost'])
+    expect(holdLegend([], boxes, byId, 'seraphim')).toEqual([])
   })
 })
 

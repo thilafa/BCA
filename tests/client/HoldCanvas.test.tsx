@@ -42,11 +42,34 @@ describe('HoldScene', () => {
     expect(r.scene.findAllByProps({ name: 'box:b' })).toHaveLength(1)
   })
 
+  it('draws a 1-SCU floor grid and a height ruler on every bay as one line geometry each', async () => {
+    const two: ShipHold = { ...hold, bays: [bay, { ...bay, id: 'wall', x: 6, w: 2, floor: 'x-' }] }
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={two} />)
+    const vertices = (name: string) =>
+      (r.scene.findByProps({ name }).instance as unknown as { geometry: { getAttribute: (a: string) => { count: number } } }).geometry.getAttribute('position').count
+    // (4 + 1) + (8 + 1) lines, two vertices each
+    expect(vertices('floor-grid:b1')).toBe(28)
+    // wall floor x-: the lattice spans y (4) and z (8)
+    expect(vertices('floor-grid:wall')).toBe(28)
+    // spine + ticks at 0..4
+    expect(vertices('ruler:b1')).toBe(12)
+    expect(vertices('ruler:wall')).toBe(2 + 3 * 2)
+  })
+
+  it('draws SCU seams on every box', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
+    const seams = r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'seams' })
+    expect(seams).toHaveLength(1)
+    // a 2 x 2 x 1 box: one interior boundary across x and one across z, on four faces each
+    const count = (seams[0]!.instance as unknown as { geometry: { getAttribute: (a: string) => { count: number } } }).geometry.getAttribute('position').count
+    expect(count).toBe(8 * 2)
+  })
+
   it('dims boxes that are not highlighted and outlines highlighted and unknown ones', async () => {
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
     const material = (id: string) => (r.scene.findByProps({ name: `box:${id}` }).instance as unknown as { material: { opacity: number } }).material
     expect(material('a').opacity).toBe(1)
-    expect(material('b').opacity).toBe(0.25)
+    expect(material('b').opacity).toBe(0.3)
     const outlines = r.scene.findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)
     expect(outlines.sort()).toEqual(['#dce0d8', '#f2a53a'])
   })

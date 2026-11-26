@@ -1,3 +1,4 @@
+import { destinationColor } from '../manifest/manifestModel'
 import { scuOf, type BoxInfo } from './stopView'
 
 export interface ChecklistRow extends BoxInfo {
@@ -8,6 +9,8 @@ export interface ChecklistRow extends BoxInfo {
 export interface StopChecklistProps {
   title: 'UNLOAD HERE' | 'LOAD HERE'
   rows: ChecklistRow[]
+  /** CSS color of the SCU total (the stop's destination color for unloads); bone when absent */
+  totalColor?: string
   checked: Set<string>
   /** preview of a later stop: nothing to tick yet */
   disabled: boolean
@@ -18,12 +21,15 @@ export interface StopChecklistProps {
 }
 
 /** One box per row: a big checkbox (really pulled / loaded) and a body that selects the box in 3D. */
-export function StopChecklist({ title, rows, checked, disabled, selected, onToggle, onSelect }: StopChecklistProps): React.JSX.Element {
+export function StopChecklist({ title, rows, totalColor, checked, disabled, selected, onToggle, onSelect }: StopChecklistProps): React.JSX.Element {
   const verb = title === 'UNLOAD HERE' ? 'Unloaded' : 'Loaded'
   return (
     <section className="checklist panel" aria-label={title}>
       <h2 className="checklist-title">
-        {title} · {rows.length} {rows.length === 1 ? 'BOX' : 'BOXES'} · {scuOf(rows)} SCU
+        {title} · {rows.length} {rows.length === 1 ? 'BOX' : 'BOXES'} ·{' '}
+        <span className="checklist-total mono" style={totalColor ? { color: totalColor } : undefined}>
+          {scuOf(rows)} SCU
+        </span>
       </h2>
       {rows.length === 0 ? (
         <p className="label">NOTHING TO {title === 'UNLOAD HERE' ? 'UNLOAD' : 'LOAD'}</p>
@@ -45,10 +51,14 @@ export function StopChecklist({ title, rows, checked, disabled, selected, onTogg
                 </label>
                 <button type="button" className="check-body touch-target" aria-pressed={selected === r.id} onClick={() => onSelect(r.id)}>
                   <span className="order-badge mono">{r.badge}</span>
-                  <span className="mono">{r.size} SCU</span>
+                  <span className="size-pill mono">{r.size} SCU</span>
                   <span>· {r.commodity}</span>
                   <span className="mono">· {r.contract}</span>
-                  <span className={r.destination === null ? 'amber' : ''}>→ {r.destination ?? 'UNKNOWN DESTINATION'}</span>
+                  {r.destId === null ? (
+                    <span className="amber">→ {r.destination ?? 'UNKNOWN DESTINATION'}</span>
+                  ) : (
+                    <span style={{ color: `var(--dest-${destinationColor(r.destId)})` }}>→ {r.destination}</span>
+                  )}
                 </button>
               </li>
             )

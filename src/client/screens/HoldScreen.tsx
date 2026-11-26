@@ -5,13 +5,14 @@ import { useBca } from '../BcaProvider'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
 import { HoldIssues } from '../components/hold/HoldIssues'
+import { HoldLegend } from '../components/hold/HoldLegend'
 import { allChecked, stopCompleteCommands, type StopChecks } from '../components/hold/holdModel'
 import { LazyHoldCanvas } from '../components/hold/LazyHoldCanvas'
 import { PartialTurnIn } from '../components/hold/PartialTurnIn'
 import { StopChecklist, type ChecklistRow } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
-import { arrivalOf, boxInfo, holdIssues, type BoxInfo } from '../components/hold/stopView'
-import { activeContracts, messageOf } from '../components/manifest/manifestModel'
+import { arrivalOf, boxInfo, holdIssues, holdLegend, type BoxInfo } from '../components/hold/stopView'
+import { activeContracts, destinationColor, messageOf } from '../components/manifest/manifestModel'
 
 const VIEWS: { id: HoldCameraView; label: string }[] = [
   { id: 'iso', label: 'ISO' },
@@ -184,18 +185,21 @@ export function HoldScreen(): React.JSX.Element {
             {phase === 'after' && <p className="label">NUMBERS = LOAD HERE ROWS</p>}
             <div className="hold-viewport">
               {plan.hold.hold ? (
-                <LazyHoldCanvas
-                  hold={plan.hold.hold}
-                  placements={placements}
-                  boxes={plan.hold.boxes}
-                  highlight={highlight}
-                  dimOthers
-                  selected={selected}
-                  view={view}
-                  // only on arrival: after loading, boxes delivered here are hidden and a drop
-                  // onto their spot could overlap a box still aboard before the stop
-                  onMoveBox={preview || phase !== 'before' ? undefined : moveBox}
-                />
+                <>
+                  <LazyHoldCanvas
+                    hold={plan.hold.hold}
+                    placements={placements}
+                    boxes={plan.hold.boxes}
+                    highlight={highlight}
+                    dimOthers
+                    selected={selected}
+                    view={view}
+                    // only on arrival: after loading, boxes delivered here are hidden and a drop
+                    // onto their spot could overlap a box still aboard before the stop
+                    onMoveBox={preview || phase !== 'before' ? undefined : moveBox}
+                  />
+                  <HoldLegend entries={holdLegend(placements, plan.hold.boxes, locationById, stop.locationId)} />
+                </>
               ) : (
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>
               )}
@@ -210,6 +214,8 @@ export function HoldScreen(): React.JSX.Element {
                   key={title}
                   title={title}
                   rows={side === 'unload' ? unloadRows : loadRows}
+                  // unloads all go to this stop: their total takes its color
+                  totalColor={side === 'unload' ? `var(--dest-${destinationColor(stop.locationId)})` : undefined}
                   checked={new Set(checks[side])}
                   disabled={preview}
                   selected={selected}

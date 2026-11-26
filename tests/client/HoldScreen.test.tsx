@@ -6,6 +6,7 @@ import type { PlanStop } from '@core/plan/buildPlan'
 import { HoldScreen } from '../../src/client/screens/HoldScreen'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
 import { useBca } from '../../src/client/BcaProvider'
+import { destinationColor } from '../../src/client/components/manifest/manifestModel'
 import { bcaApi, holdViewOf, line, planView } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
@@ -292,6 +293,53 @@ describe('HoldScreen', () => {
     expect(screen.getByText('NUMBERS = LOAD HERE ROWS')).toBeInTheDocument()
     // boxes delivered here are hidden after loading: a drop there could overlap one still aboard
     expect(lastCanvas().onMoveBox).toBeUndefined()
+  })
+
+  it('legend: 1 SQUARE = 1 SCU and a color key per destination on view, this stop first', () => {
+    const { stops, hold } = dropThree()
+    const boxes = hold.boxes.map((b, i) => ({ ...b, destId: i === 0 ? 'tressler' : 'seraphim' }))
+    const initial = { placements: [box16('C1:0#0', 0), box16('C1:0#1', 4), box16('C1:0#2', 8)], unplaced: [], concessions: [] }
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, boxes, hold: ship, initial } }) }, { aboard: { 'C1:0': 48 } })
+    render(<HoldScreen />)
+    const legend = screen.getByRole('complementary', { name: 'Hold legend' })
+    expect(legend).toHaveTextContent('1 SQUARE = 1 SCU')
+    const keys = within(legend).getAllByRole('listitem')
+    expect(keys.map((k) => k.textContent)).toEqual(['Seraphim Station (THIS STOP)', 'Port Tressler'])
+    const swatch = keys[1]!.querySelector('.hold-legend-swatch') as HTMLElement
+    expect(swatch.style.background).toBe(`var(--dest-${destinationColor('tressler')})`)
+  })
+
+  it('no legend without a ship', () => {
+    mockBca()
+    render(<HoldScreen />)
+    expect(screen.queryByRole('complementary', { name: 'Hold legend' })).toBeNull()
+  })
+
+  it('checklists: bordered box-size pills, the unload total in this stop color, destinations in their own color', () => {
+    const { stops, hold } = dropThree()
+    const boxes = hold.boxes.map((b) => ({ ...b, destId: 'seraphim' }))
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, boxes } }) }, { aboard: { 'C1:0': 48 } })
+    render(<HoldScreen />)
+    const unload = region('UNLOAD HERE')
+    const pills = within(unload).getAllByText('16 SCU')
+    expect(pills).toHaveLength(3)
+    expect(pills.every((p) => p.classList.contains('size-pill'))).toBe(true)
+    const total = within(unload).getByText('48 SCU')
+    expect(total).toHaveClass('checklist-total')
+    expect(total.style.color).toBe(`var(--dest-${destinationColor('seraphim')})`)
+    const dest = within(unload).getAllByText(/→ Seraphim Station/)[0]!
+    expect(dest.style.color).toBe(`var(--dest-${destinationColor('seraphim')})`)
+  })
+
+  it('LOAD rows show their destination in its color; the load total stays bone', () => {
+    const base = holdViewOf(planView().stops)
+    mockBca({ plan: planView({ hold: { ...base, boxes: base.boxes.map((b) => ({ ...b, destId: 'seraphim' })) } }) })
+    render(<HoldScreen />)
+    const load = region('LOAD HERE')
+    const dests = within(load).getAllByText('→ Seraphim Station')
+    expect(dests).toHaveLength(4)
+    expect(dests[0]!.style.color).toBe(`var(--dest-${destinationColor('seraphim')})`)
+    expect(within(load).getByText('64 SCU').style.color).toBe('')
   })
 
   it('a later stop arrives with the hold the previous stop leaves', () => {

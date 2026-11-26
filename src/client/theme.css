@@ -270,6 +270,7 @@ button:disabled {
   --dest-3: #6f8fc4; /* slate blue */
   --dest-4: #b5653f; /* rust */
   --dest-5: #a18bc4; /* lilac */
+  --dest-unknown: #6b7479; /* steel: destination unknown */
 }
 
 .amber {
@@ -1037,6 +1038,87 @@ button.primary {
   user-select: none;
 }
 
+.hold-box-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.hold-box-label.dim {
+  opacity: 0.45;
+}
+
+.hold-size {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 14px;
+  text-shadow: 0 1px 2px var(--bg);
+}
+
+.hold-ruler-label {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.hold-legend {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: grid;
+  gap: 6px;
+  max-width: 280px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid var(--hairline);
+  pointer-events: none;
+}
+
+.hold-legend-scale {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.hold-legend .label {
+  font-size: 11px;
+}
+
+.hold-legend ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hold-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hold-legend-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.hold-legend-swatch.unknown {
+  outline: 1px solid var(--amber);
+}
+
 .hold-exit-label {
   color: var(--bg);
   font-size: 11px;
@@ -1142,6 +1224,7 @@ button.primary {
 }
 
 .hold-viewport {
+  position: relative;
   flex: 1;
   display: flex;
   min-height: 360px;
@@ -1168,6 +1251,12 @@ button.primary {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.checklist-total {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .check-row {
@@ -1209,6 +1298,12 @@ button.primary {
   text-align: left;
   font-size: 18px;
   text-transform: uppercase;
+}
+
+.size-pill {
+  padding: 2px 8px;
+  border: 1px solid var(--text-2);
+  font-weight: 600;
 }
 
 .order-badge {

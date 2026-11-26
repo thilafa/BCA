@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest'
+import { BOX_DIMS } from '@core/hold/boxGeometry'
 import type { Bay, BoxPlacement } from '@core/hold/types'
-import { bayTransform, boxFill, boxWorldPosition, cameraPosition, holdBounds, pickTargetBay, snapToSlot, type Occupied } from '../../src/client/components/hold/holdGeometry'
+import {
+  bayTransform,
+  boxFill,
+  boxSeamSegments,
+  boxWorldPosition,
+  cameraPosition,
+  coveredTops,
+  floorGridSegments,
+  heightRuler,
+  holdBounds,
+  pickTargetBay,
+  snapToSlot,
+  topFaceOffset,
+  type Occupied
+} from '../../src/client/components/hold/holdGeometry'
 
 const bay = (over: Partial<Bay> = {}): Bay => ({
   id: 'b1', name: 'Bay', x: 0, y: 0, z: 0, w: 4, l: 8, h: 4, scu: 128, maxSize: null, group: 0,
@@ -192,5 +207,140 @@ describe('pickTargetBay', () => {
 
   it('ignores the up-axis component of the point', () => {
     expect(pickTargetBay([{ bay: a, point: { x: 1, y: 99, z: 1 } }])?.bay.id).toBe('a')
+  })
+})
+
+/** segment endpoints as [x, y, z] pairs */
+const segmentsOf = (a: Float32Array): [number[], number[]][] => {
+  const out: [number[], number[]][] = []
+  for (let i = 0; i < a.length; i += 6) out.push([[a[i]!, a[i + 1]!, a[i + 2]!], [a[i + 3]!, a[i + 4]!, a[i + 5]!]])
+  return out
+}
+
+describe('floorGridSegments', () => {
+  it('draws (across + 1) + (depth + 1) lines on a y-down floor, spanning the whole floor', () => {
+    const segs = segmentsOf(floorGridSegments(bay())) // 4 wide (x), 8 long (z), 4 high
+    expect(segs).toHaveLength(5 + 9)
+    // every point lies just above the floor face (centred bay: floor at y = -2)
+    for (const [p, q] of segs) {
+      expect(p[1]).toBeCloseTo(-1.99, 4)
+      expect(q[1]).toBeCloseTo(-1.99, 4)
+    }
+    // lines along z at x = -2..2, lines along x at z = -4..4
+    const alongZ = segs.filter(([p, q]) => p[0] === q[0])
+    expect(alongZ.map(([p]) => p[0])).toEqual([-2, -1, 0, 1, 2])
+    expect(alongZ.every(([p, q]) => p[2] === -4 && q[2] === 4)).toBe(true)
+    const alongX = segs.filter(([p, q]) => p[2] === q[2])
+    expect(alongX.map(([p]) => p[2])).toEqual([-4, -3, -2, -1, 0, 1, 2, 3, 4])
+  })
+
+  it('puts the grid on the real floor of a wall-floored bay (x- floor: the lattice spans y and z)', () => {
+    const wall = bay({ w: 2, h: 4, l: 8, floor: 'x-' })
+    const segs = segmentsOf(floorGridSegments(wall))
+    // across = y (4), depth = z (8)
+    expect(segs).toHaveLength(5 + 9)
+    for (const [p, q] of segs) {
+      expect(p[0]).toBeCloseTo(-0.99, 4)
+      expect(q[0]).toBeCloseTo(-0.99, 4)
+    }
+    expect(segs.filter(([p, q]) => p[1] === q[1]).map(([p]) => p[1])).toEqual([-2, -1, 0, 1, 2])
+  })
+
+  it('lifts off the plus face when the floor is on the plus side', () => {
+    const segs = segmentsOf(floorGridSegments(bay({ w: 2, h: 4, l: 8, floor: 'x+' })))
+    for (const [p] of segs) expect(p[0]).toBeCloseTo(0.99, 4)
+  })
+})
+
+describe('heightRuler', () => {
+  it('numbers each SCU of height up the exit-side edge, off the low across side', () => {
+    const r = heightRuler(bay()) // exit z- : exit face at z = -4, floor y = -2
+    expect(r.labels.map((t) => t.value)).toEqual([1, 2, 3, 4])
+    expect(r.labels.map((t) => t.position[1])).toEqual([-1, 0, 1, 2])
+    for (const t of r.labels) {
+      expect(t.position[2]).toBe(-4)
+      expect(t.position[0]).toBeLessThan(-2)
+    }
+    // a spine plus a tick at every level 0..h
+    const segs = segmentsOf(r.segments)
+    expect(segs).toHaveLength(1 + 5)
+    expect(segs[0]![0][1]).toBe(-2)
+    expect(segs[0]![1][1]).toBe(2)
+  })
+
+  it('sits on the plus face when the exit is there', () => {
+    const r = heightRuler(bay({ exit: { axis: 'z', dir: 1 } }))
+    expect(r.labels.every((t) => t.position[2] === 4)).toBe(true)
+  })
+
+  it('runs along the up axis of a wall-floored bay', () => {
+    const r = heightRuler(bay({ w: 2, h: 4, l: 8, floor: 'x-' }))
+    expect(r.labels.map((t) => t.value)).toEqual([1, 2])
+    expect(r.labels.map((t) => t.position[0])).toEqual([0, 1])
+    const flipped = heightRuler(bay({ w: 2, h: 4, l: 8, floor: 'x+' }))
+    expect(flipped.labels.map((t) => t.position[0])).toEqual([0, -1])
+  })
+})
+
+describe('boxSeamSegments', () => {
+  const GAP = 0.06
+
+  it('draws a seam at every interior SCU boundary on every face, for each box size', () => {
+    for (const [size, d] of Object.entries(BOX_DIMS)) {
+      const segs = segmentsOf(boxSeamSegments(d, GAP))
+      // per face pair along an axis: the interior boundaries of the other two axes, both faces
+      expect(segs, `size ${size}`).toHaveLength(4 * (d.w - 1 + (d.l - 1) + (d.h - 1)))
+      const ext = [d.w, d.h, d.l]
+      for (const [p, q] of segs) {
+        // the seam lies on a face (one axis at its drawn half-extent) and runs along one axis
+        const face = [0, 1, 2].find((a) => p[a] === q[a] && Math.abs(Math.abs(p[a]!) - (ext[a]! - GAP) / 2) < 0.01)
+        expect(face, `size ${size}`).toBeDefined()
+        // the other fixed axis sits on a whole cell boundary
+        const cut = [0, 1, 2].find((a) => a !== face && p[a] === q[a])!
+        expect(Number.isInteger(p[cut]! + ext[cut]! / 2), `size ${size}`).toBe(true)
+      }
+    }
+  })
+
+  it('has no seams on a 1 SCU box and splits a 32 into 2 x 8 x 2 cells', () => {
+    expect(boxSeamSegments(BOX_DIMS[1]!, GAP)).toHaveLength(0)
+    const segs = segmentsOf(boxSeamSegments(BOX_DIMS[32]!, GAP))
+    // seams across the long (z) side on the top face: z = -3..3
+    const top = segs.filter(([p, q]) => p[1]! > 0.9 && q[1]! > 0.9 && p[2] === q[2])
+    expect(top.map(([p]) => p[2])).toEqual([-3, -2, -1, 0, 1, 2, 3])
+  })
+})
+
+describe('topFaceOffset', () => {
+  it('points from the box centre to its top face along the bay up axis', () => {
+    expect(topFaceOffset(placed({ w: 2, l: 4, h: 2 }), bay())).toEqual([0, 1, 0])
+    // wall floor x-: up is x, the box height runs along x
+    expect(topFaceOffset(placed({ w: 2, l: 2, h: 1 }), bay({ floor: 'x-' }))).toEqual([1, 0, 0])
+    // floor on the plus face: stacks grow down, so the top faces minus
+    expect(topFaceOffset(placed({ w: 2, l: 2, h: 1 }), bay({ floor: 'y+' }))).toEqual([0, -0.5, 0])
+  })
+})
+
+describe('coveredTops', () => {
+  it('lists boxes with another box resting over the middle of their top face', () => {
+    const under = placed({ boxId: 'under', x: 0, z: 0, w: 2, l: 4, h: 2 })
+    const on = placed({ boxId: 'on', x: 0, y: 2, z: 0, w: 2, l: 2, h: 2 }) // covers z 0..2: the middle (z 2) is on its edge
+    const free = placed({ boxId: 'free', x: 2, z: 0, w: 2, l: 2, h: 1 })
+    const covered = coveredTops([under, on, free], bay())
+    expect([...covered]).toEqual(['under'])
+  })
+
+  it('ignores a box that rests off the middle, or in another bay', () => {
+    const under = placed({ boxId: 'under', x: 0, z: 0, w: 2, l: 8, h: 1 })
+    const corner = placed({ boxId: 'corner', x: 0, y: 1, z: 0, w: 2, l: 2, h: 1 })
+    const elsewhere = placed({ boxId: 'x', bayId: 'b2', x: 0, y: 1, z: 2, w: 2, l: 4, h: 1 })
+    expect(coveredTops([under, corner, elsewhere], bay()).size).toBe(0)
+  })
+
+  it('measures up off the real floor of a plus-floored bay', () => {
+    const ceil = bay({ floor: 'y+' })
+    const first = placed({ boxId: 'first', x: 0, y: 3, z: 0, w: 2, l: 2, h: 1 })
+    const second = placed({ boxId: 'second', x: 0, y: 2, z: 0, w: 2, l: 2, h: 1 })
+    expect([...coveredTops([first, second], ceil)]).toEqual(['first'])
   })
 })

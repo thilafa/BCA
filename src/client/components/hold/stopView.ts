@@ -1,5 +1,5 @@
 import type { Location } from '@core/data/reference'
-import type { ConcessionKind, HoldStep, HoldView, PlannerStep } from '@core/hold/types'
+import type { BoxPlacement, ConcessionKind, HoldBox, HoldStep, HoldView, PlannerStep } from '@core/hold/types'
 import type { AppState } from '@core/model/types'
 
 /** One box as the stop view lists it. */
@@ -12,6 +12,8 @@ export interface BoxInfo {
   contract: string
   /** destination name; null when unknown */
   destination: string | null
+  /** destination location id (its color key); null when unknown */
+  destId: string | null
 }
 
 const objectiveOfId = (id: string): string => id.slice(0, Math.max(0, id.lastIndexOf('#')))
@@ -22,7 +24,7 @@ export function boxInfo(id: string, view: Pick<HoldView, 'boxes' | 'boxSizes'>, 
   if (!box) {
     const objectiveId = objectiveOfId(id)
     const size = view.boxSizes[objectiveId]?.[Number(id.slice(id.lastIndexOf('#') + 1))] ?? 0
-    return { id, objectiveId, size, commodity: id, contract: '—', destination: null }
+    return { id, objectiveId, size, commodity: id, contract: '—', destination: null, destId: null }
   }
   return {
     id,
@@ -30,8 +32,28 @@ export function boxInfo(id: string, view: Pick<HoldView, 'boxes' | 'boxSizes'>, 
     size: box.size,
     commodity: box.commodity,
     contract: state.contracts[box.contractId]?.title ?? box.contractId,
-    destination: box.destId === null ? null : (locationById.get(box.destId)?.name ?? box.destId)
+    destination: box.destId === null ? null : (locationById.get(box.destId)?.name ?? box.destId),
+    destId: box.destId
   }
+}
+
+/** One destination color key of the hold legend; key null = destination unknown. */
+export interface LegendEntry {
+  key: string | null
+  name: string
+  /** the stop shown */
+  here: boolean
+}
+
+/** A key per destination of the boxes on view: the stop shown first, then by name, unknown last. */
+export function holdLegend(placements: BoxPlacement[], boxes: HoldBox[], locationById: Map<string, Location>, hereId: string): LegendEntry[] {
+  const byId = new Map(boxes.map((b) => [b.id, b]))
+  const keys = new Set(placements.map((p) => byId.get(p.boxId)?.destId ?? null))
+  const named: LegendEntry[] = [...keys]
+    .filter((k): k is string => k !== null)
+    .map((key) => ({ key, name: locationById.get(key)?.name ?? key, here: key === hereId }))
+    .sort((a, b) => Number(b.here) - Number(a.here) || a.name.localeCompare(b.name))
+  return keys.has(null) ? [...named, { key: null, name: 'UNKNOWN DESTINATION', here: false }] : named
 }
 
 export const scuOf = (boxes: { size: number }[]): number => boxes.reduce((a, b) => a + b.size, 0)
