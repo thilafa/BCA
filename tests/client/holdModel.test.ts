@@ -80,7 +80,7 @@ describe('stopCompleteCommands orders pickups carriers first', () => {
     const load = [high.boxId, low.boxId]
     const ctxFor = { state, hold: { ...plan.hold } }
     const cmds = stopCompleteCommands(step, plan.stops[0]!, { unload: [], load }, 'A', ctxFor)
-    const order = cmds.flatMap((c) => (c.type === 'cargo.pickedUp' ? [c.boxIds[0]] : []))
+    const order = cmds.flatMap((c) => (c.type === 'cargo.pickedUp' ? [c.boxIds?.[0]] : []))
     // the carrier is the box whose spot the other rests on: the reducer must confirm both
     let s = state
     cmds.forEach((c, i) => {
