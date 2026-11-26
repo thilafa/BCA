@@ -5,7 +5,7 @@ import { applyCommand, type Command } from '@core/model/commands'
 import { emptyState, type AppState, type Contract, type Objective } from '@core/model/types'
 import { buildPlan, type PlanStop } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
-import { stopCompleteCommands, type StopContext } from '../../src/client/components/hold/holdModel'
+import { allChecked, stopCompleteCommands, type StopContext } from '../../src/client/components/hold/holdModel'
 import { stopDoneCommands } from '../../src/client/components/route/routeModel'
 
 // synthetic world: three stations on a line and a ship with one 2x16x2 bay (exit at z = 0)
@@ -46,17 +46,17 @@ const stateOf = (contracts: Contract[], opts: Partial<AppState> = {}): AppState 
 const box16 = (boxId: string, z: number): BoxPlacement => ({ boxId, bayId: 'bay', x: 0, y: 0, z, w: 2, l: 4, h: 2, rotated: false })
 
 /** applies a batch the way the store does: all or nothing */
-function applyAll(state: AppState, cmds: Command[]): AppState {
+function applyAll(state: AppState, cmds: Command[], world: ReferenceData = ref): AppState {
   let s = state
   cmds.forEach((cmd, i) => {
-    const r = applyCommand(s, cmd, ref, NOW)
+    const r = applyCommand(s, cmd, world, NOW)
     if (!r.ok) throw new Error(`${i}: ${r.error}`)
     s = r.state
   })
   return s
 }
 
-const ctx = (state: AppState, hold: Pick<HoldView, 'boxes' | 'current' | 'initial'>): StopContext => ({ state, hold })
+const ctx = (state: AppState, hold: Pick<HoldView, 'boxes' | 'current' | 'initial' | 'hold'>): StopContext => ({ state, hold })
 const types = (cmds: Command[]): string[] => cmds.map((c) => c.type)
 const spot = (p: BoxPlacement): string => `${p.bayId}:${p.x},${p.y},${p.z}:${p.w}x${p.l}x${p.h}`
 const spotsOf = (ps: BoxPlacement[]): string[] => ps.map(spot).sort()
@@ -78,8 +78,7 @@ describe('stopCompleteCommands orders pickups carriers first', () => {
     expect(high.y).toBeGreaterThan(low.y)
     // ticked carried-box first
     const load = [high.boxId, low.boxId]
-    const ctxFor = { state, hold: { ...plan.hold } }
-    const cmds = stopCompleteCommands(step, plan.stops[0]!, { unload: [], load }, 'A', ctxFor)
+    const cmds = stopCompleteCommands(step, plan.stops[0]!, { unload: [], load }, 'A', ctx(state, plan.hold))
     const order = cmds.flatMap((c) => (c.type === 'cargo.pickedUp' ? [c.boxIds?.[0]] : []))
     // the carrier is the box whose spot the other rests on: the reducer must confirm both
     let s = state
@@ -90,7 +89,27 @@ describe('stopCompleteCommands orders pickups carriers first', () => {
     })
     expect(Object.keys(s.boxPlacements)).toHaveLength(2)
     expect(spotsOf(Object.values(s.boxPlacements))).toEqual(spotsOf(step.placements))
-    expect(order).toHaveLength(2)
+    expect(order).toEqual([low.boxId, high.boxId])
+  })
+
+  it('two objectives stacked and both pulled: the box on top is delivered first', () => {
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 16)]), contract('c2', [obj('o2', 'A', 'B', 16)])])
+    const loaded = applyAll(
+      state,
+      (() => {
+        const plan = buildPlan(state, tall, DEFAULT_COSTS)
+        return stopCompleteCommands(plan.hold.steps[0]!, plan.stops[0]!, allChecked(plan.hold.steps[0]!), 'A', ctx(state, plan.hold))
+      })(),
+      tall
+    )
+    const plan = buildPlan(loaded, tall, DEFAULT_COSTS)
+    const step = plan.hold.steps[0]!
+    const at = new Map(Object.values(loaded.boxPlacements).map((p) => [p.boxId, p]))
+    const [low, high] = [...step.unload.map((u) => u.boxId)].sort((a, b) => at.get(a)!.y - at.get(b)!.y)
+    // ticked carrier first
+    const cmds = stopCompleteCommands(step, plan.stops[0]!, { unload: [low!, high!], load: [] }, 'B', ctx(loaded, plan.hold))
+    expect(cmds.flatMap((c) => (c.type === 'cargo.delivered' ? [c.boxIds?.[0]] : []))).toEqual([high, low])
+    expect(Object.keys(applyAll(loaded, cmds, tall).boxPlacements)).toEqual([])
   })
 })
 
@@ -214,7 +233,8 @@ const stepOf = (over: Partial<HoldStep>): HoldStep => ({ stopIndex: 0, placement
 const order = (ids: string[]) => ids.map((boxId, i) => ({ boxId, order: i + 1 }))
 const boxesOf = (sizes: Record<string, number[]>): HoldBox[] =>
   Object.entries(sizes).flatMap(([o, list]) => list.map((size, k) => ({ id: `${o}#${k}`, size, objectiveId: o, contractId: 'c', destId: null, commodity: 'Iron' })))
-const view = (sizes: Record<string, number[]>, current: BoxPlacement[] = []): Pick<HoldView, 'boxes' | 'current' | 'initial'> => ({
+const view = (sizes: Record<string, number[]>, current: BoxPlacement[] = []): Pick<HoldView, 'boxes' | 'current' | 'initial' | 'hold'> => ({
+  hold: null,
   boxes: boxesOf(sizes),
   current,
   initial: { placements: current, unplaced: [], concessions: [] }
@@ -258,7 +278,7 @@ describe('stopCompleteCommands batch shape', () => {
   it('confirms every unconfirmed arrival spot, pulled boxes included (a kept box may rest on one), before the cargo', () => {
     const state = { ...emptyState(), aboard: { X: 32 } }
     const step = stepOf({ unload: order(['X#0', 'X#1']) })
-    const hold = { boxes: boxesOf({ X: [16, 16] }), current: [], initial: { placements: [box16('X#0', 0), { ...box16('X#1', 0), y: 2 }], unplaced: [], concessions: [] } }
+    const hold = { hold: null, boxes: boxesOf({ X: [16, 16] }), current: [], initial: { placements: [box16('X#0', 0), { ...box16('X#1', 0), y: 2 }], unplaced: [], concessions: [] } }
     // the owner pulls the bottom box and keeps the one on top
     const cmds = stopCompleteCommands(step, stopAt('B'), { unload: ['X#0'], load: [] }, 'B', ctx(state, hold))
     expect(cmds.slice(0, 2)).toEqual([

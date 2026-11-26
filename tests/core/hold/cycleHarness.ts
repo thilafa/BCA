@@ -53,16 +53,13 @@ export class Cycle {
     return `\n${this.log.join('\n')}`
   }
 
-  /** the hinted spots a pickup confirmed rest on the floor or on boxes confirmed at that moment */
-  private checkHinted(label: string, before: AppState, after: AppState, hinted: readonly BoxPlacement[]): void {
-    const was = new Set(Object.values(before.boxPlacements).map(spotKey))
-    const hints = new Set(hinted.map(spotKey))
-    const now = Object.values(after.boxPlacements)
-    const bays = baysOf(after, ref)
+  /** every confirmed spot rests on the floor or on confirmed boxes at least its size, after every command */
+  private checkSupported(label: string, state: AppState, cmd: string): void {
+    const now = Object.values(state.boxPlacements)
+    const bays = baysOf(state, ref)
     for (const q of now) {
       const bay = bays.find((b) => b.id === q.bayId)
-      if (was.has(spotKey(q)) || !hints.has(spotKey(q)) || !bay) continue
-      expect(isSupported(bay, q, now), `${label}: ${q.boxId} confirmed floating at ${spotKey(q)}${this.trail()}`).toBe(true)
+      if (bay) expect(isSupported(bay, q, now), `${label}: ${q.boxId} confirmed floating at ${spotKey(q)} after ${cmd}${this.trail()}`).toBe(true)
     }
   }
 
@@ -72,7 +69,7 @@ export class Cycle {
     cmds.forEach((c, i) => {
       const r = applyCommand(s, c, ref, NOW)
       if (!r.ok) throw new Error(`${label}: command #${i} ${c.type} rejected: ${r.error}\n${this.log.join('\n')}`)
-      if (c.type === 'cargo.pickedUp') this.checkHinted(label, s, r.state, c.placements ?? [])
+      this.checkSupported(label, r.state, c.type)
       s = r.state
     })
     this.log.push(label)
@@ -148,7 +145,8 @@ export class Cycle {
   /**
    * Spots after an operation: every confirmed spot was confirmed before or is one of `fresh`
    * (planned spots this operation may confirm); a spot confirmed before is lost only when its box
-   * left (`pulled`) or its objective's aboard boxes no longer include its size.
+   * left (`pulled`), its objective's aboard boxes no longer include its size, or a box it rested on
+   * left or lost its confirmation.
    */
   checkSpots(label: string, before: AppState, pulled: Set<string>, fresh: Set<string>): void {
     const was = new Set(Object.values(before.boxPlacements).map(spotKey))
@@ -172,6 +170,10 @@ export class Cycle {
     for (const [o, stay] of byObjective) {
       if (!within(stay.map(volume), aboardSizes.get(o) ?? [])) continue
       for (const q of stay) {
+        // a spot may go when a box it rested on left or lost its confirmation (the support fixpoint)
+        const bay = baysOf(this.state, ref).find((b) => b.id === q.bayId)
+        const survivors = Object.values(before.boxPlacements).filter((o) => kept.has(spotKey(o)) && o.boxId !== q.boxId)
+        if (!kept.has(spotKey(q)) && bay && !isSupported(bay, q, survivors)) continue
         expect(kept.has(spotKey(q)), `${label}: ${q.boxId} lost its spot ${spotKey(q)}\n${this.log.join('\n')}`).toBe(true)
       }
     }

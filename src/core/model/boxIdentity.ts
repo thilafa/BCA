@@ -1,5 +1,6 @@
 import type { ReferenceData } from '../data/reference'
 import { pullOrder } from '../hold/pullOrder'
+import { isSupported } from '../hold/support'
 import type { BoxPlacement } from '../hold/types'
 import { boxIdOf, parseBoxId, type ObjectiveBoxes } from '../plan/boxes'
 import { baysOf, boxesIn, findObjective, placementProblem, supportProblem } from './placement'
@@ -111,6 +112,28 @@ const waitingScu = (state: AppState, objectiveId: string, total: number): number
   Math.max(0, total - (state.delivered[objectiveId] ?? 0) - (state.aboard[objectiveId] ?? 0))
 
 /**
+ * `placed` pruned to a support fixpoint: a confirmed spot that no longer rests on the floor or on
+ * confirmed boxes at least its size (its carrier left, was dropped by a re-split, or was never
+ * confirmed) is dropped, repeatedly, so whole stacks go. Dropped boxes are unconfirmed, never moved:
+ * the next plan places them.
+ */
+function supportFixpoint(state: AppState, placed: Record<string, BoxPlacement>, ref: ReferenceData): Record<string, BoxPlacement> {
+  const bays = new Map(baysOf(state, ref).map((b) => [b.id, b]))
+  const out = { ...placed }
+  for (let changed = true; changed; ) {
+    changed = false
+    const now = Object.values(out)
+    for (const p of now) {
+      const bay = bays.get(p.bayId)
+      if (!bay || isSupported(bay, p, now)) continue
+      delete out[p.boxId]
+      changed = true
+    }
+  }
+  return out
+}
+
+/**
  * Carries an objective's physical boxes across any change of its counts (pick-up, delivery,
  * corrections), total, box size limit or ship, from `before` to `after`. Box ids are positional
  * (plan/boxes objectiveBoxes), so they change with the counts; the spots must not:
@@ -128,6 +151,8 @@ const waitingScu = (state: AppState, objectiveId: string, total: number): number
  *    confirmed: the next plan places it. A batch must therefore load carriers first.
  * 4. Pins of waiting boxes are carried the same way over the waiting segment; boxes that came
  *    aboard leave it (the hinted ones first, else unpinned boxes first).
+ *
+ * 5. The confirmed spots are pruned to a support fixpoint (supportFixpoint).
  *
  * Every surviving spot keeps its coordinates; only its box id changes.
  */
@@ -185,5 +210,5 @@ export function rekeyObjective(before: AppState, after: AppState, objectiveId: s
   const waiting = oldWaiting.filter((b) => !picked.has(b.id) && pins.has(b.id))
   for (const [from, to] of matchBySize(waiting, segment(objectiveId, now, now.waiting))) newPins[to.id] = { ...pins.get(from.id)!, boxId: to.id }
 
-  return { ...after, boxPlacements: { ...others, ...placements }, boxPins: { ...othersIn(after.boxPins), ...newPins } }
+  return { ...after, boxPlacements: supportFixpoint(after, { ...others, ...placements }, ref), boxPins: { ...othersIn(after.boxPins), ...newPins } }
 }

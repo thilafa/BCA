@@ -20,13 +20,16 @@ describe('hinted pickup spots must be supported', () => {
     const sizeOf = (id: string): number => p0.hold.boxes.find((b) => b.id === id)!.size
     c.completeStop('pickup without the 32', (checks) => ({ ...checks, load: checks.load.filter((id) => sizeOf(id) !== 32) }))
     expect(c.state.aboard['A:0']).toBe(8)
-    const confirmed = Object.values(c.state.boxPlacements)
-    for (const p of confirmed) {
-      const bay = p0.hold.hold!.bays.find((b) => b.id === p.bayId)!
-      expect(isSupported(bay, p, confirmed), `${p.boxId} floats at ${spotKey(p)}`).toBe(true)
-    }
-    // a supported spot is never lost to the rule: nothing but the planner's own 8 may remain, and it is re-planned
-    expect(confirmed.every((p) => vol(p) === 8)).toBe(true)
+    // the 8 was planned on the unloaded 32's spot: it must not be confirmed floating there
+    const floating = 'small-c2:0,2,1'
+    expect(Object.values(c.state.boxPlacements).map(spotKey).filter((k) => k.startsWith(floating))).toEqual([])
+    // the next plan places it, supported
+    const p1 = c.plan()
+    const bay = p1.hold.hold!.bays.find((b) => b.id === 'small-c2')!
+    const placed = [...p1.hold.initial.placements]
+    expect(placed.map((q) => vol(q))).toEqual([8])
+    expect(isSupported(bay, placed[0]!, placed)).toBe(true)
+    expect(p1.hold.warnings).toEqual([])
     c.finish('finish')
   })
 })
