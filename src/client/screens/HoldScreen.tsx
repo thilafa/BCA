@@ -10,7 +10,7 @@ import { HoldLegend } from '../components/hold/HoldLegend'
 import { allChecked, confirmLegCommands, scuHereLegs, stopCompleteCommands, type ScuHereLeg, type StopChecks } from '../components/hold/holdModel'
 import { LazyHoldCanvas } from '../components/hold/LazyHoldCanvas'
 import { PartialTurnIn } from '../components/hold/PartialTurnIn'
-import { ScuHereCard } from '../components/hold/ScuHereCard'
+import { ScuHereCard, typedInvalid } from '../components/hold/ScuHereCard'
 import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, boxInfo, holdIssues, holdLegend, type BoxInfo } from '../components/hold/stopView'
@@ -49,6 +49,9 @@ export function HoldScreen(): React.JSX.Element {
   const [drawer, setDrawer] = useState<'partial' | 'aboard' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // SCU HERE? amounts typed at the next stop and not confirmed yet, by leg id: STOP COMPLETE records them
+  // as CONFIRM would (MP-R26); forgotten once the next stop changes or the amount is sent
+  const [typed, setTyped] = useState<Record<string, number>>({})
 
   // unticks belong to the next stop: forget those whose box it no longer lists (ids are positional
   // and change once cargo moves, so a stale id could name another box)
@@ -62,6 +65,10 @@ export function HoldScreen(): React.JSX.Element {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nextKey stands for the next stop's rows
   }, [nextKey])
+  const nextPlace = plan?.stops[0]?.locationId ?? null
+  useEffect(() => {
+    setTyped((t) => (Object.keys(t).length === 0 ? t : {}))
+  }, [nextPlace])
 
   if (!state || !plan) {
     return (
@@ -116,16 +123,33 @@ export function HoldScreen(): React.JSX.Element {
   const placements: BoxPlacement[] = step ? (phase === 'before' ? arrival!.placements : step.placements) : []
   const highlight: Record<string, number> = Object.fromEntries(phase === 'before' ? unloadRows.map((r) => [r.id, r.badge]) : loadRows.map((r) => [r.id, r.badge]))
 
+  // SCU HERE? for each pickup the next stop loads whose amount is not known yet
+  const asks = stop && !preview ? scuHereLegs(state, stop, ships) : []
+  const typedHere: Record<string, number> = Object.fromEntries(asks.flatMap((l) => (typed[l.legId] !== undefined ? [[l.legId, typed[l.legId]!]] : [])))
+  const forget = (legId: string): void =>
+    setTyped((t) => {
+      const { [legId]: _sent, ...rest } = t
+      return rest
+    })
+
   const complete = (): void => {
     if (!stop || !step) {
       setError('NO HOLD PLAN FOR THIS STOP')
       return
     }
+    // a typed amount the reducer would refuse is fixed first, never replaced by the estimate
+    if (asks.some((l) => typedInvalid(l, typedHere[l.legId]))) {
+      setError('FIX SCU HERE FIRST')
+      return
+    }
     setSelected(null)
     void run(async () => {
-      const r = await sendBatch(stopCompleteCommands(step, stop, checks, stop.locationId, { state, hold: plan.hold }))
-      // the next stop starts with every row ticked
-      if (r.ok) setUnticked(NO_CHECKS)
+      const r = await sendBatch(stopCompleteCommands(step, stop, checks, stop.locationId, { state, hold: plan.hold, entered: typedHere }))
+      // the next stop starts with every row ticked and nothing typed
+      if (r.ok) {
+        setUnticked(NO_CHECKS)
+        setTyped({})
+      }
       return r
     }, 'The server rejected the stop')
   }
@@ -133,10 +157,12 @@ export function HoldScreen(): React.JSX.Element {
   const setAboard = (objectiveId: string, scu: number): void =>
     void run(() => send({ type: 'cargo.setAboard', origin: 'user', objectiveId, scu }), 'The server rejected the correction')
 
-  // SCU HERE? for each pickup at the next stop whose amount is not known yet
-  const asks = stop && !preview ? scuHereLegs(state, stop.locationId, ships) : []
   const confirmLeg = (leg: ScuHereLeg, scu: number, at: PlanStop): void =>
-    void run(() => sendBatch(confirmLegCommands(step, leg, scu, { state, hold: plan.hold, stop: at })), 'The server rejected the amount')
+    void run(async () => {
+      const r = await sendBatch(confirmLegCommands(step, leg, scu, { state, hold: plan.hold, stop: at }))
+      if (r.ok) forget(leg.legId)
+      return r
+    }, 'The server rejected the amount')
   // NONE HERE: nothing (more) here, i.e. what was collected there (MP-R10); on the stop's last work it
   // completes the stop like a finishing CONFIRM (MP-R21)
   const noneHere = (leg: ScuHereLeg, at: PlanStop): void => confirmLeg(leg, state.collected[leg.legId] ?? 0, at)
@@ -244,7 +270,9 @@ export function HoldScreen(): React.JSX.Element {
               <ScuHereCard
                 key={leg.legId}
                 leg={leg}
+                typed={typedHere[leg.legId]}
                 busy={busy}
+                onType={(scu) => setTyped((t) => ({ ...t, [leg.legId]: scu }))}
                 onConfirm={(scu) => confirmLeg(leg, scu, stop)}
                 onNoneHere={() => noneHere(leg, stop)}
               />

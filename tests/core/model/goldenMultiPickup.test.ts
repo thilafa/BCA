@@ -40,18 +40,16 @@ const multiLeg = (state: AppState, objectiveId: string): boolean =>
 /**
  * STOP COMPLETE on the next stop (the client's batch): on a multi-pickup objective each pickup credits
  * its leg (`legId`), and a leg whose amount was unknown is recorded after every pickup (leg.setScu),
- * so the boxes are re-keyed before any re-split. `entered` is the owner's SCU HERE? amount for a leg
- * (default the plan's). Ticks edited by `edit` (default: everything as planned).
+ * so the boxes are re-keyed before any re-split. `entered` is the owner's typed SCU HERE? amount for a
+ * leg, which STOP COMPLETE records as CONFIRM would (MP-R26; default the plan's). Ticks edited by `edit`
+ * (default: everything as planned).
  */
 function stopBatch(c: Cycle, entered: Record<string, number> = {}, edit?: (checks: ReturnType<typeof allChecked>) => ReturnType<typeof allChecked>): { batch: Command[]; plan: PlanView; checks: ReturnType<typeof allChecked> } {
   const p = c.plan()
   const step = p.hold.steps[0]!
   const stop = p.stops[0]!
   const checks = edit ? edit(allChecked(step)) : allChecked(step)
-  const batch = stopCompleteCommands(step, stop, checks, stop.locationId, { state: c.state, hold: p.hold }).map((cmd): Command => {
-    if ((cmd.type === 'cargo.pickedUp' || cmd.type === 'leg.setScu') && cmd.legId !== undefined && entered[cmd.legId] !== undefined) return { ...cmd, scu: entered[cmd.legId]! }
-    return cmd
-  })
+  const batch = stopCompleteCommands(step, stop, checks, stop.locationId, { state: c.state, hold: p.hold, entered })
   // never a pickup without its leg on an objective with several
   for (const cmd of batch) if (cmd.type === 'cargo.pickedUp' && multiLeg(c.state, cmd.objectiveId)) expect(cmd.legId, c.log.join('\n')).toBeDefined()
   const types = batch.map((cmd) => cmd.type)

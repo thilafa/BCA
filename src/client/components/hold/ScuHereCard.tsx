@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { Stepper } from '../Stepper'
 import type { ScuHereLeg } from './holdModel'
 
@@ -7,34 +6,32 @@ const ANY_AMOUNT = 99999
 
 export interface ScuHereCardProps {
   leg: ScuHereLeg
+  /** the amount the owner typed and has not confirmed yet (kept by the stop view, which STOP COMPLETE reads) */
+  typed: number | undefined
   busy: boolean
+  onType: (scu: number) => void
   onConfirm: (scu: number) => void
   onNoneHere: () => void
 }
 
+/** a typed amount the reducer would refuse: more than the contract total allows at this leg */
+export const typedInvalid = (leg: ScuHereLeg, typed: number | undefined): boolean => typed !== undefined && typed > leg.max
+
 /**
  * SCU HERE? at a pickup whose amount is not known: the amount prefilled (an estimate amber, a deduced
  * value plain), a stepper by ±1 and the contract's largest box with free entry, CONFIRM and NONE HERE.
- * An amount over the contract total is refused here, in red, and nothing is sent.
+ * An amount over the contract total shows in red as soon as it is entered, and CONFIRM sends nothing.
+ * A re-estimate (another device, another leg recorded) moves the prefill, never the owner's entry.
  */
-export function ScuHereCard({ leg, busy, onConfirm, onNoneHere }: ScuHereCardProps): React.JSX.Element {
-  const [value, setValue] = useState(leg.scu)
+export function ScuHereCard({ leg, typed, busy, onType, onConfirm, onNoneHere }: ScuHereCardProps): React.JSX.Element {
   /** the owner entered the amount: it is theirs, no longer the estimate */
-  const [entered, setEntered] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const entered = typed !== undefined
+  const value = typed ?? leg.scu
+  const error = typedInvalid(leg, typed) ? `MORE THAN THE CONTRACT TOTAL (${leg.scuTotal} SCU)` : null
   const amber = leg.kind === 'estimated' && !entered
-  // a re-estimate (another device, another leg recorded) moves the prefill, never the owner's entry
-  useEffect(() => {
-    if (!entered) setValue(leg.scu)
-  }, [leg.scu, entered])
 
   const confirm = (): void => {
-    if (value > leg.max) {
-      setError(`MORE THAN THE CONTRACT TOTAL (${leg.scuTotal} SCU)`)
-      return
-    }
-    setError(null)
-    onConfirm(value)
+    if (error === null) onConfirm(value)
   }
 
   return (
@@ -53,11 +50,7 @@ export function ScuHereCard({ leg, busy, onConfirm, onNoneHere }: ScuHereCardPro
             step={1}
             bigStep={leg.maxBox > 1 ? leg.maxBox : undefined}
             label="SCU here"
-            onCommit={(v) => {
-              setValue(v)
-              setEntered(true)
-              setError(null)
-            }}
+            onCommit={onType}
           />
         </div>
         {!entered && <span className={`est-badge mono${amber ? ' amber' : ' plain'}`}>{leg.kind === 'deduced' ? 'DEDUCED' : 'EST'}</span>}

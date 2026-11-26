@@ -23,6 +23,11 @@ export interface StopChecks {
 export interface StopContext {
   state: AppState
   hold: Pick<HoldView, 'boxes' | 'current' | 'initial' | 'hold'>
+  /**
+   * SCU HERE? amounts the owner typed at this stop and has not confirmed yet, by leg id: STOP COMPLETE
+   * records each exactly as CONFIRM would (MP-R26), never the plan's estimate in its place
+   */
+  entered?: Readonly<Record<string, number>>
 }
 
 const sum = (xs: number[]): number => xs.reduce((a, b) => a + b, 0)
@@ -30,6 +35,14 @@ const sum = (xs: number[]): number => xs.reduce((a, b) => a + b, 0)
 const objectiveIn = (state: AppState, objectiveId: string): Objective | null => {
   for (const c of Object.values(state.contracts)) {
     const o = c.objectives.find((x) => x.id === objectiveId)
+    if (o) return o
+  }
+  return null
+}
+
+const objectiveOfLeg = (state: AppState, legId: string): Objective | null => {
+  for (const c of Object.values(state.contracts)) {
+    const o = c.objectives.find((x) => x.pickups.some((l) => l.id === legId))
     if (o) return o
   }
   return null
@@ -57,6 +70,18 @@ function carriersFirstAt(step: HoldStep, hold: Pick<HoldView, 'boxes' | 'hold'>)
 }
 
 /**
+ * The boxes a leg's pickup of `scu` names at a stop: the leg's boxes this stop loads that make up
+ * `scu` (LOAD HERE order, then carriers first), and their planned spots after the stop.
+ */
+function legPickupBoxes(step: HoldStep | undefined, legId: string, scu: number, hold: Pick<HoldView, 'boxes' | 'hold'>): { boxIds: string[]; placements: BoxPlacement[] } {
+  const size = new Map(hold.boxes.map((b) => [b.id, b.size]))
+  const ofLeg = (step?.load ?? []).filter((id) => size.has(id) && parseBoxId(id)?.legId === legId)
+  const boxIds = step && scu > 0 ? boxesForScu(ofLeg.map((id) => ({ id, size: size.get(id)! })), scu).sort(carriersFirstAt(step, hold)) : []
+  const plannedAt = new Map((step?.placements ?? []).map((p) => [p.boxId, p]))
+  return { boxIds, placements: boxIds.flatMap((id) => (plannedAt.has(id) ? [plannedAt.get(id)!] : [])) }
+}
+
+/**
  * One batch that completes a stop with what really happened: `checked` holds the box ids pulled
  * (from step.unload) and loaded (from step.load); unticked boxes stay where they were. Every box id
  * in the batch is the id the hold view shows (the state before the batch): the reducer re-keys
@@ -72,9 +97,11 @@ function carriersFirstAt(step: HoldStep, hold: Pick<HoldView, 'boxes' | 'hold'>)
  * 3. cargo.pickedUp per objective with the checked load boxes' SCU (capped at what is left of the
  *    objective), those boxes as `boxIds` and their planned spots after the stop as `placements`. An
  *    objective with several pickups gets one per leg, with its `legId`, so the leg is credited.
- * 4. leg.setScu for each such leg whose amount was unknown and whose waiting boxes were all loaded
- *    here: the stop went as planned, so the planned amount is the leg's (SCU HERE? records another).
- *    After every pickup, because an amount re-estimates the objective's other legs.
+ *    A leg with an amount the owner typed in SCU HERE? (`context.entered`) is picked up exactly as
+ *    CONFIRM would: that amount, with the leg's boxes making it up, whatever was ticked (none for 0).
+ * 4. leg.setScu for each typed leg with the typed amount, and for each other leg whose amount was
+ *    unknown and whose waiting boxes were all loaded here: the stop went as planned, so the planned
+ *    amount is the leg's. After every pickup, because an amount re-estimates the objective's other legs.
  * 5. location.setCurrent and, in manual mode, the manual order without this stop's first visit.
  *
  * Deliveries come before pickups, as at the terminal: the boxes pulled at a stop are the ones aboard
@@ -83,13 +110,20 @@ function carriersFirstAt(step: HoldStep, hold: Pick<HoldView, 'boxes' | 'hold'>)
  */
 export function stopCompleteCommands(step: HoldStep, stop: PlanStop, checked: StopChecks, locationId: string, context: StopContext): Command[] {
   const { state, hold } = context
+  const entered = context.entered ?? {}
+  const typedLegs = Object.keys(entered).flatMap((legId) => {
+    const o = objectiveOfLeg(state, legId)
+    return o ? [{ o: o.id, legId, scu: entered[legId]! }] : []
+  })
+  const typed = new Set(typedLegs.map((t) => t.legId))
   const boxOf = new Map(hold.boxes.map((b) => [b.id, b]))
   const known = (ids: string[], from: string[]): string[] => {
     const allowed = new Set(from)
     return [...new Set(ids)].filter((id) => allowed.has(id) && boxOf.has(id))
   }
   const pulled = known(checked.unload, step.unload.map((u) => u.boxId))
-  const loaded = known(checked.load, step.load)
+  // a typed leg's boxes are the ones making up its amount, whatever was ticked
+  const loaded = known(checked.load, step.load).filter((id) => !typed.has(parseBoxId(id)?.legId ?? ''))
   const objectiveOf = (id: string): string => boxOf.get(id)!.objectiveId
   const sizeOf = (id: string): number => boxOf.get(id)!.size
   const touched = [...new Set([...pulled, ...loaded].map(objectiveOf))]
@@ -115,7 +149,14 @@ export function stopCompleteCommands(step: HoldStep, stop: PlanStop, checked: St
   const carriersFirst = carriersFirstAt(step, hold)
   // an objective with several pickups is loaded leg by leg, so the reducer credits each leg
   const legsOf = (o: string): PickupLeg[] => objectiveIn(state, o)?.pickups ?? []
-  const loadOrder = touched
+  interface LoadGroup {
+    o: string
+    legId: string | null
+    ids: string[]
+    /** the owner's typed amount, with the planned spots of `ids` */
+    typed?: { scu: number; placements: BoxPlacement[] }
+  }
+  const ticked: LoadGroup[] = touched
     .flatMap((o) => {
       const ids = of(loaded, o)
       if (legsOf(o).length <= 1) return [{ o, legId: null as string | null, ids }]
@@ -124,10 +165,26 @@ export function stopCompleteCommands(step: HoldStep, stop: PlanStop, checked: St
     })
     .map((g) => ({ ...g, ids: g.ids.sort(carriersFirst) }))
     .filter(({ ids }) => ids.length > 0)
-    .sort((a, b) => carriersFirst(a.ids[0]!, b.ids[0]!))
+  const typedGroups: LoadGroup[] = typedLegs.map(({ o, legId, scu }) => {
+    const { boxIds, placements } = legPickupBoxes(step, legId, scu, hold)
+    return { o, legId, ids: boxIds, typed: { scu, placements } }
+  })
+  // carriers first; a typed leg with no boxes here comes after the others
+  const loadOrder = [...ticked, ...typedGroups].sort((a, b) =>
+    a.ids.length === 0 || b.ids.length === 0 ? Number(a.ids.length === 0) - Number(b.ids.length === 0) : carriersFirst(a.ids[0]!, b.ids[0]!)
+  )
   const picked = new Map<string, number>()
   const legScu: Command[] = []
-  for (const { o, legId, ids: boxIds } of loadOrder) {
+  for (const { o, legId, ids: boxIds, typed: own } of loadOrder) {
+    if (legId !== null && own) {
+      // the owner's amount, as CONFIRM sends it (0: nothing picked up, only the amount)
+      if (own.scu > 0) {
+        commands.push({ type: 'cargo.pickedUp', origin: 'user', objectiveId: o, legId, scu: own.scu, boxIds, placements: own.placements })
+        picked.set(o, (picked.get(o) ?? 0) + own.scu)
+      }
+      legScu.push({ type: 'leg.setScu', origin: 'user', objectiveId: o, legId, scu: own.scu })
+      continue
+    }
     const total = totalOf(o)
     const left = total === null ? Infinity : Math.max(0, total - (state.aboard[o] ?? 0) - (state.delivered[o] ?? 0) - (picked.get(o) ?? 0))
     const scu = Math.min(sum(boxIds.map(sizeOf)), left)
@@ -144,7 +201,7 @@ export function stopCompleteCommands(step: HoldStep, stop: PlanStop, checked: St
     const leg = legs.find((l) => l.id === legId)
     const whole = hold.boxes.filter((b) => parseBoxId(b.id)?.legId === legId).every((b) => boxIds.includes(b.id))
     const amount = (state.collected[legId] ?? 0) + scu
-    const others = legs.reduce((n, l) => (l.id === legId ? n : n + (l.scu ?? 0)), 0)
+    const others = legs.reduce((n, l) => (l.id === legId ? n : n + (entered[l.id] ?? l.scu ?? 0)), 0)
     if (leg && leg.scu === null && whole && total !== null && others + amount <= total) {
       legScu.push({ type: 'leg.setScu', origin: 'user', objectiveId: o, legId, scu: amount })
     }
@@ -190,23 +247,13 @@ export function confirmLegCommands(
 ): Command[] {
   const { objectiveId, legId } = leg
   const { state, hold, stop } = context
-  const setScu: Command = { type: 'leg.setScu', origin: 'user', objectiveId, legId, scu }
-  const size = new Map(hold.boxes.map((b) => [b.id, b.size]))
-  const ofLeg = (step?.load ?? []).filter((id) => size.has(id) && parseBoxId(id)?.legId === legId)
-  const boxIds = step && scu > 0 ? boxesForScu(ofLeg.map((id) => ({ id, size: size.get(id)! })), scu).sort(carriersFirstAt(step, hold)) : []
-  const plannedAt = new Map((step?.placements ?? []).map((p) => [p.boxId, p]))
-  const placements = boxIds.flatMap((id) => (plannedAt.has(id) ? [plannedAt.get(id)!] : []))
-  const pickedUp: Command = { type: 'cargo.pickedUp', origin: 'user', objectiveId, legId, scu, boxIds, placements }
-
   const done = step !== undefined && step.unload.length === 0 && step.load.every((id) => parseBoxId(id)?.legId === legId)
-  if (!done) return scu > 0 ? [pickedUp, setScu] : [setScu]
-  // the stop's completion with these boxes; the owner's amount replaces the planned one
-  const batch = stopCompleteCommands(step, stop, { unload: [], load: boxIds }, stop.locationId, { state, hold }).filter(
-    (cmd) => !(cmd.type === 'cargo.pickedUp' && cmd.objectiveId === objectiveId) && !(cmd.type === 'leg.setScu' && cmd.legId === legId)
-  )
-  const arrival = batch.findIndex((cmd) => cmd.type === 'location.setCurrent')
-  batch.splice(arrival, 0, ...(scu > 0 ? [pickedUp, setScu] : [setScu]))
-  return batch
+  // the stop's completion with only this leg, at the owner's amount
+  if (done) return stopCompleteCommands(step, stop, { unload: [], load: [] }, stop.locationId, { state, hold, entered: { [legId]: scu } })
+  const setScu: Command = { type: 'leg.setScu', origin: 'user', objectiveId, legId, scu }
+  if (scu <= 0) return [setScu]
+  const { boxIds, placements } = legPickupBoxes(step, legId, scu, hold)
+  return [{ type: 'cargo.pickedUp', origin: 'user', objectiveId, legId, scu, boxIds, placements }, setScu]
 }
 
 /** A pickup leg the stop asks SCU HERE? about. */
@@ -228,10 +275,13 @@ export interface ScuHereLeg {
 }
 
 /**
- * The pickup legs at `locationId` whose amount is not known and where nothing was collected yet, on
- * active contracts in acceptance order: each is asked SCU HERE? there.
+ * The pickup legs the stop loads (a pick line with that leg) whose amount is not known and where
+ * nothing was collected yet, on active contracts in acceptance order: each is asked SCU HERE? there.
+ * Another visit to the leg's place asks nothing (M-1), except for a leg with nothing planned to
+ * collect anywhere (deduced 0), asked at its place's visits as NOTHING LEFT TO COLLECT?.
  */
-export function scuHereLegs(state: AppState, locationId: string, ships: readonly Ship[]): ScuHereLeg[] {
+export function scuHereLegs(state: AppState, stop: Pick<PlanStop, 'locationId' | 'picks'>, ships: readonly Ship[]): ScuHereLeg[] {
+  const loadedHere = new Set(stop.picks.flatMap((l) => (l.legId !== null ? [l.legId] : [])))
   const allowed = allowedBoxSizes(ships.find((s) => s.name === state.shipName) ?? null)
   const contracts = Object.values(state.contracts)
     .filter((c) => c.status === 'active')
@@ -242,8 +292,9 @@ export function scuHereLegs(state: AppState, locationId: string, ships: readonly
       const amounts = legAmounts(o)
       const toCollect = legsToCollect(o, state.collected, moved)
       return o.pickups.flatMap((l, i): ScuHereLeg[] => {
-        if (l.location !== locationId || l.scu !== null || (state.collected[l.id] ?? 0) > 0) return []
+        if (l.location !== stop.locationId || l.scu !== null || (state.collected[l.id] ?? 0) > 0) return []
         const planned = toCollect.find((t) => t.leg.id === l.id)
+        if (!loadedHere.has(l.id) && (planned?.scu ?? 0) > 0) return []
         const estimated = amounts[i]!.kind === 'estimated' || (planned?.trimmed ?? false)
         const others = o.pickups.reduce((n, x) => (x.id === l.id ? n : n + (x.scu ?? 0)), 0)
         return [

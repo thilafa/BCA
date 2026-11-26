@@ -6,6 +6,7 @@ import type { PlanStop } from '@core/plan/buildPlan'
 import { HoldScreen } from '../../src/client/screens/HoldScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import { stopCompleteCommands, allChecked } from '../../src/client/components/hold/holdModel'
+import { legAmounts } from '@core/model/legs'
 import { objective } from '../builders'
 import { bcaApi, contract, holdViewOf, line, planView } from './bcaFixtures'
 
@@ -264,5 +265,96 @@ describe('STOP COMPLETE on a pickup with several legs', () => {
       { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'C1:0', scu: 64, boxIds: ['C1:0#0', 'C1:0#1', 'C1:0#2', 'C1:0#3'], placements: [] }
     ])
     expect(cmds.some((c) => c.type === 'leg.setScu')).toBe(false)
+  })
+})
+
+describe('STOP COMPLETE with a typed SCU HERE? amount (MP-R26)', () => {
+  /** Tressler picks leg p0 (EST 100) and also unloads 16 of C1, so CONFIRM would not finish the stop (MP-R17) */
+  function mountWithUnload() {
+    const stops = [
+      stopAt('tressler', { picks: [pick('M:0~p0', 100, EST_100, true)], drops: [line({ scu: 16, boxes: [16] })], loadAfter: 100 }),
+      stopAt('seraphim', { drops: [line({ contractId: 'M', objectiveId: 'M:0', commodity: 'Gold', scu: 100, boxes: EST_100 })] })
+    ]
+    const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: holdViewOf(stops) }) }, { contracts: { M: multi(), C1: contract() }, aboard: { 'C1:0': 16 } })
+    const view = render(<HoldScreen />)
+    return { api, view, stops }
+  }
+
+  it('records the typed 150, not the estimate 100, exactly as CONFIRM would; the last leg is then DEDUCED 30', () => {
+    const { api } = mountWithUnload()
+    typeScu('150')
+    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
+    expect(cmds.filter((c) => c.type === 'cargo.pickedUp')).toEqual([
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150, boxIds: EST_100.map((_, k) => `M:0~p0#${k}`), placements: [] }
+    ])
+    expect(cmds.filter((c) => c.type === 'leg.setScu')).toEqual([{ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150 }])
+    const types = cmds.map((c) => c.type)
+    expect(types).toEqual(['cargo.delivered', 'cargo.pickedUp', 'leg.setScu', 'location.setCurrent'])
+    // with 150 recorded here and 120 at Everus, the last pickup is deduced 30 (not 80 from the estimate)
+    const recorded = cmds.find((c) => c.type === 'leg.setScu')!
+    const o = multi([leg('M:0~p0', 'tressler', recorded.type === 'leg.setScu' ? recorded.scu : null), leg('M:0~p1', 'everus', 120), leg('M:0~p2', 'seraphim')]).objectives[0]!
+    expect(legAmounts(o)[2]).toEqual({ legId: 'M:0~p2', scu: 30, kind: 'deduced' })
+  })
+
+  it('a typed amount over the contract total blocks STOP COMPLETE with FIX SCU HERE FIRST', () => {
+    const { api } = mountWithUnload()
+    typeScu('400')
+    // the card shows its red message as soon as the amount is entered
+    expect(within(card()).getByRole('alert')).toHaveTextContent('MORE THAN THE CONTRACT TOTAL (300 SCU)')
+    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    expect(api.sendBatch).not.toHaveBeenCalled()
+    expect(api.send).not.toHaveBeenCalled()
+    const banner = screen.getAllByRole('alert').find((a) => a.textContent === 'FIX SCU HERE FIRST')
+    expect(banner).toBeDefined()
+    expect(banner).toHaveClass('red')
+  })
+
+  it('a typed 0 records NONE HERE in the STOP COMPLETE batch: no pickup for that leg', () => {
+    const { api } = mountWithUnload()
+    typeScu('0')
+    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
+    expect(cmds.map((c) => c.type)).toEqual(['cargo.delivered', 'leg.setScu', 'location.setCurrent'])
+    expect(cmds[1]).toEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 0 })
+  })
+
+  it('without a typed amount STOP COMPLETE records the plan\'s amount as before', () => {
+    const { api } = mountWithUnload()
+    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
+    expect(cmds.filter((c) => c.type === 'leg.setScu')).toEqual([{ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 100 }])
+  })
+
+  it('a typed amount is forgotten once the next stop changes', () => {
+    const { view, stops } = mountWithUnload()
+    typeScu('150')
+    // the stop is done elsewhere (another device): the next stop is Seraphim
+    const rest = stops.slice(1)
+    mockBca({ plan: planView({ stops: rest, nextStop: rest[0]!, hold: holdViewOf(rest) }) }, { contracts: { M: multi(), C1: contract() } })
+    view.rerender(<HoldScreen />)
+    expect(screen.queryByRole('region', { name: 'SCU HERE?' })).toBeNull()
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: holdViewOf(stops) }) }, { contracts: { M: multi(), C1: contract() }, aboard: { 'C1:0': 16 } })
+    view.rerender(<HoldScreen />)
+    expect(valueInput()).toHaveValue('100')
+  })
+})
+
+describe('SCU HERE? only where the plan loads the leg (M-1)', () => {
+  it('a visit to the leg\'s place that does not load it shows no card; the visit that loads it does', () => {
+    // drop-first: Tressler is visited first to unload C1, and later to collect M's leg there
+    const stops = [
+      stopAt('tressler', { drops: [line({ scu: 16, boxes: [16] })] }),
+      stopAt('everus', { picks: [pick('M:0~p1', 100, EST_100, true)], loadAfter: 100 }),
+      stopAt('tressler', { picks: [pick('M:0~p0', 100, EST_100, true)], loadAfter: 200 })
+    ]
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: holdViewOf(stops) }) }, { contracts: { M: multi(), C1: contract() }, aboard: { 'C1:0': 16 } })
+    const view = render(<HoldScreen />)
+    expect(screen.queryByRole('region', { name: 'SCU HERE?' })).toBeNull()
+    const later = stops.slice(2)
+    mockBca({ plan: planView({ stops: later, nextStop: later[0]!, hold: holdViewOf(later) }) }, { contracts: { M: multi() } })
+    view.rerender(<HoldScreen />)
+    expect(valueInput()).toHaveValue('100')
   })
 })
