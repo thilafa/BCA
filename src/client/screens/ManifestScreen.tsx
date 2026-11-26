@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Command } from '@core/model/commands'
+import { NOTHING_TO_UNDO } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import { QuickFix } from '../components/QuickFix'
 import { ManifestTable } from '../components/manifest/ManifestTable'
@@ -18,6 +19,8 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
   const [editing, setEditing] = useState<string | null>(null)
   const [fix, setFix] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** a neutral message, e.g. NOTHING TO UNDO */
+  const [info, setInfo] = useState<string | null>(null)
   const [showWarnings, setShowWarnings] = useState(false)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
 
@@ -54,13 +57,16 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
 
   const doUndo = async (): Promise<void> => {
     setError(null)
+    setInfo(null)
     try {
       await track(async () => {
         await undo()
         return { ok: true }
       })
     } catch (e) {
-      setError(messageOf(e))
+      const message = messageOf(e)
+      if (message === NOTHING_TO_UNDO) setInfo(message)
+      else setError(message)
     }
   }
 
@@ -91,6 +97,14 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
           <div className="banner notice" role="status">
             <span>{notice}</span>
             <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={dismiss}>
+              ✕
+            </button>
+          </div>
+        )}
+        {info && (
+          <div className="banner notice" role="status">
+            <span>{info}</span>
+            <button type="button" className="touch-target" aria-label="Dismiss" onClick={() => setInfo(null)}>
               ✕
             </button>
           </div>

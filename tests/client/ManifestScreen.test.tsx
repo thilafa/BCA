@@ -183,6 +183,16 @@ describe('ManifestScreen', () => {
     expect(within(group).getByText('4×16')).toHaveClass('amber')
   })
 
+  it('UNDO with nothing to undo shows a neutral notice, not an error', async () => {
+    mockBca({ undo: vi.fn().mockRejectedValue(new Error('NOTHING TO UNDO')) })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'UNDO' }))
+    const notice = await screen.findByRole('status')
+    expect(notice).toHaveTextContent('NOTHING TO UNDO')
+    expect(notice).toHaveClass('notice')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('+ CONTRACT opens the quick fix drawer in new mode', () => {
     mockBca()
     render(<ManifestScreen onOpenSettings={() => {}} />)

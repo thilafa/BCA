@@ -5,6 +5,9 @@ import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { CostSettings } from '@core/plan/travel'
 
+/** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
+export const NOTHING_TO_UNDO = 'NOTHING TO UNDO'
+
 /** Settings as seen by clients; never carries the LAN token. */
 export interface PublicSettings {
   logPath: string | null

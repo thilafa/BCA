@@ -9,7 +9,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
-import type { ClientMsg, InstallInfo, LogStatus, PublicSettings, ServerMsg, SettingsPatch } from '../shared/protocol'
+import { NOTHING_TO_UNDO, type ClientMsg, type InstallInfo, type LogStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import type { Settings } from './settings'
 
@@ -266,7 +266,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
           return r.ok ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: r.error }
         }
         case 'undo':
-          return { type: 'ack', requestId, ok: store.undo() }
+          return store.undo() ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NOTHING_TO_UNDO }
         case 'settings.update': {
           const checked = checkPatch(msg.patch)
           if ('error' in checked) return { type: 'ack', requestId, ok: false, error: checked.error }

@@ -245,7 +245,7 @@ describe('server websocket', () => {
     const c = await Client.open(server.port)
     await c.waitFor('snapshot')
     c.send({ type: 'undo', requestId: 'u1' })
-    expect(await c.waitFor('ack')).toMatchObject({ requestId: 'u1', ok: false })
+    expect(await c.waitFor('ack')).toEqual({ type: 'ack', requestId: 'u1', ok: false, error: 'NOTHING TO UNDO' })
     c.send({ type: 'command', requestId: 'r1', command: accept })
     await c.waitFor('ack', 2)
     c.send({ type: 'undo', requestId: 'u2' })
