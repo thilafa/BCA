@@ -148,6 +148,8 @@ export interface HoldView {
   /** null when no ship is selected */
   hold: ShipHold | null
   boxes: HoldBox[]
+  /** box sizes (SCU) of every active objective's whole total, by box index k (boxesOf) */
+  boxSizes: Record<string, number[]>
   /** confirmed, still-valid placements of the boxes aboard now */
   current: BoxPlacement[]
   steps: HoldStep[]

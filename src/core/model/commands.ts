@@ -409,11 +409,18 @@ export function placementProblem(
   return clash ? `box ${p.boxId} overlaps ${clash.boxId}` : null
 }
 
+/**
+ * Records placements as one replacement: each is checked against the others in the command and the
+ * stored placements of boxes not in it, so a box may take a spot another box of the same command
+ * leaves (a stop re-keys placements onto new box ids).
+ */
 function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: ReferenceData): ApplyResult {
   if (!Array.isArray(placements)) return fail('placements must be a list')
+  const replaced = new Set(placements.map((p) => p.boxId))
+  const after = [...Object.values(state.boxPlacements).filter((o) => !replaced.has(o.boxId)), ...placements]
   const placed = { ...state.boxPlacements }
   for (const p of placements) {
-    const invalid = placementProblem(state, p, ref, Object.values(placed), { aboard: true })
+    const invalid = placementProblem(state, p, ref, after, { aboard: true })
     if (invalid) return fail(invalid)
     placed[p.boxId] = p
   }

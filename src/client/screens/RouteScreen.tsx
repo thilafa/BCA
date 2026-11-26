@@ -47,6 +47,7 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
 
   const next = plan.nextStop
   const nextIndex = next ? Math.max(0, plan.stops.indexOf(next)) : -1
+  const step = plan.hold.steps[nextIndex]
   const unrouted = unroutedObjectives(plan, state)
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
   // after the last stop the chart still shows where the ship is
@@ -61,7 +62,7 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
         manual={state.manualOrder !== null}
         busy={busy}
         emptyText={emptyText}
-        onStopDone={() => next && void run(() => sendBatch(stopDoneCommands(next, state.manualOrder)), 'The server rejected the stop')}
+        onStopDone={() => next && step && void run(() => sendBatch(stopDoneCommands(step, next, { state, hold: plan.hold })), 'The server rejected the stop')}
         onAuto={() => void setOrder(null)}
         onManual={() => void setOrder(plan.stops.map((s) => s.locationId))}
       />

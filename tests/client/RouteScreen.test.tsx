@@ -89,8 +89,8 @@ describe('RouteScreen', () => {
 
   it('STOP DONE sends one batch of deliveries, pickups and setCurrent', async () => {
     const stops = planView().stops
-    const both = { ...stops[0]!, picks: [line({ objectiveId: 'C1:0', scu: 64 })], drops: [line({ objectiveId: 'C2:0', scu: 8 })] }
-    const api = mockBca({ plan: planView({ stops: [both, stops[1]!], nextStop: both }) })
+    const both = { ...stops[0]!, picks: [line({ objectiveId: 'C1:0', scu: 64 })], drops: [line({ objectiveId: 'C2:0', scu: 8, boxes: [8] })] }
+    const api = mockBca({ plan: planView({ stops: [both, stops[1]!], nextStop: both }) }, { aboard: { 'C2:0': 8 } })
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
     expect(api.sendBatch).toHaveBeenCalledTimes(1)

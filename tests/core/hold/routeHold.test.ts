@@ -85,6 +85,7 @@ describe('buildHoldView', () => {
     const ids = ['o1#0', 'o1#1', ...Array.from({ length: 8 }, (_, k) => `o2#${k}`)]
     expect(hold.boxes.map((b) => b.id)).toEqual(ids)
     expect(hold.boxes.map((b) => b.size)).toEqual([32, 32, 4, 4, 4, 4, 4, 4, 4, 4])
+    expect(hold.boxSizes).toEqual({ o1: [32, 32], o2: [4, 4, 4, 4, 4, 4, 4, 4] })
     expect(hold.boxes.every((b) => b.destId === 'B')).toBe(true)
     expect(hold.steps.map((s) => s.stopIndex)).toEqual([0, 1])
 

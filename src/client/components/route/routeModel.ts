@@ -1,7 +1,9 @@
 import type { Location, SystemId } from '@core/data/reference'
+import type { HoldStep } from '@core/hold/types'
 import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
 import type { PlanStop, PlanView } from '@core/plan/buildPlan'
+import { allChecked, stopCompleteCommands, type StopContext } from '../hold/holdModel'
 
 export const SYSTEM_TABS: SystemId[] = ['stanton', 'pyro', 'nyx']
 export const DEFAULT_SYSTEM: SystemId = 'pyro'
@@ -29,28 +31,9 @@ export const reorderedLocationIds = (plan: PlanView, from: number, to: number): 
     to
   )
 
-/**
- * Commands that complete one stop in one batch. The reducer moves delivered SCU out of what is aboard,
- * so drops of cargo already aboard come first, then pickups, then drops of cargo picked up here.
- * In manual mode the stop's first visit also leaves the manual order, so even a stop where nothing
- * happens advances the route (null once the order is used up).
- */
-export function stopDoneCommands(stop: PlanStop, manualOrder: string[] | null = null): Command[] {
-  const pickedHere = new Set(stop.picks.map((l) => l.objectiveId))
-  const drop = (l: PlanStop['drops'][number]): Command => ({ type: 'cargo.delivered', origin: 'user', objectiveId: l.objectiveId, scu: l.scu })
-  const commands: Command[] = [
-    ...stop.drops.filter((l) => !pickedHere.has(l.objectiveId)).map(drop),
-    ...stop.picks.map((l): Command => ({ type: 'cargo.pickedUp', origin: 'user', objectiveId: l.objectiveId, scu: l.scu })),
-    ...stop.drops.filter((l) => pickedHere.has(l.objectiveId)).map(drop),
-    { type: 'location.setCurrent', origin: 'user', id: stop.locationId }
-  ]
-  if (manualOrder !== null) {
-    const at = manualOrder.indexOf(stop.locationId)
-    const rest = at < 0 ? manualOrder : [...manualOrder.slice(0, at), ...manualOrder.slice(at + 1)]
-    commands.push({ type: 'route.setManualOrder', origin: 'user', order: rest.length > 0 ? rest : null })
-  }
-  return commands
-}
+/** Plan 1's STOP DONE: completes the next stop as planned, every box checked (see stopCompleteCommands). */
+export const stopDoneCommands = (step: HoldStep, stop: PlanStop, context: StopContext): Command[] =>
+  stopCompleteCommands(step, stop, allChecked(step), stop.locationId, context)
 
 export interface UnroutedObjective {
   objectiveId: string

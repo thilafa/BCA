@@ -72,6 +72,14 @@ describe('hold placements', () => {
     expect(fails({ ...s, shipName: null }, placed([place('c1:0#0')]))).toBe(true)
   })
 
+  it('box.placeConfirmed replaces its boxes at once: a spot left by a box re-placed in the same command is free', () => {
+    const s = run(full(), placed([place('c1:0#0'), place('c1:0#1', 4, 0, 0)]))
+    const swapped = run(s, placed([place('c1:0#0', 4, 0, 0), place('c1:0#1')]))
+    expect(swapped.boxPlacements).toEqual({ 'c1:0#0': place('c1:0#0', 4, 0, 0), 'c1:0#1': place('c1:0#1') })
+    // a box not in the command still blocks its spot
+    expect(fails(s, placed([place('c1:0#0', 4, 0, 0)]))).toBe(true)
+  })
+
   it('placement size must match the box, honoring rotation', () => {
     const s = setup() // boxes c1:0#0 and #1 are 32 SCU = 2x8x2
     expect(fails(s, placed([place('c1:0#0', 0, 0, 0, 2, 2, 2)]))).toBe(true) // wrong size

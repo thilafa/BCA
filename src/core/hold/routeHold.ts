@@ -62,6 +62,7 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
   else if (hold.layout === 'fallback') warnings.push('GRID NOT MAPPED')
 
   const boxes: HoldBox[] = []
+  const boxSizes: Record<string, number[]> = {}
   const sizeOf = new Map<string, number>()
   const onboard = new Map<string, string[]>()
   const waiting = new Map<string, string[]>()
@@ -75,6 +76,7 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     for (const obj of contract.objectives) {
       active.add(obj.id)
       const sizes = boxesOf(obj, contract, ship)
+      boxSizes[obj.id] = sizes
       const seg = boxSegments(sizes, state.delivered[obj.id] ?? 0, state.aboard[obj.id] ?? 0)
       if (seg.offBoundary) offBoundary = true
       const destId = obj.destination !== null && ref.locationById.has(obj.destination) ? obj.destination : null
@@ -136,7 +138,7 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
 
   if (!hold) {
     const inDropOrder = (i: number): UnloadItem[] => drops[i]!.map((boxId, k) => ({ boxId, order: k + 1 }))
-    return { hold: null, boxes, current: [], steps: steps(null, inDropOrder), warnings }
+    return { hold: null, boxes, boxSizes, current: [], steps: steps(null, inDropOrder), warnings }
   }
 
   // confirmed placements of aboard boxes that are still legal stay where they are
@@ -152,7 +154,7 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     return at > 0 && active.has(id.slice(0, at)) && !fixedIds.has(id)
   }).length
   if (stale > 0) warnings.push(plural(stale, 'PLACEMENT NO LONGER VALID', 'PLACEMENTS NO LONGER VALID'))
-  if (plan.stops.length === 0) return { hold, boxes, current: fixedAt, steps: [], warnings }
+  if (plan.stops.length === 0) return { hold, boxes, boxSizes, current: fixedAt, steps: [], warnings }
 
   // planner events: 0 = aboard before the route, i + 1 = stop i
   const dropEvent = new Map<string, number>()
@@ -189,5 +191,5 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     warnings.push(`${plural(n, "BOX DOESN'T", "BOXES DON'T")} FIT THE DELIVERY-ORDER LAYOUT AT ${name}`)
   })
 
-  return { hold, boxes, current: fixedAt, steps: steps(planned, byExit), warnings }
+  return { hold, boxes, boxSizes, current: fixedAt, steps: steps(planned, byExit), warnings }
 }

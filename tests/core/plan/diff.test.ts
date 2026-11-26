@@ -10,7 +10,7 @@ const stop = (locationId: string, picks: CargoLine[] = [], drops: CargoLine[] = 
 })
 const plan = (stops: PlanStop[], travelGm: number): PlanView => ({
   stops, nextStop: stops[0] ?? null, stopCount: stops.length, travelGm, capacity: 100,
-  unfittable: [], unmatched: [], method: 'exact', hold: { hold: null, boxes: [], current: [], steps: [], warnings: [] }
+  unfittable: [], unmatched: [], method: 'exact', hold: { hold: null, boxes: [], boxSizes: {}, current: [], steps: [], warnings: [] }
 })
 
 describe('diffPlans', () => {
