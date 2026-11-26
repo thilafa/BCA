@@ -94,6 +94,26 @@ describe('toCommands', () => {
     expect(toCommands({ kind: 'awarded', amount: 12500 }, ctx)).toEqual([])
   })
 
+  it('credits an award only when it directly follows a hauling completion notice', () => {
+    const other = '11111111-2222-3333-4444-555555555555'
+    const notice = (id: string): ParsedLine => ({ kind: 'completeNotice', missionId: id })
+    const award: ParsedLine = { kind: 'awarded', amount: 7 }
+
+    let ctx = ctxWithHauling()
+    toCommands(notice(MID), ctx)
+    toCommands(notice(other), ctx)
+    expect(toCommands(award, ctx)).toEqual([])
+
+    ctx = ctxWithHauling()
+    toCommands(notice(MID), ctx)
+    toCommands({ kind: 'accepted', isHauling: false, event: { ...acceptedEvent, missionId: other } }, ctx)
+    expect(toCommands(award, ctx)).toEqual([])
+
+    ctx = ctxWithHauling()
+    toCommands(notice(MID), ctx)
+    expect(toCommands(award, ctx)).toEqual([{ type: 'contract.reward', origin: 'log', id: MID, amount: 7 }])
+  })
+
   it('produces nothing for identity, marker and share lines', () => {
     const ctx = ctxWithHauling()
     const lines: ParsedLine[] = [
@@ -117,6 +137,31 @@ describe('parse warning', () => {
 
   it('stays silent for lines that are not contract events', () => {
     expect(linesToCommands([`${TS}<Whatever> hello`], createLogContext())).toEqual([])
+  })
+})
+
+describe('log context', () => {
+  const accept =
+    `${TS}<SHUDEvent_OnNotification> Added notification "Contract Accepted:  Haul Cargo: " [3] to queue. ` +
+    `New queue size: 1, MissionId: [${MID}], ObjectiveId: []`
+  const bare = accept.replace(TS, '')
+
+  it('keeps markers across calls so line-by-line tailing sees the generator', () => {
+    const ctx = createLogContext()
+    const marker =
+      `${TS}<CLocalMissionPhaseMarker::CreateMarker> Creating objective marker: missionId [${MID}], ` +
+      'generator name [Some_Hauling], contract [X], contractDefinitionId[d]'
+    linesToCommands([marker], ctx)
+    expect(ctx.markers.get(MID)?.generator).toBe('Some_Hauling')
+    expect(linesToCommands([accept], ctx)).toMatchObject([{ type: 'contract.accepted', id: MID }])
+  })
+
+  it('is deterministic for lines without a timestamp', () => {
+    const first = linesToCommands([bare], createLogContext())
+    expect(first).toMatchObject([{ acceptedAt: '1970-01-01T00:00:00.000Z' }])
+    expect(linesToCommands([bare], createLogContext())).toEqual(first)
+    const ctx = createLogContext()
+    expect(linesToCommands([accept, bare.replace('Haul Cargo', 'Haul More')], ctx)[1]).toMatchObject({ acceptedAt: '2026-05-14T14:13:37.114Z' })
   })
 })
 

@@ -1,15 +1,19 @@
 import type { Command } from '../model/commands'
-import { looksLikeContractEvent, parseLine, parseTimestamp, type MarkerEntry, type ParsedLine } from './parser'
+import { EPOCH, looksLikeContractEvent, parseLine, parseTimestamp, type MarkerEntry, type ParsedLine } from './parser'
 
 /** Mutable state carried across lines; create one per pass over a log. */
 export interface LogContext {
   lastCompletedId: string | null
   /** mission ids accepted as hauling contracts; everything else is ignored */
   haulingIds: Set<string>
+  /** marker lines seen so far, so live tailing and resync share one mechanism */
+  markers: Map<string, MarkerEntry>
+  /** most recent line timestamp; stands in for lines that carry none */
+  lastTimestamp: string | null
 }
 
 export function createLogContext(): LogContext {
-  return { lastCompletedId: null, haulingIds: new Set() }
+  return { lastCompletedId: null, haulingIds: new Set(), markers: new Map(), lastTimestamp: null }
 }
 
 /** Maps one parsed line to commands. Only hauling contracts produce any. */
@@ -17,6 +21,7 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
   if (!parsed) return []
   switch (parsed.kind) {
     case 'accepted': {
+      ctx.lastCompletedId = null
       if (!parsed.isHauling) return []
       const { event } = parsed
       ctx.haulingIds.add(event.missionId)
@@ -32,6 +37,7 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
       ]
     }
     case 'objective': {
+      ctx.lastCompletedId = null
       const { event } = parsed
       if (!ctx.haulingIds.has(event.missionId)) return []
       return [
@@ -46,13 +52,15 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
       ]
     }
     case 'ended': {
+      ctx.lastCompletedId = null
       const { event } = parsed
       if (!ctx.haulingIds.has(event.missionId)) return []
       const status = event.completion === 'Complete' ? 'completed' : event.completion === 'Abandon' ? 'abandoned' : 'failed'
       return [{ type: 'contract.ended', origin: 'log', id: event.missionId, status }]
     }
     case 'completeNotice':
-      if (ctx.haulingIds.has(parsed.missionId)) ctx.lastCompletedId = parsed.missionId
+      // an Awarded line only counts when it directly follows the notice of a hauling contract
+      ctx.lastCompletedId = ctx.haulingIds.has(parsed.missionId) ? parsed.missionId : null
       return []
     case 'awarded': {
       const id = ctx.lastCompletedId
@@ -65,15 +73,18 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
   }
 }
 
-/** Parses lines in order and returns every resulting command. One markers map spans the batch. */
-export function linesToCommands(lines: string[], ctx: LogContext, markers = new Map<string, MarkerEntry>()): Command[] {
+/** Parses lines in order and returns every resulting command; markers and timestamps live in `ctx`. */
+export function linesToCommands(lines: string[], ctx: LogContext): Command[] {
   const commands: Command[] = []
   for (const line of lines) {
-    const parsed = parseLine(line, markers)
+    const stamp = parseTimestamp(line)
+    if (stamp) ctx.lastTimestamp = stamp
+    const at = ctx.lastTimestamp ?? EPOCH
+    const parsed = parseLine(line, ctx.markers, at)
     if (parsed) {
       commands.push(...toCommands(parsed, ctx))
     } else if (looksLikeContractEvent(line)) {
-      commands.push({ type: 'parse.warning', origin: 'log', line, at: parseTimestamp(line) ?? new Date().toISOString() })
+      commands.push({ type: 'parse.warning', origin: 'log', line, at })
     }
   }
   return commands

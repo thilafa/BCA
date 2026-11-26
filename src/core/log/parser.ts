@@ -46,6 +46,9 @@ export interface ShareEvent {
   actorId: string
 }
 
+/** Used when a line has no timestamp and none has been seen yet. */
+export const EPOCH = '1970-01-01T00:00:00.000Z'
+
 const PATTERN_TIMESTAMP = /^<([0-9T:\-.Z]+)>/
 const PATTERN_MARKER =
   /CreateMarker.*missionId \[([^\]]+)\].*generator name \[([^\]]+)\].*contract \[([^\]]+)\]/
@@ -105,8 +108,8 @@ export function looksLikeContractEvent(line: string): boolean {
   return PATTERN_CONTRACT_EVENT.test(line)
 }
 
-/** Parses one log line. Mutates `markers`. */
-export function parseLine(line: string, markers: Map<string, MarkerEntry>): ParsedLine {
+/** Parses one log line. Mutates `markers`. `fallbackAt` stands in for a missing timestamp. */
+export function parseLine(line: string, markers: Map<string, MarkerEntry>, fallbackAt: string = EPOCH): ParsedLine {
   let match: RegExpExecArray | null
 
   if ((match = PATTERN_IDENTITY.exec(line))) {
@@ -147,7 +150,7 @@ export function parseLine(line: string, markers: Map<string, MarkerEntry>): Pars
       rank,
       haulType,
       pickup,
-      acceptedAt: parseTimestamp(line) ?? new Date().toISOString(),
+      acceptedAt: parseTimestamp(line) ?? fallbackAt,
       blueprint: hasBlueprintMarker(rawTitle),
       markerDropoffs: byIndex(marker?.dropoffs),
       markerPickups: byIndex(marker?.pickups)
