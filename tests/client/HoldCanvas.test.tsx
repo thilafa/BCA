@@ -11,9 +11,14 @@ vi.hoisted(() => {
   ;(globalThis as unknown as { process: { noDeprecation: boolean } }).process.noDeprecation = true
 })
 
-// drei's Html needs a real DOM canvas parent; the scene graph is what is under test here
+// drei's Html needs a real DOM canvas parent; the scene graph is what is under test here (each Html's
+// props are recorded: where it attaches its element)
+const html = vi.hoisted(() => ({ portals: [] as unknown[] }))
 vi.mock('@react-three/drei', () => ({
-  Html: () => null,
+  Html: ({ portal }: { portal?: unknown }) => {
+    html.portals.push(portal)
+    return null
+  },
   // like drei's own Edges, the outline is never a pick target
   Edges: ({ color }: { color: string }) => <lineSegments name="outline" userData={{ color }} raycast={() => null} />,
   OrbitControls: () => null
@@ -173,6 +178,27 @@ describe('HoldScene', () => {
     expect(pad!.x).toBeGreaterThan(bayGroup!.x + bay.w / 2)
     await r.fireEvent(padGroup.findByProps({ name: 'box:z' }), 'pointerDown', { stopPropagation: () => {} })
     expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+  })
+
+  it('pins every HTML label (ruler, exit, badges, the pad) to the one element it is given, for its whole life', async () => {
+    // drei's Html otherwise attaches to `events.connected || canvas parent`, which changes once the canvas
+    // connects its events: a re-rendered label then re-creates its React root on the same element and the
+    // old root's pending unmount throws NotFoundError (removeChild) in the app's tree (seen with off-grid)
+    const target = { current: document.createElement('div') }
+    const off: BoxPlacement = { boxId: 'z', bayId: 'offgrid', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
+    html.portals = []
+    const r = await ReactThreeTestRenderer.create(
+      <HoldScene {...props} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 1, z: 2 }} offGrid={[off]} htmlTarget={target} />
+    )
+    // ruler labels, EXIT, two badges, OFF-GRID
+    expect(html.portals.length).toBeGreaterThanOrEqual(5)
+    expect(html.portals.every((p) => p === target)).toBe(true)
+    // a box moves from the bay to the pad and back; the pad comes and goes; nothing throws
+    html.portals = []
+    await r.update(<HoldScene {...props} placements={[place('b', 2)]} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 1 }} offGrid={[{ ...off, boxId: 'a' }, off]} htmlTarget={target} />)
+    await r.update(<HoldScene {...props} highlight={{ a: 1 }} offGrid={[]} htmlTarget={target} />)
+    expect(html.portals.every((p) => p === target)).toBe(true)
+    await r.unmount()
   })
 
   it('draws no pad without boxes off the grid', async () => {

@@ -1,12 +1,13 @@
 import { Html, OrbitControls } from '@react-three/drei'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { BackSide, BoxGeometry, EdgesGeometry, Vector3, type Group } from 'three'
 import { bayCtx } from '@core/hold/frame'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { locationColor } from '../locationColors'
 import { BayShell } from './BayShell'
 import { BoxMesh } from './BoxMesh'
+import { HtmlTarget, useHtmlTarget } from './htmlTarget'
 import {
   bayTransform,
   boxFill,
@@ -51,6 +52,7 @@ export interface HoldCanvasProps {
 /** The OFF-GRID pad: a red outline beside the bays, its boxes drawn as on a bay (never dragged). */
 function OffGridPadView({ pad, allBays, anchored, children }: { pad: Bay; allBays: Bay[]; anchored: boolean; children: React.ReactNode }): React.JSX.Element {
   const { position, rotation } = bayTransform(pad, anchored, allBays)
+  const htmlTarget = useHtmlTarget()
   const edges = useMemo(() => {
     const box = new BoxGeometry(pad.w + PAD_MARGIN, pad.h, pad.l + PAD_MARGIN)
     const lines = new EdgesGeometry(box)
@@ -63,7 +65,7 @@ function OffGridPadView({ pad, allBays, anchored, children }: { pad: Bay; allBay
       <lineSegments geometry={edges} name="offgrid-outline" raycast={noRaycast}>
         <lineBasicMaterial color={RED} />
       </lineSegments>
-      <Html position={[0, pad.h / 2 + 0.6, 0]} center pointerEvents="none" zIndexRange={[10, 0]}>
+      <Html portal={htmlTarget} position={[0, pad.h / 2 + 0.6, 0]} center pointerEvents="none" zIndexRange={[10, 0]}>
         <span className="hold-offgrid-label">OFF-GRID</span>
       </Html>
       {children}
@@ -120,6 +122,8 @@ export interface HoldSceneProps extends HoldCanvasProps {
   flip?: boolean
   /** lets the controls be switched off the instant a drag starts */
   onDragChange?: (dragging: boolean) => void
+  /** the element every HTML label attaches to (see htmlTarget); the canvas wrapper */
+  htmlTarget?: RefObject<HTMLElement | null>
 }
 
 /** Plane size [w, h] before it is turned to lie across the bay's up axis. */
@@ -127,7 +131,7 @@ const planeSize = (bay: Bay, up: 'x' | 'y' | 'z'): [number, number] =>
   up === 'y' ? [bay.w, bay.l] : up === 'x' ? [bay.l, bay.h] : [bay.w, bay.h]
 
 /** Everything inside the canvas: bays, boxes, a drag plane per loadable bay and the ghost. */
-export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selected = null, view, onMoveBox, offGrid, flip = false, onDragChange }: HoldSceneProps): React.JSX.Element {
+export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selected = null, view, onMoveBox, offGrid, flip = false, onDragChange, htmlTarget }: HoldSceneProps): React.JSX.Element {
   const [drag, setDrag] = useState<Drag | null>(null)
   const [ghost, setGhost] = useState<SnapResult | null>(null)
   const ghostRef = useRef<SnapResult | null>(null)
@@ -248,7 +252,7 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
   }
 
   return (
-    <>
+    <HtmlTarget.Provider value={htmlTarget}>
       <ambientLight intensity={1.1} />
       <directionalLight position={[6, 12, 8]} intensity={1.8} />
       {drag && (
@@ -303,7 +307,7 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
           </group>
         )
       })}
-    </>
+    </HtmlTarget.Provider>
   )
 }
 
@@ -312,6 +316,8 @@ export default function HoldCanvas(props: HoldCanvasProps): React.JSX.Element {
   const [dragging, setDragging] = useState(false)
   const [flip, setFlip] = useState(false)
   const controls = useRef<{ enabled: boolean } | null>(null)
+  // the HTML labels' one element: set before the canvas renders its scene, never moved
+  const wrapper = useRef<HTMLDivElement>(null)
   const onDragChange = (d: boolean): void => {
     // switch the controls off at once: the orbit handler already saw this pointer-down
     if (controls.current) controls.current.enabled = !d
@@ -330,10 +336,10 @@ export default function HoldCanvas(props: HoldCanvasProps): React.JSX.Element {
     return () => window.removeEventListener('keydown', key)
   }, [props.onMoveBox])
   return (
-    <div className="hold-canvas" data-view={props.view}>
+    <div className="hold-canvas" data-view={props.view} ref={wrapper}>
       <Canvas dpr={[1, 2]} gl={{ antialias: true }} camera={{ fov: FOV, position: [20, 16, 20] }} frameloop="demand">
         <OrbitControls ref={controls as never} makeDefault enabled={!dragging} enableDamping={false} />
-        <HoldScene {...props} flip={flip} onDragChange={onDragChange} />
+        <HoldScene {...props} flip={flip} onDragChange={onDragChange} htmlTarget={wrapper} />
       </Canvas>
       {props.onMoveBox && (
         // pointer-down, not click: a second finger can turn the box while the first holds it
