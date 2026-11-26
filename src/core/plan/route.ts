@@ -332,7 +332,8 @@ function greedySeed(input: RouteInput, jobs: RouteJob[], cap: number): Ev[] {
       let room = cap - load + drop.reduce((a, i) => a + jobs[i].scu, 0)
       const pick: number[] = []
       jobs.forEach((j, i) => {
-        if (status[i] === 0 && j.pickup === v && (j.dest === v || j.scu <= room)) {
+        // as in the evaluator: a same-stop job only loads when the hold is not over capacity after this stop
+        if (status[i] === 0 && j.pickup === v && (j.dest === v ? room >= 0 : j.scu <= room)) {
           pick.push(i)
           if (j.dest !== v) room -= j.scu
         }
@@ -457,10 +458,16 @@ export function solveRoute(input: RouteInput): RouteResult {
     return finish(stops, jobs, input, flagged, 'manual')
   }
 
-  const unfittable = input.jobs.filter(tooBig).map((j) => j.id)
-  // the heuristic plan is the fallback and bounds the exact search
+  // the heuristic plan is the fallback; it bounds the exact search only when it delivers every job
   const heuristic = localSearch(greedySeed(input, jobs, cap), input, jobs, cap)
-  const exact = solveExact(input, jobs, cap, heuristic.cost)
-  if (exact !== 'too-big') return finish(exact, jobs, input, unfittable, 'exact')
-  return finish(heuristic.stops, jobs, input, unfittable, 'heuristic')
+  const delivered = new Set(heuristic.stops.flatMap((s) => s.drop))
+  const missing = new Set(jobs.flatMap((j, i) => (delivered.has(i) ? [] : [j.id])))
+  const exact = solveExact(input, jobs, cap, missing.size === 0 ? heuristic.cost : Infinity)
+  if (exact !== 'too-big') return finish(exact, jobs, input, input.jobs.filter(tooBig).map((j) => j.id), 'exact')
+  // a job the heuristic could not deliver is flagged, never silently left out (nor loaded for nothing)
+  const stops = heuristic.stops
+    .map((s) => ({ ...s, pick: s.pick.filter((i) => !missing.has(jobs[i].id)) }))
+    .filter((s) => s.pick.length > 0 || s.drop.length > 0)
+  const flagged = input.jobs.filter((j) => tooBig(j) || missing.has(j.id)).map((j) => j.id)
+  return finish(stops, jobs, input, flagged, 'heuristic')
 }

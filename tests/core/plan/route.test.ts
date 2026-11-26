@@ -60,6 +60,7 @@ function expectValidPlan(res: RouteResult, inp: RouteInput): void {
     if (res.unfittable.includes(j.id)) continue
     expect(dropAt.has(j.id)).toBe(true)
     if (j.pickup === null) expect(pickAt.has(j.id)).toBe(false)
+    else if (j.pickup === j.dest) expect(pickAt.get(j.id)).toBe(dropAt.get(j.id))
     else expect(pickAt.get(j.id)!).toBeLessThan(dropAt.get(j.id)!)
   }
   const r = recomputed(res, inp)
@@ -287,6 +288,45 @@ describe('solveRoute', () => {
     const res = solveRoute(inp)
     expect(res.unfittable).toEqual(['big'])
     expect(res.stops.some((s) => s.pick.includes('big') || s.drop.includes('big'))).toBe(false)
+    expectValidPlan(res, inp)
+  })
+
+  it('flags a job the heuristic cannot deliver instead of silently dropping it', () => {
+    // node 3 cannot be reached from anywhere (degenerate travel), so job "stuck" can never be delivered
+    const X = Infinity
+    const travel = [
+      [0, 10, 20, X],
+      [10, 0, 10, X],
+      [20, 10, 0, X],
+      [X, X, X, 0]
+    ]
+    const inp = input({
+      travel,
+      jobs: [
+        { id: 'stuck', pickup: 1, dest: 3, scu: 10 },
+        { id: 'ok', pickup: 1, dest: 2, scu: 10 }
+      ]
+    })
+    const res = solveRoute(inp)
+    expect(res.unfittable).toEqual(['stuck'])
+    expect(res.stops.some((s) => s.pick.includes('stuck') || s.drop.includes('stuck'))).toBe(false)
+    expect(res.stops.flatMap((s) => s.drop)).toEqual(['ok'])
+    expectValidPlan(res, inp)
+  })
+
+  it('heuristic seed never loads a same-stop job while the hold is over capacity', () => {
+    // 40 SCU aboard in a 32 SCU hold; many local jobs force the heuristic path
+    const rand = prng(5)
+    const travel = lineMatrix([0, 5, 100, ...Array.from({ length: 12 }, () => 10 + Math.floor(rand() * 80))])
+    const local = Array.from({ length: 12 }, (_, i) => ({ id: `L${i}`, pickup: 3 + i, dest: 3 + i, scu: 1 }))
+    const inp = input({
+      travel,
+      capacity: 32,
+      jobs: [{ id: 'over', pickup: null, dest: 2, scu: 40 }, { id: 'near', pickup: 1, dest: 1, scu: 1 }, ...local]
+    })
+    const res = solveRoute(inp)
+    expect(res.method).toBe('heuristic')
+    expect(res.unfittable).toEqual([])
     expectValidPlan(res, inp)
   })
 
