@@ -1032,7 +1032,8 @@ button.primary {
 
 .route-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(380px, 460px);
+  /* the map takes about 65 % and the stop list about 35 % */
+  grid-template-columns: minmax(0, 65fr) minmax(340px, 35fr);
   grid-template-rows: minmax(0, 1fr);
   gap: 16px;
   flex: 1;
@@ -1063,6 +1064,22 @@ button.primary {
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+.stop-list .stop-divider {
+  list-style: none;
+  padding: 6px 0;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--text-2);
+}
+
+.stop-note {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
 }
 
 .system-tabs {
@@ -1421,6 +1438,11 @@ button.primary {
   text-shadow: 0 1px 2px var(--bg);
   pointer-events: none;
   user-select: none;
+}
+
+/* the hold's labels (HoldHtml): drei Html's wrapper divs never take the pointer, so a badge or label does not block a box */
+.hold-html {
+  pointer-events: none;
 }
 
 /* 3D route map canvas: its labels are DOM, pinned to the wrapper (see hold/htmlTarget) */

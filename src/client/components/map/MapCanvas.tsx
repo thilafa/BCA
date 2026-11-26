@@ -1,5 +1,6 @@
 import { Canvas } from '@react-three/fiber'
 import { useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import type { SystemId } from '@core/data/reference'
 import { SphereGeometry } from 'three'
 import { HtmlTarget } from '../hold/htmlTarget'
 import { GRID_UNIT, UNIT_M, inflateCap, latLongSegments, orbitRing, toWorld, worldBounds, type V3 } from './mapGeometry'
@@ -10,6 +11,7 @@ import { FOV, STEEL, lineGeometry, useGeometry, type WorldBody, type WorldMarker
 import { Labels, PolarGrid, type LabelItem } from './scene/Labels'
 import { Markers } from './scene/Markers'
 import { ExitArrow, Lanes, RouteLine } from './scene/RouteLines'
+import { onContextLost } from './webgl'
 
 export interface MapCanvasProps {
   model: MapModel
@@ -24,6 +26,10 @@ export interface MapCanvasProps {
   card?: ReactNode
   /** the tooltip of a place without a stop, shown on mouse hover or a tap */
   placeTooltip?: (marker: MapMarker) => ReactNode
+  /** a system cluster was clicked in ALL view */
+  onOpenSystem?: (system: SystemId) => void
+  /** the browser took the WebGL context away: the owner shows the 2D chart instead */
+  onContextLost?: () => void
   /** the view commands: FIT ROUTE, RESET VIEW, frame a stop */
   ref?: Ref<MapCommands>
 }
@@ -38,7 +44,7 @@ export interface MapSceneProps extends MapCanvasProps {
 const viewKeyOf = (view: MapView): string => (view.mode === 'all' ? 'all' : view.mode === 'focus' ? `focus:${view.system}:${view.bodyId}` : `system:${view.system}`)
 
 /** Everything inside the canvas: grid, orbits, bodies, markers, route, exits, labels and the controls. */
-export function MapScene({ model, view, selectedStop = null, onSelectStop, onFocus, card, placeTooltip, ref, htmlTarget }: MapSceneProps): React.JSX.Element {
+export function MapScene({ model, view, selectedStop = null, onSelectStop, onFocus, onOpenSystem, card, placeTooltip, ref, htmlTarget }: MapSceneProps): React.JSX.Element {
   const unit = UNIT_M[view.mode]
   const latLong = useGeometry(() => lineGeometry(latLongSegments()), [])
   const sphere = useGeometry(() => new SphereGeometry(1, 32, 16), [])
@@ -118,7 +124,7 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
         <ExitArrow key={x.id} id={x.id} world={x.world} star={nearestStar(x.world) ?? [0, 0, 0]} />
       ))}
       {focus.chip}
-      <Lanes model={model} unit={unit} />
+      <Lanes model={model} unit={unit} onOpenSystem={onOpenSystem} />
       <Labels items={labels} />
     </HtmlTarget.Provider>
   )
@@ -126,12 +132,21 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
 
 /** The 3D route map: one system, a focused body, or every system; pan/rotate/zoom, click a stop, double-click a body. */
 export default function MapCanvas(props: MapCanvasProps): React.JSX.Element {
+  // the canvas is created once: the latest callback is read when the context is lost
+  const lost = useRef(props.onContextLost)
+  lost.current = props.onContextLost
   // the HTML labels' one element: set before the canvas renders its scene, never moved
   const wrapper = useRef<HTMLDivElement>(null)
   return (
     // right-drag rotates: the browser menu must not open over the map
     <div className="map-canvas" ref={wrapper} onContextMenu={(e) => e.preventDefault()}>
-      <Canvas dpr={[1, 2]} gl={{ antialias: true }} camera={{ fov: FOV, position: [0, 80, 100], near: 0.01, far: 1000 }} frameloop="demand">
+      <Canvas
+        dpr={[1, 2]}
+        gl={{ antialias: true }}
+        onCreated={({ gl }) => void onContextLost(gl.domElement, () => lost.current?.())}
+        camera={{ fov: FOV, position: [0, 80, 100], near: 0.01, far: 1000 }}
+        frameloop="demand"
+      >
         <MapScene {...props} htmlTarget={wrapper} />
       </Canvas>
     </div>

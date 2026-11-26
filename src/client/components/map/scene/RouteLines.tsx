@@ -2,9 +2,11 @@
 // enters by, and in ALL view the jump lanes and each cluster's summary tag.
 import { Line } from '@react-three/drei'
 import { useMemo, useRef } from 'react'
-import { Quaternion, Vector3, type Group } from 'three'
+import { DoubleSide, Quaternion, Vector3, type Group } from 'three'
+import type { SystemId } from '@core/data/reference'
 import { noRaycast } from '../../hold/holdGeometry'
 import { UNIT_M, toWorld, type V3 } from '../mapGeometry'
+import { isClick } from '../mapPointer'
 import { CLUSTER_SIZE, type MapModel } from '../mapModel'
 import { ABOVE_BODIES, BONE, EXIT_PX, ROUTE, STEEL, useScreenScale } from './kit'
 import { MapHtml } from './MapHtml'
@@ -44,8 +46,11 @@ export function ExitArrow({ id, world, star }: { id: string; world: V3; star: V3
 /** a cluster spans CLUSTER_SIZE model units: its tag sits just beyond the north edge */
 const CLUSTER_TAG_OFFSET = (1.3 * CLUSTER_SIZE) / UNIT_M.all
 
+/** the click area of a cluster: its span and the tag above it */
+const CLUSTER_HIT = (1.4 * CLUSTER_SIZE) / UNIT_M.all
+
 /** ALL view: dashed jump lanes labelled JUMP between the clusters, and each cluster's summary tag above it. */
-export function Lanes({ model, unit }: { model: MapModel; unit: number }): React.JSX.Element {
+export function Lanes({ model, unit, onOpenSystem }: { model: MapModel; unit: number; onOpenSystem?: (system: SystemId) => void }): React.JSX.Element {
   return (
     <group name="lanes">
       {model.lanes?.map((l, i) => {
@@ -62,9 +67,25 @@ export function Lanes({ model, unit }: { model: MapModel; unit: number }): React
       {model.clusters?.map((c) => {
         const o = toWorld(c.offset, unit)
         return (
-          <MapHtml key={c.system} position={[o[0], o[1], o[2] - CLUSTER_TAG_OFFSET]} center zIndexRange={[15, 5]}>
-            <span className="map-cluster-tag">{c.summary}</span>
-          </MapHtml>
+          <group key={c.system}>
+            {/* the whole cluster, tag included, is one click target: it opens the system (a planet's or a stop's own click wins) */}
+            <mesh
+              name={`cluster:${c.system}`}
+              position={o}
+              rotation={[-Math.PI / 2, 0, 0]}
+              onClick={(e) => {
+                if (!isClick(e.delta, (e.nativeEvent as PointerEvent | undefined)?.pointerType)) return
+                if (e.intersections.some((i) => i.object.userData?.bodyId !== undefined || i.object.userData?.stopInstances !== undefined)) return
+                onOpenSystem?.(c.system)
+              }}
+            >
+              <circleGeometry args={[CLUSTER_HIT, 48]} />
+              <meshBasicMaterial visible={false} side={DoubleSide} />
+            </mesh>
+            <MapHtml position={[o[0], o[1], o[2] - CLUSTER_TAG_OFFSET]} center zIndexRange={[15, 5]}>
+              <span className="map-cluster-tag">{c.summary}</span>
+            </MapHtml>
+          </group>
         )
       })}
     </group>

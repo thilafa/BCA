@@ -1,4 +1,4 @@
-import { Html, OrbitControls } from '@react-three/drei'
+import { OrbitControls } from '@react-three/drei'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { BackSide, BoxGeometry, EdgesGeometry, Vector3, type Group } from 'three'
@@ -7,7 +7,8 @@ import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { locationColor } from '../locationColors'
 import { BayShell } from './BayShell'
 import { BoxMesh } from './BoxMesh'
-import { HtmlTarget, useHtmlTarget } from './htmlTarget'
+import { HoldHtml } from './HoldHtml'
+import { HtmlTarget } from './htmlTarget'
 import {
   bayTransform,
   boxFill,
@@ -52,7 +53,6 @@ export interface HoldCanvasProps {
 /** The OFF-GRID pad: a red outline beside the bays, its boxes drawn as on a bay (never dragged). */
 function OffGridPadView({ pad, allBays, anchored, children }: { pad: Bay; allBays: Bay[]; anchored: boolean; children: React.ReactNode }): React.JSX.Element {
   const { position, rotation } = bayTransform(pad, anchored, allBays)
-  const htmlTarget = useHtmlTarget()
   const edges = useMemo(() => {
     const box = new BoxGeometry(pad.w + PAD_MARGIN, pad.h, pad.l + PAD_MARGIN)
     const lines = new EdgesGeometry(box)
@@ -65,9 +65,9 @@ function OffGridPadView({ pad, allBays, anchored, children }: { pad: Bay; allBay
       <lineSegments geometry={edges} name="offgrid-outline" raycast={noRaycast}>
         <lineBasicMaterial color={RED} />
       </lineSegments>
-      <Html portal={htmlTarget} position={[0, pad.h / 2 + 0.6, 0]} center pointerEvents="none" zIndexRange={[10, 0]}>
+      <HoldHtml position={[0, pad.h / 2 + 0.6, 0]} center zIndexRange={[10, 0]}>
         <span className="hold-offgrid-label">OFF-GRID</span>
-      </Html>
+      </HoldHtml>
       {children}
     </group>
   )

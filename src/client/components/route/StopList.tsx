@@ -20,22 +20,29 @@ export interface StopListProps {
   selectedIndex?: number | null
   /** a tap on a stop card outside its buttons selects the stop (the map shows it) */
   onSelect?: (index: number) => void
+  /** 1-based plan positions of the stops the map cannot place: their cards say so */
+  unplaced?: number[]
 }
 
-export function StopList({ stops, capacity, locationById, nextIndex, onReorder, onToggleElevator, contractTitle, onOpenContract, selectedIndex = null, onSelect }: StopListProps): React.JSX.Element {
+export function StopList({ stops, capacity, locationById, nextIndex, onReorder, onToggleElevator, contractTitle, onOpenContract, selectedIndex = null, onSelect, unplaced = [] }: StopListProps): React.JSX.Element {
   const listRef = useRef<HTMLOListElement>(null)
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null)
   // a stop selected on the map comes into view in the list
   useEffect(() => {
-    if (selectedIndex !== null) listRef.current?.children[selectedIndex]?.scrollIntoView?.({ block: 'nearest' })
+    if (selectedIndex !== null) cards()[selectedIndex]?.scrollIntoView?.({ block: 'nearest' })
   }, [selectedIndex])
+
+  /** the stop cards, without the system dividers between them */
+  function cards(): Element[] {
+    return Array.from(listRef.current?.children ?? []).filter((c) => c.classList.contains('stop-card'))
+  }
 
   /** index of the card the pointer is over, by vertical position */
   const indexAt = (clientY: number): number => {
-    const cards = Array.from(listRef.current?.children ?? [])
-    let found = cards.length - 1
-    for (let i = 0; i < cards.length; i++) {
-      const r = cards[i]!.getBoundingClientRect()
+    const all = cards()
+    let found = all.length - 1
+    for (let i = 0; i < all.length; i++) {
+      const r = all[i]!.getBoundingClientRect()
       if (clientY < r.top + r.height / 2) {
         found = i
         break
@@ -46,7 +53,10 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
 
   return (
     <ol className="stop-list" ref={listRef}>
-      {stops.map((s, i) => {
+      {stops.flatMap((s, i) => {
+        // the route leaves one system for another here: say where it jumps to
+        const system = locationById.get(s.locationId)?.system ?? null
+        const before = system !== null && i > 0 ? stops.slice(0, i).reduceRight<string | null>((found, p) => found ?? locationById.get(p.locationId)?.system ?? null, null) : null
         const name = locationById.get(s.locationId)?.name ?? s.locationId
         const classes = [
           'stop-card',
@@ -55,7 +65,13 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
           drag?.from === i ? 'dragging' : '',
           drag && drag.over === i && drag.from !== i ? 'drop-target' : ''
         ]
-        return (
+        const divider =
+          system !== null && before !== null && before !== system ? (
+            <li key={`jump-${i}`} className="stop-divider mono" role="separator">
+              — JUMP TO {system.toUpperCase()} —
+            </li>
+          ) : null
+        const card = (
           <li
             key={`${i}-${s.locationId}`}
             className={classes.filter(Boolean).join(' ')}
@@ -105,6 +121,7 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
                 {/* estimates involved: the load's range in amber (spec G4) */}
                 <span className={ranged(s) ? 'amber' : undefined}>{`${loadText(s)} / ${capacity ?? '—'}`}</span>
                 {s.mayNotFit && <span className="chip amber">MAY NOT FIT</span>}
+                {unplaced.includes(i + 1) && <span className="stop-note">NO MAP POSITION</span>}
               </div>
               {onOpenContract && (
                 <div className="stop-contracts">
@@ -129,6 +146,7 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
             </div>
           </li>
         )
+        return divider ? [divider, card] : [card]
       })}
     </ol>
   )

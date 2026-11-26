@@ -187,6 +187,53 @@ describe('MapScene', () => {
     expect((await render()).scene.findAllByProps({ name: 'polar-grid' })).toHaveLength(1)
   })
 
+  describe('ALL view clusters', () => {
+    const three: MapModel = {
+      ...model,
+      markers: [],
+      bodies: [],
+      routeSegments: [],
+      exits: [],
+      clusters: [
+        { system: 'stanton', offset: [-3000, 0, 0], summary: 'STANTON · 2 STOPS · 64 SCU DROP' },
+        { system: 'pyro', offset: [0, 0, 0], summary: 'PYRO · 1 STOP · 0 SCU DROP' },
+        { system: 'nyx', offset: [3000, 0, 0], summary: 'NYX · —' }
+      ]
+    }
+    const textIn = (node: unknown): string => (typeof node === 'string' ? node : '')
+    const click = (r: Awaited<ReturnType<typeof render>>, system: string, data: Record<string, unknown> = {}) =>
+      r.fireEvent(r.scene.findByProps({ name: `cluster:${system}` }), 'click', { delta: 0, stopPropagation: () => {}, intersections: [], ...data })
+
+    it('draws one summary tag per system', async () => {
+      drei.html = []
+      await render({ model: three, view: { mode: 'all' } })
+      const tags = drei.html.map((h) => (h.children as { props: { children: unknown } }).props.children).map(textIn)
+      expect(tags).toEqual(expect.arrayContaining(['STANTON · 2 STOPS · 64 SCU DROP', 'PYRO · 1 STOP · 0 SCU DROP', 'NYX · —']))
+    })
+
+    it('a click on a cluster opens that system; a drag (pan) does not', async () => {
+      const onOpenSystem = vi.fn()
+      const r = await render({ model: three, view: { mode: 'all' }, onOpenSystem })
+      await click(r, 'nyx')
+      expect(onOpenSystem).toHaveBeenCalledWith('nyx')
+      await click(r, 'stanton', { delta: 40 })
+      expect(onOpenSystem).toHaveBeenCalledTimes(1)
+    })
+
+    it('a click that lands on a body or a stop marker belongs to it, not to the cluster', async () => {
+      const onOpenSystem = vi.fn()
+      const r = await render({ model: three, view: { mode: 'all' }, onOpenSystem })
+      await click(r, 'pyro', { intersections: [{ object: { userData: { bodyId: 'pyro-v' } } }] })
+      await click(r, 'pyro', { intersections: [{ object: { userData: { stopInstances: [true] } } }] })
+      expect(onOpenSystem).not.toHaveBeenCalled()
+    })
+
+    it('has no cluster targets outside ALL view', async () => {
+      const r = await render()
+      expect(r.scene.findAllByProps({ name: 'cluster:pyro' })).toHaveLength(0)
+    })
+  })
+
   describe('fix round 1: touch targets, touch focus, markers above bodies', () => {
     const visualScale = (r: Awaited<ReturnType<typeof render>>, id: string): number =>
       (r.scene.findByProps({ name: `sphere:${id}` }).parent!.instance as unknown as { scale: Vector3 }).scale.x

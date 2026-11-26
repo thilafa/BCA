@@ -76,10 +76,12 @@ export interface RouteMapProps {
   /** the stop where SCU HERE? can be asked (the next stop), and what it opens (the Hold screen's card) */
   scuHereStop: number | null
   onScuHere: () => void
+  /** the browser took the WebGL context away: the screen shows the 2D chart */
+  onContextLost: () => void
 }
 
 /** The Route screen's 3D map: controls bar, the lazy canvas, the selected stop's card and the place tooltips. */
-export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract, scuHereStop, onScuHere }: RouteMapProps): React.JSX.Element {
+export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract, scuHereStop, onScuHere, onContextLost }: RouteMapProps): React.JSX.Element {
   const { view, model, selectedStop } = sync
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   const bodyName = view.mode === 'focus' ? (bodies.find((b) => b.id === view.bodyId)?.name ?? null) : null
@@ -116,6 +118,8 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
           const body = bodies.find((b) => b.id === id)
           if (body) sync.setView({ mode: 'focus', system: body.system, bodyId: id })
         }}
+        onOpenSystem={(system) => sync.setView({ mode: 'system', system })}
+        onContextLost={onContextLost}
         card={card}
         placeTooltip={placeTooltip}
       />

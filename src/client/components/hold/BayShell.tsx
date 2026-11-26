@@ -1,12 +1,11 @@
 // Adapted from SuperCargo (MIT) — src/renderer/src/pages/CargoGridPage.tsx (GridShell)
-import { Html } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BoxGeometry, BufferGeometry, EdgesGeometry, Float32BufferAttribute, Vector3, type Group } from 'three'
 import { bayCtx } from '@core/hold/frame'
 import type { Bay } from '@core/hold/types'
 import { bayTransform, floorGridSegments, heightRuler, noRaycast, rulerLabelStep, type Vec3 } from './holdGeometry'
-import { useHtmlTarget } from './htmlTarget'
+import { HoldHtml } from './HoldHtml'
 
 const CYAN = '#4fd1d9'
 const AMBER = '#f2a53a'
@@ -53,7 +52,6 @@ export function BayShell({ bay, anchored, allBays, rulerLabels = false }: BayShe
   const edges = useMemo(() => new EdgesGeometry(geometry), [geometry])
   const grid = useLines(useMemo(() => floorGridSegments(bay), [bay]))
   const group = useRef<Group>(null)
-  const htmlTarget = useHtmlTarget()
   // ruler numbers thin out (every 2nd / 4th) when the ticks sit too close on screen
   const [step, setStep] = useState(1)
   const ruler = useMemo(() => heightRuler(bay, step), [bay, step])
@@ -89,17 +87,17 @@ export function BayShell({ bay, anchored, allBays, rulerLabels = false }: BayShe
       </lineSegments>
       {rulerLabels &&
         ruler.labels.map((t) => (
-          <Html key={t.value} portal={htmlTarget} position={t.position} center pointerEvents="none" zIndexRange={[5, 0]}>
+          <HoldHtml key={t.value} position={t.position} center zIndexRange={[5, 0]}>
             <span className="hold-ruler-label">{t.value}</span>
-          </Html>
+          </HoldHtml>
         ))}
       <mesh position={strip.position} name={`exit:${bay.id}`}>
         <boxGeometry args={strip.size} />
         <meshBasicMaterial color={CYAN} transparent opacity={0.85} />
       </mesh>
-      <Html portal={htmlTarget} position={strip.position} center pointerEvents="none" zIndexRange={[10, 0]}>
+      <HoldHtml position={strip.position} center zIndexRange={[10, 0]}>
         <span className="hold-exit-label">EXIT</span>
-      </Html>
+      </HoldHtml>
     </group>
   )
 }

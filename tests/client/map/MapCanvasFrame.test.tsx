@@ -8,7 +8,21 @@ vi.hoisted(() => {
 })
 
 // the real Canvas needs WebGL: the frame around it is what is under test here
-vi.mock('@react-three/fiber', async (importOriginal) => ({ ...(await importOriginal<object>()), Canvas: () => <canvas /> }))
+// (onCreated is what the real Canvas calls with its renderer, whose element is the canvas)
+const frame = vi.hoisted(() => ({ canvas: null as HTMLCanvasElement | null }))
+vi.mock('@react-three/fiber', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Canvas: ({ onCreated }: { onCreated?: (state: unknown) => void }) => (
+    <canvas
+      ref={(el) => {
+        if (el && frame.canvas !== el) {
+          frame.canvas = el
+          onCreated?.({ gl: { domElement: el } })
+        }
+      }}
+    />
+  )
+}))
 vi.mock('@react-three/drei', () => ({ Html: () => null, Line: () => null, OrbitControls: () => null }))
 
 const { default: MapCanvas } = await import('../../../src/client/components/map/MapCanvas')
@@ -21,5 +35,15 @@ describe('MapCanvas frame', () => {
     const frame = container.querySelector('.map-canvas')!
     // fireEvent returns false when the default was prevented
     expect(fireEvent.contextMenu(frame.querySelector('canvas')!)).toBe(false)
+  })
+
+  it('reports a lost WebGL context, with the latest callback', () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const { container, rerender } = render(<MapCanvas model={empty} view={{ mode: 'system', system: 'pyro' }} onContextLost={first} />)
+    rerender(<MapCanvas model={empty} view={{ mode: 'system', system: 'pyro' }} onContextLost={second} />)
+    fireEvent(container.querySelector('canvas')!, new Event('webglcontextlost', { cancelable: true }))
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledTimes(1)
   })
 })

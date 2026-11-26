@@ -1,11 +1,11 @@
 // Adapted from SuperCargo (MIT) — src/renderer/src/pages/CargoGridPage.tsx (Box)
-import { Edges, Html } from '@react-three/drei'
+import { Edges } from '@react-three/drei'
 import type { ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import type { Bay, BoxPlacement } from '@core/hold/types'
 import { badgeOffset, boxSeamSegments, boxWorldPosition, noRaycast, topLabelPlane } from './holdGeometry'
-import { useHtmlTarget } from './htmlTarget'
+import { HoldHtml } from './HoldHtml'
 import { sizeLabelTexture } from './sizeLabel'
 
 /** Gap that keeps neighbouring boxes visibly apart, in cells. */
@@ -40,7 +40,6 @@ export interface BoxMeshProps {
  */
 export function BoxMesh({ placement, bay, color, unknown, badge, selected = false, dimmed, onPointerDown }: BoxMeshProps): React.JSX.Element {
   const position = boxWorldPosition(placement, bay)
-  const htmlTarget = useHtmlTarget()
   const highlighted = badge !== undefined
   const outline = selected ? CYAN : highlighted ? BONE : unknown ? AMBER : null
   const { w, l, h } = placement
@@ -63,9 +62,9 @@ export function BoxMesh({ placement, bay, color, unknown, badge, selected = fals
       </mesh>
       {outline && <Edges color={outline} lineWidth={selected || highlighted ? 2 : 1.5} />}
       {highlighted && (
-        <Html portal={htmlTarget} position={badgeOffset(placement, bay)} center pointerEvents="none" zIndexRange={[20, 0]}>
+        <HoldHtml position={badgeOffset(placement, bay)} center zIndexRange={[20, 0]}>
           <span className="hold-badge">{badge}</span>
-        </Html>
+        </HoldHtml>
       )}
     </mesh>
   )

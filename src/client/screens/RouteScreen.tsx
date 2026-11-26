@@ -31,7 +31,9 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
   const [busy, setBusy] = useState(false)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   // the 3D map and the stop list share the view and the selected stop
-  const webgl = useMemo(hasWebGL, [])
+  // a lost WebGL context ends the 3D map for this screen: the 2D chart and the same list take over
+  const [contextLost, setContextLost] = useState(false)
+  const webgl = useMemo(hasWebGL, []) && !contextLost
   const map = useRouteMap(plan, state, locations, bodies, webgl)
 
   if (!state || !plan) {
@@ -152,6 +154,7 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
                 onOpenContract={openContractDetail}
                 scuHereStop={next ? nextIndex + 1 : null}
                 onScuHere={enterScuHere}
+                onContextLost={() => setContextLost(true)}
               />
             ) : (
               <SystemChart plan={plan} locations={locations} currentLocation={state.currentLocation} />
@@ -168,6 +171,7 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
                   contractTitle={(id) => state.contracts[id]?.title ?? id}
                   onOpenContract={openContractDetail}
                   selectedIndex={webgl && map.selectedStop !== null ? map.selectedStop - 1 : null}
+                  unplaced={webgl ? map.model.unplaced : undefined}
                   onSelect={webgl ? (i) => map.selectFromList(i + 1) : undefined}
                   onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
                   onToggleElevator={(id, has) =>

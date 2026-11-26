@@ -16,3 +16,12 @@ export function hasWebGL(): boolean {
   }
   return known
 }
+
+/**
+ * Calls `onLost` when the browser takes the canvas's WebGL context away (a GPU reset, too many live
+ * contexts): the 3D scene is gone, so the screen falls back to the 2D chart. Returns the cleanup.
+ */
+export function onContextLost(canvas: HTMLCanvasElement, onLost: () => void): () => void {
+  canvas.addEventListener('webglcontextlost', onLost)
+  return () => canvas.removeEventListener('webglcontextlost', onLost)
+}
