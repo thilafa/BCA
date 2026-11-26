@@ -22,6 +22,8 @@ export interface Conflict {
 export interface Objective {
   id: string
   commodity: string
+  /** commodity as first parsed; stays fixed when the user edits `commodity` (dedupe key) */
+  rawCommodity: string
   scuTotal: number
   pickup: string | null
   rawPickup: string | null

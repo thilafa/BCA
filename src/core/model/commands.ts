@@ -71,10 +71,10 @@ function writeField(
       conflicts: next.conflicts.filter((x) => x.path !== path)
     }
   }
-  if (current === value) return c
+  const others = c.conflicts.filter((x) => !(x.path === path && x.origin === origin))
+  if (current === value) return others.length === c.conflicts.length ? c : { ...c, conflicts: others }
   if (c.provenance[path]?.origin === 'user') {
-    if (c.conflicts.some((x) => x.path === path && x.incoming === value && x.origin === origin)) return c
-    return { ...c, conflicts: [...c.conflicts, { path, current, incoming: value, origin, at: now }] }
+    return { ...c, conflicts: [...others, { path, current, incoming: value, origin, at: now }] }
   }
   const next = apply(c)
   return { ...next, provenance: { ...next.provenance, [path]: { origin, at: now } } }
@@ -94,6 +94,10 @@ function findObjective(state: AppState, objectiveId: string): { contract: Contra
 
 function setObjectiveField(c: Contract, objectiveId: string, field: keyof Objective, value: unknown): Contract {
   return { ...c, objectives: c.objectives.map((o) => (o.id === objectiveId ? { ...o, [field]: value } : o)) }
+}
+
+function belowCargo(state: AppState, objectiveId: string, scuTotal: number): boolean {
+  return scuTotal < (state.aboard[objectiveId] ?? 0) + (state.delivered[objectiveId] ?? 0)
 }
 
 function editField(
@@ -119,6 +123,9 @@ function editField(
   if (!objective) return fail(`unknown objective ${cmd.objectiveId}`)
   const field = cmd.field as 'commodity' | 'scuTotal' | 'pickup' | 'destination'
   const objectiveId = cmd.objectiveId
+  if (field === 'scuTotal' && belowCargo(state, objectiveId, cmd.value as number)) {
+    return fail('scuTotal is below the cargo already aboard or delivered')
+  }
   const next = writeField(c, `objectives.${objectiveId}.${field}`, objective[field], cmd.value, cmd.origin, now, (x) =>
     setObjectiveField(x, objectiveId, field, cmd.value)
   )
@@ -136,12 +143,20 @@ function addObjective(
   if (!isNonEmptyString(cmd.commodity)) return fail('commodity must be a non-empty string')
   const invalid = validate('scuTotal', cmd.scuTotal, ref)
   if (invalid) return fail(invalid)
-  if (c.objectives.some((o) => o.commodity === cmd.commodity && o.rawDestination === cmd.rawDestination)) return ok(state)
+  const existing = c.objectives.find((o) => o.rawCommodity === cmd.commodity && o.rawDestination === cmd.rawDestination)
+  if (existing) {
+    if (belowCargo(state, existing.id, cmd.scuTotal)) return fail('scuTotal is below the cargo already aboard or delivered')
+    const next = writeField(c, `objectives.${existing.id}.scuTotal`, existing.scuTotal, cmd.scuTotal, cmd.origin, now, (x) =>
+      setObjectiveField(x, existing.id, 'scuTotal', cmd.scuTotal)
+    )
+    return ok(next === c ? state : withContract(state, next))
+  }
 
   const rawPickup = c.rawPickup ?? null
   const objective: Objective = {
     id: `${c.id}:${c.objectives.length}`,
     commodity: cmd.commodity,
+    rawCommodity: cmd.commodity,
     scuTotal: cmd.scuTotal,
     pickup: rawPickup ? (matchLocation(rawPickup, ref.locations)?.id ?? null) : null,
     rawPickup,
@@ -161,7 +176,7 @@ function addObjective(
 function moveCargo(state: AppState, cmd: Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' }>): ApplyResult {
   const found = findObjective(state, cmd.objectiveId)
   if (!found) return fail(`unknown objective ${cmd.objectiveId}`)
-  if (!Number.isFinite(cmd.scu) || cmd.scu <= 0) return fail('scu must be > 0')
+  if (!Number.isInteger(cmd.scu) || cmd.scu <= 0) return fail('scu must be an integer > 0')
   const aboard = state.aboard[cmd.objectiveId] ?? 0
   const delivered = state.delivered[cmd.objectiveId] ?? 0
   if (cmd.type === 'cargo.pickedUp') {
@@ -176,19 +191,44 @@ function moveCargo(state: AppState, cmd: Extract<Command, { type: 'cargo.pickedU
   })
 }
 
-function addManual(state: AppState, contract: Contract, now: string): ApplyResult {
+function addManual(state: AppState, contract: Contract, ref: ReferenceData, now: string): ApplyResult {
   if (state.contracts[contract.id]) return fail(`contract ${contract.id} already exists`)
+  let invalid = validate('title', contract.title, ref)
+  if (!invalid && contract.reward !== null) invalid = validate('reward', contract.reward, ref)
+  if (!invalid && contract.maxBoxSize !== null) invalid = validate('maxBoxSize', contract.maxBoxSize, ref)
+  const ids = new Set<string>()
+  for (const o of contract.objectives) {
+    if (invalid) break
+    invalid = validate('commodity', o.commodity, ref) ?? validate('scuTotal', o.scuTotal, ref)
+    if (!invalid && o.pickup !== null) invalid = validate('pickup', o.pickup, ref)
+    if (!invalid && o.destination !== null) invalid = validate('destination', o.destination, ref)
+    if (!invalid && (!isNonEmptyString(o.id) || ids.has(o.id))) invalid = `invalid or duplicate objective id ${o.id}`
+    ids.add(o.id)
+  }
+  if (invalid) return fail(invalid)
+
   const stamp = { origin: 'user' as const, at: now }
-  const provenance: Contract['provenance'] = { ...contract.provenance, title: stamp }
+  const provenance: Contract['provenance'] = { title: stamp }
   if (contract.reward !== null) provenance.reward = stamp
   if (contract.maxBoxSize !== null) provenance.maxBoxSize = stamp
-  for (const o of contract.objectives) {
+  const objectives = contract.objectives.map((o) => ({ ...o, rawCommodity: o.commodity }))
+  for (const o of objectives) {
     provenance[`objectives.${o.id}.commodity`] = stamp
     provenance[`objectives.${o.id}.scuTotal`] = stamp
     if (o.pickup !== null) provenance[`objectives.${o.id}.pickup`] = stamp
     if (o.destination !== null) provenance[`objectives.${o.id}.destination`] = stamp
   }
-  return ok(withContract(state, { ...contract, origin: 'user', rawPickup: contract.rawPickup ?? null, provenance }))
+  return ok(
+    withContract(state, {
+      ...contract,
+      status: 'active',
+      origin: 'user',
+      rawPickup: contract.rawPickup ?? null,
+      objectives,
+      provenance,
+      conflicts: []
+    })
+  )
 }
 
 /** Pure reducer: never mutates `state`. Failed commands return `ok: false` and change nothing. */
@@ -218,7 +258,7 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
     case 'contract.ended': {
       const c = state.contracts[cmd.id]
       if (!c) return fail(`unknown contract ${cmd.id}`)
-      return ok(withContract(state, { ...c, status: cmd.status }))
+      return ok(c.status === cmd.status ? state : withContract(state, { ...c, status: cmd.status }))
     }
     case 'contract.reward':
       return editField(
@@ -228,7 +268,7 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
         now
       )
     case 'contract.manual':
-      return addManual(state, cmd.contract, now)
+      return addManual(state, cmd.contract, ref, now)
     case 'field.edit':
       return editField(state, cmd, ref, now)
     case 'cargo.pickedUp':

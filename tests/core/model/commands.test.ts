@@ -103,6 +103,7 @@ describe('applyCommand', () => {
 
   it('rejects invalid edits and leaves state untouched', () => {
     const s = deepFreeze(withObjective())
+    const snapshot = structuredClone(s)
     const bad: Command[] = [
       { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: -1 },
       { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: 0 },
@@ -116,6 +117,7 @@ describe('applyCommand', () => {
       { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 0 },
       { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'nope', scu: 1 },
       { type: 'cargo.delivered', origin: 'user', objectiveId: 'c1:0', scu: 1 },
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 1.5 },
       { type: 'contract.ended', origin: 'log', id: 'nope', status: 'completed' },
       { type: 'location.setCurrent', origin: 'user', id: 'no-such-id' },
       { type: 'route.setManualOrder', origin: 'user', order: ['no-such-id'] },
@@ -124,6 +126,7 @@ describe('applyCommand', () => {
     for (const cmd of bad) {
       expect(applyCommand(s, cmd, ref, NOW).ok, JSON.stringify(cmd)).toBe(false)
     }
+    expect(s).toEqual(snapshot)
   })
 
   it('edits location fields by id and keeps raw text', () => {
@@ -154,7 +157,7 @@ describe('applyCommand', () => {
   it('adds a manual contract with user provenance', () => {
     const contract: Contract = {
       id: 'm1', title: 'Manual', status: 'active', origin: 'user', acceptedAt: NOW, reward: 10, maxBoxSize: 8,
-      objectives: [{ id: 'm1:0', commodity: 'Gold', scuTotal: 8, pickup: null, rawPickup: null, destination: ruinId, rawDestination: 'Ruin Station' }],
+      objectives: [{ id: 'm1:0', commodity: 'Gold', rawCommodity: 'Gold', scuTotal: 8, pickup: null, rawPickup: null, destination: ruinId, rawDestination: 'Ruin Station' }],
       provenance: {}, conflicts: []
     }
     const s = run(emptyState(), { type: 'contract.manual', origin: 'user', contract })
@@ -185,5 +188,92 @@ describe('applyCommand', () => {
     for (let i = 0; i < 55; i++) s = run(s, { type: 'parse.warning', origin: 'log', line: `l${i}`, at: NOW })
     expect(s.parseWarnings).toHaveLength(50)
     expect(s.parseWarnings[0].line).toBe('l5')
+  })
+
+  it('inherited rawPickup resolves pickup and objective.added stamps provenance', () => {
+    const s = run(run(emptyState(), { ...accept, rawPickup: 'Ruin Station' } as Command), addObj)
+    const o = s.contracts.c1.objectives[0]
+    expect(o.pickup).toBe(ruinId)
+    expect(o.rawPickup).toBe('Ruin Station')
+    for (const f of ['commodity', 'scuTotal', 'pickup', 'destination']) {
+      expect(s.contracts.c1.provenance[`objectives.c1:0.${f}`]).toEqual({ origin: 'log', at: NOW })
+    }
+  })
+
+  it('re-sent objective.added after a user commodity edit does not duplicate', () => {
+    const s = run(withObjective(), { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'commodity', value: 'Gold' })
+    const again = run(s, addObj)
+    expect(again.contracts.c1.objectives).toHaveLength(1)
+    expect(again.contracts.c1.objectives[0].commodity).toBe('Gold')
+  })
+
+  it('re-sent objective.added with a new scuTotal applies or conflicts', () => {
+    const changed = { ...addObj, scuTotal: 70 } as Command
+    expect(run(withObjective(), changed).contracts.c1.objectives[0].scuTotal).toBe(70)
+    let s = run(withObjective(), { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: 56 })
+    s = run(s, changed)
+    expect(s.contracts.c1.objectives[0].scuTotal).toBe(56)
+    expect(s.contracts.c1.conflicts).toHaveLength(1)
+  })
+
+  it('keeps one conflict per path and origin, dropped when the log agrees again', () => {
+    const edit = (origin: 'user' | 'log', value: number): Command =>
+      ({ type: 'field.edit', origin, contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value })
+    let s = run(run(withObjective(), edit('user', 56)), edit('log', 70))
+    s = run(run(s, edit('log', 70)), edit('log', 80))
+    expect(s.contracts.c1.conflicts).toHaveLength(1)
+    expect(s.contracts.c1.conflicts[0].incoming).toBe(80)
+    s = run(s, edit('log', 56))
+    expect(s.contracts.c1.conflicts).toEqual([])
+  })
+
+  it('rejects scuTotal below cargo already moved', () => {
+    const s = run(withObjective(), { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 40 })
+    const r = applyCommand(s, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'c1:0', field: 'scuTotal', value: 39 }, ref, NOW)
+    expect(r.ok).toBe(false)
+  })
+
+  it('contract.ended with unchanged status is an identity no-op', () => {
+    const s = run(withObjective(), { type: 'contract.ended', origin: 'log', id: 'c1', status: 'completed' })
+    const r = applyCommand(s, { type: 'contract.ended', origin: 'log', id: 'c1', status: 'completed' }, ref, NOW)
+    expect(r.ok && r.state).toBe(s)
+  })
+
+  it('rejects invalid manual contracts', () => {
+    const good: Contract = {
+      id: 'm2', title: 'Manual', status: 'active', origin: 'user', acceptedAt: NOW, reward: 10, maxBoxSize: 8,
+      objectives: [{ id: 'm2:0', commodity: 'Gold', rawCommodity: 'Gold', scuTotal: 8, pickup: null, rawPickup: null, destination: ruinId, rawDestination: null }],
+      provenance: {}, conflicts: []
+    }
+    const o = good.objectives[0]
+    const variants: Contract[] = [
+      { ...good, title: ' ' },
+      { ...good, reward: -1 },
+      { ...good, maxBoxSize: 3 },
+      { ...good, objectives: [{ ...o, commodity: '' }] },
+      { ...good, objectives: [{ ...o, scuTotal: 0 }] },
+      { ...good, objectives: [{ ...o, scuTotal: 1.5 }] },
+      { ...good, objectives: [{ ...o, destination: 'nope' }] },
+      { ...good, objectives: [{ ...o, pickup: 'nope' }] },
+      { ...good, objectives: [o, { ...o }] }
+    ]
+    for (const contract of variants) {
+      expect(applyCommand(emptyState(), { type: 'contract.manual', origin: 'user', contract }, ref, NOW).ok).toBe(false)
+    }
+    expect(applyCommand(emptyState(), { type: 'contract.manual', origin: 'user', contract: good }, ref, NOW).ok).toBe(true)
+  })
+
+  it('manual contract is normalized and does not alias caller arrays', () => {
+    const contract: Contract = {
+      id: 'm3', title: 'Manual', status: 'failed', origin: 'log', acceptedAt: NOW, reward: null, maxBoxSize: null,
+      objectives: [{ id: 'm3:0', commodity: 'Gold', rawCommodity: 'Gold', scuTotal: 8, pickup: null, rawPickup: null, destination: null, rawDestination: null }],
+      provenance: {}, conflicts: [{ path: 'title', current: 1, incoming: 2, origin: 'log', at: NOW }]
+    }
+    const stored = run(emptyState(), { type: 'contract.manual', origin: 'user', contract }).contracts.m3
+    expect(stored.status).toBe('active')
+    expect(stored.origin).toBe('user')
+    expect(stored.conflicts).toEqual([])
+    expect(stored.objectives).not.toBe(contract.objectives)
+    expect(stored.objectives[0]).not.toBe(contract.objectives[0])
   })
 })
