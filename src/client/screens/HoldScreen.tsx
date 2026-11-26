@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { BoxPlacement } from '@core/hold/types'
 import type { AckResult } from '../connection'
 import { useBca } from '../BcaProvider'
@@ -24,6 +24,8 @@ type Phase = 'before' | 'after'
 
 const NO_CHECKS: StopChecks = { unload: [], load: [] }
 const toggled = (ids: string[], id: string): string[] => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])
+const without = (ids: string[], drop: string[]): string[] => ids.filter((id) => !drop.includes(id))
+const kept = (ids: string[], listed: string[]): string[] => ids.filter((id) => listed.includes(id))
 
 /**
  * The stop view kept open while unloading: the selected stop's hold in 3D, what to pull and load
@@ -37,11 +39,25 @@ export function HoldScreen(): React.JSX.Element {
   const [view, setView] = useState<HoldCameraView>('iso')
   const [phase, setPhase] = useState<Phase>('before')
   const [selected, setSelected] = useState<string | null>(null)
-  // ticks the owner changed, for the stop and plan step they were made on
-  const [edited, setEdited] = useState<{ key: string; checks: StopChecks } | null>(null)
+  // rows the owner unticked, by box id: a plan change (a contract accepted mid-stop) keeps them while
+  // their boxes are still listed, and new rows start ticked
+  const [unticked, setUnticked] = useState<StopChecks>(NO_CHECKS)
   const [drawer, setDrawer] = useState<'partial' | 'aboard' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  // unticks belong to the next stop: forget those whose box it no longer lists (ids are positional
+  // and change once cargo moves, so a stale id could name another box)
+  const next = plan?.hold.steps[0]
+  const nextKey = next ? `${next.unload.map((u) => u.boxId).join(',')}|${next.load.join(',')}` : ''
+  useEffect(() => {
+    const listed = next ? allChecked(next) : NO_CHECKS
+    setUnticked((u) => {
+      const pruned = { unload: kept(u.unload, listed.unload), load: kept(u.load, listed.load) }
+      return pruned.unload.length === u.unload.length && pruned.load.length === u.load.length ? u : pruned
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nextKey stands for the next stop's rows
+  }, [nextKey])
 
   if (!state || !plan) {
     return (
@@ -73,9 +89,10 @@ export function HoldScreen(): React.JSX.Element {
   const step = plan.hold.steps[index]
   const preview = index !== nextIndex
 
-  const key = stop && step ? `${index}|${stop.locationId}|${step.unload.map((u) => u.boxId).join(',')}|${step.load.join(',')}` : ''
-  const checks = edited?.key === key ? edited.checks : step ? allChecked(step) : NO_CHECKS
-  const setChecks = (next: StopChecks): void => setEdited({ key, checks: next })
+  const listed = step ? allChecked(step) : NO_CHECKS
+  const checks: StopChecks = { unload: without(listed.unload, unticked.unload), load: without(listed.load, unticked.load) }
+  const setChecks = (next: StopChecks): void =>
+    setUnticked({ unload: without(listed.unload, next.unload), load: without(listed.load, next.load) })
 
   const info = (id: string): BoxInfo => boxInfo(id, plan.hold, state, locationById)
   const unloadRows: ChecklistRow[] = (step?.unload ?? []).map((u) => ({ ...info(u.boxId), badge: u.order }))
@@ -101,7 +118,12 @@ export function HoldScreen(): React.JSX.Element {
       return
     }
     setSelected(null)
-    void run(() => sendBatch(stopCompleteCommands(step, stop, checks, stop.locationId, { state, hold: plan.hold })), 'The server rejected the stop')
+    void run(async () => {
+      const r = await sendBatch(stopCompleteCommands(step, stop, checks, stop.locationId, { state, hold: plan.hold }))
+      // the next stop starts with every row ticked
+      if (r.ok) setUnticked(NO_CHECKS)
+      return r
+    }, 'The server rejected the stop')
   }
   const moveBox = (placement: BoxPlacement): void => void run(() => send({ type: 'box.move', origin: 'user', placement }), 'The server rejected the move')
   const setAboard = (objectiveId: string, scu: number): void =>

@@ -84,6 +84,37 @@ describe('HoldScreen', () => {
     await screen.findByRole('button', { name: /STOP COMPLETE/ })
   })
 
+  it('a contract accepted mid-stop keeps the rows the owner unticked; its new rows start ticked', async () => {
+    const api = mockBca()
+    const { rerender } = render(<HoldScreen />)
+    fireEvent.click(checkboxes('LOAD HERE')[1]!)
+    // the plan changes under the open stop: a new contract loads two more boxes here
+    const [pick, drop] = planView().stops as [PlanStop, PlanStop]
+    const more = { ...pick, picks: [line(), line({ contractId: 'C2', objectiveId: 'C2:0', scu: 32, boxes: [16, 16] })] }
+    const stops = [more, { ...drop, drops: [...drop.drops, line({ contractId: 'C2', objectiveId: 'C2:0', scu: 32, boxes: [16, 16] })] }]
+    vi.mocked(useBca).mockReturnValue({ ...api, plan: planView({ stops, nextStop: more, hold: holdViewOf(stops) }) })
+    rerender(<HoldScreen />)
+    expect(checkboxes('LOAD HERE').map((r) => r.checked)).toEqual([true, false, true, true, true, true])
+    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    expect(commandsOf(api).filter((c) => c.type === 'cargo.pickedUp').map((c) => (c as { boxIds?: string[] }).boxIds)).toEqual([
+      ['C1:0#0', 'C1:0#2', 'C1:0#3'],
+      ['C2:0#0', 'C2:0#1']
+    ])
+    await screen.findByRole('button', { name: /STOP COMPLETE/ })
+  })
+
+  it('forgets an untick once the next stop no longer lists that box (ids move with the cargo)', () => {
+    const api = mockBca()
+    const { rerender } = render(<HoldScreen />)
+    fireEvent.click(checkboxes('LOAD HERE')[1]!)
+    const [, drop] = planView().stops as [PlanStop, PlanStop]
+    vi.mocked(useBca).mockReturnValue({ ...api, plan: planView({ stops: [drop], nextStop: drop, hold: holdViewOf([drop]) }) })
+    rerender(<HoldScreen />)
+    vi.mocked(useBca).mockReturnValue(api)
+    rerender(<HoldScreen />)
+    expect(checkboxes('LOAD HERE').every((r) => r.checked)).toBe(true)
+  })
+
   it('shows the header: stop number, location, system and elevator', () => {
     mockBca()
     render(<HoldScreen />)
