@@ -312,9 +312,10 @@ export interface LoadSegment {
 }
 
 /**
- * What is in the hold after the next stop, split by the destination it is bound for. Only planned
- * cargo counts (what the plan drops but never picks is aboard now), so the total equals the next
- * stop's loadAfter; cargo of ended contracts or with no route is left out.
+ * What is in the hold after the next stop, split by the destination it is bound for: planned cargo
+ * (what the plan drops but never picks is aboard now) and, as UNMATCHED, cargo aboard whose
+ * destination is not a known location (the route's base load, never dropped). So the total equals
+ * the next stop's loadAfter; cargo of ended contracts is left out.
  */
 export function holdSegments(state: AppState, plan: PlanView): LoadSegment[] {
   const next = plan.nextStop
@@ -339,6 +340,10 @@ export function holdSegments(state: AppState, plan: PlanView): LoadSegment[] {
     const key = destOf.get(id) ?? UNMATCHED
     byDest.set(key, (byDest.get(key) ?? 0) + scu)
   }
+  // aboard with no routable destination: the solver counts it in every stop's load (baseLoad)
+  const unroutable = new Set(plan.unmatched.filter((u) => u.field === 'destination').map((u) => u.objectiveId))
+  const base = [...unroutable].reduce((n, id) => n + (state.aboard[id] ?? 0), 0)
+  if (base > 0) byDest.set(UNMATCHED, (byDest.get(UNMATCHED) ?? 0) + base)
   return [...byDest].map(([key, scu]) => ({ key, scu })).sort((a, b) => a.key.localeCompare(b.key))
 }
 

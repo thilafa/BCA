@@ -58,6 +58,7 @@ function Shell(): React.JSX.Element {
         onSelect={setScreen}
         onScan={() => void scan()}
         scanning={scanning}
+        offGrid={bca.plan !== null && (bca.plan.offGridScu > 0 || bca.plan.hold.initial.offGrid.length > 0)}
       />
       {scanError && (
         <div className="banner red" role="alert">

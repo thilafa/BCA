@@ -6,10 +6,11 @@ import { AdjustAboard } from '../components/hold/AdjustAboard'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
 import { HoldIssues } from '../components/hold/HoldIssues'
 import { HoldLegend } from '../components/hold/HoldLegend'
-import { allChecked, stopCompleteCommands, type StopChecks } from '../components/hold/holdModel'
+import { allChecked, confirmLegCommands, scuHereLegs, stopCompleteCommands, type ScuHereLeg, type StopChecks } from '../components/hold/holdModel'
 import { LazyHoldCanvas } from '../components/hold/LazyHoldCanvas'
 import { PartialTurnIn } from '../components/hold/PartialTurnIn'
-import { StopChecklist, type ChecklistRow } from '../components/hold/StopChecklist'
+import { ScuHereCard } from '../components/hold/ScuHereCard'
+import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, boxInfo, holdIssues, holdLegend, type BoxInfo } from '../components/hold/stopView'
 import { activeContracts, destinationColor, messageOf } from '../components/manifest/manifestModel'
@@ -33,7 +34,7 @@ const kept = (ids: string[], listed: string[]): string[] => ids.filter((id) => l
  * there, and STOP COMPLETE, which sends what was ticked as one batch.
  */
 export function HoldScreen(): React.JSX.Element {
-  const { state, plan, locations, send, sendBatch, openContractDetail } = useBca()
+  const { state, plan, locations, ships, send, sendBatch, openContractDetail } = useBca()
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   // stops after the next one; > 0 is a read-only preview
   const [offset, setOffset] = useState(0)
@@ -130,6 +131,34 @@ export function HoldScreen(): React.JSX.Element {
   const setAboard = (objectiveId: string, scu: number): void =>
     void run(() => send({ type: 'cargo.setAboard', origin: 'user', objectiveId, scu }), 'The server rejected the correction')
 
+  // SCU HERE? for each pickup at the next stop whose amount is not known yet
+  const asks = stop && !preview ? scuHereLegs(state, stop.locationId, ships) : []
+  const confirmLeg = (leg: ScuHereLeg, scu: number): void =>
+    void run(() => sendBatch(confirmLegCommands(step, leg, scu, plan.hold)), 'The server rejected the amount')
+  const noneHere = (leg: ScuHereLeg): void =>
+    void run(() => send({ type: 'leg.setScu', origin: 'user', objectiveId: leg.objectiveId, legId: leg.legId, scu: 0 }), 'The server rejected the amount')
+
+  // off the grid: the owner's toggles of boxes aboard now, and the boxes off it on arrival
+  const now = plan.hold.initial
+  const offOnArrival = arrival?.offGrid ?? []
+  const keptOff = new Set(state.boxOffGrid)
+  const toggles: OffGridToggles = {
+    aboard: new Set([...now.placements.map((p) => p.boxId), ...now.offGrid.map((p) => p.boxId), ...now.unplaced]),
+    toggled: keptOff,
+    auto: new Set(offOnArrival.map((p) => p.boxId).filter((id) => !keptOff.has(id))),
+    disabled: preview || busy,
+    onToggle: (boxId, offGrid) =>
+      void run(() => send({ type: 'box.setOffGrid', origin: 'user', boxIds: [boxId], offGrid }), 'The server rejected the change')
+  }
+  const offGridRows: ChecklistRow[] = offOnArrival.map((p) => ({ ...info(p.boxId), badge: p.x + 1 }))
+  const moveBackRows: ChecklistRow[] = (step?.moveBack ?? []).map((id, i) => ({ ...info(id), badge: i + 1 }))
+  const offGridShown = step ? (phase === 'before' ? offOnArrival : step.offGrid) : []
+
+  // near full, a box without a planned spot is the layout's packing limit, not an error (MP-R9)
+  const aboardNow = activeContracts(state).reduce((n, c) => n + c.objectives.reduce((m, o) => m + (state.aboard[o.id] ?? 0), 0), 0)
+  const arrivalLoad = index <= 0 ? aboardNow : (stops[index - 1]?.loadAfter ?? 0)
+  const nearFull = plan.capacity !== null && stop !== undefined && Math.max(arrivalLoad, stop.loadAfter) >= 0.9 * plan.capacity
+
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
 
   return (
@@ -189,6 +218,7 @@ export function HoldScreen(): React.JSX.Element {
                   <LazyHoldCanvas
                     hold={plan.hold.hold}
                     placements={placements}
+                    offGrid={offGridShown}
                     boxes={plan.hold.boxes}
                     highlight={highlight}
                     dimOthers
@@ -198,15 +228,24 @@ export function HoldScreen(): React.JSX.Element {
                     // onto their spot could overlap a box still aboard before the stop
                     onMoveBox={preview || phase !== 'before' ? undefined : moveBox}
                   />
-                  <HoldLegend entries={holdLegend(placements, plan.hold.boxes, locationById, stop.locationId)} />
+                  <HoldLegend entries={holdLegend([...placements, ...offGridShown], plan.hold.boxes, locationById, stop.locationId)} />
                 </>
               ) : (
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>
               )}
             </div>
-            {step && arrival && <HoldIssues issues={holdIssues(arrival, step)} info={info} />}
+            {step && arrival && <HoldIssues issues={holdIssues(arrival, step)} info={info} nearFull={nearFull} />}
           </div>
           <div className="hold-side">
+            {asks.map((leg) => (
+              <ScuHereCard
+                key={`${leg.legId}|${leg.scu}|${leg.kind}`}
+                leg={leg}
+                busy={busy}
+                onConfirm={(scu) => confirmLeg(leg, scu)}
+                onNoneHere={() => noneHere(leg)}
+              />
+            ))}
             {(['UNLOAD HERE', 'LOAD HERE'] as const).map((title) => {
               const side = title === 'UNLOAD HERE' ? 'unload' : 'load'
               return (
@@ -222,9 +261,11 @@ export function HoldScreen(): React.JSX.Element {
                   onToggle={(id) => setChecks({ ...checks, [side]: toggled(checks[side], id) })}
                   onSelect={select}
                   onOpenContract={openContractDetail}
+                  offGrid={toggles}
                 />
               )
             })}
+            <OffGridList rows={offGridRows} moveBack={moveBackRows} selected={selected} onSelect={select} toggles={toggles} />
           </div>
         </div>
       )}

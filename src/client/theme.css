@@ -1788,3 +1788,85 @@ p.red {
   font-weight: 400;
   color: var(--text-2);
 }
+
+/* SCU HERE? (stop view) */
+.scu-here {
+  display: grid;
+  gap: 10px;
+}
+
+.scu-here-what {
+  margin: 0;
+  font-size: 18px;
+  text-transform: uppercase;
+}
+
+.scu-here-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.scu-here-value.amber .stepper-value {
+  color: var(--amber);
+  border-color: var(--amber);
+}
+
+.scu-here-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.scu-here-actions button {
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.est-badge.plain {
+  border-color: var(--text-2);
+}
+
+/* off the grid */
+.offgrid-toggle {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.offgrid-toggle.on {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.load-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.load-bar.over {
+  border-color: var(--red);
+  outline: 2px solid var(--red);
+}
+
+.load-over {
+  margin: 8px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.hold-offgrid-label {
+  color: var(--red);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  pointer-events: none;
+  user-select: none;
+}

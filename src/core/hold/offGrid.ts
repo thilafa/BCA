@@ -78,7 +78,8 @@ function leastCovering(boxes: PlanBox[], need: number): PlanBox[] {
  * Off-grid boxes sit on the pseudo-bay OFFGRID_BAY, one pad slot (x) per box for its whole stay,
  * the lowest slot free when it comes aboard. `moveBack` lists, at each event, the off-grid boxes
  * that would fit on the planned grid from that event until their drop (any concession allowed;
- * soonest-delivered claim spots first). It is a suggestion: nothing moves back by itself.
+ * soonest-delivered claim spots first) without taking the grid's SCU over `capacity` at any of those
+ * events. It is a suggestion: nothing moves back by itself.
  */
 export function withOffGrid(
   bays: Bay[],
@@ -138,16 +139,24 @@ export function withOffGrid(
     const dims = BOX_DIMS[b.size] ?? { w: 1, l: b.size, h: 1 }
     return { boxId: b.id, bayId: OFFGRID_BAY, x: slotOf.get(b.id)!, y: 0, z: 0, w: dims.w, l: dims.l, h: dims.h, rotated: false }
   }
+  // SCU on the grid at each event: moving a box back must keep it within capacity until the box leaves
+  const gridScu = events.map((_, e) => boxes.filter(aboardAt(e)).reduce((n, b) => (off.has(b.id) ? n : n + b.size), 0))
   const moveBackAt = (e: number, here: PlanBox[]): string[] => {
     const claimed: Slot[] = []
     const out: string[] = []
+    const added = events.map(() => 0)
     for (const b of [...here].sort(soonest)) {
+      const until = Math.min(dropOf(b.id), events.length)
+      let fits = true
+      for (let t = e; t < until && fits; t++) fits = gridScu[t]! + added[t]! + b.size <= capacity
+      if (!fits) continue
       const probe = probeFor(b, e, dropOf(b.id))
       for (const bay of loadable) {
         const rivals = grid.slots.concat(claimed).filter((s) => s.bay === bay.idx && windowsOverlap(s, probe))
         const got = bestFace(bay, rivals, probe, ANY_SPOT)
         if (!got) continue
         claimed.push(got.slot)
+        for (let t = e; t < until; t++) added[t] = added[t]! + b.size
         out.push(b.id)
         break
       }

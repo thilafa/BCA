@@ -229,7 +229,16 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
       </div>
 
       <aside className="manifest-side">
-        {plan.capacity !== null && <HoldLoad load={load} capacity={plan.capacity} segments={holdSegments(state, plan)} locations={locationById} />}
+        {plan.capacity !== null && (
+          <HoldLoad
+            load={load}
+            capacity={plan.capacity}
+            segments={holdSegments(state, plan)}
+            locations={locationById}
+            range={plan.nextStop?.loadRange}
+            mayNotFit={plan.nextStop?.mayNotFit ?? false}
+          />
+        )}
         <RunPanel summary={summary} next={plan.nextStop} locations={locationById} />
       </aside>
 

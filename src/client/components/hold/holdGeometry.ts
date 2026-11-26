@@ -1,7 +1,7 @@
 // bayTransform/boxLocalPosition adapted from SuperCargo (MIT) — src/renderer/src/pages/CargoGridPage.tsx (center, bayRot)
 import { bayCtx, boxFrameExtents, type BayCtx } from '@core/hold/frame'
 import { isSupported } from '@core/hold/support'
-import type { Bay, BoxPlacement } from '@core/hold/types'
+import { OFFGRID_BAY, type Bay, type BoxPlacement } from '@core/hold/types'
 
 export type Vec3 = [number, number, number]
 
@@ -45,6 +45,47 @@ export const boxWorldPosition = (p: BoxPlacement, bay: Bay): Vec3 => [
   p.y + p.h / 2 - bay.h / 2,
   p.z + p.l / 2 - bay.l / 2
 ]
+
+/** cells between the bays and the OFF-GRID pad, and between boxes on it */
+const PAD_GAP = 2
+const PAD_SPACING = 1
+
+/**
+ * The OFF-GRID pad: a floor beside the bays (past their largest x) holding the off-grid boxes in a
+ * row by pad slot, each at its own extents, as a pseudo-bay the boxes are drawn in like on any bay.
+ * Null without boxes off the grid.
+ */
+export function offGridPad(bays: Bay[], offGrid: BoxPlacement[]): { bay: Bay; placements: BoxPlacement[] } | null {
+  if (offGrid.length === 0) return null
+  let x = 0
+  const placements = [...offGrid]
+    .sort((a, b) => a.x - b.x)
+    .map((p) => {
+      const at = { ...p, x, y: 0, z: 0 }
+      x += p.w + PAD_SPACING
+      return at
+    })
+  const edge = (pick: (b: Bay) => number, fold: (...n: number[]) => number): number => (bays.length > 0 ? fold(...bays.map(pick)) : 0)
+  const bay: Bay = {
+    id: OFFGRID_BAY,
+    name: 'OFF-GRID',
+    x: edge((b) => b.x + b.w, Math.max) + PAD_GAP,
+    y: edge((b) => b.y, Math.min),
+    z: edge((b) => b.z, Math.min),
+    w: Math.max(1, x - PAD_SPACING),
+    l: Math.max(...placements.map((p) => p.l)),
+    h: Math.max(...placements.map((p) => p.h)),
+    scu: 0,
+    maxSize: null,
+    group: -1,
+    autoLoad: false,
+    moduleId: null,
+    exit: { axis: 'z', dir: -1 },
+    floor: 'y-',
+    rot: [0, 0, 0]
+  }
+  return { bay, placements }
+}
 
 export interface SnapResult {
   placement: BoxPlacement

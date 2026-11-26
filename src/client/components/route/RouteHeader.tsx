@@ -18,7 +18,27 @@ export interface RouteHeaderProps {
   onManual: () => void
 }
 
-export function RouteHeader({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual }: RouteHeaderProps): React.JSX.Element {
+/** The next stop, the run's totals and the order controls; red banners while cargo is off the grid. */
+export function RouteHeader(props: RouteHeaderProps): React.JSX.Element {
+  const { plan } = props
+  return (
+    <>
+      <RouteHeaderBody {...props} />
+      {plan.offGridScu > 0 && (
+        <div className="banner red" role="alert">
+          <span>OFF-GRID — DROP FIRST</span>
+        </div>
+      )}
+      {plan.overflowForced && (
+        <div className="banner red" role="alert">
+          <span>NO ROUTE WITHOUT LOADING OVER THE GRID</span>
+        </div>
+      )}
+    </>
+  )
+}
+
+function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual }: RouteHeaderProps): React.JSX.Element {
   const next = plan.nextStop
   return (
     <header className="route-header panel">

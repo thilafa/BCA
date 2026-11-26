@@ -38,26 +38,24 @@ const multiLeg = (state: AppState, objectiveId: string): boolean =>
   Object.values(state.contracts).some((c) => c.objectives.some((o) => o.id === objectiveId && o.pickups.length > 1))
 
 /**
- * STOP COMPLETE on the next stop with SCU HERE? CONFIRM on each multi-pickup objective loaded there:
- * the pickup credits its leg (`legId`), with the owner's amount (`entered`, default the plan's), then
- * leg.setScu records it. Ticks edited by `edit` (default: everything as planned).
+ * STOP COMPLETE on the next stop (the client's batch): on a multi-pickup objective each pickup credits
+ * its leg (`legId`), and a leg whose amount was unknown is recorded after every pickup (leg.setScu),
+ * so the boxes are re-keyed before any re-split. `entered` is the owner's SCU HERE? amount for a leg
+ * (default the plan's). Ticks edited by `edit` (default: everything as planned).
  */
 function stopBatch(c: Cycle, entered: Record<string, number> = {}, edit?: (checks: ReturnType<typeof allChecked>) => ReturnType<typeof allChecked>): { batch: Command[]; plan: PlanView; checks: ReturnType<typeof allChecked> } {
   const p = c.plan()
   const step = p.hold.steps[0]!
   const stop = p.stops[0]!
   const checks = edit ? edit(allChecked(step)) : allChecked(step)
-  const confirms: Command[] = []
   const batch = stopCompleteCommands(step, stop, checks, stop.locationId, { state: c.state, hold: p.hold }).map((cmd): Command => {
-    if (cmd.type !== 'cargo.pickedUp' || !multiLeg(c.state, cmd.objectiveId)) return cmd
-    const at = legAtNextStop(p, cmd.objectiveId)!
-    const scu = entered[at.legId] ?? cmd.scu
-    confirms.push({ type: 'leg.setScu', origin: 'user', objectiveId: cmd.objectiveId, legId: at.legId, scu })
-    return { ...cmd, scu, legId: at.legId }
+    if ((cmd.type === 'cargo.pickedUp' || cmd.type === 'leg.setScu') && cmd.legId !== undefined && entered[cmd.legId] !== undefined) return { ...cmd, scu: entered[cmd.legId]! }
+    return cmd
   })
-  // leg.setScu after the pickup: the boxes are re-keyed by the pickup before any re-split
-  const at = batch.findIndex((cmd) => cmd.type === 'location.setCurrent')
-  batch.splice(at, 0, ...confirms)
+  // never a pickup without its leg on an objective with several
+  for (const cmd of batch) if (cmd.type === 'cargo.pickedUp' && multiLeg(c.state, cmd.objectiveId)) expect(cmd.legId, c.log.join('\n')).toBeDefined()
+  const types = batch.map((cmd) => cmd.type)
+  if (types.includes('leg.setScu')) expect(types.lastIndexOf('cargo.pickedUp')).toBeLessThan(types.indexOf('leg.setScu'))
   return { batch, plan: p, checks }
 }
 
@@ -146,6 +144,8 @@ describe('golden multi-pickup cycle on the C2', () => {
     expect(c.state.aboard['M:0']).toBe(150)
     const over = c.plan()
     expect(over.offGridScu).toBe(580 + 150 - GRID)
+    // a drop-first route exists: the "no raise while over" check below is not vacuous
+    expect(over.overflowForced).toBe(false)
     // 34 SCU off the grid, in whole boxes
     expect(expectAutoOffGrid(over, c.state, 'over the grid')).toBeGreaterThanOrEqual(34)
     // the boxes off the grid are unconfirmed ones; every confirmed spot is fixed on the grid

@@ -157,6 +157,29 @@ describe('HoldScene', () => {
     expect(r.scene.findAllByProps({ name: 'drag-plane:ref' })).toHaveLength(0)
   })
 
+  it('draws boxes off the grid on a red-outlined OFF-GRID pad beside the bays, never draggable', async () => {
+    const off = (boxId: string, slot: number): BoxPlacement => ({ boxId, bayId: 'offgrid', x: slot, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false })
+    const offGrid = [off('z', 0), off('y', 1)]
+    const r = await ReactThreeTestRenderer.create(
+      <HoldScene {...props} boxes={[...props.boxes, box('z', 'seraphim'), box('y', null)]} offGrid={offGrid} onMoveBox={() => {}} />
+    )
+    const padGroup = r.scene.findByProps({ name: 'offgrid-pad' })
+    const outline = padGroup.findByProps({ name: 'offgrid-outline' }).instance as unknown as { material: { color: { getHexString: () => string } } }
+    expect(outline.material.color.getHexString()).toBe('e5484d')
+    expect(padGroup.findAllByProps({ name: 'box:z' })).toHaveLength(1)
+    expect(padGroup.findAllByProps({ name: 'box:y' })).toHaveLength(1)
+    // beside the bay, not in it: the pad's centre is right of every bay
+    const [bayGroup, pad] = [r.scene.findByProps({ name: 'bay:b1' }), padGroup].map((n) => (n.instance as unknown as { position: Vector3 }).position)
+    expect(pad!.x).toBeGreaterThan(bayGroup!.x + bay.w / 2)
+    await r.fireEvent(padGroup.findByProps({ name: 'box:z' }), 'pointerDown', { stopPropagation: () => {} })
+    expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+  })
+
+  it('draws no pad without boxes off the grid', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} offGrid={[]} />)
+    expect(r.scene.findAllByProps({ name: 'offgrid-pad' })).toHaveLength(0)
+  })
+
   describe('ending a drag', () => {
     const grab = { stopPropagation: () => {} }
     // world point on the bay's plane; the unanchored lone bay sits at the origin, so bay-local = point + (2, 2, 4)

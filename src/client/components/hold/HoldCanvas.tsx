@@ -1,7 +1,7 @@
-import { OrbitControls } from '@react-three/drei'
+import { Html, OrbitControls } from '@react-three/drei'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BackSide, Vector3, type Group } from 'three'
+import { BackSide, BoxGeometry, EdgesGeometry, Vector3, type Group } from 'three'
 import { bayCtx } from '@core/hold/frame'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { destinationColor } from '../manifest/manifestModel'
@@ -14,6 +14,8 @@ import {
   cameraFrame,
   dimmedFill,
   holdBounds,
+  noRaycast,
+  offGridPad,
   pickTargetBay,
   type BayHit,
   snapToSlot,
@@ -26,6 +28,8 @@ const FOV = 45
 const CYAN = '#4fd1d9'
 const RED = '#e5484d'
 const GHOST_GAP = 0.06
+/** the pad's outline stands this far (cells) clear of its boxes */
+const PAD_MARGIN = 0.6
 
 export interface HoldCanvasProps {
   hold: ShipHold
@@ -40,6 +44,31 @@ export interface HoldCanvasProps {
   view: HoldCameraView
   /** enables dragging; called with the new placement on a legal drop */
   onMoveBox?: (placement: BoxPlacement) => void
+  /** boxes aboard off the grid (bay OFFGRID_BAY, x = pad slot): drawn on the OFF-GRID pad beside the bays */
+  offGrid?: BoxPlacement[]
+}
+
+/** The OFF-GRID pad: a red outline beside the bays, its boxes drawn as on a bay (never dragged). */
+function OffGridPadView({ pad, allBays, anchored, children }: { pad: Bay; allBays: Bay[]; anchored: boolean; children: React.ReactNode }): React.JSX.Element {
+  const { position, rotation } = bayTransform(pad, anchored, allBays)
+  const edges = useMemo(() => {
+    const box = new BoxGeometry(pad.w + PAD_MARGIN, pad.h, pad.l + PAD_MARGIN)
+    const lines = new EdgesGeometry(box)
+    box.dispose()
+    return lines
+  }, [pad.w, pad.h, pad.l])
+  useEffect(() => () => edges.dispose(), [edges])
+  return (
+    <group position={position} rotation={rotation} name="offgrid-pad">
+      <lineSegments geometry={edges} name="offgrid-outline" raycast={noRaycast}>
+        <lineBasicMaterial color={RED} />
+      </lineSegments>
+      <Html position={[0, pad.h / 2 + 0.6, 0]} center pointerEvents="none" zIndexRange={[10, 0]}>
+        <span className="hold-offgrid-label">OFF-GRID</span>
+      </Html>
+      {children}
+    </group>
+  )
 }
 
 interface Drag {
@@ -98,7 +127,7 @@ const planeSize = (bay: Bay, up: 'x' | 'y' | 'z'): [number, number] =>
   up === 'y' ? [bay.w, bay.l] : up === 'x' ? [bay.l, bay.h] : [bay.w, bay.h]
 
 /** Everything inside the canvas: bays, boxes, a drag plane per loadable bay and the ghost. */
-export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selected = null, view, onMoveBox, flip = false, onDragChange }: HoldSceneProps): React.JSX.Element {
+export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selected = null, view, onMoveBox, offGrid, flip = false, onDragChange }: HoldSceneProps): React.JSX.Element {
   const [drag, setDrag] = useState<Drag | null>(null)
   const [ghost, setGhost] = useState<SnapResult | null>(null)
   const ghostRef = useRef<SnapResult | null>(null)
@@ -109,6 +138,32 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
   const byBox = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes])
   // one bay numbers its height ruler: the first loadable one
   const rulerBay = hold.bays.find((b) => b.autoLoad) ?? hold.bays[0]
+  const pad = useMemo(() => offGridPad(hold.bays, offGrid ?? []), [hold.bays, offGrid])
+  // the pad is framed and centred with the bays
+  const sceneBays = useMemo(() => (pad ? [...hold.bays, pad.bay] : hold.bays), [hold.bays, pad])
+
+  const boxMesh = (p: BoxPlacement, bay: Bay, draggable: boolean): React.JSX.Element => {
+    const box = byBox.get(p.boxId)
+    const known = box !== undefined && box.destId !== null
+    const order = highlight[p.boxId]
+    const picked = p.boxId === selected
+    const dimmed = dimOthers && order === undefined && !picked
+    const fill = boxFill(known ? destinationColor(box.destId!) : null)
+    return (
+      <BoxMesh
+        key={p.boxId}
+        placement={p}
+        bay={bay}
+        // only the boxes in play keep a saturated destination color
+        color={dimmed ? dimmedFill(fill) : fill}
+        unknown={!known}
+        badge={order}
+        selected={picked}
+        dimmed={dimmed}
+        onPointerDown={draggable && onMoveBox ? (e) => startDrag(p, e) : undefined}
+      />
+    )
+  }
 
   const snap = useCallback(
     (hit: BayHit | null, d: Drag): void => {
@@ -203,12 +258,17 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
           <meshBasicMaterial visible={false} side={BackSide} />
         </mesh>
       )}
-      <CameraRig view={view} bays={hold.bays} anchored={hold.anchored} />
+      <CameraRig view={view} bays={sceneBays} anchored={hold.anchored} />
       {hold.bays.map((bay) => (
-        <BayShell key={bay.id} bay={bay} anchored={hold.anchored} allBays={hold.bays} rulerLabels={bay.id === rulerBay?.id} />
+        <BayShell key={bay.id} bay={bay} anchored={hold.anchored} allBays={sceneBays} rulerLabels={bay.id === rulerBay?.id} />
       ))}
+      {pad && (
+        <OffGridPadView pad={pad.bay} allBays={sceneBays} anchored={hold.anchored}>
+          {pad.placements.map((p) => boxMesh(p, pad.bay, false))}
+        </OffGridPadView>
+      )}
       {hold.bays.map((bay) => {
-        const { position, rotation } = bayTransform(bay, hold.anchored, hold.bays)
+        const { position, rotation } = bayTransform(bay, hold.anchored, sceneBays)
         const up = bayCtx(bay, 0).up
         // the held box is shown as the ghost only
         const shown = placements.filter((p) => p.bayId === bay.id && p.boxId !== drag?.boxId)
@@ -222,28 +282,7 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
               else groups.current.delete(bay.id)
             }}
           >
-            {shown.map((p) => {
-              const box = byBox.get(p.boxId)
-              const known = box !== undefined && box.destId !== null
-              const order = highlight[p.boxId]
-              const picked = p.boxId === selected
-              const dimmed = dimOthers && order === undefined && !picked
-              const fill = boxFill(known ? destinationColor(box.destId!) : null)
-              return (
-                <BoxMesh
-                  key={p.boxId}
-                  placement={p}
-                  bay={bay}
-                  // only the boxes in play keep a saturated destination color
-                  color={dimmed ? dimmedFill(fill) : fill}
-                  unknown={!known}
-                  badge={order}
-                  selected={picked}
-                  dimmed={dimmed}
-                  onPointerDown={onMoveBox ? (e) => startDrag(p, e) : undefined}
-                />
-              )
-            })}
+            {shown.map((p) => boxMesh(p, bay, true))}
             {drag && bay.autoLoad && (
               <mesh
                 userData={{ bayId: bay.id }}

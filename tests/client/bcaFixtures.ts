@@ -81,17 +81,19 @@ const stop = (locationId: string, over: Partial<PlanStop> = {}): PlanStop => ({
 })
 
 /**
- * A shipless hold view matching `stops`: box ids `${objectiveId}#k` numbered in the order the lines
- * meet them; a drop takes the boxes picked earlier, else boxes already aboard.
+ * A shipless hold view matching `stops`: box ids `${objectiveId}#k` (a pick line with a leg:
+ * `${legId}#k`) numbered in the order the lines meet them; a drop takes the boxes picked earlier,
+ * else boxes already aboard.
  */
 export function holdViewOf(stops: PlanStop[]): HoldView {
   const boxSizes: Record<string, number[]> = {}
   const boxes: HoldBox[] = []
   const onboard = new Map<string, string[]>()
   const fresh = (l: CargoLine, size: number): string => {
-    const sizes = (boxSizes[l.objectiveId] ??= [])
+    const owner = l.legId ?? l.objectiveId
+    const sizes = (boxSizes[owner] ??= [])
     sizes.push(size)
-    const id = `${l.objectiveId}#${sizes.length - 1}`
+    const id = `${owner}#${sizes.length - 1}`
     boxes.push({ id, size, objectiveId: l.objectiveId, contractId: l.contractId, destId: null, commodity: l.commodity })
     return id
   }

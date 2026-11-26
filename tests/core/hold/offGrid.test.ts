@@ -368,4 +368,22 @@ describe('planHold off-grid', () => {
     expect(s0.moveBack.sort()).toEqual([kept!.id, pinned!.id].sort())
     expect(result.steps[1]!.offGrid).toEqual([])
   })
+
+  it('MOVE BACK is suggested only while the grid stays within capacity until the box leaves', () => {
+    // 3 x 32 on the grid and a toggled 32 off it: the C2 has free cells for it, but not the SCU
+    const onGrid = boxes('g', 32, 3, 2)
+    const [toggled] = boxes('t', 32, 1, 2)
+    const later = boxes('l', 4, 1, 2)
+    const events: HoldEvent[] = [
+      { load: [...onGrid, toggled!], drop: [] },
+      { load: later, drop: [] },
+      { load: [], drop: [...onGrid, toggled!, ...later].map((b) => b.id) }
+    ]
+    const plan = (capacity: number): string[][] =>
+      planHold(C2, events, { fixed: [], pins: [], offGridPinned: [toggled!.id], capacity }).steps.map((s) => s.moveBack)
+    // 96 + 32 = 128 fits 128 at event 0, but event 1 loads 4 more: 132 > 128
+    expect(plan(128)).toEqual([[], [], []])
+    expect(plan(132)).toEqual([[toggled!.id], [toggled!.id], []])
+    expect(plan(100)).toEqual([[], [], []])
+  })
 })

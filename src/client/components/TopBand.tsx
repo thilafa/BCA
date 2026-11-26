@@ -22,9 +22,11 @@ export interface TopBandProps {
   /** SCAN: read the contract screen now */
   onScan?: () => void
   scanning?: boolean
+  /** cargo is aboard off the grid */
+  offGrid?: boolean
 }
 
-export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onScan, scanning = false }: TopBandProps): React.JSX.Element {
+export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onScan, scanning = false, offGrid = false }: TopBandProps): React.JSX.Element {
   const logOk = log?.connected === true
   return (
     <header className="top-band">
@@ -56,6 +58,11 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
         {stateError && (
           <span className="chip bad" data-testid="state-chip">
             <i className="dot" /> {stateError}
+          </span>
+        )}
+        {offGrid && (
+          <span className="chip bad" data-testid="offgrid-chip">
+            OFF-GRID
           </span>
         )}
         {warnings.map((w) => (

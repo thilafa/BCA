@@ -9,10 +9,21 @@ export interface HoldLoadProps {
   capacity: number
   segments: LoadSegment[]
   locations: Map<string, Location>
+  /** the load's range when estimates are involved (PlanStop.loadRange) */
+  range?: { min: number; max: number }
+  /** the worst case would not fit (PlanStop.mayNotFit) */
+  mayNotFit?: boolean
 }
 
-export function HoldLoad({ load, capacity, segments, locations }: HoldLoadProps): React.JSX.Element {
-  const pct = (scu: number): number => (capacity > 0 ? Math.min(100, (scu / capacity) * 100) : 0)
+/**
+ * The hold after the next stop, by destination. Over the grid the bar is full and outlined red, with
+ * the SCU off it below.
+ */
+export function HoldLoad({ load, capacity, segments, locations, range, mayNotFit = false }: HoldLoadProps): React.JSX.Element {
+  const over = Math.max(0, load - capacity)
+  // over the grid the segments share the whole bar
+  const scale = Math.max(capacity, load)
+  const pct = (scu: number): number => (scale > 0 ? Math.min(100, (scu / scale) * 100) : 0)
   return (
     <section className="panel side-panel" aria-label="HOLD LOAD">
       <h2 className="label">HOLD LOAD</h2>
@@ -20,13 +31,24 @@ export function HoldLoad({ load, capacity, segments, locations }: HoldLoadProps)
         <strong className="load-picked">{load}</strong>
         <span className="load-cap"> / {capacity} SCU</span>
       </p>
-      <div className="load-bar" role="img" aria-label={`${load} of ${capacity} SCU`}>
+      {(range && range.max > range.min) || mayNotFit ? (
+        <p className="load-range mono">
+          {range && range.max > range.min && (
+            <span className="amber">
+              {range.min}–{range.max} SCU
+            </span>
+          )}
+          {mayNotFit && <span className="chip amber">MAY NOT FIT</span>}
+        </p>
+      ) : null}
+      <div className={`load-bar${over > 0 ? ' over' : ''}`} role="img" aria-label={`${load} of ${capacity} SCU`}>
         {segments.map((s) => (
           <span key={s.key} className="load-seg mono" style={{ width: `${pct(s.scu)}%`, background: colorVar(s.key) }}>
             {s.scu}
           </span>
         ))}
       </div>
+      {over > 0 && <p className="load-over red-text mono">+{over} SCU OFF-GRID</p>}
       <ul className="legend">
         {segments.map((s) => (
           <li key={s.key} className="mono">
