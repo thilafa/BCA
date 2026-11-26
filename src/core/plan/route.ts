@@ -19,7 +19,7 @@ export interface RouteInput {
   travel: number[][]
   /** fixed cost of stopping at each node */
   stopCost: number[]
-  /** hold size in SCU; Infinity when unknown */
+  /** hold (grid) size in SCU; Infinity when unknown. The start load may exceed it (off-grid cargo). */
   capacity: number
   /** user-chosen node visit order (may repeat nodes) */
   fixedOrder: number[] | null
@@ -31,7 +31,7 @@ export interface RouteStop {
   pick: string[]
   /** job ids delivered here */
   drop: string[]
-  /** SCU aboard leaving here */
+  /** SCU aboard leaving here (grid + off-grid) */
   loadAfter: number
 }
 
@@ -44,6 +44,8 @@ export interface RouteResult {
   /** jobs that cannot be carried (bigger than the hold, or not deliverable in a manual order) */
   unfittable: string[]
   method: 'exact' | 'heuristic' | 'manual'
+  /** no route keeps the drop-first rule (or the manual order breaks it): this one loads over the grid */
+  overflowForced: boolean
 }
 
 // exact search keeps a dense (job statuses x node) table: 3^jobs x nodes cells
@@ -51,6 +53,15 @@ const EXACT_CELL_MAX = 1_500_000
 // cap on exact-search transitions before falling back to the heuristic
 const EXACT_WORK_BUDGET = 1_500_000
 const EPS = 1e-9
+
+/**
+ * Most SCU a stop may leave aboard, given the load it arrives with. On the grid (arrival <= cap)
+ * the hold is the limit. Over the grid the drop-first rule holds: the stop may not raise the load,
+ * so a mixed stop is fine when it drops at least what it picks. `dropFirst` false relaxes only that
+ * rule (the forced-overflow plan): over the grid anything may load.
+ */
+const loadLimit = (arrival: number, cap: number, dropFirst: boolean): number =>
+  arrival <= cap ? cap : dropFirst ? arrival : Infinity
 
 /** a stop as the planner sees it: job indices, drops applied before picks */
 interface PlanStop {
@@ -69,7 +80,8 @@ function finish(
   jobs: RouteJob[],
   input: RouteInput,
   unfittable: string[],
-  method: RouteResult['method']
+  method: RouteResult['method'],
+  overflowForced: boolean
 ): RouteResult {
   let load = startLoad(jobs)
   let travel = 0
@@ -83,7 +95,7 @@ function finish(
     for (const i of s.pick) load += jobs[i].scu
     return { node: s.node, pick: s.pick.map((i) => jobs[i].id), drop: s.drop.map((i) => jobs[i].id), loadAfter: load }
   })
-  return { stops: out, cost: travel + stopTotal, travel, unfittable, method }
+  return { stops: out, cost: travel + stopTotal, travel, unfittable, method, overflowForced }
 }
 
 const bitsOf = (mask: number): number[] => {
@@ -94,13 +106,20 @@ const bitsOf = (mask: number): number[] => {
 
 /**
  * DP over (job statuses, last stop node). Each job is waiting, aboard or delivered; a stop drops
- * everything deliverable there (never worse) and loads any subset of the waiting jobs that fits.
+ * everything deliverable there (never worse, also under the drop-first rule) and loads any subset
+ * of the waiting jobs that keeps it within `loadLimit`.
  * Every stop advances at least one job, so states are processed in layers of progress (a DAG).
  * Revisits (fill -> empty -> fill) and merging events into one stop fall out of the search.
  * A transition whose cost plus an admissible lower bound on the rest exceeds `bound` (the cost of
  * a known feasible plan) is discarded; the optimum never exceeds the bound, so it is never lost.
  */
-function solveExact(input: RouteInput, jobs: RouteJob[], cap: number, bound: number): PlanStop[] | 'too-big' {
+function solveExact(
+  input: RouteInput,
+  jobs: RouteJob[],
+  cap: number,
+  dropFirst: boolean,
+  bound: number
+): PlanStop[] | 'too-big' {
   const m = jobs.length
   if (m === 0) return []
   const nodes = [...new Set(jobs.flatMap((j) => (j.pickup === null ? [j.dest] : [j.pickup, j.dest])))].sort(
@@ -166,20 +185,22 @@ function solveExact(input: RouteInput, jobs: RouteJob[], cap: number, bound: num
   const expand = (aboard: number, done: number, base: number, at: number, fromIdx: number): boolean => {
     const waiting = all & ~aboard & ~done
     const load = scuSum[aboard]
+    const limit = loadLimit(load, cap, dropFirst)
     for (let v = 0; v < R; v++) {
       // a second stop in a row at the same node is never better than one merged stop
       if (v === fromIdx) continue
       const drops = aboard & destMask[v]
       const pickable = waiting & pickMask[v]
       if (!drops && !pickable) continue
-      const free = cap - load + scuSum[drops]
+      // never negative: the limit is at least the arrival load
+      const free = limit - load + scuSum[drops]
       const step = base + travel[at][nodes[v]] + stopCost[nodes[v]]
       // every subset of the pickable jobs, down to the empty set
       for (let sub = pickable, more = true; more; more = sub !== 0, sub = (sub - 1) & pickable) {
         // a job picked where it is delivered never stays aboard
         const local = sub & destMask[v]
         const boarding = sub & ~local
-        if ((sub || drops) && (!sub || scuSum[boarding] <= free)) {
+        if ((sub || drops) && scuSum[boarding] <= free) {
           if (++work > EXACT_WORK_BUDGET) return false
           const na = (aboard & ~drops) | boarding
           const nd = done | drops | local
@@ -253,9 +274,14 @@ interface Ev {
 /**
  * Cost of an event order where consecutive same-node events form one stop (drops of cargo
  * already aboard, then picks, then drops of jobs picked in the same stop). Infinity when
- * precedence or capacity breaks. Fills `out` with the stops when given.
+ * precedence breaks or a stop leaves more than `loadLimit`. Fills `out` with the stops when given.
  */
-function makeEvaluator(input: RouteInput, jobs: RouteJob[], cap: number): (seq: Ev[], out?: PlanStop[]) => number {
+function makeEvaluator(
+  input: RouteInput,
+  jobs: RouteJob[],
+  cap: number,
+  dropFirst: boolean
+): (seq: Ev[], out?: PlanStop[]) => number {
   const m = jobs.length
   const aboard = new Uint8Array(m)
   const delivered = new Uint8Array(m)
@@ -275,7 +301,7 @@ function makeEvaluator(input: RouteInput, jobs: RouteJob[], cap: number): (seq: 
       let k = i
       while (k < seq.length && seq[k].node === node) k++
       const stop: PlanStop | null = out ? { node, pick: [], drop: [] } : null
-      let picks = 0
+      const arrival = load
       for (let x = i; x < k; x++) {
         const e = seq[x]
         if (e.kind !== 'drop' || !aboard[e.job]) continue
@@ -290,7 +316,6 @@ function makeEvaluator(input: RouteInput, jobs: RouteJob[], cap: number): (seq: 
         aboard[e.job] = 1
         pickedIn[e.job] = run
         load += jobs[e.job].scu
-        picks++
         stop?.pick.push(e.job)
       }
       for (let x = i; x < k; x++) {
@@ -302,7 +327,7 @@ function makeEvaluator(input: RouteInput, jobs: RouteJob[], cap: number): (seq: 
         load -= jobs[e.job].scu
         stop?.drop.push(e.job)
       }
-      if (picks && load > cap) return Infinity
+      if (load > loadLimit(arrival, cap, dropFirst)) return Infinity
       cost += input.travel[at][node] + input.stopCost[node]
       at = node
       if (stop && out) {
@@ -317,7 +342,7 @@ function makeEvaluator(input: RouteInput, jobs: RouteJob[], cap: number): (seq: 
 }
 
 /** cheapest next stop where something happens: drop everything due, load waiting jobs in job order while they fit */
-function greedySeed(input: RouteInput, jobs: RouteJob[], cap: number): Ev[] {
+function greedySeed(input: RouteInput, jobs: RouteJob[], cap: number, dropFirst: boolean): Ev[] {
   const status = initialStatus(jobs)
   let load = startLoad(jobs)
   let at = input.start
@@ -329,11 +354,12 @@ function greedySeed(input: RouteInput, jobs: RouteJob[], cap: number): Ev[] {
     for (let v = 0; v < input.n; v++) {
       if (!first && v === at) continue
       const drop = jobs.flatMap((j, i) => (status[i] === 1 && j.dest === v ? [i] : []))
-      let room = cap - load + drop.reduce((a, i) => a + jobs[i].scu, 0)
+      // as in the evaluator: the stop leaves at most loadLimit aboard (room is never negative)
+      let room = loadLimit(load, cap, dropFirst) - load + drop.reduce((a, i) => a + jobs[i].scu, 0)
       const pick: number[] = []
       jobs.forEach((j, i) => {
-        // as in the evaluator: a same-stop job only loads when the hold is not over capacity after this stop
-        if (status[i] === 0 && j.pickup === v && (j.dest === v ? room >= 0 : j.scu <= room)) {
+        // a same-stop job never stays aboard, so it always fits
+        if (status[i] === 0 && j.pickup === v && (j.dest === v || j.scu <= room)) {
           pick.push(i)
           if (j.dest !== v) room -= j.scu
         }
@@ -368,8 +394,14 @@ function greedySeed(input: RouteInput, jobs: RouteJob[], cap: number): Ev[] {
   return seq
 }
 
-function localSearch(seed: Ev[], input: RouteInput, jobs: RouteJob[], cap: number): { stops: PlanStop[]; cost: number } {
-  const evaluate = makeEvaluator(input, jobs, cap)
+function localSearch(
+  seed: Ev[],
+  input: RouteInput,
+  jobs: RouteJob[],
+  cap: number,
+  dropFirst: boolean
+): { stops: PlanStop[]; cost: number } {
+  const evaluate = makeEvaluator(input, jobs, cap, dropFirst)
   let best = seed
   let bestCost = evaluate(best)
   const take = (cand: Ev[]): boolean => {
@@ -409,12 +441,18 @@ function localSearch(seed: Ev[], input: RouteInput, jobs: RouteJob[], cap: numbe
 }
 
 // ---------------------------------------------------------------------------------------------
-// manual: walk the user's order, never overloading
+// manual: walk the user's order, loading what stays within loadLimit
 
-function planManual(jobs: RouteJob[], cap: number, order: number[]): { stops: PlanStop[]; stranded: number[] } {
+function planManual(
+  jobs: RouteJob[],
+  cap: number,
+  dropFirst: boolean,
+  order: number[]
+): { stops: PlanStop[]; stranded: number[] } {
   const status = initialStatus(jobs)
   let load = startLoad(jobs)
   const stops = order.map((node, k) => {
+    const limit = loadLimit(load, cap, dropFirst)
     const drop: number[] = []
     const pick: number[] = []
     jobs.forEach((j, i) => {
@@ -431,7 +469,7 @@ function planManual(jobs: RouteJob[], cap: number, order: number[]): { stops: Pl
         status[i] = 2
         pick.push(i)
         drop.push(i)
-      } else if (later.has(j.dest) && load + j.scu <= cap) {
+      } else if (later.has(j.dest) && load + j.scu <= limit) {
         status[i] = 1
         load += j.scu
         pick.push(i)
@@ -445,29 +483,55 @@ function planManual(jobs: RouteJob[], cap: number, order: number[]): { stops: Pl
 
 // ---------------------------------------------------------------------------------------------
 
-export function solveRoute(input: RouteInput): RouteResult {
+/** one search under a load rule: the planned stops and the ids of the jobs it leaves undelivered */
+interface Search {
+  stops: PlanStop[]
+  missing: Set<string>
+  method: RouteResult['method']
+}
+
+function search(input: RouteInput, jobs: RouteJob[], dropFirst: boolean, path: 'auto' | 'heuristic'): Search {
+  const cap = input.capacity
+  if (input.fixedOrder) {
+    const { stops, stranded } = planManual(jobs, cap, dropFirst, input.fixedOrder)
+    return { stops, missing: new Set(stranded.map((i) => jobs[i].id)), method: 'manual' }
+  }
+  // the heuristic plan is the fallback; it bounds the exact search only when it delivers every job
+  const heuristic = localSearch(greedySeed(input, jobs, cap, dropFirst), input, jobs, cap, dropFirst)
+  const delivered = new Set(heuristic.stops.flatMap((s) => s.drop))
+  const missing = new Set(jobs.flatMap((j, i) => (delivered.has(i) ? [] : [j.id])))
+  if (path === 'auto') {
+    const exact = solveExact(input, jobs, cap, dropFirst, missing.size === 0 ? heuristic.cost : Infinity)
+    if (exact !== 'too-big') return { stops: exact, missing: new Set(), method: 'exact' }
+  }
+  // a job the heuristic could not deliver is flagged, never silently left out (nor loaded for nothing)
+  const stops = heuristic.stops
+    .map((s) => ({ ...s, pick: s.pick.filter((i) => !missing.has(jobs[i].id)) }))
+    .filter((s) => s.pick.length > 0 || s.drop.length > 0)
+  return { stops, missing, method: 'heuristic' }
+}
+
+/**
+ * Plans under the drop-first rule (see `loadLimit`). When that leaves jobs undelivered that a plan
+ * without the rule would deliver, the relaxed plan wins and `overflowForced` is set. A manual order
+ * is walked as given under the same choice, never reordered. `path` 'heuristic' skips the exact
+ * search (tests compare the two search paths).
+ */
+export function solveRoute(input: RouteInput, path: 'auto' | 'heuristic' = 'auto'): RouteResult {
   const cap = input.capacity
   // cargo already aboard is proven to fit, oversized or not
   const tooBig = (j: RouteJob): boolean => j.pickup !== null && j.scu > cap
   const jobs: RouteJob[] = input.jobs.filter((j) => !tooBig(j))
 
-  if (input.fixedOrder) {
-    const { stops, stranded } = planManual(jobs, cap, input.fixedOrder)
-    const strandedIds = new Set(stranded.map((i) => jobs[i].id))
-    const flagged = input.jobs.filter((j) => tooBig(j) || strandedIds.has(j.id)).map((j) => j.id)
-    return finish(stops, jobs, input, flagged, 'manual')
+  let plan = search(input, jobs, true, path)
+  let overflowForced = false
+  if (plan.missing.size > 0) {
+    const relaxed = search(input, jobs, false, path)
+    if (relaxed.missing.size < plan.missing.size) {
+      plan = relaxed
+      overflowForced = true
+    }
   }
-
-  // the heuristic plan is the fallback; it bounds the exact search only when it delivers every job
-  const heuristic = localSearch(greedySeed(input, jobs, cap), input, jobs, cap)
-  const delivered = new Set(heuristic.stops.flatMap((s) => s.drop))
-  const missing = new Set(jobs.flatMap((j, i) => (delivered.has(i) ? [] : [j.id])))
-  const exact = solveExact(input, jobs, cap, missing.size === 0 ? heuristic.cost : Infinity)
-  if (exact !== 'too-big') return finish(exact, jobs, input, input.jobs.filter(tooBig).map((j) => j.id), 'exact')
-  // a job the heuristic could not deliver is flagged, never silently left out (nor loaded for nothing)
-  const stops = heuristic.stops
-    .map((s) => ({ ...s, pick: s.pick.filter((i) => !missing.has(jobs[i].id)) }))
-    .filter((s) => s.pick.length > 0 || s.drop.length > 0)
-  const flagged = input.jobs.filter((j) => tooBig(j) || missing.has(j.id)).map((j) => j.id)
-  return finish(stops, jobs, input, flagged, 'heuristic')
+  const flagged = input.jobs.filter((j) => tooBig(j) || plan.missing.has(j.id)).map((j) => j.id)
+  return finish(plan.stops, jobs, input, flagged, plan.method, overflowForced)
 }

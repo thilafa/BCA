@@ -128,6 +128,8 @@ export function planView(over: Partial<PlanView> = {}): PlanView {
     stopCount: 2,
     travelGm: 10,
     capacity: 696,
+    offGridScu: 0,
+    overflowForced: false,
     unfittable: [],
     unmatched: [],
     method: 'exact',

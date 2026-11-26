@@ -47,6 +47,10 @@ export interface PlanView {
   travelGm: number
   /** null when no ship is selected (the solver then plans without a limit) */
   capacity: number | null
+  /** SCU aboard now above the hold's capacity (off the grid); 0 without a ship */
+  offGridScu: number
+  /** no route avoids loading while over the grid (or the manual order loads over it) */
+  overflowForced: boolean
   unfittable: CargoLine[]
   unmatched: { contractId: string; objectiveId: string; field: 'pickup' | 'destination'; raw: string | null }[]
   method: RouteResult['method'] | 'empty'
@@ -208,9 +212,12 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
     .sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt))
 
   const unknownLegs: UnknownLegs[] = []
+  /** SCU aboard now, routable or not */
+  let aboardNow = 0
   for (const contract of contracts) {
     for (const obj of contract.objectives) {
       const aboard = state.aboard[obj.id] ?? 0
+      aboardNow += aboard
       const delivered = state.delivered[obj.id] ?? 0
       const legs = legsToCollect(obj, state.collected, aboard + delivered)
       if (legs.length === 0 && aboard <= 0) continue
@@ -253,6 +260,7 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
   }
 
   const capacityOut = ship ? ship.scu : null
+  const offGridScu = ship ? Math.max(0, aboardNow - ship.scu) : 0
   if (planned.length === 0) {
     return {
       stops: [],
@@ -260,6 +268,8 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
       stopCount: 0,
       travelGm: 0,
       capacity: capacityOut,
+      offGridScu,
+      overflowForced: false,
       unfittable: mergeLines(oversize, true),
       unmatched,
       method: 'empty'
@@ -340,6 +350,8 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
     stopCount: stops.length,
     travelGm,
     capacity: capacityOut,
+    offGridScu,
+    overflowForced: result.overflowForced,
     unfittable: mergeLines([...oversize, ...result.unfittable.map((id) => byJob.get(id)!)], true),
     unmatched,
     method: result.method

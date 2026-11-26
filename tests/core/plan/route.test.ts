@@ -31,13 +31,18 @@ function recomputed(res: RouteResult, inp: RouteInput): { cost: number; travel: 
   return { cost: cost + travel, travel }
 }
 
-/** precedence, capacity, location and load bookkeeping; every non-unfittable job delivered once */
+/**
+ * precedence, the drop-first load rule (a stop leaves at most max(capacity, its arrival load)),
+ * location and load bookkeeping; every non-unfittable job delivered once
+ */
 function expectValidPlan(res: RouteResult, inp: RouteInput): void {
   const byId = new Map(inp.jobs.map((j) => [j.id, j]))
   const pickAt = new Map<string, number>()
   const dropAt = new Map<string, number>()
   let load = inp.jobs.filter((j) => j.pickup === null).reduce((a, j) => a + j.scu, 0)
+  expect(res.overflowForced).toBe(false)
   res.stops.forEach((s, i) => {
+    const arrival = load
     for (const id of s.drop) {
       expect(dropAt.has(id)).toBe(false)
       expect(byId.get(id)!.dest).toBe(s.node)
@@ -51,7 +56,7 @@ function expectValidPlan(res: RouteResult, inp: RouteInput): void {
       load += byId.get(id)!.scu
     }
     expect(s.loadAfter).toBe(load)
-    if (s.pick.length > 0) expect(s.loadAfter).toBeLessThanOrEqual(inp.capacity)
+    expect(s.loadAfter).toBeLessThanOrEqual(Math.max(inp.capacity, arrival))
   })
   for (const j of inp.jobs) {
     if (res.unfittable.includes(j.id)) continue
@@ -309,7 +314,7 @@ describe('solveRoute', () => {
     expectValidPlan(res, inp)
   })
 
-  it('heuristic seed never loads a same-stop job while the hold is over capacity', () => {
+  it('heuristic seed loads same-stop jobs while the hold is over capacity without raising the load', () => {
     // 40 SCU aboard in a 32 SCU hold; many local jobs force the heuristic path
     const rand = prng(5)
     const travel = lineMatrix([0, 5, 100, ...Array.from({ length: 12 }, () => 10 + Math.floor(rand() * 80))])
