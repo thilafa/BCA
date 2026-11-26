@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { cropRect, displayKey, isMostlyBlack, isValidAccelerator, isValidCrop } from '../../src/main/capture/cropMath'
+import { cropRect, displayKey, isGameWindowTitle, isMostlyBlack, isValidAccelerator, isValidCrop, pickGameWindow } from '../../src/main/capture/cropMath'
 import { applyCapturePatch, createDefaultSettings, DEFAULT_CAPTURE, loadSettings } from '../../src/main/settings'
 
 const frame = (w: number, h: number, pixel: [number, number, number]): Uint8Array => {
@@ -33,10 +33,10 @@ describe('cropRect', () => {
   it('is resolution independent', () => {
     expect(cropRect({ x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, 3840, 2160)).toEqual({ x: 1920, y: 1080, width: 1920, height: 1080 })
   })
-  it('no crop is the whole frame', () => expect(cropRect(null, 800, 600)).toEqual({ x: 0, y: 0, width: 800, height: 600 }))
+  it('no crop is no rect: the whole frame is never the contract', () => expect(cropRect(null, 800, 600)).toBeNull())
   it('clamps a rect that rounds past the edge', () => {
     expect(cropRect({ x: 0.9, y: 0.9, w: 0.1, h: 0.1 }, 1005, 1005)).toEqual({ x: 905, y: 905, width: 100, height: 100 })
-    const r = cropRect({ x: 0.55, y: 0, w: 0.45, h: 1 }, 99, 50)
+    const r = cropRect({ x: 0.55, y: 0, w: 0.45, h: 1 }, 99, 50)!
     expect(r.x + r.width).toBeLessThanOrEqual(99)
   })
   it('clamps an out-of-range rect into the frame', () => {
@@ -45,8 +45,35 @@ describe('cropRect', () => {
   it('a negative origin shrinks the rect instead of shifting it', () => {
     expect(cropRect({ x: -0.25, y: 0, w: 0.5, h: 1 } as never, 100, 100)).toEqual({ x: 0, y: 0, width: 25, height: 100 })
   })
-  it('a crop under 4 px falls back to the whole frame', () => {
-    expect(cropRect({ x: 0.1, y: 0.1, w: 0.001, h: 0.5 }, 1000, 1000)).toEqual({ x: 0, y: 0, width: 1000, height: 1000 })
+  it('a crop under 4 px is invalid, not the whole frame', () => {
+    expect(cropRect({ x: 0.1, y: 0.1, w: 0.001, h: 0.5 }, 1000, 1000)).toBeNull()
+  })
+})
+
+describe('game window', () => {
+  it.each([
+    ['Star Citizen', true],
+    ['  star citizen ', true],
+    ['STAR CITIZEN', true],
+    ['Star Citizen - YouTube - Google Chrome', false],
+    ['Star Citizen 4.x hauling guide - YouTube - Google Chrome', false],
+    ['RSI Launcher', false],
+    ['#star-citizen | Discord', false],
+    ['Star Citizens', false],
+    ['', false]
+  ])('%j is the game: %s', (title, game) => expect(isGameWindowTitle(title)).toBe(game))
+
+  const win = (name: string, area = 100): { name: string; area: number } => ({ name, area })
+  const pick = (sources: { name: string; area: number }[]) => pickGameWindow(sources, (s) => s.area)
+
+  it('only a window titled exactly "Star Citizen" is picked; no loose fallback', () => {
+    expect(pick([win('Star Citizen - YouTube - Google Chrome', 900), win('Star Citizen', 100), win('RSI Launcher', 500)])?.name).toBe('Star Citizen')
+    expect(pick([win('Star Citizen - YouTube - Google Chrome'), win('RSI Launcher'), win('Star Citizen 4.x hauling guide - Chrome')])).toBeNull()
+    expect(pick([])).toBeNull()
+  })
+
+  it('of several game windows the biggest wins', () => {
+    expect(pick([win('Star Citizen', 100), win('star citizen', 400)])).toEqual(win('star citizen', 400))
   })
 })
 

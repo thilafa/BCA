@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ReadBanner } from '../../src/client/components/ReadBanner'
 import { read } from './readFixtures'
+import { CAPTURE_NO_CROP } from '@shared/protocol'
+
+const empty = { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }
 
 describe('ReadBanner', () => {
   it('shows engine, model, time and the matched contract with REVIEW and DISMISS', () => {
@@ -46,5 +49,29 @@ describe('ReadBanner', () => {
     expect(banner).toHaveTextContent('claude: ReaderTimeout; NOTHING RECOGNIZED — CHECK THE CROP')
     expect(screen.queryByRole('button', { name: 'REVIEW' })).toBeNull()
     expect(screen.getByRole('button', { name: 'DISMISS' })).toBeInTheDocument()
+  })
+
+  it('says how many contracts it may belong to when the match is ambiguous', () => {
+    render(<ReadBanner read={read()} matchedTitle={null} choices={2} onReview={() => {}} onDismiss={() => {}} />)
+    expect(screen.getByRole('status', { name: 'Screen read' })).toHaveTextContent('2 POSSIBLE CONTRACTS')
+  })
+
+  it('an uncalibrated read offers CALIBRATE on the PC running BCA', () => {
+    const onCalibrate = vi.fn()
+    render(<ReadBanner read={read({ fields: empty, error: CAPTURE_NO_CROP })} matchedTitle={null} onCalibrate={onCalibrate} onReview={() => {}} onDismiss={() => {}} />)
+    expect(screen.getByRole('alert', { name: 'Screen read failed' })).toHaveTextContent('SET THE CONTRACT CROP FIRST — SETTINGS › CALIBRATE')
+    fireEvent.click(screen.getByRole('button', { name: 'CALIBRATE' }))
+    expect(onCalibrate).toHaveBeenCalledTimes(1)
+  })
+
+  it('on a LAN device (no onCalibrate) the uncalibrated read is just the text', () => {
+    render(<ReadBanner read={read({ fields: empty, error: CAPTURE_NO_CROP })} matchedTitle={null} onReview={() => {}} onDismiss={() => {}} />)
+    expect(screen.getByRole('alert', { name: 'Screen read failed' })).toHaveTextContent('SET THE CONTRACT CROP FIRST')
+    expect(screen.queryByRole('button', { name: 'CALIBRATE' })).toBeNull()
+  })
+
+  it('CALIBRATE is only offered for the missing crop, not for other failures', () => {
+    render(<ReadBanner read={read({ fields: empty, error: 'STAR CITIZEN WINDOW NOT FOUND' })} matchedTitle={null} onCalibrate={() => {}} onReview={() => {}} onDismiss={() => {}} />)
+    expect(screen.queryByRole('button', { name: 'CALIBRATE' })).toBeNull()
   })
 })

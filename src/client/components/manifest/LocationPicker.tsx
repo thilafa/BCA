@@ -8,16 +8,20 @@ export interface LocationPickerProps {
   value: string | null
   /** the text the log or reader produced, shown when it differs from the matched value */
   raw: string | null
+  /** where `raw` came from: the game log (default) or a screen read */
+  rawSource?: 'log' | 'screen'
+  /** the contract's current location name, when a screen read disagrees with it: shown as "WAS <name>" */
+  was?: string | null
   locations: Location[]
   onChange: (id: string) => void
-  /** the reader was unsure of this value: outlined amber until it is changed */
+  /** the reader was unsure of this value, or it disagrees with the contract: outlined amber until it is changed */
   uncertain?: boolean
 }
 
 const describe = (l: Location): string => `${l.name}${l.system ? ` · ${l.system}` : ''}`
 
 /** Searchable location list with the raw log text and up to 3 closest suggestions. */
-export function LocationPicker({ label, value, raw, locations, onChange, uncertain = false }: LocationPickerProps): React.JSX.Element {
+export function LocationPicker({ label, value, raw, rawSource = 'log', was = null, locations, onChange, uncertain = false }: LocationPickerProps): React.JSX.Element {
   const [query, setQuery] = useState('')
   const selected = locations.find((l) => l.id === value) ?? null
   const suggestions = raw ? suggestLocations(raw, locations).filter((l) => l.id !== value) : []
@@ -26,9 +30,10 @@ export function LocationPicker({ label, value, raw, locations, onChange, uncerta
     <div className="picker">
       {raw !== null && (
         <div className="picker-raw label">
-          LOG READ: <span className={`mono ${selected ? '' : 'amber'}`}>{`'${raw}'`}</span>
+          {rawSource === 'screen' ? 'SCREEN READ:' : 'LOG READ:'} <span className={`mono ${selected ? '' : 'amber'}`}>{`'${raw}'`}</span>
         </div>
       )}
+      {was !== null && <span className="was amber mono">WAS {was}</span>}
       <div className={`picker-value ${selected && !uncertain ? 'matched' : 'amber'}`}>
         {selected ? (
           <>

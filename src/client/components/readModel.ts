@@ -7,11 +7,11 @@ export const ENGINE_LABELS: Record<ReadResult['engine'], string> = { claude: 'CL
 /** A read that produced something to review. Without it only the banner's error is useful. */
 export const hasReadData = (read: ReadResult): boolean => read.fields.title !== null || read.fields.reward !== null || read.fields.objectives.length > 0
 
-/** The active contract a read belongs to (it may have ended since the read), or null for a read of a new contract. */
-export function matchedContractOf(read: ReadResult, state: AppState | null): string | null {
-  const id = read.matchedContractId
-  return id !== null && state?.contracts[id]?.status === 'active' ? id : null
-}
+/**
+ * The id a read's new contract gets: one per read, so applying the same read twice (two clients, two clicks)
+ * can never add a second contract.
+ */
+export const newContractIdOf = (read: ReadResult): string => `read-${read.id}`
 
 /** Objective ids a new contract's draft uses; a read with several objectives drafts one each. */
 export const newObjectiveIds = (newId: string, count: number): string[] => Array.from({ length: Math.max(1, count) }, (_, i) => `${newId}:${i}`)
@@ -23,7 +23,7 @@ export interface ReadDraft {
   edits: FixEdits
   /** field keys the reader was unsure of: "reward", "maxBoxSize", "<objectiveId>.<commodity|scuTotal|pickup|destination>" */
   uncertain: Set<string>
-  /** the read's own text per objective, for the pickers' "LOG READ" line */
+  /** the read's own text per objective, for the pickers' "SCREEN READ" line */
   raw: Record<string, { pickup: string | null; destination: string | null }>
   /** the title read from the screen; names a new contract */
   title: string | null

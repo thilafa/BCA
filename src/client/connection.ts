@@ -19,7 +19,7 @@ export interface ConnectionSnapshot {
   status: StatusMsg | null
   /** this connection is from the PC running BCA (API keys can only be changed there) */
   local: boolean
-  /** the latest contract read (from this client's SCAN, another client's or the hotkey); null until one arrives or after DISMISS */
+  /** the latest contract read (from this client's SCAN, another client's or the hotkey); null until one arrives, after DISMISS or once any client applied it */
   read: ReadResult | null
 }
 
@@ -124,8 +124,9 @@ export class BcaConnection {
     return this.ack({ type: 'command', command })
   }
 
-  sendBatch(commands: Command[]): Promise<AckResult> {
-    return this.ack({ type: 'batch', commands })
+  /** `readId`: the batch applies that screen read; the server applies a read once and tells every client */
+  sendBatch(commands: Command[], readId?: string): Promise<AckResult> {
+    return this.ack(readId === undefined ? { type: 'batch', commands } : { type: 'batch', commands, readId })
   }
 
   async preview(commands: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }> {
@@ -213,6 +214,9 @@ export class BcaConnection {
         break
       case 'read.result':
         this.update({ read: msg.result })
+        break
+      case 'read.applied':
+        if (this.snapshot.read?.id === msg.readId) this.update({ read: null })
         break
       case 'ack':
       case 'preview':

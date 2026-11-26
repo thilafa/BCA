@@ -6,6 +6,7 @@ import { createHotkey } from './capture/hotkey'
 import { detectInstalls, type DetectedInstall } from './installDetect'
 import { createSecretStore, keysUnreadable, keyStatus } from './secrets'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
+import { fitForAi, type ImageCodec } from './reader/aiImage'
 import { createCaptureStore } from './reader/captureStore'
 import { createClaudeReader } from './reader/claude'
 import { createOpenAIReader } from './reader/openai'
@@ -43,6 +44,13 @@ function decodeBitmap(png: Uint8Array): Bitmap {
   const img = nativeImage.createFromBuffer(Buffer.from(png))
   const { width, height } = img.getSize()
   return { width, height, data: img.toBitmap() }
+}
+
+/** Electron's image operations, for fitting a crop to the AI providers' limits. */
+const nativeCodec: ImageCodec = {
+  size: (image) => nativeImage.createFromBuffer(Buffer.from(image)).getSize(),
+  resize: (image, width, height) => nativeImage.createFromBuffer(Buffer.from(image)).resize({ width, height, quality: 'best' }).toPNG(),
+  jpeg: (image, quality) => nativeImage.createFromBuffer(Buffer.from(image)).toJPEG(quality)
 }
 
 function createWindow(url: string): BrowserWindow {
@@ -133,7 +141,8 @@ async function main(): Promise<void> {
     ref,
     state: () => store.state,
     // reader errors carry only scrubbed messages
-    onEngineError: (engine, e) => console.error(`BCA: ${engine} read failed: ${describe(e)}`)
+    onEngineError: (engine, e) => console.error(`BCA: ${engine} read failed: ${describe(e)}`),
+    prepareAiImage: (png) => fitForAi(png, nativeCodec)
   }
   const captures = createCaptureStore({ dir: join(userData, 'captures'), enabled: () => controller.settings.capture.storeCaptures })
 

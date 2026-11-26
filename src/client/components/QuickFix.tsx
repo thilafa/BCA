@@ -25,18 +25,27 @@ export interface QuickFixProps {
   /** wraps user commands so the screen can announce a resulting route change */
   track?: Track
   /**
-   * A screen read to review: its values prefill the edits (uncertain ones in amber) and nothing is sent until APPLY.
+   * A screen read to review: its values prefill the edits (uncertain ones, and ones that disagree with the contract,
+   * in amber) and nothing is sent until APPLY, which names the read so it is applied once.
    * `contractId` is the read's matched contract, or 'new'.
    */
   read?: ReadResult
+  /** the id a new contract gets (a read's new contract has one per read); default: a random one */
+  newContractId?: string
+  /** a matched read's way out: review it as a new contract instead */
+  onAddAsNew?: () => void
+  /** asked right before APPLY sends anything; false stops it (e.g. the read's match changed meanwhile) */
+  beforeApply?: () => boolean
+  /** shown at the top of the drawer, e.g. why it was switched to another contract */
+  notice?: string | null
 }
 
 const passThrough: Track = (run) => run()
 
-export function QuickFix({ contractId, onClose, track = passThrough, read }: QuickFixProps): React.JSX.Element {
+export function QuickFix({ contractId, onClose, track = passThrough, read, newContractId, onAddAsNew, beforeApply, notice = null }: QuickFixProps): React.JSX.Element {
   const { state, locations, send, sendBatch, preview } = useBca()
   const isNew = contractId === 'new'
-  const [newId] = useState(() => crypto.randomUUID())
+  const [newId] = useState(() => newContractId ?? crypto.randomUUID())
   const [acceptedAt] = useState(() => new Date().toISOString())
   const contract = isNew ? null : (state?.contracts[contractId] ?? null)
   const base = fixValuesOf(contract, draftObjectiveId(newId))
@@ -67,6 +76,35 @@ export function QuickFix({ contractId, onClose, track = passThrough, read }: Qui
     const field = key.slice(cut + 1) as keyof FixObjective
     return now.objectives[id]?.[field] === prefilled.objectives[id]?.[field]
   }
+  const nameOf = (id: string | null): string | null => (id === null ? null : (locationById.get(id)?.name ?? id))
+  /**
+   * The contract's current value as text, when the read prefilled this field with something else and the
+   * contract has a value to disagree with (a value it does not have yet is filled in, not contradicted). The read
+   * value stays amber until the owner changes it; "WAS <current>" stays while the value differs.
+   */
+  const was = (key: string): string | null => {
+    if (!draft || !contract) return null
+    const cut = key.lastIndexOf('.')
+    const id = cut < 0 ? null : key.slice(0, cut)
+    const field = cut < 0 ? key : key.slice(cut + 1)
+    const prefilled = id === null ? field in draft.edits : field in (draft.edits.objectives[id] ?? {})
+    if (!prefilled) return null
+    const current = id === null ? (field === 'reward' ? base.reward || null : base.maxBoxSize) : base.objectives[id]?.[field as keyof FixObjective]
+    const value = id === null ? (field === 'reward' ? now.reward : now.maxBoxSize) : now.objectives[id]?.[field as keyof FixObjective]
+    if (current === null || current === undefined || value === current) return null
+    return field === 'pickup' || field === 'destination' ? nameOf(current as string) : String(current)
+  }
+  /** the read's value disagrees with the contract and the owner has not changed it */
+  const disagrees = (key: string): boolean => {
+    if (was(key) === null) return false
+    if (key === 'reward') return now.reward === prefilled.reward
+    if (key === 'maxBoxSize') return now.maxBoxSize === prefilled.maxBoxSize
+    const cut = key.lastIndexOf('.')
+    const field = key.slice(cut + 1) as keyof FixObjective
+    return now.objectives[key.slice(0, cut)]?.[field] === prefilled.objectives[key.slice(0, cut)]?.[field]
+  }
+  /** amber: the reader was unsure, or its value disagrees with the contract */
+  const check = (key: string): boolean => unsure(key) || disagrees(key)
   const editObjective = (id: string, patch: Partial<FixObjective>): void =>
     setEdits((e) => ({ ...e, objectives: { ...e.objectives, [id]: { ...e.objectives[id], ...patch } } }))
 
@@ -92,11 +130,11 @@ export function QuickFix({ contractId, onClose, track = passThrough, read }: Qui
     // eslint-disable-next-line react-hooks/exhaustive-deps -- commandKey is the commands' identity
   }, [commandKey])
 
-  const run = async (cmds: Command[], batch: boolean, then?: () => void): Promise<void> => {
+  const run = async (cmds: Command[], batch: boolean, then?: () => void, readId?: string): Promise<void> => {
     setBusy(true)
     setError(null)
     try {
-      const result = await track(() => (batch ? sendBatch(cmds) : send(cmds[0]!)))
+      const result = await track(() => (!batch ? send(cmds[0]!) : readId === undefined ? sendBatch(cmds) : sendBatch(cmds, readId)))
       if (!result.ok) setError(result.error ?? 'The server rejected the change')
       else then?.()
     } catch (e) {
@@ -131,6 +169,16 @@ export function QuickFix({ contractId, onClose, track = passThrough, read }: Qui
       </header>
 
       {read && <p className="label amber">FROM SCREEN READ · AMBER = CHECK BEFORE APPLY</p>}
+      {notice && (
+        <p role="status" className="amber">
+          {notice}
+        </p>
+      )}
+      {onAddAsNew && (
+        <button type="button" className="touch-target" onClick={onAddAsNew}>
+          ADD AS NEW CONTRACT
+        </button>
+      )}
 
       {contract && <ConflictList contract={contract} locations={locationById} disabled={busy} onResolve={(cmd) => void run([cmd], false)} />}
 
@@ -145,12 +193,13 @@ export function QuickFix({ contractId, onClose, track = passThrough, read }: Qui
               <label className="fix-row">
                 <span className="label">COMMODITY</span>
                 <input
-                  className={`field-input ${problems.commodity[id] || unsure(`${id}.commodity`) ? 'amber' : ''}`}
+                  className={`field-input ${problems.commodity[id] || check(`${id}.commodity`) ? 'amber' : ''}`}
                   aria-label={`Commodity${sfx}`}
                   aria-invalid={problems.commodity[id] ? true : undefined}
                   value={o.commodity}
                   onChange={(e) => editObjective(id, { commodity: e.target.value })}
                 />
+                {was(`${id}.commodity`) !== null && <span className="was amber mono">WAS {was(`${id}.commodity`)}</span>}
                 {problems.commodity[id] && <span className="amber">{problems.commodity[id]}</span>}
               </label>
               <div className="fix-row">
@@ -159,7 +208,9 @@ export function QuickFix({ contractId, onClose, track = passThrough, read }: Qui
                   label={`Destination${sfx}`}
                   value={o.destination}
                   raw={draft?.raw[id]?.destination ?? live?.rawDestination ?? null}
-                  uncertain={unsure(`${id}.destination`)}
+                  rawSource={draft?.raw[id]?.destination != null ? 'screen' : 'log'}
+                  was={was(`${id}.destination`)}
+                  uncertain={check(`${id}.destination`)}
                   locations={locations}
                   onChange={(v) => editObjective(id, { destination: v })}
                 />
@@ -170,7 +221,9 @@ export function QuickFix({ contractId, onClose, track = passThrough, read }: Qui
                   label={`Pickup${sfx}`}
                   value={o.pickup}
                   raw={draft?.raw[id]?.pickup ?? live?.rawPickup ?? null}
-                  uncertain={unsure(`${id}.pickup`)}
+                  rawSource={draft?.raw[id]?.pickup != null ? 'screen' : 'log'}
+                  was={was(`${id}.pickup`)}
+                  uncertain={check(`${id}.pickup`)}
                   locations={locations}
                   onChange={(v) => editObjective(id, { pickup: v })}
                 />
@@ -178,7 +231,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read }: Qui
               <div className="fix-row">
                 <span className="label">SCU</span>
                 <div>
-                  <div className={`scu-line ${unsure(`${id}.scuTotal`) ? 'unsure' : ''}`}>
+                  <div className={`scu-line ${check(`${id}.scuTotal`) ? 'unsure' : ''}`}>
                     <Stepper label={`SCU${sfx}`} value={o.scuTotal ?? 0} min={1} max={9999} step={1} amberWhenEdited onCommit={(v) => editObjective(id, { scuTotal: v })} />
                     {live && o.scuTotal !== live.scuTotal && <span className="was amber mono">WAS {live.scuTotal}</span>}
                   </div>
@@ -196,7 +249,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read }: Qui
         })}
         <div className="fix-row">
           <span className="label">MAX BOX SIZE</span>
-          <div className={`segmented ${unsure('maxBoxSize') ? 'unsure' : ''}`}>
+          <div className={`segmented ${check('maxBoxSize') ? 'unsure' : ''}`}>
             {BOX_SIZES.map((n) => (
               <button
                 key={n}
@@ -210,11 +263,12 @@ export function QuickFix({ contractId, onClose, track = passThrough, read }: Qui
               </button>
             ))}
           </div>
+          {was('maxBoxSize') !== null && <span className="was amber mono">WAS {was('maxBoxSize')}</span>}
         </div>
         <label className="fix-row">
           <span className="label">REWARD</span>
           <input
-            className={`field-input mono ${problems.reward || unsure('reward') ? 'amber' : ''}`}
+            className={`field-input mono ${problems.reward || check('reward') ? 'amber' : ''}`}
             aria-invalid={problems.reward ? true : undefined}
             aria-label="Reward"
             inputMode="numeric"
@@ -222,6 +276,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read }: Qui
             value={now.reward}
             onChange={(e) => setEdits((x) => ({ ...x, reward: e.target.value.replace(/\D/g, '') }))}
           />
+          {was('reward') !== null && <span className="was amber mono">WAS {was('reward')}</span>}
           {problems.reward && <span className="amber">{problems.reward}</span>}
         </label>
         {contract && (
@@ -251,7 +306,15 @@ export function QuickFix({ contractId, onClose, track = passThrough, read }: Qui
       </div>
 
       <footer className="drawer-foot">
-        <button type="button" className="primary touch-target" disabled={busy || invalid || commands.length === 0} onClick={() => void run(commands, true, onClose)}>
+        <button
+          type="button"
+          className="primary touch-target"
+          disabled={busy || invalid || commands.length === 0}
+          onClick={() => {
+            if (beforeApply && !beforeApply()) return
+            void run(commands, true, onClose, read?.id)
+          }}
+        >
           APPLY &amp; RECALCULATE
         </button>
         <button type="button" className="touch-target" onClick={onClose}>

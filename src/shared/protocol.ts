@@ -23,7 +23,7 @@ export interface CaptureCrop {
 export interface CaptureSettings {
   /** display used when the game window cannot be captured; null = no display fallback */
   displayId: string | null
-  /** contract panel region; null = whole frame */
+  /** contract panel region; null = not calibrated yet, and reads fail with CAPTURE_NO_CROP */
   crop: CaptureCrop | null
   /** Electron accelerator for the capture hotkey */
   hotkey: string
@@ -46,6 +46,8 @@ export interface ReaderSettings {
 /** Capture errors shown to the user. */
 export const CAPTURE_WINDOW_NOT_FOUND = 'STAR CITIZEN WINDOW NOT FOUND'
 export const CAPTURE_BLACK_FRAME = 'SET THE GAME TO BORDERLESS WINDOWED'
+/** A read before the contract crop is calibrated (or with a crop too small to use): nothing is captured or sent. */
+export const CAPTURE_NO_CROP = 'SET THE CONTRACT CROP FIRST — SETTINGS › CALIBRATE'
 
 /** Settings as seen by clients; never carries the LAN token. */
 export interface PublicSettings {
@@ -72,7 +74,8 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
 /** requestIds must be globally unique (use UUIDs): the server dedupes by requestId across all connections. */
 export type ClientMsg =
   | { type: 'command'; requestId: string; command: Command }
-  | { type: 'batch'; requestId: string; commands: Command[] }
+  /** `readId`: the batch applies that screen read (Quick Fix APPLY); a read is applied at most once */
+  | { type: 'batch'; requestId: string; commands: Command[]; readId?: string }
   | { type: 'preview'; requestId: string; commands: Command[] }
   | { type: 'undo'; requestId: string }
   | { type: 'settings.update'; requestId: string; patch: SettingsPatch }
@@ -103,6 +106,8 @@ export type ServerMsg =
   | { type: 'capture.preview'; requestId: string; dataUrl: string | null; error?: string }
   /** a contract read, sent to every client; when nothing was read the fields are empty and `error` says why */
   | { type: 'read.result'; result: ReadResult }
+  /** a read was applied (by any client): its banner and review are done everywhere */
+  | { type: 'read.applied'; readId: string }
   | {
       type: 'status'
       log: LogStatus

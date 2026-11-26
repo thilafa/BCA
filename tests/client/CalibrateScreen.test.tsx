@@ -82,13 +82,30 @@ describe('CalibrateScreen', () => {
     expect(crop.h).toBeCloseTo(0.4)
   })
 
-  it('starts from the saved crop and USE WHOLE FRAME saves null', async () => {
-    const api = mock({ settings: settings({ x: 0.5, y: 0.5, w: 0.25, h: 0.25 }) })
+  it('starts from the saved crop; there is no whole-frame option, since the whole frame is never read', async () => {
+    mock({ settings: settings({ x: 0.5, y: 0.5, w: 0.25, h: 0.25 }) })
     render(<CalibrateScreen onBack={() => {}} />)
     await screen.findByRole('img', { name: 'Game frame' })
     expect(screen.getByTestId('crop-box')).toHaveStyle({ left: '50.00%' })
-    fireEvent.click(screen.getByRole('button', { name: 'USE WHOLE FRAME' }))
-    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({ capture: { crop: null } }))
+    expect(screen.queryByRole('button', { name: 'USE WHOLE FRAME' })).toBeNull()
+  })
+
+  it('without a saved crop it says no crop is set', async () => {
+    mock()
+    render(<CalibrateScreen onBack={() => {}} />)
+    await screen.findByRole('img', { name: 'Game frame' })
+    expect(screen.getByTestId('crop-readout')).toHaveTextContent('NO CROP SET')
+  })
+
+  it('with no frame shown, a drag on the empty stage sets nothing and SAVE stays off, even with a saved crop', async () => {
+    const api = mock({ settings: settings({ x: 0.5, y: 0.5, w: 0.25, h: 0.25 }), capturePreview: vi.fn().mockRejectedValue(new Error('STAR CITIZEN WINDOW NOT FOUND')) })
+    render(<CalibrateScreen onBack={() => {}} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('STAR CITIZEN WINDOW NOT FOUND')
+    expect(screen.getByRole('button', { name: 'SAVE' })).toBeDisabled()
+    drag([200, 150], [500, 350])
+    expect(screen.getByTestId('crop-readout')).toHaveTextContent('CROP 50%, 50%')
+    expect(screen.getByRole('button', { name: 'SAVE' })).toBeDisabled()
+    expect(api.updateSettings).not.toHaveBeenCalled()
   })
 
   it('shows a failed capture and keeps SAVE off', async () => {

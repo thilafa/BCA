@@ -14,7 +14,7 @@ import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import type { ClientMsg, ServerMsg, SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
-import { isAuthorized, pickLanAddress, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
+import { isAuthorized, pickLanAddress, READ_ALREADY_APPLIED, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 
 const ref = loadReferenceData(resolve(__dirname, '../../data/reference'))
 const TOKEN = 'tok-secret-123'
@@ -336,6 +336,42 @@ describe('server websocket', () => {
     expect(Object.keys(store.state.contracts)).toEqual(['c1', 'c2'])
     store.undo()
     expect(Object.keys(store.state.contracts)).toEqual([])
+  })
+
+  it('a batch that applies a read applies it once: every client hears the read is applied, a second APPLY is refused', async () => {
+    const a = await Client.open(server.port)
+    const b = await Client.open(server.port)
+    await a.waitFor('snapshot')
+    await b.waitFor('snapshot')
+    a.send({ type: 'batch', requestId: 'ra1', commands: [accept], readId: 'R1' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'ra1', ok: true })
+    expect(await a.waitFor('read.applied')).toEqual({ type: 'read.applied', readId: 'R1' })
+    expect(await b.waitFor('read.applied')).toEqual({ type: 'read.applied', readId: 'R1' })
+
+    // the tablet that got the same read applies it too (another requestId, another contract id)
+    b.send({ type: 'batch', requestId: 'rb1', commands: [{ ...accept, id: 'c2' }], readId: 'R1' })
+    expect(await b.waitFor('ack')).toEqual({ type: 'ack', requestId: 'rb1', ok: false, error: READ_ALREADY_APPLIED })
+    expect(Object.keys(store.state.contracts)).toEqual(['c1'])
+    await settle()
+    expect(a.of('read.applied')).toHaveLength(1)
+  })
+
+  it('a read whose batch fails stays unapplied', async () => {
+    const c = await Client.open(server.port)
+    await c.waitFor('snapshot')
+    c.send({ type: 'batch', requestId: 'rf1', commands: [bad], readId: 'R2' })
+    expect(await c.waitFor('ack')).toMatchObject({ ok: false })
+    c.send({ type: 'batch', requestId: 'rf2', commands: [accept], readId: 'R2' })
+    expect(await c.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'rf2', ok: true })
+    await c.waitFor('read.applied')
+  })
+
+  it('a readId that is not a non-empty string is refused', async () => {
+    const c = await Client.open(server.port)
+    await c.waitFor('snapshot')
+    c.send(JSON.stringify({ type: 'batch', requestId: 'rx', commands: [accept], readId: 42 }))
+    expect(await c.waitFor('ack')).toMatchObject({ requestId: 'rx', ok: false })
+    expect(store.state.contracts.c1).toBeUndefined()
   })
 
   it('invalid command: ack ok:false with error and no broadcast', async () => {

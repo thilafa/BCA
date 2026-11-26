@@ -1,10 +1,8 @@
 // Adapted from SuperCargo (MIT) — src/main/capture.ts (game-window capture, display fallback, preview/crop helpers)
 import { app, desktopCapturer, nativeImage, screen, type NativeImage } from 'electron'
-import { CAPTURE_BLACK_FRAME, CAPTURE_WINDOW_NOT_FOUND, type CaptureSettings } from '../../shared/protocol'
-import { cropRect, displayKey, isMostlyBlack } from './cropMath'
+import { CAPTURE_BLACK_FRAME, CAPTURE_NO_CROP, CAPTURE_WINDOW_NOT_FOUND, type CaptureSettings } from '../../shared/protocol'
+import { cropRect, displayKey, isMostlyBlack, pickGameWindow } from './cropMath'
 
-const GAME_WINDOW = /star\s*citizen/i
-const GAME_TITLE = /^\s*star\s*citizen\b/i
 const PREVIEW_JPEG_QUALITY = 80
 const PREVIEW_MAX_WIDTH = 1920
 
@@ -25,12 +23,13 @@ async function windowFrame(): Promise<NativeImage | null> {
   const width = Math.max(...displays.map((d) => d.size.width * (d.scaleFactor || 1)))
   const height = Math.max(...displays.map((d) => d.size.height * (d.scaleFactor || 1)))
   const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: Math.round(width), height: Math.round(height) } })
-  const matches = sources.filter((s) => GAME_WINDOW.test(s.name) && !s.thumbnail.isEmpty())
-  if (matches.length === 0) return null
-  // a window titled just "Star Citizen" is the game; otherwise (e.g. a browser tab about it) the biggest match wins
-  const exact = matches.filter((s) => GAME_TITLE.test(s.name))
+  // only the window titled exactly "Star Citizen"; a browser tab or chat window about the game never is
   const area = (img: NativeImage): number => img.getSize().width * img.getSize().height
-  return (exact.length > 0 ? exact : matches).reduce((a, b) => (area(b.thumbnail) > area(a.thumbnail) ? b : a)).thumbnail
+  const game = pickGameWindow(
+    sources.filter((s) => !s.thumbnail.isEmpty()),
+    (s) => area(s.thumbnail)
+  )
+  return game?.thumbnail ?? null
 }
 
 async function displayFrame(displayId: string): Promise<NativeImage | null> {
@@ -76,10 +75,15 @@ export async function capturePreview(settings: CaptureSettings): Promise<{ dataU
   return { dataUrl: `data:image/jpeg;base64,${img.toJPEG(PREVIEW_JPEG_QUALITY).toString('base64')}` }
 }
 
-/** The contract region (the configured crop, or the whole frame) as a PNG at native resolution. */
+/**
+ * The contract region (the configured crop) as a PNG at native resolution. Without a crop nothing is captured:
+ * the whole frame (chat, other players, the HUD) is never read or sent to an AI provider.
+ */
 export async function captureContract(settings: { capture: CaptureSettings }): Promise<{ png: Buffer } | { error: string }> {
+  if (settings.capture.crop === null) return { error: CAPTURE_NO_CROP }
   const frame = await captureFrame(settings.capture)
   if ('error' in frame) return frame
   const { width, height } = frame.image.getSize()
-  return { png: frame.image.crop(cropRect(settings.capture.crop, width, height)).toPNG() }
+  const rect = cropRect(settings.capture.crop, width, height)
+  return rect ? { png: frame.image.crop(rect).toPNG() } : { error: CAPTURE_NO_CROP }
 }

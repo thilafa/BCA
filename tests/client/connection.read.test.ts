@@ -50,6 +50,25 @@ describe('BcaConnection screen reading', () => {
     expect(c.getSnapshot().read).toBeNull()
   })
 
+  it('read.applied (from any client) clears that read, not a newer one', () => {
+    const { c, sock } = open()
+    sock.receive({ type: 'read.result', result } as unknown as ServerMsg)
+    sock.receive({ type: 'read.applied', readId: 'OTHER' })
+    expect(c.getSnapshot().read).toMatchObject({ id: 'R1' })
+    sock.receive({ type: 'read.applied', readId: 'R1' })
+    expect(c.getSnapshot().read).toBeNull()
+  })
+
+  it('sendBatch names the read it applies', async () => {
+    const { c, sock } = open()
+    const p = c.sendBatch([], 'R1')
+    expect(sock.sent[0]).toMatchObject({ type: 'batch', commands: [], readId: 'R1' })
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true })
+    await expect(p).resolves.toEqual({ ok: true })
+    void c.sendBatch([])
+    expect(sock.sent[1]).not.toHaveProperty('readId')
+  })
+
   it('readNow sends read.request and resolves with the ack, also a refusal', async () => {
     const { c, sock } = open()
     const p = c.readNow()

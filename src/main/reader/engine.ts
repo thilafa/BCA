@@ -21,6 +21,10 @@ export class ReaderFailed extends Error {
 
 export const READ_TIMEOUT_MS = 20_000
 
+/** The media type of an image the engines send: JPEG when fitForAi re-encoded the crop, else the captured PNG. */
+export const imageMediaType = (image: Uint8Array): 'image/jpeg' | 'image/png' =>
+  image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff ? 'image/jpeg' : 'image/png'
+
 /** What an AI engine needs from the app; Task 5's orchestrator passes the secret store and live settings. */
 export interface EngineDeps {
   secrets: Pick<SecretStore, 'get'>

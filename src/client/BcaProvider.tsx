@@ -7,7 +7,8 @@ import { BcaConnection, type AckResult, type ConnectionSnapshot } from './connec
 
 export interface BcaApi extends ConnectionSnapshot {
   send(cmd: Command): Promise<AckResult>
-  sendBatch(cmds: Command[]): Promise<AckResult>
+  /** `readId`: the batch applies that screen read (once, on any client) */
+  sendBatch(cmds: Command[], readId?: string): Promise<AckResult>
   preview(cmds: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }>
   undo(): Promise<void>
   updateSettings(patch: SettingsPatch): Promise<void>
@@ -36,7 +37,7 @@ export function useBca(): BcaApi {
   const actions = useMemo<Omit<BcaApi, keyof ConnectionSnapshot>>(
     () => ({
       send: (cmd) => conn.send(cmd),
-      sendBatch: (cmds) => conn.sendBatch(cmds),
+      sendBatch: (cmds, readId) => conn.sendBatch(cmds, readId),
       preview: (cmds) => conn.preview(cmds),
       undo: () => conn.undo(),
       updateSettings: (patch) => conn.updateSettings(patch),

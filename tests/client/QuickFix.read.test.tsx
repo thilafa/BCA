@@ -87,6 +87,96 @@ describe('QuickFix from a read, matched contract', () => {
   })
 })
 
+describe('QuickFix from a read: disagreements with the current contract', () => {
+  it('every read value that differs from the current one is amber with WAS <current>, however confident the read was', () => {
+    mockBca()
+    const r = read({
+      fields: fields({
+        reward: 250000,
+        maxBoxSize: 8,
+        uncertain: [],
+        objectives: [objective({ commodity: 'Scrap', destinationId: 'everus', rawDestination: 'Everus Harbor', pickupId: 'seraphim', rawPickup: 'Seraphim Station', scuTotal: 48 })]
+      })
+    })
+    render(<QuickFix contractId="C1" read={r} onClose={() => {}} />)
+    expect(screen.getByLabelText('Commodity')).toHaveClass('amber')
+    expect(screen.getByText('WAS Agricium')).toBeInTheDocument()
+    expect(screen.getByText('WAS Seraphim Station')).toBeInTheDocument()
+    expect(screen.getByText('WAS Port Tressler')).toBeInTheDocument()
+    expect(document.querySelectorAll('.picker-value.amber')).toHaveLength(2)
+    expect(screen.getByRole('group', { name: 'SCU' }).parentElement).toHaveClass('unsure')
+    expect(screen.getByText('WAS 64')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Max box size 8' }).parentElement).toHaveClass('unsure')
+    expect(screen.getByText('WAS 16')).toBeInTheDocument()
+    expect(screen.getByLabelText('Reward')).toHaveClass('amber')
+    expect(screen.getByText('WAS 210000')).toBeInTheDocument()
+  })
+
+  it('a confident read that agrees with the contract shows no amber and no WAS', () => {
+    mockBca()
+    render(<QuickFix contractId="C1" read={read()} onClose={() => {}} />)
+    expect(screen.getByLabelText('Commodity')).not.toHaveClass('amber')
+    expect(screen.getByLabelText('Reward')).not.toHaveClass('amber')
+    expect(document.querySelector('.picker-value.amber')).toBeNull()
+    expect(document.querySelector('.unsure')).toBeNull()
+    expect(screen.queryByText(/^WAS /)).toBeNull()
+  })
+
+  it('filling a value the contract does not have yet is not a disagreement', () => {
+    mockBca({}, { contracts: { C1: { ...bcaApi().state!.contracts.C1!, reward: null, maxBoxSize: null } } })
+    render(<QuickFix contractId="C1" read={read()} onClose={() => {}} />)
+    expect(screen.getByLabelText('Reward')).toHaveValue('210000')
+    expect(screen.getByLabelText('Reward')).not.toHaveClass('amber')
+    expect(screen.queryByText(/^WAS /)).toBeNull()
+  })
+
+  it("names the picker's raw text by where it came from: SCREEN READ for the read, LOG READ for the log", () => {
+    mockBca()
+    render(<QuickFix contractId="C1" read={read({ fields: fields({ objectives: [objective({ rawPickup: null, pickupId: null })] }) })} onClose={() => {}} />)
+    expect(screen.getByText('SCREEN READ:')).toBeInTheDocument()
+    // the read had no pickup text: the pickup picker shows the log's
+    expect(screen.getByText('LOG READ:')).toBeInTheDocument()
+    expect(screen.getByText("'Port Tressler'")).toBeInTheDocument()
+  })
+})
+
+describe('QuickFix from a read: applying it', () => {
+  it('APPLY names the read, so the server applies it once', async () => {
+    const api = mockBca()
+    const r = read({ fields: fields({ reward: 250000 }) })
+    render(<QuickFix contractId="C1" read={r} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    expect(vi.mocked(api.sendBatch).mock.calls[0]![1]).toBe('R1')
+  })
+
+  it('a new contract from a read gets the id it is given (one per read), not a random one', async () => {
+    const api = mockBca()
+    render(<QuickFix contractId="new" newContractId="read-R1" read={read({ fields: fields({ title: 'CX-9999' }) })} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    expect(vi.mocked(api.sendBatch).mock.calls[0]![0][0]).toMatchObject({ type: 'contract.manual', contract: { id: 'read-R1', objectives: [{ id: 'read-R1:0' }] } })
+  })
+
+  it('beforeApply can stop APPLY (the match changed since the drawer opened)', () => {
+    const api = mockBca()
+    const beforeApply = vi.fn(() => false)
+    render(<QuickFix contractId="C1" read={read({ fields: fields({ reward: 250000 }) })} beforeApply={beforeApply} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    expect(beforeApply).toHaveBeenCalledTimes(1)
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('a matched drawer offers ADD AS NEW CONTRACT; the notice explains a changed match', () => {
+    mockBca()
+    const onAddAsNew = vi.fn()
+    render(<QuickFix contractId="C1" read={read()} onAddAsNew={onAddAsNew} notice="CX-2291 HAS ENDED" onClose={() => {}} />)
+    expect(screen.getByText('CX-2291 HAS ENDED')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'ADD AS NEW CONTRACT' }))
+    expect(onAddAsNew).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('QuickFix from a read, unmatched', () => {
   it('drafts a NEW CONTRACT from the read, with the read title, and applies it as one user contract.manual', async () => {
     const api = mockBca()

@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
+import { matchReadCandidates } from '@core/reader/normalize'
 import { BcaProvider, useBca } from './BcaProvider'
-import { QuickFix } from './components/QuickFix'
 import { ReadBanner } from './components/ReadBanner'
-import { hasReadData, matchedContractOf } from './components/readModel'
+import { ReadReview } from './components/ReadReview'
+import { hasReadData } from './components/readModel'
 import { messageOf } from './components/manifest/manifestModel'
 import { TopBand, type ScreenId } from './components/TopBand'
 import { CalibrateScreen } from './screens/CalibrateScreen'
@@ -36,7 +37,9 @@ function Shell(): React.JSX.Element {
     }
   }
   const read = bca.read
-  const matchedId = read ? matchedContractOf(read, bca.state) : null
+  // matched against the contracts as they are now: the log may have created or ended one since the read
+  const candidates = read && bca.state ? matchReadCandidates(read.fields, bca.state) : []
+  const matchedTitle = candidates.length === 1 ? (bca.state?.contracts[candidates[0]!]?.title ?? null) : null
   const closeReview = (): void => setReviewing(false)
   return (
     <div className="shell">
@@ -62,8 +65,10 @@ function Shell(): React.JSX.Element {
       {read && (
         <ReadBanner
           read={read}
-          matchedTitle={matchedId ? (bca.state?.contracts[matchedId]?.title ?? null) : null}
+          matchedTitle={matchedTitle}
+          choices={candidates.length}
           onReview={() => setReviewing(true)}
+          onCalibrate={bca.local ? () => setScreen('calibrate') : undefined}
           onDismiss={() => {
             closeReview()
             bca.dismissRead()
@@ -83,7 +88,7 @@ function Shell(): React.JSX.Element {
           <SettingsScreen onCalibrate={() => setScreen('calibrate')} />
         )}
       </main>
-      {reviewing && read && hasReadData(read) && <QuickFix key={read.id} contractId={matchedId ?? 'new'} read={read} onClose={closeReview} />}
+      {reviewing && read && hasReadData(read) && <ReadReview key={read.id} read={read} onClose={closeReview} />}
     </div>
   )
 }

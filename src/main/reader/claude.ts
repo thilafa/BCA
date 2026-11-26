@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import type { RawRead, Reader } from '../../core/reader/types'
-import { READ_TIMEOUT_MS, ReaderFailed, ReaderRefused, ReaderUnavailable, toReaderError, withDeadline, type EngineDeps } from './engine'
+import { imageMediaType, READ_TIMEOUT_MS, ReaderFailed, ReaderRefused, ReaderUnavailable, toReaderError, withDeadline, type EngineDeps } from './engine'
 import { buildPrompt, ContractReadSchema, toRawRead, type ContractRead } from './prompt'
 
 /** whether the model has a server-side fallback (Haiku does not, and the API rejects the param for it) */
@@ -13,7 +13,7 @@ const supportsFallback = (model: string): boolean => !model.startsWith('claude-h
  * Claude Haiku has no server-side fallback, so it gets neither the beta nor the param.
  * Thinking is left at the model default (claude-opus-5-5 rejects a disabled thinking config), with low effort.
  */
-function buildRequest(model: string, png: Uint8Array, hints: { locations: string[]; commodities: string[] }) {
+function buildRequest(model: string, image: Uint8Array, hints: { locations: string[]; commodities: string[] }) {
   const prompt = buildPrompt(hints)
   return {
     model,
@@ -25,7 +25,7 @@ function buildRequest(model: string, png: Uint8Array, hints: { locations: string
       {
         role: 'user' as const,
         content: [
-          { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data: Buffer.from(png).toString('base64') } },
+          { type: 'image' as const, source: { type: 'base64' as const, media_type: imageMediaType(image), data: Buffer.from(image).toString('base64') } },
           { type: 'text' as const, text: prompt.text }
         ]
       }

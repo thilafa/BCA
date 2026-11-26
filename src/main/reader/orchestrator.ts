@@ -21,6 +21,11 @@ export interface OrchestratorDeps {
   clock?: () => Date
   /** told about each engine failure, e.g. for the main-process log; reader errors carry only scrubbed messages */
   onEngineError?: (engine: EngineId, error: unknown) => void
+  /**
+   * The crop as an AI engine may receive it (fitForAi: bounded size); OCR always gets the crop as captured.
+   * Throwing counts as that engine failing. Absent = the crop as captured.
+   */
+  prepareAiImage?: (png: Uint8Array) => Uint8Array
 }
 
 const READER_ERRORS = [ReaderUnavailable, ReaderRefused, ReaderTimeout, ReaderFailed]
@@ -69,7 +74,8 @@ export async function readContract(png: Uint8Array, deps: OrchestratorDeps): Pro
     }
     let raw: RawRead
     try {
-      raw = await engine.read(png, hints)
+      const image = id === 'paddle' || !deps.prepareAiImage ? png : deps.prepareAiImage(png)
+      raw = await engine.read(image, hints)
     } catch (e) {
       const name = READER_ERRORS.some((type) => e instanceof type) ? (e as Error).name : 'ReaderFailed'
       problems.push(`${id}: ${name}`)

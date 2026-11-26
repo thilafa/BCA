@@ -45,7 +45,7 @@ export function CalibrateScreen({ onBack }: { onBack: () => void }): React.JSX.E
     if (finish) anchor.current = null
   }
 
-  const save = async (value: CaptureCrop | null): Promise<void> => {
+  const save = async (value: CaptureCrop): Promise<void> => {
     setSaving(true)
     setError(null)
     try {
@@ -72,6 +72,8 @@ export function CalibrateScreen({ onBack }: { onBack: () => void }): React.JSX.E
             className="calibrate-stage"
             data-testid="calibrate-stage"
             onPointerDown={(e) => {
+              // a crop is only drawn on a frame: the empty stage has nothing to mark
+              if (!frame) return
               anchor.current = { x: e.clientX, y: e.clientY }
               e.currentTarget.setPointerCapture?.(e.pointerId)
             }}
@@ -89,7 +91,7 @@ export function CalibrateScreen({ onBack }: { onBack: () => void }): React.JSX.E
             )}
           </div>
           <p className="label mono" data-testid="crop-readout">
-            {crop ? `CROP ${Math.round(crop.x * 100)}%, ${Math.round(crop.y * 100)}% · ${Math.round(crop.w * 100)} × ${Math.round(crop.h * 100)}%` : 'WHOLE FRAME'}
+            {crop ? `CROP ${Math.round(crop.x * 100)}%, ${Math.round(crop.y * 100)}% · ${Math.round(crop.w * 100)} × ${Math.round(crop.h * 100)}%` : 'NO CROP SET'}
           </p>
         </>
       )}
@@ -101,14 +103,18 @@ export function CalibrateScreen({ onBack }: { onBack: () => void }): React.JSX.E
       <div className="calibrate-actions">
         {local && (
           <>
-            <button type="button" className="touch-target primary" disabled={saving || crop === null} onClick={() => void save(crop)}>
+            <button
+              type="button"
+              className="touch-target primary"
+              disabled={saving || crop === null || frame === null}
+              onClick={() => {
+                if (crop) void save(crop)
+              }}
+            >
               SAVE
             </button>
             <button type="button" className="touch-target" disabled={loading} onClick={() => void capture()}>
               CAPTURE AGAIN
-            </button>
-            <button type="button" className="touch-target" disabled={saving} onClick={() => void save(null)}>
-              USE WHOLE FRAME
             </button>
           </>
         )}

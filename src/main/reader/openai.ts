@@ -1,11 +1,11 @@
 import OpenAI from 'openai'
 import { zodResponseFormat } from 'openai/helpers/zod'
 import type { RawRead, Reader } from '../../core/reader/types'
-import { READ_TIMEOUT_MS, ReaderFailed, ReaderRefused, ReaderUnavailable, toReaderError, withDeadline, type EngineDeps } from './engine'
+import { imageMediaType, READ_TIMEOUT_MS, ReaderFailed, ReaderRefused, ReaderUnavailable, toReaderError, withDeadline, type EngineDeps } from './engine'
 import { buildPrompt, ContractReadSchema, toRawRead, type ContractRead } from './prompt'
 
 /** A Chat Completions request with a strict JSON-schema response format; the image goes before the text. */
-function buildRequest(model: string, png: Uint8Array, hints: { locations: string[]; commodities: string[] }) {
+function buildRequest(model: string, image: Uint8Array, hints: { locations: string[]; commodities: string[] }) {
   const prompt = buildPrompt(hints)
   return {
     model,
@@ -15,7 +15,7 @@ function buildRequest(model: string, png: Uint8Array, hints: { locations: string
       {
         role: 'user' as const,
         content: [
-          { type: 'image_url' as const, image_url: { url: `data:image/png;base64,${Buffer.from(png).toString('base64')}` } },
+          { type: 'image_url' as const, image_url: { url: `data:${imageMediaType(image)};base64,${Buffer.from(image).toString('base64')}` } },
           { type: 'text' as const, text: prompt.text }
         ]
       }

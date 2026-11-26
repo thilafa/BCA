@@ -9,6 +9,9 @@ const CLAUDE_KEY = 'sk-ant-api03-SECRETSECRETSECRET'
 const OPENAI_KEY = 'sk-proj-SECRETSECRETSECRET'
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
 const PNG_B64 = Buffer.from(PNG).toString('base64')
+/** what fitForAi sends when a PNG crop is too big */
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
+const JPEG_B64 = Buffer.from(JPEG).toString('base64')
 const HINTS = { locations: ['  Baijini Point ', 'Seraphim Station', 'baijini point'], commodities: ['Agricium', ' Laranite'] }
 
 const field = (text: string | null, confidence = 0.95) => ({ text, confidence })
@@ -69,6 +72,13 @@ describe('Claude engine', () => {
     expect(content[1].type).toBe('text')
     expect(content[1].type === 'text' && content[1].text).toContain('Seraphim Station')
     expect(opts.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('labels a JPEG (a crop re-encoded to fit the size limit) as image/jpeg', async () => {
+    const create = claudeOk()
+    await engine(create).read(JPEG, HINTS)
+    const [req] = create.mock.calls[0]
+    expect(req.messages[0].content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: JPEG_B64 } })
   })
 
   it.each([
@@ -210,6 +220,14 @@ describe('OpenAI engine', () => {
     expect(raw.issuer).toBeNull()
     expect(raw.objectives[0].pickup).toBeNull()
     expect(raw.model).toBe('gpt-test-model-2026-01-01')
+  })
+
+  it('labels a JPEG (a crop re-encoded to fit the size limit) as image/jpeg', async () => {
+    const parse = openaiOk()
+    const reader = createOpenAIReader({ secrets: secrets({ openai: OPENAI_KEY }), settings: settings(), env: {}, createClient: () => ({ parse }) })
+    await reader.read(JPEG, HINTS)
+    const content = parse.mock.calls[0]![0].messages[1].content as { type: string; image_url?: { url: string } }[]
+    expect(content[0]).toEqual({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${JPEG_B64}` } })
   })
 
   it('is unavailable without an OpenAI model, and says so', async () => {

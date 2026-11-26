@@ -112,6 +112,30 @@ describe('readContract', () => {
     expect(onEngineError).toHaveBeenCalledWith('claude', thrown)
   })
 
+  it('an AI engine gets the image fitted for the AI; OCR gets the crop as captured', async () => {
+    const fitted = new Uint8Array([9, 9])
+    const prepareAiImage = vi.fn(() => fitted)
+    const claude = fakeEngine('claude', { read: failing(new ReaderFailed('x')) })
+    const { engines, deps } = setup('claude', { claude })
+    await readContract(PNG, { ...deps, prepareAiImage })
+    expect(prepareAiImage).toHaveBeenCalledWith(PNG)
+    expect(engines.claude.read).toHaveBeenCalledWith(fitted, expect.anything())
+    expect(engines.paddle.read).toHaveBeenCalledWith(PNG, expect.anything())
+  })
+
+  it('an image that cannot be fitted for the AI is not sent: the AI counts as failed and OCR reads', async () => {
+    const { engines, deps } = setup('claude')
+    const result = await readContract(PNG, {
+      ...deps,
+      prepareAiImage: () => {
+        throw new ReaderFailed('IMAGE TOO LARGE FOR THE AI')
+      }
+    })
+    expect(engines.claude.read).not.toHaveBeenCalled()
+    expect(result.engine).toBe('paddle')
+    expect(result.error).toBe('claude: ReaderFailed')
+  })
+
   it('the ocr provider never touches an AI engine', async () => {
     const { engines, deps } = setup('ocr')
     const result = await readContract(PNG, deps)

@@ -27,6 +27,8 @@ export interface ReadOutcome {
 
 /** What clients see when reading threw: never the exception's own text. */
 export const READ_FAILED = 'READ FAILED'
+/** The ack error for a second APPLY of a read (e.g. on the tablet that got the same read). */
+export const READ_ALREADY_APPLIED = 'THIS READ WAS ALREADY APPLIED'
 
 export interface ServerOptions {
   store: Store
@@ -78,6 +80,7 @@ const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'rotateToken
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 const COOKIE_NAME = 'bca_token'
 const ACK_CACHE_SIZE = 1000
+const APPLIED_READS_SIZE = 100
 const MAX_PAYLOAD = 1024 * 1024
 
 export function isAuthorized(remoteAddress: string | undefined, providedToken: string | null, token: string): boolean {
@@ -242,6 +245,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const clients = new Set<WebSocket>()
   const acks = new Map<string, Ack>() // LRU: hits refresh recency
   const pending = new Map<string, Promise<Ack>>()
+  /** reads a batch has applied (oldest first): a read is applied once, whichever client sends it */
+  const appliedReads = new Set<string>()
   let lastBind = { host: '127.0.0.1', port: 0 }
   let httpServer: http.Server | null = null
   let wss: WebSocketServer | null = null
@@ -321,8 +326,17 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         case 'batch': {
           const checked = clientCommands(msg)
           if ('error' in checked) return { type: 'ack', requestId, ok: false, error: checked.error }
+          const readId: unknown = msg.type === 'batch' ? msg.readId : undefined
+          if (readId !== undefined && (typeof readId !== 'string' || readId === '')) return { type: 'ack', requestId, ok: false, error: 'readId must be a non-empty string' }
+          if (readId !== undefined && appliedReads.has(readId)) return { type: 'ack', requestId, ok: false, error: READ_ALREADY_APPLIED }
           const r = store.dispatchAll(checked.commands)
-          return r.ok ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: r.error }
+          if (!r.ok) return { type: 'ack', requestId, ok: false, error: r.error }
+          if (readId !== undefined) {
+            appliedReads.add(readId)
+            if (appliedReads.size > APPLIED_READS_SIZE) appliedReads.delete(appliedReads.values().next().value as string)
+            broadcast({ type: 'read.applied', readId })
+          }
+          return { type: 'ack', requestId, ok: true }
         }
         case 'undo':
           return store.undo() ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NOTHING_TO_UNDO }
