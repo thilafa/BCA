@@ -14,6 +14,7 @@ BCA adapts portions of SuperCargo, used under the MIT License.
 - `src/core/data/match.ts` — `normalize`, `similarity` and the match loop adapted from SuperCargo `src/shared/fuzzy.ts`
 - `src/core/plan/boxes.ts` — `splitIntoBoxes` adapted from SuperCargo `src/shared/box.ts` (`calculateBoxes`)
 - `src/core/plan/travel.ts` — `travelMatrix` adapted from SuperCargo `src/renderer/src/state/route.ts` (`buildDistMatrix`, `gatewaysBySystem`, `groupCost`)
+- `src/core/plan/route.ts` — `solveRoute` adapted from SuperCargo `src/shared/route.ts` (`solveExact`, `greedyFrom`, `localSearch`, `planManual`)
 
 ### SuperCargo license
 
