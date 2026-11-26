@@ -96,20 +96,43 @@ function objectiveKey(objectives: { commodity: string | null; destination: strin
 type ReadObjective = ReadFields['objectives'][number]
 type ContractObjective = Contract['objectives'][number]
 
-/** A read objective agrees with a contract objective on every field both of them know. */
-const agrees = (r: ReadObjective, o: ContractObjective): boolean =>
-  (r.commodity === null || r.commodity.toLowerCase() === o.commodity.toLowerCase()) &&
-  (r.destinationId === null || o.destination === null || r.destinationId === o.destination)
+/**
+ * A read row agrees with a contract objective when each field the row knows equals the objective's. A commodity
+ * the reference data did not recognize (kept as raw text and flagged uncertain) counts as unknown, like a null.
+ * A contract objective the log left without a destination is not contradicted by a read one.
+ */
+function agrees(r: ReadObjective, index: number, uncertain: readonly string[], o: ContractObjective): boolean {
+  const commodityKnown = r.commodity !== null && !uncertain.includes(`objectives.${index}.commodity`)
+  return (
+    (!commodityKnown || r.commodity!.toLowerCase() === o.commodity.toLowerCase()) &&
+    (r.destinationId === null || o.destination === null || r.destinationId === o.destination) &&
+    (r.scuTotal === null || r.scuTotal === o.scuTotal)
+  )
+}
+
+const isBlank = (r: ReadObjective): boolean => r.commodity === null && r.destinationId === null && r.scuTotal === null
 
 /**
- * The read's objectives do not contradict the contract's: the same set of (commodity, destination), where a
- * field the read left null matches anything. SCU is not compared (a different SCU is a value to review). No
- * objectives on either side contradict nothing.
+ * The read does not contradict the contract: every non-blank read row agrees with a different contract
+ * objective (one to one), and the contract may have more objectives than the read (OCR can miss or blank a row).
+ * No read rows, or a contract the log gave no objectives, contradict nothing.
  */
 function compatible(fields: ReadFields, contract: Contract): boolean {
-  const read = fields.objectives.filter((r) => r.commodity !== null || r.destinationId !== null)
-  if (read.length === 0 || contract.objectives.length === 0) return true
-  return read.every((r) => contract.objectives.some((o) => agrees(r, o))) && contract.objectives.every((o) => read.some((r) => agrees(r, o)))
+  const rows = fields.objectives.flatMap((r, i) => (isBlank(r) ? [] : [{ r, i }]))
+  if (rows.length === 0 || contract.objectives.length === 0) return true
+  const taken = new Set<number>()
+  const place = (k: number): boolean => {
+    if (k === rows.length) return true
+    const { r, i } = rows[k]!
+    for (const [j, o] of contract.objectives.entries()) {
+      if (taken.has(j) || !agrees(r, i, fields.uncertain, o)) continue
+      taken.add(j)
+      if (place(k + 1)) return true
+      taken.delete(j)
+    }
+    return false
+  }
+  return place(0)
 }
 
 const readKey = (fields: ReadFields): string | null =>
@@ -118,7 +141,7 @@ const readKey = (fields: ReadFields): string | null =>
 /**
  * The active contracts a read may belong to, matched against the state as it is now (call it again when the
  * state changes):
- * - a contract with the same normalized title whose objectives do not contradict the read's; several such are
+ * - a contract with the same normalized title that the read's rows all fit into (see compatible); several such are
  *   narrowed to the one with exactly the read's (commodity, destination, SCU) multiset, if there is one;
  * - when no active contract has the read's title (or there is no title), the contracts whose objectives are
  *   exactly the read's multiset.
