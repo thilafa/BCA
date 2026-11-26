@@ -105,11 +105,12 @@ function completeManualOrder(
   )
   const result = order.filter((n) => wanted.has(n))
   const present = new Set(result)
-  const insert = (node: number): void => {
+  /** insert at the cheapest position in [lo, hi] (indices into the current order) */
+  const insert = (node: number, lo: number, hi: number): void => {
     if (present.has(node)) return
-    let bestPos = result.length
+    let bestPos = hi
     let bestCost = Infinity
-    for (let p = 0; p <= result.length; p++) {
+    for (let p = lo; p <= hi; p++) {
       const prev = p === 0 ? start : result[p - 1]
       const added =
         p === result.length ? travel[prev][node] : travel[prev][node] + travel[node][result[p]] - travel[prev][result[p]]
@@ -123,8 +124,16 @@ function completeManualOrder(
     present.add(node)
   }
   for (const p of jobs) {
-    if (p.pickupId) insert(nodeIndex.get(p.pickupId)!)
-    insert(nodeIndex.get(p.destId)!)
+    const dest = nodeIndex.get(p.destId)!
+    if (p.pickupId) {
+      // a new pickup goes before the first stop that already delivers it
+      const pickup = nodeIndex.get(p.pickupId)!
+      const firstDest = result.indexOf(dest)
+      insert(pickup, 0, firstDest < 0 ? result.length : firstDest)
+    }
+    // a new destination goes after the last stop that already loads it
+    const lastPickup = p.pickupId ? result.lastIndexOf(nodeIndex.get(p.pickupId)!) : -1
+    insert(dest, lastPickup + 1, result.length)
   }
   return result
 }
@@ -152,6 +161,9 @@ export function buildPlan(state: AppState, ref: ReferenceData, costs: CostSettin
       if (waiting <= 0 && aboard <= 0) continue
       if (!known(obj.destination)) {
         unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'destination', raw: obj.rawDestination })
+        if (waiting > 0 && !known(obj.pickup)) {
+          unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'pickup', raw: obj.rawPickup })
+        }
         continue
       }
       const destId = obj.destination
@@ -181,7 +193,7 @@ export function buildPlan(state: AppState, ref: ReferenceData, costs: CostSettin
       stopCount: 0,
       travelGm: 0,
       capacity: capacityOut,
-      unfittable: oversize,
+      unfittable: mergeLines(oversize),
       unmatched,
       method: 'empty'
     }
@@ -258,7 +270,7 @@ export function buildPlan(state: AppState, ref: ReferenceData, costs: CostSettin
     stopCount: stops.length,
     travelGm,
     capacity: capacityOut,
-    unfittable: [...oversize, ...mergeLines(result.unfittable.map((id) => byJob.get(id)!))],
+    unfittable: mergeLines([...oversize, ...result.unfittable.map((id) => byJob.get(id)!)]),
     unmatched,
     method: result.method
   }

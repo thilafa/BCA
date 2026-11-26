@@ -157,6 +157,45 @@ describe('buildPlan', () => {
     expect(order(plan)).toEqual(['A', 'B'])
   })
 
+  it('never inserts a new destination before its own pickup', () => {
+    const s = stateOf([contract('c1', [obj('o1', 'A', 'B', 4)])], { manualOrder: ['E'], currentLocation: 'D' })
+    const plan = buildPlan(s, ref, DEFAULT_COSTS)
+    expect(order(plan)).toEqual(['A', 'B'])
+    expect(plan.unfittable).toEqual([])
+  })
+
+  it('never inserts a new pickup after an existing destination of its job', () => {
+    const s = stateOf([contract('c1', [obj('o1', 'A', 'B', 4)])], { manualOrder: ['B'], currentLocation: 'D' })
+    const plan = buildPlan(s, ref, DEFAULT_COSTS)
+    expect(order(plan)).toEqual(['A', 'B'])
+    expect(plan.unfittable).toEqual([])
+  })
+
+  it('reports both fields when pickup and destination are unknown', () => {
+    const s = stateOf([contract('c1', [obj('o1', null, null, 4)])])
+    expect(buildPlan(s, ref, DEFAULT_COSTS).unmatched.map((u) => u.field)).toEqual(['destination', 'pickup'])
+  })
+
+  it('delivers aboard cargo larger than the hold instead of flagging it', () => {
+    const s = stateOf([contract('c1', [obj('o1', null, 'B', 16)])], { shipName: 'Small', aboard: { o1: 16 } })
+    const plan = buildPlan(s, ref, DEFAULT_COSTS)
+    expect(plan.unfittable).toEqual([])
+    expect(order(plan)).toEqual(['B'])
+  })
+
+  it('skips a fully delivered objective without listing it as unmatched', () => {
+    const s = stateOf([contract('c1', [obj('o1', null, null, 4)])], { delivered: { o1: 4 } })
+    const plan = buildPlan(s, ref, DEFAULT_COSTS)
+    expect(plan.method).toBe('empty')
+    expect(plan.unmatched).toEqual([])
+  })
+
+  it('lists an objective once in unfittable', () => {
+    const s = stateOf([contract('c1', [obj('o1', 'A', 'B', 32)], { maxBoxSize: 16 })], { shipName: 'Small' })
+    const plan = buildPlan(s, ref, DEFAULT_COSTS)
+    expect(plan.unfittable).toEqual([{ contractId: 'c1', objectiveId: 'o1', commodity: 'Iron', scu: 32, boxes: [16, 16] }])
+  })
+
   it('an empty manual order means automatic planning', () => {
     const s = stateOf([contract('c1', [obj('o1', 'A', 'B', 4)])], { manualOrder: [] })
     expect(buildPlan(s, ref, DEFAULT_COSTS).method).not.toBe('manual')
