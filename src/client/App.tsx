@@ -1,3 +1,30 @@
+import { useState } from 'react'
+import { BcaProvider, useBca } from './BcaProvider'
+import { TopBand, type ScreenId } from './components/TopBand'
+
+const TITLES: Record<ScreenId, string> = { manifest: 'MANIFEST', route: 'ROUTE', settings: 'SETTINGS' }
+
+function Shell(): React.JSX.Element {
+  const bca = useBca()
+  const [screen, setScreen] = useState<ScreenId>('manifest')
+  const shipName = bca.state?.shipName ?? null
+  return (
+    <div className="shell">
+      <TopBand active={screen} log={bca.status?.log} ship={shipName} connected={bca.connected} onSelect={setScreen} />
+      <main className="screen">
+        <section className="panel placeholder" aria-label={TITLES[screen]}>
+          <h1 className="label">{TITLES[screen]}</h1>
+          <p>Screen not built yet.</p>
+        </section>
+      </main>
+    </div>
+  )
+}
+
 export function App(): React.JSX.Element {
-  return <h1>BCA</h1>
+  return (
+    <BcaProvider>
+      <Shell />
+    </BcaProvider>
+  )
 }

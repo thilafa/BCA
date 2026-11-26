@@ -1,0 +1,54 @@
+import type { LogStatus } from '@shared/protocol'
+
+export type ScreenId = 'manifest' | 'route' | 'settings'
+
+const TABS: { id: ScreenId; label: string }[] = [
+  { id: 'manifest', label: 'MANIFEST' },
+  { id: 'route', label: 'ROUTE' },
+  { id: 'settings', label: 'SETTINGS' }
+]
+
+export interface TopBandProps {
+  active: ScreenId
+  log: LogStatus | null | undefined
+  ship: string | null
+  connected?: boolean
+  onSelect?: (screen: ScreenId) => void
+}
+
+export function TopBand({ active, log, ship, connected = true, onSelect }: TopBandProps): React.JSX.Element {
+  const logOk = log?.connected === true
+  return (
+    <header className="top-band">
+      <div className="wordmark" aria-label="BCA">
+        BCA
+      </div>
+      <nav className="tabs" aria-label="Screens">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className="tab touch-target"
+            aria-current={t.id === active ? 'page' : undefined}
+            onClick={() => onSelect?.(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+      <div className="chips">
+        {!connected && (
+          <span className="chip bad" role="status">
+            <i className="dot" /> CONNECTION LOST
+          </span>
+        )}
+        <span className={`chip ${logOk ? 'ok' : 'bad'}`} data-testid="log-chip">
+          <i className="dot" /> LOG{!logOk && log?.error ? ` · ${log.error}` : ''}
+        </span>
+        <span className={`chip ${ship ? '' : 'bad'}`} data-testid="ship-chip">
+          {ship ?? 'NO SHIP'}
+        </span>
+      </div>
+    </header>
+  )
+}

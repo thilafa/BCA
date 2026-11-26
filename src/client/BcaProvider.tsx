@@ -1,0 +1,44 @@
+import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import type { Command } from '@core/model/commands'
+import type { PlanDiff } from '@core/plan/diff'
+import type { PlanView } from '@core/plan/buildPlan'
+import type { SettingsPatch } from '@shared/protocol'
+import { BcaConnection, type AckResult, type ConnectionSnapshot } from './connection'
+
+export interface BcaApi extends ConnectionSnapshot {
+  send(cmd: Command): Promise<AckResult>
+  sendBatch(cmds: Command[]): Promise<AckResult>
+  preview(cmds: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }>
+  undo(): Promise<void>
+  updateSettings(patch: SettingsPatch): Promise<void>
+  resync(): Promise<void>
+}
+
+const ConnectionContext = createContext<BcaConnection | null>(null)
+
+export function BcaProvider({ children, connection }: { children: ReactNode; connection?: BcaConnection }): React.JSX.Element {
+  const conn = useMemo(() => connection ?? new BcaConnection(), [connection])
+  useEffect(() => {
+    conn.connect()
+    return () => conn.dispose()
+  }, [conn])
+  return <ConnectionContext.Provider value={conn}>{children}</ConnectionContext.Provider>
+}
+
+export function useBca(): BcaApi {
+  const conn = useContext(ConnectionContext)
+  if (!conn) throw new Error('useBca must be used inside <BcaProvider>')
+  const snap = useSyncExternalStore(conn.subscribe, conn.getSnapshot)
+  return useMemo(
+    () => ({
+      ...snap,
+      send: (cmd) => conn.send(cmd),
+      sendBatch: (cmds) => conn.sendBatch(cmds),
+      preview: (cmds) => conn.preview(cmds),
+      undo: () => conn.undo(),
+      updateSettings: (patch) => conn.updateSettings(patch),
+      resync: () => conn.resync()
+    }),
+    [conn, snap]
+  )
+}

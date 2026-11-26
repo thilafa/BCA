@@ -1,0 +1,234 @@
+:root {
+  --bg: #0b0e10;
+  --panel: #151a1d;
+  --hairline: #2a3236;
+  --text: #dce0d8;
+  --text-2: #7d878c;
+  --cyan: #4fd1d9;
+  --amber: #f2a53a;
+  --red: #e5484d;
+  --route: #d946ef;
+  --green: #5fbf7a;
+  --touch: 56px;
+  --chamfer: 10px;
+  --font-label: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.015) 0 1px, transparent 1px 3px);
+  color: var(--text);
+  font-family: var(--font-label);
+  font-weight: 500;
+  font-size: 18px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  margin: 0;
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+button {
+  font: inherit;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--cyan);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  color: var(--text-2);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.touch-target {
+  min-width: var(--touch);
+  min-height: var(--touch);
+}
+
+/* Square panel with 45-degree chamfered corners */
+.panel {
+  background: var(--panel);
+  padding: 16px 20px;
+  clip-path: polygon(
+    var(--chamfer) 0,
+    calc(100% - var(--chamfer)) 0,
+    100% var(--chamfer),
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    var(--chamfer) 100%,
+    0 calc(100% - var(--chamfer)),
+    0 var(--chamfer)
+  );
+  border: 1px solid var(--hairline);
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.screen {
+  flex: 1;
+  padding: 16px;
+  overflow: auto;
+}
+
+/* Top band */
+.top-band {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 64px;
+  padding: 0 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.wordmark {
+  position: relative;
+  font-weight: 700;
+  font-size: 30px;
+  letter-spacing: 0.3em;
+  color: var(--text);
+  padding-right: 4px;
+  /* stencil cuts: thin horizontal gaps through the letters */
+  -webkit-mask-image: linear-gradient(to bottom, #000 0 46%, transparent 46% 54%, #000 54% 100%);
+  mask-image: linear-gradient(to bottom, #000 0 46%, transparent 46% 54%, #000 54% 100%);
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+}
+
+.tab {
+  padding: 0 22px;
+  font-weight: 600;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+}
+
+.tab[aria-current='page'] {
+  color: var(--cyan);
+  border-bottom: 3px solid var(--cyan);
+}
+
+.chips {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.chip.bad {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+}
+
+.chip.ok .dot {
+  background: var(--green);
+}
+
+.chip.bad .dot {
+  background: var(--red);
+}
+
+/* Stepper */
+.stepper {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+
+.stepper[data-edited='true'] {
+  outline: 2px solid var(--amber);
+}
+
+.stepper-value {
+  min-width: 72px;
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.stepper button.confirm {
+  color: var(--cyan);
+}
+
+/* Elevator badge */
+.elevator-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  border: 1px solid currentColor;
+  background: transparent;
+}
+
+.elevator-badge.has {
+  color: var(--cyan);
+}
+
+.elevator-badge.none {
+  color: var(--text-2);
+}
