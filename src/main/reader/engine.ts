@@ -1,3 +1,4 @@
+// What the AI engines share: their dependencies, typed errors, the read deadline and key scrubbing.
 import type { ReaderSettings } from '../../shared/protocol'
 import type { SecretStore } from '../secrets'
 

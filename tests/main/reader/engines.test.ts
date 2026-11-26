@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReaderSettings } from '../../../src/shared/protocol'
-import { createClaudeReader, type ClaudeClient } from '../../../src/main/reader/claude'
-import { ReaderFailed, ReaderRefused, ReaderTimeout, ReaderUnavailable } from '../../../src/main/reader/errors'
+import { createClaudeReader, type ClaudeClient, type ClaudeResponse } from '../../../src/main/reader/claude'
+import { ReaderFailed, ReaderRefused, ReaderTimeout, ReaderUnavailable } from '../../../src/main/reader/engine'
 import { createOpenAIReader, type OpenAIClient } from '../../../src/main/reader/openai'
 import { buildPrompt, type ContractRead } from '../../../src/main/reader/prompt'
 
@@ -35,16 +35,26 @@ const hang = (signal: AbortSignal): Promise<never> =>
 afterEach(() => vi.useRealTimers())
 
 describe('Claude engine', () => {
-  const claudeOk = () => vi.fn<ClaudeClient['parse']>(async () => ({ stop_reason: 'end_turn', parsed_output: PARSED }))
+  const answer = (content: ClaudeResponse['content'], over: Partial<ClaudeResponse> = {}): ClaudeResponse => ({
+    model: 'claude-opus-5-5',
+    stop_reason: 'end_turn',
+    content,
+    ...over
+  })
+  const text = (t: string) => ({ type: 'text', text: t })
+  const fallback = (to: string) => ({ type: 'fallback', from: { model: 'claude-opus-5-5' }, to: { model: to } })
+  const claudeOk = () => vi.fn<ClaudeClient['create']>(async () => answer([text(JSON.stringify(PARSED))]))
+  const engine = (create: ClaudeClient['create'], keys: Partial<Record<'claude' | 'openai', string>> = { claude: CLAUDE_KEY }, env: NodeJS.ProcessEnv = {}) =>
+    createClaudeReader({ secrets: secrets(keys), settings: settings(), env, createClient: () => ({ create }) })
 
   it('sends the image block before the text, the schema, the model and the limits', async () => {
-    const parse = claudeOk()
-    const createClient = vi.fn((_apiKey?: string): ClaudeClient => ({ parse }))
+    const create = claudeOk()
+    const createClient = vi.fn((_apiKey?: string): ClaudeClient => ({ create }))
     const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings({ claudeModel: 'claude-haiku-5-5' }), env: {}, createClient })
     await reader.read(PNG, HINTS)
 
     expect(createClient).toHaveBeenCalledWith(CLAUDE_KEY)
-    const [req, opts] = parse.mock.calls[0]
+    const [req, opts] = create.mock.calls[0]
     expect(req.model).toBe('claude-haiku-5-5')
     expect(req.max_tokens).toBe(4096)
     expect(req.output_config.effort).toBe('low')
@@ -61,19 +71,48 @@ describe('Claude engine', () => {
     expect(opts.signal).toBeInstanceOf(AbortSignal)
   })
 
-  it('returns the read with nulls passed through and confidence keyed by field path', async () => {
-    const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings(), env: {}, createClient: () => ({ parse: claudeOk() }) })
-    const raw = await reader.read(PNG, HINTS)
+  it('returns the read with nulls passed through, confidence keyed by field path and the model that answered', async () => {
+    const raw = await engine(claudeOk()).read(PNG, HINTS)
     expect(raw.title).toBe('Covalex Shipping: Local Delivery')
     expect(raw.issuer).toBeNull()
     expect(raw.objectives).toEqual([{ commodity: 'Agricium', scu: '0/64', pickup: null, destination: 'Baijini Point' }])
     expect(raw.confidence['maxBoxSize']).toBe(0.6)
     expect(raw.confidence['objectives.0.scu']).toBe(0.95)
     expect(raw.confidence['objectives.0.destination']).toBe(1) // clamped to 0..1
+    expect(raw.model).toBe('claude-opus-5-5')
+  })
+
+  it("reads the answer after a fallback hop, ignoring the declining model's partial text, and reports the model that answered", async () => {
+    const create = vi.fn<ClaudeClient['create']>(async () =>
+      answer([text("I can't help with"), fallback('claude-opus-4-8'), text(JSON.stringify(PARSED))])
+    )
+    const raw = await engine(create).read(PNG, HINTS)
+    expect(raw.title).toBe('Covalex Shipping: Local Delivery')
+    expect(raw.model).toBe('claude-opus-4-8')
+  })
+
+  it('reports the fallback model from the usage iterations when the turn went to it without a fallback block', async () => {
+    const usage = { iterations: [{ type: 'fallback_message', model: 'claude-opus-4-8' }] }
+    const create = vi.fn<ClaudeClient['create']>(async () => answer([text(JSON.stringify(PARSED))], { usage }))
+    expect((await engine(create).read(PNG, HINTS)).model).toBe('claude-opus-4-8')
+  })
+
+  it('throws ReaderFailed, without the key, when the final answer is not valid JSON or does not match the schema', async () => {
+    for (const final of [`{"title": "${CLAUDE_KEY}`, JSON.stringify({ title: CLAUDE_KEY })]) {
+      const create = vi.fn<ClaudeClient['create']>(async () => answer([text(JSON.stringify(PARSED)), fallback('claude-opus-4-8'), text(final)]))
+      const error = await engine(create).read(PNG, HINTS).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(ReaderFailed)
+      expect(JSON.stringify({ message: (error as Error).message, stack: (error as Error).stack })).not.toContain('SECRETSECRET')
+    }
+  })
+
+  it('throws ReaderFailed when there is no answer text', async () => {
+    const create = vi.fn<ClaudeClient['create']>(async () => answer([], { stop_reason: 'max_tokens' }))
+    await expect(engine(create).read(PNG, HINTS)).rejects.toBeInstanceOf(ReaderFailed)
   })
 
   it('uses the SDK credential resolution when only ANTHROPIC_API_KEY is set', async () => {
-    const createClient = vi.fn((_apiKey?: string): ClaudeClient => ({ parse: claudeOk() }))
+    const createClient = vi.fn((_apiKey?: string): ClaudeClient => ({ create: claudeOk() }))
     const reader = createClaudeReader({ secrets: secrets(), settings: settings(), env: { ANTHROPIC_API_KEY: CLAUDE_KEY }, createClient })
     expect(await reader.available()).toBe(true)
     await reader.read(PNG, HINTS)
@@ -90,27 +129,18 @@ describe('Claude engine', () => {
   })
 
   it('throws ReaderRefused on a refusal stop reason', async () => {
-    const parse = vi.fn<ClaudeClient['parse']>(async () => ({ stop_reason: 'refusal', parsed_output: null }))
-    const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings(), env: {}, createClient: () => ({ parse }) })
-    await expect(reader.read(PNG, HINTS)).rejects.toBeInstanceOf(ReaderRefused)
-  })
-
-  it('throws ReaderFailed when the response did not match the schema', async () => {
-    const parse = vi.fn<ClaudeClient['parse']>(async () => ({ stop_reason: 'max_tokens', parsed_output: null }))
-    const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings(), env: {}, createClient: () => ({ parse }) })
-    await expect(reader.read(PNG, HINTS)).rejects.toBeInstanceOf(ReaderFailed)
+    const create = vi.fn<ClaudeClient['create']>(async () => answer([text("I can't help with")], { stop_reason: 'refusal' }))
+    await expect(engine(create).read(PNG, HINTS)).rejects.toBeInstanceOf(ReaderRefused)
   })
 
   it('throws ReaderTimeout after 20 s and aborts the request', async () => {
     vi.useFakeTimers()
     let signal: AbortSignal | undefined
-    const parse = vi.fn<ClaudeClient['parse']>((_req, opts) => {
+    const create = vi.fn<ClaudeClient['create']>((_req, opts) => {
       signal = opts.signal
       return hang(opts.signal)
     })
-    const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings(), env: {}, createClient: () => ({ parse }) })
-    const result = reader.read(PNG, HINTS)
-    const settled = expect(result).rejects.toBeInstanceOf(ReaderTimeout)
+    const settled = expect(engine(create).read(PNG, HINTS)).rejects.toBeInstanceOf(ReaderTimeout)
     await vi.advanceTimersByTimeAsync(19_999)
     expect(signal?.aborted).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
@@ -123,11 +153,10 @@ describe('Claude engine', () => {
       [{ claude: CLAUDE_KEY }, {}],
       [{}, { ANTHROPIC_API_KEY: CLAUDE_KEY }]
     ] as const) {
-      const parse = vi.fn<ClaudeClient['parse']>(async () => {
+      const create = vi.fn<ClaudeClient['create']>(async () => {
         throw new Error(`401 invalid x-api-key: ${CLAUDE_KEY} (key ${CLAUDE_KEY})`)
       })
-      const reader = createClaudeReader({ secrets: secrets(keys), settings: settings(), env, createClient: () => ({ parse }) })
-      const error = await reader.read(PNG, HINTS).catch((e: unknown) => e)
+      const error = await engine(create, keys, env).read(PNG, HINTS).catch((e: unknown) => e)
       expect(error).toBeInstanceOf(ReaderFailed)
       expect(String((error as Error).message)).toContain('401')
       expect(JSON.stringify({ message: (error as Error).message, stack: (error as Error).stack, cause: (error as Error).cause })).not.toContain('SECRETSECRET')
@@ -136,7 +165,7 @@ describe('Claude engine', () => {
 })
 
 describe('OpenAI engine', () => {
-  const reply = (message: { parsed: ContractRead | null; refusal: string | null }) => ({ choices: [{ message }] })
+  const reply = (message: { parsed: ContractRead | null; refusal: string | null }) => ({ model: 'gpt-test-model-2026-01-01', choices: [{ message }] })
   const openaiOk = () => vi.fn<OpenAIClient['parse']>(async () => reply({ parsed: PARSED, refusal: null }))
 
   it('sends the image (as a data URL) before the text with a strict JSON schema and the model from settings', async () => {
@@ -160,6 +189,7 @@ describe('OpenAI engine', () => {
     expect(opts.signal).toBeInstanceOf(AbortSignal)
     expect(raw.issuer).toBeNull()
     expect(raw.objectives[0].pickup).toBeNull()
+    expect(raw.model).toBe('gpt-test-model-2026-01-01')
   })
 
   it('is unavailable without an OpenAI model, and says so', async () => {
@@ -192,14 +222,19 @@ describe('OpenAI engine', () => {
     await settled
   })
 
-  it('never puts the key in an error message', async () => {
-    const parse = vi.fn<OpenAIClient['parse']>(async () => {
-      throw new Error(`Incorrect API key provided: ${OPENAI_KEY}`)
-    })
-    const reader = createOpenAIReader({ secrets: secrets({ openai: OPENAI_KEY }), settings: settings(), env: {}, createClient: () => ({ parse }) })
-    const error = await reader.read(PNG, HINTS).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(ReaderFailed)
-    expect(JSON.stringify({ message: (error as Error).message, stack: (error as Error).stack })).not.toContain('SECRETSECRET')
+  it('never puts the key in an error message, from the app or the environment', async () => {
+    for (const [keys, env] of [
+      [{ openai: OPENAI_KEY }, {}],
+      [{}, { OPENAI_API_KEY: OPENAI_KEY }]
+    ] as const) {
+      const parse = vi.fn<OpenAIClient['parse']>(async () => {
+        throw new Error(`Incorrect API key provided: ${OPENAI_KEY}`)
+      })
+      const reader = createOpenAIReader({ secrets: secrets(keys), settings: settings(), env, createClient: () => ({ parse }) })
+      const error = await reader.read(PNG, HINTS).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(ReaderFailed)
+      expect(JSON.stringify({ message: (error as Error).message, stack: (error as Error).stack, cause: (error as Error).cause })).not.toContain('SECRETSECRET')
+    }
   })
 })
 

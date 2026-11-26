@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import type { RawRead, Reader } from '../../core/reader/types'
-import { READ_TIMEOUT_MS, ReaderFailed, ReaderRefused, ReaderUnavailable, toReaderError, withDeadline, type EngineDeps } from './errors'
+import { READ_TIMEOUT_MS, ReaderFailed, ReaderRefused, ReaderUnavailable, toReaderError, withDeadline, type EngineDeps } from './engine'
 import { buildPrompt, ContractReadSchema, toRawRead, type ContractRead } from './prompt'
 
 /**
@@ -31,15 +31,58 @@ function buildRequest(model: string, png: Uint8Array, hints: { locations: string
 }
 export type ClaudeRequest = ReturnType<typeof buildRequest>
 
+/** The part of a Messages response the engine reads (the SDK's BetaMessage fits). */
+export interface ClaudeResponse {
+  model: string
+  stop_reason: string | null
+  /** text blocks, and a `fallback` block (with the model it switched `to`) at each hop where a model declined */
+  content: { type: string; text?: string; to?: { model: string } }[]
+  /** a `fallback_message` entry (with its model) marks a response served by a fallback model */
+  usage?: { iterations?: { type: string; model?: string | null }[] | null }
+}
+
 /** The part of the SDK client the engine uses; tests inject a fake. */
 export interface ClaudeClient {
-  parse(request: ClaudeRequest, options: { signal: AbortSignal }): Promise<{ stop_reason: string | null; parsed_output: ContractRead | null }>
+  create(request: ClaudeRequest, options: { signal: AbortSignal }): Promise<ClaudeResponse>
 }
 
 /** `apiKey` undefined lets the SDK resolve credentials itself (ANTHROPIC_API_KEY). */
 function sdkClient(apiKey: string | undefined): ClaudeClient {
   const client = new Anthropic({ ...(apiKey !== undefined ? { apiKey } : {}), timeout: READ_TIMEOUT_MS, maxRetries: 1 })
-  return { parse: (request, options) => client.beta.messages.parse(request, options) }
+  return { create: (request, options) => client.beta.messages.create(request, options) }
+}
+
+/** the last element matching `p` (Array#findLast needs ES2023; the project targets ES2022) */
+const lastOf = <T>(xs: readonly T[], p: (x: T) => boolean): T | undefined => [...xs].reverse().find(p)
+
+/**
+ * The answer: the last text block after the last `fallback` block (or the last text block when no model
+ * declined), validated against the schema. A declining model's partial text before the switch is ignored —
+ * the SDK's `parse` would try to parse it as JSON too and fail the whole read, so the engine parses itself.
+ */
+function contractRead(content: ClaudeResponse['content']): ContractRead {
+  const answer = lastOf(content, (b) => b.type === 'text' || b.type === 'fallback')
+  if (answer?.type !== 'text' || answer.text === undefined) throw new ReaderFailed('CLAUDE GAVE NO ANSWER')
+  let json: unknown
+  try {
+    json = JSON.parse(answer.text)
+  } catch {
+    throw new ReaderFailed('CLAUDE ANSWER IS NOT VALID JSON')
+  }
+  const parsed = ContractReadSchema.safeParse(json)
+  if (!parsed.success) throw new ReaderFailed('CLAUDE ANSWER DID NOT MATCH THE SCHEMA')
+  return parsed.data
+}
+
+/**
+ * The model that served the response. The `fallback_message` usage entry is the API's served-by signal (it
+ * covers turns routed to the fallback without a visible hop); the last `fallback` block names the model it
+ * switched to; otherwise the requested model answered and `model` names it.
+ */
+function servedModel(response: ClaudeResponse): string {
+  const fromUsage = lastOf(response.usage?.iterations ?? [], (i) => i.type === 'fallback_message')?.model
+  const fromBlock = lastOf(response.content, (b) => b.type === 'fallback')?.to?.model
+  return fromUsage ?? fromBlock ?? response.model
 }
 
 export interface ClaudeReader extends Reader {
@@ -67,10 +110,10 @@ export function createClaudeReader(deps: EngineDeps & { createClient?: (apiKey: 
       try {
         const client = createClient(key ?? undefined)
         const request = buildRequest(deps.settings().claudeModel, png, hints)
-        const response = await withDeadline((signal) => client.parse(request, { signal }))
+        const response = await withDeadline((signal) => client.create(request, { signal }))
+        // with fallbacks a refusal here means every model in the chain declined
         if (response.stop_reason === 'refusal') throw new ReaderRefused('CLAUDE DECLINED TO READ THIS IMAGE')
-        if (response.parsed_output === null) throw new ReaderFailed(`CLAUDE ANSWER DID NOT MATCH THE SCHEMA (stop reason: ${response.stop_reason})`)
-        return toRawRead(response.parsed_output)
+        return { ...toRawRead(contractRead(response.content)), model: servedModel(response) }
       } catch (e) {
         throw toReaderError(e, (x) => x instanceof Anthropic.APIConnectionTimeoutError, [key, envKey()])
       }

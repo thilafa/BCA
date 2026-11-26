@@ -10,6 +10,11 @@ export interface RawRead {
    * A field without an entry counts as unconfident.
    */
   confidence: Record<string, number>
+  /**
+   * The model that produced the read, when the engine knows it. For AI engines this is the model that
+   * actually answered, which differs from the configured one when the provider fell back to another model.
+   */
+  model?: string
 }
 
 export interface ReadFields {

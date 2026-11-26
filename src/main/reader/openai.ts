@@ -1,7 +1,7 @@
 import OpenAI from 'openai'
 import { zodResponseFormat } from 'openai/helpers/zod'
 import type { RawRead, Reader } from '../../core/reader/types'
-import { READ_TIMEOUT_MS, ReaderFailed, ReaderRefused, ReaderUnavailable, toReaderError, withDeadline, type EngineDeps } from './errors'
+import { READ_TIMEOUT_MS, ReaderFailed, ReaderRefused, ReaderUnavailable, toReaderError, withDeadline, type EngineDeps } from './engine'
 import { buildPrompt, ContractReadSchema, toRawRead, type ContractRead } from './prompt'
 
 /** A Chat Completions request with a strict JSON-schema response format; the image goes before the text. */
@@ -29,7 +29,7 @@ export interface OpenAIClient {
   parse(
     request: OpenAIRequest,
     options: { signal: AbortSignal }
-  ): Promise<{ choices: { message: { parsed: ContractRead | null; refusal?: string | null } }[] }>
+  ): Promise<{ model: string; choices: { message: { parsed: ContractRead | null; refusal?: string | null } }[] }>
 }
 
 /** `apiKey` undefined lets the SDK read OPENAI_API_KEY itself. */
@@ -70,7 +70,7 @@ export function createOpenAIReader(deps: EngineDeps & { createClient?: (apiKey: 
         const message = response.choices[0]?.message
         if (message?.refusal) throw new ReaderRefused('OPENAI DECLINED TO READ THIS IMAGE')
         if (!message?.parsed) throw new ReaderFailed('OPENAI ANSWER DID NOT MATCH THE SCHEMA')
-        return toRawRead(message.parsed)
+        return { ...toRawRead(message.parsed), model: response.model }
       } catch (e) {
         throw toReaderError(e, (x) => x instanceof OpenAI.APIConnectionTimeoutError, [key, envKey()])
       }
