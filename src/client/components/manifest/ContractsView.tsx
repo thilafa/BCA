@@ -17,6 +17,7 @@ export function ScuAmount({ scu, kind }: { scu: number; kind: 'known' | 'estimat
   return (
     <span className={`mono ${kind === 'known' ? '' : 'amber'}`}>
       <b>{scu}</b>
+      <span className="unit"> SCU</span>
       {kind !== 'known' && <span className="est-badge amber mono">{kind === 'deduced' ? 'DEDUCED' : 'EST'}</span>}
     </span>
   )
@@ -69,6 +70,11 @@ function PickupRow({ row, onSetLegScu }: { row: LegRowModel; onSetLegScu: Contra
                 aria-label={`SCU ${label}`}
                 value={text}
                 autoFocus
+                onFocus={(e) => e.currentTarget.select()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void commit()
+                  else if (e.key === 'Escape') setEditing(false)
+                }}
                 onChange={(e) => {
                   setText(e.target.value.replace(/\D/g, '').slice(0, 5))
                   setError(null)
@@ -91,7 +97,7 @@ function PickupRow({ row, onSetLegScu }: { row: LegRowModel; onSetLegScu: Contra
       </tr>
       {error && (
         <tr>
-          <td colSpan={5}>
+          <td colSpan={4}>
             <p className="red" role="alert">
               {error}
             </p>
@@ -110,7 +116,8 @@ function DropRow({ row }: { row: DropRowModel }): React.JSX.Element {
       </td>
       <td>{row.commodity}</td>
       <td className="mono">
-        <b>{row.scu}</b> SCU
+        <b>{row.scu}</b>
+        <span className="unit"> SCU</span>
       </td>
       <td className="mono">DELIVERED {row.delivered}</td>
     </tr>

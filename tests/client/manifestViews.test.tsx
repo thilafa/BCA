@@ -1,7 +1,7 @@
 import type { PickupLeg } from '@core/model/types'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { ManifestScreen } from '../../src/client/screens/ManifestScreen'
 import { addDraftLeg, removeDraftLeg, type ObjectiveDraft } from '../../src/client/components/manifest/contractDetailModel'
 import { useBca } from '../../src/client/BcaProvider'
@@ -158,6 +158,67 @@ describe('CONTRACTS view', () => {
   })
 })
 
+describe('contract status pill', () => {
+  const pill = (c: ReturnType<typeof multi>, state: Parameters<typeof bcaApi>[1] = {}) => {
+    mockBca({ plan: routed() }, { contracts: { C2: c }, ...state })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    return within(card('CX-3000'))
+  }
+  const user = { origin: 'user' as const, at: '2026-11-26T11:00:00.000Z' }
+
+  it('is EDITED (amber) when the owner corrected a leg amount of a log contract', () => {
+    const c = { ...multi(), provenance: { 'objectives.C2:0.pickups.C2:0~p0.scu': user } }
+    expect(pill(c).getByText('EDITED')).toHaveClass('edited')
+  })
+
+  it('is EDITED for an objective field, PLANNED when nothing was edited, and ABOARD wins over EDITED', () => {
+    expect(pill({ ...multi(), provenance: { 'objectives.C2:0.scuTotal': user } }).getByText('EDITED')).toBeInTheDocument()
+    cleanup()
+    expect(pill(multi()).getByText('PLANNED')).toBeInTheDocument()
+  })
+
+  it('stays ABOARD when edited and cargo is aboard; a hand-made contract is never EDITED', () => {
+    const c = { ...multi(), provenance: { 'objectives.C2:0.pickups.C2:0~p0.scu': user } }
+    expect(pill(c, { aboard: { 'C2:0': 10 } }).getByText('ABOARD')).toBeInTheDocument()
+    cleanup()
+    expect(pill({ ...c, origin: 'user' }).getByText('PLANNED')).toBeInTheDocument()
+  })
+})
+
+describe('CONTRACTS view with the screen state', () => {
+  it('shows units on pickups and drop-offs, the recalculation banner after an edit, and UNDO', async () => {
+    const api = mockBca({ plan: routed() }, { contracts: { C1: contract(), C2: multi() } })
+    const { rerender } = render(<ManifestScreen onOpenSettings={() => {}} />)
+    const c = card('CX-3000')
+    for (const r of [...within(c).getAllByRole('row', { name: /^Pickup / }), ...within(c).getAllByRole('row', { name: /^Drop-off / })]) {
+      expect(r).toHaveTextContent(/\d+\s*SCU/)
+    }
+    fireEvent.click(within(c).getByRole('button', { name: 'Edit SCU Agricium Port Tressler' }))
+    fireEvent.change(within(c).getByLabelText('SCU Port Tressler'), { target: { value: '150' } })
+    await act(async () => {
+      fireEvent.keyDown(within(c).getByLabelText('SCU Port Tressler'), { key: 'Enter' })
+    })
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    const next = routed()
+    vi.mocked(useBca).mockReturnValue({ ...api, plan: { ...next, stops: [next.stops[1]!, next.stops[0]!, next.stops[2]!], travelGm: next.travelGm + 5 } })
+    rerender(<ManifestScreen onOpenSettings={() => {}} />)
+    expect(screen.getByRole('status')).toHaveTextContent('ROUTE RECALCULATED')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'UNDO' }))
+    })
+    expect(api.undo).toHaveBeenCalled()
+  })
+
+  it('Escape cancels the inline editor and sends nothing', () => {
+    const api = screenWith()
+    const c = card('CX-3000')
+    fireEvent.click(within(c).getByRole('button', { name: 'Edit SCU Agricium Port Tressler' }))
+    fireEvent.keyDown(within(c).getByLabelText('SCU Port Tressler'), { key: 'Escape' })
+    expect(within(c).queryByLabelText('SCU Port Tressler')).toBeNull()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+})
+
 describe('PICKUPS view', () => {
   beforeEach(() => localStorage.setItem(KEY, 'pickups'))
 
@@ -187,6 +248,8 @@ describe('PICKUPS view', () => {
 
   it('lists legs without a location in an amber UNMATCHED PICKUP group', () => {
     screenWith(multi([leg(0, 100), leg(1, 100), leg(2, null, { location: null, rawLocation: 'Somewhere' })]))
+    const first = screen.getAllByRole('region').find((r) => /TO COLLECT/.test(r.getAttribute('aria-label') ?? ''))!
+    expect(within(first).getByRole('heading', { level: 2 })).toHaveTextContent('UNMATCHED PICKUP')
     const group = screen.getByRole('region', { name: 'UNMATCHED PICKUP · TO COLLECT 100 SCU' })
     expect(within(group).getByRole('heading', { level: 2 })).toHaveClass('amber')
     expect(within(group).getByRole('row', { name: /CX-3000/ })).toBeInTheDocument()

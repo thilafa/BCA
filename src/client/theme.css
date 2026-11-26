@@ -1776,3 +1776,9 @@ p.red {
 .pickup-group .dest-meta {
   margin-left: auto;
 }
+
+.unit {
+  font-size: 0.7em;
+  font-weight: 400;
+  color: var(--text-2);
+}

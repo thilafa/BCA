@@ -3,7 +3,7 @@ import type { AppState } from '@core/model/types'
 import { objectivePickup, soleLeg } from '@core/model/legs'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { Stepper } from '../Stepper'
-import { UNMATCHED, destinationColor, formatBoxes, parseConflictPath, unknownLegCount, type DestinationGroup, type ObjectiveRow } from './manifestModel'
+import { UNMATCHED, objectiveUserEdited, destinationColor, formatBoxes, parseConflictPath, unknownLegCount, type DestinationGroup, type ObjectiveRow } from './manifestModel'
 
 export interface ManifestTableProps {
   groups: DestinationGroup[]
@@ -19,14 +19,6 @@ export interface ManifestTableProps {
   onOpenDetail: (contractId: string) => void
 }
 
-/**
- * The owner corrected a value of a log/reader contract's objective. A contract the owner created by
- * hand is user-origin throughout, so nothing on it counts as an edit.
- */
-const userEdited = (row: ObjectiveRow): boolean =>
-  row.contract.origin !== 'user' &&
-  Object.entries(row.contract.provenance).some(([path, p]) => p.origin === 'user' && parseConflictPath(path).objectiveId === row.objective.id)
-
 /** Pill variants: ABOARD cyan filled, EDITED amber filled, PLANNED cyan outline, NO MATCH amber outline + glyph. */
 function statusOf(row: ObjectiveRow, state: AppState): { text: string; cls: string } {
   const o = row.objective
@@ -34,7 +26,7 @@ function statusOf(row: ObjectiveRow, state: AppState): { text: string; cls: stri
   if (row.destinationUnmatched || row.pickupUnmatched) return { text: 'NO MATCH', cls: 'unmatched' }
   if ((state.delivered[o.id] ?? 0) >= o.scuTotal) return { text: 'DONE', cls: 'done' }
   if ((state.aboard[o.id] ?? 0) > 0) return { text: 'ABOARD', cls: 'aboard' }
-  if (userEdited(row)) return { text: 'EDITED', cls: 'edited' }
+  if (objectiveUserEdited(row.contract, o.id)) return { text: 'EDITED', cls: 'edited' }
   return { text: 'PLANNED', cls: 'planned' }
 }
 

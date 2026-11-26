@@ -107,6 +107,13 @@ export const DEFAULT_MANIFEST_VIEW: ManifestView = 'contracts'
 /** A stored view choice, or the default for anything that is not one. */
 export const parseManifestView = (raw: string | null): ManifestView => MANIFEST_VIEWS.find((v) => v.view === raw)?.view ?? DEFAULT_MANIFEST_VIEW
 
+/**
+ * The owner corrected a value of a log/reader contract's objective (a leg's amount or location
+ * included). A contract the owner created by hand is user-origin throughout, so nothing on it counts.
+ */
+export const objectiveUserEdited = (contract: Contract, objectiveId: string): boolean =>
+  contract.origin !== 'user' && Object.entries(contract.provenance).some(([path, p]) => p.origin === 'user' && parseConflictPath(path).objectiveId === objectiveId)
+
 /** The contract's status pill: the worst state of its objectives. */
 function contractStatus(contract: Contract, state: AppState, plan: PlanView, unmatched: boolean): { text: string; cls: string } {
   const objectives = contract.objectives
@@ -114,6 +121,7 @@ function contractStatus(contract: Contract, state: AppState, plan: PlanView, unm
   if (unmatched || objectives.some((o) => plan.unmatched.some((u) => u.objectiveId === o.id))) return { text: 'NO MATCH', cls: 'unmatched' }
   if (objectives.length > 0 && objectives.every((o) => (state.delivered[o.id] ?? 0) >= o.scuTotal)) return { text: 'DONE', cls: 'done' }
   if (objectives.some((o) => (state.aboard[o.id] ?? 0) > 0)) return { text: 'ABOARD', cls: 'aboard' }
+  if (objectives.some((o) => objectiveUserEdited(contract, o.id))) return { text: 'EDITED', cls: 'edited' }
   return { text: 'PLANNED', cls: 'planned' }
 }
 
@@ -214,7 +222,7 @@ export interface PickupGroupModel {
 
 /**
  * What is still to collect, by pickup location: groups in the order the route first reaches them,
- * then locations the route does not visit, then the legs without a known location.
+ * then locations the route does not visit. Legs without a known location come first (they need a fix).
  */
 export function pickupsModel(state: AppState, plan: PlanView, ref: Map<string, Location>): PickupGroupModel[] {
   const groups = new Map<string, PickupGroupModel>()
@@ -252,7 +260,7 @@ export function pickupsModel(state: AppState, plan: PlanView, ref: Map<string, L
     }
   }
   const stopIndex = (key: string): number => plan.stops.findIndex((s) => s.locationId === key)
-  const rank = (g: PickupGroupModel): number => (g.key === UNMATCHED ? 2 : stopIndex(g.key) < 0 ? 1 : 0)
+  const rank = (g: PickupGroupModel): number => (g.key === UNMATCHED ? -1 : stopIndex(g.key) < 0 ? 1 : 0)
   return [...groups.values()].sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? stopIndex(a.key) - stopIndex(b.key) : a.name.localeCompare(b.name)))
 }
 
