@@ -214,6 +214,8 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
   const unknownLegs: UnknownLegs[] = []
   /** SCU aboard now, routable or not */
   let aboardNow = 0
+  /** SCU aboard that no job can deliver (unknown destination): the solver's never-dropped base load */
+  let baseLoad = 0
   for (const contract of contracts) {
     for (const obj of contract.objectives) {
       const aboard = state.aboard[obj.id] ?? 0
@@ -229,6 +231,7 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
       if (!known(obj.destination)) {
         unmatched.push({ contractId: contract.id, objectiveId: obj.id, field: 'destination', raw: obj.rawDestination })
         unmatchedPickups()
+        baseLoad += aboard
         continue
       }
       const destId = obj.destination
@@ -307,7 +310,8 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
     travel,
     stopCost: stopCosts,
     capacity,
-    fixedOrder
+    fixedOrder,
+    baseLoad
   })
 
   const byJob = new Map(planned.map((p) => [p.job.id, p.line]))

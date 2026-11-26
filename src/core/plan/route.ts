@@ -23,6 +23,11 @@ export interface RouteInput {
   capacity: number
   /** user-chosen node visit order (may repeat nodes) */
   fixedOrder: number[] | null
+  /**
+   * SCU aboard that no job delivers (cargo with no routable destination; default 0). It counts
+   * toward every stop's load and is never dropped.
+   */
+  baseLoad?: number
 }
 
 export interface RouteStop {
@@ -41,10 +46,10 @@ export interface RouteResult {
   cost: number
   /** travel only */
   travel: number
-  /** jobs that cannot be carried (bigger than the hold, or not deliverable in a manual order) */
+  /** jobs that cannot be carried (bigger than the hold) or that the plan cannot deliver */
   unfittable: string[]
   method: 'exact' | 'heuristic' | 'manual'
-  /** no route keeps the drop-first rule (or the manual order breaks it): this one loads over the grid */
+  /** a stop of this plan raises the load while over the grid: no complete route keeps the drop-first rule (or the manual order breaks it) */
   overflowForced: boolean
 }
 
@@ -70,7 +75,9 @@ interface PlanStop {
   drop: number[]
 }
 
-const startLoad = (jobs: RouteJob[]): number => jobs.reduce((a, j) => (j.pickup === null ? a + j.scu : a), 0)
+/** SCU aboard at the start: the base load plus the jobs already aboard */
+const startLoad = (input: RouteInput, jobs: RouteJob[]): number =>
+  jobs.reduce((a, j) => (j.pickup === null ? a + j.scu : a), input.baseLoad ?? 0)
 
 /** per job: 0 waiting, 1 aboard, 2 delivered */
 const initialStatus = (jobs: RouteJob[]): number[] => jobs.map((j) => (j.pickup === null ? 1 : 0))
@@ -80,10 +87,10 @@ function finish(
   jobs: RouteJob[],
   input: RouteInput,
   unfittable: string[],
-  method: RouteResult['method'],
-  overflowForced: boolean
+  method: RouteResult['method']
 ): RouteResult {
-  let load = startLoad(jobs)
+  let load = startLoad(input, jobs)
+  let overflowForced = false
   let travel = 0
   let stopTotal = 0
   let at = input.start
@@ -91,8 +98,10 @@ function finish(
     travel += input.travel[at][s.node]
     stopTotal += input.stopCost[s.node]
     at = s.node
+    const arrival = load
     for (const i of s.drop) load -= jobs[i].scu
     for (const i of s.pick) load += jobs[i].scu
+    if (load > loadLimit(arrival, input.capacity, true)) overflowForced = true
     return { node: s.node, pick: s.pick.map((i) => jobs[i].id), drop: s.drop.map((i) => jobs[i].id), loadAfter: load }
   })
   return { stops: out, cost: travel + stopTotal, travel, unfittable, method, overflowForced }
@@ -129,6 +138,7 @@ function solveExact(
   const states = 3 ** m
   if (states * R > EXACT_CELL_MAX) return 'too-big'
   const { travel, stopCost } = input
+  const baseLoad = input.baseLoad ?? 0
 
   const pickMask = new Int32Array(R)
   const destMask = new Int32Array(R)
@@ -184,7 +194,7 @@ function solveExact(
   /** expand one state; `fromIdx` -1 is the initial state (no stop yet, at `start`) */
   const expand = (aboard: number, done: number, base: number, at: number, fromIdx: number): boolean => {
     const waiting = all & ~aboard & ~done
-    const load = scuSum[aboard]
+    const load = baseLoad + scuSum[aboard]
     const limit = loadLimit(load, cap, dropFirst)
     for (let v = 0; v < R; v++) {
       // a second stop in a row at the same node is never better than one merged stop
@@ -286,7 +296,7 @@ function makeEvaluator(
   const aboard = new Uint8Array(m)
   const delivered = new Uint8Array(m)
   const pickedIn = new Int32Array(m)
-  const load0 = startLoad(jobs)
+  const load0 = startLoad(input, jobs)
   return (seq, out) => {
     for (let j = 0; j < m; j++) {
       aboard[j] = jobs[j].pickup === null ? 1 : 0
@@ -344,7 +354,7 @@ function makeEvaluator(
 /** cheapest next stop where something happens: drop everything due, load waiting jobs in job order while they fit */
 function greedySeed(input: RouteInput, jobs: RouteJob[], cap: number, dropFirst: boolean): Ev[] {
   const status = initialStatus(jobs)
-  let load = startLoad(jobs)
+  let load = startLoad(input, jobs)
   let at = input.start
   let first = true
   const seq: Ev[] = []
@@ -444,13 +454,14 @@ function localSearch(
 // manual: walk the user's order, loading what stays within loadLimit
 
 function planManual(
+  input: RouteInput,
   jobs: RouteJob[],
-  cap: number,
   dropFirst: boolean,
   order: number[]
 ): { stops: PlanStop[]; stranded: number[] } {
+  const cap = input.capacity
   const status = initialStatus(jobs)
-  let load = startLoad(jobs)
+  let load = startLoad(input, jobs)
   const stops = order.map((node, k) => {
     const limit = loadLimit(load, cap, dropFirst)
     const drop: number[] = []
@@ -493,7 +504,7 @@ interface Search {
 function search(input: RouteInput, jobs: RouteJob[], dropFirst: boolean, path: 'auto' | 'heuristic'): Search {
   const cap = input.capacity
   if (input.fixedOrder) {
-    const { stops, stranded } = planManual(jobs, cap, dropFirst, input.fixedOrder)
+    const { stops, stranded } = planManual(input, jobs, dropFirst, input.fixedOrder)
     return { stops, missing: new Set(stranded.map((i) => jobs[i].id)), method: 'manual' }
   }
   // the heuristic plan is the fallback; it bounds the exact search only when it delivers every job
@@ -513,9 +524,10 @@ function search(input: RouteInput, jobs: RouteJob[], dropFirst: boolean, path: '
 
 /**
  * Plans under the drop-first rule (see `loadLimit`). When that leaves jobs undelivered that a plan
- * without the rule would deliver, the relaxed plan wins and `overflowForced` is set. A manual order
- * is walked as given under the same choice, never reordered. `path` 'heuristic' skips the exact
- * search (tests compare the two search paths).
+ * without the rule would deliver, the relaxed plan wins; `overflowForced` reports whether the
+ * chosen plan actually raises the load over the grid. A manual order is walked as given under the
+ * same choice, never reordered. `path` 'heuristic' skips the exact search (test-only: tests compare
+ * the two search paths).
  */
 export function solveRoute(input: RouteInput, path: 'auto' | 'heuristic' = 'auto'): RouteResult {
   const cap = input.capacity
@@ -524,14 +536,11 @@ export function solveRoute(input: RouteInput, path: 'auto' | 'heuristic' = 'auto
   const jobs: RouteJob[] = input.jobs.filter((j) => !tooBig(j))
 
   let plan = search(input, jobs, true, path)
-  let overflowForced = false
-  if (plan.missing.size > 0) {
+  // starting on the grid, the relaxed rule never applies: the same search again would be wasted
+  if (plan.missing.size > 0 && startLoad(input, jobs) > cap) {
     const relaxed = search(input, jobs, false, path)
-    if (relaxed.missing.size < plan.missing.size) {
-      plan = relaxed
-      overflowForced = true
-    }
+    if (relaxed.missing.size < plan.missing.size) plan = relaxed
   }
   const flagged = input.jobs.filter((j) => tooBig(j) || plan.missing.has(j.id)).map((j) => j.id)
-  return finish(plan.stops, jobs, input, flagged, plan.method, overflowForced)
+  return finish(plan.stops, jobs, input, flagged, plan.method)
 }

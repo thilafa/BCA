@@ -18,7 +18,9 @@ function input(partial: Partial<RouteInput> & Pick<RouteInput, 'jobs' | 'travel'
   return { n, start: 0, stopCost: new Array<number>(n).fill(1), capacity: Infinity, fixedOrder: null, ...partial }
 }
 
-const startLoadOf = (inp: RouteInput): number => inp.jobs.filter((j) => j.pickup === null).reduce((a, j) => a + j.scu, 0)
+/** SCU aboard at the start: the aboard jobs plus the cargo the route cannot deliver */
+const startLoadOf = (inp: RouteInput): number =>
+  (inp.baseLoad ?? 0) + inp.jobs.filter((j) => j.pickup === null).reduce((a, j) => a + j.scu, 0)
 
 /** every non-unfittable job delivered once, after its pickup, with correct loads; returns the arrival load per stop */
 function expectComplete(res: RouteResult, inp: RouteInput): number[] {
@@ -216,11 +218,119 @@ describe('off-grid: drop first while over the grid', () => {
     }
   })
 
+  it('undeliverable cargo aboard (baseLoad) counts toward the load: 690 + 10 on 696 drops first', () => {
+    const jobs: RouteJob[] = [
+      { id: 'held', pickup: null, dest: 2, scu: 690 },
+      { id: 'p', pickup: 1, dest: 2, scu: 5 }
+    ]
+    // without the base, 690 + 5 fits the hold and the pickup on the way comes first
+    expect(solveRoute(input({ travel: lineMatrix([0, 5, 100]), capacity: 696, jobs })).stops.map((s) => s.node)).toEqual([1, 2])
+    const inp = input({ travel: lineMatrix([0, 5, 100]), capacity: 696, baseLoad: 10, jobs })
+    for (const res of [solveRoute(inp), solveRoute(inp, 'heuristic')]) {
+      expect(res.overflowForced).toBe(false)
+      expect(res.unfittable).toEqual([])
+      expectDropFirst(res, inp)
+      expect(res.stops).toEqual([
+        { node: 2, pick: [], drop: ['held'], loadAfter: 10 },
+        { node: 1, pick: ['p'], drop: [], loadAfter: 15 },
+        { node: 2, pick: [], drop: ['p'], loadAfter: 10 }
+      ])
+    }
+  })
+
+  it('baseLoad on the grid plans the same stops, loads raised by the base, never dropped', () => {
+    const jobs: RouteJob[] = [
+      { id: 'held', pickup: null, dest: 2, scu: 100 },
+      { id: 'p', pickup: 1, dest: 2, scu: 100 }
+    ]
+    const without = solveRoute(input({ travel: lineMatrix([0, 5, 100]), capacity: 696, jobs }))
+    const withBase = solveRoute(input({ travel: lineMatrix([0, 5, 100]), capacity: 696, jobs, baseLoad: 10 }))
+    expect(withBase.overflowForced).toBe(false)
+    expect(withBase.stops.map(({ loadAfter, ...s }) => s)).toEqual(without.stops.map(({ loadAfter, ...s }) => s))
+    expect(withBase.stops.map((s) => s.loadAfter)).toEqual(without.stops.map((s) => s.loadAfter + 10))
+    expect(withBase.cost).toBe(without.cost)
+  })
+
+  it('baseLoad tightens the hold: a pickup that fits only without the base waits for a drop', () => {
+    // 600 aboard for 2, 90 waiting at 1 for 2, hold 696: with 10 undeliverable SCU, 600 + 90 + 10 > 696
+    const jobs: RouteJob[] = [
+      { id: 'held', pickup: null, dest: 2, scu: 600 },
+      { id: 'p', pickup: 1, dest: 2, scu: 90 }
+    ]
+    const free = solveRoute(input({ travel: lineMatrix([0, 5, 100]), capacity: 696, jobs }))
+    expect(free.stops.map((s) => s.node)).toEqual([1, 2])
+    const inp = input({ travel: lineMatrix([0, 5, 100]), capacity: 696, jobs, baseLoad: 10 })
+    for (const res of [solveRoute(inp), solveRoute(inp, 'heuristic')]) {
+      expectDropFirst(res, inp)
+      expect(res.stops.map((s) => s.node)).toEqual([2, 1, 2])
+    }
+  })
+
+  it('a manual order counts the base load too', () => {
+    const inp = input({
+      travel: lineMatrix([0, 5, 100]),
+      capacity: 696,
+      baseLoad: 10,
+      fixedOrder: [1, 2],
+      jobs: [
+        { id: 'held', pickup: null, dest: 2, scu: 690 },
+        { id: 'p', pickup: 1, dest: 2, scu: 100 }
+      ]
+    })
+    const res = solveRoute(inp)
+    expect(res.overflowForced).toBe(true)
+    expect(res.stops).toEqual([
+      { node: 1, pick: ['p'], drop: [], loadAfter: 800 },
+      { node: 2, pick: [], drop: ['held', 'p'], loadAfter: 10 }
+    ])
+  })
+
+  it('exact and heuristic agree with a base load of undeliverable cargo; exact is optimal under the rule', () => {
+    const rand = prng(29)
+    for (let k = 0; k < 30; k++) {
+      const n = 5
+      const travel = metric(Array.from({ length: n }, (_, a) => Array.from({ length: n }, (_, b) => (a === b ? 0 : 1 + Math.floor(rand() * 20)))))
+      const aboard = Array.from({ length: 1 + Math.floor(rand() * 2) }, () => 50 + Math.floor(rand() * 40))
+      const baseLoad = 1 + Math.floor(rand() * 60)
+      const jobs: RouteJob[] = [
+        ...aboard.map((scu, i) => ({ id: `h${i}`, pickup: null, dest: Math.floor(rand() * n), scu })),
+        ...Array.from({ length: 3 }, (_, i) => {
+          const pickup = Math.floor(rand() * n)
+          let dest = Math.floor(rand() * (n - 1))
+          if (dest >= pickup) dest++
+          return { id: `j${i}`, pickup, dest, scu: 10 + Math.floor(rand() * 60) }
+        })
+      ]
+      // the hold sits around the start load (often only the base puts it over), never below any pickup
+      const startLoad = baseLoad + aboard.reduce((a, b) => a + b, 0)
+      const inp = input({
+        travel,
+        stopCost: Array.from({ length: n }, () => Math.floor(rand() * 10)),
+        capacity: Math.max(70 + baseLoad, startLoad - 30 + Math.floor(rand() * 40)),
+        start: Math.floor(rand() * n),
+        baseLoad,
+        jobs
+      })
+      const exact = solveRoute(inp)
+      const heuristic = solveRoute(inp, 'heuristic')
+      expect(exact.method).toBe('exact')
+      expect(heuristic.method).toBe('heuristic')
+      for (const res of [exact, heuristic]) {
+        expect(res.overflowForced).toBe(false)
+        expect(res.unfittable).toEqual([])
+        expectDropFirst(res, inp)
+        expect(res.stops.at(-1)!.loadAfter).toBe(baseLoad)
+      }
+      expect(exact.cost).toBeLessThanOrEqual(heuristic.cost + 1e-9)
+      expect(exact.cost).toBeCloseTo(bruteForceDropFirst(inp), 9)
+    }
+  })
+
   it('exact and heuristic agree on feasibility on small over-capacity cases; exact is optimal under the rule', () => {
     const rand = prng(17)
     for (let k = 0; k < 30; k++) {
       const n = 5
-      const travel = Array.from({ length: n }, (_, a) => Array.from({ length: n }, (_, b) => (a === b ? 0 : 1 + Math.floor(rand() * 20))))
+      const travel = metric(Array.from({ length: n }, (_, a) => Array.from({ length: n }, (_, b) => (a === b ? 0 : 1 + Math.floor(rand() * 20)))))
       const aboard = Array.from({ length: 1 + Math.floor(rand() * 2) }, () => 100 + Math.floor(rand() * 40))
       const jobs: RouteJob[] = [
         ...aboard.map((scu, i) => ({ id: `h${i}`, pickup: null, dest: Math.floor(rand() * n), scu })),
@@ -310,6 +420,54 @@ describe('PlanView off-grid fields', () => {
     expect(buildPlan(state, ref, DEFAULT_COSTS).offGridScu).toBe(74)
   })
 
+  it('690 routable + 10 unroutable aboard on 696: offGridScu 4 and the first stop is a drop', () => {
+    const held = objective({ id: 'x:0', scuTotal: 690, destination: 'C', rawDestination: 'C' })
+    const lost = objective({ id: 'y:0', scuTotal: 10, destination: null, rawDestination: 'Nowhere' })
+    // 5 SCU waiting on the way: 690 + 5 would fit, 700 + 5 does not
+    const next = objective({ id: 'm:0', scuTotal: 5, pickup: 'B', rawPickup: 'B', destination: 'C', rawDestination: 'C' })
+    const state: AppState = {
+      ...emptyState(),
+      contracts: {
+        x: contract('x', [held], '2026-11-26T09:00:00Z'),
+        y: contract('y', [lost], '2026-11-26T09:30:00Z'),
+        m: contract('m', [next], '2026-11-26T10:00:00Z')
+      },
+      aboard: { 'x:0': 690, 'y:0': 10 },
+      collected: { 'x:0~p0': 690, 'y:0~p0': 10 },
+      shipName: 'C2',
+      currentLocation: 'A'
+    }
+    const plan = buildPlan(state, ref, DEFAULT_COSTS)
+    expect(plan.offGridScu).toBe(4)
+    expect(plan.overflowForced).toBe(false)
+    expect(plan.stops.map((s) => s.locationId)).toEqual(['C', 'B', 'C'])
+    expect(plan.stops[0]!.picks).toEqual([])
+    expect(plan.stops.map((s) => s.loadAfter)).toEqual([10, 15, 10])
+    // without the unroutable 10 SCU the pickup on the way comes first
+    const routable: AppState = { ...state, aboard: { 'x:0': 690 }, contracts: { x: state.contracts.x!, m: state.contracts.m! } }
+    expect(buildPlan(routable, ref, DEFAULT_COSTS).stops.map((s) => s.locationId)).toEqual(['B', 'C'])
+  })
+
+  it('unroutable cargo on the grid: same stops as without it, loads raised by it', () => {
+    const s = overTheGrid()
+    const small: AppState = { ...s, aboard: { 'x:0': 100 }, collected: { 'x:0~p0': 100 }, contracts: {
+      ...s.contracts, x: contract('x', [objective({ id: 'x:0', scuTotal: 100, destination: 'C', rawDestination: 'C' })], '2026-11-26T09:00:00Z')
+    } }
+    const lost = objective({ id: 'y:0', scuTotal: 10, destination: null, rawDestination: 'Nowhere' })
+    const withLost: AppState = {
+      ...small,
+      contracts: { ...small.contracts, y: contract('y', [lost], '2026-11-26T11:00:00Z') },
+      aboard: { ...small.aboard, 'y:0': 10 },
+      collected: { ...small.collected, 'y:0~p0': 10 }
+    }
+    const before = buildPlan(small, ref, DEFAULT_COSTS)
+    const after = buildPlan(withLost, ref, DEFAULT_COSTS)
+    expect(after.offGridScu).toBe(0)
+    expect(after.stops.map((x) => [x.locationId, x.picks, x.drops])).toEqual(before.stops.map((x) => [x.locationId, x.picks, x.drops]))
+    expect(after.stops.map((x) => x.loadAfter)).toEqual(before.stops.map((x) => x.loadAfter + 10))
+    expect(after.travelGm).toBe(before.travelGm)
+  })
+
   it('a manual order loading over the grid sets overflowForced and keeps the order', () => {
     const plan = buildPlan({ ...overTheGrid(), manualOrder: ['B', 'C'] }, ref, DEFAULT_COSTS)
     expect(plan.method).toBe('manual')
@@ -318,6 +476,18 @@ describe('PlanView off-grid fields', () => {
     expect(plan.unfittable).toEqual([])
   })
 })
+
+/**
+ * shortest-path closure (Floyd–Warshall): random travel then obeys the triangle inequality, as real
+ * travel does. Otherwise the brute force could split drops at a node only to use it as a waypoint,
+ * which the solver (every stop moves cargo) never does.
+ */
+function metric(travel: number[][]): number[][] {
+  const d = travel.map((row) => [...row])
+  for (let k = 0; k < d.length; k++)
+    for (let i = 0; i < d.length; i++) for (let j = 0; j < d.length; j++) d[i]![j] = Math.min(d[i]![j]!, d[i]![k]! + d[k]![j]!)
+  return d
+}
 
 /** mulberry32: small deterministic PRNG for reproducible random cases */
 function prng(seed: number): () => number {
