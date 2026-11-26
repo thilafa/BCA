@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import { selectOnFocusProps } from '../selectOnFocus'
 import { overTotalMessage } from './contractDetailModel'
-import { destinationColor, type ContractCardModel, type DropRowModel, type LegRowModel } from './manifestModel'
+import { locationColorVar } from '../locationColors'
+import { type ContractCardModel, type DropRowModel, type LegRowModel } from './manifestModel'
 
 export interface ContractsViewProps {
   cards: ContractCardModel[]
@@ -24,10 +25,17 @@ export function ScuAmount({ scu, kind }: { scu: number; kind: 'known' | 'estimat
   )
 }
 
-export function DestinationName({ name, destination, unmatched }: { name: string | null; destination: string | null; unmatched: boolean }): React.JSX.Element {
-  if (unmatched || destination === null) return <span className="mono amber">{name ?? 'UNMATCHED'}</span>
+/** A place's name in its location color (pickups and destinations alike); amber when it matched no location. */
+export function PlaceName({ name, locationId, unmatched }: { name: string | null; locationId: string | null; unmatched: boolean }): React.JSX.Element {
+  if (unmatched || locationId === null) {
+    return (
+      <span className="mono amber ellipsis" title={name ?? 'UNMATCHED'}>
+        {name ?? 'UNMATCHED'}
+      </span>
+    )
+  }
   return (
-    <span className="dest-text" style={{ '--tag': `var(--dest-${destinationColor(destination)})` } as React.CSSProperties}>
+    <span className="dest-text ellipsis" title={name ?? undefined} style={{ '--tag': locationColorVar(locationId) } as React.CSSProperties}>
       {name}
     </span>
   )
@@ -64,13 +72,15 @@ function PickupRow({ row, onSetLegScu }: { row: LegRowModel; onSetLegScu: Contra
   }
   return (
     <>
-      <tr aria-label={`Pickup ${label}`}>
-        <td className={row.unmatched ? 'amber' : ''}>
-          {row.name}
+      <div role="row" className="contract-row" aria-label={`Pickup ${label}`}>
+        <div role="cell" className="cr-place">
+          <PlaceName name={row.name} locationId={row.location} unmatched={row.unmatched} />
           {row.unmatched && <span className="status unmatched amber">UNMATCHED</span>}
-        </td>
-        <td>{row.commodity}</td>
-        <td>
+        </div>
+        <div role="cell" className="cr-commodity ellipsis" title={row.commodity}>
+          {row.commodity}
+        </div>
+        <div role="cell" className="cr-scu">
           {editing ? (
             <span className="inline-edit">
               <input
@@ -101,17 +111,15 @@ function PickupRow({ row, onSetLegScu }: { row: LegRowModel; onSetLegScu: Contra
               <ScuAmount scu={row.scu} kind={row.kind} />
             </button>
           )}
-        </td>
-        <td className="mono">COLLECTED {row.collected}</td>
-      </tr>
+        </div>
+        <div role="cell" className="cr-progress mono">
+          COLLECTED {row.collected}
+        </div>
+      </div>
       {error && (
-        <tr>
-          <td colSpan={4}>
-            <p className="red" role="alert">
-              {error}
-            </p>
-          </td>
-        </tr>
+        <p className="red contract-error" role="alert">
+          {error}
+        </p>
       )}
     </>
   )
@@ -119,17 +127,21 @@ function PickupRow({ row, onSetLegScu }: { row: LegRowModel; onSetLegScu: Contra
 
 function DropRow({ row }: { row: DropRowModel }): React.JSX.Element {
   return (
-    <tr aria-label={`Drop-off ${placeName(row.name)}`}>
-      <td>
-        <DestinationName name={row.name} destination={row.destination} unmatched={row.unmatched} />
-      </td>
-      <td>{row.commodity}</td>
-      <td className="mono">
+    <div role="row" className="contract-row" aria-label={`Drop-off ${placeName(row.name)}`}>
+      <div role="cell" className="cr-place">
+        <PlaceName name={row.name} locationId={row.destination} unmatched={row.unmatched} />
+      </div>
+      <div role="cell" className="cr-commodity ellipsis" title={row.commodity}>
+        {row.commodity}
+      </div>
+      <div role="cell" className="cr-scu mono">
         <b>{row.scu}</b>
         <span className="unit"> SCU</span>
-      </td>
-      <td className="mono">DELIVERED {row.delivered}</td>
-    </tr>
+      </div>
+      <div role="cell" className="cr-progress mono">
+        DELIVERED {row.delivered}
+      </div>
+    </div>
   )
 }
 
@@ -145,30 +157,24 @@ function Card({ card, onEdit, onSetLegScu }: { card: ContractCardModel } & Omit<
           EDIT
         </button>
       </header>
-      {card.pickups.length > 0 && (
-        <>
-          {!card.compact && <h3 className="label">PICKUPS</h3>}
-          <table className="card-table">
-            <tbody>
-              {card.pickups.map((p) => (
-                <PickupRow key={p.legId} row={p} onSetLegScu={onSetLegScu} />
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
-      {card.dropoffs.length > 0 && (
-        <>
-          {!card.compact && <h3 className="label">DROP-OFFS</h3>}
-          <table className="card-table">
-            <tbody>
-              {card.dropoffs.map((d) => (
-                <DropRow key={d.objectiveId} row={d} />
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
+      <div role="table" className="contract-grid" aria-label={`${contract.title} pickups and drop-offs`}>
+        {card.pickups.length > 0 && (
+          <>
+            <div className="contract-section pick-mark label">↑ PICK</div>
+            {card.pickups.map((p) => (
+              <PickupRow key={p.legId} row={p} onSetLegScu={onSetLegScu} />
+            ))}
+          </>
+        )}
+        {card.dropoffs.length > 0 && (
+          <>
+            <div className="contract-section drop-mark label">↓ DROP</div>
+            {card.dropoffs.map((d) => (
+              <DropRow key={d.objectiveId} row={d} />
+            ))}
+          </>
+        )}
+      </div>
     </article>
   )
 }

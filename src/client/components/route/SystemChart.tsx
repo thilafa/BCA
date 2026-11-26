@@ -54,13 +54,13 @@ export function SystemChart({ plan, locations, system, currentLocation }: System
         {model.stops.map((s) => {
           const tag = stopColor(plan.stops[s.number - 1]!)
           return (
-          <g key={s.number} className={`chart-stop ${tag ? '' : 'pickup-only'}`.trim()} data-testid="chart-stop" style={tag ? ({ '--tag': tag } as React.CSSProperties) : undefined}>
-            <title>{s.point.name}</title>
-            <rect x={s.point.x - HALF} y={s.point.y - HALF} width={HALF * 2} height={HALF * 2} />
-            <text x={s.point.x} y={s.point.y + 5} textAnchor="middle">
-              {s.number}
-            </text>
-          </g>
+            <g key={s.number} className="chart-stop" data-testid="chart-stop" style={{ '--tag': tag } as React.CSSProperties}>
+              <title>{s.point.name}</title>
+              <rect x={s.point.x - HALF} y={s.point.y - HALF} width={HALF * 2} height={HALF * 2} />
+              <text x={s.point.x} y={s.point.y + 5} textAnchor="middle">
+                {s.number}
+              </text>
+            </g>
           )
         })}
         {model.current && (

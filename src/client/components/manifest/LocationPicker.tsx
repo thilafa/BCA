@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Location } from '@core/data/reference'
+import { LocationCard } from '../LocationCard'
 import { selectOnFocusProps } from '../selectOnFocus'
 import { LOCATION_LIST_LIMIT, filterLocations, suggestLocations } from './manifestModel'
 
@@ -19,8 +20,6 @@ export interface LocationPickerProps {
   uncertain?: boolean
 }
 
-const describe = (l: Location): string => `${l.name}${l.system ? ` · ${l.system}` : ''}`
-
 /** Searchable location list with the raw log text and up to 3 closest suggestions. */
 export function LocationPicker({ label, value, raw, rawSource = 'log', was = null, locations, onChange, uncertain = false }: LocationPickerProps): React.JSX.Element {
   const [query, setQuery] = useState('')
@@ -37,12 +36,7 @@ export function LocationPicker({ label, value, raw, rawSource = 'log', was = nul
       {was !== null && <span className="was amber mono">WAS {was}</span>}
       <div className={`picker-value ${selected && !uncertain ? 'matched' : 'amber'}`}>
         {selected ? (
-          <>
-            <span>{describe(selected)}</span>
-            <span className={`elevator-badge ${selected.hasElevator ? 'has' : 'none'}`}>
-              {selected.hasElevator ? 'EXT ELEV' : 'NO EXT ELEV'}
-            </span>
-          </>
+          <LocationCard name={selected.name} system={selected.system} locationId={selected.id} elevator={selected.hasElevator} />
         ) : (
           <span>{raw ? 'NOT MATCHED' : 'NONE SELECTED'}</span>
         )}
@@ -76,9 +70,7 @@ export function LocationPicker({ label, value, raw, rawSource = 'log', was = nul
               aria-pressed={l.id === value}
               onClick={() => onChange(l.id)}
             >
-              <span>{l.name}</span>
-              <span className="label">{l.system ?? ''}</span>
-              <span className={`elevator-badge ${l.hasElevator ? 'has' : 'none'}`}>{l.hasElevator ? 'EXT ELEV' : 'NO EXT ELEV'}</span>
+              <LocationCard name={l.name} system={l.system} locationId={l.id} elevator={l.hasElevator} />
             </button>
           </li>
         ))}

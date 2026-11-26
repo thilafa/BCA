@@ -14,7 +14,8 @@ import { ScuHereCard } from '../components/hold/ScuHereCard'
 import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, boxInfo, holdIssues, holdLegend, type BoxInfo } from '../components/hold/stopView'
-import { activeContracts, destinationColor, messageOf } from '../components/manifest/manifestModel'
+import { locationColorVar } from '../components/locationColors'
+import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 
 const VIEWS: { id: HoldCameraView; label: string }[] = [
   { id: 'iso', label: 'ISO' },
@@ -256,7 +257,7 @@ export function HoldScreen(): React.JSX.Element {
                   title={title}
                   rows={side === 'unload' ? unloadRows : loadRows}
                   // unloads all go to this stop: their total takes its color
-                  totalColor={side === 'unload' ? `var(--dest-${destinationColor(stop.locationId)})` : undefined}
+                  totalColor={side === 'unload' ? locationColorVar(stop.locationId) : undefined}
                   checked={new Set(checks[side])}
                   disabled={preview}
                   selected={selected}

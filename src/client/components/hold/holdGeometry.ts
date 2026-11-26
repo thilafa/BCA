@@ -2,6 +2,7 @@
 import { bayCtx, boxFrameExtents, type BayCtx } from '@core/hold/frame'
 import { isSupported } from '@core/hold/support'
 import { OFFGRID_BAY, type Bay, type BoxPlacement } from '@core/hold/types'
+import { LOCATION_PALETTE } from '../locationColors'
 
 export type Vec3 = [number, number, number]
 
@@ -291,12 +292,10 @@ export function cameraFrame(view: HoldCameraView, bounds: HoldBounds, fovDeg: nu
   return at([0, 1, 2].map((a) => bounds.center[a]! + right[a]! * px + up[a]! * py) as Vec3, distance)
 }
 
-/** Palette indexes mirror the --dest-1..5 tokens in theme.css. */
-const DEST_HEX = ['#c8b07f', '#8fae7e', '#6f8fc4', '#b5653f', '#a18bc4']
 const UNKNOWN_HEX = '#6b7479'
 
-/** Box fill from a color index (destinationColor); null = destination unknown: steel grey. */
-export const boxFill = (index: number | null): string => (index === null ? UNKNOWN_HEX : DEST_HEX[(index - 1) % DEST_HEX.length]!)
+/** Box fill from a location color index (locationColor); null = destination unknown: steel grey. */
+export const boxFill = (index: number | null): string => (index === null ? UNKNOWN_HEX : LOCATION_PALETTE[(index - 1) % LOCATION_PALETTE.length]!)
 
 /** How far a dimmed box's fill moves toward steel grey, so only the highlighted boxes stay saturated. */
 const DIM_DESATURATE = 0.4

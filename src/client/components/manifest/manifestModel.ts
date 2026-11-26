@@ -3,6 +3,7 @@ import type { Command, EditableField, ManualContract } from '@core/model/command
 import { legAmounts, legsToCollect, objectivePickup, singleLeg, type LegAmount } from '@core/model/legs'
 import type { AppState, Contract, Objective } from '@core/model/types'
 import type { CargoLine, PlanView } from '@core/plan/buildPlan'
+import { locationColorVar } from '../locationColors'
 
 /** Sentinel group key for objectives whose destination is not a known location. */
 export const UNMATCHED = 'UNMATCHED'
@@ -25,21 +26,8 @@ export interface DestinationGroup {
   scu: number
 }
 
-const DEST_COLORS = 5
-
-/** Deterministic destination color index (1..5) from a location id. */
-export function destinationColor(locationId: string): number {
-  let h = 0
-  for (const ch of locationId) h = (h * 31 + ch.charCodeAt(0)) >>> 0
-  return (h % DEST_COLORS) + 1
-}
-
-/**
- * The destination color variable of a stop, or null when the stop only picks up: a location gets a
- * destination color only if cargo is dropped there in this run.
- */
-export const stopColor = (stop: { locationId: string; drops: unknown[] }): string | null =>
-  stop.drops.length > 0 ? `var(--dest-${destinationColor(stop.locationId)})` : null
+/** The color variable of a stop: every location of the run has its own color, pickups included. */
+export const stopColor = (stop: { locationId: string }): string => locationColorVar(stop.locationId)
 
 export const activeContracts = (state: AppState): Contract[] => Object.values(state.contracts).filter((c) => c.status === 'active')
 
@@ -209,6 +197,8 @@ export interface PickupGroupModel {
   /** location id, or UNMATCHED */
   key: string
   name: string
+  /** the location's system; null for the UNMATCHED group */
+  system: string | null
   /** null for the UNMATCHED group */
   hasElevator: boolean | null
   /** the next stop of the route */
@@ -235,6 +225,7 @@ export function pickupsModel(state: AppState, plan: PlanView, ref: Map<string, L
         const group: PickupGroupModel = groups.get(key) ?? {
           key,
           name: loc ? loc.name : 'UNMATCHED PICKUP',
+          system: loc ? loc.system : null,
           hasElevator: loc ? (state.elevatorOverrides[loc.id] ?? loc.hasElevator) : null,
           isNext: loc !== undefined && plan.nextStop?.locationId === key,
           scu: 0,

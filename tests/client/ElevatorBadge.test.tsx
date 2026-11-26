@@ -5,11 +5,11 @@ import { ElevatorBadge } from '../../src/client/components/ElevatorBadge'
 afterEach(() => vi.useRealTimers())
 
 describe('ElevatorBadge', () => {
-  it('shows the label for each state', () => {
-    const { rerender } = render(<ElevatorBadge has />)
-    expect(screen.getByText('EXT ELEV')).toBeInTheDocument()
+  it('labels each state with an aria-label, and draws nothing without an elevator', () => {
+    const { rerender, container } = render(<ElevatorBadge has />)
+    expect(screen.getByLabelText('EXTERNAL FREIGHT ELEVATOR')).toBeInTheDocument()
     rerender(<ElevatorBadge has={false} />)
-    expect(screen.getByText('NO EXT ELEV')).toBeInTheDocument()
+    expect(container).toBeEmptyDOMElement()
   })
 
   it('toggles on long press and on right-click, not on a short press', () => {
@@ -48,12 +48,11 @@ describe('ElevatorBadge', () => {
     expect(onToggle).toHaveBeenCalledTimes(1)
   })
 
-  it('ignores auto-repeated Enter and shows a visible hold hint', () => {
+  it('ignores auto-repeated Enter', () => {
     const onToggle = vi.fn()
     render(<ElevatorBadge has onToggle={onToggle} />)
     fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter', repeat: true })
     expect(onToggle).not.toHaveBeenCalled()
-    expect(screen.getByText('HOLD')).toBeInTheDocument()
   })
 
   it('toggles with Enter', () => {

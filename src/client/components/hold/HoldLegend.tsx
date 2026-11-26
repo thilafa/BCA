@@ -1,4 +1,4 @@
-import { destinationColor } from '../manifest/manifestModel'
+import { locationColorVar } from '../locationColors'
 import type { LegendEntry } from './stopView'
 
 /** Canvas-corner key: the floor scale and one color swatch per destination on view. */
@@ -14,7 +14,7 @@ export function HoldLegend({ entries }: { entries: LegendEntry[] }): React.JSX.E
               <li key={e.key ?? 'unknown'}>
                 <span
                   className={`hold-legend-swatch${e.key === null ? ' unknown' : ''}`}
-                  style={{ background: e.key === null ? 'var(--dest-unknown)' : `var(--dest-${destinationColor(e.key)})` }}
+                  style={{ background: e.key === null ? 'var(--dest-unknown)' : locationColorVar(e.key) }}
                 />
                 {e.name}
                 {e.here && ' (THIS STOP)'}

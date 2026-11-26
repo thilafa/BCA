@@ -61,3 +61,24 @@ downloads them, pinned and hash-checked, into `resources/ocr/`, for the installe
 
 - `resources/ocr/det.onnx` — PP-OCRv5_mobile_det, from https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx
 - `resources/ocr/rec.onnx` and `resources/ocr/rec.yml` — en_PP-OCRv5_mobile_rec, from https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx
+
+## Lucide icons
+
+The external-elevator icon (`src/client/components/icons/ElevatorIcon.tsx`) is the Lucide "boxes" icon, copied as inline SVG paths from the
+`lucide-static` package, version 1.81.0 (https://lucide.dev), used under the ISC License. No Lucide package is a dependency of BCA.
+
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.

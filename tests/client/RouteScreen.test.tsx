@@ -140,7 +140,7 @@ describe('RouteScreen', () => {
   it('toggling a card elevator badge sends the override', async () => {
     const api = mockBca()
     render(<RouteScreen onOpenManifest={() => {}} />)
-    const badge = screen.getAllByRole('button', { name: /EXT ELEV/ })[0]!
+    const badge = screen.getAllByRole('button', { name: 'EXTERNAL FREIGHT ELEVATOR' })[0]!
     fireEvent.keyDown(badge, { key: 'Enter' })
     expect(api.send).toHaveBeenCalledWith({ type: 'location.setElevatorOverride', origin: 'user', id: 'tressler', value: false })
     await screen.findByRole('button', { name: 'STOP DONE' })

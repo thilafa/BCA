@@ -1,8 +1,9 @@
 import type { Location } from '@core/data/reference'
 import type { PlanStop } from '@core/plan/buildPlan'
-import { UNMATCHED, destinationColor, stopColor, type LoadSegment, type RunSummary } from './manifestModel'
+import { locationColorVar } from '../locationColors'
+import { UNMATCHED, stopColor, type LoadSegment, type RunSummary } from './manifestModel'
 
-const colorVar = (key: string): string => (key === UNMATCHED ? 'var(--amber)' : `var(--dest-${destinationColor(key)})`)
+const colorVar = (key: string): string => (key === UNMATCHED ? 'var(--amber)' : locationColorVar(key))
 
 export interface HoldLoadProps {
   load: number
@@ -107,7 +108,7 @@ export function RunPanel({ summary, next = null, locations }: RunPanelProps): Re
         })}
       </dl>
       {next && (
-        <div className={`next-card ${nextColor ? '' : 'pickup-only'}`.trim()} style={nextColor ? ({ '--tag': nextColor } as React.CSSProperties) : undefined}>
+        <div className="next-card" style={{ '--tag': nextColor } as React.CSSProperties}>
           <span className="label">NEXT STOP</span>
           <strong className="next-card-name">{locations?.get(next.locationId)?.name ?? next.locationId}</strong>
           <span className="chip-row">

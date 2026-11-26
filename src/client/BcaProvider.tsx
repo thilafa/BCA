@@ -3,6 +3,7 @@ import type { Command } from '@core/model/commands'
 import type { PlanDiff } from '@core/plan/diff'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { SettingsPatch } from '@shared/protocol'
+import { syncLocationColors } from './components/locationColors'
 import { BcaConnection, type AckResult, type ConnectionSnapshot } from './connection'
 
 export interface BcaApi extends ConnectionSnapshot {
@@ -57,6 +58,10 @@ export function useBca(): BcaApi {
   const detail = useContext(ContractDetailContext)
   if (!conn || !detail) throw new Error('useBca must be used inside <BcaProvider>')
   const snap = useSyncExternalStore(conn.subscribe, conn.getSnapshot)
+  // every location of the run keeps one color on every screen; assigned before any child renders
+  useMemo(() => {
+    if (snap.state) syncLocationColors(snap.state, snap.plan)
+  }, [snap.state, snap.plan])
   const actions = useMemo<ConnectionActions>(
     () => ({
       send: (cmd) => conn.send(cmd),

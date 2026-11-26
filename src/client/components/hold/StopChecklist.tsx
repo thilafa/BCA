@@ -1,4 +1,4 @@
-import { destinationColor } from '../manifest/manifestModel'
+import { locationColorVar } from '../locationColors'
 import { scuOf, type BoxInfo } from './stopView'
 
 export interface ChecklistRow extends BoxInfo {
@@ -66,7 +66,7 @@ function RowBody({ row: r, selected, onSelect }: { row: ChecklistRow; selected: 
       {r.destId === null ? (
         <span className="amber">→ {r.destination ?? 'UNKNOWN DESTINATION'}</span>
       ) : (
-        <span style={{ color: `var(--dest-${destinationColor(r.destId)})` }}>→ {r.destination}</span>
+        <span style={{ color: locationColorVar(r.destId) }}>→ {r.destination}</span>
       )}
     </button>
   )

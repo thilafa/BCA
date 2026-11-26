@@ -56,7 +56,7 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
   const showChart = plan.stops.length > 0 || (current?.pos != null && current.system !== null)
 
   return (
-    <div className="route-screen">
+    <div className="route-screen route-fixed">
       <RouteHeader
         plan={plan}
         locationById={locationById}
@@ -111,18 +111,20 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
           </div>
           {plan.stops.length > 0 && (
             <div className="route-side">
-              <StopList
-                stops={plan.stops}
-                capacity={plan.capacity}
-                locationById={locationById}
-                nextIndex={nextIndex}
-                contractTitle={(id) => state.contracts[id]?.title ?? id}
-                onOpenContract={openContractDetail}
-                onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
-                onToggleElevator={(id, has) =>
-                  void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')
-                }
-              />
+              <div className="stop-scroll">
+                <StopList
+                  stops={plan.stops}
+                  capacity={plan.capacity}
+                  locationById={locationById}
+                  nextIndex={nextIndex}
+                  contractTitle={(id) => state.contracts[id]?.title ?? id}
+                  onOpenContract={openContractDetail}
+                  onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
+                  onToggleElevator={(id, has) =>
+                    void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')
+                  }
+                />
+              </div>
               <HoldTimeline stops={plan.stops} capacity={plan.capacity} />
             </div>
           )}

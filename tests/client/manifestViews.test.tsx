@@ -232,7 +232,7 @@ describe('PICKUPS view', () => {
     const badges = within(everus).getAllByText('EST')
     expect(badges).toHaveLength(2)
     for (const b of badges) expect(b).toHaveClass('amber')
-    expect(within(everus).getByText('EXT ELEV')).toBeInTheDocument()
+    expect(within(everus).getByLabelText('EXTERNAL FREIGHT ELEVATOR')).toBeInTheDocument()
     const row = within(everus).getByRole('row', { name: /CX-3000/ })
     expect(row).toHaveTextContent('Agricium')
     expect(row).toHaveTextContent('100')

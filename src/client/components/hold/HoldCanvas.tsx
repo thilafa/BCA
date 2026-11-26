@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BackSide, BoxGeometry, EdgesGeometry, Vector3, type Group } from 'three'
 import { bayCtx } from '@core/hold/frame'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
-import { destinationColor } from '../manifest/manifestModel'
+import { locationColor } from '../locationColors'
 import { BayShell } from './BayShell'
 import { BoxMesh } from './BoxMesh'
 import {
@@ -148,7 +148,7 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
     const order = highlight[p.boxId]
     const picked = p.boxId === selected
     const dimmed = dimOthers && order === undefined && !picked
-    const fill = boxFill(known ? destinationColor(box.destId!) : null)
+    const fill = boxFill(known ? locationColor(box.destId!) : null)
     return (
       <BoxMesh
         key={p.boxId}

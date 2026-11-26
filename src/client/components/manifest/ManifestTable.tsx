@@ -1,9 +1,10 @@
 import type { Location } from '@core/data/reference'
 import type { AppState } from '@core/model/types'
 import { objectivePickup, soleLeg } from '@core/model/legs'
-import { ElevatorBadge } from '../ElevatorBadge'
+import { LocationCard } from '../LocationCard'
+import { locationColorVar } from '../locationColors'
 import { Stepper } from '../Stepper'
-import { UNMATCHED, objectiveUserEdited, destinationColor, formatBoxes, parseConflictPath, unknownLegCount, type DestinationGroup, type ObjectiveRow } from './manifestModel'
+import { UNMATCHED, objectiveUserEdited, formatBoxes, parseConflictPath, unknownLegCount, type DestinationGroup, type ObjectiveRow } from './manifestModel'
 
 export interface ManifestTableProps {
   groups: DestinationGroup[]
@@ -30,9 +31,9 @@ function statusOf(row: ObjectiveRow, state: AppState): { text: string; cls: stri
   return { text: 'PLANNED', cls: 'planned' }
 }
 
-const colorOf = (id: string): React.CSSProperties => ({ '--tag': `var(--dest-${destinationColor(id)})` }) as React.CSSProperties
+const colorOf = (id: string): React.CSSProperties => ({ '--tag': locationColorVar(id) }) as React.CSSProperties
 
-function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, onOpenFix, onOpenDetail, destinations }: ManifestTableProps & { row: ObjectiveRow; destinations: Set<string> }): React.JSX.Element {
+function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, onOpenFix, onOpenDetail }: ManifestTableProps & { row: ObjectiveRow }): React.JSX.Element {
   const o = row.objective
   const delivered = state.delivered[o.id] ?? 0
   const moved = delivered + (state.aboard[o.id] ?? 0)
@@ -43,8 +44,8 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
   const pickups = o.pickups.length
   const unknownLegs = unknownLegCount(o)
   const maxBoxUnknown = row.contract.maxBoxSize === null
-  // a pickup that is also a destination in this run wears that destination's color
-  const pickupIsDest = pickup !== null && !row.pickupUnmatched && destinations.has(pickup)
+  // a matched pickup wears its location's color, like a destination
+  const pickupColored = pickup !== null && !row.pickupUnmatched
   return (
     <tr>
       <td>
@@ -97,8 +98,8 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
         {maxBoxUnknown && <span className="box-chip mono amber">MAX BOX ?</span>}
       </td>
       <td
-        className={`mono ${row.pickupUnmatched ? 'amber' : ''} ${amberIf('pickup')} ${pickupIsDest ? 'pickup-dest' : ''}`}
-        style={pickupIsDest ? colorOf(pickup!) : undefined}
+        className={`mono ${row.pickupUnmatched ? 'amber' : ''} ${amberIf('pickup')} ${pickupColored ? 'pickup-loc' : ''}`}
+        style={pickupColored ? colorOf(pickup!) : undefined}
       >
         {pickups > 1 ? (
           <>
@@ -124,7 +125,6 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
 
 export function ManifestTable(props: ManifestTableProps): React.JSX.Element {
   const { groups, locations } = props
-  const destinations = new Set(groups.map((g) => g.key).filter((k) => k !== UNMATCHED))
   return (
     <div className="manifest-groups">
       {groups.map((g) => {
@@ -135,15 +135,21 @@ export function ManifestTable(props: ManifestTableProps): React.JSX.Element {
             key={g.key}
             className="dest-group"
             aria-label={`${title} · ${g.contractCount} ${g.contractCount === 1 ? 'CONTRACT' : 'CONTRACTS'} · ${g.scu} SCU`}
-            style={{ '--tag': g.key === UNMATCHED ? 'var(--amber)' : `var(--dest-${destinationColor(g.key)})` } as React.CSSProperties}
+            style={{ '--tag': g.key === UNMATCHED ? 'var(--amber)' : locationColorVar(g.key) } as React.CSSProperties}
           >
             <header className="dest-head">
-              <h2 className={`dest-name ${g.key === UNMATCHED ? 'amber' : ''}`.trim()}>{title}</h2>
+              <LocationCard
+                heading
+                name={title}
+                system={loc?.system ?? null}
+                locationId={g.key === UNMATCHED ? null : g.key}
+                unmatched={g.key === UNMATCHED}
+                elevator={loc ? (props.state.elevatorOverrides[loc.id] ?? loc.hasElevator) : false}
+              />
               <span className="dest-meta label">
                 {g.contractCount} {g.contractCount === 1 ? 'CONTRACT' : 'CONTRACTS'}
               </span>
               <strong className="dest-total mono">{g.scu} SCU</strong>
-              {loc && <ElevatorBadge has={props.state.elevatorOverrides[loc.id] ?? loc.hasElevator} />}
             </header>
             <table>
               <thead>
@@ -157,7 +163,7 @@ export function ManifestTable(props: ManifestTableProps): React.JSX.Element {
               </thead>
               <tbody>
                 {g.rows.map((r) => (
-                  <Row key={r.objective.id} {...props} destinations={destinations} row={r} />
+                  <Row key={r.objective.id} {...props} row={r} />
                 ))}
               </tbody>
             </table>

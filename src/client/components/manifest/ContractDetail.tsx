@@ -7,7 +7,8 @@ import { ImpactPreview, type PreviewState } from './ImpactPreview'
 import { selectOnFocusProps } from '../selectOnFocus'
 import { LocationPicker } from './LocationPicker'
 import { addDraftLeg, detailCommands, draftAmounts, draftTotals, emptyDraft, initialDrafts, overTotalMessage, removeDraftLeg, shownLegs, type LegDraft, type LegDrafts, type ObjectiveDraft } from './contractDetailModel'
-import { destinationColor, messageOf } from './manifestModel'
+import { locationColorVar } from '../locationColors'
+import { messageOf } from './manifestModel'
 
 export interface ContractDetailProps {
   contractId: string
@@ -233,7 +234,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
             <tbody>
               {contract.objectives.map((o) => (
                 <tr key={o.id}>
-                  <td style={o.destination ? { color: `var(--dest-${destinationColor(o.destination)})` } : undefined} className={o.destination ? '' : 'amber'}>
+                  <td style={o.destination ? { color: locationColorVar(o.destination) } : undefined} className={o.destination ? '' : 'amber'}>
                     {nameOf(o.destination) ?? o.rawDestination ?? 'NO DESTINATION'}
                   </td>
                   <td className="mono">{o.scuTotal}</td>

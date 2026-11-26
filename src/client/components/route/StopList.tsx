@@ -40,10 +40,9 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
     <ol className="stop-list" ref={listRef}>
       {stops.map((s, i) => {
         const name = locationById.get(s.locationId)?.name ?? s.locationId
-        const tag = stopColor(s)
-        const classes = ['stop-card', tag ? '' : 'pickup-only', i === nextIndex ? 'next' : '', drag?.from === i ? 'dragging' : '', drag && drag.over === i && drag.from !== i ? 'drop-target' : '']
+        const classes = ['stop-card', i === nextIndex ? 'next' : '', drag?.from === i ? 'dragging' : '', drag && drag.over === i && drag.from !== i ? 'drop-target' : '']
         return (
-          <li key={`${i}-${s.locationId}`} className={classes.filter(Boolean).join(' ')} style={tag ? { ['--tag' as string]: tag } : undefined}>
+          <li key={`${i}-${s.locationId}`} className={classes.filter(Boolean).join(' ')} style={{ ['--tag' as string]: stopColor(s) }}>
             <button
               type="button"
               className="drag-handle touch-target"
@@ -89,7 +88,7 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
                   {[...new Set([...s.picks, ...s.drops].map((l) => l.contractId))].map((id) => {
                     const title = contractTitle?.(id) ?? id
                     return (
-                      <button key={id} type="button" className="chip touch-target mono" aria-label={`Open contract ${title}`} onClick={() => onOpenContract(id)}>
+                      <button key={id} type="button" className="chip ellipsis touch-target mono" title={title} aria-label={`Open contract ${title}`} onClick={() => onOpenContract(id)}>
                         {title}
                       </button>
                     )

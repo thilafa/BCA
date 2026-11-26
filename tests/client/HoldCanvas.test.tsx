@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { HoldScene } from '../../src/client/components/hold/HoldCanvas'
 import { boxFill, dimmedFill } from '../../src/client/components/hold/holdGeometry'
-import { destinationColor } from '../../src/client/components/manifest/manifestModel'
+import { locationColor } from '../../src/client/components/locationColors'
 
 // the test renderer's CJS build require()s three, which logs a one-off deprecation warning
 vi.hoisted(() => {
@@ -106,8 +106,8 @@ describe('HoldScene', () => {
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} boxes={[box('a', 'seraphim'), box('b', 'tressler')]} />)
     const color = (id: string) =>
       '#' + (r.scene.findByProps({ name: `box:${id}` }).instance as unknown as { material: { color: { getHexString: () => string } } }).material.color.getHexString()
-    expect(color('a')).toBe(boxFill(destinationColor('seraphim')))
-    expect(color('b')).toBe(dimmedFill(boxFill(destinationColor('tressler'))))
+    expect(color('a')).toBe(boxFill(locationColor('seraphim')))
+    expect(color('b')).toBe(dimmedFill(boxFill(locationColor('tressler'))))
   })
 
   it('dims boxes that are not highlighted and outlines highlighted and unknown ones', async () => {

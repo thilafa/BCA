@@ -6,7 +6,7 @@ import type { PlanStop } from '@core/plan/buildPlan'
 import { HoldScreen } from '../../src/client/screens/HoldScreen'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
 import { useBca } from '../../src/client/BcaProvider'
-import { destinationColor } from '../../src/client/components/manifest/manifestModel'
+import { locationColorVar } from '../../src/client/components/locationColors'
 import { bcaApi, holdViewOf, line, planView } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
@@ -123,7 +123,7 @@ describe('HoldScreen', () => {
     expect(header).toHaveTextContent('STOP 1 / 2')
     expect(header).toHaveTextContent('Port Tressler')
     expect(header).toHaveTextContent('STANTON')
-    expect(within(header).getByText('EXT ELEV')).toBeInTheDocument()
+    expect(within(header).getByLabelText('EXTERNAL FREIGHT ELEVATOR')).toBeInTheDocument()
   })
 
   it('PARTIAL TURN-IN steppers re-check whole boxes in order', async () => {
@@ -307,7 +307,7 @@ describe('HoldScreen', () => {
     const keys = within(legend).getAllByRole('listitem')
     expect(keys.map((k) => k.textContent)).toEqual(['Seraphim Station (THIS STOP)', 'Port Tressler'])
     const swatch = keys[1]!.querySelector('.hold-legend-swatch') as HTMLElement
-    expect(swatch.style.background).toBe(`var(--dest-${destinationColor('tressler')})`)
+    expect(swatch.style.background).toBe(locationColorVar('tressler'))
   })
 
   it('no legend without a ship', () => {
@@ -327,9 +327,9 @@ describe('HoldScreen', () => {
     expect(pills.every((p) => p.classList.contains('size-pill'))).toBe(true)
     const total = within(unload).getByText('48 SCU')
     expect(total).toHaveClass('checklist-total')
-    expect(total.style.color).toBe(`var(--dest-${destinationColor('seraphim')})`)
+    expect(total.style.color).toBe(locationColorVar('seraphim'))
     const dest = within(unload).getAllByText(/→ Seraphim Station/)[0]!
-    expect(dest.style.color).toBe(`var(--dest-${destinationColor('seraphim')})`)
+    expect(dest.style.color).toBe(locationColorVar('seraphim'))
   })
 
   it('LOAD rows show their destination in its color; the load total stays bone', () => {
@@ -339,7 +339,7 @@ describe('HoldScreen', () => {
     const load = region('LOAD HERE')
     const dests = within(load).getAllByText('→ Seraphim Station')
     expect(dests).toHaveLength(4)
-    expect(dests[0]!.style.color).toBe(`var(--dest-${destinationColor('seraphim')})`)
+    expect(dests[0]!.style.color).toBe(locationColorVar('seraphim'))
     expect(within(load).getByText('64 SCU').style.color).toBe('')
   })
 

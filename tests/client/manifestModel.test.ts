@@ -3,7 +3,6 @@ import { emptyState } from '@core/model/types'
 import {
   UNMATCHED,
   buildFixCommands,
-  destinationColor,
   fixProblems,
   groupByDestination,
   holdSegments,
@@ -12,16 +11,6 @@ import {
 } from '../../src/client/components/manifest/manifestModel'
 import { describeRecalc } from '../../src/client/components/manifest/useRecalcNotice'
 import { LOCATIONS, contract, line, planView } from './bcaFixtures'
-
-describe('destinationColor', () => {
-  it('is deterministic and within 1..5', () => {
-    for (const id of ['seraphim', 'everus', 'x', '']) {
-      expect(destinationColor(id)).toBe(destinationColor(id))
-      expect(destinationColor(id)).toBeGreaterThanOrEqual(1)
-      expect(destinationColor(id)).toBeLessThanOrEqual(5)
-    }
-  })
-})
 
 describe('suggestLocations', () => {
   it('ranks by shared words, best first, and drops zero-overlap names', () => {

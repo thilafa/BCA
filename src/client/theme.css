@@ -248,13 +248,27 @@ button:disabled {
   color: var(--cyan);
 }
 
-/* Elevator badge */
+/* Elevator badge: the Lucide boxes icon in the cyan chip frame; the label shows in a popover */
+.ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.elevator-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
 .elevator-badge {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  padding: 2px 10px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
+  justify-content: center;
+  width: 40px;
+  min-height: 32px;
+  padding: 0 6px;
   border: 1px solid currentColor;
   background: transparent;
 }
@@ -263,27 +277,95 @@ button:disabled {
   color: var(--cyan);
 }
 
-.elevator-badge.none {
+/* no elevator, but overridable: a faint fixed-width dashed slot, no text */
+.elevator-badge.slot {
+  color: var(--text-2);
+  border-style: dashed;
+  opacity: 0.45;
+}
+
+.elevator-badge.touch-target {
+  min-width: 56px;
+  min-height: var(--touch);
+}
+
+.elevator-popover {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--cyan);
+  background: var(--bg);
+  color: var(--cyan);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.elevator-badge.slot + .elevator-popover {
+  border-color: var(--text-2);
   color: var(--text-2);
 }
 
-.elevator-badge {
-  gap: 8px;
+/* Location card: [color swatch | name | system | elevator slot], one line */
+.location-card {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) minmax(0, 150px) 44px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  text-align: left;
 }
 
-.hold-hint {
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  color: var(--text-2);
+.loc-swatch {
+  width: 12px;
+  height: 32px;
+}
+
+.loc-name {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.loc-name.next {
+  color: var(--cyan);
+}
+
+.loc-name.amber {
+  color: var(--amber);
+}
+
+.loc-system {
+  text-align: right;
+}
+
+.loc-elev-slot {
+  display: flex;
+  justify-content: flex-end;
 }
 
 /* Manifest screen */
 :root {
-  --dest-1: #c8b07f; /* sand */
-  --dest-2: #8fae7e; /* sage */
-  --dest-3: #6f8fc4; /* slate blue */
-  --dest-4: #b5653f; /* rust */
-  --dest-5: #a18bc4; /* lilac */
+  --loc-1: #c8b07f; /* sand */
+  --loc-2: #8fae7e; /* sage */
+  --loc-3: #6f8fc4; /* slate blue */
+  --loc-4: #b5653f; /* rust */
+  --loc-5: #a18bc4; /* lilac */
+  --loc-6: #d48fa6; /* rose */
+  --loc-7: #5fa89a; /* teal */
+  --loc-8: #a8b04f; /* olive */
+  --loc-9: #7b6fc9; /* indigo */
+  --loc-10: #b88f6e; /* tan */
+  --loc-11: #6fae5a; /* green */
+  --loc-12: #4f8aa8; /* steel blue */
   --dest-unknown: #6b7479; /* steel: destination unknown */
 }
 
@@ -389,17 +471,28 @@ button.primary {
   border-bottom: 1px solid var(--tag);
 }
 
-.dest-head h2 {
-  margin: 0;
-  font-size: 30px;
+.dest-head .location-card {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 640px;
+}
+
+.dest-head h2.loc-name {
+  font-size: 28px;
   font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--tag);
 }
 
-.dest-head .elevator-badge {
+.dest-head h2.loc-name.next {
+  color: var(--cyan);
+}
+
+.dest-head h2.loc-name.amber {
+  color: var(--amber);
+}
+
+.dest-head .dest-meta {
   margin-left: auto;
 }
 
@@ -486,7 +579,7 @@ button.primary {
   white-space: pre;
 }
 
-.pickup-dest {
+.pickup-loc {
   color: var(--tag);
   font-weight: 600;
 }
@@ -770,7 +863,6 @@ button.primary {
 
 .picker-value {
   display: flex;
-  justify-content: space-between;
   align-items: center;
   min-height: var(--touch);
   padding: 0 12px;
@@ -803,10 +895,7 @@ button.primary {
 
 .picker-list button {
   width: 100%;
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
+  padding: 0 12px;
   text-align: left;
 }
 
@@ -856,6 +945,18 @@ button.primary {
   flex-direction: column;
   gap: 14px;
   min-height: 100%;
+}
+
+/* the screen fills the viewport below the top band; the page itself never scrolls */
+.screen:has(> .route-fixed) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.route-fixed {
+  flex: 1;
+  min-height: 0;
 }
 
 .route-header {
@@ -920,12 +1021,19 @@ button.primary {
 .route-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(380px, 460px);
+  grid-template-rows: minmax(0, 1fr);
   gap: 16px;
   flex: 1;
+  min-height: 0;
 }
 
+/* the chart (and later the 3D map) is fixed: it never scrolls with the list */
 .route-chart {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   padding: 14px;
+  overflow: hidden;
 }
 
 .route-side {
@@ -933,6 +1041,16 @@ button.primary {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+  min-height: 0;
+}
+
+/* the stop list is the only scroller of the screen (touch scroll on tablets too) */
+.stop-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .system-tabs {
@@ -946,9 +1064,17 @@ button.primary {
   border-color: var(--cyan);
 }
 
+.system-chart {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .system-chart svg {
+  flex: 1 1 0;
   width: 100%;
-  height: auto;
+  min-height: 0;
   display: block;
 }
 
@@ -964,7 +1090,7 @@ button.primary {
 }
 
 .chart-stop {
-  --tag: var(--dest-unknown); /* pickup-only stops stay steel */
+  --tag: var(--dest-unknown);
 }
 
 .chart-stop rect {
@@ -1075,10 +1201,6 @@ button.primary {
   flex-wrap: wrap;
   gap: 4px 16px;
   color: var(--text-2);
-}
-
-.stop-card.pickup-only .stop-name {
-  color: var(--text);
 }
 
 .stop-meta .plus.zero,
@@ -1667,6 +1789,16 @@ p.red {
   gap: 8px;
 }
 
+/* one line per contract chip, even when the title is long */
+.chip.ellipsis {
+  display: inline-block;
+  max-width: 100%;
+  line-height: 36px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .check-row .check-contract {
   min-width: 56px;
 }
@@ -1716,24 +1848,43 @@ p.red {
   margin: 10px 0 2px;
 }
 
-.card-table {
-  width: 100%;
-  border-collapse: collapse;
+/* one grid for pickups and drop-offs: [location | commodity | SCU | progress] */
+.contract-grid {
+  display: grid;
+  margin-top: 6px;
 }
 
-.card-table td {
-  padding: 2px 8px;
+.contract-section {
+  padding: 8px 8px 2px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.pick-mark {
+  color: var(--cyan);
+}
+
+.drop-mark {
+  color: var(--text-2);
+}
+
+.contract-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(120px, auto) 150px;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 8px;
   border-top: 1px solid var(--hairline);
-  vertical-align: middle;
 }
 
-.contract-card.compact .card-table td {
-  padding-top: 0;
-  padding-bottom: 0;
-}
-
-.card-table .status {
+.contract-row .status {
   margin-left: 8px;
+}
+
+.contract-error {
+  margin: 0;
+  padding: 0 8px 6px;
 }
 
 .dest-text,
@@ -1754,33 +1905,18 @@ p.red {
   --tag: var(--amber);
 }
 
-/* pickup groups name a place to load, not a destination: bone, cyan for the next stop, amber if unmatched */
-.pickup-group {
-  --tag: var(--text-2);
-}
+/* pickup groups wear their location's color bar; the name stays bone, cyan for the next stop, amber if unmatched */
 
-.pickup-group.unmatched {
-  --tag: var(--amber);
-}
-
-.pickup-group .dest-head h2 {
+.pickup-group .dest-head h2.loc-name {
   color: var(--text);
 }
 
-.pickup-group .dest-head h2.next {
+.pickup-group .dest-head h2.loc-name.next {
   color: var(--cyan);
 }
 
-.pickup-group .dest-head h2.amber {
+.pickup-group .dest-head h2.loc-name.amber {
   color: var(--amber);
-}
-
-.pickup-group .dest-head .elevator-badge {
-  margin-left: 0;
-}
-
-.pickup-group .dest-meta {
-  margin-left: auto;
 }
 
 .unit {

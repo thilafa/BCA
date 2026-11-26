@@ -7,7 +7,7 @@ import { SystemChart } from '../../src/client/components/route/SystemChart'
 import { StopList } from '../../src/client/components/route/StopList'
 import { TopBand } from '../../src/client/components/TopBand'
 import { NoticeText } from '../../src/client/components/manifest/NoticeText'
-import { destinationColor } from '../../src/client/components/manifest/manifestModel'
+import { locationColorVar } from '../../src/client/components/locationColors'
 import { useBca } from '../../src/client/BcaProvider'
 import { bcaApi, contract, LOCATIONS, planView } from './bcaFixtures'
 import { objective } from '../builders'
@@ -20,7 +20,7 @@ const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> 
   return api
 }
 const tagOf = (el: Element): string => (el as HTMLElement).style.getPropertyValue('--tag')
-const destVar = (id: string): string => `var(--dest-${destinationColor(id)})`
+const destVar = (id: string): string => locationColorVar(id)
 
 beforeEach(() => vi.mocked(useBca).mockReset())
 
@@ -43,19 +43,19 @@ describe('Manifest accents', () => {
     expect(cell.querySelector('.scu-total')).toHaveTextContent('/ 64')
   })
 
-  it('tints the pickup with its destination color only when it is also a destination in the run', () => {
+  it('tints every matched pickup with its own location color, destination or not', () => {
     const c = contract()
     const second = objective({ ...c.objectives[0]!, pickups: undefined, id: 'C1:1', pickup: 'seraphim', destination: 'tressler', rawPickup: 'Seraphim Station' })
     mockBca({}, { contracts: { C1: { ...c, objectives: [c.objectives[0]!, second] } } })
     render(<ManifestScreen onOpenSettings={() => {}} />)
-    const tinted = Array.from(document.querySelectorAll('td.pickup-dest'))
+    const tinted = Array.from(document.querySelectorAll('td.pickup-loc'))
     expect(tinted.map(tagOf).sort()).toEqual([destVar('seraphim'), destVar('tressler')].sort())
   })
 
-  it('leaves a pickup that is not a destination in the run in bone', () => {
+  it('tints a pickup that is not a destination in the run too', () => {
     mockBca()
     render(<ManifestScreen onOpenSettings={() => {}} />)
-    expect(document.querySelector('td.pickup-dest')).toBeNull()
+    expect(tagOf(document.querySelector('td.pickup-loc')!)).toBe(destVar('tressler'))
   })
 
   it('uses filled/outlined status pills: PLANNED outline, ABOARD filled, EDITED amber filled', () => {
@@ -110,7 +110,7 @@ describe('Manifest accents', () => {
     expect(card.querySelector('.chip-drop')).toHaveClass('zero')
   })
 
-  it('gives a next stop that drops cargo its destination color; a pickup-only one has none', () => {
+  it('gives the next stop its location color, a pickup-only one included', () => {
     const [, drop] = planView().stops
     mockBca({ plan: planView({ nextStop: drop! }) })
     const first = render(<ManifestScreen onOpenSettings={() => {}} />)
@@ -119,8 +119,7 @@ describe('Manifest accents', () => {
     mockBca()
     const second = render(<ManifestScreen onOpenSettings={() => {}} />)
     const card = second.container.querySelector('.next-card')!
-    expect(card).toHaveClass('pickup-only')
-    expect(tagOf(card)).toBe('')
+    expect(tagOf(card)).toBe(destVar('tressler'))
   })
 
   it('renders no group-header separator dot before the total', () => {
@@ -178,9 +177,8 @@ describe('Route accents', () => {
     const byId = new Map(LOCATIONS.map((l) => [l.id, l]))
     render(<StopList stops={planView().stops} capacity={696} locationById={byId} nextIndex={0} onReorder={() => {}} onToggleElevator={() => {}} />)
     const card = screen.getAllByRole('listitem')[0]!
-    // pickup-only stop: no destination color, zero delta dim
-    expect(card).toHaveClass('pickup-only')
-    expect(tagOf(card)).toBe('')
+    // pickup-only stop: its own location color, zero delta dim
+    expect(tagOf(card)).toBe(destVar('tressler'))
     expect(card.querySelector('.stop-number')).toHaveTextContent('1')
     expect(card.querySelector('.plus')).toHaveTextContent('+64')
     expect(card.querySelector('.minus')).toHaveTextContent(/^0$/)
@@ -197,8 +195,7 @@ describe('Route accents', () => {
     render(<SystemChart plan={planView()} locations={placed} currentLocation={null} />)
     const [pickupOnly, dest] = screen.getAllByTestId('chart-stop')
     expect(tagOf(dest!)).toBe(destVar('seraphim'))
-    expect(pickupOnly).toHaveClass('pickup-only')
-    expect(tagOf(pickupOnly!)).toBe('')
+    expect(tagOf(pickupOnly!)).toBe(destVar('tressler'))
   })
 
   it('shows the percentage above each bar and an amber near-full flag', () => {

@@ -1,6 +1,7 @@
-import { ElevatorBadge } from '../ElevatorBadge'
+import { LocationCard } from '../LocationCard'
+import { locationColorVar } from '../locationColors'
 import { ScuAmount } from './ContractsView'
-import { UNMATCHED, destinationColor, type PickupGroupModel } from './manifestModel'
+import { UNMATCHED, type PickupGroupModel } from './manifestModel'
 
 /** What is still to collect, by pickup location, in the order the route reaches them. */
 export function PickupsView({ groups }: { groups: PickupGroupModel[] }): React.JSX.Element {
@@ -9,10 +10,12 @@ export function PickupsView({ groups }: { groups: PickupGroupModel[] }): React.J
       {groups.map((g) => {
         const unmatched = g.key === UNMATCHED
         return (
-          <section key={g.key} className={`dest-group pickup-group ${unmatched ? 'unmatched' : ''}`.trim()} aria-label={`${g.name} · TO COLLECT ${g.scu} SCU`}>
+          <section
+            key={g.key}
+            className={`dest-group pickup-group ${unmatched ? 'unmatched' : ''}`.trim()}
+            style={{ '--tag': unmatched ? 'var(--amber)' : locationColorVar(g.key) } as React.CSSProperties} aria-label={`${g.name} · TO COLLECT ${g.scu} SCU`}>
             <header className="dest-head">
-              <h2 className={`dest-name ${unmatched ? 'amber' : g.isNext ? 'next' : ''}`.trim()}>{g.name}</h2>
-              {g.hasElevator !== null && <ElevatorBadge has={g.hasElevator} />}
+              <LocationCard heading name={g.name} system={g.system} locationId={unmatched ? null : g.key} unmatched={unmatched} next={g.isNext} elevator={g.hasElevator === true} />
               <span className="dest-meta label">TO COLLECT</span>
               <strong className="dest-total mono">{g.scu} SCU</strong>
               {g.estimated && <span className="est-badge amber mono">EST</span>}
@@ -39,7 +42,7 @@ export function PickupsView({ groups }: { groups: PickupGroupModel[] }): React.J
                       {r.destinationUnmatched || r.destination === null ? (
                         <span className="dest-chip amber">{`→ ${r.destinationName ?? 'UNMATCHED'}`}</span>
                       ) : (
-                        <span className="dest-chip" style={{ '--tag': `var(--dest-${destinationColor(r.destination)})` } as React.CSSProperties}>
+                        <span className="dest-chip" style={{ '--tag': locationColorVar(r.destination) } as React.CSSProperties}>
                           {`→ ${r.destinationName}`}
                         </span>
                       )}
