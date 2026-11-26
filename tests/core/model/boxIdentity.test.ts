@@ -78,9 +78,9 @@ describe('box identity across amount changes (rekeyObjective)', () => {
   })
 
   it('a pickup spot that is not legal is not confirmed, and the pickup still applies', () => {
-    const s0 = run(run(setup(40), pick(8, ['c1:0#1'])), confirm(at('c1:0#0', 0, 8)))
-    // the planned spot for the 32 overlaps the 8 (the owner did not move it)
-    const s = run(s0, pick(32, ['c1:0#1'], [at('c1:0#1', 0, 32)]))
+    const s0 = run(run(setup(40), pick(8, ['c1:0~p0#1'])), confirm(at('c1:0#0', 0, 8)))
+    // the 32 (waiting ~p0#0 now): its planned spot overlaps the 8 (the owner did not move it)
+    const s = run(s0, pick(32, ['c1:0~p0#0'], [at('c1:0~p0#0', 0, 32)]))
     expect(s.aboard['c1:0']).toBe(40)
     expect(spots(s)).toEqual({ 'c1:0#1': spot(at('x', 0, 8)) })
   })
