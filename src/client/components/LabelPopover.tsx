@@ -38,7 +38,9 @@ export function useLabelPopover(label: string): LabelPopover {
     const left = Math.max(margin, Math.min(a.right - p.width, window.innerWidth - p.width - margin))
     const below = a.bottom + 6
     const top = Math.max(margin, below + p.height > window.innerHeight - margin ? a.top - 6 - p.height : below)
-    setPos({ top, left })
+    // measured at top/left 0, the popover sits at its containing block's origin: the viewport, or a
+    // transformed ancestor (a map card or tooltip follows its place with a transform)
+    setPos({ top: top - p.top, left: left - p.left })
   }, [open])
   const popover = open && (
     <span ref={pop} className="elevator-popover" role="tooltip" style={pos ?? { top: 0, left: 0, visibility: 'hidden' }}>

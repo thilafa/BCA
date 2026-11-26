@@ -118,7 +118,7 @@ export function inflateCap(center: V3, trueR: number, places: V3[]): number {
   return INFLATE_SHARE * nearest
 }
 
-export const clampToBox =(p: V3, min: V3, max: V3): V3 => [0, 1, 2].map((k) => Math.min(max[k]!, Math.max(min[k]!, p[k]!))) as V3
+export const clampToBox = (p: V3, min: V3, max: V3): V3 => [0, 1, 2].map((k) => Math.min(max[k]!, Math.max(min[k]!, p[k]!))) as V3
 
 /** the least half-size framed: a single point (one station, an empty view) is still framed from a finite distance */
 const MIN_HALF = 1

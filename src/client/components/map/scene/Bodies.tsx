@@ -20,6 +20,7 @@ import {
   STEEL,
   TAP_SLOP,
   lineGeometry,
+  stopUnder,
   useGeometry,
   useScreenPx,
   useScreenScale,
@@ -163,6 +164,7 @@ export function FocusChip({ body, onFocus, onHold }: { body: WorldBody; onFocus:
     <Html portal={htmlTarget} position={body.world} pointerEvents="auto" zIndexRange={[40, 30]}>
       <span className="map-focus-chip" onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)}>
         <span className="map-focus-name">{body.name}</span>
+        {body.approx && <span className="map-focus-est amber">≈ POSITION ESTIMATED</span>}
         <button type="button" className="map-focus" onClick={onFocus}>
           FOCUS
         </button>
@@ -204,8 +206,11 @@ export function useBodyFocus(bodies: WorldBody[], viewKey: string, onFocus: ((bo
       const touch = n.pointerType === 'touch'
       if ((e.delta ?? 0) > (touch ? TAP_SLOP : CLICK_SLOP)) return
       const b = bodyAt(e, own)
-      holdChip(true)
-      setChip(b.id)
+      // a stop marker in front of or on the body takes the click (it selects the stop): no chip
+      if (!stopUnder(e)) {
+        holdChip(true)
+        setChip(b.id)
+      }
       if (touch) gate.current!.tap({ id: b.id, t: n.timeStamp ?? performance.now(), x: n.clientX ?? 0, y: n.clientY ?? 0 })
     },
     doubleClick: (e, own) => {
@@ -215,7 +220,7 @@ export function useBodyFocus(bodies: WorldBody[], viewKey: string, onFocus: ((bo
     hover: (e, own, over) => {
       // a mouse hover opens the chip; a finger opens it by tapping
       if (native(e).pointerType !== 'mouse') return
-      if (over) {
+      if (over && !stopUnder(e)) {
         holdChip(true)
         setChip(bodyAt(e, own).id)
       } else holdChip(false)

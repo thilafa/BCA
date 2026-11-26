@@ -1,11 +1,11 @@
 import { Canvas } from '@react-three/fiber'
-import { useMemo, useRef, type RefObject } from 'react'
+import { useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { SphereGeometry } from 'three'
 import { HtmlTarget } from '../hold/htmlTarget'
 import { GRID_UNIT, UNIT_M, inflateCap, latLongSegments, orbitRing, toWorld, worldBounds, type V3 } from './mapGeometry'
-import type { MapModel, MapView } from './mapModel'
+import type { MapMarker, MapModel, MapView } from './mapModel'
 import { BodyView, OrbitRings, useBodyFocus, type BodyGeometries } from './scene/Bodies'
-import { CameraRig, MapControls } from './scene/Camera'
+import { CameraRig, MapControls, type IssuedCommand, type MapCommands, type ViewCommand } from './scene/Camera'
 import { FOV, STEEL, lineGeometry, useGeometry, type WorldBody, type WorldMarker } from './scene/kit'
 import { Labels, PolarGrid, type LabelItem } from './scene/Labels'
 import { Markers } from './scene/Markers'
@@ -18,9 +18,17 @@ export interface MapCanvasProps {
   selectedStop?: number | null
   /** a stop marker was clicked: its first stop number (1-based plan position) */
   onSelectStop?: (stopNumber: number) => void
-  /** a planet or moon was double-clicked */
+  /** a planet or moon was double-clicked (or its FOCUS chip pressed) */
   onFocus?: (bodyId: string) => void
+  /** the selected stop's waypoint card (DOM), anchored at its marker */
+  card?: ReactNode
+  /** the tooltip of a place without a stop, shown on mouse hover or a tap */
+  placeTooltip?: (marker: MapMarker) => ReactNode
+  /** the view commands: FIT ROUTE, RESET VIEW, frame a stop */
+  ref?: Ref<MapCommands>
 }
+
+export type { MapCommands }
 
 export interface MapSceneProps extends MapCanvasProps {
   /** the element every HTML label attaches to (see hold/htmlTarget); the canvas wrapper */
@@ -30,7 +38,7 @@ export interface MapSceneProps extends MapCanvasProps {
 const viewKeyOf = (view: MapView): string => (view.mode === 'all' ? 'all' : view.mode === 'focus' ? `focus:${view.system}:${view.bodyId}` : `system:${view.system}`)
 
 /** Everything inside the canvas: grid, orbits, bodies, markers, route, exits, labels and the controls. */
-export function MapScene({ model, view, selectedStop = null, onSelectStop, onFocus, htmlTarget }: MapSceneProps): React.JSX.Element {
+export function MapScene({ model, view, selectedStop = null, onSelectStop, onFocus, card, placeTooltip, ref, htmlTarget }: MapSceneProps): React.JSX.Element {
   const unit = UNIT_M[view.mode]
   const latLong = useGeometry(() => lineGeometry(latLongSegments()), [])
   const sphere = useGeometry(() => new SphereGeometry(1, 32, 16), [])
@@ -66,6 +74,14 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
   const exits = useMemo(() => model.exits.map((x) => ({ id: x.gatewayId, world: toWorld(x.pos, unit) })), [model.exits, unit])
 
   const viewKey = viewKeyOf(view)
+  // ---- view commands: kept until the rig applies them (a framed stop may wait for the next view)
+  const [command, setCommand] = useState<IssuedCommand | null>(null)
+  const latestViewKey = useRef(viewKey)
+  latestViewKey.current = viewKey
+  useImperativeHandle(ref, (): MapCommands => {
+    const issue = (c: ViewCommand): void => setCommand({ command: c, viewKey: latestViewKey.current })
+    return { fitRoute: () => issue({ kind: 'route' }), resetView: () => issue({ kind: 'reset' }), frameStop: (stop) => issue({ kind: 'stop', stop }) }
+  }, [])
   const focus = useBodyFocus(bodies, viewKey, onFocus)
   const { min, max } = useMemo(() => worldBounds(model.bounds, unit), [model.bounds, unit])
   const radius = Math.max(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, 1)
@@ -83,12 +99,12 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
       .filter((b) => b.kind !== 'jumppoint' || view.mode !== 'all')
       .map((b) => ({ id: `b:${b.id}`, text: b.name, world: b.world, priority: b.kind === 'star' || b.kind === 'planet' ? 3 : b.kind === 'jumppoint' ? 1 : 0 }))
   ]
-  const route = model.routeSegments.flatMap((s) => [toWorld(s.from, unit), toWorld(s.to, unit)])
+  const route = useMemo(() => model.routeSegments.flatMap((s) => [toWorld(s.from, unit), toWorld(s.to, unit)]), [model.routeSegments, unit])
 
   return (
     <HtmlTarget.Provider value={htmlTarget}>
       <MapControls mode={view.mode} min={min} max={max} radius={radius} />
-      <CameraRig viewKey={viewKey} min={min} max={max} radius={radius} />
+      <CameraRig viewKey={viewKey} min={min} max={max} radius={radius} markers={markers} route={route} command={command} onCommandDone={() => setCommand(null)} />
       <ambientLight intensity={0.9} />
       <directionalLight position={[0.5, 1, 0.3]} intensity={1.4} />
       {view.mode !== 'all' && <PolarGrid extent={extent} unit={GRID_UNIT[view.mode]} />}
@@ -97,7 +113,7 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
         <BodyView key={b.id} body={b} mode={view.mode} geometries={geometries} events={focus.events} />
       ))}
       <RouteLine points={route} />
-      <Markers markers={markers} selectedStop={selectedStop} onSelectStop={onSelectStop} />
+      <Markers markers={markers} selectedStop={selectedStop} onSelectStop={onSelectStop} card={card} tooltip={placeTooltip && ((i) => placeTooltip(model.markers[i]!))} />
       {exits.map((x) => (
         <ExitArrow key={x.id} id={x.id} world={x.world} star={nearestStar(x.world) ?? [0, 0, 0]} />
       ))}

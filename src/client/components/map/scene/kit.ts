@@ -1,6 +1,6 @@
 // Shared pieces of the 3D route map scene: constants, constant-pixel scaling, screen projection,
 // and line geometries.
-import { useThree, useFrame } from '@react-three/fiber'
+import { useThree, useFrame, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { BufferGeometry, Float32BufferAttribute, Vector3, type Camera, type PerspectiveCamera } from 'three'
 import { worldPerPixel, type V3 } from '../mapGeometry'
@@ -57,6 +57,10 @@ export interface WorldMarker {
   stopNumbers: number[]
   approx: boolean
 }
+
+/** the pointer is over a stop marker's pick square (Markers marks its stop instances): a body's pick sphere in front of it yields */
+export const stopUnder = (e: ThreeEvent<MouseEvent | PointerEvent>): boolean =>
+  (e.intersections ?? []).some((i) => i.instanceId !== undefined && (i.object.userData?.stopInstances as boolean[] | undefined)?.[i.instanceId] === true)
 
 /** the bits of drei's OrbitControls the scene drives */
 export interface OrbitHandle {

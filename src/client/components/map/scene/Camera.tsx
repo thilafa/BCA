@@ -3,10 +3,10 @@
 import { OrbitControls } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
-import { MOUSE, TOUCH, type PerspectiveCamera } from 'three'
+import { MOUSE, TOUCH, Vector3, type PerspectiveCamera } from 'three'
 import { clampToBox, mapCameraFrame, type V3 } from '../mapGeometry'
 import type { MapView } from '../mapModel'
-import { FOV, VIEW_DIR, scratch, type OrbitHandle } from './kit'
+import { FOV, VIEW_DIR, scratch, type OrbitHandle, type WorldMarker } from './kit'
 
 /**
  * OrbitControls as the map wants them: mouse left pans, right rotates, the wheel zooms to the cursor;
@@ -46,30 +46,110 @@ export function MapControls({ mode, min, max, radius }: { mode: MapView['mode'];
   )
 }
 
+/** The view commands the map takes from its screen (MapCanvas's ref handle). */
+export interface MapCommands {
+  /** frame every stop and the route of the view (the whole view when it has none) */
+  fitRoute(): void
+  /** the view's opening frame */
+  resetView(): void
+  /**
+   * pan to a stop (1-based plan position), zoom unchanged; a stop the view does not show yet is framed
+   * once the next view shows it (the screen changes view and frames in one go)
+   */
+  frameStop(stop: number): void
+}
+
+export type ViewCommand = { kind: 'route' } | { kind: 'reset' } | { kind: 'stop'; stop: number }
+
+/** a command and the view it was given in */
+export interface IssuedCommand {
+  command: ViewCommand
+  viewKey: string
+}
+
+export interface CameraRigProps {
+  viewKey: string
+  min: V3
+  max: V3
+  radius: number
+  /** the places of the view: a stop is framed at its marker */
+  markers: WorldMarker[]
+  /** the route's points in the view */
+  route: V3[]
+  command: IssuedCommand | null
+  /** the command is done with (applied, or the view changed without showing its stop) */
+  onCommandDone: () => void
+}
+
+/** the box around some points */
+function boxOf(points: V3[]): { lo: V3; hi: V3 } {
+  const lo: V3 = [Infinity, Infinity, Infinity]
+  const hi: V3 = [-Infinity, -Infinity, -Infinity]
+  for (const p of points) {
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k]!, p[k]!)
+      hi[k] = Math.max(hi[k]!, p[k]!)
+    }
+  }
+  return { lo, hi }
+}
+
 /**
- * Frames the view when it changes (system, focus body, ALL) or the canvas resizes; the controls take
- * over after. Every frame, near/far follow the camera distance so the depth buffer keeps its precision
- * from a whole system down to a single moon.
+ * Frames the view when it changes (system, focus body, ALL) or the canvas resizes, and on a view
+ * command; the controls take over after. Every frame, near/far follow the camera distance so the depth
+ * buffer keeps its precision from a whole system down to a single moon.
  */
-export function CameraRig({ viewKey, min, max, radius }: { viewKey: string; min: V3; max: V3; radius: number }): null {
+export function CameraRig({ viewKey, min, max, radius, markers, route, command, onCommandDone }: CameraRigProps): null {
   const camera = useThree((s) => s.camera) as PerspectiveCamera
   const controls = useThree((s) => s.controls) as OrbitHandle | null
   const size = useThree((s) => s.size)
+  const invalidate = useThree((s) => s.invalidate)
   const latest = useRef({ min, max, aspect: 1 })
   latest.current = { min, max, aspect: size.width / Math.max(1, size.height) }
+  // where the camera looks when there are no controls (yet)
+  const lookAt = useRef(new Vector3())
   const ready = controls !== null
-  useEffect(() => {
-    const { min: lo, max: hi, aspect } = latest.current
-    const frame = mapCameraFrame(VIEW_DIR, lo, hi, FOV, aspect)
-    camera.position.set(...frame.position)
+  const aim = (t: V3): void => {
+    lookAt.current.set(...t)
     if (controls) {
-      controls.target.set(...frame.target)
+      controls.target.set(...t)
       controls.update()
-    } else camera.lookAt(...frame.target)
+    } else camera.lookAt(...t)
+  }
+  const frameBox = (lo: V3, hi: V3): void => {
+    const frame = mapCameraFrame(VIEW_DIR, lo, hi, FOV, latest.current.aspect)
+    camera.position.set(...frame.position)
+    aim(frame.target)
+  }
+  useEffect(() => {
+    frameBox(latest.current.min, latest.current.max)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on view / size / controls arrival
   }, [camera, viewKey, ready, size.width, size.height])
+  // after the view's own framing (same commit): a command given with a view change applies to the new view
+  useEffect(() => {
+    if (!command) return
+    const c = command.command
+    if (c.kind === 'reset') frameBox(min, max)
+    else if (c.kind === 'route') {
+      const points = [...markers.filter((m) => m.stop).map((m) => m.world), ...route]
+      const { lo, hi } = points.length > 0 ? boxOf(points) : { lo: min, hi: max }
+      frameBox(lo, hi)
+    } else {
+      const m = markers.find((x) => x.stopNumbers.includes(c.stop))
+      // not here yet: wait for the view the screen is switching to, then give up
+      if (!m && command.viewKey === viewKey) return
+      if (m) {
+        const from = controls?.target ?? lookAt.current
+        camera.position.add(scratch.set(m.world[0] - from.x, m.world[1] - from.y, m.world[2] - from.z))
+        aim(m.world)
+      }
+    }
+    invalidate()
+    onCommandDone()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a command applies once, to the view's places
+  }, [command, markers, viewKey])
   useFrame(() => {
-    const d = camera.position.distanceTo(controls?.target ?? scratch.set(0, 0, 0))
+    const d = camera.position.distanceTo(controls?.target ?? lookAt.current)
     const near = Math.max(d / 2000, radius * 1e-7)
     const far = d + radius * 6
     if (camera.near !== near || camera.far !== far) {

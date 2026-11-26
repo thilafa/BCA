@@ -1,0 +1,128 @@
+import { useMemo, useRef, useState, type RefObject } from 'react'
+import type { Body } from '@core/data/bodies'
+import type { Location } from '@core/data/reference'
+import type { AppState } from '@core/model/types'
+import type { PlanView } from '@core/plan/buildPlan'
+import { defaultSystem } from '../route/routeModel'
+import { LazyMapCanvas } from './LazyMapCanvas'
+import { LocationTooltip } from './LocationTooltip'
+import type { MapCommands } from './MapCanvas'
+import { MapControlsBar } from './MapControlsBar'
+import { buildMapModel, stopCard, type MapMarker, type MapModel, type MapView } from './mapModel'
+import { viewForStop } from './mapSync'
+import { WaypointCard } from './WaypointCard'
+
+const NO_MODEL: MapModel = { markers: [], bodies: [], routeSegments: [], exits: [], unplaced: [], bounds: { min: [0, 0, 0], max: [0, 0, 0] } }
+
+/** The Route screen's map state, shared by the map and the stop list. */
+export interface RouteMapSync {
+  view: MapView
+  setView: (view: MapView) => void
+  /** 1-based plan position of the selected stop (its card is open), or null */
+  selectedStop: number | null
+  model: MapModel
+  /** the canvas's view commands (FIT ROUTE, RESET VIEW, frame a stop) */
+  commands: RefObject<MapCommands | null>
+  /** picked in the list: shown in a view that draws it, selected and framed */
+  selectFromList: (stop: number) => void
+  /** picked on the map: selected (the list scrolls to it) */
+  selectFromMap: (stop: number) => void
+  clearSelection: () => void
+}
+
+/**
+ * The map view and the selected stop for the Route screen. The view opens on the next stop's system;
+ * a selection belongs to its stop, so it ends when the plan moves another stop into that position.
+ */
+export function useRouteMap(plan: PlanView | null, state: AppState | null, locations: Location[], bodies: Body[]): RouteMapSync {
+  const [picked, setView] = useState<MapView | null>(null)
+  const [selected, setSelected] = useState<{ n: number; locationId: string } | null>(null)
+  const commands = useRef<MapCommands | null>(null)
+  const opening = defaultSystem(plan, locations, state?.currentLocation ?? null)
+  const view = useMemo<MapView>(() => picked ?? { mode: 'system', system: opening }, [picked, opening])
+  const colors = state?.locationColors
+  const model = useMemo(() => (plan ? buildMapModel(plan, locations, bodies, view, colors) : NO_MODEL), [plan, locations, bodies, view, colors])
+  const selectedStop = selected && plan?.stops[selected.n - 1]?.locationId === selected.locationId ? selected.n : null
+  const select = (n: number): void => {
+    const stop = plan?.stops[n - 1]
+    setSelected(stop ? { n, locationId: stop.locationId } : null)
+  }
+  return {
+    view,
+    setView,
+    selectedStop,
+    model,
+    commands,
+    selectFromList: (n) => {
+      if (!plan) return
+      const next = viewForStop(view, model, n, plan, locations)
+      if (next !== view) setView(next)
+      select(n)
+      if (!model.unplaced.includes(n)) commands.current?.frameStop(n)
+    },
+    selectFromMap: select,
+    clearSelection: () => setSelected(null)
+  }
+}
+
+export interface RouteMapProps {
+  sync: RouteMapSync
+  plan: PlanView
+  state: AppState
+  locations: Location[]
+  bodies: Body[]
+  onOpenContract: (contractId: string) => void
+  /** the stop where SCU HERE? can be asked (the next stop), and what it opens (the Hold screen's card) */
+  scuHereStop: number | null
+  onScuHere: () => void
+}
+
+/** The Route screen's 3D map: controls bar, the lazy canvas, the selected stop's card and the place tooltips. */
+export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract, scuHereStop, onScuHere }: RouteMapProps): React.JSX.Element {
+  const { view, model, selectedStop } = sync
+  const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
+  const bodyName = view.mode === 'focus' ? (bodies.find((b) => b.id === view.bodyId)?.name ?? null) : null
+
+  const stop = selectedStop === null ? undefined : plan.stops[selectedStop - 1]
+  const card =
+    selectedStop !== null && stop ? (
+      <WaypointCard
+        card={stopCard(plan, selectedStop - 1, state, locations)}
+        contracts={[...new Set([...stop.picks, ...stop.drops].map((l) => l.contractId))].map((id) => ({ id, title: state.contracts[id]?.title ?? id }))}
+        onOpenContract={onOpenContract}
+        onScuHere={selectedStop === scuHereStop ? onScuHere : undefined}
+        onClose={sync.clearSelection}
+      />
+    ) : null
+
+  const placeTooltip = (m: MapMarker): React.ReactNode => {
+    const loc = locationById.get(m.locationId)
+    if (!loc) return null
+    return <LocationTooltip name={loc.name} maxBox={loc.maxContainerSize} hasElevator={state.elevatorOverrides[loc.id] ?? loc.hasElevator} approx={m.approx} />
+  }
+
+  return (
+    <div className="route-map">
+      <LazyMapCanvas
+        ref={sync.commands}
+        model={model}
+        view={view}
+        selectedStop={selectedStop}
+        onSelectStop={sync.selectFromMap}
+        onFocus={(id) => {
+          const body = bodies.find((b) => b.id === id)
+          if (body) sync.setView({ mode: 'focus', system: body.system, bodyId: id })
+        }}
+        card={card}
+        placeTooltip={placeTooltip}
+      />
+      <MapControlsBar
+        view={view}
+        bodyName={bodyName}
+        onView={sync.setView}
+        onFitRoute={() => sync.commands.current?.fitRoute()}
+        onResetView={() => sync.commands.current?.resetView()}
+      />
+    </div>
+  )
+}

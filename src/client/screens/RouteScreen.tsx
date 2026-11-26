@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { useBca } from '../BcaProvider'
 import { ENTER_SCU_HERE, legsAwaitingScu, scuHereLegs, typedFor, typedInvalid } from '../components/hold/holdModel'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
+import { RouteMap, useRouteMap } from '../components/map/RouteMap'
+import { hasWebGL } from '../components/map/webgl'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 import { NoticeText } from '../components/manifest/NoticeText'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
@@ -22,12 +24,15 @@ export interface RouteScreenProps {
 }
 
 export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps): React.JSX.Element {
-  const { state, plan, locations, ships, send, sendBatch, openContractDetail } = useBca()
+  const { state, plan, locations, bodies, ships, send, sendBatch, openContractDetail } = useBca()
   const drafts = useScuHereDrafts(state)
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
+  // the 3D map and the stop list share the view and the selected stop
+  const map = useRouteMap(plan, state, locations, bodies)
+  const webgl = useMemo(hasWebGL, [])
 
   if (!state || !plan) {
     return (
@@ -66,12 +71,16 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
   // STOP DONE never records an estimate as a leg's amount (MP-R27): the owner's typed amounts are
   // recorded as CONFIRM would; a loaded leg with only an estimate (or a refused typed amount) sends the
   // owner to SCU HERE? first
+  /** to the Hold screen's SCU HERE? card of the next stop (MP-R27) */
+  const enterScuHere = (): void => {
+    if (onEnterScuHere) onEnterScuHere()
+    else setError(ENTER_SCU_HERE)
+  }
   const stopDone = (): void => {
     if (!next || !step) return
     const asks = scuHereLegs(state, next, ships)
     if (legsAwaitingScu(asks, next, drafts.typed).length > 0 || asks.some((l) => typedInvalid(l, drafts.typed[l.legId]))) {
-      if (onEnterScuHere) onEnterScuHere()
-      else setError(ENTER_SCU_HERE)
+      enterScuHere()
       return
     }
     void run(async () => {
@@ -133,7 +142,20 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
       {showChart && (
         <div className="route-body">
           <div className="route-chart panel">
-            <SystemChart plan={plan} locations={locations} currentLocation={state.currentLocation} />
+            {webgl ? (
+              <RouteMap
+                sync={map}
+                plan={plan}
+                state={state}
+                locations={locations}
+                bodies={bodies}
+                onOpenContract={openContractDetail}
+                scuHereStop={next ? nextIndex + 1 : null}
+                onScuHere={enterScuHere}
+              />
+            ) : (
+              <SystemChart plan={plan} locations={locations} currentLocation={state.currentLocation} />
+            )}
           </div>
           {plan.stops.length > 0 && (
             <div className="route-side">
@@ -145,6 +167,8 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
                   nextIndex={nextIndex}
                   contractTitle={(id) => state.contracts[id]?.title ?? id}
                   onOpenContract={openContractDetail}
+                  selectedIndex={webgl && map.selectedStop !== null ? map.selectedStop - 1 : null}
+                  onSelect={webgl ? (i) => map.selectFromList(i + 1) : undefined}
                   onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
                   onToggleElevator={(id, has) =>
                     void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Location } from '@core/data/reference'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { ElevatorBadge } from '../ElevatorBadge'
@@ -16,11 +16,19 @@ export interface StopListProps {
   /** with `onOpenContract`, each stop card lists its contracts as buttons that open the contract detail panel */
   contractTitle?: (contractId: string) => string
   onOpenContract?: (contractId: string) => void
+  /** the stop selected with the map (highlighted, scrolled into view) */
+  selectedIndex?: number | null
+  /** a tap on a stop card outside its buttons selects the stop (the map shows it) */
+  onSelect?: (index: number) => void
 }
 
-export function StopList({ stops, capacity, locationById, nextIndex, onReorder, onToggleElevator, contractTitle, onOpenContract }: StopListProps): React.JSX.Element {
+export function StopList({ stops, capacity, locationById, nextIndex, onReorder, onToggleElevator, contractTitle, onOpenContract, selectedIndex = null, onSelect }: StopListProps): React.JSX.Element {
   const listRef = useRef<HTMLOListElement>(null)
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null)
+  // a stop selected on the map comes into view in the list
+  useEffect(() => {
+    if (selectedIndex !== null) listRef.current?.children[selectedIndex]?.scrollIntoView?.({ block: 'nearest' })
+  }, [selectedIndex])
 
   /** index of the card the pointer is over, by vertical position */
   const indexAt = (clientY: number): number => {
@@ -40,9 +48,24 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
     <ol className="stop-list" ref={listRef}>
       {stops.map((s, i) => {
         const name = locationById.get(s.locationId)?.name ?? s.locationId
-        const classes = ['stop-card', i === nextIndex ? 'next' : '', drag?.from === i ? 'dragging' : '', drag && drag.over === i && drag.from !== i ? 'drop-target' : '']
+        const classes = [
+          'stop-card',
+          i === nextIndex ? 'next' : '',
+          i === selectedIndex ? 'selected' : '',
+          drag?.from === i ? 'dragging' : '',
+          drag && drag.over === i && drag.from !== i ? 'drop-target' : ''
+        ]
         return (
-          <li key={`${i}-${s.locationId}`} className={classes.filter(Boolean).join(' ')} style={{ ['--tag' as string]: stopColor(s) }}>
+          <li
+            key={`${i}-${s.locationId}`}
+            className={classes.filter(Boolean).join(' ')}
+            style={{ ['--tag' as string]: stopColor(s) }}
+            aria-current={i === selectedIndex ? 'true' : undefined}
+            onClick={(e) => {
+              // the card's own controls (move, drag, elevator, contracts) do their own thing
+              if (onSelect && !(e.target as Element).closest('button, .elevator-wrap')) onSelect(i)
+            }}
+          >
             <button
               type="button"
               className="drag-handle touch-target"

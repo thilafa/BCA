@@ -1164,6 +1164,11 @@ button.primary {
   border-color: var(--cyan);
 }
 
+/* selected with the map: its card is open there */
+.stop-card.selected {
+  box-shadow: 0 0 0 2px var(--cyan), 0 0 12px color-mix(in srgb, var(--cyan) 45%, transparent);
+}
+
 .stop-card.dragging {
   opacity: 0.6;
 }
@@ -1428,6 +1433,8 @@ button.primary {
   min-height: 320px;
   touch-action: none;
   user-select: none;
+  /* its labels, card and tooltips stack inside it, under the map controls */
+  isolation: isolate;
 }
 
 .map-loading {
@@ -1532,6 +1539,181 @@ button.primary {
   letter-spacing: 0.08em;
   white-space: nowrap;
   pointer-events: none;
+}
+
+.map-focus-est {
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+/* the Route screen's map: the controls lie over the canvas, only their buttons take the pointer */
+.route-map {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.map-controls {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.map-controls-top,
+.map-controls-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.map-controls-top {
+  justify-content: flex-end;
+}
+
+.map-controls button {
+  pointer-events: auto;
+  padding: 0 16px;
+}
+
+.map-crumb {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: auto;
+}
+
+.map-crumb-path {
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: 0.1em;
+  text-shadow: 0 1px 2px var(--bg);
+}
+
+.map-controls button.map-fit {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.map-legend {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 2px var(--bg);
+}
+
+/* a stop's card, beside its marker */
+.map-card-anchor {
+  transform: translate(28px, -50%);
+}
+
+.map-card {
+  display: grid;
+  gap: 8px;
+  width: 310px;
+  padding: 8px 12px 12px;
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
+  border: 2px solid var(--cyan);
+  font-family: var(--font-label);
+  font-size: 16px;
+}
+
+.map-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-card-title {
+  flex: 1;
+  margin: 0;
+  color: var(--cyan);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.map-card-close {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+}
+
+.map-card-lines {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-card-line {
+  display: grid;
+  grid-template-columns: 44px 1fr 14px;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-card-swatch {
+  width: 14px;
+  height: 14px;
+}
+
+.map-card-leg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.map-card-actions,
+.map-card-chooser {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.map-card-actions button {
+  flex: 1;
+}
+
+.map-card-chooser {
+  flex-direction: column;
+}
+
+/* a place's tooltip (no stop there) */
+.map-tip-anchor {
+  transform: translate(18px, -50%);
+}
+
+.map-tooltip {
+  display: inline-grid;
+  gap: 2px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border: 1px solid var(--hairline);
+  font-family: var(--font-label);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.map-tooltip-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-tooltip-est {
+  font-size: 13px;
 }
 
 .hold-legend {

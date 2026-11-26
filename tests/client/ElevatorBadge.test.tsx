@@ -62,6 +62,22 @@ describe('ElevatorBadge', () => {
     expect(onToggle).toHaveBeenCalledTimes(1)
   })
 
+  it('places its label by the icon on screen also inside a moved container (a map card or tooltip)', () => {
+    const rect = (left: number, top: number, width: number, height: number): DOMRect =>
+      ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect
+    // the container's origin is at (100, 50) on screen: a fixed popover at top/left 0 lands there
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('elevator-popover') ? rect(100, 50, 120, 20) : rect(300, 200, 20, 20)
+    })
+    render(<ElevatorBadge has />)
+    fireEvent.mouseEnter(screen.getByRole('img'))
+    const pop = screen.getByRole('tooltip')
+    // on screen: right-aligned to the icon (320 - 120) and just below it (220 + 6), less the container's origin
+    expect(pop.style.left).toBe('100px')
+    expect(pop.style.top).toBe('176px')
+    spy.mockRestore()
+  })
+
   it('is not interactive without onToggle', () => {
     render(<ElevatorBadge has />)
     expect(screen.queryByRole('button')).toBeNull()

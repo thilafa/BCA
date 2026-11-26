@@ -1,8 +1,10 @@
+import { useThree } from '@react-three/fiber'
 import ReactThreeTestRenderer from '@react-three/test-renderer'
+import { createRef } from 'react'
 import { Matrix4, MOUSE, PerspectiveCamera, Raycaster, TOUCH, Vector2, Vector3, type InstancedMesh, type Object3D } from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import type { MapModel, MapView } from '../../../src/client/components/map/mapModel'
-import { MapScene } from '../../../src/client/components/map/MapCanvas'
+import { MapScene, type MapCommands } from '../../../src/client/components/map/MapCanvas'
 import { noRaycast } from '../../../src/client/components/hold/holdGeometry'
 
 // the test renderer's CJS build require()s three, which logs a one-off deprecation warning
@@ -286,6 +288,142 @@ describe('MapScene', () => {
       expect(visualScale(r, 'pyro-v')).toBeLessThanOrEqual(0.08 + 1e-9)
       expect(visualScale(r, 'pyro-v')).toBeGreaterThanOrEqual(0.0078)
       expect(visualScale(r, 'pyro-vuur')).toBeCloseTo(0.00045, 12)
+    })
+  })
+
+  describe('cards, tooltips and view commands', () => {
+    /** the text in a recorded Html's element tree (function components are not rendered: their props' strings count) */
+    const textOf = (node: unknown): string => {
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (!node || typeof node !== 'object') return ''
+      if (Array.isArray(node)) return node.map(textOf).join('')
+      const props = (node as { props?: Record<string, unknown> }).props ?? {}
+      return Object.values(props).map(textOf).join(' ')
+    }
+    /** the last recorded Html whose element tree contains `text` */
+    const htmlWith = (text: string): Record<string, unknown> | undefined => drei.html.filter((h) => textOf(h.children).includes(text)).at(-1)
+    const fire = (r: Awaited<ReturnType<typeof render>>, name: string, event: string, data: Record<string, unknown>) =>
+      r.fireEvent(r.scene.findByProps({ name }), event, { delta: 0, stopPropagation: () => {}, ...data })
+
+    it("anchors the selected stop's card at its marker", async () => {
+      drei.html = []
+      await render({ selectedStop: 3, card: <div className="probe-card">CARD-3</div> })
+      // stop 3 is Ruin Station's second visit: its marker carries 1 and 3
+      expect(htmlWith('CARD-3')?.position).toEqual([10, 1, -5])
+      drei.html = []
+      await render({ selectedStop: null, card: <div>CARD-X</div> })
+      expect(htmlWith('CARD-X')).toBeUndefined()
+    })
+
+    it('shows the tooltip of a place without a stop on mouse hover, and on a tap; never for a stop', async () => {
+      const placeTooltip = vi.fn((m: { name: string }) => <span>{`TIP ${m.name}`}</span>)
+      drei.html = []
+      const r = await render({ placeTooltip })
+      await fire(r, 'marker-hits', 'pointerMove', { instanceId: 1, nativeEvent: { pointerType: 'mouse' } })
+      expect(htmlWith('TIP Checkmate')?.position).toEqual([-20, 0, 0])
+      drei.html = []
+      const t = await render({ placeTooltip })
+      await fire(t, 'marker-hits', 'click', { instanceId: 3, nativeEvent: { pointerType: 'touch' } })
+      expect(htmlWith('TIP Pyro Gateway (Stanton)')?.position).toEqual([50, 0, 0])
+      drei.html = []
+      const s = await render({ placeTooltip })
+      await fire(s, 'marker-hits', 'pointerMove', { instanceId: 0, nativeEvent: { pointerType: 'mouse' } })
+      await fire(s, 'marker-hits', 'click', { instanceId: 2, nativeEvent: { pointerType: 'touch' } })
+      expect(placeTooltip.mock.calls.map(([m]) => m.name)).not.toContain('Ruin Station')
+      expect(placeTooltip.mock.calls.map(([m]) => m.name)).not.toContain('Orbituary')
+    })
+
+    it("a stop marker in front of a body's pick sphere wins: the click selects the stop and opens no FOCUS chip", async () => {
+      const onSelectStop = vi.fn()
+      drei.html = []
+      const r = await render({ onSelectStop })
+      const hits = r.scene.findByProps({ name: 'marker-hits' })
+      const pick = r.scene.findByProps({ name: 'body:pyro-v' })
+      const intersections = [{ object: pick.instance }, { object: hits.instance, instanceId: 2 }]
+      await fire(r, 'body:pyro-v', 'click', { intersections, nativeEvent: { pointerType: 'mouse', timeStamp: 1 } })
+      await fire(r, 'body:pyro-v', 'pointerOver', { intersections, nativeEvent: { pointerType: 'mouse' } })
+      await fire(r, 'marker-hits', 'click', { instanceId: 2, intersections, nativeEvent: { pointerType: 'mouse' } })
+      expect(drei.html.map((h) => findButton((h as { children?: unknown }).children)).filter((b) => b !== null)).toEqual([])
+      expect(onSelectStop.mock.calls).toEqual([[2]])
+      // a place without a stop does not hide the body
+      await fire(r, 'body:pyro-v', 'click', { intersections: [{ object: pick.instance }, { object: hits.instance, instanceId: 1 }], nativeEvent: { pointerType: 'mouse', timeStamp: 2 } })
+      expect(drei.html.some((h) => findButton((h as { children?: unknown }).children) !== null)).toBe(true)
+    })
+
+    it('says ≈ POSITION ESTIMATED in the chip of an estimated body', async () => {
+      drei.html = []
+      const r = await render()
+      await fire(r, 'body:pyro-vuur', 'click', { nativeEvent: { pointerType: 'mouse', timeStamp: 1 } })
+      expect(htmlWith('POSITION ESTIMATED')).toBeDefined()
+      drei.html = []
+      await fire(r, 'body:pyro-v', 'click', { nativeEvent: { pointerType: 'mouse', timeStamp: 2 } })
+      expect(htmlWith('POSITION ESTIMATED')).toBeUndefined()
+    })
+
+    describe('view commands (the ref handle)', () => {
+      const camera = { current: null as PerspectiveCamera | null }
+      function Probe(): null {
+        camera.current = useThree((s) => s.camera) as PerspectiveCamera
+        return null
+      }
+      const mount = (props: Partial<Parameters<typeof MapScene>[0]> = {}) => {
+        const ref = createRef<MapCommands>()
+        const element = (extra: Partial<Parameters<typeof MapScene>[0]> = {}) => (
+          <>
+            <MapScene model={model} view={view} ref={ref} {...props} {...extra} />
+            <Probe />
+          </>
+        )
+        return { ref, element, renderer: ReactThreeTestRenderer.create(element()) }
+      }
+      const ndc = (p: [number, number, number]): Vector3 => {
+        camera.current!.updateMatrixWorld(true)
+        return new Vector3(...p).project(camera.current!)
+      }
+      const act = ReactThreeTestRenderer.act
+
+      it('frameStop pans to the stop: it ends up in the middle of the view, at the same zoom', async () => {
+        const { ref, renderer } = mount()
+        await renderer
+        const look = (): Vector3 => camera.current!.getWorldDirection(new Vector3())
+        const before = { dir: look(), at: camera.current!.position.clone() }
+        await act(async () => ref.current!.frameStop(2))
+        const c = ndc([0, 0, 30])
+        expect(c.x).toBeCloseTo(0, 6)
+        expect(c.y).toBeCloseTo(0, 6)
+        // a pan: the camera moved, looking the same way from the same distance
+        expect(camera.current!.position.distanceTo(before.at)).toBeGreaterThan(1)
+        expect(look().angleTo(before.dir)).toBeCloseTo(0, 6)
+      })
+
+      it('FIT ROUTE frames the stops and the route closer than RESET VIEW frames the view; RESET VIEW restores the start', async () => {
+        const { ref, renderer } = mount()
+        await renderer
+        const start = camera.current!.position.clone()
+        await act(async () => ref.current!.fitRoute())
+        const fit = camera.current!.position.clone()
+        for (const p of [[10, 1, -5], [0, 0, 30], [50, 0, 0]] as [number, number, number][]) {
+          const v = ndc(p)
+          expect(Math.abs(v.x)).toBeLessThanOrEqual(1)
+          expect(Math.abs(v.y)).toBeLessThanOrEqual(1)
+        }
+        await act(async () => ref.current!.frameStop(1))
+        await act(async () => ref.current!.resetView())
+        expect(camera.current!.position.distanceTo(start)).toBeCloseTo(0, 6)
+        expect(fit.distanceTo(start)).toBeGreaterThan(0)
+      })
+
+      it('frames a stop the view does not show yet once the new view shows it (list → map from a focus)', async () => {
+        const focusView: MapView = { mode: 'focus', system: 'pyro', bodyId: 'pyro-v' }
+        const focusModel: MapModel = { ...model, markers: [], routeSegments: [], exits: [], bounds: { min: [-1e7, -1e7, -1e7], max: [1e7, 1e7, 1e7] } }
+        const { ref, element, renderer } = mount({ model: focusModel, view: focusView })
+        const r = await renderer
+        await act(async () => ref.current!.frameStop(2))
+        await r.update(element({ model, view }))
+        const c = ndc([0, 0, 30])
+        expect(c.x).toBeCloseTo(0, 6)
+        expect(c.y).toBeCloseTo(0, 6)
+      })
     })
   })
 
