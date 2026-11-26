@@ -1,3 +1,5 @@
+import type { BoxPlacement } from '../hold/types'
+
 export type Origin = 'log' | 'reader' | 'user'
 export type ContractStatus = 'candidate' | 'active' | 'completed' | 'abandoned' | 'failed'
 
@@ -56,7 +58,7 @@ export interface Contract {
 }
 
 export interface AppState {
-  version: 1
+  version: 2
   contracts: Record<string, Contract>
   /** keyed by objective id, SCU */
   aboard: Record<string, number>
@@ -67,13 +69,17 @@ export interface AppState {
   manualOrder: string[] | null
   elevatorOverrides: Record<string, boolean>
   parseWarnings: { line: string; at: string }[]
+  /** boxes confirmed physically aboard and where they sit, keyed by box id (`${objectiveId}#${k}`) */
+  boxPlacements: Record<string, BoxPlacement>
+  /** user-dragged targets for boxes not yet loaded, keyed by box id */
+  boxPins: Record<string, BoxPlacement>
 }
 
 export const BOX_SIZES = [1, 2, 4, 8, 16, 24, 32] as const
 
 export function emptyState(): AppState {
   return {
-    version: 1,
+    version: 2,
     contracts: {},
     aboard: {},
     delivered: {},
@@ -81,6 +87,8 @@ export function emptyState(): AppState {
     shipName: null,
     manualOrder: null,
     elevatorOverrides: {},
-    parseWarnings: []
+    parseWarnings: [],
+    boxPlacements: {},
+    boxPins: {}
   }
 }

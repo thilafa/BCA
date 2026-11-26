@@ -1,4 +1,4 @@
-import type { Location, ReferenceData } from '../data/reference'
+import type { Location, ReferenceData, Ship } from '../data/reference'
 import { BOX_SIZES } from '../model/types'
 import type { AppState, Contract, Objective } from '../model/types'
 import { splitIntoBoxes } from './boxes'
@@ -138,11 +138,20 @@ function completeManualOrder(
   return result
 }
 
+/** Box sizes the ship accepts (every known size when it lists none). */
+export function allowedBoxSizes(ship: Ship | null): number[] {
+  return ship && ship.containerSizes.length > 0 ? ship.containerSizes : [...BOX_SIZES]
+}
+
+/** Largest box a contract's cargo is split into: the contract limit, capped by the ship's largest. */
+export function maxBoxFor(contract: Contract, allowed: readonly number[]): number {
+  return Math.min(contract.maxBoxSize ?? 32, Math.max(...allowed))
+}
+
 export function buildPlan(state: AppState, ref: ReferenceData, costs: CostSettings): PlanView {
   const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
-  const allowed = ship && ship.containerSizes.length > 0 ? ship.containerSizes : [...BOX_SIZES]
+  const allowed = allowedBoxSizes(ship)
   const capacity = ship ? ship.scu : Infinity
-  const maxShipBox = Math.max(...allowed)
 
   const unmatched: PlanView['unmatched'] = []
   const oversize: CargoLine[] = []
@@ -154,7 +163,7 @@ export function buildPlan(state: AppState, ref: ReferenceData, costs: CostSettin
     .sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt))
 
   for (const contract of contracts) {
-    const maxBox = Math.min(contract.maxBoxSize ?? 32, maxShipBox)
+    const maxBox = maxBoxFor(contract, allowed)
     for (const obj of contract.objectives) {
       const aboard = state.aboard[obj.id] ?? 0
       const waiting = Math.max(0, obj.scuTotal - (state.delivered[obj.id] ?? 0) - aboard)

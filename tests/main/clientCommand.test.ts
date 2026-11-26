@@ -59,4 +59,23 @@ describe('parseClientCommand', () => {
     expect(err({ type: 'contract.manual', contract: { ...manual, objectives: 'x' } })).toMatch(/objectives/)
     expect(err({ type: 'contract.manual', contract: { ...manual, reward: '10' } })).toMatch(/reward/)
   })
+
+  describe('placement commands', () => {
+    const p = { boxId: 'o:0#0', bayId: 'bay', x: 0, y: 0, z: 0, w: 2, l: 2, h: 2, rotated: false }
+    it('rebuilds them with origin user', () => {
+      expect(ok({ type: 'box.placeConfirmed', origin: 'log', placements: [{ ...p, extra: 1 }] })).toEqual({ type: 'box.placeConfirmed', origin: 'user', placements: [p] })
+      expect(ok({ type: 'box.move', placement: p })).toEqual({ type: 'box.move', origin: 'user', placement: p })
+      expect(ok({ type: 'box.release', boxIds: ['a#0'] })).toEqual({ type: 'box.release', origin: 'user', boxIds: ['a#0'] })
+      expect(ok({ type: 'cargo.setAboard', objectiveId: 'o', scu: 3 })).toEqual({ type: 'cargo.setAboard', origin: 'user', objectiveId: 'o', scu: 3 })
+      expect(ok({ type: 'cargo.setDelivered', objectiveId: 'o', scu: 3 })).toEqual({ type: 'cargo.setDelivered', origin: 'user', objectiveId: 'o', scu: 3 })
+    })
+    it('rejects malformed fields', () => {
+      expect(err({ type: 'box.move', placement: { ...p, x: 'a' } })).toMatch(/x must be/)
+      expect(err({ type: 'box.move', placement: { ...p, rotated: 1 } })).toMatch(/rotated/)
+      expect(err({ type: 'box.move', placement: null })).toMatch(/placement/)
+      expect(err({ type: 'box.placeConfirmed', placements: 'x' })).toMatch(/array/)
+      expect(err({ type: 'box.release', boxIds: [1] })).toMatch(/boxIds/)
+      expect(err({ type: 'cargo.setAboard', objectiveId: 'o', scu: '3' })).toMatch(/scu/)
+    })
+  })
 })

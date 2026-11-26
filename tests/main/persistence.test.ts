@@ -39,12 +39,32 @@ describe('state persistence', () => {
 
   it('wrong version or missing keys counts as corrupt', () => {
     const file = join(dir, 'state.json')
-    writeFileSync(file, JSON.stringify({ ...emptyState(), version: 2 }))
+    writeFileSync(file, JSON.stringify({ ...emptyState(), version: 3 }))
     expect(loadState(file)).toEqual(emptyState())
     expect(existsSync(file + '.bad')).toBe(true)
     const { contracts: _c, ...partial } = emptyState()
     writeFileSync(file, JSON.stringify(partial))
     expect(loadState(file)).toEqual(emptyState())
+  })
+
+  it('migrates a v1 state to v2 without quarantine', () => {
+    const file = join(dir, 'state.json')
+    const { boxPlacements: _p, boxPins: _q, ...v1 } = { ...emptyState(), aboard: { o1: 4 }, shipName: 'X' }
+    writeFileSync(file, JSON.stringify({ ...v1, version: 1 }))
+    expect(loadState(file)).toEqual({ ...emptyState(), aboard: { o1: 4 }, shipName: 'X' })
+    expect(existsSync(file + '.bad')).toBe(false)
+    expect(existsSync(file)).toBe(true)
+  })
+
+  it('round-trips placements and quarantines malformed placement maps', async () => {
+    const file = join(dir, 'state.json')
+    const p = { boxId: 'o#0', bayId: 'b', x: 0, y: 0, z: 0, w: 1, l: 1, h: 1, rotated: false }
+    const s = { ...emptyState(), boxPlacements: { 'o#0': p }, boxPins: { 'o#1': { ...p, boxId: 'o#1' } } }
+    await saveState(file, s)
+    expect(loadState(file)).toEqual(s)
+    writeFileSync(file, JSON.stringify({ ...s, boxPins: { 'o#1': { boxId: 'o#1' } } }))
+    expect(loadState(file)).toEqual(emptyState())
+    expect(existsSync(file + '.bad')).toBe(true)
   })
 
   it('missing second key counts as corrupt; bad location type too', () => {

@@ -1,5 +1,9 @@
 import { matchLocation } from '../data/match'
 import type { ReferenceData } from '../data/reference'
+import { holdFor } from '../hold/grids'
+import type { BoxPlacement, Bay } from '../hold/types'
+import { allowedBoxSizes, maxBoxFor } from '../plan/buildPlan'
+import { splitIntoBoxes } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type Provenance } from './types'
 
@@ -27,6 +31,11 @@ export type Command =
   | { type: 'route.setManualOrder'; origin: 'user'; order: string[] | null }
   | { type: 'location.setCurrent'; origin: Origin; id: string | null }
   | { type: 'location.setElevatorOverride'; origin: 'user'; id: string; value: boolean | null }
+  | { type: 'box.placeConfirmed'; origin: 'user'; placements: BoxPlacement[] }
+  | { type: 'box.move'; origin: 'user'; placement: BoxPlacement }
+  | { type: 'box.release'; origin: 'user'; boxIds: string[] }
+  | { type: 'cargo.setAboard'; origin: 'user'; objectiveId: string; scu: number }
+  | { type: 'cargo.setDelivered'; origin: 'user'; objectiveId: string; scu: number }
   | { type: 'ship.select'; origin: 'user'; name: string | null }
   | { type: 'parse.warning'; origin: 'log'; line: string; at: string }
 
@@ -154,7 +163,15 @@ function setObjectiveField(c: Contract, objectiveId: string, field: keyof Object
  * Writes an objective's scuTotal. A value below the cargo already moved is rejected for the user
  * and, for log/reader input, kept visible as a conflict instead of being applied or lost.
  */
-function writeScuTotal(state: AppState, c: Contract, objective: Objective, value: number, origin: Origin, now: string): ApplyResult {
+function writeScuTotal(
+  state: AppState,
+  c: Contract,
+  objective: Objective,
+  value: number,
+  origin: Origin,
+  now: string,
+  ref: ReferenceData
+): ApplyResult {
   const path = `objectives.${objective.id}.scuTotal`
   const moved = (state.aboard[objective.id] ?? 0) + (state.delivered[objective.id] ?? 0)
   let next: Contract
@@ -164,7 +181,9 @@ function writeScuTotal(state: AppState, c: Contract, objective: Objective, value
   } else {
     next = writeField(c, path, objective.scuTotal, value, origin, now, (x) => setObjectiveField(x, objective.id, 'scuTotal', value))
   }
-  return ok(next === c ? state : withContract(state, next))
+  if (next === c) return ok(state)
+  const written = withContract(state, next)
+  return ok(value < objective.scuTotal ? releaseBeyondBoxCount(written, next, objective.id, ref) : written)
 }
 
 function editField(
@@ -190,7 +209,7 @@ function editField(
   if (!objective) return fail(`unknown objective ${cmd.objectiveId}`)
   const field = cmd.field as 'commodity' | 'scuTotal' | 'pickup' | 'destination'
   const objectiveId = cmd.objectiveId
-  if (field === 'scuTotal') return writeScuTotal(state, c, objective, cmd.value as number, cmd.origin, now)
+  if (field === 'scuTotal') return writeScuTotal(state, c, objective, cmd.value as number, cmd.origin, now, ref)
   const next = writeField(c, `objectives.${objectiveId}.${field}`, objective[field], cmd.value, cmd.origin, now, (x) =>
     setObjectiveField(x, objectiveId, field, cmd.value)
   )
@@ -210,7 +229,7 @@ function addObjective(
   if (invalid) return fail(invalid)
   const existing = c.objectives.find((o) => o.rawCommodity === cmd.commodity && o.rawDestination === cmd.rawDestination)
   if (existing) {
-    const r = writeScuTotal(state, c, existing, cmd.scuTotal, cmd.origin, now)
+    const r = writeScuTotal(state, c, existing, cmd.scuTotal, cmd.origin, now, ref)
     if (!r.ok) return r
     const current = r.state.contracts[c.id]!
     const filled = fillFromMarkers(current, existing.id, cmd, ref, now)
@@ -279,6 +298,137 @@ function moveCargo(state: AppState, cmd: Extract<Command, { type: 'cargo.pickedU
     aboard: { ...state.aboard, [cmd.objectiveId]: aboard - cmd.scu },
     delivered: { ...state.delivered, [cmd.objectiveId]: delivered + cmd.scu }
   })
+}
+
+/** Splits a box id `${objectiveId}#${k}`; null when it is not in that form. */
+function parseBoxId(boxId: string): { objectiveId: string; index: number } | null {
+  const at = boxId.lastIndexOf('#')
+  const index = Number(boxId.slice(at + 1))
+  return at > 0 && Number.isInteger(index) && index >= 0 ? { objectiveId: boxId.slice(0, at), index } : null
+}
+
+function withoutKeys<T>(map: Record<string, T>, drop: (key: string) => boolean): Record<string, T> {
+  return Object.fromEntries(Object.entries(map).filter(([k]) => !drop(k)))
+}
+
+/** Drops placements and pins of the matching boxes. */
+function releaseBoxes(state: AppState, drop: (boxId: string) => boolean): AppState {
+  const hit = (map: Record<string, BoxPlacement>): boolean => Object.keys(map).some(drop)
+  if (!hit(state.boxPlacements) && !hit(state.boxPins)) return state
+  return { ...state, boxPlacements: withoutKeys(state.boxPlacements, drop), boxPins: withoutKeys(state.boxPins, drop) }
+}
+
+/**
+ * After an objective's total shrank: releases the boxes whose index is beyond the objective's new box
+ * count (what is left to carry, split with the same box rules buildPlan uses).
+ */
+function releaseBeyondBoxCount(state: AppState, c: Contract, objectiveId: string, ref: ReferenceData): AppState {
+  const objective = c.objectives.find((o) => o.id === objectiveId)!
+  const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
+  const allowed = allowedBoxSizes(ship)
+  const remaining = objective.scuTotal - (state.delivered[objectiveId] ?? 0)
+  const count = splitIntoBoxes(remaining, maxBoxFor(c, allowed), allowed).length
+  return releaseBoxes(state, (id) => {
+    const p = parseBoxId(id)
+    return p !== null && p.objectiveId === objectiveId && p.index >= count
+  })
+}
+
+function bayOf(state: AppState, bayId: string, ref: ReferenceData): Bay | string {
+  const ship = ref.ships.find((s) => s.name === state.shipName)
+  if (!ship) return 'select a ship before placing boxes'
+  const bay = holdFor(ship.name, ref.holdData, ship.scu).bays.find((b) => b.id === bayId)
+  if (!bay) return `unknown bay ${bayId}`
+  return bay.autoLoad ? bay : `bay ${bayId} is not loadable`
+}
+
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0
+
+/** Error message when `p` is not a legal spot for its box, else null. `others` are the boxes it must not overlap. */
+function checkPlacement(state: AppState, p: BoxPlacement, others: readonly BoxPlacement[], ref: ReferenceData): string | null {
+  const id = typeof p.boxId === 'string' ? parseBoxId(p.boxId) : null
+  if (!id) return `invalid box id ${String(p.boxId)}`
+  if (!findObjective(state, id.objectiveId)) return `unknown objective for box ${p.boxId}`
+  if (![p.x, p.y, p.z, p.w, p.l, p.h].every(isCount) || p.w < 1 || p.l < 1 || p.h < 1) return `box ${p.boxId} has invalid coordinates`
+  const bay = bayOf(state, p.bayId, ref)
+  if (typeof bay === 'string') return bay
+  if (p.x + p.w > bay.w || p.y + p.h > bay.h || p.z + p.l > bay.l) return `box ${p.boxId} does not fit inside ${bay.id}`
+  const clash = others.find(
+    (o) =>
+      o.boxId !== p.boxId &&
+      o.bayId === p.bayId &&
+      p.x < o.x + o.w && o.x < p.x + p.w &&
+      p.y < o.y + o.h && o.y < p.y + p.h &&
+      p.z < o.z + o.l && o.z < p.z + p.l
+  )
+  return clash ? `box ${p.boxId} overlaps ${clash.boxId}` : null
+}
+
+function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: ReferenceData): ApplyResult {
+  if (!Array.isArray(placements)) return fail('placements must be a list')
+  const placed = { ...state.boxPlacements }
+  for (const p of placements) {
+    const invalid = checkPlacement(state, p, Object.values(placed), ref)
+    if (invalid) return fail(invalid)
+    placed[p.boxId] = p
+  }
+  return ok({ ...state, boxPlacements: placed, boxPins: withoutKeys(state.boxPins, (id) => id in placed) })
+}
+
+function moveBox(state: AppState, p: BoxPlacement, ref: ReferenceData): ApplyResult {
+  const invalid = checkPlacement(state, p, Object.values(state.boxPlacements), ref)
+  if (invalid) return fail(invalid)
+  const aboard = state.aboard[parseBoxId(p.boxId)!.objectiveId] ?? 0
+  if (aboard > 0 && p.boxId in state.boxPlacements) {
+    return ok({ ...state, boxPlacements: { ...state.boxPlacements, [p.boxId]: p } })
+  }
+  return ok({ ...state, boxPins: { ...state.boxPins, [p.boxId]: p } })
+}
+
+/** Confirmed placements of an objective's boxes (nothing of it is aboard any more); pins stay. */
+function releasePlacementsOf(state: AppState, objectiveId: string): AppState {
+  const mine = (id: string): boolean => parseBoxId(id)?.objectiveId === objectiveId
+  if (!Object.keys(state.boxPlacements).some(mine)) return state
+  return { ...state, boxPlacements: withoutKeys(state.boxPlacements, mine) }
+}
+
+function setAboard(state: AppState, objectiveId: string, scu: number): ApplyResult {
+  const found = findObjective(state, objectiveId)
+  if (!found) return fail(`unknown objective ${objectiveId}`)
+  const delivered = state.delivered[objectiveId] ?? 0
+  if (!Number.isInteger(scu) || scu < 0 || scu > found.objective.scuTotal - delivered) {
+    return fail('aboard must be an integer between 0 and the SCU not yet delivered')
+  }
+  const next = { ...state, aboard: { ...state.aboard, [objectiveId]: scu } }
+  return ok(scu === 0 ? releasePlacementsOf(next, objectiveId) : next)
+}
+
+function setDelivered(state: AppState, objectiveId: string, scu: number): ApplyResult {
+  const found = findObjective(state, objectiveId)
+  if (!found) return fail(`unknown objective ${objectiveId}`)
+  const total = found.objective.scuTotal
+  if (!Number.isInteger(scu) || scu < 0 || scu > total) return fail('delivered must be an integer between 0 and the objective total')
+  const aboard = Math.min(state.aboard[objectiveId] ?? 0, total - scu)
+  const next = { ...state, delivered: { ...state.delivered, [objectiveId]: scu }, aboard: { ...state.aboard, [objectiveId]: aboard } }
+  return ok(aboard === 0 ? releasePlacementsOf(next, objectiveId) : next)
+}
+
+/** Switching ship drops placements and pins in bays the new ship does not have. */
+function selectShip(state: AppState, name: string | null, ref: ReferenceData, now: string): AppState {
+  if (name === state.shipName) return state
+  const ship = name === null ? null : ref.ships.find((s) => s.name === name)
+  const bays = new Set(ship ? holdFor(ship.name, ref.holdData, ship.scu).bays.map((b) => b.id) : [])
+  const stale = (map: Record<string, BoxPlacement>) => (id: string) => !bays.has(map[id].bayId)
+  const next = {
+    ...state,
+    shipName: name,
+    boxPlacements: withoutKeys(state.boxPlacements, stale(state.boxPlacements)),
+    boxPins: withoutKeys(state.boxPins, stale(state.boxPins))
+  }
+  const count = (s: AppState): number => Object.keys(s.boxPlacements).length + Object.keys(s.boxPins).length
+  if (count(next) === count(state)) return next
+  const warnings = [...next.parseWarnings, { line: 'PLACEMENTS CLEARED: ship changed', at: now }]
+  return { ...next, parseWarnings: warnings.slice(-MAX_PARSE_WARNINGS) }
 }
 
 function addManual(state: AppState, contract: Contract, ref: ReferenceData, now: string): ApplyResult {
@@ -380,7 +530,21 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
     }
     case 'ship.select':
       if (cmd.name !== null && !ref.ships.some((s) => s.name === cmd.name)) return fail(`unknown ship ${cmd.name}`)
-      return ok({ ...state, shipName: cmd.name })
+      return ok(selectShip(state, cmd.name, ref, now))
+    case 'box.placeConfirmed':
+      return cmd.origin === 'user' ? placeConfirmed(state, cmd.placements, ref) : fail('box commands are user-only')
+    case 'box.move':
+      return cmd.origin === 'user' ? moveBox(state, cmd.placement, ref) : fail('box commands are user-only')
+    case 'box.release': {
+      if (cmd.origin !== 'user') return fail('box commands are user-only')
+      if (!Array.isArray(cmd.boxIds)) return fail('boxIds must be a list')
+      const ids = new Set(cmd.boxIds)
+      return ok(releaseBoxes(state, (id) => ids.has(id)))
+    }
+    case 'cargo.setAboard':
+      return cmd.origin === 'user' ? setAboard(state, cmd.objectiveId, cmd.scu) : fail('cargo corrections are user-only')
+    case 'cargo.setDelivered':
+      return cmd.origin === 'user' ? setDelivered(state, cmd.objectiveId, cmd.scu) : fail('cargo corrections are user-only')
     case 'parse.warning':
       // a resync replays the same lines, so an identical warning is not recorded twice
       if (state.parseWarnings.some((w) => w.line === cmd.line && w.at === cmd.at)) return ok(state)

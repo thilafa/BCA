@@ -105,10 +105,20 @@ export function readIfExists(file: string): string | null {
   }
 }
 
+const isPlacement = (v: unknown): boolean =>
+  isObject(v) &&
+  typeof v.boxId === 'string' &&
+  typeof v.bayId === 'string' &&
+  [v.x, v.y, v.z, v.w, v.l, v.h].every((n) => typeof n === 'number' && Number.isFinite(n)) &&
+  typeof v.rotated === 'boolean'
+
+/** A v1 file has no placement maps; when present they must be maps of placements. */
+const optionalPlacements = (v: unknown): boolean => v === undefined || (isObject(v) && Object.values(v).every(isPlacement))
+
 function isAppState(v: unknown): v is AppState {
   return (
     isObject(v) &&
-    v.version === 1 &&
+    (v.version === 1 || v.version === 2) &&
     isObject(v.contracts) &&
     isObject(v.aboard) &&
     isObject(v.delivered) &&
@@ -116,7 +126,9 @@ function isAppState(v: unknown): v is AppState {
     Array.isArray(v.parseWarnings) &&
     (v.currentLocation === null || typeof v.currentLocation === 'string') &&
     (v.shipName === null || typeof v.shipName === 'string') &&
-    (v.manualOrder === null || Array.isArray(v.manualOrder))
+    (v.manualOrder === null || Array.isArray(v.manualOrder)) &&
+    optionalPlacements(v.boxPlacements) &&
+    optionalPlacements(v.boxPins)
   )
 }
 
@@ -130,7 +142,8 @@ export function loadState(file: string): AppState {
   if (text === null) return emptyState()
   try {
     const parsed: unknown = JSON.parse(text)
-    if (isAppState(parsed)) return parsed
+    // a v1 file (before hold planning) upgrades in memory and is saved as v2 on the next save
+    if (isAppState(parsed)) return { ...parsed, version: 2, boxPlacements: parsed.boxPlacements ?? {}, boxPins: parsed.boxPins ?? {} }
   } catch {
     // fall through to quarantine
   }

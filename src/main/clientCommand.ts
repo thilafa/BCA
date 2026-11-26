@@ -1,4 +1,5 @@
 import type { Command, EditableField } from '../core/model/commands'
+import type { BoxPlacement } from '../core/hold/types'
 import type { Contract, Objective } from '../core/model/types'
 
 /**
@@ -47,6 +48,22 @@ function objective(raw: unknown): Objective {
     rawPickup: strOrNull(raw, 'rawPickup'),
     destination: strOrNull(raw, 'destination'),
     rawDestination: strOrNull(raw, 'rawDestination')
+  }
+}
+
+function placement(raw: unknown): BoxPlacement {
+  if (!isObject(raw)) throw new Error('placement must be an object')
+  if (typeof raw.rotated !== 'boolean') throw new Error('rotated must be a boolean')
+  return {
+    boxId: str(raw, 'boxId'),
+    bayId: str(raw, 'bayId'),
+    x: num(raw, 'x'),
+    y: num(raw, 'y'),
+    z: num(raw, 'z'),
+    w: num(raw, 'w'),
+    l: num(raw, 'l'),
+    h: num(raw, 'h'),
+    rotated: raw.rotated
   }
 }
 
@@ -113,6 +130,17 @@ function build(raw: unknown): Command {
       if (raw.value !== null && typeof raw.value !== 'boolean') throw new Error('value must be a boolean or null')
       return { type: raw.type, origin, id: str(raw, 'id'), value: raw.value }
     }
+    case 'box.placeConfirmed':
+      if (!Array.isArray(raw.placements)) throw new Error('placements must be an array')
+      return { type: raw.type, origin, placements: raw.placements.map(placement) }
+    case 'box.move':
+      return { type: raw.type, origin, placement: placement(raw.placement) }
+    case 'box.release':
+      if (!Array.isArray(raw.boxIds) || !raw.boxIds.every((id) => typeof id === 'string')) throw new Error('boxIds must be a list of strings')
+      return { type: raw.type, origin, boxIds: [...(raw.boxIds as string[])] }
+    case 'cargo.setAboard':
+    case 'cargo.setDelivered':
+      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu') }
     case 'ship.select':
       return { type: raw.type, origin, name: strOrNull(raw, 'name') }
     default:
