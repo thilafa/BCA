@@ -1485,6 +1485,41 @@ button.primary {
   pointer-events: none;
 }
 
+.map-focus-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  transform: translate(24px, -50%);
+  padding: 0 0 0 12px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border: 1px solid var(--hairline);
+  white-space: nowrap;
+}
+
+.map-focus-name {
+  color: var(--text);
+  font-family: var(--font-label);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.map-focus {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 16px;
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--hairline);
+  color: var(--cyan);
+  font-family: var(--font-label);
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+
 .map-cluster-tag {
   display: inline-block;
   padding: 4px 10px;

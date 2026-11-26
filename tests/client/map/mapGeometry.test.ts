@@ -2,6 +2,8 @@ import { PerspectiveCamera, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import {
   clampToBox,
+  inflateCap,
+  inflatedRadius,
   gridRings,
   latLongSegments,
   mapCameraFrame,
@@ -66,6 +68,19 @@ describe('mapGeometry', () => {
     expect(grid).toHaveLength((2 * 32 + 12) * 2)
     expect(grid.every((p) => p[1] === 0)).toBe(true)
     expect(Math.max(...grid.map((p) => Math.hypot(p[0], p[2])))).toBeCloseTo(20, 4)
+  })
+
+  it('inflates a body to its minimum on-screen size, never past the cap, never below its true size', () => {
+    expect(inflatedRadius(0.008, 0.5, Infinity)).toBe(0.5)
+    expect(inflatedRadius(0.008, 0.5, 0.08)).toBe(0.08)
+    expect(inflatedRadius(0.008, 0.5, 0.001)).toBe(0.008)
+    expect(inflatedRadius(0.008, 0.001, 0.08)).toBe(0.008)
+  })
+
+  it('caps the inflation at 40 % of the distance to the nearest place, ignoring places drawn at the body itself', () => {
+    // a station 0.2 units off the planet, an outpost collapsed onto its centre, another far away
+    expect(inflateCap([10, 0, 0], 0.008, [[10.2, 0, 0], [10, 0, 0], [30, 0, 0]])).toBeCloseTo(0.08, 12)
+    expect(inflateCap([10, 0, 0], 0.008, [[10, 0, 0]])).toBe(Infinity)
   })
 
   it('clamps a point into a box', () => {

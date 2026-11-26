@@ -1,0 +1,69 @@
+import { describe, expect, it, vi } from 'vitest'
+import { FocusGate, isDoubleTap, nearestOnScreen } from '../../../src/client/components/map/mapPointer'
+
+describe('nearestOnScreen', () => {
+  it('picks the candidate whose screen point is nearest the pointer, whatever the order (depth) it came in', () => {
+    const cands = [
+      { item: 'near-in-depth', screen: [100, 100] as [number, number] },
+      { item: 'under-the-finger', screen: [130, 104] as [number, number] }
+    ]
+    expect(nearestOnScreen(cands, [128, 100])).toBe('under-the-finger')
+    expect(nearestOnScreen(cands, [101, 99])).toBe('near-in-depth')
+  })
+
+  it('lets a bonus win a near tie (a planet over the moons drawn on top of it)', () => {
+    const cands = [
+      { item: 'moon', screen: [100, 100] as [number, number] },
+      { item: 'planet', screen: [106, 100] as [number, number], bonusPx: 12 }
+    ]
+    expect(nearestOnScreen(cands, [100, 100])).toBe('planet')
+  })
+
+  it('is null without candidates', () => {
+    expect(nearestOnScreen([], [0, 0])).toBeNull()
+  })
+})
+
+describe('isDoubleTap', () => {
+  const tap = { id: 'pyro-v', t: 1000, x: 200, y: 200 }
+  it('is a second tap on the same body within 350 ms and 30 px', () => {
+    expect(isDoubleTap(tap, { ...tap, t: 1300, x: 220, y: 190 })).toBe(true)
+    expect(isDoubleTap(tap, { ...tap, t: 1400 })).toBe(false)
+    expect(isDoubleTap(tap, { ...tap, t: 1100, x: 240 })).toBe(false)
+    expect(isDoubleTap(tap, { ...tap, id: 'pyro-vi', t: 1100 })).toBe(false)
+    expect(isDoubleTap(null, tap)).toBe(false)
+  })
+})
+
+describe('FocusGate', () => {
+  it('focuses on a touch double tap, once, even when the browser then sends dblclick too', () => {
+    const focus = vi.fn()
+    const gate = new FocusGate(focus)
+    gate.tap({ id: 'pyro-v', t: 1000, x: 200, y: 200 })
+    expect(focus).not.toHaveBeenCalled()
+    gate.tap({ id: 'pyro-v', t: 1200, x: 205, y: 202 })
+    gate.doubleClick('pyro-v', 1210)
+    expect(focus.mock.calls).toEqual([['pyro-v']])
+    // a third tap starts a new pair, it does not pair with the second
+    gate.tap({ id: 'pyro-v', t: 1300, x: 205, y: 202 })
+    expect(focus).toHaveBeenCalledTimes(1)
+  })
+
+  it('focuses on dblclick alone (mouse), and again on a later one', () => {
+    const focus = vi.fn()
+    const gate = new FocusGate(focus)
+    gate.doubleClick('pyro-v', 1000)
+    gate.doubleClick('pyro-v', 3000)
+    expect(focus.mock.calls).toEqual([['pyro-v'], ['pyro-v']])
+  })
+
+  it('calls the latest focus handler', () => {
+    const first = vi.fn()
+    const later = vi.fn()
+    const gate = new FocusGate(first)
+    gate.onFocus = later
+    gate.doubleClick('pyro-v', 1000)
+    expect(first).not.toHaveBeenCalled()
+    expect(later).toHaveBeenCalledWith('pyro-v')
+  })
+})

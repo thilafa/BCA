@@ -76,7 +76,7 @@ export interface MapModel {
 
 /** ALL mode: schematic left to right, every cluster scaled to CLUSTER_SIZE scene units */
 const ALL_ORDER: SystemId[] = ['stanton', 'pyro', 'nyx']
-const CLUSTER_SIZE = 1000
+export const CLUSTER_SIZE = 1000
 const CLUSTER_GAP = 3 * CLUSTER_SIZE
 
 const SURFACE_RATIO = 1.05

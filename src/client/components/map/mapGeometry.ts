@@ -98,7 +98,27 @@ export function polarGridSegments(radii: number[], spokes = 12, steps = 128): Fl
   return new Float32Array(out)
 }
 
-export const clampToBox = (p: V3, min: V3, max: V3): V3 => [0, 1, 2].map((k) => Math.min(max[k]!, Math.max(min[k]!, p[k]!))) as V3
+/** The drawn radius of a body: its minimum on-screen size in world units, at most `cap`, never below its true radius. */
+export const inflatedRadius = (trueR: number, minWorld: number, cap: number): number => Math.max(trueR, Math.min(minWorld, cap))
+
+/** share of the way to the nearest place an inflated body may reach */
+const INFLATE_SHARE = 0.4
+
+/**
+ * How far a body may be inflated: 40 % of the distance to the nearest place around it, so a planet
+ * drawn at its minimum size never swallows its orbital stations. Places drawn at the body itself
+ * (collapsed outposts, within its true radius) do not count. Infinity when nothing is near.
+ */
+export function inflateCap(center: V3, trueR: number, places: V3[]): number {
+  let nearest = Infinity
+  for (const p of places) {
+    const d = Math.hypot(p[0] - center[0], p[1] - center[1], p[2] - center[2])
+    if (d > trueR * 1.05 && d < nearest) nearest = d
+  }
+  return INFLATE_SHARE * nearest
+}
+
+export const clampToBox =(p: V3, min: V3, max: V3): V3 => [0, 1, 2].map((k) => Math.min(max[k]!, Math.max(min[k]!, p[k]!))) as V3
 
 /** the least half-size framed: a single point (one station, an empty view) is still framed from a finite distance */
 const MIN_HALF = 1

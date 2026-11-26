@@ -1,5 +1,5 @@
 import ReactThreeTestRenderer from '@react-three/test-renderer'
-import { MOUSE, Raycaster, TOUCH, Vector3, type Object3D } from 'three'
+import { Matrix4, MOUSE, PerspectiveCamera, Raycaster, TOUCH, Vector2, Vector3, type InstancedMesh, type Object3D } from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import type { MapModel, MapView } from '../../../src/client/components/map/mapModel'
 import { MapScene } from '../../../src/client/components/map/MapCanvas'
@@ -11,10 +11,11 @@ vi.hoisted(() => {
 })
 
 // drei needs a real WebGL canvas; the scene graph is what is under test (each mocked part records its props)
-const drei = vi.hoisted(() => ({ portals: [] as unknown[], controls: [] as Record<string, unknown>[], lines: [] as Record<string, unknown>[] }))
+const drei = vi.hoisted(() => ({ portals: [] as unknown[], html: [] as Record<string, unknown>[], controls: [] as Record<string, unknown>[], lines: [] as Record<string, unknown>[] }))
 vi.mock('@react-three/drei', () => ({
-  Html: ({ portal }: { portal?: unknown }) => {
-    drei.portals.push(portal)
+  Html: (props: { portal?: unknown }) => {
+    drei.portals.push(props.portal)
+    drei.html.push(props)
     return null
   },
   Line: (props: Record<string, unknown>) => {
@@ -50,6 +51,27 @@ const model: MapModel = {
 }
 const view: MapView = { mode: 'system', system: 'pyro' }
 
+/** the first <button> in a recorded Html's element tree */
+function findButton(node: unknown): { props: { onClick: () => void; children: unknown } } | null {
+  if (!node || typeof node !== 'object') return null
+  if (Array.isArray(node)) {
+    for (const n of node) {
+      const b = findButton(n)
+      if (b) return b
+    }
+    return null
+  }
+  const el = node as { type?: unknown; props?: { children?: unknown } }
+  if (el.type === 'button') return el as { props: { onClick: () => void; children: unknown } }
+  return findButton(el.props?.children)
+}
+
+const instanceScale = (mesh: InstancedMesh, i: number): number => {
+  const m = new Matrix4()
+  mesh.getMatrixAt(i, m)
+  return new Vector3().setFromMatrixScale(m).x
+}
+
 const render = (extra: Partial<Parameters<typeof MapScene>[0]> = {}) =>
   ReactThreeTestRenderer.create(<MapScene model={model} view={view} onSelectStop={() => {}} onFocus={() => {}} {...extra} />)
 
@@ -70,7 +92,8 @@ describe('MapScene', () => {
     const dbl = { stopPropagation: () => {} }
     await r.fireEvent(r.scene.findByProps({ name: 'body:pyro-v' }), 'doubleClick', dbl)
     await r.fireEvent(r.scene.findByProps({ name: 'body:pyro-vuur' }), 'doubleClick', dbl)
-    await r.fireEvent(r.scene.findByProps({ name: 'body:pyro-star' }), 'doubleClick', dbl)
+    // the star has no pick target: it is never focused
+    expect(r.scene.findAllByProps({ name: 'body:pyro-star' })).toHaveLength(0)
     expect(onFocus.mock.calls).toEqual([['pyro-v'], ['pyro-vuur']])
   })
 
@@ -120,7 +143,7 @@ describe('MapScene', () => {
 
   it('keeps a body visible in system view (minimum on-screen radius) and true to scale in focus view', async () => {
     const scale = (r: Awaited<ReturnType<typeof render>>, id: string): number =>
-      (r.scene.findByProps({ name: `body:${id}` }).parent!.instance as unknown as { scale: Vector3 }).scale.x
+      (r.scene.findByProps({ name: `sphere:${id}` }).parent!.instance as unknown as { scale: Vector3 }).scale.x
     // Pyro V is 7.8 Mm: 0.0078 Gm, far below a pixel across a whole system
     expect(scale(await render(), 'pyro-v')).toBeGreaterThan(0.0078 * 2)
     const focus: MapModel = { ...model, bodies: [{ ...model.bodies[1]!, pos: [0, 0, 0] }], markers: [], routeSegments: [], exits: [], bounds: { min: [-7.8e6, -7.8e6, -7.8e6], max: [7.8e6, 7.8e6, 7.8e6] } }
@@ -160,6 +183,110 @@ describe('MapScene', () => {
     expect(lane.dashed).toBe(true)
     expect(lane.points).toEqual([[-5, 0, 0], [25, 0, 0]])
     expect((await render()).scene.findAllByProps({ name: 'polar-grid' })).toHaveLength(1)
+  })
+
+  describe('fix round 1: touch targets, touch focus, markers above bodies', () => {
+    const visualScale = (r: Awaited<ReturnType<typeof render>>, id: string): number =>
+      (r.scene.findByProps({ name: `sphere:${id}` }).parent!.instance as unknown as { scale: Vector3 }).scale.x
+    const pickScale = (r: Awaited<ReturnType<typeof render>>, id: string): number =>
+      (r.scene.findByProps({ name: `body:${id}` }).instance as unknown as { scale: Vector3 }).scale.x
+
+    it('gives every marker a 56 px pick square (stop markers are drawn at 22 px)', async () => {
+      const r = await render()
+      const visual = r.scene.findByProps({ name: 'markers' }).instance as unknown as InstancedMesh
+      const hits = r.scene.findByProps({ name: 'marker-hits' }).instance as unknown as InstancedMesh
+      expect(instanceScale(hits, 0) / instanceScale(visual, 0)).toBeCloseTo(56 / 22, 6)
+    })
+
+    it('picks the stop nearest the pointer on screen when pick squares overlap, not the nearest in depth', async () => {
+      const onSelectStop = vi.fn()
+      const r = await render({ onSelectStop })
+      const hits = r.scene.findByProps({ name: 'marker-hits' })
+      const camera = new PerspectiveCamera(45, 1.5, 0.1, 1000)
+      camera.position.set(0, 100, 0.001)
+      camera.lookAt(0, 0, 0)
+      camera.updateMatrixWorld(true)
+      const at = (p: [number, number, number]): Vector2 => {
+        const v = new Vector3(...p).project(camera)
+        return new Vector2(v.x + 0.01, v.y)
+      }
+      // ruin (stop 1) is first in depth, checkmate (no stop) second, orbituary (stop 2) under the finger
+      const intersections = [0, 1, 2].map((instanceId) => ({ object: hits.instance, instanceId }))
+      const click = (pointer: Vector2) => r.fireEvent(hits, 'click', { instanceId: 0, intersections, pointer, camera, delta: 0, stopPropagation: () => {} })
+      await click(at([0, 0, 30]))
+      await click(at([10, 1, -5]))
+      expect(onSelectStop.mock.calls).toEqual([[2], [1]])
+    })
+
+    it('lets a finger drift up to 12 px on a tap; a mouse click that moved 10 px was a pan', async () => {
+      const onSelectStop = vi.fn()
+      const r = await render({ onSelectStop })
+      const hits = r.scene.findByProps({ name: 'marker-hits' })
+      await r.fireEvent(hits, 'click', { instanceId: 0, delta: 10, nativeEvent: { pointerType: 'mouse' }, stopPropagation: () => {} })
+      await r.fireEvent(hits, 'click', { instanceId: 0, delta: 10, nativeEvent: { pointerType: 'touch' }, stopPropagation: () => {} })
+      expect(onSelectStop.mock.calls).toEqual([[1]])
+    })
+
+    it('gives each planet and moon an invisible pick sphere of at least 28 px radius; the drawn sphere is never picked', async () => {
+      const r = await render()
+      for (const id of ['pyro-v', 'pyro-vuur']) {
+        const pick = r.scene.findByProps({ name: `body:${id}` }).instance as unknown as { material: { visible: boolean } }
+        expect(pick.material.visible).toBe(false)
+        expect(pickScale(r, id)).toBeGreaterThan(visualScale(r, id))
+        expect(r.scene.findByProps({ name: `sphere:${id}` }).props.raycast).toBe(noRaycast)
+      }
+      // 28 px vs the planet's 7 px minimum
+      expect(pickScale(r, 'pyro-v') / visualScale(r, 'pyro-v')).toBeCloseTo(4, 6)
+    })
+
+    it('focuses on a touch double tap (same body, 350 ms, 30 px), and a following dblclick does not focus again', async () => {
+      const onFocus = vi.fn()
+      const r = await render({ onFocus })
+      const pick = r.scene.findByProps({ name: 'body:pyro-v' })
+      const tap = (t: number, x: number) =>
+        r.fireEvent(pick, 'click', { delta: 0, nativeEvent: { pointerType: 'touch', timeStamp: t, clientX: x, clientY: 300 }, stopPropagation: () => {} })
+      await tap(1000, 300)
+      expect(onFocus).not.toHaveBeenCalled()
+      await tap(1250, 310)
+      await r.fireEvent(pick, 'doubleClick', { nativeEvent: { timeStamp: 1260 }, stopPropagation: () => {} })
+      expect(onFocus.mock.calls).toEqual([['pyro-v']])
+      // too slow a second tap is no double tap
+      await tap(5000, 300)
+      await tap(5400, 300)
+      expect(onFocus).toHaveBeenCalledTimes(1)
+    })
+
+    it('opens a FOCUS button on the tapped body: the reliable path on any device', async () => {
+      const onFocus = vi.fn()
+      const r = await render({ onFocus })
+      drei.html = []
+      await r.fireEvent(r.scene.findByProps({ name: 'body:pyro-v' }), 'click', { delta: 0, nativeEvent: { pointerType: 'mouse', timeStamp: 1 }, stopPropagation: () => {} })
+      const button = drei.html.map((h) => findButton((h as { children?: unknown }).children)).find((b) => b !== null)
+      expect(button).toBeTruthy()
+      expect(String(button!.props.children)).toContain('FOCUS')
+      button!.props.onClick()
+      expect(onFocus.mock.calls).toEqual([['pyro-v']])
+    })
+
+    it('draws markers and the route above the bodies (no depth test, later render order)', async () => {
+      drei.lines = []
+      const r = await render()
+      const mesh = r.scene.findByProps({ name: 'markers' }).instance as unknown as { renderOrder: number; material: { depthTest: boolean } }
+      expect(mesh.material.depthTest).toBe(false)
+      expect(mesh.renderOrder).toBeGreaterThan(0)
+      const route = drei.lines.find((l) => l.name === 'route')!
+      expect(route.depthTest).toBe(false)
+      expect(route.renderOrder as number).toBeGreaterThan(0)
+    })
+
+    it('caps an inflated planet at 40 % of the way to its nearest place, and leaves moons true to scale in system view', async () => {
+      const hub = { locationId: 'hub', name: 'Hub', pos: [40.2 * GM, 0, 0] as [number, number, number], kind: 'station' as const, stopNumbers: [], color: null, approx: false }
+      const r = await render({ model: { ...model, markers: [...model.markers, hub] } })
+      // the hub is 0.2 Gm off Pyro V (true radius 0.0078 Gm)
+      expect(visualScale(r, 'pyro-v')).toBeLessThanOrEqual(0.08 + 1e-9)
+      expect(visualScale(r, 'pyro-v')).toBeGreaterThanOrEqual(0.0078)
+      expect(visualScale(r, 'pyro-vuur')).toBeCloseTo(0.00045, 12)
+    })
   })
 
   it('pins every HTML label to the one element it is given', async () => {
