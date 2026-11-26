@@ -52,6 +52,35 @@ export function saveState(file: string, state: AppState): Promise<void> {
   return writeFileAtomic(file, JSON.stringify(state))
 }
 
+export interface DebouncedSaver {
+  /** (Re)starts the delay; the save runs once it elapses without another schedule(). */
+  schedule(): void
+  /** Cancels any pending delay and saves now. */
+  flush(): Promise<void>
+}
+
+/** Coalesces bursts of changes into one save; a failed scheduled save goes to `onError`. */
+export function debouncedSaver(save: () => Promise<void>, ms: number, onError: (e: unknown) => void = () => {}): DebouncedSaver {
+  let timer: NodeJS.Timeout | null = null
+  const cancel = (): void => {
+    if (timer) clearTimeout(timer)
+    timer = null
+  }
+  return {
+    schedule() {
+      cancel()
+      timer = setTimeout(() => {
+        timer = null
+        save().catch(onError)
+      }, ms)
+    },
+    flush() {
+      cancel()
+      return save()
+    }
+  }
+}
+
 function isAppState(v: unknown): v is AppState {
   return (
     isObject(v) &&

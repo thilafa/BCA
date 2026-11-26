@@ -37,6 +37,24 @@ function validValue(key: string, value: unknown): boolean {
   return value >= 0
 }
 
+/**
+ * Returns `current` with the patch's known cost fields applied; unknown keys are ignored.
+ * Throws when a known field is not a finite number >= 0 (near-full/near-empty also <= 1).
+ */
+export function applyCostsPatch(current: CostSettings, patch: Record<string, unknown>): CostSettings {
+  const out = { ...current }
+  for (const key of Object.keys(current) as (keyof CostSettings)[]) {
+    if (!(key in patch)) continue
+    const value = patch[key]
+    if (typeof value !== 'number' || !validValue(key, value)) {
+      const range = key === 'nearFullPct' || key === 'nearEmptyPct' ? 'between 0 and 1' : '>= 0'
+      throw new Error(`costs.${key} must be a finite number ${range}`)
+    }
+    out[key] = value
+  }
+  return out
+}
+
 /** Keeps only keys present in `defaults`, taking file values of the same primitive type. */
 function mergeKnown<T extends object>(defaults: T, over: unknown): T {
   const out = { ...defaults } as Record<string, unknown>

@@ -30,8 +30,24 @@ export interface LogStatus {
   error?: string
 }
 
+/** A Star Citizen install found on this machine. */
+export interface InstallInfo {
+  channel: string
+  logPath: string
+}
+
 export type ServerMsg =
   | { type: 'snapshot'; state: AppState; plan: PlanView; settings: PublicSettings; ships: Ship[]; locations: Location[] }
   | { type: 'ack'; requestId: string; ok: boolean; error?: string }
   | { type: 'preview'; requestId: string; plan: PlanView; diff: PlanDiff }
-  | { type: 'status'; log: LogStatus; lanUrl: string | null }
+  | {
+      type: 'status'
+      log: LogStatus
+      /** pairing URL (carries the LAN token); null while LAN is off */
+      lanUrl: string | null
+      /** QR code of lanUrl as a data URL */
+      lanQr: string | null
+      /** why the last LAN on/off change failed; null once a change succeeds */
+      lanError: string | null
+      installs: InstallInfo[]
+    }

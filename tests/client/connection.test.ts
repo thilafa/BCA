@@ -191,7 +191,7 @@ describe('BcaConnection', () => {
     c.subscribe(cb)
     c.connect()
     MockSocket.all[0].open()
-    MockSocket.all[0].receive({ type: 'status', log: { connected: true, path: 'p' }, lanUrl: null })
+    MockSocket.all[0].receive({ type: 'status', log: { connected: true, path: 'p' }, lanUrl: null, lanQr: null, lanError: null, installs: [] })
     expect(cb).toHaveBeenCalled()
     expect(c.getSnapshot().status?.log.connected).toBe(true)
   })

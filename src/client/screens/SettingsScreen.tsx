@@ -1,0 +1,290 @@
+import { useEffect, useState } from 'react'
+import type { Location, Ship } from '@core/data/reference'
+import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
+import type { PublicSettings, SettingsPatch } from '@shared/protocol'
+import { useBca } from '../BcaProvider'
+import type { AckResult, StatusMsg } from '../connection'
+import { Stepper } from '../components/Stepper'
+import { LocationPicker } from '../components/manifest/LocationPicker'
+import { messageOf } from '../components/manifest/manifestModel'
+
+export const SHIP_LIST_LIMIT = 12
+
+/** Ships whose name contains every word of the query (case-insensitive); the first SHIP_LIST_LIMIT. */
+export function filterShips(query: string, ships: Ship[]): Ship[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  return ships.filter((s) => words.every((w) => s.name.toLowerCase().includes(w))).slice(0, SHIP_LIST_LIMIT)
+}
+
+/** Runs one request at a time and keeps its error text for inline display. */
+function useAction(ignoreError?: (message: string) => boolean) {
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const run = async (action: () => Promise<AckResult | void>, fallback = 'The server rejected the change'): Promise<void> => {
+    setError(null)
+    setBusy(true)
+    try {
+      const r = await action()
+      if (r && !r.ok) setError(r.error ?? fallback)
+    } catch (e) {
+      const message = messageOf(e)
+      if (!ignoreError?.(message)) setError(message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { error, busy, run }
+}
+
+function InlineError({ text }: { text: string | null | undefined }): React.JSX.Element | null {
+  return text ? (
+    <div className="banner red" role="alert">
+      <span>{text}</span>
+    </div>
+  ) : null
+}
+
+function LogSection({ settings, status }: { settings: PublicSettings; status: StatusMsg | null }): React.JSX.Element {
+  const { updateSettings, resync } = useBca()
+  const { error, busy, run } = useAction()
+  const [manual, setManual] = useState(settings.logPath ?? '')
+  const log = status?.log
+  const installs = status?.installs ?? []
+  const update = (patch: SettingsPatch): Promise<void> => run(() => updateSettings(patch))
+
+  return (
+    <section className="panel settings-section" aria-label="LOG">
+      <h2 className="label">LOG</h2>
+      <p role="status" className={log?.connected ? '' : 'red-text'}>
+        {log?.connected ? 'CONNECTED' : 'NOT CONNECTED'}
+        {log?.path && <span className="mono"> · {log.path}</span>}
+        {log?.error && <span> · {log.error}</span>}
+      </p>
+      <h3 className="label">DETECTED INSTALLS</h3>
+      {installs.length === 0 ? (
+        <p className="label amber">NO INSTALLS DETECTED</p>
+      ) : (
+        <ul className="picker-list">
+          {installs.map((i) => (
+            <li key={i.channel}>
+              <button
+                type="button"
+                className="touch-target"
+                disabled={busy}
+                aria-pressed={settings.logPath === null && settings.channel === i.channel}
+                onClick={() => void update({ logPath: null, channel: i.channel })}
+              >
+                <span>{i.channel}</span>
+                <span className="mono label">{i.logPath}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h3 className="label">MANUAL PATH{settings.logPath !== null && ' · IN USE'}</h3>
+      <div className="settings-row">
+        <input
+          className="field-input mono"
+          type="text"
+          aria-label="Manual log path"
+          placeholder="C:\…\StarCitizen\LIVE\Game.log"
+          value={manual}
+          onChange={(e) => setManual(e.target.value)}
+        />
+        <button type="button" className="touch-target" disabled={busy || manual.trim() === ''} onClick={() => void update({ logPath: manual.trim() })}>
+          USE PATH
+        </button>
+      </div>
+      <button type="button" className="touch-target primary" disabled={busy} onClick={() => void run(resync)}>
+        RESYNC LOG
+      </button>
+      <InlineError text={error} />
+    </section>
+  )
+}
+
+function ShipSection({ ships, shipName }: { ships: Ship[]; shipName: string | null }): React.JSX.Element {
+  const { send } = useBca()
+  const { error, busy, run } = useAction()
+  const [query, setQuery] = useState('')
+  const selected = ships.find((s) => s.name === shipName) ?? null
+
+  return (
+    <section className="panel settings-section" aria-label="SHIP">
+      <h2 className="label">SHIP</h2>
+      <div className={`picker-value ${selected ? 'matched' : 'amber'}`}>
+        <span>{selected ? selected.name : 'NO SHIP SELECTED'}</span>
+        {selected && <span className="mono">{selected.scu} SCU</span>}
+      </div>
+      <input
+        className="field-input"
+        type="search"
+        placeholder="Search ship name"
+        aria-label="Search ships"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {query.trim() === '' && <p className="label">TYPE TO SEARCH · SHOWING FIRST {SHIP_LIST_LIMIT}</p>}
+      <ul className="picker-list">
+        {filterShips(query, ships).map((s) => (
+          <li key={s.name}>
+            <button
+              type="button"
+              className="touch-target"
+              disabled={busy}
+              aria-pressed={s.name === shipName}
+              onClick={() => void run(() => send({ type: 'ship.select', origin: 'user', name: s.name }), 'The server rejected the ship')}
+            >
+              <span>{s.name}</span>
+              <span className="mono">{s.scu} SCU</span>
+              <span className="label">{s.containerSizes.length ? s.containerSizes.join(' · ') : 'NO SIZE DATA'}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <InlineError text={error} />
+    </section>
+  )
+}
+
+function LocationSection({ locations, current }: { locations: Location[]; current: string | null }): React.JSX.Element {
+  const { send } = useBca()
+  const { error, run } = useAction()
+  return (
+    <section className="panel settings-section" aria-label="CURRENT LOCATION">
+      <h2 className="label">CURRENT LOCATION</h2>
+      <LocationPicker
+        label="Current location"
+        value={current}
+        raw={null}
+        locations={locations}
+        onChange={(id) => void run(() => send({ type: 'location.setCurrent', origin: 'user', id }), 'The server rejected the location')}
+      />
+      <InlineError text={error} />
+    </section>
+  )
+}
+
+const GM_COSTS: { key: keyof CostSettings; label: string }[] = [
+  { key: 'stopCostGm', label: 'Stop cost (Gm)' },
+  { key: 'cityExtraGm', label: 'City extra (Gm)' },
+  { key: 'noElevatorExtraGm', label: 'No-elevator extra (Gm)' },
+  { key: 'gateHopGm', label: 'Gate hop (Gm)' }
+]
+const PCT_COSTS: { key: keyof CostSettings; label: string }[] = [
+  { key: 'nearFullPct', label: 'Near-full %' },
+  { key: 'nearEmptyPct', label: 'Near-empty %' }
+]
+
+function CostsSection({ costs }: { costs: CostSettings }): React.JSX.Element {
+  const { updateSettings } = useBca()
+  const { error, busy, run } = useAction()
+  const commit = (next: CostSettings): Promise<void> => run(() => updateSettings({ costs: next }))
+
+  return (
+    <section className="panel settings-section" aria-label="ROUTE COSTS">
+      <h2 className="label">ROUTE COSTS</h2>
+      {GM_COSTS.map(({ key, label }) => (
+        <div key={key} className="cost-row">
+          <span className="label">{label}</span>
+          <Stepper label={label} value={costs[key]} min={0} max={1000} step={5} amberWhenEdited onCommit={(v) => void commit({ ...costs, [key]: v })} />
+        </div>
+      ))}
+      {PCT_COSTS.map(({ key, label }) => (
+        <div key={key} className="cost-row">
+          <span className="label">{label}</span>
+          <Stepper
+            label={label}
+            value={Math.round(costs[key] * 100)}
+            min={0}
+            max={100}
+            step={5}
+            amberWhenEdited
+            onCommit={(v) => void commit({ ...costs, [key]: v / 100 })}
+          />
+        </div>
+      ))}
+      <button type="button" className="touch-target" disabled={busy} onClick={() => void commit({ ...DEFAULT_COSTS })}>
+        RESET DEFAULTS
+      </button>
+      <InlineError text={error} />
+    </section>
+  )
+}
+
+/** Turning LAN on or off restarts the server, which drops this connection before the ack arrives. */
+const isExpectedReconnect = (message: string): boolean => message === 'disconnected'
+
+function LanSection({ enabled, status }: { enabled: boolean; status: StatusMsg | null }): React.JSX.Element {
+  const { updateSettings } = useBca()
+  const { error, busy, run } = useAction(isExpectedReconnect)
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    if (!enabled) setShown(false)
+  }, [enabled])
+  const url = status?.lanUrl ?? null
+  const qr = status?.lanQr ?? null
+
+  return (
+    <section className="panel settings-section" aria-label="TABLET / LAN">
+      <h2 className="label">TABLET / LAN</h2>
+      <button
+        type="button"
+        className={`touch-target ${enabled ? 'primary' : ''}`}
+        aria-label="LAN ACCESS"
+        aria-pressed={enabled}
+        disabled={busy}
+        onClick={() => void run(() => updateSettings({ lanEnabled: !enabled }))}
+      >
+        LAN ACCESS · {enabled ? 'ON' : 'OFF'}
+      </button>
+      {!enabled ? (
+        <p className="label">OFF · ONLY THIS PC CAN CONNECT</p>
+      ) : url === null ? (
+        <p className="label amber">NO LAN ADDRESS FOUND</p>
+      ) : (
+        <>
+          <p className="label">SCAN ON THE TABLET · THE URL CONTAINS THE PAIRING TOKEN</p>
+          <button type="button" className="touch-target" onClick={() => setShown((s) => !s)}>
+            {shown ? 'HIDE' : 'SHOW'}
+          </button>
+          {shown && (
+            <div className="lan-pairing">
+              {qr && <img src={qr} alt="Pairing QR code" width={200} height={200} />}
+              <p className="mono">{url}</p>
+            </div>
+          )}
+        </>
+      )}
+      <InlineError text={error ?? status?.lanError} />
+    </section>
+  )
+}
+
+export function SettingsScreen(): React.JSX.Element {
+  const { state, settings, status, ships, locations } = useBca()
+
+  if (!state || !settings) {
+    return (
+      <section className="panel placeholder" aria-label="SETTINGS">
+        <p className="label">WAITING FOR DATA…</p>
+      </section>
+    )
+  }
+
+  return (
+    <div className="settings">
+      <div className="settings-col">
+        <LogSection settings={settings} status={status} />
+        <LanSection enabled={settings.lanEnabled} status={status} />
+      </div>
+      <div className="settings-col">
+        <ShipSection ships={ships} shipName={state.shipName} />
+        <LocationSection locations={locations} current={state.currentLocation} />
+      </div>
+      <div className="settings-col">
+        <CostsSection costs={settings.costs} />
+      </div>
+    </div>
+  )
+}

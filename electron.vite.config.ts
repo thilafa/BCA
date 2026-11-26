@@ -2,6 +2,9 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 
+/** The core server's port in development; keep in sync with DEFAULT_SETTINGS.lan.port. */
+const CORE_PORT = 4787
+
 const alias = {
   '@core': resolve(__dirname, 'src/core'),
   '@shared': resolve(__dirname, 'src/shared')
@@ -16,6 +19,8 @@ export default defineConfig({
     root: resolve(__dirname, 'src/client'),
     resolve: { alias },
     plugins: [react()],
+    // the dev page talks to the core server through this proxy; the server allows the Vite origin
+    server: { proxy: { '/ws': { target: `http://127.0.0.1:${CORE_PORT}`, ws: true, changeOrigin: true } } },
     build: { rollupOptions: { input: { index: resolve(__dirname, 'src/client/index.html') } } }
   }
 })

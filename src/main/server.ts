@@ -8,7 +8,7 @@ import QRCode from 'qrcode'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { ReferenceData } from '../core/data/reference'
 import type { Store } from '../core/model/store'
-import type { ClientMsg, LogStatus, PublicSettings, ServerMsg, SettingsPatch } from '../shared/protocol'
+import type { ClientMsg, InstallInfo, LogStatus, PublicSettings, ServerMsg, SettingsPatch } from '../shared/protocol'
 import type { Settings } from './settings'
 
 export interface ServerOptions {
@@ -19,6 +19,9 @@ export interface ServerOptions {
   onSettings: (patch: SettingsPatch) => Promise<void>
   onResync: () => void
   getLogStatus?: () => LogStatus
+  getInstalls?: () => InstallInfo[]
+  /** why the last LAN on/off change failed, if it did */
+  getLanError?: () => string | null
   /** Overrides settings().lan.port (tests use 0 for an ephemeral port). */
   port?: number
   /** Extra browser origins allowed to connect (e.g. the Vite dev server), beyond the server's own. */
@@ -214,11 +217,23 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     const ip = pickLanAddress(os.networkInterfaces())
     return ip ? `http://${ip}:${boundPort}/?token=${encodeURIComponent(lan.token)}` : null
   }
-  const statusMsg = (): ServerMsg => ({
-    type: 'status',
-    log: opts.getLogStatus?.() ?? { connected: false, path: null },
-    lanUrl: lanUrl()
-  })
+  let qrCache: { url: string; dataUrl: string } | null = null
+  const qrFor = async (url: string | null): Promise<string | null> => {
+    if (!url) return null
+    if (qrCache?.url !== url) qrCache = { url, dataUrl: await QRCode.toDataURL(url) }
+    return qrCache.dataUrl
+  }
+  const statusMsg = async (): Promise<ServerMsg> => {
+    const url = lanUrl()
+    return {
+      type: 'status',
+      log: opts.getLogStatus?.() ?? { connected: false, path: null },
+      lanUrl: url,
+      lanQr: await qrFor(url).catch(() => null),
+      lanError: opts.getLanError?.() ?? null,
+      installs: opts.getInstalls?.() ?? []
+    }
+  }
 
   /** Executes a state-changing message and returns its ack. */
   async function execute(msg: ClientMsg): Promise<Ack> {
@@ -386,7 +401,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         ws.on('close', () => clients.delete(ws))
         ws.on('message', (data) => onMessage(ws, data.toString()))
         send(ws, snapshot())
-        send(ws, statusMsg())
+        statusMsg().then((m) => send(ws, m), () => {})
       })
     })
     await new Promise<void>((resolve, reject) => {
@@ -445,10 +460,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       }
     },
     lanUrl,
-    async qrDataUrl() {
-      const url = lanUrl()
-      return url ? QRCode.toDataURL(url) : null
-    },
-    broadcastStatus: () => broadcast(statusMsg())
+    qrDataUrl: () => qrFor(lanUrl()),
+    broadcastStatus: () => void statusMsg().then(broadcast, () => {})
   }
 }

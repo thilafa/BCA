@@ -1,11 +1,11 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyState } from '../../src/core/model/types'
 import { DEFAULT_COSTS } from '../../src/core/plan/travel'
-import { loadState, saveState } from '../../src/main/persistence'
-import { DEFAULT_SETTINGS, createDefaultSettings, loadSettings, saveSettings } from '../../src/main/settings'
+import { debouncedSaver, loadState, saveState } from '../../src/main/persistence'
+import { DEFAULT_SETTINGS, applyCostsPatch, createDefaultSettings, loadSettings, saveSettings } from '../../src/main/settings'
 
 let dir = ''
 beforeEach(() => {
@@ -162,5 +162,79 @@ describe('settings', () => {
     const blocker = join(dir, 'blocker')
     writeFileSync(blocker, 'x')
     expect(loadSettings(join(blocker, 'settings.json')).lan.token).toHaveLength(24)
+  })
+})
+
+describe('applyCostsPatch', () => {
+  it('merges known fields and ignores unknown keys', () => {
+    expect(applyCostsPatch(DEFAULT_COSTS, { stopCostGm: 40, nearFullPct: 0.75, bogus: 1 })).toEqual({
+      ...DEFAULT_COSTS,
+      stopCostGm: 40,
+      nearFullPct: 0.75
+    })
+  })
+
+  it('does not mutate the current costs', () => {
+    const current = { ...DEFAULT_COSTS }
+    applyCostsPatch(current, { gateHopGm: 0 })
+    expect(current).toEqual(DEFAULT_COSTS)
+  })
+
+  it.each([
+    [{ stopCostGm: -1 }, 'stopCostGm'],
+    [{ cityExtraGm: Number.NaN }, 'cityExtraGm'],
+    [{ gateHopGm: Number.POSITIVE_INFINITY }, 'gateHopGm'],
+    [{ noElevatorExtraGm: '5' }, 'noElevatorExtraGm'],
+    [{ nearFullPct: 1.2 }, 'nearFullPct'],
+    [{ nearEmptyPct: -0.1 }, 'nearEmptyPct']
+  ])('rejects %o', (patch, key) => {
+    expect(() => applyCostsPatch(DEFAULT_COSTS, patch)).toThrow(key)
+  })
+})
+
+describe('debouncedSaver', () => {
+  it('coalesces schedules into one save after the delay', async () => {
+    vi.useFakeTimers()
+    try {
+      const save = vi.fn(async () => {})
+      const saver = debouncedSaver(save, 250)
+      saver.schedule()
+      await vi.advanceTimersByTimeAsync(200)
+      saver.schedule()
+      await vi.advanceTimersByTimeAsync(200)
+      expect(save).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(50)
+      expect(save).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('flush saves immediately and cancels the pending save', async () => {
+    vi.useFakeTimers()
+    try {
+      const save = vi.fn(async () => {})
+      const saver = debouncedSaver(save, 250)
+      saver.schedule()
+      await saver.flush()
+      expect(save).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(500)
+      expect(save).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a failed scheduled save is reported, not thrown', async () => {
+    vi.useFakeTimers()
+    try {
+      const onError = vi.fn()
+      const saver = debouncedSaver(() => Promise.reject(new Error('disk full')), 250, onError)
+      saver.schedule()
+      await vi.advanceTimersByTimeAsync(250)
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'disk full' }))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

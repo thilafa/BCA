@@ -3,8 +3,7 @@ import { BcaProvider, useBca } from './BcaProvider'
 import { TopBand, type ScreenId } from './components/TopBand'
 import { ManifestScreen } from './screens/ManifestScreen'
 import { RouteScreen } from './screens/RouteScreen'
-
-const TITLES: Record<ScreenId, string> = { manifest: 'MANIFEST', route: 'ROUTE', settings: 'SETTINGS' }
+import { SettingsScreen } from './screens/SettingsScreen'
 
 function Shell(): React.JSX.Element {
   const bca = useBca()
@@ -19,10 +18,7 @@ function Shell(): React.JSX.Element {
         ) : screen === 'route' ? (
           <RouteScreen />
         ) : (
-          <section className="panel placeholder" aria-label={TITLES[screen]}>
-            <h1 className="label">{TITLES[screen]}</h1>
-            <p>Screen not built yet.</p>
-          </section>
+          <SettingsScreen />
         )}
       </main>
     </div>

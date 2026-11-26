@@ -123,7 +123,9 @@ describe('server websocket', () => {
     expect(snap.ships.length).toBe(ref.ships.length)
     expect(snap.locations.length).toBe(ref.locations.length)
     expect(snap.settings.lanEnabled).toBe(false)
-    expect(c.of('status')[0]).toEqual({ type: 'status', log: { connected: false, path: null }, lanUrl: null })
+    expect(c.of('status')[0]).toEqual({
+      type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null, installs: []
+    })
   })
 
   it('snapshot never contains the token', async () => {
@@ -285,6 +287,22 @@ describe('server websocket', () => {
     expect(s.log).toEqual({ connected: true, path: 'C:\\Game.log' })
   })
 
+  it('status carries detected installs and the last LAN error', async () => {
+    await server.close()
+    const installs = [{ channel: 'LIVE', logPath: 'C:\\SC\\LIVE\\Game.log' }]
+    let lanError: string | null = null
+    server = await startServer({
+      store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0,
+      getInstalls: () => installs,
+      getLanError: () => lanError
+    })
+    const c = await Client.open(server.port)
+    expect((await c.waitFor('status')).installs).toEqual(installs)
+    lanError = 'LAN enable failed: boom'
+    server.broadcastStatus()
+    expect((await c.waitFor('status', 2)).lanError).toBe('LAN enable failed: boom')
+  })
+
   it('rejects a websocket path other than /ws', async () => {
     const ws = new WebSocket(`ws://127.0.0.1:${server.port}/other`)
     await new Promise<void>((res) => ws.once('error', () => res()))
@@ -351,6 +369,9 @@ describe('lifecycle and LAN', () => {
     const again = await Client.open(server.port)
     await again.waitFor('snapshot')
     expect((await again.waitFor('snapshot')).settings.lanEnabled).toBe(true)
+    const status = await again.waitFor('status')
+    expect(status.lanUrl).toBe(lan)
+    expect(status.lanQr).toBe(await server.qrDataUrl())
   })
 })
 
