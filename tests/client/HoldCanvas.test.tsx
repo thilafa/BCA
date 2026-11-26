@@ -1,0 +1,68 @@
+import ReactThreeTestRenderer from '@react-three/test-renderer'
+import { describe, expect, it, vi } from 'vitest'
+import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
+import { HoldScene } from '../../src/client/components/hold/HoldCanvas'
+
+// the test renderer's CJS build require()s three, which logs a one-off deprecation warning
+vi.hoisted(() => {
+  ;(globalThis as unknown as { process: { noDeprecation: boolean } }).process.noDeprecation = true
+})
+
+// drei's Html needs a real DOM canvas parent; the scene graph is what is under test here
+vi.mock('@react-three/drei', () => ({
+  Html: () => null,
+  Edges: ({ color }: { color: string }) => <lineSegments name="outline" userData={{ color }} />,
+  OrbitControls: () => null
+}))
+
+const bay: Bay = {
+  id: 'b1', name: 'Bay', x: 0, y: 0, z: 0, w: 4, l: 8, h: 4, scu: 128, maxSize: null, group: 0,
+  autoLoad: true, moduleId: null, exit: { axis: 'z', dir: -1 }, floor: 'y-', rot: [0, 0, 0]
+}
+const hold: ShipHold = { ship: 'Test', totalScu: 128, loadableScu: 128, layout: 'sccargo', anchored: false, bays: [bay] }
+const box = (id: string, destId: string | null): HoldBox => ({ id, size: 4, objectiveId: 'o', contractId: 'c', destId, commodity: 'x' })
+const place = (boxId: string, x: number): BoxPlacement => ({ boxId, bayId: 'b1', x, y: 0, z: 0, w: 2, l: 2, h: 1, rotated: false })
+
+const props = {
+  hold,
+  placements: [place('a', 0), place('b', 2)],
+  boxes: [box('a', 'seraphim'), box('b', null)],
+  highlight: { a: 1 } as Record<string, number>,
+  dimOthers: true,
+  view: 'iso' as const
+}
+
+describe('HoldScene', () => {
+  it('draws the bay, its exit strip and one mesh per placed box', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
+    expect(r.scene.findByProps({ name: 'bay:b1' })).toBeTruthy()
+    expect(r.scene.findByProps({ name: 'exit:b1' })).toBeTruthy()
+    expect(r.scene.findAllByProps({ name: 'box:a' })).toHaveLength(1)
+    expect(r.scene.findAllByProps({ name: 'box:b' })).toHaveLength(1)
+  })
+
+  it('dims boxes that are not highlighted and outlines highlighted and unknown ones', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
+    const material = (id: string) => (r.scene.findByProps({ name: `box:${id}` }).instance as unknown as { material: { opacity: number } }).material
+    expect(material('a').opacity).toBe(1)
+    expect(material('b').opacity).toBe(0.25)
+    const outlines = r.scene.findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)
+    expect(outlines.sort()).toEqual(['#dce0d8', '#f2a53a'])
+  })
+
+  it('shows no drag plane while idle', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} />)
+    expect(r.scene.findAllByProps({ name: 'drag-plane' })).toHaveLength(0)
+    expect(r.scene.findAllByProps({ name: 'ghost' })).toHaveLength(0)
+  })
+
+  it('starts a drag on pointer-down when onMoveBox is given, and not otherwise', async () => {
+    const down = { stopPropagation: () => {} }
+    const live = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} />)
+    await live.fireEvent(live.scene.findByProps({ name: 'box:a' }), 'pointerDown', down)
+    expect(live.scene.findAllByProps({ name: 'drag-plane' })).toHaveLength(1)
+    const still = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
+    await still.fireEvent(still.scene.findByProps({ name: 'box:a' }), 'pointerDown', down)
+    expect(still.scene.findAllByProps({ name: 'drag-plane' })).toHaveLength(0)
+  })
+})

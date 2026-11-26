@@ -25,6 +25,7 @@ BCA adapts portions of SuperCargo, used under the MIT License.
 - `data/reference/grid-faces.json` — from SuperCargo `data/uex/grid-faces.json` (authored per-bay exit/floor markup)
 - `src/core/hold/boxGeometry.ts` — `BOX_DIMS` from SuperCargo `src/shared/boxGeometry.ts`
 - `src/core/hold/frame.ts`, `src/core/hold/rules.ts`, `src/core/hold/spots.ts`, `src/core/hold/seat.ts` and `src/core/hold/planner.ts` — `planHold` and the helpers it needs, adapted from SuperCargo `src/shared/hold.ts`
+- `src/client/components/hold/holdGeometry.ts`, `BayShell.tsx` and `BoxMesh.tsx` — `bayTransform`/`boxWorldPosition` (`center`, `bayRot`), the bay shell and the box block adapted from SuperCargo `src/renderer/src/pages/CargoGridPage.tsx` (`center`, `bayRot`, `GridShell`, `Box`)
 
 ### SuperCargo license
 

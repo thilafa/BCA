@@ -1003,3 +1003,44 @@ button.primary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* 3D hold canvas */
+.hold-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  touch-action: none;
+}
+
+.hold-loading {
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  letter-spacing: 0.16em;
+}
+
+.hold-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  background: var(--bg);
+  border: 2px solid var(--text);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 16px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.hold-exit-label {
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  pointer-events: none;
+  user-select: none;
+}
