@@ -364,6 +364,8 @@ button.primary {
 }
 
 .dest-group {
+  --tag: var(--dest-unknown);
+  overflow-x: auto;
   border: 1px solid var(--hairline);
   border-left: 8px solid var(--tag); /* the color bar spans the whole group */
   background: var(--panel);
@@ -394,7 +396,7 @@ button.primary {
 }
 
 .dest-meta {
-  white-space: pre;
+  white-space: nowrap;
 }
 
 .dest-total {
@@ -430,7 +432,7 @@ button.primary {
 
 .dest-group th,
 .dest-group td {
-  padding: 4px 12px;
+  padding: 4px 8px;
   text-align: left;
   border-top: 1px solid var(--hairline);
   vertical-align: middle;
@@ -488,7 +490,9 @@ button.primary {
 
 .status {
   display: inline-block;
-  padding: 4px 10px;
+  max-width: 100%;
+  padding: 4px 8px;
+  font-size: 15px;
   border: 1px solid currentColor;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -514,6 +518,15 @@ button.primary {
 
 .status.unmatched {
   color: var(--amber);
+}
+
+.status.conflict {
+  color: var(--amber);
+}
+
+.status.conflict::before {
+  content: '!\00a0';
+  font-weight: 700;
 }
 
 .status.unmatched::before {
@@ -636,10 +649,17 @@ button.primary {
 }
 
 .chip-drop {
-  color: var(--tag);
+  color: var(--tag, var(--text-2));
+}
+
+.chip-pick.zero,
+.chip-drop.zero {
+  color: var(--text-2);
+  font-weight: 500;
 }
 
 .next-card {
+  --tag: var(--dest-unknown);
   display: grid;
   gap: 6px;
   margin-top: 12px;
@@ -657,7 +677,7 @@ button.primary {
   line-height: 1.05;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--tag);
+  color: var(--cyan); /* the next stop is cyan; its destination color is the bar */
 }
 
 /* Quick fix drawer */
@@ -937,10 +957,14 @@ button.primary {
   stroke-linejoin: round;
 }
 
+.chart-stop {
+  --tag: var(--dest-unknown); /* pickup-only stops stay steel */
+}
+
 .chart-stop rect {
   fill: var(--tag);
-  stroke: var(--route);
-  stroke-width: 2;
+  stroke: var(--bg);
+  stroke-width: 1;
 }
 
 .chart-stop text {
@@ -982,6 +1006,7 @@ button.primary {
 }
 
 .stop-card {
+  --tag: var(--dest-unknown);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1044,6 +1069,16 @@ button.primary {
   flex-wrap: wrap;
   gap: 4px 16px;
   color: var(--text-2);
+}
+
+.stop-card.pickup-only .stop-name {
+  color: var(--text);
+}
+
+.stop-meta .plus.zero,
+.stop-meta .minus.zero {
+  color: var(--text-2);
+  font-weight: 500;
 }
 
 .stop-meta .plus {

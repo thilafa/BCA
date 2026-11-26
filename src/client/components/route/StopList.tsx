@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import type { Location } from '@core/data/reference'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { ElevatorBadge } from '../ElevatorBadge'
-import { destinationColor } from '../manifest/manifestModel'
+import { stopColor } from '../manifest/manifestModel'
 import { sumScu } from './routeModel'
 
 export interface StopListProps {
@@ -37,9 +37,10 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
     <ol className="stop-list" ref={listRef}>
       {stops.map((s, i) => {
         const name = locationById.get(s.locationId)?.name ?? s.locationId
-        const classes = ['stop-card', i === nextIndex ? 'next' : '', drag?.from === i ? 'dragging' : '', drag && drag.over === i && drag.from !== i ? 'drop-target' : '']
+        const tag = stopColor(s)
+        const classes = ['stop-card', tag ? '' : 'pickup-only', i === nextIndex ? 'next' : '', drag?.from === i ? 'dragging' : '', drag && drag.over === i && drag.from !== i ? 'drop-target' : '']
         return (
-          <li key={`${i}-${s.locationId}`} className={classes.filter(Boolean).join(' ')} style={{ ['--tag' as string]: `var(--dest-${destinationColor(s.locationId)})` }}>
+          <li key={`${i}-${s.locationId}`} className={classes.filter(Boolean).join(' ')} style={tag ? { ['--tag' as string]: tag } : undefined}>
             <button
               type="button"
               className="drag-handle touch-target"
@@ -73,7 +74,8 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
                   PICK {s.picks.length} · DROP {s.drops.length}
                 </span>
                 <span>
-                  <span className="plus">+{sumScu(s.picks)}</span> / <span className="minus">−{sumScu(s.drops)}</span>
+                  <span className={`plus ${s.picks.length === 0 ? 'zero' : ''}`.trim()}>{s.picks.length === 0 ? '0' : `+${sumScu(s.picks)}`}</span> /{' '}
+                  <span className={`minus ${s.drops.length === 0 ? 'zero' : ''}`.trim()}>{s.drops.length === 0 ? '0' : `−${sumScu(s.drops)}`}</span>
                 </span>
                 <span>
                   {s.loadAfter} / {capacity ?? '—'}

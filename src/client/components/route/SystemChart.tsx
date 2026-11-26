@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Location, SystemId } from '@core/data/reference'
 import type { PlanView } from '@core/plan/buildPlan'
-import { destinationColor } from '../manifest/manifestModel'
+import { stopColor } from '../manifest/manifestModel'
 import { buildChartModel, CHART_SIZE, defaultSystem, projectSystem, SYSTEM_TABS } from './routeModel'
 
 export interface SystemChartProps {
@@ -51,15 +51,18 @@ export function SystemChart({ plan, locations, system, currentLocation }: System
             </text>
           </g>
         ))}
-        {model.stops.map((s) => (
-          <g key={s.number} className="chart-stop" data-testid="chart-stop" style={{ '--tag': `var(--dest-${destinationColor(s.point.id)})` } as React.CSSProperties}>
+        {model.stops.map((s) => {
+          const tag = stopColor(plan.stops[s.number - 1]!)
+          return (
+          <g key={s.number} className={`chart-stop ${tag ? '' : 'pickup-only'}`.trim()} data-testid="chart-stop" style={tag ? ({ '--tag': tag } as React.CSSProperties) : undefined}>
             <title>{s.point.name}</title>
             <rect x={s.point.x - HALF} y={s.point.y - HALF} width={HALF * 2} height={HALF * 2} />
             <text x={s.point.x} y={s.point.y + 5} textAnchor="middle">
               {s.number}
             </text>
           </g>
-        ))}
+          )
+        })}
         {model.current && (
           <g className="chart-you" data-testid="chart-you">
             <path d={`M ${model.current.x - 14} ${model.current.y - 14} l 20 8 l -20 8 l 6 -8 z`} />

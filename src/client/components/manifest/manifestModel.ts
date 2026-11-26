@@ -33,6 +33,13 @@ export function destinationColor(locationId: string): number {
   return (h % DEST_COLORS) + 1
 }
 
+/**
+ * The destination color variable of a stop, or null when the stop only picks up: a location gets a
+ * destination color only if cargo is dropped there in this run.
+ */
+export const stopColor = (stop: { locationId: string; drops: unknown[] }): string | null =>
+  stop.drops.length > 0 ? `var(--dest-${destinationColor(stop.locationId)})` : null
+
 export const activeContracts = (state: AppState): Contract[] => Object.values(state.contracts).filter((c) => c.status === 'active')
 
 /** Contracts with at least one objective where every objective is fully delivered. */

@@ -1,7 +1,7 @@
 import type { Location } from '@core/data/reference'
 import type { PlanView } from '@core/plan/buildPlan'
 import { ElevatorBadge } from '../ElevatorBadge'
-import { destinationColor } from '../manifest/manifestModel'
+import { stopColor } from '../manifest/manifestModel'
 import { sumScu } from './routeModel'
 
 const METHOD_LABEL: Record<PlanView['method'], string> = { exact: 'EXACT', heuristic: 'HEURISTIC', manual: 'MANUAL', empty: '—' }
@@ -28,11 +28,13 @@ export function RouteHeader({ plan, locationById, manual, busy, emptyText, onSto
           <>
             <strong className="next-name">{locationById.get(next.locationId)?.name ?? next.locationId}</strong>
             <span className="chip-row mono">
-              <span className="chip-pick">
+              <span className={`chip-pick ${next.picks.length === 0 ? 'zero' : ''}`.trim()}>
                 PICK {next.picks.length} ({sumScu(next.picks)} SCU)
               </span>
-              {' · '}
-              <span className="chip-drop" style={{ '--tag': `var(--dest-${destinationColor(next.locationId)})` } as React.CSSProperties}>
+              <span
+                className={`chip-drop ${next.drops.length === 0 ? 'zero' : ''}`.trim()}
+                style={next.drops.length > 0 ? ({ '--tag': stopColor(next) } as React.CSSProperties) : undefined}
+              >
                 DROP {next.drops.length} ({sumScu(next.drops)} SCU)
               </span>
             </span>

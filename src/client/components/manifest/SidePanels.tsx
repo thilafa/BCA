@@ -1,6 +1,6 @@
 import type { Location } from '@core/data/reference'
 import type { PlanStop } from '@core/plan/buildPlan'
-import { UNMATCHED, destinationColor, type LoadSegment, type RunSummary } from './manifestModel'
+import { UNMATCHED, destinationColor, stopColor, type LoadSegment, type RunSummary } from './manifestModel'
 
 const colorVar = (key: string): string => (key === UNMATCHED ? 'var(--amber)' : `var(--dest-${destinationColor(key)})`)
 
@@ -56,6 +56,7 @@ export interface RunPanelProps {
 const RUN_UNIT = /^(.*?)(?: (aUEC|Gm))?$/
 
 export function RunPanel({ summary, next = null, locations }: RunPanelProps): React.JSX.Element {
+  const nextColor = next ? stopColor(next) : null
   const rows: [string, string][] = [
     ['REWARD', summary.reward === null ? '—' : `${summary.reward.toLocaleString('en-US')} aUEC`],
     ['STOPS', String(summary.stops)],
@@ -80,12 +81,12 @@ export function RunPanel({ summary, next = null, locations }: RunPanelProps): Re
         })}
       </dl>
       {next && (
-        <div className="next-card" style={{ '--tag': colorVar(next.locationId) } as React.CSSProperties}>
+        <div className={`next-card ${nextColor ? '' : 'pickup-only'}`.trim()} style={nextColor ? ({ '--tag': nextColor } as React.CSSProperties) : undefined}>
           <span className="label">NEXT STOP</span>
           <strong className="next-card-name">{locations?.get(next.locationId)?.name ?? next.locationId}</strong>
           <span className="chip-row">
-            <span className="chip-pick mono">PICK {next.picks.length}</span>
-            <span className="chip-drop mono">DROP {next.drops.length}</span>
+            <span className={`chip-pick mono ${next.picks.length === 0 ? 'zero' : ''}`.trim()}>PICK {next.picks.length}</span>
+            <span className={`chip-drop mono ${next.drops.length === 0 ? 'zero' : ''}`.trim()}>DROP {next.drops.length}</span>
           </span>
         </div>
       )}

@@ -71,6 +71,22 @@ describe('Manifest accents', () => {
     expect(screen.getByText('EDITED')).toHaveClass('status', 'edited')
   })
 
+  it('does not call a hand-made (user-origin) contract EDITED; it shows its normal status', () => {
+    mockBca({}, { contracts: { C1: contract({ origin: 'user', provenance: { 'objectives.C1:0.scuTotal': { origin: 'user', at: 'x' } } }) } })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    expect(screen.queryByText('EDITED')).toBeNull()
+    expect(screen.getByText('PLANNED')).toHaveClass('status', 'planned')
+  })
+
+  it('shows a conflict as a distinct amber-outline pill, not the filled EDITED one', () => {
+    const c = contract({ conflicts: [{ path: 'objectives.C1:0.scuTotal', current: 64, incoming: 80, origin: 'log', at: 'x' }] })
+    mockBca({}, { contracts: { C1: c } })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    const pill = screen.getByText('CONFLICT')
+    expect(pill).toHaveClass('status', 'conflict')
+    expect(pill).not.toHaveClass('edited')
+  })
+
   it('marks an unmatched destination pill amber-outlined with its own class', () => {
     const c = contract()
     const obj = { ...c.objectives[0]!, destination: null, rawDestination: 'Nowhere' }
@@ -87,10 +103,29 @@ describe('Manifest accents', () => {
     render(<ManifestScreen onOpenSettings={() => {}} />)
     const run = screen.getByRole('region', { name: 'RUN' })
     const card = run.querySelector('.next-card')!
-    expect(tagOf(card)).toBe(destVar('tressler'))
     expect(within(card as HTMLElement).getByText('Port Tressler')).toHaveClass('next-card-name')
     expect(card.querySelector('.chip-pick')).toHaveTextContent('PICK 1')
     expect(card.querySelector('.chip-drop')).toHaveTextContent('DROP 0')
+    expect(card.querySelector('.chip-drop')).toHaveClass('zero')
+  })
+
+  it('gives a next stop that drops cargo its destination color; a pickup-only one has none', () => {
+    const [, drop] = planView().stops
+    mockBca({ plan: planView({ nextStop: drop! }) })
+    const first = render(<ManifestScreen onOpenSettings={() => {}} />)
+    expect(tagOf(first.container.querySelector('.next-card')!)).toBe(destVar('seraphim'))
+    first.unmount()
+    mockBca()
+    const second = render(<ManifestScreen onOpenSettings={() => {}} />)
+    const card = second.container.querySelector('.next-card')!
+    expect(card).toHaveClass('pickup-only')
+    expect(tagOf(card)).toBe('')
+  })
+
+  it('renders no group-header separator dot before the total', () => {
+    mockBca()
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    expect(document.querySelector('.dest-meta')!.textContent).toBe('1 CONTRACT')
   })
 
   it('splits RUN values from their units so the values can be large', () => {
@@ -118,7 +153,16 @@ describe('Route accents', () => {
     expect(header.querySelector('.chip-pick')).toHaveTextContent('PICK 1 (64 SCU)')
     const drop = header.querySelector('.chip-drop')!
     expect(drop).toHaveTextContent('DROP 0 (0 SCU)')
-    expect(tagOf(drop)).toBe(destVar('tressler'))
+    expect(drop).toHaveClass('zero')
+    expect(tagOf(drop)).toBe('')
+    expect(header.querySelector('.chip-row')!.textContent).not.toMatch(/·/)
+  })
+
+  it('colors the DROP chip with the destination color when the next stop drops cargo', () => {
+    const [, drop] = planView().stops
+    mockBca({ plan: planView({ nextStop: drop! }) })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(tagOf(screen.getByRole('banner').querySelector('.chip-drop')!)).toBe(destVar('seraphim'))
   })
 
   it('renders totals as big values over small labels', () => {
@@ -133,17 +177,27 @@ describe('Route accents', () => {
     const byId = new Map(LOCATIONS.map((l) => [l.id, l]))
     render(<StopList stops={planView().stops} capacity={696} locationById={byId} nextIndex={0} onReorder={() => {}} onToggleElevator={() => {}} />)
     const card = screen.getAllByRole('listitem')[0]!
-    expect(tagOf(card)).toBe(destVar('tressler'))
+    // pickup-only stop: no destination color, zero delta dim
+    expect(card).toHaveClass('pickup-only')
+    expect(tagOf(card)).toBe('')
     expect(card.querySelector('.stop-number')).toHaveTextContent('1')
     expect(card.querySelector('.plus')).toHaveTextContent('+64')
-    expect(card.querySelector('.minus')).toHaveTextContent('−0')
+    expect(card.querySelector('.minus')).toHaveTextContent(/^0$/)
+    expect(card.querySelector('.minus')).toHaveClass('zero')
     expect(card.querySelector('.stop-name')).toHaveTextContent('Port Tressler')
+    // a destination stop wears its color
+    const dest = screen.getAllByRole('listitem')[1]!
+    expect(tagOf(dest)).toBe(destVar('seraphim'))
+    expect(dest.querySelector('.minus')).toHaveTextContent('−64')
   })
 
   it('fills chart stop squares with the destination color', () => {
     const placed = LOCATIONS.map((l, i) => ({ ...l, pos: { x: i * 1e9, y: i * 5e8, z: 0 } }))
     render(<SystemChart plan={planView()} locations={placed} currentLocation={null} />)
-    expect(tagOf(screen.getAllByTestId('chart-stop')[0]!)).toBe(destVar('tressler'))
+    const [pickupOnly, dest] = screen.getAllByTestId('chart-stop')
+    expect(tagOf(dest!)).toBe(destVar('seraphim'))
+    expect(pickupOnly).toHaveClass('pickup-only')
+    expect(tagOf(pickupOnly!)).toBe('')
   })
 
   it('shows the percentage above each bar and an amber near-full flag', () => {

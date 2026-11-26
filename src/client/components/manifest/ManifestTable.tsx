@@ -16,14 +16,18 @@ export interface ManifestTableProps {
   onOpenFix: (contractId: string) => void
 }
 
-/** the user changed a value of this objective (contract-level edits do not count) */
+/**
+ * The owner corrected a value of a log/reader contract's objective. A contract the owner created by
+ * hand is user-origin throughout, so nothing on it counts as an edit.
+ */
 const userEdited = (row: ObjectiveRow): boolean =>
+  row.contract.origin !== 'user' &&
   Object.entries(row.contract.provenance).some(([path, p]) => p.origin === 'user' && parseConflictPath(path).objectiveId === row.objective.id)
 
 /** Pill variants: ABOARD cyan filled, EDITED amber filled, PLANNED cyan outline, NO MATCH amber outline + glyph. */
 function statusOf(row: ObjectiveRow, state: AppState): { text: string; cls: string } {
   const o = row.objective
-  if (row.conflictFields.size > 0) return { text: 'CONFLICT', cls: 'edited' }
+  if (row.conflictFields.size > 0) return { text: 'CONFLICT', cls: 'conflict' }
   if (row.destinationUnmatched || row.pickupUnmatched) return { text: 'NO MATCH', cls: 'unmatched' }
   if ((state.delivered[o.id] ?? 0) >= o.scuTotal) return { text: 'DONE', cls: 'done' }
   if ((state.aboard[o.id] ?? 0) > 0) return { text: 'ABOARD', cls: 'aboard' }
@@ -120,7 +124,7 @@ export function ManifestTable(props: ManifestTableProps): React.JSX.Element {
             <header className="dest-head">
               <h2 className={`dest-name ${g.key === UNMATCHED ? 'amber' : ''}`.trim()}>{title}</h2>
               <span className="dest-meta label">
-                {g.contractCount} {g.contractCount === 1 ? 'CONTRACT' : 'CONTRACTS'} ·{' '}
+                {g.contractCount} {g.contractCount === 1 ? 'CONTRACT' : 'CONTRACTS'}
               </span>
               <strong className="dest-total mono">{g.scu} SCU</strong>
               {loc && <ElevatorBadge has={props.state.elevatorOverrides[loc.id] ?? loc.hasElevator} />}
