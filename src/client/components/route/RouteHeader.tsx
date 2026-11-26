@@ -10,12 +10,14 @@ export interface RouteHeaderProps {
   locationById: Map<string, Location>
   manual: boolean
   busy: boolean
+  /** shown instead of the next stop when the plan has none */
+  emptyText: string
   onStopDone: () => void
   onAuto: () => void
   onManual: () => void
 }
 
-export function RouteHeader({ plan, locationById, manual, busy, onStopDone, onAuto, onManual }: RouteHeaderProps): React.JSX.Element {
+export function RouteHeader({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual }: RouteHeaderProps): React.JSX.Element {
   const next = plan.nextStop
   return (
     <header className="route-header panel">
@@ -30,7 +32,7 @@ export function RouteHeader({ plan, locationById, manual, busy, onStopDone, onAu
             <ElevatorBadge has={next.hasElevator} />
           </>
         ) : (
-          <strong className="next-name">NO ACTIVE CONTRACTS</strong>
+          <strong className="next-name">{emptyText}</strong>
         )}
       </div>
       <div className="route-totals mono">

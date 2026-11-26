@@ -16,7 +16,7 @@ function Shell(): React.JSX.Element {
         {screen === 'manifest' ? (
           <ManifestScreen onOpenSettings={() => setScreen('settings')} />
         ) : screen === 'route' ? (
-          <RouteScreen />
+          <RouteScreen onOpenManifest={() => setScreen('manifest')} />
         ) : (
           <SettingsScreen />
         )}

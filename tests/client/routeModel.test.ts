@@ -46,6 +46,18 @@ describe('stopDoneCommands', () => {
       { type: 'location.setCurrent', origin: 'user', id: 'seraphim' }
     ])
   })
+  it('in manual mode also drops the first visit of the stop from the manual order (stops with no events advance)', () => {
+    const idle = { ...planView().stops[0]!, locationId: 'a', picks: [], drops: [] }
+    expect(stopDoneCommands(idle, ['b', 'a', 'c', 'a'])).toEqual([
+      { type: 'location.setCurrent', origin: 'user', id: 'a' },
+      { type: 'route.setManualOrder', origin: 'user', order: ['b', 'c', 'a'] }
+    ])
+    expect(stopDoneCommands(idle, ['a'])).toEqual([
+      { type: 'location.setCurrent', origin: 'user', id: 'a' },
+      { type: 'route.setManualOrder', origin: 'user', order: null }
+    ])
+    expect(stopDoneCommands(idle, null)).toEqual([{ type: 'location.setCurrent', origin: 'user', id: 'a' }])
+  })
 })
 
 describe('projectSystem', () => {
@@ -68,8 +80,10 @@ describe('projectSystem', () => {
 })
 
 describe('defaultSystem', () => {
-  it('follows the next stop, else pyro', () => {
-    const locs = [place('tressler', 'stanton', 0, 0)]
+  it('follows the next stop, else the current location, else pyro', () => {
+    const locs = [place('tressler', 'stanton', 0, 0), place('ruin', 'pyro', 0, 0)]
+    expect(defaultSystem(planView(), locs, 'ruin')).toBe('stanton')
+    expect(defaultSystem(planView({ stops: [], nextStop: null }), locs, 'tressler')).toBe('stanton')
     expect(defaultSystem(planView(), locs)).toBe('stanton')
     expect(defaultSystem(planView(), [])).toBe('pyro')
     expect(defaultSystem(null, locs)).toBe('pyro')
@@ -91,6 +105,12 @@ describe('buildChartModel', () => {
     expect(m.segments).toHaveLength(1)
     expect(m.gates.map((g) => g.label)).toEqual(['→ PYRO'])
     expect(m.current?.id).toBe('s1')
+  })
+
+  it('shows YOU at a current location that is not a stop of the plan', () => {
+    const m = buildChartModel(planView({ stops: stops.slice(0, 1) }), locs, 'pyro', 'p1')
+    expect(m.stops).toEqual([])
+    expect(m.current?.id).toBe('p1')
   })
 
   it('draws no polyline across systems', () => {

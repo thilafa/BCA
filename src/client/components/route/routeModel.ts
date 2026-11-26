@@ -1,15 +1,15 @@
 import type { Location, SystemId } from '@core/data/reference'
 import type { Command } from '@core/model/commands'
+import type { AppState } from '@core/model/types'
 import type { PlanStop, PlanView } from '@core/plan/buildPlan'
 
 export const SYSTEM_TABS: SystemId[] = ['stanton', 'pyro', 'nyx']
 export const DEFAULT_SYSTEM: SystemId = 'pyro'
 
-/** System the chart opens on: the next stop's system when it has one, otherwise pyro. */
-export function defaultSystem(plan: PlanView | null, locations: Location[]): SystemId {
-  const next = plan?.nextStop
-  const system = next ? locations.find((l) => l.id === next.locationId)?.system : null
-  return system ?? DEFAULT_SYSTEM
+/** System the chart opens on: the next stop's system, else the current location's, else pyro. */
+export function defaultSystem(plan: PlanView | null, locations: Location[], currentLocation: string | null = null): SystemId {
+  const systemOf = (id: string | null | undefined): SystemId | null => (id ? (locations.find((l) => l.id === id)?.system ?? null) : null)
+  return systemOf(plan?.nextStop?.locationId) ?? systemOf(currentLocation) ?? DEFAULT_SYSTEM
 }
 
 /** Moves one entry; out-of-range indices return the list unchanged. */
@@ -32,16 +32,49 @@ export const reorderedLocationIds = (plan: PlanView, from: number, to: number): 
 /**
  * Commands that complete one stop in one batch. The reducer moves delivered SCU out of what is aboard,
  * so drops of cargo already aboard come first, then pickups, then drops of cargo picked up here.
+ * In manual mode the stop's first visit also leaves the manual order, so even a stop where nothing
+ * happens advances the route (null once the order is used up).
  */
-export function stopDoneCommands(stop: PlanStop): Command[] {
+export function stopDoneCommands(stop: PlanStop, manualOrder: string[] | null = null): Command[] {
   const pickedHere = new Set(stop.picks.map((l) => l.objectiveId))
   const drop = (l: PlanStop['drops'][number]): Command => ({ type: 'cargo.delivered', origin: 'user', objectiveId: l.objectiveId, scu: l.scu })
-  return [
+  const commands: Command[] = [
     ...stop.drops.filter((l) => !pickedHere.has(l.objectiveId)).map(drop),
     ...stop.picks.map((l): Command => ({ type: 'cargo.pickedUp', origin: 'user', objectiveId: l.objectiveId, scu: l.scu })),
     ...stop.drops.filter((l) => pickedHere.has(l.objectiveId)).map(drop),
     { type: 'location.setCurrent', origin: 'user', id: stop.locationId }
   ]
+  if (manualOrder !== null) {
+    const at = manualOrder.indexOf(stop.locationId)
+    const rest = at < 0 ? manualOrder : [...manualOrder.slice(0, at), ...manualOrder.slice(at + 1)]
+    commands.push({ type: 'route.setManualOrder', origin: 'user', order: rest.length > 0 ? rest : null })
+  }
+  return commands
+}
+
+export interface UnroutedObjective {
+  objectiveId: string
+  commodity: string
+  /** why it is not routed, e.g. "NO DESTINATION MATCH: Stanton System" */
+  reasons: string[]
+}
+
+/** Objectives the plan cannot route (unmatched pickup/destination, unfittable cargo), in plan order. */
+export function unroutedObjectives(plan: PlanView, state: AppState): UnroutedObjective[] {
+  const byId = new Map<string, UnroutedObjective>()
+  const commodityOf = (contractId: string, objectiveId: string): string =>
+    state.contracts[contractId]?.objectives.find((o) => o.id === objectiveId)?.commodity ?? objectiveId
+  const add = (objectiveId: string, commodity: string, reason: string): void => {
+    const entry = byId.get(objectiveId) ?? { objectiveId, commodity, reasons: [] }
+    entry.reasons.push(reason)
+    byId.set(objectiveId, entry)
+  }
+  for (const u of plan.unmatched) {
+    const what = u.field === 'destination' ? 'NO DESTINATION MATCH' : 'NO PICKUP MATCH'
+    add(u.objectiveId, commodityOf(u.contractId, u.objectiveId), u.raw ? `${what}: ${u.raw}` : what)
+  }
+  for (const l of plan.unfittable) add(l.objectiveId, l.commodity, `UNFITTABLE ${l.scu} SCU`)
+  return [...byId.values()]
 }
 
 export const sumScu = (lines: { scu: number }[]): number => lines.reduce((a, l) => a + l.scu, 0)

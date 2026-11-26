@@ -20,7 +20,7 @@ beforeEach(() => vi.mocked(useBca).mockReset())
 describe('RouteScreen', () => {
   it('shows the next stop, its pick/drop counts and totals in the header', () => {
     mockBca()
-    render(<RouteScreen />)
+    render(<RouteScreen onOpenManifest={() => {}} />)
     const header = screen.getByRole('banner')
     expect(within(header).getByText('Port Tressler')).toBeInTheDocument()
     expect(header).toHaveTextContent('PICK 1 (64 SCU) · DROP 0 (0 SCU)')
@@ -30,17 +30,68 @@ describe('RouteScreen', () => {
   })
 
   it('shows a calm empty state without contracts', () => {
-    mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' }) })
-    render(<RouteScreen />)
+    mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' }) }, { contracts: {} })
+    render(<RouteScreen onOpenManifest={() => {}} />)
     expect(screen.getAllByText('NO ACTIVE CONTRACTS').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('button', { name: 'STOP DONE' })).toBeDisabled()
+  })
+
+  it('lists unmatched and unfittable objectives in an amber banner that opens the Manifest', () => {
+    const empty = { stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' as const }
+    const api = mockBca({
+      plan: planView({
+        ...empty,
+        unmatched: [
+          { contractId: 'C1', objectiveId: 'C1:0', field: 'destination', raw: 'Stanton System' },
+          { contractId: 'C1', objectiveId: 'C1:0', field: 'pickup', raw: null }
+        ],
+        unfittable: [line({ contractId: 'C2', objectiveId: 'C2:0', commodity: 'Quantanium', scu: 40, boxes: [32, 8] })]
+      })
+    })
+    const onOpenManifest = vi.fn()
+    render(<RouteScreen onOpenManifest={onOpenManifest} />)
+    const banner = screen.getByRole('alert')
+    expect(banner).toHaveClass('amber')
+    expect(banner).toHaveTextContent('2 OBJECTIVES NOT ROUTED · FIX IN MANIFEST')
+    expect(banner).toHaveTextContent('Agricium')
+    expect(banner).toHaveTextContent('Stanton System')
+    expect(banner).toHaveTextContent('Quantanium')
+    expect(screen.getAllByText('NO ROUTABLE STOPS').length).toBeGreaterThan(0)
+    expect(screen.queryByText('NO ACTIVE CONTRACTS')).toBeNull()
+    fireEvent.click(within(banner).getByRole('button', { name: 'OPEN MANIFEST' }))
+    expect(onOpenManifest).toHaveBeenCalled()
+    expect(api.send).not.toHaveBeenCalled()
+  })
+
+  it('keeps the chart with the YOU marker after the last stop is done', () => {
+    const placed = LOCATIONS.map((l, i) => ({ ...l, pos: { x: i * 1e9, y: 0, z: 0 } }))
+    mockBca(
+      { locations: placed, plan: planView({ stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' }) },
+      { contracts: {}, currentLocation: 'seraphim' }
+    )
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(screen.getByTestId('chart-you')).toHaveTextContent('YOU')
+  })
+
+  it('STOP DONE in manual mode also removes the visit from the manual order (one batch)', async () => {
+    const stops = planView().stops
+    const idle = { ...stops[0]!, picks: [], drops: [] }
+    const api = mockBca({ plan: planView({ stops: [idle, stops[1]!], nextStop: idle, method: 'manual' }) }, { manualOrder: ['tressler', 'seraphim'] })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
+    expect(api.sendBatch).toHaveBeenCalledWith([
+      { type: 'location.setCurrent', origin: 'user', id: 'tressler' },
+      { type: 'route.setManualOrder', origin: 'user', order: ['seraphim'] }
+    ])
+    await screen.findByRole('button', { name: 'STOP DONE' })
   })
 
   it('STOP DONE sends one batch of deliveries, pickups and setCurrent', async () => {
     const stops = planView().stops
     const both = { ...stops[0]!, picks: [line({ objectiveId: 'C1:0', scu: 64 })], drops: [line({ objectiveId: 'C2:0', scu: 8 })] }
     const api = mockBca({ plan: planView({ stops: [both, stops[1]!], nextStop: both }) })
-    render(<RouteScreen />)
+    render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     expect(api.sendBatch).toHaveBeenCalledWith([
@@ -53,14 +104,14 @@ describe('RouteScreen', () => {
 
   it('shows the server text when STOP DONE is rejected', async () => {
     mockBca({ sendBatch: vi.fn().mockResolvedValue({ ok: false, error: 'delivered more than is aboard' }) })
-    render(<RouteScreen />)
+    render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('delivered more than is aboard')
   })
 
   it('moving a card down sends the reordered location ids', async () => {
     const api = mockBca()
-    render(<RouteScreen />)
+    render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Move stop 1 down' }))
     expect(api.send).toHaveBeenCalledWith({ type: 'route.setManualOrder', origin: 'user', order: ['seraphim', 'tressler'] })
     await screen.findByRole('button', { name: 'STOP DONE' })
@@ -68,7 +119,7 @@ describe('RouteScreen', () => {
 
   it('AUTO-ORDER sends order null and MANUAL sends the current order', async () => {
     const api = mockBca({}, { manualOrder: ['tressler', 'seraphim'] })
-    render(<RouteScreen />)
+    render(<RouteScreen onOpenManifest={() => {}} />)
     expect(screen.getByRole('button', { name: 'MANUAL' })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'AUTO-ORDER' }))
     expect(api.send).toHaveBeenLastCalledWith({ type: 'route.setManualOrder', origin: 'user', order: null })
@@ -80,14 +131,14 @@ describe('RouteScreen', () => {
 
   it('shows the server text when a reorder is rejected', async () => {
     mockBca({ send: vi.fn().mockResolvedValue({ ok: false, error: 'order is invalid' }) })
-    render(<RouteScreen />)
+    render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Move stop 1 down' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('order is invalid')
   })
 
   it('toggling a card elevator badge sends the override', async () => {
     const api = mockBca()
-    render(<RouteScreen />)
+    render(<RouteScreen onOpenManifest={() => {}} />)
     const badge = screen.getAllByRole('button', { name: /EXT ELEV/ })[0]!
     fireEvent.keyDown(badge, { key: 'Enter' })
     expect(api.send).toHaveBeenCalledWith({ type: 'location.setElevatorOverride', origin: 'user', id: 'tressler', value: false })

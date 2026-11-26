@@ -1,14 +1,19 @@
 import { useMemo, useState } from 'react'
 import { useBca } from '../BcaProvider'
-import { messageOf } from '../components/manifest/manifestModel'
+import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 import { HoldTimeline } from '../components/route/HoldTimeline'
 import { RouteHeader } from '../components/route/RouteHeader'
-import { reorderedLocationIds, stopDoneCommands } from '../components/route/routeModel'
+import { reorderedLocationIds, stopDoneCommands, unroutedObjectives } from '../components/route/routeModel'
 import { StopList } from '../components/route/StopList'
 import { SystemChart } from '../components/route/SystemChart'
 
-export function RouteScreen(): React.JSX.Element {
+export interface RouteScreenProps {
+  /** opens the MANIFEST screen (used by the NOT ROUTED banner) */
+  onOpenManifest: () => void
+}
+
+export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Element {
   const { state, plan, locations, send, sendBatch } = useBca()
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [error, setError] = useState<string | null>(null)
@@ -42,6 +47,11 @@ export function RouteScreen(): React.JSX.Element {
 
   const next = plan.nextStop
   const nextIndex = next ? Math.max(0, plan.stops.indexOf(next)) : -1
+  const unrouted = unroutedObjectives(plan, state)
+  const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
+  // after the last stop the chart still shows where the ship is
+  const current = state.currentLocation ? locationById.get(state.currentLocation) : undefined
+  const showChart = plan.stops.length > 0 || (current?.pos != null && current.system !== null)
 
   return (
     <div className="route-screen">
@@ -50,13 +60,31 @@ export function RouteScreen(): React.JSX.Element {
         locationById={locationById}
         manual={state.manualOrder !== null}
         busy={busy}
-        onStopDone={() => next && void run(() => sendBatch(stopDoneCommands(next)), 'The server rejected the stop')}
+        emptyText={emptyText}
+        onStopDone={() => next && void run(() => sendBatch(stopDoneCommands(next, state.manualOrder)), 'The server rejected the stop')}
         onAuto={() => void setOrder(null)}
         onManual={() => void setOrder(plan.stops.map((s) => s.locationId))}
       />
       {error && (
         <div className="banner red" role="alert">
           <span>{error}</span>
+        </div>
+      )}
+      {unrouted.length > 0 && (
+        <div className="banner amber" role="alert">
+          <span>
+            {unrouted.length} {unrouted.length === 1 ? 'OBJECTIVE' : 'OBJECTIVES'} NOT ROUTED · FIX IN MANIFEST
+          </span>
+          <ul>
+            {unrouted.map((u) => (
+              <li key={u.objectiveId} className="mono">
+                {u.commodity} · {u.reasons.join(' · ')}
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="touch-target" onClick={onOpenManifest}>
+            OPEN MANIFEST
+          </button>
         </div>
       )}
       {notice && (
@@ -67,28 +95,31 @@ export function RouteScreen(): React.JSX.Element {
           </button>
         </div>
       )}
-      {plan.stops.length === 0 ? (
-        <section className="panel placeholder" aria-label="No active contracts">
-          <p className="label">NO ACTIVE CONTRACTS</p>
+      {plan.stops.length === 0 && (
+        <section className="panel placeholder" aria-label={emptyText}>
+          <p className="label">{emptyText}</p>
         </section>
-      ) : (
+      )}
+      {showChart && (
         <div className="route-body">
           <div className="route-chart panel">
             <SystemChart plan={plan} locations={locations} currentLocation={state.currentLocation} />
           </div>
-          <div className="route-side">
-            <StopList
-              stops={plan.stops}
-              capacity={plan.capacity}
-              locationById={locationById}
-              nextIndex={nextIndex}
-              onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
-              onToggleElevator={(id, has) =>
-                void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')
-              }
-            />
-            <HoldTimeline stops={plan.stops} capacity={plan.capacity} />
-          </div>
+          {plan.stops.length > 0 && (
+            <div className="route-side">
+              <StopList
+                stops={plan.stops}
+                capacity={plan.capacity}
+                locationById={locationById}
+                nextIndex={nextIndex}
+                onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
+                onToggleElevator={(id, has) =>
+                  void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')
+                }
+              />
+              <HoldTimeline stops={plan.stops} capacity={plan.capacity} />
+            </div>
+          )}
         </div>
       )}
     </div>

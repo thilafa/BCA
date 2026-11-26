@@ -14,7 +14,7 @@ export interface SystemChartProps {
 const HALF = 12
 
 export function SystemChart({ plan, locations, system, currentLocation }: SystemChartProps): React.JSX.Element {
-  const [picked, setPicked] = useState<SystemId>(() => defaultSystem(plan, locations))
+  const [picked, setPicked] = useState<SystemId>(() => defaultSystem(plan, locations, currentLocation))
   const active = system ?? picked
   const model = buildChartModel(plan, locations, active, currentLocation)
   const dots = [...projectSystem(locations, active).points.values()]
