@@ -354,3 +354,46 @@ Rules:
   5. finish the run with STOP DONE;
   6. UNDO works.
 - [ ] Owner REVIEW item: confirm in game a multi-pickup contract's markers and that per-pickup amounts are not on the contract screen.
+
+### Task 6b: Manifest views (owner feedback, rulings MP-R11/MP-R12)
+
+**Files:**
+- Modify: `src/client/screens/ManifestScreen.tsx`, `components/manifest/ManifestTable.tsx`, `manifestModel.ts`, `contractDetailModel.ts`, `theme.css`.
+- Create: `components/manifest/ContractsView.tsx`, `components/manifest/PickupsView.tsx`.
+- Tests: `tests/client/manifestViews.test.tsx`.
+
+**Interfaces:**
+- `type ManifestView = 'contracts' | 'pickups' | 'dropoffs'`
+- `function contractsModel(state, plan, ref): ContractCardModel[]`
+- `function pickupsModel(state, plan, ref): PickupGroupModel[]`, both pure in `manifestModel.ts`.
+
+Rules:
+- **View selector:** a segmented control `CONTRACTS | PICKUPS | DROP-OFFS` in the manifest header, each segment ≥ 56 px.
+  - Default `CONTRACTS`. The last choice is remembered per client in localStorage.
+- **CONTRACTS:** one card per active contract.
+  - Header: title, reward, status pill and `EDIT`, which calls `openContractDetail`.
+  - `PICKUPS` sub-rows, one per leg:
+    - location, or `UNMATCHED` amber;
+    - commodity;
+    - SCU with an `EST`/`DEDUCED` amber badge, or plain when known;
+    - `COLLECTED n`;
+    - an inline SCU edit that sends one `leg.setScu` user batch and shows the recalculation notice, with the validation message shown red inline.
+  - `DROP-OFFS` sub-rows, one per objective: destination in its color, commodity, `SCU`, `DELIVERED n`.
+  - Contracts with a single pickup and a single drop-off show one compact line each.
+- **PICKUPS:** groups by pickup location, ordered by the location's first stop in the route; unrouted groups come last.
+  - Header: location name (bone, or cyan when it is the next stop), the `EXT ELEV` chip, and `TO COLLECT n SCU` (with `EST` when any amount is estimated).
+  - Rows: contract, commodity, SCU/EST, and a `→ DESTINATION` chip in the destination color.
+  - Legs with a null location form an `UNMATCHED PICKUP` group (amber).
+- **DROP-OFFS:** today's layout, unchanged.
+- **Carried minor (Task 6 re-review):** `addDraftLeg` draft ids must be unique. Use a monotonic counter, so add/add/remove/add never duplicates. Test it.
+
+- [ ] **Tests (first, RED):**
+  - the selector persists its choice;
+  - CONTRACTS lists all pickups and drop-offs of a 3-pickup contract with EST badges;
+  - an inline SCU edit sends exactly one `leg.setScu` batch;
+  - an over-total edit shows `MORE THAN THE CONTRACT TOTAL (300 SCU)` and sends nothing;
+  - PICKUPS groups by location in route order with the correct totals and destination chips;
+  - the UNMATCHED PICKUP group;
+  - DROP-OFFS renders as before (the existing manifest tests pass unchanged);
+  - the draft-id collision test.
+- [ ] Implement, PASS, `npx electron-vite build`, commit `feat(client): manifest views by contract, pickup and drop-off`.
