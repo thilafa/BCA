@@ -147,3 +147,19 @@ map.
 
 Plan 3c runs after Plan 3b, because it uses 3b's contract detail panel and `SCU HERE?` card, and
 before Plan 4 (packaging).
+
+## Owner scope update (2026-11-26) — binding, supersedes conflicting lines above
+
+- **v1 shows space only:** the star, planets, moons (for reference) and every space station
+  (orbital, Lagrange, gateways). Stations are the priority.
+- **Surface outposts are not drawn as their own markers in v1.** A stop at a surface outpost is
+  drawn at its planet or moon, labeled `<BODY> · <OUTPOST>`, and its card shows the outpost name.
+  The time difference between surface points is accepted for v1.
+- **Planet focus** shows the body, its moons and its orbital stations. Its surface outposts are
+  listed in the body's card, not placed on the sphere. Mockup 2's surface markers are deferred.
+- **Later:** surface deliveries and in-planet routing, i.e. outposts on the sphere and routes
+  between them.
+- **Body positions come from a real coordinate source** in the in-game frame (the same frame as
+  our station coordinates), fetched at build time with attribution. Which source is decided by
+  the research in `docs/research/` (to be added). The sphere fit from outposts stays as a fallback
+  and as a cross-check, and bodies without either are drawn as `≈` estimates.
