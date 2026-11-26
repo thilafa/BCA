@@ -13,7 +13,7 @@ import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ClientMsg, ServerMsg, SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
-import { isAuthorized, startServer, type ServerHandle } from '../../src/main/server'
+import { isAuthorized, pickLanAddress, startServer, type InterfaceMap, type ServerHandle } from '../../src/main/server'
 
 const ref = loadReferenceData(resolve(__dirname, '../../data/reference'))
 const TOKEN = 'tok-secret-123'
@@ -366,16 +366,7 @@ function rawGet(
   })
 }
 
-function lanIp(): string | null {
-  for (const addrs of Object.values(networkInterfaces())) {
-    for (const a of addrs ?? []) {
-      if (a.family !== 'IPv4' || a.internal) continue
-      const [p, q] = a.address.split('.').map(Number)
-      if (p === 10 || (p === 172 && q >= 16 && q <= 31) || (p === 192 && q === 168)) return a.address
-    }
-  }
-  return null
-}
+const lanIp = (): string | null => pickLanAddress(networkInterfaces())
 
 /** Raw TCP exchange: sends `data`, resolves with everything received until the peer closes or `ms` passes. */
 function rawExchange(host: string, port: number, data: string, ms = 300): Promise<string> {
@@ -391,6 +382,28 @@ function rawExchange(host: string, port: number, data: string, ms = 300): Promis
     }, ms)
   })
 }
+
+const iface = (address: string, internal = false) =>
+  [{ address, family: 'IPv4', internal, netmask: '', mac: '', cidr: null }] as unknown as InterfaceMap[string]
+
+describe('pickLanAddress', () => {
+  it('prefers a real adapter over a virtual one listed first', () => {
+    const map: InterfaceMap = {
+      'vEthernet (WSL)': iface('172.23.240.1'),
+      'Wi-Fi': iface('192.168.40.195'),
+      Loopback: iface('127.0.0.1', true)
+    }
+    expect(pickLanAddress(map)).toBe('192.168.40.195')
+  })
+  it('orders 192.168 before 10 before 172.16/12', () => {
+    expect(pickLanAddress({ a: iface('172.20.0.2'), b: iface('10.0.0.5'), c: iface('192.168.1.9') })).toBe('192.168.1.9')
+    expect(pickLanAddress({ a: iface('172.20.0.2'), b: iface('10.0.0.5') })).toBe('10.0.0.5')
+  })
+  it('falls back to a virtual adapter when it is the only one, and ignores public or internal addresses', () => {
+    expect(pickLanAddress({ 'vEthernet (WSL)': iface('172.23.240.1') })).toBe('172.23.240.1')
+    expect(pickLanAddress({ eth: iface('8.8.8.8'), lo: iface('10.1.1.1', true) })).toBeNull()
+  })
+})
 
 describe('hardening', () => {
   it('invalid request targets get 400 and the server keeps answering', async () => {
@@ -514,6 +527,16 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect((await rawGet(ip, server.port, '/assets/app.js', { Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
     expect((await rawGet(ip, server.port, '/', { Cookie: 'bca_token=nope' })).status).toBe(401)
     expect((await rawGet(ip, server.port, '/', { Host: 'evil.example', Cookie: `bca_token=${TOKEN}` })).status).toBe(403)
+  })
+
+  it('accepts every local IPv4 as Host, not just the advertised one', async () => {
+    for (const addrs of Object.values(networkInterfaces())) {
+      for (const a of addrs ?? []) {
+        if (a.family !== 'IPv4' || a.internal) continue
+        const r = await rawGet(a.address, server.port, `/?token=${TOKEN}`)
+        expect(r.status).toBe(200)
+      }
+    }
   })
 
   it('lanUrl points at the private address with the encoded token', () => {

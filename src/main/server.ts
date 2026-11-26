@@ -28,7 +28,7 @@ export interface ServerOptions {
 export interface ServerHandle {
   port: number
   close(): Promise<void>
-  /** Closes and listens again with the current settings; if that fails, rebinds with the previous bind and rejects with the error. */
+  /** Closes and listens again with the current settings; if that fails, rebinds with the previous host and port and rejects with the error; the caller must then revert lan.enabled in its settings. */
   restart(): Promise<void>
   lanUrl(): string | null
   qrDataUrl(): Promise<string | null>
@@ -117,15 +117,39 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
   return { patch: out }
 }
 
-function firstPrivateIPv4(): string | null {
-  for (const addrs of Object.values(os.networkInterfaces())) {
+export type InterfaceMap = Record<string, os.NetworkInterfaceInfo[] | undefined>
+
+const VIRTUAL_ADAPTER = /vEthernet|WSL|Hyper-V|VirtualBox|VMware|Loopback|Docker/i
+
+function privateRank(address: string): number {
+  const [p, q] = address.split('.').map(Number)
+  if (p === 192 && q === 168) return 0
+  if (p === 10) return 1
+  if (p === 172 && q >= 16 && q <= 31) return 2
+  return -1
+}
+
+/** Picks the address to advertise: real adapters before virtual ones, then 192.168/16, 10/8, 172.16/12. */
+export function pickLanAddress(interfaces: InterfaceMap): string | null {
+  let best: { address: string; key: number } | null = null
+  for (const [name, addrs] of Object.entries(interfaces)) {
     for (const a of addrs ?? []) {
       if (a.family !== 'IPv4' || a.internal) continue
-      const [p, q] = a.address.split('.').map(Number)
-      if (p === 10 || (p === 172 && q >= 16 && q <= 31) || (p === 192 && q === 168)) return a.address
+      const rank = privateRank(a.address)
+      if (rank < 0) continue
+      const key = (VIRTUAL_ADAPTER.test(name) ? 10 : 0) + rank
+      if (!best || key < best.key) best = { address: a.address, key }
     }
   }
-  return null
+  return best?.address ?? null
+}
+
+function localIPv4Addresses(): string[] {
+  const out: string[] = []
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) out.push(a.address)
+  }
+  return out
 }
 
 const toPublic = (s: Settings): PublicSettings => ({
@@ -153,8 +177,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     if (!host) return false
     const own = [`127.0.0.1:${boundPort}`, `localhost:${boundPort}`, `[::1]:${boundPort}`]
     if (opts.settings().lan.enabled) {
-      const ip = firstPrivateIPv4()
-      if (ip) own.push(`${ip}:${boundPort}`)
+      for (const ip of localIPv4Addresses()) own.push(`${ip}:${boundPort}`)
     }
     if (!own.includes(host.toLowerCase())) return false
     const origin = req.headers.origin
@@ -188,7 +211,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const lanUrl = (): string | null => {
     const { lan } = opts.settings()
     if (!lan.enabled) return null
-    const ip = firstPrivateIPv4()
+    const ip = pickLanAddress(os.networkInterfaces())
     return ip ? `http://${ip}:${boundPort}/?token=${encodeURIComponent(lan.token)}` : null
   }
   const statusMsg = (): ServerMsg => ({
@@ -373,8 +396,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         resolve()
       })
     })
-    lastBind = { host, port }
     boundPort = (server.address() as net.AddressInfo).port
+    lastBind = { host, port: boundPort }
     httpServer = server
     wss = sockets
   }
