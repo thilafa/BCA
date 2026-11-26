@@ -8,17 +8,31 @@ const SETTLE_MS = 3000
 
 const sequence = (p: PlanView): string[] => p.stops.map((s) => s.locationId)
 
-/** "ROUTE RECALCULATED · n STOPS REORDERED · -x Gm", or null when the stop sequence did not change. */
+/** smallest travel change worth announcing; below it "+0.0 Gm" would be noise */
+const MIN_GM_DELTA = 0.05
+
+const stops = (n: number): string => `${n} ${n === 1 ? 'STOP' : 'STOPS'}`
+
+/**
+ * "ROUTE RECALCULATED · +2 STOPS ADDED · +4.1 Gm" / "· 1 STOP REMOVED" / "· 2 STOPS REORDERED" (same
+ * stops, new sequence) / "· 1 STOP CHANGED" (same count, different stops); the Gm part only when it
+ * moved by at least 0.05. Null when the stop sequence did not change.
+ */
 export function describeRecalc(before: PlanView, after: PlanView): string | null {
   const a = sequence(before)
   const b = sequence(after)
   if (a.length === b.length && a.every((id, i) => id === b[i])) return null
   const d = diffPlans(before, after)
-  // diffPlans compares what happens at each location, so a pure reorder reports no changed locations;
-  // count the stops whose position moved instead so the notice never says "0 STOPS REORDERED".
-  const moved = d.changedLocations.length || b.filter((id, i) => id !== a[i]).length
-  const sign = d.travelGmDelta < 0 ? '-' : '+'
-  return `ROUTE RECALCULATED · ${moved} STOPS REORDERED · ${sign}${Math.abs(d.travelGmDelta).toFixed(1)} Gm`
+  const moved = b.filter((id, i) => id !== a[i]).length
+  const what =
+    d.stopCountDelta > 0
+      ? `+${stops(d.stopCountDelta)} ADDED`
+      : d.stopCountDelta < 0
+        ? `${stops(-d.stopCountDelta)} REMOVED`
+        : `${stops(moved)} ${d.reordered ? 'REORDERED' : 'CHANGED'}`
+  const parts = ['ROUTE RECALCULATED', what]
+  if (Math.abs(d.travelGmDelta) >= MIN_GM_DELTA) parts.push(`${d.travelGmDelta < 0 ? '-' : '+'}${Math.abs(d.travelGmDelta).toFixed(1)} Gm`)
+  return parts.join(' · ')
 }
 
 /**

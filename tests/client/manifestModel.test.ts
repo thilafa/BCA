@@ -56,6 +56,26 @@ describe('describeRecalc', () => {
     expect(describeRecalc(before, { ...swapped, travelGm: 14 })).toBe('ROUTE RECALCULATED · 2 STOPS REORDERED · +4.0 Gm')
     expect(describeRecalc(before, { ...before, travelGm: 99 })).toBeNull()
   })
+
+  it('says how many stops were added or removed, with correct plurals', () => {
+    const before = planView()
+    const [a, b] = before.stops
+    const more = { ...before, stops: [a!, { ...a!, locationId: 'everus' }, { ...b!, locationId: 'everus-annex' }, b!], travelGm: 22.3 }
+    expect(describeRecalc(before, more)).toBe('ROUTE RECALCULATED · +2 STOPS ADDED · +12.3 Gm')
+    const fewer = { ...before, stops: [b!], travelGm: 4 }
+    expect(describeRecalc(before, fewer)).toBe('ROUTE RECALCULATED · 1 STOP REMOVED · -6.0 Gm')
+    const oneMore = { ...before, stops: [a!, b!, { ...b!, locationId: 'everus' }] }
+    expect(describeRecalc(before, oneMore)).toBe('ROUTE RECALCULATED · +1 STOP ADDED')
+  })
+
+  it('omits a Gm change below 0.05 and names replaced stops as changed', () => {
+    const before = planView()
+    const [a, b] = before.stops
+    const fewer = { ...before, stops: [b!], travelGm: before.travelGm - 0.04 }
+    expect(describeRecalc(before, fewer)).toBe('ROUTE RECALCULATED · 1 STOP REMOVED')
+    const replaced = { ...before, stops: [a!, { ...b!, locationId: 'everus' }] }
+    expect(describeRecalc(before, replaced)).toBe('ROUTE RECALCULATED · 1 STOP CHANGED')
+  })
 })
 
 describe('buildFixCommands', () => {
