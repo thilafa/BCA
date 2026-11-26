@@ -98,15 +98,16 @@ type ContractObjective = Contract['objectives'][number]
 
 /**
  * A read row agrees with a contract objective when each field the row knows equals the objective's. A commodity
- * the reference data did not recognize (kept as raw text and flagged uncertain) counts as unknown, like a null.
+ * the reference data did not recognize (kept as raw text) is flagged uncertain.
  * A contract objective the log left without a destination is not contradicted by a read one.
  */
 function agrees(r: ReadObjective, index: number, uncertain: readonly string[], o: ContractObjective): boolean {
-  const commodityKnown = r.commodity !== null && !uncertain.includes(`objectives.${index}.commodity`)
+  // a field flagged uncertain (unrecognized, misread or unconfident) counts as unknown and never blocks a match
+  const known = (field: string): boolean => !uncertain.includes(`objectives.${index}.${field}`)
   return (
-    (!commodityKnown || r.commodity!.toLowerCase() === o.commodity.toLowerCase()) &&
-    (r.destinationId === null || o.destination === null || r.destinationId === o.destination) &&
-    (r.scuTotal === null || r.scuTotal === o.scuTotal)
+    (r.commodity === null || !known('commodity') || r.commodity.toLowerCase() === o.commodity.toLowerCase()) &&
+    (r.destinationId === null || !known('destination') || o.destination === null || r.destinationId === o.destination) &&
+    (r.scuTotal === null || !known('scuTotal') || r.scuTotal === o.scuTotal)
   )
 }
 

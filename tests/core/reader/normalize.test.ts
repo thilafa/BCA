@@ -305,6 +305,20 @@ describe('matchReadCandidates / matchReadToContract', () => {
       expect(matchReadCandidates(fields('Alpha', [['Gold', 'X', 40]]), s)).toEqual(['a', 'b'])
     })
 
+    it('an SCU flagged uncertain never blocks the match; the same value unflagged does', () => {
+      const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 64], ['Iron', 'Y', 24]]))
+      const read = fields('Alpha', [['Gold', 'X', 164]])
+      expect(matchReadCandidates(read, s)).toEqual([])
+      expect(matchReadToContract({ ...read, uncertain: ['objectives.0.scuTotal'] }, s)).toBe('a')
+    })
+
+    it('a destination flagged uncertain never blocks the match; the same value unflagged does', () => {
+      const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 64], ['Iron', 'Y', 24]]))
+      const read = fields('Alpha', [['Gold', 'Q', 64]])
+      expect(matchReadCandidates(read, s)).toEqual([])
+      expect(matchReadToContract({ ...read, uncertain: ['objectives.0.destination'] }, s)).toBe('a')
+    })
+
     it('does not match when the SCU contradicts', () => {
       const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 64], ['Iron', 'Y', 24]]))
       expect(matchReadCandidates(fields('Alpha', [['Gold', 'X', 40]]), s)).toEqual([])
