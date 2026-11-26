@@ -1,0 +1,156 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import type { Location } from '@core/data/reference'
+import { RouteScreen } from '../../src/client/screens/RouteScreen'
+import { SystemChart } from '../../src/client/components/route/SystemChart'
+import { StopList } from '../../src/client/components/route/StopList'
+import { useBca } from '../../src/client/BcaProvider'
+import { bcaApi, LOCATIONS, line, planView } from './bcaFixtures'
+
+vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
+
+const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> => {
+  const api = bcaApi(...args)
+  vi.mocked(useBca).mockReturnValue(api)
+  return api
+}
+
+beforeEach(() => vi.mocked(useBca).mockReset())
+
+describe('RouteScreen', () => {
+  it('shows the next stop, its pick/drop counts and totals in the header', () => {
+    mockBca()
+    render(<RouteScreen />)
+    const header = screen.getByRole('banner')
+    expect(within(header).getByText('Port Tressler')).toBeInTheDocument()
+    expect(header).toHaveTextContent('PICK 1 (64 SCU) · DROP 0 (0 SCU)')
+    expect(header).toHaveTextContent('2 STOPS')
+    expect(header).toHaveTextContent('10.0 Gm')
+    expect(header).toHaveTextContent('EXACT')
+  })
+
+  it('shows a calm empty state without contracts', () => {
+    mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' }) })
+    render(<RouteScreen />)
+    expect(screen.getAllByText('NO ACTIVE CONTRACTS').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'STOP DONE' })).toBeDisabled()
+  })
+
+  it('STOP DONE sends one batch of deliveries, pickups and setCurrent', async () => {
+    const stops = planView().stops
+    const both = { ...stops[0]!, picks: [line({ objectiveId: 'C1:0', scu: 64 })], drops: [line({ objectiveId: 'C2:0', scu: 8 })] }
+    const api = mockBca({ plan: planView({ stops: [both, stops[1]!], nextStop: both }) })
+    render(<RouteScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    expect(api.sendBatch).toHaveBeenCalledWith([
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'C2:0', scu: 8 },
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'C1:0', scu: 64 },
+      { type: 'location.setCurrent', origin: 'user', id: 'tressler' }
+    ])
+    await screen.findByRole('button', { name: 'STOP DONE' })
+  })
+
+  it('shows the server text when STOP DONE is rejected', async () => {
+    mockBca({ sendBatch: vi.fn().mockResolvedValue({ ok: false, error: 'delivered more than is aboard' }) })
+    render(<RouteScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('delivered more than is aboard')
+  })
+
+  it('moving a card down sends the reordered location ids', async () => {
+    const api = mockBca()
+    render(<RouteScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'Move stop 1 down' }))
+    expect(api.send).toHaveBeenCalledWith({ type: 'route.setManualOrder', origin: 'user', order: ['seraphim', 'tressler'] })
+    await screen.findByRole('button', { name: 'STOP DONE' })
+  })
+
+  it('AUTO-ORDER sends order null and MANUAL sends the current order', async () => {
+    const api = mockBca({}, { manualOrder: ['tressler', 'seraphim'] })
+    render(<RouteScreen />)
+    expect(screen.getByRole('button', { name: 'MANUAL' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'AUTO-ORDER' }))
+    expect(api.send).toHaveBeenLastCalledWith({ type: 'route.setManualOrder', origin: 'user', order: null })
+    await screen.findByRole('button', { name: 'STOP DONE' })
+    fireEvent.click(screen.getByRole('button', { name: 'MANUAL' }))
+    expect(api.send).toHaveBeenLastCalledWith({ type: 'route.setManualOrder', origin: 'user', order: ['tressler', 'seraphim'] })
+    await screen.findByRole('button', { name: 'STOP DONE' })
+  })
+
+  it('shows the server text when a reorder is rejected', async () => {
+    mockBca({ send: vi.fn().mockResolvedValue({ ok: false, error: 'order is invalid' }) })
+    render(<RouteScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'Move stop 1 down' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('order is invalid')
+  })
+
+  it('toggling a card elevator badge sends the override', async () => {
+    const api = mockBca()
+    render(<RouteScreen />)
+    const badge = screen.getAllByRole('button', { name: /EXT ELEV/ })[0]!
+    fireEvent.keyDown(badge, { key: 'Enter' })
+    expect(api.send).toHaveBeenCalledWith({ type: 'location.setElevatorOverride', origin: 'user', id: 'tressler', value: false })
+    await screen.findByRole('button', { name: 'STOP DONE' })
+  })
+})
+
+describe('StopList drag', () => {
+  it('dropping the dragged handle over another card calls onReorder(from, to)', () => {
+    const onReorder = vi.fn()
+    render(
+      <StopList
+        stops={planView().stops}
+        capacity={696}
+        locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
+        nextIndex={0}
+        onReorder={onReorder}
+        onToggleElevator={() => {}}
+      />
+    )
+    screen.getAllByRole('listitem').forEach((card, i) => {
+      card.getBoundingClientRect = () => ({ top: i * 100, height: 100, bottom: i * 100 + 100, left: 0, right: 0, width: 0, x: 0, y: i * 100, toJSON: () => ({}) })
+    })
+    const handle = screen.getByRole('button', { name: 'Drag stop 1 to reorder' })
+    fireEvent.pointerDown(handle, { pointerId: 1 })
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 180 })
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 180 })
+    expect(onReorder).toHaveBeenCalledWith(0, 1)
+  })
+})
+
+describe('SystemChart', () => {
+  const at = (id: string, system: Location['system'], x: number, y: number, over: Partial<Location> = {}): Location => ({
+    ...LOCATIONS[0]!,
+    id,
+    name: id,
+    system,
+    pos: { x, y, z: 0 },
+    ...over
+  })
+  const locations = [
+    at('tressler', 'stanton', 0, 0),
+    at('seraphim', 'stanton', 100, 50),
+    at('ruin', 'pyro', 0, 0),
+    at('hidden', 'stanton', 0, 0, { pos: null }),
+    at('Pyro Gateway (Stanton)', 'stanton', 200, 0, { isGateway: true })
+  ]
+  const [first, second] = planView().stops
+  const plan = planView({ stops: [first!, second!, { ...first!, locationId: 'ruin' }] })
+
+  it('renders only the stops of the selected system and a gate marker where the route leaves it', () => {
+    render(<SystemChart plan={plan} locations={locations} system="stanton" currentLocation="tressler" />)
+    expect(screen.getAllByTestId('chart-stop')).toHaveLength(2)
+    expect(screen.getByTestId('chart-gate')).toHaveTextContent('→ PYRO')
+    expect(screen.getByTestId('chart-you')).toHaveTextContent('YOU')
+    expect(screen.getAllByTestId('chart-route')).toHaveLength(1)
+  })
+
+  it('switches system with the tabs and defaults to the next stop system', () => {
+    render(<SystemChart plan={plan} locations={locations} currentLocation={null} />)
+    expect(screen.getByRole('tab', { name: 'STANTON' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getByRole('tab', { name: 'PYRO' }))
+    expect(screen.getAllByTestId('chart-stop')).toHaveLength(1)
+    expect(screen.queryByTestId('chart-gate')).toBeNull()
+  })
+})

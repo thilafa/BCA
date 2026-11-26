@@ -1,0 +1,96 @@
+import { useRef, useState } from 'react'
+import type { Location } from '@core/data/reference'
+import type { PlanStop } from '@core/plan/buildPlan'
+import { ElevatorBadge } from '../ElevatorBadge'
+import { destinationColor } from '../manifest/manifestModel'
+import { sumScu } from './routeModel'
+
+export interface StopListProps {
+  stops: PlanStop[]
+  capacity: number | null
+  locationById: Map<string, Location>
+  /** the index of the next stop, highlighted */
+  nextIndex: number
+  onReorder: (from: number, to: number) => void
+  onToggleElevator: (locationId: string, has: boolean) => void
+}
+
+export function StopList({ stops, capacity, locationById, nextIndex, onReorder, onToggleElevator }: StopListProps): React.JSX.Element {
+  const listRef = useRef<HTMLOListElement>(null)
+  const [drag, setDrag] = useState<{ from: number; over: number } | null>(null)
+
+  /** index of the card the pointer is over, by vertical position */
+  const indexAt = (clientY: number): number => {
+    const cards = Array.from(listRef.current?.children ?? [])
+    let found = cards.length - 1
+    for (let i = 0; i < cards.length; i++) {
+      const r = cards[i]!.getBoundingClientRect()
+      if (clientY < r.top + r.height / 2) {
+        found = i
+        break
+      }
+    }
+    return Math.max(0, found)
+  }
+
+  return (
+    <ol className="stop-list" ref={listRef}>
+      {stops.map((s, i) => {
+        const name = locationById.get(s.locationId)?.name ?? s.locationId
+        const classes = ['stop-card', i === nextIndex ? 'next' : '', drag?.from === i ? 'dragging' : '', drag && drag.over === i && drag.from !== i ? 'drop-target' : '']
+        return (
+          <li key={`${i}-${s.locationId}`} className={classes.filter(Boolean).join(' ')} style={{ ['--tag' as string]: `var(--dest-${destinationColor(s.locationId)})` }}>
+            <button
+              type="button"
+              className="drag-handle touch-target"
+              aria-label={`Drag stop ${i + 1} to reorder`}
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture?.(e.pointerId)
+                setDrag({ from: i, over: i })
+              }}
+              onPointerMove={(e) => {
+                if (drag) setDrag({ from: drag.from, over: indexAt(e.clientY) })
+              }}
+              onPointerUp={(e) => {
+                if (drag) {
+                  const to = indexAt(e.clientY)
+                  if (to !== drag.from) onReorder(drag.from, to)
+                }
+                setDrag(null)
+              }}
+              onPointerCancel={() => setDrag(null)}
+            >
+              ⠿
+            </button>
+            <span className="stop-number mono">{i + 1}</span>
+            <div className="stop-body">
+              <div className="stop-title">
+                <span className="stop-name">{name}</span>
+                <ElevatorBadge has={s.hasElevator} onToggle={() => onToggleElevator(s.locationId, s.hasElevator)} />
+              </div>
+              <div className="stop-meta mono">
+                <span>
+                  PICK {s.picks.length} · DROP {s.drops.length}
+                </span>
+                <span>
+                  <span className="plus">+{sumScu(s.picks)}</span> / <span className="minus">−{sumScu(s.drops)}</span>
+                </span>
+                <span>
+                  {s.loadAfter} / {capacity ?? '—'}
+                </span>
+              </div>
+            </div>
+            <div className="stop-move">
+              <button type="button" className="touch-target" aria-label={`Move stop ${i + 1} up`} disabled={i === 0} onClick={() => onReorder(i, i - 1)}>
+                ▲
+              </button>
+              <button type="button" className="touch-target" aria-label={`Move stop ${i + 1} down`} disabled={i === stops.length - 1} onClick={() => onReorder(i, i + 1)}>
+                ▼
+              </button>
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}

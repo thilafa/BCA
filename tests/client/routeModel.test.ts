@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest'
+import type { Location } from '@core/data/reference'
+import { buildChartModel, defaultSystem, projectSystem, reorder, reorderedLocationIds, stopDoneCommands } from '../../src/client/components/route/routeModel'
+import { line, planView } from './bcaFixtures'
+
+const place = (id: string, system: Location['system'], x: number, y: number, over: Partial<Location> = {}): Location => ({
+  id,
+  name: id,
+  system,
+  pos: { x, y, z: 0 },
+  body: null,
+  maxContainerSize: 32,
+  hasElevator: true,
+  isCity: false,
+  isGateway: false,
+  aliases: [],
+  ...over
+})
+
+describe('reorder', () => {
+  it('moves an entry and ignores out-of-range indices', () => {
+    expect(reorder(['a', 'b', 'c'], 0, 2)).toEqual(['b', 'c', 'a'])
+    expect(reorder(['a', 'b', 'c'], 2, 0)).toEqual(['c', 'a', 'b'])
+    expect(reorder(['a', 'b'], 0, 5)).toEqual(['a', 'b'])
+  })
+
+  it('keeps a location that appears twice in the stop sequence', () => {
+    const base = planView().stops
+    const plan = planView({ stops: [base[0]!, base[1]!, { ...base[0]! }] })
+    expect(reorderedLocationIds(plan, 2, 0)).toEqual(['tressler', 'tressler', 'seraphim'])
+  })
+})
+
+describe('stopDoneCommands', () => {
+  it('drops aboard cargo first, then picks, then drops of cargo picked up here, then setCurrent', () => {
+    const stop = {
+      ...planView().stops[0]!,
+      locationId: 'seraphim',
+      picks: [line({ objectiveId: 'A', scu: 8 })],
+      drops: [line({ objectiveId: 'A', scu: 4 }), line({ objectiveId: 'B', scu: 16 })]
+    }
+    expect(stopDoneCommands(stop)).toEqual([
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'B', scu: 16 },
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'A', scu: 8 },
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'A', scu: 4 },
+      { type: 'location.setCurrent', origin: 'user', id: 'seraphim' }
+    ])
+  })
+})
+
+describe('projectSystem', () => {
+  it('uses one uniform scale inside the padded box and skips locations without pos', () => {
+    const locs = [place('a', 'pyro', 0, 0), place('b', 'pyro', 1000, 500), place('c', 'pyro', 0, 0, { pos: null }), place('d', 'stanton', 5e9, 5e9)]
+    const size = { width: 300, height: 200, pad: 20 }
+    const { points } = projectSystem(locs, 'pyro', size)
+    expect([...points.keys()].sort()).toEqual(['a', 'b'])
+    const a = points.get('a')!
+    const b = points.get('b')!
+    // x spans 260, y spans 130: the same factor (0.26) on both axes, y flipped
+    expect(b.x - a.x).toBeCloseTo(260)
+    expect(a.y - b.y).toBeCloseTo(130)
+  })
+
+  it('places a lone location at the centre', () => {
+    const { points } = projectSystem([place('a', 'nyx', 7, 9)], 'nyx', { width: 100, height: 60, pad: 10 })
+    expect(points.get('a')).toMatchObject({ x: 50, y: 30 })
+  })
+})
+
+describe('defaultSystem', () => {
+  it('follows the next stop, else pyro', () => {
+    const locs = [place('tressler', 'stanton', 0, 0)]
+    expect(defaultSystem(planView(), locs)).toBe('stanton')
+    expect(defaultSystem(planView(), [])).toBe('pyro')
+    expect(defaultSystem(null, locs)).toBe('pyro')
+  })
+})
+
+describe('buildChartModel', () => {
+  const locs = [
+    place('s1', 'stanton', 0, 0),
+    place('s2', 'stanton', 10, 10),
+    place('p1', 'pyro', 0, 0),
+    place('Pyro Gateway (Stanton)', 'stanton', 20, 0, { isGateway: true, name: 'Pyro Gateway (Stanton)' })
+  ]
+  const stops = ['s1', 's2', 'p1'].map((id) => ({ ...planView().stops[0]!, locationId: id }))
+
+  it('numbers in-system stops by plan position, joins consecutive ones and marks the exit gate', () => {
+    const m = buildChartModel(planView({ stops }), locs, 'stanton', 's1')
+    expect(m.stops.map((s) => s.number)).toEqual([1, 2])
+    expect(m.segments).toHaveLength(1)
+    expect(m.gates.map((g) => g.label)).toEqual(['→ PYRO'])
+    expect(m.current?.id).toBe('s1')
+  })
+
+  it('draws no polyline across systems', () => {
+    const m = buildChartModel(planView({ stops }), locs, 'pyro', null)
+    expect(m.stops.map((s) => s.number)).toEqual([3])
+    expect(m.segments).toEqual([])
+    expect(m.current).toBeNull()
+  })
+})
