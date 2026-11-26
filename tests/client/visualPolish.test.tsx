@@ -271,3 +271,27 @@ describe('Route screen scrolling', () => {
     expect(rule('.chip.ellipsis')).toMatch(/text-overflow:\s*ellipsis/)
   })
 })
+
+describe('Hold screen scrolling', () => {
+  it('fills the viewport; the 3D pane is outside the only scroller, the right panel', () => {
+    mockBca()
+    const { container } = render(<HoldScreen />)
+    expect(container.querySelector('.hold-screen')).toHaveClass('hold-fixed')
+    const side = container.querySelector('.hold-side')!
+    const stage = container.querySelector('.hold-stage')!
+    expect(side.contains(stage)).toBe(false)
+    expect(stage.closest('.hold-side')).toBeNull()
+    expect(container.querySelector('.stop-header')!.closest('.hold-side')).toBeNull()
+    expect(side.querySelector('.checklist, .checklist-rows, h2')).not.toBeNull()
+  })
+
+  it('styles the right panel as the scroller and keeps the pane at the available height', () => {
+    expect(rule('.hold-side')).toMatch(/overflow-y:\s*auto/)
+    expect(rule('.hold-side')).toMatch(/min-height:\s*0/)
+    expect(rule('.hold-fixed')).toMatch(/min-height:\s*0/)
+    expect(rule('.hold-stage')).toMatch(/min-height:\s*0/)
+    expect(rule('.hold-stage')).toMatch(/overflow:\s*hidden/)
+    expect(rule('.hold-viewport')).toMatch(/min-height:\s*(2|3)\d\dpx/)
+    expect(rule('.screen.screen-fixed')).toMatch(/overflow:\s*hidden/)
+  })
+})

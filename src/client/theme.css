@@ -1541,11 +1541,30 @@ button.primary {
   background: color-mix(in srgb, var(--cyan) 45%, transparent);
 }
 
+/* the screen fills the viewport below the top band: the 3D pane keeps the available height, only .hold-side scrolls */
+.hold-fixed {
+  flex: 1;
+  min-height: 0;
+}
+
+.hold-fixed > .banner,
+.hold-fixed > .stop-header,
+.hold-fixed > .bottom-bar {
+  flex-shrink: 0;
+}
+
+.hold-fixed > .banner {
+  max-height: 18vh;
+  overflow-y: auto;
+}
+
 .hold-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(380px, 520px);
+  grid-template-rows: minmax(0, 1fr);
   gap: 16px;
   flex: 1;
+  min-height: 0;
 }
 
 .hold-stage {
@@ -1553,7 +1572,8 @@ button.primary {
   flex-direction: column;
   gap: 10px;
   padding: 14px;
-  min-height: 480px;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .hold-toolbar {
@@ -1563,11 +1583,12 @@ button.primary {
 }
 
 .hold-viewport {
-  flex: 1;
+  flex: 1 1 0;
   display: flex;
   gap: 10px;
   min-width: 0;
-  min-height: 360px;
+  min-height: 320px;
+  overflow: hidden;
 }
 
 .hold-none {
@@ -1579,6 +1600,10 @@ button.primary {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto; /* the only scroller of the screen (touch scroll on tablets too) */
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .checklist-title {
@@ -1683,6 +1708,7 @@ button.primary {
 @media (max-width: 1100px) {
   .hold-body {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(280px, 3fr) minmax(0, 2fr);
   }
 }
 

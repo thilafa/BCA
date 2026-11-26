@@ -165,7 +165,7 @@ export function HoldScreen(): React.JSX.Element {
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
 
   return (
-    <div className="hold-screen">
+    <div className="hold-screen hold-fixed">
       {stop && (
         <StopHeader
           stops={stops}
