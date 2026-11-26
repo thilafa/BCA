@@ -71,3 +71,31 @@ electron-builder: appId `io.github.thilafa.bca`, productName `BCA`, `directories
 - [ ] `npm test`, `npm run typecheck`, `npm run dist` → `dist/BCA-Setup-<version>.exe` exists.
 - [ ] Controller smoke on `dist/win-unpacked/BCA.exe` (not the installer, to avoid installing on the owner's machine unattended): window opens, reference data + OCR models load, update chip shows `UNAVAILABLE` (private repo), second launch focuses the first window.
 - [ ] Deliver the absolute path of the installer and of the unpacked exe in the final summary.
+
+### Task 7: LAN HTTPS with a local certificate authority (owner request, 2026-11-26)
+
+**Files:**
+- Create `src/main/tls.ts` and `tests/main/tls.test.ts`.
+- Modify:
+  - `src/main/server.ts`: an HTTPS listener plus an HTTP listener that serves `/ca.crt` and redirects everything else to HTTPS;
+  - `settings.ts`: `lan.https: boolean`, default true;
+  - the Settings LAN section: a CA download link + QR and "INSTALL ON EACH TABLET ONCE" steps;
+  - `package.json`: add `@peculiar/x509` (or `node-forge`) as the one new dependency, justified by the owner's request. Pick the smaller well-maintained one and record it in THIRD_PARTY_NOTICES.
+
+**Rules:**
+- **Certificate authority:** created once with EC P-256, valid 10 years, with X.509 name constraints permitting only IP addresses in the private ranges (10/8, 172.16/12, 192.168/16) plus `localhost`, so even a leaked CA cannot impersonate public sites.
+  - Its private key is stored encrypted with Electron `safeStorage` in userData. It is never logged and never served. Only the certificate is served, at `/ca.crt`.
+- **Server certificate:** valid 397 days, SANs = every current LAN IPv4 address + `localhost` + `127.0.0.1`. It is re-issued automatically when the address set changes or 30 days before expiry, so no tablet re-install is needed.
+- **Pairing:** unchanged. The token cookie is set with the `Secure` flag on HTTPS.
+- **Fallback:** if HTTPS setup fails, the LAN server stays HTTP with a visible "HTTPS UNAVAILABLE" status. It never fails closed.
+- **Docs:** `docs/TABLET-SETUP.md` gets the step-by-step for the owner's Fire HD 10 (Silk) and for Android/Chrome, plus a note on iPad.
+
+- [ ] **Tests:**
+  - the CA has name constraints;
+  - the server certificate has the right SANs and verifies against the CA;
+  - re-issue on an IP change;
+  - the key is never in logs or responses;
+  - `/ca.crt` is served over HTTP and everything else redirects;
+  - the cookie is Secure on HTTPS;
+  - the fallback works.
+- [ ] Commit `feat(lan): https with a local certificate authority`.
