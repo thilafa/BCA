@@ -7,8 +7,10 @@ import * as path from 'node:path'
 import QRCode from 'qrcode'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { ReferenceData } from '../core/data/reference'
+import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
 import type { ClientMsg, InstallInfo, LogStatus, PublicSettings, ServerMsg, SettingsPatch } from '../shared/protocol'
+import { parseClientCommand } from './clientCommand'
 import type { Settings } from './settings'
 
 export interface ServerOptions {
@@ -164,6 +166,19 @@ const toPublic = (s: Settings): PublicSettings => ({
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
+/** Validates a client's command list (one command or a batch) into user commands, or explains the first problem. */
+function clientCommands(msg: ClientMsg): { commands: Command[] } | { error: string } {
+  const list: unknown = msg.type === 'command' ? [msg.command] : 'commands' in msg ? msg.commands : null
+  if (!Array.isArray(list)) return { error: 'commands must be a list' }
+  const commands: Command[] = []
+  for (let i = 0; i < list.length; i++) {
+    const r = parseClientCommand(list[i])
+    if ('error' in r) return { error: msg.type === 'command' ? `invalid command: ${r.error}` : `${i}: invalid command: ${r.error}` }
+    commands.push(r.command)
+  }
+  return { commands }
+}
+
 export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const { store, ref } = opts
   const clients = new Set<WebSocket>()
@@ -242,7 +257,9 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       switch (msg.type) {
         case 'command':
         case 'batch': {
-          const r = msg.type === 'command' ? store.dispatch(msg.command) : store.dispatchAll(msg.commands)
+          const checked = clientCommands(msg)
+          if ('error' in checked) return { type: 'ack', requestId, ok: false, error: checked.error }
+          const r = store.dispatchAll(checked.commands)
           return r.ok ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: r.error }
         }
         case 'undo':
@@ -268,7 +285,9 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     const requestId = msg.requestId
     if (msg.type === 'preview') {
       try {
-        const r = store.preview(msg.commands)
+        const checked = clientCommands(msg)
+        if ('error' in checked) return send(ws, { type: 'ack', requestId, ok: false, error: checked.error })
+        const r = store.preview(checked.commands)
         send(ws, 'error' in r ? { type: 'ack', requestId, ok: false, error: r.error } : { type: 'preview', requestId, plan: r.plan, diff: r.diff })
       } catch (e) {
         send(ws, { type: 'ack', requestId, ok: false, error: errorText(e) })

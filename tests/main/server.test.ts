@@ -183,7 +183,7 @@ describe('server websocket', () => {
   it('deduplicates requestId across connections: applied once, repeat gets the same ack', async () => {
     const a = await Client.open(server.port)
     await a.waitFor('snapshot')
-    const spy = vi.spyOn(store, 'dispatch')
+    const spy = vi.spyOn(store, 'dispatchAll')
     a.send({ type: 'command', requestId: 'dup', command: accept })
     const first = await a.waitFor('ack')
     const b = await Client.open(server.port)
@@ -214,6 +214,30 @@ describe('server websocket', () => {
     await c.waitFor('snapshot')
     c.send({ type: 'preview', requestId: 'p1', commands: [bad] })
     expect(await c.waitFor('ack')).toMatchObject({ requestId: 'p1', ok: false })
+  })
+
+  it('treats every client command as a user command', async () => {
+    const c = await Client.open(server.port)
+    await c.waitFor('snapshot')
+    c.send({ type: 'command', requestId: 'r1', command: { ...accept, origin: 'log' } as Command })
+    expect(await c.waitFor('ack')).toEqual({ type: 'ack', requestId: 'r1', ok: true })
+    expect(store.state.contracts.c1).toMatchObject({ origin: 'user', provenance: { title: { origin: 'user' } } })
+  })
+
+  it('rejects a malformed command envelope without touching state', async () => {
+    const c = await Client.open(server.port)
+    await c.waitFor('snapshot')
+    const spy = vi.spyOn(store, 'dispatchAll')
+    c.send(JSON.stringify({ type: 'command', requestId: 'r1', command: { type: 'cargo.pickedUp', objectiveId: 'o', scu: '4' } }))
+    expect((await c.waitFor('ack')).error).toMatch(/scu/)
+    c.send(JSON.stringify({ type: 'batch', requestId: 'r2', commands: [accept, { type: 'parse.warning', line: 'x', at: 'y' }] }))
+    expect((await c.waitFor('ack', 2)).error).toMatch(/1: invalid command: unknown command/)
+    c.send(JSON.stringify({ type: 'batch', requestId: 'r3', commands: 'nope' }))
+    expect((await c.waitFor('ack', 3)).error).toMatch(/commands/)
+    c.send(JSON.stringify({ type: 'preview', requestId: 'r4', commands: [{ type: 'ship.select', name: 3 }] }))
+    expect(await c.waitFor('ack', 4)).toMatchObject({ requestId: 'r4', ok: false })
+    expect(spy).not.toHaveBeenCalled()
+    expect(store.state).toEqual(emptyState())
   })
 
   it('undo acks with whether something was undone', async () => {
