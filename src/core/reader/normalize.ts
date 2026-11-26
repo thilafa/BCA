@@ -122,8 +122,7 @@ type ContractObjective = Contract['objectives'][number]
  * A read row agrees with a contract objective when each field the row knows equals the objective's. A commodity
  * the reference data did not recognize (kept as raw text) is flagged uncertain.
  * A contract objective the log left without a destination is not contradicted by a read one.
- * A read pickup list contradicts only through a confident location the objective's pickups lack, and only
- * when every one of them has a known location (a leg without one could be that place).
+ * Pickups never decide a match: a misread place must not make a duplicate contract (Quick Fix shows the difference).
  */
 function agrees(r: ReadObjective, index: number, uncertain: readonly string[], o: ContractObjective): boolean {
   // a field flagged uncertain (unrecognized, misread or unconfident) counts as unknown and never blocks a match
@@ -131,9 +130,7 @@ function agrees(r: ReadObjective, index: number, uncertain: readonly string[], o
   return (
     (r.commodity === null || !known('commodity') || r.commodity.toLowerCase() === o.commodity.toLowerCase()) &&
     (r.destinationId === null || !known('destination') || o.destination === null || r.destinationId === o.destination) &&
-    (r.scuTotal === null || !known('scuTotal') || r.scuTotal === o.scuTotal) &&
-    (o.pickups.some((l) => l.location === null) ||
-      (r.pickups ?? []).every((p, j) => p.locationId === null || !known(`pickups.${j}.location`) || o.pickups.some((l) => l.location === p.locationId)))
+    (r.scuTotal === null || !known('scuTotal') || r.scuTotal === o.scuTotal)
   )
 }
 

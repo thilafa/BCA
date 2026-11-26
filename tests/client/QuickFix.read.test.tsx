@@ -288,6 +288,17 @@ describe('QuickFix from a read with a pickup list', () => {
     expect(await batchOf(api)).toEqual([{ type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'everus' }])
   })
 
+  it('a confident place the contract lacks is shown as an amber NEW PICKUP and sent only on APPLY', async () => {
+    const api = mockBca({}, withLegs(60, leg(0, 'tressler'), leg(1, 'everus')))
+    render(<QuickFix contractId="C1" read={listRead(60, pk('tressler'), pk('seraphim'))} onClose={() => {}} />)
+    const row = screen.getByRole('list', { name: 'Pickups from screen' }).querySelectorAll('li')[1]!
+    expect(row).toHaveClass('amber')
+    expect(row.textContent).toContain('Seraphim Station')
+    expect(row.textContent).toContain('NEW PICKUP')
+    expect(api.sendBatch).not.toHaveBeenCalled()
+    expect(await batchOf(api)).toEqual([{ type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'seraphim' }])
+  })
+
   it('an unrecognized pickup is shown amber with the read text and proposes nothing', async () => {
     const api = mockBca({}, withLegs(60, leg(0, 'tressler'), leg(1, null)))
     const r = listRead(60, pk('tressler'), { locationId: null, rawLocation: 'Prt Tresler', scu: null })

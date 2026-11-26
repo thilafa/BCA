@@ -456,20 +456,17 @@ describe('matching a read with a pickup list', () => {
     expect(matchReadToContract(read('R', 'P', 'Q'), s)).toBe('a')
   })
 
-  it('a confident location that is not among the legs contradicts, when every leg has a known location', () => {
-    expect(matchReadCandidates(read('P', 'Z'), stateOf(withLegs('P', 'Q')))).toEqual([])
-  })
-
-  it('a leg whose location is unknown could be that place: nothing contradicts', () => {
-    expect(matchReadToContract(read('P', 'Z'), stateOf(withLegs('P', null)))).toBe('a')
-  })
-
-  it('an unconfident or unmatched pickup location never contradicts', () => {
+  it('a confident pickup the contract lacks never breaks the match (a misread place must not duplicate a contract)', () => {
     const s = stateOf(withLegs('P', 'Q'))
-    expect(matchReadToContract({ ...read('P', 'Z'), uncertain: ['objectives.0.pickups.1.location'] }, s)).toBe('a')
+    expect(matchReadToContract(read('P', 'Z'), s)).toBe('a')
+    expect(matchReadToContract(read('Z'), s)).toBe('a')
+  })
+
+  it('unknown leg locations and unmatched pickup places do not matter either', () => {
+    expect(matchReadToContract(read('P', 'Z'), stateOf(withLegs('P', null)))).toBe('a')
     const unmatched = read('P')
     unmatched.objectives[0]!.pickups!.push({ locationId: null, rawLocation: 'Prt Tresler', scu: null })
-    expect(matchReadToContract(unmatched, s)).toBe('a')
+    expect(matchReadToContract(unmatched, stateOf(withLegs('P', 'Q')))).toBe('a')
   })
 
   it('a read without pickups, or the legacy single pickup fields, match as before', () => {
