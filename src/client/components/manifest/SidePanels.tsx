@@ -48,7 +48,11 @@ export function HoldLoad({ load, capacity, segments, locations, range, mayNotFit
           </span>
         ))}
       </div>
-      {over > 0 && <p className="load-over red-text mono">+{over} SCU OFF-GRID</p>}
+      {over > 0 && (
+        <p className="load-over red-text mono" title={`+${over} SCU OFF-GRID AFTER THIS STOP`}>
+          +{over} SCU OFF-GRID
+        </p>
+      )}
       <ul className="legend">
         {segments.map((s) => (
           <li key={s.key} className="mono">

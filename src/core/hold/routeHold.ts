@@ -9,6 +9,8 @@ import { pullOrder } from './pullOrder'
 import type { BoxPlacement, FixedBox, HoldBox, HoldEvent, HoldStep, HoldView, PlanBox, PlannerStep, UnloadItem } from './types'
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+/** share of the ship's SCU from which a box without a spot is the layout's packing limit, not an error */
+const NEAR_FULL = 0.9
 
 /**
  * Takes one box per wanted size from the front of `queue` (the first box of that size, else the
@@ -170,7 +172,9 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     return pullOrder(drops[i]!, before, hold.bays, (id) => sizeOf.get(id)!, offGrid).map((boxId, k) => ({ boxId, order: k + 1 }))
   }
 
-  // each box without a spot is reported once, at the stop that loads it (aboard ones at the first stop)
+  // each box without a spot is reported once, at the stop that loads it (aboard ones at the first stop);
+  // at 90% of the ship or more it is the layout's packing limit, not an error (MP-R9)
+  const aboardScu = [...active].reduce((n, id) => n + (state.aboard[id] ?? 0), 0)
   const reported = new Set<string>()
   plan.stops.forEach((stop, i) => {
     const fresh = [...(i === 0 ? planned[0]!.unplaced : []), ...planned[i + 1]!.unplaced].filter((id) => !reported.has(id))
@@ -178,7 +182,13 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     fresh.forEach((id) => reported.add(id))
     if (n === 0) return
     const name = (ref.locationById.get(stop.locationId)?.name ?? stop.locationId).toUpperCase()
-    warnings.push(`${plural(n, "BOX DOESN'T", "BOXES DON'T")} FIT THE DELIVERY-ORDER LAYOUT AT ${name}`)
+    const arrival = i === 0 ? aboardScu : plan.stops[i - 1]!.loadAfter
+    const nearFull = Math.max(arrival, stop.loadAfter) >= NEAR_FULL * ship!.scu
+    warnings.push(
+      nearFull
+        ? `${plural(n, 'BOX HAS', 'BOXES HAVE')} NO PLANNED SPOT — PLACE WHERE ${n === 1 ? 'IT FITS' : 'THEY FIT'} AT ${name}`
+        : `${plural(n, "BOX DOESN'T", "BOXES DON'T")} FIT THE DELIVERY-ORDER LAYOUT AT ${name}`
+    )
   })
 
   return { hold, boxes, boxSizes, current: fixedAt, initial: planned[0]!, steps: steps(planned, byExit), warnings }

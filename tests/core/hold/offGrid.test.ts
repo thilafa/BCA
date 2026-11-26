@@ -144,7 +144,9 @@ describe('off-grid boxes in the hold', () => {
     expect(auto).toBeGreaterThanOrEqual(p.offGridScu)
     expect(auto - 32).toBeLessThan(p.offGridScu)
     const missed = p.hold.initial.unplaced.length
-    expect(p.hold.warnings.some((w) => w.includes('DELIVERY-ORDER LAYOUT'))).toBe(missed > 0)
+    // 760 aboard a 696 ship is near full: a layout miss is the packing limit (MP-R9)
+    expect(p.hold.warnings.some((w) => w.includes('NO PLANNED SPOT — PLACE WHERE'))).toBe(missed > 0)
+    expect(p.hold.warnings.some((w) => w.includes('DELIVERY-ORDER LAYOUT'))).toBe(false)
   })
 
   it('a delivery without box ids takes the off-grid boxes of the objective first', () => {

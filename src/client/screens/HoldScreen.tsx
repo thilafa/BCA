@@ -133,8 +133,8 @@ export function HoldScreen(): React.JSX.Element {
 
   // SCU HERE? for each pickup at the next stop whose amount is not known yet
   const asks = stop && !preview ? scuHereLegs(state, stop.locationId, ships) : []
-  const confirmLeg = (leg: ScuHereLeg, scu: number): void =>
-    void run(() => sendBatch(confirmLegCommands(step, leg, scu, plan.hold)), 'The server rejected the amount')
+  const confirmLeg = (leg: ScuHereLeg, scu: number, locationId: string): void =>
+    void run(() => sendBatch(confirmLegCommands(step, leg, scu, { state, hold: plan.hold, locationId })), 'The server rejected the amount')
   const noneHere = (leg: ScuHereLeg): void =>
     void run(() => send({ type: 'leg.setScu', origin: 'user', objectiveId: leg.objectiveId, legId: leg.legId, scu: 0 }), 'The server rejected the amount')
 
@@ -242,7 +242,7 @@ export function HoldScreen(): React.JSX.Element {
                 key={`${leg.legId}|${leg.scu}|${leg.kind}`}
                 leg={leg}
                 busy={busy}
-                onConfirm={(scu) => confirmLeg(leg, scu)}
+                onConfirm={(scu) => confirmLeg(leg, scu, stop.locationId)}
                 onNoneHere={() => noneHere(leg)}
               />
             ))}

@@ -152,7 +152,13 @@ export function stopCompleteCommands(step: HoldStep, stop: PlanStop, checked: St
   // after every pickup: an amount re-estimates the objective's other legs, whose boxes must be re-keyed first
   commands.push(...legScu)
 
-  commands.push({ type: 'location.setCurrent', origin: 'user', id: locationId })
+  commands.push(...arriveCommands(state, locationId))
+  return commands
+}
+
+/** The ship is at `locationId`, its stop done: location.setCurrent and, in manual mode, the order without its first visit. */
+function arriveCommands(state: AppState, locationId: string): Command[] {
+  const commands: Command[] = [{ type: 'location.setCurrent', origin: 'user', id: locationId }]
   const manualOrder = state.manualOrder
   if (manualOrder !== null) {
     const at = manualOrder.indexOf(locationId)
@@ -170,22 +176,28 @@ export const allChecked = (step: HoldStep): StopChecks => ({ unload: step.unload
  * credits the leg (`legId`), naming the leg's boxes this stop loads (those that make up `scu`, LOAD
  * HERE order) and their planned spots, so the reducer re-keys them onto the aboard ids with their
  * spots; then leg.setScu records the amount. 0 only records the amount (nothing to pick up).
+ *
+ * When the leg was the stop's last work (nothing else to load or unload there), the batch also arrives
+ * at the stop as STOP COMPLETE does (location.setCurrent, manual order), so the route moves on (MP-R17).
  */
 export function confirmLegCommands(
   step: HoldStep | undefined,
   leg: { objectiveId: string; legId: string },
   scu: number,
-  hold: Pick<HoldView, 'boxes' | 'hold'>
+  context: { state: AppState; hold: Pick<HoldView, 'boxes' | 'hold'>; locationId: string }
 ): Command[] {
   const { objectiveId, legId } = leg
+  const { state, hold, locationId } = context
   const setScu: Command = { type: 'leg.setScu', origin: 'user', objectiveId, legId, scu }
-  if (scu <= 0) return [setScu]
+  const done = step !== undefined && step.unload.length === 0 && step.load.every((id) => parseBoxId(id)?.legId === legId)
+  const arrive = done ? arriveCommands(state, locationId) : []
+  if (scu <= 0) return [setScu, ...arrive]
   const size = new Map(hold.boxes.map((b) => [b.id, b.size]))
   const ofLeg = (step?.load ?? []).filter((id) => size.has(id) && parseBoxId(id)?.legId === legId)
   const boxIds = step ? boxesForScu(ofLeg.map((id) => ({ id, size: size.get(id)! })), scu).sort(carriersFirstAt(step, hold)) : []
   const plannedAt = new Map((step?.placements ?? []).map((p) => [p.boxId, p]))
   const placements = boxIds.flatMap((id) => (plannedAt.has(id) ? [plannedAt.get(id)!] : []))
-  return [{ type: 'cargo.pickedUp', origin: 'user', objectiveId, legId, scu, boxIds, placements }, setScu]
+  return [{ type: 'cargo.pickedUp', origin: 'user', objectiveId, legId, scu, boxIds, placements }, setScu, ...arrive]
 }
 
 /** A pickup leg the stop asks SCU HERE? about. */

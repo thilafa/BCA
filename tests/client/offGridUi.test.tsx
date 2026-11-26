@@ -51,6 +51,8 @@ describe('hold bar', () => {
   it('over 100% overflows red with +N SCU OFF-GRID', () => {
     render(<HoldLoad load={760} capacity={696} segments={[{ key: 'seraphim', scu: 760 }]} locations={locations} />)
     expect(screen.getByText('+64 SCU OFF-GRID')).toHaveClass('red-text')
+    // the bar is the hold after the next stop
+    expect(screen.getByText('+64 SCU OFF-GRID')).toHaveAttribute('title', '+64 SCU OFF-GRID AFTER THIS STOP')
     expect(screen.getByRole('img', { name: '760 of 696 SCU' })).toHaveClass('over')
     expect(screen.queryByText(/OFF-GRID/, { selector: '.red-text' })).toBeInTheDocument()
   })

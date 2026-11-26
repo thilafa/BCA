@@ -23,7 +23,8 @@ const extraShips: Ship[] = [
   { name: 'Hauler', scu: 100, containerSizes: [1, 2, 4, 8, 16, 24, 32] },
   { name: 'Shuttle', scu: 40, containerSizes: [1, 2, 4, 8, 16, 24, 32] },
   { name: 'Box', scu: 100, containerSizes: [16] },
-  { name: 'Crate', scu: 100, containerSizes: [16] }
+  { name: 'Crate', scu: 100, containerSizes: [16] },
+  { name: 'Snug', scu: 50, containerSizes: [16] }
 ]
 /**
  * real ships and cargo grids, synthetic locations; 'Box' has one 2x4x2 bay (room for a single 16),
@@ -39,7 +40,8 @@ const ref: ReferenceData = {
       ships: {
         ...(real.holdData.grids as { ships: Record<string, unknown> }).ships,
         Box: { layout: 'sccargo', grids: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, scu: 16 }] },
-        Crate: { layout: 'sccargo', grids: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, scu: 16, maxSize: 8 }] }
+        Crate: { layout: 'sccargo', grids: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, scu: 16, maxSize: 8 }] },
+        Snug: { layout: 'sccargo', grids: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, scu: 16 }] }
       }
     },
     faces: real.holdData.faces
@@ -277,6 +279,15 @@ describe('buildHoldView', () => {
     const unload = hold.steps[1]!.unload
     expect(unload.map((u) => u.order)).toEqual([1, 2])
     expect(unload[1]!.boxId).toBe(hold.steps[0]!.unplaced[0])
+  })
+
+  it('near full (90% of the ship or more) the layout miss warning reads NO PLANNED SPOT — PLACE WHERE THEY FIT (MP-R9)', () => {
+    // 'Snug': 50 SCU on the same one-16 bay; 48 aboard after A is 96% of the ship and not over it, so not off-grid
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 48)])], { shipName: 'Snug' })
+    const { hold } = holdOf(state)
+    expect(hold.steps[0]!.unplaced).toHaveLength(2)
+    expect(hold.steps[0]!.offGrid).toEqual([])
+    expect(hold.warnings).toEqual(['2 BOXES HAVE NO PLANNED SPOT — PLACE WHERE THEY FIT AT A STATION'])
   })
 
   it('a box no bay can take at all is listed as unplaced with one warning at the stop that loads it', () => {

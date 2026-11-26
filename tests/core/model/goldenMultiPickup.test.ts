@@ -214,5 +214,6 @@ describe('golden multi-pickup cycle on the C2', () => {
       invariants(c, `to the end ${i}`, false)
     }
     c.finish('finish')
-  })
+    // ~1-3 s alone; finishing the route on a clone at every checkpoint can pass 5 s under a full parallel run
+  }, 30_000)
 })

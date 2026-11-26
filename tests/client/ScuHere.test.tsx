@@ -73,8 +73,9 @@ describe('SCU HERE?', () => {
     for (const b of within(c).getAllByRole('button')) expect(b).toHaveClass('touch-target')
   })
 
-  it('CONFIRM 150 sends exactly the pickup with its leg, then the leg amount, in one batch', () => {
-    const api = mountAt(undefined, [pick('M:0~p0', 100, EST_100, true)])
+  it('CONFIRM 150 sends exactly the pickup with its leg, then the leg amount, in one batch (other work left at the stop)', () => {
+    // another contract's 64 is also loaded here: the stop is not done
+    const api = mountAt(undefined, [pick('M:0~p0', 100, EST_100, true), line()])
     typeScu('150')
     expect(within(card()).getByTestId('scu-here-value')).not.toHaveClass('amber')
     fireEvent.click(within(card()).getByRole('button', { name: 'CONFIRM' }))
@@ -85,6 +86,37 @@ describe('SCU HERE?', () => {
       { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150, boxIds, placements: [] },
       { type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150 }
     ] satisfies Command[])
+  })
+
+  it('CONFIRM of the stop\'s last work also arrives there, as STOP COMPLETE does (MP-R17)', () => {
+    const api = mountAt(undefined, [pick('M:0~p0', 100, EST_100, true)])
+    typeScu('150')
+    fireEvent.click(within(card()).getByRole('button', { name: 'CONFIRM' }))
+    expect(vi.mocked(api.sendBatch).mock.calls[0]![0]).toEqual([
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150, boxIds: EST_100.map((_, k) => `M:0~p0#${k}`), placements: [] },
+      { type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150 },
+      { type: 'location.setCurrent', origin: 'user', id: 'tressler' }
+    ] satisfies Command[])
+  })
+
+  it('in manual order, that CONFIRM also drops the stop from the order, as STOP COMPLETE does (MP-R17)', () => {
+    const api = mountAt(undefined, [pick('M:0~p0', 100, EST_100, true)], { manualOrder: ['tressler', 'seraphim'] })
+    fireEvent.click(within(card()).getByRole('button', { name: 'CONFIRM' }))
+    expect(vi.mocked(api.sendBatch).mock.calls[0]![0].slice(2)).toEqual([
+      { type: 'location.setCurrent', origin: 'user', id: 'tressler' },
+      { type: 'route.setManualOrder', origin: 'user', order: ['seraphim'] }
+    ] satisfies Command[])
+  })
+
+  it('a stop with cargo to unload is not done by CONFIRM (MP-R17)', () => {
+    const stops = [
+      stopAt('tressler', { picks: [pick('M:0~p0', 100, EST_100, true)], drops: [line({ scu: 16, boxes: [16] })], loadAfter: 100 }),
+      stopAt('seraphim', { drops: [line({ contractId: 'M', objectiveId: 'M:0', commodity: 'Gold', scu: 100, boxes: EST_100 })] })
+    ]
+    const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: holdViewOf(stops) }) }, { contracts: { M: multi(), C1: contract() }, aboard: { 'C1:0': 16 } })
+    render(<HoldScreen />)
+    fireEvent.click(within(card()).getByRole('button', { name: 'CONFIRM' }))
+    expect(vi.mocked(api.sendBatch).mock.calls[0]![0].map((c) => c.type)).toEqual(['cargo.pickedUp', 'leg.setScu'])
   })
 
   it('CONFIRM below the estimate hints only the planned boxes that make up the amount', () => {
