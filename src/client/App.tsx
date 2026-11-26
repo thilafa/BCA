@@ -1,6 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { BcaProvider, useBca } from './BcaProvider'
+import { QuickFix } from './components/QuickFix'
+import { ReadBanner } from './components/ReadBanner'
+import { hasReadData, matchedContractOf } from './components/readModel'
+import { messageOf } from './components/manifest/manifestModel'
 import { TopBand, type ScreenId } from './components/TopBand'
+import { CalibrateScreen } from './screens/CalibrateScreen'
 import { HoldScreen } from './screens/HoldScreen'
 import { ManifestScreen } from './screens/ManifestScreen'
 import { RouteScreen } from './screens/RouteScreen'
@@ -10,6 +15,29 @@ function Shell(): React.JSX.Element {
   const bca = useBca()
   const [screen, setScreen] = useState<ScreenId>('manifest')
   const shipName = bca.state?.shipName ?? null
+  const [scanning, setScanning] = useState(false)
+  const [scanError, setScanError] = useState<string | null>(null)
+  const [reviewing, setReviewing] = useState(false)
+  const readId = useRef<string | null>(null)
+  readId.current = bca.read?.id ?? null
+
+  const scan = async (): Promise<void> => {
+    const before = readId.current
+    setScanning(true)
+    setScanError(null)
+    try {
+      const ack = await bca.readNow()
+      // a failed read normally arrives as a result with its own banner; only an ack alone has to be shown
+      if (!ack.ok && readId.current === before) setScanError(ack.error ?? 'READ FAILED')
+    } catch (e) {
+      setScanError(messageOf(e))
+    } finally {
+      setScanning(false)
+    }
+  }
+  const read = bca.read
+  const matchedId = read ? matchedContractOf(read, bca.state) : null
+  const closeReview = (): void => setReviewing(false)
   return (
     <div className="shell">
       <TopBand
@@ -20,25 +48,42 @@ function Shell(): React.JSX.Element {
         stateError={bca.status?.stateError ?? null}
         warnings={bca.status?.warnings ?? []}
         onSelect={setScreen}
+        onScan={() => void scan()}
+        scanning={scanning}
       />
+      {scanError && (
+        <div className="banner red" role="alert">
+          <span>{scanError}</span>
+          <button type="button" className="touch-target" onClick={() => setScanError(null)}>
+            DISMISS
+          </button>
+        </div>
+      )}
+      {read && (
+        <ReadBanner
+          read={read}
+          matchedTitle={matchedId ? (bca.state?.contracts[matchedId]?.title ?? null) : null}
+          onReview={() => setReviewing(true)}
+          onDismiss={() => {
+            closeReview()
+            bca.dismissRead()
+          }}
+        />
+      )}
       <main className="screen">
         {screen === 'manifest' ? (
           <ManifestScreen onOpenSettings={() => setScreen('settings')} />
         ) : screen === 'route' ? (
           <RouteScreen onOpenManifest={() => setScreen('manifest')} />
         ) : screen === 'calibrate' ? (
-          <section className="panel placeholder" aria-label="CALIBRATE">
-            <p className="label">CALIBRATION COMES NEXT</p>
-            <button type="button" className="touch-target" onClick={() => setScreen('settings')}>
-              BACK TO SETTINGS
-            </button>
-          </section>
+          <CalibrateScreen onBack={() => setScreen('settings')} />
         ) : screen === 'hold' ? (
           <HoldScreen />
         ) : (
           <SettingsScreen onCalibrate={() => setScreen('calibrate')} />
         )}
       </main>
+      {reviewing && read && hasReadData(read) && <QuickFix key={read.id} contractId={matchedId ?? 'new'} read={read} onClose={closeReview} />}
     </div>
   )
 }

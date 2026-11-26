@@ -19,9 +19,12 @@ export interface TopBandProps {
   /** startup problems, e.g. the saved state was reset */
   warnings?: string[]
   onSelect?: (screen: ScreenId) => void
+  /** SCAN: read the contract screen now */
+  onScan?: () => void
+  scanning?: boolean
 }
 
-export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect }: TopBandProps): React.JSX.Element {
+export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onScan, scanning = false }: TopBandProps): React.JSX.Element {
   const logOk = log?.connected === true
   return (
     <header className="top-band">
@@ -41,6 +44,9 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
           </button>
         ))}
       </nav>
+      <button type="button" className="scan-btn touch-target primary" disabled={scanning || !connected} onClick={() => onScan?.()}>
+        {scanning ? 'READING…' : 'SCAN'}
+      </button>
       <div className="chips" role="group" aria-label="Status">
         {!connected && (
           <span className="chip bad" role="status">

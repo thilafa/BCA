@@ -260,37 +260,38 @@ export interface BuildFixArgs {
   now: FixValues
   edits: FixEdits
   locations: Map<string, Location>
+  /** a new contract's title as read from the screen; default: "<commodity> to <destination>" */
+  title?: string | null
 }
 
 /** The commands that apply the user's edits; empty when nothing changed or a new contract is incomplete. */
-export function buildFixCommands({ contract, newId, acceptedAt, now, edits, locations }: BuildFixArgs): Command[] {
+export function buildFixCommands({ contract, newId, acceptedAt, now, edits, locations, title }: BuildFixArgs): Command[] {
   if (!contract) {
-    const o = now.objectives[`${newId}:0`]
-    if (!o || !o.commodity.trim() || !o.scuTotal || !o.destination) return []
     const name = (id: string | null): string | null => (id ? (locations.get(id)?.name ?? id) : null)
-    const pickupName = name(o.pickup)
-    const commodity = o.commodity.trim()
+    // an objective left entirely blank is not part of the draft; a started one has to be complete
+    const started = Object.entries(now.objectives).filter(([, o]) => o.commodity.trim() || o.scuTotal || o.destination || o.pickup)
+    if (started.length === 0 || started.some(([, o]) => !o.commodity.trim() || !o.scuTotal || !o.destination)) return []
+    const objectives = started.map(([id, o]) => ({
+      id,
+      commodity: o.commodity.trim(),
+      rawCommodity: o.commodity.trim(),
+      scuTotal: o.scuTotal!,
+      pickup: o.pickup,
+      rawPickup: name(o.pickup),
+      destination: o.destination,
+      rawDestination: name(o.destination)
+    }))
+    const first = objectives[0]!
     const draft: Contract = {
       id: newId,
-      title: `${commodity} to ${name(o.destination)}`,
+      title: title?.trim() || `${first.commodity} to ${name(first.destination)}`,
       status: 'active',
       origin: 'user',
       acceptedAt,
       reward: now.reward === '' ? null : Number(now.reward),
       maxBoxSize: now.maxBoxSize,
-      objectives: [
-        {
-          id: `${newId}:0`,
-          commodity,
-          rawCommodity: commodity,
-          scuTotal: o.scuTotal,
-          pickup: o.pickup,
-          rawPickup: pickupName,
-          destination: o.destination,
-          rawDestination: name(o.destination)
-        }
-      ],
-      rawPickup: pickupName,
+      objectives,
+      rawPickup: first.rawPickup,
       provenance: {},
       conflicts: []
     }

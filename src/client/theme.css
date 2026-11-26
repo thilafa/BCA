@@ -1550,3 +1550,69 @@ button.primary {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Screen reading */
+.scan-btn {
+  min-width: 96px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.read-chain {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: none;
+}
+
+.unsure {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.field-input.amber {
+  border-color: var(--amber);
+}
+
+.calibrate {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.calibrate-stage {
+  position: relative;
+  min-height: 160px;
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+
+.calibrate-stage img {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+}
+
+.crop-box {
+  position: absolute;
+  border: 2px solid var(--cyan);
+  background: rgb(79 209 217 / 0.14);
+  pointer-events: none;
+}
+
+.calibrate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.calibrate-actions button {
+  min-height: 64px;
+  font-weight: 700;
+}

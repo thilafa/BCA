@@ -1,0 +1,138 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QuickFix } from '../../src/client/components/QuickFix'
+import { useBca } from '../../src/client/BcaProvider'
+import { bcaApi } from './bcaFixtures'
+import { read } from './readFixtures'
+
+vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
+
+const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> => {
+  const api = bcaApi(...args)
+  vi.mocked(useBca).mockReturnValue(api)
+  return api
+}
+
+beforeEach(() => vi.mocked(useBca).mockReset())
+
+const fields = (over: Partial<ReturnType<typeof read>['fields']>): ReturnType<typeof read>['fields'] => ({ ...read().fields, ...over })
+const objective = (over = {}): ReturnType<typeof read>['fields']['objectives'][number] => ({ ...read().fields.objectives[0]!, ...over })
+
+describe('QuickFix from a read, matched contract', () => {
+  it('prefills the read values, marks only the uncertain ones amber and sends nothing until APPLY', async () => {
+    const api = mockBca()
+    const r = read({
+      fields: fields({ reward: 250000, uncertain: ['reward', 'objectives.0.scuTotal'], objectives: [objective({ scuTotal: 48 })] })
+    })
+    render(<QuickFix contractId="C1" read={r} onClose={() => {}} />)
+    expect(screen.getByText(/FROM SCREEN READ/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Reward')).toHaveValue('250000')
+    expect(screen.getByLabelText('Reward')).toHaveClass('amber')
+    expect(screen.getByRole('group', { name: 'SCU' }).parentElement).toHaveClass('unsure')
+    expect(screen.getByLabelText('Commodity')).not.toHaveClass('amber')
+    await waitFor(() => expect(api.preview).toHaveBeenCalled())
+    expect(api.send).not.toHaveBeenCalled()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('APPLY sends one user batch of the differences, none for what already matches', async () => {
+    const api = mockBca()
+    const onClose = vi.fn()
+    const r = read({ fields: fields({ reward: 250000, maxBoxSize: 8, objectives: [objective({ scuTotal: 48, pickupId: 'everus', rawPickup: 'Everus Harbor' })] }) })
+    render(<QuickFix contractId="C1" read={r} onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
+    expect(cmds.every((c) => c.origin === 'user' && c.type === 'field.edit')).toBe(true)
+    expect(cmds).toEqual(
+      expect.arrayContaining([
+        { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:0', field: 'scuTotal', value: 48 },
+        { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:0', field: 'pickup', value: 'everus' },
+        { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: null, field: 'reward', value: 250000 },
+        { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: null, field: 'maxBoxSize', value: 8 }
+      ])
+    )
+    expect(cmds).toHaveLength(4)
+    expect(api.send).not.toHaveBeenCalled()
+  })
+
+  it('editing an uncertain field clears its amber and a value the read could not establish keeps the contract value', () => {
+    mockBca()
+    const r = read({ fields: fields({ reward: null, uncertain: ['reward', 'objectives.0.scuTotal'], objectives: [objective({ scuTotal: 48 })] }) })
+    render(<QuickFix contractId="C1" read={r} onClose={() => {}} />)
+    expect(screen.getByLabelText('Reward')).toHaveValue('210000')
+    fireEvent.click(screen.getByRole('button', { name: 'SCU 32' }))
+    expect(screen.getByRole('group', { name: 'SCU' }).parentElement).not.toHaveClass('unsure')
+  })
+
+  it('pairs read objectives with the contract objectives by commodity, destination and SCU, not by order', async () => {
+    const two = {
+      objectives: [
+        { id: 'C1:0', commodity: 'Agricium', rawCommodity: 'Agricium', scuTotal: 64, pickup: 'tressler', rawPickup: 'Port Tressler', destination: 'seraphim', rawDestination: 'Seraphim Station' },
+        { id: 'C1:1', commodity: 'Scrap', rawCommodity: 'Scrap', scuTotal: 32, pickup: 'tressler', rawPickup: 'Port Tressler', destination: 'everus', rawDestination: 'Everus Harbor' }
+      ]
+    }
+    const api = mockBca({}, { contracts: { C1: { ...bcaApi().state!.contracts.C1!, ...two } } })
+    const r = read({
+      fields: fields({
+        // the read lists them the other way round, and Scrap's pickup was misread
+        objectives: [objective({ commodity: 'Scrap', scuTotal: 32, destinationId: 'everus', pickupId: 'seraphim', rawPickup: 'Seraphim' }), objective()]
+      })
+    })
+    render(<QuickFix contractId="C1" read={r} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    expect(vi.mocked(api.sendBatch).mock.calls[0]![0]).toEqual([{ type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:1', field: 'pickup', value: 'seraphim' }])
+  })
+})
+
+describe('QuickFix from a read, unmatched', () => {
+  it('drafts a NEW CONTRACT from the read, with the read title, and applies it as one user contract.manual', async () => {
+    const api = mockBca()
+    const onClose = vi.fn()
+    const r = read({
+      matchedContractId: null,
+      fields: fields({ title: 'CX-9999', reward: 99000, uncertain: ['objectives.0.destination'], objectives: [objective({ commodity: 'Scrap', scuTotal: 8, pickupId: null, rawPickup: 'Somewhere', destinationId: 'everus', rawDestination: 'Evrus Harbr' })] })
+    })
+    render(<QuickFix contractId="new" read={r} onClose={onClose} />)
+    expect(screen.getByRole('dialog', { name: 'New contract' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Commodity')).toHaveValue('Scrap')
+    expect(screen.getByLabelText('Reward')).toHaveValue('99000')
+    // the read's own text is shown next to the matcher's pick; the unmatched pickup is amber
+    expect(screen.getByText("'Evrus Harbr'")).toBeInTheDocument()
+    expect(screen.getByText('NOT MATCHED')).toBeInTheDocument()
+    expect(document.querySelector('.picker-value.amber')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    const [cmd] = vi.mocked(api.sendBatch).mock.calls[0]![0]
+    expect(cmd).toMatchObject({
+      type: 'contract.manual',
+      origin: 'user',
+      contract: { title: 'CX-9999', reward: 99000, maxBoxSize: 16, objectives: [{ commodity: 'Scrap', scuTotal: 8, destination: 'everus', pickup: null }] }
+    })
+  })
+
+  it('keeps every objective the read found in the draft', async () => {
+    const api = mockBca()
+    const r = read({
+      matchedContractId: null,
+      fields: fields({ objectives: [objective(), objective({ commodity: 'Scrap', scuTotal: 8, destinationId: 'everus' })] })
+    })
+    render(<QuickFix contractId="new" read={r} onClose={() => {}} />)
+    expect(screen.getByLabelText('Commodity 1')).toHaveValue('Agricium')
+    expect(screen.getByLabelText('Commodity 2')).toHaveValue('Scrap')
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    const [cmd] = vi.mocked(api.sendBatch).mock.calls[0]![0]
+    expect(cmd).toMatchObject({ contract: { objectives: [{ commodity: 'Agricium' }, { commodity: 'Scrap' }] } })
+  })
+
+  it('cannot apply while an objective the read left incomplete has no SCU', () => {
+    mockBca()
+    const r = read({ matchedContractId: null, fields: fields({ objectives: [objective({ scuTotal: null })] }) })
+    render(<QuickFix contractId="new" read={r} onClose={() => {}} />)
+    expect(screen.getByRole('button', { name: 'APPLY & RECALCULATE' })).toBeDisabled()
+  })
+})

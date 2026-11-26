@@ -12,6 +12,10 @@ export interface BcaApi extends ConnectionSnapshot {
   undo(): Promise<void>
   updateSettings(patch: SettingsPatch): Promise<void>
   resync(): Promise<void>
+  /** SCAN: captures and reads the contract on the PC; the result arrives as `read` */
+  readNow(): Promise<AckResult>
+  capturePreview(): Promise<string>
+  dismissRead(): void
 }
 
 const ConnectionContext = createContext<BcaConnection | null>(null)
@@ -36,7 +40,10 @@ export function useBca(): BcaApi {
       preview: (cmds) => conn.preview(cmds),
       undo: () => conn.undo(),
       updateSettings: (patch) => conn.updateSettings(patch),
-      resync: () => conn.resync()
+      resync: () => conn.resync(),
+      readNow: () => conn.readNow(),
+      capturePreview: () => conn.capturePreview(),
+      dismissRead: () => conn.dismissRead()
     }),
     [conn]
   )

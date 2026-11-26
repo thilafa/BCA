@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Command } from '@core/model/commands'
 import { BOX_SIZES } from '@core/model/types'
+import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
 import { ConflictList } from './manifest/ConflictList'
 import { ImpactPreview, type PreviewState } from './manifest/ImpactPreview'
 import { LocationPicker } from './manifest/LocationPicker'
 import { applyFixEdits, buildFixCommands, draftObjectiveId, fixProblems, fixValuesOf, messageOf, type FixEdits, type FixObjective } from './manifest/manifestModel'
+import { draftFromRead, newObjectiveIds, pairObjectives, type ReadDraft } from './readModel'
 import { Stepper } from './Stepper'
 
 const SCU_PICKS = [16, 32, 48, 64]
@@ -22,30 +24,53 @@ export interface QuickFixProps {
   onClose: () => void
   /** wraps user commands so the screen can announce a resulting route change */
   track?: Track
+  /**
+   * A screen read to review: its values prefill the edits (uncertain ones in amber) and nothing is sent until APPLY.
+   * `contractId` is the read's matched contract, or 'new'.
+   */
+  read?: ReadResult
 }
 
 const passThrough: Track = (run) => run()
 
-export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixProps): React.JSX.Element {
+export function QuickFix({ contractId, onClose, track = passThrough, read }: QuickFixProps): React.JSX.Element {
   const { state, locations, send, sendBatch, preview } = useBca()
   const isNew = contractId === 'new'
   const [newId] = useState(() => crypto.randomUUID())
   const [acceptedAt] = useState(() => new Date().toISOString())
   const contract = isNew ? null : (state?.contracts[contractId] ?? null)
   const base = fixValuesOf(contract, draftObjectiveId(newId))
-  // a contract the log gave no objectives drafts its first one
-  const objectiveIds = contract ? Object.keys(base.objectives) : isNew ? [draftObjectiveId(newId)] : []
-  const [edits, setEdits] = useState<FixEdits>({ objectives: {} })
+  // a contract the log gave no objectives drafts its first one; a read of a new contract drafts one per objective read
+  const objectiveIds = contract ? Object.keys(base.objectives) : isNew ? newObjectiveIds(newId, read?.fields.objectives.length ?? 0) : []
+  if (isNew) for (const id of objectiveIds) base.objectives[id] ??= { ...base.objectives[draftObjectiveId(newId)]! }
+  const [draft] = useState<ReadDraft | null>(() => {
+    if (!read) return null
+    // a contract the log gave no objectives drafts one, which the read's first objective fills
+    const targets = !contract ? objectiveIds : contract.objectives.length === 0 ? [objectiveIds[0]!] : pairObjectives(read, contract)
+    return draftFromRead(read, targets)
+  })
+  const [edits, setEdits] = useState<FixEdits>(draft?.edits ?? { objectives: {} })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pv, setPv] = useState<PreviewState>({ status: 'idle' })
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
 
   const now = applyFixEdits(base, edits, objectiveIds)
+  const [prefilled] = useState(() => applyFixEdits(base, draft?.edits ?? { objectives: {} }, objectiveIds))
+  /** the reader was unsure of this value and the owner has not changed it since */
+  const unsure = (key: string): boolean => {
+    if (!draft?.uncertain.has(key)) return false
+    if (key === 'reward') return now.reward === prefilled.reward
+    if (key === 'maxBoxSize') return now.maxBoxSize === prefilled.maxBoxSize
+    const cut = key.lastIndexOf('.')
+    const id = key.slice(0, cut)
+    const field = key.slice(cut + 1) as keyof FixObjective
+    return now.objectives[id]?.[field] === prefilled.objectives[id]?.[field]
+  }
   const editObjective = (id: string, patch: Partial<FixObjective>): void =>
     setEdits((e) => ({ ...e, objectives: { ...e.objectives, [id]: { ...e.objectives[id], ...patch } } }))
 
-  const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits, locations: locationById })
+  const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits, locations: locationById, title: draft?.title ?? null })
   const commandKey = JSON.stringify(commands)
   const problems = fixProblems(contract, edits)
   const invalid = Object.keys(problems.commodity).length > 0 || problems.reward !== null
@@ -105,6 +130,8 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
         </button>
       </header>
 
+      {read && <p className="label amber">FROM SCREEN READ · AMBER = CHECK BEFORE APPLY</p>}
+
       {contract && <ConflictList contract={contract} locations={locationById} disabled={busy} onResolve={(cmd) => void run([cmd], false)} />}
 
       <div className="drawer-body">
@@ -118,7 +145,7 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
               <label className="fix-row">
                 <span className="label">COMMODITY</span>
                 <input
-                  className={`field-input ${problems.commodity[id] ? 'amber' : ''}`}
+                  className={`field-input ${problems.commodity[id] || unsure(`${id}.commodity`) ? 'amber' : ''}`}
                   aria-label={`Commodity${sfx}`}
                   aria-invalid={problems.commodity[id] ? true : undefined}
                   value={o.commodity}
@@ -131,7 +158,8 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
                 <LocationPicker
                   label={`Destination${sfx}`}
                   value={o.destination}
-                  raw={live?.rawDestination ?? null}
+                  raw={draft?.raw[id]?.destination ?? live?.rawDestination ?? null}
+                  uncertain={unsure(`${id}.destination`)}
                   locations={locations}
                   onChange={(v) => editObjective(id, { destination: v })}
                 />
@@ -141,7 +169,8 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
                 <LocationPicker
                   label={`Pickup${sfx}`}
                   value={o.pickup}
-                  raw={live?.rawPickup ?? null}
+                  raw={draft?.raw[id]?.pickup ?? live?.rawPickup ?? null}
+                  uncertain={unsure(`${id}.pickup`)}
                   locations={locations}
                   onChange={(v) => editObjective(id, { pickup: v })}
                 />
@@ -149,7 +178,7 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
               <div className="fix-row">
                 <span className="label">SCU</span>
                 <div>
-                  <div className="scu-line">
+                  <div className={`scu-line ${unsure(`${id}.scuTotal`) ? 'unsure' : ''}`}>
                     <Stepper label={`SCU${sfx}`} value={o.scuTotal ?? 0} min={1} max={9999} step={1} amberWhenEdited onCommit={(v) => editObjective(id, { scuTotal: v })} />
                     {live && o.scuTotal !== live.scuTotal && <span className="was amber mono">WAS {live.scuTotal}</span>}
                   </div>
@@ -167,7 +196,7 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
         })}
         <div className="fix-row">
           <span className="label">MAX BOX SIZE</span>
-          <div className="segmented">
+          <div className={`segmented ${unsure('maxBoxSize') ? 'unsure' : ''}`}>
             {BOX_SIZES.map((n) => (
               <button
                 key={n}
@@ -185,7 +214,7 @@ export function QuickFix({ contractId, onClose, track = passThrough }: QuickFixP
         <label className="fix-row">
           <span className="label">REWARD</span>
           <input
-            className={`field-input mono ${problems.reward ? 'amber' : ''}`}
+            className={`field-input mono ${problems.reward || unsure('reward') ? 'amber' : ''}`}
             aria-invalid={problems.reward ? true : undefined}
             aria-label="Reward"
             inputMode="numeric"

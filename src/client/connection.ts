@@ -3,6 +3,7 @@ import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
+import type { ReadResult } from '@core/reader/types'
 import type { ClientMsg, PublicSettings, ServerMsg, SettingsPatch } from '@shared/protocol'
 
 export type StatusMsg = ServerMsg & { type: 'status' }
@@ -18,6 +19,8 @@ export interface ConnectionSnapshot {
   status: StatusMsg | null
   /** this connection is from the PC running BCA (API keys can only be changed there) */
   local: boolean
+  /** the latest contract read (from this client's SCAN, another client's or the hotkey); null until one arrives or after DISMISS */
+  read: ReadResult | null
 }
 
 export interface ConnectionOptions {
@@ -29,8 +32,12 @@ const MIN_DELAY_MS = 500
 const MAX_DELAY_MS = 5000
 const OPEN = 1
 const REQUEST_TIMEOUT_MS = 15000
+/** a read waits for the capture and an AI call, which may fall back to OCR */
+const READ_TIMEOUT_MS = 120000
 
 interface Pending {
+  /** messages with this request's id that do not pass are skipped (e.g. the ok ack ahead of a capture.preview) */
+  accept?: (msg: ServerMsg) => boolean
   resolve: (msg: ServerMsg) => void
   reject: (err: Error) => void
 }
@@ -47,7 +54,8 @@ export class BcaConnection {
     ships: [],
     locations: [],
     status: null,
-    local: false
+    local: false,
+    read: null
   }
   private listeners = new Set<() => void>()
   private pending = new Map<string, Pending>()
@@ -139,18 +147,36 @@ export class BcaConnection {
     await this.ackOrThrow({ type: 'log.resync' })
   }
 
+  /** Captures and reads the contract on the PC. The result arrives as `read` (also for the hotkey); the ack says if it worked. */
+  readNow(): Promise<AckResult> {
+    return this.ack({ type: 'read.request' }, READ_TIMEOUT_MS)
+  }
+
+  /** The full game frame for calibrating the crop; throws the server's reason when the capture failed or this is a LAN device. */
+  async capturePreview(): Promise<string> {
+    const msg = await this.request({ type: 'capture.preview' }, REQUEST_TIMEOUT_MS * 2, (m) => m.type === 'capture.preview' || (m.type === 'ack' && !m.ok))
+    if (msg.type === 'ack') throw new Error(msg.error ?? 'capture failed')
+    if (msg.type !== 'capture.preview') throw new Error('unexpected response')
+    if (msg.dataUrl === null) throw new Error(msg.error ?? 'capture failed')
+    return msg.dataUrl
+  }
+
+  dismissRead(): void {
+    this.update({ read: null })
+  }
+
   private async ackOrThrow(body: DistributiveOmit<ClientMsg, 'requestId'>): Promise<void> {
     const res = await this.ack(body)
     if (!res.ok) throw new Error(res.error ?? 'request failed')
   }
 
-  private async ack(body: DistributiveOmit<ClientMsg, 'requestId'>): Promise<AckResult> {
-    const msg = await this.request(body)
+  private async ack(body: DistributiveOmit<ClientMsg, 'requestId'>, timeoutMs?: number): Promise<AckResult> {
+    const msg = await this.request(body, timeoutMs)
     if (msg.type !== 'ack') throw new Error('unexpected response')
     return { ok: msg.ok, error: msg.error }
   }
 
-  private request(body: DistributiveOmit<ClientMsg, 'requestId'>): Promise<ServerMsg> {
+  private request(body: DistributiveOmit<ClientMsg, 'requestId'>, timeoutMs = REQUEST_TIMEOUT_MS, accept?: Pending['accept']): Promise<ServerMsg> {
     const socket = this.socket
     if (!socket || socket.readyState !== OPEN) return Promise.reject(new Error('disconnected'))
     const requestId = crypto.randomUUID()
@@ -158,8 +184,9 @@ export class BcaConnection {
       const timer = setTimeout(() => {
         this.pending.delete(requestId)
         reject(new Error('timeout'))
-      }, REQUEST_TIMEOUT_MS)
+      }, timeoutMs)
       this.pending.set(requestId, {
+        accept,
         resolve: (m) => (clearTimeout(timer), resolve(m)),
         reject: (e) => (clearTimeout(timer), reject(e))
       })
@@ -184,10 +211,14 @@ export class BcaConnection {
       case 'status':
         this.update({ status: msg })
         break
+      case 'read.result':
+        this.update({ read: msg.result })
+        break
       case 'ack':
-      case 'preview': {
+      case 'preview':
+      case 'capture.preview': {
         const p = this.pending.get(msg.requestId)
-        if (p) {
+        if (p && (!p.accept || p.accept(msg))) {
           this.pending.delete(msg.requestId)
           p.resolve(msg)
         }

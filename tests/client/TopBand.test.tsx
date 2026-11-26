@@ -54,3 +54,19 @@ describe('TopBand', () => {
     expect(onSelect).toHaveBeenCalledWith('hold')
   })
 })
+
+describe('TopBand SCAN', () => {
+  it('SCAN is a touch-sized button outside the screen tabs; it calls onScan and is disabled while reading or offline', () => {
+    const onScan = vi.fn()
+    const { rerender } = render(<TopBand active="manifest" log={null} ship={null} onScan={onScan} />)
+    const scan = screen.getByRole('button', { name: 'SCAN' })
+    expect(scan).toHaveClass('touch-target')
+    expect(within(screen.getByRole('navigation', { name: 'Screens' })).queryByRole('button', { name: 'SCAN' })).toBeNull()
+    fireEvent.click(scan)
+    expect(onScan).toHaveBeenCalledTimes(1)
+    rerender(<TopBand active="manifest" log={null} ship={null} onScan={onScan} scanning />)
+    expect(screen.getByRole('button', { name: 'READING…' })).toBeDisabled()
+    rerender(<TopBand active="manifest" log={null} ship={null} onScan={onScan} connected={false} />)
+    expect(screen.getByRole('button', { name: 'SCAN' })).toBeDisabled()
+  })
+})

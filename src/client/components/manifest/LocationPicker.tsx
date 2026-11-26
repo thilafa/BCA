@@ -10,12 +10,14 @@ export interface LocationPickerProps {
   raw: string | null
   locations: Location[]
   onChange: (id: string) => void
+  /** the reader was unsure of this value: outlined amber until it is changed */
+  uncertain?: boolean
 }
 
 const describe = (l: Location): string => `${l.name}${l.system ? ` · ${l.system}` : ''}`
 
 /** Searchable location list with the raw log text and up to 3 closest suggestions. */
-export function LocationPicker({ label, value, raw, locations, onChange }: LocationPickerProps): React.JSX.Element {
+export function LocationPicker({ label, value, raw, locations, onChange, uncertain = false }: LocationPickerProps): React.JSX.Element {
   const [query, setQuery] = useState('')
   const selected = locations.find((l) => l.id === value) ?? null
   const suggestions = raw ? suggestLocations(raw, locations).filter((l) => l.id !== value) : []
@@ -27,7 +29,7 @@ export function LocationPicker({ label, value, raw, locations, onChange }: Locat
           LOG READ: <span className={`mono ${selected ? '' : 'amber'}`}>{`'${raw}'`}</span>
         </div>
       )}
-      <div className={`picker-value ${selected ? 'matched' : 'amber'}`}>
+      <div className={`picker-value ${selected && !uncertain ? 'matched' : 'amber'}`}>
         {selected ? (
           <>
             <span>{describe(selected)}</span>

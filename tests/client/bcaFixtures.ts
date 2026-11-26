@@ -151,12 +151,16 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     locations: LOCATIONS,
     status: null,
     local: true,
+    read: null,
     send: vi.fn().mockResolvedValue({ ok: true }),
     sendBatch: vi.fn().mockResolvedValue({ ok: true }),
     preview: vi.fn().mockResolvedValue({ plan: planView(), diff: diff() }),
     undo: vi.fn().mockResolvedValue(undefined),
     updateSettings: vi.fn().mockResolvedValue(undefined),
     resync: vi.fn().mockResolvedValue(undefined),
+    readNow: vi.fn().mockResolvedValue({ ok: true }),
+    capturePreview: vi.fn().mockResolvedValue('data:image/png;base64,AAAA'),
+    dismissRead: vi.fn(),
     ...over
   }
 }
