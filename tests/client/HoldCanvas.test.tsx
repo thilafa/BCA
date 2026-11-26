@@ -119,7 +119,7 @@ describe('HoldScene', () => {
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
     const material = (id: string) => (r.scene.findByProps({ name: `box:${id}` }).instance as unknown as { material: { opacity: number } }).material
     expect(material('a').opacity).toBe(1)
-    expect(material('b').opacity).toBe(0.3)
+    expect(material('b').opacity).toBe(0.7)
     const outlines = r.scene.findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)
     expect(outlines.sort()).toEqual(['#dce0d8', '#f2a53a'])
   })

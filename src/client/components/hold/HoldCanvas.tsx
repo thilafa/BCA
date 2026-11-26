@@ -38,7 +38,7 @@ export interface HoldCanvasProps {
   boxes: HoldBox[]
   /** box id -> unload order (1 = first); highlighted boxes get a badge and an outline */
   highlight: Record<string, number>
-  /** draw every non-highlighted box at 30 % opacity, its color mixed toward steel */
+  /** draw every non-highlighted box 30 % dimmer (70 % opacity), its color mixed toward steel */
   dimOthers: boolean
   /** the box picked in a list: cyan outline, never dimmed */
   selected?: string | null

@@ -383,8 +383,8 @@ describe('badgeOffset', () => {
 })
 
 describe('dimmedFill', () => {
-  it('mixes a fill 40 % toward steel grey', () => {
-    expect(dimmedFill('#c8b07f')).toBe('#a3987d')
+  it('mixes a fill 20 % toward steel grey', () => {
+    expect(dimmedFill('#c8b07f')).toBe('#b5a47e')
     expect(dimmedFill('#6b7479')).toBe('#6b7479')
   })
 })

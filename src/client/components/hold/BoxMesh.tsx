@@ -15,7 +15,7 @@ const AMBER = '#f2a53a'
 const CYAN = '#4fd1d9'
 const SEAM = '#0b0e10'
 /** opacity factor of a dimmed box: its body, seams and size label alike */
-const DIM_OPACITY = 0.3
+const DIM_OPACITY = 0.7
 const SEAM_OPACITY = 0.4
 
 export interface BoxMeshProps {

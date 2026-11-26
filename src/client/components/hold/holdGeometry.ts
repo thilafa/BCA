@@ -298,7 +298,7 @@ const UNKNOWN_HEX = '#6b7479'
 export const boxFill = (index: number | null): string => (index === null ? UNKNOWN_HEX : LOCATION_PALETTE[(index - 1) % LOCATION_PALETTE.length]!)
 
 /** How far a dimmed box's fill moves toward steel grey, so only the highlighted boxes stay saturated. */
-const DIM_DESATURATE = 0.4
+const DIM_DESATURATE = 0.2
 
 /** A fill mixed DIM_DESATURATE of the way toward steel grey (#rrggbb in and out). */
 export function dimmedFill(hex: string): string {
