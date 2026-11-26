@@ -2,7 +2,7 @@ import type { ReferenceData, Ship } from '../data/reference'
 import { boxFrameExtents } from '../hold/frame'
 import { holdFor } from '../hold/grids'
 import { isSupported } from '../hold/support'
-import type { Bay, BoxPlacement } from '../hold/types'
+import { OFFGRID_BAY, type Bay, type BoxPlacement } from '../hold/types'
 import { objectiveBoxes, parseBoxId, type ObjectiveBoxes } from '../plan/boxes'
 import type { AppState, Contract, Objective } from './types'
 
@@ -61,6 +61,8 @@ export function placementProblem(
   if (size === undefined) return `box ${p.boxId} is beyond the objective's box count`
   if (id.legId === null && id.index < boxes.delivered[1]) return `box ${p.boxId} is already delivered`
   if (opts.aboard && id.legId !== null) return `box ${p.boxId} is not aboard`
+  // the off-grid pseudo-bay has no geometry: a box goes there by box.setOffGrid
+  if (p.bayId === OFFGRID_BAY) return `box ${p.boxId}: off-grid is not a spot on the grid`
   const bay = bayOf(state, p.bayId, ref)
   if (typeof bay === 'string') return bay
   if (bay.maxSize !== null && size > bay.maxSize) return `${bay.id} takes boxes up to ${bay.maxSize} SCU`

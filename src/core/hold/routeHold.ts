@@ -39,6 +39,9 @@ function take(queue: string[], sizes: readonly number[], sizeOf: Map<string, num
  * Aboard boxes with a confirmed placement that is still legal stay fixed; the other aboard boxes
  * (no or stale placement) are planned as loaded in a planner event before the first stop, so the
  * hold before every stop is known and stop i is planner event i + 1.
+ *
+ * Off the grid (planHold): the owner's toggles (`state.boxOffGrid`) of boxes aboard, over any stored
+ * spot, and whatever the full grid cannot take, recomputed on every plan.
  */
 export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, state: AppState, ref: ReferenceData): HoldView {
   const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
@@ -113,13 +116,15 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     loads.push(loaded)
   })
 
-  const empty: PlannerStep = { placements: [], unplaced: [], concessions: [] }
+  const empty: PlannerStep = { placements: [], offGrid: [], moveBack: [], unplaced: [], concessions: [] }
   const steps = (planned: PlannerStep[] | null, order: (i: number) => UnloadItem[]): HoldStep[] =>
     plan.stops.map((_, i) => ({
       stopIndex: i,
       placements: planned?.[i + 1]!.placements ?? [],
       load: loads[i]!,
       unload: order(i),
+      offGrid: planned?.[i + 1]!.offGrid ?? [],
+      moveBack: planned?.[i + 1]!.moveBack ?? [],
       unplaced: planned?.[i + 1]!.unplaced ?? [],
       concessions: planned?.[i + 1]!.concessions ?? []
     }))
@@ -129,9 +134,14 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     return { hold: null, boxes, boxSizes, current: [], initial: empty, steps: steps(null, inDropOrder), warnings }
   }
 
+  // the owner's off-grid toggles of boxes aboard win over a stored spot
+  const aboardSet = new Set(aboardNow)
+  const toggled = state.boxOffGrid.filter((id) => aboardSet.has(id))
+  const offGridPinned = new Set(toggled)
   // confirmed placements of aboard boxes that are still legal stay where they are
   const fixedAt: BoxPlacement[] = []
   for (const id of aboardNow) {
+    if (offGridPinned.has(id)) continue
     const p = state.boxPlacements[id]
     if (p && p.boxId === id && placementProblem(state, p, ref, fixedAt, { aboard: true }) === null) fixedAt.push(p)
   }
@@ -151,7 +161,7 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     { load: aboardNow.filter((id) => !fixedIds.has(id)).map(planBox), drop: [] },
     ...plan.stops.map((_, i) => ({ load: loads[i]!.map(planBox), drop: drops[i]! }))
   ]
-  const planned = planHold(hold.bays, events, { fixed, pins: Object.values(state.boxPins) }).steps
+  const planned = planHold(hold.bays, events, { fixed, pins: Object.values(state.boxPins), offGridPinned: toggled }).steps
 
   const byExit = (i: number): UnloadItem[] => {
     const before = new Map(planned[i]!.placements.map((p) => [p.boxId, p]))

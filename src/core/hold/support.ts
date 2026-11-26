@@ -1,5 +1,5 @@
 import { bayCtx, type Axis } from './frame'
-import type { Bay, BoxPlacement } from './types'
+import { OFFGRID_BAY, type Bay, type BoxPlacement } from './types'
 
 const AXES: Axis[] = ['x', 'y', 'z']
 const lenOf = (b: Bay, a: Axis): number => (a === 'x' ? b.w : a === 'y' ? b.h : b.l)
@@ -17,7 +17,8 @@ export function baseLevel(bay: Bay, p: BoxPlacement): number {
  * The support rule shared by the drag (snapToSlot), the planner and the reducer: a box rests on the
  * bay floor, or every cell under it is carried by a box of at least its own size whose top is
  * exactly at its base — never floating, overhanging or sitting on a smaller box. A box's size is its
- * cell volume unless `sizeOf` says otherwise.
+ * cell volume unless `sizeOf` says otherwise. An off-grid box (OFFGRID_BAY) is never support-checked,
+ * and never carries one: only boxes in `p`'s own bay do.
  */
 export function isSupported<T extends BoxPlacement>(
   bay: Bay,
@@ -25,6 +26,7 @@ export function isSupported<T extends BoxPlacement>(
   others: readonly T[],
   sizeOf: (o: T) => number = volumeOf
 ): boolean {
+  if (p.bayId === OFFGRID_BAY) return true
   const base = baseLevel(bay, p)
   if (base === 0) return true
   const { up } = bayCtx(bay, 0)

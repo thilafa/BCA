@@ -133,6 +133,8 @@ function matchBySize(sources: Box[], targets: Box[]): [Box, Box][] {
  *    ones first, else unpinned boxes first.
  *
  * 5. The confirmed spots are pruned to a support fixpoint (supportFixpoint).
+ * 6. Off-grid toggles of the boxes still aboard move to the new aboard ids no spot took, by size
+ *    like the spots; the toggles of boxes that left (or no longer exist in the split) are pruned.
  *
  * Every surviving spot keeps its coordinates; only its box id changes.
  */
@@ -195,5 +197,15 @@ export function rekeyObjective(before: AppState, after: AppState, objectiveId: s
     for (const [from, to] of matchBySize(waiting, newWaiting)) newPins[to.id] = { ...pins.get(from.id)!, boxId: to.id }
   }
 
-  return { ...after, boxPlacements: supportFixpoint(after, { ...others, ...placements }, ref), boxPins: { ...othersIn(after.boxPins), ...newPins } }
+  // 6: off-grid toggles of the boxes still aboard
+  const toggled = new Set(before.boxOffGrid)
+  const stillOff = oldAboard.filter((b) => !gone.has(b.id) && toggled.has(b.id))
+  const offIds = matchBySize(stillOff, newAboard.filter((t) => !(t.id in placements))).map(([, to]) => to.id)
+
+  return {
+    ...after,
+    boxPlacements: supportFixpoint(after, { ...others, ...placements }, ref),
+    boxPins: { ...othersIn(after.boxPins), ...newPins },
+    boxOffGrid: [...after.boxOffGrid.filter((id) => !mine(id)), ...offIds]
+  }
 }

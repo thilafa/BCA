@@ -213,9 +213,9 @@ export class Cycle {
   }
 }
 
-/** box ids aboard now, as the hold view shows them before the first stop */
+/** box ids aboard now, as the hold view shows them before the first stop (on the grid, off it or unplaced) */
 export function aboardIds(p: PlanView): Set<string> {
-  return new Set([...p.hold.initial.placements.map((q) => q.boxId), ...p.hold.initial.unplaced])
+  return new Set([...p.hold.initial.placements, ...p.hold.initial.offGrid].map((q) => q.boxId).concat(p.hold.initial.unplaced))
 }
 
 /** a deterministic pseudo-random source (mulberry32) */

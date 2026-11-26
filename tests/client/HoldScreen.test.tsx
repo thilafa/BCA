@@ -258,7 +258,7 @@ describe('HoldScreen', () => {
 
   it('lists unplaced boxes in red and concessions in amber', () => {
     const { stops, hold } = dropThree()
-    const initial = { placements: [box16('C1:0#0', 0)], unplaced: ['C1:0#1'], concessions: [{ boxId: 'C1:0#2', kind: 'peel' as const }] }
+    const initial = { placements: [box16('C1:0#0', 0)], offGrid: [], moveBack: [], unplaced: ['C1:0#1'], concessions: [{ boxId: 'C1:0#2', kind: 'peel' as const }] }
     mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship, initial } }) }, { aboard: { 'C1:0': 48 } })
     render(<HoldScreen />)
     const issues = screen.getByRole('list', { name: 'Hold issues' })
@@ -271,7 +271,7 @@ describe('HoldScreen', () => {
 
   it('3D: BEFORE shows the arrival hold with unload order; AFTER LOADING the planned hold; a tapped row is selected', async () => {
     const { stops, hold } = dropThree()
-    const arrival = { placements: [box16('C1:0#0', 0), box16('C1:0#1', 4), box16('C1:0#2', 8)], unplaced: [], concessions: [] }
+    const arrival = { placements: [box16('C1:0#0', 0), box16('C1:0#1', 4), box16('C1:0#2', 8)], offGrid: [], moveBack: [], unplaced: [], concessions: [] }
     const steps = [hold.steps[0]!, { ...hold.steps[1]!, placements: [box16('C1:0#3', 0)] }]
     const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship, initial: arrival, steps } }) }, { aboard: { 'C1:0': 48 } })
     render(<HoldScreen />)
@@ -298,7 +298,7 @@ describe('HoldScreen', () => {
   it('legend: 1 SQUARE = 1 SCU and a color key per destination on view, this stop first', () => {
     const { stops, hold } = dropThree()
     const boxes = hold.boxes.map((b, i) => ({ ...b, destId: i === 0 ? 'tressler' : 'seraphim' }))
-    const initial = { placements: [box16('C1:0#0', 0), box16('C1:0#1', 4), box16('C1:0#2', 8)], unplaced: [], concessions: [] }
+    const initial = { placements: [box16('C1:0#0', 0), box16('C1:0#1', 4), box16('C1:0#2', 8)], offGrid: [], moveBack: [], unplaced: [], concessions: [] }
     mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, boxes, hold: ship, initial } }) }, { aboard: { 'C1:0': 48 } })
     render(<HoldScreen />)
     const legend = screen.getByRole('complementary', { name: 'Hold legend' })

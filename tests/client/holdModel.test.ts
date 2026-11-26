@@ -231,7 +231,7 @@ const stopAt = (locationId: string, picks: string[] = []): PlanStop => ({
   legGm: 0,
   flags: []
 })
-const stepOf = (over: Partial<HoldStep>): HoldStep => ({ stopIndex: 0, placements: [], load: [], unload: [], unplaced: [], concessions: [], ...over })
+const stepOf = (over: Partial<HoldStep>): HoldStep => ({ stopIndex: 0, placements: [], load: [], unload: [], offGrid: [], moveBack: [], unplaced: [], concessions: [], ...over })
 const order = (ids: string[]) => ids.map((boxId, i) => ({ boxId, order: i + 1 }))
 const boxesOf = (sizes: Record<string, number[]>): HoldBox[] =>
   Object.entries(sizes).flatMap(([o, list]) => list.map((size, k) => ({ id: `${o}#${k}`, size, objectiveId: o, contractId: 'c', destId: null, commodity: 'Iron' })))
@@ -239,7 +239,7 @@ const view = (sizes: Record<string, number[]>, current: BoxPlacement[] = []): Pi
   hold: null,
   boxes: boxesOf(sizes),
   current,
-  initial: { placements: current, unplaced: [], concessions: [] }
+  initial: { placements: current, offGrid: [], moveBack: [], unplaced: [], concessions: [] }
 })
 
 describe('stopCompleteCommands batch shape', () => {
@@ -280,7 +280,7 @@ describe('stopCompleteCommands batch shape', () => {
   it('confirms every unconfirmed arrival spot, pulled boxes included (a kept box may rest on one), before the cargo', () => {
     const state = { ...emptyState(), aboard: { X: 32 } }
     const step = stepOf({ unload: order(['X#0', 'X#1']) })
-    const hold = { hold: null, boxes: boxesOf({ X: [16, 16] }), current: [], initial: { placements: [box16('X#0', 0), { ...box16('X#1', 0), y: 2 }], unplaced: [], concessions: [] } }
+    const hold = { hold: null, boxes: boxesOf({ X: [16, 16] }), current: [], initial: { placements: [box16('X#0', 0), { ...box16('X#1', 0), y: 2 }], offGrid: [], moveBack: [], unplaced: [], concessions: [] } }
     // the owner pulls the bottom box and keeps the one on top
     const cmds = stopCompleteCommands(step, stopAt('B'), { unload: ['X#0'], load: [] }, 'B', ctx(state, hold))
     expect(cmds.slice(0, 2)).toEqual([

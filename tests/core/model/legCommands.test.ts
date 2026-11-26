@@ -272,11 +272,13 @@ describe('contract.manual legs', () => {
 })
 
 describe('box.setOffGrid', () => {
-  it('adds and removes box ids once each', () => {
-    let s = run(emptyState(), { type: 'box.setOffGrid', origin: 'user', boxIds: ['a#0', 'b#1'], offGrid: true })
-    s = run(s, { type: 'box.setOffGrid', origin: 'user', boxIds: ['a#0', 'c#2'], offGrid: true })
-    expect(s.boxOffGrid).toEqual(['a#0', 'b#1', 'c#2'])
-    s = run(s, { type: 'box.setOffGrid', origin: 'user', boxIds: ['a#0'], offGrid: false })
-    expect(s.boxOffGrid).toEqual(['b#1', 'c#2'])
+  it('adds and removes box ids once each; only boxes aboard', () => {
+    let s = run(threePickups(), { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'm:0', scu: 100, legId: 'm:0~p0' })
+    s = run(s, { type: 'box.setOffGrid', origin: 'user', boxIds: ['m:0#0', 'm:0#1'], offGrid: true })
+    s = run(s, { type: 'box.setOffGrid', origin: 'user', boxIds: ['m:0#0', 'm:0#2'], offGrid: true })
+    expect(s.boxOffGrid).toEqual(['m:0#0', 'm:0#1', 'm:0#2'])
+    s = run(s, { type: 'box.setOffGrid', origin: 'user', boxIds: ['m:0#0'], offGrid: false })
+    expect(s.boxOffGrid).toEqual(['m:0#1', 'm:0#2'])
+    expect(reject(s, { type: 'box.setOffGrid', origin: 'user', boxIds: ['m:0~p1#0'], offGrid: true })).toBe('box m:0~p1#0 is not aboard')
   })
 })

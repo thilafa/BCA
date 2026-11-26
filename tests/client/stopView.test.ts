@@ -76,8 +76,8 @@ describe('holdLegend', () => {
 
 describe('arrivalOf', () => {
   it('is the initial hold for the first stop, then the hold the previous stop leaves', () => {
-    const initial = { placements: [], unplaced: ['a'], concessions: [] }
-    const step = (i: number): HoldStep => ({ stopIndex: i, placements: [], load: [], unload: [], unplaced: [`s${i}`], concessions: [] })
+    const initial = { placements: [], offGrid: [], moveBack: [], unplaced: ['a'], concessions: [] }
+    const step = (i: number): HoldStep => ({ stopIndex: i, placements: [], load: [], unload: [], offGrid: [], moveBack: [], unplaced: [`s${i}`], concessions: [] })
     const view = { initial, steps: [step(0), step(1)] }
     expect(arrivalOf(view, 0)).toBe(initial)
     expect(arrivalOf(view, 1)).toBe(view.steps[0])
@@ -86,12 +86,14 @@ describe('arrivalOf', () => {
 
 describe('holdIssues', () => {
   it('merges arrival and after-stop issues, each box and kind once', () => {
-    const arrival = { placements: [], unplaced: ['a'], concessions: [{ boxId: 'b', kind: 'peel' as const }] }
+    const arrival = { placements: [], offGrid: [], moveBack: [], unplaced: ['a'], concessions: [{ boxId: 'b', kind: 'peel' as const }] }
     const step: HoldStep = {
       stopIndex: 0,
       placements: [],
       load: [],
       unload: [],
+      offGrid: [],
+      moveBack: [],
       unplaced: ['a', 'c'],
       concessions: [{ boxId: 'b', kind: 'peel' }, { boxId: 'd', kind: 'dig' }]
     }

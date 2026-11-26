@@ -22,9 +22,13 @@ const locations = [loc('A', 0), loc('B', 10), loc('C', 20)]
 const extraShips: Ship[] = [
   { name: 'Hauler', scu: 100, containerSizes: [1, 2, 4, 8, 16, 24, 32] },
   { name: 'Shuttle', scu: 40, containerSizes: [1, 2, 4, 8, 16, 24, 32] },
-  { name: 'Box', scu: 100, containerSizes: [16] }
+  { name: 'Box', scu: 100, containerSizes: [16] },
+  { name: 'Crate', scu: 100, containerSizes: [16] }
 ]
-/** real ships and cargo grids, synthetic locations; 'Box' has one 2x4x2 bay (room for a single 16) */
+/**
+ * real ships and cargo grids, synthetic locations; 'Box' has one 2x4x2 bay (room for a single 16),
+ * 'Crate' the same bay taking boxes up to 8 SCU (no 16 ever fits)
+ */
 const ref: ReferenceData = {
   ...real,
   locations,
@@ -34,7 +38,8 @@ const ref: ReferenceData = {
     grids: {
       ships: {
         ...(real.holdData.grids as { ships: Record<string, unknown> }).ships,
-        Box: { layout: 'sccargo', grids: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, scu: 16 }] }
+        Box: { layout: 'sccargo', grids: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, scu: 16 }] },
+        Crate: { layout: 'sccargo', grids: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, scu: 16, maxSize: 8 }] }
       }
     },
     faces: real.holdData.faces
@@ -259,17 +264,29 @@ describe('buildHoldView', () => {
     expect(hold.steps[0]!.placements.map((p) => p.boxId)).toEqual(['o1~p0#0'])
   })
 
-  it('boxes without a spot are listed as unplaced with one warning at the stop that loads them', () => {
+  it('a box the full grid cannot take goes off-grid, with no layout warning; it is still unloaded', () => {
     const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 32)])], { shipName: 'Box' })
     const { hold } = holdOf(state)
     expect(hold.steps[0]!.load.sort()).toEqual(['o1~p0#0', 'o1~p0#1'])
     expect(hold.steps[0]!.placements).toHaveLength(1)
-    expect(hold.steps[0]!.unplaced).toHaveLength(1)
-    expect(hold.warnings).toEqual(["1 BOX DOESN'T FIT THE DELIVERY-ORDER LAYOUT AT A STATION"])
-    // the unplaced box is still unloaded, after the placed one
+    expect(hold.steps[0]!.offGrid).toHaveLength(1)
+    expect(hold.steps[0]!.unplaced).toEqual([])
+    expect(hold.warnings).toEqual([])
+    // the off-grid box is still unloaded, after the placed one
     const unload = hold.steps[1]!.unload
     expect(unload.map((u) => u.order)).toEqual([1, 2])
-    expect(unload[1]!.boxId).toBe(hold.steps[0]!.unplaced[0])
+    expect(unload[1]!.boxId).toBe(hold.steps[0]!.offGrid[0]!.boxId)
+  })
+
+  it('a box no bay can take at all is listed as unplaced with one warning at the stop that loads it', () => {
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 16)])], { shipName: 'Crate' })
+    const { hold } = holdOf(state)
+    expect(hold.steps[0]!.load).toEqual(['o1~p0#0'])
+    expect(hold.steps[0]!.placements).toEqual([])
+    expect(hold.steps[0]!.offGrid).toEqual([])
+    expect(hold.steps[0]!.unplaced).toEqual(['o1~p0#0'])
+    expect(hold.warnings).toEqual(["1 BOX DOESN'T FIT THE DELIVERY-ORDER LAYOUT AT A STATION"])
+    expect(hold.steps[1]!.unload).toEqual([{ boxId: 'o1~p0#0', order: 1 }])
   })
 
   it('initial is the hold before the first stop: every box aboard, confirmed or planned; steps carry no arrival copy', () => {
@@ -289,7 +306,7 @@ describe('buildHoldView', () => {
 
   it('no ship: the initial hold is empty', () => {
     const { hold } = holdOf(stateOf([contract('c1', [obj('o1', 'A', 'B', 16)])], { shipName: null, aboard: { o1: 16 } }))
-    expect(hold.initial).toEqual({ placements: [], unplaced: [], concessions: [] })
+    expect(hold.initial).toEqual({ placements: [], offGrid: [], moveBack: [], unplaced: [], concessions: [] })
   })
 
   it('an empty plan gives an empty hold view', () => {

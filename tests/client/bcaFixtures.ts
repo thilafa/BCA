@@ -110,11 +110,13 @@ export function holdViewOf(stops: PlanStop[]): HoldView {
       placements: [],
       load,
       unload: unload.map((boxId, i) => ({ boxId, order: i + 1 })),
+      offGrid: [],
+      moveBack: [],
       unplaced: [],
       concessions: []
     }
   })
-  return { hold: null, boxes, boxSizes, current: [], initial: { placements: [], unplaced: [], concessions: [] }, steps, warnings: [] }
+  return { hold: null, boxes, boxSizes, current: [], initial: { placements: [], offGrid: [], moveBack: [], unplaced: [], concessions: [] }, steps, warnings: [] }
 }
 
 export function planView(over: Partial<PlanView> = {}): PlanView {

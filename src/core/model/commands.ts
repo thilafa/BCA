@@ -5,7 +5,7 @@ import { parseBoxId } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { rekeyObjective } from './boxIdentity'
 import { legPath, pickupsProblem, singleLeg, soleLeg } from './legs'
-import { findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
+import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
 export { placementProblem } from './placement'
@@ -403,12 +403,17 @@ function withoutKeys<T>(map: Record<string, T>, drop: (key: string) => boolean):
   return Object.fromEntries(Object.entries(map).filter(([k]) => !drop(k)))
 }
 
-/** Drops placements and pins of the matching boxes, and the confirmed boxes left without support. */
+/** Drops placements, pins and off-grid toggles of the matching boxes, and the confirmed boxes left without support. */
 function releaseBoxes(state: AppState, drop: (boxId: string) => boolean, ref: ReferenceData): AppState {
   const hit = (map: Record<string, BoxPlacement>): boolean => Object.keys(map).some(drop)
-  if (!hit(state.boxPlacements) && !hit(state.boxPins)) return state
+  if (!hit(state.boxPlacements) && !hit(state.boxPins) && !state.boxOffGrid.some(drop)) return state
   // a box that rested on a released one is unconfirmed too (support fixpoint)
-  return { ...state, boxPlacements: supportFixpoint(state, withoutKeys(state.boxPlacements, drop), ref), boxPins: withoutKeys(state.boxPins, drop) }
+  return {
+    ...state,
+    boxPlacements: supportFixpoint(state, withoutKeys(state.boxPlacements, drop), ref),
+    boxPins: withoutKeys(state.boxPins, drop),
+    boxOffGrid: state.boxOffGrid.filter((id) => !drop(id))
+  }
 }
 
 /**
@@ -428,13 +433,20 @@ function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: Refere
   }
   const stranded = strandedProblem(state, Object.values(state.boxPlacements), Object.values(placed), ref)
   if (stranded) return fail(stranded)
-  return ok({ ...state, boxPlacements: placed, boxPins: withoutKeys(state.boxPins, (id) => id in placed) })
+  // a box confirmed on the grid is no longer off it
+  return ok({
+    ...state,
+    boxPlacements: placed,
+    boxPins: withoutKeys(state.boxPins, (id) => id in placed),
+    boxOffGrid: state.boxOffGrid.filter((id) => !(id in placed))
+  })
 }
 
 /**
  * A drag: a box aboard (confirmed or not) is confirmed at the new spot — the owner moved a real box —
  * when it rests on the floor or on boxes at least its size and leaves no box above it unsupported;
- * a box still waiting gets a pin, the planner's target for loading it (the planner checks it).
+ * an off-grid box moved onto a bay this way is back on the grid (its toggle goes). A box still
+ * waiting gets a pin, the planner's target for loading it (the planner checks it).
  */
 function moveBox(state: AppState, p: BoxPlacement, ref: ReferenceData): ApplyResult {
   const invalid = placementProblem(state, p, ref, Object.values(state.boxPlacements))
@@ -443,7 +455,12 @@ function moveBox(state: AppState, p: BoxPlacement, ref: ReferenceData): ApplyRes
     const placed = { ...state.boxPlacements, [p.boxId]: p }
     const unsupported = supportProblem(state, p, ref, Object.values(placed)) ?? strandedProblem(state, Object.values(state.boxPlacements), Object.values(placed), ref)
     if (unsupported) return fail(unsupported)
-    return ok({ ...state, boxPlacements: placed, boxPins: withoutKeys(state.boxPins, (id) => id === p.boxId) })
+    return ok({
+      ...state,
+      boxPlacements: placed,
+      boxPins: withoutKeys(state.boxPins, (id) => id === p.boxId),
+      boxOffGrid: state.boxOffGrid.filter((id) => id !== p.boxId)
+    })
   }
   return ok({ ...state, boxPins: { ...state.boxPins, [p.boxId]: p } })
 }
@@ -666,12 +683,24 @@ function removeLeg(state: AppState, cmd: Extract<Command, { type: 'leg.remove' }
   return ok(releaseBoxes(written, (id) => id.startsWith(`${leg.id}#`), ref))
 }
 
-function setOffGrid(state: AppState, boxIds: string[], offGrid: boolean): ApplyResult {
+/**
+ * The owner keeps boxes aboard off the grid (`offGrid: true`): their confirmed spots go (the boxes
+ * that rested on them are unconfirmed too, as in a release) and the planner keeps them off the grid
+ * until they are delivered or moved back. `offGrid: false` only removes the toggles: the next plan
+ * places the boxes.
+ */
+function setOffGrid(state: AppState, boxIds: string[], offGrid: boolean, ref: ReferenceData): ApplyResult {
   if (!Array.isArray(boxIds) || !isIdList(boxIds)) return fail('boxIds must be a list of box ids')
   if (typeof offGrid !== 'boolean') return fail('offGrid must be a boolean')
-  const drop = new Set(boxIds)
-  const boxOffGrid = offGrid ? [...new Set([...state.boxOffGrid, ...boxIds])] : state.boxOffGrid.filter((id) => !drop.has(id))
-  return ok({ ...state, boxOffGrid })
+  const ids = new Set(boxIds)
+  if (!offGrid) return ok({ ...state, boxOffGrid: state.boxOffGrid.filter((id) => !ids.has(id)) })
+  for (const id of ids) {
+    const box = parseBoxId(id)
+    const boxes = box && box.legId === null ? boxesIn(state, box.objectiveId, ref) : null
+    if (!box || !boxes || box.index < boxes.aboard[0] || box.index >= boxes.aboard[1]) return fail(`box ${id} is not aboard`)
+  }
+  const released = releaseBoxes(state, (id) => ids.has(id), ref)
+  return ok({ ...released, boxOffGrid: [...new Set([...state.boxOffGrid, ...ids])] })
 }
 
 /** Pure reducer: never mutates `state`. Failed commands return `ok: false` and change nothing. */
@@ -744,7 +773,7 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
     case 'box.move':
       return cmd.origin === 'user' ? moveBox(state, cmd.placement, ref) : fail('box commands are user-only')
     case 'box.setOffGrid':
-      return cmd.origin === 'user' ? setOffGrid(state, cmd.boxIds, cmd.offGrid) : fail('box commands are user-only')
+      return cmd.origin === 'user' ? setOffGrid(state, cmd.boxIds, cmd.offGrid, ref) : fail('box commands are user-only')
     case 'leg.setScu':
       return setLegScu(state, cmd, ref, now)
     case 'leg.setLocation': {
