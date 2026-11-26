@@ -1,6 +1,7 @@
 import type { ReferenceData, Ship } from '../data/reference'
 import { boxFrameExtents } from '../hold/frame'
 import { holdFor } from '../hold/grids'
+import { isSupported } from '../hold/support'
 import type { Bay, BoxPlacement } from '../hold/types'
 import { objectiveBoxes, parseBoxId, type ObjectiveBoxes } from '../plan/boxes'
 import type { AppState, Contract, Objective } from './types'
@@ -79,4 +80,32 @@ export function placementProblem(
       p.z < o.z + o.l && o.z < p.z + p.l
   )
   return clash ? `box ${p.boxId} overlaps ${clash.boxId}` : null
+}
+
+/**
+ * Error message when `p` would not rest on the bay floor or on boxes at least its size in `others`
+ * (the support rule of the drag and the planner), else null. `p` must already be a legal spot.
+ */
+export function supportProblem(state: AppState, p: BoxPlacement, ref: ReferenceData, others: readonly BoxPlacement[]): string | null {
+  const bay = baysOf(state, ref).find((b) => b.id === p.bayId)
+  if (!bay || isSupported(bay, p, others)) return null
+  return `box ${p.boxId} is not supported: it must rest on the floor or on boxes at least its size`
+}
+
+/**
+ * Error message when replacing the placements of `moved` (by box id) would leave another box of
+ * `before` without the support it had, else null.
+ */
+export function strandedProblem(state: AppState, before: readonly BoxPlacement[], after: readonly BoxPlacement[], ref: ReferenceData): string | null {
+  const bays = new Map(baysOf(state, ref).map((b) => [b.id, b]))
+  const now = new Map(after.map((p) => [p.boxId, p]))
+  for (const o of before) {
+    const bay = bays.get(o.bayId)
+    if (!bay || now.get(o.boxId) !== o) continue
+    if (isSupported(bay, o, before) && !isSupported(bay, o, after)) {
+      const carrier = before.find((c) => c.boxId !== o.boxId && now.get(c.boxId) !== c)
+      return `box ${carrier?.boxId ?? '?'} carries ${o.boxId}: move that box first`
+    }
+  }
+  return null
 }

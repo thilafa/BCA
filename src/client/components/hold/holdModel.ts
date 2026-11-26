@@ -28,8 +28,9 @@ const sum = (xs: number[]): number => xs.reduce((a, b) => a + b, 0)
  * in the batch is the id the hold view shows (the state before the batch): the reducer re-keys
  * confirmed spots onto the new positional ids itself (model/boxIdentity).
  *
- * 1. box.placeConfirmed for the boxes kept aboard that had no confirmed spot yet, at the spot the
- *    hold view shows on arrival (`initial`), so after a stop every box aboard is confirmed.
+ * 1. box.placeConfirmed for the boxes aboard that had no confirmed spot yet, at the spot the hold
+ *    view shows on arrival (`initial`), so after a stop every box aboard is confirmed. Boxes pulled
+ *    here are included (the delivery then removes them): a kept box may rest on one.
  * 2. cargo.delivered per objective with the checked unload boxes' SCU (capped at what is aboard)
  *    and those boxes as `boxIds`, so the reducer removes exactly them.
  * 3. cargo.pickedUp per objective with the checked load boxes' SCU (capped at what is left of the
@@ -55,8 +56,7 @@ export function stopCompleteCommands(step: HoldStep, stop: PlanStop, checked: St
 
   const commands: Command[] = []
   const confirmed = new Set(hold.current.map((p) => p.boxId))
-  const pulledSet = new Set(pulled)
-  const settle = hold.initial.placements.filter((p) => boxOf.has(p.boxId) && !confirmed.has(p.boxId) && !pulledSet.has(p.boxId))
+  const settle = hold.initial.placements.filter((p) => boxOf.has(p.boxId) && !confirmed.has(p.boxId))
   if (settle.length > 0) commands.push({ type: 'box.placeConfirmed', origin: 'user', placements: settle })
 
   const totalOf = (objectiveId: string): number | null => {

@@ -23,6 +23,11 @@ function run(state: AppState, cmd: Command): AppState {
   return r.state
 }
 const fails = (s: AppState, cmd: Command): boolean => !applyCommand(deepFreeze(s), cmd, ref, NOW).ok
+/** the rejection text of a command, or null when it applies */
+const placementProblemOf = (s: AppState, cmd: Command): string | null => {
+  const r = applyCommand(deepFreeze(s), cmd, ref, NOW)
+  return r.ok ? null : r.error
+}
 
 const SHIP = 'Crusader C2 Hercules Starlifter'
 const OTHER_SHIP = 'Aegis Avenger Titan'
@@ -170,6 +175,35 @@ describe('hold placements', () => {
     const shown = bays(SHIP).find((b) => !b.autoLoad)
     if (!shown) return
     expect(fails(setup(), placed([place('c1:0#0', 0, 0, 0, 2, 8, 2, shown.id)]))).toBe(true)
+  })
+
+  it('box.placeConfirmed and box.move follow the support rule: on the floor or on boxes at least as large', () => {
+    // 64 = 32 + 32 aboard; a third objective-free check uses the two 32s
+    const s = full()
+    // floating: nothing under it
+    expect(placementProblemOf(s, placed([place('c1:0#0', 0, 2, 0)]))).toMatch(/not supported/)
+    expect(fails(s, move(place('c1:0#0', 0, 2, 0)))).toBe(true)
+    // on top of the other 32: carried
+    const stacked = run(s, placed([place('c1:0#0'), place('c1:0#1', 0, 2, 0)]))
+    expect(Object.keys(stacked.boxPlacements).sort()).toEqual(['c1:0#0', 'c1:0#1'])
+    // half overhanging the box below
+    expect(fails(run(s, placed([place('c1:0#0')])), move(place('c1:0#1', 0, 2, 4)))).toBe(true)
+    // moving the carrier away would leave the top box floating
+    expect(placementProblemOf(stacked, move(place('c1:0#0', 4, 0, 0)))).toMatch(/carries c1:0#1/)
+    // a pin of a waiting box is only a planner target: no support check
+    const half = run(setup(), placed([place('c1:0#0')]))
+    expect(run(half, move(place('c1:0#1', 4, 2, 0))).boxPins['c1:0#1']).toBeDefined()
+  })
+
+  it('a smaller box cannot carry a larger one', () => {
+    // Iron 40 = 32 + 8 aboard
+    let s = run(emptyState(), { type: 'contract.accepted', origin: 'log', id: 'c1', title: 'Haul', acceptedAt: '2026-11-26T09:00:00Z', rawPickup: 'Area 18' })
+    s = run(s, { type: 'objective.added', origin: 'log', contractId: 'c1', commodity: 'Iron', scuTotal: 40, rawDestination: 'Ruin Station' })
+    s = run(s, { type: 'ship.select', origin: 'user', name: SHIP })
+    s = run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'c1:0', scu: 40 })
+    const small = place('c1:0#1', 0, 0, 0, 2, 2, 2)
+    expect(placementProblemOf(s, placed([small, place('c1:0#0', 0, 2, 0)]))).toMatch(/not supported/)
+    expect(fails(s, placed([place('c1:0#0'), place('c1:0#1', 0, 2, 0, 2, 2, 2)]))).toBe(false)
   })
 
   it('box.move of an aboard box without a confirmed spot confirms it there (never a pin)', () => {

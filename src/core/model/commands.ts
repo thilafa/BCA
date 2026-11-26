@@ -4,7 +4,7 @@ import type { BoxPlacement } from '../hold/types'
 import { parseBoxId } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { rekeyObjective } from './boxIdentity'
-import { findObjective, placementProblem } from './placement'
+import { findObjective, placementProblem, strandedProblem, supportProblem } from './placement'
 import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type Provenance } from './types'
 
 export { placementProblem } from './placement'
@@ -343,22 +343,28 @@ function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: Refere
   const after = [...Object.values(state.boxPlacements).filter((o) => !replaced.has(o.boxId)), ...placements]
   const placed = { ...state.boxPlacements }
   for (const p of placements) {
-    const invalid = placementProblem(state, p, ref, after, { aboard: true })
+    const invalid = placementProblem(state, p, ref, after, { aboard: true }) ?? supportProblem(state, p, ref, after)
     if (invalid) return fail(invalid)
     placed[p.boxId] = p
   }
+  const stranded = strandedProblem(state, Object.values(state.boxPlacements), Object.values(placed), ref)
+  if (stranded) return fail(stranded)
   return ok({ ...state, boxPlacements: placed, boxPins: withoutKeys(state.boxPins, (id) => id in placed) })
 }
 
 /**
- * A drag: a box aboard (confirmed or not) is confirmed at the new spot — the owner moved a real box;
- * a box still waiting gets a pin, the planner's target for loading it.
+ * A drag: a box aboard (confirmed or not) is confirmed at the new spot — the owner moved a real box —
+ * when it rests on the floor or on boxes at least its size and leaves no box above it unsupported;
+ * a box still waiting gets a pin, the planner's target for loading it (the planner checks it).
  */
 function moveBox(state: AppState, p: BoxPlacement, ref: ReferenceData): ApplyResult {
   const invalid = placementProblem(state, p, ref, Object.values(state.boxPlacements))
   if (invalid) return fail(invalid)
   if (placementProblem(state, p, ref, [], { aboard: true }) === null) {
-    return ok({ ...state, boxPlacements: { ...state.boxPlacements, [p.boxId]: p }, boxPins: withoutKeys(state.boxPins, (id) => id === p.boxId) })
+    const placed = { ...state.boxPlacements, [p.boxId]: p }
+    const unsupported = supportProblem(state, p, ref, Object.values(placed)) ?? strandedProblem(state, Object.values(state.boxPlacements), Object.values(placed), ref)
+    if (unsupported) return fail(unsupported)
+    return ok({ ...state, boxPlacements: placed, boxPins: withoutKeys(state.boxPins, (id) => id === p.boxId) })
   }
   return ok({ ...state, boxPins: { ...state.boxPins, [p.boxId]: p } })
 }

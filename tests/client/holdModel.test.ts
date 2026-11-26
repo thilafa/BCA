@@ -222,6 +222,18 @@ describe('stopCompleteCommands batch shape', () => {
     expect(pick[0]).toEqual({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'H', scu: 4, boxIds: ['H#1'], placements: [] })
   })
 
+  it('confirms every unconfirmed arrival spot, pulled boxes included (a kept box may rest on one), before the cargo', () => {
+    const state = { ...emptyState(), aboard: { X: 32 } }
+    const step = stepOf({ unload: order(['X#0', 'X#1']) })
+    const hold = { boxes: boxesOf({ X: [16, 16] }), current: [], initial: { placements: [box16('X#0', 0), { ...box16('X#1', 0), y: 2 }], unplaced: [], concessions: [] } }
+    // the owner pulls the bottom box and keeps the one on top
+    const cmds = stopCompleteCommands(step, stopAt('B'), { unload: ['X#0'], load: [] }, 'B', ctx(state, hold))
+    expect(cmds.slice(0, 2)).toEqual([
+      { type: 'box.placeConfirmed', origin: 'user', placements: hold.initial.placements },
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'X', scu: 16, boxIds: ['X#0'] }
+    ])
+  })
+
   it('ignores ticks for boxes the step does not list', () => {
     const state = { ...emptyState(), aboard: { X: 16 } }
     const step = stepOf({ unload: order(['X#0']) })

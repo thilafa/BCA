@@ -1,5 +1,6 @@
 // bayTransform/boxLocalPosition adapted from SuperCargo (MIT) — src/renderer/src/pages/CargoGridPage.tsx (center, bayRot)
 import { bayCtx, boxFrameExtents } from '@core/hold/frame'
+import { isSupported } from '@core/hold/support'
 import type { Bay, BoxPlacement } from '@core/hold/types'
 
 export type Vec3 = [number, number, number]
@@ -104,28 +105,11 @@ export function snapToSlot(
   const rest = under.reduce((top, o) => Math.max(top, base(o) + extOf(o, up)), 0)
   if (rest + ext[up] > upLen) legal = false
   if (bay.maxSize !== null && box.size > bay.maxSize) legal = false
-  if (rest > 0) {
-    for (let i = 0; i < ext[a1] && legal; i++) {
-      for (let j = 0; j < ext[a2] && legal; j++) {
-        const c1 = pos[a1] + i
-        const c2 = pos[a2] + j
-        const carried = under.some(
-          (o) =>
-            o.size >= box.size &&
-            base(o) + extOf(o, up) === rest &&
-            c1 >= posOf(o, a1) && c1 < posOf(o, a1) + extOf(o, a1) &&
-            c2 >= posOf(o, a2) && c2 < posOf(o, a2) + extOf(o, a2)
-        )
-        if (!carried) legal = false
-      }
-    }
-  }
   pos[up] = upFlip ? upLen - (rest + ext[up]) : rest
 
-  return {
-    placement: { boxId: box.id, bayId: bay.id, x: pos.x, y: pos.y, z: pos.z, w: ext.x, l: ext.z, h: ext.y, rotated: turned },
-    legal
-  }
+  const placement: BoxPlacement = { boxId: box.id, bayId: bay.id, x: pos.x, y: pos.y, z: pos.z, w: ext.x, l: ext.z, h: ext.y, rotated: turned }
+  // the reducer's rule (core/hold/support): carried cell by cell by boxes at least its size
+  return { placement, legal: legal && isSupported(bay, placement, occupied, (o) => o.size) }
 }
 
 /** The pointer's hit on one bay's drag plane, as a bay-local point (cells from the bay's min corner). */
