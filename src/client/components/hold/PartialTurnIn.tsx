@@ -1,4 +1,5 @@
 import { Stepper } from '../Stepper'
+import { HoldDrawer } from './HoldDrawer'
 import type { StopChecks } from './holdModel'
 import { boxesForScu, scuOf, type BoxInfo } from './stopView'
 
@@ -41,39 +42,26 @@ export function PartialTurnIn({ unload, load, checks, onChange, onClose }: Parti
     return [...list.filter((id) => !mine.has(id)), ...ids]
   }
   return (
-    <aside className="drawer panel" role="dialog" aria-label="Partial turn-in">
-      <header className="drawer-head">
-        <h2>PARTIAL TURN-IN</h2>
-        <button type="button" className="touch-target" aria-label="Close" onClick={onClose}>
-          ✕
-        </button>
-      </header>
-      <div className="drawer-body">
-        {objectives.map((o) => {
-          const drops = unload.filter((b) => b.objectiveId === o)
-          const picks = load.filter((b) => b.objectiveId === o)
-          const first = drops[0] ?? picks[0]!
-          const name = `${first.commodity} ${first.contract}`
-          return (
-            <fieldset key={o} className="fix-objective">
-              <legend className="label">
-                {first.commodity} · {first.contract}
-              </legend>
-              {drops.length > 0 && (
-                <ScuStepper title="DELIVERED" label={`Delivered SCU ${name}`} boxes={drops} checked={checks.unload} onPick={(ids) => onChange({ ...checks, unload: replace(checks.unload, drops, ids) })} />
-              )}
-              {picks.length > 0 && (
-                <ScuStepper title="PICKED UP" label={`Picked SCU ${name}`} boxes={picks} checked={checks.load} onPick={(ids) => onChange({ ...checks, load: replace(checks.load, picks, ids) })} />
-              )}
-            </fieldset>
-          )
-        })}
-      </div>
-      <footer className="drawer-foot">
-        <button type="button" className="primary touch-target" onClick={onClose}>
-          DONE
-        </button>
-      </footer>
-    </aside>
+    <HoldDrawer title="PARTIAL TURN-IN" label="Partial turn-in" onClose={onClose}>
+      {objectives.map((o) => {
+        const drops = unload.filter((b) => b.objectiveId === o)
+        const picks = load.filter((b) => b.objectiveId === o)
+        const first = drops[0] ?? picks[0]!
+        const name = `${first.commodity} ${first.contract}`
+        return (
+          <fieldset key={o} className="fix-objective">
+            <legend className="label">
+              {first.commodity} · {first.contract}
+            </legend>
+            {drops.length > 0 && (
+              <ScuStepper title="DELIVERED" label={`Delivered SCU ${name}`} boxes={drops} checked={checks.unload} onPick={(ids) => onChange({ ...checks, unload: replace(checks.unload, drops, ids) })} />
+            )}
+            {picks.length > 0 && (
+              <ScuStepper title="PICKED UP" label={`Picked SCU ${name}`} boxes={picks} checked={checks.load} onPick={(ids) => onChange({ ...checks, load: replace(checks.load, picks, ids) })} />
+            )}
+          </fieldset>
+        )
+      })}
+    </HoldDrawer>
   )
 }

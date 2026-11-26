@@ -41,7 +41,11 @@ export function Stepper({ value, min, max, step, onCommit, amberWhenEdited, labe
       data-edited={amberWhenEdited && edited ? 'true' : undefined}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) confirm()
-        else if (e.key === 'Escape') cancel()
+        else if (e.key === 'Escape' && pending !== null) {
+          // the Escape is used up: an enclosing drawer stays open
+          e.stopPropagation()
+          cancel()
+        }
       }}
     >
       <button type="button" className="touch-target" aria-label="Decrease" disabled={shown <= min} onClick={() => nudge(-1)}>

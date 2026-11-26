@@ -66,7 +66,8 @@ export function HoldScreen(): React.JSX.Element {
   }
 
   const stops = plan.stops
-  const nextIndex = plan.nextStop ? Math.max(0, stops.indexOf(plan.nextStop)) : 0
+  // the plan lists only stops still ahead: the first one is the next stop
+  const nextIndex = 0
   const index = Math.min(nextIndex + offset, stops.length - 1)
   const stop = stops[index]
   const step = plan.hold.steps[index]
@@ -117,6 +118,7 @@ export function HoldScreen(): React.JSX.Element {
           locationById={locationById}
           onSelect={(i) => {
             setOffset(i - nextIndex)
+            setError(null)
             setSelected(null)
             setPhase('before')
           }}
@@ -156,6 +158,7 @@ export function HoldScreen(): React.JSX.Element {
                 </button>
               </div>
             </div>
+            {phase === 'after' && <p className="label">NUMBERS = LOAD HERE ROWS</p>}
             <div className="hold-viewport">
               {plan.hold.hold ? (
                 <LazyHoldCanvas
@@ -166,7 +169,9 @@ export function HoldScreen(): React.JSX.Element {
                   dimOthers
                   selected={selected}
                   view={view}
-                  onMoveBox={preview ? undefined : moveBox}
+                  // only on arrival: after loading, boxes delivered here are hidden and a drop
+                  // onto their spot could overlap a box still aboard before the stop
+                  onMoveBox={preview || phase !== 'before' ? undefined : moveBox}
                 />
               ) : (
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>

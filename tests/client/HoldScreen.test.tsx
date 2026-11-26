@@ -124,6 +124,64 @@ describe('HoldScreen', () => {
     await screen.findByRole('dialog', { name: 'Adjust aboard' })
   })
 
+  it('ADJUST ABOARD lists every open objective, so a missed pickup can be entered from 0', async () => {
+    const api = mockBca()
+    render(<HoldScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'ADJUST ABOARD' }))
+    const drawer = screen.getByRole('dialog', { name: 'Adjust aboard' })
+    const stepper = within(drawer).getByRole('group', { name: /Aboard SCU Agricium/ })
+    expect(within(stepper).getByTestId('stepper-value')).toHaveTextContent('0')
+    fireEvent.click(within(stepper).getByRole('button', { name: 'Increase' }))
+    fireEvent.click(within(stepper).getByRole('button', { name: 'Confirm' }))
+    expect(api.send).toHaveBeenCalledWith({ type: 'cargo.setAboard', origin: 'user', objectiveId: 'C1:0', scu: 1 })
+    await screen.findByRole('dialog', { name: 'Adjust aboard' })
+  })
+
+  it('ADJUST ABOARD keeps a row set to 0 visible while the drawer is open', async () => {
+    const api = mockBca({}, { aboard: { 'C1:0': 1 } })
+    const { rerender } = render(<HoldScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'ADJUST ABOARD' }))
+    const stepper = within(screen.getByRole('dialog', { name: 'Adjust aboard' })).getByRole('group', { name: /Aboard SCU Agricium/ })
+    fireEvent.click(within(stepper).getByRole('button', { name: 'Decrease' }))
+    fireEvent.click(within(stepper).getByRole('button', { name: 'Confirm' }))
+    expect(api.send).toHaveBeenCalledWith({ type: 'cargo.setAboard', origin: 'user', objectiveId: 'C1:0', scu: 0 })
+    await screen.findByRole('dialog', { name: 'Adjust aboard' })
+    // the server applies it: aboard is now 0
+    mockBca({}, { aboard: { 'C1:0': 0 } })
+    rerender(<HoldScreen />)
+    const row = within(screen.getByRole('dialog', { name: 'Adjust aboard' })).getByRole('group', { name: /Aboard SCU Agricium/ })
+    expect(within(row).getByTestId('stepper-value')).toHaveTextContent('0')
+  })
+
+  it('drawers take focus on open and close on Escape', () => {
+    mockBca()
+    render(<HoldScreen />)
+    for (const [button, name] of [['ADJUST ABOARD', 'Adjust aboard'], ['PARTIAL TURN-IN', 'Partial turn-in']] as const) {
+      fireEvent.click(screen.getByRole('button', { name: button }))
+      const drawer = screen.getByRole('dialog', { name })
+      expect(drawer.contains(document.activeElement)).toBe(true)
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+      expect(screen.queryByRole('dialog')).toBeNull()
+    }
+  })
+
+  it('Escape in a stepper with a pending edit cancels the edit, not the drawer', () => {
+    mockBca()
+    render(<HoldScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'ADJUST ABOARD' }))
+    const stepper = within(screen.getByRole('dialog', { name: 'Adjust aboard' })).getByRole('group', { name: /Aboard SCU Agricium/ })
+    fireEvent.click(within(stepper).getByRole('button', { name: 'Increase' }))
+    fireEvent.keyDown(within(stepper).getByRole('button', { name: 'Increase' }), { key: 'Escape' })
+    expect(screen.getByRole('dialog', { name: 'Adjust aboard' })).toBeInTheDocument()
+    expect(within(stepper).getByTestId('stepper-value')).toHaveTextContent('0')
+  })
+
+  it('checkboxes name the box number and commodity', () => {
+    mockBca()
+    render(<HoldScreen />)
+    expect(screen.getByRole('checkbox', { name: 'Loaded box 1 Agricium' })).toBeInTheDocument()
+  })
+
   it('renders a banner for every hold warning and no canvas without a ship', () => {
     const hold = { ...holdViewOf(planView().stops), warnings: ['NO SHIP SELECTED', "1 BOX DOESN'T FIT THE DELIVERY-ORDER LAYOUT AT SERAPHIM STATION"] }
     mockBca({ plan: planView({ hold }) })
@@ -173,16 +231,19 @@ describe('HoldScreen', () => {
     // a row body selects its box
     fireEvent.click(within(region('UNLOAD HERE')).getAllByRole('button')[1]!)
     expect(lastCanvas().selected).toBe('C1:0#1')
-    fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
-    expect(lastCanvas().placements).toEqual([])
-    // dragging a box sends box.move
+    // dragging a box on the arrival view sends box.move
     const moved = box16('C1:0#0', 12)
     await act(async () => lastCanvas().onMoveBox!(moved))
     expect(api.send).toHaveBeenCalledWith({ type: 'box.move', origin: 'user', placement: moved })
+    fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+    expect(lastCanvas().placements).toEqual([])
+    expect(screen.getByText('NUMBERS = LOAD HERE ROWS')).toBeInTheDocument()
+    // boxes delivered here are hidden after loading: a drop there could overlap one still aboard
+    expect(lastCanvas().onMoveBox).toBeUndefined()
   })
 
   it('arrows browse later stops as a read-only PREVIEW', () => {
-    mockBca()
+    mockBca({ plan: planView({ hold: { ...holdViewOf(planView().stops), hold: ship } }) })
     render(<HoldScreen />)
     expect(screen.queryByText('PREVIEW')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
@@ -191,6 +252,7 @@ describe('HoldScreen', () => {
     expect(checkboxes('UNLOAD HERE').every((r) => r.disabled)).toBe(true)
     expect(screen.queryByRole('button', { name: /STOP COMPLETE/ })).toBeNull()
     expect(screen.getByRole('button', { name: 'PARTIAL TURN-IN' })).toBeDisabled()
+    expect(lastCanvas().onMoveBox).toBeUndefined()
     fireEvent.click(screen.getByRole('button', { name: 'Previous stop' }))
     expect(screen.getByRole('banner')).toHaveTextContent('STOP 1 / 2')
   })
@@ -200,6 +262,9 @@ describe('HoldScreen', () => {
     render(<HoldScreen />)
     fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
     expect(await screen.findByText('aboard would go negative')).toBeInTheDocument()
+    // moving to another stop clears it
+    fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+    expect(screen.queryByText('aboard would go negative')).toBeNull()
   })
 
   it('shows an error instead of doing nothing when the stop has no hold step', () => {

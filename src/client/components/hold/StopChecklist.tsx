@@ -39,7 +39,7 @@ export function StopChecklist({ title, rows, checked, disabled, selected, onTogg
                     className="check-box"
                     checked={on}
                     disabled={disabled}
-                    aria-label={`${verb} box ${r.badge}`}
+                    aria-label={`${verb} box ${r.badge} ${r.commodity}`}
                     onChange={() => onToggle(r.id)}
                   />
                 </label>

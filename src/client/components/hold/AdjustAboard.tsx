@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import type { Location } from '@core/data/reference'
 import type { AppState } from '@core/model/types'
 import { activeContracts } from '../manifest/manifestModel'
 import { Stepper } from '../Stepper'
+import { HoldDrawer } from './HoldDrawer'
 
 export interface AdjustAboardProps {
   state: AppState
@@ -11,46 +13,40 @@ export interface AdjustAboardProps {
   onClose: () => void
 }
 
-/** "Edit how much I picked up": the SCU aboard of every active objective with cargo aboard. */
+/** objectives with SCU still to deliver: aboard can be anything from 0 to that */
+const openObjectiveIds = (state: AppState): string[] =>
+  activeContracts(state).flatMap((c) => c.objectives.filter((o) => o.scuTotal - (state.delivered[o.id] ?? 0) > 0).map((o) => o.id))
+
+/**
+ * "Edit how much I picked up": the SCU aboard of every active objective not fully delivered, so a
+ * pickup the log missed (aboard 0) can be entered. The rows are fixed when the drawer opens, so a
+ * row set to 0 (or delivered meanwhile) stays put while the owner works.
+ */
 export function AdjustAboard({ state, locationById, onSet, onClose }: AdjustAboardProps): React.JSX.Element {
-  const rows = activeContracts(state).flatMap((c) =>
-    c.objectives.filter((o) => (state.aboard[o.id] ?? 0) > 0).map((o) => ({ contract: c, objective: o }))
-  )
+  const [ids] = useState(() => openObjectiveIds(state))
+  const rows = activeContracts(state).flatMap((c) => c.objectives.filter((o) => ids.includes(o.id)).map((o) => ({ contract: c, objective: o })))
   return (
-    <aside className="drawer panel" role="dialog" aria-label="Adjust aboard">
-      <header className="drawer-head">
-        <h2>ADJUST ABOARD</h2>
-        <button type="button" className="touch-target" aria-label="Close" onClick={onClose}>
-          ✕
-        </button>
-      </header>
-      <div className="drawer-body">
-        {rows.length === 0 && <p className="label">NO CARGO ABOARD</p>}
-        {rows.map(({ contract, objective: o }) => {
-          const destination = o.destination === null ? (o.rawDestination ?? 'UNKNOWN DESTINATION') : (locationById.get(o.destination)?.name ?? o.destination)
-          return (
-            <div key={o.id} className="fix-row">
-              <span>
-                {o.commodity} · <span className="mono">{contract.title}</span> → {destination}
-              </span>
-              <Stepper
-                label={`Aboard SCU ${o.commodity} ${contract.title}`}
-                value={state.aboard[o.id] ?? 0}
-                min={0}
-                max={o.scuTotal - (state.delivered[o.id] ?? 0)}
-                step={1}
-                amberWhenEdited
-                onCommit={(scu) => onSet(o.id, scu)}
-              />
-            </div>
-          )
-        })}
-      </div>
-      <footer className="drawer-foot">
-        <button type="button" className="primary touch-target" onClick={onClose}>
-          DONE
-        </button>
-      </footer>
-    </aside>
+    <HoldDrawer title="ADJUST ABOARD" label="Adjust aboard" onClose={onClose}>
+      {rows.length === 0 && <p className="label">NO OPEN OBJECTIVES</p>}
+      {rows.map(({ contract, objective: o }) => {
+        const destination = o.destination === null ? (o.rawDestination ?? 'UNKNOWN DESTINATION') : (locationById.get(o.destination)?.name ?? o.destination)
+        return (
+          <div key={o.id} className="fix-row">
+            <span>
+              {o.commodity} · <span className="mono">{contract.title}</span> → {destination}
+            </span>
+            <Stepper
+              label={`Aboard SCU ${o.commodity} ${contract.title}`}
+              value={state.aboard[o.id] ?? 0}
+              min={0}
+              max={Math.max(0, o.scuTotal - (state.delivered[o.id] ?? 0))}
+              step={1}
+              amberWhenEdited
+              onCommit={(scu) => onSet(o.id, scu)}
+            />
+          </div>
+        )
+      })}
+    </HoldDrawer>
   )
 }
