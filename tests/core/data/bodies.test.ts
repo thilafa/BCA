@@ -192,6 +192,27 @@ describe('committed bodies.json', () => {
     }
   })
 
+  it('records its provenance header', () => {
+    const src = json.source as { provider: string; fetchedAt: string; axisTransform: Record<string, unknown> }
+    expect(src.provider).toBe('starmap.space')
+    expect(src.fetchedAt).toMatch(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)
+    expect(Object.keys(src.axisTransform).sort()).toEqual(['nyx', 'pyro', 'stanton'])
+  })
+
+  it('places every moon within 50 Gm of its parent and gives every body a finite position', () => {
+    const byId = new Map(json.bodies.map((b) => [b.id, b]))
+    for (const b of json.bodies) {
+      expect([b.x, b.y, b.z, b.radius].every(Number.isFinite), b.id).toBe(true)
+      if (b.kind !== 'moon') continue
+      const p = byId.get(b.parent!)!
+      expect(Math.hypot(b.x - p.x, b.y - p.y, b.z - p.z), b.id).toBeLessThan(50e9)
+    }
+  })
+
+  it('names jump points readably', () => {
+    for (const b of json.bodies.filter((x) => x.kind === 'jumppoint')) expect(b.name, b.id).toMatch(/Jump Point → /)
+  })
+
   it('has a star per system and resolvable parents', () => {
     for (const system of ['stanton', 'pyro', 'nyx']) expect(json.bodies.some((b) => b.system === system && b.kind === 'star')).toBe(true)
     const ids = new Set(json.bodies.map((b) => b.id))

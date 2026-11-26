@@ -1,5 +1,5 @@
 {
-  "source": "Hierarchy facts (which moon orbits which planet; Pyro IV is a moon of Pyro V) follow the Star Citizen Wiki, https://starcitizen.tools. Only facts are recorded. name matches Location.body in locations.json; source is the starmap.space ObjectContainer name.",
+  "source": "Hierarchy facts (which moon orbits which planet) were cross-checked against the Star Citizen Wiki pages https://starcitizen.tools/Stanton_system, https://starcitizen.tools/Pyro_system and https://starcitizen.tools/Nyx_system on 2026-11-26. Only facts are recorded. name matches Location.body in locations.json; source is the starmap.space ObjectContainer name. Notes: the wiki says Pyro IV is a planet knocked into orbit of Pyro V (the sidebar nests it under Pyro V) and BCA records it as a moon of Pyro V; the wiki calls Delamar 'not technically a planet' (a large asteroid in the Glaciem Ring) and BCA keeps it with the planets; the wiki lists no Nyx moons.",
   "bodies": [
     {
       "system": "stanton",
@@ -224,6 +224,43 @@
       "source": "Nyx3",
       "kind": "planet",
       "parent": null
+    }
+  ],
+  "jumpPoints": [
+    {
+      "system": "stanton",
+      "source": "Jumppoint Magnus",
+      "name": "Stanton Jump Point → Magnus"
+    },
+    {
+      "system": "stanton",
+      "source": "Stanton-Pyro Jump Point",
+      "name": "Stanton Jump Point → Pyro"
+    },
+    {
+      "system": "stanton",
+      "source": "Jumppoint Terra",
+      "name": "Stanton Jump Point → Terra"
+    },
+    {
+      "system": "pyro",
+      "source": "Pyro-Stanton Jump Point",
+      "name": "Pyro Jump Point → Stanton"
+    },
+    {
+      "system": "pyro",
+      "source": "Pyro - Nyx Jump Point",
+      "name": "Pyro Jump Point → Nyx"
+    },
+    {
+      "system": "nyx",
+      "source": "Nyx - Castra Jump Point",
+      "name": "Nyx Jump Point → Stanton"
+    },
+    {
+      "system": "nyx",
+      "source": "Jumppoint_Nyx_Pyro",
+      "name": "Nyx Jump Point → Pyro"
     }
   ]
 }

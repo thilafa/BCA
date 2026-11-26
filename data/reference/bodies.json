@@ -262,8 +262,8 @@
       "z": 20198396608,
       "radius": 0,
       "approx": false,
-      "id": "stanton-jumppoint-magnus",
-      "name": "Jumppoint Magnus",
+      "id": "stanton-stanton-jump-point-magnus",
+      "name": "Stanton Jump Point → Magnus",
       "kind": "jumppoint",
       "parent": null
     },
@@ -274,8 +274,8 @@
       "z": -2676285679,
       "radius": 0,
       "approx": false,
-      "id": "stanton-stanton-pyro-jump-point",
-      "name": "Stanton-Pyro Jump Point",
+      "id": "stanton-stanton-jump-point-pyro",
+      "name": "Stanton Jump Point → Pyro",
       "kind": "jumppoint",
       "parent": null
     },
@@ -286,8 +286,8 @@
       "z": -4339551619,
       "radius": 0,
       "approx": false,
-      "id": "stanton-jumppoint-terra",
-      "name": "Jumppoint Terra",
+      "id": "stanton-stanton-jump-point-terra",
+      "name": "Stanton Jump Point → Terra",
       "kind": "jumppoint",
       "parent": null
     },
@@ -454,8 +454,8 @@
       "z": 0,
       "radius": 0,
       "approx": false,
-      "id": "pyro-pyro-stanton-jump-point",
-      "name": "Pyro-Stanton Jump Point",
+      "id": "pyro-pyro-jump-point-stanton",
+      "name": "Pyro Jump Point → Stanton",
       "kind": "jumppoint",
       "parent": null
     },
@@ -466,8 +466,8 @@
       "z": 0,
       "radius": 0,
       "approx": false,
-      "id": "pyro-pyro-nyx-jump-point",
-      "name": "Pyro - Nyx Jump Point",
+      "id": "pyro-pyro-jump-point-nyx",
+      "name": "Pyro Jump Point → Nyx",
       "kind": "jumppoint",
       "parent": null
     },
@@ -538,8 +538,8 @@
       "z": 0,
       "radius": 0,
       "approx": false,
-      "id": "nyx-nyx-castra-jump-point",
-      "name": "Nyx - Castra Jump Point",
+      "id": "nyx-nyx-jump-point-stanton",
+      "name": "Nyx Jump Point → Stanton",
       "kind": "jumppoint",
       "parent": null
     },
@@ -550,8 +550,8 @@
       "z": 0,
       "radius": 0,
       "approx": false,
-      "id": "nyx-jumppoint-nyx-pyro",
-      "name": "Jumppoint Nyx Pyro",
+      "id": "nyx-nyx-jump-point-pyro",
+      "name": "Nyx Jump Point → Pyro",
       "kind": "jumppoint",
       "parent": null
     }

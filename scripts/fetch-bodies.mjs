@@ -3,6 +3,7 @@
 // app ships only the derived JSON and never calls the API.
 //
 // One request per system, neutral User-Agent (the API rejects bot/curl/wget agents), cached in .cache/.
+// Needs Node 22.18+ (native TypeScript type stripping; Node 24 is what the project uses).
 // Imports the TypeScript core directly (Node strips the types); bodies.ts uses erasable syntax only.
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -22,14 +23,21 @@ async function loadSystem(system) {
   if (refresh || !existsSync(file)) {
     mkdirSync(CACHE, { recursive: true })
     console.log(`fetching ${system} ...`)
-    const res = await fetch(`${ENDPOINT}?system=${system}`, { headers: { 'User-Agent': 'BCA-data-script' } })
+    const res = await fetch(`${ENDPOINT}?system=${system}`, { headers: { 'User-Agent': 'BCA-data-script' }, signal: AbortSignal.timeout(30_000) })
     if (!res.ok) throw new Error(`${system}: HTTP ${res.status}`)
     const data = await res.json()
     if (!Array.isArray(data)) throw new Error(`${system}: unexpected response ${JSON.stringify(data).slice(0, 200)}`)
-    writeFileSync(file, JSON.stringify(data))
+    writeFileSync(file, JSON.stringify({ fetchedAt: new Date().toISOString().slice(0, 10), rows: data }))
     await new Promise((r) => setTimeout(r, 2000))
   }
-  return { rows: JSON.parse(readFileSync(file, 'utf8')), fetchedAt: statSync(file).mtime.toISOString().slice(0, 10) }
+  const cached = JSON.parse(readFileSync(file, 'utf8'))
+  if (Array.isArray(cached)) {
+    // a bare array from an earlier manual fetch: its date is the file date, stored once so it survives copying
+    const wrapped = { fetchedAt: statSync(file).mtime.toISOString().slice(0, 10), rows: cached }
+    writeFileSync(file, JSON.stringify(wrapped))
+    return wrapped
+  }
+  return cached
 }
 
 const raw = []

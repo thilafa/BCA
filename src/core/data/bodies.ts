@@ -47,6 +47,8 @@ export interface ParentEntry {
 
 export interface ParentTable {
   bodies: ParentEntry[]
+  /** display names for jump points, keyed by the source ObjectContainer name */
+  jumpPoints?: { system: SystemId; source: string; name: string }[]
 }
 
 export interface Point {
@@ -84,7 +86,6 @@ export function allTransforms(): AxisTransform[] {
   }
   return out
 }
-
 
 export function applyTransform(p: Point, t: AxisTransform): Point {
   const src = [p.x, p.y, p.z]
@@ -218,7 +219,8 @@ export function buildBodies(
         // the source's star row is not at the origin for Stanton, but every planet orbits (0, 0, 0)
         sourceBodies.push({ ...base, id: `${system}-star`, name: r.ObjectContainer, kind: 'star', parent: null, x: 0, y: 0, z: 0 })
       } else if (r.Type === 'Jumppoint') {
-        const name = r.ObjectContainer.replace(/_/g, ' ')
+        const shown = parents.jumpPoints?.find((j) => j.system === system && j.source === r.ObjectContainer)
+        const name = shown ? shown.name : r.ObjectContainer.replace(/_/g, ' ')
         sourceBodies.push({ ...base, id: idOf(name), name, kind: 'jumppoint', parent: null, radius: 0 })
       } else if (r.Type === 'Planet') {
         const e = table.find((t) => sameName(t.source, r.ObjectContainer))

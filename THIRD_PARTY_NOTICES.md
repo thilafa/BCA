@@ -64,7 +64,7 @@ starmap.space states no license for this JSON and does not require attribution; 
 The owner will ask the maintainer to confirm it in writing (open item).
 
 `data/reference/body-parents.json` is BCA's own table of which moon orbits which planet. Only facts are recorded (for example, Pyro IV is a
-moon of Pyro V); they follow the Star Citizen Wiki (https://starcitizen.tools). No wiki text or data file is copied.
+moon of Pyro V); they were cross-checked on 2026-11-26 against the Star Citizen Wiki pages https://starcitizen.tools/Stanton_system, /Pyro_system and /Nyx_system. No wiki text or data file is copied.
 
 ## PaddleOCR models
 
