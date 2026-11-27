@@ -73,6 +73,12 @@ export interface LogCompletion {
   at: string
   /** confirmed by the owner (or applied automatically): it no longer asks */
   handled: boolean
+  /**
+   * the location id of the stop it was raised for: the log location just before it, else the plan's next stop
+   * when it arrived; null when neither was known. A line that names the contract only shows at this stop alone,
+   * and a stop batch there settles it (log/stopConfirm). Absent on entries saved before it existed: read as null.
+   */
+  stop?: string | null
 }
 
 /** The key of a log completion in AppState.logCompletions. */

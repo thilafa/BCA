@@ -72,9 +72,19 @@ export type Command =
   | { type: 'leg.setLocation'; origin: Origin; objectiveId: string; legId: string; location: string | null; rawLocation?: string | null }
   | { type: 'box.setOffGrid'; origin: 'user'; boxIds: string[]; offGrid: boolean }
   /** the game log reports a pickup or drop-off of a contract done (recorded once per completionKey) */
-  | { type: 'log.objectiveCompleted'; origin: 'log'; missionId: string; side: LogCompletion['side']; index: number; at: string }
+  | {
+      type: 'log.objectiveCompleted'
+      origin: 'log'
+      missionId: string
+      side: LogCompletion['side']
+      index: number
+      at: string
+      /** the plan's next stop when the line arrived (set by the log pipeline): the stop it binds to without a fresh log location */
+      nextStop?: string | null
+    }
   /** the owner confirmed a log completion (or it was applied automatically); refused when already handled */
-  | { type: 'log.completionHandled'; origin: Origin; key: string }
+  /** `quiet`: a stop batch settling what is still open; an unknown or handled key is no error */
+  | { type: 'log.completionHandled'; origin: Origin; key: string; quiet?: boolean }
   /** a Game.log location event: an inventory `code` (location-codes.json) or a projected start `name` */
   | { type: 'location.fromLog'; origin: 'log'; at: string; code?: string; name?: string }
 
@@ -702,24 +712,48 @@ function setOffGrid(state: AppState, boxIds: string[], offGrid: boolean, ref: Re
 
 const COMPLETION_SIDES: readonly LogCompletion['side'][] = ['pickup', 'dropoff']
 
-/** A log completion of a known contract, recorded once: a replay of the same key (resync) changes nothing. */
+/** a log location this recent before a completion is where it happened */
+export const COMPLETION_LOCATION_MAX_MS = 10 * 60_000
+
+/** The stop a completion was raised for: the log location just before it, else the pipeline's next stop. */
+function completionStop(state: AppState, cmd: Extract<Command, { type: 'log.objectiveCompleted' }>): string | null {
+  const set = state.currentLocationSet
+  const age = set ? Date.parse(cmd.at) - Date.parse(set.at) : NaN
+  if (set?.origin === 'log' && state.currentLocation !== null && age >= 0 && age <= COMPLETION_LOCATION_MAX_MS) return state.currentLocation
+  return typeof cmd.nextStop === 'string' ? cmd.nextStop : null
+}
+
+/**
+ * A log completion of an active contract, recorded once with the stop it was raised for: a replay of the same
+ * key (resync) changes nothing, and an ended contract records none (its completions were dropped at its end).
+ */
 function recordCompletion(state: AppState, cmd: Extract<Command, { type: 'log.objectiveCompleted' }>): ApplyResult {
   if (cmd.origin !== 'log') return fail('completions come from the game log')
-  if (!state.contracts[cmd.missionId]) return fail(`unknown contract ${cmd.missionId}`)
+  const contract = state.contracts[cmd.missionId]
+  if (!contract) return fail(`unknown contract ${cmd.missionId}`)
+  if (contract.status !== 'active') return fail(`contract ${cmd.missionId} has ended`)
   if (!COMPLETION_SIDES.includes(cmd.side)) return fail(`invalid side ${String(cmd.side)}`)
   if (!Number.isInteger(cmd.index) || cmd.index < 0) return fail('index must be an integer >= 0')
   if (typeof cmd.at !== 'string') return fail('at must be a timestamp')
   const key = completionKey(cmd.missionId, cmd.side, cmd.index)
   if (state.logCompletions?.[key]) return ok(state)
-  const entry: LogCompletion = { missionId: cmd.missionId, side: cmd.side, index: cmd.index, at: cmd.at, handled: false }
+  const entry: LogCompletion = { missionId: cmd.missionId, side: cmd.side, index: cmd.index, at: cmd.at, handled: false, stop: completionStop(state, cmd) }
   return ok({ ...state, logCompletions: { ...state.logCompletions, [key]: entry } })
 }
 
-/** Refused for an unknown or already handled key, so a second confirm (another tablet) changes nothing. */
-function handleCompletion(state: AppState, key: string): ApplyResult {
+/** a second confirm of the same GAME LOG line (another tablet): the client shows no error for it */
+export const ALREADY_CONFIRMED = 'ALREADY CONFIRMED'
+
+/**
+ * Refused for an unknown or already handled key, so a second confirm (another tablet) changes nothing; `quiet`
+ * (a stop batch settling what is still open) never fails.
+ */
+function handleCompletion(state: AppState, key: string, quiet: boolean): ApplyResult {
   const entry = typeof key === 'string' ? state.logCompletions?.[key] : undefined
-  if (!entry) return fail(`unknown log completion ${String(key)}`)
-  if (entry.handled) return fail('ALREADY CONFIRMED')
+  if (!entry || entry.handled) {
+    if (quiet) return ok(state)
+    return fail(entry ? ALREADY_CONFIRMED : `unknown log completion ${String(key)}`)
+  }
   return ok({ ...state, logCompletions: { ...state.logCompletions, [key]: { ...entry, handled: true } } })
 }
 
@@ -790,9 +824,10 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       if (next === c) return ok(state)
       const written = withContract(state, next)
       if (!END_STATUSES.includes(next.status)) return ok(written)
-      // an ended contract's boxes are no longer planned: drop their placements and pins
+      // an ended contract's boxes are no longer planned: drop their placements and pins, and its log completions
       const mine = new Set(next.objectives.map((o) => o.id))
-      return ok(releaseBoxes(written, (id) => mine.has(parseBoxId(id)?.objectiveId ?? ''), ref))
+      const completions = written.logCompletions && Object.fromEntries(Object.entries(written.logCompletions).filter(([, c]) => c.missionId !== next.id))
+      return ok(releaseBoxes(completions ? { ...written, logCompletions: completions } : written, (id) => mine.has(parseBoxId(id)?.objectiveId ?? ''), ref))
     }
     case 'contract.reward':
       return editField(
@@ -821,7 +856,7 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
     case 'log.objectiveCompleted':
       return recordCompletion(state, cmd)
     case 'log.completionHandled':
-      return handleCompletion(state, cmd.key)
+      return handleCompletion(state, cmd.key, cmd.quiet === true)
     case 'location.setElevatorOverride': {
       if (!ref.locationById.has(cmd.id)) return fail(`unknown location ${cmd.id}`)
       const { [cmd.id]: _removed, ...rest } = state.elevatorOverrides

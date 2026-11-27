@@ -128,6 +128,8 @@ describe('parseClientCommand: game log commands (Polish 2)', () => {
   it('lets a client confirm a log completion, as the user', () => {
     expect(ok({ type: 'log.completionHandled', origin: 'log', key: 'c/pickup/0', extra: 1 })).toEqual({ type: 'log.completionHandled', origin: 'user', key: 'c/pickup/0' })
     expect(err({ type: 'log.completionHandled', key: 3 })).toMatch(/key/)
+    expect(ok({ type: 'log.completionHandled', key: 'c/pickup/0', quiet: true })).toEqual({ type: 'log.completionHandled', origin: 'user', key: 'c/pickup/0', quiet: true })
+    expect(err({ type: 'log.completionHandled', key: 'c/pickup/0', quiet: 'yes' })).toMatch(/quiet/)
   })
 
   it('never lets a client pose as the log', () => {

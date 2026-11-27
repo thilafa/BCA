@@ -20,7 +20,9 @@ const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> 
 }
 
 const AT = '2026-11-27T01:30:00.000Z'
-const completion = (side: LogCompletion['side'], index = 0, handled = false): Record<string, LogCompletion> => ({ [`C1/${side}/${index}`]: { missionId: 'C1', side, index, at: AT, handled } })
+const completion = (side: LogCompletion['side'], index = 0, handled = false, stop: string | null = 'tressler'): Record<string, LogCompletion> => ({
+  [`C1/${side}/${index}`]: { missionId: 'C1', side, index, at: AT, handled, stop }
+})
 const LEG = 'C1:0~p0'
 /** the fixture's run with real leg ids on its pick lines: Port Tressler (pick 64) > Seraphim (drop 64) */
 const legPlan = () =>
@@ -86,7 +88,33 @@ describe('the GAME LOG line', () => {
     const second = objective({ ...c.objectives[0]!, pickups: undefined, id: 'C1:1', commodity: 'Gold', pickup: 'tressler' })
     mockBca({ plan: legPlan() }, { contracts: { C1: { ...c, objectives: [c.objectives[0]!, second] } }, logCompletions: completion('pickup') })
     render(<RouteScreen onOpenManifest={() => {}} />)
-    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'GAME LOG: PICKUP DONE FOR CX-2291 — CONFIRM' })).toBeInTheDocument()
+    // the commodities tell two contracts with the same title apart
+    const line = within(screen.getByRole('banner')).getByRole('button', { name: /^GAME LOG: PICKUP DONE FOR CX-2291 — CONFIRM/ })
+    expect(line.querySelector('.log-hint-detail')).toHaveTextContent('Agricium')
+  })
+
+  it('a line that names the contract only shows at the stop it was raised for', () => {
+    const c = contract()
+    const second = objective({ ...c.objectives[0]!, pickups: undefined, id: 'C1:1', commodity: 'Gold', pickup: 'tressler' })
+    mockBca({ plan: legPlan() }, { contracts: { C1: { ...c, objectives: [c.objectives[0]!, second] } }, logCompletions: completion('pickup', 0, false, 'seraphim') })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(screen.queryByRole('button', { name: /GAME LOG/ })).toBeNull()
+  })
+
+  it('a line another device already confirmed fails quietly: no red banner', async () => {
+    const api = mockBca({ plan: legPlan(), sendBatch: vi.fn().mockResolvedValue({ ok: false, error: '0: ALREADY CONFIRMED' }) }, { logCompletions: completion('pickup') })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE }))
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE })).toBeEnabled())
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('any other refusal still shows in the red banner', async () => {
+    mockBca({ plan: legPlan(), sendBatch: vi.fn().mockResolvedValue({ ok: false, error: '2: delivered more than is aboard' }) }, { logCompletions: completion('pickup') })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('delivered more than is aboard')
   })
 
   it('says DROP-OFF DONE for a delivery the log reports', () => {

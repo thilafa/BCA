@@ -4,6 +4,8 @@
 import { baseLevel } from '../hold/support'
 import type { BoxPlacement, HoldStep, HoldView } from '../hold/types'
 import type { Command } from '../model/commands'
+import { completionParts } from '../log/completionParts'
+import { soleLeg } from '../model/legs'
 import type { AppState, Objective, PickupLeg } from '../model/types'
 import { parseBoxId } from './boxes'
 import type { PlanStop } from './buildPlan'
@@ -152,6 +154,59 @@ export function stopCompleteCommands(
   locationId: string,
   context: StopContext,
   options: { partial?: boolean } = {}
+): Command[] {
+  const commands = stopBatch(step, stop, checked, locationId, context, options)
+  return [...commands, ...settledCompletions(context.state, locationId, commands)]
+}
+
+/**
+ * The game-log completions a stop batch settles (Polish 2 §1), as quiet `log.completionHandled`: the open ones
+ * raised at this stop whose part the batch moves (a pickup of that leg, a delivery of that objective), or, for
+ * one that names the contract only, any cargo of that contract on that side. So a completion never outlives the
+ * stop it was raised for and never shows at the contract's next stop.
+ */
+export function settledCompletions(state: AppState, locationId: string, batch: readonly Command[]): Command[] {
+  const legs = new Set<string>()
+  const delivered = new Set<string>()
+  const sides = new Set<string>()
+  for (const cmd of batch) {
+    if (cmd.type !== 'cargo.pickedUp' && cmd.type !== 'cargo.delivered') continue
+    const found = objectiveWithContract(state, cmd.objectiveId)
+    if (!found) continue
+    if (cmd.type === 'cargo.pickedUp') {
+      const legId = cmd.legId ?? soleLeg(found.objective)?.id
+      if (legId) legs.add(legId)
+      sides.add(`${found.contractId}|pickup`)
+    } else {
+      delivered.add(cmd.objectiveId)
+      sides.add(`${found.contractId}|dropoff`)
+    }
+  }
+  return Object.entries(state.logCompletions ?? {}).flatMap(([key, c]): Command[] => {
+    if (c.handled || (c.stop ?? null) !== locationId) return []
+    const parts = completionParts(state, c)
+    const moved = parts
+      ? parts.some((p) => (c.side === 'pickup' ? p.legId !== null && legs.has(p.legId) : delivered.has(p.objectiveId)))
+      : sides.has(`${c.missionId}|${c.side}`)
+    return moved ? [{ type: 'log.completionHandled', origin: 'user', key, quiet: true }] : []
+  })
+}
+
+const objectiveWithContract = (state: AppState, objectiveId: string): { contractId: string; objective: Objective } | null => {
+  for (const c of Object.values(state.contracts)) {
+    const o = c.objectives.find((x) => x.id === objectiveId)
+    if (o) return { contractId: c.id, objective: o }
+  }
+  return null
+}
+
+function stopBatch(
+  step: HoldStep,
+  stop: PlanStop,
+  checked: StopChecks,
+  locationId: string,
+  context: StopContext,
+  options: { partial?: boolean }
 ): Command[] {
   const { state, hold } = context
   const entered = context.entered ?? {}
@@ -304,5 +359,6 @@ export function confirmLegCommands(
   const setScu: Command = { type: 'leg.setScu', origin: 'user', objectiveId, legId, scu }
   if (scu <= 0) return [setScu]
   const { boxIds, placements } = legPickupBoxes(step, legId, scu, hold)
-  return [{ type: 'cargo.pickedUp', origin: 'user', objectiveId, legId, scu, boxIds, placements }, setScu]
+  const batch: Command[] = [{ type: 'cargo.pickedUp', origin: 'user', objectiveId, legId, scu, boxIds, placements }, setScu]
+  return [...batch, ...settledCompletions(state, stop.locationId, batch)]
 }

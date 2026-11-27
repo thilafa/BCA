@@ -190,7 +190,8 @@ function completionsOf(v: unknown): AppState['logCompletions'] {
       Number.isInteger(c.index) &&
       (c.index as number) >= 0 &&
       typeof c.at === 'string' &&
-      typeof c.handled === 'boolean'
+      typeof c.handled === 'boolean' &&
+      (c.stop === undefined || c.stop === null || typeof c.stop === 'string')
   )
   return Object.fromEntries(kept) as AppState['logCompletions']
 }

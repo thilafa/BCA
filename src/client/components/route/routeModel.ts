@@ -37,12 +37,13 @@ export const stopDoneCommands = (step: HoldStep, stop: PlanStop, context: StopCo
   stopCompleteCommands(step, stop, allChecked(step), stop.locationId, context)
 
 /**
- * A GAME LOG line's words: what the game log reports done at the stop, then CONFIRM. A line the log does not
- * tie to a part names the contract; a specific one lists its commodities and the contract under it.
+ * A GAME LOG line's words: what the game log reports done at the stop, then CONFIRM, with the commodities under
+ * it. A line the log does not tie to a part names the contract in the line (the commodities then tell two
+ * contracts with one title apart); a specific one names the contract after its commodities.
  */
-export function logHintText(hint: Pick<LogHint, 'side' | 'specific' | 'title' | 'commodities'>): { text: string; detail: string | null } {
+export function logHintText(hint: Pick<LogHint, 'side' | 'specific' | 'title' | 'commodities'>): { text: string; detail: string } {
   const what = hint.side === 'pickup' ? 'PICKUP' : 'DROP-OFF'
-  if (!hint.specific) return { text: `GAME LOG: ${what} DONE FOR ${hint.title} — CONFIRM`, detail: null }
+  if (!hint.specific) return { text: `GAME LOG: ${what} DONE FOR ${hint.title} — CONFIRM`, detail: hint.commodities.join(' · ') }
   return { text: `GAME LOG: ${what} DONE ✓ — CONFIRM`, detail: [...hint.commodities, hint.title].join(' · ') }
 }
 

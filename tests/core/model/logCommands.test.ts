@@ -24,7 +24,7 @@ const done = (side: 'pickup' | 'dropoff', index: number, at = '2026-11-27T01:00:
 describe('log.objectiveCompleted', () => {
   it('records the completion once, keyed by contract, side and index', () => {
     const s = run(withContract(), done('pickup', 1))
-    expect(s.logCompletions).toEqual({ [completionKey(MID, 'pickup', 1)]: { missionId: MID, side: 'pickup', index: 1, at: '2026-11-27T01:00:00.000Z', handled: false } })
+    expect(s.logCompletions).toEqual({ [completionKey(MID, 'pickup', 1)]: { missionId: MID, side: 'pickup', index: 1, at: '2026-11-27T01:00:00.000Z', handled: false, stop: null } })
     // a resync replays the line: nothing changes
     expect(run(s, done('pickup', 1, '2026-11-27T01:00:01.000Z'))).toBe(s)
   })
@@ -107,5 +107,43 @@ describe('location.fromLog', () => {
   it('applies events in log order only: an older one never replaces a newer one', () => {
     const s = run(emptyState(), code('RR_P3_LEO', '2026-11-27T01:10:00.000Z'))
     expect(run(s, code('RR_P6_LEO', '2026-11-27T01:00:00.000Z'))).toBe(s)
+  })
+})
+
+describe('fix round 1: where a completion was raised, and when it goes', () => {
+  const at = (iso: string): Command => ({ type: 'log.objectiveCompleted', origin: 'log', missionId: MID, side: 'dropoff', index: 0, at: iso })
+  const fromLog = (code: string, iso: string): Command => ({ type: 'location.fromLog', origin: 'log', at: iso, code })
+
+  it('binds a completion to the log location just before it', () => {
+    const s = run(withContract(), fromLog('RR_P6_LEO', '2026-11-27T01:00:00.000Z'), at('2026-11-27T01:03:00.000Z'))
+    expect(s.logCompletions?.[completionKey(MID, 'dropoff', 0)]?.stop).toBe('Ruin Station')
+  })
+
+  it('falls back to the next stop the pipeline saw when the log location is stale, set by hand or unknown', () => {
+    const stale = run(withContract(), fromLog('RR_P6_LEO', '2026-11-27T00:30:00.000Z'), { ...at('2026-11-27T01:00:00.000Z'), nextStop: 'Gaslight' } as Command)
+    expect(stale.logCompletions?.[completionKey(MID, 'dropoff', 0)]?.stop).toBe('Gaslight')
+    const manual = run(withContract(), { type: 'location.setCurrent', origin: 'user', id: 'Orbituary' }, { ...at('2026-11-27T02:05:00.000Z'), nextStop: 'Gaslight' } as Command)
+    expect(manual.logCompletions?.[completionKey(MID, 'dropoff', 0)]?.stop).toBe('Gaslight')
+    const unknown = run(withContract(), at('2026-11-27T01:00:00.000Z'))
+    expect(unknown.logCompletions?.[completionKey(MID, 'dropoff', 0)]?.stop).toBeNull()
+  })
+
+  it('a quiet handled mark never fails: a stop batch settles what is still open', () => {
+    const key = completionKey(MID, 'dropoff', 0)
+    const s = run(withContract(), done('dropoff', 0), { type: 'log.completionHandled', origin: 'user', key })
+    expect(run(s, { type: 'log.completionHandled', origin: 'user', key, quiet: true })).toBe(s)
+    expect(run(withContract(), { type: 'log.completionHandled', origin: 'user', key, quiet: true }).logCompletions).toBeUndefined()
+  })
+
+  it('an ended contract drops its completions and records no new ones (a resync replays nothing)', () => {
+    const s = run(withContract(), done('pickup', 0), done('dropoff', 0), { type: 'contract.ended', origin: 'log', id: MID, status: 'completed' })
+    expect(s.logCompletions).toEqual({})
+    expect(attempt(s, done('dropoff', 0)).ok).toBe(false)
+  })
+
+  it('ignores the bare gateway names the route logs: they name no single place', () => {
+    for (const n of ['Stanton Gateway', 'Pyro Gateway', 'Nyx Gateway']) {
+      expect(attempt(emptyState(), { type: 'location.fromLog', origin: 'log', at: NOW, name: n }).ok, n).toBe(false)
+    }
   })
 })

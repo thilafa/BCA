@@ -17,7 +17,7 @@ const entry = { missionId: 'C1', side: 'pickup', index: 0, at: '2026-11-27T01:00
 describe('log fields in state.json', () => {
   it('round-trips the completions and who set the start', async () => {
     const file = join(dir, 'state.json')
-    const state = { ...emptyState(), currentLocation: 'Gaslight', currentLocationSet: { origin: 'log' as const, at: '2026-11-27T01:00:00.000Z' }, logCompletions: { 'C1/pickup/0': { ...entry, side: 'pickup' as const } } }
+    const state = { ...emptyState(), currentLocation: 'Gaslight', currentLocationSet: { origin: 'log' as const, at: '2026-11-27T01:00:00.000Z' }, logCompletions: { 'C1/pickup/0': { ...entry, side: 'pickup' as const, stop: 'Gaslight' } } }
     await saveState(file, state)
     const loaded = loadState(file)
     expect(loaded.logCompletions).toEqual(state.logCompletions)
@@ -31,7 +31,7 @@ describe('log fields in state.json', () => {
       JSON.stringify({
         ...emptyState(),
         currentLocationSet: { origin: 'tablet', at: 5 },
-        logCompletions: { 'C1/pickup/0': entry, 'C1/pickup/1': { ...entry, index: 'one' }, 'C1/dropoff/0': 'done', 'C1/other/0': { ...entry, side: 'other' } }
+        logCompletions: { 'C1/pickup/0': entry, 'C1/pickup/1': { ...entry, index: 'one' }, 'C1/dropoff/0': 'done', 'C1/other/0': { ...entry, side: 'other' }, 'C1/dropoff/1': { ...entry, side: 'dropoff', index: 1, stop: 5 } }
       })
     )
     const loaded = loadState(file)

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { logConfirmCommands, logHints, type LogHint } from '@core/log/stopConfirm'
+import { ALREADY_CONFIRMED } from '@core/model/commands'
 import { useBca } from '../BcaProvider'
 import { ENTER_SCU_HERE, legsAwaitingScu, scuHereLegs, typedFor, typedInvalid } from '../components/hold/holdModel'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
@@ -121,6 +122,8 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
     void run(async () => {
       const r = await sendBatch(logConfirmCommands(hint, { state, plan, entered: typedFor(asks, drafts.typed) }))
       if (r.ok) drafts.forget(asks.map((l) => l.legId))
+      // another device confirmed this line first: nothing is wrong, and the line leaves with the next snapshot
+      if (!r.ok && r.error?.endsWith(ALREADY_CONFIRMED)) return { ok: true }
       return r
     }, 'The server rejected the confirmation')
   }

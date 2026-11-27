@@ -1,26 +1,17 @@
 // Polish 2 §1: stop confirmation from the game log. A log completion (AppState.logCompletions) names a pickup or
-// drop-off of a contract; this maps it to the part it covers and turns it into the GAME LOG line of the next stop,
-// whose CONFIRM is STOP DONE for that part. Pure: the client builds the batch for a tap, the main process for
-// AUTOMATIC.
-//
-// The mapping (from the owner's logs, see the Polish 2 report): the game numbers a contract's objectives N in the
-// `dropoff_<id>_N` of their New Objective notifications (Objective.logIndex). A drop-off N completion is objective
-// N; a pickup N completion is objective N's pickup in a one-pickup contract, and the pickup leg of marker N
-// (`~pN`) in a multi-pickup one (its legs come from the log's markers). A contract with one objective and no
-// index takes N = 0 as its own. Anything else is ambiguous: the line then names the contract only and covers its
-// whole side at the stop.
+// drop-off of a contract (log/completionParts); this turns it into the GAME LOG line of the next stop, whose
+// CONFIRM is STOP DONE for that part. Pure: the client builds the batch for a tap, the main process for AUTOMATIC.
+// A completion the mapping cannot tie to a part names the contract only, covers its whole side at the stop, and
+// shows only at the stop it was raised for (LogCompletion.stop): never at the contract's next stop.
 import type { Command } from '../model/commands'
-import { legAmounts, legsToCollect, soleLeg } from '../model/legs'
-import type { AppState, Contract, LogCompletion, Objective } from '../model/types'
+import { legAmounts, legsToCollect } from '../model/legs'
+import type { AppState, LogCompletion, Objective } from '../model/types'
 import { parseBoxId } from '../plan/boxes'
 import type { PlanView } from '../plan/buildPlan'
 import { stopCompleteCommands, type StopChecks } from '../plan/stopCommands'
+import { completionMapping, type LogPart } from './completionParts'
 
-/** One part of a contract a completion covers: a pickup leg (`legId`) or an objective's drop-off (`legId` null). */
-export interface LogPart {
-  objectiveId: string
-  legId: string | null
-}
+export { completionMapping, completionParts, type LogPart } from './completionParts'
 
 /** A GAME LOG line on the next stop: one per contract and side (and per specific/ambiguous mapping). */
 export interface LogHint {
@@ -32,62 +23,42 @@ export interface LogHint {
   title: string
   /** false: the log names no part BCA can tell; the line names the contract only */
   specific: boolean
+  /** every completion's mapping may apply on its own (AUTOMATIC); false for the lone-objective guess */
+  automatic: boolean
   /** the parts' commodities, in stop order */
   commodities: string[]
   /** the parts it covers at the next stop, in stop order */
   parts: LogPart[]
 }
 
-/** The objective the game numbers N; a lone objective without a number is N = 0. */
-function objectiveNumbered(c: Contract, index: number): Objective | null {
-  const numbered = c.objectives.find((o) => o.logIndex === index)
-  if (numbered) return numbered
-  const only = c.objectives.length === 1 ? c.objectives[0]! : null
-  return only && only.logIndex === undefined && index === 0 ? only : null
-}
-
-/** The part a completion names, or null when the mapping is ambiguous (see the header). */
-export function completionParts(state: AppState, completion: LogCompletion): LogPart[] | null {
-  const c = state.contracts[completion.missionId]
-  if (!c) return null
-  if (completion.side === 'dropoff') {
-    const o = objectiveNumbered(c, completion.index)
-    return o ? [{ objectiveId: o.id, legId: null }] : null
-  }
-  // a multi-pickup contract: its legs are the log's pickup markers, and N is the marker
-  if (c.objectives.some((o) => o.pickups.some((l) => l.source === 'log'))) {
-    const legs = c.objectives.flatMap((o) => o.pickups.filter((l) => l.id === `${o.id}~p${completion.index}`).map((l) => ({ objectiveId: o.id, legId: l.id })))
-    return legs.length === 1 ? legs : null
-  }
-  const o = objectiveNumbered(c, completion.index)
-  const leg = o ? soleLeg(o) : null
-  return o && leg ? [{ objectiveId: o.id, legId: leg.id }] : null
-}
-
 const partKey = (p: LogPart): string => `${p.objectiveId}|${p.legId ?? ''}`
 
 /**
  * The GAME LOG lines of the next stop: each unhandled completion of an active contract whose part has work there
- * (a pick line of that leg, a drop line of that objective); an ambiguous one covers the contract's lines of that
- * side. Completions of one contract and side merge into one line. A part done some other way (STOP DONE) has no
- * line left at the stop, so its line clears.
+ * (a pick line of that leg, a drop line of that objective). An ambiguous one covers the contract's lines of that
+ * side, and only at the stop it was raised for. Completions of one contract and side merge into one line. A part
+ * done some other way (STOP DONE) has no line left at the stop, and the stop batch settles the completion, so its
+ * line clears. `only`: just these completion keys (AUTOMATIC builds its batch from the fresh ones alone).
  */
-export function logHints(state: AppState, plan: Pick<PlanView, 'nextStop'>): LogHint[] {
+export function logHints(state: AppState, plan: Pick<PlanView, 'nextStop'>, only?: ReadonlySet<string>): LogHint[] {
   const stop = plan.nextStop
   if (!stop) return []
   const hints = new Map<string, LogHint>()
   for (const [key, completion] of Object.entries(state.logCompletions ?? {})) {
     const c = state.contracts[completion.missionId]
-    if (completion.handled || !c || c.status !== 'active') continue
+    if (completion.handled || !c || c.status !== 'active' || (only && !only.has(key))) continue
     const lines = (completion.side === 'pickup' ? stop.picks : stop.drops).filter((l) => l.contractId === c.id)
     const asLine = (l: (typeof lines)[number]): LogPart => ({ objectiveId: l.objectiveId, legId: completion.side === 'pickup' ? l.legId : null })
-    const parts = completionParts(state, completion)
+    const mapping = completionMapping(state, completion)
+    const parts = mapping?.parts ?? null
+    if (!parts && (completion.stop ?? null) !== stop.locationId) continue
     const here = parts
       ? lines.map(asLine).filter((p) => parts.some((q) => partKey(q) === partKey(p)))
       : lines.map(asLine)
     if (here.length === 0) continue
     const group = `${c.id}|${completion.side}|${parts !== null}`
-    const hint = hints.get(group) ?? { keys: [], side: completion.side, contractId: c.id, title: c.title, specific: parts !== null, commodities: [], parts: [] }
+    const hint = hints.get(group) ?? { keys: [], side: completion.side, contractId: c.id, title: c.title, specific: parts !== null, automatic: true, commodities: [], parts: [] }
+    hint.automatic &&= mapping?.automatic ?? false
     hint.keys.push(key)
     for (const p of here) if (!hint.parts.some((q) => partKey(q) === partKey(p))) hint.parts.push(p)
     hints.set(group, hint)
@@ -143,6 +114,7 @@ export function logConfirmCommands(hint: LogHint, context: LogConfirmContext): C
   const { state, plan } = context
   const stop = plan.nextStop
   const step = stop ? plan.hold.steps[plan.stops.indexOf(stop)] : undefined
+  // first: a second confirm (another device) fails on these, never masked by a cargo command's error
   const handled: Command[] = hint.keys.map((key) => ({ type: 'log.completionHandled', origin: 'user', key }))
   if (!stop || !step) return handled
   const legIds = new Set(hint.parts.flatMap((p) => (p.legId !== null ? [p.legId] : [])))
@@ -154,17 +126,20 @@ export function logConfirmCommands(hint: LogHint, context: LogConfirmContext): C
   const entered = Object.fromEntries(Object.entries(context.entered ?? {}).filter(([legId]) => legIds.has(legId)))
   const whole = checks.unload.length === step.unload.length && checks.load.length === step.load.length
   const batch = stopCompleteCommands(step, stop, checks, stop.locationId, { state, hold: plan.hold, entered }, { partial: !whole })
-  return [...batch, ...handled]
+  // the stop batch settles this line's completions too: once is enough
+  const mine = new Set(hint.keys)
+  return [...handled, ...batch.filter((c) => !(c.type === 'log.completionHandled' && mine.has(c.key)))]
 }
 
 /**
- * AUTOMATIC: the batch for the first GAME LOG line that a new completion (`fresh`) makes, when the tap would
- * apply it at once: a specific line with no estimated leg. Ambiguous lines and estimates stay for the owner;
- * null when there is nothing to apply.
+ * AUTOMATIC: the batch for the first GAME LOG line the new completions (`fresh`) make on their own, when the tap
+ * would apply it at once: a specific line, mapped by index or marker, with no estimated leg. Older open
+ * completions (read at startup or on a resync, recorded under ASK, reverted by UNDO) never ride along; ambiguous
+ * lines, the lone-objective guess and estimates stay for the owner. Null when there is nothing to apply.
  */
 export function autoConfirmBatch(state: AppState, plan: Pick<PlanView, 'stops' | 'nextStop' | 'hold'>, fresh: ReadonlySet<string>): Command[] | null {
-  for (const hint of logHints(state, plan)) {
-    if (!hint.specific || !hint.keys.some((k) => fresh.has(k)) || estimatedLegs(state, hint).length > 0) continue
+  for (const hint of logHints(state, plan, fresh)) {
+    if (!hint.specific || !hint.automatic || estimatedLegs(state, hint).length > 0) continue
     return logConfirmCommands(hint, { state, plan })
   }
   return null

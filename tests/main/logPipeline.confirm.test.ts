@@ -26,10 +26,17 @@ const lines = {
   objective:
     `${TS(3)}<SHUDEvent_OnNotification> Added notification "New Objective: Deliver 0/16 SCU of Iron to Everus Harbor: " ` +
     `[1] to queue. New queue size: 2, MissionId: [${MID}], ObjectiveId: [dropoff_${OBJ}_0] [Team_CoreGameplayFeatures][Missions][Comms]`,
-  pickupDone:
-    `${TS(9)}<ObjectiveUpserted> Received ObjectiveUpserted push message for: mission_id ${MID} - objective_id pickup_${OBJ}_0 - ` +
-    'state MISSION_OBJECTIVE_STATE_COMPLETED - created 0 - flags=ShowInLog| [Team_GameServices][Missions]'
+  second:
+    `${TS(4)}<SHUDEvent_OnNotification> Added notification "New Objective: Deliver 0/16 SCU of Gold to Everus Harbor: " ` +
+    `[2] to queue. New queue size: 3, MissionId: [${MID}], ObjectiveId: [dropoff_${OBJ}_1] [Team_CoreGameplayFeatures][Missions][Comms]`,
+  pickupDone: '',
+  secondDone: ''
 }
+const upserted = (index: number, s: number): string =>
+  `${TS(s)}<ObjectiveUpserted> Received ObjectiveUpserted push message for: mission_id ${MID} - objective_id pickup_${OBJ}_${index} - ` +
+  'state MISSION_OBJECTIVE_STATE_COMPLETED - created 0 - flags=ShowInLog| [Team_GameServices][Missions]'
+lines.pickupDone = upserted(0, 9)
+lines.secondDone = upserted(1, 10)
 const KEY = completionKey(MID, 'pickup', 0)
 const OBJECTIVE = `${MID}:0`
 
@@ -97,5 +104,58 @@ describe('log pipeline: game log confirmation', () => {
     await settle()
     expect(store.state.logCompletions?.[KEY]?.handled).toBe(false)
     expect(store.state.aboard[OBJECTIVE]).toBeUndefined()
+  })
+})
+
+describe('log pipeline: AUTOMATIC applies only the fresh completion (fix round 1)', () => {
+  const SECOND_KEY = completionKey(MID, 'pickup', 1)
+  const GOLD = `${MID}:1`
+  const twoObjectives = (): void => writeFileSync(file, [lines.marker, lines.accepted, lines.objective, lines.second].join('\n') + '\n')
+
+  it('binds a live completion to the next stop when the log gives no location', async () => {
+    twoObjectives()
+    pipeline = start()
+    appendFileSync(file, lines.pickupDone + '\n')
+    await until(() => store.state.logCompletions?.[KEY] !== undefined)
+    expect(store.state.logCompletions?.[KEY]?.stop).toBe('Port Tressler')
+  })
+
+  it('a completion read at startup does not ride along with a live one', async () => {
+    mode = 'automatic'
+    twoObjectives()
+    appendFileSync(file, lines.pickupDone + '\n')
+    pipeline = start()
+    appendFileSync(file, lines.secondDone + '\n')
+    await until(() => store.state.logCompletions?.[SECOND_KEY]?.handled === true)
+    expect(store.state.aboard[GOLD]).toBe(16)
+    expect(store.state.aboard[OBJECTIVE]).toBeUndefined()
+    expect(store.state.logCompletions?.[KEY]?.handled).toBe(false)
+  })
+
+  it('a completion recorded under ASK does not ride along once AUTOMATIC is on', async () => {
+    twoObjectives()
+    pipeline = start()
+    appendFileSync(file, lines.pickupDone + '\n')
+    await until(() => store.state.logCompletions?.[KEY] !== undefined)
+    mode = 'automatic'
+    appendFileSync(file, lines.secondDone + '\n')
+    await until(() => store.state.logCompletions?.[SECOND_KEY]?.handled === true)
+    expect(store.state.aboard[GOLD]).toBe(16)
+    expect(store.state.aboard[OBJECTIVE]).toBeUndefined()
+  })
+
+  it('UNDO of an automatic confirm stays undone when the next completion of the contract arrives', async () => {
+    mode = 'automatic'
+    twoObjectives()
+    pipeline = start()
+    appendFileSync(file, lines.pickupDone + '\n')
+    await until(() => store.state.logCompletions?.[KEY]?.handled === true)
+    expect(store.undo()).toBe(true)
+    expect(store.state.aboard[OBJECTIVE]).toBeUndefined()
+    appendFileSync(file, lines.secondDone + '\n')
+    await until(() => store.state.logCompletions?.[SECOND_KEY]?.handled === true)
+    expect(store.state.aboard[GOLD]).toBe(16)
+    expect(store.state.aboard[OBJECTIVE]).toBeUndefined()
+    expect(store.state.logCompletions?.[KEY]?.handled).toBe(false)
   })
 })
