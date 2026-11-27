@@ -97,3 +97,6 @@ asked.
   each tablet (download link + QR from Settings). Plain HTTP keeps working as a fallback. Scheduled as a
   Plan 4 task together with the web app manifest. Alternatives rejected: self-signed per-run certificate
   (warning every time, no PWA), public DNS tricks / tunnels (external services, published keys).
+- **Public-readiness scan (2026-11-26, Plan 4 T4):** `scripts/check-public-ready.mjs` over every branch's
+  history with 192 identifiers extracted locally from the owner's Game.log files (never committed):
+  **0 findings** (no real keys, no player identifiers, no raw logs, no stray images).
