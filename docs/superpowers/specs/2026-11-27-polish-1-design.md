@@ -119,6 +119,56 @@ to force a line break.
 - **Kept:** the location color as the left border, the cyan next-stop highlight, map selection, and everything else the
   card does today. Cyan for pick SCU and actions, amber for estimates and warnings, magenta only for the route line.
 
+## 8. Hold lists grouped by drop-off ("expandable groups")
+
+**Why.** LOAD HERE listed one row per box and the 3D boxes carried one number each: hard to read at a glance.
+
+**Owner's choice (2026-11-27): expandable groups.**
+- **Letters.** Each destination gets a letter, A, B, C… in the order the route drops there (the plan's stops ahead).
+  Destinations on view that the route never drops at follow, by name; an unknown destination is `?`. The letters
+  are route-wide, so the lists, the 3D badges and the legend agree on every stop, previews included.
+- **LOAD HERE:** one group per destination. The group row has the destination color as a left bar, the letter in a
+  square of that color, `→ <DESTINATION>`, a size line such as `4× 24 SCU · 1× 8 · 2× 4 = 110 SCU · 7 BOXES`
+  (largest size first), and one check for the whole group.
+- **UNLOAD HERE:** every box goes to this stop, so its groups are per contract (the in-game turn-in unit): the
+  contract title in place of the destination, the same letter square, size line and check.
+- **Expanding.** Groups start collapsed; tapping the row opens its boxes, each with its own check (partial loading),
+  its OFF-GRID toggle and its ⓘ contract button as before. A partly ticked group shows an indeterminate check.
+  Unload boxes keep their pull-order number; load boxes are numbered `A1`, `A2`… within their group.
+- **Checks.** Group and box checks edit the same `StopChecks`, so STOP COMPLETE, PARTIAL TURN-IN and ADJUST ABOARD
+  are unchanged.
+- **3D.** Boxes keep their destination color; the badge shows the group letter instead of a number (unloads before,
+  loads after loading).
+- **Legend.** One line per destination on view: letter, color swatch, name, `(THIS STOP)` for the stop shown.
+
+## 9. Moving boxes
+
+**Model.** `box.move` already does both jobs: a box aboard is confirmed at the new spot; a box still waiting gets a
+pin (`boxPins`), the planner's target for loading it, honored for its whole stay. AFTER LOADING moves this stop's
+loads, which are waiting boxes, so a move there is a pin. No new command.
+- The move is one batch: the moved box at its new spot plus every other load of this stop pinned where AFTER
+  LOADING shows it, so moving one box never reshuffles the rest. One batch is one UNDO entry.
+- The reducer no longer rejects a pin that overlaps a confirmed box: a load may take the spot of a box delivered at
+  this stop. The planner already checks pins against the route (who is aboard when), so nothing illegal is
+  planned.
+- A legal spot in AFTER LOADING also needs carriers the planner honors: boxes confirmed aboard or loaded here, that
+  stay aboard at least as long as the moved box. The ghost is red otherwise.
+- BEFORE keeps today's behavior (any box aboard, confirmed at the new spot).
+
+**Input:**
+- **Mouse:** drag; the ghost is cyan on a legal spot, red on an illegal one; releasing over an illegal spot (or off
+  the bays) leaves the box where it was.
+- **Touch:** tap a box to select it (cyan outline), then tap its new spot: a legal one moves it; an illegal one shows
+  the red ghost and keeps the selection. Tapping the box again or empty space cancels. A finger that moves pans or
+  rotates the view, selected or not.
+- **Hint** in the hold header: `DRAG A BOX TO WHERE YOU PUT IT` (mouse) / `TAP A BOX, THEN ITS NEW SPOT` (touch,
+  `pointer: coarse`), shown while boxes can be moved.
+
+## 10. Map place tooltip
+
+A place without a stop shows only its name, plus the small elevator icon when it has an external elevator (and the
+`≈ POSITION ESTIMATED` line as before). `NO STOP` and `MAX BOX` leave the tooltip.
+
 ## Constraints
 
 - All earlier global constraints apply: English UI; cyan for actions; amber for warnings and uncertain values; magenta only for the route line; touch targets at least 56 px.
