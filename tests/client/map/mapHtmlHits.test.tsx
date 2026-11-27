@@ -158,10 +158,10 @@ describe("a body's zoom-level card beside its own stop's card (MC-R14)", () => {
     }
     await settle()
     const pick = r.scene.findByProps({ name: 'body:pyro-v' })
-    const hits = r.scene.findByProps({ name: 'marker-hits' })
+    // the planet beside its stop's square (a tap on the square itself selects the stop, I1)
     await r.fireEvent(pick, 'click', {
       delta: 0,
-      intersections: [{ object: pick.instance }, { object: hits.instance, instanceId: 2 }],
+      intersections: [{ object: pick.instance }],
       nativeEvent: { pointerType: 'mouse', timeStamp: 1 },
       stopPropagation: () => {}
     })

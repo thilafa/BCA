@@ -5,9 +5,9 @@ import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { bodyCard, systemCard } from '../mapCards'
 import { IDLE, deadline, enterCard, hover, leaveCard, tap, tick, type IntentState } from '../mapIntent'
-import { buildTargetTree, pickTarget, resolveSplits, targetOf, type Hit, type Splits, type Target } from '../mapLevels'
+import { buildTargetTree, pickTarget, resolveSplits, sameSplits, soleStop, targetOf, type Hit, type Splits, type Target } from '../mapLevels'
 import type { MapModel, V3 } from '../mapModel'
-import { FocusGate, TAP_SLOP, isClick, nearestOnScreen, overlayPlacement } from '../mapPointer'
+import { FocusGate, TAP_DRIFT_PX, isClick, nearestOnScreen, overlayPlacement, type Px } from '../mapPointer'
 import { BodyCard, SystemCard } from '../MapTargetCards'
 import { PLANET_BONUS_PX, useScreenPx, useScreenScale, type WorldBody, type WorldMarker } from './kit'
 import { MapHtml } from './MapHtml'
@@ -34,6 +34,8 @@ export interface MapTargetsProps {
   placeTooltip?: (index: number) => ReactNode
   /** where the selected stop's card is anchored, if it is open */
   stopCardAt?: V3 | null
+  /** the selected stop: a new selection (from the list too) closes the zoom-level card (M5) */
+  selectedStop?: number | null
   /** the element the map's HTML is pinned to (the scene's own, see hold/htmlTarget) */
   htmlTarget?: RefObject<HTMLElement | null>
 }
@@ -41,7 +43,8 @@ export interface MapTargetsProps {
 /** the gap (px) between a target and its card */
 const CARD_GAP = 24
 
-const sameWorld = (a: V3, b: V3): boolean => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
+/** a zoom-level card this close (px) to the open stop card's anchor shares its place: it takes the other side */
+const SAME_PLACE_PX = 48
 
 const native = (e: ThreeEvent<MouseEvent | PointerEvent>): Partial<PointerEvent> => (e.nativeEvent ?? {}) as Partial<PointerEvent>
 
@@ -51,7 +54,7 @@ const native = (e: ThreeEvent<MouseEvent | PointerEvent>): Partial<PointerEvent>
  * never fight. A mouse resting on a target opens its card after the hover intent; a tap or click opens
  * and pins it; a tap on nothing closes it. Clicks inside a card stay in the card.
  */
-export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, onFocus, placeTooltip, stopCardAt = null, htmlTarget }: MapTargetsProps): { events: TargetEvents; card: ReactNode } {
+export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, onFocus, placeTooltip, stopCardAt = null, selectedStop = null, htmlTarget }: MapTargetsProps): { events: TargetEvents; card: ReactNode } {
   const camera = useThree((s) => s.camera)
   const size = useThree((s) => s.size)
   const get = useThree((s) => s.get)
@@ -62,6 +65,7 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
     [bodies, markers]
   )
   const markerIds = useMemo(() => markers.map((m) => m.id), [markers])
+  const stopFlags = useMemo(() => markers.map((m) => m.stop), [markers])
   // ---- the levels follow the camera on every frame (a new view starts afresh: other units)
   const splits = useRef<{ viewKey: string; value: Splits }>({ viewKey, value: new Map() })
   // ---- the card's hover intent; a new view closes it
@@ -82,6 +86,11 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
     return () => clearTimeout(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one timer per deadline
   }, [due, viewKey])
+  // M5: a stop selected (on the map or in the list) gets its own card; a zoom-level card would sit on it
+  useEffect(() => {
+    if (selectedStop !== null) dispatch(() => IDLE)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new selection closes it
+  }, [selectedStop])
   // ---- focus by double click or double tap
   const gate = useRef<FocusGate | null>(null)
   gate.current ??= new FocusGate(() => {})
@@ -100,15 +109,20 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
   }
   const worldOf = (h: Hit): V3 | undefined => ('marker' in h ? markers[h.marker]?.world : bodyById.get(h.body)?.world)
   const pointerOf = (e: ThreeEvent<MouseEvent | PointerEvent>) => (e.pointer ? toScreen.pointer(e.pointer) : null)
+  /** the target meant by a pointer at `pointer` over `hits`, at the current levels */
+  const targetAt = (hits: Hit[], pointer: Px | null, cam: typeof camera): Target | null =>
+    pickTarget(
+      hits.flatMap((h) => {
+        const target = targetOf(h, tree, splits.current.value, markerIds)
+        const world = worldOf(h)
+        return target && world ? [{ target, screen: toScreen(world, cam) }] : []
+      }),
+      pointer
+    )
   /** the target the pointer means, from everything under it */
-  const resolve = (e: ThreeEvent<MouseEvent | PointerEvent>, own: Hit | null): Target | null => {
-    const cands = hitsOf(e, own).flatMap((h) => {
-      const target = targetOf(h, tree, splits.current.value, markerIds)
-      const world = worldOf(h)
-      return target && world ? [{ target, screen: toScreen(world, e.camera ?? camera) }] : []
-    })
-    return pickTarget(cands, pointerOf(e))
-  }
+  const resolve = (e: ThreeEvent<MouseEvent | PointerEvent>, own: Hit | null): Target | null => targetAt(hitsOf(e, own), pointerOf(e), e.camera ?? camera)
+  /** M1: where the mouse rests and what is under it, so a level change under a still mouse re-resolves it */
+  const lastHover = useRef<{ hits: Hit[]; pointer: Px | null } | null>(null)
   /** the planet or moon under the pointer, for focus (planets win near ties) */
   const bodyUnder = (e: ThreeEvent<MouseEvent | PointerEvent>, own: Hit | null): string | null => {
     const under = hitsOf(e, own).flatMap((h) => ('body' in h && bodyById.has(h.body) ? [bodyById.get(h.body)!] : []))
@@ -124,27 +138,34 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
     move: (e, own) => {
       // a finger has no hover: it taps
       if (native(e).pointerType !== 'mouse') return
+      lastHover.current = { hits: hitsOf(e, own), pointer: pointerOf(e) }
       const key = cardKey(resolve(e, own))
       dispatch((s) => hover(s, key, performance.now()))
     },
     out: (e) => {
       if (native(e).pointerType !== 'mouse') return
+      lastHover.current = null
       dispatch((s) => hover(s, null, performance.now()))
     },
     click: (e, own) => {
       const n = native(e)
       if (!isClick(e.delta, n.pointerType)) return
-      const target = resolve(e, own)
       const body = bodyUnder(e, own)
       if (n.pointerType === 'touch' && body !== null) gate.current!.tap({ id: body, t: n.timeStamp ?? performance.now(), x: n.clientX ?? 0, y: n.clientY ?? 0 })
+      const select = (marker: number): void => {
+        e.stopPropagation()
+        dispatch(() => tap(IDLE, null))
+        onSelectStop?.(markers[marker]!.stopNumbers[0]!)
+      }
+      // I1: one stop under the pointer is selected at once, at any level (the list follows the map)
+      const sole = soleStop(hitsOf(e, own), stopFlags)
+      if (sole !== null) return select(sole)
+      const target = resolve(e, own)
       if (target === null) return
       // one handler per click: the other pick objects under the pointer have nothing to add
       e.stopPropagation()
-      if (target.level === 'close' && isStop(target)) {
-        dispatch(() => tap(IDLE, null))
-        onSelectStop?.(markers[target.marker!]!.stopNumbers[0]!)
-        return
-      }
+      // several stops close up are each their own place: the nearest is meant (a level card chooses farther out)
+      if (target.level === 'close' && isStop(target)) return select(target.marker!)
       const key = cardKey(target)
       dispatch((s) => tap(s, key))
     },
@@ -156,10 +177,36 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
     missed: (e) => {
       // a pan that ends off every target is no tap elsewhere
       const from = get().internal?.initialClick
-      if (e && from && Math.hypot(e.offsetX - from[0], e.offsetY - from[1]) > TAP_SLOP) return
+      if (e && from && Math.hypot(e.offsetX - from[0], e.offsetY - from[1]) > TAP_DRIFT_PX) return
       dispatch((s) => (s.open === null ? s : tap(s, null)))
     }
   }
+
+  // ---- M2: a tap on empty map closes the card. R3F reports a miss only within 2 px of the press, and a
+  // finger on a tablet drifts more: the canvas's own press and click decide, within TAP_DRIFT_PX
+  const canvas = useThree((s) => s.gl.domElement) as HTMLElement | undefined
+  useEffect(() => {
+    if (!canvas || typeof canvas.addEventListener !== 'function') return
+    let down: { x: number; y: number } | null = null
+    const onDown = (e: PointerEvent): void => {
+      down = { x: e.clientX, y: e.clientY }
+    }
+    // this runs before R3F's own click listener (on the canvas's wrapper, later in bubbling order): a target
+    // tapped in the same click opens its card right after this close
+    const onClick = (e: MouseEvent): void => {
+      const from = down
+      down = null
+      if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > TAP_DRIFT_PX) return
+      dispatch((s) => (s.open === null ? s : tap(s, null)))
+    }
+    canvas.addEventListener('pointerdown', onDown)
+    canvas.addEventListener('click', onClick)
+    return () => {
+      canvas.removeEventListener('pointerdown', onDown)
+      canvas.removeEventListener('click', onClick)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dispatch reads the view at call time
+  }, [canvas, viewKey])
 
   // ---- the open card, beside its target and inside the canvas
   const anchorEl = useRef<HTMLDivElement | null>(null)
@@ -175,12 +222,23 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
     return i >= 0 && !markers[i]!.stop ? { world: markers[i]!.world, content: 'place', id: String(i) } : null
   }, [open, bodyById, markers])
   useScreenScale((perPx) => {
-    splits.current = { viewKey, value: resolveSplits(tree, perPx, splits.current.viewKey === viewKey ? splits.current.value : new Map()) }
+    const prev = splits.current
+    const value = resolveSplits(tree, perPx, prev.viewKey === viewKey ? prev.value : new Map())
+    splits.current = { viewKey, value }
+    // M1: the levels changed under a still mouse (a wheel zoom to the cursor): what it rests on is resolved again
+    const rest = lastHover.current
+    if (rest && prev.viewKey === viewKey && !sameSplits(prev.value, value)) {
+      const key = cardKey(targetAt(rest.hits, rest.pointer, camera))
+      dispatch((s) => hover(s, key, performance.now()))
+    }
     const el = anchorEl.current
     if (!el || !opened) return
-    const placement = overlayPlacement(toScreen(opened.world, camera), { w: el.offsetWidth, h: el.offsetHeight }, size, CARD_GAP)
-    // beside the open stop card at the same place (a body carrying the stop) it takes the card's other side
-    const stopCard = stopCardAt && sameWorld(stopCardAt, opened.world) ? htmlTarget?.current?.querySelector<HTMLElement>('.map-card-anchor') : null
+    const at = toScreen(opened.world, camera)
+    const placement = overlayPlacement(at, { w: el.offsetWidth, h: el.offsetHeight }, size, CARD_GAP)
+    // beside the open stop card at (about) the same place it takes the card's other side (M5: a station a
+    // pixel off its planet counts as the same place)
+    const near = stopCardAt ? Math.hypot(...(toScreen(stopCardAt, camera).map((v, k) => v - at[k]!) as [number, number])) < SAME_PLACE_PX : false
+    const stopCard = near ? htmlTarget?.current?.querySelector<HTMLElement>('.map-card-anchor') : null
     const side = stopCard ? (stopCard.dataset.side === 'left' ? 'right' : 'left') : placement.side
     if (el.dataset.side !== side) el.dataset.side = side
     el.style.setProperty('--dy', `${placement.dy}px`)

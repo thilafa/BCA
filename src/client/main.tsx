@@ -7,7 +7,7 @@ import '@fontsource/jetbrains-mono/400.css'
 import '@fontsource/jetbrains-mono/700.css'
 import './theme.css'
 import { App } from './App'
-import { preloadMapCanvas, whenIdle } from './components/map/LazyMapCanvas'
+import { preloadMapCanvas, shouldPreloadMap, whenIdle } from './components/map/LazyMapCanvas'
 import { hasWebGL } from './components/map/webgl'
 
 createRoot(document.getElementById('root') as HTMLElement).render(
@@ -16,8 +16,10 @@ createRoot(document.getElementById('root') as HTMLElement).render(
   </StrictMode>
 )
 
-// the 3D map's chunk loads in idle time after start, so the Route screen opens warm (not without WebGL:
-// that screen draws the 2D chart); a failure here is retried when the map mounts
+// the 3D map's chunk loads in idle time after start, so the Route screen opens warm: on the PC (a fine
+// pointer) with WebGL, not on a touch-only tablet (see shouldPreloadMap); a failure here is retried when
+// the map mounts
 whenIdle(() => {
-  if (hasWebGL()) preloadMapCanvas().catch(() => {})
+  const fine = typeof matchMedia === 'function' ? matchMedia('(any-pointer: fine)').matches : true
+  if (shouldPreloadMap(fine, hasWebGL)) preloadMapCanvas().catch(() => {})
 }, 3000)

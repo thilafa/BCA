@@ -110,7 +110,9 @@ const shared = new Map<string, BufferGeometry>()
 /**
  * A unit-sized geometry every map scene shares (a sphere, the lat/long lines, a ring), built once for
  * the app's life and scaled where it is used: a remount or another view builds nothing. It is never
- * disposed; a new WebGL context uploads it again.
+ * disposed; a new WebGL context uploads it again. Plain meshes and lines that draw one carry
+ * `dispose={null}`, so no R3F unmount disposal reaches it (their few materials then go with the
+ * renderer, and their programs stay cached for the next mount).
  */
 export function sharedGeometry(key: string, make: () => BufferGeometry): BufferGeometry {
   let g = shared.get(key)

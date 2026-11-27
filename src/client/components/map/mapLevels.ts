@@ -145,6 +145,17 @@ export function targetOf(hit: Hit, tree: TargetTree, splits: Splits, markerIds: 
 }
 
 /**
+ * I1 (controller ruling B): the stop a click or tap selects outright, at any level, when exactly one stop
+ * marker is under the pointer; null when there is none or several (the level card then lets the owner
+ * choose). Bodies and places without a stop under the pointer do not count.
+ */
+export function soleStop(hits: Hit[], isStop: readonly boolean[]): number | null {
+  const stops = new Set<number>()
+  for (const h of hits) if ('marker' in h && isStop[h.marker]) stops.add(h.marker)
+  return stops.size === 1 ? [...stops][0]! : null
+}
+
+/**
  * The target the pointer means among what it is over: a place wins over a body or a system (it is drawn
  * on top, and is the smaller target); among equals the one nearest the pointer on screen.
  */

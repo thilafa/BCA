@@ -20,6 +20,16 @@ export function preloadMapCanvas(): Promise<typeof import('./MapCanvas')> {
 
 const MapCanvas = lazy(preloadMapCanvas)
 
+/**
+ * M7: the app-start preload runs where it helps and costs little: a device with a fine pointer (the PC)
+ * and WebGL. A touch-only tablet would spend its first seconds downloading and evaluating the 2 MB chunk
+ * in one task, even if Route never opens; it loads the map when Route opens (behind LOADING MAP…). The
+ * WebGL probe is not even made there.
+ */
+export function shouldPreloadMap(finePointer: boolean, webgl: () => boolean): boolean {
+  return finePointer && webgl()
+}
+
 /** the longest wait (ms) for an idle moment before the map mounts anyway */
 export const IDLE_TIMEOUT_MS = 600
 

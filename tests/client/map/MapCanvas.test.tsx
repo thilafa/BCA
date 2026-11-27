@@ -481,6 +481,76 @@ describe('MapScene', () => {
         }
       })
 
+      describe('a planet-bound stop (Hub, stop 5, 0.02 Gm off Pyro V; the system is whole from this far)', () => {
+        const withHub: MapModel = {
+          ...model,
+          markers: [...model.markers, { locationId: 'hub', name: 'Hub', pos: [40.02 * GM, 0, 0], kind: 'station', stopNumbers: [5], color: '#a76b5e', approx: false, body: 'pyro-v' }]
+        }
+        const cam = { current: null as PerspectiveCamera | null }
+        function Cam(): null {
+          cam.current = useThree((s) => s.camera) as PerspectiveCamera
+          return null
+        }
+        const scene = (extra: Partial<Parameters<typeof MapScene>[0]> = {}) => (
+          <>
+            <MapScene model={withHub} view={view} {...extra} />
+            <Cam />
+          </>
+        )
+        /** the open zoom-level card's name, from a fresh render */
+        const cardNow = async (r: Awaited<ReturnType<typeof render>>, extra: Partial<Parameters<typeof MapScene>[0]> = {}): Promise<string | null> => {
+          // the second render shows what the first one's effects left
+          await r.update(scene(extra))
+          drei.html = []
+          await r.update(scene(extra))
+          return anchorOf(targetCards().at(-1))?.children.props?.card?.name ?? null
+        }
+
+        it('I1: hovering the stop still shows its level card after the hover intent; a click on it selects it', async () => {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          try {
+            const onSelectStop = vi.fn()
+            const r = await ReactThreeTestRenderer.create(scene({ onSelectStop }))
+            await fire(r, 'marker-hits', 'pointerMove', { instanceId: 4, nativeEvent: { pointerType: 'mouse' } })
+            await wait(160)
+            expect(await cardNow(r, { onSelectStop })).toBe('Pyro V')
+            expect(onSelectStop).not.toHaveBeenCalled()
+            await fire(r, 'marker-hits', 'click', { instanceId: 4, nativeEvent: { pointerType: 'mouse' } })
+            expect(onSelectStop.mock.calls).toEqual([[5]])
+          } finally {
+            vi.useRealTimers()
+          }
+        })
+
+        it('M1: zooming in under a still mouse splits the hovered card on its own (no pointer move needed)', async () => {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          try {
+            const r = await ReactThreeTestRenderer.create(scene())
+            await move(r, 'pyro-vuur')
+            await wait(160)
+            expect(await cardNow(r)).toBe('Pyro V')
+            // the wheel zooms to the cursor: the camera 0.7 Gm from Vuur, the mouse where it was
+            cam.current!.position.set(40.15, 0.5, 0.5)
+            cam.current!.lookAt(40.15, 0, 0)
+            await ReactThreeTestRenderer.act(async () => r.advanceFrames(1, 16))
+            // the hover intent starts again on the new target
+            await wait(100)
+            expect(await cardNow(r)).toBe('Pyro V')
+            await wait(60)
+            expect(await cardNow(r)).toBe('Vuur')
+          } finally {
+            vi.useRealTimers()
+          }
+        })
+
+        it('M5: a stop picked in the list closes an open zoom-level card, so the two never stack', async () => {
+          const r = await ReactThreeTestRenderer.create(scene())
+          await fire(r, 'body:pyro-v', 'click', { nativeEvent: { pointerType: 'touch', timeStamp: 1 } })
+          expect(await cardNow(r)).toBe('Pyro V')
+          expect(await cardNow(r, { selectedStop: 5, card: <div>CARD-5</div> })).toBeNull()
+        })
+      })
+
       it('the card stays while the pointer crosses another body and travels into it; it closes after the pointer leaves it', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
         try {

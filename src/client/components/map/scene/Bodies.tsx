@@ -29,7 +29,7 @@ const unitRing = (): BufferGeometry => sharedGeometry('orbit-ring', () => lineGe
 /** A faint ring: a planet around its star, a moon around its planet. */
 function OrbitRing({ name, center, radius }: { name: string; center: V3; radius: number }): React.JSX.Element {
   return (
-    <lineLoop geometry={unitRing()} name={name} raycast={noRaycast} position={center} scale={radius}>
+    <lineLoop geometry={unitRing()} name={name} raycast={noRaycast} position={center} scale={radius} dispose={null}>
       <lineBasicMaterial color={ORBIT} transparent opacity={0.55} depthWrite={false} />
     </lineLoop>
   )
@@ -88,7 +88,7 @@ export function BodyView({ body, mode, geometries, events }: { body: WorldBody; 
   return (
     <group position={body.world}>
       <group ref={drawn}>
-        <mesh name={`sphere:${body.id}`} geometry={geometries.sphere} raycast={noRaycast}>
+        <mesh name={`sphere:${body.id}`} geometry={geometries.sphere} raycast={noRaycast} dispose={null}>
           {star ? (
             <meshBasicMaterial color={STAR} />
           ) : (
@@ -97,7 +97,7 @@ export function BodyView({ body, mode, geometries, events }: { body: WorldBody; 
         </mesh>
         {!star && (
           // a hair off the sphere: its 32 x 16 facets sag about 0.5 % between vertices
-          <lineSegments geometry={geometries.latLong} name="lat-long" raycast={noRaycast} scale={1.01}>
+          <lineSegments geometry={geometries.latLong} name="lat-long" raycast={noRaycast} scale={1.01} dispose={null}>
             <lineBasicMaterial color={BONE} transparent opacity={0.18} depthWrite={false} />
           </lineSegments>
         )}
@@ -108,6 +108,7 @@ export function BodyView({ body, mode, geometries, events }: { body: WorldBody; 
               name="approx-outline"
               rotation={[Math.PI / 2, 0, 0]}
               raycast={noRaycast}
+              dispose={null}
               ref={(l: LineLoop | null) => void l?.computeLineDistances()}
             >
               <lineDashedMaterial color={BONE} dashSize={0.25} gapSize={0.18} transparent opacity={0.8} />
@@ -120,6 +121,7 @@ export function BodyView({ body, mode, geometries, events }: { body: WorldBody; 
           ref={pick as never}
           name={`body:${body.id}`}
           geometry={geometries.pick}
+          dispose={null}
           userData={{ bodyId: body.id }}
           onClick={(e: ThreeEvent<MouseEvent>) => events.click(e, own)}
           onDoubleClick={(e: ThreeEvent<MouseEvent>) => events.doubleClick(e, own)}

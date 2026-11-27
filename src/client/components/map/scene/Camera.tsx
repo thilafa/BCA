@@ -87,11 +87,25 @@ export interface CameraRigProps {
   onFlightDone?: () => void
 }
 
-/** where the camera was when FOCUS was pressed, in metres relative to the body's centre (world axes) */
+/**
+ * where the camera was when FOCUS was pressed, in metres relative to the body's centre (world axes); null
+ * from a schematic view (ALL): the flight then starts FLY_FROM_FAR times the frame's distance out
+ */
 export interface Flight {
   bodyId: string
-  from: Pose
+  from: Pose | null
+  /** when FOCUS was pressed (performance.now) */
+  at: number
 }
+
+/**
+ * a FOCUS flight is taken by the focus view that follows within this long (ms); the screen and the canvas
+ * are two React roots, so the view arrives a render later, never seconds later
+ */
+export const FLIGHT_TTL_MS = 1000
+
+/** a flight with no true starting point comes in from this many times the frame's distance */
+export const FLY_FROM_FAR = 10
 
 /** how long (ms) the FOCUS flight takes: a quick shortcut, not a show */
 export const FLY_MS = 450
@@ -154,10 +168,14 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
   useEffect(() => {
     if (!sized) return
     const f = flight
-    if (f && viewKey.startsWith('focus:') && viewKey.endsWith(`:${f.bodyId}`)) {
+    // M8: only a fresh FOCUS flies; one the screen did not follow at once is stale for a later focus view
+    const fresh = f !== null && performance.now() - f.at <= FLIGHT_TTL_MS
+    if (f && fresh && viewKey.startsWith('focus:') && viewKey.endsWith(`:${f.bodyId}`)) {
       // FOCUS: fly from where the camera was (relative to the body, in metres) into the body's frame
       const frame = mapCameraFrame(VIEW_DIR, latest.current.min, latest.current.max, FOV, latest.current.aspect)
-      const from: Pose = { position: f.from.position.map((v) => v / unit) as V3, target: f.from.target.map((v) => v / unit) as V3 }
+      const from: Pose = f.from
+        ? { position: f.from.position.map((v) => v / unit) as V3, target: f.from.target.map((v) => v / unit) as V3 }
+        : { position: frame.position.map((v, k) => frame.target[k]! + (v - frame.target[k]!) * FLY_FROM_FAR) as V3, target: frame.target }
       flying.current = { from, to: { position: frame.position, target: frame.target }, t0: performance.now() }
       if (controls) controls.enabled = false
       pose(from)

@@ -6,6 +6,7 @@ import {
   nextSplit,
   pickTarget,
   resolveSplits,
+  soleStop,
   targetOf,
   type LevelBody,
   type LevelMarker,
@@ -115,6 +116,18 @@ describe('resolveSplits and targetOf: the level follows the camera distance', ()
   })
 })
 
+describe('soleStop (I1: a tap on one stop selects it at any level)', () => {
+  const stops = [true, false, true]
+  it('is the one stop marker under the pointer, whatever bodies or non-stop places are there too', () => {
+    expect(soleStop([{ body: 'hurston' }, { marker: 1 }, { marker: 0 }, { marker: 0 }], stops)).toBe(0)
+  })
+  it('is null with no stop, or with several stops to choose between', () => {
+    expect(soleStop([{ body: 'hurston' }, { marker: 1 }], stops)).toBeNull()
+    expect(soleStop([{ marker: 0 }, { marker: 2 }], stops)).toBeNull()
+    expect(soleStop([], stops)).toBeNull()
+  })
+})
+
 describe('pickTarget', () => {
   const t = (key: string, level: 'system' | 'body' | 'close') => ({ key, level })
   it('a place wins over a body or system under the same pointer; among equals the nearest on screen', () => {
@@ -161,6 +174,14 @@ describe('hover intent', () => {
     expect(s.open).toBe('b:hurston')
     s = leaveCard(s, 10_000)
     expect(tick(s, 10_000 + CARD_LINGER_MS).open).toBeNull()
+  })
+
+  it('M4: a move that changes nothing returns the very same state (the scene does not re-render)', () => {
+    const pending = hover(IDLE, 'b:hurston', 0)
+    expect(hover(pending, 'b:hurston', 40)).toBe(pending)
+    const leaving = hover(tick(pending, 150), null, 200)
+    expect(hover(leaving, null, 240)).toBe(leaving)
+    expect(hover(IDLE, null, 0)).toBe(IDLE)
   })
 
   it('resting on another target replaces a hover card', () => {

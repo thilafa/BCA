@@ -19,7 +19,7 @@ vi.mock('../../../src/client/components/map/MapCanvas', async (orig) => {
   return { ...real, default: () => <div data-testid="scene">SCENE</div> }
 })
 
-const { LazyMapCanvas, preloadMapCanvas, whenIdle } = await import('../../../src/client/components/map/LazyMapCanvas')
+const { LazyMapCanvas, preloadMapCanvas, shouldPreloadMap, whenIdle } = await import('../../../src/client/components/map/LazyMapCanvas')
 const { ShaderWarmup } = await import('../../../src/client/components/map/MapCanvas')
 
 const idle = globalThis as { requestIdleCallback?: unknown; cancelIdleCallback?: unknown }
@@ -52,6 +52,17 @@ describe('LazyMapCanvas', () => {
     expect(preloadMapCanvas()).toBe(a)
     await a
     expect(chunk.loads).toBe(1)
+  })
+})
+
+describe('shouldPreloadMap (M7)', () => {
+  it('preloads on a device with a mouse or trackpad and WebGL; a touch-only tablet loads the map when Route opens', () => {
+    const webgl = vi.fn(() => true)
+    expect(shouldPreloadMap(true, webgl)).toBe(true)
+    expect(shouldPreloadMap(false, webgl)).toBe(false)
+    // no WebGL probe on a touch-only device, and no preload without WebGL
+    expect(webgl).toHaveBeenCalledTimes(1)
+    expect(shouldPreloadMap(true, () => false)).toBe(false)
   })
 })
 

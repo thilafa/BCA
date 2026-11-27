@@ -107,11 +107,12 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
       setCommand({ command: { kind: 'reset' }, viewKey })
       return
     }
-    // ALL is schematic (no true distances): its focus opens framed, without a flight
-    if (view.mode !== 'all') {
+    // ALL is schematic (no true distances): its flight starts from afar along the view's own direction (M6)
+    if (view.mode === 'all') setFlight({ bodyId, from: null, at: performance.now() })
+    else {
       const look = controls?.target ?? null
       const rel = (p: { x: number; y: number; z: number }): V3 => [(p.x - b.world[0]) * unit, (p.y - b.world[1]) * unit, (p.z - b.world[2]) * unit]
-      setFlight({ bodyId, from: { position: rel(camera.position), target: look ? rel(look) : [0, 0, 0] } })
+      setFlight({ bodyId, from: { position: rel(camera.position), target: look ? rel(look) : [0, 0, 0] }, at: performance.now() })
     }
     onFocus?.(bodyId)
   }
@@ -126,6 +127,7 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
     onFocus: focusBody,
     placeTooltip: placeTooltip && ((i) => placeTooltip(model.markers[i]!)),
     stopCardAt: cardMarker?.world ?? null,
+    selectedStop,
     htmlTarget
   })
   const { min, max } = useMemo(() => worldBounds(model.bounds, unit), [model.bounds, unit])

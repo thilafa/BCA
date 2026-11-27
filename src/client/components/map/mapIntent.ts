@@ -30,7 +30,12 @@ export const IDLE: IntentState = { open: null, pinned: false, pending: null, clo
 export function hover(s: IntentState, key: string | null, now: number): IntentState {
   if (s.pinned || s.inCard) return s
   if (key === s.open) return s.pending === null && s.closeAt === null ? s : { ...s, pending: null, closeAt: null }
-  if (key === null) return { ...s, pending: null, closeAt: s.open === null ? null : (s.closeAt ?? now + CARD_LINGER_MS) }
+  if (key === null) {
+    const closeAt = s.open === null ? null : (s.closeAt ?? now + CARD_LINGER_MS)
+    // nothing changes: the same state, so the scene does not re-render on every move (M4)
+    return s.pending === null && s.closeAt === closeAt ? s : { ...s, pending: null, closeAt }
+  }
+  if (s.pending?.key === key && s.closeAt === null) return s
   return { ...s, pending: s.pending?.key === key ? s.pending : { key, at: now + HOVER_INTENT_MS }, closeAt: null }
 }
 
