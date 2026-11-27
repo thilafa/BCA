@@ -63,6 +63,18 @@ export interface PlanView {
   hold: HoldView
 }
 
+/**
+ * The next stop's index in `plan.stops` (and `plan.hold.steps`); -1 without one. By identity on the plan built here,
+ * else by place: a client's plan comes from the snapshot's JSON, where `nextStop` is a copy of `stops[0]`, not the
+ * same object (owner bug: an identity lookup found no hold step there and STOP DONE sent nothing).
+ */
+export function nextStopIndex(plan: Pick<PlanView, 'stops' | 'nextStop'>): number {
+  const next = plan.nextStop
+  if (!next) return -1
+  const same = plan.stops.indexOf(next)
+  return same >= 0 ? same : plan.stops.findIndex((s) => s.locationId === next.locationId)
+}
+
 /** a solver job plus the cargo it stands for and the locations it moves between */
 interface PlannedJob {
   job: RouteJob

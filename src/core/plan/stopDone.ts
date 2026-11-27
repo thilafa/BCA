@@ -10,8 +10,8 @@ import type { Command } from '../model/commands'
 import { legAmounts, legsToCollect, soleLeg } from '../model/legs'
 import type { AppState, Contract, Objective } from '../model/types'
 import { allowedBoxSizes, maxBoxFor, parseBoxId } from './boxes'
-import type { CargoLine, PlanView } from './buildPlan'
-import { allChecked, boxesForScu, stopCompleteCommands, type StopChecks } from './stopCommands'
+import { nextStopIndex, type CargoLine, type PlanView } from './buildPlan'
+import { allChecked, arriveCommands, boxesForScu, settledCompletions, stopCompleteCommands, type StopChecks } from './stopCommands'
 
 export interface StopDoneContext {
   state: AppState
@@ -198,20 +198,67 @@ export function stopDoneProblem(row: StopDoneRow, scu: number): string | null {
 const without = (ids: string[], drop: ReadonlySet<string>): string[] => ids.filter((id) => !drop.has(id))
 
 /**
+ * A row recorded by amount, from the plan's cargo line, when the hold has no boxes for it (no ship selected, boxes
+ * not placed, no hold step): a drop delivers its amount (its cargo first recorded aboard when the state has less
+ * aboard, e.g. a log contract whose pickup was never recorded), a pickup picks its amount up with no boxes or
+ * placements (on its leg for a multi-pickup objective), and a leg whose amount was unknown gets it (leg.setScu).
+ */
+function byAmount(state: AppState, rows: { row: StopDoneRow; value: number }[]): Command[] {
+  const drops: Command[] = []
+  const picks: Command[] = []
+  const legScu: Command[] = []
+  for (const { row: r, value } of rows) {
+    if (value <= 0) {
+      if (r.side === 'pick' && r.legAmount && r.legId !== null) legScu.push({ type: 'leg.setScu', origin: 'user', objectiveId: r.objectiveId, legId: r.legId, scu: value })
+      continue
+    }
+    if (r.side === 'drop') {
+      const aboard = state.aboard[r.objectiveId] ?? 0
+      if (aboard < value) drops.push({ type: 'cargo.setAboard', origin: 'user', objectiveId: r.objectiveId, scu: value })
+      drops.push({ type: 'cargo.delivered', origin: 'user', objectiveId: r.objectiveId, scu: value })
+      continue
+    }
+    const multi = (objectiveIn(state, r.objectiveId)?.objective.pickups.length ?? 0) > 1
+    picks.push({ type: 'cargo.pickedUp', origin: 'user', objectiveId: r.objectiveId, scu: value, ...(multi && r.legId !== null ? { legId: r.legId } : {}) })
+    if (r.legAmount && r.legId !== null) legScu.push({ type: 'leg.setScu', origin: 'user', objectiveId: r.objectiveId, legId: r.legId, scu: value })
+  }
+  // deliveries before pickups, as at the terminal; leg amounts after every pickup
+  return [...drops, ...picks, ...legScu]
+}
+
+/** a completion the stop batch settles (settledCompletions): quiet, recomputed once every cargo command is in */
+const isSettled = (c: Command): boolean => c.type === 'log.completionHandled' && c.quiet === true
+
+/**
  * The batch for CONFIRM STOP (no `values`) or CONFIRM & NEXT (`values` by row key). Every box of the stop (or of
  * the GAME LOG line's part) is ticked as planned; a row with an entered amount ticks the boxes that make it up, or,
  * for a leg whose amount was unknown, records the amount as SCU HERE? CONFIRM does. CONFIRM STOP records each
- * estimated leg at its planned (or typed) amount. The stop completes (STOP COMPLETE semantics) unless a GAME LOG
- * part leaves other work there.
+ * estimated leg at its planned (or typed) amount. A row the hold has no boxes for is recorded by amount from the
+ * plan's cargo line (byAmount). The stop completes (STOP COMPLETE semantics: the ship arrives, location.setCurrent
+ * and the manual order) unless a GAME LOG part leaves other work there. The next stop is found by place as well as
+ * identity (nextStopIndex): the client's plan is a JSON copy.
  */
 export function stopDoneCommands(ctx: StopDoneContext, options: StopDoneOptions = {}): Command[] {
   const { state, plan } = ctx
   const stop = plan.nextStop
   const scope = options.scope ?? null
   const handled: Command[] = scope ? scope.keys.map((key) => ({ type: 'log.completionHandled', origin: 'user', key })) : []
-  const step = stop ? plan.hold.steps[plan.stops.indexOf(stop)] : undefined
-  if (!stop || !step) return handled
+  if (!stop) return handled
   const rows = stopDoneRows(ctx, options)
+  const valueOf = (r: StopDoneRow): number => options.values?.[r.key] ?? r.initial
+  const step = plan.hold.steps[nextStopIndex(plan)]
+  /** this line's own completions come first (`handled`); the batch's settling of them is dropped */
+  const withScope = (batch: Command[]): Command[] => {
+    if (!scope) return batch
+    const mine = new Set(scope.keys)
+    return [...handled, ...batch.filter((c) => !(c.type === 'log.completionHandled' && mine.has(c.key)))]
+  }
+  if (!step) {
+    // no hold step at all: the whole part by amount; the stop is done when the part is all it has
+    const whole = !scope || rows.length === stopDoneRows(ctx, { typed: options.typed }).length
+    const core = [...byAmount(state, rows.map((row) => ({ row, value: valueOf(row) }))), ...(whole ? arriveCommands(state, stop.locationId) : [])]
+    return withScope([...core, ...settledCompletions(state, stop.locationId, core)])
+  }
   const all = allChecked(step)
   const rowOfBox = (id: string): string | null => {
     const parsed = parseBoxId(id)
@@ -232,25 +279,35 @@ export function stopDoneCommands(ctx: StopDoneContext, options: StopDoneOptions 
   const checks: StopChecks = { load: [...scoped.load], unload: [...scoped.unload] }
   const sizeOf = new Map(plan.hold.boxes.map((b) => [b.id, b.size]))
   const entered: Record<string, number> = {}
+  // rows the hold step has no boxes for (no ship, unplaced): recorded by amount
+  const unboxed: { row: StopDoneRow; value: number }[] = []
   for (const r of rows) {
     if (!keys.has(r.key)) continue
     const value = options.values?.[r.key]
     if (r.legAmount && r.legId !== null) {
       // CONFIRM STOP: an estimate (or a typed amount) is recorded as the amount loaded; a deduced amount as planned
+      // (with no boxes here, by amount: stopBatch only records a leg it loads boxes of, or a typed one)
       if (value !== undefined) entered[r.legId] = value
-      else if (r.estimated || r.initial !== r.planned) entered[r.legId] = r.initial
+      else if (r.estimated || r.initial !== r.planned || loadsOf(r).length === 0) entered[r.legId] = r.initial
+      continue
+    }
+    const ids = r.side === 'pick' ? loadsOf(r) : pullsOf(r)
+    if (ids.length === 0) {
+      unboxed.push({ row: r, value: valueOf(r) })
       continue
     }
     if (value === undefined || value === r.planned) continue
-    const ids = r.side === 'pick' ? loadsOf(r) : pullsOf(r)
     const chosen = boxesForScu(ids.map((id) => ({ id, size: sizeOf.get(id) ?? 0 })), value)
     const off = new Set(ids)
     if (r.side === 'pick') checks.load = [...without(checks.load, off), ...chosen]
     else checks.unload = [...without(checks.unload, off), ...chosen]
   }
   const batch = stopCompleteCommands(step, stop, checks, stop.locationId, { state, hold: plan.hold, entered }, { partial: !whole })
-  if (!scope) return batch
-  // the stop batch settles this line's completions too: once is enough
-  const mine = new Set(scope.keys)
-  return [...handled, ...batch.filter((c) => !(c.type === 'log.completionHandled' && mine.has(c.key)))]
+  if (unboxed.length === 0) return withScope(batch)
+  // the unboxed rows by amount, after the boxed cargo and before the ship arrives; then what the whole batch settles
+  const core = batch.filter((c) => !isSettled(c))
+  const arrive = core.findIndex((c) => c.type === 'location.setCurrent' && c.id === stop.locationId)
+  const at = arrive < 0 ? core.length : arrive
+  const full = [...core.slice(0, at), ...byAmount(state, unboxed), ...core.slice(at)]
+  return withScope([...full, ...settledCompletions(state, stop.locationId, full)])
 }

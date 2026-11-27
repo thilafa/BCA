@@ -251,3 +251,39 @@ describe('fix round 1 minors', () => {
     expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull()
   })
 })
+
+describe('owner bug: CONFIRM STOP on the plan the client gets (JSON: nextStop is a copy of stops[0])', () => {
+  /** the snapshot as the client has it: nextStop is no longer the same object as stops[0] */
+  const onWire = <T,>(api: T & { plan: unknown }): T => {
+    const copy = { ...api, plan: JSON.parse(JSON.stringify(api.plan)) as typeof api.plan }
+    vi.mocked(useBca).mockReturnValue(copy as unknown as ReturnType<typeof bcaApi>)
+    return copy
+  }
+
+  it('sends the stop (never an empty batch) and closes', async () => {
+    const api = onWire(mock())
+    expect(api.plan!.nextStop).not.toBe(api.plan!.stops[0])
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    openStopDone()
+    fireEvent.click(within(panel()).getByRole('button', { name: 'CONFIRM STOP' }))
+    const batch = sent(api)
+    expect(batch.length).toBeGreaterThan(0)
+    expect(batch).toContainEqual(expect.objectContaining({ type: 'cargo.delivered', objectiveId: 'C1:0', scu: 16 }))
+    expect(batch.at(-1)).toEqual({ type: 'location.setCurrent', origin: 'user', id: 'tressler' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull())
+  })
+
+  it('a GAME LOG line on the same plan records its part', () => {
+    const api = onWire(mock({ 'M/pickup/0': { missionId: 'M', side: 'pickup', index: 0, at: '2026-11-27T01:30:00.000Z', handled: false, stop: 'tressler' } }))
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /GAME LOG: PICKUP DONE/ }))
+    fireEvent.click(within(panel()).getByRole('button', { name: 'CONFIRM STOP' }))
+    expect(sent(api)).toContainEqual(expect.objectContaining({ type: 'cargo.pickedUp', legId: 'M:0~p0', scu: 100 }))
+  })
+
+  it('with nothing to record the panel says so in amber and CONFIRM STOP waits', () => {
+    render(<StopDonePanel place="Port Tressler" rows={[]} busy={false} nothingToRecord onConfirm={vi.fn()} onCancel={vi.fn()} />)
+    expect(within(panel()).getByText('NOTHING TO RECORD AT THIS STOP')).toHaveClass('amber')
+    expect(within(panel()).getByRole('button', { name: 'CONFIRM STOP' })).toBeDisabled()
+  })
+})

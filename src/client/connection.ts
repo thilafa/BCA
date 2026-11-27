@@ -34,6 +34,9 @@ export interface ConnectionOptions {
   WebSocketImpl?: typeof WebSocket
 }
 
+/** sendBatch's answer to an empty batch (it is never sent: the server would ack it ok and nothing would change) */
+export const NOTHING_TO_RECORD = 'NOTHING TO RECORD'
+
 const MIN_DELAY_MS = 500
 const MAX_DELAY_MS = 5000
 const OPEN = 1
@@ -134,6 +137,9 @@ export class BcaConnection {
 
   /** `readId`: the batch applies that screen read; the server applies a read once and tells every client */
   sendBatch(commands: Command[], readId?: string): Promise<AckResult> {
+    // an empty batch changes nothing yet acks ok: never sent, so a caller that built nothing hears about it (a read's
+    // apply, with its readId, still goes: it marks the read applied everywhere)
+    if (commands.length === 0 && readId === undefined) return Promise.resolve({ ok: false, error: NOTHING_TO_RECORD })
     return this.ack(readId === undefined ? { type: 'batch', commands } : { type: 'batch', commands, readId })
   }
 

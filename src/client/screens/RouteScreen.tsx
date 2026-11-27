@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { logHints, logNotes, type LogHint } from '@core/log/stopConfirm'
 import { ALREADY_CONFIRMED } from '@core/model/commands'
 import { qtFor, routeQt } from '@core/plan/qt'
+import { nextStopIndex } from '@core/plan/buildPlan'
 import { stopDoneCommands, stopDoneRows } from '@core/plan/stopDone'
 import { useBca } from '../BcaProvider'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
@@ -14,7 +15,7 @@ import { HoldTimeline } from '../components/route/HoldTimeline'
 import { RouteHeader } from '../components/route/RouteHeader'
 import { reorderedLocationIds, unroutedObjectives } from '../components/route/routeModel'
 import { StartRow } from '../components/route/StartRow'
-import { StopDonePanel } from '../components/route/StopDonePanel'
+import { NOTHING_TO_RECORD_HERE, StopDonePanel } from '../components/route/StopDonePanel'
 import { StopList } from '../components/route/StopList'
 import { SystemChart } from '../components/route/SystemChart'
 
@@ -98,8 +99,8 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
   const qt = qtView ? routeQt(plan.stops, state.currentLocation, locations, qtFor(qtView, state.shipName)) : null
 
   const next = plan.nextStop
-  const nextIndex = next ? Math.max(0, plan.stops.indexOf(next)) : -1
-  const step = plan.hold.steps[nextIndex]
+  // by place too: this plan is the snapshot's JSON, where nextStop is a copy of stops[0] (owner bug)
+  const nextIndex = next ? Math.max(0, nextStopIndex(plan)) : -1
   const unrouted = unroutedObjectives(plan, state)
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
   // after the last stop the chart still shows where the ship is
@@ -111,12 +112,18 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
   // amounts. A GAME LOG line opens the same panel for its part. One batch each: UNDO reverts it in one step.
   const hints = logHints(state, plan)
   const ctx = { state, plan, ships }
-  const panelOpen = stopDoneOpen !== null && next !== null && step !== undefined && stopDoneOpen.at === next.locationId
+  // the panel needs no hold plan: without one CONFIRM STOP records the cargo lines by amount
+  const panelOpen = stopDoneOpen !== null && next !== null && stopDoneOpen.at === next.locationId
   const panelRows = panelOpen ? stopDoneRows(ctx, { scope: stopDoneOpen.scope, typed: drafts.typed }) : []
   const confirmStopDone = (values: Record<string, number> | null): void => {
     if (!panelOpen || !stopDoneOpen) return
     const scope = stopDoneOpen.scope
     const batch = stopDoneCommands(ctx, { scope, values: values ?? undefined, typed: drafts.typed })
+    // never an empty batch: it would ack ok and change nothing
+    if (batch.length === 0) {
+      setError(NOTHING_TO_RECORD_HERE)
+      return
+    }
     const legs = panelRows.flatMap((r) => (r.legId !== null ? [r.legId] : []))
     void run(async () => {
       const r = await sendBatch(batch)
@@ -132,8 +139,10 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
       return r
     }, scope ? 'The server rejected the confirmation' : 'The server rejected the stop')
   }
+  // what CONFIRM STOP would send: nothing at all is said in the panel, never sent
+  const nothingToRecord = panelOpen && stopDoneOpen !== null && stopDoneCommands(ctx, { scope: stopDoneOpen.scope, typed: drafts.typed }).length === 0
   const openStopDone = (scope: LogHint | null, adjust = false): void => {
-    if (!next || !step) return
+    if (!next) return
     setError(null)
     setStopDoneOpen({ scope, adjust, at: next.locationId })
   }
@@ -167,6 +176,7 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
           rows={panelRows}
           startAdjusting={stopDoneOpen.adjust}
           busy={busy}
+          nothingToRecord={nothingToRecord}
           onConfirm={confirmStopDone}
           onCancel={() => setStopDoneOpen(null)}
         />

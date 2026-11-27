@@ -349,7 +349,7 @@ function stopBatch(
 }
 
 /** The ship is at `locationId`, its stop done: location.setCurrent and, in manual mode, the order without its first visit. */
-function arriveCommands(state: AppState, locationId: string): Command[] {
+export function arriveCommands(state: AppState, locationId: string): Command[] {
   const commands: Command[] = [{ type: 'location.setCurrent', origin: 'user', id: locationId }]
   const manualOrder = state.manualOrder
   if (manualOrder !== null) {

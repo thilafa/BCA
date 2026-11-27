@@ -11,12 +11,17 @@ export interface StopDonePanelProps {
   /** opened on the ADJUST SCU list (the map card's SCU HERE?) */
   startAdjusting?: boolean
   busy: boolean
+  /** CONFIRM STOP would record nothing at all: said in amber, and it waits (never an empty batch) */
+  nothingToRecord?: boolean
   /** null: CONFIRM STOP (as planned); else CONFIRM & NEXT with the owner's amounts by row key */
   onConfirm: (values: Record<string, number> | null) => void
   onCancel: () => void
 }
 
 type Mode = 'total' | 'boxes'
+
+/** what the panel says when CONFIRM STOP would record nothing */
+export const NOTHING_TO_RECORD_HERE = 'NOTHING TO RECORD AT THIS STOP'
 
 interface RowEntry {
   total: string
@@ -30,7 +35,7 @@ const valueOf = (entry: RowEntry, mode: Mode): number => (mode === 'total' ? (en
  * `DROP —`); ADJUST SCU lists each pickup leg and drop to enter what really moved, as a total in SCU or as box
  * counts per size (a toggle), the total live; problems in amber hold CONFIRM & NEXT back. CANCEL changes nothing.
  */
-export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = false, busy, onConfirm, onCancel }: StopDonePanelProps): React.JSX.Element {
+export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = false, busy, nothingToRecord = false, onConfirm, onCancel }: StopDonePanelProps): React.JSX.Element {
   const [adjusting, setAdjusting] = useState(startAdjusting)
   const [mode, setMode] = useState<Mode>('total')
   const [entries, setEntries] = useState<Record<string, RowEntry>>(() =>
@@ -54,7 +59,7 @@ export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = 
     setMode(next)
   }
   // M1: what CONFIRM STOP would record must be recordable too (a typed SCU HERE? amount over the leg is not)
-  const planProblems = [...new Set(rows.flatMap((r) => stopDoneProblem(r, r.initial) ?? []))]
+  const planProblems = [...new Set([...rows.flatMap((r) => stopDoneProblem(r, r.initial) ?? []), ...(nothingToRecord ? [NOTHING_TO_RECORD_HERE] : [])])]
   // M6: an inline panel, so the focus moves to its first action as it opens
   const first = useRef<HTMLButtonElement>(null)
   useEffect(() => first.current?.focus(), [])
