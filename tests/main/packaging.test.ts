@@ -58,6 +58,12 @@ describe('electron-builder.yml', () => {
     expect(pkg.scripts['predist:dir']).toBe('node scripts/check-ocr-models.mjs')
   })
 
+  it('checks after building that the packaged app loads every runtime package from app.asar', () => {
+    const pkg = JSON.parse(read('package.json').toString('utf8')) as { scripts: Record<string, string> }
+    expect(pkg.scripts['postdist']).toBe('node scripts/check-packaged-deps.mjs')
+    expect(pkg.scripts['postdist:dir']).toBe('node scripts/check-packaged-deps.mjs')
+  })
+
   it('unpacks the onnxruntime native files and leaves out every platform but win32/x64', () => {
     expect(config).toMatch(/^asarUnpack:\n {2}- node_modules\/onnxruntime-node\/bin\/\*\*$/m)
     expect(config).toContain("- '!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}/**'")
