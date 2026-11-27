@@ -141,8 +141,18 @@ function legPickupBoxes(step: HoldStep | undefined, legId: string, scu: number, 
  * Deliveries come before pickups, as at the terminal: the boxes pulled at a stop are the ones aboard
  * on arrival. Pickups are ordered carriers first (lower base, then larger box), because the reducer
  * confirms a spot only when the boxes under it are already confirmed.
+ *
+ * `partial`: only a part of the stop is done (a GAME LOG CONFIRM, log/stopConfirm): the unticked loads
+ * are still to come, so their pins stay (no 0.), and the stop is not finished (no 5.).
  */
-export function stopCompleteCommands(step: HoldStep, stop: PlanStop, checked: StopChecks, locationId: string, context: StopContext): Command[] {
+export function stopCompleteCommands(
+  step: HoldStep,
+  stop: PlanStop,
+  checked: StopChecks,
+  locationId: string,
+  context: StopContext,
+  options: { partial?: boolean } = {}
+): Command[] {
   const { state, hold } = context
   const entered = context.entered ?? {}
   const typedLegs = Object.keys(entered).flatMap((legId) => {
@@ -247,6 +257,7 @@ export function stopCompleteCommands(step: HoldStep, stop: PlanStop, checked: St
   // ids the hold view shows: a stale pin would bind a later plan of those boxes
   const pickedIds = new Set(commands.flatMap((c) => (c.type === 'cargo.pickedUp' ? (c.boxIds ?? []) : [])))
   const stalePins = step.load.filter((id) => !pickedIds.has(id) && state.boxPins[id]?.boxId === id)
+  if (options.partial) return commands
   if (stalePins.length > 0) commands.unshift({ type: 'box.release', origin: 'user', boxIds: stalePins })
 
   commands.push(...arriveCommands(state, locationId))
