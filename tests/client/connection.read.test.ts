@@ -50,6 +50,18 @@ describe('BcaConnection screen reading', () => {
     expect(c.getSnapshot().read).toBeNull()
   })
 
+  it('keeps which read can still be undone, undoes by read id, and can bring an undone read back', () => {
+    const { c, sock } = open()
+    sock.receive({ type: 'snapshot', state: {}, plan: {}, settings: {}, ships: [], locations: [], bodies: [], undoableRead: 'R1' } as unknown as ServerMsg)
+    expect(c.getSnapshot().undoableRead).toBe('R1')
+    void c.undo('R1').catch(() => undefined)
+    expect(sock.sent.at(-1)).toMatchObject({ type: 'undo', readId: 'R1' })
+    void c.undo().catch(() => undefined)
+    expect(sock.sent.at(-1)).not.toHaveProperty('readId')
+    c.restoreRead(result as never)
+    expect(c.getSnapshot().read).toMatchObject({ id: 'R1' })
+  })
+
   it('read.applied (from any client) clears that read, not a newer one', () => {
     const { c, sock } = open()
     sock.receive({ type: 'read.result', result } as unknown as ServerMsg)

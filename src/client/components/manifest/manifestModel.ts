@@ -488,13 +488,19 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
     }
     return [{ type: 'contract.manual', origin: 'user', contract: draft }]
   }
+  /** a pickup or destination keeps the game's location placeholder it was read as */
+  const readText = (objectiveId: string | null, field: EditableField): { rawText?: string } => {
+    const text = objectiveId === null || (field !== 'pickup' && field !== 'destination') ? null : raw[objectiveId]?.[field]
+    return text != null && isLocationPlaceholder(text) ? { rawText: text } : {}
+  }
   const edit = (objectiveId: string | null, field: EditableField, value: unknown): Command => ({
     type: 'field.edit',
     origin: 'user',
     contractId: contract.id,
     objectiveId,
     field,
-    value
+    value,
+    ...readText(objectiveId, field)
   })
   const out: Command[] = []
   if (contract.objectives.length === 0) {

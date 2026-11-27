@@ -120,6 +120,13 @@ describe('parseOcrLines', () => {
     expect(bare.objectives[0]!.scu).toBe('164')
     expect(bare.confidence['objectives.0.scu']).toBeLessThanOrEqual(0.5)
     expect(read('0/164').confidence['objectives.0.scu']).toBe(0.97)
+    // a letter O for the delivered zero only: read as printed; an O in the total is still a guess
+    expect(read('O/164').objectives[0]!.scu).toBe('0/164')
+    expect(read('OO/164').confidence['objectives.0.scu']).toBe(0.97)
+    expect(read('0/1O4').objectives[0]!.scu).toBe('0/104')
+    expect(read('0/1O4').confidence['objectives.0.scu']).toBeLessThanOrEqual(0.5)
+    // still subject to the normal confidence floor
+    expect(normalizeRead(parseOcrLines([line('Reward 1,000', 20), line('Deliver O/164 SCU of Agricium to Seraphim Station', 60, 40, 0.6)]), ref, null).uncertain).toContain('objectives.0.scuTotal')
   })
 
   it('takes a reward or box size only from the start of the value, whole', () => {
@@ -179,14 +186,14 @@ describe('parseOcrLines', () => {
     // the bullet box ("0", "D") is not part of the line, so it does not lower its confidence
     expect(raw.confidence['objectives.0.destination']).toBe(0.984)
     expect(raw.confidence['objectives.0.pickups.0.location']).toBe(1)
-    // "O/556": the letter O read as a zero is a guess
-    expect(raw.confidence['objectives.0.scu']).toBeLessThanOrEqual(0.5)
+    // "O/556": only the delivered count is a letter O, and it is never stored: the total is read as printed
+    expect(raw.confidence['objectives.0.scu']).toBe(0.984)
 
     const fields = normalizeRead(raw, ref, null)
     expect(fields).toMatchObject({ title: 'Endgame, Gaslight > Ruin Station | Senior - L', reward: 1268250, maxBoxSize: 32 })
     expect(fields.objectives[0]).toMatchObject({ commodity: 'Carbon', scuTotal: 556, destinationId: idOf('Ruin Station') })
     expect(fields.objectives[0]!.pickups!.map((p) => p.locationId)).toEqual([idOf('Endgame'), idOf('Gaslight')])
-    expect(fields.uncertain).toEqual(['objectives.0.scuTotal'])
+    expect(fields.uncertain).toEqual([])
   })
 
   it('reads a real Offers page whose game text left the destination as a placeholder', () => {
@@ -215,7 +222,7 @@ describe('parseOcrLines', () => {
     // "Stanton Gateway" is in Nyx and in Pyro; the contract's other places are all in Pyro
     expect(fields.objectives[0]!.pickups!.map((p) => p.locationId)).toEqual([idOf('Stanton Gateway (Pyro)'), idOf("Rat's Nest"), idOf('Patch City')])
     // the Pyro gateway is inferred from the other places, so it is a guess too
-    expect(fields.uncertain).toEqual(['objectives.0.scuTotal', 'objectives.0.pickups.0.location', 'objectives.0.destination'])
+    expect(fields.uncertain).toEqual(['objectives.0.pickups.0.location', 'objectives.0.destination'])
     expect(readNotes(fields)).toEqual(['GAME DID NOT NAME THE DESTINATION'])
   })
 
@@ -238,7 +245,7 @@ describe('parseOcrLines', () => {
     ])
     // neither the divider ("I") nor the bullet ("D") lowers the sentence's confidence
     expect(raw.confidence['objectives.0.commodity']).toBe(0.979) // the wrapped line is the weaker one
-    expect(raw.confidence['objectives.0.scu']).toBeLessThanOrEqual(0.5) // "O/523"
+    expect(raw.confidence['objectives.0.scu']).toBe(0.979) // "O/523": the O is the delivered count, never stored
 
     const fields = normalizeRead(raw, ref, null)
     expect(fields).toMatchObject({ reward: 1268250, maxBoxSize: 32 })
@@ -249,7 +256,7 @@ describe('parseOcrLines', () => {
       expect.objectContaining({ locationId: idOf('Endgame'), scu: null }),
       expect.objectContaining({ locationId: idOf('Patch City'), scu: null })
     ])
-    expect(fields.uncertain).toEqual(['objectives.0.scuTotal'])
+    expect(fields.uncertain).toEqual([])
   })
 
   it("reads the game's location placeholder as the Nyx Gateway (Pyro), an assumed substitution that is not amber", () => {

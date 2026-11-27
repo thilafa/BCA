@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import type { Location, ReferenceData, Ship } from '@core/data/reference'
 import { emptyState, type AppState, type Contract, type PickupLeg } from '@core/model/types'
-import { matchReadCandidates, matchReadToContract, normalizeRead, readNotes } from '@core/reader/normalize'
+import { endedContractsLikeRead, matchReadCandidates, matchReadToContract, normalizeRead, readNotes } from '@core/reader/normalize'
 import type { RawRead, ReadFields } from '@core/reader/types'
 import { objective } from '../../builders'
 
@@ -599,5 +599,46 @@ describe('matching a read title', () => {
     expect(matchReadToContract(partial('Endgame, Gaslight > Ruin Station | Senior - M', [['Carbon', null, null]]), s)).toBe('a')
     expect(matchReadToContract(partial('Endgame, Gaslight > Ruin Station | Senior - L', [['Carbon', null, null]]), s)).toBe('a')
     expect(matchReadToContract(fields('Endgame > Ruin Station | Senior - L', [['Carbon', 'Y', 556]]), s)).toBeNull()
+  })
+})
+
+describe('fix round 1: placeholders and ended contracts', () => {
+  const read = (destination: string | null, pickups: string[]): RawRead =>
+    raw({
+      objectives: [{ commodity, scu: '0/64', pickup: null, pickups: pickups.map((location) => ({ location, scu: null })), destination }],
+      confidence: {
+        title: CONF,
+        reward: CONF,
+        maxBoxSize: CONF,
+        'objectives.0.commodity': CONF,
+        'objectives.0.scu': CONF,
+        'objectives.0.destination': CONF,
+        ...Object.fromEntries(pickups.map((_, j) => [`objectives.0.pickups.${j}.location`, CONF]))
+      }
+    })
+
+  it('a placeholder in a read whose other places are in Pyro and in Stanton stays null and amber', () => {
+    const f = normalizeRead(read('Everus Harbor', ['location', 'Gaslight']), ref, ship)
+    expect(f.objectives[0]!.pickups![0]).toEqual({ locationId: null, rawLocation: 'location', scu: null })
+    expect(f.uncertain).toEqual(['objectives.0.pickups.0.location'])
+  })
+
+  it('an assumed destination counts as unknown when matching, never as a value', () => {
+    const f = normalizeRead(read('Locationname', ['Gaslight']), ref, ship)
+    expect(f.objectives[0]!.destinationAssumed).toBe('game-placeholder')
+    // the log's contract of the same title goes elsewhere: the assumed destination does not contradict it
+    const logged = contract('a', 'Haul Cargo', [[commodity, idOf('Ruin Station'), 64]])
+    expect(matchReadToContract(f, stateOf(logged))).toBe('a')
+    // without a title the read is never matched on its assumed destination
+    const same = contract('b', 'Other', [[commodity, idOf('Nyx Gateway (Pyro)'), 64]])
+    expect(matchReadCandidates({ ...f, title: null }, stateOf(same))).toEqual([])
+  })
+
+  it('finds the ended contracts a read repeats: same title and the same objectives', () => {
+    const f = fields('Haul Cargo | Senior - L', [['Gold', 'X', 8]])
+    const done = contract('a', 'Haul Cargo', [['Gold', 'X', 8]], 'completed')
+    const other = contract('b', 'Haul Cargo', [['Gold', 'Y', 8]], 'abandoned')
+    const active = contract('c', 'Haul Cargo', [['Gold', 'X', 8]])
+    expect(endedContractsLikeRead(f, stateOf(done, other, active))).toEqual(['a'])
   })
 })

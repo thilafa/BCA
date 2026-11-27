@@ -245,6 +245,11 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
       </header>
 
       <div className="drawer-body">
+        {(contract.notes ?? []).map((note) => (
+          <p key={note} className="label amber">
+            {note}
+          </p>
+        ))}
         {contract.objectives.map(pickups)}
         <section aria-label="Drop-offs">
           <h3 className="label">DROP-OFFS</h3>

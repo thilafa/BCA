@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { matchReadCandidates } from '@core/reader/normalize'
+import type { ReadResult } from '@core/reader/types'
 import { READ_ALREADY_APPLIED } from '@shared/protocol'
 import { BcaProvider, useBca } from './BcaProvider'
 import { AutoAddBanner } from './components/AutoAddBanner'
@@ -69,7 +70,8 @@ function Shell(): React.JSX.Element {
   const judged = useRef(new Set<string>())
   /** the read being auto-applied: its review banner is held back until the server answers */
   const [autoApplying, setAutoApplying] = useState<string | null>(null)
-  const [added, setAdded] = useState<{ readId: string; kind: 'added' | 'updated'; title: string; contractId: string } | null>(null)
+  /** `own`: this client's batch applied it (another client's banner never offers a second UNDO) */
+  const [added, setAdded] = useState<{ read: ReadResult; kind: 'added' | 'updated'; title: string; contractId: string; own: boolean } | null>(null)
   const { sendBatch } = bca
   // a layout effect: a read about to be auto-applied never flashes its review banner
   useLayoutEffect(() => {
@@ -82,8 +84,8 @@ function Shell(): React.JSX.Element {
     sendBatch(plan.commands, read.id)
       .then(
         (ack) => {
-          // another client added the same clean read first: it sent these same commands
-          if (ack.ok || ack.error === READ_ALREADY_APPLIED) setAdded({ readId: read.id, kind: plan.kind, title: plan.title, contractId: plan.contractId })
+          // another client added the same clean read first: it sent these same commands, and only it may undo them
+          if (ack.ok || ack.error === READ_ALREADY_APPLIED) setAdded({ read, kind: plan.kind, title: plan.title, contractId: plan.contractId, own: ack.ok })
         },
         () => undefined
       )
@@ -137,15 +139,24 @@ function Shell(): React.JSX.Element {
       )}
       {added && (
         <AutoAddBanner
-          key={added.readId}
+          key={added.read.id}
           kind={added.kind}
           title={added.title}
           onOpen={() => bca.openContractDetail(added.contractId)}
-          onUndo={() => bca.undo()}
-          onDismiss={() => setAdded((a) => (a?.readId === added.readId ? null : a))}
+          // only while this apply is still the latest user action on the PC
+          onUndo={
+            added.own && bca.undoableRead === added.read.id
+              ? async () => {
+                  await bca.undo(added.read.id)
+                  // the read comes back here, to review it instead
+                  bca.restoreRead(added.read)
+                }
+              : undefined
+          }
+          onDismiss={() => setAdded((a) => (a?.read.id === added.read.id ? null : a))}
         />
       )}
-      {read && autoApplying !== read.id && added?.readId !== read.id && (
+      {read && autoApplying !== read.id && added?.read.id !== read.id && (
         <ReadBanner
           read={read}
           matchedTitle={matchedTitle}

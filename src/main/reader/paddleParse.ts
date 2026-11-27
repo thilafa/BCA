@@ -203,6 +203,8 @@ function scuText(raw: string): { text: string; guessed: boolean } | null {
   const t = raw.replace(/\s+/g, '')
   let m = /^(\d+)\/(\d+)$/.exec(t)
   if (m) return { text: `${m[1]}/${m[2]}`, guessed: false }
+  // the delivered count read as letters O ("O/523"): it is never stored, and the total is printed in digits
+  if ((m = /^[Oo]+\/(\d+)$/.exec(t))) return { text: `0/${m[1]}`, guessed: false }
   if ((m = /^([\dOo]+)\/([\dOo]+)$/.exec(t))) return { text: `${m[1]!.replace(/o/gi, '0')}/${m[2]!.replace(/o/gi, '0')}`, guessed: true }
   if ((m = /^(\d+)[|lI\\](\d+)$/.exec(t))) return { text: `${m[1]}/${m[2]}`, guessed: true }
   if ((m = /^0[17](\d+)$/.exec(t))) return { text: `0/${m[1]}`, guessed: true }

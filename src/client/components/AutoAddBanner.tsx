@@ -9,46 +9,53 @@ export interface AutoAddBannerProps {
   title: string
   /** opens the contract detail panel */
   onOpen: () => void
-  /** one UNDO entry reverts the whole apply */
-  onUndo: () => Promise<void>
+  /**
+   * reverts exactly this apply (by its read id); absent when it can no longer be (anything else was done
+   * since, on any client) or when another client applied the read
+   */
+  onUndo?: () => Promise<void>
   onDismiss: () => void
 }
 
-/** A clean scan applied without review: a short neutral notice that goes away on its own, unless an UNDO failed. */
+/** A clean scan applied without review: a short neutral notice that goes away on its own, unless an UNDO was refused. */
 export function AutoAddBanner({ kind, title, onOpen, onUndo, onDismiss }: AutoAddBannerProps): React.JSX.Element {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [refused, setRefused] = useState<string | null>(null)
   const dismiss = useRef(onDismiss)
   dismiss.current = onDismiss
   useEffect(() => {
-    if (error !== null) return
+    if (refused !== null) return
     const timer = setTimeout(() => dismiss.current(), AUTO_ADD_BANNER_MS)
     return () => clearTimeout(timer)
-  }, [error])
+  }, [refused])
 
   const undo = async (): Promise<void> => {
+    if (!onUndo) return
     setBusy(true)
     try {
       await onUndo()
       dismiss.current()
     } catch (e) {
-      setError(messageOf(e))
+      setRefused(messageOf(e))
       setBusy(false)
     }
   }
+  const added = kind === 'added'
   return (
-    <div className="banner notice" role="status" aria-label="Contract added">
+    <div className="banner notice" role="status" aria-label={added ? 'Contract added' : 'Contract updated'}>
       <span>
-        {kind === 'added' ? 'ADDED' : 'UPDATED'} · {title}
-        {error && <small className="read-chain mono amber">{error}</small>}
+        {added ? 'ADDED' : 'UPDATED'} · {title}
+        {refused && <small className="read-chain mono">{refused}</small>}
       </span>
       <button type="button" className="touch-target" onClick={onOpen}>
         OPEN
       </button>
-      <button type="button" className="touch-target" disabled={busy} onClick={() => void undo()}>
-        UNDO
-      </button>
-      {error && (
+      {onUndo && refused === null && (
+        <button type="button" className="touch-target" disabled={busy} onClick={() => void undo()}>
+          UNDO
+        </button>
+      )}
+      {refused && (
         <button type="button" className="touch-target" onClick={() => dismiss.current()}>
           DISMISS
         </button>

@@ -92,6 +92,11 @@ describe('ContractDetail', () => {
     expect(within(screen.getByRole('table', { name: 'DROP-OFFS' })).getByText('≈ NYX GATEWAY (GAME TEXT PLACEHOLDER)')).toBeInTheDocument()
   })
 
+  it("shows the contract's notes in amber, e.g. that it may duplicate a scanned contract", () => {
+    open(contract({ id: 'C2', title: 'CX-3000', notes: ['MAY DUPLICATE A SCANNED CONTRACT — CHECK AND REMOVE ONE'] }))
+    expect(screen.getByText('MAY DUPLICATE A SCANNED CONTRACT — CHECK AND REMOVE ONE')).toHaveClass('amber')
+  })
+
   it('a single unknown pickup is DEDUCED from what the others hold', () => {
     open(multi([leg(0, 100), leg(1, 50), leg(2)]))
     expect(within(row(3)).getByText('DEDUCED')).toHaveClass('amber')

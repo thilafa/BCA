@@ -87,6 +87,9 @@ describe('parseClientCommand', () => {
     expect(ok({ type: 'leg.add', objectiveId: 'o', location: 'a', rawLocation: 'location.' })).toEqual({ type: 'leg.add', origin: 'user', objectiveId: 'o', location: 'a', rawLocation: 'location.' })
     expect(ok({ type: 'leg.setLocation', objectiveId: 'o', legId: 'o~p1', location: 'a', rawLocation: 'LocationAddress' })).toMatchObject({ rawLocation: 'LocationAddress' })
     expect(ok({ type: 'leg.add', objectiveId: 'o', location: 'a', rawLocation: 'Location Seven' })).toEqual({ type: 'leg.add', origin: 'user', objectiveId: 'o', location: 'a' })
+    const edit = { type: 'field.edit', contractId: 'c', objectiveId: 'o', field: 'destination', value: 'a' }
+    expect(ok({ ...edit, rawText: 'Locationname' })).toEqual({ ...edit, origin: 'user', rawText: 'Locationname' })
+    expect(ok({ ...edit, rawText: 'Ruin Station' })).toEqual({ ...edit, origin: 'user' })
     expect(ok({ type: 'leg.remove', objectiveId: 'o', legId: 'o~u0' })).toEqual({ type: 'leg.remove', origin: 'user', objectiveId: 'o', legId: 'o~u0' })
     expect(ok({ type: 'box.setOffGrid', boxIds: ['o#0'], offGrid: true })).toEqual({ type: 'box.setOffGrid', origin: 'user', boxIds: ['o#0'], offGrid: true })
     expect(ok({ type: 'cargo.pickedUp', objectiveId: 'o', scu: 4, legId: 'o~p1' })).toEqual({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'o', scu: 4, legId: 'o~p1' })

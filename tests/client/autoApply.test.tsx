@@ -116,6 +116,28 @@ describe('planAutoApply', () => {
     expect(p.ok && p.commands[0]).toMatchObject({ contract: { objectives: [{ pickups: [{ location: 'seraphim', rawLocation: 'location' }, { location: 'tressler' }] }] } })
   })
 
+  it('a matched contract that would get an assumed (placeholder) place opens the review', () => {
+    const bare = contract({ reward: null, maxBoxSize: null, objectives: [] })
+    const assumedDestination = read({ fields: fields({ objectives: [objective({ destinationAssumed: 'game-placeholder' })] }) })
+    expect(plan(assumedDestination, stateWith(bare))).toEqual({ ok: false, reason: 'assumed' })
+    const assumedPickup = read({ fields: fields({ objectives: [objective({ pickups: [{ locationId: 'tressler', rawLocation: 'location', scu: null, assumed: 'game-placeholder' }] })] }) })
+    expect(plan(assumedPickup, stateWith(LOGGED))).toEqual({ ok: false, reason: 'assumed' })
+  })
+
+  it('a new contract read with an objective lacking a pickup or a destination opens the review', () => {
+    const noPickup = read({ ...NEW_READ, fields: fields({ ...NEW_READ.fields, objectives: [objective({ ...NEW_READ.fields.objectives[0], pickupId: null, rawPickup: null, pickups: [] })] }) })
+    expect(plan(noPickup, stateWith(contract()))).toEqual({ ok: false, reason: 'incomplete' })
+    const noDestination = read({ ...NEW_READ, fields: fields({ ...NEW_READ.fields, objectives: [objective({ ...NEW_READ.fields.objectives[0], destinationId: null })] }) })
+    expect(plan(noDestination, stateWith(contract()))).toEqual({ ok: false, reason: 'incomplete' })
+    // a matched contract only gets nothing for a pickup the read lacks
+    expect(plan(read({ fields: fields({ objectives: [objective({ pickupId: null, rawPickup: null })] }) }), stateWith(LOGGED))).toMatchObject({ ok: true })
+  })
+
+  it('a scan of a contract that has ended is never added as a new one', () => {
+    const done = contract({ status: 'completed' })
+    expect(plan(read(), stateWith(done))).toEqual({ ok: false, reason: 'ended' })
+  })
+
   it('a read that only confirms the contract, or was applied already, is not applied again', () => {
     expect(plan(read(), stateWith(contract()))).toEqual({ ok: false, reason: 'nothing-to-apply' })
     expect(plan(NEW_READ, stateWith(contract({ id: 'read-R1', title: 'CX-9999' })))).toEqual({ ok: false, reason: 'already-applied' })

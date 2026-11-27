@@ -25,6 +25,8 @@ export interface ConnectionSnapshot {
   local: boolean
   /** the latest contract read (from this client's SCAN, another client's or the hotkey); null until one arrives, after DISMISS or once any client applied it */
   read: ReadResult | null
+  /** the read whose apply is the latest user action on the PC (any client): its banner UNDO may still revert it */
+  undoableRead: string | null
 }
 
 export interface ConnectionOptions {
@@ -60,7 +62,8 @@ export class BcaConnection {
     bodies: [],
     status: null,
     local: false,
-    read: null
+    read: null,
+    undoableRead: null
   }
   private listeners = new Set<() => void>()
   private pending = new Map<string, Pending>()
@@ -141,8 +144,9 @@ export class BcaConnection {
     return { plan: msg.plan, diff: msg.diff }
   }
 
-  async undo(): Promise<void> {
-    await this.ackOrThrow({ type: 'undo' })
+  /** `readId`: revert only the apply of that read, refused once anything else was done since */
+  async undo(readId?: string): Promise<void> {
+    await this.ackOrThrow(readId === undefined ? { type: 'undo' } : { type: 'undo', readId })
   }
 
   async updateSettings(patch: SettingsPatch): Promise<void> {
@@ -174,6 +178,11 @@ export class BcaConnection {
 
   dismissRead(): void {
     this.update({ read: null })
+  }
+
+  /** Shows a read again on this client (its auto-apply was undone), to review it. */
+  restoreRead(read: ReadResult): void {
+    this.update({ read })
   }
 
   private async ackOrThrow(body: DistributiveOmit<ClientMsg, 'requestId'>): Promise<void> {
@@ -214,7 +223,8 @@ export class BcaConnection {
           settings: msg.settings,
           ships: msg.ships,
           locations: msg.locations,
-          bodies: msg.bodies
+          bodies: msg.bodies,
+          undoableRead: msg.undoableRead ?? null
         })
         break
       case 'session':

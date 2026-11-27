@@ -1,4 +1,5 @@
 import { matchLocation, normalize } from '../data/match'
+import { titleKey } from './titleKey'
 import type { ReferenceData, Ship } from '../data/reference'
 import { BOX_SIZES, type AppState, type Contract } from '../model/types'
 import { allowedBoxSizes } from '../plan/boxes'
@@ -94,7 +95,7 @@ function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => { id:
   )
   const system = systems.size === 1 ? [...systems][0]! : null
   // the location placeholder stands for the Nyx Gateway (Pyro) in a Pyro contract, or one whose system is unknown
-  const standIn = systems.size === 0 || systems.has('pyro') ? (ref.locations.find((l) => l.name === PLACEHOLDER_LOCATION)?.id ?? null) : null
+  const standIn = systems.size === 0 || (systems.size === 1 && systems.has('pyro')) ? (ref.locations.find((l) => l.name === PLACEHOLDER_LOCATION)?.id ?? null) : null
   return (text) => {
     if (isPlaceholder(text)) return { id: null, guessed: false }
     if (isLocationPlaceholder(text)) return standIn === null ? { id: null, guessed: false } : { id: standIn, guessed: false, assumed: true }
@@ -208,7 +209,7 @@ function agrees(r: ReadObjective, index: number, uncertain: readonly string[], o
   const known = (field: string): boolean => !uncertain.includes(`objectives.${index}.${field}`)
   return (
     (r.commodity === null || !known('commodity') || r.commodity.toLowerCase() === o.commodity.toLowerCase()) &&
-    (r.destinationId === null || !known('destination') || o.destination === null || r.destinationId === o.destination) &&
+    (r.destinationId === null || !known('destination') || r.destinationAssumed !== undefined || o.destination === null || r.destinationId === o.destination) &&
     (r.scuTotal === null || !known('scuTotal') || r.scuTotal === o.scuTotal)
   )
 }
@@ -238,12 +239,19 @@ function compatible(fields: ReadFields, contract: Contract): boolean {
   return place(0)
 }
 
+/** an assumed destination (the game's placeholder) is never matched on */
 const readKey = (fields: ReadFields): string | null =>
-  objectiveKey(fields.objectives.map((o) => ({ commodity: o.commodity, destination: o.destinationId, scuTotal: o.scuTotal })))
+  objectiveKey(fields.objectives.map((o) => ({ commodity: o.commodity, destination: o.destinationAssumed ? null : o.destinationId, scuTotal: o.scuTotal })))
 
-/** the rank suffix of a title, "| Senior - L"; OCR often cuts or misreads it, so it never decides a match */
-const RANK_SUFFIX = /\s*\|\s*(?:trainee|rookie|junior|member|experienced|senior|expert|master)\b[^|>]*$/i
-const titleKey = (title: string): string => normalize(title.replace(RANK_SUFFIX, ''))
+/** The ended contracts (completed, abandoned, failed) a read repeats: the same title and exactly the read's objectives. */
+export function endedContractsLikeRead(fields: ReadFields, state: AppState): string[] {
+  const title = fields.title === null ? '' : titleKey(fields.title)
+  const key = readKey(fields)
+  if (!title || key === null) return []
+  return Object.values(state.contracts)
+    .filter((c) => c.status !== 'active' && titleKey(c.title) === title && objectiveKey(c.objectives) === key)
+    .map((c) => c.id)
+}
 
 /**
  * The active contracts a read may belong to, matched against the state as it is now (call it again when the

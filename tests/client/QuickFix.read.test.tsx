@@ -417,6 +417,41 @@ describe('QuickFix from a read with a pickup list', () => {
     })
   })
 
+  it('a matched contract keeps the placeholder text of an assumed destination or pickup, also when the log gave it no objective', async () => {
+    const assumedRead = (scuTotal: number) =>
+      read({
+        fields: fields({
+          objectives: [
+            objective({
+              scuTotal,
+              pickupId: 'everus',
+              rawPickup: 'location',
+              pickups: [{ locationId: 'everus', rawLocation: 'location', scu: null, assumed: 'game-placeholder' }],
+              destinationId: 'everus-annex',
+              rawDestination: 'Locationname',
+              destinationAssumed: 'game-placeholder'
+            })
+          ]
+        })
+      })
+    const api = mockBca()
+    const { unmount } = render(<QuickFix contractId="C1" read={assumedRead(64)} onClose={() => {}} />)
+    expect(await batchOf(api)).toEqual([
+      { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:0', field: 'pickup', value: 'everus', rawText: 'location' },
+      { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:0', field: 'destination', value: 'everus-annex', rawText: 'Locationname' }
+    ])
+    unmount()
+
+    const empty = mockBca({}, { contracts: { C1: { ...bcaApi().state!.contracts.C1!, objectives: [] } } })
+    render(<QuickFix contractId="C1" read={assumedRead(64)} onClose={() => {}} />)
+    const cmds = await batchOf(empty)
+    expect(cmds.slice(0, 3)).toEqual([
+      expect.objectContaining({ type: 'objective.added', contractId: 'C1', commodity: 'Agricium', scuTotal: 64 }),
+      { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:0', field: 'destination', value: 'everus-annex', rawText: 'Locationname' },
+      { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:0', field: 'pickup', value: 'everus', rawText: 'location' }
+    ])
+  })
+
   it('one read pickup still goes through the single pickup field, as before', async () => {
     const api = mockBca()
     const cmds = await (async () => {

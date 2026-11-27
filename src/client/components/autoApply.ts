@@ -1,7 +1,7 @@
 import type { Location } from '@core/data/reference'
 import type { Command } from '@core/model/commands'
 import type { AppState, Contract } from '@core/model/types'
-import { contractsWithReadTitle, matchReadCandidates } from '@core/reader/normalize'
+import { contractsWithReadTitle, endedContractsLikeRead, matchReadCandidates } from '@core/reader/normalize'
 import type { ReadResult } from '@core/reader/types'
 import { applyFixEdits, buildFixCommands, fixProblems, type FixObjective, type FixValues } from './manifest/manifestModel'
 import { initialSkips, planLegs, skippedOf } from './readLegs'
@@ -27,6 +27,12 @@ export type AutoApplyBlock =
   | 'nothing-to-apply'
   /** the values cannot be applied as they are */
   | 'invalid'
+  /** a matched contract would get a place assumed from the game's placeholder, which only the review shows */
+  | 'assumed'
+  /** a new contract's objective has no pickup or no destination */
+  | 'incomplete'
+  /** the read repeats a contract that has ended */
+  | 'ended'
 
 export type AutoApplyPlan =
   | { ok: true; kind: 'added' | 'updated'; contractId: string; title: string; commands: Command[] }
@@ -73,6 +79,14 @@ export function planAutoApply(read: ReadResult, state: AppState, locations: Map<
   const contract = candidates.length === 1 ? (state.contracts[candidates[0]!] ?? null) : null
   // a contract of the same title the read does not fit: the read contradicts it, it is not a new one
   if (!contract && contractsWithReadTitle(fields, state).length > 0) return blocked('contradicts')
+  // a scan of a contract that ended (e.g. from HISTORY) is not a new offer
+  if (!contract && endedContractsLikeRead(fields, state).length > 0) return blocked('ended')
+  // a new contract needs every objective's pickup and destination; a matched one only fills what was read
+  const placed = (o: (typeof fields.objectives)[number]): boolean => o.pickupId !== null || (o.pickups ?? []).some((p) => p.locationId !== null)
+  if (!contract && fields.objectives.some((o) => o.destinationId === null || !placed(o))) return blocked('incomplete')
+  // an assumed place on a matched contract is shown only in the review
+  const assumed = fields.objectives.some((o) => o.destinationAssumed !== undefined || (o.pickups ?? []).some((p) => p.assumed !== undefined))
+  if (contract && assumed) return blocked('assumed')
   // every read objective lands on one of the contract's, and every objective of the contract is read
   if (contract && fields.objectives.length !== Math.max(1, contract.objectives.length)) return blocked('contradicts')
 

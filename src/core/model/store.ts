@@ -13,6 +13,8 @@ interface HistoryEntry {
   now: string
   /** replayed command by command, skipping failures, instead of all-or-nothing */
   settled?: boolean
+  /** the screen read this batch applied (see undoRead) */
+  readId?: string
 }
 
 type Listener = (state: AppState, plan: PlanView) => void
@@ -85,16 +87,25 @@ export class Store {
     return this.dispatchAll([cmd])
   }
 
-  /** Applies the batch atomically as ONE history entry; on failure nothing changes. */
-  dispatchAll(cmds: Command[]): ApplyResult {
+  /** Applies the batch atomically as ONE history entry; on failure nothing changes. `readId`: the screen read it applies. */
+  dispatchAll(cmds: Command[], readId?: string): ApplyResult {
     const now = this.clock()
     const r = applyBatch(this.current, cmds, this.ref, now)
     if (!r.ok) return r
     // commit first: if the plan cannot be built it throws and neither state nor history changes
-    this.commit(r.state)
-    this.history.push({ commands: cmds, user: cmds.some((c) => c.origin === 'user'), now })
+    this.commit(r.state, this.costs, () => this.history.push({ commands: cmds, user: cmds.some((c) => c.origin === 'user'), now, ...(readId !== undefined && { readId }) }))
     this.foldOverflow()
     return r
+  }
+
+  /** The read whose apply is the latest user entry, so its own UNDO may still revert it; null otherwise. */
+  get undoableRead(): string | null {
+    return this.history[this.lastUserIndex()]?.readId ?? null
+  }
+
+  /** Reverts the apply of `readId` only while it is the latest user entry (see undo); false changes nothing. */
+  undoRead(readId: string): boolean {
+    return this.undoableRead === readId && this.undo()
   }
 
   /**
@@ -105,8 +116,7 @@ export class Store {
     const now = this.clock()
     const { state, applied } = applySettled(this.current, cmds, this.ref, now)
     if (applied.length > 0) {
-      this.commit(state)
-      this.history.push({ commands: applied, user: applied.some((c) => c.origin === 'user'), now, settled: true })
+      this.commit(state, this.costs, () => this.history.push({ commands: applied, user: applied.some((c) => c.origin === 'user'), now, settled: true }))
       this.foldOverflow()
     }
     return { applied: applied.length, skipped: cmds.length - applied.length }
@@ -121,13 +131,7 @@ export class Store {
 
   /** Removes the last user entry and replays everything else, so later log commands keep their effect. */
   undo(): boolean {
-    let index = -1
-    for (let i = this.history.length - 1; i >= 0; i--) {
-      if (this.history[i].user) {
-        index = i
-        break
-      }
-    }
+    const index = this.lastUserIndex()
     if (index < 0) return false
     const history = this.history.filter((_, i) => i !== index)
 
@@ -138,10 +142,16 @@ export class Store {
       if (r.ok) state = r.state
       else warnings.push(`skipped on replay: ${entry.commands.map((c) => c.type).join(', ')} (${r.error})`)
     }
-    this.commit(state)
-    this.history = history
-    this.warnings = warnings
+    this.commit(state, this.costs, () => {
+      this.history = history
+      this.warnings = warnings
+    })
     return true
+  }
+
+  private lastUserIndex(): number {
+    for (let i = this.history.length - 1; i >= 0; i--) if (this.history[i]!.user) return i
+    return -1
   }
 
   setCosts(costs: CostSettings): void {
@@ -165,11 +175,15 @@ export class Store {
     }
   }
 
-  /** Builds the plan first, so a state that cannot be planned is never committed (the error propagates). */
-  private commit(state: AppState, costs: CostSettings = this.costs): void {
+  /**
+   * Builds the plan first, so a state that cannot be planned is never committed (the error propagates).
+   * `then` updates the history before the listeners hear of the change.
+   */
+  private commit(state: AppState, costs: CostSettings = this.costs, then?: () => void): void {
     const plan = buildPlan(state, this.ref, costs)
     this.current = state
     this.currentPlan = plan
+    then?.()
     for (const fn of [...this.listeners]) {
       try {
         fn(this.current, this.currentPlan)

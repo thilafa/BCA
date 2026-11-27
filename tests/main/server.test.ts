@@ -15,7 +15,7 @@ import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import QRCode from 'qrcode'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, READER_LOCAL_ONLY, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, READER_LOCAL_ONLY, TOO_LATE_TO_UNDO, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
 import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 import { createCa, openTls, TLS_FAILED, TLS_NO_ENCRYPTION, TlsUnavailableError, type Tls } from '../../src/main/tls'
@@ -401,6 +401,35 @@ describe('server websocket', () => {
     expect(Object.keys(store.state.contracts)).toEqual(['c1'])
     await settle()
     expect(a.of('read.applied')).toHaveLength(1)
+  })
+
+  it('undo of a read reverts only that apply, once, while nothing else was done since; snapshots say which read can be undone', async () => {
+    const a = await Client.open(server.port)
+    const b = await Client.open(server.port)
+    await a.waitFor('snapshot')
+    await b.waitFor('snapshot')
+    a.send({ type: 'batch', requestId: 'ra1', commands: [accept], readId: 'R1' })
+    await a.waitFor('ack')
+    await b.waitFor('snapshot', 2)
+    expect(b.of('snapshot')[1]).toMatchObject({ undoableRead: 'R1' })
+    // PC and tablet both tap UNDO: one entry is reverted, the other is refused
+    a.send({ type: 'undo', requestId: 'ua1', readId: 'R1' })
+    b.send({ type: 'undo', requestId: 'ub1', readId: 'R1' })
+    expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'ua1', ok: true })
+    expect(await b.waitFor('ack')).toEqual({ type: 'ack', requestId: 'ub1', ok: false, error: TOO_LATE_TO_UNDO })
+    expect(store.state.contracts.c1).toBeUndefined()
+    await settle()
+    expect(a.of('snapshot').at(-1)).toMatchObject({ undoableRead: null })
+    // the undone read can be applied again from its review
+    a.send({ type: 'batch', requestId: 'ra2', commands: [accept], readId: 'R1' })
+    expect(await a.waitFor('ack', 3)).toEqual({ type: 'ack', requestId: 'ra2', ok: true })
+
+    // another user action since: too late
+    a.send({ type: 'command', requestId: 'rc1', command: { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: null, field: 'title', value: 'Mine' } })
+    await a.waitFor('ack', 4)
+    a.send({ type: 'undo', requestId: 'ua2', readId: 'R1' })
+    expect(await a.waitFor('ack', 5)).toEqual({ type: 'ack', requestId: 'ua2', ok: false, error: TOO_LATE_TO_UNDO })
+    expect(store.state.contracts.c1?.title).toBe('Mine')
   })
 
   it('a read whose batch fails stays unapplied', async () => {

@@ -4,7 +4,7 @@ import { App } from '../../src/client/App'
 import { useBca, type BcaApi } from '../../src/client/BcaProvider'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
-import { READ_ALREADY_APPLIED } from '@shared/protocol'
+import { READ_ALREADY_APPLIED, TOO_LATE_TO_UNDO } from '@shared/protocol'
 import { bcaApi, contract } from './bcaFixtures'
 import { read } from './readFixtures'
 
@@ -49,7 +49,7 @@ afterEach(() => vi.useRealTimers())
 
 describe('auto-adding clean scans', () => {
   it('a clean read of a new contract is added with the APPLY batch, and says ADDED with OPEN and UNDO', async () => {
-    const api = mount({ read: NEW_READ })
+    const api = mount({ read: NEW_READ, undoableRead: 'R1' })
     render(<App />)
     await waitFor(() => expect(api.sendBatch).toHaveBeenCalledTimes(1))
     const [cmds, readId] = vi.mocked(api.sendBatch).mock.calls[0]!
@@ -58,6 +58,7 @@ describe('auto-adding clean scans', () => {
     const banner = await screen.findByRole('status', { name: 'Contract added' })
     expect(banner).toHaveTextContent('ADDED · CX-9999')
     expect(screen.queryByRole('button', { name: 'REVIEW' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'UNDO' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'OPEN' }))
     expect(api.openContractDetail).toHaveBeenCalledWith('read-R1')
   })
@@ -65,7 +66,7 @@ describe('auto-adding clean scans', () => {
   it('a clean read that only fills the one matching contract is applied and says UPDATED', async () => {
     const api = mount({ read: read() }, logged)
     render(<App />)
-    expect(await screen.findByRole('status', { name: 'Contract added' })).toHaveTextContent('UPDATED · CX-2291')
+    expect(await screen.findByRole('status', { name: 'Contract updated' })).toHaveTextContent('UPDATED · CX-2291')
     expect(vi.mocked(api.sendBatch).mock.calls[0]![0]).toEqual([
       expect.objectContaining({ field: 'maxBoxSize', value: 16 }),
       expect.objectContaining({ field: 'reward', value: 210000 })
@@ -107,12 +108,28 @@ describe('auto-adding clean scans', () => {
     expect(screen.queryByRole('status', { name: 'Contract added' })).toBeNull()
   })
 
-  it('UNDO reverts the whole apply with one undo', async () => {
-    const api = mount({ read: NEW_READ })
+  it('UNDO reverts exactly that apply by its read id, and the read comes back to review', async () => {
+    const api = mount({ read: NEW_READ, undoableRead: 'R1' })
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'UNDO' }))
-    await waitFor(() => expect(api.undo).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(api.undo).toHaveBeenCalledWith('R1'))
+    expect(api.undo).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.queryByRole('status', { name: 'Contract added' })).toBeNull())
+    expect(api.restoreRead).toHaveBeenCalledWith(NEW_READ)
+  })
+
+  it('UNDO goes away once anything else was done since, and a refused UNDO only says so', async () => {
+    const api = mount({ read: NEW_READ, undoableRead: 'R1', undo: vi.fn().mockRejectedValue(new Error(TOO_LATE_TO_UNDO)) })
+    const { rerender } = render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'UNDO' }))
+    expect(await screen.findByText(TOO_LATE_TO_UNDO)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(api.restoreRead).not.toHaveBeenCalled()
+    // another user action on any client: the snapshot no longer names this read
+    vi.mocked(useBca).mockReturnValue({ ...api, undoableRead: null })
+    rerender(<App />)
+    expect(screen.queryByRole('button', { name: 'UNDO' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'OPEN' })).toBeInTheDocument()
   })
 
   it('the banner goes away on its own after about 8 s', async () => {
@@ -141,10 +158,11 @@ describe('auto-adding clean scans', () => {
     expect(api.sendBatch).not.toHaveBeenCalled()
   })
 
-  it('a read is never auto-applied twice; one another client applied first still says ADDED', async () => {
-    const api = mount({ read: NEW_READ, sendBatch: vi.fn().mockResolvedValue({ ok: false, error: READ_ALREADY_APPLIED }) })
+  it('a read is never auto-applied twice; one another client applied first says ADDED with no UNDO of its own', async () => {
+    const api = mount({ read: NEW_READ, undoableRead: 'R1', sendBatch: vi.fn().mockResolvedValue({ ok: false, error: READ_ALREADY_APPLIED }) })
     const { rerender } = render(<App />)
     expect(await screen.findByRole('status', { name: 'Contract added' })).toHaveTextContent('ADDED · CX-9999')
+    expect(screen.queryByRole('button', { name: 'UNDO' })).toBeNull()
     // new snapshots with the same read do not send it again
     vi.mocked(useBca).mockReturnValue({ ...api, state: { ...api.state! } })
     rerender(<App />)
