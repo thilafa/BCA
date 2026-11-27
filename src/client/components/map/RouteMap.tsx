@@ -46,9 +46,12 @@ export function useRouteMap(plan: PlanView | null, state: AppState | null, locat
   const colors = state?.locationColors
   const elevators = state?.elevatorOverrides
   const start = state?.currentLocation ?? null
+  // Polish 4: the run's done stops, for the flown trail and the checks
+  const stops = state?.run?.stops
+  const flown = useMemo(() => (stops ?? []).map((s) => s.place), [stops])
   const model = useMemo(
-    () => (plan && enabled ? buildMapModel(plan, locations, bodies, view, colors, elevators, start) : NO_MODEL),
-    [plan, locations, bodies, view, colors, elevators, start, enabled]
+    () => (plan && enabled ? buildMapModel(plan, locations, bodies, view, colors, elevators, start, flown) : NO_MODEL),
+    [plan, locations, bodies, view, colors, elevators, start, flown, enabled]
   )
   const selectedStop = selected && plan?.stops[selected.n - 1]?.locationId === selected.locationId ? selected.n : null
   const select = (n: number): void => {

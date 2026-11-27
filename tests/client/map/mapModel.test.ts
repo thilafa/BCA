@@ -407,6 +407,43 @@ describe('Polish 3: the START on the map', () => {
   })
 })
 
+describe('Polish 4: the flown trail and the done stops', () => {
+  const PYRO = { mode: 'system', system: 'pyro' } as const
+  const at = (id: string): [number, number, number] => {
+    const l = LOCATIONS.find((x) => x.id === id)!
+    return [l.pos!.x, l.pos!.y, l.pos!.z]
+  }
+
+  it('nothing flown: no trail and no checks', () => {
+    const m = buildMapModel(planOf([stop('free-station')]), LOCATIONS, BODIES, PYRO, COLORS)
+    expect(m.trail).toEqual([])
+    expect(m.done).toEqual([])
+  })
+
+  it('joins the done stops in completion order and checks each place once; the route is unchanged', () => {
+    const plan = planOf([stop('bloom-orbit')])
+    const without = buildMapModel(plan, LOCATIONS, BODIES, PYRO, COLORS, {}, 'free-station')
+    const m = buildMapModel(plan, LOCATIONS, BODIES, PYRO, COLORS, {}, 'free-station', ['ruin-mirror', 'free-station', 'ruin-mirror', 'no-coords'])
+    expect(m.trail).toEqual([
+      { from: [-20_000_000 * KM, 0, 0], to: at('free-station') },
+      { from: at('free-station'), to: [-20_000_000 * KM, 0, 0] }
+    ])
+    expect(m.done).toEqual([
+      { locationId: 'ruin-mirror', name: 'Ruin Mirror', pos: [-20_000_000 * KM, 0, 0] },
+      { locationId: 'free-station', name: 'Free Station', pos: at('free-station') }
+    ])
+    expect(m.routeSegments).toEqual(without.routeSegments)
+    expect(m.markers).toEqual(without.markers)
+  })
+
+  it('a trail between systems runs through the gateways; each view checks only its own places', () => {
+    const plan = planOf([stop('free-station')])
+    const pyro = buildMapModel(plan, LOCATIONS, BODIES, PYRO, COLORS, {}, null, ['hurston-port', 'free-station'])
+    expect(pyro.trail).toEqual([{ from: at('stanton-gw-pyro'), to: at('free-station') }])
+    expect(pyro.done!.map((d) => d.locationId)).toEqual(['free-station'])
+  })
+})
+
 describe('systemSummary', () => {
   it('counts the stops and the SCU delivered in the system', () => {
     const plan = planOf([

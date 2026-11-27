@@ -63,7 +63,9 @@ describe('ManifestScreen', () => {
     expect(group).toHaveTextContent('1 CONTRACT')
     expect(group).toHaveTextContent('64 SCU')
     expect(within(group).getByText('4×16')).toBeInTheDocument()
-    expect(screen.queryByText('DONE-1')).toBeNull()
+    expect(within(group).queryByText('DONE-1')).toBeNull()
+    // Polish 4: a finished contract stays in the Manifest, greyed, until the run is archived
+    expect(within(screen.getByRole('region', { name: 'FINISHED CONTRACTS' })).getByText('DONE-1')).toBeInTheDocument()
   })
 
   it('marks a field with a conflict amber', () => {

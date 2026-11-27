@@ -86,6 +86,10 @@ export interface MapModel {
   start?: MapStart | null
   /** the leg from the START to the first stop on the map: dashed, not flown yet (through gateways like the route) */
   startSegments?: { from: V3; to: V3 }[]
+  /** Polish 4: the path the run has flown between its done stops (through gateways like the route): a faded trail */
+  trail?: { from: V3; to: V3 }[]
+  /** Polish 4: the run's done stops the view shows, each place once: a small check */
+  done?: { locationId: string; name: string; pos: V3 }[]
   markers: MapMarker[]
   bodies: MapBody[]
   routeSegments: MapSegment[]
@@ -177,6 +181,7 @@ export function systemSummary(plan: PlanView, system: SystemId, locations: Locat
  * The map of a plan in one view. `colors` are the server-assigned location colors
  * (AppState.locationColors); `elevators` the owner's elevator overrides (AppState.elevatorOverrides);
  * `start` where the route starts (AppState.currentLocation): its START badge and dashed leg to stop 1.
+ * `flown` the places of the run's done stops in completion order (Polish 4): the faded trail and the checks.
  */
 export function buildMapModel(
   plan: PlanView,
@@ -185,7 +190,8 @@ export function buildMapModel(
   view: MapView,
   colors: Record<string, number> = {},
   elevators: Record<string, boolean> = {},
-  start: string | null = null
+  start: string | null = null,
+  flown: readonly string[] = []
 ): MapModel {
   const placedById = new Map<string, Placed>()
   for (const l of locations) {
@@ -363,6 +369,17 @@ export function buildMapModel(
   const first = route[0]
   const startSegments = startPlaced && first ? legOf(startPlaced, first.p).lines.map(([from, to]) => ({ from, to })) : []
 
+  // ---- the flown trail and the done checks (Polish 4): the run's done stops in completion order
+  const flownPlaced = flown.flatMap((id) => {
+    const p = placedById.get(id)
+    return p ? [p] : []
+  })
+  const trail: { from: V3; to: V3 }[] = []
+  for (let i = 0; i + 1 < flownPlaced.length; i++) {
+    for (const [from, to] of legOf(flownPlaced[i]!, flownPlaced[i + 1]!).lines) trail.push({ from, to })
+  }
+  const done = [...new Map(flownPlaced.filter(inScope).map((p) => [p.loc.id, { locationId: p.loc.id, name: p.loc.name, pos: transform(p.system, p.pos) }])).values()]
+
   // ---- lanes between the clusters (ALL)
   let lanes: { from: V3; to: V3 }[] | undefined
   if (view.mode === 'all') {
@@ -395,7 +412,7 @@ export function buildMapModel(
     max.fill(0)
   }
 
-  return { start: mapStart, startSegments, markers, bodies: mapBodies, routeSegments, exits: [...exits.values()], ...(clusters ? { clusters, lanes } : {}), unplaced, bounds: { min, max } }
+  return { start: mapStart, startSegments, trail, done, markers, bodies: mapBodies, routeSegments, exits: [...exits.values()], ...(clusters ? { clusters, lanes } : {}), unplaced, bounds: { min, max } }
 }
 
 export interface CardLine {

@@ -1,10 +1,16 @@
 import { useMemo, useState } from 'react'
 import type { Command } from '@core/model/commands'
+import { finishedContracts } from '@core/model/earnings'
+import { qtFor } from '@core/plan/qt'
 import { NOTHING_TO_UNDO } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import { QuickFix } from '../components/QuickFix'
 import { ManifestTable } from '../components/manifest/ManifestTable'
 import { ContractsView } from '../components/manifest/ContractsView'
+import { EarningsSummary } from '../components/manifest/EarningsSummary'
+import { FinishedContracts } from '../components/manifest/FinishedContracts'
+import { HistoryPanel } from '../components/manifest/HistoryPanel'
+import { useNow } from '../components/route/useNow'
 import { PickupsView } from '../components/manifest/PickupsView'
 import { HoldLoad, RunPanel } from '../components/manifest/SidePanels'
 import {
@@ -42,7 +48,7 @@ function storedView(): ManifestView {
 }
 
 export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.JSX.Element {
-  const { state, plan, locations, send, sendBatch, undo, openContractDetail } = useBca()
+  const { state, plan, locations, send, sendBatch, undo, openContractDetail, status } = useBca()
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [editing, setEditing] = useState<string | null>(null)
   const [fix, setFix] = useState<string | null>(null)
@@ -52,6 +58,11 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
   const [showWarnings, setShowWarnings] = useState(false)
   const [view, setView] = useState<ManifestView>(storedView)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
+  // Polish 4: the earnings summary's clock (each minute), and HISTORY
+  const now = useNow()
+  const [pageOpenedAt] = useState(() => Date.now())
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [archiving, setArchiving] = useState(false)
 
   if (!state || !plan) {
     return (
@@ -103,6 +114,21 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
     if (accepted) setEditing(null)
   }
 
+  /** ARCHIVE RUN; resolves to the rejection text (without the batch index), or null when archived */
+  const archiveRun = async (): Promise<string | null> => {
+    setArchiving(true)
+    try {
+      const r = await track(() => send({ type: 'run.archive', origin: 'user' }))
+      return r.ok ? null : (r.error ?? 'The server rejected the archive').replace(/^\d+: /, '')
+    } catch (e) {
+      return messageOf(e)
+    } finally {
+      setArchiving(false)
+    }
+  }
+  const openedAt = status?.startedAt ? Date.parse(status.startedAt) : pageOpenedAt
+  const dayStart = new Date(now).setHours(0, 0, 0, 0)
+
   const doUndo = async (): Promise<void> => {
     setError(null)
     setInfo(null)
@@ -121,6 +147,16 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
   return (
     <div className="manifest">
       <div className="manifest-main">
+        <EarningsSummary
+          state={state}
+          clock={{ now, openedAt: Number.isNaN(openedAt) ? pageOpenedAt : openedAt, dayStart }}
+          qt={status?.qt ? qtFor(status.qt, state.shipName) : null}
+          busy={archiving}
+          onArchive={archiveRun}
+          onUndo={() => void doUndo()}
+          onOpenHistory={() => setHistoryOpen(true)}
+        />
+        {historyOpen && <HistoryPanel history={state.history} locationById={locationById} onClose={() => setHistoryOpen(false)} />}
         <div className="segmented view-selector" role="group" aria-label="MANIFEST VIEW">
           {MANIFEST_VIEWS.map((v) => (
             <button key={v.view} type="button" className="touch-target" aria-pressed={view === v.view} onClick={() => chooseView(v.view)}>
@@ -226,6 +262,7 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
             onOpenDetail={openContractDetail}
           />
         )}
+        <FinishedContracts contracts={finishedContracts(state)} onOpen={openContractDetail} />
       </div>
 
       <aside className="manifest-side">

@@ -40,6 +40,17 @@ export function StartBadge({ world, name }: { world: V3; name: string }): React.
   )
 }
 
+/** a done stop of the run (Polish 4): a small check beside its place, letting the pointer through */
+export function DoneMark({ world, name }: { world: V3; name: string }): React.JSX.Element {
+  return (
+    <MapHtml position={world} center zIndexRange={[24, 14]}>
+      <span className="map-done-mark" title={`DONE · ${name}`}>
+        ✓
+      </span>
+    </MapHtml>
+  )
+}
+
 /** the gap (px) between a marker and its card, beside it */
 const CARD_GAP = 28
 

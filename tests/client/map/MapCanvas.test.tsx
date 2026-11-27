@@ -173,6 +173,54 @@ describe('MapScene', () => {
     })
   })
 
+  describe('Polish 4: the flown trail and the done checks', () => {
+    const flown: MapModel = {
+      ...model,
+      trail: [{ from: [-20 * GM, 0, 0], to: [10 * GM, 5 * GM, 1 * GM] }],
+      done: [{ locationId: 'checkmate', name: 'Checkmate', pos: [-20 * GM, 0, 0] }]
+    }
+    const htmlText = (node: unknown): string => {
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (!node || typeof node !== 'object') return ''
+      if (Array.isArray(node)) return node.map(htmlText).join('')
+      return htmlText((node as { props?: { children?: unknown } }).props?.children)
+    }
+
+    it('draws the flown path as a thin, faded magenta trail under the route, never a pick target', async () => {
+      drei.lines = []
+      await render({ model: flown })
+      const route = drei.lines.find((l) => l.name === 'route')!
+      const trail = drei.lines.find((l) => l.name === 'flown-trail')!
+      expect(trail.color).toBe('#d946ef')
+      expect(trail.transparent).toBe(true)
+      expect(trail.opacity as number).toBeLessThan(0.5)
+      expect(trail.lineWidth as number).toBeLessThan(route.lineWidth as number)
+      expect(trail.dashed).toBeUndefined()
+      expect(trail.renderOrder as number).toBeLessThan(route.renderOrder as number)
+      expect(trail.points).toEqual([[-20, 0, 0], [10, 1, -5]])
+      expect(trail.raycast).toBe(noRaycast)
+    })
+
+    it('marks each done stop with a small muted check', async () => {
+      drei.html = []
+      await render({ model: flown })
+      const checks = drei.html.filter((h) => htmlText(h.children) === '✓')
+      expect(checks).toHaveLength(1)
+      expect(checks[0]!.position).toEqual([-20, 0, 0])
+      const span = checks[0]!.children as { props: { className: string; title: string } }
+      expect(span.props.className).toBe('map-done-mark')
+      expect(span.props.title).toBe('DONE · Checkmate')
+    })
+
+    it('nothing flown: no trail and no check', async () => {
+      drei.lines = []
+      drei.html = []
+      await render()
+      expect(drei.lines.filter((l) => l.name === 'flown-trail')).toHaveLength(0)
+      expect(drei.html.filter((h) => htmlText(h.children) === '✓')).toHaveLength(0)
+    })
+  })
+
   it('draws an exit arrow at each gateway the route leaves by', async () => {
     const r = await render()
     expect(r.scene.findAllByProps({ name: 'exit:pyro-gw-stanton' })).toHaveLength(1)
