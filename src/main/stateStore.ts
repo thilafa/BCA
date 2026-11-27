@@ -130,7 +130,12 @@ export function openPersistentStore(opts: PersistentStoreOptions): PersistentSto
   /** writes history.json when it changed; a failure is reported and retried, never thrown */
   const saveHistoryIfChanged = async (): Promise<void> => {
     const state = store.state
-    if (historyBlocked !== null || historySaved(state)) return
+    if (historyBlocked !== null) return
+    if (historySaved(state)) {
+      // e.g. UNDO of an archive whose write failed: history.json already holds this history, nothing is unsaved
+      setHealth({ historyError: null })
+      return
+    }
     try {
       await saveHistory(historyFile, state)
       savedHistory = state.history

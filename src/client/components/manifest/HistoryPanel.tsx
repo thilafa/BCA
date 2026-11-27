@@ -69,6 +69,8 @@ type Opened = { id: string; run: ArchivedRun | null; error: string | null }
 export function HistoryPanel({ index, fetchRun, locationById, onClose }: HistoryPanelProps): React.JSX.Element {
   const [open, setOpen] = useState<Opened | null>(null)
   const openId = open?.id ?? null
+  // the open run's totals: a late payment changes them, and the detail is fetched again (a snapshot alone does not)
+  const totalsKey = openId === null ? '' : JSON.stringify(index.find((r) => r.id === openId)?.totals ?? null)
   useEffect(() => {
     if (openId === null) return
     let live = true
@@ -79,7 +81,7 @@ export function HistoryPanel({ index, fetchRun, locationById, onClose }: History
     return () => {
       live = false
     }
-  }, [openId, fetchRun])
+  }, [openId, totalsKey, fetchRun])
   return (
     <section className="history panel" aria-label="HISTORY">
       <div className="history-head">

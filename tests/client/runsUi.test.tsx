@@ -82,9 +82,11 @@ describe('the earnings summary (Manifest)', () => {
   const unpaid = contract({ id: 'Q', title: 'UNPAID-1', status: 'completed', reward: 8_000, endedAt: new Date().toISOString() })
 
   it('THIS RUN by default: EARNED, STILL TO EARN, DELIVERED, TIME with aUEC/H, FLOWN with ≈ QT and stops', () => {
+    // started exactly two hours before the render (the module's `run` can be older under a loaded suite)
+    const now = { ...run, startedAt: new Date(Date.now() - 2 * 3_600_000).toISOString() }
     mockBca(
       { status: { qt: { defaults: { overheadS: 60, sPerGm: 10, gatewayS: 0 }, ships: {} } } as never },
-      { contracts: { C1: contract(), P: paid }, run }
+      { contracts: { C1: contract(), P: paid }, run: now }
     )
     render(<ManifestScreen onOpenSettings={() => {}} />)
     const summary = screen.getByRole('region', { name: 'EARNINGS' })
@@ -259,6 +261,23 @@ describe('HISTORY', () => {
     expect(detail).not.toHaveTextContent('STILL ACTIVE')
     fireEvent.click(screen.getByRole('button', { name: '‹ ALL RUNS' }))
     expect(screen.getAllByRole('button', { name: /^Open run/ })).toHaveLength(2)
+  })
+
+  it('an open run is fetched again when its totals change (a late payment), not on every snapshot', async () => {
+    const fetch = vi.fn(fetchRun)
+    const view = render(<HistoryPanel index={index} fetchRun={fetch} locationById={byId} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open run 26 NOV 2026 · 09:00' }))
+    await screen.findByRole('group', { name: 'RUN 26 NOV 2026 · 09:00' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    // a new snapshot with the same summaries
+    view.rerender(<HistoryPanel index={history.map(runSummary)} fetchRun={fetch} locationById={byId} onClose={() => {}} />)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const paid = history.map((r) => (r.id === 'second' ? { ...runSummary(r), totals: { ...r.totals, earnedEstimated: 0, earned: 9_500 } } : runSummary(r)))
+    view.rerender(<HistoryPanel index={paid} fetchRun={fetch} locationById={byId} onClose={() => {}} />)
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    expect(fetch).toHaveBeenLastCalledWith('second')
+    // the detail stays on screen meanwhile
+    expect(screen.getByRole('group', { name: 'RUN 26 NOV 2026 · 09:00' })).toBeInTheDocument()
   })
 
   it('says when a run also holds stops of contracts that stayed active (M8), and when a run cannot be fetched', async () => {

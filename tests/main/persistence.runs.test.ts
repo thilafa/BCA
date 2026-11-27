@@ -205,6 +205,25 @@ describe('openPersistentStore with history', () => {
     p.stop()
   })
 
+  it('a failed history write followed by UNDO of the archive clears the error: the next archive is accepted', async () => {
+    const p = open()
+    p.store.dispatchAll([manual, { type: 'contract.ended', origin: 'user', id: 'K', status: 'completed' }])
+    await p.flush()
+    mkdirSync(historyFileOf(file) + '.tmp')
+    expect(p.store.dispatch({ type: 'run.archive', origin: 'user' }).ok).toBe(true)
+    await p.flush()
+    expect(p.health.historyError).toMatch(/^HISTORY NOT SAVED/)
+    // UNDO brings the history back to what history.json already holds: nothing is left unsaved
+    expect(p.store.undo()).toBe(true)
+    await p.flush()
+    expect(p.health.historyError).toBeNull()
+    rmSync(historyFileOf(file) + '.tmp', { recursive: true })
+    expect(p.store.dispatch({ type: 'run.archive', origin: 'user' }).ok).toBe(true)
+    await p.flush()
+    expect(JSON.parse(readFileSync(historyFileOf(file), 'utf8')).runs).toHaveLength(1)
+    p.stop()
+  })
+
   it('I2: loading is idempotent — a state.json from before the archive does not count the archived run twice', async () => {
     const p = open()
     p.store.dispatchAll([manual, { type: 'contract.ended', origin: 'user', id: 'K', status: 'completed' }])
