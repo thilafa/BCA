@@ -128,11 +128,22 @@ describe('the compact stop card (Polish 1 §7): number | name, PICK | DROP, link
   it('makes the contract link small, underlined and cyan, its tap area 56 px tall without growing the line', () => {
     const link = rule(css, '.stop-link')
     expect(link).toMatchObject({ color: 'var(--cyan)', 'text-decoration': 'underline' })
-    // M2: the extra height goes downward (4 px up stays within the body gap, clear of the box line)
-    expect(link.padding).toBe('4px 0 36px')
-    expect(link.margin).toBe('-4px 0 -36px')
-    expect(parseFloat(rule(css, '.stop-body').gap!)).toBeGreaterThanOrEqual(4)
+    const [up, , down] = link.padding!.split(' ').map(parseFloat)
+    expect(link.margin).toBe(`-${up}px 0 -${down}px`)
+    expect(up! + parseFloat(link['line-height']!) + down!).toBeGreaterThanOrEqual(56)
     expect(link['min-width']).toBe('var(--touch)')
+  })
+
+  it('the whole 56 px tap area of the link lies inside its own card, clear of the box line, on every card', () => {
+    const [up, , down] = rule(css, '.stop-link').padding!.split(' ').map(parseFloat)
+    // the link line sits at the bottom of the body, which fills the card's row
+    expect(rule(css, '.stop-body')).toMatchObject({ 'align-self': 'stretch', 'grid-template-rows': 'auto auto 1fr' })
+    expect(rule(css, '.stop-links')['align-self']).toBe('end')
+    // above: the body gap plus the link line's own margin keep it off the box line
+    expect(parseFloat(rule(css, '.stop-body').gap!) + parseFloat(rule(css, '.stop-links')['margin-top']!)).toBeGreaterThanOrEqual(up!)
+    // below: the card's bottom padding holds the rest, so the next card never has to cover it
+    const cardPadding = rule(css, '.stop-card').padding!.split(' ').map(parseFloat)
+    expect(cardPadding[2]).toBeGreaterThanOrEqual(down!)
   })
 })
 

@@ -107,6 +107,12 @@ to force a line break.
 - **Middle, line 3:** a small underlined link: the contract title when the stop serves one contract, `<N> CONTRACTS ›`
   when it serves several. It opens the contract panel or the existing chooser, as today. The amber `MAY NOT FIT` chip
   and the `NO MAP POSITION` note sit on this line.
+- **Tap areas (accepted).**
+  - The elevator's invisible 56 px hit area grows from the icon toward the name, never toward ▲/▼ (which sit above
+    it). It may cover the last letter of the name and the top of the DROP label line: a tap there shows the elevator
+    label instead of selecting the stop.
+  - The contract link's 56 px tap area lies inside its own card: 12 px up (clear of the box line) and 28 px down into
+    the card's bottom padding. The card is taller for it.
 - **Removed:** the "load after stop / capacity" text. The HOLD AFTER EACH STOP bars already show the load.
 - **Kept:** the location color as the left border, the cyan next-stop highlight, map selection, and everything else the
   card does today. Cyan for pick SCU and actions, amber for estimates and warnings, magenta only for the route line.

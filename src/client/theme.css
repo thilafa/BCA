@@ -1296,7 +1296,8 @@ button.primary {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 6px;
-  padding: 4px 4px 4px 0;
+  /* the bottom padding holds the contract link's downward tap area (.stop-link) */
+  padding: 4px 4px 28px 0;
   border: 1px solid var(--hairline);
   border-left: 6px solid var(--tag);
   background: var(--panel);
@@ -1366,11 +1367,14 @@ button.primary {
   color: var(--text);
 }
 
+/* the body fills the card's row; the link line sits at its bottom */
 .stop-body {
+  align-self: stretch;
   display: grid;
+  grid-template-rows: auto auto 1fr;
   gap: 4px;
   min-width: 0;
-  padding: 2px 0;
+  padding: 2px 0 0;
 }
 
 /* the name on one line, ellipsized, with the small elevator icon right after it */
@@ -1458,23 +1462,26 @@ button.primary {
 
 /* the contract link, MAY NOT FIT and NO MAP POSITION */
 .stop-links {
+  align-self: end;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 8px;
   min-width: 0;
+  /* with the body gap, room for the link's 12 px upward tap area clear of the box line */
+  margin-top: 8px;
 }
 
 /*
- * a small underlined link; the padding makes its tap area 56 px tall and the negative margin keeps the line
- * small. The extra height goes down (4 px up stays in the body gap, clear of the box line); past the card's
- * bottom the next card wins
+ * a small underlined link; the padding makes its tap area 56 px tall (12 + 16 + 28) and the negative margin
+ * keeps the line small. Up, it stays in the gap above the line (clear of the box line); down, in the card's
+ * bottom padding, so the whole area is inside its own card on every card
  */
 .stop-link {
   max-width: 100%;
   min-width: var(--touch);
-  padding: 4px 0 36px;
-  margin: -4px 0 -36px;
+  padding: 12px 0 28px;
+  margin: -12px 0 -28px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

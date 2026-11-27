@@ -111,6 +111,21 @@ describe('route over pickup legs (the owner example)', () => {
     // the unplanned leg's estimate is not delivered: what reaches D depends on the estimates
     expect(plan.stops.find((s) => s.locationId === 'D')!.drops.find((l) => l.objectiveId === 'm:0')).toMatchObject({ scu: 200, estimated: true })
   })
+
+  it('a hold too small for the whole 300 drops it in parts: each part depends on the estimates, so each is EST', () => {
+    const small: ReferenceData = { ...line, ships: [{ name: 'S', scu: 120, containerSizes: [1, 2, 4, 8, 16, 32] }] }
+    const plan = buildPlan({ ...ownerExample(), contracts: { m: ownerExample().contracts.m! }, aboard: {}, collected: {}, shipName: 'S' }, small, DEFAULT_COSTS)
+    const drops = plan.stops.flatMap((s) => s.drops.filter((l) => l.objectiveId === 'm:0').map((l) => [s.locationId, l.scu, l.estimated]))
+    expect(drops).toEqual([['D', 100, true], ['D', 100, true], ['D', 100, true]])
+  })
+
+  it("ADJUST ABOARD down on several legs leaves collected alone: the parts no longer add up to the total, so the drop is EST", () => {
+    // 100 collected at A, then aboard lowered to 60: B and C still share 200, D gets 260, not the known 300
+    const s = runOn(line, ownerExample(), [...confirmAt('m:0~p0', 100), { type: 'cargo.setAboard', origin: 'user', objectiveId: 'm:0', scu: 60 }])
+    expect(s.collected['m:0~p0']).toBe(100)
+    const plan = buildPlan(s, line, DEFAULT_COSTS)
+    expect(plan.stops.find((x) => x.locationId === 'D')!.drops.find((l) => l.objectiveId === 'm:0')).toMatchObject({ scu: 260, estimated: true })
+  })
 })
 
 describe('MP-R2: aboard and delivered edits vs collected', () => {

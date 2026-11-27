@@ -217,8 +217,11 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
     .sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt))
 
   const unknownLegs: UnknownLegs[] = []
-  /** per objective: the jobs that carry an estimated amount, and whether estimated cargo is left unplanned */
-  const estimates = new Map<string, { jobs: string[]; unplanned: boolean }>()
+  /**
+   * per objective: the jobs that carry an estimated amount, and `open` when their total is not fixed —
+   * estimated cargo is left unplanned, or the objective's parts no longer add up to its known total
+   */
+  const estimates = new Map<string, { jobs: string[]; open: boolean }>()
   /** SCU aboard now, routable or not */
   let aboardNow = 0
   /** SCU aboard that no job can deliver (unknown destination): the solver's never-dropped base load */
@@ -242,7 +245,9 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
         continue
       }
       const destId = obj.destination
-      const est = { jobs: [] as string[], unplanned: false }
+      // the estimates share a known remainder only while aboard + delivered + waiting is the objective's total
+      // (ADJUST ABOARD / DELIVERED on several legs leave `collected` alone, so they can stop adding up)
+      const est = { jobs: [] as string[], open: aboard + delivered + sum(legs.map((l) => l.scu)) !== obj.scuTotal }
       estimates.set(obj.id, est)
       const add = (id: string, legId: string | null, pickupId: string | null, boxes: number[], estimated: boolean): void => {
         const line = lineOf(contract, obj, legId, boxes, estimated)
@@ -258,7 +263,7 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
       legs.forEach((l, i) => {
         const estimated = l.kind === 'estimated' || l.trimmed
         if (!known(l.leg.location)) {
-          est.unplanned ||= estimated
+          est.open ||= estimated
           return
         }
         const { chunks, oversized } = chunkBoxes(boxes.waitingByLeg[i]!.sizes, capacity)
@@ -269,7 +274,7 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
         })
         if (oversized.length > 0) {
           oversize.push(lineOf(contract, obj, l.leg.id, oversized, estimated))
-          est.unplanned ||= estimated
+          est.open ||= estimated
         }
         if (l.leg.scu === null) unknownJobs.push(ids)
       })
@@ -334,14 +339,15 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
   const linesOf = (jobIds: string[], byLeg: boolean): CargoLine[] => mergeLines(jobIds.map((id) => byJob.get(id)!), byLeg)
   /**
    * A drop is uncertain only when the estimates decide its amount: it delivers some of the objective's
-   * estimated cargo but not all of it (the rest drops at another stop, is unfittable or not planned).
-   * Delivering all of it, the drop is the objective's known total less what is delivered elsewhere or
-   * known: the estimated legs share a known remainder, so their split does not change it.
+   * estimated cargo but not all of it (the rest drops at another stop, is unfittable or not planned), or
+   * the objective's parts do not add up to its total. Otherwise the drop is the objective's known total
+   * less what is delivered elsewhere or known: the estimated legs share a known remainder, so their split
+   * does not change it.
    */
   const dropEstimated = (objectiveId: string, dropJobs: Set<string>): boolean => {
     const est = estimates.get(objectiveId)
     if (!est || !est.jobs.some((id) => dropJobs.has(id))) return false
-    return est.unplanned || !est.jobs.every((id) => dropJobs.has(id))
+    return est.open || !est.jobs.every((id) => dropJobs.has(id))
   }
   const dropsOf = (jobIds: string[]): CargoLine[] => {
     const here = new Set(jobIds)
