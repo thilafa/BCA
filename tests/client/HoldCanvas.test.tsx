@@ -54,10 +54,10 @@ const props = {
 }
 
 describe('HoldScene', () => {
-  it('draws the bay, its exit strip and one mesh per placed box', async () => {
+  it('draws the bay and one mesh per placed box, and no EXIT strip (the planner still uses the exit side)', async () => {
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
     expect(r.scene.findByProps({ name: 'bay:b1' })).toBeTruthy()
-    expect(r.scene.findByProps({ name: 'exit:b1' })).toBeTruthy()
+    expect(r.scene.findAllByProps({ name: 'exit:b1' })).toHaveLength(0)
     expect(r.scene.findAllByProps({ name: 'box:a' })).toHaveLength(1)
     expect(r.scene.findAllByProps({ name: 'box:b' })).toHaveLength(1)
   })
@@ -190,8 +190,8 @@ describe('HoldScene', () => {
     const r = await ReactThreeTestRenderer.create(
       <HoldScene {...props} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 1, z: 2 }} offGrid={[off]} htmlTarget={target} />
     )
-    // ruler labels, EXIT, two badges, OFF-GRID
-    expect(html.portals.length).toBeGreaterThanOrEqual(5)
+    // ruler labels, two badges, OFF-GRID
+    expect(html.portals.length).toBeGreaterThanOrEqual(4)
     expect(html.portals.every((p) => p === target)).toBe(true)
     // a box moves from the bay to the pad and back; the pad comes and goes; nothing throws
     html.portals = []

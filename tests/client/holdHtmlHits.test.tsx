@@ -45,7 +45,7 @@ const takesPointer = (el: Element, until: Element): boolean => {
 }
 
 describe('the hold DOM over the canvas lets clicks through to the boxes (the map badge bug)', () => {
-  it('badges, ruler labels, EXIT and the OFF-GRID label take no pointer, drei wrapper divs included', async () => {
+  it('badges, ruler labels and the OFF-GRID label take no pointer, drei wrapper divs included; there is no EXIT label', async () => {
     const wrapper = document.createElement('div')
     wrapper.className = 'hold-canvas'
     document.body.appendChild(wrapper)
@@ -66,7 +66,9 @@ describe('the hold DOM over the canvas lets clicks through to the boxes (the map
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
     mounted = r
-    for (const cls of ['.hold-badge', '.hold-ruler-label', '.hold-exit-label', '.hold-offgrid-label']) {
+    expect(wrapper.querySelectorAll('.hold-exit-label')).toHaveLength(0)
+    expect(wrapper.textContent).not.toContain('EXIT')
+    for (const cls of ['.hold-badge', '.hold-ruler-label', '.hold-offgrid-label']) {
       const found = [...wrapper.querySelectorAll(cls)]
       expect(found.length, cls).toBeGreaterThan(0)
       for (const el of found) expect(takesPointer(el, wrapper), cls).toBe(false)
