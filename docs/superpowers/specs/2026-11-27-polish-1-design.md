@@ -82,6 +82,30 @@ Status: the owner chose these options on 2026-11-27. The owner approved the map 
 - **Card clicks.** Clicks inside a card never close it.
 - **Touch.** A tap opens the card; a second tap elsewhere closes it.
 
+## 7. Route stop card ("compact B")
+
+**Why.** The owner found the card confusing: `PICK 1 · DROP 0` counts contract legs, not boxes; `+100 / 0` is SCU in/out;
+`100–300 / —` is the hold load over capacity; the contract chip's role is unclear; and the elevator icon is big enough
+to force a line break.
+
+**Approved design (2026-11-27).** It fits a ~250 px list column and stays clean on a tablet.
+
+- **Left:** the stop number, large. It is also the drag handle (the separate ⠿ handle goes), with a touch area of at
+  least 56 px. **Right:** the ▲/▼ move buttons, as today.
+- **Middle, line 1:** the stop name on one line, ellipsized (full name in `title`), then a ~14 px elevator icon when the
+  stop has an external elevator. The hover/tap label and the long-press toggle stay; the 56 px tap area comes from an
+  invisible hit area, not a bigger icon. No line break.
+- **Middle, line 2:** two equal blocks, PICK | DROP. Each has a tiny label, the SCU in a larger font (pick in cyan, drop
+  in primary text, or a muted `—` when nothing moves on that side), and `<n> BOX` in muted below it. `n` is the number
+  of boxes from the plan's box split (the boxes of the stop's cargo lines), not the number of legs. When any amount on
+  that side is an estimate, an amber `EST` tag sits next to the box count and the SCU shows the estimate.
+- **Middle, line 3:** a small underlined link: the contract title when the stop serves one contract, `<N> CONTRACTS ›`
+  when it serves several. It opens the contract panel or the existing chooser, as today. The amber `MAY NOT FIT` chip
+  and the `NO MAP POSITION` note sit on this line.
+- **Removed:** the "load after stop / capacity" text. The HOLD AFTER EACH STOP bars already show the load.
+- **Kept:** the location color as the left border, the cyan next-stop highlight, map selection, and everything else the
+  card does today. Cyan for pick SCU and actions, amber for estimates and warnings, magenta only for the route line.
+
 ## Constraints
 
 - All earlier global constraints apply: English UI; cyan for actions; amber for warnings and uncertain values; magenta only for the route line; touch targets at least 56 px.
