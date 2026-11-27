@@ -18,6 +18,7 @@ import {
   ZOOM_TO_FACTOR,
   clearOf,
   refuseMove,
+  wheelZoom,
   zoomLanding,
   leastZoomDistance,
   localOf,
@@ -119,6 +120,48 @@ describe('pickZoomSubject: what the cursor zooms toward', () => {
       ['arccorp', 0.0008],
       ['baijini', 0]
     ])
+  })
+})
+
+describe('fix round 4: wheelZoom scales the view about the point under the cursor', () => {
+  const planetAt: ZoomSubject = { id: 'p', world: [0, 0, 0], r: 1 }
+  const camera: V3 = [10, 6, 30]
+  const target: V3 = [-20, 0, -10]
+  /** where `p` is seen from a camera at `c` looking at `t` (NDC x, y) */
+  const seen = (c: V3, t: V3, p: V3): [number, number] => {
+    const cam = new PerspectiveCamera(45, 1.25, 0.001, 1e4)
+    cam.position.set(...c)
+    cam.lookAt(...t)
+    cam.updateMatrixWorld()
+    const v = new Vector3(...p).project(cam)
+    return [v.x, v.y]
+  }
+  const dir = (): V3 => {
+    const d = [0, 1, 2].map((k) => planetAt.world[k]! - camera[k]!)
+    const len = Math.hypot(...d)
+    return d.map((v) => v / len) as V3
+  }
+
+  it('keeps what is under the cursor under it, and never turns the view', () => {
+    const before = seen(camera, target, planetAt.world)
+    const next = wheelZoom(camera, target, dir(), 0.95, planetAt, [planetAt], SYS, 1e9)
+    const after = seen(next.camera, next.target, planetAt.world)
+    expect(after[0]).toBeCloseTo(before[0], 12)
+    expect(after[1]).toBeCloseTo(before[1], 12)
+    const look = (c: V3, t: V3) => new Vector3(...t).sub(new Vector3(...c)).normalize()
+    expect(look(next.camera, next.target).distanceTo(look(camera, target))).toBeLessThan(1e-12)
+  })
+
+  it('zooming in stops at the subject’s own least distance; zooming out at the farthest distance; never back', () => {
+    let c = camera
+    let t = target
+    for (let i = 0; i < 400; i++) ({ camera: c, target: t } = wheelZoom(c, t, dir(), 0.9, planetAt, [planetAt], SYS, 1e9))
+    expect(Math.hypot(...c)).toBeCloseTo(BODY_MIN_RADII, 9)
+    // already at it: a further step changes nothing
+    expect(wheelZoom(c, t, dir(), 0.9, planetAt, [planetAt], SYS, 1e9).camera).toEqual(c)
+    // 50.4 apart now: one step out would make it 56, the farthest is 53
+    const out = wheelZoom(camera, target, dir(), 1 / 0.9, planetAt, [planetAt], SYS, 53)
+    expect(Math.hypot(...out.camera.map((v, k) => v - out.target[k]!))).toBeCloseTo(53, 9)
   })
 })
 

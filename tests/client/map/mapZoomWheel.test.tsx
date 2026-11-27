@@ -86,21 +86,21 @@ afterEach(async () => {
   mounted = null
 })
 
-async function mount() {
+async function mount({ w = W, h = H }: { w?: number; h?: number } = {}) {
   const commands = createRef<MapCommands>()
   const r = await ReactThreeTestRenderer.create(
     <>
       <MapScene model={model} view={view} ref={commands} />
       <Probe />
     </>,
-    { width: W, height: H }
+    { width: w, height: h }
   )
   mounted = r
   const canvas = probe.canvas!
   // jsdom lays nothing out: the canvas is the whole 1280 × 800 view; pointer capture is a no-op
-  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, right: W, bottom: H, width: W, height: H, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
-  Object.defineProperty(canvas, 'clientWidth', { value: W, configurable: true })
-  Object.defineProperty(canvas, 'clientHeight', { value: H, configurable: true })
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+  Object.defineProperty(canvas, 'clientWidth', { value: w, configurable: true })
+  Object.defineProperty(canvas, 'clientHeight', { value: h, configurable: true })
   canvas.setPointerCapture = () => {}
   canvas.releasePointerCapture = () => {}
   await r.advanceFrames(3, 16)
@@ -110,7 +110,7 @@ async function mount() {
   const screenOf = (p: Vector3): { clientX: number; clientY: number } => {
     camera.updateMatrixWorld()
     const v = p.clone().project(camera)
-    return { clientX: ((v.x + 1) / 2) * W, clientY: ((1 - v.y) / 2) * H }
+    return { clientX: ((v.x + 1) / 2) * w, clientY: ((1 - v.y) / 2) * h }
   }
   /** the camera's least distance to any planet or moon's centre, in its radii */
   const nearestRadii = (): { id: string; radii: number } =>
@@ -143,13 +143,13 @@ async function mount() {
 }
 
 /** the zoom levels the scene's targets would resolve from where the camera is (mapLevels, as Targets runs it) */
-function splitsAt(camera: Vector3): Splits {
+function splitsAt(camera: Vector3, h = H): Splits {
   const tree = buildTargetTree(
     model.bodies.map((b) => ({ id: b.id, kind: b.kind, parent: b.parent, world: toWorld(b.pos, GM), r: b.radius / GM })),
     model.markers.map((m) => ({ id: m.locationId, world: toWorld(m.pos, GM), body: m.body, stop: m.stopNumbers.length > 0 }))
   )
   let splits: Splits = new Map()
-  for (let i = 0; i < 2; i++) splits = resolveSplits(tree, (p) => worldPerPixel(camera.distanceTo(new Vector3(...p)), 45, H), splits)
+  for (let i = 0; i < 2; i++) splits = resolveSplits(tree, (p) => worldPerPixel(camera.distanceTo(new Vector3(...p)), 45, h), splits)
   return splits
 }
 
@@ -187,12 +187,67 @@ describe('real wheel ticks through the real OrbitControls (Stanton, a seeded rou
     expect(splits.get('b:stanton-arccorp')).toBe(true)
   })
 
+  it('zoom to the cursor holds ArcCorp under the cursor (an off-centre cursor, an 800 × 640 canvas, as in the browser): 200 ticks aimed once reach it', async () => {
+    const w = 800
+    const h = 640
+    const m = await mount({ w, h })
+    const arc = sphereOf('stanton-arccorp')
+    const at = m.screenOf(arc.centre)
+    // the browser check aimed off the view's centre
+    expect(Math.hypot(at.clientX - w / 2, at.clientY - h / 2)).toBeGreaterThan(40)
+    let worst = 0
+    let off = 0
+    for (let tick = 0; tick < 200; tick++) {
+      const before = m.screenOf(arc.centre)
+      await m.wheel(at)
+      const after = m.screenOf(arc.centre)
+      worst = Math.max(worst, Math.hypot(after.clientX - before.clientX, after.clientY - before.clientY))
+      off = Math.max(off, Math.hypot(after.clientX - at.clientX, after.clientY - at.clientY))
+    }
+    // the world point under the cursor stays under it: within a pixel or two per tick, and overall
+    expect(worst).toBeLessThanOrEqual(2)
+    expect(off).toBeLessThanOrEqual(4)
+    const end = m.camera.position.distanceTo(arc.centre) / arc.r
+    expect(end).toBeGreaterThanOrEqual(2)
+    expect(end).toBeLessThanOrEqual(3)
+    expect(splitsAt(m.camera.position, h).get('b:stanton-arccorp')).toBe(true)
+  })
+
+  for (const [what, rise] of [
+    ['looking down 40° (the opening look)', 0.85],
+    ['a low look, 14° above the ecliptic (three alone turns the view there)', 0.25]
+  ] as const) {
+    it(`zoom to the cursor holds the point under it: ${what}, the target off to one side`, async () => {
+      const w = 800
+      const h = 640
+      const m = await mount({ w, h })
+      const arc = sphereOf('stanton-arccorp')
+      const target = arc.centre.clone().add(new Vector3(-24, 0, -10))
+      await m.pose(target.clone().addScaledVector(new Vector3(0, rise, 1).normalize(), 120), target)
+      const at = m.screenOf(arc.centre)
+      expect(Math.hypot(at.clientX - w / 2, at.clientY - h / 2)).toBeGreaterThan(40)
+      let worst = 0
+      let off = 0
+      for (let tick = 0; tick < 200; tick++) {
+        const before = m.screenOf(arc.centre)
+        await m.wheel(at)
+        const after = m.screenOf(arc.centre)
+        worst = Math.max(worst, Math.hypot(after.clientX - before.clientX, after.clientY - before.clientY))
+        off = Math.max(off, Math.hypot(after.clientX - at.clientX, after.clientY - at.clientY))
+      }
+      expect(worst).toBeLessThanOrEqual(2)
+      expect(off).toBeLessThanOrEqual(4)
+      // aimed once, it reaches ArcCorp
+      expect(m.camera.position.distanceTo(arc.centre) / arc.r).toBeLessThanOrEqual(3)
+    })
+  }
+
   for (const [what, dx] of [
     ['on its centre', 0],
     ['2 px off its centre', 2],
     ['5 px off its centre', 5]
   ] as const) {
-    it(`the cursor ${what}, ArcCorp off the view's centre and the target far behind it: the zoom stops at its clearance, never inside`, async () => {
+    it(`the cursor ${what}, ArcCorp off the view's centre and the target far behind it: the zoom stops a few radii from ArcCorp, never inside`, async () => {
       const m = await mount()
       const s = offAxis()
       await m.pose(s.camera, s.target)
@@ -205,8 +260,10 @@ describe('real wheel ticks through the real OrbitControls (Stanton, a seeded rou
         closest = Math.min(closest, passDistance(before, m.camera.position, s.arc.centre) / s.arc.r)
       }
       expect(closest).toBeGreaterThanOrEqual(CLEAR)
-      // it does close in: the clearance stops it, not the old least distance
-      expect(m.camera.position.distanceTo(s.arc.centre) / s.arc.r).toBeLessThan(1.5)
+      // it closes in on ArcCorp itself (not on the far target): its own least distance, 2.5 radii, stops it
+      const end = m.camera.position.distanceTo(s.arc.centre) / s.arc.r
+      expect(end).toBeGreaterThanOrEqual(2)
+      expect(end).toBeLessThanOrEqual(3)
     })
   }
 })
@@ -242,11 +299,12 @@ describe('a real two-finger pinch through the real OrbitControls', () => {
     return { start, closest, nearest, end: m.camera.position.distanceTo(s.arc.centre), r: s.arc.r }
   }
 
-  it("a pinch about ArcCorp, off the view's centre, zooms toward the fingers' midpoint and stops at its clearance", async () => {
+  it("a pinch about ArcCorp, off the view's centre, zooms toward the fingers' midpoint and stops a few radii out", async () => {
     // rotation off: the pinch's dolly alone
     const p = await pinch(false)
     expect(p.closest).toBeGreaterThanOrEqual(CLEAR)
-    expect(p.end / p.r).toBeLessThan(1.5)
+    expect(p.end / p.r).toBeGreaterThanOrEqual(2)
+    expect(p.end / p.r).toBeLessThanOrEqual(3)
   })
 
   it("with the two-finger rotation on (the map's own gesture), the fingers' small drift never takes the camera into ArcCorp", async () => {

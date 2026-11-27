@@ -240,9 +240,12 @@ export interface ZoomView {
 export function leastZoomDistance(subjects: ZoomSubject[], view: ZoomView, at: Px, scale: ZoomScale, subject = zoomSubjectAt(subjects, view, at)): number {
   const current = dist3(view.camera, view.target)
   const own = minZoomDistance(subject, scale)
-  // three moves the camera current − least along the ray: never as far as the first clearance it would enter
+  // three moves the camera current − least along the cursor's ray, toward the subject: it stops `own` from the
+  // subject itself (fix round 4: not from the orbit target, which lies elsewhere when the cursor is off-centre)
+  const toSubject = subject ? current - Math.max(0, dist3(view.camera, subject.world) - own) : own
+  // and never as far as the first clearance it would enter
   const guard = current - rayTravel(view.camera, view.rayAt(at), subjects)
-  return steadyMinDistance(Math.max(own, guard), current)
+  return steadyMinDistance(Math.max(toSubject, guard, scale.least), current)
 }
 
 /** What a zoom at `at` closes in on, as the camera sees the subjects now (pickZoomSubject). */
@@ -253,6 +256,38 @@ export function zoomSubjectAt(subjects: ZoomSubject[], view: ZoomView, at: Px): 
     if (p.inFront) cands.push({ subject: s, screen: p.screen, screenR: s.r / view.perPx(p.depth), depth: p.depth })
   }
   return pickZoomSubject(cands, at)
+}
+
+/**
+ * One wheel step (fix round 4): the camera and its orbit target scaled by `step` about the world point
+ * under the cursor, on the cursor's ray `dir` at the depth of `subject` (or of the target). The view never
+ * turns, so every point on the cursor's ray stays under the cursor. Zooming in (step < 1) stops at the
+ * subject's own least distance, before the first planet's clearance on the ray, and at the view's least
+ * distance; never pushing the camera back. Zooming out stops at `maxDistance` from the target.
+ */
+export function wheelZoom(
+  camera: V3,
+  target: V3,
+  dir: V3,
+  step: number,
+  subject: ZoomSubject | null,
+  subjects: ZoomSubject[],
+  scale: ZoomScale,
+  maxDistance: number
+): { camera: V3; target: V3 } {
+  const radius = dist3(camera, target)
+  const depthOf = (p: V3): number => (p[0] - camera[0]) * dir[0] + (p[1] - camera[1]) * dir[1] + (p[2] - camera[2]) * dir[2]
+  let depth = subject ? depthOf(subject.world) : depthOf(target)
+  if (!(depth > 0)) depth = radius
+  const anchor = [0, 1, 2].map((k) => camera[k]! + dir[k]! * depth) as V3
+  let k = step
+  if (step < 1) {
+    const lows = [scale.least / Math.max(radius, 1e-300), 1 - rayTravel(camera, dir, subjects) / depth]
+    if (subject) lows.push(minZoomDistance(subject, scale) / Math.max(dist3(camera, subject.world), 1e-300))
+    k = Math.min(1, Math.max(step, ...lows))
+  } else k = Math.max(1, Math.min(step, maxDistance / Math.max(radius, 1e-300)))
+  const scaled = (p: V3): V3 => [0, 1, 2].map((i) => anchor[i]! + (p[i]! - anchor[i]!) * k) as V3
+  return { camera: scaled(camera), target: scaled(target) }
 }
 
 /** How far from a place a card row's zoom lands: its neighbourhood in view. */

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { MOUSE, TOUCH, Vector3, type PerspectiveCamera } from 'three'
 import { clampToBox, clipPlanes, flyPose, lineFlightPose, mapCameraFrame, worldPerPixel, type Pose, type V3 } from '../mapGeometry'
 import type { Px } from '../mapPointer'
-import { leastZoomDistance, nextOrigin, pinchAnchor, refuseMove, retargetOnPlane, steadyMinDistance, zoomLanding, zoomSubjectAt, type ZoomScale, type ZoomSubject, type ZoomView } from '../mapZoom'
+import { leastZoomDistance, nextOrigin, pinchAnchor, refuseMove, retargetOnPlane, steadyMinDistance, wheelZoom, zoomLanding, zoomSubjectAt, type ZoomScale, type ZoomSubject, type ZoomView } from '../mapZoom'
 import { FOV, ORIGIN, VIEW_DIR, scratch, useScreenPx, type OrbitHandle, type WorldMarker } from './kit'
 
 /**
@@ -19,6 +19,9 @@ import { FOV, ORIGIN, VIEW_DIR, scratch, useScreenPx, type OrbitHandle, type Wor
  * planet or moon. It is worked out as a zoom starts, after every move and on every frame. A larger one
  * never pushes the camera back: the zoom just stops where it is.
  */
+/** the wheel and pinch zoom speed (three's zoomSpeed): 0.95 ^ 1.25 ≈ 6 % per wheel tick */
+export const ZOOM_SPEED = 1.25
+
 export function MapControls({ min, max, radius, subjects, scale }: { min: V3; max: V3; radius: number; subjects: ZoomSubject[]; scale: ZoomScale }): React.JSX.Element {
   const camera = useThree((s) => s.camera) as PerspectiveCamera
   const height = useThree((s) => s.size.height)
@@ -68,6 +71,7 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
   // three's dolly does)
   const canvas = useThree((s) => s.gl.domElement) as HTMLElement | undefined
   const fingers = useRef(new Map<number, Px>())
+  const zoomWheelNow = useRef<(e: WheelEvent, at: Px) => void>(() => {})
   const cursor = useRef<Px | null>(null)
   useEffect(() => {
     if (!canvas || typeof canvas.addEventListener !== 'function') return
@@ -80,13 +84,17 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
       if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, at(e))
       else cursor.current = at(e)
     }
-    const wheel = (e: WheelEvent): void => void (cursor.current = at(e))
+    const wheel = (e: WheelEvent): void => {
+      cursor.current = at(e)
+      zoomWheelNow.current(e, cursor.current)
+    }
     const lift = (e: PointerEvent): void => void fingers.current.delete(e.pointerId)
     const ends = ['pointerup', 'pointercancel', 'pointerleave'] as const
     // capture: before OrbitControls' own listeners, so a wheel step or a pinch already knows where it points
     canvas.addEventListener('pointerdown', put, true)
     canvas.addEventListener('pointermove', move, true)
-    canvas.addEventListener('wheel', wheel, { capture: true, passive: true })
+    // not passive: the page must not scroll under the map
+    canvas.addEventListener('wheel', wheel, { capture: true, passive: false })
     for (const type of ends) canvas.addEventListener(type, lift, true)
     return () => {
       canvas.removeEventListener('pointerdown', put, true)
@@ -100,9 +108,15 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
    * pointer). As a zoom starts (`aim`), the orbit target also moves along the line of sight onto the height
    * of what the zoom closes in on, so three's zoom to the cursor flies to it, not to a plane above it.
    */
-  const holdLeast = (aim = false): void => {
+  /** the camera's ray through a screen point (px), as three aims its zoom to the cursor */
+  const rayAt = ([x, y]: Px): V3 => {
+    camera.updateMatrixWorld()
+    const d = scratch.set((x / width) * 2 - 1, -(y / height) * 2 + 1, 1).unproject(camera).sub(camera.position).normalize()
+    return [d.x, d.y, d.z]
+  }
+  const holdLeast = (aim = false): ZoomSubject | null => {
     const c = controls.current
-    if (!c) return
+    if (!c) return null
     const t = c.target
     const view: ZoomView = {
       camera: [camera.position.x, camera.position.y, camera.position.z],
@@ -113,11 +127,7 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
         return { screen: toScreen(p, camera), depth, inFront: z >= -1 && z <= 1 }
       },
       perPx: (depth) => worldPerPixel(depth, camera.fov ?? FOV, height),
-      rayAt: ([x, y]) => {
-        // as three aims its zoom to the cursor: the screen point unprojected at the far plane, from the camera
-        const d = scratch.set((x / width) * 2 - 1, -(y / height) * 2 + 1, 1).unproject(camera).sub(camera.position).normalize()
-        return [d.x, d.y, d.z]
-      }
+      rayAt
     }
     const at = pinchAnchor([...fingers.current.values()], cursor.current ?? toScreen.pointer(get().pointer))
     const subject = zoomSubjectAt(subjects, view, at)
@@ -128,8 +138,47 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
       view.target = onPlane
     }
     c.minDistance = leastZoomDistance(subjects, view, at, scale, subject)
+    return subject
   }
-  useFrame(() => holdLeast())
+  useFrame(() => void holdLeast())
+  /**
+   * fix round 4: the wheel zooms by a scaling of the camera and its target about the world point under the
+   * cursor (at the depth of what the zoom closes in on): the view never turns, so everything under the
+   * cursor stays under it (mapZoom.wheelZoom). three's own wheel zoom keeps it only while it does not turn
+   * the view (it does in a low look, past its tilt limit), so it is switched off for the wheel; pinch and
+   * drags stay three's.
+   */
+  const zoomWheel = (e: WheelEvent, at: Px): void => {
+    // (the canvas listener reads the latest one through zoomWheelNow)
+    const c = controls.current as (OrbitHandle & { enableZoom: boolean; maxDistance: number; zoomSpeed: number }) | null
+    if (!c || !c.enabled) return
+    e.preventDefault()
+    c.enableZoom = false
+    queueMicrotask(() => void (controls.current && ((controls.current as unknown as { enableZoom: boolean }).enableZoom = true)))
+    // three's step: 0.95 per 100 px of wheel (a line 16 px, a page 100 lines; a trackpad pinch, ctrl, ×10)
+    const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1) * (e.ctrlKey ? 10 : 1)
+    if (delta === 0) return
+    const step = 0.95 ** ((c.zoomSpeed ?? 1) * Math.abs(delta) * 0.01)
+    const t = c.target
+    const view: ZoomView = {
+      camera: [camera.position.x, camera.position.y, camera.position.z],
+      target: [t.x, t.y, t.z],
+      project: (p) => {
+        const depth = camera.position.distanceTo(scratch.set(...p))
+        const z = scratch.project(camera).z
+        return { screen: toScreen(p, camera), depth, inFront: z >= -1 && z <= 1 }
+      },
+      perPx: (depth) => worldPerPixel(depth, camera.fov ?? FOV, height),
+      rayAt
+    }
+    const next = wheelZoom(view.camera, view.target, rayAt(at), delta < 0 ? step : 1 / step, zoomSubjectAt(subjects, view, at), subjects, scale, c.maxDistance)
+    camera.position.set(...next.camera)
+    t.set(...next.target)
+    // the controls take the new pose as it is (the least distance is the step's own business)
+    c.minDistance = Math.min(c.minDistance, camera.position.distanceTo(t))
+    c.update()
+  }
+  zoomWheelNow.current = zoomWheel
   return (
     <OrbitControls
       ref={controls as never}
@@ -138,6 +187,9 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
       mouseButtons={{ LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }}
       touches={{ ONE: TOUCH.PAN, TWO: TOUCH.DOLLY_ROTATE }}
       zoomToCursor
+      // a system spans five orders of magnitude: a wheel tick is 6 % (three's default is 5 %), so 200 ticks fly
+      // from the whole system to a planet's neighbourhood
+      zoomSpeed={ZOOM_SPEED}
       // pan slides over the ecliptic, like a map
       screenSpacePanning={false}
       maxDistance={radius * 8}
