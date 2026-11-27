@@ -126,6 +126,17 @@ describe('openPersistentStore with history', () => {
     again.stop()
   })
 
+  it('a state that cannot be planned is reset, but the archived runs stay', () => {
+    writeFileSync(historyFileOf(file), JSON.stringify({ version: 1, runs: [archivedRun] }))
+    const broken = { ...emptyState(), contracts: { x: { id: 'x', status: 'active', acceptedAt: 'a', objectives: 5 } } }
+    writeFileSync(file, JSON.stringify(broken))
+    const p = open()
+    expect(p.health.warning).toMatch(/^STATE RESET/)
+    expect(p.store.state.contracts).toEqual({})
+    expect(p.store.state.history).toEqual([archivedRun])
+    p.stop()
+  })
+
   it('a history file that cannot be read is never saved over, with a warning', async () => {
     mkdirSync(historyFileOf(file))
     const p = open()

@@ -78,7 +78,8 @@ export function openPersistentStore(opts: PersistentStoreOptions): PersistentSto
   try {
     store = new Store(loaded, ref, costs)
   } catch (e) {
-    store = new Store(emptyState(), ref, costs)
+    // the archived runs are not part of what could not be planned: they stay (and history.json is not emptied)
+    store = new Store({ ...emptyState(), history: loaded.history, ...(loaded.historyFolded && { historyFolded: loaded.historyFolded }) }, ref, costs)
     const reason = `STATE RESET: saved state could not be planned (${errorText(e)})`
     if (quarantine(file)) {
       health = { ...health, warning: `${reason}; moved to ${path.basename(file)}.bad` }
