@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import type { Location } from '@core/data/reference'
 import { useBca } from '../../src/client/BcaProvider'
@@ -31,6 +31,15 @@ vi.mock('@react-three/drei', () => ({ Html: () => null, Line: () => null, OrbitC
 /** Seraphim is placed (Pyro); the ship ends the run at an unplaced location */
 const PLACED: Location[] = [...LOCATIONS.map((l) => (l.id === 'seraphim' ? { ...l, system: 'pyro' as const, pos: { x: 1e9, y: 0, z: 0 } } : l)), { ...LOCATIONS[0]!, id: 'nowhere', name: 'ArcCorp Mining 045', pos: null }]
 
+// the lazy chunk transforms three, R3F and drei on a cold run: load it once up front, so the
+// waits below measure the remount, not the first import (the lazy() call still goes through it)
+beforeAll(async () => {
+  await import('../../src/client/components/map/MapCanvas')
+}, 30_000)
+
+/** generous: a loaded CI runner can still take a while to resolve the lazy component */
+const LONG = { timeout: 10_000 }
+
 beforeEach(() => {
   vi.mocked(useBca).mockReset()
   Element.prototype.scrollIntoView = vi.fn()
@@ -44,7 +53,7 @@ describe('the map unmounting while the Route screen stays (I1)', () => {
       const c = container.querySelector('canvas')
       expect(c).not.toBeNull()
       return c!
-    })
+    }, LONG)
     // the last stop is done at a place without a map position: no stops, no chart, the map unmounts
     vi.mocked(useBca).mockReturnValue(bcaApi({ locations: PLACED, plan: planView({ stops: [], stopCount: 0 }) }, { currentLocation: 'nowhere' }))
     rerender(<RouteScreen onOpenManifest={() => {}} />)
@@ -53,7 +62,7 @@ describe('the map unmounting while the Route screen stays (I1)', () => {
     // the owner accepts the next contracts without leaving ROUTE: the 3D map again
     vi.mocked(useBca).mockReturnValue(bcaApi({ locations: PLACED }))
     rerender(<RouteScreen onOpenManifest={() => {}} />)
-    await waitFor(() => expect(container.querySelector('canvas')).not.toBeNull())
+    await waitFor(() => expect(container.querySelector('canvas')).not.toBeNull(), LONG)
     expect(screen.queryByRole('region', { name: 'System chart' })).toBeNull()
-  })
+  }, 30_000)
 })
