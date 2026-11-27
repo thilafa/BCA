@@ -1,7 +1,7 @@
 import { useThree } from '@react-three/fiber'
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { createRef } from 'react'
-import { Matrix4, MOUSE, PerspectiveCamera, Raycaster, TOUCH, Vector2, Vector3, type InstancedMesh, type Object3D } from 'three'
+import { Color, Matrix4, MOUSE, PerspectiveCamera, Raycaster, TOUCH, Vector2, Vector3, type InstancedMesh, type Object3D } from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import type { MapModel, MapView } from '../../../src/client/components/map/mapModel'
 import { MapScene, type MapCommands } from '../../../src/client/components/map/MapCanvas'
@@ -71,6 +71,10 @@ describe('MapScene', () => {
     expect(props.touches).toEqual({ ONE: TOUCH.PAN, TWO: TOUCH.DOLLY_ROTATE })
     expect(props.zoomToCursor).toBe(true)
     expect(props.makeDefault).toBe(true)
+    // §11: no fixed least distance; it follows what is under the cursor as a zoom starts and after every move
+    expect(props.minDistance).toBeUndefined()
+    expect(typeof props.onStart).toBe('function')
+    expect(typeof props.onChange).toBe('function')
   })
 
   it('focuses a planet or moon on double-click, never the star', async () => {
@@ -96,10 +100,11 @@ describe('MapScene', () => {
     expect(onSelectStop.mock.calls).toEqual([[1], [2]])
   })
 
-  it('draws one instanced marker per model marker, plus a drop line to the ecliptic for each', async () => {
+  it('draws one instanced marker per model marker (by its kind model), plus a drop line to the ecliptic for each', async () => {
     const r = await render()
-    const markers = r.scene.findByProps({ name: 'markers' }).instance as unknown as { count: number }
-    expect(markers.count).toBe(4)
+    const count = (name: string): number => (r.scene.findByProps({ name }).instance as unknown as { count: number }).count
+    expect(count('markers:station') + count('markers:gateway')).toBe(4)
+    expect(r.scene.findAllByProps({ name: 'markers:pin' })).toHaveLength(0)
     const drops = r.scene.findByProps({ name: 'drop-lines' }).instance as unknown as { geometry: { getAttribute: (a: string) => { array: ArrayLike<number> } } }
     const p = drops.geometry.getAttribute('position').array
     // ruin: (10, 1, -5) down to (10, 0, -5) in Gm world units
@@ -235,6 +240,56 @@ describe('MapScene', () => {
     })
   })
 
+  describe('Polish 1 §11: kind colours and models', () => {
+    const hex = (c: { getHexString: () => string }): string => `#${c.getHexString()}`
+    const instanceHex = (mesh: InstancedMesh, i: number): string => {
+      const c = new Color()
+      mesh.getColorAt(i, c)
+      return hex(c)
+    }
+
+    it('stations are one instanced low-poly model: route stops in their location colour, the rest white/steel', async () => {
+      const r = await render()
+      const mesh = r.scene.findByProps({ name: 'markers:station' }).instance as unknown as InstancedMesh & { material: { roughness: number; metalness: number } }
+      // ruin (stop 1·3), checkmate (no stop), orbituary (stop 2, no colour given)
+      expect(mesh.count).toBe(3)
+      expect([0, 1, 2].map((i) => instanceHex(mesh, i))).toEqual(['#a76b5e', '#d8dee0', '#d8dee0'])
+      // matte
+      expect([mesh.material.roughness, mesh.material.metalness]).toEqual([1, 0])
+      // against each one's 56 px pick square (the same distance): a stop at 22 px, another place at 14 px
+      const hits = r.scene.findByProps({ name: 'marker-hits' }).instance as unknown as InstancedMesh
+      expect(instanceScale(mesh, 0) / instanceScale(hits, 0)).toBeCloseTo(22 / 56, 6)
+      expect(instanceScale(mesh, 1) / instanceScale(hits, 1)).toBeCloseTo(14 / 56, 6)
+    })
+
+    it('a gateway is a larger lilac portal ring with a faint glow inside', async () => {
+      const r = await render()
+      const ring = r.scene.findByProps({ name: 'markers:gateway' }).instance as unknown as InstancedMesh
+      const glow = r.scene.findByProps({ name: 'markers:gateway-glow' }).instance as unknown as InstancedMesh & { material: { transparent: boolean; opacity: number } }
+      expect([ring.count, glow.count]).toEqual([1, 1])
+      expect(instanceHex(ring, 0)).toBe('#9b8ec4')
+      expect(glow.material.transparent).toBe(true)
+      expect(glow.material.opacity).toBeLessThan(0.35)
+      const hits = r.scene.findByProps({ name: 'marker-hits' }).instance as unknown as InstancedMesh
+      // the gateway is marker 3: drawn at 24 px against its 56 px pick square
+      expect(instanceScale(ring, 0) / instanceScale(hits, 3)).toBeCloseTo(24 / 56, 6)
+    })
+
+    it('each marker keeps its own pick square: the pick squares are indexed by the model marker', async () => {
+      const r = await render()
+      const hits = r.scene.findByProps({ name: 'marker-hits' }).instance as unknown as InstancedMesh
+      expect(hits.count).toBe(4)
+    })
+
+    it('planets are sand and moons blue-grey matte spheres', async () => {
+      const r = await render()
+      const material = (id: string) => (r.scene.findByProps({ name: `sphere:${id}` }).instance as unknown as { material: { color: Color; roughness: number } }).material
+      expect(hex(material('pyro-v').color)).toBe('#b89b6a')
+      expect(hex(material('pyro-vuur').color)).toBe('#7f97a6')
+      expect(material('pyro-v').roughness).toBe(1)
+    })
+  })
+
   describe('fix round 1: touch targets, touch focus, markers above bodies', () => {
     const visualScale = (r: Awaited<ReturnType<typeof render>>, id: string): number =>
       (r.scene.findByProps({ name: `sphere:${id}` }).parent!.instance as unknown as { scale: Vector3 }).scale.x
@@ -243,7 +298,7 @@ describe('MapScene', () => {
 
     it('gives every marker a 56 px pick square (stop markers are drawn at 22 px)', async () => {
       const r = await render()
-      const visual = r.scene.findByProps({ name: 'markers' }).instance as unknown as InstancedMesh
+      const visual = r.scene.findByProps({ name: 'markers:station' }).instance as unknown as InstancedMesh
       const hits = r.scene.findByProps({ name: 'marker-hits' }).instance as unknown as InstancedMesh
       expect(instanceScale(hits, 0) / instanceScale(visual, 0)).toBeCloseTo(56 / 22, 6)
     })
@@ -309,9 +364,11 @@ describe('MapScene', () => {
     it('draws markers and the route above the bodies (no depth test, later render order)', async () => {
       drei.lines = []
       const r = await render()
-      const mesh = r.scene.findByProps({ name: 'markers' }).instance as unknown as { renderOrder: number; material: { depthTest: boolean } }
-      expect(mesh.material.depthTest).toBe(false)
-      expect(mesh.renderOrder).toBeGreaterThan(0)
+      for (const name of ['markers:station', 'markers:gateway']) {
+        const mesh = r.scene.findByProps({ name }).instance as unknown as { renderOrder: number; material: { depthTest: boolean } }
+        expect(mesh.material.depthTest, name).toBe(false)
+        expect(mesh.renderOrder, name).toBeGreaterThan(0)
+      }
       const route = drei.lines.find((l) => l.name === 'route')!
       expect(route.depthTest).toBe(false)
       expect(route.renderOrder as number).toBeGreaterThan(0)

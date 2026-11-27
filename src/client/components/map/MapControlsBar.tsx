@@ -1,8 +1,12 @@
 import type { SystemId } from '@core/data/reference'
+import { KindIcon } from './KindIcon'
+import { KIND_LABEL, type MapKind } from './mapKinds'
 import type { MapView } from './mapModel'
 
 const SYSTEMS: SystemId[] = ['stanton', 'pyro', 'nyx']
 export const MAP_LEGEND = 'LEFT DRAG PAN · RIGHT DRAG ROTATE · WHEEL ZOOM · DOUBLE-CLICK FOCUS'
+/** the kinds the map key shows (a surface stop is its numbered badge) */
+const KEY_KINDS: MapKind[] = ['planet', 'moon', 'station', 'gateway']
 
 export interface MapControlsBarProps {
   view: MapView
@@ -13,7 +17,7 @@ export interface MapControlsBarProps {
   onResetView: () => void
 }
 
-/** The 3D route map's controls: system tabs and ALL, the focus breadcrumb with BACK TO SYSTEM, FIT ROUTE, RESET VIEW and the legend. */
+/** The 3D route map's controls: system tabs and ALL, the focus breadcrumb with BACK TO SYSTEM, FIT ROUTE, RESET VIEW, the kind key and the legend. */
 export function MapControlsBar({ view, bodyName, onView, onFitRoute, onResetView }: MapControlsBarProps): React.JSX.Element {
   return (
     <div className="map-controls">
@@ -46,6 +50,14 @@ export function MapControlsBar({ view, bodyName, onView, onFitRoute, onResetView
         <button type="button" className="touch-target" onClick={onResetView}>
           RESET VIEW
         </button>
+        <ul className="map-kinds" aria-label="Map key">
+          {KEY_KINDS.map((k) => (
+            <li key={k}>
+              <KindIcon kind={k} size={14} />
+              {KIND_LABEL[k]}
+            </li>
+          ))}
+        </ul>
         <span className="map-legend">{MAP_LEGEND}</span>
       </div>
     </div>

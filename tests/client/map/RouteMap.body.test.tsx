@@ -51,7 +51,11 @@ beforeEach(() => {
 function expectArcCorp(el: HTMLElement): HTMLElement {
   const section = within(el).getByRole('group', { name: /arccorp/i })
   expect(within(section).getByText(/^arccorp$/i)).toBeInTheDocument()
-  expect(within(section).getByRole('button', { name: 'FOCUS' })).toBeInTheDocument()
+  // §11: the body's whole row is its FOCUS button, with the planet icon; each surface place has its icon
+  const row = within(section).getByRole('button', { name: 'FOCUS ARCCORP' })
+  expect(row).toHaveClass('map-row')
+  expect(row.querySelector('svg.kind-icon')?.getAttribute('data-kind')).toBe('planet')
+  expect(within(section).getAllByRole('listitem').every((li) => li.querySelector('svg.kind-icon[data-kind="surface"]') !== null)).toBe(true)
   const places = within(section).getAllByRole('listitem').map((li) => li.textContent)
   expect(places).toEqual(expect.arrayContaining([expect.stringMatching(/area18/i), expect.stringMatching(/riker memorial spaceport/i)]))
   return section
@@ -68,7 +72,7 @@ describe('MC-R15: a station leads to its body', () => {
     const section = expectArcCorp(tip.container)
     // the stop at Area18 has its badge in the list
     expect(within(section).getByText('1')).toHaveClass('map-badge')
-    act(() => fireEvent.click(within(section).getByRole('button', { name: 'FOCUS' })))
+    act(() => fireEvent.click(within(section).getByRole('button', { name: 'FOCUS ARCCORP' })))
     expect(map.props!.view).toEqual({ mode: 'focus', system: 'stanton', bodyId: 'stanton-arccorp' })
   })
 
@@ -83,7 +87,7 @@ describe('MC-R15: a station leads to its body', () => {
     render(<Host />)
     const free = map.props!.model.markers.find((m) => m.name === 'Checkmate Station' || m.name.startsWith('ARC-L1'))!
     const tip = render(<>{map.props!.placeTooltip!(free)}</>)
-    expect(within(tip.container).queryByRole('button', { name: 'FOCUS' })).toBeNull()
+    expect(within(tip.container).queryByRole('button', { name: /^FOCUS/ })).toBeNull()
     expect(within(tip.container).queryAllByRole('group')).toEqual([])
   })
 })

@@ -1,16 +1,15 @@
-// The star, planets and moons of the 3D route map: matte spheres, orbit rings and pick spheres. What a
+// The star, planets and moons of the 3D route map: matte spheres in their kind colours (§11), orbit rings
+// and pick spheres. What a
 // pick sphere's pointer events mean (a zoom-level card, focus) is decided by the scene (Targets).
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useRef } from 'react'
 import type { BufferGeometry, Group, LineLoop } from 'three'
 import { noRaycast } from '../../hold/holdGeometry'
 import { inflatedRadius, orbitRing, type V3 } from '../mapGeometry'
+import { bodyColor } from '../mapKinds'
 import type { MapBody, MapView } from '../mapModel'
-import { BODY_PICK_PX, BONE, ORBIT, STAR, STEEL, lineGeometry, sharedGeometry, useScreenScale, type WorldBody } from './kit'
+import { BODY_PICK_PX, BONE, ORBIT, STAR, lineGeometry, sharedGeometry, useScreenScale, type WorldBody } from './kit'
 import type { TargetEvents } from './Targets'
-
-/** body tones: neutral greys only (MC-R2: nothing outside the run takes a hue) */
-const BODY_TONES = ['#8b9095', '#7f878c', '#979c9e', '#868d90']
 
 /**
  * The least on-screen radius (px) of a body. System/ALL views draw the star and planets visibly; moons
@@ -19,9 +18,6 @@ const BODY_TONES = ['#8b9095', '#7f878c', '#979c9e', '#868d90']
  */
 const minBodyPx = (kind: MapBody['kind'], mode: MapView['mode']): number =>
   mode === 'focus' ? (kind === 'moon' ? 3 : 0) : kind === 'star' ? 10 : kind === 'planet' ? 7 : kind === 'moon' ? 0 : 4
-
-const hash = (s: string): number => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
-const bodyTone = (id: string): string => BODY_TONES[hash(id) % BODY_TONES.length]!
 
 /** one unit circle on the ecliptic shared by every orbit ring (placed and scaled per ring) */
 const unitRing = (): BufferGeometry => sharedGeometry('orbit-ring', () => lineGeometry(orbitRing([0, 0, 0], 1)))
@@ -92,7 +88,8 @@ export function BodyView({ body, mode, geometries, events }: { body: WorldBody; 
           {star ? (
             <meshBasicMaterial color={STAR} />
           ) : (
-            <meshStandardMaterial color={body.kind === 'jumppoint' ? STEEL : bodyTone(body.id)} roughness={1} metalness={0} />
+            // §11: planets sand, moons blue-grey, matte
+            <meshStandardMaterial color={bodyColor(body.kind)} roughness={1} metalness={0} />
           )}
         </mesh>
         {!star && (

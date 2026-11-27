@@ -178,6 +178,35 @@ loads, which are waiting boxes, so a move there is a pin. No new command.
 A place without a stop shows only its name, plus the small elevator icon when it has an external elevator (and the
 `≈ POSITION ESTIMATED` line as before). `NO STOP` and `MAX BOX` leave the tooltip.
 
+## 11. Map pass 2: kinds, continuous zoom, card rows
+
+**Approved by the owner (2026-11-27).**
+
+- **Colours and models by kind.** These are procedural; no downloaded models and no new dependencies.
+  - Planets are matte sand spheres (`#b89b6a`); moons are smaller blue-grey spheres (`#7f97a6`).
+  - Stations are a small low-poly model in white/steel (`#d8dee0`): a ring, a hub and 3 spokes.
+  - Gateways are a larger lilac portal ring (`#9b8ec4`) with a faint inner glow.
+  - Models stay instanced, at a constant size on screen, and matte.
+  - Route stops keep their location colour, the numbered badges and the magenta route line. Cyan stays for
+    actions only.
+  - Small SVG icons (planet dot, moon dot, station glyph, gateway ring) mark each kind in the cards and the map
+    legend.
+- **Continuous zoom into a planet system.** The wheel and pinch zoom to the cursor all the way into a planet's
+  neighbourhood. The least distance depends on what is under or nearest the cursor (or the orbit target):
+  - a few radii from a planet or moon;
+  - a short distance from a station;
+  - never so close that the system view's float precision shows.
+  - A new least distance never pushes the camera back, so the zoom stays smooth.
+  - The zoom levels (§6) then split into moons and stations on their own. FOCUS stays as the fast shortcut.
+  - The clipping planes and label culling hold over the whole range.
+- **Card rows.** Every row of the system and body cards is one full-width button of equal height (56 px). It
+  shows, from left to right:
+  - the kind icon and the name;
+  - a muted kind label: PLANET, MOON, STATION, GATEWAY, or SURFACE for a surface place;
+  - a small cyan target icon.
+  - A body row focuses the body. A place row zooms to the place, and a stop row also opens the stop's card.
+  - `≈ POSITION ESTIMATED` stays on the row in amber.
+
 ## Constraints
 
 - All earlier global constraints apply: English UI; cyan for actions; amber for warnings and uncertain values; magenta only for the route line; touch targets at least 56 px.

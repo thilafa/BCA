@@ -178,7 +178,7 @@ describe('narrow viewports (max-width: 1100px): no horizontal page scroll down t
 describe('touch targets stay 56 px in the compact layouts', () => {
   it('no compact rule sets a height on a touch target', () => {
     for (const block of [short, narrow, narrowest]) {
-      for (const sel of ['.touch-target', '.tab', '.stop-done', '.scan-btn', '.map-focus', '.map-controls button', '.stop-number', '.stop-move', '.stop-contracts .chip', '.elevator-badge']) {
+      for (const sel of ['.touch-target', '.tab', '.stop-done', '.scan-btn', '.map-row', '.map-controls button', '.stop-number', '.stop-move', '.stop-contracts .chip', '.elevator-badge']) {
         const r = rule(block, sel)
         expect(r['min-height'], sel).toBeUndefined()
         expect(r.height, sel).toBeUndefined()
@@ -190,7 +190,7 @@ describe('touch targets stay 56 px in the compact layouts', () => {
 describe("the zoom-level cards (I4, Polish 1 §6)", () => {
   it("take the stop card's other side, and a long card or list of places scrolls inside it", () => {
     expect(rule(css, ".map-target-anchor[data-side='left']").transform).toMatch(/-100%/)
-    expect(rule(css, '.map-focus-places')).toMatchObject({ 'overflow-y': 'auto', 'touch-action': 'pan-y' })
+    expect(rule(css, '.map-target-places')).toMatchObject({ 'overflow-y': 'auto', 'touch-action': 'pan-y' })
     expect(rule(css, '.map-target-card')).toMatchObject({ 'overflow-y': 'auto', 'touch-action': 'pan-y' })
   })
 

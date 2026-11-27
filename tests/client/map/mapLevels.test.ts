@@ -235,6 +235,8 @@ describe('zoom-level cards', () => {
       ['HUR-L2', [], false],
       ['Teasa Spaceport', [], true]
     ])
+    // §11: each place's kind, for its icon and label: stations around the body, cities and outposts on it
+    expect(card.places.map((p) => p.kind)).toEqual(['station', 'surface', 'station', 'surface'])
     expect(bodyCard(MODEL, 'nowhere')).toBeNull()
   })
 
