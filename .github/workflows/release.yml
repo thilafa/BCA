@@ -1,5 +1,6 @@
 # Builds the unsigned Windows installer for a pushed version tag and creates a DRAFT GitHub Release for the owner to publish
-# (electron-builder uploads BCA-Setup-<version>.exe, its blockmap and latest.yml, which electron-updater reads).
+# (electron-builder uploads BCA-Setup-<version>.exe, its blockmap and latest.yml, which electron-updater reads)
+# once the packaged app has passed scripts/check-packaged-deps.mjs.
 # Only the Actions-provided GITHUB_TOKEN is used; see docs/RELEASING.md.
 name: release
 
@@ -48,7 +49,16 @@ jobs:
       - name: Build app
         run: npx electron-vite build
 
-      - name: Package and publish release
-        run: npx electron-builder --win --publish always
+      # the unpacked app first, checked before anything is published: it must load every runtime package from
+      # app.asar (a peer electron-builder leaves out only resolves here from the repo's node_modules otherwise)
+      - name: Package app
+        run: npx electron-builder --win --dir --publish never
+
+      - name: Check packaged dependencies
+        run: node scripts/check-packaged-deps.mjs
+
+      # the installer, its blockmap and latest.yml are built from that same checked folder, then uploaded to a draft
+      - name: Build installer and publish release
+        run: npx electron-builder --win --prepackaged dist/win-unpacked --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
