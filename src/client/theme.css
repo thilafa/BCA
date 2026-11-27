@@ -943,33 +943,42 @@ button.primary {
   text-align: left;
 }
 
-/* a ship in the SHIP picker and its header: name | capacity | max box, one line */
+/* a ship in the SHIP picker and its header, on two lines: the name (full width), then capacity · max box */
 .ship-line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 8.5em;
-  align-items: center;
-  column-gap: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
   width: 100%;
+  min-width: 0;
   min-height: var(--touch);
+  padding: 6px 0;
+  box-sizing: border-box;
 }
 
 .ship-name {
-  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.ship-meta {
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .ship-scu {
   color: var(--text);
-  text-align: right;
-  white-space: nowrap;
 }
 
 .ship-maxbox {
   color: var(--text-2);
-  text-align: right;
-  white-space: nowrap;
 }
 
 .ship-maxbox.amber {

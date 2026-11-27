@@ -17,7 +17,10 @@ export function filterShips(query: string, ships: Ship[]): Ship[] {
   return ships.filter((s) => words.every((w) => s.name.toLowerCase().includes(w))).slice(0, SHIP_LIST_LIMIT)
 }
 
-/** One ship as the picker lists it: name | capacity | largest container (MAX BOX), on one line. */
+/**
+ * One ship as the picker lists it, on two lines: the name with the row's full width, then capacity · largest
+ * container (MAX BOX). The settings columns are narrow: side columns next to the name cut it to a few letters.
+ */
 function ShipLine({ ship }: { ship: Ship }): React.JSX.Element {
   const maxBox = ship.containerSizes.length ? Math.max(...ship.containerSizes) : null
   return (
@@ -25,8 +28,11 @@ function ShipLine({ ship }: { ship: Ship }): React.JSX.Element {
       <span className="ship-name" title={ship.name}>
         {ship.name}
       </span>
-      <span className="ship-scu mono">{ship.scu} SCU</span>
-      <span className={`ship-maxbox label${maxBox === null ? ' amber' : ''}`}>{maxBox === null ? 'NO SIZE DATA' : `MAX BOX ${maxBox}`}</span>
+      <span className="ship-meta">
+        <span className="ship-scu mono">{ship.scu} SCU</span>
+        {' · '}
+        <span className={`ship-maxbox${maxBox === null ? ' amber' : ''}`}>{maxBox === null ? 'NO SIZE DATA' : `MAX BOX ${maxBox}`}</span>
+      </span>
     </span>
   )
 }

@@ -81,7 +81,7 @@ describe('SettingsScreen', () => {
     await screen.findByRole('button', { name: /MISC Hull A/ })
   })
 
-  it('a ship row is name | capacity | max box in separate columns, never the full list of sizes', () => {
+  it('a ship row is two lines: the full name, then capacity · max box; never the full list of sizes', () => {
     mockBca()
     render(<SettingsScreen />)
     const ship = section('SHIP')
@@ -96,11 +96,12 @@ describe('SettingsScreen', () => {
     expect(row.querySelector('.ship-maxbox')).toHaveTextContent('MAX BOX 32')
     expect(row.querySelector('.ship-maxbox')).not.toHaveClass('amber')
     expect(row).not.toHaveTextContent('1 · 2')
-    // three separate columns: the name never runs into the capacity
-    expect([...row.querySelector('.ship-line')!.children].map((c) => c.className)).toEqual(['ship-name', 'ship-scu mono', 'ship-maxbox label'])
+    // line 1 is the name alone (no side columns share it); line 2 is `2200 SCU · MAX BOX 32`
+    expect([...row.querySelector('.ship-line')!.children].map((c) => c.className)).toEqual(['ship-name', 'ship-meta'])
+    expect(row.querySelector('.ship-meta')).toHaveTextContent(/^2200 SCU · MAX BOX 32$/)
   })
 
-  it('a ship without size data says NO SIZE DATA in amber in the max-box column', () => {
+  it('a ship without size data says NO SIZE DATA in amber on its second line', () => {
     mockBca()
     render(<SettingsScreen />)
     const ship = section('SHIP')
@@ -108,21 +109,28 @@ describe('SettingsScreen', () => {
     const box = within(ship).getByRole('button', { name: /Anvil Pisces C8/ }).querySelector('.ship-maxbox')!
     expect(box).toHaveTextContent('NO SIZE DATA')
     expect(box).toHaveClass('amber')
+    expect(box.closest('.ship-meta')).toHaveTextContent(/^4 SCU · NO SIZE DATA$/)
   })
 
-  it('the chosen ship header uses the same name | capacity | max box layout', () => {
+  it('the chosen ship header uses the same two lines', () => {
     mockBca({}, { shipName: 'Drake Ironclad' })
     render(<SettingsScreen />)
     const header = section('SHIP').querySelector('.picker-value')!
     expect(header.querySelector('.ship-name')).toHaveTextContent('Drake Ironclad')
     expect(header.querySelector('.ship-scu')).toHaveTextContent('2200 SCU')
     expect(header.querySelector('.ship-maxbox')).toHaveTextContent('MAX BOX 32')
+    expect([...header.querySelector('.ship-line')!.children].map((c) => c.className)).toEqual(['ship-name', 'ship-meta'])
   })
 
-  it('the ship row layout keeps one line: the name ellipsizes, capacity is neutral (not cyan), max box muted', () => {
+  it('the ship row layout: two stacked lines at least 56 px, the name has the full width (ellipsis only when it still does not fit), capacity neutral, max box muted', () => {
     const rule = (selector: string): string => new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
-    expect(rule('.ship-line')).toMatch(/grid-template-columns/)
+    // no side columns next to the name
+    expect(rule('.ship-line')).not.toMatch(/grid-template-columns/)
+    expect(rule('.ship-line')).toMatch(/flex-direction:\s*column/)
     expect(rule('.ship-line')).toMatch(/min-height:\s*var\(--touch\)/)
+    expect(rule('.ship-name')).toMatch(/max-width:\s*100%/)
+    expect(rule('.ship-meta')).toMatch(/font-size:\s*14px/)
+    expect(rule('.ship-meta')).toMatch(/white-space:\s*nowrap/)
     expect(rule('.ship-name')).toMatch(/text-overflow:\s*ellipsis/)
     expect(rule('.ship-name')).toMatch(/white-space:\s*nowrap/)
     expect(rule('.ship-scu')).toMatch(/color:\s*var\(--text\)/)
