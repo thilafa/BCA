@@ -94,6 +94,57 @@ The controller checked them against 131 local logs:
 - **Galaxy.** The RSI Galaxy has no grid data in BCA yet, so its hologram shows the hull only, with a
   `NO CARGO GRID DATA FOR THIS SHIP YET` note. Authoring its grids is a later task.
 
+## 5. Runs, earnings and history (Polish 4)
+
+**Approved by the owner.** BCA keeps what was done: the stops already made stay visible, the Manifest says what the
+run earned, and a finished run can be archived into a local history.
+
+**Run model.**
+- A *run* starts when BCA has no current run and a contract becomes active, or right after an archive.
+- The state holds `run: { id, startedAt, stops, contractIds }`: `stops` are the completed stop records in completion
+  order, `contractIds` every contract active at some point of the run.
+- The state also holds `history: ArchivedRun[]` (oldest first, compact: contract summaries, stop records, totals).
+  It is saved in its own file, `userData/history.json`, written only when it changed; `state.json` no longer
+  carries it. At most 100 runs are kept in full; older ones fold into one all-time total (`historyFolded`).
+- The state schema goes to version 4. A migrated state starts a run at its earliest active contract's acceptance
+  time, or now, holding every contract it already has.
+
+**Delivered stops stay visible.**
+- Every applied `cargo.pickedUp` / `cargo.delivered` records the stop it belongs to, whatever path sent it (STOP DONE,
+  CONFIRM STOP, ADJUST SCU, STOP COMPLETE, SCU HERE? CONFIRM, a GAME LOG confirm, AUTOMATIC log confirmation). The
+  reducer does it, so UNDO and replay take a record back with its cargo.
+- A record holds the place, the time, what was picked or dropped per contract (SCU, boxes), and the leg from the
+  stop before (the first: from the START) as quantum jumps; Gm and the ≈ QT time follow from it with the ship's
+  current QT estimate. Cargo at the same place as the last record within 30 minutes joins that record.
+- Corrections (ADJUST ABOARD / DELIVERED) are not stops.
+- The Route stop list shows the records first, in completion order, as compact muted, struck-through rows
+  (`✓ 13:02 · RAT'S NEST — PICK 149 SCU`), above the remaining stops, with a `HIDE DONE (n)` / `SHOW DONE (n)` toggle
+  (remembered per device).
+- The map draws the flown path as a thin, faded magenta trail and marks done stops with a small check.
+- A finished contract stays in the Manifest, greyed, as `DELIVERED ✓`, `FAILED` or `ABANDONED`, until it is
+  archived.
+
+**Earnings summary** at the top of the Manifest.
+- Tabs: `THIS RUN` (default), `SINCE BCA OPENED`, `TODAY`, `ALL TIME` (all time includes history).
+- Cards, one row that wraps on a tablet:
+  - `EARNED`: the log's awarded amount per contract; without one, a completed contract's reward, marked ≈ in amber;
+  - `STILL TO EARN`: the rewards of the active contracts;
+  - `DELIVERED`: SCU · boxes;
+  - `TIME`: run time in the scope, and aUEC per hour;
+  - `FLOWN`: Gm, ≈ QT minutes and the stop count.
+- Time scopes: a run's time is its span (start to archive, or now); a scope counts the part of each run inside its
+  window (since BCA opened, since local midnight). Earnings count at the time they were paid (awarded, else the
+  contract's end); stops at their time.
+
+**ARCHIVE RUN** on the summary asks inline: `ARCHIVE THIS RUN? COMPLETED, FAILED AND ABANDONED CONTRACTS MOVE TO
+HISTORY; ACTIVE ONES STAY.` It moves the finished contracts, the run's stop records and its totals into history and
+starts a new run carrying the active contracts (their remaining stops continue; their done stops stay with the
+archived run). It is one user command: UNDO reverts it.
+
+**HISTORY**: a button on the summary opens a panel listing archived runs newest first (date, systems and contract
+count, earned, SCU, time). Opening a run shows its contracts and its stop list with times. No map for archived runs:
+the stop list is enough. Everything stays local; nothing beyond what the state already has is stored.
+
 ## Constraints
 
 All earlier global constraints apply:
