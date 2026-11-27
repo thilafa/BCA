@@ -153,7 +153,7 @@ describe('MapScene', () => {
       expect(leg.depthTest).toBe(false)
     })
 
-    it('marks the START with a cyan-outlined START badge, not numbered and not a location colour', async () => {
+    it('marks the START with a neutral-outlined START badge (not cyan: no action), not numbered and not a location colour', async () => {
       drei.html = []
       await render({ model: withStart })
       const badges = drei.html.filter((h) => htmlText(h.children) === 'START')

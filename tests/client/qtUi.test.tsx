@@ -20,7 +20,7 @@ const placed = (id: string, x: number): Location => ({ ...LOCATIONS.find((l) => 
 const PLACED: Location[] = [placed('everus', 0), placed('tressler', 52 * GM), placed('seraphim', 72 * GM), placed('everus-annex', 1 * GM)]
 const DEFAULTS = { overheadS: 130, sPerGm: 2.9, gatewayS: 120 }
 const view = (ships: QtView['ships'] = {}): QtView => ({ defaults: DEFAULTS, ships })
-const LEARNED = { 'Drake Ironclad': { overheadS: 60, sPerGm: 1, samples: 5 } }
+const LEARNED = { 'Drake Ironclad': { overheadS: 60, sPerGm: 1, samples: 5, speedLearned: true } }
 
 const status = (qt: QtView | null) => ({ ...({} as object), type: 'status', qt }) as unknown as ReturnType<typeof bcaApi>['status']
 const mockBca = (qt: QtView | null, shipName: string | null = null, currentLocation: string | null = 'everus') => {
@@ -81,6 +81,14 @@ describe('the Route screen', () => {
     const total = screen.getByRole('banner').querySelector('.qt-total')!
     expect(total).toHaveTextContent('≈ 3 MIN QT')
     expect(total.querySelector('.amber')).toBeNull()
+  })
+
+  it('M9: without a START the first leg has no estimate, and the total says it is a lower bound (≈ N+ MIN QT)', () => {
+    mockBca(view(), null, null)
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(screen.getByRole('banner').querySelector('.qt-total')).toHaveTextContent('≈ 3+ MIN QT')
+    expect(routeQt([{ locationId: 'tressler' }, { locationId: 'seraphim' }], null, PLACED, { ...DEFAULTS, learned: false }).partial).toBe(true)
+    expect(routeQt([{ locationId: 'tressler' }, { locationId: 'seraphim' }], 'everus', PLACED, { ...DEFAULTS, learned: false }).partial).toBe(false)
   })
 
   it('no QT estimates before the PC sends them', () => {

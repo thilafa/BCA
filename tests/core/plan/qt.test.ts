@@ -51,6 +51,7 @@ describe('fitQt (robust, Theil–Sen)', () => {
 
   it('jumps all of one length keep the default speed and fit only the overhead', () => {
     const fit = fitQt([1, 2, 3, 4, 5].map((k) => sample(52, 300, k)), DEFAULTS)
+    expect(fit.speedLearned).toBe(false)
     expect(fit.sPerGm).toBe(DEFAULTS.sPerGm)
     expect(fit.overheadS).toBeCloseTo(300 - 52 * DEFAULTS.sPerGm, 6)
   })
@@ -60,10 +61,38 @@ describe('fitQt (robust, Theil–Sen)', () => {
     expect(fit.sPerGm).toBeGreaterThanOrEqual(0)
     expect(fit.overheadS).toBeGreaterThanOrEqual(0)
   })
+
+  it('fix round 1 (I1): one outlier among 5 clustered jumps no longer collapses the speed', () => {
+    // two clusters (20-22 Gm, 50-51 Gm) and one wild jump: the near pairs inside a cluster do not vote
+    const jumps = [sample(20, 180, 1), sample(21, 400, 2), sample(22, 170, 3), sample(50, 260, 4), sample(51, 250, 5)]
+    const fit = fitQt(jumps, DEFAULTS)
+    expect(fit.speedLearned).toBe(true)
+    expect(fit.sPerGm).toBeCloseTo((2.2581 + 2.6667) / 2, 2)
+    expect(fit.overheadS).toBeGreaterThan(100)
+    expect(fit.overheadS).toBeLessThan(160)
+  })
+
+  it('bunched lengths (fewer than 3 pairs at least 10 Gm apart) learn only the overhead', () => {
+    const fit = fitQt([sample(30, 200, 1), sample(32, 210, 2), sample(35, 190, 3), sample(41, 230, 4), sample(38, 220, 5)], DEFAULTS)
+    expect(fit.speedLearned).toBe(false)
+    expect(fit.sPerGm).toBe(DEFAULTS.sPerGm)
+    // the median of what each jump leaves after the default speed (the 41 Gm jump's)
+    expect(fit.overheadS).toBeCloseTo(230 - 41 * DEFAULTS.sPerGm, 6)
+  })
+
+  it('a speed outside 0.3x-3x the default is not learned', () => {
+    const steep = [10, 30, 50, 70, 90].map((gm, k) => sample(gm, 50 + 20 * gm, k))
+    expect(fitQt(steep, DEFAULTS)).toMatchObject({ speedLearned: false, sPerGm: DEFAULTS.sPerGm })
+    const flat = [10, 30, 50, 70, 90].map((gm, k) => sample(gm, 200 + 0.1 * gm, k))
+    expect(fitQt(flat, DEFAULTS)).toMatchObject({ speedLearned: false, sPerGm: DEFAULTS.sPerGm })
+  })
 })
 
 describe('qtFor: the default below 5 jumps, the ship’s own fit from 5', () => {
-  const view = (samples: number): QtView => ({ defaults: DEFAULTS, ships: { 'Drake Ironclad': { overheadS: 180, sPerGm: 1.5, samples } } })
+  const view = (samples: number, speedLearned = true): QtView => ({
+    defaults: DEFAULTS,
+    ships: { 'Drake Ironclad': { overheadS: 180, sPerGm: speedLearned ? 1.5 : DEFAULTS.sPerGm, samples, speedLearned } }
+  })
 
   it('uses the default for a ship with fewer than 5 learned jumps, or none, or no ship', () => {
     expect(QT_MIN_SAMPLES).toBe(5)
@@ -74,6 +103,10 @@ describe('qtFor: the default below 5 jumps, the ship’s own fit from 5', () => 
 
   it('uses the learned fit from 5 jumps on', () => {
     expect(qtFor(view(5), 'Drake Ironclad')).toEqual({ overheadS: 180, sPerGm: 1.5, gatewayS: 120, learned: true })
+  })
+
+  it('only the overhead learned: its overhead with the default speed, still shown as not learned (amber)', () => {
+    expect(qtFor(view(8, false), 'Drake Ironclad')).toEqual({ overheadS: 180, sPerGm: 2.9, gatewayS: 120, learned: false })
   })
 })
 

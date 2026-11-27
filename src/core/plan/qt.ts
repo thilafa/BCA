@@ -17,8 +17,14 @@ export interface QtDefaults extends QtParams {
   gatewayS: number
 }
 
+/** a fit: its overhead, and its speed when the jumps could tell it (else the fallback speed) */
+export interface QtFitted extends QtParams {
+  /** false: the jumps' lengths could not tell the speed (too close together, or a speed outside the plausible band) */
+  speedLearned: boolean
+}
+
 /** a ship's fit and how many of its jumps it stands on */
-export interface QtFit extends QtParams {
+export interface QtFit extends QtFitted {
   samples: number
 }
 
@@ -49,8 +55,16 @@ export interface QtEstimate {
 /** a ship's fit overrides the default from this many jumps on */
 export const QT_MIN_SAMPLES = 5
 
-/** jumps whose lengths differ by less than this (Gm) say nothing about the speed */
-const MIN_SPREAD_GM = 1
+/**
+ * Only jumps whose lengths differ by at least this (Gm) vote on the speed: a jump's duration varies by minutes
+ * (the overhead includes the owner's time between plotting and engaging), so two jumps a few Gm apart give
+ * slopes of ±100 s/Gm (fix round 1, I1).
+ */
+const MIN_SPREAD_GM = 10
+/** the speed is learned only from at least this many such pairs */
+const MIN_SPEED_PAIRS = 3
+/** a learned speed must lie within this band around the default's (else it is not learned) */
+const SPEED_BAND: readonly [number, number] = [0.3, 3]
 
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b)
@@ -59,12 +73,13 @@ const median = (xs: number[]): number => {
 }
 
 /**
- * Theil–Sen: the speed is the median of the slopes between every two jumps of different lengths, the overhead the
- * median of what each jump leaves after it. A few wild jumps (a misnamed arrival, an interrupted jump) move
- * neither. Jumps all of one length keep the fallback speed. Neither is ever negative.
+ * Theil–Sen: the speed is the median of the slopes between every two jumps at least MIN_SPREAD_GM apart in length,
+ * the overhead the median of what each jump leaves after it. A few wild jumps (a misnamed arrival, an interrupted
+ * jump) move neither. Fewer than MIN_SPEED_PAIRS such pairs, or a speed outside SPEED_BAND x the fallback's, learn
+ * only the overhead, with the fallback speed (`speedLearned` false). The overhead is never negative.
  */
-export function fitQt(samples: QtSample[], fallback: QtParams): QtParams {
-  if (samples.length === 0) return { overheadS: fallback.overheadS, sPerGm: fallback.sPerGm }
+export function fitQt(samples: QtSample[], fallback: QtParams): QtFitted {
+  if (samples.length === 0) return { overheadS: fallback.overheadS, sPerGm: fallback.sPerGm, speedLearned: false }
   const slopes: number[] = []
   for (let i = 0; i < samples.length; i++) {
     for (let j = i + 1; j < samples.length; j++) {
@@ -72,16 +87,25 @@ export function fitQt(samples: QtSample[], fallback: QtParams): QtParams {
       if (Math.abs(dx) >= MIN_SPREAD_GM) slopes.push((samples[j]!.s - samples[i]!.s) / dx)
     }
   }
-  const sPerGm = slopes.length > 0 ? Math.max(0, median(slopes)) : fallback.sPerGm
+  const slope = slopes.length >= MIN_SPEED_PAIRS ? median(slopes) : null
+  const speedLearned = slope !== null && slope >= SPEED_BAND[0] * fallback.sPerGm && slope <= SPEED_BAND[1] * fallback.sPerGm
+  const sPerGm = speedLearned ? slope : fallback.sPerGm
   const overheadS = Math.max(0, median(samples.map((p) => p.s - sPerGm * p.gm)))
-  return { overheadS, sPerGm }
+  return { overheadS, sPerGm, speedLearned }
 }
 
-/** the parameters for `ship`'s legs: its own fit from QT_MIN_SAMPLES jumps on, else the default */
+/**
+ * The parameters for `ship`'s legs. From QT_MIN_SAMPLES jumps on, its own overhead, and its own speed when that was
+ * learned (`learned` true); with the speed not learned, the default speed and `learned` false (the ≈ stays amber).
+ * Below that, the default.
+ */
 export function qtFor(view: QtView, ship: string | null): QtResolved {
   const fit = ship !== null ? view.ships[ship] : undefined
   const { gatewayS } = view.defaults
-  if (fit && fit.samples >= QT_MIN_SAMPLES) return { overheadS: fit.overheadS, sPerGm: fit.sPerGm, gatewayS, learned: true }
+  if (fit && fit.samples >= QT_MIN_SAMPLES) {
+    if (fit.speedLearned) return { overheadS: fit.overheadS, sPerGm: fit.sPerGm, gatewayS, learned: true }
+    return { overheadS: fit.overheadS, sPerGm: view.defaults.sPerGm, gatewayS, learned: false }
+  }
   return { overheadS: view.defaults.overheadS, sPerGm: view.defaults.sPerGm, gatewayS, learned: false }
 }
 
@@ -118,13 +142,21 @@ export const qtSeconds = (leg: QtLeg, p: QtDefaults): number =>
   leg.jumpsGm.reduce((s, g) => s + p.overheadS + p.sPerGm * g, 0) + leg.gateways * p.gatewayS
 
 /** whole minutes; under one minute reads "< 1 MIN" */
-export const qtText = (seconds: number): string => (seconds < 60 ? '< 1 MIN' : `${Math.round(seconds / 60)} MIN`)
+export const qtText = (seconds: number, atLeast = false): string => {
+  const plus = atLeast ? '+' : ''
+  return seconds < 60 ? `< 1${plus} MIN` : `${Math.round(seconds / 60)}${plus} MIN`
+}
 
 /**
  * Each stop's leg from the one before it (the first from `start`), and the remaining route's total: the sum of the
- * legs that have an estimate (null when none has).
+ * legs that have an estimate (null when none has; `partial` when some leg has none, so the total is a lower bound).
  */
-export function routeQt(stops: { locationId: string }[], start: string | null, locations: Location[], p: QtResolved): { legs: (QtEstimate | null)[]; total: QtEstimate | null } {
+export function routeQt(
+  stops: { locationId: string }[],
+  start: string | null,
+  locations: Location[],
+  p: QtResolved
+): { legs: (QtEstimate | null)[]; total: QtEstimate | null; partial: boolean } {
   const byId = new Map(locations.map((l) => [l.id, l]))
   let from = start
   const legs: (QtEstimate | null)[] = []
@@ -134,7 +166,9 @@ export function routeQt(stops: { locationId: string }[], start: string | null, l
     legs.push(leg ? { seconds: qtSeconds(leg, p), learned: p.learned } : null)
   }
   const known = legs.filter((l): l is QtEstimate => l !== null)
-  return { legs, total: known.length > 0 ? { seconds: known.reduce((n, l) => n + l.seconds, 0), learned: p.learned } : null }
+  // M9: a leg without an estimate (no START, a place off the map) makes the total a lower bound
+  const partial = known.length > 0 && known.length < legs.length
+  return { legs, total: known.length > 0 ? { seconds: known.reduce((n, l) => n + l.seconds, 0), learned: p.learned } : null, partial }
 }
 
 const words = (s: string): string[] => s.toLowerCase().split(/[\s_]+/).filter(Boolean)

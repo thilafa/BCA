@@ -7,8 +7,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import type { Command } from '@core/model/commands'
 import type { LogCompletion, PickupLeg } from '@core/model/types'
 import type { PlanStop } from '@core/plan/buildPlan'
+import type { StopDoneRow } from '@core/plan/stopDone'
 import { App } from '../../src/client/App'
 import { useBca } from '../../src/client/BcaProvider'
+import { StopDonePanel } from '../../src/client/components/route/StopDonePanel'
 import { RouteScreen } from '../../src/client/screens/RouteScreen'
 import { objective } from '../builders'
 import { bcaApi, contract, holdViewOf, line, planView } from './bcaFixtures'
@@ -202,5 +204,50 @@ describe('never the Hold screen', () => {
     fireEvent.click(tab('ROUTE'))
     fireEvent.click(tab('HOLD'))
     expect(screen.getByText('STOP 1 / 2')).toBeInTheDocument()
+  })
+})
+
+describe('fix round 1 minors', () => {
+  const row = (over: Partial<StopDoneRow> = {}): StopDoneRow => ({
+    key: 'pick:M:0~p0', side: 'pick', objectiveId: 'M:0', legId: 'M:0~p0', contractId: 'M', title: 'MULTI-1', commodity: 'Gold',
+    planned: 100, boxes: EST_100, estimated: true, initial: 100, legAmount: true, max: 300,
+    maxText: 'MORE THAN THE 300 SCU THIS LEG CAN HOLD (CONTRACT TOTAL 300 SCU)', sizes: [16, 8, 4, 2, 1], ...over
+  })
+  const renderPanel = (rows: StopDoneRow[]) =>
+    render(<StopDonePanel place="Port Tressler" rows={rows} busy={false} onConfirm={vi.fn()} onCancel={vi.fn()} />)
+
+  it('M1: CONFIRM STOP waits while what it would record is refused (a typed amount over the leg), saying why in amber', () => {
+    renderPanel([row({ initial: 350 })])
+    expect(within(panel()).getByRole('button', { name: 'CONFIRM STOP' })).toBeDisabled()
+    expect(within(panel()).getByText('MORE THAN THE 300 SCU THIS LEG CAN HOLD (CONTRACT TOTAL 300 SCU)')).toHaveClass('amber')
+    expect(within(panel()).getByRole('button', { name: 'ADJUST SCU' })).toBeEnabled()
+  })
+
+  it('M6: the panel takes the focus on CONFIRM STOP; with nothing to adjust there is no ADJUST SCU', () => {
+    renderPanel([])
+    expect(document.activeElement).toBe(within(panel()).getByRole('button', { name: 'CONFIRM STOP' }))
+    expect(within(panel()).queryByRole('button', { name: 'ADJUST SCU' })).toBeNull()
+  })
+
+  it('M5: box counts of a known amount say the planned boxes making that total are recorded', () => {
+    renderPanel([row({ key: 'drop:C1:0', side: 'drop', legId: null, objectiveId: 'C1:0', commodity: 'Agricium', planned: 16, boxes: [16], estimated: false, initial: 16, legAmount: false, max: 16 })])
+    fireEvent.click(within(panel()).getByRole('button', { name: 'ADJUST SCU' }))
+    fireEvent.click(within(panel()).getByRole('button', { name: 'BOX COUNT' }))
+    expect(within(panel()).getByRole('group', { name: 'DROP Agricium' })).toHaveTextContent('THE PLANNED BOXES MAKING THIS TOTAL ARE RECORDED')
+  })
+
+  it('M2: a panel whose stop was done elsewhere is gone, and does not come back when the route returns there', () => {
+    const api = mock()
+    const view = render(<RouteScreen onOpenManifest={() => {}} />)
+    openStopDone()
+    // another device completes Tressler: Seraphim is next
+    const plan = api.plan!
+    vi.mocked(useBca).mockReturnValue({ ...api, plan: { ...plan, stops: plan.stops.slice(1), nextStop: plan.stops[1]!, hold: { ...plan.hold, steps: plan.hold.steps.slice(1) } } })
+    view.rerender(<RouteScreen onOpenManifest={() => {}} />)
+    expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull()
+    // UNDO there: Tressler is next again, and nobody asked for the panel
+    vi.mocked(useBca).mockReturnValue(api)
+    view.rerender(<RouteScreen onOpenManifest={() => {}} />)
+    expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull()
   })
 })

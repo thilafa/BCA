@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { logHints, logNotes, type LogHint } from '@core/log/stopConfirm'
 import { ALREADY_CONFIRMED } from '@core/model/commands'
 import { qtFor, routeQt } from '@core/plan/qt'
@@ -47,6 +47,10 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
   const [contextLost, setContextLost] = useState(false)
   const webgl = useMemo(hasWebGL, []) && !contextLost
   const map = useRouteMap(plan, state, locations, bodies, webgl)
+  // M2: once another stop is next (this one done elsewhere), its panel is gone for good: a later return there does
+  // not reopen it unasked
+  const nextAt = plan?.nextStop?.locationId ?? null
+  useEffect(() => setStopDoneOpen((open) => (open && open.at !== nextAt ? null : open)), [nextAt])
 
   if (!state || !plan) {
     return (
@@ -152,6 +156,7 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
         logNotes={logNotes(state)}
         start={{ name: startName, set: startSet }}
         qtTotal={qt?.total ?? null}
+        qtPartial={qt?.partial ?? false}
         onSetStart={() => setStartOpen(true)}
       />
       {panelOpen && stopDoneOpen && next && panelRows.length + (stopDoneOpen.scope ? 0 : 1) > 0 && (

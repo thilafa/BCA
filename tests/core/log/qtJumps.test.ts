@@ -3,15 +3,15 @@ import { describe, expect, it } from 'vitest'
 import { createQtTracker, parseQtLine, type QtJump } from '@core/log/qtJumps'
 
 const at = (s: number): string => new Date(Date.parse('2026-11-27T01:00:00.000Z') + s * 1000).toISOString()
-const NAV = (vehicle: string): string => `[ItemNavigation][CL][1234] | NOT AUTH | ${vehicle}_1000000001[2000000001]|`
-const route = (s: number, start: string, vehicle = 'DRAK_Ironclad', dest = 'rs_ext_test_l1'): string =>
-  `<${at(s)}> [Notice] <Calculate Route> ${NAV(vehicle)}CSCItemNavigation::CalculateRoute|Projected Start Location is ${start} for route to destination ${dest} [Team_CGP4][QuantumTravel]`
+const NAV = (vehicle: string, entity = '1000000001'): string => `[ItemNavigation][CL][1234] | NOT AUTH | ${vehicle}_${entity}[2000000001]|`
+const route = (s: number, start: string, vehicle = 'DRAK_Ironclad', dest = 'rs_ext_test_l1', entity = '1000000001'): string =>
+  `<${at(s)}> [Notice] <Calculate Route> ${NAV(vehicle, entity)}CSCItemNavigation::CalculateRoute|Projected Start Location is ${start} for route to destination ${dest} [Team_CGP4][QuantumTravel]`
 const routed = (s: number, vehicle = 'DRAK_Ironclad'): string =>
   `<${at(s)}> [Notice] <Calculate Route> ${NAV(vehicle)}CSCItemNavigation::CalculateRoute|Successfully calculated route to rs_ext_test_l1 fuel estimate 1.0 [Team_CGP4][QuantumTravel]`
 const selected = (s: number, vehicle = 'DRAK_Ironclad'): string =>
   `<${at(s)}> [Notice] <Player Selected Quantum Target - Local> ${NAV(vehicle)}CSCItemNavigation::OnPlayerSelectedQuantumTarget|Player has selected point rs_ext_test_l1 as their destination, routing locally [Team_CGP4][QuantumTravel]`
-const arrived = (s: number, vehicle = 'DRAK_Ironclad'): string =>
-  `<${at(s)}> [Notice] <Quantum Drive Arrived - Arrived at Final Destination> ${NAV(vehicle)}CSCItemNavigation::OnQuantumDriveArrived|Quantum Drive has arrived at final destination [Team_CGP4][QuantumTravel]`
+const arrived = (s: number, vehicle = 'DRAK_Ironclad', entity = '1000000001'): string =>
+  `<${at(s)}> [Notice] <Quantum Drive Arrived - Arrived at Final Destination> ${NAV(vehicle, entity)}CSCItemNavigation::OnQuantumDriveArrived|Quantum Drive has arrived at final destination [Team_CGP4][QuantumTravel]`
 const identity = (s: number, handle: string): string =>
   `<${at(s)}> [Notice] <AccountLoginCharacterStatus_Character> Character: createdAt 0 - updatedAt 0 - geid 1000001 - accountId 1000002 - name ${handle} - state STATE_CURRENT [Team_GameServices][Login]`
 /** the calibration notification, and the two echoes of it the game logs with it */
@@ -27,9 +27,9 @@ const run = (lines: string[]): QtJump[] => {
 }
 
 describe('parseQtLine', () => {
-  it('reads the projected start, the arrival and the vehicle class (its entity id dropped)', () => {
-    expect(parseQtLine(route(0, "Rod's Fuel 'N Supplies"))).toEqual({ kind: 'route', vehicle: 'DRAK_Ironclad', start: "Rod's Fuel 'N Supplies", at: at(0) })
-    expect(parseQtLine(arrived(5, 'CRUS_Starlifter_C2'))).toEqual({ kind: 'arrived', vehicle: 'CRUS_Starlifter_C2', at: at(5) })
+  it('reads the projected start, the arrival, the vehicle class and its entity id', () => {
+    expect(parseQtLine(route(0, "Rod's Fuel 'N Supplies"))).toEqual({ kind: 'route', vehicle: 'DRAK_Ironclad', entity: '1000000001', start: "Rod's Fuel 'N Supplies", at: at(0) })
+    expect(parseQtLine(arrived(5, 'CRUS_Starlifter_C2', '1000000002'))).toEqual({ kind: 'arrived', vehicle: 'CRUS_Starlifter_C2', entity: '1000000002', at: at(5) })
     expect(parseQtLine(calibration(7, 'Complete', 'TEST_PILOT')[0]!)).toEqual({ kind: 'calibration', phase: 'Complete', by: 'TEST_PILOT', at: at(7) })
   })
 
@@ -74,6 +74,20 @@ describe('createQtTracker', () => {
     expect(run([route(0, 'Ruin Station'), arrived(300), route(400, 'Checkmate Station', 'MISC_Hull_C')])).toEqual([])
     expect(run([route(0, 'Ruin Station'), arrived(300), route(300 + 31 * 60, 'Checkmate Station')])).toEqual([])
     expect(run([route(0, 'Ruin Station'), arrived(300)])).toEqual([])
+  })
+
+  it('fix round 1 (I2): a route in one ship and an arrival of another vehicle (riding in someone else’s ship) is no jump', () => {
+    // a stale plot in the owner's ship A, then an arrival of ship B (another entity, same class or not)
+    expect(run([route(0, 'Ruin Station', 'DRAK_Ironclad', 'rs_ext_test_l1', '1000000001'), arrived(40, 'DRAK_Ironclad', '1000000009'), route(100, 'Checkmate Station')])).toEqual([])
+    expect(run([route(0, 'Ruin Station'), arrived(40, 'MISC_Hull_C', '1000000001'), route(100, 'Checkmate Station')])).toEqual([])
+    // the next jump in ship A still counts
+    expect(
+      run([route(0, 'Ruin Station'), arrived(40, 'DRAK_Ironclad', '1000000009'), route(100, 'Ruin Station'), arrived(400), route(500, 'Checkmate Station')])
+    ).toEqual([{ vehicle: 'DRAK_Ironclad', from: 'Ruin Station', to: 'Checkmate Station', seconds: 300, at: at(400) }])
+  })
+
+  it('the place a jump arrived at is named only by the same vehicle’s next route', () => {
+    expect(run([route(0, 'Ruin Station'), arrived(300), route(400, 'Checkmate Station', 'DRAK_Ironclad', 'rs_ext_test_l1', '1000000009')])).toEqual([])
   })
 
   it('an arrival without a route before it is no jump', () => {

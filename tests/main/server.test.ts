@@ -335,7 +335,7 @@ describe('server websocket', () => {
   })
 
   it('status carries the quantum travel time estimates (Polish 3)', async () => {
-    const qt = { defaults: { overheadS: 130, sPerGm: 2.9, gatewayS: 120 }, ships: { 'Drake Ironclad': { overheadS: 60, sPerGm: 1, samples: 7 } } }
+    const qt = { defaults: { overheadS: 130, sPerGm: 2.9, gatewayS: 120 }, ships: { 'Drake Ironclad': { overheadS: 60, sPerGm: 1, samples: 7, speedLearned: true } } }
     const learned = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, getQt: () => qt })
     try {
       const c = await Client.open(learned.port)

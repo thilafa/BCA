@@ -1380,8 +1380,9 @@ button.primary {
   gap: 4px 16px;
 }
 
+/* what a GAME LOG line covers: plain text (it is no action) */
 .stop-done-scope {
-  color: var(--cyan);
+  color: var(--text);
 }
 
 .stop-done-summary {
@@ -1463,6 +1464,11 @@ button.primary {
 .stop-done-problem {
   flex-basis: 100%;
   margin: 0;
+}
+
+.stop-done-note {
+  flex-basis: 100%;
+  font-size: 12px;
 }
 
 /* Polish 3: a leg's distance and its estimated quantum travel time, muted (the ≈ amber while it is the default) */
@@ -1967,15 +1973,18 @@ button.primary {
   pointer-events: none;
 }
 
-/* Polish 3: where the route starts; above its place (clear of a stop's numbered badge), its caret pointing down to it */
+/*
+ * Polish 3: where the route starts; above its place (clear of a stop's numbered badge), its caret pointing down to
+ * it. Neutral light text with a thin outline: it is no action and not the next stop, so not cyan (fix round 1, I3).
+ */
 .map-start-badge {
   position: relative;
   display: inline-block;
   transform: translateY(-26px);
   padding: 1px 6px;
-  border: 2px solid var(--cyan);
+  border: 1px solid var(--text);
   background: var(--bg);
-  color: var(--cyan);
+  color: var(--text);
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 12px;
@@ -1991,7 +2000,7 @@ button.primary {
   top: 100%;
   transform: translateX(-50%);
   border: 5px solid transparent;
-  border-top-color: var(--cyan);
+  border-top-color: var(--text);
 }
 
 .map-badge.selected {

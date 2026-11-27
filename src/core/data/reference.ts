@@ -47,7 +47,7 @@ export interface ReferenceData {
   qtDefaults?: { overheadS: number; sPerGm: number; gatewayS: number }
 }
 
-/** qt-defaults.json's numbers; anything missing or not a positive number is refused */
+/** qt-defaults.json's numbers; anything missing, negative or not a number is refused (0 is allowed) */
 export function normalizeQtDefaults(raw: unknown): { overheadS: number; sPerGm: number; gatewayS: number } {
   const r = (raw ?? {}) as Record<string, unknown>
   const num = (key: string): number => {

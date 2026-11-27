@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { boxTotal, splitIntoBoxes, stopDoneProblem, stopDoneSummary, type StopDoneRow } from '@core/plan/stopDone'
 import { selectOnFocusProps } from '../selectOnFocus'
 
@@ -53,6 +53,11 @@ export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = 
     )
     setMode(next)
   }
+  // M1: what CONFIRM STOP would record must be recordable too (a typed SCU HERE? amount over the leg is not)
+  const planProblems = [...new Set(rows.flatMap((r) => stopDoneProblem(r, r.initial) ?? []))]
+  // M6: an inline panel, so the focus moves to its first action as it opens
+  const first = useRef<HTMLButtonElement>(null)
+  useEffect(() => first.current?.focus(), [])
   const problems = rows.map((r) => stopDoneProblem(r, valueOf(entryOf(r), mode)))
   const blocked = problems.some((p) => p !== null)
   const confirmAdjusted = (): void => {
@@ -72,13 +77,20 @@ export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = 
             <span>{summary.pick}</span>
             <span>{summary.drop}</span>
           </p>
+          {planProblems.map((p) => (
+            <p key={p} className="amber stop-done-problem">
+              {p}
+            </p>
+          ))}
           <div className="stop-done-actions">
-            <button type="button" className="primary touch-target" disabled={busy} onClick={() => onConfirm(null)}>
+            <button ref={first} type="button" className="primary touch-target" disabled={busy || planProblems.length > 0} onClick={() => onConfirm(null)}>
               CONFIRM STOP
             </button>
-            <button type="button" className="touch-target" disabled={busy} onClick={() => setAdjusting(true)}>
-              ADJUST SCU
-            </button>
+            {rows.length > 0 && (
+              <button type="button" className="touch-target" disabled={busy} onClick={() => setAdjusting(true)}>
+                ADJUST SCU
+              </button>
+            )}
             <button type="button" className="touch-target" onClick={onCancel}>
               CANCEL
             </button>
@@ -139,6 +151,8 @@ export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = 
                         )
                       })}
                       <span className="mono stop-done-sum">= {boxTotal(entry.counts)} SCU</span>
+                      {/* M5: a known amount moves real boxes: the counts set the total, the planned boxes are recorded */}
+                      {!r.legAmount && <span className="label stop-done-note">THE PLANNED BOXES MAKING THIS TOTAL ARE RECORDED</span>}
                     </div>
                   )}
                   {problems[i] && <p className="amber stop-done-problem">{problems[i]}</p>}

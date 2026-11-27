@@ -31,6 +31,8 @@ export interface RouteHeaderProps {
   onSetStart?: () => void
   /** the remaining route's estimated quantum travel time (Polish 3) */
   qtTotal?: QtEstimate | null
+  /** a leg has no estimate: the total is a lower bound (≈ 8+ MIN) */
+  qtPartial?: boolean
 }
 
 /** The next stop, the run's totals and the order controls; red banners while cargo is off the grid. */
@@ -55,7 +57,7 @@ export function RouteHeader(props: RouteHeaderProps): React.JSX.Element {
   )
 }
 
-function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, logHints = [], onConfirmHint, logNotes = [], start, onSetStart, qtTotal = null }: RouteHeaderProps): React.JSX.Element {
+function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, logHints = [], onConfirmHint, logNotes = [], start, onSetStart, qtTotal = null, qtPartial = false }: RouteHeaderProps): React.JSX.Element {
   const next = plan.nextStop
   return (
     <header className={`route-header panel${logHints.length + logNotes.length > 0 ? ' has-log' : ''}`}>
@@ -101,7 +103,7 @@ function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDo
         {qtTotal && (
           <span className="total qt-total" title={qtTotal.learned ? 'Estimated from your own jumps with this ship' : 'Default estimate: no jumps learned for this ship yet'}>
             <span className="total-value">
-              {qtTotal.learned ? '≈' : <span className="amber">≈</span>} {qtText(qtTotal.seconds)}
+              {qtTotal.learned ? '≈' : <span className="amber">≈</span>} {qtText(qtTotal.seconds, qtPartial)}
             </span>{' '}
             <span className="total-label label">QT</span>
           </span>

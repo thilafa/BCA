@@ -1,6 +1,6 @@
 // Polish 3 QT: the owner's quantum jumps learned from Game.log into userData, per ship, with sample counts.
 // Synthetic lines and made-up ids only.
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,7 +10,7 @@ import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { startLogPipeline, type LogPipeline } from '../../src/main/logPipeline'
 import { LogWatcher } from '../../src/main/logWatcher'
-import { createQtLearner, createQtStore, QT_KEEP } from '../../src/main/qtLearning'
+import { createQtLearner, createQtStore, QT_KEEP, seedQtFromBackups } from '../../src/main/qtLearning'
 
 const ref = loadReferenceData(resolve(__dirname, '../../data/reference'))
 
@@ -99,6 +99,66 @@ describe('createQtLearner', () => {
     const store = createQtStore({ file: join(dir, 'qt.json') })
     createQtLearner({ ref, store, onChange: () => {} }).feed(jump(0, 'Ruin Station', 'Checkmate Station', 300, 'XXXX_Testship'))
     expect(store.samples('XXXX_Testship')).toHaveLength(1)
+  })
+})
+
+describe('seedQtFromBackups: a one-time seed from the Game.log backups (fix round 1)', () => {
+  const DAY = 86_400_000
+  const NOW = Date.parse('2026-11-27T12:00:00.000Z')
+  /** a synthetic backup file holding `lines`, last written `daysAgo` days before NOW */
+  const backup = (backups: string, name: string, lines: string[], daysAgo: number): void => {
+    const file = join(backups, name)
+    writeFileSync(file, lines.join('\n') + '\n')
+    const t = new Date(NOW - daysAgo * DAY)
+    utimesSync(file, t, t)
+  }
+  const setupBackups = (): string => {
+    const backups = join(dir, 'logbackups')
+    mkdirSync(backups)
+    backup(backups, 'Game Build(1) 01.log', jump(0, 'Ruin Station', 'Checkmate Station', 300), 3)
+    // its own tracker: a route left pending at the end of one file never pairs with the next file's arrival
+    backup(backups, 'Game Build(1) 02.log', [route(5000, 'Ruin Station')], 2)
+    backup(backups, 'Game Build(1) 03.log', [arrived(5040), route(5100, 'Checkmate Station')], 1)
+    // older than 90 days: an older patch's QT speeds stay out
+    backup(backups, 'Game Build(1) 00.log', jump(9000, 'Ruin Station', 'Checkmate Station', 200), 120)
+    writeFileSync(join(backups, 'notes.txt'), 'not a log')
+    return backups
+  }
+
+  it('learns the jumps of the backups from the last 90 days, each file on its own, and records that it ran', async () => {
+    const file = join(dir, 'qt.json')
+    const store = createQtStore({ file })
+    const onChange = vi.fn()
+    const result = await seedQtFromBackups({ dir: setupBackups(), ref, store, now: NOW, onChange })
+    expect(result).toEqual({ files: 3, learned: 1 })
+    expect(store.samples('Drake Ironclad').map((s) => s.s)).toEqual([300])
+    expect(store.seeded()).toBe(true)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    // recorded in userData: a restart does not seed again
+    expect(createQtStore({ file }).seeded()).toBe(true)
+  })
+
+  it('runs once per install: a second call reads nothing', async () => {
+    const store = createQtStore({ file: join(dir, 'qt.json') })
+    const backups = setupBackups()
+    await seedQtFromBackups({ dir: backups, ref, store, now: NOW, onChange: () => {} })
+    backup(backups, 'Game Build(1) 04.log', jump(20000, 'Checkmate Station', 'Ruin Station', 280), 0)
+    expect(await seedQtFromBackups({ dir: backups, ref, store, now: NOW, onChange: () => {} })).toBeNull()
+    expect(store.samples('Drake Ironclad')).toHaveLength(1)
+  })
+
+  it('without a backups folder it does nothing and tries again next time', async () => {
+    const store = createQtStore({ file: join(dir, 'qt.json') })
+    expect(await seedQtFromBackups({ dir: join(dir, 'missing'), ref, store, now: NOW, onChange: () => {} })).toBeNull()
+    expect(store.seeded()).toBe(false)
+  })
+
+  it('never blocks: it returns at once and learns in the background', () => {
+    const store = createQtStore({ file: join(dir, 'qt.json') })
+    const pending = seedQtFromBackups({ dir: setupBackups(), ref, store, now: NOW, onChange: () => {} })
+    expect(pending).toBeInstanceOf(Promise)
+    expect(store.samples('Drake Ironclad')).toEqual([])
+    return pending
   })
 })
 
