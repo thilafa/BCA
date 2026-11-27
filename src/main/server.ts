@@ -17,6 +17,7 @@ import { CAPTURE_SETTINGS_LOCAL_ONLY, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
+import type { HoloRoutes } from './holo/routes'
 import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
 import { CA_FILE_NAME, setupPage } from './setupPage'
@@ -65,6 +66,8 @@ export interface ServerOptions {
   onUpdateInstall?: () => boolean | Promise<boolean>
   /** the running BCA version for the status message and the About section */
   appVersion?: string
+  /** the ship hologram's /holo/ routes (src/main/holo/routes.ts), behind the pairing check; absent = they are 404 */
+  holo?: HoloRoutes
   /** the text GET /notices serves (third-party notices, license, bundled packages); absent = the route is 404 */
   readNotices?: () => Promise<string>
   getNotices?: () => { stateError: string | null; warnings: string[] }
@@ -869,7 +872,10 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       res.setHeader('Set-Cookie', pairingCookies(secure, opts.settings().lan.token))
     }
     if (url.pathname === '/notices') serveNotices(req, res)
-    else serveStatic(req, url, res)
+    else if (url.pathname.startsWith('/holo/')) {
+      if (opts.holo) opts.holo(req, res, url, isLoopback(req))
+      else res.writeHead(404).end()
+    } else serveStatic(req, url, res)
   }
 
   function onUpgrade(sockets: WebSocketServer, req: http.IncomingMessage, socket: stream.Duplex, head: Buffer): void {

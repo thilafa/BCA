@@ -1,9 +1,11 @@
 import ReactThreeTestRenderer from '@react-three/test-renderer'
-import { Raycaster, Vector3, type Object3D } from 'three'
+import { BoxGeometry, Mesh, Raycaster, Vector3, type Object3D } from 'three'
 import { describe, expect, it, vi } from 'vitest'
+import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
-import { CARRIER_NOTE, HoldScene } from '../../src/client/components/hold/HoldCanvas'
+import { CARRIER_NOTE, HoldScene, holoView, LOADING_HOLOGRAM, NO_GRID_DATA } from '../../src/client/components/hold/HoldCanvas'
 import { boxFill, dimmedFill } from '../../src/client/components/hold/holdGeometry'
+import { prepareHull } from '../../src/client/components/hold/holoHull'
 import { locationColor } from '../../src/client/components/locationColors'
 
 // the test renderer's CJS build require()s three, which logs a one-off deprecation warning
@@ -444,5 +446,112 @@ describe('moving boxes (Polish 1 §9)', () => {
       expect(moved).toEqual([])
       expect(ghostColor(r)).toBe('e5484d')
     })
+  })
+})
+
+describe('ship hologram (Polish 2 §3)', () => {
+  type Renderer = Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>
+  // the lone bay placed off the origin and turned a quarter: its centre at (10, 3, -20) cells
+  const placed = { b1: { position: [10, 3, -20] as [number, number, number], rotation: [0, Math.PI / 2, 0] as [number, number, number] } }
+  const model = { scale: 1, rotation: [0, 0, 0] as [number, number, number], offset: [0, 0, 0] as [number, number, number] }
+  const holo = (withHull = true) => ({ placed, hull: withHull ? prepareHull(new Mesh(new BoxGeometry(40, 10, 80))) : null, model })
+  const positionOf = (r: Renderer, name: string): number[] => (r.scene.findByProps({ name }).instance as unknown as { position: Vector3 }).position.toArray()
+  const sceneOf = (r: Renderer): Object3D => r.scene.instance as unknown as Object3D
+
+  it('draws each grid, and the boxes inside it, at its calibrated placement', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} holo={holo()} />)
+    expect(positionOf(r, 'bay:b1')).toEqual([10, 3, -20])
+    expect(positionOf(r, 'cargo:b1')).toEqual([10, 3, -20])
+    expect(r.scene.findByProps({ name: 'cargo:b1' }).findAllByProps({ name: 'box:a' })).toHaveLength(1)
+  })
+
+  it('draws the hull behind the grids: the hologram material, drawn first, never a pick target', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} holo={holo()} />)
+    const group = r.scene.findByProps({ name: 'holo-hull' }).instance as unknown as Object3D
+    // metres to cells
+    expect(group.scale.x).toBeCloseTo(1 / 1.25)
+    const meshes: Mesh[] = []
+    group.traverse((o) => {
+      if ((o as Mesh).isMesh) meshes.push(o as Mesh)
+    })
+    expect(meshes).toHaveLength(1)
+    expect(meshes[0]!.material).toMatchObject({ transparent: true, depthWrite: false, name: 'holo-hull' })
+    expect(meshes[0]!.renderOrder).toBeLessThan(0)
+    sceneOf(r).updateMatrixWorld(true)
+    expect(new Raycaster(new Vector3(0, 50, 0), new Vector3(0, -1, 0)).intersectObject(group, true)).toEqual([])
+  })
+
+  it('draws no hull until the model has loaded, the grids already placed', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} holo={holo(false)} />)
+    expect(r.scene.findAllByProps({ name: 'holo-hull' })).toHaveLength(0)
+    expect(positionOf(r, 'bay:b1')).toEqual([10, 3, -20])
+  })
+
+  it('a dragged box lands where the pointer is inside the placed grid', async () => {
+    const moved: BoxPlacement[] = []
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} holo={holo()} onMoveBox={(p) => moved.push(p)} />)
+    await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', { stopPropagation: () => {} })
+    sceneOf(r).updateMatrixWorld(true)
+    // the grid is turned a quarter: bay-local (x, z) = (1, 7) sits at world (10 + (7 - 4), 3, -20 - (1 - 2))
+    await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', {
+      stopPropagation: () => {},
+      intersections: [{ object: { userData: { bayId: 'b1' } }, point: new Vector3(13, 1, -19) }]
+    })
+    await ReactThreeTestRenderer.act(async () => {
+      window.dispatchEvent(new Event('pointerup'))
+    })
+    // a 2 x 2 box centred on (1, 7): its corner at (0, 6)
+    expect(moved).toEqual([expect.objectContaining({ boxId: 'a', bayId: 'b1', x: 0, z: 6 })])
+  })
+
+  it('puts the OFF-GRID pad beside the placed grids', async () => {
+    const off: BoxPlacement = { boxId: 'z', bayId: 'offgrid', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} boxes={[...props.boxes, box('z', null)]} offGrid={[off]} holo={holo()} />)
+    // the placed bay spans x 6..14 once turned: the pad (2 wide) starts 2 cells past it
+    expect(positionOf(r, 'offgrid-pad')[0]).toBeCloseTo(14 + 2 + 1)
+  })
+
+  describe('holoView: what the canvas draws for the hologram and its load status', () => {
+    const lift: Bay = { ...bay, id: 'lift', x: 8, w: 2, l: 2, h: 2, autoLoad: false }
+    const ship: ShipHold = { ...hold, bays: [bay, lift] }
+    const entry = (grids: HoloEntry['grids']): HoloEntry => ({ slug: 'test-ship', verified: false, model, grids })
+    const calibrated = entry({ b1: { x: 0, y: 0, z: 0, rotY: 0 } })
+    const loaded = prepareHull(new Mesh(new BoxGeometry(1, 1, 1)))
+
+    it("without a calibration, today's view", () => {
+      expect(holoView(ship, null, 'off', null)).toEqual({ hold: ship, hullOnly: false, note: null })
+    })
+
+    it('while the model loads, the main grids already stand at their placements, without the hull', () => {
+      const v = holoView(ship, calibrated, 'loading', null)
+      expect(v.hold.bays.map((b) => b.id)).toEqual(['b1'])
+      expect(v.holo).toMatchObject({ hull: null })
+      expect(v.note).toBe(LOADING_HOLOGRAM)
+    })
+
+    it('once loaded, the hull joins them and the note goes', () => {
+      const v = holoView(ship, calibrated, 'ready', loaded)
+      expect(v.holo?.hull).toBe(loaded)
+      expect(v.note).toBeNull()
+    })
+
+    it("offline or failing: today's view (every bay, no hologram) and HOLOGRAM UNAVAILABLE", () => {
+      expect(holoView(ship, calibrated, 'unavailable', null)).toEqual({ hold: ship, hullOnly: false, note: 'HOLOGRAM UNAVAILABLE' })
+    })
+
+    it('a ship without grid data shows the hull alone, with a note, once it has loaded', () => {
+      expect(holoView(ship, entry({}), 'loading', null)).toEqual({ hold: ship, hullOnly: false, note: LOADING_HOLOGRAM })
+      const v = holoView(ship, entry({}), 'ready', loaded)
+      expect(v.hold.bays).toEqual([])
+      expect(v.hullOnly).toBe(true)
+      expect(v.note).toBe('NO CARGO GRID DATA FOR THIS SHIP YET')
+      expect(NO_GRID_DATA).toBe(v.note)
+    })
+  })
+
+  it('draws the selected grid in cyan (the calibration tool)', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} holo={holo()} selectedBay="b1" />)
+    const edges = r.scene.findByProps({ name: 'edges:b1' }).instance as unknown as { material: { color: { getHexString: () => string } } }
+    expect(edges.material.color.getHexString()).toBe('4fd1d9')
   })
 })

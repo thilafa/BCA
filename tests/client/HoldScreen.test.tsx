@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
 import type { Command } from '@core/model/commands'
 import type { PlanStop } from '@core/plan/buildPlan'
@@ -574,5 +575,54 @@ describe('HoldScreen', () => {
     render(<HoldScreen />)
     expect(screen.getByText('NO ACTIVE CONTRACTS')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /STOP COMPLETE/ })).toBeNull()
+  })
+})
+
+describe('ship hologram (Polish 2 §3)', () => {
+  const entry: HoloEntry = { slug: 'test-ship', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: { bay: { x: 0, y: 0, z: 0, rotY: 0 } } }
+  const fetchMock = vi.fn<typeof fetch>()
+  beforeEach(() => {
+    localStorage.removeItem('bca.hologram')
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async () => Response.json({ ships: { Test: entry }, overridden: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+  const withShip = (): void => {
+    const { stops, hold } = dropThree()
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship } }) }, { aboard: { 'C1:0': 48 } })
+  }
+
+  it('a calibrated ship gets HOLOGRAM · ON, and its calibration goes to the canvas; OFF is remembered by this client', async () => {
+    withShip()
+    const { unmount } = render(<HoldScreen />)
+    const toggle = await screen.findByRole('button', { name: 'HOLOGRAM · ON' })
+    expect(lastCanvas().hologram).toEqual(entry)
+    fireEvent.click(toggle)
+    expect(screen.getByRole('button', { name: 'HOLOGRAM · OFF' })).toHaveAttribute('aria-pressed', 'false')
+    expect(lastCanvas().hologram).toBeNull()
+    unmount()
+    render(<HoldScreen />)
+    expect(await screen.findByRole('button', { name: 'HOLOGRAM · OFF' })).toBeInTheDocument()
+  })
+
+  it('a ship without a calibration has no toggle and no hologram', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ ships: {}, overridden: [] }))
+    withShip()
+    render(<HoldScreen />)
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: /HOLOGRAM/ })).toBeNull()
+    expect(lastCanvas().hologram ?? null).toBeNull()
+  })
+
+  it('credits FleetYards in the hold legend while the hologram is shown', async () => {
+    withShip()
+    render(<HoldScreen />)
+    await screen.findByRole('button', { name: 'HOLOGRAM · ON' })
+    expect(screen.queryByText(/Ship model:/)).toBeNull()
+    act(() => lastCanvas().onHologram?.('ready'))
+    const link = screen.getByRole('link', { name: 'FleetYards.net' })
+    expect(link).toHaveAttribute('href', 'https://fleetyards.net')
+    expect(link.closest('p')).toHaveTextContent('Ship model: FleetYards.net')
   })
 })

@@ -2241,6 +2241,35 @@ button.primary {
   border-color: var(--cyan);
 }
 
+/* the ship hologram's state over the canvas: LOADING HOLOGRAM, HOLOGRAM UNAVAILABLE (amber), NO CARGO GRID DATA */
+.hold-holo-note {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 6px 10px;
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  pointer-events: none;
+}
+
+.hold-holo-note.amber {
+  color: var(--amber);
+}
+
+.hold-legend-credit {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.hold-legend-credit a {
+  color: inherit;
+}
+
 /* Hold / stop view screen */
 .hold-screen {
   display: flex;
@@ -2530,6 +2559,48 @@ button.primary {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+/* CALIBRATE HOLOGRAM: the hologram beside its nudge controls */
+.holo-calibrate-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 16px;
+}
+
+.holo-calibrate-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 520px;
+}
+
+.holo-calibrate-controls {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.holo-nudge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.holo-nudge > .label {
+  min-width: 3em;
+}
+
+.holo-export {
+  width: 100%;
+  min-height: 160px;
+}
+
+@media (max-width: 900px) {
+  .holo-calibrate-body {
+    grid-template-columns: 1fr;
+  }
 }
 
 .calibrate-actions button {

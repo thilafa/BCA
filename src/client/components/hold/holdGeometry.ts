@@ -14,12 +14,17 @@ export interface BayTransform {
   rotation: Vec3
 }
 
+/** Scene transforms that replace the computed ones, by bay id: the ship hologram's calibrated grids (holoLayout). */
+export type PlacedBays = Readonly<Record<string, BayTransform>>
+
 /**
  * Anchored holds are authored around world 0 and render at their real coordinates; the rest are
  * centred on the bounding box of all bays. Boxes are drawn inside the bay's group, so a spun bay
- * carries its cargo with it.
+ * carries its cargo with it. A bay listed in `placed` sits where that says instead.
  */
-export function bayTransform(bay: Bay, anchored: boolean, allBays: Bay[]): BayTransform {
+export function bayTransform(bay: Bay, anchored: boolean, allBays: Bay[], placed?: PlacedBays): BayTransform {
+  const fixed = placed?.[bay.id]
+  if (fixed) return fixed
   let origin: Vec3 = [0, 0, 0]
   if (!anchored && allBays.length > 0) {
     const lo: Vec3 = [Infinity, Infinity, Infinity]
@@ -184,7 +189,7 @@ export interface HoldBounds {
 }
 
 /** Turns a point by euler angles in three's default XYZ order (the matrix Rx·Ry·Rz). */
-function rotateXYZ(v: Vec3, [rx, ry, rz]: Vec3): Vec3 {
+export function rotateXYZ(v: Vec3, [rx, ry, rz]: Vec3): Vec3 {
   let [x, y, z] = v
   ;[x, y] = [x * Math.cos(rz) - y * Math.sin(rz), x * Math.sin(rz) + y * Math.cos(rz)]
   ;[x, z] = [x * Math.cos(ry) + z * Math.sin(ry), -x * Math.sin(ry) + z * Math.cos(ry)]
@@ -193,11 +198,10 @@ function rotateXYZ(v: Vec3, [rx, ry, rz]: Vec3): Vec3 {
 }
 
 /** Scene-space bounds of every bay, as bayTransform places and spins them. */
-export function holdBounds(bays: Bay[], anchored: boolean): HoldBounds {
-  if (bays.length === 0) return { center: [0, 0, 0], radius: 5, corners: [] }
+export function holdBounds(bays: Bay[], anchored: boolean, placed?: PlacedBays): HoldBounds {
   const corners: Vec3[] = []
   for (const bay of bays) {
-    const { position, rotation } = bayTransform(bay, anchored, bays)
+    const { position, rotation } = bayTransform(bay, anchored, bays, placed)
     for (const sx of [-1, 1])
       for (const sy of [-1, 1])
         for (const sz of [-1, 1]) {
@@ -205,6 +209,12 @@ export function holdBounds(bays: Bay[], anchored: boolean): HoldBounds {
           corners.push([position[0] + local[0], position[1] + local[1], position[2] + local[2]])
         }
   }
+  return boundsOf(corners)
+}
+
+/** The bounds of scene-space corners (a radius of 5 around the origin without any). */
+export function boundsOf(corners: Vec3[]): HoldBounds {
+  if (corners.length === 0) return { center: [0, 0, 0], radius: 5, corners: [] }
   const lo = [0, 1, 2].map((a) => Math.min(...corners.map((c) => c[a]!))) as Vec3
   const hi = [0, 1, 2].map((a) => Math.max(...corners.map((c) => c[a]!))) as Vec3
   return {

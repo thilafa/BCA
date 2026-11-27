@@ -688,6 +688,21 @@ describe('GET /notices', () => {
   })
 })
 
+describe('/holo/ (ship hologram)', () => {
+  it('hands every /holo/ request to the hologram routes, marked as from this PC on loopback', async () => {
+    await server.close()
+    const holo = vi.fn((_req: http.IncomingMessage, res: http.ServerResponse, url: URL, _local: boolean) => void res.writeHead(200).end(url.pathname))
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, holo })
+    const r = await rawGet('127.0.0.1', server.port, '/holo/drak-ironclad.glb')
+    expect(r.body).toBe('/holo/drak-ironclad.glb')
+    expect(holo.mock.calls[0]![3]).toBe(true)
+  })
+
+  it('is 404 when the server was given no hologram routes (never the client page)', async () => {
+    expect((await rawGet('127.0.0.1', server.port, '/holo/calibration.json')).status).toBe(404)
+  })
+})
+
 describe('lifecycle and LAN', () => {
   it('lanUrl and qrDataUrl are null while LAN is off', async () => {
     expect(server.lanUrl()).toBeNull()
@@ -1014,6 +1029,17 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect(ok.status).toBe(200)
     expect(ok.body).toBe('notices text')
     expect((await rawGet(ip, server.port, '/notices', { Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
+  })
+
+  it('/holo/ follows the same pairing rules, and tells the hologram routes the request is not from this PC', async () => {
+    await server.close()
+    const holo = vi.fn((_req: http.IncomingMessage, res: http.ServerResponse, _url: URL, _local: boolean) => void res.writeHead(200).end('holo'))
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, holo })
+    expect((await rawGet(ip, server.port, '/holo/calibration.json')).status).toBe(401)
+    expect((await rawGet(ip, server.port, '/holo/drak-ironclad.glb')).status).toBe(401)
+    expect(holo).not.toHaveBeenCalled()
+    expect((await rawGet(ip, server.port, '/holo/calibration.json', { Cookie: `bca_token=${TOKEN}` })).body).toBe('holo')
+    expect(holo.mock.calls[0]![3]).toBe(false)
   })
 
   it('accepts every local IPv4 as Host, not just the advertised one', async () => {

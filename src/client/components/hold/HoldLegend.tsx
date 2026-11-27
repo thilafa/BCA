@@ -1,8 +1,11 @@
 import { locationColorVar } from '../locationColors'
 import type { LegendEntry } from './stopView'
 
-/** Canvas-corner key: the floor scale and, per destination on view, its letter, color swatch and name. */
-export function HoldLegend({ entries }: { entries: LegendEntry[] }): React.JSX.Element {
+/**
+ * Canvas-corner key: the floor scale and, per destination on view, its letter, color swatch and name. `credit`: the
+ * ship hologram is shown, so its model's source is credited.
+ */
+export function HoldLegend({ entries, credit = false }: { entries: LegendEntry[]; credit?: boolean }): React.JSX.Element {
   return (
     <aside className="hold-legend" aria-label="Hold legend">
       <p className="hold-legend-scale mono">1 SQUARE = 1 SCU</p>
@@ -23,6 +26,14 @@ export function HoldLegend({ entries }: { entries: LegendEntry[] }): React.JSX.E
             ))}
           </ul>
         </>
+      )}
+      {credit && (
+        <p className="hold-legend-credit">
+          Ship model:{' '}
+          <a href="https://fleetyards.net" target="_blank" rel="noreferrer">
+            FleetYards.net
+          </a>
+        </p>
       )}
     </aside>
   )

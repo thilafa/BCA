@@ -75,6 +75,26 @@ The owner will ask the maintainer to confirm it in writing (open item).
 `data/reference/body-parents.json` is BCA's own table of which moon orbits which planet. Only facts are recorded (for example, Pyro IV is a
 moon of Pyro V); they were cross-checked on 2026-11-26 against the Star Citizen Wiki pages https://starcitizen.tools/Stanton_system, /Pyro_system and /Nyx_system. No wiki text or data file is copied.
 
+## FleetYards.net (ship hologram models)
+
+The ship hologram in the hold view draws the selected ship's "holoLite" 3D model from FleetYards.net
+(https://fleetyards.net). The models are fetched at runtime only, from the FleetYards API
+(`https://api.fleetyards.net/v1/models/<slug>`), when a client opens the hold of a ship BCA has a calibration for. The
+PC sends the User-Agent `BCA (open-source Star Citizen hauling assistant; github.com/thilafa/BCA)`, makes one request
+at a time, caches the file in its own user-data folder and serves it to the owner's own tablets. No model is stored in
+this repository or bundled in the installer: BCA does not redistribute them. The hold legend credits
+"Ship model: FleetYards.net" whenever a model is shown. `data/reference/holo-calibration.json` holds only BCA's own grid
+positions (metres) inside each model, never model data.
+
+## Draco decoder (three.js)
+
+The ship hologram models are Draco-compressed. three's `DRACOLoader` names its decoder files
+(`examples/jsm/libs/draco`: `draco_decoder.wasm`, `draco_wasm_wrapper.js`, `draco_decoder.js` and their `gltf/`
+variants), so the renderer build bundles them as the app's own assets in `out/renderer/assets/`, and BCA serves them
+itself (never from a CDN). Draco is by Google, used under the Apache License 2.0
+(https://github.com/google/draco/blob/master/LICENSE, https://www.apache.org/licenses/LICENSE-2.0); the files ship
+unmodified.
+
 ## PaddleOCR models
 
 The local contract reader runs PaddleOCR models by the PaddlePaddle authors, used under the Apache License 2.0

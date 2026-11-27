@@ -14,6 +14,7 @@ import { UpdateBanner } from './components/UpdateBanner'
 import { TopBand, type ScreenId } from './components/TopBand'
 import { CalibrateScreen } from './screens/CalibrateScreen'
 import { HoldScreen } from './screens/HoldScreen'
+import { HoloCalibrateScreen } from './screens/HoloCalibrateScreen'
 import { ManifestScreen } from './screens/ManifestScreen'
 import { RouteScreen } from './screens/RouteScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
@@ -131,10 +132,12 @@ function Shell(): React.JSX.Element {
           />
         ) : screen === 'calibrate' ? (
           <CalibrateScreen onBack={() => setScreen('settings')} />
+        ) : screen === 'holo-calibrate' && bca.local ? (
+          <HoloCalibrateScreen onBack={() => setScreen('settings')} />
         ) : screen === 'hold' ? (
           <HoldScreen notice={holdNotice} />
         ) : (
-          <SettingsScreen onCalibrate={() => setScreen('calibrate')} focusShip={shipFocus} />
+          <SettingsScreen onCalibrate={() => setScreen('calibrate')} onCalibrateHologram={() => setScreen('holo-calibrate')} focusShip={shipFocus} />
         )}
       </main>
       {bca.contractDetailId && <ContractDetail key={bca.contractDetailId} contractId={bca.contractDetailId} onClose={bca.closeContractDetail} track={panel.track} />}

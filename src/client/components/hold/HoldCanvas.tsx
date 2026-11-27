@@ -3,6 +3,7 @@ import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { BackSide, BoxGeometry, EdgesGeometry, Vector3, type Group } from 'three'
 import { bayCtx } from '@core/hold/frame'
+import { CELL_METRES, HOLO_UNAVAILABLE, type HoloEntry, type HoloModelTransform } from '@core/hold/holoCalibration'
 import { isSupported } from '@core/hold/support'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { locationColor } from '../locationColors'
@@ -10,8 +11,11 @@ import { BayShell } from './BayShell'
 import { BoxMesh } from './BoxMesh'
 import { HoldHtml } from './HoldHtml'
 import { HtmlTarget } from './htmlTarget'
+import { holoLayout, hullCorners, padTransform } from './holoLayout'
+import { cloneHull, useHoloHull, type HoloStatus, type LoadedHull } from './holoHull'
 import {
   bayTransform,
+  boundsOf,
   boxFill,
   boxWorldPosition,
   cameraFrame,
@@ -21,16 +25,19 @@ import {
   offGridPad,
   pickTargetBay,
   type BayHit,
+  type PlacedBays,
   snapToSlot,
   type Occupied,
   type HoldCameraView,
-  type SnapResult
+  type SnapResult,
+  type Vec3
 } from './holdGeometry'
 
 const FOV = 45
 const CYAN = '#4fd1d9'
 const RED = '#e5484d'
 const GHOST_GAP = 0.06
+const DEG = Math.PI / 180
 /** the pad's outline stands this far (cells) clear of its boxes */
 const PAD_MARGIN = 0.6
 
@@ -56,11 +63,39 @@ export interface HoldCanvasProps {
   stays?: Readonly<Record<string, number>>
   /** boxes aboard off the grid (bay OFFGRID_BAY, x = pad slot): drawn on the OFF-GRID pad beside the bays */
   offGrid?: BoxPlacement[]
+  /**
+   * the ship's hologram calibration (HOLOGRAM ON and the ship calibrated): the main grids at their placements inside
+   * the ship's model, loaded without holding up the hold. Absent, or the model unavailable: today's view
+   */
+  hologram?: HoloEntry | null
+  /** told how the hologram is doing (off, loading, ready, unavailable) */
+  onHologram?: (status: HoloStatus) => void
+  /** a grid drawn in cyan: the calibration tool's selection */
+  selectedBay?: string | null
+}
+
+/** What HoldScene draws of the hologram: the grids' scene transforms and, once loaded, the hull behind them. */
+export interface HoloSceneData {
+  placed: PlacedBays
+  hull: LoadedHull | null
+  model: HoloModelTransform
+}
+
+/** The hull behind the grids: metres to cells, then the model's own transform (scaled, turned, moved). */
+function HoloHull({ hull, model }: { hull: LoadedHull; model: HoloModelTransform }): React.JSX.Element {
+  const object = useMemo(() => cloneHull(hull), [hull])
+  return (
+    <group name="holo-hull" scale={1 / CELL_METRES}>
+      <group position={model.offset} rotation={[model.rotation[0] * DEG, model.rotation[1] * DEG, model.rotation[2] * DEG]} scale={model.scale}>
+        <primitive object={object} />
+      </group>
+    </group>
+  )
 }
 
 /** The OFF-GRID pad: a red outline beside the bays, its boxes drawn as on a bay (never dragged). */
-function OffGridPadView({ pad, allBays, anchored, children }: { pad: Bay; allBays: Bay[]; anchored: boolean; children: React.ReactNode }): React.JSX.Element {
-  const { position, rotation } = bayTransform(pad, anchored, allBays)
+function OffGridPadView({ pad, allBays, anchored, placed, children }: { pad: Bay; allBays: Bay[]; anchored: boolean; placed?: PlacedBays; children: React.ReactNode }): React.JSX.Element {
+  const { position, rotation } = bayTransform(pad, anchored, allBays, placed)
   const edges = useMemo(() => {
     const box = new BoxGeometry(pad.w + PAD_MARGIN, pad.h, pad.l + PAD_MARGIN)
     const lines = new EdgesGeometry(box)
@@ -121,21 +156,31 @@ interface OrbitHandle {
   update: () => void
 }
 
+interface CameraRigProps {
+  view: HoldCameraView
+  bays: Bay[]
+  anchored: boolean
+  placed?: PlacedBays
+  /** framed when there are no bays: the hull alone */
+  hull?: Vec3[]
+}
+
 /**
- * Camera preset: frames the whole hold when the preset, the hold itself or the canvas size changes
- * (not on a new array of the same bays); the orbit controls take over after.
+ * Camera preset: frames the whole hold when the preset, the hold itself, the hologram's arrival or the canvas size
+ * changes (not on a new array of the same bays, nor on a grid nudged by the calibration tool); the orbit controls
+ * take over after.
  */
-function CameraRig({ view, bays, anchored }: { view: HoldCameraView; bays: Bay[]; anchored: boolean }): null {
+function CameraRig({ view, bays, anchored, placed, hull }: CameraRigProps): null {
   const camera = useThree((s) => s.camera)
   const controls = useThree((s) => s.controls) as OrbitHandle | null
   const size = useThree((s) => s.size)
-  const latest = useRef({ bays, anchored, aspect: 1 })
-  latest.current = { bays, anchored, aspect: size.width / Math.max(1, size.height) }
-  const holdKey = bays.map((b) => b.id).join('|')
+  const latest = useRef({ bays, anchored, placed, hull, aspect: 1 })
+  latest.current = { bays, anchored, placed, hull, aspect: size.width / Math.max(1, size.height) }
+  const holdKey = `${bays.map((b) => b.id).join('|')}${placed ? ':holo' : ''}${bays.length === 0 && hull ? ':hull' : ''}`
   const ready = controls !== null
   useEffect(() => {
-    const { bays: now, anchored: fixed, aspect } = latest.current
-    const bounds = holdBounds(now, fixed)
+    const { bays: now, anchored: fixed, placed: at, hull: shell, aspect } = latest.current
+    const bounds = now.length === 0 && shell ? boundsOf(shell) : holdBounds(now, fixed, at)
     const frame = cameraFrame(view, bounds, FOV, aspect)
     camera.position.set(...frame.position)
     camera.near = Math.max(0.1, bounds.radius / 100)
@@ -161,6 +206,8 @@ export interface HoldSceneProps extends HoldCanvasProps {
   htmlTarget?: RefObject<HTMLElement | null>
   /** a line to show over the hold while a move is refused (CARRIER_NOTE), null once the move ends */
   onNote?: (note: string | null) => void
+  /** the ship hologram: grids at their calibrated placements, the hull behind them */
+  holo?: HoloSceneData
 }
 
 /** Plane size [w, h] before it is turned to lie across the bay's up axis. */
@@ -186,7 +233,9 @@ export function HoldScene({
   flip = false,
   onDragChange,
   htmlTarget,
-  onNote
+  onNote,
+  holo,
+  selectedBay = null
 }: HoldSceneProps): React.JSX.Element {
   const [move, setMove] = useState<Move | null>(null)
   const [ghost, setGhost] = useState<SnapResult | null>(null)
@@ -204,6 +253,14 @@ export function HoldScene({
   const pad = useMemo(() => offGridPad(hold.bays, offGrid ?? []), [hold.bays, offGrid])
   // the pad is framed and centred with the bays
   const sceneBays = useMemo(() => (pad ? [...hold.bays, pad.bay] : hold.bays), [hold.bays, pad])
+  // with the hologram, the grids stand at their calibrated placements and the pad beside them
+  const placed = useMemo((): PlacedBays | undefined => {
+    if (!holo) return undefined
+    return pad ? { ...holo.placed, [pad.bay.id]: padTransform(pad.bay, hold.bays, hold.anchored, holo.placed) } : holo.placed
+  }, [holo, pad, hold.bays, hold.anchored])
+  const hullBox = holo?.hull?.box
+  const hullModel = holo?.model
+  const hullFrame = useMemo(() => (hullBox && hullModel ? hullCorners(hullBox, hullModel) : undefined), [hullBox, hullModel])
 
   const noted = useRef(false)
   const begin = (next: Move): void => {
@@ -432,23 +489,33 @@ export function HoldScene({
           <meshBasicMaterial visible={false} side={BackSide} />
         </mesh>
       )}
-      <CameraRig view={view} bays={sceneBays} anchored={hold.anchored} />
+      <CameraRig view={view} bays={sceneBays} anchored={hold.anchored} placed={placed} hull={hullFrame} />
+      {holo?.hull && <HoloHull hull={holo.hull} model={holo.model} />}
       {hold.bays.map((bay) => (
-        <BayShell key={bay.id} bay={bay} anchored={hold.anchored} allBays={sceneBays} rulerLabels={bay.id === rulerBay?.id} />
+        <BayShell
+          key={bay.id}
+          bay={bay}
+          anchored={hold.anchored}
+          allBays={sceneBays}
+          placed={placed}
+          selected={bay.id === selectedBay}
+          rulerLabels={bay.id === rulerBay?.id}
+        />
       ))}
       {pad && (
-        <OffGridPadView pad={pad.bay} allBays={sceneBays} anchored={hold.anchored}>
+        <OffGridPadView pad={pad.bay} allBays={sceneBays} anchored={hold.anchored} placed={placed}>
           {pad.placements.map((p) => boxMesh(p, pad.bay, false))}
         </OffGridPadView>
       )}
       {hold.bays.map((bay) => {
-        const { position, rotation } = bayTransform(bay, hold.anchored, sceneBays)
+        const { position, rotation } = bayTransform(bay, hold.anchored, sceneBays, placed)
         const up = bayCtx(bay, 0).up
         // a box held under the mouse is shown as the ghost only; a selected one stays in place
         const shown = placements.filter((p) => p.bayId === bay.id && p.boxId !== dragging?.boxId)
         return (
           <group
             key={bay.id}
+            name={`cargo:${bay.id}`}
             position={position}
             rotation={rotation}
             ref={(g) => {
@@ -491,8 +558,39 @@ export function HoldScene({
   )
 }
 
+/** shown with the hull alone: the ship has a model but no calibrated grid */
+export const NO_GRID_DATA = 'NO CARGO GRID DATA FOR THIS SHIP YET'
+export const LOADING_HOLOGRAM = 'LOADING HOLOGRAM'
+
+/**
+ * What the canvas draws for a hologram and its load status: the main grids at their placements (as soon as the
+ * calibration is known; the hull joins them once loaded), the hull alone for a ship without grid data (once loaded),
+ * or today's view (no hologram, or the model unavailable).
+ */
+export function holoView(
+  hold: ShipHold,
+  hologram: HoloEntry | null | undefined,
+  status: HoloStatus,
+  hull: LoadedHull | null
+): { hold: ShipHold; holo?: HoloSceneData; hullOnly: boolean; note: string | null } {
+  if (!hologram) return { hold, hullOnly: false, note: null }
+  if (status === 'unavailable') return { hold, hullOnly: false, note: HOLO_UNAVAILABLE }
+  const layout = holoLayout(hold, hologram)
+  const loading = status === 'ready' ? null : LOADING_HOLOGRAM
+  if (layout.hullOnly && (status !== 'ready' || !hull)) return { hold, hullOnly: false, note: loading }
+  return {
+    hold: { ...hold, bays: layout.bays },
+    holo: { placed: layout.placed, hull: status === 'ready' ? hull : null, model: hologram.model },
+    hullOnly: layout.hullOnly,
+    note: layout.hullOnly ? NO_GRID_DATA : loading
+  }
+}
+
 /** The 3D hold: bays, boxes by destination, camera presets, optional moving of boxes (drag or tap-tap). */
-export default function HoldCanvas(props: HoldCanvasProps): React.JSX.Element {
+export default function HoldCanvas({ hologram, onHologram, ...props }: HoldCanvasProps): React.JSX.Element {
+  const { status, hull } = useHoloHull(hologram?.slug ?? null)
+  useEffect(() => onHologram?.(status), [onHologram, status])
+  const shown = useMemo(() => holoView(props.hold, hologram, status, hull), [props.hold, hologram, status, hull])
   const [dragging, setDragging] = useState(false)
   const [flip, setFlip] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -520,8 +618,23 @@ export default function HoldCanvas(props: HoldCanvasProps): React.JSX.Element {
     <div className="hold-canvas" data-view={props.view} ref={wrapper}>
       <Canvas dpr={[1, 2]} gl={{ antialias: true }} camera={{ fov: FOV, position: [20, 16, 20] }} frameloop="demand">
         <OrbitControls ref={controls as never} makeDefault enabled={!dragging} enableDamping={false} />
-        <HoldScene {...props} flip={flip} onDragChange={onDragChange} htmlTarget={wrapper} onNote={setNote} />
+        <HoldScene
+          {...props}
+          hold={shown.hold}
+          // the hull alone: no grid to put the off-grid pad beside
+          offGrid={shown.hullOnly ? [] : props.offGrid}
+          holo={shown.holo}
+          flip={flip}
+          onDragChange={onDragChange}
+          htmlTarget={wrapper}
+          onNote={setNote}
+        />
       </Canvas>
+      {shown.note && (
+        <p className={`hold-holo-note${shown.note === HOLO_UNAVAILABLE ? ' amber' : ''}`} role="status">
+          {shown.note}
+        </p>
+      )}
       {note && (
         <p className="hold-move-note" role="status">
           {note}

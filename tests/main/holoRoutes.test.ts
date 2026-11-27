@@ -1,0 +1,136 @@
+import * as http from 'node:http'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { HoloEntry } from '@core/hold/holoCalibration'
+import { createHoloCalibrationStore } from '../../src/main/holo/calibrationStore'
+import { HOLO_UNAVAILABLE, type HoloModels } from '../../src/main/holo/models'
+import { CALIBRATION_LOCAL_ONLY, createHoloRoutes } from '../../src/main/holo/routes'
+
+const entry = (over: Partial<HoloEntry> = {}): HoloEntry => ({
+  slug: 'drak-ironclad',
+  verified: false,
+  model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] },
+  grids: { 'hold-1': { x: -6.25, y: -6.75, z: -7, rotY: 0 } },
+  ...over
+})
+
+let dir: string
+let shippedFile: string
+let overrideFile: string
+let server: http.Server
+let port: number
+let local: boolean
+let models: HoloModels & { get: ReturnType<typeof vi.fn> }
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'bca-holo-routes-'))
+  shippedFile = join(dir, 'holo-calibration.json')
+  overrideFile = join(dir, 'user', 'holo-calibration.json')
+  writeFileSync(shippedFile, JSON.stringify({ ships: { 'Drake Ironclad': entry(), 'RSI Galaxy': entry({ slug: 'rsi-galaxy', grids: {} }) } }))
+  writeFileSync(join(dir, 'model.glb'), 'GLB-BYTES')
+  models = {
+    get: vi.fn(async (slug: string) => (slug === 'drak-ironclad' ? { file: join(dir, 'model.glb'), sha256: 'abc123', bytes: 9 } : { error: HOLO_UNAVAILABLE }))
+  }
+  local = true
+  const calibration = createHoloCalibrationStore({ shippedFile, overrideFile })
+  const handle = createHoloRoutes({ calibration, models })
+  server = http.createServer((req, res) => handle(req, res, new URL(req.url!, 'http://localhost'), local))
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  port = (server.address() as { port: number }).port
+})
+afterEach(async () => {
+  await new Promise((r) => server.close(r))
+  rmSync(dir, { recursive: true, force: true })
+})
+
+async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path, method, headers: { 'Content-Type': 'application/json', ...headers } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on('data', (c: Buffer) => chunks.push(c))
+      res.on('end', () => resolve({ status: res.statusCode!, headers: res.headers, body: Buffer.concat(chunks).toString() }))
+    })
+    req.on('error', reject)
+    req.end(body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body))
+  })
+}
+
+describe('GET /holo/calibration.json', () => {
+  it('lists the shipped entries, with the user override applied and named', async () => {
+    let r = await call('GET', '/holo/calibration.json')
+    expect(r.status).toBe(200)
+    expect(r.headers['cache-control']).toBe('no-cache')
+    expect(JSON.parse(r.body)).toEqual({ ships: { 'Drake Ironclad': entry(), 'RSI Galaxy': entry({ slug: 'rsi-galaxy', grids: {} }) }, overridden: [] })
+    const moved = entry({ grids: { 'hold-1': { x: 1, y: 2, z: 3, rotY: 90 } } })
+    expect((await call('PUT', `/holo/calibration/${encodeURIComponent('Drake Ironclad')}`, { entry: moved })).status).toBe(204)
+    r = await call('GET', '/holo/calibration.json')
+    expect(JSON.parse(r.body)).toMatchObject({ ships: { 'Drake Ironclad': moved }, overridden: ['Drake Ironclad'] })
+  })
+})
+
+describe('GET /holo/<slug>.glb', () => {
+  it('serves a listed ship model as glTF binary with its sha256 as the ETag', async () => {
+    const r = await call('GET', '/holo/drak-ironclad.glb')
+    expect(r.status).toBe(200)
+    expect(r.headers['content-type']).toBe('model/gltf-binary')
+    expect(r.headers.etag).toBe('"abc123"')
+    expect(r.body).toBe('GLB-BYTES')
+    expect((await call('GET', '/holo/drak-ironclad.glb', undefined, { 'If-None-Match': '"abc123"' })).status).toBe(304)
+  })
+
+  it('never asks for a slug the calibration file does not list', async () => {
+    for (const path of ['/holo/aegs-idris-p.glb', '/holo/..%2Fsecrets.glb', '/holo/DRAK-IRONCLAD.glb']) {
+      expect((await call('GET', path)).status).toBe(404)
+    }
+    expect(models.get).not.toHaveBeenCalled()
+  })
+
+  it('reports HOLOGRAM UNAVAILABLE when the model cannot be had', async () => {
+    const r = await call('GET', '/holo/rsi-galaxy.glb')
+    expect(r.status).toBe(503)
+    expect(r.body).toBe(HOLO_UNAVAILABLE)
+  })
+})
+
+describe('changing the calibration', () => {
+  const path = `/holo/calibration/${encodeURIComponent('Drake Ironclad')}`
+
+  it('SAVE writes the override to userData; RESET removes it', async () => {
+    const moved = entry({ verified: true, grids: { 'hold-1': { x: 0, y: 0, z: 0, rotY: 180 } } })
+    expect((await call('PUT', path, { entry: moved })).status).toBe(204)
+    expect(JSON.parse(readFileSync(overrideFile, 'utf8')).ships['Drake Ironclad']).toEqual(moved)
+    expect((await call('DELETE', path)).status).toBe(204)
+    expect(JSON.parse(readFileSync(overrideFile, 'utf8')).ships).toEqual({})
+    expect(JSON.parse((await call('GET', '/holo/calibration.json')).body).ships['Drake Ironclad']).toEqual(entry())
+  })
+
+  it('refuses a LAN device', async () => {
+    local = false
+    for (const [method, body] of [['PUT', { entry: entry() }], ['DELETE', undefined]] as const) {
+      const r = await call(method, path, body)
+      expect(r.status).toBe(403)
+      expect(r.body).toBe(CALIBRATION_LOCAL_ONLY)
+    }
+  })
+
+  it('refuses a malformed entry, another slug, an unlisted ship or a body that is too large', async () => {
+    expect((await call('PUT', path, { entry: { slug: 'drak-ironclad' } })).status).toBe(400)
+    expect((await call('PUT', path, 'not json')).status).toBe(400)
+    expect((await call('PUT', path, { entry: entry({ slug: 'aegs-idris-p' }) })).status).toBe(400)
+    expect((await call('PUT', `/holo/calibration/${encodeURIComponent('Aegis Idris-P')}`, { entry: entry() })).status).toBe(404)
+    expect((await call('PUT', path, { entry: entry(), pad: 'x'.repeat(70_000) })).status).toBe(413)
+  })
+
+  it('a corrupt override file is ignored, never fatal', async () => {
+    writeFileSync(join(dir, 'user-bad.json'), '{oops')
+    const store = createHoloCalibrationStore({ shippedFile, overrideFile: join(dir, 'user-bad.json') })
+    expect(store.get()['Drake Ironclad']).toEqual(entry())
+  })
+})
+
+it('answers unknown paths and methods plainly', async () => {
+  expect((await call('GET', '/holo/nothing')).status).toBe(404)
+  expect((await call('POST', '/holo/drak-ironclad.glb')).status).toBe(405)
+})
