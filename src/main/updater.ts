@@ -20,9 +20,11 @@ export interface UpdaterLike {
 export interface UpdaterOptions {
   autoUpdater: UpdaterLike
   isPackaged: boolean
-  /** the user's `updates.enabled` setting, read at start */
+  /** the user's `updates.enabled` setting, read when the updater is created */
   enabled: () => boolean
   onChange: (status: UpdateStatus) => void
+  /** awaited before quitAndInstall: save everything the app would save when it quits */
+  beforeInstall?: () => Promise<void>
   log: (what: string, e: unknown) => void
 }
 
@@ -31,8 +33,15 @@ export interface Updater {
   /** begins the schedule: a check 30 s later, then every 6 h; does nothing while disabled */
   start(): void
   stop(): void
-  /** quits and installs the downloaded update; only when state is 'ready' (returns whether it did) */
-  install(): boolean
+  /** saves state, then quits and installs the downloaded update; only when state is 'ready' (resolves whether it did) */
+  install(): Promise<boolean>
+}
+
+/** electron-updater's errors for a repository without a published Release (HTTP 404, missing latest.yml) */
+function isNoRelease(e: unknown): boolean {
+  const err = e as { statusCode?: unknown; code?: unknown; message?: unknown } | null
+  if (err?.statusCode === 404 || err?.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') return true
+  return typeof err?.message === 'string' && /404|latest.*\.yml|no published versions/i.test(err.message)
 }
 
 const status = (state: UpdateStatus['state'], version: string | null = null, error: string | null = null): UpdateStatus => ({ state, version, error })
@@ -48,6 +57,7 @@ export function createUpdater(o: UpdaterOptions): Updater {
   let current = status(active ? 'none' : 'disabled')
   let startTimer: ReturnType<typeof setTimeout> | null = null
   let interval: ReturnType<typeof setInterval> | null = null
+  let installing = false
 
   const set = (next: UpdateStatus): void => {
     // ready is final: the update is on disk and waits for the owner
@@ -58,13 +68,18 @@ export function createUpdater(o: UpdaterOptions): Updater {
   const fail = (e: unknown): void => {
     if (current.state === 'ready') return
     o.log('update check failed', e)
-    set(status('unavailable', null, UPDATES_UNAVAILABLE))
+    // no Release published yet (or a private repo, which also answers 404) is not a failure to show
+    set(isNoRelease(e) ? status('none') : status('unavailable', null, UPDATES_UNAVAILABLE))
   }
 
   const check = (): void => {
     if (current.state === 'ready' || current.state === 'downloading') return
     try {
-      autoUpdater.checkForUpdates().catch(fail)
+      autoUpdater
+        .checkForUpdates()
+        // with autoDownload the result carries the download's own promise, which rejects when the download fails
+        .then((r) => (r as { downloadPromise?: Promise<unknown> | null } | null)?.downloadPromise?.catch(fail))
+        .catch(fail)
     } catch (e) {
       fail(e)
     }
@@ -96,8 +111,17 @@ export function createUpdater(o: UpdaterOptions): Updater {
       if (interval) clearInterval(interval)
       startTimer = interval = null
     },
-    install() {
-      if (current.state !== 'ready') return false
+    async install() {
+      if (current.state !== 'ready' || installing) return false
+      installing = true
+      try {
+        await o.beforeInstall?.()
+      } catch (e) {
+        // a failed save must not strand the owner on the old version; the quit handler tries again
+        o.log('saving before the update failed', e)
+      } finally {
+        installing = false
+      }
       autoUpdater.quitAndInstall()
       return true
     }

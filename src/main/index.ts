@@ -172,6 +172,8 @@ async function main(): Promise<void> {
     isPackaged: app.isPackaged,
     enabled: () => controller.settings.updates.enabled,
     onChange: () => server?.broadcastStatus(),
+    // the installer starts as soon as quitAndInstall runs: what the quit handler saves is saved first
+    beforeInstall: () => persistent.flush(),
     log: (what, e) => logError(what)(e)
   })
 

@@ -54,8 +54,8 @@ export interface ServerOptions {
   getKeysUnreadable?: () => Record<KeyProvider, boolean>
   /** auto-update progress for the status message; absent = disabled */
   getUpdateStatus?: () => UpdateStatus
-  /** quits and installs the downloaded update; returns false when none is ready; absent = false */
-  onUpdateInstall?: () => boolean
+  /** saves state, quits and installs the downloaded update; resolves false when none is ready; absent = false */
+  onUpdateInstall?: () => boolean | Promise<boolean>
   getNotices?: () => { stateError: string | null; warnings: string[] }
   /** Overrides settings().lan.port (tests use 0 for an ephemeral port). */
   port?: number
@@ -428,7 +428,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     if (msg.type === 'update.install') {
       // restarts the app on this PC, so a tablet may not; no ack caching: a repeat re-checks that an update is ready
       if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: UPDATE_LOCAL_ONLY })
-      return send(ws, opts.onUpdateInstall?.() ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NO_UPDATE_READY })
+      return send(ws, (await opts.onUpdateInstall?.()) ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NO_UPDATE_READY })
     }
     if (msg.type === 'settings.update' && isPlainObject(msg.patch) && ('setKey' in msg.patch || 'clearKey' in msg.patch) && !localSockets.has(ws)) {
       return send(ws, { type: 'ack', requestId, ok: false, error: KEYS_LOCAL_ONLY })

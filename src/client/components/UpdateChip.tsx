@@ -10,7 +10,7 @@ function describeUpdate(u: UpdateStatus): { text: string; label: string; tone: '
     case 'ready':
       return { text: 'UPDATE READY', label: `UPDATE${version} IS READY — RESTART BCA ON THE PC TO APPLY IT`, tone: 'ok' }
     case 'unavailable':
-      return { text: u.error ?? 'UPDATES UNAVAILABLE', label: 'COULD NOT CHECK FOR UPDATES (NO RELEASE YET, OFFLINE OR PRIVATE) — BCA WORKS NORMALLY', tone: 'amber' }
+      return { text: u.error ?? 'UPDATES UNAVAILABLE', label: 'COULD NOT CHECK FOR UPDATES (OFFLINE OR A GITHUB ERROR) — BCA WORKS NORMALLY', tone: 'amber' }
     default:
       return null
   }

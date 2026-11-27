@@ -41,7 +41,7 @@ describe('disabled', () => {
     await vi.advanceTimersByTimeAsync(INTERVAL_MS * 2)
     expect(u.status).toEqual({ state: 'disabled', version: null, error: null })
     expect(fake.checkForUpdates).not.toHaveBeenCalled()
-    expect(u.install()).toBe(false)
+    expect(await u.install()).toBe(false)
     expect(fake.quitAndInstall).not.toHaveBeenCalled()
   })
 
@@ -109,7 +109,7 @@ describe('state machine', () => {
   it('an error event becomes unavailable with a short message and never throws', () => {
     const u = make()
     u.start()
-    expect(() => fake.emit('error', new Error('404 https://api.github.com/repos/x/y/releases/latest <html>long</html>'))).not.toThrow()
+    expect(() => fake.emit('error', new Error('503 https://api.github.com/repos/x/y/releases/latest <html>long</html>'))).not.toThrow()
     expect(u.status).toEqual({ state: 'unavailable', version: null, error: UPDATES_UNAVAILABLE })
     expect(UPDATES_UNAVAILABLE).toBe('UPDATES UNAVAILABLE')
     expect(log).toHaveBeenCalled()
@@ -161,22 +161,113 @@ describe('state machine', () => {
   })
 })
 
+describe('no release published', () => {
+  const noRelease: Error[] = [
+    Object.assign(new Error('Cannot find latest.yml in the latest release artifacts'), { code: 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' }),
+    Object.assign(new Error('Unable to find latest version on GitHub (https://github.com/x/y/releases/latest), please ensure a production release exists: HttpError: 404'), { statusCode: 404 }),
+    new Error('No published versions on GitHub')
+  ]
+  it.each(noRelease)('an error event ($message) ends in none, with no chip state, and is logged', (e) => {
+    const u = make()
+    u.start()
+    fake.emit('checking-for-update')
+    fake.emit('error', e)
+    expect(u.status).toEqual({ state: 'none', version: null, error: null })
+    expect(log).toHaveBeenCalled()
+  })
+
+  it('a rejected check with a 404 ends in none; a 5xx or network error is unavailable', async () => {
+    const u = make()
+    u.start()
+    fake.checkForUpdates.mockRejectedValueOnce(Object.assign(new Error('HttpError: 404'), { statusCode: 404 }))
+    await vi.advanceTimersByTimeAsync(START_DELAY_MS)
+    expect(u.status.state).toBe('none')
+    fake.checkForUpdates.mockRejectedValueOnce(Object.assign(new Error('HttpError: 503'), { statusCode: 503 }))
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    expect(u.status.state).toBe('unavailable')
+    fake.checkForUpdates.mockRejectedValueOnce(new Error('net::ERR_INTERNET_DISCONNECTED'))
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    expect(u.status.state).toBe('unavailable')
+  })
+})
+
+describe('download failure', () => {
+  it('a rejected downloadPromise becomes unavailable and is not an unhandled rejection', async () => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    try {
+      const u = make()
+      u.start()
+      fake.checkForUpdates.mockImplementationOnce(async () => {
+        fake.emit('update-available', { version: '1.2.0' })
+        return { downloadPromise: Promise.reject(new Error('ERR_CONNECTION_RESET')) }
+      })
+      await vi.advanceTimersByTimeAsync(START_DELAY_MS)
+      vi.useRealTimers()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(u.status).toEqual({ state: 'unavailable', version: null, error: UPDATES_UNAVAILABLE })
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+})
+
 describe('install', () => {
-  it('quits and installs only when ready', () => {
+  it('quits and installs only when ready', async () => {
     const u = make()
     u.start()
     for (const ev of ['checking-for-update', 'update-available'] as const) {
       fake.emit(ev, { version: '1.2.0' })
-      expect(u.install()).toBe(false)
+      expect(await u.install()).toBe(false)
     }
-    fake.emit('error', new Error('x'))
-    expect(u.install()).toBe(false)
+    fake.emit('error', new Error('503'))
+    expect(await u.install()).toBe(false)
     expect(fake.quitAndInstall).not.toHaveBeenCalled()
     const ready = make()
     ready.start()
     fake.emit('update-downloaded', { version: '1.2.0' })
-    expect(ready.install()).toBe(true)
+    expect(await ready.install()).toBe(true)
     expect(fake.quitAndInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves state first: quitAndInstall waits for beforeInstall, and a failed save does not block it', async () => {
+    const order: string[] = []
+    let finishSave!: () => void
+    const u = createUpdater({
+      autoUpdater: fake as unknown as UpdaterLike,
+      isPackaged: true,
+      enabled: () => true,
+      onChange: () => {},
+      log,
+      beforeInstall: () => new Promise<void>((r) => (finishSave = () => (order.push('saved'), r()))),
+    })
+    fake.quitAndInstall.mockImplementation(() => order.push('quitAndInstall'))
+    u.start()
+    fake.emit('update-downloaded', { version: '1.2.0' })
+    const done = u.install()
+    const again = u.install() // a second request while saving does nothing
+    await Promise.resolve()
+    expect(fake.quitAndInstall).not.toHaveBeenCalled()
+    finishSave()
+    expect(await done).toBe(true)
+    expect(await again).toBe(false)
+    expect(order).toEqual(['saved', 'quitAndInstall'])
+
+    const failing = createUpdater({
+      autoUpdater: fake as unknown as UpdaterLike,
+      isPackaged: true,
+      enabled: () => true,
+      onChange: () => {},
+      log,
+      beforeInstall: async () => {
+        throw new Error('disk full')
+      }
+    })
+    failing.start()
+    fake.emit('update-downloaded', { version: '1.2.0' })
+    expect(await failing.install()).toBe(true)
+    expect(log).toHaveBeenCalledWith('saving before the update failed', expect.any(Error))
   })
 
   it('never installs by itself', async () => {
