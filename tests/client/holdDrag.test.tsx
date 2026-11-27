@@ -126,6 +126,18 @@ describe('dragging a box into the gap between two stacks (owner report, Polish 3
         }
       })
 
+      it("pointing at the near stack's outer face against the bay wall is never red: the stack's top, cyan", async () => {
+        // p3/p4 stand at x 4..6 against the x = 6 wall; the iso camera sees their +x face
+        for (const [y, z] of [[1, 3], [0.4, 9], [1.8, 5]] as [number, number][]) {
+          const moved: BoxPlacement[] = []
+          const r = await grab((p) => moved.push(p), extra)
+          await moveTo(r, rayAt(r, 6, z, ISO, y))
+          expect(ghostColor(r), `${y} ${z}`).toBe('4fd1d9')
+          await release()
+          expect(moved[0], `${y} ${z}`).toMatchObject({ x: 4, y: 2 })
+        }
+      })
+
       it('pointing at the top of a stack puts the box on it (the top seen, not the floor behind it)', async () => {
         const moved: BoxPlacement[] = []
         const r = await grab((p) => moved.push(p), extra)

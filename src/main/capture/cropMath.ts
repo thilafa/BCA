@@ -66,4 +66,4 @@ export function displayKey(b: { x: number; y: number; width: number; height: num
 }
 
 // the accelerator rule lives in shared code: the client's hotkey recorder applies it too
-export { isValidAccelerator } from '@shared/accelerator'
+export { isValidAccelerator } from '../../shared/accelerator'

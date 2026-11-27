@@ -368,12 +368,20 @@ export function HoldScene({
 
   // drag moves: at most one per animation frame (the first at once, the latest of the rest on the next frame)
   const frameBusy = useRef(false)
+  const frame = useRef<number | null>(null)
   const queued = useRef<{ ray: Ray | null } | null>(null)
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current)
+    },
+    []
+  )
   const track = (ray: Ray | null): void => {
     const m = moveRef.current
     if (m?.mode !== 'drag') return
     frameBusy.current = true
-    requestAnimationFrame(() => {
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null
       frameBusy.current = false
       const next = queued.current
       queued.current = null

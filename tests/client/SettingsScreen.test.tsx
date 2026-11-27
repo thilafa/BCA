@@ -659,6 +659,20 @@ describe('CAPTURE HOTKEY records the next key combination (Polish 3)', () => {
     expect(within(capture()).queryByText(/ONLY AN F-KEY/)).toBeNull()
   })
 
+  it('Tab and Shift+Tab move on as usual: recording stops, the value stays, nothing is recorded', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    for (const shiftKey of [false, true]) {
+      fireEvent.focus(field())
+      expect(field()).toHaveClass('recording')
+      // fireEvent returns false when the default (moving focus) was prevented
+      expect(fireEvent.keyDown(field(), { code: 'Tab', key: 'Tab', shiftKey })).toBe(true)
+      expect(field()).not.toHaveClass('recording')
+      expect(field()).toHaveValue('Ctrl+Shift+F9')
+      expect(within(capture()).queryByText(/ONLY AN F-KEY/)).toBeNull()
+    }
+  })
+
   it('an F-key alone is accepted', () => {
     mockBca()
     render(<SettingsScreen />)

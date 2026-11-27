@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HoldView, ShipHold } from '@core/hold/types'
+import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { HoldScreen } from '../../src/client/screens/HoldScreen'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
@@ -31,12 +31,16 @@ const ship: ShipHold = {
   bays: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 8, l: 16, h: 4, scu: 256, maxSize: null, group: 0, autoLoad: true, moduleId: null, exit: { axis: 'z', dir: -1 }, floor: 'y-', rot: [0, 0, 0] }]
 }
 
+const at = (boxId: string, i: number): BoxPlacement => ({ boxId, bayId: 'bay', x: (i % 4) * 2, y: 0, z: Math.floor(i / 4) * 4, w: 2, l: 4, h: 2, rotated: false })
+
 /** the next stop loads C1 (4 × 16 SCU) for Seraphim (group A) and C2 (24 + 8 + 8) for Everus (group B) */
 function twoDropOffs(): { stops: PlanStop[]; hold: HoldView } {
   const [pickStop, dropStop] = planView().stops as [PlanStop, PlanStop]
   const c2 = { contractId: 'C2', objectiveId: 'C2:0', scu: 40, boxes: [24, 8, 8], commodity: 'Gold' }
   const stops = [{ ...pickStop, picks: [line(), line(c2)] }, { ...dropStop, drops: [line()] }, { ...dropStop, locationId: 'everus', drops: [line(c2)] }]
-  const hold = holdViewOf(stops)
+  const view = holdViewOf(stops)
+  // AFTER LOADING holds the 7 loads: the pinned boxes are on view
+  const hold = { ...view, steps: view.steps.map((s, i) => (i === 0 ? { ...s, placements: s.load.map(at) } : s)) }
   return { stops, hold: { ...hold, hold: ship, boxes: hold.boxes.map((b) => ({ ...b, destId: b.objectiveId === 'C2:0' ? 'everus' : 'seraphim' })) } }
 }
 const c2Contract = contract({ id: 'C2', title: 'CX-3000', objectives: [objective({ id: 'C2:0', scuTotal: 40, commodity: 'Gold', destination: 'everus' })] })
@@ -47,6 +51,7 @@ function open(): void {
   const { stops, hold } = twoDropOffs()
   vi.mocked(useBca).mockReturnValue(bcaApi({ plan: planView({ stops, nextStop: stops[0]!, hold }) }, { contracts: { C1: contract(), C2: c2Contract } }))
   render(<HoldScreen />)
+  fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
 }
 const load = (): HTMLElement => screen.getByRole('region', { name: 'LOAD HERE' })
 /** a group's row (its expand button), by letter */

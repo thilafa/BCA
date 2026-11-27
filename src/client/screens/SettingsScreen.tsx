@@ -561,6 +561,8 @@ function HotkeyRow({ value, disabled, onSave }: { value: string; disabled: boole
   }
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
     if (!recording) return
+    // Tab and Shift+Tab move focus on as usual: recording stops, nothing recorded
+    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return stop(true)
     e.preventDefault()
     const combo = comboOf(e)
     if (combo.kind === 'wait') return

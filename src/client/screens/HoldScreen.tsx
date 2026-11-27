@@ -260,6 +260,9 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
     return (groupsOf[f.side].find((g) => g.key === f.key)?.rows ?? []).map((r) => r.id)
   }
   const bright = [...new Set([...boxesOf(focus.pin), ...boxesOf(focus.hover)])]
+  const shownIds = new Set(shownBoxes.map((p) => p.boxId))
+  // a pin fades the rest only while one of its boxes is on view (a group pinned, then BEFORE / AFTER switched: none is)
+  const fadeOthers = boxesOf(focus.pin).some((id) => shownIds.has(id))
   const listFocus = (side: 'unload' | 'load') => ({
     onGroupOpen: (key: string, open: boolean): void => {
       const f: Focus = { kind: 'group', side, key }
@@ -354,7 +357,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     dimOthers
                     selected={selected}
                     bright={bright}
-                    fadeOthers={focus.pin !== null}
+                    fadeOthers={fadeOthers}
                     onDragging={focus.setDragging}
                     view={view}
                     onMoveBox={preview ? undefined : phase === 'before' ? moveBox : moveLoad}
@@ -363,7 +366,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     hologram={hologramOn ? holoEntry : null}
                   />
                   <DestinationChips
-                    entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, new Set(shownBoxes.map((p) => p.boxId))))}
+                    entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, shownIds))}
                     pinned={focus.pin?.kind === 'dest' ? focus.pin.destId : undefined}
                     onHover={(destId, on, pointerType) => (on ? focus.hoverOn({ kind: 'dest', destId }, pointerType) : focus.hoverOff({ kind: 'dest', destId }))}
                     onToggle={(destId) => focus.togglePin({ kind: 'dest', destId })}

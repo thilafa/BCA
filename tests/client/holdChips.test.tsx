@@ -123,6 +123,19 @@ describe('destination chips over the 3D hold (Polish 3)', () => {
     expect(bright()).toEqual(A)
   })
 
+  it('a pin whose boxes are not on view fades nothing (a group pinned, then BEFORE / AFTER switched)', () => {
+    open()
+    const load = screen.getByRole('region', { name: 'LOAD HERE' })
+    const groupB = within(load).getAllByRole('button').find((b) => b.classList.contains('check-group-body') && b.querySelector('.group-letter')?.textContent === 'B')!
+    fireEvent.click(groupB)
+    expect(last().fadeOthers).toBe(true)
+    // BEFORE: the loads are not aboard yet, so none of B's boxes is on view
+    fireEvent.click(screen.getByRole('button', { name: 'BEFORE' }))
+    expect(last().fadeOthers).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+    expect(last().fadeOthers).toBe(true)
+  })
+
   it('there is exactly one destination legend: the chips; the corner key keeps the scale alone', () => {
     open()
     expect(screen.getAllByRole('navigation', { name: 'Destinations' })).toHaveLength(1)
@@ -132,10 +145,10 @@ describe('destination chips over the 3D hold (Polish 3)', () => {
     expect(within(key).queryAllByRole('listitem')).toHaveLength(0)
   })
 
-  it('the chips never block a drag: only the chips take the pointer, 44 px tall on touch', () => {
+  it('the chips never block a drag: only the chips take the pointer, a full touch target (56 px) on touch', () => {
     const rule = (sel: string): string => css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`))?.[1] ?? ''
     expect(rule('.hold-chips')).toMatch(/pointer-events:\s*none/)
     expect(rule('.hold-chip')).toMatch(/pointer-events:\s*auto/)
-    expect(css).toMatch(/@media \(pointer: coarse\) \{\s*\.hold-chip \{[^}]*min-height:\s*44px/)
+    expect(css).toMatch(/@media \(pointer: coarse\) \{\s*\.hold-chip \{[^}]*min-height:\s*var\(--touch\)/)
   })
 })

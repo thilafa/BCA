@@ -222,6 +222,12 @@ describe('rayHitInBay (Polish 3: the drag follows the ray, not a plane at half h
     expect(hit.point).toEqual({ x: 2.5, y: 0.5, z: 1 })
   })
 
+  it('a side face on the bay wall stays inside the footprint (the step in front would leave the bay)', () => {
+    // a ray from outside the x = 4 wall into the box standing against it (x 2..4)
+    const hit = rayHitInBay(bay(), { x: 50, y: 0.5, z: 1 }, { x: -1, y: 0, z: 0 }, [placed({ x: 2, h: 2 })])!
+    expect(hit.point.x).toBe(4)
+  })
+
   it('misses a bay the ray passes beside, and boxes of other bays', () => {
     expect(rayHitInBay(bay(), from(9, 1), down, [])).toBeNull()
     expect(rayHitInBay(bay(), from(1, 1), down, [placed({ bayId: 'other', h: 3 })])!.point.y).toBe(0)

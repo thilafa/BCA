@@ -2235,7 +2235,8 @@ button.primary {
   align-self: flex-end;
   display: grid;
   gap: 6px;
-  width: 200px;
+  /* one line now (the scale): no wider than it needs */
+  width: max-content;
   padding: 10px 12px;
   background: color-mix(in srgb, var(--panel) 88%, transparent);
   border: 1px solid var(--hairline);
@@ -2323,7 +2324,8 @@ button.primary {
 
 @media (pointer: coarse) {
   .hold-chip {
-    min-height: 44px;
+    /* the 56 px touch target, as every control on the tablet */
+    min-height: var(--touch);
   }
 }
 

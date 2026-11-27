@@ -252,8 +252,8 @@ export function snapNear(
 /**
  * Where a pointer ray (bay-local: cells from the bay's min corner) first meets the bay: the top or side of a box
  * standing in it, or its floor inside the footprint. Everything else in the scene (the hull, other bays, labels) is
- * not looked at. A side hit stands half a cell out from the face it met: the spot in front of that box. Null when the
- * ray misses the bay's boxes and floor.
+ * not looked at. A side hit stands half a cell out from the face it met: the spot in front of that box, kept inside
+ * the bay (a face against the wall stands for the stack itself). Null when the ray misses the bay's boxes and floor.
  */
 export function rayHitInBay(
   bay: Bay,
@@ -297,8 +297,8 @@ export function rayHitInBay(
     }
     if (enter > exit || enter <= 0 || (best && enter >= best.t)) continue
     const p = at(enter)
-    // a side face: the spot in front of it
-    if (face !== up) p[face] -= Math.sign(dir[face]) * 0.5
+    // a side face: the spot in front of it, never past the bay's wall (a face against the wall stands for the stack)
+    if (face !== up) p[face] = Math.max(0, Math.min(lenOf(bay, face), p[face] - Math.sign(dir[face]) * 0.5))
     best = { t: enter, point: p }
   }
   return best
