@@ -77,7 +77,8 @@ describe('BcaConnection screen reading', () => {
     expect(sock.sent[0]).toMatchObject({ type: 'batch', commands: [], readId: 'R1' })
     sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true })
     await expect(p).resolves.toEqual({ ok: true })
-    void c.sendBatch([])
+    // (an empty batch without a read is never sent: connection.test.ts)
+    void c.sendBatch([{ type: 'undo' } as never])
     expect(sock.sent[1]).not.toHaveProperty('readId')
   })
 

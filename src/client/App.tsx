@@ -10,7 +10,6 @@ import { planAutoApply } from './components/autoApply'
 import { ReadBanner } from './components/ReadBanner'
 import { ContractDetail } from './components/manifest/ContractDetail'
 import { ReadReview } from './components/ReadReview'
-import { ENTER_SCU_HERE } from './components/hold/holdModel'
 import { ScuHereDraftsProvider } from './components/hold/scuHereDrafts'
 import { hasReadData } from './components/readModel'
 import { messageOf } from './components/manifest/manifestModel'
@@ -27,13 +26,7 @@ import { SettingsScreen } from './screens/SettingsScreen'
 
 function Shell(): React.JSX.Element {
   const bca = useBca()
-  const [screen, setScreenNow] = useState<ScreenId>('manifest')
-  /** the notice the Hold screen opens with when a STOP button sent the owner there (MP-R27) */
-  const [holdNotice, setHoldNotice] = useState<string | null>(null)
-  const setScreen = (next: ScreenId): void => {
-    setHoldNotice(null)
-    setScreenNow(next)
-  }
+  const [screen, setScreen] = useState<ScreenId>('manifest')
   const shipName = bca.state?.shipName ?? null
   /** counts ship chip clicks: each one has Settings scroll to SHIP and focus its search, also when already open */
   const [shipFocus, setShipFocus] = useState(0)
@@ -201,13 +194,8 @@ function Shell(): React.JSX.Element {
         {screen === 'manifest' ? (
           <ManifestScreen onOpenSettings={() => setScreen('settings')} />
         ) : screen === 'route' ? (
-          <RouteScreen
-            onOpenManifest={() => setScreen('manifest')}
-            onEnterScuHere={() => {
-              setScreenNow('hold')
-              setHoldNotice(ENTER_SCU_HERE)
-            }}
-          />
+          // STOP DONE and SCU HERE? stay on the Route screen (its STOP DONE panel, Polish 3); the Hold opens on the next stop
+          <RouteScreen onOpenManifest={() => setScreen('manifest')} />
         ) : screen === 'calibrate' ? (
           <CalibrateScreen onBack={() => setScreen('settings')} />
         ) : screen === 'calibrate-freight' ? (
@@ -215,7 +203,7 @@ function Shell(): React.JSX.Element {
         ) : screen === 'holo-calibrate' && bca.local ? (
           <HoloCalibrateScreen onBack={() => setScreen('settings')} />
         ) : screen === 'hold' ? (
-          <HoldScreen notice={holdNotice} />
+          <HoldScreen />
         ) : (
           <SettingsScreen
             onCalibrate={() => setScreen('calibrate')}

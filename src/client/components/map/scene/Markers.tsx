@@ -26,6 +26,20 @@ export interface MarkersProps {
   origin?: V3
 }
 
+/**
+ * Where the route starts (Polish 3): a small neutral-outlined START badge (no cyan: no action) above its place (clear of a stop's numbered
+ * badge there), not numbered and in no location colour. Clicks pass through to the map (MapHtml).
+ */
+export function StartBadge({ world, name }: { world: V3; name: string }): React.JSX.Element {
+  return (
+    <MapHtml position={world} center zIndexRange={[25, 15]}>
+      <span className="map-start-badge" title={`START · ${name}`}>
+        START
+      </span>
+    </MapHtml>
+  )
+}
+
 /** the gap (px) between a marker and its card, beside it */
 const CARD_GAP = 28
 

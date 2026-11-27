@@ -123,6 +123,56 @@ describe('MapScene', () => {
     expect(drei.lines.every((l) => l.raycast === noRaycast)).toBe(true)
   })
 
+  describe('Polish 3: the START', () => {
+    // START at Checkmate (-20, 0, 0) Gm, its dashed leg to stop 1 at Ruin
+    const withStart: MapModel = {
+      ...model,
+      start: { locationId: 'checkmate', name: 'Checkmate', pos: [-20 * GM, 0, 0] },
+      startSegments: [{ from: [-20 * GM, 0, 0], to: [10 * GM, 5 * GM, 1 * GM] }]
+    }
+    const htmlText = (node: unknown): string => {
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (!node || typeof node !== 'object') return ''
+      if (Array.isArray(node)) return node.map(htmlText).join('')
+      return htmlText((node as { props?: { children?: unknown } }).props?.children)
+    }
+
+    it('draws a dashed, thinner magenta leg from the START to stop 1, above the bodies, never a pick target', async () => {
+      drei.lines = []
+      await render({ model: withStart })
+      const route = drei.lines.find((l) => l.name === 'route')!
+      const legs = drei.lines.filter((l) => l.name === 'start-leg')
+      expect(legs).toHaveLength(1)
+      const leg = legs[0]!
+      expect(leg.color).toBe('#d946ef')
+      expect(leg.dashed).toBe(true)
+      expect(leg.dashSize as number).toBeGreaterThan(0)
+      expect(leg.lineWidth as number).toBeLessThan(route.lineWidth as number)
+      expect(leg.points).toEqual([[-20, 0, 0], [10, 1, -5]])
+      expect(leg.raycast).toBe(noRaycast)
+      expect(leg.depthTest).toBe(false)
+    })
+
+    it('marks the START with a neutral-outlined START badge (not cyan: no action), not numbered and not a location colour', async () => {
+      drei.html = []
+      await render({ model: withStart })
+      const badges = drei.html.filter((h) => htmlText(h.children) === 'START')
+      expect(badges).toHaveLength(1)
+      expect(badges[0]!.position).toEqual([-20, 0, 0])
+      const span = badges[0]!.children as { props: { className: string; style?: unknown } }
+      expect(span.props.className).toBe('map-start-badge')
+      expect(span.props.style).toBeUndefined()
+    })
+
+    it('no START: no badge and no leg', async () => {
+      drei.lines = []
+      drei.html = []
+      await render()
+      expect(drei.lines.filter((l) => l.name === 'start-leg')).toHaveLength(0)
+      expect(drei.html.filter((h) => htmlText(h.children) === 'START')).toHaveLength(0)
+    })
+  })
+
   it('draws an exit arrow at each gateway the route leaves by', async () => {
     const r = await render()
     expect(r.scene.findAllByProps({ name: 'exit:pyro-gw-stanton' })).toHaveLength(1)
@@ -719,6 +769,21 @@ describe('MapScene', () => {
         await act(async () => ref.current!.resetView())
         expect(camera.current!.position.distanceTo(start)).toBeCloseTo(0, 6)
         expect(fit.distanceTo(start)).toBeGreaterThan(0)
+      })
+
+      it('FIT ROUTE takes the START in', async () => {
+        const far: MapModel = {
+          ...model,
+          start: { locationId: 'far', name: 'Far', pos: [-90 * GM, 0, 0] },
+          startSegments: [{ from: [-90 * GM, 0, 0], to: [10 * GM, 5 * GM, 1 * GM] }],
+          bounds: { min: [-90 * GM, -30 * GM, 0], max: [50 * GM, 5 * GM, 1 * GM] }
+        }
+        const { ref, renderer } = mount({ model: far })
+        await renderer
+        await act(async () => ref.current!.fitRoute())
+        const v = ndc([-90, 0, 0])
+        expect(Math.abs(v.x)).toBeLessThanOrEqual(1)
+        expect(Math.abs(v.y)).toBeLessThanOrEqual(1)
       })
 
       it('a resize (a banner, full screen, the browser bars) keeps the camera where the owner left it; a new view frames again', async () => {

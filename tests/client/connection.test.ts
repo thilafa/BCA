@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BcaConnection } from '../../src/client/connection'
+import { BcaConnection, NOTHING_TO_RECORD } from '../../src/client/connection'
 import type { ClientMsg, ServerMsg } from '@shared/protocol'
 
 class MockSocket {
@@ -115,7 +115,7 @@ describe('BcaConnection', () => {
     const s = MockSocket.all[0]
     s.open()
     const p1 = c.send({ type: 'x' } as never)
-    const p2 = c.sendBatch([])
+    const p2 = c.sendBatch([{ type: 'y' } as never])
     expect(s.sent[0].type).toBe('command')
     expect(s.sent[1].type).toBe('batch')
     const [a, b] = s.sent.map((m) => (m as { requestId: string }).requestId)
@@ -124,6 +124,15 @@ describe('BcaConnection', () => {
     s.receive({ type: 'ack', requestId: a, ok: true })
     expect(await p1).toEqual({ ok: true, error: undefined })
     expect(await p2).toEqual({ ok: false, error: 'nope' })
+  })
+
+  it('never sends an empty batch: it resolves at once as an error (owner bug: CONFIRM STOP sent commands: [])', async () => {
+    const c = make()
+    c.connect()
+    const s = MockSocket.all[0]
+    s.open()
+    expect(await c.sendBatch([])).toEqual({ ok: false, error: NOTHING_TO_RECORD })
+    expect(s.sent).toHaveLength(0)
   })
 
   it('resolves preview() with plan and diff', async () => {

@@ -137,13 +137,18 @@ export function looksLikeContractEvent(line: string): boolean {
   return PATTERN_CONTRACT_EVENT.test(line)
 }
 
+/** The owner's character on a login line: their geid and handle. */
+export function parseIdentity(line: string): { geid: string; handle: string } | null {
+  const match = PATTERN_IDENTITY.exec(line)
+  return match ? { geid: match[1], handle: match[2] } : null
+}
+
 /** Parses one log line. Mutates `markers`. `fallbackAt` stands in for a missing timestamp. */
 export function parseLine(line: string, markers: Map<string, MarkerEntry>, fallbackAt: string = EPOCH): ParsedLine {
   let match: RegExpExecArray | null
 
-  if ((match = PATTERN_IDENTITY.exec(line))) {
-    return { kind: 'identity', geid: match[1], handle: match[2] }
-  }
+  const identity = parseIdentity(line)
+  if (identity) return { kind: 'identity', ...identity }
 
   if ((match = PATTERN_MARKER.exec(line))) {
     const [, missionId, generator, contractName] = match

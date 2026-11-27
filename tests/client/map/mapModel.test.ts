@@ -327,6 +327,86 @@ describe('buildMapModel views', () => {
   })
 })
 
+describe('Polish 3: the START on the map', () => {
+  const PYRO = { mode: 'system', system: 'pyro' } as const
+  const at = (id: string): [number, number, number] => {
+    const l = LOCATIONS.find((x) => x.id === id)!
+    return [l.pos!.x, l.pos!.y, l.pos!.z]
+  }
+
+  it('no START set: nothing is drawn for it', () => {
+    const m = buildMapModel(planOf([stop('free-station'), stop('bloom-orbit')]), LOCATIONS, BODIES, PYRO, COLORS, {}, null)
+    expect(m.start ?? null).toBeNull()
+    expect(m.startSegments ?? []).toEqual([])
+  })
+
+  it('draws the START at its place, apart from the stops, and a dashed leg to stop 1; the route itself is unchanged', () => {
+    const plan = planOf([stop('free-station'), stop('bloom-orbit')])
+    const without = buildMapModel(plan, LOCATIONS, BODIES, PYRO, COLORS)
+    const m = buildMapModel(plan, LOCATIONS, BODIES, PYRO, COLORS, {}, 'ruin-mirror')
+    expect(m.start).toEqual({ locationId: 'ruin-mirror', name: 'Ruin Mirror', pos: [-20_000_000 * KM, 0, 0] })
+    expect(m.startSegments).toEqual([{ from: [-20_000_000 * KM, 0, 0], to: at('free-station') }])
+    expect(m.routeSegments).toEqual(without.routeSegments)
+    // the start is not a stop: the places and their stop numbers are those of the map without it
+    expect(m.markers).toEqual(without.markers)
+  })
+
+  it('the bounds (RESET VIEW) take the START in', () => {
+    const m = buildMapModel(planOf([stop('free-station')]), LOCATIONS, BODIES, { mode: 'focus', system: 'pyro', bodyId: 'pyro-bloom' }, COLORS, {}, 'bloom-orbit')
+    expect(m.start?.pos).toEqual([1500 * KM, 0, 0])
+    expect(m.bounds.max[0]).toBeGreaterThanOrEqual(1500 * KM)
+  })
+
+  it('a START on a surface is drawn at its planet or moon', () => {
+    const m = buildMapModel(planOf([stop('free-station')]), LOCATIONS, BODIES, PYRO, COLORS, {}, 'bloom-port')
+    expect(m.start).toMatchObject({ locationId: 'bloom-port', pos: [10_000_000 * KM, 0, 0] })
+  })
+
+  it('a START at stop 1 draws the badge but no leg', () => {
+    const m = buildMapModel(planOf([stop('free-station'), stop('bloom-orbit')]), LOCATIONS, BODIES, PYRO, COLORS, {}, 'free-station')
+    expect(m.start?.locationId).toBe('free-station')
+    expect(m.startSegments).toEqual([])
+  })
+
+  it('an unplaced stop 1 is skipped: the leg goes to the first stop on the map', () => {
+    const m = buildMapModel(planOf([stop('no-coords'), stop('bloom-orbit')]), LOCATIONS, BODIES, PYRO, COLORS, {}, 'free-station')
+    expect(m.startSegments).toEqual([{ from: at('free-station'), to: at('bloom-orbit') }])
+  })
+
+  it('a START with no map position draws nothing', () => {
+    const m = buildMapModel(planOf([stop('free-station')]), LOCATIONS, BODIES, PYRO, COLORS, {}, 'no-coords')
+    expect(m.start ?? null).toBeNull()
+    expect(m.startSegments).toEqual([])
+  })
+
+  it('a START in another system: each system view draws its part of the leg through the gateways, the badge only in its own', () => {
+    const plan = planOf([stop('free-station')])
+    const pyro = buildMapModel(plan, LOCATIONS, BODIES, PYRO, COLORS, {}, 'hurston-port')
+    expect(pyro.start ?? null).toBeNull()
+    expect(pyro.startSegments).toEqual([{ from: at('stanton-gw-pyro'), to: at('free-station') }])
+    const stanton = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'system', system: 'stanton' }, COLORS, {}, 'hurston-port')
+    // Hurston Port is a surface place: drawn at Hurston
+    const hurston: [number, number, number] = [12_000_000 * KM, 0, 0]
+    expect(stanton.start).toMatchObject({ locationId: 'hurston-port', pos: hurston })
+    expect(stanton.startSegments).toEqual([{ from: hurston, to: at('pyro-gw-stanton') }])
+    // the START leg adds no exit arrow: the exits belong to the route
+    expect(stanton.exits).toEqual([])
+  })
+
+  it('in ALL the START is drawn and its leg crosses the lane', () => {
+    const plan = planOf([stop('free-station')])
+    const m = buildMapModel(plan, LOCATIONS, BODIES, { mode: 'all' }, COLORS, {}, 'hurston-port')
+    const stanton = m.clusters!.find((c) => c.system === 'stanton')!
+    expect(m.start?.locationId).toBe('hurston-port')
+    // in the Stanton cluster, left of Pyro
+    expect(m.start!.pos[0]).toBeLessThan(stanton.offset[0] + 1500)
+    expect(m.startSegments).toHaveLength(3)
+    expect(m.startSegments![0]!.from).toEqual(m.start!.pos)
+    const lane = m.lanes![0]!
+    expect([m.startSegments![1]!.from[0], m.startSegments![1]!.to[0]].sort()).toEqual([lane.from[0], lane.to[0]].sort())
+  })
+})
+
 describe('systemSummary', () => {
   it('counts the stops and the SCU delivered in the system', () => {
     const plan = planOf([

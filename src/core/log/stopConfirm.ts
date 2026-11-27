@@ -7,7 +7,7 @@ import type { Command } from '../model/commands'
 import { legAmounts, legsToCollect } from '../model/legs'
 import type { AppState, LogCompletion, Objective } from '../model/types'
 import { parseBoxId } from '../plan/boxes'
-import type { PlanView } from '../plan/buildPlan'
+import { nextStopIndex, type PlanView } from '../plan/buildPlan'
 import { stopCompleteCommands, type StopChecks } from '../plan/stopCommands'
 import { completionMapping, sideLocations, type LogPart } from './completionParts'
 
@@ -113,7 +113,7 @@ export interface LogConfirmContext {
 export function logConfirmCommands(hint: LogHint, context: LogConfirmContext): Command[] {
   const { state, plan } = context
   const stop = plan.nextStop
-  const step = stop ? plan.hold.steps[plan.stops.indexOf(stop)] : undefined
+  const step = stop ? plan.hold.steps[nextStopIndex(plan)] : undefined
   // first: a second confirm (another device) fails on these, never masked by a cargo command's error
   const handled: Command[] = hint.keys.map((key) => ({ type: 'log.completionHandled', origin: 'user', key }))
   if (!stop || !step) return handled

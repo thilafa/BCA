@@ -4,7 +4,9 @@ import type { LogHint } from '@core/log/stopConfirm'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
+import type { QtEstimate } from '@core/plan/qt'
 import { LogHintLines } from './LogHintLines'
+import { QtTime } from './QtTime'
 import { stopSides, type StopSide } from './routeModel'
 
 export interface StopListProps {
@@ -28,6 +30,8 @@ export interface StopListProps {
   onConfirmHint?: (hint: LogHint) => void
   /** a confirm is on its way: the lines wait */
   busy?: boolean
+  /** each stop's estimated quantum travel time from the stop before it (the first from the START), by index (Polish 3) */
+  qt?: (QtEstimate | null)[]
 }
 
 export function StopList({
@@ -43,7 +47,8 @@ export function StopList({
   unplaced = [],
   logHints = [],
   onConfirmHint,
-  busy = false
+  busy = false,
+  qt = []
 }: StopListProps): React.JSX.Element {
   const listRef = useRef<HTMLOListElement>(null)
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null)
@@ -147,6 +152,11 @@ export function StopList({
                 <StopSideBlock kind="pick" side={sides.pick} />
                 <StopSideBlock kind="drop" side={sides.drop} />
               </div>
+              {qt[i] && (
+                <div className="stop-leg mono">
+                  {s.legGm.toFixed(1)} Gm · <QtTime est={qt[i]} />
+                </div>
+              )}
               {(contractIds.length > 0 || s.mayNotFit || unplacedHere) && (
                 <div className="stop-links mono">
                   {contractIds.length === 1 && (

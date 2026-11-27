@@ -1118,6 +1118,35 @@ button.primary {
   text-transform: uppercase;
 }
 
+/* the next stop's name with, under it, where the route starts from (Polish 3) */
+.next-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.next-from {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* START NOT SET · SET, beside the name: the header row is 56 px already (STOP DONE), so SET keeps a full touch target */
+.next-from.start-unset {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow: visible;
+}
+
+.start-set {
+  padding: 0 10px;
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+
 .route-totals {
   display: flex;
   gap: 22px;
@@ -1332,6 +1361,128 @@ button.primary {
 
 .start-place {
   color: var(--text);
+}
+
+/* Polish 3: the Route screen's STOP DONE panel (CONFIRM STOP / ADJUST SCU), under the NEXT STOP header */
+.stop-done {
+  display: grid;
+  gap: 10px;
+  padding: 10px 16px;
+  border: 1px solid var(--cyan);
+  flex-shrink: 0;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.stop-done-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+/* what a GAME LOG line covers: plain text (it is no action) */
+.stop-done-scope {
+  color: var(--text);
+}
+
+.stop-done-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin: 0;
+  font-size: 18px;
+}
+
+.stop-done-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.stop-done-rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stop-done-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 6px 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.stop-done-row-title {
+  display: grid;
+  gap: 2px;
+  min-width: 180px;
+}
+
+.stop-done-planned {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.stop-done-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stop-done-total input {
+  width: 110px;
+  font-size: 22px;
+  text-align: right;
+}
+
+.stop-done-boxes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.stop-done-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stop-done-count {
+  min-width: 54px;
+  text-align: center;
+}
+
+.stop-done-sum {
+  font-size: 18px;
+}
+
+.stop-done-problem {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.stop-done-note {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+
+/* Polish 3: a leg's distance and its estimated quantum travel time, muted (the ≈ amber while it is the default) */
+.stop-leg {
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qt-time {
+  color: var(--text-2);
+  white-space: nowrap;
 }
 
 /* the start the game log set: where it came from, muted (Polish 2 §2) */
@@ -1835,6 +1986,36 @@ button.primary {
   font-size: 15px;
   white-space: nowrap;
   pointer-events: none;
+}
+
+/*
+ * Polish 3: where the route starts; above its place (clear of a stop's numbered badge), its caret pointing down to
+ * it. Neutral light text with a thin outline: it is no action and not the next stop, so not cyan (fix round 1, I3).
+ */
+.map-start-badge {
+  position: relative;
+  display: inline-block;
+  transform: translateY(-26px);
+  padding: 1px 6px;
+  border: 1px solid var(--text);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.map-start-badge::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: var(--text);
 }
 
 .map-badge.selected {
@@ -3138,9 +3319,14 @@ p.red {
     overflow: hidden;
     white-space: nowrap;
   }
-  .next-name {
+  /* the name and its FROM line under it share the name's room */
+  .next-title {
     flex: none;
     max-width: 60%;
+  }
+  .next-name {
+    flex: none;
+    max-width: 100%;
     font-size: 28px;
     min-width: 0;
     white-space: nowrap;

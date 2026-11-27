@@ -1,0 +1,6 @@
+{
+  "source": "ESTIMATES. Quantum travel time of one jump = overheadS + sPerGm x distance (Gm). ships.json has no ship size, class or quantum drive size, so one global default applies to every ship until BCA has learned at least 5 of the owner's own jumps with that ship (src/core/plan/qt.ts). The default is a robust Theil-Sen fit pooled over 118 of the owner's own quantum jumps (5 ships) measured locally on 2026-11-27 from the owner's Game.log files: from the jump's <Calculate Route> line to its <Quantum Drive Arrived> line, both ends matched to BCA locations of one system. Per-ship fits on that data ranged from about 90 to 250 s overhead and 0.9 to 4.8 s/Gm. Only these aggregate numbers are recorded here, never log lines or identifiers. gatewayS is a rough fixed estimate for passing through a jump-point gateway between systems.",
+  "overheadS": 130,
+  "sPerGm": 2.9,
+  "gatewayS": 120
+}

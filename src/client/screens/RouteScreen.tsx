@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
-import { logConfirmCommands, logHints, logNotes, type LogHint } from '@core/log/stopConfirm'
+import { useEffect, useMemo, useState } from 'react'
+import { logHints, logNotes, type LogHint } from '@core/log/stopConfirm'
 import { ALREADY_CONFIRMED } from '@core/model/commands'
+import { qtFor, routeQt } from '@core/plan/qt'
+import { nextStopIndex } from '@core/plan/buildPlan'
+import { stopDoneCommands, stopDoneRows } from '@core/plan/stopDone'
 import { useBca } from '../BcaProvider'
-import { ENTER_SCU_HERE, legsAwaitingScu, scuHereLegs, typedFor, typedInvalid } from '../components/hold/holdModel'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
 import { RouteMap, useRouteMap } from '../components/map/RouteMap'
 import { hasWebGL } from '../components/map/webgl'
@@ -11,33 +13,45 @@ import { NoticeText } from '../components/manifest/NoticeText'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 import { HoldTimeline } from '../components/route/HoldTimeline'
 import { RouteHeader } from '../components/route/RouteHeader'
-import { reorderedLocationIds, stopDoneCommands, unroutedObjectives } from '../components/route/routeModel'
+import { reorderedLocationIds, unroutedObjectives } from '../components/route/routeModel'
 import { StartRow } from '../components/route/StartRow'
+import { NOTHING_TO_RECORD_HERE, StopDonePanel } from '../components/route/StopDonePanel'
 import { StopList } from '../components/route/StopList'
 import { SystemChart } from '../components/route/SystemChart'
 
 export interface RouteScreenProps {
   /** opens the MANIFEST screen (used by the NOT ROUTED banner) */
   onOpenManifest: () => void
-  /**
-   * STOP DONE needs SCU HERE? first (a pickup the stop loads has only an estimate): opens the Hold
-   * screen at that stop with the card focused (MP-R27)
-   */
-  onEnterScuHere?: () => void
 }
 
-export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps): React.JSX.Element {
-  const { state, plan, locations, bodies, ships, send, sendBatch, openContractDetail } = useBca()
+/** the STOP DONE panel: the whole next stop or a GAME LOG line's part, opened on its summary or its ADJUST SCU list */
+interface StopDoneOpen {
+  scope: LogHint | null
+  adjust: boolean
+  /** the stop it was opened at: once another stop is next (done elsewhere), it is gone */
+  at: string
+}
+
+export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Element {
+  const { state, plan, locations, bodies, ships, send, sendBatch, openContractDetail, status } = useBca()
   const drafts = useScuHereDrafts(state)
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // the START row's picker: the row's own CHANGE/SET and the NEXT STOP header's SET open it (Polish 3)
+  const [startOpen, setStartOpen] = useState(false)
+  // Polish 3: STOP DONE, a GAME LOG line and the map card's SCU HERE? open the STOP DONE panel here (never the Hold)
+  const [stopDoneOpen, setStopDoneOpen] = useState<StopDoneOpen | null>(null)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   // the 3D map and the stop list share the view and the selected stop
   // a lost WebGL context ends the 3D map for this screen: the 2D chart and the same list take over
   const [contextLost, setContextLost] = useState(false)
   const webgl = useMemo(hasWebGL, []) && !contextLost
   const map = useRouteMap(plan, state, locations, bodies, webgl)
+  // M2: once another stop is next (this one done elsewhere), its panel is gone for good: a later return there does
+  // not reopen it unasked
+  const nextAt = plan?.nextStop?.locationId ?? null
+  useEffect(() => setStopDoneOpen((open) => (open && open.at !== nextAt ? null : open)), [nextAt])
 
   if (!state || !plan) {
     return (
@@ -74,59 +88,66 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
     }, 'The server rejected the start point')
     return taken
   }
-  const fromLogAt = state.currentLocationSet?.origin === 'log' ? state.currentLocationSet.at : null
-  const startRow = <StartRow current={state.currentLocation} locations={locations} onChange={setStart} fromLogAt={fromLogAt} />
+  const startSet = state.currentLocationSet ?? null
+  const startRow = (
+    <StartRow current={state.currentLocation} locations={locations} onChange={setStart} set={startSet} open={startOpen} onOpenChange={setStartOpen} />
+  )
+  const startName = state.currentLocation !== null ? (locationById.get(state.currentLocation)?.name ?? state.currentLocation) : null
+
+  // Polish 3: each leg's quantum travel time and the remaining route's, for the selected ship (once the PC sent them)
+  const qtView = status?.qt ?? null
+  const qt = qtView ? routeQt(plan.stops, state.currentLocation, locations, qtFor(qtView, state.shipName)) : null
 
   const next = plan.nextStop
-  const nextIndex = next ? Math.max(0, plan.stops.indexOf(next)) : -1
-  const step = plan.hold.steps[nextIndex]
+  // by place too: this plan is the snapshot's JSON, where nextStop is a copy of stops[0] (owner bug)
+  const nextIndex = next ? Math.max(0, nextStopIndex(plan)) : -1
   const unrouted = unroutedObjectives(plan, state)
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
   // after the last stop the chart still shows where the ship is
   const current = state.currentLocation ? locationById.get(state.currentLocation) : undefined
   const showChart = plan.stops.length > 0 || (current?.pos != null && current.system !== null)
 
-  // STOP DONE never records an estimate as a leg's amount (MP-R27): the owner's typed amounts are
-  // recorded as CONFIRM would; a loaded leg with only an estimate (or a refused typed amount) sends the
-  // owner to SCU HERE? first
-  /** to the Hold screen's SCU HERE? card of the next stop (MP-R27) */
-  const enterScuHere = (): void => {
-    if (onEnterScuHere) onEnterScuHere()
-    else setError(ENTER_SCU_HERE)
-  }
-  const stopDone = (): void => {
-    if (!next || !step) return
-    const asks = scuHereLegs(state, next, ships)
-    if (legsAwaitingScu(asks, next, drafts.typed).length > 0 || asks.some((l) => typedInvalid(l, drafts.typed[l.legId]))) {
-      enterScuHere()
-      return
-    }
-    void run(async () => {
-      const r = await sendBatch(stopDoneCommands(step, next, { state, hold: plan.hold, entered: typedFor(asks, drafts.typed) }))
-      if (r.ok) drafts.forget(asks.map((l) => l.legId))
-      return r
-    }, 'The server rejected the stop')
-  }
-
-  // the next stop's GAME LOG lines (Polish 2 §1): one tap is STOP DONE for the part the log covered
+  // Polish 3: STOP DONE opens the panel. CONFIRM STOP records the stop as planned, an estimated pickup at its planned
+  // (or typed) amount — the owner accepts it by confirming, overriding MP-R27 here; ADJUST SCU records the owner's
+  // amounts. A GAME LOG line opens the same panel for its part. One batch each: UNDO reverts it in one step.
   const hints = logHints(state, plan)
-  const confirmHint = (hint: LogHint): void => {
-    if (!next) return
-    const legs = new Set(hint.parts.flatMap((p) => (p.legId !== null ? [p.legId] : [])))
-    const asks = scuHereLegs(state, next, ships).filter((l) => legs.has(l.legId))
-    // an estimate is never recorded as known (MP-R27): SCU HERE? first, as for STOP DONE
-    if (legsAwaitingScu(asks, next, drafts.typed).length > 0 || asks.some((l) => typedInvalid(l, drafts.typed[l.legId]))) {
-      enterScuHere()
+  const ctx = { state, plan, ships }
+  // the panel needs no hold plan: without one CONFIRM STOP records the cargo lines by amount
+  const panelOpen = stopDoneOpen !== null && next !== null && stopDoneOpen.at === next.locationId
+  const panelRows = panelOpen ? stopDoneRows(ctx, { scope: stopDoneOpen.scope, typed: drafts.typed }) : []
+  const confirmStopDone = (values: Record<string, number> | null): void => {
+    if (!panelOpen || !stopDoneOpen) return
+    const scope = stopDoneOpen.scope
+    const batch = stopDoneCommands(ctx, { scope, values: values ?? undefined, typed: drafts.typed })
+    // never an empty batch: it would ack ok and change nothing
+    if (batch.length === 0) {
+      setError(NOTHING_TO_RECORD_HERE)
       return
     }
+    const legs = panelRows.flatMap((r) => (r.legId !== null ? [r.legId] : []))
     void run(async () => {
-      const r = await sendBatch(logConfirmCommands(hint, { state, plan, entered: typedFor(asks, drafts.typed) }))
-      if (r.ok) drafts.forget(asks.map((l) => l.legId))
+      const r = await sendBatch(batch)
+      if (r.ok) {
+        drafts.forget(legs)
+        setStopDoneOpen(null)
+      }
       // another device confirmed this line first: nothing is wrong, and the line leaves with the next snapshot
-      if (!r.ok && r.error?.endsWith(ALREADY_CONFIRMED)) return { ok: true }
+      if (!r.ok && scope && r.error?.endsWith(ALREADY_CONFIRMED)) {
+        setStopDoneOpen(null)
+        return { ok: true }
+      }
       return r
-    }, 'The server rejected the confirmation')
+    }, scope ? 'The server rejected the confirmation' : 'The server rejected the stop')
   }
+  // what CONFIRM STOP would send: nothing at all is said in the panel, never sent
+  const nothingToRecord = panelOpen && stopDoneOpen !== null && stopDoneCommands(ctx, { scope: stopDoneOpen.scope, typed: drafts.typed }).length === 0
+  const openStopDone = (scope: LogHint | null, adjust = false): void => {
+    if (!next) return
+    setError(null)
+    setStopDoneOpen({ scope, adjust, at: next.locationId })
+  }
+  const scopeText = (hint: LogHint): string => `GAME LOG: ${hint.side === 'pickup' ? 'PICKUP' : 'DROP-OFF'} · ${hint.title}`
+  const panelKey = stopDoneOpen && next ? `${next.locationId}|${stopDoneOpen.scope?.keys.join(',') ?? ''}|${stopDoneOpen.adjust}` : ''
 
   return (
     <div className="route-screen route-fixed">
@@ -136,13 +157,30 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
         manual={state.manualOrder !== null}
         busy={busy}
         emptyText={emptyText}
-        onStopDone={stopDone}
+        onStopDone={() => openStopDone(null)}
         onAuto={() => void setOrder(null)}
         onManual={() => void setOrder(plan.stops.map((s) => s.locationId))}
         logHints={hints}
-        onConfirmHint={confirmHint}
+        onConfirmHint={(hint) => openStopDone(hint)}
         logNotes={logNotes(state)}
+        start={{ name: startName, set: startSet }}
+        qtTotal={qt?.total ?? null}
+        qtPartial={qt?.partial ?? false}
+        onSetStart={() => setStartOpen(true)}
       />
+      {panelOpen && stopDoneOpen && next && panelRows.length + (stopDoneOpen.scope ? 0 : 1) > 0 && (
+        <StopDonePanel
+          key={panelKey}
+          place={locationById.get(next.locationId)?.name ?? next.locationId}
+          scopeText={stopDoneOpen.scope ? scopeText(stopDoneOpen.scope) : null}
+          rows={panelRows}
+          startAdjusting={stopDoneOpen.adjust}
+          busy={busy}
+          nothingToRecord={nothingToRecord}
+          onConfirm={confirmStopDone}
+          onCancel={() => setStopDoneOpen(null)}
+        />
+      )}
       {error && (
         <div className="banner red" role="alert">
           <span>{error}</span>
@@ -193,8 +231,9 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
                 bodies={bodies}
                 onOpenContract={openContractDetail}
                 scuHereStop={next ? nextIndex + 1 : null}
-                onScuHere={enterScuHere}
+                onScuHere={() => openStopDone(null, true)}
                 onContextLost={() => setContextLost(true)}
+                qt={qt?.legs}
               />
             ) : (
               <SystemChart plan={plan} locations={locations} currentLocation={state.currentLocation} />
@@ -215,8 +254,9 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
                   onSelect={webgl ? (i) => map.selectFromList(i + 1) : undefined}
                   onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
                   logHints={hints}
-                  onConfirmHint={confirmHint}
+                  onConfirmHint={(hint) => openStopDone(hint)}
                   busy={busy}
+                  qt={qt?.legs}
                   onToggleElevator={(id, has) =>
                     void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')
                   }

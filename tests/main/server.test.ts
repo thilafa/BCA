@@ -359,8 +359,19 @@ describe('server websocket', () => {
       type: 'status', log: { connected: false, path: null }, lanUrl: null, pairingCode: null, lanQr: null, codeRotation: null, lanError: null,
       lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false }, installs: [],
       hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [],
-      update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown'
+      update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown', qt: null
     })
+  })
+
+  it('status carries the quantum travel time estimates (Polish 3)', async () => {
+    const qt = { defaults: { overheadS: 130, sPerGm: 2.9, gatewayS: 120 }, ships: { 'Drake Ironclad': { overheadS: 60, sPerGm: 1, samples: 7, speedLearned: true } } }
+    const learned = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, getQt: () => qt })
+    try {
+      const c = await Client.open(learned.port)
+      expect((await c.waitFor('status')).qt).toEqual(qt)
+    } finally {
+      await learned.close()
+    }
   })
 
   it('status carries the app version the server was given', async () => {

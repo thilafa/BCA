@@ -821,7 +821,7 @@ function handleCompletion(state: AppState, key: string, quiet: boolean): ApplyRe
 const SYSTEM_NAMES: readonly string[] = ['stanton', 'pyro', 'nyx']
 
 /** A projected start that names a whole system ("Stanton", "Stanton System") or a body ("Hurston", "Pyro V"). */
-const isSystemOrBody = (name: string, ref: ReferenceData): boolean => {
+export const isSystemOrBody = (name: string, ref: ReferenceData): boolean => {
   const n = normalize(name)
   return SYSTEM_NAMES.some((s) => n === s || n === `${s} system`) || ref.bodies.some((b) => normalize(b.name) === n)
 }
