@@ -136,9 +136,14 @@ describe('touch targets stay 56 px in the compact layouts', () => {
   })
 })
 
-describe("the body card's chip (I4)", () => {
-  it("takes the stop card's other side, and its list of places scrolls inside it", () => {
-    expect(rule(css, ".map-focus-chip[data-side='left']").transform).toMatch(/-100%/)
+describe("the zoom-level cards (I4, Polish 1 §6)", () => {
+  it("take the stop card's other side, and a long card or list of places scrolls inside it", () => {
+    expect(rule(css, ".map-target-anchor[data-side='left']").transform).toMatch(/-100%/)
     expect(rule(css, '.map-focus-places')).toMatchObject({ 'overflow-y': 'auto', 'touch-action': 'pan-y' })
+    expect(rule(css, '.map-target-card')).toMatchObject({ 'overflow-y': 'auto', 'touch-action': 'pan-y' })
+  })
+
+  it('LOADING MAP… covers a canvas still compiling its shaders', () => {
+    expect(rule(css, '.map-loading-over')).toMatchObject({ position: 'absolute', inset: '0' })
   })
 })

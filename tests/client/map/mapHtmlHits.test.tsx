@@ -131,8 +131,8 @@ describe('touch targets: a chip that is a button is 56 px', () => {
   })
 })
 
-describe("a body's chip beside its own stop's card (MC-R14)", () => {
-  it('opens on the side the card leaves free, and its list of places takes the pointer', async () => {
+describe("a body's zoom-level card beside its own stop's card (MC-R14)", () => {
+  it('opens on the side the stop card leaves free, and its stops take the pointer', async () => {
     const surface: MapModel = {
       ...model,
       bodies: model.bodies.map((b) =>
@@ -167,10 +167,10 @@ describe("a body's chip beside its own stop's card (MC-R14)", () => {
     })
     await settle()
     const card = wrapper.querySelector<HTMLElement>('.map-card-anchor')!
-    const chip = wrapper.querySelector<HTMLElement>('.map-focus-chip')!
+    const chip = wrapper.querySelector<HTMLElement>('.map-target-anchor')!
     expect(card.dataset.side).toBe('right')
     expect(chip.dataset.side).toBe('left')
-    expect(takesPointer(wrapper.querySelector('.map-focus-places li')!, wrapper)).toBe(true)
+    expect(takesPointer(wrapper.querySelector('.map-target-stops li button')!, wrapper)).toBe(true)
   })
 })
 

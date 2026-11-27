@@ -1,0 +1,114 @@
+// Timing test for the 3D route map's pure work on the main thread when the Route screen mounts it:
+// the scene model of each view and the line geometry the scene builds. Runs in the sequential
+// `perf` vitest project, on the committed reference data.
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { loadReferenceData } from '@core/data/load'
+import type { PlanStop, PlanView } from '@core/plan/buildPlan'
+import { UNIT_M, latLongSegments, orbitRing, polarGridSegments, gridRings, toWorld } from '../../src/client/components/map/mapGeometry'
+import { buildTargetTree, resolveSplits } from '../../src/client/components/map/mapLevels'
+import { buildMapModel, type MapModel, type MapView } from '../../src/client/components/map/mapModel'
+
+const BUDGET_MS = 25
+const data = loadReferenceData(resolve(__dirname, '../../data/reference'))
+const bodies = data.bodies
+
+/** median of `runs` timed calls after one untimed warm-up call */
+function medianMs(fn: () => unknown, runs = 7): number {
+  fn()
+  const times: number[] = []
+  for (let i = 0; i < runs; i++) {
+    const t0 = performance.now()
+    fn()
+    times.push(performance.now() - t0)
+  }
+  times.sort((a, b) => a - b)
+  return times[Math.floor(runs / 2)]!
+}
+
+const stop = (locationId: string): PlanStop => ({
+  locationId,
+  picks: [],
+  drops: [],
+  loadAfter: 0,
+  loadRange: { min: 0, max: 0 },
+  mayNotFit: false,
+  loadPct: 0,
+  hasElevator: true,
+  legGm: 1,
+  flags: []
+})
+// a 12-stop Stanton run over stations, cities and Lagrange points
+const NAMES = ['Everus Harbor', 'Lorville', 'Baijini Point', 'Area18', 'Port Tressler', 'New Babbage', 'Seraphim Station', 'Orison', 'HDMS-Edmond', 'ArcCorp Mining Area 045', 'Everus Harbor', 'Port Tressler']
+const idOf = (name: string): string => data.locations.find((l) => l.name === name)!.id
+const plan = { stops: NAMES.map((n) => stop(idOf(n))), stopCount: NAMES.length } as unknown as PlanView
+const VIEWS: MapView[] = [{ mode: 'system', system: 'stanton' }, { mode: 'focus', system: 'stanton', bodyId: 'stanton-crusader' }, { mode: 'all' }]
+
+/** the line data the scene builds on mount: lat/long lines, the polar grid, one orbit ring per body */
+function sceneLines(model: MapModel, view: MapView): number {
+  const unit = UNIT_M[view.mode]
+  let floats = latLongSegments().length + orbitRing([0, 0, 0], 1.2, 64).length
+  const world = model.bodies.map((b) => toWorld(b.pos, unit))
+  const extent = Math.max(1, ...world.map((w) => Math.hypot(w[0], w[2])))
+  floats += polarGridSegments(gridRings(extent).radii).length
+  for (const w of world) floats += orbitRing([0, w[1], 0], Math.hypot(w[0], w[2])).length
+  return floats
+}
+
+describe('3D route map mount work', () => {
+  it(`builds the model and scene lines of system, focus and ALL views in < ${BUDGET_MS} ms (median of 7)`, () => {
+    const work = (): MapModel[] => VIEWS.map((v) => {
+      const model = buildMapModel(plan, data.locations, bodies, v)
+      sceneLines(model, v)
+      return model
+    })
+    // the first call is what a first mount pays (cold code)
+    const t0 = performance.now()
+    const models = work()
+    const cold = performance.now() - t0
+    expect(models[0]!.markers.some((m) => m.stopNumbers.length > 0)).toBe(true)
+    const ms = medianMs(work)
+    console.log(`map mount work: first call ${cold.toFixed(2)} ms, median ${ms.toFixed(2)} ms for three views`)
+    expect(ms).toBeLessThan(BUDGET_MS)
+  })
+
+  it(`Polish 1 mount: model, polar grid and zoom-level groups of the three views in < ${BUDGET_MS} ms; unit geometry once per app`, () => {
+    // the unit lat/long lines, estimate ring and orbit ring are built once for the app's life (kit.sharedGeometry)
+    const t0 = performance.now()
+    const shared = latLongSegments().length + orbitRing([0, 0, 0], 1.2, 64).length + orbitRing([0, 0, 0], 1).length
+    const once = performance.now() - t0
+    expect(shared).toBeGreaterThan(0)
+    const work = (): number =>
+      VIEWS.reduce((n, v) => {
+        const unit = UNIT_M[v.mode]
+        const model = buildMapModel(plan, data.locations, bodies, v)
+        const world = model.bodies.map((b) => ({ id: b.id, kind: b.kind, parent: b.parent, world: toWorld(b.pos, unit), r: b.radius / unit }))
+        const extent = Math.max(1, ...world.map((b) => Math.hypot(b.world[0], b.world[2])))
+        const grid = polarGridSegments(gridRings(extent).radii).length
+        const tree = buildTargetTree(world, model.markers.map((m) => ({ id: m.locationId, world: toWorld(m.pos, unit), body: m.body, stop: m.stopNumbers.length > 0 })))
+        const splits = resolveSplits(tree, () => extent / 800, new Map())
+        return n + grid + splits.size
+      }, 0)
+    const t1 = performance.now()
+    expect(work()).toBeGreaterThan(0)
+    const cold = performance.now() - t1
+    const ms = medianMs(work)
+    console.log(`Polish 1 map mount work: unit geometry ${once.toFixed(2)} ms once, first mount ${cold.toFixed(2)} ms, median ${ms.toFixed(2)} ms for three views`)
+    expect(ms).toBeLessThan(BUDGET_MS)
+  })
+
+  it('the zoom levels of a whole system resolve per frame in well under a millisecond', () => {
+    const unit = UNIT_M.system
+    const model = buildMapModel(plan, data.locations, bodies, VIEWS[0]!)
+    const tree = buildTargetTree(
+      model.bodies.map((b) => ({ id: b.id, kind: b.kind, parent: b.parent, world: toWorld(b.pos, unit), r: b.radius / unit })),
+      model.markers.map((m) => ({ id: m.locationId, world: toWorld(m.pos, unit), body: m.body, stop: m.stopNumbers.length > 0 }))
+    )
+    let splits = resolveSplits(tree, () => 0.05, new Map())
+    const ms = medianMs(() => {
+      for (let i = 0; i < 100; i++) splits = resolveSplits(tree, () => 0.05 + i * 1e-4, splits)
+    })
+    console.log(`zoom levels: ${(ms / 100).toFixed(4)} ms per frame (${tree.systems.length} systems, ${tree.bodies.length} bodies)`)
+    expect(ms / 100).toBeLessThan(1)
+  })
+})

@@ -27,6 +27,8 @@ export interface MapMarker {
   members?: string[]
   /** the planet or moon the place belongs to (orbital station or collapsed place, MC-R14), for its body section (MC-R15) */
   body?: string | null
+  /** a place of its own (not a collapsed marker): an elevator is on site (the owner's override applied) */
+  hasElevator?: boolean
 }
 
 export interface MapOutpost {
@@ -268,7 +270,8 @@ export function buildMapModel(
       stopNumbers: numbers,
       color: colorHex(colors[p.loc.id]),
       approx: p.body?.approx ?? false,
-      body: p.body?.id ?? null
+      body: p.body?.id ?? null,
+      hasElevator: elevators[p.loc.id] ?? p.loc.hasElevator
     })
   }
   for (const [bodyId, members] of collapsed) {

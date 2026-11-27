@@ -1,30 +1,13 @@
-// The star, planets and moons of the 3D route map: matte spheres, orbit rings, pick spheres, and the
-// focus path (double click, touch double tap, or the FOCUS chip).
-import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+// The star, planets and moons of the 3D route map: matte spheres, orbit rings and pick spheres. What a
+// pick sphere's pointer events mean (a zoom-level card, focus) is decided by the scene (Targets).
+import { useThree, type ThreeEvent } from '@react-three/fiber'
+import { useRef } from 'react'
 import type { BufferGeometry, Group, LineLoop } from 'three'
 import { noRaycast } from '../../hold/holdGeometry'
-import { useHtmlTarget } from '../../hold/htmlTarget'
 import { inflatedRadius, orbitRing, type V3 } from '../mapGeometry'
-import { bodyPlaces } from '../BodySection'
 import type { MapBody, MapView } from '../mapModel'
-import { FocusGate, isClick, nearestOnScreen } from '../mapPointer'
-import {
-  BODY_PICK_PX,
-  BONE,
-  CHIP_LINGER_MS,
-  ORBIT,
-  PLANET_BONUS_PX,
-  STAR,
-  STEEL,
-  lineGeometry,
-  markerUnder,
-  useGeometry,
-  useScreenPx,
-  useScreenScale,
-  type WorldBody
-} from './kit'
-import { MapHtml } from './MapHtml'
+import { BODY_PICK_PX, BONE, ORBIT, STAR, STEEL, lineGeometry, sharedGeometry, useScreenScale, type WorldBody } from './kit'
+import type { TargetEvents } from './Targets'
 
 /** body tones: neutral greys only (MC-R2: nothing outside the run takes a hue) */
 const BODY_TONES = ['#8b9095', '#7f878c', '#979c9e', '#868d90']
@@ -40,11 +23,13 @@ const minBodyPx = (kind: MapBody['kind'], mode: MapView['mode']): number =>
 const hash = (s: string): number => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
 const bodyTone = (id: string): string => BODY_TONES[hash(id) % BODY_TONES.length]!
 
+/** one unit circle on the ecliptic shared by every orbit ring (placed and scaled per ring) */
+const unitRing = (): BufferGeometry => sharedGeometry('orbit-ring', () => lineGeometry(orbitRing([0, 0, 0], 1)))
+
 /** A faint ring: a planet around its star, a moon around its planet. */
 function OrbitRing({ name, center, radius }: { name: string; center: V3; radius: number }): React.JSX.Element {
-  const geometry = useGeometry(() => lineGeometry(orbitRing(center, radius)), [center[0], center[1], center[2], radius])
   return (
-    <lineLoop geometry={geometry} name={name} raycast={noRaycast}>
+    <lineLoop geometry={unitRing()} name={name} raycast={noRaycast} position={center} scale={radius}>
       <lineBasicMaterial color={ORBIT} transparent opacity={0.55} depthWrite={false} />
     </lineLoop>
   )
@@ -79,20 +64,12 @@ export interface BodyGeometries {
   ring: BufferGeometry
 }
 
-/** what a body's pick sphere reports; the scene decides which body the pointer means */
-export interface BodyEvents {
-  click: (e: ThreeEvent<MouseEvent>, own: WorldBody) => void
-  doubleClick: (e: ThreeEvent<MouseEvent>, own: WorldBody) => void
-  hover: (e: ThreeEvent<PointerEvent>, own: WorldBody, over: boolean) => void
-  missed: (own: WorldBody) => void
-}
-
 /**
  * A matte sphere with light lat/long lines, a dashed outline when its position is estimated. A planet
- * or moon also has an invisible pick sphere of at least BODY_PICK_PX on screen, which takes the clicks
- * and taps; the drawn sphere is never picked.
+ * or moon also has an invisible pick sphere of at least BODY_PICK_PX on screen, which takes the clicks,
+ * taps and hovers; the drawn sphere is never picked.
  */
-export function BodyView({ body, mode, geometries, events }: { body: WorldBody; mode: MapView['mode']; geometries: BodyGeometries; events: BodyEvents }): React.JSX.Element {
+export function BodyView({ body, mode, geometries, events }: { body: WorldBody; mode: MapView['mode']; geometries: BodyGeometries; events: TargetEvents }): React.JSX.Element {
   const drawn = useRef<Group>(null)
   const pick = useRef<Group>(null)
   const outline = useRef<Group>(null)
@@ -107,6 +84,7 @@ export function BodyView({ body, mode, geometries, events }: { body: WorldBody; 
   })
   const star = body.kind === 'star'
   const focusable = body.kind === 'planet' || body.kind === 'moon'
+  const own = { body: body.id }
   return (
     <group position={body.world}>
       <group ref={drawn}>
@@ -143,119 +121,16 @@ export function BodyView({ body, mode, geometries, events }: { body: WorldBody; 
           name={`body:${body.id}`}
           geometry={geometries.pick}
           userData={{ bodyId: body.id }}
-          onClick={(e: ThreeEvent<MouseEvent>) => events.click(e, body)}
-          onDoubleClick={(e: ThreeEvent<MouseEvent>) => events.doubleClick(e, body)}
-          onPointerOver={(e: ThreeEvent<PointerEvent>) => events.hover(e, body, true)}
-          onPointerOut={(e: ThreeEvent<PointerEvent>) => events.hover(e, body, false)}
-          onPointerMissed={() => events.missed(body)}
+          onClick={(e: ThreeEvent<MouseEvent>) => events.click(e, own)}
+          onDoubleClick={(e: ThreeEvent<MouseEvent>) => events.doubleClick(e, own)}
+          onPointerOver={(e: ThreeEvent<PointerEvent>) => events.move(e, own)}
+          onPointerMove={(e: ThreeEvent<PointerEvent>) => events.move(e, own)}
+          onPointerOut={(e: ThreeEvent<PointerEvent>) => events.out(e)}
+          onPointerMissed={(e: MouseEvent) => events.missed(e)}
         >
           <meshBasicMaterial visible={false} />
         </mesh>
       )}
     </group>
   )
-}
-
-/**
- * A planet's or moon's card: its name with a FOCUS button (the focus path that works on any device), and
- * the surface places collapsed onto it (MC-R1/MC-R14), stops first with their badge, each with the
- * elevator icon when it has one. Beside the card of its own stop (`besideCard`) it takes the other side.
- */
-export function FocusChip({ body, onFocus, onHold, besideCard = false }: { body: WorldBody; onFocus: () => void; onHold: (held: boolean) => void; besideCard?: boolean }): React.JSX.Element {
-  const htmlTarget = useHtmlTarget()
-  const chip = useRef<HTMLSpanElement>(null)
-  // the stop card's side is set on every frame (Markers): the chip follows it
-  const side = (): void => {
-    const el = chip.current
-    if (!el) return
-    const cardSide = besideCard ? htmlTarget?.current?.querySelector<HTMLElement>('.map-card-anchor')?.dataset.side : undefined
-    const next = besideCard && cardSide !== 'left' ? 'left' : 'right'
-    if (el.dataset.side !== next) el.dataset.side = next
-  }
-  useLayoutEffect(side)
-  useFrame(side)
-  return (
-    <MapHtml position={body.world} zIndexRange={[40, 30]}>
-      <span className="map-focus-chip" ref={chip} onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)}>
-        {bodyPlaces(body, onFocus)}
-      </span>
-    </MapHtml>
-  )
-}
-
-/**
- * Focus by double click, touch double tap, or the FOCUS chip of a hovered or tapped body: the pick
- * spheres' events, and the body whose chip is open.
- */
-export function useBodyFocus(
-  bodies: WorldBody[],
-  viewKey: string,
-  onFocus: ((bodyId: string) => void) | undefined,
-  /** the body whose collapsed marker carries the open stop card, if any */
-  cardBody: string | null = null
-): { events: BodyEvents; chip: React.JSX.Element | null } {
-  const toScreen = useScreenPx()
-  const gate = useRef<FocusGate | null>(null)
-  gate.current ??= new FocusGate(() => {})
-  gate.current.onFocus = (id) => onFocus?.(id)
-  const [chip, setChip] = useState<string | null>(null)
-  const chipTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const holdChip = (held: boolean): void => {
-    if (chipTimer.current) clearTimeout(chipTimer.current)
-    chipTimer.current = held ? null : setTimeout(() => setChip(null), CHIP_LINGER_MS)
-  }
-  useEffect(() => () => void (chipTimer.current && clearTimeout(chipTimer.current)), [])
-  // a new view closes the chip
-  useEffect(() => setChip(null), [viewKey])
-  /** the body the pointer means: among the pick spheres it is over, the nearest on screen (planets win near ties) */
-  const bodyAt = (e: ThreeEvent<MouseEvent | PointerEvent>, own: WorldBody): WorldBody => {
-    const hit = new Set((e.intersections ?? []).map((i) => i.object.userData?.bodyId as string | undefined))
-    const cands = bodies.filter((b) => hit.has(b.id))
-    if (!e.pointer || cands.length < 2) return own
-    const scored = cands.map((b) => ({ item: b, screen: toScreen(b.world, e.camera), bonusPx: b.kind === 'planet' ? PLANET_BONUS_PX : 0 }))
-    return nearestOnScreen(scored, toScreen.pointer(e.pointer)) ?? own
-  }
-  const native = (e: ThreeEvent<MouseEvent | PointerEvent>): Partial<PointerEvent> => (e.nativeEvent ?? {}) as Partial<PointerEvent>
-  const events: BodyEvents = {
-    click: (e, own) => {
-      const n = native(e)
-      const touch = n.pointerType === 'touch'
-      if (!isClick(e.delta, n.pointerType)) return
-      const b = bodyAt(e, own)
-      // a marker in front of or on the body takes the click (a stop is selected, a station shows its
-      // tooltip): no chip; the body's own collapsed marker selects its stop and the chip opens too
-      if (!markerUnder(e, `body:${b.id}`)) {
-        holdChip(true)
-        setChip(b.id)
-      }
-      if (touch) gate.current!.tap({ id: b.id, t: n.timeStamp ?? performance.now(), x: n.clientX ?? 0, y: n.clientY ?? 0 })
-    },
-    doubleClick: (e, own) => {
-      e.stopPropagation()
-      gate.current!.doubleClick(bodyAt(e, own).id, native(e).timeStamp ?? performance.now())
-    },
-    hover: (e, own, over) => {
-      // a mouse hover opens the chip; a finger opens it by tapping
-      if (native(e).pointerType !== 'mouse') return
-      const b = bodyAt(e, own)
-      if (over && !markerUnder(e, `body:${b.id}`)) {
-        holdChip(true)
-        setChip(b.id)
-      } else holdChip(false)
-    },
-    missed: (own) => setChip((c) => (c === own.id ? null : c))
-  }
-  const chipBody = chip === null ? undefined : bodies.find((b) => b.id === chip)
-  const chipView = chipBody ? (
-    <FocusChip
-      body={chipBody}
-      besideCard={chipBody.id === cardBody}
-      onHold={holdChip}
-      onFocus={() => {
-        setChip(null)
-        onFocus?.(chipBody.id)
-      }}
-    />
-  ) : null
-  return { events, chip: chipView }
 }

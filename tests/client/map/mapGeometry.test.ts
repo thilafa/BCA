@@ -2,6 +2,7 @@ import { PerspectiveCamera, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import {
   clampToBox,
+  flyPose,
   inflateCap,
   inflatedRadius,
   gridRings,
@@ -113,5 +114,27 @@ describe('mapGeometry', () => {
     const frame = mapCameraFrame([0, 0.75, 1], [0, 0, 0], [0, 0, 0], 45, 1.5)
     expect(dist(frame.position, frame.target)).toBeGreaterThan(0)
     expect(frame.position.every(Number.isFinite)).toBe(true)
+  })
+})
+
+describe('flyPose (the FOCUS flight)', () => {
+  const from = { position: [0, 3000, 4000] as V3, target: [0, 0, 0] as V3 }
+  const to = { position: [10, 6, 8] as V3, target: [10, 0, 0] as V3 }
+  const distance = (p: { position: V3; target: V3 }): number => dist(p.position, p.target)
+
+  it('starts where the camera is and ends at the frame', () => {
+    expect(flyPose(from, to, 0)).toEqual(from)
+    const end = flyPose(from, to, 1)
+    end.position.forEach((v, k) => expect(v).toBeCloseTo(to.position[k]!, 9))
+    end.target.forEach((v, k) => expect(v).toBeCloseTo(to.target[k]!, 9))
+    expect(flyPose(from, to, 2)).toEqual(flyPose(from, to, 1))
+  })
+
+  it('closes the distance evenly in scale (5000 → 10 passes 224 halfway), easing in and out', () => {
+    expect(distance(flyPose(from, to, 0.5))).toBeCloseTo(Math.sqrt(5000 * 10), 6)
+    const early = distance(flyPose(from, to, 0.1))
+    expect(early).toBeGreaterThan(5000 * (10 / 5000) ** 0.1)
+    const steps = [0, 0.25, 0.5, 0.75, 1].map((t) => distance(flyPose(from, to, t)))
+    for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeLessThan(steps[i - 1]!)
   })
 })
