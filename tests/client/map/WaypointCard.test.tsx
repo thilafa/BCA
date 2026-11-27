@@ -163,7 +163,10 @@ describe('MapControlsBar', () => {
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['STANTON', 'PYRO', 'NYX', 'ALL', 'FIT ROUTE', 'RESET VIEW'])
     expect(screen.getByRole('button', { name: 'PYRO' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'ALL' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByText('LEFT DRAG PAN · RIGHT DRAG ROTATE · WHEEL ZOOM · DOUBLE-CLICK FOCUS')).toBeInTheDocument()
+    // the legend's copy is kept; each hint is its own one-line span, so a narrow map wraps between hints
+    const legend = document.querySelector('.map-legend')!
+    expect(legend).toHaveTextContent('LEFT DRAG PAN · RIGHT DRAG ROTATE · WHEEL ZOOM · DOUBLE-CLICK FOCUS')
+    expect([...legend.querySelectorAll('.map-legend-hint')].map((h) => h.textContent)).toEqual(['LEFT DRAG PAN', 'RIGHT DRAG ROTATE', 'WHEEL ZOOM', 'DOUBLE-CLICK FOCUS'])
     fireEvent.click(screen.getByRole('button', { name: 'NYX' }))
     fireEvent.click(screen.getByRole('button', { name: 'ALL' }))
     expect(props.onView.mock.calls).toEqual([[{ mode: 'system', system: 'nyx' }], [{ mode: 'all' }]])

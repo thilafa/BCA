@@ -71,7 +71,7 @@ export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = 
   }
 
   return (
-    <section className="stop-done panel" role="dialog" aria-label="STOP DONE">
+    <section className="stop-done-panel panel" role="dialog" aria-label="STOP DONE">
       <header className="stop-done-head">
         <span className="label">STOP DONE · {place.toUpperCase()}</span>
         {scopeText && <span className="label stop-done-scope">{scopeText}</span>}

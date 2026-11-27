@@ -10,6 +10,10 @@
   --route: #d946ef;
   --green: #5fbf7a;
   --touch: 56px;
+  /* the one height sibling controls share in a bar (the top band, a header's actions): never under --touch */
+  --control-h: var(--touch);
+  /* the gap between a screen's panels and cards (a compact layout closes it up) */
+  --gap-panel: 16px;
   --chamfer: 10px;
   --font-label: 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
@@ -165,6 +169,7 @@ button:disabled {
  * selected tab changes colours and weight only.
  */
 .tab {
+  flex: none; /* a tab never shrinks under its label: the status chips give way instead */
   padding: 0 22px;
   font-weight: 600;
   background: transparent;
@@ -201,6 +206,34 @@ button:disabled {
   display: flex;
   gap: 10px;
   align-items: center;
+}
+
+/*
+ * The top band: every control (tabs, SCAN, full screen, the ship) and every status chip (LOG, update, warnings)
+ * shares one height, so their labels share one baseline. Short of room the chips give way, their text
+ * ellipsized (full text in the title); a chip that is fine (LOG) keeps its size.
+ */
+.top-band button,
+.top-band .chip {
+  height: var(--control-h);
+}
+
+.top-band .chips {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.top-band .chip {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.top-band .chip.ok {
+  flex: none;
+}
+
+.top-band .chip-ship {
+  min-width: var(--touch);
 }
 
 .chip {
@@ -436,7 +469,7 @@ button.amber,
   display: grid;
   grid-template-columns: minmax(0, 1fr) 380px;
   grid-template-rows: 1fr auto;
-  gap: 16px;
+  gap: var(--gap-panel);
   min-height: 100%;
 }
 
@@ -444,7 +477,7 @@ button.amber,
 .manifest-side {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--gap-panel);
   min-width: 0;
 }
 
@@ -1069,7 +1102,7 @@ button.primary {
 .route-screen {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--gap-panel);
   min-height: 100%;
 }
 
@@ -1170,8 +1203,13 @@ button.primary {
   font-size: 13px;
 }
 
+/* the header's STOP DONE button: its label centred in the shared control height */
 .stop-done {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 160px;
+  height: var(--control-h);
   font-size: 20px;
   font-weight: 700;
 }
@@ -1185,7 +1223,7 @@ button.primary {
   /* the map takes about 65 % and the stop list about 35 % */
   grid-template-columns: minmax(0, 65fr) minmax(340px, 35fr);
   grid-template-rows: minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--gap-panel);
   flex: 1;
   min-height: 0;
 }
@@ -1202,7 +1240,7 @@ button.primary {
 .route-side {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--gap-panel);
   min-width: 0;
   min-height: 0;
 }
@@ -1801,14 +1839,14 @@ button.primary {
 .settings {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--gap-panel);
   align-items: start;
 }
 
 .settings-col {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--gap-panel);
   min-width: 0;
 }
 
@@ -2265,6 +2303,10 @@ button.primary {
   text-shadow: 0 1px 2px var(--bg);
 }
 
+.map-legend-hint {
+  white-space: nowrap;
+}
+
 /* §11: the kind key, each kind's icon and name */
 .map-kinds {
   display: flex;
@@ -2564,7 +2606,7 @@ button.primary {
 .hold-screen {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--gap-panel);
   min-height: 100%;
 }
 
@@ -2640,7 +2682,7 @@ button.primary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(380px, 520px);
   grid-template-rows: minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--gap-panel);
   flex: 1;
   min-height: 0;
 }
@@ -2677,7 +2719,7 @@ button.primary {
 .hold-side {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--gap-panel);
   min-width: 0;
   min-height: 0;
   overflow-y: auto; /* the only scroller of the screen (touch scroll on tablets too) */
@@ -3051,7 +3093,7 @@ p.red {
 
 .contract-cards {
   display: grid;
-  gap: 14px;
+  gap: var(--gap-panel);
 }
 
 .contract-card {
@@ -3299,10 +3341,11 @@ p.red {
     padding: 8px 12px;
   }
   .top-band {
-    min-height: 56px;
+    min-height: var(--control-h);
   }
+  /* the route screen's panels close up (its map, list and header) */
   .route-screen {
-    gap: 8px;
+    --gap-panel: 8px;
   }
   .route-fixed > .banner {
     max-height: 12vh;
@@ -3363,10 +3406,6 @@ p.red {
   }
   .order-toggle {
     flex: none;
-  }
-  /* map and list */
-  .route-body {
-    gap: 10px;
   }
   .route-chart {
     padding: 6px;
@@ -3437,25 +3476,11 @@ p.red {
     font-size: 22px;
     letter-spacing: 0.2em;
   }
-  .tabs {
-    min-width: 0;
-  }
   .tab {
     padding: 0 12px;
   }
   .chips {
-    flex: 0 1 auto;
-    min-width: 0;
     gap: 6px;
-  }
-  .chip-ship {
-    display: block;
-    min-width: 0;
-    max-width: 18ch;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    line-height: 34px;
   }
   .route-body {
     grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
@@ -3464,13 +3489,10 @@ p.red {
   .route-totals .total:nth-child(3) {
     display: none;
   }
-  /* the legend's exact copy, ellipsized */
+  /* the legend's exact copy, wrapped between its hints (each hint stays on one line) */
   .map-legend {
-    flex: 1 1 0;
+    flex: 1 1 240px;
     min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .map-crumb-path {
     font-size: 15px;

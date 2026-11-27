@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import type { SystemId } from '@core/data/reference'
 import { KindIcon } from './KindIcon'
 import { KIND_LABEL, type MapKind } from './mapKinds'
@@ -58,7 +59,15 @@ export function MapControlsBar({ view, bodyName, onView, onFitRoute, onResetView
             </li>
           ))}
         </ul>
-        <span className="map-legend">{MAP_LEGEND}</span>
+        {/* each hint on one line: a narrow map wraps the legend between hints, never inside one */}
+        <span className="map-legend">
+          {MAP_LEGEND.split(' · ').map((hint, i) => (
+            <Fragment key={hint}>
+              {i > 0 && ' · '}
+              <span className="map-legend-hint">{hint}</span>
+            </Fragment>
+          ))}
+        </span>
       </div>
     </div>
   )

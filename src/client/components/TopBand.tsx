@@ -34,6 +34,7 @@ export interface TopBandProps {
 
 export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onShip, onScan, scanning = false, offGrid = false, update = null }: TopBandProps): React.JSX.Element {
   const logOk = log?.connected === true
+  const logText = `LOG${!logOk && log?.error ? ` · ${log.error}` : ''}`
   return (
     <header className="top-band">
       <div className="wordmark" role="img" aria-label="BCA">
@@ -81,17 +82,19 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
             {w}
           </span>
         ))}
-        <span className={`chip ${logOk ? 'ok' : 'bad'}`} data-testid="log-chip">
-          <i className="dot" /> LOG{!logOk && log?.error ? ` · ${log.error}` : ''}
+        <span className={`chip ${logOk ? 'ok' : 'bad'}`} data-testid="log-chip" title={logText}>
+          <i className="dot" /> <span className="ellipsis">{logText}</span>
         </span>
+        {/* the name ellipsizes when the band is short of room; the full name is its title */}
         <button
           type="button"
           className={`chip chip-ship touch-target ${ship ? '' : 'bad'}`}
           data-testid="ship-chip"
           aria-label={ship ? `Ship ${ship} · change in Settings` : 'No ship · choose one in Settings'}
+          title={ship ?? 'NO SHIP'}
           onClick={() => onShip?.()}
         >
-          {ship ?? 'NO SHIP'}
+          <span className="ellipsis">{ship ?? 'NO SHIP'}</span>
         </button>
       </div>
     </header>

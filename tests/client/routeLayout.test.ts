@@ -35,9 +35,26 @@ function rule(block: string, selector: string): Record<string, string> {
   return out
 }
 
+/** the declarations of every rule (outside @media) whose selector list includes exactly `selector`, merged in order */
+function merged(selector: string): Record<string, string> {
+  const flat = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '')
+  const out: Record<string, string> = {}
+  const re = /([^{}]+)\{([^}]*)\}/g
+  for (let m = re.exec(flat); m; m = re.exec(flat)) {
+    if (!m[1]!.split(',').some((s) => s.trim() === selector)) continue
+    for (const decl of m[2]!.split(';')) {
+      const [prop, ...value] = decl.split(':')
+      if (prop && value.length > 0) out[prop.trim()] = value.join(':').trim()
+    }
+  }
+  return out
+}
+
 const short = media('(max-height: 820px)')
 const narrow = media('(max-width: 1100px)')
 const narrowest = media('(max-width: 899px)')
+/** the Route side column wherever height is scarce: short viewports and the portrait tablet (Polish 5) */
+const scarce = media('(max-height: 820px), (max-width: 899px)')
 
 describe('short viewports (max-height: 820px: the Fire HD 10 in full screen and with Silk bars)', () => {
   it('exist', () => expect(short).not.toBe(''))
@@ -158,16 +175,21 @@ describe('the compact stop card (Polish 1 §7): number | name, PICK | DROP, link
 describe('narrow viewports (max-width: 1100px): no horizontal page scroll down to 900 px', () => {
   it('exist', () => expect(narrow).not.toBe(''))
 
-  it('let the tabs and the status chips shrink, the ship name ellipsized', () => {
-    expect(rule(narrow, '.tabs')['min-width']).toBe('0')
-    expect(rule(narrow, '.chips')).toMatchObject({ flex: '0 1 auto', 'min-width': '0' })
-    expect(rule(narrow, '.chip-ship')).toMatchObject({ 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' })
-    expect(rule(narrow, '.chip-ship')['max-width']).toBeDefined()
+  it('never shrink a tab under its label: the status chips give way, their text ellipsized (Polish 5)', () => {
+    expect(rule(css, '.tab').flex).toBe('none')
+    expect(rule(narrow, '.tabs')['min-width']).toBeUndefined()
+    expect(merged('.top-band .chips')).toMatchObject({ flex: '0 1 auto', 'min-width': '0' })
+    expect(merged('.top-band .chip')).toMatchObject({ flex: '0 1 auto', 'min-width': '0' })
+    // the ship chip keeps a touch target's width; its name is an .ellipsis span (TopBand)
+    expect(merged('.top-band .chip-ship')['min-width']).toBe('var(--touch)')
+    expect(rule(narrow, '.chip-ship')).toEqual({})
   })
 
-  it('give the stop list about 38 % and ellipsize the legend (its copy kept)', () => {
+  it('give the stop list about 38 % and wrap the legend between its hints (its copy kept)', () => {
     expect(rule(narrow, '.route-body')['grid-template-columns']).toMatch(/38%/)
-    expect(rule(narrow, '.map-legend')).toMatchObject({ 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' })
+    expect(rule(narrow, '.map-legend')['min-width']).toBe('0')
+    expect(rule(narrow, '.map-legend')['white-space']).toBeUndefined()
+    expect(rule(css, '.map-legend-hint')['white-space']).toBe('nowrap')
   })
 
   it('stack the map over the list below 900 px', () => {
