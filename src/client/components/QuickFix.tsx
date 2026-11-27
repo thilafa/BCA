@@ -7,10 +7,10 @@ import { useBca } from '../BcaProvider'
 import { ConflictList } from './manifest/ConflictList'
 import { ImpactPreview, type PreviewState } from './manifest/ImpactPreview'
 import { LocationPicker } from './manifest/LocationPicker'
-import { applyFixEdits, buildFixCommands, draftObjectiveId, fixProblems, fixValuesOf, messageOf, type FixEdits, type FixObjective } from './manifest/manifestModel'
+import { applyFixEdits, buildFixCommands, fixProblems, messageOf, type FixEdits, type FixObjective } from './manifest/manifestModel'
 import { PickupProposals } from './PickupProposals'
 import { initialSkips, planLegs, skipKey, skippedOf } from './readLegs'
-import { draftFromRead, newObjectiveIds, pairObjectives, type ReadDraft } from './readModel'
+import { draftFromRead, fixFrame, readTargets, type ReadDraft } from './readModel'
 import { selectOnFocusProps } from './selectOnFocus'
 import { Stepper } from './Stepper'
 
@@ -51,16 +51,9 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   const [newId] = useState(() => newContractId ?? crypto.randomUUID())
   const [acceptedAt] = useState(() => new Date().toISOString())
   const contract = isNew ? null : (state?.contracts[contractId] ?? null)
-  const base = fixValuesOf(contract, draftObjectiveId(newId))
   // a contract the log gave no objectives drafts its first one; a read of a new contract drafts one per objective read
-  const objectiveIds = contract ? Object.keys(base.objectives) : isNew ? newObjectiveIds(newId, read?.fields.objectives.length ?? 0) : []
-  if (isNew) for (const id of objectiveIds) base.objectives[id] ??= { ...base.objectives[draftObjectiveId(newId)]! }
-  const [draft] = useState<ReadDraft | null>(() => {
-    if (!read) return null
-    // a contract the log gave no objectives drafts one, which the read's first objective fills
-    const targets = !contract ? objectiveIds : contract.objectives.length === 0 ? [objectiveIds[0]!] : pairObjectives(read, contract)
-    return draftFromRead(read, targets)
-  })
+  const { base, objectiveIds } = fixFrame(contract, isNew, newId, read?.fields.objectives.length ?? 0)
+  const [draft] = useState<ReadDraft | null>(() => (read ? draftFromRead(read, readTargets(read, contract, objectiveIds)) : null))
   const [edits, setEdits] = useState<FixEdits>(draft?.edits ?? { objectives: {} })
   /** proposed pickups the owner leaves out (the reader's unsure ones start out left out) */
   const [skipped, setSkipped] = useState<Set<string>>(() => initialSkips(draft?.legs ?? {}))

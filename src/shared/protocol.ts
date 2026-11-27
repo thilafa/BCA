@@ -16,7 +16,9 @@ export const WORKSPACE_LOCAL_ONLY = 'THE CLAUDE WORKSPACE ID CAN ONLY BE CHANGED
 export const LAN_HTTPS_LOCAL_ONLY = 'HTTPS CAN ONLY BE TURNED ON OR OFF ON THIS PC'
 /** The ack error for a LAN port change from a LAN device. */
 export const LAN_PORT_LOCAL_ONLY = 'THE LAN PORT CAN ONLY BE CHANGED ON THIS PC'
-/** The ack error for a capture setting change (crop, display, hotkey, stored captures) from a LAN device. */
+/** The ack error for a second APPLY of a read (e.g. on the tablet that got the same read, or a client that auto-added it). */
+export const READ_ALREADY_APPLIED = 'THIS READ WAS ALREADY APPLIED'
+/** The ack error for a capture setting change (crop, display, hotkey, stored captures, auto-add) from a LAN device. */
 export const CAPTURE_SETTINGS_LOCAL_ONLY = 'CAPTURE SETTINGS CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for a reader change (provider, models) from a LAN device: it decides where this PC's screen goes. */
 export const READER_LOCAL_ONLY = 'THE READER CAN ONLY BE CHANGED ON THIS PC'
@@ -51,6 +53,8 @@ export interface CaptureSettings {
   /** Electron accelerator for the capture hotkey */
   hotkey: string
   storeCaptures: boolean
+  /** a clean screen read (nothing amber, no warning, one place it belongs) is applied without the review */
+  autoAddClean: boolean
 }
 
 export type ReaderProvider = 'claude' | 'openai' | 'ocr'

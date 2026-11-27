@@ -159,7 +159,7 @@ describe('START from the game log', () => {
 describe('CONFIRM STOPS FROM THE GAME LOG setting', () => {
   const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
     logPath: null, channel: 'LIVE', costs: { ...DEFAULT_COSTS }, lanEnabled: false, lanHttps: true, lanPort: 4787,
-    capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
+    capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true },
     reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
     logConfirm: 'ask',
     ...over

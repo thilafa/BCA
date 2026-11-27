@@ -580,6 +580,15 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
       >
         STORE CAPTURES · {capture.storeCaptures ? 'ON' : 'OFF'}
       </button>
+      <button
+        type="button"
+        className="touch-target"
+        aria-pressed={capture.autoAddClean}
+        disabled={!local || busy}
+        onClick={() => void patch({ capture: { autoAddClean: !capture.autoAddClean } })}
+      >
+        AUTO-ADD CLEAN SCANS · {capture.autoAddClean ? 'ON' : 'OFF'}
+      </button>
       <button type="button" className="touch-target primary" onClick={() => onCalibrate?.()}>
         CALIBRATE
       </button>

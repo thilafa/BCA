@@ -28,7 +28,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   lanEnabled: false,
   lanHttps: true,
   lanPort: 4787,
-  capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
+  capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true },
   reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask',
   ...over
@@ -528,6 +528,24 @@ describe('SCREEN READING section', () => {
     fireEvent.click(store)
     expect(api.updateSettings).toHaveBeenCalledWith({ capture: { storeCaptures: false } })
     await waitFor(() => expect(store).toBeEnabled())
+  })
+
+  it('toggles AUTO-ADD CLEAN SCANS on this PC; a tablet sees it disabled', async () => {
+    const api = mockBca()
+    const { unmount } = render(<SettingsScreen />)
+    const toggle = screen.getByRole('button', { name: 'AUTO-ADD CLEAN SCANS · ON' })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    fireEvent.click(toggle)
+    expect(api.updateSettings).toHaveBeenCalledWith({ capture: { autoAddClean: false } })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    unmount()
+
+    const lan = mockBca({ local: false })
+    render(<SettingsScreen />)
+    const disabled = screen.getByRole('button', { name: 'AUTO-ADD CLEAN SCANS · ON' })
+    expect(disabled).toBeDisabled()
+    fireEvent.click(disabled)
+    expect(lan.updateSettings).not.toHaveBeenCalled()
   })
 
   it('an unreadable stored key shows an amber notice and can be cleared or set again', async () => {

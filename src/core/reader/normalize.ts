@@ -250,6 +250,15 @@ export function matchReadCandidates(fields: ReadFields, state: AppState): string
   return active.filter(sameSet).map((c) => c.id)
 }
 
+/** The active contracts with the read's title (its rank suffix aside), whether or not their values fit the read. */
+export function contractsWithReadTitle(fields: ReadFields, state: AppState): string[] {
+  const title = fields.title === null ? '' : titleKey(fields.title)
+  if (!title) return []
+  return Object.values(state.contracts)
+    .filter((c) => c.status === 'active' && titleKey(c.title) === title)
+    .map((c) => c.id)
+}
+
 /** The one active contract a read belongs to, or null (a new contract, or a choice for the owner); see matchReadCandidates. */
 export function matchReadToContract(fields: ReadFields, state: AppState): string | null {
   const candidates = matchReadCandidates(fields, state)

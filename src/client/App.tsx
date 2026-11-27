@@ -1,6 +1,9 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { matchReadCandidates } from '@core/reader/normalize'
+import { READ_ALREADY_APPLIED } from '@shared/protocol'
 import { BcaProvider, useBca } from './BcaProvider'
+import { AutoAddBanner } from './components/AutoAddBanner'
+import { planAutoApply } from './components/autoApply'
 import { ReadBanner } from './components/ReadBanner'
 import { ContractDetail } from './components/manifest/ContractDetail'
 import { ReadReview } from './components/ReadReview'
@@ -60,6 +63,32 @@ function Shell(): React.JSX.Element {
     }
   }
   const read = bca.read
+  const locationMap = useMemo(() => new Map(bca.locations.map((l) => [l.id, l])), [bca.locations])
+  const autoAdd = bca.settings?.capture.autoAddClean === true
+  /** reads this client has judged once: a read is auto-applied at most once, whatever snapshots follow */
+  const judged = useRef(new Set<string>())
+  /** the read being auto-applied: its review banner is held back until the server answers */
+  const [autoApplying, setAutoApplying] = useState<string | null>(null)
+  const [added, setAdded] = useState<{ readId: string; kind: 'added' | 'updated'; title: string; contractId: string } | null>(null)
+  const { sendBatch } = bca
+  // a layout effect: a read about to be auto-applied never flashes its review banner
+  useLayoutEffect(() => {
+    if (!read || !bca.state || judged.current.has(read.id)) return
+    judged.current.add(read.id)
+    if (!autoAdd) return
+    const plan = planAutoApply(read, bca.state, locationMap, new Date().toISOString())
+    if (!plan.ok) return
+    setAutoApplying(read.id)
+    sendBatch(plan.commands, read.id)
+      .then(
+        (ack) => {
+          // another client added the same clean read first: it sent these same commands
+          if (ack.ok || ack.error === READ_ALREADY_APPLIED) setAdded({ readId: read.id, kind: plan.kind, title: plan.title, contractId: plan.contractId })
+        },
+        () => undefined
+      )
+      .finally(() => setAutoApplying((id) => (id === read.id ? null : id)))
+  }, [read, bca.state, autoAdd, locationMap, sendBatch])
   // matched against the contracts as they are now: the log may have created or ended one since the read
   const candidates = read && bca.state ? matchReadCandidates(read.fields, bca.state) : []
   const matchedTitle = candidates.length === 1 ? (bca.state?.contracts[candidates[0]!]?.title ?? null) : null
@@ -106,7 +135,17 @@ function Shell(): React.JSX.Element {
           </button>
         </div>
       )}
-      {read && (
+      {added && (
+        <AutoAddBanner
+          key={added.readId}
+          kind={added.kind}
+          title={added.title}
+          onOpen={() => bca.openContractDetail(added.contractId)}
+          onUndo={() => bca.undo()}
+          onDismiss={() => setAdded((a) => (a?.readId === added.readId ? null : a))}
+        />
+      )}
+      {read && autoApplying !== read.id && added?.readId !== read.id && (
         <ReadBanner
           read={read}
           matchedTitle={matchedTitle}

@@ -16,7 +16,7 @@ const settings = (crop: PublicSettings['capture']['crop'] = null): PublicSetting
   lanEnabled: false,
   lanHttps: true,
   lanPort: 4787,
-  capture: { displayId: null, crop, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
+  capture: { displayId: null, crop, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true },
   reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask'
 })

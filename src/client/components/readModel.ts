@@ -1,6 +1,6 @@
-import type { AppState } from '@core/model/types'
+import type { AppState, Contract } from '@core/model/types'
 import type { ReadResult } from '@core/reader/types'
-import type { FixEdits, FixObjective } from './manifest/manifestModel'
+import { draftObjectiveId, fixValuesOf, type FixEdits, type FixObjective, type FixValues } from './manifest/manifestModel'
 import type { ProposedLeg } from './readLegs'
 
 export const ENGINE_LABELS: Record<ReadResult['engine'], string> = { claude: 'CLAUDE', openai: 'OPENAI', paddle: 'OCR' }
@@ -93,6 +93,21 @@ export function draftFromRead(read: ReadResult, targets: (string | null)[]): Rea
   })
   return { edits, uncertain, raw, legs, title: fields.title }
 }
+
+/**
+ * What Quick Fix starts from: the contract's values (or a blank new contract) and the objective ids it edits. A
+ * new contract drafts one objective per objective read (`readCount`); `isNew` false with no contract edits none.
+ */
+export function fixFrame(contract: Contract | null, isNew: boolean, newId: string, readCount: number): { base: FixValues; objectiveIds: string[] } {
+  const base = fixValuesOf(contract, draftObjectiveId(newId))
+  const objectiveIds = contract ? Object.keys(base.objectives) : isNew ? newObjectiveIds(newId, readCount) : []
+  if (isNew) for (const id of objectiveIds) base.objectives[id] ??= { ...base.objectives[draftObjectiveId(newId)]! }
+  return { base, objectiveIds }
+}
+
+/** The objective ids a read's objectives go to, by read index (see draftFromRead); a contract the log gave no objectives drafts one, which the read's first fills. */
+export const readTargets = (read: ReadResult, contract: Contract | null, objectiveIds: string[]): (string | null)[] =>
+  !contract ? objectiveIds : contract.objectives.length === 0 ? [objectiveIds[0]!] : pairObjectives(read, contract)
 
 /** Pairs each read objective with an objective of the matched contract: same commodity, destination and SCU first, then in order. */
 export function pairObjectives(read: ReadResult, contract: AppState['contracts'][string]): (string | null)[] {

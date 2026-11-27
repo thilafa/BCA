@@ -1184,6 +1184,7 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     const refused: [SettingsPatch, string][] = [
       [{ capture: { hotkey: 'W' } }, CAPTURE_SETTINGS_LOCAL_ONLY],
       [{ capture: { crop: { x: 0, y: 0, w: 1, h: 1 }, storeCaptures: true } }, CAPTURE_SETTINGS_LOCAL_ONLY],
+      [{ capture: { autoAddClean: false } }, CAPTURE_SETTINGS_LOCAL_ONLY],
       [{ reader: { provider: 'ocr' } }, READER_LOCAL_ONLY],
       [{ reader: { claudeModel: 'claude-other' } }, READER_LOCAL_ONLY],
       [{ reader: { openaiModel: 'gpt-x' } }, READER_LOCAL_ONLY],
