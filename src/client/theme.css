@@ -2235,41 +2235,82 @@ button.primary {
   letter-spacing: 0.08em;
 }
 
-.hold-legend .label {
-  font-size: 11px;
-}
-
-.hold-legend ul {
-  display: grid;
+/* the destination legend: chips over the 3D view's top-left corner; only the chips take the pointer, so a drag
+   that starts or passes beside them reaches the canvas */
+.hold-chips {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 14px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  max-width: min(260px, 45%);
+  pointer-events: none;
 }
 
-.hold-legend li {
+.hold-chip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 2px 8px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid var(--hairline);
+  color: var(--text);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: left;
+  pointer-events: auto;
 }
 
-.hold-legend-letter {
+.hold-chip.on {
+  border-color: var(--cyan);
+  box-shadow: inset 0 0 0 1px var(--cyan);
+}
+
+.hold-chip-swatch {
   flex: none;
-  min-width: 1.4em;
+  width: 12px;
+  height: 12px;
+}
+
+.hold-chip-swatch.unknown {
+  outline: 1px solid var(--amber);
+}
+
+.hold-chip-letter {
+  flex: none;
   font-weight: 700;
 }
 
-.hold-legend-swatch {
-  flex: none;
-  width: 14px;
-  height: 14px;
+.hold-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.hold-legend-swatch.unknown {
-  outline: 1px solid var(--amber);
+.hold-chip-count {
+  flex: none;
+  color: var(--text-2);
+}
+
+.hold-chip-next {
+  flex: none;
+  color: var(--cyan);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+@media (pointer: coarse) {
+  .hold-chip {
+    min-height: 44px;
+  }
 }
 
 .hold-turn {
@@ -2283,8 +2324,9 @@ button.primary {
 }
 
 .hold-move-note {
+  /* above the bottom controls, clear of the destination chips in the top-left corner */
   position: absolute;
-  top: 12px;
+  bottom: 72px;
   left: 12px;
   right: 12px;
   margin: 0;
@@ -2436,6 +2478,7 @@ button.primary {
 }
 
 .hold-viewport {
+  position: relative;
   flex: 1 1 0;
   display: flex;
   gap: 10px;

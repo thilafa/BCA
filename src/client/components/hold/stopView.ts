@@ -40,33 +40,63 @@ export function boxInfo(id: string, view: Pick<HoldView, 'boxes' | 'boxSizes'>, 
   }
 }
 
-/** One destination of the hold legend: its letter, its color key (null = destination unknown) and name. */
+/** One destination of the hold legend: its letter, its color key (null = destination unknown), name and boxes on view. */
 export interface LegendEntry {
   key: string | null
   /** the destination's drop letter (dropGroups), `?` when it has none */
   letter: string
   name: string
-  /** the stop shown */
-  here: boolean
+  /** boxes on view going there */
+  count: number
+  /** the next drop-off of the boxes on view (nextDrop) */
+  next: boolean
 }
 
-/** A key per destination of the boxes on view, in letter (drop) order; unknown and unlettered ones last. */
+/**
+ * A key per destination of the boxes on view, in letter (drop) order; unknown and unlettered ones last. `next`: the
+ * destination of the next drop-off (nextDrop), marked; undefined marks none.
+ */
 export function holdLegend(
   placements: BoxPlacement[],
   boxes: HoldBox[],
   locationById: Map<string, Location>,
-  hereId: string,
-  letters: ReadonlyMap<string, string>
+  letters: ReadonlyMap<string, string>,
+  next?: string | null
 ): LegendEntry[] {
   const byId = new Map(boxes.map((b) => [b.id, b]))
-  const keys = new Set(placements.map((p) => byId.get(p.boxId)?.destId ?? null))
+  const counts = new Map<string | null, number>()
+  for (const p of placements) {
+    const key = byId.get(p.boxId)?.destId ?? null
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
   const rank = new Map([...letters.keys()].map((id, i) => [id, i]))
   const at = (key: string): number => rank.get(key) ?? rank.size
-  const named: LegendEntry[] = [...keys]
+  const entry = (key: string | null, name: string): LegendEntry => ({
+    key,
+    letter: key === null ? UNKNOWN_LETTER : (letters.get(key) ?? UNKNOWN_LETTER),
+    name,
+    count: counts.get(key) ?? 0,
+    next: next !== undefined && key === next
+  })
+  const named = [...counts.keys()]
     .filter((k): k is string => k !== null)
-    .map((key) => ({ key, letter: letters.get(key) ?? UNKNOWN_LETTER, name: locationById.get(key)?.name ?? key, here: key === hereId }))
-    .sort((a, b) => at(a.key) - at(b.key) || a.name.localeCompare(b.name))
-  return keys.has(null) ? [...named, { key: null, letter: UNKNOWN_LETTER, name: 'UNKNOWN DESTINATION', here: false }] : named
+    .map((key) => entry(key, locationById.get(key)?.name ?? key))
+    .sort((a, b) => at(a.key!) - at(b.key!) || a.name.localeCompare(b.name))
+  return counts.has(null) ? [...named, entry(null, 'UNKNOWN DESTINATION')] : named
+}
+
+/**
+ * The next drop-off of the boxes on view: the location of the first stop, from stop `from` on, that unloads one of
+ * them (stops and steps run in step); undefined when the route unloads none of them.
+ */
+export function nextDrop(
+  stops: readonly { locationId: string }[],
+  steps: readonly Pick<HoldStep, 'unload'>[],
+  from: number,
+  shown: ReadonlySet<string>
+): string | undefined {
+  for (let i = from; i < steps.length; i++) if (steps[i]!.unload.some((u) => shown.has(u.boxId))) return stops[i]?.locationId
+  return undefined
 }
 
 export const scuOf = (boxes: { size: number }[]): number => boxes.reduce((a, b) => a + b.size, 0)

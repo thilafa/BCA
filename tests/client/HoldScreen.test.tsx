@@ -333,7 +333,7 @@ describe('HoldScreen', () => {
     })
   })
 
-  it('legend: 1 SQUARE = 1 SCU and a color key per destination on view, this stop first', () => {
+  it('legend: 1 SQUARE = 1 SCU in the corner; a chip per destination on view, this stop first and NEXT', () => {
     const { stops, hold } = dropThree()
     const boxes = hold.boxes.map((b, i) => ({ ...b, destId: i === 0 ? 'tressler' : 'seraphim' }))
     const initial = { placements: [box16('C1:0#0', 0), box16('C1:0#1', 4), box16('C1:0#2', 8)], offGrid: [], moveBack: [], unplaced: [], concessions: [] }
@@ -341,11 +341,12 @@ describe('HoldScreen', () => {
     render(<HoldScreen />)
     const legend = screen.getByRole('complementary', { name: 'Hold legend' })
     expect(legend).toHaveTextContent('1 SQUARE = 1 SCU')
-    const keys = within(legend).getAllByRole('listitem')
-    // letter, color, destination: Seraphim is the route's first drop; Port Tressler is never dropped at, so it follows
-    expect(keys.map((k) => k.textContent)).toEqual(['ASeraphim Station (THIS STOP)', 'BPort Tressler'])
-    expect(keys[1]!.querySelector('.hold-legend-letter')).toHaveTextContent(/^B$/)
-    const swatch = keys[1]!.querySelector('.hold-legend-swatch') as HTMLElement
+    const keys = within(screen.getByRole('navigation', { name: 'Destinations' })).getAllByRole('button')
+    // letter, destination, boxes: Seraphim is the route's first drop (unloaded here: NEXT); Port Tressler is never
+    // dropped at, so it follows
+    expect(keys.map((k) => k.textContent)).toEqual(['ASeraphim Station2NEXT', 'BPort Tressler1'])
+    expect(keys[1]!.querySelector('.hold-chip-letter')).toHaveTextContent(/^B$/)
+    const swatch = keys[1]!.querySelector('.hold-chip-swatch') as HTMLElement
     expect(swatch.style.background).toBe(locationColorVar('tressler'))
   })
 

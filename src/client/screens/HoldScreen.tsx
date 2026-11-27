@@ -4,6 +4,7 @@ import type { PlanStop } from '@core/plan/buildPlan'
 import type { AckResult } from '../connection'
 import { useBca } from '../BcaProvider'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
+import { DestinationChips } from '../components/hold/DestinationChips'
 import { dropLetters, groupByContract, groupByDestination, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
 import { useHologramToggle, useHoloCalibration } from '../components/hold/holoClient'
@@ -29,7 +30,7 @@ import { ScuHereCard } from '../components/hold/ScuHereCard'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
 import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, type RowTarget } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
-import { arrivalOf, boxInfo, holdIssues, holdLegend, type BoxInfo } from '../components/hold/stopView'
+import { arrivalOf, boxInfo, holdIssues, holdLegend, nextDrop, type BoxInfo } from '../components/hold/stopView'
 import { locationColorVar } from '../components/locationColors'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 
@@ -251,12 +252,13 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const offGridShown = step ? (phase === 'before' ? offOnArrival : step.offGrid) : []
 
   // the boxes a hovered or pinned row or chip stands for: brightened in 3D (the rest faded while one is pinned)
+  const shownBoxes = [...placements, ...offGridShown]
   const groupsOf = { unload: unloadGroups, load: loadGroups }
   const destOf = new Map(plan.hold.boxes.map((b) => [b.id, b.destId]))
   const boxesOf = (f: Focus | null): string[] => {
     if (!f) return []
     if (f.kind === 'box') return [f.boxId]
-    if (f.kind === 'dest') return [...placements, ...offGridShown].filter((p) => (destOf.get(p.boxId) ?? null) === f.destId).map((p) => p.boxId)
+    if (f.kind === 'dest') return shownBoxes.filter((p) => (destOf.get(p.boxId) ?? null) === f.destId).map((p) => p.boxId)
     return (groupsOf[f.side].find((g) => g.key === f.key)?.rows ?? []).map((r) => r.id)
   }
   const bright = [...new Set([...boxesOf(focus.pin), ...boxesOf(focus.hover)])]
@@ -363,10 +365,13 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     hologram={hologramOn ? holoEntry : null}
                     onHologram={setHoloStatus}
                   />
-                  <HoldLegend
-                    entries={holdLegend([...placements, ...offGridShown], plan.hold.boxes, locationById, stop.locationId, letters)}
-                    credit={hologramOn && holoEntry !== null && holoStatus === 'ready'}
+                  <DestinationChips
+                    entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, new Set(shownBoxes.map((p) => p.boxId))))}
+                    pinned={focus.pin?.kind === 'dest' ? focus.pin.destId : undefined}
+                    onHover={(destId, on, pointerType) => (on ? focus.hoverOn({ kind: 'dest', destId }, pointerType) : focus.hoverOff({ kind: 'dest', destId }))}
+                    onToggle={(destId) => focus.togglePin({ kind: 'dest', destId })}
                   />
+                  <HoldLegend credit={hologramOn && holoEntry !== null && holoStatus === 'ready'} />
                 </>
               ) : (
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>
