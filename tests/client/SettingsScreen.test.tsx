@@ -91,12 +91,11 @@ describe('SettingsScreen', () => {
     expect(await within(section('SHIP')).findByRole('alert')).toHaveTextContent('unknown ship Foo')
   })
 
-  it('current location picker sends location.setCurrent', async () => {
-    const api = mockBca()
+  it('has no current location block: the start point is set on the Route screen', () => {
+    mockBca()
     render(<SettingsScreen />)
-    fireEvent.click(within(section('CURRENT LOCATION')).getByRole('button', { name: 'Current location: Everus Harbor' }))
-    expect(api.send).toHaveBeenCalledWith({ type: 'location.setCurrent', origin: 'user', id: 'everus' })
-    await screen.findByRole('button', { name: 'Current location: Everus Harbor' })
+    expect(screen.queryByRole('region', { name: 'CURRENT LOCATION' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Current location/ })).toBeNull()
   })
 
   it('LAN toggle sends settings.update { lanEnabled: true }', async () => {

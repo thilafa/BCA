@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Location, Ship } from '@core/data/reference'
+import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
 import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
@@ -7,7 +7,6 @@ import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
 import { Stepper } from '../components/Stepper'
 import { AboutSection } from '../components/AboutSection'
-import { LocationPicker } from '../components/manifest/LocationPicker'
 import { messageOf } from '../components/manifest/manifestModel'
 
 export const SHIP_LIST_LIMIT = 12
@@ -151,24 +150,6 @@ function ShipSection({ ships, shipName }: { ships: Ship[]; shipName: string | nu
           </li>
         ))}
       </ul>
-      <InlineError text={error} />
-    </section>
-  )
-}
-
-function LocationSection({ locations, current }: { locations: Location[]; current: string | null }): React.JSX.Element {
-  const { send } = useBca()
-  const { error, run } = useAction()
-  return (
-    <section className="panel settings-section" aria-label="CURRENT LOCATION">
-      <h2 className="label">CURRENT LOCATION</h2>
-      <LocationPicker
-        label="Current location"
-        value={current}
-        raw={null}
-        locations={locations}
-        onChange={(id) => void run(() => send({ type: 'location.setCurrent', origin: 'user', id }), 'The server rejected the location')}
-      />
       <InlineError text={error} />
     </section>
   )
@@ -542,7 +523,7 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
 }
 
 export function SettingsScreen({ onCalibrate }: { onCalibrate?: () => void } = {}): React.JSX.Element {
-  const { state, settings, status, ships, locations } = useBca()
+  const { state, settings, status, ships } = useBca()
 
   if (!state || !settings) {
     return (
@@ -561,7 +542,6 @@ export function SettingsScreen({ onCalibrate }: { onCalibrate?: () => void } = {
       </div>
       <div className="settings-col">
         <ShipSection ships={ships} shipName={state.shipName} />
-        <LocationSection locations={locations} current={state.currentLocation} />
       </div>
       <div className="settings-col">
         <CostsSection costs={settings.costs} />

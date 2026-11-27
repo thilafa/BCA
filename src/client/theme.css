@@ -1181,6 +1181,39 @@ button.primary {
   border-color: var(--cyan);
 }
 
+/* the stop list's first row: where the route starts */
+.start-row {
+  display: grid;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--hairline);
+  background: var(--panel);
+}
+
+.start-row-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.start-row-line .label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start-place {
+  color: var(--text);
+}
+
+.start-row-picker {
+  display: grid;
+  gap: 8px;
+}
+
 /* selected with the map: its card is open there */
 .stop-card.selected {
   box-shadow: 0 0 0 2px var(--cyan), 0 0 12px color-mix(in srgb, var(--cyan) 45%, transparent);

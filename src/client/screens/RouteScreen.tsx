@@ -10,6 +10,7 @@ import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 import { HoldTimeline } from '../components/route/HoldTimeline'
 import { RouteHeader } from '../components/route/RouteHeader'
 import { reorderedLocationIds, stopDoneCommands, unroutedObjectives } from '../components/route/routeModel'
+import { StartRow } from '../components/route/StartRow'
 import { StopList } from '../components/route/StopList'
 import { SystemChart } from '../components/route/SystemChart'
 
@@ -60,6 +61,18 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
 
   const setOrder = (order: string[] | null): Promise<void> =>
     run(() => send({ type: 'route.setManualOrder', origin: 'user', order }), 'The server rejected the order')
+
+  /** the route's start point (AppState.currentLocation); resolves whether the server took it */
+  const setStart = async (id: string): Promise<boolean> => {
+    let taken = false
+    await run(async () => {
+      const r = await send({ type: 'location.setCurrent', origin: 'user', id })
+      taken = r.ok
+      return r
+    }, 'The server rejected the start point')
+    return taken
+  }
+  const startRow = <StartRow current={state.currentLocation} locations={locations} onChange={setStart} />
 
   const next = plan.nextStop
   const nextIndex = next ? Math.max(0, plan.stops.indexOf(next)) : -1
@@ -139,6 +152,7 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
       {plan.stops.length === 0 && (
         <section className="panel placeholder" aria-label={emptyText}>
           <p className="label">{emptyText}</p>
+          {startRow}
         </section>
       )}
       {showChart && (
@@ -163,6 +177,7 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
           {plan.stops.length > 0 && (
             <div className="route-side">
               <div className="stop-scroll">
+                {startRow}
                 <StopList
                   stops={plan.stops}
                   capacity={plan.capacity}

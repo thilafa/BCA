@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Location } from '@core/data/reference'
 import { RouteScreen } from '../../src/client/screens/RouteScreen'
 import { SystemChart } from '../../src/client/components/route/SystemChart'
@@ -63,6 +63,49 @@ describe('RouteScreen', () => {
     fireEvent.click(within(banner).getByRole('button', { name: 'OPEN MANIFEST' }))
     expect(onOpenManifest).toHaveBeenCalled()
     expect(api.send).not.toHaveBeenCalled()
+  })
+
+  it('the stop list starts with START · NOT SET in amber and a SET action when there is no start point', () => {
+    mockBca({}, { currentLocation: null })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    const start = screen.getByRole('region', { name: 'START' })
+    expect(start).toHaveTextContent('START · NOT SET')
+    expect(within(start).getByText('NOT SET')).toHaveClass('amber')
+    expect(within(start).getByRole('button', { name: 'SET' })).toBeInTheDocument()
+    // manual only: the log gives no location today
+    expect(start).not.toHaveTextContent('FROM GAME LOG')
+  })
+
+  it('START · <place> · CHANGE opens the location search; picking one sends location.setCurrent and closes it', async () => {
+    const api = mockBca({}, { currentLocation: 'seraphim' })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    const start = screen.getByRole('region', { name: 'START' })
+    expect(start).toHaveTextContent('START · Seraphim Station')
+    expect(within(start).queryByRole('searchbox')).toBeNull()
+    fireEvent.click(within(start).getByRole('button', { name: 'CHANGE' }))
+    fireEvent.change(within(start).getByRole('searchbox', { name: 'Search start point' }), { target: { value: 'everus' } })
+    fireEvent.click(within(start).getByRole('button', { name: 'Start point: Everus Harbor' }))
+    expect(api.send).toHaveBeenCalledWith({ type: 'location.setCurrent', origin: 'user', id: 'everus' })
+    await waitFor(() => expect(within(start).queryByRole('searchbox')).toBeNull())
+  })
+
+  it('CANCEL closes the start point search without sending anything; a rejection is shown', async () => {
+    const api = mockBca({ send: vi.fn().mockResolvedValue({ ok: false, error: 'unknown location x' }) }, { currentLocation: null })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    const start = screen.getByRole('region', { name: 'START' })
+    fireEvent.click(within(start).getByRole('button', { name: 'SET' }))
+    fireEvent.click(within(start).getByRole('button', { name: 'CANCEL' }))
+    expect(within(start).queryByRole('searchbox')).toBeNull()
+    expect(api.send).not.toHaveBeenCalled()
+    fireEvent.click(within(start).getByRole('button', { name: 'SET' }))
+    fireEvent.click(within(start).getByRole('button', { name: 'Start point: Port Tressler' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('unknown location x')
+  })
+
+  it('the start point can be set before there are any stops', () => {
+    mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' }) }, { contracts: {}, currentLocation: null })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(screen.getByRole('region', { name: 'START' })).toHaveTextContent('START · NOT SET')
   })
 
   it('keeps the chart with the YOU marker after the last stop is done', () => {
