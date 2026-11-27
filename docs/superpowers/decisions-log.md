@@ -110,3 +110,16 @@ asked.
   the certificate, the fallback is a CA without IP name constraints.
 - **REVIEW — installer.** Run the installer once by hand: SmartScreen shows "More info → Run anyway"
   (unsigned); the install is per-user.
+- **Polish 2 (2026-11-27), owner REVIEW items:**
+  - **Gateway codes.** Confirm the Game.log inventory codes `RR_JP_StantonMagnus` → Nyx Gateway (Stanton) and
+    `RR_JP_NyxCastra` → Stanton Gateway (Nyx). Both were inferred, because the codes use the systems' old names.
+  - **Two Pyro outposts left unmapped.** One Pyro VI code is probably Canard View and one Pyro III code is probably
+    Bueno Ravine. Confirm them.
+  - **START after the upgrade.** On the first start after upgrading, a START set by hand is replaced once by the
+    last location in the log.
+  - **Stop confirmation from the log.** It defaults to ASK. AUTOMATIC is available in Settings once the log has
+    proved consistent in play. A completion the log can't tie to a stop shows as a note only and never moves cargo.
+  - **Hologram calibration.** The calibration for both Ironclads and the C2 is an estimate computed from the models
+    (`verified: false`). Check it in game with Settings → SHIP → CALIBRATE HOLOGRAM and EXPORT the corrected values.
+  - **Tablets.** The hologram is off by default on tablets until it has been tried on the Fire HD 10.
+  - **Galaxy.** The RSI Galaxy has no cargo grid data yet.
