@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import { codesEqual, createPairingGuard, GLOBAL_WRONG_MAX, PER_ADDRESS_WRONG_MAX } from '../../src/main/pairing'
+import { codesEqual, createPairingGuard, GLOBAL_COOLDOWN_MS, GLOBAL_WRONG_MAX, PER_ADDRESS_WRONG_MAX } from '../../src/main/pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from '../../src/main/pairingPage'
 import { generateCode, isValidCode } from '../../src/main/settings'
 
@@ -85,9 +85,29 @@ describe('pairing guard', () => {
     expect(onLockout).not.toHaveBeenCalled()
     expect(guard.check('10.0.0.99', '000000', CODE)).toBe('wrong')
     expect(onLockout).toHaveBeenCalledTimes(1)
-    // the count starts again after the rotation
-    for (let i = 0; i < 19; i++) guard.check(`10.0.1.${i}`, '000000', CODE)
+    // the count starts again after the rotation (and its cooldown)
+    advance(GLOBAL_COOLDOWN_MS)
+    for (let i = 0; i < 19; i++) expect(guard.check(`10.0.1.${i}`, '000000', CODE)).toBe('wrong')
     expect(onLockout).toHaveBeenCalledTimes(1)
+  })
+
+  it(`after the rotation every address is refused for ${GLOBAL_COOLDOWN_MS / 60_000} minutes, unchecked and uncounted`, () => {
+    const { guard, onLockout, advance } = guardAt()
+    expect(GLOBAL_COOLDOWN_MS).toBe(5 * 60_000)
+    for (let i = 0; i < 20; i++) guard.check(`10.0.0.${i}`, '000000', CODE)
+    expect(onLockout).toHaveBeenCalledWith(1_000_000 + GLOBAL_COOLDOWN_MS)
+    expect(guard.cooldownUntil()).toBe(1_000_000 + GLOBAL_COOLDOWN_MS)
+    const tse = vi.mocked(crypto.timingSafeEqual)
+    tse.mockClear()
+    // a fresh address with the right code: still refused
+    for (let i = 0; i < 50; i++) expect(guard.check(`10.0.2.${i}`, CODE, CODE)).toBe('limited')
+    expect(tse).not.toHaveBeenCalled()
+    expect(onLockout).toHaveBeenCalledTimes(1)
+    advance(GLOBAL_COOLDOWN_MS - 1)
+    expect(guard.check('10.0.3.1', CODE, CODE)).toBe('limited')
+    advance(1)
+    expect(guard.cooldownUntil()).toBeNull()
+    expect(guard.check('10.0.3.1', CODE, CODE)).toBe('paired')
   })
 
   it('wrong codes older than 10 minutes do not count toward the rotation', () => {

@@ -15,7 +15,7 @@ import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import QRCode from 'qrcode'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, READER_LOCAL_ONLY, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, READER_LOCAL_ONLY, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
 import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 import { createCa, openTls, TLS_FAILED, TLS_NO_ENCRYPTION, TlsUnavailableError, type Tls } from '../../src/main/tls'
@@ -327,7 +327,7 @@ describe('server websocket', () => {
     expect(snap.bodies.length).toBeGreaterThan(0)
     expect(snap.settings.lanEnabled).toBe(false)
     expect(c.of('status')[0]).toEqual({
-      type: 'status', log: { connected: false, path: null }, lanUrl: null, pairingCode: null, lanQr: null, codeRotated: false, lanError: null,
+      type: 'status', log: { connected: false, path: null }, lanUrl: null, pairingCode: null, lanQr: null, codeRotation: null, lanError: null,
       lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false }, installs: [],
       hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [],
       update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown'
@@ -1288,35 +1288,124 @@ describe.skipIf(!lanIp())('LAN pairing code', () => {
     expect((await postCode(ip, server.port, CODE)).status).toBe(303)
   })
 
-  it('20 wrong codes in 10 minutes rotate the code and show the amber notice on the PC until a device pairs', async () => {
-    const local = await Client.open(server.port)
-    expect((await local.waitFor('status')).codeRotated).toBe(false)
+  /** 20 wrong codes from this test's one address: 5 per minute, the clock moved a minute between groups */
+  const twentyWrong = async (): Promise<void> => {
     for (let i = 0; i < 20; i++) {
       if (i > 0 && i % 5 === 0) clock += 60_000
       expect((await postCode(ip, server.port, '000000')).status).toBe(401)
     }
+  }
+  /** the controller's rotateCode, as settingsController does it: a new code saved, then status */
+  const savingRotation = (next: string) =>
+    onSettings.mockImplementation(async (patch) => {
+      if (patch.rotateCode) settings = { ...settings, lan: { ...settings.lan, code: next } }
+      server.broadcastStatus()
+    })
+
+  it('20 wrong codes in 10 minutes rotate the code; the PC shows the notice with the cooldown end once it is saved', async () => {
+    savingRotation('135790')
+    const local = await Client.open(server.port)
+    expect((await local.waitFor('status')).codeRotation).toBeNull()
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('status')
+    await twentyWrong()
     expect(onSettings).toHaveBeenCalledWith({ rotateCode: true })
     expect(onSettings).toHaveBeenCalledTimes(1)
-    await until(() => local.of('status').some((m) => m.codeRotated))
-    // the controller saved a new code; a device that pairs with it ends the notice
-    settings = { ...settings, lan: { ...settings.lan, code: '135790' } }
-    clock += 60_000
-    expect((await postCode(ip, server.port, CODE)).status).toBe(401)
-    expect((await postCode(ip, server.port, '135790')).status).toBe(303)
-    await until(() => local.of('status').at(-1)!.codeRotated === false)
+    const until_ = new Date(clock + 5 * 60_000).toISOString()
+    await until(() => local.of('status').some((m) => m.codeRotation !== null))
+    const st = local.of('status').at(-1)!
+    expect(st.codeRotation).toEqual({ cooldownUntil: until_, notSaved: null })
+    expect(st.pairingCode).toBe('135790')
+    // the notice is for the PC
+    await until(() => lan.of('status').length >= 2)
+    expect(lan.of('status').every((m) => m.codeRotation === null)).toBe(true)
   })
 
-  it('a manual ROTATE CODE from this PC clears the notice', async () => {
-    for (let i = 0; i < 20; i++) {
-      if (i > 0 && i % 5 === 0) clock += 60_000
-      await postCode(ip, server.port, '000000')
-    }
+  it('during the 5-minute cooldown every code is refused, even the new one; paired devices are unaffected', async () => {
+    savingRotation('135790')
+    await twentyWrong()
+    const refused = await postCode(ip, server.port, '135790')
+    expect([refused.status, refused.body.includes('TOO MANY TRIES — WAIT A MINUTE'), refused.headers['set-cookie']]).toEqual([429, true, undefined])
+    clock += 4 * 60_000
+    expect((await postCode(ip, server.port, '135790')).status).toBe(429)
+    // a paired tablet keeps working: its cookie, its page, its socket
+    expect((await rawGet(ip, server.port, '/', { Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
+    expect((await postCode(ip, server.port, '135790', { headers: { Cookie: `bca_token=${TOKEN}` } })).status).toBe(303)
+    await (await Client.open(server.port, '', { host: ip, headers: { Cookie: `bca_token=${TOKEN}` } })).waitFor('snapshot')
+    clock += 60_000
     const local = await Client.open(server.port)
-    expect((await local.waitFor('status')).codeRotated).toBe(true)
-    onSettings.mockImplementation(async () => server.broadcastStatus())
-    local.send({ type: 'settings.update', requestId: 'rc0', patch: { rotateCode: true } })
-    expect((await local.waitFor('ack')).ok).toBe(true)
-    await until(() => local.of('status').at(-1)!.codeRotated === false)
+    await local.waitFor('status')
+    expect((await postCode(ip, server.port, '135790')).status).toBe(303)
+    // a device paired with the new code: the notice is done
+    await until(() => local.of('status').at(-1)!.codeRotation === null)
+  })
+
+  it('a rotation whose save fails still changes the code in memory and says NOT SAVED with the reason', async () => {
+    onSettings.mockRejectedValue(new Error('SETTINGS NOT SAVED: EACCES'))
+    const local = await Client.open(server.port)
+    await local.waitFor('status')
+    await twentyWrong()
+    await until(() => local.of('status').some((m) => m.codeRotation !== null))
+    const st = local.of('status').at(-1)!
+    expect(st.codeRotation).toEqual({ cooldownUntil: new Date(clock + 5 * 60_000).toISOString(), notSaved: 'SETTINGS NOT SAVED: EACCES' })
+    const memory = st.pairingCode!
+    expect(memory).toMatch(/^\d{6}$/)
+    expect(memory).not.toBe(CODE)
+    expect(settings.lan.code).toBe(CODE) // nothing was saved
+    clock += 5 * 60_000
+    // the old code no longer pairs; the one in memory does
+    expect((await postCode(ip, server.port, CODE)).status).toBe(401)
+    expect((await postCode(ip, server.port, memory)).status).toBe(303)
+    expect(await server.qrDataUrl()).toBe(await QRCode.toDataURL(`http://${ip}:${server.port}/?code=${memory}`))
+  })
+
+  it('a manual ROTATE CODE clears the NOT SAVED note once it succeeds, and the notice after the cooldown; a failed one clears nothing', async () => {
+    onSettings.mockRejectedValueOnce(new Error('SETTINGS NOT SAVED: EACCES'))
+    await twentyWrong()
+    const local = await Client.open(server.port)
+    await until(() => local.of('status').some((m) => m.codeRotation?.notSaved != null))
+    // a manual rotation that fails keeps everything as it was (M3)
+    onSettings.mockRejectedValueOnce(new Error('disk full'))
+    local.send({ type: 'settings.update', requestId: 'rc-f', patch: { rotateCode: true } })
+    expect((await local.waitFor('ack')).ok).toBe(false)
+    server.broadcastStatus()
+    await local.waitFor('status', local.of('status').length + 1)
+    expect(local.of('status').at(-1)!.codeRotation?.notSaved).toBe('SETTINGS NOT SAVED: EACCES')
+    // one that saves: the saved code is used again, the cooldown time stays
+    savingRotation('246801')
+    local.send({ type: 'settings.update', requestId: 'rc-ok', patch: { rotateCode: true } })
+    expect((await local.waitFor('ack', 2)).ok).toBe(true)
+    await until(() => local.of('status').at(-1)!.pairingCode === '246801')
+    expect(local.of('status').at(-1)!.codeRotation).toEqual({ cooldownUntil: expect.any(String), notSaved: null })
+    // after the cooldown a manual rotation ends the notice
+    clock += 5 * 60_000
+    local.send({ type: 'settings.update', requestId: 'rc-2', patch: { rotateCode: true } })
+    expect((await local.waitFor('ack', 3)).ok).toBe(true)
+    await until(() => local.of('status').at(-1)!.codeRotation === null)
+  })
+
+  it('the pairing page sends its own Origin on the form POST (Referrer-Policy same-origin, never no-referrer)', async () => {
+    // with no-referrer a browser posts the form with `Origin: null`, which the Origin check refuses (C1)
+    const page = await rawGet(ip, server.port, '/')
+    expect(page.headers['referrer-policy']).toBe('same-origin')
+    for (const r of [await postCode(ip, server.port, '000000'), await postCode(ip, server.port, '000000', { headers: { Origin: `http://${ip}:${server.port}` } })]) {
+      expect(r.headers['referrer-policy']).toBe('same-origin')
+    }
+  })
+
+  it('a POST /pair as a browser sends it (same-origin Origin) pairs; Origin null and a foreign Origin are refused, uncounted', async () => {
+    const same = await postCode(ip, server.port, CODE, { headers: { Origin: `http://${ip}:${server.port}` } })
+    expect(same.status).toBe(303)
+    expect(same.headers.location).toBe('/')
+    expect(same.headers['set-cookie']).toEqual(pairingCookies(false, TOKEN))
+    for (const Origin of ['null', 'http://evil.example', `https://${ip}:${server.port}`]) {
+      for (let i = 0; i < 6; i++) {
+        const r = await postCode(ip, server.port, CODE, { headers: { Origin } })
+        expect([Origin, r.status, r.headers['set-cookie']]).toEqual([Origin, 403, undefined])
+      }
+    }
+    // none of the refused posts counted: five wrong codes are still allowed
+    for (let i = 0; i < 5; i++) expect((await postCode(ip, server.port, '000000', { headers: { Origin: `http://${ip}:${server.port}` } })).status).toBe(401)
   })
 
   it('the code reaches this PC only: LAN devices get no code, no pairing QR and never the token', async () => {
@@ -1355,20 +1444,41 @@ describe.skipIf(!lanIp())('LAN pairing code', () => {
     expect(onSettings).toHaveBeenCalledWith({ rotateCode: true })
   })
 
+  it('UNPAIR ALL DEVICES is this PC only: a paired tablet is refused (M1)', async () => {
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('snapshot')
+    lan.send({ type: 'settings.update', requestId: 'ut1', patch: { rotateToken: true } })
+    expect(await lan.waitFor('ack')).toEqual({ type: 'ack', requestId: 'ut1', ok: false, error: UNPAIR_LOCAL_ONLY })
+    expect(UNPAIR_LOCAL_ONLY).toBe('DEVICES CAN ONLY BE UNPAIRED ON THIS PC')
+    expect(onSettings).not.toHaveBeenCalled()
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'settings.update', requestId: 'ut2', patch: { rotateToken: true } })
+    expect((await local.waitFor('ack')).ok).toBe(true)
+    expect(onSettings).toHaveBeenCalledWith({ rotateToken: true })
+  })
+
   it('the code is never logged', async () => {
     const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}))
     try {
+      // the rotation's save fails too: the code made in memory is not logged either
+      onSettings.mockRejectedValue(new Error('SETTINGS NOT SAVED: EACCES'))
       await rawGet(ip, server.port, `/?code=${CODE}`)
       for (let i = 0; i < 20; i++) {
         if (i > 0 && i % 5 === 0) clock += 60_000
         await postCode(ip, server.port, '000000')
       }
-      clock += 60_000
+      clock += 5 * 60_000
       await postCode(ip, server.port, CODE)
       await postCode(ip, server.port, 'x'.repeat(5000))
       const local = await Client.open(server.port)
-      await local.waitFor('status')
-      for (const spy of spies) expect(JSON.stringify(spy.mock.calls)).not.toContain(CODE)
+      await until(() => local.of('status').some((m) => m.codeRotation !== null))
+      const memory = local.of('status').at(-1)!.pairingCode!
+      await postCode(ip, server.port, memory)
+      for (const spy of spies) {
+        expect(JSON.stringify(spy.mock.calls)).not.toContain(CODE)
+        expect(JSON.stringify(spy.mock.calls)).not.toContain(memory)
+      }
     } finally {
       for (const spy of spies) spy.mockRestore()
     }
@@ -1751,9 +1861,12 @@ describe('LAN HTTPS', () => {
       expect([page.status, page.body.includes('ENTER PAIRING CODE'), page.body.includes(CODE)]).toEqual([401, true, false])
       const plain = await postCode(ip, server.port, CODE)
       expect([plain.status, plain.headers.location, plain.headers['set-cookie']]).toEqual([308, `https://${ip}:${server.port}/pair`, undefined])
-      const paired = await postCode(ip, server.port, CODE, { ca })
+      // as the browser posts it: with the page's own https Origin
+      const paired = await postCode(ip, server.port, CODE, { ca, headers: { Origin: `https://${ip}:${server.port}` } })
       expect(paired.status).toBe(303)
       expect(paired.headers['set-cookie']).toEqual(pairingCookies(true, TOKEN))
+      expect((await postCode(ip, server.port, CODE, { ca, headers: { Origin: 'null' } })).status).toBe(403)
+      expect((await postCode(ip, server.port, CODE, { ca, headers: { Origin: `http://${ip}:${server.port}` } })).status).toBe(403)
     })
 
     it('plain HTTP WebSockets from the LAN are refused', async () => {

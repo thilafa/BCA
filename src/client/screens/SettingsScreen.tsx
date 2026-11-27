@@ -225,6 +225,22 @@ function CostsSection({ costs }: { costs: CostSettings }): React.JSX.Element {
 /** The pairing code as the PC shows it: `482 913`. */
 export const formatCode = (code: string): string => `${code.slice(0, 3)} ${code.slice(3)}`
 
+/** A local clock time as `14:32`. */
+const clockTime = (iso: string): string => {
+  const d = new Date(iso)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/** After many wrong codes: the code changed (or changed only in memory, and why), and until when no device can pair. */
+function CodeRotationNotice({ rotation }: { rotation: NonNullable<StatusMsg['codeRotation']> }): React.JSX.Element {
+  return (
+    <>
+      <p className="label amber">{rotation.notSaved ? `PAIRING CODE CHANGED — NOT SAVED: ${rotation.notSaved}` : CODE_CHANGED_NOTICE}</p>
+      {Date.parse(rotation.cooldownUntil) > Date.now() && <p className="label amber">{`NO NEW DEVICE CAN PAIR UNTIL ${clockTime(rotation.cooldownUntil)}`}</p>}
+    </>
+  )
+}
+
 /** Turning LAN on or off (or UNPAIR ALL DEVICES) restarts the server, which drops this connection before the ack arrives. */
 const isExpectedReconnect = (message: string): boolean => message === 'disconnected'
 
@@ -305,15 +321,16 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
               <p className="mono">{url}</p>
             </>
           )}
-          {local && status?.codeRotated && <p className="label amber">{CODE_CHANGED_NOTICE}</p>}
+          {local && status?.codeRotation && <CodeRotationNotice rotation={status.codeRotation} />}
           <button type="button" className="touch-target" disabled={!local || busy} onClick={() => void run(() => updateSettings({ rotateCode: true }))}>
             ROTATE CODE
           </button>
           {!local && <p className="label">{CHANGE_ON_PC}</p>}
-          <button type="button" className="touch-target" disabled={busy} onClick={() => void run(() => updateSettings({ rotateToken: true }))}>
+          <button type="button" className="touch-target" disabled={!local || busy} onClick={() => void run(() => updateSettings({ rotateToken: true }))}>
             UNPAIR ALL DEVICES
           </button>
           <p className="label">DISCONNECTS EVERY PAIRED DEVICE AND CHANGES THE CODE</p>
+          {!local && <p className="label">{CHANGE_ON_PC}</p>}
         </>
       )}
       {enabled && (

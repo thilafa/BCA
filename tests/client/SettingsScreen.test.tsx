@@ -39,7 +39,7 @@ const status = (over: Partial<StatusMsg> = {}): StatusMsg => ({
   lanUrl: null,
   pairingCode: null,
   lanQr: null,
-  codeRotated: false,
+  codeRotation: null,
   lanError: null,
   lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false },
   hotkeyError: null,
@@ -196,23 +196,40 @@ describe('SettingsScreen', () => {
     expect(screen.queryByRole('button', { name: 'UNPAIR ALL DEVICES' })).toBeNull()
   })
 
-  it('shows the amber note after the code was changed by many wrong tries', () => {
-    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '135790', codeRotated: true }) })
+  it('after many wrong tries: the amber notice with the time the cooldown ends', () => {
+    const end = new Date(Date.now() + 4 * 60_000)
+    const hhmm = `${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`
+    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '135790', codeRotation: { cooldownUntil: end.toISOString(), notSaved: null } }) })
     render(<SettingsScreen />)
-    expect(within(section('TABLET / LAN')).getByText(CODE_CHANGED_NOTICE)).toHaveClass('amber')
+    const lan = section('TABLET / LAN')
+    expect(within(lan).getByText(CODE_CHANGED_NOTICE)).toHaveClass('amber')
     expect(CODE_CHANGED_NOTICE).toBe('PAIRING CODE CHANGED AFTER MANY WRONG TRIES')
+    expect(within(lan).getByText(`NO NEW DEVICE CAN PAIR UNTIL ${hhmm}`)).toHaveClass('amber')
   })
 
-  it('on a tablet: no code (the server sends none), ROTATE CODE is the PC only', () => {
+  it('a rotation that could not be saved says NOT SAVED with the reason; a past cooldown shows no time', () => {
+    const past = new Date(Date.now() - 60_000).toISOString()
+    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '135790', codeRotation: { cooldownUntil: past, notSaved: 'SETTINGS NOT SAVED: EACCES' } }) })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    expect(within(lan).getByText('PAIRING CODE CHANGED — NOT SAVED: SETTINGS NOT SAVED: EACCES')).toHaveClass('amber')
+    expect(within(lan).queryByText(CODE_CHANGED_NOTICE)).toBeNull()
+    expect(lan).not.toHaveTextContent('NO NEW DEVICE CAN PAIR')
+  })
+
+  it('on a tablet: no code (the server sends none); ROTATE CODE and UNPAIR ALL DEVICES are the PC only', () => {
     const api = mockBca({ local: false, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
     render(<SettingsScreen />)
     const lan = section('TABLET / LAN')
     expect(lan).toHaveTextContent(CODE_ON_PC)
     expect(within(lan).queryByRole('button', { name: 'SHOW' })).toBeNull()
-    const rotate = within(lan).getByRole('button', { name: 'ROTATE CODE' })
-    expect(rotate).toBeDisabled()
-    fireEvent.click(rotate)
+    for (const name of ['ROTATE CODE', 'UNPAIR ALL DEVICES']) {
+      const button = within(lan).getByRole('button', { name })
+      expect(button).toBeDisabled()
+      fireEvent.click(button)
+    }
     expect(api.updateSettings).not.toHaveBeenCalled()
+    expect(within(lan).getAllByText(CHANGE_ON_PC).length).toBeGreaterThanOrEqual(2)
   })
 
   it('shows the LAN failure the server reports', () => {

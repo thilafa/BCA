@@ -13,14 +13,14 @@ import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
 import type { ReadResult } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
 import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
 import { CA_FILE_NAME, setupPage } from './setupPage'
-import type { Settings } from './settings'
+import { generateCode, type Settings } from './settings'
 import { TLS_FAILED, TlsUnavailableError, type Tls } from './tls'
 
 /**
@@ -207,6 +207,7 @@ function localOnlyError(patch: Record<string, unknown>): string | null {
   if ('lanHttps' in patch) return LAN_HTTPS_LOCAL_ONLY
   if ('lanPort' in patch) return LAN_PORT_LOCAL_ONLY
   if ('rotateCode' in patch) return PAIRING_CODE_LOCAL_ONLY
+  if ('rotateToken' in patch) return UNPAIR_LOCAL_ONLY
   if ('reader' in patch) return READER_LOCAL_ONLY
   if ('capture' in patch) return CAPTURE_SETTINGS_LOCAL_ONLY
   if ('logPath' in patch || 'channel' in patch) return LOG_LOCAL_ONLY
@@ -365,19 +366,45 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   let tlsInUse: Tls | null = null
   let httpsState: { state: LanHttpsStatus['state']; reason: string | null } = { state: 'off', reason: null }
   let tlsTimer: ReturnType<typeof setInterval> | null = null
-  /** the code was rotated after too many wrong tries; the PC shows CODE_CHANGED_NOTICE until a pairing or ROTATE CODE */
-  let codeRotated = false
-  /** kept across restarts: a LAN on/off or port change does not reset the attempt limits */
-  const pairing = createPairingGuard({
-    now: opts.now,
-    onLockout: () => {
-      codeRotated = true
-      void opts
-        .onSettings({ rotateCode: true })
-        .catch(() => {})
-        .finally(() => broadcastStatus())
+  const now = opts.now ?? Date.now
+  /**
+   * The last lockout (too many wrong codes): when its cooldown ends, and why its new code could not be saved. The PC
+   * shows it (codeRotation) once the rotation is done.
+   */
+  let lockout: { until: number; notSaved: string | null } | null = null
+  /** the code made in memory when saving the lockout's rotation failed; used while the saved code is still `over` */
+  let memoryCode: { code: string; over: string } | null = null
+  let cooldownTimer: ReturnType<typeof setTimeout> | null = null
+  /** the code in force: the saved one, or the one in memory after a rotation that could not be saved */
+  const currentCode = (): string => {
+    const saved = opts.settings().lan.code
+    if (memoryCode && memoryCode.over === saved) return memoryCode.code
+    memoryCode = null
+    return saved
+  }
+  /**
+   * Rotates the code after a lockout. The notice shows only once the new code is saved; when the save fails the code
+   * still changes, in memory (the defence holds until BCA restarts), and the notice says NOT SAVED with the reason.
+   */
+  async function rotateAfterLockout(until: number): Promise<void> {
+    const before = currentCode()
+    try {
+      await opts.onSettings({ rotateCode: true })
+      lockout = { until, notSaved: null }
+    } catch (e) {
+      let code = generateCode()
+      while (code === before) code = generateCode()
+      memoryCode = { code, over: opts.settings().lan.code }
+      lockout = { until, notSaved: errorText(e) }
     }
-  })
+    // the PC's notice drops its "until" when the cooldown is over
+    if (cooldownTimer) clearTimeout(cooldownTimer)
+    cooldownTimer = setTimeout(broadcastStatus, Math.max(0, until - now()))
+    cooldownTimer.unref()
+    broadcastStatus()
+  }
+  /** kept across restarts: a LAN on/off or port change does not reset the attempt limits */
+  const pairing = createPairingGuard({ now, onLockout: (until) => void rotateAfterLockout(until) })
 
   /** Host must be one of this server's own addresses (DNS-rebinding guard); a present Origin must match it or be allowed. */
   const hostAndOriginOk = (req: http.IncomingMessage): boolean => {
@@ -439,7 +466,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   /** what the QR code opens: the pairing page submits the code (and the attempt limits apply as to a typed one) */
   const pairingUrl = (): string | null => {
     const url = lanUrl()
-    const { code } = opts.settings().lan
+    const code = currentCode()
     return url && code ? `${url}?code=${code}` : null
   }
   /** the CA install page, over plain HTTP so a tablet without the CA can open it */
@@ -469,12 +496,13 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     lastAdvertised = advertised()
     const url = lanUrl()
     const setup = setupUrl()
-    const { enabled, code } = opts.settings().lan
+    const { enabled, token } = opts.settings().lan
+    const code = currentCode()
+    const codeRotation = lockout && { cooldownUntil: new Date(lockout.until).toISOString(), notSaved: memoryCode ? lockout.notSaved : null }
     const base = {
       type: 'status' as const,
       log: opts.getLogStatus?.() ?? { connected: false, path: null },
       lanUrl: url,
-      codeRotated,
       lanError: opts.getLanError?.() ?? portError,
       lanHttps: {
         ...httpsState,
@@ -494,8 +522,9 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
     return {
-      local: { ...base, pairingCode: enabled && code ? code : null, lanQr: await qrFor(pairingUrl()).catch(() => null) },
-      lan: { ...base, pairingCode: null, lanQr: null }
+      // no token (settings that could not be read): no code pairs, so none is shown
+      local: { ...base, pairingCode: enabled && token && code ? code : null, lanQr: await qrFor(pairingUrl()).catch(() => null), codeRotation },
+      lan: { ...base, pairingCode: null, lanQr: null, codeRotation: null }
     }
   }
   const sendStatus = (ws: WebSocket): void =>
@@ -503,12 +532,16 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       (m) => send(ws, localSockets.has(ws) ? m.local : m.lan),
       () => {}
     )
+  /** status broadcasts go out in the order they were asked for (a QR code can take longer than the next one) */
+  let statusChain: Promise<void> = Promise.resolve()
   function broadcastStatus(): void {
-    void statusMsgs().then(
-      (m) => {
-        for (const ws of clients) send(ws, localSockets.has(ws) ? m.local : m.lan)
-      },
-      () => {}
+    statusChain = statusChain.then(() =>
+      statusMsgs().then(
+        (m) => {
+          for (const ws of clients) send(ws, localSockets.has(ws) ? m.local : m.lan)
+        },
+        () => {}
+      )
     )
   }
 
@@ -544,6 +577,12 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
             return { type: 'ack', requestId, ok: true }
           }
           await opts.onSettings(checked.patch)
+          if (checked.patch.rotateCode || checked.patch.rotateToken) {
+            // a new code was saved: the one in memory is done, and after the cooldown so is the notice
+            memoryCode = null
+            if (lockout && now() >= lockout.until) lockout = null
+            broadcastStatus()
+          }
           return { type: 'ack', requestId, ok: true }
         }
         case 'log.resync':
@@ -625,8 +664,6 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       const error = localOnlyError(msg.patch)
       if (error !== null) return send(ws, { type: 'ack', requestId, ok: false, error })
     }
-    // the owner changed the code by hand: the note about the automatic rotation is done
-    if (msg.type === 'settings.update' && isPlainObject(msg.patch) && msg.patch.rotateCode === true) codeRotated = false
     const cached = acks.get(requestId)
     if (cached) {
       acks.delete(requestId)
@@ -734,7 +771,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       'Content-Length': Buffer.byteLength(body),
       'Content-Security-Policy': PAIRING_PAGE_CSP,
       'Cache-Control': 'no-store',
-      'Referrer-Policy': 'no-referrer',
+      // not no-referrer: with it a browser posts the form with `Origin: null`, which the Origin check refuses
+      'Referrer-Policy': 'same-origin',
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',
       ...extra
@@ -761,14 +799,15 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     req.on('end', () => {
       if (tooLarge) return
       const submitted = new URLSearchParams(Buffer.concat(chunks).toString('utf8')).get('code') ?? ''
-      const { token, code } = opts.settings().lan
+      const { token } = opts.settings().lan
       // no token (settings that could not be read): there is nothing to pair with
-      const result = pairing.check(req.socket.remoteAddress ?? '', submitted, token ? code : '')
+      const result = pairing.check(req.socket.remoteAddress ?? '', submitted, token ? currentCode() : '')
       if (result === 'limited') return servePairingPage(res, 429, TOO_MANY_TRIES, { 'Retry-After': '60' })
       if (result === 'wrong') return servePairingPage(res, 401, WRONG_CODE)
       res.writeHead(303, { Location: '/', 'Set-Cookie': pairingCookies(isSecure(req), token), 'Cache-Control': 'no-store' }).end()
-      if (codeRotated) {
-        codeRotated = false
+      // a device paired with a saved code: the lockout notice is done (an unsaved one stays until ROTATE CODE)
+      if (lockout && !memoryCode) {
+        lockout = null
         broadcastStatus()
       }
     })
@@ -1021,6 +1060,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     async close() {
       unsubscribe?.()
       unsubscribe = null
+      if (cooldownTimer) clearTimeout(cooldownTimer)
       await shutdown()
     },
     async restart() {

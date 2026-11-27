@@ -24,6 +24,8 @@ export const READER_LOCAL_ONLY = 'THE READER CAN ONLY BE CHANGED ON THIS PC'
 export const LOG_LOCAL_ONLY = 'THE LOG FILE CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for a pairing code change from a LAN device. */
 export const PAIRING_CODE_LOCAL_ONLY = 'THE PAIRING CODE CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for UNPAIR ALL DEVICES (rotateToken) from a LAN device. */
+export const UNPAIR_LOCAL_ONLY = 'DEVICES CAN ONLY BE UNPAIRED ON THIS PC'
 /** The amber note on the PC after GLOBAL_WRONG_MAX wrong codes rotated the pairing code (src/main/pairing.ts). */
 export const CODE_CHANGED_NOTICE = 'PAIRING CODE CHANGED AFTER MANY WRONG TRIES'
 /** What a tablet shows where the PC shows the pairing code. */
@@ -100,7 +102,7 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   lanHttps?: boolean
   /** an integer 1-65535; the server rebinds on it */
   lanPort?: number
-  /** replaces the LAN pairing token (and the code); every paired device has to pair again */
+  /** replaces the LAN pairing token (and the code); every paired device has to pair again. This PC only (UNPAIR_LOCAL_ONLY) */
   rotateToken?: true
   /** replaces the six-digit pairing code only; paired devices stay paired. This PC only (PAIRING_CODE_LOCAL_ONLY) */
   rotateCode?: true
@@ -192,8 +194,12 @@ export type ServerMsg =
       pairingCode: string | null
       /** QR code of lanUrl with the pairing code (`?code=`) as a data URL; this PC only, like pairingCode */
       lanQr: string | null
-      /** the code was rotated after too many wrong tries (show CODE_CHANGED_NOTICE); cleared by a pairing or ROTATE CODE */
-      codeRotated: boolean
+      /**
+       * this PC only (LAN devices get null): the code was rotated after too many wrong tries. `cooldownUntil` (ISO):
+       * no device can pair before then. `notSaved`: why the new code could not be saved; it is then kept in memory
+       * until BCA restarts. Cleared by a device pairing with a saved code, or a ROTATE CODE after the cooldown.
+       */
+      codeRotation: { cooldownUntil: string; notSaved: string | null } | null
       /** why the last LAN on/off change failed, or why the LAN port could not be bound; null once a change succeeds */
       lanError: string | null
       lanHttps: LanHttpsStatus

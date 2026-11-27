@@ -34,11 +34,15 @@ After a right code the tablet keeps a long-lived pairing cookie and opens BCA di
 code is not needed again. Tablets that were paired before pairing codes existed stay paired.
 
 - **Wrong codes.** After 5 wrong codes in a minute, that tablet sees **TOO MANY TRIES — WAIT A MINUTE**.
-  After 20 wrong codes in 10 minutes (from any devices), BCA changes the code by itself and the PC shows
-  **PAIRING CODE CHANGED AFTER MANY WRONG TRIES** in amber. Paired tablets are not affected.
+  After 20 wrong codes in 10 minutes (from any devices), BCA changes the code by itself and, for the next
+  5 minutes, refuses every code from every device (they see the same **TOO MANY TRIES** page). The PC
+  shows **PAIRING CODE CHANGED AFTER MANY WRONG TRIES** in amber, and **NO NEW DEVICE CAN PAIR UNTIL
+  14:32** while the pause lasts. Paired tablets are not affected. If the new code could not be saved, the
+  PC says **PAIRING CODE CHANGED — NOT SAVED: …** instead: the new code works until BCA restarts; press
+  **ROTATE CODE** once the problem is fixed.
 - **ROTATE CODE** (on the PC only) makes a new code; paired tablets stay paired.
-- **UNPAIR ALL DEVICES** disconnects every paired tablet and changes the code; each tablet then pairs
-  again with the new code.
+- **UNPAIR ALL DEVICES** (on the PC only) disconnects every paired tablet and changes the code; each
+  tablet then pairs again with the new code.
 - The code is shown only on the PC. Tablets never receive it, and BCA never writes it to a log.
 
 If the section says **HTTPS UNAVAILABLE — TABLETS USE HTTP**, the reason is shown under it. Tablets
