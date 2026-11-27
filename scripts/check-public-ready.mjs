@@ -5,13 +5,19 @@
 //
 // Usage: node scripts/check-public-ready.mjs [forbidden-strings file] [--repo <dir>]
 //   forbidden file: one string per line, blank lines and lines starting with # ignored. Omit it for an empty list.
-//   exit code 0 = clean, 1 = findings, 2 = bad usage.
+//   exit code 0 = clean, 1 = findings, 2 = scanner error (bad usage, unreadable/empty list, missing object, oversized blob).
+//   Also scans commit messages, author names/emails and ref names. Binary blobs are searched as raw bytes (utf8, latin1,
+//   utf16) without the Game.log-shape check; their count is printed.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
+class ScannerError extends Error {}
+const MAX_BLOB_BYTES = 200 * 1024 * 1024
+const CHUNK_BYTES = 256 * 1024 * 1024
+
 const LOG_FIXTURE_DIR = 'tests/fixtures/logs/'
-const GAME_LOG_LINE = /^<\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z> \[Notice\]/gm
+const GAME_LOG_LINE = /^<\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z> \[(?:Notice|Warn|Warning|Error)\]/gm
 const GAME_LOG_MIN_LINES = 5
 const IMAGE_EXT = /\.(png|jpe?g|webp)$/i
 // owner screenshots must never be committed: only these images are allowed
@@ -62,64 +68,156 @@ export function scanText(path, text, forbidden = []) {
   return found
 }
 
-const git = (repo, args, input) =>
-  execFileSync('git', ['-C', repo, ...args], { input, maxBuffer: 1 << 30 })
-
-// blob sha -> every { path, commit } it appears at (added or modified), across all refs
-function collectBlobs(repo) {
-  const log = git(repo, ['log', '--all', '--root', '-r', '--no-renames', '--raw', '--no-abbrev', '--format=commit %H']).toString('utf8')
-  const blobs = new Map()
-  let commit = ''
-  for (const line of log.split('\n')) {
-    if (line.startsWith('commit ')) commit = line.slice(7)
-    else if (line.startsWith(':')) {
-      const [meta, path] = line.split('\t')
-      const [, , , newSha, status] = meta.split(' ')
-      if (status === 'D' || /^0+$/.test(newSha)) continue
-      const at = blobs.get(newSha) ?? []
-      at.push({ path, commit })
-      blobs.set(newSha, at)
-    }
+const git = (repo, args, input) => {
+  try {
+    return execFileSync('git', ['-C', repo, ...args], { input, maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'pipe'] })
+  } catch (e) {
+    throw new ScannerError(`git ${args[0]} failed: ${String(e.stderr || e.message).trim().split('\n')[0]}`)
   }
-  return blobs
+}
+
+// forbidden-list file text: honours BOMs (UTF-16 from Windows PowerShell 5.1); refuses an empty or garbled list
+export function decodeForbiddenFile(buf) {
+  let text
+  if (buf[0] === 0xff && buf[1] === 0xfe) text = buf.subarray(2).toString('utf16le')
+  else if (buf[0] === 0xfe && buf[1] === 0xff) text = Buffer.from(buf.subarray(2)).swap16().toString('utf16le')
+  else if (buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) text = buf.subarray(3).toString('utf8')
+  else text = buf.toString('utf8')
+  if (text.includes('\0') || text.includes('�')) throw new ScannerError('forbidden-strings file is not valid UTF-8/UTF-16 text')
+  if (!parseForbidden(text).length) throw new ScannerError('forbidden-strings file has no entries (omit the argument to run pattern checks only)')
+  return text
+}
+
+// every reading a blob could have: UTF-16 text (BOM) is decoded, NUL-bearing blobs are searched in all encodings
+function decodings(buf) {
+  if (buf[0] === 0xff && buf[1] === 0xfe) return { texts: [buf.subarray(2).toString('utf16le')], binary: false }
+  if (buf[0] === 0xfe && buf[1] === 0xff) return { texts: [Buffer.from(buf.subarray(2)).swap16().toString('utf16le')], binary: false }
+  if (!buf.includes(0)) return { texts: [buf.toString('utf8')], binary: false }
+  const even = buf.subarray(0, buf.length - (buf.length % 2))
+  return {
+    binary: true,
+    texts: [
+      buf.toString('utf8'),
+      buf.toString('latin1'),
+      buf.toString('utf16le'),
+      buf.subarray(1).toString('utf16le'),
+      Buffer.from(even).swap16().toString('utf16le')
+    ]
+  }
+}
+
+function dedupe(findings) {
+  const seen = new Set()
+  return findings.filter((f) => !seen.has(f.rule + f.preview) && seen.add(f.rule + f.preview))
+}
+
+// oldest commit that introduced the blob (merge diffs included, so stash and merge-only content resolves)
+function firstCommit(repo, sha) {
+  const out = git(repo, ['log', '--all', '-m', '--format=%H', `--find-object=${sha}`]).toString('utf8').trim().split('\n')
+  return out[out.length - 1] || 'unknown'
 }
 
 export function scanHistory(repo, forbidden = []) {
-  const blobs = collectBlobs(repo)
-  const shas = [...blobs.keys()]
-  const out = git(repo, ['cat-file', '--batch'], shas.join('\n') + '\n')
+  const stats = { blobs: 0, binary: 0 }
+  // rev-list --objects --all walks every ref (branches, tags, stash) and every commit, merges included
+  const pathsBySha = new Map()
+  for (const line of git(repo, ['rev-list', '--objects', '--all']).toString('utf8').split('\n')) {
+    const sp = line.indexOf(' ')
+    if (sp < 0) continue // a commit: no path
+    const sha = line.slice(0, sp)
+    const at = pathsBySha.get(sha) ?? []
+    at.push(line.slice(sp + 1))
+    pathsBySha.set(sha, at)
+  }
+  const check = git(repo, ['cat-file', '--batch-check'], [...pathsBySha.keys()].join('\n') + '\n').toString('utf8').split('\n')
+  const blobs = []
+  for (const line of check) {
+    if (!line) continue
+    const [sha, type, size] = line.split(' ')
+    if (type === 'missing') throw new ScannerError(`object ${sha} is missing (shallow or partial clone?): history cannot be fully scanned`)
+    if (type !== 'blob') continue // trees; gitlinks (submodules) are never walked by rev-list
+    if (Number(size) > MAX_BLOB_BYTES) throw new ScannerError(`blob ${sha} (${pathsBySha.get(sha)[0]}) is ${size} bytes, over the ${MAX_BLOB_BYTES} byte scan cap`)
+    blobs.push({ sha, size: Number(size) })
+  }
   const findings = []
-  let pos = 0
-  for (const sha of shas) {
-    const eol = out.indexOf(10, pos)
-    const [, , size] = out.toString('latin1', pos, eol).split(' ')
-    const body = out.subarray(eol + 1, eol + 1 + Number(size))
-    pos = eol + 1 + Number(size) + 1
-    const text = body.includes(0) ? null : body.toString('utf8')
-    for (const { path, commit } of blobs.get(sha)) {
-      const hits = [...checkPath(path), ...(text === null ? [] : scanText(path, text, forbidden))]
-      for (const h of hits) findings.push({ ...h, path, commit })
+  const add = (sha, path, hits) => {
+    if (!hits.length) return
+    const commit = firstCommit(repo, sha)
+    for (const h of dedupe(hits)) findings.push({ ...h, path, commit })
+  }
+  for (let i = 0; i < blobs.length; ) {
+    const chunk = []
+    for (let bytes = 0; i < blobs.length && (!chunk.length || bytes + blobs[i].size <= CHUNK_BYTES); i++) {
+      chunk.push(blobs[i])
+      bytes += blobs[i].size
+    }
+    const out = git(repo, ['cat-file', '--batch'], chunk.map((b) => b.sha).join('\n') + '\n')
+    let pos = 0
+    for (const { sha } of chunk) {
+      const eol = out.indexOf(10, pos)
+      const [gotSha, type, size] = out.toString('latin1', pos, eol).split(' ')
+      if (gotSha !== sha || type !== 'blob' || !Number.isFinite(Number(size))) throw new ScannerError(`unexpected cat-file output for ${sha}`)
+      const body = out.subarray(eol + 1, eol + 1 + Number(size))
+      pos = eol + 1 + Number(size) + 1
+      stats.blobs++
+      const { texts, binary } = decodings(body)
+      if (binary) stats.binary++
+      for (const path of pathsBySha.get(sha)) {
+        const hits = checkPath(path)
+        for (const t of texts) hits.push(...scanText(path, t, forbidden).filter((f) => !(binary && f.rule === 'game-log')))
+        add(sha, path, hits)
+      }
+    }
+    if (pos !== out.length) throw new ScannerError('cat-file output was not fully consumed')
+  }
+  // commit messages, author/committer names and emails, ref names and tag annotations are public too
+  const meta = git(repo, ['log', '--all', '-m', '--format=%x00%H%n%an%n%ae%n%cn%n%ce%n%B']).toString('utf8').split('\0').slice(1)
+  for (const entry of meta) {
+    const nl = entry.indexOf('\n')
+    for (const h of dedupe(scanText('(commit metadata)', entry.slice(nl + 1), forbidden))) {
+      findings.push({ ...h, path: '(commit metadata)', commit: entry.slice(0, nl) })
     }
   }
-  return findings
+  const refs = git(repo, ['for-each-ref', '--format=%(refname)%0a%(taggername)%0a%(taggeremail)%0a%(contents)%00']).toString('utf8').split('\0')
+  for (const r of refs) {
+    const name = r.trim().split('\n')[0]
+    if (!name) continue
+    for (const h of dedupe(scanText('(ref)', r, forbidden))) findings.push({ ...h, path: '(ref)', commit: name })
+  }
+  return Object.assign(findings, { stats })
 }
 
 function main(argv) {
   let repo = '.'
   let forbiddenFile
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--repo') repo = argv[++i]
-    else forbiddenFile = argv[i]
+    if (argv[i] === '--repo') {
+      repo = argv[++i]
+      if (!repo) throw new ScannerError('--repo needs a directory')
+    } else forbiddenFile = argv[i]
   }
-  if (repo === undefined) {
-    console.error('usage: node scripts/check-public-ready.mjs [forbidden-strings file] [--repo <dir>]')
-    return 2
+  let forbidden = []
+  if (forbiddenFile) {
+    let buf
+    try {
+      buf = readFileSync(forbiddenFile)
+    } catch {
+      throw new ScannerError('cannot read the forbidden-strings file')
+    }
+    forbidden = parseForbidden(decodeForbiddenFile(buf))
   }
-  const forbidden = forbiddenFile ? parseForbidden(readFileSync(forbiddenFile, 'utf8')) : []
   const findings = scanHistory(repo, forbidden)
   for (const f of findings) console.log(`FOUND ${f.rule}: ${f.path} @ ${f.commit.slice(0, 10)}  ${f.preview}`)
-  console.log(`${findings.length} finding(s) across all refs (${forbidden.length} forbidden string(s) checked)`)
+  const { blobs, binary } = findings.stats
+  console.log(`${findings.length} finding(s) across all refs (${blobs} blobs, ${binary} binary scanned as raw bytes only, ${forbidden.length} forbidden string(s) checked)`)
   return findings.length ? 1 : 0
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main(process.argv.slice(2))
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  try {
+    process.exitCode = main(process.argv.slice(2))
+  } catch (e) {
+    console.error(`scanner error: ${e instanceof ScannerError ? e.message : e}`)
+    process.exitCode = 2
+  }
+}

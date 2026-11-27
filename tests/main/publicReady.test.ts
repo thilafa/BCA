@@ -37,6 +37,11 @@ describe('scanText', () => {
     expect(rules('k.txt', '-----BEGIN ' + 'CERTIFICATE-----')).toEqual([])
   })
 
+  it('counts Warn and Error prefixed lines as log-shaped', () => {
+    const log = Array.from({ length: 6 }, (_, i) => logLine(i).replace('[Notice]', i % 2 ? '[Error]' : '[Warn]')).join('\n')
+    expect(rules('notes/x.txt', log)).toEqual(['game-log'])
+  })
+
   it('flags raw Game.log content outside tests/fixtures/logs only', () => {
     const log = Array.from({ length: 12 }, (_, i) => logLine(i)).join('\n')
     expect(rules('notes/Game.log', log)).toEqual(['game-log'])
@@ -78,7 +83,7 @@ describe('CLI over a git history', { timeout: 30_000 }, () => {
   const dirs: string[] = []
   const git = (cwd: string, ...args: string[]) =>
     spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
-  const repo = (files: Record<string, string>) => {
+  const repo = (files: Record<string, string | Buffer>) => {
     const dir = mkdtempSync(join(tmpdir(), 'bca-pubready-'))
     dirs.push(dir)
     git(dir, 'init', '-q')
@@ -93,14 +98,11 @@ describe('CLI over a git history', { timeout: 30_000 }, () => {
   const run = (dir: string, ...args: string[]) => spawnSync(process.execPath, [SCRIPT, '--repo', dir, ...args], { encoding: 'utf8' })
   afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
-  it('passes a clean history with an empty forbidden list', () => {
+  it('passes a clean history with no forbidden list', () => {
     const dir = repo({ 'a.txt': 'hello' })
-    const empty = join(dir, '..', 'empty-forbidden.txt')
-    writeFileSync(empty, '')
-    const r = run(dir, empty)
+    const r = run(dir)
     expect(r.status).toBe(0)
     expect(r.stdout).toContain('0 finding')
-    rmSync(empty)
   })
 
   it('finds a secret in an OLD commit after it was deleted, and never prints it', () => {
@@ -128,5 +130,69 @@ describe('CLI over a git history', { timeout: 30_000 }, () => {
     const r = run(dir)
     expect(r.status).toBe(1)
     expect(r.stdout + r.stderr).toContain('image-file')
+  })
+
+  it('sees images with non-ASCII or spaced paths', () => {
+    const dir = repo({ 'shots/café one.png': 'x', 'tests/fixtures/logs/ünï.log': 'fine' })
+    const r = run(dir)
+    expect(r.status).toBe(1)
+    expect(r.stdout).toContain('image-file')
+  })
+
+  it('finds content that only exists in a stash', () => {
+    const dir = repo({ 'a.txt': 'base' })
+    writeFileSync(join(dir, 'a.txt'), 'stashed handleX here')
+    git(dir, 'stash')
+    const forb = join(dir, '..', 'forbidden-stash.txt')
+    writeFileSync(forb, 'handlex\n')
+    const r = run(dir, forb)
+    rmSync(forb)
+    expect(r.status).toBe(1)
+    expect(r.stdout).toContain('forbidden-string')
+  })
+
+  it('finds forbidden strings in UTF-16 and binary blobs, and counts binaries', () => {
+    const dir = repo({
+      'u16.txt': Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('owner handlex', 'utf16le')]),
+      'bin.dat': Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from('xx handlex yy'), Buffer.from([0, 0])])
+    })
+    const forb = join(dir, '..', 'forbidden-bin.txt')
+    writeFileSync(forb, 'handlex\n')
+    const r = run(dir, forb)
+    rmSync(forb)
+    expect(r.status).toBe(1)
+    expect(r.stdout).toContain('u16.txt')
+    expect(r.stdout).toContain('bin.dat')
+    expect(r.stdout).toMatch(/1 binary/)
+  })
+
+  it('reads a UTF-16 forbidden list and rejects an empty or garbled one with exit 2', () => {
+    const dir = repo({ 'a.txt': 'owner handlex' })
+    const u16 = join(dir, '..', 'forbidden-u16.txt')
+    writeFileSync(u16, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('handlex\n', 'utf16le')]))
+    expect(run(dir, u16).status).toBe(1)
+    writeFileSync(u16, Buffer.from([0x00, 0x68, 0x00, 0x61]))
+    expect(run(dir, u16).status).toBe(2)
+    writeFileSync(u16, '')
+    expect(run(dir, u16).status).toBe(2)
+    expect(run(dir, join(dir, '..', 'no-such-list.txt')).status).toBe(2)
+    rmSync(u16)
+  })
+
+  it('matches forbidden strings in commit messages and author names', () => {
+    const dir = repo({ 'a.txt': 'x' })
+    git(dir, 'commit', '--allow-empty', '-q', '-m', 'fix for HandleX')
+    const forb = join(dir, '..', 'forbidden-msg.txt')
+    writeFileSync(forb, 'handlex\n')
+    const r = run(dir, forb)
+    rmSync(forb)
+    expect(r.status).toBe(1)
+    expect(r.stdout).toContain('commit metadata')
+  })
+
+  it('exits 2 outside a git repository', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bca-pubready-nogit-'))
+    dirs.push(dir)
+    expect(run(dir).status).toBe(2)
   })
 })
