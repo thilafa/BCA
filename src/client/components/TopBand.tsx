@@ -2,7 +2,7 @@ import type { LogStatus, UpdateStatus } from '@shared/protocol'
 import { FullscreenButton } from './FullscreenButton'
 import { UpdateChip } from './UpdateChip'
 
-export type ScreenId = 'manifest' | 'route' | 'hold' | 'settings' | 'calibrate' | 'holo-calibrate'
+export type ScreenId = 'manifest' | 'route' | 'hold' | 'settings' | 'calibrate' | 'calibrate-freight' | 'holo-calibrate'
 
 const TABS: { id: ScreenId; label: string }[] = [
   { id: 'manifest', label: 'MANIFEST' },

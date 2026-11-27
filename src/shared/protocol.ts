@@ -53,6 +53,8 @@ export interface CaptureSettings {
   displayId: string | null
   /** contract panel region; null = not calibrated yet, and reads fail with CAPTURE_NO_CROP */
   crop: CaptureCrop | null
+  /** FREIGHT MANAGER terminal region (Polish 2 §4.1); null = freight reads use the contract crop */
+  freightCrop: CaptureCrop | null
   /** Electron accelerator for the capture hotkey */
   hotkey: string
   storeCaptures: boolean
@@ -77,6 +79,9 @@ export interface ReaderSettings {
 
 /** Reader settings as clients see them: only whether a Claude workspace id is set, like the keys. */
 export type PublicReaderSettings = Omit<ReaderSettings, 'claudeWorkspaceId'> & { claudeWorkspaceIdSet: boolean }
+
+/** A SCAN whose OCR worker did not answer in time (it is restarted); shown amber, the owner scans again. */
+export const READ_TIMED_OUT = 'READ TIMED OUT — TRY AGAIN'
 
 /** Capture errors shown to the user. */
 export const CAPTURE_WINDOW_NOT_FOUND = 'STAR CITIZEN WINDOW NOT FOUND'
@@ -171,6 +176,10 @@ export type ClientMsg =
   | { type: 'capture.preview'; requestId: string }
   /** captures the game screen on this PC and reads the contract; any authorized client may ask (the tablet's SCAN) */
   | { type: 'read.request'; requestId: string }
+  /** teaches the box size of tile `tile` (FreightTileRead.index) of freight read `readId` (Polish 2 §4.3) */
+  | { type: 'freight.teach'; requestId: string; readId: string; tile: number; size: number }
+  /** forgets the taught box sizes of one size, or all (null); this PC only */
+  | { type: 'freight.forget'; requestId: string; size: number | null }
   /** restarts BCA into the downloaded update; only when update.state is 'ready', and only from this PC (it closes the app) */
   | { type: 'update.install'; requestId: string }
 
@@ -241,6 +250,8 @@ export type ServerMsg =
       update: UpdateStatus
       /** the running BCA version (x.y.z) */
       appVersion: string
+      /** taught freight box sizes: how many templates per size (Settings › CAPTURE › TAUGHT BOX SIZES); absent = none */
+      taughtSizes?: Record<number, number>
       /** quantum travel time: the default and each ship's fit from the owner's jumps (Polish 3); null: unavailable */
       qt?: QtView | null
     }

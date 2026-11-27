@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ReaderFailed, ReaderUnavailable } from '../../../src/main/reader/engine'
+import { ReaderFailed, ReaderTimeout, ReaderUnavailable } from '../../../src/main/reader/engine'
+import { OcrTimeout } from '../../../src/main/reader/ocrThread'
 import {
   createModelRecognizer,
   createPaddleReader,
@@ -262,6 +263,14 @@ describe('createPaddleReader', () => {
       recognize: createModelRecognizer(dir, async () => fakeDet([]))
     })
     await expect(r.read(new Uint8Array([1]), { locations: [], commodities: [] })).rejects.toBeInstanceOf(ReaderFailed)
+  })
+
+  it('a stalled OCR worker is ReaderTimeout, READ TIMED OUT — TRY AGAIN', async () => {
+    install()
+    const r = createPaddleReader({ modelDir: dir, decode: () => bitmap(320, 96), recognize: () => Promise.reject(new OcrTimeout()) })
+    const e = await r.read(new Uint8Array([1]), { locations: [], commodities: [] }).catch((x: unknown) => x)
+    expect(e).toBeInstanceOf(ReaderTimeout)
+    expect((e as Error).message).toBe('READ TIMED OUT — TRY AGAIN')
   })
 
   it('a recognition error is ReaderFailed with that error as its cause', async () => {

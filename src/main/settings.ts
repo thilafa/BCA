@@ -23,7 +23,7 @@ export interface Settings {
 
 export const isLogConfirmMode = (v: unknown): v is LogConfirmMode => typeof v === 'string' && (LOG_CONFIRM_MODES as readonly string[]).includes(v)
 
-export const DEFAULT_CAPTURE: Readonly<CaptureSettings> = Object.freeze({ displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true })
+export const DEFAULT_CAPTURE: Readonly<CaptureSettings> = Object.freeze({ displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true })
 
 export const DEFAULT_READER: Readonly<ReaderSettings> = Object.freeze({ provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: null, openaiModel: null })
 
@@ -64,19 +64,28 @@ function mergeCapture(base: CaptureSettings, over: unknown): CaptureSettings {
   return {
     displayId: over.displayId === null || typeof over.displayId === 'string' ? over.displayId : base.displayId,
     crop: over.crop === null ? null : isValidCrop(over.crop) ? { x: over.crop.x, y: over.crop.y, w: over.crop.w, h: over.crop.h } : base.crop,
+    freightCrop:
+      over.freightCrop === null
+        ? null
+        : isValidCrop(over.freightCrop)
+          ? { x: over.freightCrop.x, y: over.freightCrop.y, w: over.freightCrop.w, h: over.freightCrop.h }
+          : base.freightCrop,
     hotkey: isValidAccelerator(over.hotkey) ? over.hotkey : base.hotkey,
     storeCaptures: typeof over.storeCaptures === 'boolean' ? over.storeCaptures : base.storeCaptures,
     autoAddClean: typeof over.autoAddClean === 'boolean' ? over.autoAddClean : base.autoAddClean
   }
 }
 
-const CAPTURE_KEYS = ['displayId', 'crop', 'hotkey', 'storeCaptures', 'autoAddClean']
+const CAPTURE_KEYS = ['displayId', 'crop', 'freightCrop', 'hotkey', 'storeCaptures', 'autoAddClean']
 
 /** Returns `current` with the patch applied; throws when a given field is invalid. */
 export function applyCapturePatch(current: CaptureSettings, patch: Record<string, unknown>): CaptureSettings {
   for (const k of Object.keys(patch)) if (!CAPTURE_KEYS.includes(k)) throw new Error(`unknown capture setting: ${k}`)
   if ('displayId' in patch && patch.displayId !== null && typeof patch.displayId !== 'string') throw new Error('capture.displayId must be a string or null')
   if ('crop' in patch && patch.crop !== null && !isValidCrop(patch.crop)) throw new Error('capture.crop must be null or a fraction rect with w,h > 0 inside the frame')
+  if ('freightCrop' in patch && patch.freightCrop !== null && !isValidCrop(patch.freightCrop)) {
+    throw new Error('capture.freightCrop must be null or a fraction rect with w,h > 0 inside the frame')
+  }
   if ('hotkey' in patch && !isValidAccelerator(patch.hotkey)) throw new Error('capture.hotkey is not a valid accelerator')
   if ('storeCaptures' in patch && typeof patch.storeCaptures !== 'boolean') throw new Error('capture.storeCaptures must be a boolean')
   if ('autoAddClean' in patch && typeof patch.autoAddClean !== 'boolean') throw new Error('capture.autoAddClean must be a boolean')

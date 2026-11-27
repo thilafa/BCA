@@ -168,6 +168,16 @@ export class BcaConnection {
     return this.ack({ type: 'read.request' }, READ_TIMEOUT_MS)
   }
 
+  /** Teaches the box size of a freight read's tile (Polish 2 §4.3); throws the server's reason when refused. */
+  async teachFreight(readId: string, tile: number, size: number): Promise<void> {
+    await this.ackOrThrow({ type: 'freight.teach', readId, tile, size })
+  }
+
+  /** Forgets the taught box sizes of one size, or all (null); this PC only. */
+  async forgetFreight(size: number | null): Promise<void> {
+    await this.ackOrThrow({ type: 'freight.forget', size })
+  }
+
   /** Restarts BCA into the downloaded update (this PC only); resolves with the ack, which refuses when none is ready. */
   installUpdate(): Promise<AckResult> {
     return this.ack({ type: 'update.install' })

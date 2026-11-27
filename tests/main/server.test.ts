@@ -216,6 +216,42 @@ describe('capture.preview', () => {
   })
 })
 
+describe('freight.teach', () => {
+  let teaching: ServerHandle
+  let onFreightTeach: Mock<(readId: string, tile: number, size: number) => Promise<string | null>>
+  beforeEach(async () => {
+    onFreightTeach = vi.fn(async () => null)
+    teaching = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onFreightTeach })
+  })
+  afterEach(() => teaching.close())
+
+  it('status carries the taught box sizes per size', async () => {
+    await teaching.close()
+    teaching = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onFreightTeach, getTaughtSizes: () => ({ 16: 2, 32: 1 }) })
+    const c = await Client.open(teaching.port)
+    expect((await c.waitFor('status')).taughtSizes).toEqual({ 16: 2, 32: 1 })
+  })
+
+  it('stores the taught size and acks; a refusal is the ack error', async () => {
+    const c = await Client.open(teaching.port)
+    await c.waitFor('snapshot')
+    c.send({ type: 'freight.teach', requestId: 't1', readId: 'r1', tile: 2, size: 16 })
+    expect(await c.waitFor('ack')).toEqual({ type: 'ack', requestId: 't1', ok: true })
+    expect(onFreightTeach).toHaveBeenCalledWith('r1', 2, 16)
+    onFreightTeach.mockResolvedValue('NO BOX WAS FOUND IN THAT TILE')
+    c.send({ type: 'freight.teach', requestId: 't2', readId: 'r1', tile: 3, size: 16 })
+    expect(await c.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 't2', ok: false, error: 'NO BOX WAS FOUND IN THAT TILE' })
+  })
+
+  it('refuses a malformed request without storing anything', async () => {
+    const c = await Client.open(teaching.port)
+    await c.waitFor('snapshot')
+    c.send({ type: 'freight.teach', requestId: 't3', readId: '', tile: -1, size: 1.5 } as never)
+    expect(await c.waitFor('ack')).toMatchObject({ requestId: 't3', ok: false })
+    expect(onFreightTeach).not.toHaveBeenCalled()
+  })
+})
+
 describe('read.request', () => {
   const readResult = (over: Partial<ReadResult> = {}): ReadResult => ({
     id: 'r1',
@@ -304,6 +340,17 @@ describe('read.request', () => {
     expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q7', ok: false, error: 'READ FAILED' })
   })
 
+  it('a read that fails (a stalled OCR worker) frees the single-flight read: the next SCAN reads anew', async () => {
+    onRead.mockRejectedValueOnce(new Error('OcrTimeout'))
+    const a = await Client.open(reading.port)
+    await a.waitFor('snapshot')
+    a.send({ type: 'read.request', requestId: 'q8' })
+    expect((await a.waitFor('ack')).ok).toBe(false)
+    a.send({ type: 'read.request', requestId: 'q9' })
+    expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'q9', ok: true })
+    expect(onRead).toHaveBeenCalledTimes(2)
+  })
+
   it('without a reader the request is refused', async () => {
     const c = await Client.open(server.port)
     await c.waitFor('snapshot')
@@ -330,7 +377,7 @@ describe('server websocket', () => {
       type: 'status', log: { connected: false, path: null }, lanUrl: null, pairingCode: null, lanQr: null, codeRotation: null, lanError: null,
       lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false }, installs: [],
       hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [],
-      update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown', qt: null
+      update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown', taughtSizes: {}, qt: null
     })
   })
 
@@ -1137,6 +1184,25 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect((await lan.waitFor('ack')).ok).toBe(true)
     expect((await lan.waitFor('read.result')).result.id).toBe('r')
     expect(onRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('freight.forget drops taught box sizes from this PC only; teaching stays open to a paired device', async () => {
+    await server.close()
+    const onFreightForget = vi.fn(async () => undefined)
+    const onFreightTeach = vi.fn(async () => null)
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onFreightForget, onFreightTeach })
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('snapshot')
+    lan.send({ type: 'freight.forget', requestId: 'ff1', size: 16 })
+    expect(await lan.waitFor('ack')).toEqual({ type: 'ack', requestId: 'ff1', ok: false, error: 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC' })
+    expect(onFreightForget).not.toHaveBeenCalled()
+    lan.send({ type: 'freight.teach', requestId: 'ft1', readId: 'r', tile: 0, size: 16 })
+    expect((await lan.waitFor('ack', 2)).ok).toBe(true)
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'freight.forget', requestId: 'ff2', size: null })
+    expect(await local.waitFor('ack')).toEqual({ type: 'ack', requestId: 'ff2', ok: true })
+    expect(onFreightForget).toHaveBeenCalledWith(null)
   })
 
   it('update.install restarts into the update from this PC only, and only when it is ready', async () => {

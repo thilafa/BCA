@@ -5,7 +5,8 @@ import { messageOf } from './manifest/manifestModel'
 export const AUTO_ADD_BANNER_MS = 8000
 
 export interface AutoAddBannerProps {
-  kind: 'added' | 'updated'
+  /** `loaded`: a clean freight terminal read recorded its pickups (`title` is "<n> SCU · <contract>") */
+  kind: 'added' | 'updated' | 'loaded'
   title: string
   /** opens the contract detail panel */
   onOpen: () => void
@@ -15,6 +16,12 @@ export interface AutoAddBannerProps {
    */
   onUndo?: () => Promise<void>
   onDismiss: () => void
+}
+
+const KINDS: Record<AutoAddBannerProps['kind'], { label: string; word: string }> = {
+  added: { label: 'Contract added', word: 'ADDED' },
+  updated: { label: 'Contract updated', word: 'UPDATED' },
+  loaded: { label: 'Freight loaded', word: 'LOADED' }
 }
 
 /** A clean scan applied without review: a short neutral notice that goes away on its own, unless an UNDO was refused. */
@@ -40,11 +47,11 @@ export function AutoAddBanner({ kind, title, onOpen, onUndo, onDismiss }: AutoAd
       setBusy(false)
     }
   }
-  const added = kind === 'added'
+  const { label, word } = KINDS[kind]
   return (
-    <div className="banner notice" role="status" aria-label={added ? 'Contract added' : 'Contract updated'}>
+    <div className="banner notice" role="status" aria-label={label}>
       <span>
-        {added ? 'ADDED' : 'UPDATED'} · {title}
+        {word} · {title}
         {refused && <small className="read-chain mono">{refused}</small>}
       </span>
       <button type="button" className="touch-target" onClick={onOpen}>

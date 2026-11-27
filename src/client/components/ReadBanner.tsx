@@ -1,5 +1,5 @@
 import type { ReadResult } from '@core/reader/types'
-import { CAPTURE_NO_CROP } from '@shared/protocol'
+import { CAPTURE_NO_CROP, READ_TIMED_OUT } from '@shared/protocol'
 import { ENGINE_LABELS, hasReadData } from './readModel'
 
 export interface ReadBannerProps {
@@ -22,6 +22,15 @@ export function ReadBanner({ read, matchedTitle, choices = 0, onReview, onDismis
       DISMISS
     </button>
   )
+  // the OCR worker stalled and was restarted: nothing failed for good, the owner just scans again
+  if (!hasReadData(read) && read.error === READ_TIMED_OUT) {
+    return (
+      <div className="banner amber" role="status" aria-label="Read timed out">
+        <span>{READ_TIMED_OUT}</span>
+        {dismiss}
+      </div>
+    )
+  }
   if (!hasReadData(read)) {
     return (
       <div className="banner red" role="alert" aria-label="Screen read failed">

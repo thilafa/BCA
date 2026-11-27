@@ -17,6 +17,10 @@ export interface BcaApi extends ConnectionSnapshot {
   resync(): Promise<void>
   /** SCAN: captures and reads the contract on the PC; the result arrives as `read` */
   readNow(): Promise<AckResult>
+  /** stores a freight read's tile as a template of `size` (the freight review's size choice) */
+  teachFreight(readId: string, tile: number, size: number): Promise<void>
+  /** forgets the taught box sizes of one size, or all (null); this PC only */
+  forgetFreight(size: number | null): Promise<void>
   /** restarts BCA into the downloaded update; only the PC running BCA may */
   installUpdate(): Promise<AckResult>
   capturePreview(): Promise<string>
@@ -72,6 +76,8 @@ export function useBca(): BcaApi {
       updateSettings: (patch) => conn.updateSettings(patch),
       resync: () => conn.resync(),
       readNow: () => conn.readNow(),
+      teachFreight: (readId, tile, size) => conn.teachFreight(readId, tile, size),
+      forgetFreight: (size) => conn.forgetFreight(size),
       installUpdate: () => conn.installUpdate(),
       capturePreview: () => conn.capturePreview(),
       dismissRead: () => conn.dismissRead(),

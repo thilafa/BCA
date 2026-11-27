@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { RawRead, Reader } from '../../core/reader/types'
-import { ReaderFailed, ReaderUnavailable } from './engine'
+import { ReaderFailed, ReaderTimeout, ReaderUnavailable } from './engine'
 import { parseOcrLines, type OcrLine } from './paddleParse'
 
 /** The model files in the model folder, as scripts/fetch-ocr-models.mjs names them. */
@@ -289,6 +289,8 @@ export function createPaddleReader(deps: PaddleDeps): Reader {
         raw = parseOcrLines(await deps.recognize(img))
       } catch (e) {
         if (e instanceof OcrModelsNotLoaded) throw new ReaderFailed('OCR MODELS COULD NOT BE LOADED', { cause: e.cause })
+        // the worker stalled and was restarted (ocrThread's OcrTimeout, told by name: ocrThread imports this file)
+        if (e instanceof Error && e.name === 'OcrTimeout') throw new ReaderTimeout(e.message)
         throw new ReaderFailed('OCR COULD NOT READ THE IMAGE', { cause: e })
       }
       // a read with fields but no objective is noted for every engine (see readNotes)
