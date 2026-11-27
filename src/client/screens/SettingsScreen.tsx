@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
 import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
@@ -110,20 +110,29 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
   )
 }
 
-function ShipSection({ ships, shipName }: { ships: Ship[]; shipName: string | null }): React.JSX.Element {
+function ShipSection({ ships, shipName, focus }: { ships: Ship[]; shipName: string | null; focus: number }): React.JSX.Element {
   const { send } = useBca()
   const { error, busy, run } = useAction()
   const [query, setQuery] = useState('')
   const selected = ships.find((s) => s.name === shipName) ?? null
+  const sectionRef = useRef<HTMLElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  // the top band's ship chip: this section comes into view with its search focused
+  useEffect(() => {
+    if (focus === 0) return
+    sectionRef.current?.scrollIntoView?.({ block: 'start' })
+    searchRef.current?.focus()
+  }, [focus])
 
   return (
-    <section className="panel settings-section" aria-label="SHIP">
+    <section className="panel settings-section" aria-label="SHIP" ref={sectionRef}>
       <h2 className="label">SHIP</h2>
       <div className={`picker-value ${selected ? 'matched' : 'amber'}`}>
         <span>{selected ? selected.name : 'NO SHIP SELECTED'}</span>
         {selected && <span className="mono">{selected.scu} SCU</span>}
       </div>
       <input
+        ref={searchRef}
         className="field-input"
         type="search"
         placeholder="Search ship name"
@@ -522,7 +531,13 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
   )
 }
 
-export function SettingsScreen({ onCalibrate }: { onCalibrate?: () => void } = {}): React.JSX.Element {
+export interface SettingsScreenProps {
+  onCalibrate?: () => void
+  /** changes on each ship chip click: the SHIP section scrolls into view with its search focused; 0: never asked */
+  focusShip?: number
+}
+
+export function SettingsScreen({ onCalibrate, focusShip = 0 }: SettingsScreenProps = {}): React.JSX.Element {
   const { state, settings, status, ships } = useBca()
 
   if (!state || !settings) {
@@ -541,7 +556,7 @@ export function SettingsScreen({ onCalibrate }: { onCalibrate?: () => void } = {
         <AboutSection appVersion={status?.appVersion ?? null} update={status?.update ?? null} />
       </div>
       <div className="settings-col">
-        <ShipSection ships={ships} shipName={state.shipName} />
+        <ShipSection ships={ships} shipName={state.shipName} focus={focusShip} />
       </div>
       <div className="settings-col">
         <CostsSection costs={settings.costs} />

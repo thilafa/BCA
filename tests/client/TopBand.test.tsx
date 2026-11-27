@@ -11,6 +11,17 @@ describe('TopBand', () => {
     expect(screen.getByTestId('ship-chip')).toHaveClass('bad')
   })
 
+  it('the ship chip is a touch-size button, with or without a ship, that calls onShip', () => {
+    const onShip = vi.fn()
+    const { rerender } = render(<TopBand active="manifest" log={null} ship={null} onShip={onShip} />)
+    fireEvent.click(screen.getByRole('button', { name: 'No ship · choose one in Settings' }))
+    rerender(<TopBand active="manifest" log={null} ship="Caterpillar" onShip={onShip} />)
+    const chip = screen.getByRole('button', { name: 'Ship Caterpillar · change in Settings' })
+    expect(chip).toHaveClass('touch-target')
+    fireEvent.click(chip)
+    expect(onShip).toHaveBeenCalledTimes(2)
+  })
+
   it('shows a healthy log chip and the ship name', () => {
     render(<TopBand active="route" log={{ connected: true, path: 'p' }} ship="Caterpillar" />)
     expect(screen.getByTestId('log-chip')).toHaveClass('ok')
