@@ -107,3 +107,26 @@ describe('scripts/check-ocr-models.mjs', () => {
     }
   })
 })
+
+describe('release workflow', () => {
+  const workflow = read('.github/workflows/release.yml').toString('utf8').replace(/\r\n/g, '\n')
+
+  it('runs on v* tags on Windows with Node 24 and publishes through electron-builder with the Actions token', () => {
+    expect(workflow).toMatch(/^on:\n {2}push:\n {4}tags:\n {6}- 'v\*'$/m)
+    expect(workflow).toMatch(/^ {4}runs-on: windows-latest$/m)
+    expect(workflow).toContain('uses: actions/checkout@v4')
+    expect(workflow).toContain('uses: actions/setup-node@v4')
+    expect(workflow).toMatch(/node-version: 24\n\s+cache: npm/)
+    for (const step of ['npm ci', 'npm run fetch:ocr', 'npm test', 'npm run typecheck', 'npx electron-vite build']) {
+      expect(workflow).toContain(`run: ${step}`)
+    }
+    expect(workflow).toContain('run: npx electron-builder --win --publish always')
+    expect(workflow).toContain('GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}')
+  })
+
+  it('grants write access to the release job only and uses no other secret', () => {
+    expect(workflow.match(/contents: write/g)).toHaveLength(1)
+    expect(workflow).toMatch(/^ {4}permissions:\n {6}contents: write$/m)
+    expect(workflow.match(/secrets\.[A-Z_]+/g)).toEqual(['secrets.GITHUB_TOKEN'])
+  })
+})

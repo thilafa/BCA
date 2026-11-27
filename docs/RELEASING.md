@@ -1,0 +1,51 @@
+# Releasing BCA
+
+BCA ships as an unsigned, per-user Windows x64 installer (`BCA-Setup-<version>.exe`) attached to a GitHub
+Release of `thilafa/BCA`. A release is made by pushing a version tag; the workflow does the rest.
+
+## Steps
+
+1. Set the new version in `package.json` (and `package-lock.json`), for example `npm version 0.2.0 --no-git-tag-version`.
+2. Commit it and merge to the branch you release from.
+3. Tag that commit and push the tag:
+   ```
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+   The tag must be `v` plus the exact `package.json` version; the workflow fails otherwise.
+
+## What the workflow does
+
+`.github/workflows/release.yml` runs on every pushed `v*` tag, on `windows-latest` with Node 24:
+
+1. `npm ci`
+2. checks the tag matches the `package.json` version
+3. `npm run fetch:ocr` (downloads the pinned, SHA-256-checked OCR models from their official sources)
+4. `npm test` and `npm run typecheck`
+5. `node scripts/check-ocr-models.mjs`, then `npx electron-vite build`
+6. `npx electron-builder --win --publish always`, which creates the GitHub Release for the tag and uploads
+   the installer, its blockmap and `latest.yml`
+
+It needs no secrets: it uses the `GITHUB_TOKEN` that Actions provides, and only the release job has
+`contents: write`. A failing test or typecheck stops the run before anything is published.
+
+## Unsigned installer
+
+The installer is not code-signed, so Windows SmartScreen shows "Windows protected your PC" on first run.
+Choose "More info", then "Run anyway". The installer is per-user and asks for no administrator rights.
+
+## How auto-update picks it up
+
+Installed copies check the repository's latest GitHub Release (`latest.yml`) with electron-updater, download
+the new installer in the background, and show "UPDATE READY - RESTART TO APPLY". The app never restarts by
+itself, so a run in progress is not interrupted; restart when you choose.
+
+The repository is public (made public on 2026-11-26), which anonymous update checks need. If it were private,
+or the machine offline, the app would show "UPDATES UNAVAILABLE" and keep working.
+
+## After releasing
+
+- The FIRST real update must be verified by hand: install the previous version, publish the new tag, let the
+  installed app find it, RESTART it, confirm your data survived the update, and confirm the new version starts.
+- Reload any LAN tablets after upgrading, so they load the new client instead of a cached one.
+- The UNDO history does not survive a restart, including the restart that applies an update.
