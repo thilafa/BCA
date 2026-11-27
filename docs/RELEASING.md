@@ -49,6 +49,22 @@ itself, so a run in progress is not interrupted; restart when you choose.
 The repository is public (made public on 2026-11-26), which anonymous update checks need. If it were private,
 or the machine offline, the app would show "UPDATES UNAVAILABLE" and keep working.
 
+## Before publishing a release
+
+The repository is public, so every commit on every branch is visible. Before tagging, scan the WHOLE history:
+
+```
+node scripts/check-public-ready.mjs path/to/forbidden-strings.txt
+```
+
+- The forbidden-strings file holds one string per line (your handle, account and character ids, anything that must
+  not appear). Keep it OUTSIDE the repository or untracked; never commit it. Omit it to run the pattern checks only.
+- It checks every blob reachable from any branch, tag or stash for API keys (`sk-ant-`, `sk-`, `AKIA`),
+  private key blocks, `.env` files, raw Game.log content outside `tests/fixtures/logs`, committed images (only
+  `tests/fixtures/ocr/contract-sample.png`, `docs/design/mockups/**` and the app icons are allowed) and your strings.
+- A finding prints the file, commit, rule and a masked preview, never the secret itself. Exit code 1 means stop: fix
+  it (a history rewrite if it is already committed) before releasing.
+
 ## After releasing
 
 - The FIRST real update must be verified by hand: install the previous version, publish the new tag, let the
