@@ -34,6 +34,8 @@ export function createLogContext(): LogContext {
 export function logContextFor(state: AppState): LogContext {
   const ctx = createLogContext()
   for (const c of Object.values(state.contracts)) if (c.origin === 'log') ctx.haulingIds.add(c.id)
+  // Polish 4: archived contracts too, so a payment logged after the archive still reaches its history entry
+  for (const run of state.history) for (const c of run.contracts) ctx.haulingIds.add(c.id)
   return ctx
 }
 

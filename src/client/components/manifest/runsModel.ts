@@ -1,7 +1,7 @@
 // Words for runs, earnings and history (Polish 4): pure, shared by the Manifest's summary and history and the
 // Route screen's done stops.
 import type { Location } from '@core/data/reference'
-import type { ArchivedContract, ArchivedRun, Contract, StopRecord } from '@core/model/types'
+import type { ArchivedContract, ArchivedRun, Contract, RunSummary, StopRecord } from '@core/model/types'
 import { logClock } from '../route/routeModel'
 
 /** aUEC with thousands separators: 12,000 */
@@ -28,7 +28,8 @@ export function stopCargoText(stop: StopRecord): string {
 
 /** a done stop's row: `✓ 13:02 · RAT'S NEST — PICK 149 SCU` */
 export function doneStopText(stop: StopRecord, locationById: ReadonlyMap<string, Location>): string {
-  const name = (locationById.get(stop.place)?.name ?? stop.place).toUpperCase()
+  // an unmatched pickup or destination (Polish 4 M1)
+  const name = stop.place === null ? 'UNKNOWN PLACE' : (locationById.get(stop.place)?.name ?? stop.place).toUpperCase()
   const cargo = stopCargoText(stop)
   return `✓ ${logClock(stop.at)} · ${name}${cargo ? ` — ${cargo}` : ''}`
 }
@@ -47,13 +48,19 @@ export function dateText(at: string): string {
 }
 
 /** an archived run's short label: its systems and contract count, `STANTON · PYRO · 3 CONTRACTS` */
-export function runLabel(run: Pick<ArchivedRun, 'systems' | 'contracts'>): string {
-  const n = run.contracts.length
+export function runLabel(run: Pick<RunSummary, 'systems' | 'totals'>): string {
+  const n = run.totals.contracts
   return [...run.systems.map((s) => s.toUpperCase()), `${n} ${n === 1 ? 'CONTRACT' : 'CONTRACTS'}`].join(' · ')
 }
 
 /** history newest first */
-export const newestFirst = (history: readonly ArchivedRun[]): ArchivedRun[] => [...history].reverse()
+export const newestFirst = <T>(history: readonly T[]): T[] => [...history].reverse()
+
+/** a run also holds stops of contracts it did not archive (they stayed active and carried over; M8) */
+export const hasCarriedStops = (run: Pick<ArchivedRun, 'stops' | 'contracts'>): boolean => {
+  const own = new Set(run.contracts.map((c) => c.id))
+  return run.stops.some((s) => s.cargo.some((c) => !own.has(c.contractId)))
+}
 
 /** an archived contract's commodities, for its row in a run's detail */
 export const archivedCargoText = (c: ArchivedContract): string => c.objectives.map((o) => `${o.commodity} ${o.delivered}/${o.scu} SCU`).join(' · ')

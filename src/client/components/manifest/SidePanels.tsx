@@ -84,15 +84,15 @@ const RUN_UNIT = /^(.*?)(?: (aUEC|Gm))?$/
 
 export function RunPanel({ summary, next = null, locations }: RunPanelProps): React.JSX.Element {
   const nextColor = next ? stopColor(next) : null
+  // Polish 4 (M11): the route still ahead; what it pays is the earnings summary's STILL TO EARN
   const rows: [string, string][] = [
-    ['REWARD', summary.reward === null ? '—' : `${summary.reward.toLocaleString('en-US')} aUEC`],
     ['STOPS', String(summary.stops)],
     ['DISTANCE', `${summary.gm.toFixed(1)} Gm`],
     ['BOXES', String(summary.boxes)]
   ]
   return (
-    <section className="panel side-panel" aria-label="RUN">
-      <h2 className="label">RUN</h2>
+    <section className="panel side-panel" aria-label="ROUTE AHEAD">
+      <h2 className="label">ROUTE AHEAD</h2>
       <dl className="run-rows">
         {rows.map(([k, v]) => {
           const [, value, unit] = RUN_UNIT.exec(v)!

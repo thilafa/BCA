@@ -266,12 +266,12 @@ describe('ARCHIVE RUN', () => {
 })
 
 describe('migratedRun (schema v3 → v4)', () => {
-  it('starts at the earliest active contract’s acceptance, else now, holding every contract', () => {
+  it('starts at the earliest active contract’s acceptance, holding every contract; none without an active one', () => {
     const s = setup().store.state
     const contracts = { ...s.contracts, X: { ...s.contracts.K!, id: 'X', status: 'completed' as const, acceptedAt: '2026-11-01T00:00:00.000Z' } }
     expect(migratedRun({ contracts, history: [], currentLocation: B }, T0)).toEqual({
       id: 'run-2026-11-27T09:00:00.000Z', startedAt: '2026-11-27T09:00:00.000Z', stops: [], contractIds: ['K', 'M', 'X'], origin: B
     })
-    expect(migratedRun({ contracts: {}, history: [], currentLocation: null }, T0)).toMatchObject({ startedAt: T0, contractIds: [] })
+    expect(migratedRun({ contracts: {}, history: [], currentLocation: null }, T0)).toBeNull()
   })
 })

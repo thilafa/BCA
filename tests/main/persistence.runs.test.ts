@@ -52,9 +52,9 @@ describe('state v3 → v4: the run', () => {
     expect(existsSync(file + '.bad')).toBe(false)
   })
 
-  it('without an active contract the run starts now', () => {
+  it('without an active contract there is no run (one starts with the next active contract)', () => {
     writeFileSync(file, JSON.stringify({ ...emptyState(), version: 3, run: undefined, history: undefined }))
-    expect(loadState(file, NOW).run).toMatchObject({ startedAt: NOW, contractIds: [] })
+    expect(loadState(file, NOW).run).toBeNull()
   })
 
   it('round-trips a v4 run with its stop records; a malformed record is dropped, a malformed run rebuilt', async () => {
@@ -90,10 +90,27 @@ describe('history.json', () => {
     const hf = historyFileOf(file)
     expect(loadHistory(hf)).toEqual({ history: [] })
     writeFileSync(hf, '{not json')
-    expect(loadHistory(hf)).toEqual({ history: [] })
+    expect(loadHistory(hf)).toEqual({ history: [], reset: true })
     expect(readFileSync(hf + '.bad', 'utf8')).toBe('{not json')
     writeFileSync(hf, JSON.stringify({ version: 1, runs: [archivedRun, { id: 'broken' }] }))
     expect(loadHistory(hf)).toEqual({ history: [archivedRun] })
+  })
+
+  it('a malformed archived contract or stop is dropped alone (M6)', () => {
+    const hf = historyFileOf(file)
+    const bad = [{ ...archivedRun.contracts[0]!, id: 'no-status', status: undefined }, { ...archivedRun.contracts[0]!, id: 'bad-objectives', objectives: [5] }, { ...archivedRun.contracts[0]!, id: 'bad-award', awarded: { amount: 'x' } }]
+    const placeless = { ...archivedRun.stops[0]!, place: null }
+    writeFileSync(hf, JSON.stringify({ version: 1, runs: [{ ...archivedRun, contracts: [...archivedRun.contracts, ...bad], stops: [...archivedRun.stops, placeless, { place: 3, at: 'x' }] }] }))
+    expect(loadHistory(hf)).toEqual({ history: [{ ...archivedRun, stops: [...archivedRun.stops, placeless] }] })
+  })
+
+  it('a malformed file is reported as reset (M5); a later version is not read and must not be saved over', () => {
+    const hf = historyFileOf(file)
+    writeFileSync(hf, '[1, 2')
+    expect(loadHistory(hf)).toEqual({ history: [], reset: true })
+    writeFileSync(hf, JSON.stringify({ version: 2, runs: [] }))
+    expect(() => loadHistory(hf)).toThrow(/history.json is a later version/)
+    expect(readFileSync(hf, 'utf8')).toBe(JSON.stringify({ version: 2, runs: [] }))
   })
 })
 
@@ -137,14 +154,92 @@ describe('openPersistentStore with history', () => {
     p.stop()
   })
 
-  it('a history file that cannot be read is never saved over, with a warning', async () => {
+  it('I1: a history file that cannot be read is never saved over, and ARCHIVE RUN is refused with the reason', async () => {
     mkdirSync(historyFileOf(file))
     const p = open()
     expect(p.health.warning).toMatch(/^HISTORY NOT LOADED: history.json could not be read/)
-    p.store.dispatchAll([manual, { type: 'contract.ended', origin: 'user', id: 'K', status: 'completed' }, { type: 'run.archive', origin: 'user' }])
+    expect(p.store.dispatchAll([manual, { type: 'contract.ended', origin: 'user', id: 'K', status: 'completed' }]).ok).toBe(true)
     await p.flush()
+    const saved = readFileSync(file, 'utf8')
+    const r = p.store.dispatch({ type: 'run.archive', origin: 'user' })
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/^ARCHIVE RUN UNAVAILABLE: history.json could not be read/) })
+    await p.flush()
+    expect(readFileSync(file, 'utf8')).toBe(saved)
     expect(statSync(historyFileOf(file)).isDirectory()).toBe(true)
-    expect(existsSync(file)).toBe(true)
+    p.stop()
+    // the contract survives a restart
+    rmSync(historyFileOf(file), { recursive: true })
+    const again = open()
+    expect(again.store.state.contracts.K?.status).toBe('completed')
+    again.stop()
+  })
+
+  it('I2: a history save that fails is reported apart, never blocks state.json, keeps the run in state.json and retries', async () => {
+    const p = open()
+    p.store.dispatchAll([manual, { type: 'contract.ended', origin: 'user', id: 'K', status: 'completed' }])
+    await p.flush()
+    // history.json cannot be written now (its temp file's place is taken)
+    mkdirSync(historyFileOf(file) + '.tmp')
+    expect(p.store.dispatch({ type: 'run.archive', origin: 'user' }).ok).toBe(true)
+    await p.flush()
+    expect(p.health.historyError).toMatch(/^HISTORY NOT SAVED: .*history\.json/)
+    expect(p.health.saveError).toBeNull()
+    // state.json was saved, and carries the archived run until history.json has it
+    const saved = JSON.parse(readFileSync(file, 'utf8'))
+    expect(saved.contracts).toEqual({})
+    expect(saved.history.map((r: ArchivedRun) => r.contracts[0]!.id)).toEqual(['K'])
+    // while history cannot be saved, another archive is refused
+    p.store.dispatchAll([{ ...manual, contract: { ...manual.contract, id: 'L', objectives: [{ ...objective({ id: 'L:0', scuTotal: 8, pickup: a, destination: b }) }] } }, { type: 'contract.ended', origin: 'user', id: 'L', status: 'completed' }])
+    expect(p.store.dispatch({ type: 'run.archive', origin: 'user' })).toEqual({ ok: false, error: expect.stringMatching(/^ARCHIVE RUN UNAVAILABLE: HISTORY NOT SAVED/) })
+    // a restart now loses nothing and counts nothing twice
+    const crashed = open()
+    expect(crashed.store.state.history.map((r) => r.contracts[0]!.id)).toEqual(['K'])
+    expect(crashed.store.state.contracts.K).toBeUndefined()
+    crashed.stop()
+    // the retry writes history.json once it can, and state.json drops its copy
+    rmSync(historyFileOf(file) + '.tmp', { recursive: true })
+    await p.flush()
+    expect(p.health.historyError).toBeNull()
+    expect(JSON.parse(readFileSync(historyFileOf(file), 'utf8')).runs).toHaveLength(1)
+    expect(JSON.parse(readFileSync(file, 'utf8'))).not.toHaveProperty('history')
+    p.stop()
+  })
+
+  it('I2: loading is idempotent — a state.json from before the archive does not count the archived run twice', async () => {
+    const p = open()
+    p.store.dispatchAll([manual, { type: 'contract.ended', origin: 'user', id: 'K', status: 'completed' }])
+    await p.flush()
+    const before = readFileSync(file, 'utf8')
+    p.store.dispatch({ type: 'run.archive', origin: 'user' })
+    await p.flush()
+    p.stop()
+    // a crash after history.json and before state.json
+    writeFileSync(file, before)
+    const again = open()
+    expect(again.store.state.contracts).toEqual({})
+    expect(again.store.state.history).toHaveLength(1)
+    expect(again.store.state.run).toBeNull()
+    expect(again.store.dispatch({ type: 'run.archive', origin: 'user' }).ok).toBe(false)
+    again.stop()
+  })
+
+  it('M5: a malformed history.json is moved aside with a warning', () => {
+    writeFileSync(historyFileOf(file), '{oops')
+    const p = open()
+    expect(p.health.warning).toBe('HISTORY RESET: history.json was malformed; moved to history.json.bad')
+    p.stop()
+  })
+
+  it('M10: UNDO of an archive rewrites history.json', async () => {
+    const p = open()
+    p.store.dispatchAll([manual, { type: 'contract.ended', origin: 'user', id: 'K', status: 'completed' }])
+    p.store.dispatch({ type: 'run.archive', origin: 'user' })
+    await p.flush()
+    expect(JSON.parse(readFileSync(historyFileOf(file), 'utf8')).runs).toHaveLength(1)
+    expect(p.store.undo()).toBe(true)
+    await p.flush()
+    expect(JSON.parse(readFileSync(historyFileOf(file), 'utf8')).runs).toEqual([])
+    expect(JSON.parse(readFileSync(file, 'utf8')).contracts.K.status).toBe('completed')
     p.stop()
   })
 })

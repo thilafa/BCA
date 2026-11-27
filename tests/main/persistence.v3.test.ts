@@ -59,8 +59,8 @@ describe('state v2 → v3 (and on to v4)', () => {
     const { boxPlacements: _p, boxPins: _q, collected: _c, boxOffGrid: _o, ...v1 } = { ...emptyState(), aboard: { o1: 4 }, shipName: 'X' }
     writeFileSync(file, JSON.stringify({ ...v1, version: 1 }))
     const now = '2026-11-27T10:00:00.000Z'
-    const run = { id: `run-${now}`, startedAt: now, stops: [], contractIds: [], origin: null }
-    expect(loadState(file, now)).toEqual({ ...emptyState(), aboard: { o1: 4 }, shipName: 'X', run })
+    // Polish 4: no active contract, no run
+    expect(loadState(file, now)).toEqual({ ...emptyState(), aboard: { o1: 4 }, shipName: 'X' })
   })
 })
 

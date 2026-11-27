@@ -106,6 +106,7 @@ async function main(): Promise<void> {
     debounceMs: SAVE_DEBOUNCE_MS,
     onHealth: (health) => {
       if (health.saveError) console.error(`BCA: ${health.saveError}`)
+      if (health.historyError) console.error(`BCA: ${health.historyError}`)
       server?.broadcastStatus()
     }
   })
@@ -247,7 +248,7 @@ async function main(): Promise<void> {
     openTls: () => openTls({ dir: userData, safeStorage, interfaces: networkInterfaces }),
     getNotices: () => ({
       stateError: persistent.health.saveError,
-      warnings: [persistent.health.warning, opened.error, secrets.warning].filter((w): w is string => w !== null)
+      warnings: [persistent.health.warning, persistent.health.historyError, opened.error, secrets.warning].filter((w): w is string => w !== null)
     }),
     allowedOrigins: devUrl ? [new URL(devUrl).origin] : []
   })

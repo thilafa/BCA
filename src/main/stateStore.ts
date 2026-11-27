@@ -1,9 +1,10 @@
 import * as path from 'node:path'
 import type { ReferenceData } from '../core/data/reference'
+import { reconcileHistory } from '../core/model/run'
 import { Store } from '../core/model/store'
 import { emptyState, type AppState } from '../core/model/types'
 import type { CostSettings } from '../core/plan/travel'
-import { debouncedSaver, historyFileOf, loadHistory, loadState, quarantine, saveHistory, saveState, UnmovableFileError } from './persistence'
+import { debouncedSaver, historyFileOf, LaterVersionError, loadHistory, loadState, mergeHistory, quarantine, saveHistory, saveState, UnmovableFileError } from './persistence'
 
 /** What the user must know about the saved state; shown in the status message and the top band. */
 export interface StateHealth {
@@ -11,6 +12,8 @@ export interface StateHealth {
   saveError: string | null
   /** a startup problem with the saved state (e.g. it was reset), null when there was none */
   warning: string | null
+  /** "HISTORY NOT SAVED: <reason>" while the archived runs are not reaching history.json (retried); null once saved */
+  historyError: string | null
 }
 
 export interface PersistentStoreOptions {
@@ -18,6 +21,8 @@ export interface PersistentStoreOptions {
   ref: ReferenceData
   costs: CostSettings
   debounceMs: number
+  /** how long after a failed history.json write it is tried again (default 30 s) */
+  historyRetryMs?: number
   /** called whenever the health changes */
   onHealth?: (health: StateHealth) => void
 }
@@ -33,6 +38,9 @@ export interface PersistentStore {
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
+/** the refusal of ARCHIVE RUN while the archived runs cannot be kept */
+export const archiveUnavailable = (reason: string): string => `ARCHIVE RUN UNAVAILABLE: ${reason}`
+
 /**
  * Opens the store over state.json and keeps it saved:
  * - an unreadable file (anything but "missing"), or a malformed one that could not be moved aside,
@@ -41,16 +49,21 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * - a state that cannot be planned is moved aside as `.bad` and the session starts empty with a warning;
  *   one that cannot be moved aside is left untouched and never saved over, like an unreadable file;
  * - a failed save shows as STATE NOT SAVED until a later save succeeds;
- * - the archived runs (Polish 4) live in history.json beside it, written only when they changed. One that cannot
- *   be read is left untouched and never saved over (history starts empty, with a warning); a malformed one is moved
- *   aside as `.bad`.
+ * - the archived runs (Polish 4) live in history.json beside it, written (atomically) before state.json and only when
+ *   they changed. One that cannot be read, or that a later BCA wrote, is left untouched and never saved over;
+ *   a malformed one is moved aside as `.bad` (HISTORY RESET). While history.json cannot be written ARCHIVE RUN is
+ *   refused with the reason; a failed history write is reported apart (HISTORY NOT SAVED), retried, and never stops
+ *   state.json, which then carries the archived runs itself so a restart loses nothing. Loading merges that copy and
+ *   reconciles the state with its history (a crash between the two writes counts nothing twice).
  */
 export function openPersistentStore(opts: PersistentStoreOptions): PersistentStore {
   const { file, ref, costs } = opts
-  let health: StateHealth = { saveError: null, warning: null }
+  const historyFile = historyFileOf(file)
+  const historyName = path.basename(historyFile)
+  let health: StateHealth = { saveError: null, warning: null, historyError: null }
   const setHealth = (patch: Partial<StateHealth>): void => {
     const next = { ...health, ...patch }
-    if (next.saveError === health.saveError && next.warning === health.warning) return
+    if (next.saveError === health.saveError && next.warning === health.warning && next.historyError === health.historyError) return
     health = next
     opts.onHealth?.(health)
   }
@@ -64,15 +77,22 @@ export function openPersistentStore(opts: PersistentStoreOptions): PersistentSto
     const when = e instanceof UnmovableFileError ? 'it can be moved aside' : 'it can be read'
     health = { ...health, saveError: `STATE NOT SAVED: ${errorText(e)}; restart BCA once ${when}` }
   }
-  const historyFile = historyFileOf(file)
-  let historyWritable = true
+  // history.json, and why it cannot be written when it cannot (it is then never saved over)
+  let historyBlocked: string | null = null
+  let fromFile: Pick<AppState, 'history' | 'historyFolded'> = { history: [] }
   try {
-    loaded = { ...loaded, ...loadHistory(historyFile) }
+    const { reset, ...history } = loadHistory(historyFile)
+    fromFile = history
+    if (reset) health = { ...health, warning: `HISTORY RESET: ${historyName} was malformed; moved to ${historyName}.bad` }
   } catch (e) {
-    historyWritable = false
-    const when = e instanceof UnmovableFileError ? 'it can be moved aside' : 'it can be read'
+    const when = e instanceof UnmovableFileError ? 'it can be moved aside' : e instanceof LaterVersionError ? 'a BCA that reads it is installed' : 'it can be read'
+    historyBlocked = errorText(e)
     health = { ...health, warning: `HISTORY NOT LOADED: ${errorText(e)}; restart BCA once ${when}` }
   }
+  // state.json's own copy of the runs history.json had not taken yet (I2), then the state made consistent with it
+  const merged = mergeHistory(fromFile, { history: loaded.history, ...(loaded.historyFolded && { historyFolded: loaded.historyFolded }) })
+  const { historyFolded: _stale, ...rest } = loaded
+  loaded = reconcileHistory({ ...rest, ...merged })
 
   let store: Store
   try {
@@ -87,25 +107,54 @@ export function openPersistentStore(opts: PersistentStoreOptions): PersistentSto
       // it is still in place: saving would overwrite it
       writable = false
       health = {
+        ...health,
         saveError: `STATE NOT SAVED: ${path.basename(file)} could not be moved aside; restart BCA once it can be`,
         warning: `${reason}; it could not be moved aside`
       }
     }
   }
+  // I1: while the archived runs cannot reach history.json, nothing more is archived
+  store.setGuard((cmd) => {
+    if (cmd.type !== 'run.archive') return null
+    if (historyBlocked !== null) return archiveUnavailable(historyBlocked)
+    if (health.historyError !== null) return archiveUnavailable(health.historyError)
+    return null
+  })
 
-  // the history as last saved (or loaded): history.json is written only when it changed
-  let savedHistory = store.state.history
+  // the history as history.json holds it (loaded, or last written): written again only when it changed
+  let savedHistory = fromFile.history === merged.history && fromFile.historyFolded === merged.historyFolded ? store.state.history : null
   let savedFolded = store.state.historyFolded
+  const historySaved = (s: AppState): boolean => s.history === savedHistory && s.historyFolded === savedFolded
+  let retry: NodeJS.Timeout | null = null
+
+  /** writes history.json when it changed; a failure is reported and retried, never thrown */
+  const saveHistoryIfChanged = async (): Promise<void> => {
+    const state = store.state
+    if (historyBlocked !== null || historySaved(state)) return
+    try {
+      await saveHistory(historyFile, state)
+      savedHistory = state.history
+      savedFolded = state.historyFolded
+      setHealth({ historyError: null })
+    } catch (e) {
+      setHealth({ historyError: `HISTORY NOT SAVED: ${errorText(e)}` })
+      if (retry === null) {
+        retry = setTimeout(() => {
+          retry = null
+          saver.schedule()
+        }, opts.historyRetryMs ?? 30_000)
+        retry.unref?.()
+      }
+    }
+  }
+
   const save = async (): Promise<void> => {
+    await saveHistoryIfChanged()
     if (!writable) return
     try {
       const state = store.state
-      if (historyWritable && (state.history !== savedHistory || state.historyFolded !== savedFolded)) {
-        await saveHistory(historyFile, state)
-        savedHistory = state.history
-        savedFolded = state.historyFolded
-      }
-      await saveState(file, state)
+      // history.json does not hold the archived runs yet: state.json keeps them meanwhile (I2)
+      await saveState(file, state, { withHistory: !historySaved(state) })
       setHealth({ saveError: null })
     } catch (e) {
       setHealth({ saveError: `STATE NOT SAVED: ${errorText(e)}` })
@@ -122,6 +171,10 @@ export function openPersistentStore(opts: PersistentStoreOptions): PersistentSto
       return health
     },
     flush: () => saver.flush(),
-    stop: unsubscribe
+    stop: () => {
+      unsubscribe()
+      if (retry !== null) clearTimeout(retry)
+      retry = null
+    }
   }
 }

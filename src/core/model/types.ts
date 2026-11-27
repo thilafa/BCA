@@ -120,8 +120,8 @@ export interface StopCargo {
 
 /** one completed stop of a run (Polish 4): recorded by the reducer from the cargo commands that complete it */
 export interface StopRecord {
-  /** location id */
-  place: string
+  /** location id; null: the cargo's place is not known (an unmatched pickup or destination), still counted */
+  place: string | null
   /** when the stop was recorded (its first cargo command) */
   at: string
   /** per contract and side, in the order recorded */
@@ -168,6 +168,15 @@ export interface RunTotals {
   gm: number
   stops: number
   contracts: number
+}
+
+/** what clients get of every archived run (Polish 4 fix round 1): the full run is fetched on demand */
+export interface RunSummary {
+  id: string
+  startedAt: string
+  endedAt: string
+  systems: string[]
+  totals: RunTotals
 }
 
 /** an archived run (Polish 4) */

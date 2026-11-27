@@ -25,7 +25,7 @@ describe('openPersistentStore', () => {
   it('starts fresh without a file and saves changes', async () => {
     const p = open()
     expect(p.store.state).toEqual(emptyState())
-    expect(p.health).toEqual({ saveError: null, warning: null })
+    expect(p.health).toEqual({ saveError: null, warning: null, historyError: null })
     p.store.dispatch(ship)
     await p.flush()
     expect(JSON.parse(readFileSync(file, 'utf8')).shipName).toBe(ref.ships[0]!.name)

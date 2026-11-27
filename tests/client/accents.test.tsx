@@ -102,7 +102,7 @@ describe('Manifest accents', () => {
   it('shows the NEXT STOP card with the name in its destination color and PICK/DROP chips', () => {
     mockBca()
     render(<ManifestScreen onOpenSettings={() => {}} />)
-    const run = screen.getByRole('region', { name: 'RUN' })
+    const run = screen.getByRole('region', { name: 'ROUTE AHEAD' })
     const card = run.querySelector('.next-card')!
     expect(within(card as HTMLElement).getByText('Port Tressler')).toHaveClass('next-card-name')
     expect(card.querySelector('.chip-pick')).toHaveTextContent('PICK 1')
@@ -128,12 +128,13 @@ describe('Manifest accents', () => {
     expect(document.querySelector('.dest-meta')!.textContent).toBe('1 CONTRACT')
   })
 
-  it('splits RUN values from their units so the values can be large', () => {
+  it('splits ROUTE AHEAD values from their units so the values can be large', () => {
     mockBca()
     render(<ManifestScreen onOpenSettings={() => {}} />)
-    const run = screen.getByRole('region', { name: 'RUN' })
-    expect(run.querySelector('.run-value')).toHaveTextContent('210,000')
-    expect(run.querySelector('.run-unit')).toHaveTextContent('aUEC')
+    const run = screen.getByRole('region', { name: 'ROUTE AHEAD' })
+    const distance = within(run).getByText('DISTANCE').nextSibling as HTMLElement
+    expect(distance.querySelector('.run-value')).toHaveTextContent('10.0')
+    expect(distance.querySelector('.run-unit')).toHaveTextContent('Gm')
   })
 
   it('emphasizes the stops-added part of the recalc notice in cyan', () => {

@@ -26,7 +26,7 @@ const morning: ArchivedRun = {
   ...yesterday, id: 'r1', startedAt: t('06:00'), endedAt: t('07:00'),
   stops: [stop(t('06:30'), 16, 4)],
   contracts: [{ ...yesterday.contracts[0]!, id: 'm', status: 'completed', reward: 5_000, awarded: null, endedAt: t('06:40') }],
-  totals: { ...yesterday.totals, earned: 5_000, earnedEstimated: 5_000 }
+  totals: { earned: 5_000, earnedEstimated: 5_000, scu: 16, boxes: 2, ms: 3_600_000, gm: 4, stops: 1, contracts: 1 }
 }
 
 /** the current run since 08:00: P paid 12k at 09:10, Q completed (reward 8k, no payment) at 09:20, A and N active */

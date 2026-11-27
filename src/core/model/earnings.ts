@@ -1,8 +1,8 @@
 // The Manifest's earnings summary (Polish 4): what was earned, is still to earn, was delivered and flown, and the
 // time it took, in four scopes. Pure: the client computes it from the state, the clock and its QT estimate.
 import { qtSeconds, type QtDefaults } from '../plan/qt'
-import { contractEarning, deliveredOf, isFinished } from './run'
-import type { AppState, StopRecord } from './types'
+import { contractEarning, deliveredOf, isFinished, runSummary } from './run'
+import type { AppState, RunSummary, RunTotals, StopRecord } from './types'
 
 export type EarnScope = 'run' | 'opened' | 'today' | 'all'
 
@@ -52,19 +52,30 @@ const msOf = (iso: string): number => {
 }
 
 /**
- * The summary for one scope. THIS RUN: the current run (its contracts, stops and span). SINCE BCA OPENED and TODAY:
- * the current run and the archived ones, counting what happened inside the window (payments at their time, stops
- * at theirs, each run's span clipped to it). ALL TIME: everything, history and its folded oldest runs included.
- * STILL TO EARN is the active contracts' rewards in every scope.
+ * The summary for one scope. THIS RUN: the current run (its contracts, stops and span); with no run, the last
+ * archived run's totals (`index`'s last). SINCE BCA OPENED and TODAY: the current run and the archived runs in
+ * `state.history`, counting what happened inside the window (payments at their time, stops at theirs, each run's span
+ * clipped to it): clients get those runs in full (run.historyForClients). ALL TIME: the current run, every archived
+ * run's totals (`index`, by default from `state.history`) and the folded oldest runs. STILL TO EARN is the active
+ * contracts' rewards in every scope.
  */
-export function earningsFor(state: AppState, scope: EarnScope, clock: EarnClock, qt: QtDefaults | null = null): Earnings {
+export function earningsFor(
+  state: AppState,
+  scope: EarnScope,
+  clock: EarnClock,
+  qt: QtDefaults | null = null,
+  index: readonly RunSummary[] = state.history.map(runSummary)
+): Earnings {
   const now = clock.now
   const from = scope === 'opened' ? (clock.openedAt ?? now) : scope === 'today' ? clock.dayStart : -Infinity
   const inWindow = (iso: string): boolean => msOf(iso) >= from
   const run = state.run
-  const history = scope === 'run' ? [] : state.history
+  const last = index[index.length - 1]
+  /** THIS RUN between runs: the last archived run */
+  const lastRun = scope === 'run' && !run && last !== undefined
+  const history = scope === 'opened' || scope === 'today' ? state.history : []
   const runContracts = run ? new Set(run.contractIds) : new Set<string>()
-  const current = Object.values(state.contracts).filter((c) => scope !== 'run' || runContracts.has(c.id) || !run)
+  const current = lastRun ? [] : Object.values(state.contracts).filter((c) => scope !== 'run' || runContracts.has(c.id) || !run)
 
   let earned = 0
   let estimated = false
@@ -92,15 +103,19 @@ export function earningsFor(state: AppState, scope: EarnScope, clock: EarnClock,
   for (const h of history) ms += overlap(from, now, msOf(h.startedAt), msOf(h.endedAt))
 
   let stopCount = stops.length
-  const folded = scope === 'all' ? state.historyFolded : undefined
-  if (folded) {
-    earned += folded.earned
-    if (folded.earnedEstimated > 0) estimated = true
-    stopCount += folded.stops
-    gm += folded.gm
-    ms += folded.ms
+  // totals counted whole: every archived run and the folded ones (ALL TIME), or the last run (THIS RUN between runs)
+  const whole: RunTotals[] =
+    scope === 'all' ? [...index.map((r) => r.totals), ...(state.historyFolded ? [state.historyFolded] : [])] : lastRun ? [last.totals] : []
+  const delivered = { scu, boxes }
+  for (const t of whole) {
+    earned += t.earned
+    if (t.earnedEstimated > 0) estimated = true
+    stopCount += t.stops
+    gm += t.gm
+    ms += t.ms
+    delivered.scu += t.scu
+    delivered.boxes += t.boxes
   }
-  const delivered = folded ? { scu: scu + folded.scu, boxes: boxes + folded.boxes } : { scu, boxes }
 
   const active = Object.values(state.contracts).filter((c) => c.status === 'active')
   const toEarn = active.reduce((a, c) => a + (c.reward ?? 0), 0)

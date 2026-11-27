@@ -48,7 +48,7 @@ function storedView(): ManifestView {
 }
 
 export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.JSX.Element {
-  const { state, plan, locations, send, sendBatch, undo, openContractDetail, status } = useBca()
+  const { state, plan, locations, send, sendBatch, undo, openContractDetail, status, historyIndex, undoableArchive, historyRun } = useBca()
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [editing, setEditing] = useState<string | null>(null)
   const [fix, setFix] = useState<string | null>(null)
@@ -149,6 +149,8 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
       <div className="manifest-main">
         <EarningsSummary
           state={state}
+          index={historyIndex}
+          undoableArchive={undoableArchive}
           clock={{ now, openedAt: Number.isNaN(openedAt) ? pageOpenedAt : openedAt, dayStart }}
           qt={status?.qt ? qtFor(status.qt, state.shipName) : null}
           busy={archiving}
@@ -156,7 +158,7 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
           onUndo={() => void doUndo()}
           onOpenHistory={() => setHistoryOpen(true)}
         />
-        {historyOpen && <HistoryPanel history={state.history} locationById={locationById} onClose={() => setHistoryOpen(false)} />}
+        {historyOpen && <HistoryPanel index={historyIndex} fetchRun={historyRun} locationById={locationById} onClose={() => setHistoryOpen(false)} />}
         <div className="segmented view-selector" role="group" aria-label="MANIFEST VIEW">
           {MANIFEST_VIEWS.map((v) => (
             <button key={v.view} type="button" className="touch-target" aria-pressed={view === v.view} onClick={() => chooseView(v.view)}>

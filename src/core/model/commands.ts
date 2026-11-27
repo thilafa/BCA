@@ -8,7 +8,7 @@ import { legPath, legsAfterAdd, legsAtTotal, nextUserLegId, pickupsProblem, sing
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { matchLocation, normalize } from '../data/match'
 import { completionStop } from '../log/completionParts'
-import { archiveRun, trackRun } from './run'
+import { archiveRun, awardArchived, findArchived, trackRun } from './run'
 import { titleKey } from '../reader/titleKey'
 import { BOX_SIZES, completionKey, type AppState, type Contract, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
@@ -861,7 +861,32 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
 /** a log time when it is one, else `now` */
 const timeOr = (at: unknown, now: string): string => (typeof at === 'string' && !Number.isNaN(Date.parse(at)) ? at : now)
 
+/** the contract a command from the game log's lines names */
+function loggedContract(cmd: Command): string | null {
+  switch (cmd.type) {
+    case 'contract.accepted':
+    case 'contract.ended':
+    case 'contract.reward':
+      return cmd.id
+    case 'objective.added':
+      return cmd.contractId
+    case 'log.objectiveCompleted':
+      return cmd.missionId
+    default:
+      return null
+  }
+}
+
 function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string): ApplyResult {
+  // Polish 4 fix round 1 (C1): an archived contract is a tombstone. A replay of the log (startup, RESYNC) never
+  // brings it back or ends it again; a payment the log reports after the archive goes into its history entry.
+  const logged = loggedContract(cmd)
+  if (logged !== null && !state.contracts[logged] && findArchived(state, logged)) {
+    if (cmd.type === 'contract.reward' && cmd.origin === 'log' && typeof cmd.amount === 'number' && Number.isFinite(cmd.amount) && cmd.amount >= 0) {
+      return ok(awardArchived(state, logged, cmd.amount, timeOr(cmd.at, now)))
+    }
+    return ok(state)
+  }
   switch (cmd.type) {
     case 'contract.accepted': {
       if (state.contracts[cmd.id]) return ok(state)

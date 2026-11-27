@@ -53,8 +53,8 @@ describe('state persistence', () => {
     writeFileSync(file, JSON.stringify({ ...v1, version: 1 }))
     const now = '2026-11-27T10:00:00.000Z'
     // Polish 4: an older file starts a run as of now (no active contract)
-    const run = { id: `run-${now}`, startedAt: now, stops: [], contractIds: [], origin: null }
-    expect(loadState(file, now)).toEqual({ ...emptyState(), aboard: { o1: 4 }, shipName: 'X', run })
+    // Polish 4: no active contract, no run
+    expect(loadState(file, now)).toEqual({ ...emptyState(), aboard: { o1: 4 }, shipName: 'X' })
     expect(existsSync(file + '.bad')).toBe(false)
     expect(existsSync(file)).toBe(true)
   })

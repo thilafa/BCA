@@ -181,7 +181,8 @@ export function systemSummary(plan: PlanView, system: SystemId, locations: Locat
  * The map of a plan in one view. `colors` are the server-assigned location colors
  * (AppState.locationColors); `elevators` the owner's elevator overrides (AppState.elevatorOverrides);
  * `start` where the route starts (AppState.currentLocation): its START badge and dashed leg to stop 1.
- * `flown` the places of the run's done stops in completion order (Polish 4): the faded trail and the checks.
+ * `flown` the places of the run's done stops in completion order (Polish 4): the faded trail and the checks; an
+ * unknown place (null) is left out.
  */
 export function buildMapModel(
   plan: PlanView,
@@ -191,7 +192,7 @@ export function buildMapModel(
   colors: Record<string, number> = {},
   elevators: Record<string, boolean> = {},
   start: string | null = null,
-  flown: readonly string[] = []
+  flown: readonly (string | null)[] = []
 ): MapModel {
   const placedById = new Map<string, Placed>()
   for (const l of locations) {
@@ -371,7 +372,7 @@ export function buildMapModel(
 
   // ---- the flown trail and the done checks (Polish 4): the run's done stops in completion order
   const flownPlaced = flown.flatMap((id) => {
-    const p = placedById.get(id)
+    const p = id === null ? undefined : placedById.get(id)
     return p ? [p] : []
   })
   const trail: { from: V3; to: V3 }[] = []

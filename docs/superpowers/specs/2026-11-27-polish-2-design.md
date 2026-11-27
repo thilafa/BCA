@@ -100,14 +100,24 @@ The controller checked them against 131 local logs:
 run earned, and a finished run can be archived into a local history.
 
 **Run model.**
-- A *run* starts when BCA has no current run and a contract becomes active, or right after an archive.
+- A *run* starts when BCA has no current run and a contract becomes active. After an archive the run goes on with
+  the active contracts; with none, there is no run until a contract next becomes active (fix round 1 ruling).
 - The state holds `run: { id, startedAt, stops, contractIds }`: `stops` are the completed stop records in completion
   order, `contractIds` every contract active at some point of the run.
 - The state also holds `history: ArchivedRun[]` (oldest first, compact: contract summaries, stop records, totals).
   It is saved in its own file, `userData/history.json`, written only when it changed; `state.json` no longer
   carries it. At most 100 runs are kept in full; older ones fold into one all-time total (`historyFolded`).
-- The state schema goes to version 4. A migrated state starts a run at its earliest active contract's acceptance
-  time, or now, holding every contract it already has.
+  history.json is written (atomically) before state.json. While it cannot be written ARCHIVE RUN is refused with the
+  reason; a failed write is reported apart (`HISTORY NOT SAVED`), retried, and never stops state.json, which then
+  carries the archived runs itself. Loading merges that copy and reconciles the state with its history, so a crash
+  between the two writes counts nothing twice.
+- Archived contract ids are tombstones: a replay of the game log (startup, RESYNC) never re-creates or re-ends an
+  archived contract; a payment logged after the archive goes into its history entry and its run's totals.
+- Snapshots carry a summary of every archived run (dates, systems, totals) and in full only the runs that ended in
+  the last 36 hours or since BCA opened (TODAY and SINCE BCA OPENED need them); HISTORY fetches one run with a
+  read-only `history.run { id }` request.
+- The state schema goes to version 4. A migrated state with an active contract starts a run at its earliest active
+  contract's acceptance time, holding every contract it already has; without one it has no run.
 
 **Delivered stops stay visible.**
 - Every applied `cargo.pickedUp` / `cargo.delivered` records the stop it belongs to, whatever path sent it (STOP DONE,
@@ -115,7 +125,8 @@ run earned, and a finished run can be archived into a local history.
   reducer does it, so UNDO and replay take a record back with its cargo.
 - A record holds the place, the time, what was picked or dropped per contract (SCU, boxes), and the leg from the
   stop before (the first: from the START) as quantum jumps; Gm and the ≈ QT time follow from it with the ship's
-  current QT estimate. Cargo at the same place as the last record within 30 minutes joins that record.
+  current QT estimate. Cargo at the same place as the last record within 30 minutes joins that record. Cargo whose
+  place is unknown (an unmatched pickup or destination) is a stop with an unknown place, still counted.
 - Corrections (ADJUST ABOARD / DELIVERED) are not stops.
 - The Route stop list shows the records first, in completion order, as compact muted, struck-through rows
   (`✓ 13:02 · RAT'S NEST — PICK 149 SCU`), above the remaining stops, with a `HIDE DONE (n)` / `SHOW DONE (n)` toggle
@@ -139,7 +150,10 @@ run earned, and a finished run can be archived into a local history.
 **ARCHIVE RUN** on the summary asks inline: `ARCHIVE THIS RUN? COMPLETED, FAILED AND ABANDONED CONTRACTS MOVE TO
 HISTORY; ACTIVE ONES STAY.` It moves the finished contracts, the run's stop records and its totals into history and
 starts a new run carrying the active contracts (their remaining stops continue; their done stops stay with the
-archived run). It is one user command: UNDO reverts it.
+archived run), or leaves no run when none is active. It is one user command: UNDO reverts it, and the banner's UNDO
+shows only while the archive is still the latest user command. THIS RUN between runs shows the last archived run
+(`LAST RUN · <date>`), or `NO RUN YET`. The Manifest side panel is `ROUTE AHEAD` (the plan still to fly), without a
+reward row.
 
 **HISTORY**: a button on the summary opens a panel listing archived runs newest first (date, systems and contract
 count, earned, SCU, time). Opening a run shows its contracts and its stop list with times. No map for archived runs:

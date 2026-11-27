@@ -3733,3 +3733,12 @@ p.red {
   font-size: 13px;
   color: var(--text-2);
 }
+
+.history-back {
+  align-self: flex-start;
+  padding: 0 14px;
+}
+
+.earn-between {
+  color: var(--text-2);
+}

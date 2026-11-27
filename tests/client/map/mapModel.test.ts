@@ -436,6 +436,12 @@ describe('Polish 4: the flown trail and the done stops', () => {
     expect(m.markers).toEqual(without.markers)
   })
 
+  it('a done stop with an unknown place is left out: its neighbours join', () => {
+    const m = buildMapModel(planOf([stop('bloom-orbit')]), LOCATIONS, BODIES, PYRO, COLORS, {}, null, ['ruin-mirror', null, 'free-station'])
+    expect(m.trail).toEqual([{ from: [-20_000_000 * KM, 0, 0], to: at('free-station') }])
+    expect(m.done!.map((d) => d.locationId)).toEqual(['ruin-mirror', 'free-station'])
+  })
+
   it('a trail between systems runs through the gateways; each view checks only its own places', () => {
     const plan = planOf([stop('free-station')])
     const pyro = buildMapModel(plan, LOCATIONS, BODIES, PYRO, COLORS, {}, null, ['hurston-port', 'free-station'])

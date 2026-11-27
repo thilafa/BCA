@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { EARN_SCOPES, earningsFor, type EarnClock, type EarnScope } from '@core/model/earnings'
-import type { AppState } from '@core/model/types'
+import type { AppState, RunSummary } from '@core/model/types'
 import { qtText, type QtResolved } from '@core/plan/qt'
-import { auecText, durationText } from './runsModel'
+import { auecText, dateText, durationText } from './runsModel'
 
 const SCOPE_KEY = 'bca.earnScope'
 
@@ -21,6 +21,10 @@ export const ARCHIVE_QUESTION = 'ARCHIVE THIS RUN? COMPLETED, FAILED AND ABANDON
 
 export interface EarningsSummaryProps {
   state: AppState
+  /** a summary of every archived run, oldest first (the snapshot's historyIndex): ALL TIME, and THIS RUN between runs */
+  index: RunSummary[]
+  /** ARCHIVE RUN is still the latest user command: the banner's UNDO reverts it (else the banner goes) */
+  undoableArchive: boolean
   clock: EarnClock
   /** the selected ship's QT estimate (≈ minutes flown); null: none from the PC yet */
   qt: QtResolved | null
@@ -52,12 +56,15 @@ const Approx = (): React.JSX.Element => <span className="amber">≈ </span>
  * (EARNED, STILL TO EARN, DELIVERED, TIME, FLOWN) that wraps on a tablet, ARCHIVE RUN (asked inline, then UNDO) and
  * HISTORY. Paid amounts read green; a reward counted without the log's payment reads ≈ in amber.
  */
-export function EarningsSummary({ state, clock, qt, onArchive, onUndo, onOpenHistory, busy = false }: EarningsSummaryProps): React.JSX.Element {
+export function EarningsSummary({ state, index, undoableArchive, clock, qt, onArchive, onUndo, onOpenHistory, busy = false }: EarningsSummaryProps): React.JSX.Element {
   const [scope, setScope] = useState<EarnScope>(storedScope)
   const [asking, setAsking] = useState(false)
   const [archived, setArchived] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const e = earningsFor(state, scope, clock, qt)
+  const e = earningsFor(state, scope, clock, qt, index)
+  // THIS RUN between runs (no contract active since the last archive): the last archived run, or nothing yet
+  const last = index[index.length - 1]
+  const between = scope === 'run' && state.run === null ? (last ? `LAST RUN · ${dateText(last.startedAt)}` : 'NO RUN YET') : null
 
   const choose = (next: EarnScope): void => {
     setScope(next)
@@ -104,6 +111,7 @@ export function EarningsSummary({ state, clock, qt, onArchive, onUndo, onOpenHis
           </button>
         </div>
       </div>
+      {between !== null && <p className="label earn-between">{between}</p>}
       <div className="earn-cards">
         <Card label="EARNED" sub={e.earnedEstimated ? <span className="amber">≈ INCLUDES REWARDS NOT PAID YET</span> : undefined}>
           {e.earnedEstimated && <Approx />}
@@ -159,9 +167,10 @@ export function EarningsSummary({ state, clock, qt, onArchive, onUndo, onOpenHis
           </button>
         </div>
       )}
-      {archived && (
+      {/* I3: only while the archive is still what UNDO reverts */}
+      {archived && undoableArchive && (
         <div className="banner notice" role="status">
-          <span>RUN ARCHIVED · A NEW RUN STARTED</span>
+          <span>RUN ARCHIVED</span>
           <button
             type="button"
             className="touch-target"
