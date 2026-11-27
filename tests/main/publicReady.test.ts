@@ -195,4 +195,31 @@ describe('CLI over a git history', { timeout: 30_000 }, () => {
     dirs.push(dir)
     expect(run(dir).status).toBe(2)
   })
+
+  it('applies path rules at every path an identical blob appears at', () => {
+    const dir = repo({ 'docs/design/mockups/a.png': 'same bytes', 'shots/b.png': 'same bytes' })
+    const r = run(dir)
+    expect(r.status).toBe(1)
+    expect(r.stdout).toContain('shots/b.png')
+  })
+
+  it('applies path rules inside an identical subtree copied elsewhere', () => {
+    const dir = repo({ 'docs/design/mockups/r1/a.png': 'same bytes', 'zcopy/r1/a.png': 'same bytes', 'ok/n.txt': 'n' })
+    const r = run(dir)
+    expect(r.status).toBe(1)
+    expect(r.stdout).toContain('zcopy/r1/a.png')
+    expect(r.stdout).not.toContain('FOUND image-file: docs/')
+  })
+
+  it('ignores gitlinks (submodules) and exits 2 on a missing object', () => {
+    const dir = repo({ 'a.txt': 'x' })
+    git(dir, 'update-index', '--add', '--cacheinfo', '160000,' + '1'.repeat(40) + ',sub')
+    git(dir, 'commit', '-q', '-m', 'gitlink')
+    expect(run(dir).status).toBe(0)
+    const blob = git(dir, 'rev-parse', 'HEAD:a.txt').stdout.trim()
+    git(dir, 'rm', '-q', '-f', '--cached', 'a.txt')
+    git(dir, 'commit', '-q', '-m', 'drop')
+    rmSync(join(dir, '.git', 'objects', blob.slice(0, 2), blob.slice(2)), { force: true })
+    expect(run(dir).status).toBe(2)
+  })
 })

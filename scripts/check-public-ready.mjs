@@ -119,15 +119,30 @@ function firstCommit(repo, sha) {
 
 export function scanHistory(repo, forbidden = []) {
   const stats = { blobs: 0, binary: 0 }
-  // rev-list --objects --all walks every ref (branches, tags, stash) and every commit, merges included
+  // rev-list --objects lists a blob under its FIRST path only, so it is just the object set (and a fallback path);
+  // every path a blob has in any commit tree comes from ls-tree below
   const pathsBySha = new Map()
+  const addPath = (sha, path) => {
+    const at = pathsBySha.get(sha) ?? new Set()
+    at.add(path)
+    pathsBySha.set(sha, at)
+  }
   for (const line of git(repo, ['rev-list', '--objects', '--all']).toString('utf8').split('\n')) {
     const sp = line.indexOf(' ')
     if (sp < 0) continue // a commit: no path
-    const sha = line.slice(0, sp)
-    const at = pathsBySha.get(sha) ?? []
-    at.push(line.slice(sp + 1))
-    pathsBySha.set(sha, at)
+    addPath(line.slice(0, sp), line.slice(sp + 1))
+  }
+  // every distinct root tree of every commit on every ref (stash and merges included)
+  const roots = new Set()
+  for (const l of git(repo, ['rev-list', '--all', '--format=%H %T']).toString('utf8').split('\n')) {
+    const m = /^([0-9a-f]{40,64}) ([0-9a-f]{40,64})$/.exec(l)
+    if (m) roots.add(m[2])
+  }
+  for (const root of roots) {
+    for (const ent of git(repo, ['ls-tree', '-r', '-z', '--full-tree', root]).toString('utf8').split('\0')) {
+      const m = /^\d+ (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(ent)
+      if (m && m[1] === 'blob') addPath(m[2], m[3]) // gitlinks (type commit) are skipped
+    }
   }
   const check = git(repo, ['cat-file', '--batch-check'], [...pathsBySha.keys()].join('\n') + '\n').toString('utf8').split('\n')
   const blobs = []
@@ -136,7 +151,7 @@ export function scanHistory(repo, forbidden = []) {
     const [sha, type, size] = line.split(' ')
     if (type === 'missing') throw new ScannerError(`object ${sha} is missing (shallow or partial clone?): history cannot be fully scanned`)
     if (type !== 'blob') continue // trees; gitlinks (submodules) are never walked by rev-list
-    if (Number(size) > MAX_BLOB_BYTES) throw new ScannerError(`blob ${sha} (${pathsBySha.get(sha)[0]}) is ${size} bytes, over the ${MAX_BLOB_BYTES} byte scan cap`)
+    if (Number(size) > MAX_BLOB_BYTES) throw new ScannerError(`blob ${sha} (${[...pathsBySha.get(sha)][0]}) is ${size} bytes, over the ${MAX_BLOB_BYTES} byte scan cap`)
     blobs.push({ sha, size: Number(size) })
   }
   const findings = []
