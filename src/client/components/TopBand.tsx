@@ -48,7 +48,10 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
             aria-current={t.id === active ? 'page' : undefined}
             onClick={() => onSelect?.(t.id)}
           >
-            {t.label}
+            {/* the label reserves its bold width (theme.css .tab-label): selecting a tab moves none */}
+            <span className="tab-label" data-label={t.label}>
+              {t.label}
+            </span>
           </button>
         ))}
       </nav>

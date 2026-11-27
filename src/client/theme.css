@@ -159,18 +159,36 @@ button:disabled {
   flex: 1;
 }
 
+/*
+ * Real tabs: selecting one never moves or resizes any. Every tab keeps room for the 3 px underline, and
+ * its label reserves the width of the bold active form (a hidden bold copy in the same grid cell), so the
+ * selected tab changes colours and weight only.
+ */
 .tab {
   padding: 0 22px;
   font-weight: 600;
   background: transparent;
   border-color: transparent;
+  border-bottom-width: 3px;
   color: var(--text-2);
 }
 
 .tab[aria-current='page'] {
   color: var(--cyan);
   font-weight: 700;
-  border-bottom: 3px solid var(--cyan);
+  border-bottom-color: var(--cyan);
+}
+
+.tab-label {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.tab-label::after {
+  content: attr(data-label);
+  grid-area: 1 / 1;
+  font-weight: 700;
+  visibility: hidden;
 }
 
 .chips {
