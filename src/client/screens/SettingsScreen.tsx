@@ -17,6 +17,20 @@ export function filterShips(query: string, ships: Ship[]): Ship[] {
   return ships.filter((s) => words.every((w) => s.name.toLowerCase().includes(w))).slice(0, SHIP_LIST_LIMIT)
 }
 
+/** One ship as the picker lists it: name | capacity | largest container (MAX BOX), on one line. */
+function ShipLine({ ship }: { ship: Ship }): React.JSX.Element {
+  const maxBox = ship.containerSizes.length ? Math.max(...ship.containerSizes) : null
+  return (
+    <span className="ship-line">
+      <span className="ship-name" title={ship.name}>
+        {ship.name}
+      </span>
+      <span className="ship-scu mono">{ship.scu} SCU</span>
+      <span className={`ship-maxbox label${maxBox === null ? ' amber' : ''}`}>{maxBox === null ? 'NO SIZE DATA' : `MAX BOX ${maxBox}`}</span>
+    </span>
+  )
+}
+
 /** Runs one request at a time and keeps its error text for inline display. */
 function useAction(ignoreError?: (message: string) => boolean) {
   const [error, setError] = useState<string | null>(null)
@@ -128,8 +142,7 @@ function ShipSection({ ships, shipName, focus }: { ships: Ship[]; shipName: stri
     <section className="panel settings-section" aria-label="SHIP" ref={sectionRef}>
       <h2 className="label">SHIP</h2>
       <div className={`picker-value ${selected ? 'matched' : 'amber'}`}>
-        <span>{selected ? selected.name : 'NO SHIP SELECTED'}</span>
-        {selected && <span className="mono">{selected.scu} SCU</span>}
+        {selected ? <ShipLine ship={selected} /> : <span>NO SHIP SELECTED</span>}
       </div>
       <input
         ref={searchRef}
@@ -152,9 +165,7 @@ function ShipSection({ ships, shipName, focus }: { ships: Ship[]; shipName: stri
               aria-pressed={s.name === shipName}
               onClick={() => void run(() => send({ type: 'ship.select', origin: 'user', name: s.name }), 'The server rejected the ship')}
             >
-              <span>{s.name}</span>
-              <span className="mono">{s.scu} SCU</span>
-              <span className="label">{s.containerSizes.length ? s.containerSizes.join(' · ') : 'NO SIZE DATA'}</span>
+              <ShipLine ship={s} />
             </button>
           </li>
         ))}

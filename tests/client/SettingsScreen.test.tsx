@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, type PublicSettings } from '@shared/protocol'
+import css from '../../src/client/theme.css?raw'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
@@ -13,7 +14,9 @@ vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 const SHIPS: Ship[] = [
   { name: 'Drake Caterpillar', scu: 576, containerSizes: [1, 2, 4, 8, 16, 24, 32] },
   { name: 'MISC Hull A', scu: 64, containerSizes: [1, 2, 4, 8, 16] },
-  { name: 'RSI Zeus Mk II CL', scu: 128, containerSizes: [1, 2, 4, 8, 16, 32] }
+  { name: 'RSI Zeus Mk II CL', scu: 128, containerSizes: [1, 2, 4, 8, 16, 32] },
+  { name: 'Drake Ironclad', scu: 2200, containerSizes: [1, 2, 4, 8, 16, 24, 32] },
+  { name: 'Anvil Pisces C8', scu: 4, containerSizes: [] }
 ]
 
 const LAN_URL = 'http://192.168.1.20:4787/'
@@ -72,10 +75,58 @@ describe('SettingsScreen', () => {
     expect(within(ship).queryByRole('button', { name: /Drake Caterpillar/ })).toBeNull()
     const hull = within(ship).getByRole('button', { name: /MISC Hull A/ })
     expect(hull).toHaveTextContent('64 SCU')
-    expect(hull).toHaveTextContent('1 · 2 · 4 · 8 · 16')
+    expect(hull).toHaveTextContent('MAX BOX 16')
     fireEvent.click(hull)
     expect(api.send).toHaveBeenCalledWith({ type: 'ship.select', origin: 'user', name: 'MISC Hull A' })
     await screen.findByRole('button', { name: /MISC Hull A/ })
+  })
+
+  it('a ship row is name | capacity | max box in separate columns, never the full list of sizes', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    const ship = section('SHIP')
+    fireEvent.change(within(ship).getByRole('searchbox', { name: 'Search ships' }), { target: { value: 'ironclad' } })
+    const row = within(ship).getByRole('button', { name: /Drake Ironclad/ })
+    const name = row.querySelector('.ship-name')!
+    expect(name).toHaveTextContent('Drake Ironclad')
+    expect(name).toHaveAttribute('title', 'Drake Ironclad')
+    const scu = row.querySelector('.ship-scu')!
+    expect(scu).toHaveTextContent('2200 SCU')
+    expect(scu).toHaveClass('mono')
+    expect(row.querySelector('.ship-maxbox')).toHaveTextContent('MAX BOX 32')
+    expect(row.querySelector('.ship-maxbox')).not.toHaveClass('amber')
+    expect(row).not.toHaveTextContent('1 · 2')
+    // three separate columns: the name never runs into the capacity
+    expect([...row.querySelector('.ship-line')!.children].map((c) => c.className)).toEqual(['ship-name', 'ship-scu mono', 'ship-maxbox label'])
+  })
+
+  it('a ship without size data says NO SIZE DATA in amber in the max-box column', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    const ship = section('SHIP')
+    fireEvent.change(within(ship).getByRole('searchbox', { name: 'Search ships' }), { target: { value: 'pisces' } })
+    const box = within(ship).getByRole('button', { name: /Anvil Pisces C8/ }).querySelector('.ship-maxbox')!
+    expect(box).toHaveTextContent('NO SIZE DATA')
+    expect(box).toHaveClass('amber')
+  })
+
+  it('the chosen ship header uses the same name | capacity | max box layout', () => {
+    mockBca({}, { shipName: 'Drake Ironclad' })
+    render(<SettingsScreen />)
+    const header = section('SHIP').querySelector('.picker-value')!
+    expect(header.querySelector('.ship-name')).toHaveTextContent('Drake Ironclad')
+    expect(header.querySelector('.ship-scu')).toHaveTextContent('2200 SCU')
+    expect(header.querySelector('.ship-maxbox')).toHaveTextContent('MAX BOX 32')
+  })
+
+  it('the ship row layout keeps one line: the name ellipsizes, capacity is neutral (not cyan), max box muted', () => {
+    const rule = (selector: string): string => new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+    expect(rule('.ship-line')).toMatch(/grid-template-columns/)
+    expect(rule('.ship-line')).toMatch(/min-height:\s*var\(--touch\)/)
+    expect(rule('.ship-name')).toMatch(/text-overflow:\s*ellipsis/)
+    expect(rule('.ship-name')).toMatch(/white-space:\s*nowrap/)
+    expect(rule('.ship-scu')).toMatch(/color:\s*var\(--text\)/)
+    expect(rule('.ship-maxbox')).toMatch(/color:\s*var\(--text-2\)/)
   })
 
   it('marks the selected ship', () => {
