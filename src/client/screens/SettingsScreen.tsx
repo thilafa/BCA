@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
-import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type LogConfirmMode, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
@@ -65,6 +65,11 @@ function InlineError({ text }: { text: string | null | undefined }): React.JSX.E
   ) : null
 }
 
+const LOG_CONFIRM_LABELS: { id: LogConfirmMode; label: string }[] = [
+  { id: 'ask', label: 'ASK' },
+  { id: 'automatic', label: 'AUTOMATIC' }
+]
+
 function LogSection({ settings, status }: { settings: PublicSettings; status: StatusMsg | null }): React.JSX.Element {
   const { updateSettings, resync, local } = useBca()
   const { error, busy, run } = useAction()
@@ -125,6 +130,16 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
       <button type="button" className="touch-target primary" disabled={busy} onClick={() => void run(resync)}>
         RESYNC LOG
       </button>
+      {/* a play preference, not this PC's: a tablet may change it too */}
+      <h3 className="label">CONFIRM STOPS FROM THE GAME LOG</h3>
+      <div className="segmented" role="group" aria-label="Confirm stops from the game log">
+        {LOG_CONFIRM_LABELS.map((m) => (
+          <button key={m.id} type="button" className="touch-target" aria-pressed={settings.logConfirm === m.id} disabled={busy} onClick={() => void update({ logConfirm: m.id })}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <p className="label">{settings.logConfirm === 'automatic' ? 'A PART THE GAME LOG REPORTS DONE IS CONFIRMED ON ITS OWN · UNDO REVERTS IT' : 'THE STOP CARD ASKS BEFORE ANYTHING CHANGES'}</p>
       <InlineError text={error} />
     </section>
   )

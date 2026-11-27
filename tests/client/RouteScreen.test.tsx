@@ -72,7 +72,7 @@ describe('RouteScreen', () => {
     expect(start).toHaveTextContent('START · NOT SET')
     expect(within(start).getByText('NOT SET')).toHaveClass('amber')
     expect(within(start).getByRole('button', { name: 'SET' })).toBeInTheDocument()
-    // manual only: the log gives no location today
+    // no start yet: nothing came from the game log either
     expect(start).not.toHaveTextContent('FROM GAME LOG')
   })
 

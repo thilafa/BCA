@@ -1,7 +1,9 @@
 import type { Location } from '@core/data/reference'
+import type { LogHint } from '@core/log/stopConfirm'
 import type { PlanView } from '@core/plan/buildPlan'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
+import { LogHintLines } from './LogHintLines'
 import { sumScu } from './routeModel'
 
 const METHOD_LABEL: Record<PlanView['method'], string> = { exact: 'EXACT', heuristic: 'HEURISTIC', manual: 'MANUAL', empty: '—' }
@@ -16,6 +18,9 @@ export interface RouteHeaderProps {
   onStopDone: () => void
   onAuto: () => void
   onManual: () => void
+  /** the next stop's GAME LOG lines (Polish 2 §1) */
+  logHints?: LogHint[]
+  onConfirmHint?: (hint: LogHint) => void
 }
 
 /** The next stop, the run's totals and the order controls; red banners while cargo is off the grid. */
@@ -40,10 +45,10 @@ export function RouteHeader(props: RouteHeaderProps): React.JSX.Element {
   )
 }
 
-function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual }: RouteHeaderProps): React.JSX.Element {
+function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, logHints = [], onConfirmHint }: RouteHeaderProps): React.JSX.Element {
   const next = plan.nextStop
   return (
-    <header className="route-header panel">
+    <header className={`route-header panel${logHints.length > 0 ? ' has-log' : ''}`}>
       <div className="next-stop">
         <span className="label">NEXT STOP</span>
         {next ? (
@@ -91,6 +96,7 @@ function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDo
           MANUAL
         </button>
       </div>
+      {next && onConfirmHint && <LogHintLines hints={logHints} busy={busy} onConfirm={onConfirmHint} />}
     </header>
   )
 }

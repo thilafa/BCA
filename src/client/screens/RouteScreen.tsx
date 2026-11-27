@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { logConfirmCommands, logHints, type LogHint } from '@core/log/stopConfirm'
 import { useBca } from '../BcaProvider'
 import { ENTER_SCU_HERE, legsAwaitingScu, scuHereLegs, typedFor, typedInvalid } from '../components/hold/holdModel'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
@@ -72,7 +73,8 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
     }, 'The server rejected the start point')
     return taken
   }
-  const startRow = <StartRow current={state.currentLocation} locations={locations} onChange={setStart} />
+  const fromLogAt = state.currentLocationSet?.origin === 'log' ? state.currentLocationSet.at : null
+  const startRow = <StartRow current={state.currentLocation} locations={locations} onChange={setStart} fromLogAt={fromLogAt} />
 
   const next = plan.nextStop
   const nextIndex = next ? Math.max(0, plan.stops.indexOf(next)) : -1
@@ -105,6 +107,24 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
     }, 'The server rejected the stop')
   }
 
+  // the next stop's GAME LOG lines (Polish 2 §1): one tap is STOP DONE for the part the log covered
+  const hints = logHints(state, plan)
+  const confirmHint = (hint: LogHint): void => {
+    if (!next) return
+    const legs = new Set(hint.parts.flatMap((p) => (p.legId !== null ? [p.legId] : [])))
+    const asks = scuHereLegs(state, next, ships).filter((l) => legs.has(l.legId))
+    // an estimate is never recorded as known (MP-R27): SCU HERE? first, as for STOP DONE
+    if (legsAwaitingScu(asks, next, drafts.typed).length > 0 || asks.some((l) => typedInvalid(l, drafts.typed[l.legId]))) {
+      enterScuHere()
+      return
+    }
+    void run(async () => {
+      const r = await sendBatch(logConfirmCommands(hint, { state, plan, entered: typedFor(asks, drafts.typed) }))
+      if (r.ok) drafts.forget(asks.map((l) => l.legId))
+      return r
+    }, 'The server rejected the confirmation')
+  }
+
   return (
     <div className="route-screen route-fixed">
       <RouteHeader
@@ -116,6 +136,8 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
         onStopDone={stopDone}
         onAuto={() => void setOrder(null)}
         onManual={() => void setOrder(plan.stops.map((s) => s.locationId))}
+        logHints={hints}
+        onConfirmHint={confirmHint}
       />
       {error && (
         <div className="banner red" role="alert">
@@ -188,6 +210,9 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
                   unplaced={webgl ? map.model.unplaced : undefined}
                   onSelect={webgl ? (i) => map.selectFromList(i + 1) : undefined}
                   onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
+                  logHints={hints}
+                  onConfirmHint={confirmHint}
+                  busy={busy}
                   onToggleElevator={(id, has) =>
                     void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')
                   }

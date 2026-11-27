@@ -1334,6 +1334,48 @@ button.primary {
   color: var(--text);
 }
 
+/* the start the game log set: where it came from, muted (Polish 2 §2) */
+.start-source {
+  color: var(--text-2);
+}
+
+/* GAME LOG lines (Polish 2 §1): the game reports a part of the next stop done; one tap confirms it, so cyan */
+.log-hints {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.route-header .log-hints {
+  flex-basis: 100%;
+}
+
+.log-hint {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 12px;
+  text-align: left;
+  border: 1px solid var(--cyan);
+  background: transparent;
+  color: var(--cyan);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.log-hint-detail {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+
 .start-row-picker {
   display: grid;
   gap: 8px;
@@ -2917,6 +2959,11 @@ p.red {
     flex-wrap: nowrap;
     gap: 12px;
     padding: 4px 12px;
+  }
+  /* its GAME LOG lines take a row of their own under it */
+  .route-header.has-log {
+    flex-wrap: wrap;
+    row-gap: 4px;
   }
   .next-stop {
     flex-wrap: nowrap;

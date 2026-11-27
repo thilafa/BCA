@@ -1,5 +1,6 @@
 import type { Location, SystemId } from '@core/data/reference'
 import type { HoldStep } from '@core/hold/types'
+import type { LogHint } from '@core/log/stopConfirm'
 import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
 import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
@@ -34,6 +35,24 @@ export const reorderedLocationIds = (plan: PlanView, from: number, to: number): 
 /** Plan 1's STOP DONE: completes the next stop as planned, every box checked (see stopCompleteCommands). */
 export const stopDoneCommands = (step: HoldStep, stop: PlanStop, context: StopContext): Command[] =>
   stopCompleteCommands(step, stop, allChecked(step), stop.locationId, context)
+
+/**
+ * A GAME LOG line's words: what the game log reports done at the stop, then CONFIRM. A line the log does not
+ * tie to a part names the contract; a specific one lists its commodities and the contract under it.
+ */
+export function logHintText(hint: Pick<LogHint, 'side' | 'specific' | 'title' | 'commodities'>): { text: string; detail: string | null } {
+  const what = hint.side === 'pickup' ? 'PICKUP' : 'DROP-OFF'
+  if (!hint.specific) return { text: `GAME LOG: ${what} DONE FOR ${hint.title} — CONFIRM`, detail: null }
+  return { text: `GAME LOG: ${what} DONE ✓ — CONFIRM`, detail: [...hint.commodities, hint.title].join(' · ') }
+}
+
+const pad2 = (n: number): string => String(n).padStart(2, '0')
+
+/** A log timestamp as this device's local HH:MM (FROM GAME LOG · 01:30). */
+export function logClock(at: string): string {
+  const d = new Date(at)
+  return Number.isNaN(d.getTime()) ? at : `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+}
 
 export interface UnroutedObjective {
   objectiveId: string

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Location } from '@core/data/reference'
+import type { LogHint } from '@core/log/stopConfirm'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
+import { LogHintLines } from './LogHintLines'
 import { stopSides, type StopSide } from './routeModel'
 
 export interface StopListProps {
@@ -21,9 +23,28 @@ export interface StopListProps {
   onSelect?: (index: number) => void
   /** 1-based plan positions of the stops the map cannot place: their cards say so */
   unplaced?: number[]
+  /** the next stop's GAME LOG lines, shown on its card (Polish 2 §1) */
+  logHints?: LogHint[]
+  onConfirmHint?: (hint: LogHint) => void
+  /** a confirm is on its way: the lines wait */
+  busy?: boolean
 }
 
-export function StopList({ stops, locationById, nextIndex, onReorder, onToggleElevator, contractTitle, onOpenContract, selectedIndex = null, onSelect, unplaced = [] }: StopListProps): React.JSX.Element {
+export function StopList({
+  stops,
+  locationById,
+  nextIndex,
+  onReorder,
+  onToggleElevator,
+  contractTitle,
+  onOpenContract,
+  selectedIndex = null,
+  onSelect,
+  unplaced = [],
+  logHints = [],
+  onConfirmHint,
+  busy = false
+}: StopListProps): React.JSX.Element {
   const listRef = useRef<HTMLOListElement>(null)
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null)
   // the stop whose contract chooser is open (a card serving several contracts links them as "N CONTRACTS ›")
@@ -154,6 +175,7 @@ export function StopList({ stops, locationById, nextIndex, onReorder, onToggleEl
                   {unplacedHere && <span className="stop-note">NO MAP POSITION</span>}
                 </div>
               )}
+              {i === nextIndex && onConfirmHint && <LogHintLines hints={logHints} busy={busy} onConfirm={onConfirmHint} />}
               {/* the chooser: one chip per contract */}
               {open && (
                 <div className="stop-contracts">
