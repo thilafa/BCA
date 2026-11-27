@@ -106,6 +106,20 @@ describe('matchLocation: game destination wording', () => {
     expect(nameOf('Terra Gateway')).toBe('Terra Gateway (Stanton)')
   })
 
+  it('a system hint picks one of the locations sharing a name, and nothing else', () => {
+    const inSystem = (raw: string, system: string | null) => {
+      const m = matchLocation(raw, data.locations, { system })
+      return m ? data.locations.find((l) => l.id === m.id)!.name : null
+    }
+    expect(inSystem('Stanton Gateway', 'pyro')).toBe('Stanton Gateway (Pyro)')
+    expect(inSystem('Stanton Gateway', 'nyx')).toBe('Stanton Gateway (Nyx)')
+    expect(inSystem('Stanton Gateway', 'stanton')).toBeNull() // neither is there: still a tie
+    expect(inSystem('Stanton Gateway', null)).toBeNull()
+    // a hint only breaks a tie: the qualifier and an unambiguous name win over it
+    expect(inSystem('Stanton Gateway above Pyro VI', 'nyx')).toBe('Stanton Gateway (Pyro)')
+    expect(inSystem('Ruin Station', 'stanton')).toBe('Ruin Station')
+  })
+
   it('maps every distinct destination/pickup string in the log fixtures as expected', () => {
     const dir = resolve(__dirname, '../../fixtures/logs')
     const seen = new Set<string>()

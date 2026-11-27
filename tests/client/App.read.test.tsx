@@ -20,7 +20,7 @@ const SETTINGS = {
   costs: { ...DEFAULT_COSTS },
   lanEnabled: false,
   capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
-  reader: { provider: 'ocr' as const, claudeModel: 'm', openaiModel: null }
+  reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceId: null, openaiModel: null }
 }
 
 beforeEach(() => vi.mocked(useBca).mockReset())

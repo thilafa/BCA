@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import type { Ship } from '@core/data/reference'
 import { emptyState, type AppState, type Contract, type PickupLeg } from '@core/model/types'
-import { matchReadCandidates, matchReadToContract, normalizeRead } from '@core/reader/normalize'
+import { matchReadCandidates, matchReadToContract, normalizeRead, readNotes } from '@core/reader/normalize'
 import type { RawRead, ReadFields } from '@core/reader/types'
 import { objective } from '../../builders'
 
@@ -111,7 +111,11 @@ describe('normalizeRead', () => {
     ['16 SCU in size or smaller', 16],
     ['Up to 16 SCU', 16],
     ['up to 8 scu', 8],
-    ['8 SCU', 8]
+    ['8 SCU', 8],
+    // the box size quoted from the details prose: "(16 SCU or smaller)"
+    ['16 SCU or smaller)', 16],
+    ['(16 SCU or smaller).', 16],
+    ['16.', 16]
   ])('max box %j is %d', (text, value) => {
     const f = normalizeRead(raw({ maxBoxSize: text }), ref, ship)
     expect(f.maxBoxSize).toBe(value)
@@ -472,5 +476,71 @@ describe('matching a read with a pickup list', () => {
   it('a read without pickups, or the legacy single pickup fields, match as before', () => {
     const s = stateOf(withLegs('P', 'Q'))
     expect(matchReadToContract(fields('Alpha', [['Gold', 'X', 60]]), s)).toBe('a')
+  })
+})
+
+describe('places the game did not name, and names shared by several locations', () => {
+  const read = (destination: string | null, pickups: string[], title = 'Haul Cargo'): RawRead =>
+    raw({
+      title,
+      objectives: [{ commodity, scu: '0/64', pickup: null, pickups: pickups.map((location) => ({ location, scu: null })), destination }],
+      confidence: {
+        title: CONF,
+        reward: CONF,
+        maxBoxSize: CONF,
+        'objectives.0.commodity': CONF,
+        'objectives.0.scu': CONF,
+        'objectives.0.destination': CONF,
+        ...Object.fromEntries(pickups.map((_, j) => [`objectives.0.pickups.${j}.location`, CONF]))
+      }
+    })
+
+  it.each(['DestinationAddress', 'Destinationname', 'destination name.', 'DESTINATIONADDRESS'])('the placeholder %j is no destination: null, amber, never matched, with a note', (placeholder) => {
+    const f = normalizeRead(read(placeholder, ['Everus Harbor']), ref, ship)
+    expect(f.objectives[0]).toMatchObject({ destinationId: null, rawDestination: placeholder })
+    expect(f.uncertain).toEqual(['objectives.0.destination'])
+    expect(readNotes(f)).toEqual(['GAME DID NOT NAME THE DESTINATION'])
+  })
+
+  it('a placeholder in the title is kept verbatim and noted', () => {
+    const title = "Stanton Gateway, Rat's Nest > Destinationname | Senior - L"
+    const f = normalizeRead(read('Ruin Station', ['Everus Harbor'], title), ref, ship)
+    expect(f.title).toBe(title)
+    expect(f.uncertain).toEqual([])
+    expect(readNotes(f)).toEqual(['GAME DID NOT NAME THE DESTINATION'])
+    expect(readNotes(normalizeRead(read('Ruin Station', ['Everus Harbor']), ref, ship))).toEqual([])
+  })
+
+  it("an ambiguous name takes the system of the contract's other matched places", () => {
+    const f = normalizeRead(read('Ruin Station', ['Stanton Gateway', "Rat's Nest"]), ref, ship)
+    expect(f.objectives[0]!.pickups!.map((p) => p.locationId)).toEqual([idOf('Stanton Gateway (Pyro)'), idOf("Rat's Nest")])
+    expect(f.uncertain).toEqual([])
+    // the places of every objective count
+    const two = raw({
+      objectives: [
+        { commodity, scu: '0/8', pickup: null, pickups: [{ location: 'Stanton Gateway', scu: null }], destination: null },
+        { commodity, scu: '0/8', pickup: null, pickups: [], destination: 'Ruin Station' }
+      ]
+    })
+    expect(normalizeRead(two, ref, ship).objectives[0]!.pickups![0]!.locationId).toBe(idOf('Stanton Gateway (Pyro)'))
+  })
+
+  it('an ambiguous name stays null and amber when the other places are in several systems, or there are none', () => {
+    const mixed = normalizeRead(read('Everus Harbor', ['Stanton Gateway', "Rat's Nest"]), ref, ship)
+    expect(mixed.objectives[0]!.pickups![0]!.locationId).toBeNull()
+    expect(mixed.uncertain).toEqual(['objectives.0.pickups.0.location'])
+    const alone = normalizeRead(read('DestinationAddress', ['Stanton Gateway']), ref, ship)
+    expect(alone.objectives[0]!.pickups![0]!.locationId).toBeNull()
+  })
+})
+
+describe('matching a read title', () => {
+  it('the "| Senior - L" rank suffix does not decide a title match', () => {
+    const s = stateOf(contract('a', 'Endgame, Gaslight > Ruin Station | Senior - L', [['Carbon', 'X', 556]]))
+    // a partial row (no destination, no SCU) can only match by title
+    expect(matchReadToContract(partial('Endgame, Gaslight > Ruin Station', [['Carbon', null, null]]), s)).toBe('a')
+    expect(matchReadToContract(partial('Endgame, Gaslight > Ruin Station | Senior - M', [['Carbon', null, null]]), s)).toBe('a')
+    expect(matchReadToContract(partial('Endgame, Gaslight > Ruin Station | Senior - L', [['Carbon', null, null]]), s)).toBe('a')
+    expect(matchReadToContract(fields('Endgame > Ruin Station | Senior - L', [['Carbon', 'Y', 556]]), s)).toBeNull()
   })
 })

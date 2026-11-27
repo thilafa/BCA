@@ -17,7 +17,7 @@ export interface Settings {
 
 export const DEFAULT_CAPTURE: Readonly<CaptureSettings> = Object.freeze({ displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true })
 
-export const DEFAULT_READER: Readonly<ReaderSettings> = Object.freeze({ provider: 'claude', claudeModel: 'claude-opus-5-5', openaiModel: null })
+export const DEFAULT_READER: Readonly<ReaderSettings> = Object.freeze({ provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: null, openaiModel: null })
 
 /** Static defaults; the LAN token is empty here and generated per install by createDefaultSettings. */
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
@@ -70,17 +70,20 @@ export function applyCapturePatch(current: CaptureSettings, patch: Record<string
 const PROVIDERS = ['claude', 'openai', 'ocr']
 const MAX_MODEL_LENGTH = 100
 const modelName = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' && v.trim().length <= MAX_MODEL_LENGTH ? v.trim() : null)
+/** a workspace id goes into a request header, so only id characters are taken */
+const workspaceId = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(v.trim()) ? v.trim() : null)
 
 function mergeReader(base: ReaderSettings, over: unknown): ReaderSettings {
   if (!isObject(over)) return { ...base }
   return {
     provider: typeof over.provider === 'string' && PROVIDERS.includes(over.provider) ? (over.provider as ReaderSettings['provider']) : base.provider,
     claudeModel: modelName(over.claudeModel) ?? base.claudeModel,
+    claudeWorkspaceId: over.claudeWorkspaceId === null ? null : (workspaceId(over.claudeWorkspaceId) ?? base.claudeWorkspaceId),
     openaiModel: over.openaiModel === null ? null : (modelName(over.openaiModel) ?? base.openaiModel)
   }
 }
 
-const READER_KEYS = ['provider', 'claudeModel', 'openaiModel']
+const READER_KEYS = ['provider', 'claudeModel', 'claudeWorkspaceId', 'openaiModel']
 
 /** Returns `current` with the patch applied; throws when a given field is invalid. */
 export function applyReaderPatch(current: ReaderSettings, patch: Record<string, unknown>): ReaderSettings {
@@ -88,6 +91,8 @@ export function applyReaderPatch(current: ReaderSettings, patch: Record<string, 
   if ('provider' in patch && !(typeof patch.provider === 'string' && PROVIDERS.includes(patch.provider))) throw new Error('reader.provider must be claude, openai or ocr')
   if ('claudeModel' in patch && modelName(patch.claudeModel) === null) throw new Error(`reader.claudeModel must be a non-empty string of at most ${MAX_MODEL_LENGTH} characters`)
   if ('openaiModel' in patch && patch.openaiModel !== null && modelName(patch.openaiModel) === null) throw new Error(`reader.openaiModel must be null or a non-empty string of at most ${MAX_MODEL_LENGTH} characters`)
+  if ('claudeWorkspaceId' in patch && patch.claudeWorkspaceId !== null && workspaceId(patch.claudeWorkspaceId) === null)
+    throw new Error('reader.claudeWorkspaceId must be null or at most 100 letters, digits, "_" or "-"')
   return mergeReader(current, patch)
 }
 

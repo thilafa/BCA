@@ -76,13 +76,15 @@ export type LocationMatch = { id: string; score: number }
  *    EXACTLY (see matchStructural).
  * 3. Otherwise the best similarity >= 0.85 wins, provided digit sequences are identical and it
  *    beats the best other location by at least 0.05; doubtful input returns null.
+ * `hint.system` (e.g. the system of the other places of the same contract) only breaks a tie between
+ * locations that share the name in step 2, such as "Stanton Gateway" in Nyx and in Pyro.
  */
-export function matchLocation(raw: string, locations: Location[]): LocationMatch | null {
+export function matchLocation(raw: string, locations: Location[], hint: { system?: string | null } = {}): LocationMatch | null {
   const input = normalize(raw)
   if (!input) return null
   const exact = locations.find((l) => [l.name, l.id, ...l.aliases].some((c) => normalize(c) === input))
   if (exact) return { id: exact.id, score: 1 }
-  return matchStructural(raw, locations) ?? matchFuzzy(input, locations)
+  return matchStructural(raw, locations, hint.system ?? null) ?? matchFuzzy(input, locations)
 }
 
 function matchFuzzy(input: string, locations: Location[]): LocationMatch | null {
@@ -174,9 +176,10 @@ function systemOfQualifier(qualifier: string, locations: Location[]): string | n
 /**
  * Exact match of the place name inside game wording. A name shared by several locations (e.g.
  * "Stanton Gateway" in Nyx and in Pyro) only resolves when the qualifier picks exactly one, and a
- * qualifier that contradicts the only candidate's system rejects it. Never fuzzy.
+ * qualifier that contradicts the only candidate's system rejects it. Still several, the hinted system
+ * picks among them when it holds exactly one. Never fuzzy.
  */
-function matchStructural(raw: string, locations: Location[]): LocationMatch | null {
+function matchStructural(raw: string, locations: Location[], hintedSystem: string | null): LocationMatch | null {
   const { names, qualifier } = parseWording(raw)
   let hits: Location[] = []
   for (const name of names) {
@@ -189,6 +192,10 @@ function matchStructural(raw: string, locations: Location[]): LocationMatch | nu
     const q = normalize(qualifier)
     const onBody = hits.filter((l) => l.body !== null && normalize(l.body) === q)
     if (hits.length > 1 && onBody.length > 0) hits = onBody
+  }
+  if (hits.length > 1 && hintedSystem !== null) {
+    const inSystem = hits.filter((l) => l.system === hintedSystem)
+    if (inSystem.length === 1) hits = inSystem
   }
   const ids = [...new Set(hits.map((l) => l.id))]
   return ids.length === 1 ? { id: ids[0]!, score: 1 } : null

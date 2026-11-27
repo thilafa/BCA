@@ -1,11 +1,15 @@
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
-import { normalizeRead } from '@core/reader/normalize'
-import { parseOcrLines } from '../../../src/main/reader/paddleParse'
+import { normalizeRead, readNotes } from '@core/reader/normalize'
+import { parseOcrLines, type OcrLine } from '../../../src/main/reader/paddleParse'
 import { CLEAN_SINGLE, line, MULTI_WRAPPED, NOISY, PANEL_LIST } from './ocrFixtures'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
+const idOf = (name: string): string => ref.locations.find((l) => l.name === name)!.id
+/** PaddleOCR's lines for one of the owner's real Offers screenshots (the images stay out of the repo) */
+const ownerLines = (name: string): OcrLine[] => JSON.parse(readFileSync(resolve(__dirname, `../../fixtures/ocr/owner-${name}.lines.json`), 'utf8')) as OcrLine[]
 
 describe('parseOcrLines', () => {
   it('reads labels with their values in a second column', () => {
@@ -153,5 +157,91 @@ describe('parseOcrLines', () => {
     const noisy = normalizeRead(parseOcrLines(NOISY), ref, null)
     expect(noisy.objectives[0]!.scuTotal).toBe(64)
     expect(noisy.uncertain).toEqual(expect.arrayContaining(['title', 'maxBoxSize', 'objectives.0.scuTotal']))
+  })
+
+  it("reads a real Offers page: tab bar, two-line title with rep tag, bullets OCR'd as letters, a wrapped destination and box size", () => {
+    const raw = parseOcrLines(ownerLines('endgame-gaslight'))
+    expect(raw.title).toBe('Endgame, Gaslight > Ruin Station | Senior - L')
+    expect(raw.reward).toBe('1,268,250')
+    expect(raw.maxBoxSize).toBe('32') // "(32 SCU or" / "smaller)" over two lines of the details
+    expect(raw.objectives).toEqual([
+      {
+        commodity: 'Carbon',
+        scu: '0/556',
+        pickup: null,
+        pickups: [
+          { location: 'Endgame', scu: null },
+          { location: 'Gaslight', scu: null }
+        ],
+        destination: 'Ruin Station above Pyro VI'
+      }
+    ])
+    // the bullet box ("0", "D") is not part of the line, so it does not lower its confidence
+    expect(raw.confidence['objectives.0.destination']).toBe(0.984)
+    expect(raw.confidence['objectives.0.pickups.0.location']).toBe(1)
+    // "O/556": the letter O read as a zero is a guess
+    expect(raw.confidence['objectives.0.scu']).toBeLessThanOrEqual(0.5)
+
+    const fields = normalizeRead(raw, ref, null)
+    expect(fields).toMatchObject({ title: 'Endgame, Gaslight > Ruin Station | Senior - L', reward: 1268250, maxBoxSize: 32 })
+    expect(fields.objectives[0]).toMatchObject({ commodity: 'Carbon', scuTotal: 556, destinationId: idOf('Ruin Station') })
+    expect(fields.objectives[0]!.pickups!.map((p) => p.locationId)).toEqual([idOf('Endgame'), idOf('Gaslight')])
+    expect(fields.uncertain).toEqual(['objectives.0.scuTotal'])
+  })
+
+  it('reads a real Offers page whose game text left the destination as a placeholder', () => {
+    const raw = parseOcrLines(ownerLines('waste-placeholder'))
+    // the title wraps onto a line that also holds a cut rep tag ("L[200-4,000")
+    expect(raw.title).toBe("Stanton Gateway, Rat's Nest > Destinationname | Senior - L")
+    expect(raw.reward).toBe('1,691,000')
+    expect(raw.maxBoxSize).toBe('32')
+    expect(raw.objectives).toEqual([
+      {
+        commodity: 'Waste',
+        scu: '0/512',
+        pickup: null,
+        pickups: [
+          { location: 'Stanton Gateway', scu: null },
+          { location: "Rat's Nest", scu: null },
+          { location: 'Patch City', scu: null }
+        ],
+        destination: 'DestinationAddress'
+      }
+    ])
+
+    const fields = normalizeRead(raw, ref, null)
+    expect(fields.title).toBe("Stanton Gateway, Rat's Nest > Destinationname | Senior - L")
+    expect(fields.objectives[0]).toMatchObject({ commodity: 'Waste', scuTotal: 512, destinationId: null, rawDestination: 'DestinationAddress' })
+    // "Stanton Gateway" is in Nyx and in Pyro; the contract's other places are all in Pyro
+    expect(fields.objectives[0]!.pickups!.map((p) => p.locationId)).toEqual([idOf('Stanton Gateway (Pyro)'), idOf("Rat's Nest"), idOf('Patch City')])
+    expect(fields.uncertain).toEqual(['objectives.0.scuTotal', 'objectives.0.destination'])
+    expect(readNotes(fields)).toEqual(['GAME DID NOT NAME THE DESTINATION'])
+  })
+
+  it('a lone bullet before Deliver or Collect is dropped, as its own box or inside the line', () => {
+    const raw = parseOcrLines([
+      line('Reward 1,000', 20),
+      line('0', 64, 20, 0.4, 12),
+      line('Collect Agricium from Baijini Point', 60, 40, 0.98),
+      line('D Deliver 0/64 SCU of Agricium to Seraphim Station', 100, 20, 0.96)
+    ])
+    expect(raw.objectives).toEqual([{ commodity: 'Agricium', scu: '0/64', pickup: null, pickups: [{ location: 'Baijini Point', scu: null }], destination: 'Seraphim Station' }])
+    expect(raw.confidence['objectives.0.pickups.0.location']).toBe(0.98)
+  })
+
+  it('a title cut short is unconfident; the rep tag and the tab bar are never the title', () => {
+    const cut = parseOcrLines([line("Stanton Gateway, Rat's Nest >", 20), line('Reward 1,000', 80)])
+    expect(cut.title).toBe("Stanton Gateway, Rat's Nest >")
+    expect(cut.confidence.title).toBeLessThanOrEqual(0.5)
+    expect(normalizeRead(cut, ref, null).uncertain).toContain('title')
+
+    const tabs = parseOcrLines([
+      line('OFFERS ACCEPTED (0/10) HISTORY BEACONS', 0),
+      line('Endgame > Ruin Station | Senior - L', 40, 40, 0.97, 400),
+      line('[200-4,000 Rep]', 66),
+      line('Reward 1,000', 120)
+    ])
+    expect(tabs.title).toBe('Endgame > Ruin Station | Senior - L')
+    expect(tabs.confidence.title).toBe(0.97)
   })
 })

@@ -44,8 +44,9 @@ engine/model, so you can pick the model that is good enough and cheap enough. It
 
 `destination` is a location name (matched the way the app matches it); `destinationId` takes a reference-data id
 instead. An objective may add `"pickups": [{ "location": "Port Tressler", "scu": 40 }, { "location": "Everus Harbor" }]`
-(or `locationId`); leave it out and its pickups are not scored. Every place must be read (order aside), and an
-amount is compared only when the label gives one. Objectives are compared in the order they are listed. Captures and labels are your data: keep them out of git.
+(or `locationId`); leave it out and its pickups are not scored. A name several locations share, such as
+"Stanton Gateway" (Nyx and Pyro), needs the id (`"locationId": "stanton-gateway-pyro"`). Every place must be read
+(order aside), and an amount is compared only when the label gives one. Objectives are compared in the order they are listed. Captures and labels are your data: keep them out of git.
 
 **Run it.**
 
@@ -56,7 +57,9 @@ npm run eval:reader -- --engines claude,paddle --models claude-opus-5-5,claude-h
 - `--engines`: `claude`, `openai`, `paddle` (default `paddle`: local and free). `--models`: `claude-*` models go to
   the Claude engine (default `claude-opus-5-5`), any other name to the OpenAI engine. `--dir` picks another captures folder.
 - Keys come from `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (keys saved in the app are encrypted for the app and not used here).
+  A Claude key not scoped to a workspace also needs `ANTHROPIC_WORKSPACE_ID` (in the app: Settings › Claude workspace ID).
 - Each engine reads each capture on its own, with no fallback, so a failed read counts against that engine.
+- After the totals, every capture is listed with each labelled field as `ok` or `MISS` and what was read instead.
 
 **Cost.** Every capture is one paid API call per Claude/OpenAI model (the run prints how many before it starts), so
 20 captures on 2 models is 40 calls. The Claude cost column is computed from the response token usage with the price

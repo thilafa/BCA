@@ -121,7 +121,7 @@ describe('settings controller', () => {
   it('applies a reader patch: saves it and leaves keys alone', async () => {
     const { deps, controller } = setup()
     await controller.apply({ reader: { provider: 'ocr', claudeModel: ' claude-haiku-5-5 ' } })
-    expect(controller.settings.reader).toEqual({ provider: 'ocr', claudeModel: 'claude-haiku-5-5', openaiModel: null })
+    expect(controller.settings.reader).toEqual({ provider: 'ocr', claudeModel: 'claude-haiku-5-5', claudeWorkspaceId: null, openaiModel: null })
     expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ reader: controller.settings.reader }))
     expect(deps.setKey).not.toHaveBeenCalled()
   })

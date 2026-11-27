@@ -32,6 +32,8 @@ const DB_UNCLIP = 1.5
 const MIN_BOX_SIDE = 3
 /** the note of an OCR read that found no contract field: usually the crop misses the contract panel */
 export const NOTHING_RECOGNIZED = 'NOTHING RECOGNIZED — CHECK THE CROP'
+/** the note of an OCR read that found fields but no objective: the read is incomplete */
+export const NO_OBJECTIVE_RECOGNIZED = 'NO OBJECTIVE RECOGNIZED — CHECK THE READ'
 // recognition (en_PP-OCRv5 rec config): 48 px high strips, at least 320 wide, normalized to -1..1
 const REC_HEIGHT = 48
 const REC_MIN_WIDTH = 320
@@ -291,8 +293,9 @@ export function createPaddleReader(deps: PaddleDeps): Reader {
         if (e instanceof OcrModelsNotLoaded) throw new ReaderFailed('OCR MODELS COULD NOT BE LOADED', { cause: e.cause })
         throw new ReaderFailed('OCR COULD NOT READ THE IMAGE', { cause: e })
       }
-      const found = [raw.title, raw.issuer, raw.reward, raw.maxBoxSize].some((v) => v !== null) || raw.objectives.length > 0
-      return found ? raw : { ...raw, note: NOTHING_RECOGNIZED }
+      if (raw.objectives.length > 0) return raw
+      const found = [raw.title, raw.issuer, raw.reward, raw.maxBoxSize].some((v) => v !== null)
+      return { ...raw, note: found ? NO_OBJECTIVE_RECOGNIZED : NOTHING_RECOGNIZED }
     }
   }
 }

@@ -325,15 +325,30 @@ function KeyRow({ provider, label, source, unreadable }: { provider: KeyProvider
   )
 }
 
-/** A text input with its own SAVE button; follows the saved value when it changes elsewhere. */
-function SavedTextRow({ label, value, placeholder, onSave }: { label: string; value: string; placeholder?: string; onSave: (v: string) => Promise<void> }): React.JSX.Element {
+/**
+ * A text input with its own SAVE button; follows the saved value when it changes elsewhere. An `optional` value
+ * may be saved empty, which clears it.
+ */
+function SavedTextRow({
+  label,
+  value,
+  placeholder,
+  optional = false,
+  onSave
+}: {
+  label: string
+  value: string
+  placeholder?: string
+  optional?: boolean
+  onSave: (v: string) => Promise<void>
+}): React.JSX.Element {
   const [text, setText] = useState(value)
   useEffect(() => setText(value), [value])
   const trimmed = text.trim()
   return (
     <div className="settings-row">
       <input className="field-input mono" type="text" aria-label={label} placeholder={placeholder} value={text} {...selectOnFocusProps} onChange={(e) => setText(e.target.value)} />
-      <button type="button" className="touch-target" aria-label={`SAVE ${label}`} disabled={trimmed === '' || trimmed === value} onClick={() => void onSave(trimmed)}>
+      <button type="button" className="touch-target" aria-label={`SAVE ${label}`} disabled={(trimmed === '' && !optional) || trimmed === value} onClick={() => void onSave(trimmed)}>
         SAVE
       </button>
     </div>
@@ -367,6 +382,14 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
       </div>
       <h3 className="label">CLAUDE MODEL</h3>
       <SavedTextRow label="Claude model" value={reader.claudeModel} onSave={(v) => patch({ reader: { claudeModel: v } })} />
+      <h3 className="label">CLAUDE WORKSPACE ID · ONLY FOR KEYS NOT SCOPED TO A WORKSPACE</h3>
+      <SavedTextRow
+        label="Claude workspace ID"
+        value={reader.claudeWorkspaceId ?? ''}
+        placeholder="not set"
+        optional
+        onSave={(v) => patch({ reader: { claudeWorkspaceId: v === '' ? null : v } })}
+      />
       <h3 className="label">OPENAI MODEL</h3>
       <SavedTextRow label="OpenAI model" value={reader.openaiModel ?? ''} placeholder="not set" onSave={(v) => patch({ reader: { openaiModel: v } })} />
       <KeyRow provider="claude" label="CLAUDE" source={keys.claude} unreadable={unreadable.claude} />

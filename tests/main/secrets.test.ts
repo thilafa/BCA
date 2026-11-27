@@ -156,11 +156,16 @@ describe('keyStatus', () => {
 
 describe('reader settings', () => {
   it('defaults to Claude with claude-opus-5-5 and no OpenAI model', () => {
-    expect(createDefaultSettings().reader).toEqual({ provider: 'claude', claudeModel: 'claude-opus-5-5', openaiModel: null })
+    expect(createDefaultSettings().reader).toEqual({ provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: null, openaiModel: null })
+  })
+  it('takes an optional Claude workspace id, trimmed; null clears it', () => {
+    const a = applyReaderPatch(DEFAULT_READER, { claudeWorkspaceId: ' wrkspc_01AbC-9 ' })
+    expect(a.claudeWorkspaceId).toBe('wrkspc_01AbC-9')
+    expect(applyReaderPatch(a, { claudeWorkspaceId: null }).claudeWorkspaceId).toBeNull()
   })
   it('applies a valid partial patch, trimming models; null clears the OpenAI model', () => {
     const a = applyReaderPatch(DEFAULT_READER, { provider: 'openai', openaiModel: ' gpt-x ' })
-    expect(a).toEqual({ provider: 'openai', claudeModel: 'claude-opus-5-5', openaiModel: 'gpt-x' })
+    expect(a).toEqual({ provider: 'openai', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: null, openaiModel: 'gpt-x' })
     expect(applyReaderPatch(a, { openaiModel: null }).openaiModel).toBeNull()
   })
   it.each([
@@ -170,11 +175,17 @@ describe('reader settings', () => {
     [{ claudeModel: null }, 'reader.claudeModel'],
     [{ openaiModel: '' }, 'reader.openaiModel'],
     [{ openaiModel: 7 }, 'reader.openaiModel'],
+    [{ claudeWorkspaceId: '' }, 'reader.claudeWorkspaceId'],
+    [{ claudeWorkspaceId: 'wrkspc 1' }, 'reader.claudeWorkspaceId'],
+    [{ claudeWorkspaceId: 'wrkspc_1\r\nX-Api-Key: k' }, 'reader.claudeWorkspaceId'],
+    [{ claudeWorkspaceId: 'w'.repeat(101) }, 'reader.claudeWorkspaceId'],
     [{ other: 1 }, 'unknown reader setting']
   ])('rejects %j', (patch, message) => expect(() => applyReaderPatch(DEFAULT_READER, patch)).toThrow(message))
   it('keeps valid fields from disk and resets invalid ones', () => {
     const f = join(dir, 'settings.json')
-    writeFileSync(f, JSON.stringify({ lan: { token: 't' }, reader: { provider: 'ocr', claudeModel: '', openaiModel: 'gpt-y' } }))
-    expect(loadSettings(f).reader).toEqual({ provider: 'ocr', claudeModel: 'claude-opus-5-5', openaiModel: 'gpt-y' })
+    writeFileSync(f, JSON.stringify({ lan: { token: 't' }, reader: { provider: 'ocr', claudeModel: '', claudeWorkspaceId: 'wrkspc_1', openaiModel: 'gpt-y' } }))
+    expect(loadSettings(f).reader).toEqual({ provider: 'ocr', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: 'wrkspc_1', openaiModel: 'gpt-y' })
+    writeFileSync(f, JSON.stringify({ lan: { token: 't' }, reader: { claudeWorkspaceId: 'not valid' } }))
+    expect(loadSettings(f).reader.claudeWorkspaceId).toBeNull()
   })
 })

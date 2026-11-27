@@ -1,7 +1,8 @@
+import Anthropic from '@anthropic-ai/sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReaderSettings } from '../../../src/shared/protocol'
-import { createClaudeReader, type ClaudeClient, type ClaudeResponse } from '../../../src/main/reader/claude'
-import { ReaderFailed, ReaderRefused, ReaderTimeout, ReaderUnavailable } from '../../../src/main/reader/engine'
+import { CLAUDE_NEEDS_WORKSPACE, createClaudeReader, sdkClient, type ClaudeClient, type ClaudeResponse } from '../../../src/main/reader/claude'
+import { ReaderFailed, ReaderMisconfigured, ReaderRefused, ReaderTimeout, ReaderUnavailable } from '../../../src/main/reader/engine'
 import { createOpenAIReader, type OpenAIClient } from '../../../src/main/reader/openai'
 import { buildPrompt, type ContractRead } from '../../../src/main/reader/prompt'
 
@@ -26,6 +27,7 @@ const PARSED: ContractRead = {
 const settings = (over: Partial<ReaderSettings> = {}): (() => ReaderSettings) => () => ({
   provider: 'claude',
   claudeModel: 'claude-opus-5-5',
+  claudeWorkspaceId: null,
   openaiModel: 'gpt-test-model',
   ...over
 })
@@ -52,11 +54,11 @@ describe('Claude engine', () => {
 
   it('sends the image block before the text, the schema, the model and the limits', async () => {
     const create = claudeOk()
-    const createClient = vi.fn((_apiKey?: string): ClaudeClient => ({ create }))
+    const createClient = vi.fn((_apiKey?: string, _workspaceId?: string | null): ClaudeClient => ({ create }))
     const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings(), env: {}, createClient })
     await reader.read(PNG, HINTS)
 
-    expect(createClient).toHaveBeenCalledWith(CLAUDE_KEY)
+    expect(createClient).toHaveBeenCalledWith(CLAUDE_KEY, null)
     const [req, opts] = create.mock.calls[0]
     expect(req.model).toBe('claude-opus-5-5')
     expect(req.max_tokens).toBe(4096)
@@ -171,11 +173,11 @@ describe('Claude engine', () => {
   })
 
   it('uses the SDK credential resolution when only ANTHROPIC_API_KEY is set', async () => {
-    const createClient = vi.fn((_apiKey?: string): ClaudeClient => ({ create: claudeOk() }))
+    const createClient = vi.fn((_apiKey?: string, _workspaceId?: string | null): ClaudeClient => ({ create: claudeOk() }))
     const reader = createClaudeReader({ secrets: secrets(), settings: settings(), env: { ANTHROPIC_API_KEY: CLAUDE_KEY }, createClient })
     expect(await reader.available()).toBe(true)
     await reader.read(PNG, HINTS)
-    expect(createClient).toHaveBeenCalledWith(undefined)
+    expect(createClient).toHaveBeenCalledWith(undefined, null)
   })
 
   it('is unavailable with no key and no env, and read throws ReaderUnavailable', async () => {
@@ -220,6 +222,56 @@ describe('Claude engine', () => {
       expect(String((error as Error).message)).toContain('401')
       expect(JSON.stringify({ message: (error as Error).message, stack: (error as Error).stack, cause: (error as Error).cause })).not.toContain('SECRETSECRET')
     }
+  })
+})
+
+describe('Claude workspace', () => {
+  const NOT_SCOPED = {
+    type: 'error',
+    error: { type: 'invalid_request_error', message: 'This API key is not scoped to a workspace. Requests must include the anthropic-workspace-id header.' }
+  }
+  const ok = { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: '{}' }], usage: { input_tokens: 1, output_tokens: 1 } }
+  const answered = (): ClaudeResponse => ({ model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(PARSED) }] })
+
+  it('passes the workspace id from settings to the client', async () => {
+    const createClient = vi.fn((_apiKey?: string, _workspaceId?: string | null): ClaudeClient => ({ create: async () => answered() }))
+    const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings({ claudeWorkspaceId: 'wrkspc_01Test' }), env: {}, createClient })
+    await reader.read(PNG, HINTS)
+    expect(createClient).toHaveBeenCalledWith(CLAUDE_KEY, 'wrkspc_01Test')
+  })
+
+  it('the SDK client sends it as the anthropic-workspace-id header, and sends none when it is not set', async () => {
+    const sent: Headers[] = []
+    const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      sent.push(new Headers(init?.headers))
+      return new Response(JSON.stringify(ok), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    const request = { model: 'claude-opus-5-5', max_tokens: 16, messages: [{ role: 'user', content: 'hi' }] } as unknown as Parameters<ClaudeClient['create']>[0]
+    await sdkClient(CLAUDE_KEY, 'wrkspc_01Test', { fetch }).create(request, { signal: new AbortController().signal })
+    await sdkClient(CLAUDE_KEY, null, { fetch }).create(request, { signal: new AbortController().signal })
+    expect(sent[0]!.get('anthropic-workspace-id')).toBe('wrkspc_01Test')
+    expect(sent[1]!.has('anthropic-workspace-id')).toBe(false)
+  })
+
+  it('a key that needs a workspace is ReaderMisconfigured with the banner text, never the key', async () => {
+    const create = vi.fn<ClaudeClient['create']>(async () => {
+      throw Anthropic.APIError.generate(400, NOT_SCOPED, `400 ${JSON.stringify(NOT_SCOPED)} ${CLAUDE_KEY}`, new Headers())
+    })
+    const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings(), env: {}, createClient: () => ({ create }) })
+    const error = await reader.read(PNG, HINTS).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ReaderMisconfigured)
+    expect((error as Error).message).toBe('CLAUDE KEY NEEDS A WORKSPACE ID — SET IT IN SETTINGS')
+    expect(CLAUDE_NEEDS_WORKSPACE).toBe((error as Error).message)
+    expect(JSON.stringify({ message: (error as Error).message, stack: (error as Error).stack, cause: (error as Error).cause })).not.toContain('SECRETSECRET')
+  })
+
+  it('any other bad request stays a ReaderFailed', async () => {
+    const other = { type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens: too large' } }
+    const create = vi.fn<ClaudeClient['create']>(async () => {
+      throw Anthropic.APIError.generate(400, other, undefined, new Headers())
+    })
+    const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings(), env: {}, createClient: () => ({ create }) })
+    expect(await reader.read(PNG, HINTS).catch((e: unknown) => e)).toBeInstanceOf(ReaderFailed)
   })
 })
 

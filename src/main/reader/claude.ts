@@ -1,7 +1,17 @@
-import Anthropic from '@anthropic-ai/sdk'
+import Anthropic, { type ClientOptions } from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import type { RawRead, Reader } from '../../core/reader/types'
-import { imageMediaType, READ_TIMEOUT_MS, ReaderFailed, ReaderRefused, ReaderUnavailable, toReaderError, withDeadline, type EngineDeps } from './engine'
+import {
+  imageMediaType,
+  READ_TIMEOUT_MS,
+  ReaderFailed,
+  ReaderMisconfigured,
+  ReaderRefused,
+  ReaderUnavailable,
+  toReaderError,
+  withDeadline,
+  type EngineDeps
+} from './engine'
 import { buildPrompt, ContractReadSchema, toRawRead, type ContractRead } from './prompt'
 
 /** whether the model has a server-side fallback (Haiku does not, and the API rejects the param for it) */
@@ -49,11 +59,31 @@ export interface ClaudeClient {
   create(request: ClaudeRequest, options: { signal: AbortSignal }): Promise<ClaudeResponse>
 }
 
-/** `apiKey` undefined lets the SDK resolve credentials itself (ANTHROPIC_API_KEY). */
-export function sdkClient(apiKey: string | undefined): ClaudeClient {
-  const client = new Anthropic({ ...(apiKey !== undefined ? { apiKey } : {}), timeout: READ_TIMEOUT_MS, maxRetries: 1 })
+/**
+ * `apiKey` undefined lets the SDK resolve credentials itself (ANTHROPIC_API_KEY). A key that is not scoped to a
+ * workspace needs `workspaceId`, sent with every request as the anthropic-workspace-id header (the SDK's
+ * `defaultHeaders`). `options.fetch` replaces the SDK's fetch (tests).
+ */
+export function sdkClient(apiKey: string | undefined, workspaceId: string | null, options: Pick<ClientOptions, 'fetch'> = {}): ClaudeClient {
+  const client = new Anthropic({
+    ...(apiKey !== undefined ? { apiKey } : {}),
+    ...(workspaceId !== null ? { defaultHeaders: { 'anthropic-workspace-id': workspaceId } } : {}),
+    ...options,
+    timeout: READ_TIMEOUT_MS,
+    maxRetries: 1
+  })
   return { create: (request, options) => client.beta.messages.create(request, options) }
 }
+
+/** The banner text when the key needs a workspace id the settings do not give. */
+export const CLAUDE_NEEDS_WORKSPACE = 'CLAUDE KEY NEEDS A WORKSPACE ID — SET IT IN SETTINGS'
+
+/**
+ * The API's 400 for a key that is not scoped to a workspace sent without an anthropic-workspace-id header. The
+ * error has no stable code, so its message is matched.
+ */
+const needsWorkspace = (e: unknown): boolean =>
+  e instanceof Anthropic.BadRequestError && /not scoped to a workspace|anthropic-workspace-id/i.test(e.apiMessage ?? e.message)
 
 /** the last element matching `p` (Array#findLast needs ES2023; the project targets ES2022) */
 const lastOf = <T>(xs: readonly T[], p: (x: T) => boolean): T | undefined => [...xs].reverse().find(p)
@@ -93,9 +123,9 @@ export interface ClaudeReader extends Reader {
   unavailableReason(): string | null
 }
 
-export function createClaudeReader(deps: EngineDeps & { createClient?: (apiKey: string | undefined) => ClaudeClient }): ClaudeReader {
+export function createClaudeReader(deps: EngineDeps & { createClient?: (apiKey: string | undefined, workspaceId: string | null) => ClaudeClient }): ClaudeReader {
   const env = deps.env ?? process.env
-  const createClient = deps.createClient ?? sdkClient
+  const createClient = deps.createClient ?? ((apiKey: string | undefined, workspaceId: string | null) => sdkClient(apiKey, workspaceId))
   const appKey = (): string | null => deps.secrets.get('claude')
   const envKey = (): string | null => env.ANTHROPIC_API_KEY || null
 
@@ -111,13 +141,15 @@ export function createClaudeReader(deps: EngineDeps & { createClient?: (apiKey: 
       if (reason !== null) throw new ReaderUnavailable(reason)
       const key = appKey()
       try {
-        const client = createClient(key ?? undefined)
-        const request = buildRequest(deps.settings().claudeModel, png, hints)
+        const settings = deps.settings()
+        const client = createClient(key ?? undefined, settings.claudeWorkspaceId)
+        const request = buildRequest(settings.claudeModel, png, hints)
         const response = await withDeadline((signal) => client.create(request, { signal }))
         // with fallbacks a refusal here means every model in the chain declined
         if (response.stop_reason === 'refusal') throw new ReaderRefused('CLAUDE DECLINED TO READ THIS IMAGE')
         return { ...toRawRead(contractRead(response.content)), model: servedModel(response) }
       } catch (e) {
+        if (needsWorkspace(e)) throw new ReaderMisconfigured(CLAUDE_NEEDS_WORKSPACE)
         throw toReaderError(e, (x) => x instanceof Anthropic.APIConnectionTimeoutError, [key, envKey()])
       }
     }

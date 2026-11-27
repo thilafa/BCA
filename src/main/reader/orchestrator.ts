@@ -3,10 +3,10 @@
 import { randomUUID } from 'node:crypto'
 import type { ReferenceData } from '../../core/data/reference'
 import type { AppState } from '../../core/model/types'
-import { matchReadToContract, normalizeRead } from '../../core/reader/normalize'
+import { matchReadToContract, normalizeRead, readNotes } from '../../core/reader/normalize'
 import type { RawRead, ReadFields, ReadResult, Reader } from '../../core/reader/types'
 import type { ReaderProvider } from '../../shared/protocol'
-import { ReaderFailed, ReaderRefused, ReaderTimeout, ReaderUnavailable } from './engine'
+import { READER_ERRORS, ReaderMisconfigured } from './engine'
 
 type EngineId = ReadResult['engine']
 
@@ -27,8 +27,6 @@ export interface OrchestratorDeps {
    */
   prepareAiImage?: (png: Uint8Array) => Uint8Array
 }
-
-const READER_ERRORS = [ReaderUnavailable, ReaderRefused, ReaderTimeout, ReaderFailed]
 
 /** The engines to try, in order, for a provider setting: the chosen AI with OCR behind it, or OCR alone. */
 export function engineOrder(provider: ReaderProvider): EngineId[] {
@@ -54,8 +52,9 @@ export function failedRead(error: string, deps: Pick<OrchestratorDeps, 'provider
 /**
  * Reads the contract in `png` with the first engine that is available and succeeds. `error` is the banner text:
  * every engine tried before it that failed or was skipped, as "<engine>: <ErrorName>" (never the error's
- * message; a skipped engine is "ReaderUnavailable", so the owner sees the AI did not run), then the reading
- * engine's note (e.g. nothing recognized), joined with "; ".
+ * message; a skipped engine is "ReaderUnavailable", so the owner sees the AI did not run) except a setup the
+ * owner can fix, given as its message (ReaderMisconfigured), then the reading engine's note (e.g. nothing
+ * recognized) and the read's notes (see readNotes), joined with "; ".
  */
 export async function readContract(png: Uint8Array, deps: OrchestratorDeps): Promise<ReadResult> {
   const now = deps.now ?? (() => performance.now())
@@ -78,14 +77,14 @@ export async function readContract(png: Uint8Array, deps: OrchestratorDeps): Pro
       raw = await engine.read(image, hints)
     } catch (e) {
       const name = READER_ERRORS.some((type) => e instanceof type) ? (e as Error).name : 'ReaderFailed'
-      problems.push(`${id}: ${name}`)
+      problems.push(e instanceof ReaderMisconfigured ? e.message : `${id}: ${name}`)
       deps.onEngineError?.(id, e)
       continue
     }
-    const remarks = raw.note ? [...problems, raw.note] : problems
     const state = deps.state()
     const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
     const fields = normalizeRead(raw, ref, ship)
+    const remarks = [...problems, ...(raw.note ? [raw.note] : []), ...readNotes(fields)]
     return {
       id: (deps.newId ?? randomUUID)(),
       at: (deps.clock?.() ?? new Date()).toISOString(),

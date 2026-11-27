@@ -40,6 +40,8 @@ export type KeySource = 'app' | 'env' | 'none'
 export interface ReaderSettings {
   provider: ReaderProvider
   claudeModel: string
+  /** sent as the anthropic-workspace-id header; needed by keys not scoped to a workspace. null: not sent */
+  claudeWorkspaceId: string | null
   /** null until the owner picks a model */
   openaiModel: string | null
 }

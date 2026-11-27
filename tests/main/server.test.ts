@@ -800,7 +800,7 @@ describe('hardening', () => {
       expect(c.of('ack').map((a) => a.ok)).toEqual([true, false, false])
       expect(stored.has(SECRET)).toBe(true)
       expect(c.of('status').at(-1)?.keys).toEqual({ claude: 'app', openai: 'env' })
-      expect(c.of('snapshot').at(-1)?.settings.reader).toEqual({ provider: 'claude', claudeModel: 'claude-opus-5-5', openaiModel: null })
+      expect(c.of('snapshot').at(-1)?.settings.reader).toEqual({ provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: null, openaiModel: null })
       expect(JSON.stringify(c.messages)).not.toContain('sk-ant-SECRET')
     } finally {
       await leaky.close()

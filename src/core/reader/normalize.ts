@@ -32,9 +32,12 @@ function parseScu(text: string | null): number | null {
   return n > 0 ? n : null
 }
 
-/** "16", "16 SCU", "16 SCU or smaller", "16 SCU in size or smaller", "Up to 16 SCU" -> 16, if the ship takes that box. */
+/**
+ * "16", "16 SCU", "16 SCU or smaller", "16 SCU in size or smaller", "Up to 16 SCU" -> 16, if the ship takes that
+ * box. Brackets and punctuation around it, as quoted from the details prose ("(16 SCU or smaller)."), are ignored.
+ */
 function parseMaxBox(text: string | null, ship: Ship | null): number | null {
-  const m = /^\s*(?:up\s+to\s+)?(\d+)\s*(?:scu)?(?:\s+(?:in\s+size\s+)?or\s+smaller)?\s*$/i.exec(text ?? '')
+  const m = /^\s*\(?\s*(?:up\s+to\s+)?(\d+)\s*(?:scu)?(?:\s+(?:in\s+size\s+)?or\s+smaller)?\s*[).,;:]*\s*$/i.exec(text ?? '')
   if (!m) return null
   const n = Number(m[1])
   return (BOX_SIZES as readonly number[]).includes(n) && allowedBoxSizes(ship).includes(n) ? n : null
@@ -42,7 +45,41 @@ function parseMaxBox(text: string | null, ship: Ship | null): number | null {
 
 const clean = (s: string | null): string | null => s?.trim() || null
 
+/** The game's placeholder for a destination it failed to name ("DestinationAddress", "Destinationname"). */
+const PLACEHOLDER = /\bdestination\s*(?:address|name)\b/i
+const isPlaceholder = (text: string): boolean => /^destination ?(?:address|name)$/.test(normalize(text))
+
+/** The banner note of a read whose title or destination is the game's placeholder. */
+export const DESTINATION_NOT_NAMED = 'GAME DID NOT NAME THE DESTINATION'
+
+/** Remarks for the owner's banner about what the read shows: the game's own placeholders. */
+export function readNotes(fields: ReadFields): string[] {
+  const inTitle = fields.title !== null && PLACEHOLDER.test(fields.title)
+  return inTitle || fields.objectives.some((o) => o.rawDestination !== null && isPlaceholder(o.rawDestination)) ? [DESTINATION_NOT_NAMED] : []
+}
+
+/**
+ * Every place of the read through the strict matcher. A name several locations share ("Stanton Gateway" is in
+ * Nyx and in Pyro) takes the system of the read's other matched places when they are all in one system; it
+ * stays unmatched otherwise. A placeholder is never matched.
+ */
+function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => string | null {
+  const texts = raw.objectives
+    .flatMap((o) => [o.destination, o.pickup, ...(o.pickups ?? []).map((p) => p.location)])
+    .flatMap((t) => (t === null || t.trim() === '' || isPlaceholder(t) ? [] : [t.trim()]))
+  const systems = new Set(
+    texts.flatMap((t) => {
+      const id = matchLocation(t, ref.locations)?.id
+      const system = id === undefined ? null : (ref.locationById.get(id)?.system ?? null)
+      return system === null ? [] : [system]
+    })
+  )
+  const system = systems.size === 1 ? [...systems][0]! : null
+  return (text) => (isPlaceholder(text) ? null : (matchLocation(text, ref.locations, { system })?.id ?? null))
+}
+
 export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | null): ReadFields {
+  const locate = placeMatcher(raw, ref)
   const uncertain: string[] = []
   // a field is uncertain when its value could not be established or the engine was not confident
   const flag = (path: string, confidenceKey: string, ok: boolean): void => {
@@ -76,7 +113,7 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
       const rawAmount = clean(rp.scu)
       if (rawLocation === null && rawAmount === null) continue
       const at = `${p}.pickups.${pickups.length}`
-      const locationId = rawLocation === null ? null : (matchLocation(rawLocation, ref.locations)?.id ?? null)
+      const locationId = rawLocation === null ? null : locate(rawLocation)
       // a pickup place nothing matched is flagged; no place at all (only an amount) is the missing field of the list
       flag(`${at}.location`, `${p}.pickups.${j}.location`, locationId !== null)
       // an amount is usually not shown: absent is expected, an unreadable or unconfident one is not
@@ -87,7 +124,7 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
     if (pickups.length === 0) {
       const rawLocation = clean(o.pickup)
       if (rawLocation !== null) {
-        const locationId = matchLocation(rawLocation, ref.locations)?.id ?? null
+        const locationId = locate(rawLocation)
         flag(`${p}.pickup`, `${p}.pickup`, locationId !== null)
         pickups.push({ locationId, rawLocation, scu: null })
       }
@@ -95,7 +132,7 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
     const sole = pickups.length === 1 ? pickups[0]! : null
 
     const rawDestination = clean(o.destination)
-    const destinationId = rawDestination === null ? null : (matchLocation(rawDestination, ref.locations)?.id ?? null)
+    const destinationId = rawDestination === null ? null : locate(rawDestination)
     flag(`${p}.destination`, `${p}.destination`, destinationId !== null)
 
     return { commodity: known?.name ?? text, scuTotal, pickupId: sole?.locationId ?? null, rawPickup: sole?.rawLocation ?? null, pickups, destinationId, rawDestination }
@@ -162,11 +199,16 @@ function compatible(fields: ReadFields, contract: Contract): boolean {
 const readKey = (fields: ReadFields): string | null =>
   objectiveKey(fields.objectives.map((o) => ({ commodity: o.commodity, destination: o.destinationId, scuTotal: o.scuTotal })))
 
+/** the rank suffix of a title, "| Senior - L"; OCR often cuts or misreads it, so it never decides a match */
+const RANK_SUFFIX = /\s*\|\s*(?:trainee|rookie|junior|member|experienced|senior|expert|master)\b[^|>]*$/i
+const titleKey = (title: string): string => normalize(title.replace(RANK_SUFFIX, ''))
+
 /**
  * The active contracts a read may belong to, matched against the state as it is now (call it again when the
  * state changes):
- * - a contract with the same normalized title that the read's rows all fit into (see compatible); several such are
- *   narrowed to the one with exactly the read's (commodity, destination, SCU) multiset, if there is one;
+ * - a contract with the same normalized title (its rank suffix aside) that the read's rows all fit into (see
+ *   compatible); several such are narrowed to the one with exactly the read's (commodity, destination, SCU)
+ *   multiset, if there is one;
  * - when no active contract has the read's title (or there is no title), the contracts whose objectives are
  *   exactly the read's multiset.
  * One id is a match; none is a new contract; several are for the owner to choose from.
@@ -176,8 +218,8 @@ export function matchReadCandidates(fields: ReadFields, state: AppState): string
   const key = readKey(fields)
   const sameSet = (c: Contract): boolean => key !== null && objectiveKey(c.objectives) === key
 
-  const title = fields.title === null ? '' : normalize(fields.title)
-  const byTitle = title ? active.filter((c) => normalize(c.title) === title) : []
+  const title = fields.title === null ? '' : titleKey(fields.title)
+  const byTitle = title ? active.filter((c) => titleKey(c.title) === title) : []
   if (byTitle.length > 0) {
     const fitting = byTitle.filter((c) => compatible(fields, c))
     const exact = fitting.filter(sameSet)

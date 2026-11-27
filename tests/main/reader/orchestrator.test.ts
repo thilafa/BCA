@@ -4,7 +4,7 @@ import { loadReferenceData } from '@core/data/load'
 import { emptyState, type AppState } from '@core/model/types'
 import type { RawRead, Reader } from '@core/reader/types'
 import type { ReaderProvider } from '@shared/protocol'
-import { ReaderFailed, ReaderRefused, ReaderTimeout, ReaderUnavailable } from '../../../src/main/reader/engine'
+import { ReaderFailed, ReaderMisconfigured, ReaderRefused, ReaderTimeout, ReaderUnavailable } from '../../../src/main/reader/engine'
 import { engineOrder, failedRead, readContract, type OrchestratorDeps } from '../../../src/main/reader/orchestrator'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
@@ -165,6 +165,23 @@ describe('readContract', () => {
     const result = await readContract(PNG, deps)
     expect(result.engine).toBe('paddle')
     expect(result.error).toBe('openai: ReaderTimeout; NOTHING RECOGNIZED — CHECK THE CROP')
+  })
+
+  it('an engine the owner has to set up says what to set, and OCR still reads', async () => {
+    const { engines, deps } = setup('claude', { claude: fakeEngine('claude', { read: failing(new ReaderMisconfigured('CLAUDE KEY NEEDS A WORKSPACE ID — SET IT IN SETTINGS')) }) })
+    const result = await readContract(PNG, deps)
+    expect(engines.paddle.read).toHaveBeenCalled()
+    expect(result.engine).toBe('paddle')
+    expect(result.fields.reward).toBe(184250)
+    expect(result.error).toBe('CLAUDE KEY NEEDS A WORKSPACE ID — SET IT IN SETTINGS')
+  })
+
+  it('notes a destination the game did not name', async () => {
+    const placeholder: RawRead = { ...RAW, objectives: [{ ...RAW.objectives[0]!, destination: 'DestinationAddress' }] }
+    const { deps } = setup('ocr', { paddle: fakeEngine('paddle', { read: async () => placeholder }) })
+    const result = await readContract(PNG, deps)
+    expect(result.fields.objectives[0]!.destinationId).toBeNull()
+    expect(result.error).toBe('GAME DID NOT NAME THE DESTINATION')
   })
 
   it('an engine whose availability check throws is skipped', async () => {

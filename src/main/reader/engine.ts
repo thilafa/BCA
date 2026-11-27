@@ -18,6 +18,13 @@ export class ReaderTimeout extends Error {
 export class ReaderFailed extends Error {
   override name = 'ReaderFailed'
 }
+/** The provider rejected the engine's setup in a way the owner can fix; the message is the banner text, never the key. */
+export class ReaderMisconfigured extends Error {
+  override name = 'ReaderMisconfigured'
+}
+
+/** every typed reader error, in no particular order */
+export const READER_ERRORS = [ReaderUnavailable, ReaderRefused, ReaderTimeout, ReaderFailed, ReaderMisconfigured]
 
 export const READ_TIMEOUT_MS = 20_000
 
@@ -63,7 +70,7 @@ export function scrub(text: string, secrets: (string | null | undefined)[]): str
  * SDK's own timeout error. The original error is not kept as `cause`, so the key cannot leak through it.
  */
 export function toReaderError(e: unknown, isTimeout: (e: unknown) => boolean, secrets: (string | null | undefined)[]): Error {
-  if (e instanceof ReaderUnavailable || e instanceof ReaderRefused || e instanceof ReaderTimeout || e instanceof ReaderFailed) return e
+  if (READER_ERRORS.some((type) => e instanceof type)) return e as Error
   if (isTimeout(e)) return new ReaderTimeout(`NO ANSWER WITHIN ${READ_TIMEOUT_MS / 1000} S`)
   const message = e instanceof Error ? e.message : String(e)
   return new ReaderFailed(scrub(message, secrets))

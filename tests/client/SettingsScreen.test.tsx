@@ -24,7 +24,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   costs: { ...DEFAULT_COSTS },
   lanEnabled: false,
   capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
-  reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', openaiModel: null },
+  reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: null, openaiModel: null },
   ...over
 })
 
@@ -245,6 +245,30 @@ describe('SCREEN READING section', () => {
     fireEvent.click(within(reading()).getByRole('button', { name: 'SAVE OpenAI model' }))
     expect(api.updateSettings).toHaveBeenCalledWith({ reader: { openaiModel: 'gpt-x' } })
     await within(reading()).findByRole('button', { name: 'SAVE OpenAI model' })
+  })
+
+  it('saves an optional Claude workspace id; saving it empty clears it', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    const input = within(reading()).getByRole('textbox', { name: 'Claude workspace ID' })
+    const save = within(reading()).getByRole('button', { name: 'SAVE Claude workspace ID' })
+    expect(input).toHaveAttribute('placeholder', 'not set')
+    expect(save).toBeDisabled()
+    fireEvent.change(input, { target: { value: ' wrkspc_01Test ' } })
+    fireEvent.click(save)
+    expect(api.updateSettings).toHaveBeenCalledWith({ reader: { claudeWorkspaceId: 'wrkspc_01Test' } })
+    await within(reading()).findByRole('button', { name: 'SAVE Claude workspace ID' })
+  })
+
+  it('a saved workspace id is shown and can be cleared', async () => {
+    const api = mockBca({ settings: settings({ reader: { ...settings().reader, claudeWorkspaceId: 'wrkspc_01Test' } }) })
+    render(<SettingsScreen />)
+    const input = within(reading()).getByRole('textbox', { name: 'Claude workspace ID' })
+    expect(input).toHaveValue('wrkspc_01Test')
+    fireEvent.change(input, { target: { value: '  ' } })
+    fireEvent.click(within(reading()).getByRole('button', { name: 'SAVE Claude workspace ID' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ reader: { claudeWorkspaceId: null } })
+    await within(reading()).findByRole('button', { name: 'SAVE Claude workspace ID' })
   })
 
   it('SET sends the key from a password field and then empties it; the key is not shown anywhere', async () => {

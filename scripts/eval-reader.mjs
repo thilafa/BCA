@@ -10,8 +10,9 @@
 //
 // A capture is "<id>.png" with a hand-written "<id>.label.json" beside it (see the README). Each engine reads
 // each labelled capture directly, with no fallback to another engine, so a failure counts against the engine
-// that failed. Claude and OpenAI reads cost real money: keys come from ANTHROPIC_API_KEY / OPENAI_API_KEY.
-// Results are printed and written to eval-results/<date>.md (git-ignored).
+// that failed. Claude and OpenAI reads cost real money: keys come from ANTHROPIC_API_KEY / OPENAI_API_KEY, and a
+// key not scoped to a workspace needs ANTHROPIC_WORKSPACE_ID. Results (totals, then every field of every capture)
+// are printed and written to eval-results/<date>.md (git-ignored).
 import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -106,6 +107,27 @@ const pct = (x) => (x === null ? 'n/a' : `${(x * 100).toFixed(1)}%`)
 const ratio = (s, k) => (s.byKind[k].total === 0 ? 'n/a' : `${s.byKind[k].correct}/${s.byKind[k].total}`)
 const usd = (x) => `$${x.toFixed(4)}`
 
+/** What the read gave for a scored field, for a miss: the value, or the raw text of a place nothing matched. */
+function readValue(fields, path) {
+  if (fields === null) return 'read failed'
+  const [head, i, field] = path.split('.')
+  if (head !== 'objectives') return JSON.stringify(fields[head])
+  const o = fields.objectives[Number(i)]
+  if (o === undefined) return 'no objective'
+  const place = (id, raw) => id ?? (raw === null ? 'null' : `unmatched "${raw}"`)
+  if (field === 'destination') return place(o.destinationId, o.rawDestination)
+  if (field === 'pickups') return `[${(o.pickups ?? []).map((p) => place(p.locationId, p.rawLocation)).join(', ')}]`
+  return JSON.stringify(o[field])
+}
+
+/** One line per capture: its score, then each labelled field as ok or a miss with what was read. */
+const captureLines = (reads) =>
+  reads.map(({ id, score, fields }) => {
+    const ok = score.fields.filter((f) => f.correct).length
+    const each = score.fields.map((f) => (f.correct ? `${f.path} ok` : `${f.path} MISS (${readValue(fields, f.path)})`))
+    return `- ${id}: ${ok}/${score.fields.length} · ${each.join(' · ')}`
+  })
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2))
   const runs = plannedRuns(opts)
@@ -118,7 +140,7 @@ async function main() {
     logLevel: 'error',
     appType: 'custom',
     resolve: { alias: { '@core': join(root, 'src/core'), '@shared': join(root, 'src/shared') } },
-    server: { middlewareMode: true, hmr: false, watch: null },
+    server: { middlewareMode: true, hmr: false, watch: null, ws: false },
     optimizeDeps: { noDiscovery: true }
   })
   try {
@@ -143,8 +165,8 @@ async function main() {
     // keys come from the environment only (the app's own keys are encrypted for the app); never printed
     const secrets = { get: () => null }
     let lastUsage = null
-    const claudeClient = (key) => {
-      const real = claude.sdkClient(key)
+    const claudeClient = (key, workspaceId) => {
+      const real = claude.sdkClient(key, workspaceId)
       return {
         create: async (request, options) => {
           const response = await real.create(request, options)
@@ -157,7 +179,12 @@ async function main() {
     const ocrDir = join(root, 'resources', 'ocr')
     const results = []
     for (const run of runs) {
-      const settings = () => ({ provider: run.engine === 'paddle' ? 'ocr' : run.engine, claudeModel: run.model ?? DEFAULT_CLAUDE_MODEL, openaiModel: run.model })
+      const settings = () => ({
+        provider: run.engine === 'paddle' ? 'ocr' : run.engine,
+        claudeModel: run.model ?? DEFAULT_CLAUDE_MODEL,
+        claudeWorkspaceId: process.env.ANTHROPIC_WORKSPACE_ID || null,
+        openaiModel: run.model
+      })
       const reader =
         run.engine === 'claude'
           ? claude.createClaudeReader({ secrets, settings, createClient: claudeClient })
@@ -170,6 +197,7 @@ async function main() {
         continue
       }
       const scores = []
+      const captureReads = []
       const times = []
       const costs = []
       const failures = []
@@ -184,6 +212,7 @@ async function main() {
         }
         times.push(performance.now() - started)
         scores.push(score.scoreRead(c.expected, fields))
+        captureReads.push({ id: c.id, score: scores[scores.length - 1], fields })
         if (run.engine === 'claude' && fields !== null) {
           const usage = lastUsage && { input_tokens: lastUsage.input_tokens ?? 0, output_tokens: lastUsage.output_tokens ?? 0 }
           costs.push(score.estimateCostUsd(run.model, usage))
@@ -200,7 +229,8 @@ async function main() {
         sum: score.summarizeScores(scores),
         ms: times.reduce((a, b) => a + b, 0) / times.length,
         cost: run.engine === 'paddle' ? 'local' : total === null ? 'n/a' : `${usd(total)} (${usd(total / costs.length)}/read)`,
-        failures
+        failures,
+        captureReads
       })
     }
 
@@ -216,6 +246,7 @@ async function main() {
     ])
     const table = [header, header.map(() => '---'), ...rows].map((r) => `| ${r.join(' | ')} |`).join('\n')
     const failureLines = results.flatMap((r) => r.failures.map((f) => `- ${r.label}: ${f}`))
+    const fieldLines = results.flatMap((r) => ['', `### ${r.label}`, ...captureLines(r.captureReads)])
     const date = new Date().toISOString().slice(0, 10)
     const body = [
       `# Reader evaluation ${date}`,
@@ -223,7 +254,10 @@ async function main() {
       `Captures: ${opts.dir} (${captures.length} labelled). Accuracy is correct fields / labelled fields; cost is estimated from the API token usage.`,
       '',
       table,
-      ...(failureLines.length > 0 ? ['', '## Failed reads', ...failureLines] : [])
+      ...(failureLines.length > 0 ? ['', '## Failed reads', ...failureLines] : []),
+      '',
+      '## Fields per capture',
+      ...fieldLines
     ].join('\n')
     console.log(`\n${body}`)
     mkdirSync(join(root, 'eval-results'), { recursive: true })
