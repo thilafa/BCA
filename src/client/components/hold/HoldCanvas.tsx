@@ -1,7 +1,7 @@
 import { OrbitControls } from '@react-three/drei'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { BackSide, BoxGeometry, EdgesGeometry, Vector3, type Group } from 'three'
+import { BackSide, BoxGeometry, EdgesGeometry, Matrix4, type Group, type Ray, type Vector3 } from 'three'
 import { bayCtx } from '@core/hold/frame'
 import { CELL_METRES, HOLO_UNAVAILABLE, type HoloEntry, type HoloModelTransform } from '@core/hold/holoCalibration'
 import { isSupported } from '@core/hold/support'
@@ -23,10 +23,10 @@ import {
   dimmedFill,
   noRaycast,
   offGridPad,
-  pickTargetBay,
+  rayHitInBay,
   type BayHit,
   type PlacedBays,
-  snapToSlot,
+  snapNear,
   type Occupied,
   type HoldCameraView,
   type SnapResult,
@@ -123,7 +123,7 @@ function OffGridPadView({ pad, allBays, anchored, placed, children }: { pad: Bay
 interface Move {
   boxId: string
   mode: 'drag' | 'tap'
-  /** pointer that started a drag: a second finger (the TURN button) must not end it */
+  /** pointer that started a drag: a second finger (the ROTATE button) must not end it */
   pointerId: number | null
   /** orientation the box had when picked up */
   turned: boolean
@@ -143,6 +143,10 @@ function carriesOthers(bays: Bay[], placements: BoxPlacement[], boxId: string): 
     return bay !== undefined && isSupported(bay, q, placements) && !isSupported(bay, q, without)
   })
 }
+
+/** two ghosts that draw the same */
+const sameSnap = (a: SnapResult, b: SnapResult): boolean =>
+  a.legal === b.legal && (['bayId', 'x', 'y', 'z', 'w', 'l', 'h', 'rotated'] as const).every((k) => a.placement[k] === b.placement[k])
 
 /** what HoldScene reads off a pointer event (R3F copies the DOM event's fields; tests pass them plainly) */
 interface PointerFields {
@@ -204,10 +208,12 @@ function CameraRig({ view, bays, anchored, placed, hull }: CameraRigProps): null
 }
 
 export interface HoldSceneProps extends HoldCanvasProps {
-  /** turns the held box 90 degrees from how it was picked up (TURN button / R key) */
+  /** asks for the held box turned 90 degrees from how it was picked up (ROTATE button, R key, right-click) */
   flip?: boolean
   /** lets the controls be switched off the instant a mouse drag starts (a tap selection keeps them) */
   onDragChange?: (dragging: boolean) => void
+  /** told when a box starts or stops being moved (a drag, or a box selected by touch): the ROTATE control shows meanwhile */
+  onMoving?: (moving: boolean) => void
   /** the element every HTML label attaches to (see htmlTarget); the canvas wrapper */
   htmlTarget?: RefObject<HTMLElement | null>
   /** a line to show over the hold while a move is refused (CARRIER_NOTE), null once the move ends */
@@ -238,6 +244,7 @@ export function HoldScene({
   stays,
   flip = false,
   onDragChange,
+  onMoving,
   htmlTarget,
   onNote,
   holo,
@@ -279,6 +286,7 @@ export function HoldScene({
     const carrier = carriesOthers(hold.bays, placements, next.boxId)
     if (carrier || noted.current) onNote?.(carrier ? CARRIER_NOTE : null)
     noted.current = carrier
+    onMoving?.(true)
   }
 
   // a release ends every press: a later release (a pan that started off the hold) is never a tap
@@ -294,8 +302,32 @@ export function HoldScene({
     }
   }, [])
 
+  /**
+   * Where a pointer ray first meets a loadable bay: its floor or a box standing in it (never the box being moved),
+   * the nearest across bays. Only the bays are looked at, in each bay's own frame (its drawn group, hologram
+   * placement included): the hull, labels and every other mesh are ignored.
+   */
+  const targetOf = useCallback(
+    (ray: Ray | null | undefined, moving: string | null): BayHit | null => {
+      if (!ray) return null
+      let best: (BayHit & { t: number }) | null = null
+      for (const bay of hold.bays) {
+        const group = groups.current.get(bay.id)
+        if (!bay.autoLoad || !group) continue
+        const local = ray.clone().applyMatrix4(new Matrix4().copy(group.matrixWorld).invert())
+        const origin = { x: local.origin.x + bay.w / 2, y: local.origin.y + bay.h / 2, z: local.origin.z + bay.l / 2 }
+        const standing = placements.filter((p) => p.bayId === bay.id && p.boxId !== moving)
+        const hit = rayHitInBay(bay, origin, local.direction, standing)
+        // the bay groups are never scaled: distances along the ray compare across bays
+        if (hit && (!best || hit.t < best.t)) best = { bay, point: hit.point, t: hit.t }
+      }
+      return best && { bay: best.bay, point: best.point }
+    },
+    [hold.bays, placements]
+  )
+
   const snap = useCallback(
-    (hit: BayHit | null, m: Move): void => {
+    (hit: BayHit | null, m: Move, keep = true): void => {
       lastHit.current = hit
       if (!hit) {
         ghostRef.current = null
@@ -311,18 +343,50 @@ export function HoldScene({
           return { ...p, size: !stays || (stays[p.boxId] ?? -Infinity) >= leaves ? size : 0 }
         })
       const size = byBox.get(m.boxId)?.size ?? 1
-      const snapped = snapToSlot(hit.bay, { id: m.boxId, size }, hit.point, rest, m.turned !== flip)
+      // the spot shown so far is kept on a cell boundary (hysteresis), but not across a turn the user asked for
+      const previous = keep ? (ghostRef.current?.placement ?? null) : null
+      const snapped = snapNear(hit.bay, { id: m.boxId, size }, hit.point, rest, m.turned !== flip, previous)
       const result = carriesOthers(hold.bays, placements, m.boxId) ? { ...snapped, legal: false } : snapped
+      const shown = ghostRef.current
       ghostRef.current = result
-      setGhost(result)
+      // a pointer move inside the same cell draws nothing new
+      if (!shown || !sameSnap(shown, result)) setGhost(result)
     },
     [byBox, placements, flip, stays, hold.bays]
   )
 
+  // drag moves: at most one per animation frame (the first at once, the latest of the rest on the next frame)
+  const frameBusy = useRef(false)
+  const queued = useRef<{ ray: Ray | null } | null>(null)
+  const track = (ray: Ray | null): void => {
+    const m = moveRef.current
+    if (m?.mode !== 'drag') return
+    frameBusy.current = true
+    requestAnimationFrame(() => {
+      frameBusy.current = false
+      const next = queued.current
+      queued.current = null
+      if (next) track(next.ray)
+    })
+    snap(targetOf(ray, m.boxId), m)
+  }
+  const dragMove = (e: ThreeEvent<PointerEvent>): void => {
+    if (moveRef.current?.mode !== 'drag') return
+    e.stopPropagation()
+    // R3F reuses its ray: keep a copy for the frame
+    const ray = e.ray ? e.ray.clone() : null
+    if (frameBusy.current) queued.current = { ray }
+    else track(ray)
+  }
+
   // ends a move; only a legal ghost commits, a cancel or a spot off the bays never
   const finish = useCallback((commit = true): void => {
-    const g = ghostRef.current
     const m = moveRef.current
+    // a move still waiting for its frame is where the pointer was released
+    const pending = queued.current
+    queued.current = null
+    if (commit && pending && m?.mode === 'drag') snap(targetOf(pending.ray, m.boxId), m)
+    const g = ghostRef.current
     if (commit && g && g.legal && m) onMoveBox?.(g.placement)
     moveRef.current = null
     ghostRef.current = null
@@ -331,13 +395,14 @@ export function HoldScene({
     setGhost(null)
     if (noted.current) onNote?.(null)
     noted.current = false
-    // the controls back on and TURN reset, after a drag or a tap move alike
+    // the controls back on and ROTATE reset, after a drag or a tap move alike
     if (m) onDragChange?.(false)
-  }, [onMoveBox, onDragChange, onNote])
+    if (m) onMoving?.(false)
+  }, [onMoveBox, onDragChange, onMoving, onNote, snap, targetOf])
 
-  // a turn while the pointer rests re-snaps the ghost
+  // a turn while the pointer rests re-snaps the ghost in the asked orientation
   useEffect(() => {
-    if (move && lastHit.current) snap(lastHit.current, move)
+    if (move && lastHit.current) snap(lastHit.current, move, false)
   }, [flip, move, snap])
 
   useEffect(() => {
@@ -355,7 +420,10 @@ export function HoldScene({
     window.addEventListener('pointercancel', cancel)
     // leaving the canvas drops the ghost: a release outside must not commit the last spot
     const el = canvas as HTMLElement | undefined
-    const leave = (): void => snap(null, move)
+    const leave = (): void => {
+      queued.current = null
+      snap(null, move)
+    }
     el?.addEventListener?.('pointerleave', leave)
     return () => {
       window.removeEventListener('keydown', key)
@@ -364,19 +432,6 @@ export function HoldScene({
       el?.removeEventListener?.('pointerleave', leave)
     }
   }, [move, finish, snap, canvas])
-
-  /** the target under the pointer: the nearest hit on a loadable bay whose footprint holds the point */
-  const targetOf = (e: ThreeEvent<PointerEvent>): BayHit | null => {
-    const hits: BayHit[] = []
-    for (const i of e.intersections ?? []) {
-      const bay = hold.bays.find((b) => b.id === i.object.userData.bayId)
-      const group = bay && groups.current.get(bay.id)
-      if (!bay || !group) continue
-      const local = group.worldToLocal(new Vector3().copy(i.point))
-      hits.push({ bay, point: { x: local.x + bay.w / 2, y: local.y + bay.h / 2, z: local.z + bay.l / 2 } })
-    }
-    return pickTargetBay(hits)
-  }
 
   const pressed = (e: ThreeEvent<PointerEvent>): void => {
     downAt.current = screenAt(e)
@@ -390,19 +445,10 @@ export function HoldScene({
     return Math.hypot(at.x - from.x, at.y - from.y) <= TAP_SLOP
   }
 
-  /** the spot under a tap on a box: where the ray met the box (its top), not the bay plane behind it */
-  const onTopOf = (p: BoxPlacement, e: ThreeEvent<PointerEvent>): BayHit | null => {
-    const bay = hold.bays.find((b) => b.id === p.bayId)
-    const group = bay && groups.current.get(bay.id)
-    if (!bay || !group || !e.point) return targetOf(e)
-    const local = group.worldToLocal(new Vector3().copy(e.point))
-    return pickTargetBay([{ bay, point: { x: local.x + bay.w / 2, y: local.y + bay.h / 2, z: local.z + bay.l / 2 } }])
-  }
-
   // the tap after a selection: a legal spot moves the box there; an illegal one shows the red ghost and
-  // keeps the selection; a tap off every bay cancels
+  // keeps the selection; a tap off every bay cancels. The same ray targeting and legality as a drag.
   const tapSpot = (e: ThreeEvent<PointerEvent>, m: Move): void => {
-    const hit = targetOf(e)
+    const hit = targetOf(e.ray, m.boxId)
     if (!hit) {
       finish(false)
       return
@@ -436,7 +482,7 @@ export function HoldScene({
     }
     // a tap on another box while one is selected: stack onto its top when that is legal, else select the
     // tapped box instead (one that cannot move keeps the red ghost)
-    const hit = onTopOf(p, e)
+    const hit = targetOf(e.ray, m.boxId)
     if (hit) snap(hit, m)
     if (hit && ghostRef.current?.legal) finish()
     else if (movableHere) select()
@@ -477,18 +523,15 @@ export function HoldScene({
       <ambientLight intensity={1.1} />
       <directionalLight position={[6, 12, 8]} intensity={1.8} />
       {move && (
-        // behind every bay plane: a pointer over no loadable bay clears the ghost, so releasing there
-        // cancels a drag; a tap there cancels a selection
+        // around the whole scene: every pointer position reaches a handler, which follows the ray to the bays (a
+        // pointer over no loadable bay clears the ghost, so releasing there cancels a drag and a tap there cancels
+        // a selection)
         <mesh
           name="drag-catchall"
-          onPointerMove={(e) => {
-            if (!dragging) return
-            e.stopPropagation()
-            snap(null, dragging)
-          }}
+          onPointerMove={dragMove}
           onPointerDown={pressed}
           onPointerUp={(e) => {
-            if (tapping && isTap(e)) finish(false)
+            if (tapping && isTap(e)) tapSpot(e, tapping)
           }}
         >
           <sphereGeometry args={[1000, 8, 6]} />
@@ -515,9 +558,14 @@ export function HoldScene({
       )}
       {hold.bays.map((bay) => {
         const { position, rotation } = bayTransform(bay, hold.anchored, sceneBays, placed)
-        const up = bayCtx(bay, 0).up
-        // a box held under the mouse is shown as the ghost only; a selected one stays in place
-        const shown = placements.filter((p) => p.bayId === bay.id && p.boxId !== dragging?.boxId)
+        const { up, upFlip } = bayCtx(bay, 0)
+        // the drag plane lies on the floor face
+        const floorAt: Vec3 = [0, 0, 0]
+        floorAt[up === 'x' ? 0 : up === 'y' ? 1 : 2] = ((upFlip ? 1 : -1) * (up === 'x' ? bay.w : up === 'y' ? bay.h : bay.l)) / 2
+        // a box held under the mouse is shown as the ghost while there is one, else where it was (never gone); a
+        // selected one stays in place
+        const held = dragging && ghost ? dragging.boxId : null
+        const shown = placements.filter((p) => p.bayId === bay.id && p.boxId !== held)
         return (
           <group
             key={bay.id}
@@ -532,13 +580,9 @@ export function HoldScene({
             {shown.map((p) => boxMesh(p, bay, true))}
             {move && bay.autoLoad && (
               <mesh
-                userData={{ bayId: bay.id }}
+                position={floorAt}
                 rotation={up === 'y' ? [-Math.PI / 2, 0, 0] : up === 'x' ? [0, Math.PI / 2, 0] : [0, 0, 0]}
-                onPointerMove={(e) => {
-                  if (!dragging) return
-                  e.stopPropagation()
-                  snap(targetOf(e), dragging)
-                }}
+                onPointerMove={dragMove}
                 onPointerDown={pressed}
                 onPointerUp={(e) => {
                   if (!tapping || !isTap(e)) return
@@ -598,6 +642,8 @@ export function holoView(
 const HULL_MAX_DPR = 1.5
 /** the canvas's device-pixel-ratio range */
 export const canvasDpr = (hullShown: boolean): [number, number] => [1, hullShown ? HULL_MAX_DPR : 2]
+/** the rotate control, shown only while a box is dragged or selected */
+export const ROTATE_LABEL = 'ROTATE ⟳'
 /** after a second lost WebGL context the hold is not drawn in 3D: the lists beside it still work */
 export const HOLD_3D_LOST = '3D HOLD UNAVAILABLE · USE THE LISTS'
 
@@ -625,6 +671,8 @@ export default function HoldCanvas({ hologram, onHologram, ...props }: HoldCanva
   }, [onHologram, status])
   const shown = useMemo(() => holoView(props.hold, wanted, status, hull), [props.hold, wanted, status, hull])
   const [dragging, setDragging] = useState(false)
+  // a box is being moved (dragged, or selected by touch): only then can it be rotated
+  const [moving, setMoving] = useState(false)
   const [flip, setFlip] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const controls = useRef<{ enabled: boolean } | null>(null)
@@ -636,8 +684,12 @@ export default function HoldCanvas({ hologram, onHologram, ...props }: HoldCanva
     setDragging(d)
     if (!d) setFlip(false)
   }
+  const onMoving = useCallback((m: boolean): void => {
+    setMoving(m)
+    if (!m) setFlip(false)
+  }, [])
   useEffect(() => {
-    if (!props.onMoveBox) return
+    if (!moving) return
     const key = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement | null
       // typing in a field is not a turn
@@ -645,8 +697,18 @@ export default function HoldCanvas({ hologram, onHologram, ...props }: HoldCanva
       if (e.key === 'r' || e.key === 'R') setFlip((f) => !f)
     }
     window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [props.onMoveBox])
+    if (!dragging) return () => window.removeEventListener('keydown', key)
+    // a right-click while dragging turns the box (and opens no menu)
+    const menu = (e: MouseEvent): void => {
+      e.preventDefault()
+      setFlip((f) => !f)
+    }
+    window.addEventListener('contextmenu', menu)
+    return () => {
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('contextmenu', menu)
+    }
+  }, [moving, dragging])
   if (lost >= 2) {
     return (
       <div className="hold-canvas hold-loading" data-view={props.view}>
@@ -676,6 +738,7 @@ export default function HoldCanvas({ hologram, onHologram, ...props }: HoldCanva
           holo={shown.holo}
           flip={flip}
           onDragChange={onDragChange}
+          onMoving={onMoving}
           htmlTarget={wrapper}
           onNote={setNote}
         />
@@ -690,10 +753,11 @@ export default function HoldCanvas({ hologram, onHologram, ...props }: HoldCanva
           {note}
         </p>
       )}
-      {props.onMoveBox && (
-        // pointer-down, not click: a second finger can turn the box while the first holds it
+      {props.onMoveBox && moving && (
+        // only while a box is being moved; pointer-down, not click: a second finger can turn the box while the
+        // first holds it
         <button type="button" className={`hold-turn${flip ? ' on' : ''}`} aria-pressed={flip} onPointerDown={() => setFlip((f) => !f)}>
-          TURN
+          {ROTATE_LABEL}
         </button>
       )}
     </div>

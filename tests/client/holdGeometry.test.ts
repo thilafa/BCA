@@ -15,8 +15,9 @@ import {
   floorGridSegments,
   heightRuler,
   holdBounds,
-  pickTargetBay,
+  rayHitInBay,
   rulerLabelStep,
+  snapNear,
   snapToSlot,
   topFaceOffset,
   topLabelPlane,
@@ -194,27 +195,90 @@ describe('boxFill', () => {
   })
 })
 
-describe('pickTargetBay', () => {
-  const a = bay({ id: 'a' })
-  const b = bay({ id: 'b', x: 6 })
-  const ref = bay({ id: 'ref', autoLoad: false })
+describe('rayHitInBay (Polish 3: the drag follows the ray, not a plane at half height)', () => {
+  const down = { x: 0, y: -1, z: 0 }
+  const from = (x: number, z: number) => ({ x, y: 50, z })
 
-  it('takes the nearest hit that is inside a loadable bay footprint', () => {
-    const hit = pickTargetBay([
-      { bay: a, point: { x: 9, y: 0, z: 1 } }, // outside a's footprint
-      { bay: ref, point: { x: 1, y: 0, z: 1 } }, // not loadable
-      { bay: b, point: { x: 1, y: 0, z: 1 } }
-    ])
-    expect(hit?.bay.id).toBe('b')
+  it('meets the floor inside the footprint, wherever the ray comes from', () => {
+    const slant = { x: -0.62, y: -0.55, z: -0.78 }
+    const len = Math.hypot(slant.x, slant.y, slant.z)
+    const dir = { x: slant.x / len, y: slant.y / len, z: slant.z / len }
+    // a ray that reaches the floor at (1, 3) from far up the slant
+    const origin = { x: 1 - dir.x * 40, y: -dir.y * 40, z: 3 - dir.z * 40 }
+    const hit = rayHitInBay(bay(), origin, dir, [])!
+    expect(hit.point.x).toBeCloseTo(1)
+    expect(hit.point.y).toBeCloseTo(0)
+    expect(hit.point.z).toBeCloseTo(3)
   })
 
-  it('is null over no loadable bay', () => {
-    expect(pickTargetBay([])).toBeNull()
-    expect(pickTargetBay([{ bay: a, point: { x: -1, y: 0, z: 1 } }])).toBeNull()
+  it('meets the top of a box standing in the way, before the floor', () => {
+    const hit = rayHitInBay(bay(), from(1, 1), down, [placed({ h: 2 })])!
+    expect(hit.point).toEqual({ x: 1, y: 2, z: 1 })
   })
 
-  it('ignores the up-axis component of the point', () => {
-    expect(pickTargetBay([{ bay: a, point: { x: 1, y: 99, z: 1 } }])?.bay.id).toBe('a')
+  it('a side face stands for the spot half a cell in front of it', () => {
+    // level ray from +x into the box's x = 2 face
+    const hit = rayHitInBay(bay(), { x: 50, y: 0.5, z: 1 }, { x: -1, y: 0, z: 0 }, [placed({ h: 2 })])!
+    expect(hit.point).toEqual({ x: 2.5, y: 0.5, z: 1 })
+  })
+
+  it('misses a bay the ray passes beside, and boxes of other bays', () => {
+    expect(rayHitInBay(bay(), from(9, 1), down, [])).toBeNull()
+    expect(rayHitInBay(bay(), from(1, 1), down, [placed({ bayId: 'other', h: 3 })])!.point.y).toBe(0)
+  })
+
+  it('a ceiling-floored bay meets its floor on the plus face', () => {
+    const hit = rayHitInBay(bay({ floor: 'y+' }), { x: 1, y: -50, z: 1 }, { x: 0, y: 1, z: 0 }, [])!
+    expect(hit.point.y).toBe(4)
+  })
+})
+
+describe('snapNear (Polish 3: tolerance, auto-orientation, hysteresis)', () => {
+  // the owner's layout: a 6 x 20 bay, 24 SCU boxes (2 x 6 x 2) at x 0..2 and x 4..6, the gap at x 2..4
+  const wide = bay({ w: 6, l: 20, h: 6 })
+  const stacks = [placed({ boxId: 'p1', x: 0, w: 2, l: 6, h: 2 }), placed({ boxId: 'p3', x: 4, w: 2, l: 6, h: 2 })]
+  const four = { id: 'n', size: 4 }
+
+  it('a point over the gap but off its centre still lands in the gap (snapToSlot alone straddles a stack)', () => {
+    expect(snapToSlot(wide, four, at(2.2, 3), stacks).legal).toBe(false)
+    for (const x of [2.05, 2.2, 3, 3.8, 3.95]) expect(snapNear(wide, four, at(x, 3), stacks), String(x)).toMatchObject({ legal: true, placement: { x: 2, y: 0, z: 2 } })
+  })
+
+  it('with no legal spot near, the nearest cell, red', () => {
+    const low = bay({ w: 6, l: 20, h: 2 })
+    const r = snapNear(low, four, at(1, 3, 2), stacks)
+    expect(r.legal).toBe(false)
+    expect(r.placement).toMatchObject({ x: 0, z: 2 })
+  })
+
+  it('turns the box when only the other orientation fits, and keeps the asked one when both do', () => {
+    const sixteen = { id: 's', size: 16 } // 2 across x 4 deep, or 4 across x 2 deep turned
+    // asked turned (4 across): only the unturned box fits the 2-wide gap
+    const auto = snapNear(wide, sixteen, at(3, 4), stacks, true)
+    expect(auto).toMatchObject({ legal: true, placement: { x: 2, z: 2, w: 2, l: 4, rotated: false } })
+    // on open floor both fit: the asked orientation wins
+    const open = snapNear(wide, sixteen, at(3, 15), stacks, true)
+    expect(open).toMatchObject({ legal: true, placement: { w: 4, l: 2, rotated: true } })
+  })
+
+  it('red only when neither orientation fits', () => {
+    const narrow = [placed({ boxId: 'p1', x: 0, w: 2, l: 20, h: 6 }), placed({ boxId: 'p3', x: 3, w: 3, l: 20, h: 6 })]
+    // a 1-wide trench: a 2 SCU box fits it lengthwise only
+    expect(snapNear(wide, { id: 't', size: 2 }, at(2.5, 5), narrow, true)).toMatchObject({ legal: true, placement: { x: 2, w: 1, l: 2 } })
+    expect(snapNear(wide, four, at(2.5, 5), narrow).legal).toBe(false)
+  })
+
+  it('keeps the shown cell a little past the half-cell boundary, then moves', () => {
+    const first = snapNear(wide, four, at(3, 3), stacks).placement
+    expect(first.z).toBe(2)
+    // z 3.6 would snap to z 3 alone; within the hysteresis it stays
+    expect(snapNear(wide, four, at(3, 3.6), stacks, false, first).placement.z).toBe(2)
+    expect(snapNear(wide, four, at(3, 3.8), stacks, false, first).placement.z).toBe(3)
+  })
+
+  it('never keeps an illegal cell when a legal one is near', () => {
+    const red = snapToSlot(wide, four, at(1.5, 3), stacks).placement
+    expect(snapNear(wide, four, at(2.2, 3), stacks, false, red)).toMatchObject({ legal: true, placement: { x: 2 } })
   })
 })
 

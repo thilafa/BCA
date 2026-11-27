@@ -125,20 +125,52 @@ export function snapToSlot(
   occupied: Occupied[],
   rotated = false
 ): SnapResult {
-  const plain = boxFrameExtents(bay, box.size, false)
+  const fit = fitOf(bay, box.size, rotated)
+  const at: Partial<Record<Axis, number>> = {}
+  for (const a of fit.floorAxes) at[a] = Math.max(0, Math.min(lenOf(bay, a) - fit.ext[a], Math.round(point[a] - fit.ext[a] / 2)))
+  return slotAt(bay, box, fit, at, insideFootprint(bay, point), occupied)
+}
+
+/** How a box of `size` lies in a bay: its extents per bay axis, whether it is turned, the bay's floor axes. */
+interface Fit {
+  ext: Record<Axis, number>
+  turned: boolean
+  /** the size has known dimensions */
+  known: boolean
+  floorAxes: [Axis, Axis]
+}
+
+function fitOf(bay: Bay, size: number, rotated: boolean): Fit {
+  const plain = boxFrameExtents(bay, size, false)
+  const spun = rotated ? boxFrameExtents(bay, size, true) : null
   // a size without known dimensions is dragged as one cell and never legal
-  const frame = (rotated ? boxFrameExtents(bay, box.size, true) : null) ?? plain ?? { w: 1, l: 1, h: 1 }
-  const turned = rotated && boxFrameExtents(bay, box.size, true) !== null
+  const frame = spun ?? plain ?? { w: 1, l: 1, h: 1 }
+  const { up } = bayCtx(bay, 0)
+  return { ext: { x: frame.w, y: frame.h, z: frame.l }, turned: spun !== null, known: plain !== null, floorAxes: AXES.filter((a) => a !== up) as [Axis, Axis] }
+}
+
+const insideFootprint = (bay: Bay, point: { x: number; y: number; z: number }): boolean => {
+  const { up } = bayCtx(bay, 0)
+  return AXES.filter((a) => a !== up).every((a) => point[a] >= 0 && point[a] <= lenOf(bay, a))
+}
+
+/**
+ * The box with its footprint's low corner at `at` (the two floor axes), come to rest on the highest top beneath it,
+ * and whether it may stand there (see snapToSlot).
+ */
+function slotAt(
+  bay: Bay,
+  box: { id: string; size: number },
+  fit: Fit,
+  at: Partial<Record<Axis, number>>,
+  inside: boolean,
+  occupied: Occupied[]
+): SnapResult {
   const { up, upFlip } = bayCtx(bay, 0)
-  const [a1, a2] = AXES.filter((a) => a !== up) as [Axis, Axis]
-  const ext: Record<Axis, number> = { x: frame.w, y: frame.h, z: frame.l }
-  const pos: Record<Axis, number> = { x: 0, y: 0, z: 0 }
-  let legal = bay.autoLoad && plain !== null
-  for (const a of [a1, a2]) {
-    const len = lenOf(bay, a)
-    if (point[a] < 0 || point[a] > len || ext[a] > len) legal = false
-    pos[a] = Math.max(0, Math.min(len - ext[a], Math.round(point[a] - ext[a] / 2)))
-  }
+  const [a1, a2] = fit.floorAxes
+  const ext = fit.ext
+  const pos: Record<Axis, number> = { x: at.x ?? 0, y: at.y ?? 0, z: at.z ?? 0 }
+  let legal = bay.autoLoad && fit.known && inside && ext[a1] <= lenOf(bay, a1) && ext[a2] <= lenOf(bay, a2)
 
   // up axis measured off the floor face (flipped when the floor is the plus face)
   const upLen = lenOf(bay, up)
@@ -154,28 +186,128 @@ export function snapToSlot(
   if (bay.maxSize !== null && box.size > bay.maxSize) legal = false
   pos[up] = upFlip ? upLen - (rest + ext[up]) : rest
 
-  const placement: BoxPlacement = { boxId: box.id, bayId: bay.id, x: pos.x, y: pos.y, z: pos.z, w: ext.x, l: ext.z, h: ext.y, rotated: turned }
+  const placement: BoxPlacement = { boxId: box.id, bayId: bay.id, x: pos.x, y: pos.y, z: pos.z, w: ext.x, l: ext.z, h: ext.y, rotated: fit.turned }
   // the reducer's rule (core/hold/support): carried cell by cell by boxes at least its size
   return { placement, legal: legal && isSupported(bay, placement, occupied, (o) => o.size) }
 }
 
-/** The pointer's hit on one bay's drag plane, as a bay-local point (cells from the bay's min corner). */
-export interface BayHit {
-  bay: Bay
-  point: { x: number; y: number; z: number }
+/** how far (cells, along each floor axis) the drag looks from the pointer for a legal spot */
+export const SNAP_TOLERANCE = 1
+/** how far past the half-cell boundary the pointer must go before the ghost leaves its cell */
+export const SNAP_HYSTERESIS = 0.2
+
+/**
+ * The drag's spot for a box under `point` (bay-local cells), in this order:
+ * 1. snapToSlot's cell in the asked orientation (`rotated`), when legal;
+ * 2. the same cell in the other orientation, when the box can turn there and is legal so (auto-orientation);
+ * 3. the nearest legal spot, either orientation, whose footprint centre lies within SNAP_TOLERANCE of the point
+ *    along both floor axes (a tie keeps the asked orientation);
+ * 4. otherwise snapToSlot's cell in the asked orientation, not legal (shown red).
+ * `previous`, the spot shown so far, is kept while the point stays within SNAP_HYSTERESIS past its half-cell
+ * boundaries and it is no worse (legal, or nothing near is): the ghost never flickers between two cells on a boundary.
+ */
+export function snapNear(
+  bay: Bay,
+  box: { id: string; size: number },
+  point: { x: number; y: number; z: number },
+  occupied: Occupied[],
+  rotated = false,
+  previous: BoxPlacement | null = null
+): SnapResult {
+  const inside = insideFootprint(bay, point)
+  const asked = fitOf(bay, box.size, rotated)
+  const other = fitOf(bay, box.size, !rotated)
+  const fits = other.turned !== asked.turned ? [asked, other] : [asked]
+  const [a1, a2] = asked.floorAxes
+  const off = (p: BoxPlacement, a: Axis): number => Math.abs(p[a] + (a === 'x' ? p.w : a === 'y' ? p.h : p.l) / 2 - point[a])
+  const dist = (p: BoxPlacement): number => Math.hypot(off(p, a1), off(p, a2))
+
+  const cells = fits.map((f) => snapToSlot(bay, box, point, occupied, f.turned))
+  let best = cells.find((r) => r.legal) ?? cells[0]!
+  if (!best.legal) {
+    for (const fit of fits) {
+      const range = (a: Axis): number[] => {
+        const out: number[] = []
+        const hi = lenOf(bay, a) - fit.ext[a]
+        const lo = point[a] - fit.ext[a] / 2
+        for (let v = Math.ceil(lo - SNAP_TOLERANCE); v <= lo + SNAP_TOLERANCE; v++) if (v >= 0 && v <= hi) out.push(v)
+        return out
+      }
+      for (const v1 of range(a1))
+        for (const v2 of range(a2)) {
+          const r = slotAt(bay, box, fit, { [a1]: v1, [a2]: v2 }, inside, occupied)
+          if (r.legal && (!best.legal || dist(r.placement) < dist(best.placement))) best = r
+        }
+    }
+  }
+
+  if (previous && previous.bayId === bay.id && off(previous, a1) <= 0.5 + SNAP_HYSTERESIS && off(previous, a2) <= 0.5 + SNAP_HYSTERESIS) {
+    const fit = fits.find((f) => f.ext.x === previous.w && f.ext.z === previous.l && f.turned === previous.rotated)
+    const kept = fit && slotAt(bay, box, fit, { [a1]: previous[a1], [a2]: previous[a2] }, inside, occupied)
+    if (kept && (kept.legal || !best.legal)) return kept
+  }
+  return best
 }
 
 /**
- * The drop target under the pointer: the nearest hit (hits come nearest first) on a loadable bay
- * whose floor footprint contains the point; null when the pointer is over no loadable bay.
+ * Where a pointer ray (bay-local: cells from the bay's min corner) first meets the bay: the top or side of a box
+ * standing in it, or its floor inside the footprint. Everything else in the scene (the hull, other bays, labels) is
+ * not looked at. A side hit stands half a cell out from the face it met: the spot in front of that box. Null when the
+ * ray misses the bay's boxes and floor.
  */
-export function pickTargetBay(hits: BayHit[]): BayHit | null {
-  for (const h of hits) {
-    if (!h.bay.autoLoad) continue
-    const [a1, a2] = AXES.filter((a) => a !== bayCtx(h.bay, 0).up) as [Axis, Axis]
-    if ([a1, a2].every((a) => h.point[a] >= 0 && h.point[a] <= lenOf(h.bay, a))) return h
+export function rayHitInBay(
+  bay: Bay,
+  origin: { x: number; y: number; z: number },
+  dir: { x: number; y: number; z: number },
+  occupied: readonly BoxPlacement[]
+): { t: number; point: { x: number; y: number; z: number } } | null {
+  const { up, upFlip } = bayCtx(bay, 0)
+  const at = (t: number): { x: number; y: number; z: number } => ({ x: origin.x + dir.x * t, y: origin.y + dir.y * t, z: origin.z + dir.z * t })
+  let best: { t: number; point: { x: number; y: number; z: number } } | null = null
+
+  // the floor face
+  const floor = upFlip ? lenOf(bay, up) : 0
+  if (dir[up] !== 0) {
+    const t = (floor - origin[up]) / dir[up]
+    const p = at(t)
+    if (t > 0 && insideFootprint(bay, p)) best = { t, point: p }
   }
-  return null
+
+  // every box in the bay, as an axis-aligned block (slab test)
+  for (const o of occupied) {
+    if (o.bayId !== bay.id) continue
+    let enter = -Infinity
+    let exit = Infinity
+    let face: Axis = 'x'
+    for (const a of AXES) {
+      const lo = posOf(o, a)
+      const hi = lo + extOf(o, a)
+      if (dir[a] === 0) {
+        if (origin[a] < lo || origin[a] > hi) exit = -Infinity
+        continue
+      }
+      const t1 = (lo - origin[a]) / dir[a]
+      const t2 = (hi - origin[a]) / dir[a]
+      const near = Math.min(t1, t2)
+      if (near > enter) {
+        enter = near
+        face = a
+      }
+      exit = Math.min(exit, Math.max(t1, t2))
+    }
+    if (enter > exit || enter <= 0 || (best && enter >= best.t)) continue
+    const p = at(enter)
+    // a side face: the spot in front of it
+    if (face !== up) p[face] -= Math.sign(dir[face]) * 0.5
+    best = { t: enter, point: p }
+  }
+  return best
+}
+
+/** Where the pointer ray first meets a loadable bay, as a bay-local point (cells from the bay's min corner). */
+export interface BayHit {
+  bay: Bay
+  point: { x: number; y: number; z: number }
 }
 
 export type HoldCameraView = 'iso' | 'top' | 'side'
