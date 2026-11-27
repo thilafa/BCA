@@ -219,6 +219,53 @@ describe('parseOcrLines', () => {
     expect(readNotes(fields)).toEqual(['GAME DID NOT NAME THE DESTINATION'])
   })
 
+  it('reads a real Offers page whose panel divider sits on the Deliver row, with a destination wrapped onto the next line', () => {
+    const raw = parseOcrLines(ownerLines('multipickup-deliver'))
+    expect(raw.title).toBe('Endgame, Patch City > Starlight Service Station |Senior - L')
+    expect(raw.reward).toBe('1,268,250')
+    expect(raw.maxBoxSize).toBe('32')
+    expect(raw.objectives).toEqual([
+      {
+        commodity: 'Carbon',
+        scu: '0/523',
+        pickup: null,
+        pickups: [
+          { location: 'Endgame', scu: null },
+          { location: 'Patch City', scu: null }
+        ],
+        destination: 'Starlight Service Station at the L1 Lagrange of Pyro III'
+      }
+    ])
+    // neither the divider ("I") nor the bullet ("D") lowers the sentence's confidence
+    expect(raw.confidence['objectives.0.commodity']).toBe(0.979) // the wrapped line is the weaker one
+    expect(raw.confidence['objectives.0.scu']).toBeLessThanOrEqual(0.5) // "O/523"
+
+    const fields = normalizeRead(raw, ref, null)
+    expect(fields).toMatchObject({ reward: 1268250, maxBoxSize: 32 })
+    expect(fields.objectives).toHaveLength(1)
+    expect(fields.objectives[0]).toMatchObject({ commodity: 'Carbon', scuTotal: 523, destinationId: idOf('Starlight Service Station') })
+    // the amount collected at each place is not on the screen
+    expect(fields.objectives[0]!.pickups).toEqual([
+      expect.objectContaining({ locationId: idOf('Endgame'), scu: null }),
+      expect.objectContaining({ locationId: idOf('Patch City'), scu: null })
+    ])
+    expect(fields.uncertain).toEqual(['objectives.0.scuTotal'])
+  })
+
+  it('a lone vertical bar is a panel divider: dropped, and never joined with the line after it', () => {
+    const raw = parseOcrLines([
+      line('Reward 1,000', 20),
+      line('I', 60, 20, 0.96, 8),
+      line('D', 63, 46, 0.5, 14),
+      line('Deliver 0/64 SCU of Agricium to Seraphim Station', 60, 70, 0.98)
+    ])
+    expect(raw.objectives).toEqual([{ commodity: 'Agricium', scu: '0/64', pickup: null, pickups: [], destination: 'Seraphim Station' }])
+    expect(raw.confidence['objectives.0.destination']).toBe(0.98)
+    // the rule and the bullet read inside the sentence's own box
+    const inline = parseOcrLines([line('Reward 1,000', 20), line('I D Deliver 0/64 SCU of Agricium to Seraphim Station', 60)])
+    expect(inline.objectives.map((o) => [o.commodity, o.scu, o.destination])).toEqual([['Agricium', '0/64', 'Seraphim Station']])
+  })
+
   it('a lone bullet before Deliver or Collect is dropped, as its own box or inside the line', () => {
     const raw = parseOcrLines([
       line('Reward 1,000', 20),

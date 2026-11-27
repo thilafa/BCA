@@ -24,10 +24,12 @@ interface Found {
 }
 
 const BULLET = /^[\s•·*>\-◇◆]+/
-/** the objective's diamond bullet as OCR reads it: a lone 0, O, D or U before the sentence */
-const LETTER_BULLET = /^[0ODU]\s+(?=(?:deliver|collect)\b)/i
+/** the objective's diamond bullet as OCR reads it: a lone 0, O, D or U before the sentence, possibly after the panel rule */
+const LETTER_BULLET = /^(?:[|I!]\s+)?(?:[0ODU]\s+)?(?=(?:deliver|collect)\b)/i
 /** a box holding only such a bullet */
 const BULLET_BOX = /^[0OoDU◇◆•·*]$/
+/** the vertical rule between the DETAILS and PRIMARY OBJECTIVES panels, as OCR reads it: a lone bar or letter */
+const DIVIDER_BOX = /^[|lI!]$/
 /** the mobiGlas tab bar above the contract: OFFERS · ACCEPTED (0/10) · HISTORY · BEACONS */
 const TAB_BAR = /^(?:(?:offers|accepted|history|beacons)(?:\s*\(\s*\d+\s*\/\s*\d+\s*\))?\s*)+$/i
 /** the reputation tag after a title, "[200-4,000 Rep]", possibly cut at the crop edge ("[200-4,000") */
@@ -59,11 +61,12 @@ const clean = (s: string): string =>
  * Lines in reading order (top to bottom, then left to right). Boxes on one row that nearly touch are one
  * line split by the detector, so they are joined; the weaker confidence counts. A lone bullet box right
  * before a line that starts with a letter is dropped, so it neither hides the line's first word nor lowers
- * its confidence.
+ * its confidence. A lone narrow bar is the rule between two panels: it is dropped, so it is never joined with
+ * the line beside it (an objective read as "I D Deliver …" is no objective).
  */
 function readingOrder(input: OcrLine[]): Line[] {
   const lines = input
-    .filter((l) => l.text.trim() !== '')
+    .filter((l) => l.text.trim() !== '' && !(DIVIDER_BOX.test(l.text.trim()) && l.box.w < l.box.h / 2))
     .map((l) => ({ text: l.text.trim(), confidence: l.confidence, ...l.box }))
     .sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2) || a.x - b.x)
   const rows: Line[][] = []
