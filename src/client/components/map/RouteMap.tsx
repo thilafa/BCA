@@ -3,6 +3,7 @@ import type { Body } from '@core/data/bodies'
 import type { Location } from '@core/data/reference'
 import type { AppState } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
+import type { QtEstimate } from '@core/plan/qt'
 import { defaultSystem } from '../route/routeModel'
 import { BodySection } from './BodySection'
 import { LazyMapCanvas } from './LazyMapCanvas'
@@ -84,10 +85,12 @@ export interface RouteMapProps {
   onScuHere: () => void
   /** the browser took the WebGL context away: the screen shows the 2D chart */
   onContextLost: () => void
+  /** each stop's estimated quantum travel time, by index (Polish 3) */
+  qt?: (QtEstimate | null)[]
 }
 
 /** The Route screen's 3D map: controls bar, the lazy canvas, the selected stop's card and the place tooltips. */
-export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract, scuHereStop, onScuHere, onContextLost }: RouteMapProps): React.JSX.Element {
+export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract, scuHereStop, onScuHere, onContextLost, qt = [] }: RouteMapProps): React.JSX.Element {
   const { view, model, selectedStop } = sync
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   const bodyName = view.mode === 'focus' ? (bodies.find((b) => b.id === view.bodyId)?.name ?? null) : null
@@ -120,6 +123,7 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
         onOpenContract={onOpenContract}
         onScuHere={selectedStop === scuHereStop ? onScuHere : undefined}
         onClose={sync.clearSelection}
+        qt={qt[selectedStop - 1] ?? null}
         body={bodySection(model.markers.find((m) => m.stopNumbers.includes(selectedStop))?.body)}
       />
     ) : null

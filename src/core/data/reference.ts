@@ -43,6 +43,19 @@ export interface ReferenceData {
    * data/reference/location-codes.json; a code not listed is not a known place
    */
   locationCodes?: Readonly<Record<string, string>>
+  /** the quantum travel time default every ship uses until its own jumps are learned (data/reference/qt-defaults.json) */
+  qtDefaults?: { overheadS: number; sPerGm: number; gatewayS: number }
+}
+
+/** qt-defaults.json's numbers; anything missing or not a positive number is refused */
+export function normalizeQtDefaults(raw: unknown): { overheadS: number; sPerGm: number; gatewayS: number } {
+  const r = (raw ?? {}) as Record<string, unknown>
+  const num = (key: string): number => {
+    const v = r[key]
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new Error(`qt-defaults.json: "${key}" must be a number of seconds`)
+    return v
+  }
+  return { overheadS: num('overheadS'), sPerGm: num('sPerGm'), gatewayS: num('gatewayS') }
 }
 
 // isCity: the dataset cannot tell planet-surface cities from stations, so this is

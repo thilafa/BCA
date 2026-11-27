@@ -11,6 +11,7 @@ import QRCode from 'qrcode'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
+import type { QtView } from '../core/plan/qt'
 import type { Store } from '../core/model/store'
 import type { ReadResult } from '../core/reader/types'
 import { CAPTURE_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
@@ -66,6 +67,8 @@ export interface ServerOptions {
   onUpdateInstall?: () => boolean | Promise<boolean>
   /** the running BCA version for the status message and the About section */
   appVersion?: string
+  /** quantum travel time estimates for the status (qtLearning.ts); absent = none */
+  getQt?: () => QtView | null
   /** the ship hologram's /holo/ routes (src/main/holo/routes.ts), behind the pairing check; absent = they are 404 */
   holo?: HoloRoutes
   /** the text GET /notices serves (third-party notices, license, bundled packages); absent = the route is 404 */
@@ -527,6 +530,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       keysUnreadable: opts.getKeysUnreadable?.() ?? { claude: false, openai: false },
       update: opts.getUpdateStatus?.() ?? { state: 'disabled', version: null, error: null },
       appVersion: opts.appVersion ?? 'unknown',
+      qt: opts.getQt?.() ?? null,
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
     return {

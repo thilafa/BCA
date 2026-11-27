@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { logConfirmCommands, logHints, logNotes, type LogHint } from '@core/log/stopConfirm'
 import { ALREADY_CONFIRMED } from '@core/model/commands'
+import { qtFor, routeQt } from '@core/plan/qt'
 import { useBca } from '../BcaProvider'
 import { ENTER_SCU_HERE, legsAwaitingScu, scuHereLegs, typedFor, typedInvalid } from '../components/hold/holdModel'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
@@ -27,7 +28,7 @@ export interface RouteScreenProps {
 }
 
 export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps): React.JSX.Element {
-  const { state, plan, locations, bodies, ships, send, sendBatch, openContractDetail } = useBca()
+  const { state, plan, locations, bodies, ships, send, sendBatch, openContractDetail, status } = useBca()
   const drafts = useScuHereDrafts(state)
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [error, setError] = useState<string | null>(null)
@@ -81,6 +82,10 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
     <StartRow current={state.currentLocation} locations={locations} onChange={setStart} set={startSet} open={startOpen} onOpenChange={setStartOpen} />
   )
   const startName = state.currentLocation !== null ? (locationById.get(state.currentLocation)?.name ?? state.currentLocation) : null
+
+  // Polish 3: each leg's quantum travel time and the remaining route's, for the selected ship (once the PC sent them)
+  const qtView = status?.qt ?? null
+  const qt = qtView ? routeQt(plan.stops, state.currentLocation, locations, qtFor(qtView, state.shipName)) : null
 
   const next = plan.nextStop
   const nextIndex = next ? Math.max(0, plan.stops.indexOf(next)) : -1
@@ -148,6 +153,7 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
         onConfirmHint={confirmHint}
         logNotes={logNotes(state)}
         start={{ name: startName, set: startSet }}
+        qtTotal={qt?.total ?? null}
         onSetStart={() => setStartOpen(true)}
       />
       {error && (
@@ -202,6 +208,7 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
                 scuHereStop={next ? nextIndex + 1 : null}
                 onScuHere={enterScuHere}
                 onContextLost={() => setContextLost(true)}
+                qt={qt?.legs}
               />
             ) : (
               <SystemChart plan={plan} locations={locations} currentLocation={state.currentLocation} />
@@ -224,6 +231,7 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
                   logHints={hints}
                   onConfirmHint={confirmHint}
                   busy={busy}
+                  qt={qt?.legs}
                   onToggleElevator={(id, has) =>
                     void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')
                   }

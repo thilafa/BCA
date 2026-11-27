@@ -1,6 +1,7 @@
 import type { Location } from '@core/data/reference'
 import type { LogHint, LogNote } from '@core/log/stopConfirm'
 import type { PlanView } from '@core/plan/buildPlan'
+import { qtText, type QtEstimate } from '@core/plan/qt'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
 import { LogHintLines } from './LogHintLines'
@@ -28,6 +29,8 @@ export interface RouteHeaderProps {
   start?: { name: string | null; set: { origin: 'log' | 'user'; at: string } | null }
   /** START NOT SET · SET: opens the START row's picker */
   onSetStart?: () => void
+  /** the remaining route's estimated quantum travel time (Polish 3) */
+  qtTotal?: QtEstimate | null
 }
 
 /** The next stop, the run's totals and the order controls; red banners while cargo is off the grid. */
@@ -52,7 +55,7 @@ export function RouteHeader(props: RouteHeaderProps): React.JSX.Element {
   )
 }
 
-function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, logHints = [], onConfirmHint, logNotes = [], start, onSetStart }: RouteHeaderProps): React.JSX.Element {
+function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, logHints = [], onConfirmHint, logNotes = [], start, onSetStart, qtTotal = null }: RouteHeaderProps): React.JSX.Element {
   const next = plan.nextStop
   return (
     <header className={`route-header panel${logHints.length + logNotes.length > 0 ? ' has-log' : ''}`}>
@@ -95,6 +98,14 @@ function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDo
         <span className="total">
           <span className="total-value">{METHOD_LABEL[plan.method]}</span> <span className="total-label label">ROUTE</span>
         </span>
+        {qtTotal && (
+          <span className="total qt-total" title={qtTotal.learned ? 'Estimated from your own jumps with this ship' : 'Default estimate: no jumps learned for this ship yet'}>
+            <span className="total-value">
+              {qtTotal.learned ? '≈' : <span className="amber">≈</span>} {qtText(qtTotal.seconds)}
+            </span>{' '}
+            <span className="total-label label">QT</span>
+          </span>
+        )}
       </div>
       <button type="button" className="primary touch-target stop-done" disabled={!next || busy} onClick={onStopDone}>
         STOP DONE

@@ -4,6 +4,7 @@ import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
+import type { QtView } from '@core/plan/qt'
 import type { CostSettings } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 
@@ -223,4 +224,6 @@ export type ServerMsg =
       update: UpdateStatus
       /** the running BCA version (x.y.z) */
       appVersion: string
+      /** quantum travel time: the default and each ship's fit from the owner's jumps (Polish 3); null: unavailable */
+      qt?: QtView | null
     }
