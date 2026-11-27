@@ -100,3 +100,13 @@ asked.
 - **Public-readiness scan (2026-11-26, Plan 4 T4):** `scripts/check-public-ready.mjs` over every branch's
   history with 192 identifiers extracted locally from the owner's Game.log files (never committed):
   **0 findings** (no real keys, no player identifiers, no raw logs, no stray images).
+- **Plan 4 done (2026-11-26).** Installer `dist/BCA-Setup-0.1.0.exe` builds locally (per-user, unsigned, x64);
+  nothing was published or tagged. The scan was re-run after the last fix: **0 findings** across all refs.
+  LAN HTTPS is on by default with a local CA; the pairing cookie uses its own name over HTTPS so the HTTP
+  fallback keeps working.
+- **REVIEW — tablet HTTPS.** On the Fire HD 10 open `http://<pc-ip>:4787/setup`, install the BCA tablet
+  certificate (compare the fingerprint with Settings), then confirm `https://<pc-ip>:4787` opens without a
+  warning. Then turn HTTPS off once and confirm the tablet still opens BCA over `http://`. If Silk rejects
+  the certificate, the fallback is a CA without IP name constraints.
+- **REVIEW — installer.** Run the installer once by hand: SmartScreen shows "More info → Run anyway"
+  (unsigned); the install is per-user.
