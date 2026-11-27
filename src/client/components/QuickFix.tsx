@@ -12,6 +12,7 @@ import { applyFixEdits, buildFixCommands, fixProblems, messageOf, type FixEdits,
 import { PickupProposals } from './PickupProposals'
 import { initialSkips, planLegs, skipKey, skippedOf } from './readLegs'
 import { draftFromRead, fixFrame, readTargets, type ReadDraft } from './readModel'
+import { auecText } from './manifest/runsModel'
 import { selectOnFocusProps } from './selectOnFocus'
 import { Stepper } from './Stepper'
 
@@ -45,6 +46,9 @@ export interface QuickFixProps {
 }
 
 const passThrough: Track = (run) => run()
+
+/** a WAS reward reads as every aUEC amount does: 210,000 */
+const auecWas = (value: string | null): string => (value !== null && /^\d+$/.test(value) ? auecText(Number(value)) : (value ?? ''))
 
 export function QuickFix({ contractId, onClose, track = passThrough, read, newContractId, onAddAsNew, beforeApply, notice = null }: QuickFixProps): React.JSX.Element {
   const { state, locations, send, sendBatch, preview, openContractDetail } = useBca()
@@ -316,7 +320,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
             {...selectOnFocusProps}
             onChange={(e) => setEdits((x) => ({ ...x, reward: e.target.value.replace(/\D/g, '') }))}
           />
-          {was('reward') !== null && <span className="was amber mono">WAS {was('reward')}</span>}
+          {was('reward') !== null && <span className="was amber mono">WAS {auecWas(was('reward'))}</span>}
           {problems.reward && <span className="amber">{problems.reward}</span>}
         </label>
         {contract && (

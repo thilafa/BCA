@@ -12,8 +12,6 @@ export interface StopChecklistProps {
   title: 'UNLOAD HERE' | 'LOAD HERE'
   /** the stop's boxes by drop-off (loads) or by contract (unloads), each group collapsed until tapped */
   groups: CheckGroup<ChecklistRow>[]
-  /** CSS color of the SCU total (the stop's destination color for unloads); bone when absent */
-  totalColor?: string
   checked: Set<string>
   /** preview of a later stop: nothing to tick yet */
   disabled: boolean
@@ -194,7 +192,7 @@ export function OffGridList({ rows, moveBack, selected, onSelect, toggles }: Off
  * destination's color bar and letter, the sizes and one check for the whole group. Tapping the row
  * opens its boxes, each with its own check for partial loading.
  */
-export function StopChecklist({ title, groups, totalColor, checked, disabled, selected, onToggle, onToggleGroup, onSelect, onOpenContract, offGrid, onGroupOpen, onHover }: StopChecklistProps): React.JSX.Element {
+export function StopChecklist({ title, groups, checked, disabled, selected, onToggle, onToggleGroup, onSelect, onOpenContract, offGrid, onGroupOpen, onHover }: StopChecklistProps): React.JSX.Element {
   const verb = title === 'UNLOAD HERE' ? 'Unloaded' : 'Loaded'
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const flip = (key: string): void => {
@@ -212,7 +210,8 @@ export function StopChecklist({ title, groups, totalColor, checked, disabled, se
     <section className="checklist panel" aria-label={title}>
       <h2 className="checklist-title">
         {title} · {rows.length} {rows.length === 1 ? 'BOX' : 'BOXES'} ·{' '}
-        <span className="checklist-total mono" style={totalColor ? { color: totalColor } : undefined}>
+        {/* UNLOAD and LOAD read their totals alike: bone, a zero muted */}
+        <span className={`checklist-total mono${scuOf(rows) === 0 ? ' zero' : ''}`}>
           {scuOf(rows)} SCU
         </span>
       </h2>

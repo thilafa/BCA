@@ -3,6 +3,7 @@ import { selectOnFocusProps } from '../selectOnFocus'
 import { overTotalMessage } from './contractDetailModel'
 import { locationColorVar } from '../locationColors'
 import { type ContractCardModel, type DropRowModel, type LegRowModel } from './manifestModel'
+import { auecText } from './runsModel'
 
 export interface ContractsViewProps {
   cards: ContractCardModel[]
@@ -151,7 +152,7 @@ function Card({ card, onEdit, onSetLegScu }: { card: ContractCardModel } & Omit<
     <article className="contract-card" role="group" aria-label={`${contract.title} · ${status.text}`}>
       <header className="card-head">
         <h2 className="mono">{contract.title}</h2>
-        {contract.reward !== null && <span className="mono">{contract.reward} aUEC</span>}
+        {contract.reward !== null && <span className="mono">{auecText(contract.reward)} aUEC</span>}
         <span className={`status ${status.cls}`}>{status.text}</span>
         <button type="button" className="touch-target" onClick={() => onEdit(contract.id)}>
           EDIT

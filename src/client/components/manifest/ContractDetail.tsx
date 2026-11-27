@@ -10,6 +10,7 @@ import { LocationPicker } from './LocationPicker'
 import { addDraftLeg, detailCommands, draftAmounts, draftTotals, emptyDraft, initialDrafts, overTotalMessage, removeDraftLeg, shownLegs, type LegDraft, type LegDrafts, type ObjectiveDraft } from './contractDetailModel'
 import { locationColorVar } from '../locationColors'
 import { messageOf } from './manifestModel'
+import { auecText } from './runsModel'
 
 export interface ContractDetailProps {
   contractId: string
@@ -237,7 +238,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
         <div>
           <h2>CONTRACT</h2>
           <p className="label mono">{contract.title}</p>
-          <strong className="mono">{contract.reward === null ? 'REWARD ?' : `${contract.reward} aUEC`}</strong>
+          <strong className="mono">{contract.reward === null ? 'REWARD ?' : `${auecText(contract.reward)} aUEC`}</strong>
         </div>
         <button type="button" className="touch-target" aria-label="Close" onClick={onClose}>
           ✕

@@ -41,10 +41,18 @@ export function StartRow({ current, locations, onChange, set = null, open: openP
   const pick = async (id: string): Promise<void> => {
     if (await onChange(id)) setOpen(false)
   }
+  // the whole line, for its title when it ellipsizes
+  const sourceText =
+    source?.origin === 'user'
+      ? ' · SET BY YOU'
+      : source?.origin === 'log' && set
+        ? ` · FROM GAME LOG${source.age !== null ? ` · ${source.age}${source.stale ? ' · CHECK START' : ''}` : ''}`
+        : ''
+  const lineText = `START · ${place ?? 'NOT SET'}${sourceText}`
   return (
     <section className="start-row" aria-label="START" ref={section}>
       <div className="start-row-line">
-        <span className="label">
+        <span className="label" title={lineText}>
           START · {place !== null ? <span className="start-place">{place}</span> : <span className="amber">NOT SET</span>}
           {source?.origin === 'user' && <span className="start-source"> · SET BY YOU</span>}
           {source?.origin === 'log' && set && (

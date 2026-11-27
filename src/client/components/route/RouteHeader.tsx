@@ -66,17 +66,20 @@ function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDo
         {next ? (
           <>
             <span className="next-title">
-              <strong className="next-name">{locationById.get(next.locationId)?.name ?? next.locationId}</strong>
+              <strong className="next-name" title={locationById.get(next.locationId)?.name ?? next.locationId}>
+                {locationById.get(next.locationId)?.name ?? next.locationId}
+              </strong>
               {start && start.name !== null && <StartFrom name={start.name} set={start.set} />}
             </span>
             {start && start.name === null && <StartNotSet onSetStart={onSetStart} />}
             <span className="chip-row mono">
-              <span className={`chip-pick ${next.picks.length === 0 ? 'zero' : ''}`.trim()}>
+              <span className={`chip-pick ${next.picks.length === 0 ? 'zero' : ''}`.trim()} title={`PICK ${next.picks.length} (${sumScu(next.picks)} SCU)`}>
                 PICK {next.picks.length} ({sumScu(next.picks)} SCU)
               </span>
               <span
                 className={`chip-drop ${next.drops.length === 0 ? 'zero' : ''}`.trim()}
                 style={next.drops.length > 0 ? ({ '--tag': stopColor(next) } as React.CSSProperties) : undefined}
+                title={`DROP ${next.drops.length} (${sumScu(next.drops)} SCU)`}
               >
                 DROP {next.drops.length} ({sumScu(next.drops)} SCU)
               </span>
@@ -140,8 +143,9 @@ function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDo
  */
 function StartFrom({ name, set }: { name: string; set: { origin: 'log' | 'user'; at: string } | null }): React.JSX.Element {
   const source = startSource(set, useNow())
+  const sourceText = source?.origin === 'user' ? ' · SET BY YOU' : source?.origin === 'log' && source.age !== null ? ` · ${source.age}${source.stale ? ' · CHECK START' : ''}` : ''
   return (
-    <span className="next-from label">
+    <span className="next-from label" title={`FROM ${name.toUpperCase()}${sourceText}`}>
       FROM {name.toUpperCase()}
       {source?.origin === 'user' && ' · SET BY YOU'}
       {source?.origin === 'log' && source.age !== null && (source.stale ? <span className="amber"> · {source.age} · CHECK START</span> : ` · ${source.age}`)}

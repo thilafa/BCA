@@ -30,7 +30,6 @@ import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
 import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, type RowTarget } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, boxInfo, holdIssues, holdLegend, nextDrop, type BoxInfo } from '../components/hold/stopView'
-import { locationColorVar } from '../components/locationColors'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 
 const VIEWS: { id: HoldCameraView; label: string }[] = [
@@ -399,8 +398,6 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                   key={title}
                   title={title}
                   groups={side === 'unload' ? unloadGroups : loadGroups}
-                  // unloads all go to this stop: their total takes its color
-                  totalColor={side === 'unload' ? locationColorVar(stop.locationId) : undefined}
                   checked={new Set(checks[side])}
                   disabled={preview}
                   selected={selected}

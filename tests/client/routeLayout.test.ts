@@ -64,9 +64,19 @@ describe('short viewports (max-height: 820px: the Fire HD 10 in full screen and 
     expect(rule(short, '.next-stop')).toMatchObject({ 'flex-wrap': 'nowrap', 'min-width': '0' })
     expect(rule(short, '.next-name')).toMatchObject({ 'white-space': 'nowrap', overflow: 'hidden', 'text-overflow': 'ellipsis', 'min-width': '0' })
     for (const sel of ['.route-totals', '.stop-done', '.order-toggle']) expect(rule(short, sel).flex, sel).toBe('none')
-    // short of room the PICK/DROP chips clip, not the name (960 px: the name had shrunk to nothing)
     expect(rule(short, '.next-name').flex).toBe('none')
-    expect(rule(short, '.next-stop .chip-row')).toMatchObject({ 'min-width': '0', overflow: 'hidden', 'white-space': 'nowrap' })
+  })
+
+  it('give way in order: the FROM line first, down to a floor for the name, then the PICK/DROP chips, each ellipsized whole (Polish 5)', () => {
+    // basis 0 and a floor: the title takes the room the chips leave, and never shrinks under the floor
+    expect(rule(short, '.next-title')).toMatchObject({ flex: '1 1 0', 'max-width': 'fit-content' })
+    expect(parseFloat(rule(short, '.next-title')['min-width']!)).toBeGreaterThanOrEqual(150)
+    // the chips shrink with an ellipsis (title on each chip), never clipped mid-glyph by their row
+    expect(rule(short, '.next-stop .chip-row')).toMatchObject({ 'min-width': '0', 'white-space': 'nowrap' })
+    expect(rule(short, '.next-stop .chip-row').overflow).toBeUndefined()
+    expect(rule(short, '.next-stop .chip-drop')).toMatchObject({ 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis' })
+    // a zero chip (muted DROP 0) is left out of the one-row header
+    expect(rule(short, '.next-stop .chip-row > .zero').display).toBe('none')
   })
 
   it('give the map no height floor (the canvas fills the pane, the controls line up with it)', () => {
@@ -74,13 +84,18 @@ describe('short viewports (max-height: 820px: the Fire HD 10 in full screen and 
     expect(rule(short, '.stop-scroll')['min-height']).toBe('0')
   })
 
-  it('make the hold timeline one slim strip: no heading, ~28 px bars with the percent inline, no index row', () => {
-    expect(rule(short, '.hold-timeline > h2').display).toBe('none')
-    expect(rule(short, '.hold-index').display).toBe('none')
-    expect(parseFloat(rule(short, '.hold-track').height!)).toBeLessThanOrEqual(28)
-    // the percent sits on the bar, not in a row of its own
-    expect(rule(short, '.hold-bar').position).toBe('relative')
-    expect(rule(short, '.hold-pct').position).toBe('absolute')
+  it('keep the hold timeline as bars: shorter (one token), the percent above each, no heading or index row (Polish 5)', () => {
+    expect(scarce).not.toBe('')
+    expect(rule(scarce, '.hold-timeline > h2').display).toBe('none')
+    expect(rule(scarce, '.hold-index').display).toBe('none')
+    // every bar's height is one token; the compact layout lowers it, never to a chip
+    expect(rule(css, '.hold-track').height).toBe('var(--hold-bar-h)')
+    expect(rule(css, '.hold-timeline')['--hold-bar-h']).toBe('64px')
+    expect(parseFloat(rule(scarce, '.hold-timeline')['--hold-bar-h']!)).toBeGreaterThanOrEqual(32)
+    // the percent keeps its own line above the bar, not painted over it
+    expect(rule(scarce, '.hold-pct').position).toBeUndefined()
+    expect(rule(short, '.hold-pct').position).toBeUndefined()
+    expect(rule(short, '.hold-track').height).toBeUndefined()
   })
 })
 

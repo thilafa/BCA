@@ -59,7 +59,7 @@ describe('ContractDetail', () => {
   it('shows the title, the reward and one amber EST row per unknown pickup', () => {
     open()
     expect(screen.getByRole('dialog', { name: /CX-3000/ })).toBeInTheDocument()
-    expect(screen.getByText('480000 aUEC')).toBeInTheDocument()
+    expect(screen.getByText('480,000 aUEC')).toBeInTheDocument()
     expect(screen.getAllByRole('row', { name: /^Pickup \d$/ })).toHaveLength(3)
     for (const n of [1, 2, 3]) {
       const badge = within(row(n)).getByText('EST')

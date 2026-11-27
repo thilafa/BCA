@@ -118,7 +118,7 @@ describe('QuickFix from a read: disagreements with the current contract', () => 
     expect(screen.getByRole('button', { name: 'Max box size 8' }).parentElement).toHaveClass('unsure')
     expect(screen.getByText('WAS 16')).toBeInTheDocument()
     expect(screen.getByLabelText('Reward')).toHaveClass('amber')
-    expect(screen.getByText('WAS 210000')).toBeInTheDocument()
+    expect(screen.getByText('WAS 210,000')).toBeInTheDocument()
   })
 
   it('a confident read that agrees with the contract shows no amber and no WAS', () => {

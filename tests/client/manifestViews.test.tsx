@@ -88,7 +88,7 @@ describe('CONTRACTS view', () => {
   it('lists the pickups and the drop-off of a 3-pickup contract with EST badges', () => {
     const api = screenWith()
     const c = card('CX-3000')
-    expect(within(c).getByText('480000 aUEC')).toBeInTheDocument()
+    expect(within(c).getByText('480,000 aUEC')).toBeInTheDocument()
     expect(within(c).getByText('PLANNED')).toBeInTheDocument()
     const pickups = within(c).getAllByRole('row', { name: /^Pickup / })
     expect(pickups).toHaveLength(3)

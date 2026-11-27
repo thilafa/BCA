@@ -7,6 +7,7 @@ import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
 import { Stepper } from '../components/Stepper'
 import { AboutSection } from '../components/AboutSection'
+import { PathText } from '../components/PathText'
 import { comboOf } from '../components/hotkeyCombo'
 import { useHoloCalibration } from '../components/hold/holoClient'
 import { messageOf } from '../components/manifest/manifestModel'
@@ -85,9 +86,14 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
   return (
     <section className="panel settings-section" aria-label="LOG">
       <h2 className="label">LOG</h2>
-      <p role="status" className={log?.connected ? '' : 'red-text'}>
-        {log?.connected ? 'CONNECTED' : 'NOT CONNECTED'}
-        {log?.path && <span className="mono"> · {log.path}</span>}
+      <p role="status" className={`log-status${log?.connected ? '' : ' red-text'}`}>
+        <span className="log-state">{log?.connected ? 'CONNECTED' : 'NOT CONNECTED'}</span>
+        {log?.path && (
+          <>
+            <span className="path-sep"> · </span>
+            <PathText path={log.path} />
+          </>
+        )}
         {log?.error && <span> · {log.error}</span>}
       </p>
       <h3 className="label">DETECTED INSTALLS</h3>
@@ -99,13 +105,14 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
             <li key={i.channel}>
               <button
                 type="button"
-                className="touch-target"
+                className="touch-target install-row"
                 disabled={!local || busy}
                 aria-pressed={settings.logPath === null && settings.channel === i.channel}
                 onClick={() => void update({ logPath: null, channel: i.channel })}
               >
-                <span>{i.channel}</span>
-                <span className="mono label">{i.logPath}</span>
+                <span className="install-channel">{i.channel}</span>
+                <span className="path-sep"> · </span>
+                <PathText path={i.logPath} />
               </button>
             </li>
           ))}

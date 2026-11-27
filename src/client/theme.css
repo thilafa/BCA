@@ -1000,6 +1000,8 @@ button.primary {
   padding: 0;
   list-style: none;
   display: grid;
+  /* the track never grows to a row's unwrapped text (a long path): the row ellipsizes inside the list */
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   max-height: 240px;
   overflow: auto;
@@ -1376,6 +1378,8 @@ button.primary {
 /* the stop list's first row: where the route starts */
 .start-row {
   display: grid;
+  /* the track never grows to the line's unwrapped text: the line ellipsizes inside the list's width */
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 6px 10px;
   margin-bottom: 6px;
@@ -1397,12 +1401,19 @@ button.primary {
   white-space: nowrap;
 }
 
+.start-row-line > button {
+  flex: none;
+}
+
 .start-place {
   color: var(--text);
 }
 
-/* Polish 3: the Route screen's STOP DONE panel (CONFIRM STOP / ADJUST SCU), under the NEXT STOP header */
-.stop-done {
+/*
+ * Polish 3: the Route screen's STOP DONE panel (CONFIRM STOP / ADJUST SCU), under the NEXT STOP header. Its own
+ * class: sharing .stop-done with the header's button made that button a padded grid, its label 10-12 px high.
+ */
+.stop-done-panel {
   display: grid;
   gap: 10px;
   padding: 10px 16px;
@@ -1766,6 +1777,8 @@ button.primary {
 }
 
 .hold-timeline {
+  /* every bar's height; a compact layout makes them shorter, never squashes them into a chip */
+  --hold-bar-h: 64px;
   padding: 8px 0;
 }
 
@@ -1792,7 +1805,7 @@ button.primary {
 .hold-track {
   display: flex;
   align-items: flex-end;
-  height: 64px;
+  height: var(--hold-bar-h);
   border: 1px solid var(--hairline);
   background: var(--bg);
 }
@@ -1871,6 +1884,72 @@ button.primary {
 .settings-row {
   display: flex;
   gap: 8px;
+}
+
+/* a field takes the row's room; its buttons keep their label on one line (USE PATH, CLEAR) */
+.settings-row > .field-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.settings-row > button {
+  flex: none;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+
+/* a file path on one line, as written: its middle ellipsized, its last two segments whole (PathText) */
+.path-text {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.path-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.path-tail {
+  flex: none;
+}
+
+.path-sep {
+  flex: none;
+  white-space: pre;
+  color: var(--text-2);
+}
+
+/* LOG: CONNECTED · <path> on one line */
+.log-status {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.log-state {
+  flex: none;
+}
+
+/* a detected install: LIVE · <path> */
+.install-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.install-channel {
+  flex: none;
+}
+
+.install-row .path-text {
+  flex: 0 1 auto;
+  color: var(--text-2);
+  font-size: 14px;
 }
 
 /* the capture hotkey is recorded, not typed: the field listens with its prompt in cyan */
@@ -2739,10 +2818,15 @@ button.primary {
   list-style: none;
 }
 
+/* UNLOAD HERE and LOAD HERE totals: one treatment, the heading's colour; nothing to move reads muted on either side */
 .checklist-total {
   font-size: 32px;
   font-weight: 700;
   letter-spacing: 0.02em;
+}
+
+.checklist-total.zero {
+  color: var(--text-2);
 }
 
 .check-row {
@@ -3367,18 +3451,41 @@ p.red {
     overflow: hidden;
     gap: 10px;
   }
-  /* short of room, the PICK/DROP chips give way first: the stop's name stays readable */
+  /*
+   * Short of room the name's FROM line gives way first (ellipsized, down to a floor that keeps the name readable),
+   * then the PICK/DROP chips, each ellipsized whole (full text in its title), never clipped mid-glyph. A zero
+   * chip (DROP 0, muted) carries nothing here: the one-row header leaves it out.
+   */
   .next-stop .chip-row {
     flex: 0 1 auto;
     flex-wrap: nowrap;
     min-width: 0;
-    overflow: hidden;
     white-space: nowrap;
   }
-  /* the name and its FROM line under it share the name's room */
+  .next-stop .chip-row > .zero {
+    display: none;
+  }
+  .next-stop .chip-pick,
+  .next-stop .chip-drop {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 2px 8px;
+    font-size: 15px;
+  }
+  /*
+   * the name and its FROM line under it take the room the chips leave (basis 0, up to their own width), never
+   * under a floor: past it the chips give way instead (a basis-0 item does not shrink)
+   */
   .next-title {
+    flex: 1 1 0;
+    min-width: 180px;
+    max-width: fit-content;
+  }
+  /* NEXT / STOP stacked on two lines: the name keeps that room */
+  .next-stop > .label {
     flex: none;
-    max-width: 60%;
+    width: min-content;
   }
   .next-name {
     flex: none;
@@ -3414,16 +3521,21 @@ p.red {
   .map-canvas {
     min-height: 0;
   }
-  .route-side {
-    gap: 8px;
-  }
   .stop-scroll {
     min-height: 0;
   }
+}
+
+/*
+ * The Route screen's side column wherever height is scarce: short viewports (above) and the portrait tablet, where
+ * the map sits over the list (below 900 px). Compact stop cards (three or more in view): the same layout, smaller
+ * type. The hold timeline keeps its bars, shorter (--hold-bar-h), the percent above each: no heading, no index row
+ * (the section keeps its aria-label, each bar its title).
+ */
+@media (max-height: 820px), (max-width: 899px) {
   .stop-list {
     gap: 6px;
   }
-  /* compact stop cards (three or more in view): the same layout, smaller type */
   .stop-number {
     font-size: 34px;
   }
@@ -3433,8 +3545,8 @@ p.red {
   .side-scu {
     font-size: 19px;
   }
-  /* the hold timeline as one slim strip: the percent on its bar (the section keeps its aria-label, each bar its title) */
   .hold-timeline {
+    --hold-bar-h: 36px;
     padding: 0;
   }
   .hold-timeline > h2 {
@@ -3442,24 +3554,14 @@ p.red {
   }
   .hold-bars {
     margin: 0;
-    gap: 4px;
-    grid-auto-columns: 30px;
+    gap: 6px;
+    grid-auto-columns: 40px;
   }
   .hold-bar {
-    position: relative;
-    gap: 0;
-  }
-  .hold-track {
-    height: 28px;
+    gap: 2px;
   }
   .hold-pct {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    font-size: 11px;
-    text-shadow: 0 0 3px var(--bg), 0 1px 2px var(--bg);
-    pointer-events: none;
+    font-size: 12px;
   }
   .hold-index {
     display: none;
@@ -3502,11 +3604,25 @@ p.red {
   }
 }
 
-/* below 900 px: the map above, the list below (no side-by-side squeeze) */
+/*
+ * below 900 px (the tablet in portrait): the map above, the list below (no side-by-side squeeze). The map keeps
+ * about a third of the viewport and the list the rest, so three stop cards or more show at 800×1280. The NEXT
+ * STOP header takes the full width for the stop, its totals and buttons on one row under it. The top band's tabs
+ * tighten, so the ship's name keeps a few words.
+ */
 @media (max-width: 899px) {
+  .top-band {
+    gap: 8px;
+  }
+  .tab {
+    padding: 0 8px;
+  }
   .route-body {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(220px, 3fr) minmax(0, 2fr);
+    grid-template-rows: minmax(220px, 32vh) minmax(0, 1fr);
+  }
+  .next-stop {
+    flex-basis: 100%;
   }
 }
 
@@ -3600,14 +3716,14 @@ p.red {
   gap: 8px;
 }
 
+/* equal columns: the five cards share one row on the PC; a narrow column wraps them into even rows */
 .earn-cards {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 8px;
 }
 
 .earn-card {
-  flex: 1 1 160px;
   min-width: 0;
   display: flex;
   flex-direction: column;

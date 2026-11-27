@@ -357,7 +357,7 @@ describe('HoldScreen', () => {
     expect(screen.queryByRole('complementary', { name: 'Hold legend' })).toBeNull()
   })
 
-  it('checklists: bordered box-size pills, the unload total in this stop color, destinations in their own color', () => {
+  it('checklists: bordered box-size pills, the unload total read like the load total, destinations in their own color', () => {
     const { stops, hold } = dropThree()
     const boxes = hold.boxes.map((b) => ({ ...b, destId: 'seraphim' }))
     mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, boxes } }) }, { aboard: { 'C1:0': 48 } })
@@ -369,7 +369,10 @@ describe('HoldScreen', () => {
     expect(pills.every((p) => p.classList.contains('size-pill'))).toBe(true)
     const total = within(unload).getByText('48 SCU')
     expect(total).toHaveClass('checklist-total')
-    expect(total.style.color).toBe(locationColorVar('seraphim'))
+    // Polish 5 (audit 11): UNLOAD and LOAD totals share one treatment, no inline colour; only a zero is muted
+    expect(total.style.color).toBe('')
+    expect(total).not.toHaveClass('zero')
+    expect(within(region('LOAD HERE')).getByText('0 SCU')).toHaveClass('checklist-total', 'zero')
   })
 
   it('a LOAD group shows its destination in its color; the load total stays bone', () => {

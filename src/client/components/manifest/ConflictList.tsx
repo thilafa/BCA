@@ -2,6 +2,7 @@ import type { Location } from '@core/data/reference'
 import type { Command, EditableField } from '@core/model/commands'
 import type { Conflict, Contract } from '@core/model/types'
 import { parseConflictPath } from './manifestModel'
+import { auecText } from './runsModel'
 
 export interface ConflictListProps {
   contract: Contract
@@ -13,6 +14,7 @@ export interface ConflictListProps {
 
 function show(field: string, value: unknown, locations: Map<string, Location>): string {
   if ((field === 'pickup' || field === 'destination') && typeof value === 'string') return locations.get(value)?.name ?? value
+  if (field === 'reward' && typeof value === 'number') return auecText(value)
   return String(value ?? '—')
 }
 
