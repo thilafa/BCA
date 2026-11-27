@@ -533,11 +533,41 @@ function SavedTextRow({
   )
 }
 
-function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSettings; status: StatusMsg | null; onCalibrate?: () => void }): React.JSX.Element {
-  // where this PC's screen crops go, which model reads them and the global hotkey: changed on this PC only
+/** The screen capture: the global hotkey, keeping the crops, and the crop calibration; changed on this PC only. */
+function CaptureSection({ settings, status, onCalibrate }: { settings: PublicSettings; status: StatusMsg | null; onCalibrate?: () => void }): React.JSX.Element {
   const { updateSettings, local } = useBca()
   const { error, busy, run } = useAction()
-  const { reader, capture } = settings
+  const { capture } = settings
+  const patch = (p: SettingsPatch): Promise<void> => run(() => updateSettings(p))
+  return (
+    <section className="panel settings-section" aria-label="CAPTURE">
+      <h2 className="label">CAPTURE</h2>
+      <h3 className="label">CAPTURE HOTKEY</h3>
+      <SavedTextRow label="Capture hotkey" value={capture.hotkey} disabled={!local} onSave={(v) => patch({ capture: { hotkey: v } })} />
+      {status?.hotkeyError && <p className="label amber">{status.hotkeyError}</p>}
+      <button
+        type="button"
+        className="touch-target"
+        aria-pressed={capture.storeCaptures}
+        disabled={!local || busy}
+        onClick={() => void patch({ capture: { storeCaptures: !capture.storeCaptures } })}
+      >
+        STORE CAPTURES · {capture.storeCaptures ? 'ON' : 'OFF'}
+      </button>
+      <button type="button" className="touch-target primary" onClick={() => onCalibrate?.()}>
+        CALIBRATE
+      </button>
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
+      <InlineError text={error} />
+    </section>
+  )
+}
+
+function ReaderSection({ settings, status }: { settings: PublicSettings; status: StatusMsg | null }): React.JSX.Element {
+  // which model reads this PC's screen crops, and its keys: changed on this PC only
+  const { updateSettings, local } = useBca()
+  const { error, busy, run } = useAction()
+  const { reader } = settings
   const keys = status?.keys ?? { claude: 'none', openai: 'none' }
   const unreadable = status?.keysUnreadable ?? { claude: false, openai: false }
   const patch = (p: SettingsPatch): Promise<void> => run(() => updateSettings(p))
@@ -568,22 +598,6 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
       <KeyRow provider="claude" label="CLAUDE" source={keys.claude} unreadable={unreadable.claude} />
       <KeyRow provider="openai" label="OPENAI" source={keys.openai} unreadable={unreadable.openai} />
       <p className="label">KEYS ARE ENCRYPTED ON THIS PC AND NEVER SHOWN AGAIN · OCR NEEDS NO KEY</p>
-      <h3 className="label">CAPTURE HOTKEY</h3>
-      <SavedTextRow label="Capture hotkey" value={capture.hotkey} disabled={!local} onSave={(v) => patch({ capture: { hotkey: v } })} />
-      {status?.hotkeyError && <p className="label amber">{status.hotkeyError}</p>}
-      <button
-        type="button"
-        className="touch-target"
-        aria-pressed={capture.storeCaptures}
-        disabled={!local || busy}
-        onClick={() => void patch({ capture: { storeCaptures: !capture.storeCaptures } })}
-      >
-        STORE CAPTURES · {capture.storeCaptures ? 'ON' : 'OFF'}
-      </button>
-      <button type="button" className="touch-target primary" onClick={() => onCalibrate?.()}>
-        CALIBRATE
-      </button>
-      {!local && <p className="label">{CHANGE_ON_PC}</p>}
       <InlineError text={error} />
     </section>
   )
@@ -617,10 +631,11 @@ export function SettingsScreen({ onCalibrate, onCalibrateHologram, focusShip = 0
       </div>
       <div className="settings-col">
         <ShipSection ships={ships} shipName={state.shipName} focus={focusShip} onCalibrateHologram={onCalibrateHologram} />
+        <CaptureSection settings={settings} status={status} onCalibrate={onCalibrate} />
       </div>
       <div className="settings-col">
         <CostsSection costs={settings.costs} />
-        <ReaderSection settings={settings} status={status} onCalibrate={onCalibrate} />
+        <ReaderSection settings={settings} status={status} />
       </div>
     </div>
   )

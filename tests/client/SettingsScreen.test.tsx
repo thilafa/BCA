@@ -418,6 +418,23 @@ describe('SettingsScreen', () => {
 
 describe('SCREEN READING section', () => {
   const reading = (): HTMLElement => section('SCREEN READING')
+  const capture = (): HTMLElement => section('CAPTURE')
+
+  it('keeps only the AI reading; the capture items have their own CAPTURE section, right below SHIP (Polish 3)', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    expect(within(reading()).queryByLabelText('Capture hotkey')).toBeNull()
+    expect(within(reading()).queryByRole('button', { name: /STORE CAPTURES/ })).toBeNull()
+    expect(within(reading()).queryByRole('button', { name: 'CALIBRATE' })).toBeNull()
+    expect(within(reading()).getByRole('group', { name: 'Reader provider' })).toBeInTheDocument()
+    expect(within(reading()).getByLabelText('CLAUDE API key')).toBeInTheDocument()
+    expect(reading()).toHaveTextContent('KEYS ARE ENCRYPTED ON THIS PC')
+    expect(within(capture()).getByRole('heading', { name: 'CAPTURE' })).toBeInTheDocument()
+    expect(within(capture()).getByLabelText('Capture hotkey')).toBeInTheDocument()
+    expect(within(capture()).getByRole('button', { name: /STORE CAPTURES/ })).toBeInTheDocument()
+    expect(within(capture()).getByRole('button', { name: 'CALIBRATE' })).toBeInTheDocument()
+    expect(section('SHIP').nextElementSibling).toBe(capture())
+  })
 
   it('the provider control shows the saved provider and sends a reader patch', async () => {
     const api = mockBca()
@@ -520,10 +537,10 @@ describe('SCREEN READING section', () => {
   it('saves the capture hotkey and toggles storeCaptures', async () => {
     const api = mockBca()
     render(<SettingsScreen />)
-    fireEvent.change(within(reading()).getByRole('textbox', { name: 'Capture hotkey' }), { target: { value: 'F8' } })
-    fireEvent.click(within(reading()).getByRole('button', { name: 'SAVE Capture hotkey' }))
+    fireEvent.change(within(capture()).getByRole('textbox', { name: 'Capture hotkey' }), { target: { value: 'F8' } })
+    fireEvent.click(within(capture()).getByRole('button', { name: 'SAVE Capture hotkey' }))
     expect(api.updateSettings).toHaveBeenCalledWith({ capture: { hotkey: 'F8' } })
-    const store = within(reading()).getByRole('button', { name: 'STORE CAPTURES · ON' })
+    const store = within(capture()).getByRole('button', { name: 'STORE CAPTURES · ON' })
     await waitFor(() => expect(store).toBeEnabled()) // one request at a time
     fireEvent.click(store)
     expect(api.updateSettings).toHaveBeenCalledWith({ capture: { storeCaptures: false } })
@@ -571,13 +588,14 @@ describe('SCREEN READING section', () => {
     mockBca()
     const onCalibrate = vi.fn()
     render(<SettingsScreen onCalibrate={onCalibrate} />)
-    fireEvent.click(within(reading()).getByRole('button', { name: 'CALIBRATE' }))
+    fireEvent.click(within(capture()).getByRole('button', { name: 'CALIBRATE' }))
     expect(onCalibrate).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
   const reading = (): HTMLElement => section('SCREEN READING')
+  const capture = (): HTMLElement => section('CAPTURE')
 
   it('on a tablet the log, reader and capture settings are shown read-only with CHANGE ON THE PC', () => {
     const api = mockBca({ local: false, settings: settings({ logPath: 'C:\SC\LIVE\Game.log' }) })
@@ -590,15 +608,18 @@ describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
     expect(within(log).getByText(CHANGE_ON_PC)).toBeInTheDocument()
 
     for (const b of within(within(reading()).getByRole('group', { name: 'Reader provider' })).getAllByRole('button')) expect(b).toBeDisabled()
-    for (const label of ['Claude model', 'OpenAI model', 'Capture hotkey']) {
+    for (const label of ['Claude model', 'OpenAI model']) {
       expect(within(reading()).getByLabelText(label)).toBeDisabled()
       expect(within(reading()).getByRole('button', { name: `SAVE ${label}` })).toBeDisabled()
     }
-    expect(within(reading()).getByLabelText('Capture hotkey')).toHaveValue('Ctrl+Shift+F9') // still shown
-    expect(within(reading()).getByRole('button', { name: /STORE CAPTURES/ })).toBeDisabled()
-    // CALIBRATE still opens the calibration screen, which tells a tablet to calibrate on the PC
     expect(within(reading()).getAllByText(CHANGE_ON_PC).length).toBeGreaterThan(0)
-    fireEvent.click(within(reading()).getByRole('button', { name: /STORE CAPTURES/ }))
+    expect(within(capture()).getByLabelText('Capture hotkey')).toBeDisabled()
+    expect(within(capture()).getByRole('button', { name: 'SAVE Capture hotkey' })).toBeDisabled()
+    expect(within(capture()).getByLabelText('Capture hotkey')).toHaveValue('Ctrl+Shift+F9') // still shown
+    expect(within(capture()).getByRole('button', { name: /STORE CAPTURES/ })).toBeDisabled()
+    // CALIBRATE still opens the calibration screen, which tells a tablet to calibrate on the PC
+    expect(within(capture()).getAllByText(CHANGE_ON_PC).length).toBeGreaterThan(0)
+    fireEvent.click(within(capture()).getByRole('button', { name: /STORE CAPTURES/ }))
     expect(api.updateSettings).not.toHaveBeenCalled()
   })
 
