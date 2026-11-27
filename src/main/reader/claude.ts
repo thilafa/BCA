@@ -159,7 +159,8 @@ export function createClaudeReader(deps: EngineDeps & { createClient?: (apiKey: 
       } catch (e) {
         const workspace = workspaceProblem(e, settings.claudeWorkspaceId)
         if (workspace !== null) throw new ReaderMisconfigured(workspace)
-        throw toReaderError(e, (x) => x instanceof Anthropic.APIConnectionTimeoutError, [key, envKey()])
+        // the workspace id is never logged either: the message of an unexpected error reaches the main-process log
+        throw toReaderError(e, (x) => x instanceof Anthropic.APIConnectionTimeoutError, [key, envKey(), settings.claudeWorkspaceId])
       }
     }
   }

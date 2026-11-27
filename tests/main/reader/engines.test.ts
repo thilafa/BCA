@@ -290,6 +290,17 @@ describe('Claude workspace', () => {
     const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings(), env: {}, createClient: () => ({ create }) })
     expect(await reader.read(PNG, HINTS).catch((e: unknown) => e)).toBeInstanceOf(ReaderFailed)
   })
+
+  it('an unexpected error that echoes the workspace id never carries it (the message reaches the log)', async () => {
+    const create = vi.fn<ClaudeClient['create']>(async () => {
+      throw new Error('500 upstream failed for anthropic-workspace-id: wrkspc_01Private')
+    })
+    const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings({ claudeWorkspaceId: 'wrkspc_01Private' }), env: {}, createClient: () => ({ create }) })
+    const error = await reader.read(PNG, HINTS).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ReaderFailed)
+    expect((error as Error).message).toContain('500 upstream failed')
+    expect(JSON.stringify({ message: (error as Error).message, stack: (error as Error).stack })).not.toContain('wrkspc_01Private')
+  })
 })
 
 describe('OpenAI engine', () => {
