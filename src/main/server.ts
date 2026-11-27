@@ -13,6 +13,7 @@ import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { QtView } from '../core/plan/qt'
 import type { Store } from '../core/model/store'
+import { historyForClients } from '../core/model/run'
 import type { ReadResult } from '../core/reader/types'
 import { CAPTURE_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
@@ -54,6 +55,12 @@ export interface ServerOptions {
   onCapturePreview?: () => Promise<{ dataUrl: string } | { error: string }>
   /** captures the contract and reads it; absent = reading unavailable */
   onRead?: () => Promise<ReadOutcome>
+  /** stores a freight read's tile as a template of `size` (Polish 2 §4.3); resolves to an error text or null */
+  onFreightTeach?: (readId: string, tile: number, size: number) => Promise<string | null>
+  /** forgets the taught box sizes of one size, or all (null) */
+  onFreightForget?: (size: number | null) => Promise<void>
+  /** how many taught templates each box size has; absent = none */
+  getTaughtSizes?: () => Record<number, number>
   /** why the capture hotkey is not registered, if it is not */
   getHotkeyError?: () => string | null
   /** where each provider's key comes from (never the key); absent = none */
@@ -68,6 +75,8 @@ export interface ServerOptions {
   appVersion?: string
   /** quantum travel time estimates for the status (qtLearning.ts); absent = none */
   getQt?: () => QtView | null
+  /** when BCA started (ISO), for the SINCE BCA OPENED earnings (Polish 4); absent = when the server started */
+  startedAt?: string
   /** the ship hologram's /holo/ routes (src/main/holo/routes.ts), behind the pairing check; absent = they are 404 */
   holo?: HoloRoutes
   /** the text GET /notices serves (third-party notices, license, bundled packages); absent = the route is 404 */
@@ -108,7 +117,9 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'update.install']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'history.run']
+/** the ack error for freight.forget from a LAN device */
+export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
 const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
 const NO_UPDATE_READY = 'NO UPDATE IS READY'
 const READ_UNAVAILABLE = 'contract reading is not available'
@@ -352,6 +363,7 @@ function clientCommands(msg: ClientMsg): { commands: Command[] } | { error: stri
 }
 
 export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
+  const startedAt = opts.startedAt ?? new Date().toISOString()
   const { store, ref } = opts
   const interfaces = opts.networkInterfaces ?? os.networkInterfaces
   const clients = new Set<WebSocket>()
@@ -459,16 +471,22 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     const data = JSON.stringify(msg)
     for (const ws of clients) if (ws.readyState === ws.OPEN) ws.send(data)
   }
-  const snapshot = (): ServerMsg => ({
-    type: 'snapshot',
-    state: store.state,
-    plan: store.plan,
-    settings: toPublic(opts.settings()),
-    ships: ref.ships,
-    locations: ref.locations,
-    bodies: ref.bodies,
-    undoableRead: store.undoableRead
-  })
+  const snapshot = (): ServerMsg => {
+    // Polish 4 (I5): every archived run as a summary, in full only the recent ones (HISTORY fetches the rest)
+    const { recent, index } = historyForClients(store.state.history, now(), Date.parse(startedAt))
+    return {
+      type: 'snapshot',
+      state: { ...store.state, history: recent },
+      plan: store.plan,
+      settings: toPublic(opts.settings()),
+      ships: ref.ships,
+      locations: ref.locations,
+      bodies: ref.bodies,
+      undoableRead: store.undoableRead,
+      historyIndex: index,
+      undoableArchive: store.undoableArchive
+    }
+  }
   const lanIp = (): string | null => (lanBound ? pickLanAddress(interfaces()) : null)
   const lanUrl = (): string | null => {
     const ip = lanIp()
@@ -530,7 +548,9 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       keysUnreadable: opts.getKeysUnreadable?.() ?? { claude: false, openai: false },
       update: opts.getUpdateStatus?.() ?? { state: 'disabled', version: null, error: null },
       appVersion: opts.appVersion ?? 'unknown',
+      taughtSizes: opts.getTaughtSizes?.() ?? {},
       qt: opts.getQt?.() ?? null,
+      startedAt,
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
     return {
@@ -638,6 +658,11 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
 
   async function handle(ws: WebSocket, msg: ClientMsg): Promise<void> {
     const requestId = msg.requestId
+    if (msg.type === 'history.run') {
+      // read-only: one archived run in full for the HISTORY panel (Polish 4)
+      const run = typeof msg.id === 'string' ? (store.state.history.find((r) => r.id === msg.id) ?? null) : null
+      return send(ws, { type: 'history.run', requestId, run })
+    }
     if (msg.type === 'preview') {
       try {
         const checked = clientCommands(msg)
@@ -673,6 +698,29 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (!opts.onRead) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
       const outcome = await requestRead()
       return send(ws, outcome.error === undefined ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: outcome.error })
+    }
+    if (msg.type === 'freight.teach') {
+      // allowed from LAN devices too (the review is often on the tablet): it only stores the tile's features
+      const { readId, tile, size } = msg
+      if (typeof readId !== 'string' || readId === '' || !Number.isInteger(tile) || tile < 0 || !Number.isInteger(size)) {
+        return send(ws, { type: 'ack', requestId, ok: false, error: 'freight.teach needs readId, tile and size' })
+      }
+      if (!opts.onFreightTeach) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
+      const error = await opts.onFreightTeach(readId, tile, size).catch(() => 'THE SIZE COULD NOT BE SAVED')
+      if (error === null) broadcastStatus()
+      return send(ws, error === null ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error })
+    }
+    if (msg.type === 'freight.forget') {
+      // the owner's taught sizes shape every later read: only this PC may drop them
+      if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: FORGET_LOCAL_ONLY })
+      const size: unknown = msg.size
+      if (size !== null && !Number.isInteger(size)) return send(ws, { type: 'ack', requestId, ok: false, error: 'freight.forget needs a size or null' })
+      const ok = await (opts.onFreightForget?.(size as number | null) ?? Promise.resolve()).then(
+        () => true,
+        () => false
+      )
+      if (ok) broadcastStatus()
+      return send(ws, ok ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: 'THE TAUGHT SIZES COULD NOT BE SAVED' })
     }
     if (msg.type === 'update.install') {
       // restarts the app on this PC, so a tablet may not; no ack caching: a repeat re-checks that an update is ready

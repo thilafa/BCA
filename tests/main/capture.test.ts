@@ -110,12 +110,17 @@ describe('displayKey', () => {
 
 describe('capture settings', () => {
   it('defaults', () => {
-    expect(createDefaultSettings().capture).toEqual({ displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true })
+    expect(createDefaultSettings().capture).toEqual({ displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true })
   })
   it('applies a valid partial patch and keeps the rest', () => {
     const next = applyCapturePatch(DEFAULT_CAPTURE, { crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, hotkey: 'F8' })
     expect(applyCapturePatch(DEFAULT_CAPTURE, { autoAddClean: false }).autoAddClean).toBe(false)
-    expect(next).toEqual({ displayId: null, crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, hotkey: 'F8', storeCaptures: true, autoAddClean: true })
+    expect(next).toEqual({ displayId: null, crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, freightCrop: null, hotkey: 'F8', storeCaptures: true, autoAddClean: true })
+  })
+  it('sets and clears the freight terminal crop apart from the contract crop', () => {
+    const set = applyCapturePatch(DEFAULT_CAPTURE, { freightCrop: { x: 0.05, y: 0.05, w: 0.9, h: 0.9 } })
+    expect(set).toMatchObject({ crop: null, freightCrop: { x: 0.05, y: 0.05, w: 0.9, h: 0.9 } })
+    expect(applyCapturePatch(set, { freightCrop: null })).toEqual(DEFAULT_CAPTURE)
   })
   it('null clears the crop and display', () => {
     const set = applyCapturePatch(DEFAULT_CAPTURE, { crop: { x: 0, y: 0, w: 1, h: 1 }, displayId: '0_0_1920x1080' })
@@ -123,6 +128,7 @@ describe('capture settings', () => {
   })
   it.each([
     [{ crop: { x: 0.5, y: 0, w: 0.9, h: 1 } }, 'capture.crop'],
+    [{ freightCrop: { x: 0.5, y: 0, w: 0.9, h: 1 } }, 'capture.freightCrop'],
     [{ hotkey: '' }, 'capture.hotkey'],
     [{ hotkey: 'Ctrl+' }, 'capture.hotkey'],
     [{ storeCaptures: 'yes' }, 'capture.storeCaptures'],
@@ -138,7 +144,7 @@ describe('capture settings on disk', () => {
     try {
       const file = join(dir, 'settings.json')
       writeFileSync(file, JSON.stringify({ lan: { token: 't' }, capture: { displayId: '0_0_1920x1080', crop: { x: 0.9, y: 0, w: 0.5, h: 1 }, hotkey: 'F7', storeCaptures: 'no' } }))
-      expect(loadSettings(file).capture).toEqual({ displayId: '0_0_1920x1080', crop: null, hotkey: 'F7', storeCaptures: true, autoAddClean: true })
+      expect(loadSettings(file).capture).toEqual({ displayId: '0_0_1920x1080', crop: null, freightCrop: null, hotkey: 'F7', storeCaptures: true, autoAddClean: true })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

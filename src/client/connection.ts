@@ -2,7 +2,7 @@ import { setLocationColors } from './components/locationColors'
 import type { Body } from '@core/data/bodies'
 import type { Ship, Location } from '@core/data/reference'
 import type { Command } from '@core/model/commands'
-import type { AppState } from '@core/model/types'
+import type { AppState, ArchivedRun, RunSummary } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { ReadResult } from '@core/reader/types'
@@ -27,6 +27,10 @@ export interface ConnectionSnapshot {
   read: ReadResult | null
   /** the read whose apply is the latest user action on the PC (any client): its banner UNDO may still revert it */
   undoableRead: string | null
+  /** Polish 4: a summary of every archived run, oldest first (state.history holds only the recent ones in full) */
+  historyIndex: RunSummary[]
+  /** ARCHIVE RUN is the latest user action on the PC: its banner UNDO reverts it */
+  undoableArchive: boolean
 }
 
 export interface ConnectionOptions {
@@ -66,7 +70,9 @@ export class BcaConnection {
     status: null,
     local: false,
     read: null,
-    undoableRead: null
+    undoableRead: null,
+    historyIndex: [],
+    undoableArchive: false
   }
   private listeners = new Set<() => void>()
   private pending = new Map<string, Pending>()
@@ -150,6 +156,14 @@ export class BcaConnection {
     return { plan: msg.plan, diff: msg.diff }
   }
 
+  /** one archived run in full (HISTORY); null when the PC has no such run */
+  async historyRun(id: string): Promise<ArchivedRun | null> {
+    const msg = await this.request({ type: 'history.run', id })
+    if (msg.type === 'ack') throw new Error(msg.error ?? 'request failed')
+    if (msg.type !== 'history.run') throw new Error('unexpected response')
+    return msg.run
+  }
+
   /** `readId`: revert only the apply of that read, refused once anything else was done since */
   async undo(readId?: string): Promise<void> {
     await this.ackOrThrow(readId === undefined ? { type: 'undo' } : { type: 'undo', readId })
@@ -166,6 +180,16 @@ export class BcaConnection {
   /** Captures and reads the contract on the PC. The result arrives as `read` (also for the hotkey); the ack says if it worked. */
   readNow(): Promise<AckResult> {
     return this.ack({ type: 'read.request' }, READ_TIMEOUT_MS)
+  }
+
+  /** Teaches the box size of a freight read's tile (Polish 2 §4.3); throws the server's reason when refused. */
+  async teachFreight(readId: string, tile: number, size: number): Promise<void> {
+    await this.ackOrThrow({ type: 'freight.teach', readId, tile, size })
+  }
+
+  /** Forgets the taught box sizes of one size, or all (null); this PC only. */
+  async forgetFreight(size: number | null): Promise<void> {
+    await this.ackOrThrow({ type: 'freight.forget', size })
   }
 
   /** Restarts BCA into the downloaded update (this PC only); resolves with the ack, which refuses when none is ready. */
@@ -230,7 +254,9 @@ export class BcaConnection {
           ships: msg.ships,
           locations: msg.locations,
           bodies: msg.bodies,
-          undoableRead: msg.undoableRead ?? null
+          undoableRead: msg.undoableRead ?? null,
+          historyIndex: msg.historyIndex ?? [],
+          undoableArchive: msg.undoableArchive ?? false
         })
         break
       case 'session':
@@ -247,6 +273,7 @@ export class BcaConnection {
         break
       case 'ack':
       case 'preview':
+      case 'history.run':
       case 'capture.preview': {
         const p = this.pending.get(msg.requestId)
         if (p && (!p.accept || p.accept(msg))) {

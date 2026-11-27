@@ -3195,6 +3195,39 @@ p.red {
   letter-spacing: 0.12em;
 }
 
+/* the freight review's tiles: count × size buttons, a size row opening under the tapped one */
+.freight-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0;
+}
+
+.freight-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.freight-tile [role='group'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.freight-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.taught-size {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .est-badge.plain {
   border-color: var(--text-2);
 }
@@ -3515,4 +3548,230 @@ p.red {
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* ---- Polish 4: runs, earnings and history ---- */
+
+/* the Manifest's earnings summary: scope tabs and actions, then one row of cards that wraps on a tablet */
+.earn-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.earn-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.earn-scopes button,
+.earn-actions button {
+  padding: 0 14px;
+  font-size: 15px;
+}
+
+.earn-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.earn-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.earn-card {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+
+.earn-value {
+  font-size: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.earn-sub {
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* aUEC the game log says was paid: the muted success colour */
+.paid {
+  color: var(--green);
+}
+
+.earn-confirm {
+  flex-wrap: wrap;
+}
+
+/* finished contracts stay in the Manifest, greyed, until the run is archived */
+.finished {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  opacity: 0.7;
+}
+
+.finished-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.finished-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  text-align: left;
+  color: var(--text-2);
+  text-transform: none;
+}
+
+.finished-status {
+  font-size: 14px;
+  letter-spacing: 0.12em;
+}
+
+.finished-status.completed {
+  color: var(--green);
+}
+
+/* the Route screen's done stops: compact, muted and struck through, above the remaining stops */
+.done-stops {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.done-toggle {
+  align-self: flex-start;
+  padding: 0 14px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.done-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.done-row {
+  padding: 3px 8px;
+  font-size: 13px;
+  color: var(--text-2);
+  border-left: 3px solid var(--hairline);
+  overflow-wrap: anywhere;
+}
+
+.done-text {
+  text-decoration: line-through;
+  text-decoration-color: rgb(125 135 140 / 0.7);
+}
+
+/* the map's check on a done stop, beside its place */
+.map-done-mark {
+  display: inline-block;
+  transform: translate(14px, -14px);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--text-2);
+  pointer-events: none;
+}
+
+/* HISTORY: the archived runs, newest first; one opens its contracts and stops */
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.history-list,
+.history-contracts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.history-row {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 6px 12px;
+  text-align: left;
+  text-transform: none;
+}
+
+.history-label {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.history-run {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-contract {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--hairline);
+}
+
+.history-cargo {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.history-back {
+  align-self: flex-start;
+  padding: 0 14px;
+}
+
+.earn-between {
+  color: var(--text-2);
 }

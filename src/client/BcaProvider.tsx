@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Command } from '@core/model/commands'
+import type { ArchivedRun } from '@core/model/types'
 import type { PlanDiff } from '@core/plan/diff'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { ReadResult } from '@core/reader/types'
@@ -11,12 +12,18 @@ export interface BcaApi extends ConnectionSnapshot {
   /** `readId`: the batch applies that screen read (once, on any client) */
   sendBatch(cmds: Command[], readId?: string): Promise<AckResult>
   preview(cmds: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }>
+  /** one archived run in full, for HISTORY (Polish 4); null when there is no such run */
+  historyRun(id: string): Promise<ArchivedRun | null>
   /** `readId`: revert only the apply of that read (the auto-add banner's UNDO) */
   undo(readId?: string): Promise<void>
   updateSettings(patch: SettingsPatch): Promise<void>
   resync(): Promise<void>
   /** SCAN: captures and reads the contract on the PC; the result arrives as `read` */
   readNow(): Promise<AckResult>
+  /** stores a freight read's tile as a template of `size` (the freight review's size choice) */
+  teachFreight(readId: string, tile: number, size: number): Promise<void>
+  /** forgets the taught box sizes of one size, or all (null); this PC only */
+  forgetFreight(size: number | null): Promise<void>
   /** restarts BCA into the downloaded update; only the PC running BCA may */
   installUpdate(): Promise<AckResult>
   capturePreview(): Promise<string>
@@ -68,10 +75,13 @@ export function useBca(): BcaApi {
       send: (cmd) => conn.send(cmd),
       sendBatch: (cmds, readId) => conn.sendBatch(cmds, readId),
       preview: (cmds) => conn.preview(cmds),
+      historyRun: (id) => conn.historyRun(id),
       undo: (readId) => conn.undo(readId),
       updateSettings: (patch) => conn.updateSettings(patch),
       resync: () => conn.resync(),
       readNow: () => conn.readNow(),
+      teachFreight: (readId, tile, size) => conn.teachFreight(readId, tile, size),
+      forgetFreight: (size) => conn.forgetFreight(size),
       installUpdate: () => conn.installUpdate(),
       capturePreview: () => conn.capturePreview(),
       dismissRead: () => conn.dismissRead(),

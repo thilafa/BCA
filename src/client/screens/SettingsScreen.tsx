@@ -597,11 +597,26 @@ function HotkeyRow({ value, disabled, onSave }: { value: string; disabled: boole
 }
 
 /** The screen capture: the global hotkey, keeping the crops, and the crop calibration; changed on this PC only. */
-function CaptureSection({ settings, status, onCalibrate }: { settings: PublicSettings; status: StatusMsg | null; onCalibrate?: () => void }): React.JSX.Element {
-  const { updateSettings, local } = useBca()
+function CaptureSection({
+  settings,
+  status,
+  onCalibrate,
+  onCalibrateFreight
+}: {
+  settings: PublicSettings
+  status: StatusMsg | null
+  onCalibrate?: () => void
+  onCalibrateFreight?: () => void
+}): React.JSX.Element {
+  const { updateSettings, forgetFreight, local } = useBca()
   const { error, busy, run } = useAction()
   const { capture } = settings
   const patch = (p: SettingsPatch): Promise<void> => run(() => updateSettings(p))
+  // the box sizes taught in freight reviews (Polish 2 §4.3); forgetting them is this PC's
+  const taught = Object.entries(status?.taughtSizes ?? {})
+    .map(([size, n]) => [Number(size), n] as const)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => a[0] - b[0])
   return (
     <section className="panel settings-section" aria-label="CAPTURE">
       <h2 className="label">CAPTURE</h2>
@@ -629,6 +644,29 @@ function CaptureSection({ settings, status, onCalibrate }: { settings: PublicSet
       <button type="button" className="touch-target primary" onClick={() => onCalibrate?.()}>
         CALIBRATE
       </button>
+      <button type="button" className="touch-target" onClick={() => onCalibrateFreight?.()}>
+        CALIBRATE FREIGHT TERMINAL · {capture.freightCrop ? 'SET' : 'NOT SET'}
+      </button>
+      <div role="group" aria-label="TAUGHT BOX SIZES" className="taught-sizes">
+        <h3 className="label">TAUGHT BOX SIZES</h3>
+        {taught.length === 0 ? (
+          <p className="label">NONE TAUGHT YET</p>
+        ) : (
+          taught.map(([size, n]) => (
+            <p key={size} className="taught-size">
+              <span className="mono">
+                {size} SCU · {n}
+              </span>
+              <button type="button" className="touch-target" disabled={!local || busy} onClick={() => void run(() => forgetFreight(size))}>
+                FORGET {size} SCU
+              </button>
+            </p>
+          ))
+        )}
+        <button type="button" className="touch-target" disabled={!local || busy || taught.length === 0} onClick={() => void run(() => forgetFreight(null))}>
+          FORGET ALL
+        </button>
+      </div>
       {!local && <p className="label">{CHANGE_ON_PC}</p>}
       <InlineError text={error} />
     </section>
@@ -677,13 +715,15 @@ function ReaderSection({ settings, status }: { settings: PublicSettings; status:
 
 export interface SettingsScreenProps {
   onCalibrate?: () => void
+  /** opens CALIBRATE for the FREIGHT MANAGER terminal's crop (Polish 2 §4.1) */
+  onCalibrateFreight?: () => void
   /** opens CALIBRATE HOLOGRAM (this PC only) for the selected ship */
   onCalibrateHologram?: () => void
   /** changes on each ship chip click: the SHIP section scrolls into view with its search focused; 0: never asked */
   focusShip?: number
 }
 
-export function SettingsScreen({ onCalibrate, onCalibrateHologram, focusShip = 0 }: SettingsScreenProps = {}): React.JSX.Element {
+export function SettingsScreen({ onCalibrate, onCalibrateFreight, onCalibrateHologram, focusShip = 0 }: SettingsScreenProps = {}): React.JSX.Element {
   const { state, settings, status, ships } = useBca()
 
   if (!state || !settings) {
@@ -703,7 +743,7 @@ export function SettingsScreen({ onCalibrate, onCalibrateHologram, focusShip = 0
       </div>
       <div className="settings-col">
         <ShipSection ships={ships} shipName={state.shipName} focus={focusShip} onCalibrateHologram={onCalibrateHologram} />
-        <CaptureSection settings={settings} status={status} onCalibrate={onCalibrate} />
+        <CaptureSection settings={settings} status={status} onCalibrate={onCalibrate} onCalibrateFreight={onCalibrateFreight} />
       </div>
       <div className="settings-col">
         <CostsSection costs={settings.costs} />

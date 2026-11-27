@@ -34,6 +34,8 @@ export function createLogContext(): LogContext {
 export function logContextFor(state: AppState): LogContext {
   const ctx = createLogContext()
   for (const c of Object.values(state.contracts)) if (c.origin === 'log') ctx.haulingIds.add(c.id)
+  // Polish 4: archived contracts too, so a payment logged after the archive still reaches its history entry
+  for (const run of state.history) for (const c of run.contracts) ctx.haulingIds.add(c.id)
   return ctx
 }
 
@@ -101,7 +103,7 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
       const { event } = parsed
       if (!ctx.haulingIds.has(event.missionId)) return []
       const status = event.completion === 'Complete' ? 'completed' : event.completion === 'Abandon' ? 'abandoned' : 'failed'
-      return [{ type: 'contract.ended', origin: 'log', id: event.missionId, status }]
+      return [{ type: 'contract.ended', origin: 'log', id: event.missionId, status, ...(ctx.lastTimestamp && { at: ctx.lastTimestamp }) }]
     }
     case 'completeNotice':
       // an Awarded line only counts when it directly follows the notice of a hauling contract
@@ -111,7 +113,7 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
       const id = ctx.lastCompletedId
       if (id === null) return []
       ctx.lastCompletedId = null
-      return [{ type: 'contract.reward', origin: 'log', id, amount: parsed.amount }]
+      return [{ type: 'contract.reward', origin: 'log', id, amount: parsed.amount, ...(ctx.lastTimestamp && { at: ctx.lastTimestamp }) }]
     }
     case 'objectiveCompleted': {
       const { missionId, side, index, at } = parsed.event

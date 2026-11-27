@@ -39,7 +39,7 @@ describe('state persistence', () => {
 
   it('wrong version or missing keys counts as corrupt', () => {
     const file = join(dir, 'state.json')
-    writeFileSync(file, JSON.stringify({ ...emptyState(), version: 4 }))
+    writeFileSync(file, JSON.stringify({ ...emptyState(), version: 5 }))
     expect(loadState(file)).toEqual(emptyState())
     expect(existsSync(file + '.bad')).toBe(true)
     const { contracts: _c, ...partial } = emptyState()
@@ -51,7 +51,10 @@ describe('state persistence', () => {
     const file = join(dir, 'state.json')
     const { boxPlacements: _p, boxPins: _q, ...v1 } = { ...emptyState(), aboard: { o1: 4 }, shipName: 'X' }
     writeFileSync(file, JSON.stringify({ ...v1, version: 1 }))
-    expect(loadState(file)).toEqual({ ...emptyState(), aboard: { o1: 4 }, shipName: 'X' })
+    const now = '2026-11-27T10:00:00.000Z'
+    // Polish 4: an older file starts a run as of now (no active contract)
+    // Polish 4: no active contract, no run
+    expect(loadState(file, now)).toEqual({ ...emptyState(), aboard: { o1: 4 }, shipName: 'X' })
     expect(existsSync(file + '.bad')).toBe(false)
     expect(existsSync(file)).toBe(true)
   })

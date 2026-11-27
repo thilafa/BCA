@@ -1,9 +1,10 @@
+import { existsSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { dirname, join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { loadReferenceData } from '../core/data/load'
-import { captureContract, capturePreview } from './capture/capture'
+import { captureCrops, capturePreview } from './capture/capture'
 import { createHotkey } from './capture/hotkey'
 import { createHoloCalibrationStore } from './holo/calibrationStore'
 import { createHoloModels } from './holo/models'
@@ -18,7 +19,9 @@ import { createClaudeReader } from './reader/claude'
 import { createOpenAIReader } from './reader/openai'
 import { createOcrThread } from './reader/ocrThread'
 import { failedRead, readContract, type OrchestratorDeps } from './reader/orchestrator'
-import { createPaddleReader, type Bitmap } from './reader/paddle'
+import { createFreightTemplateStore } from './reader/freightTemplates'
+import { createPaddleReader, OCR_FILES, type Bitmap } from './reader/paddle'
+import { rememberLastOcr, scanScreen } from './reader/scan'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
 import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
@@ -82,6 +85,8 @@ function createWindow(url: string): BrowserWindow {
 }
 
 async function main(): Promise<void> {
+  // the SINCE BCA OPENED earnings scope starts here (Polish 4)
+  const startedAt = new Date().toISOString()
   await app.whenReady()
   const userData = app.getPath('userData')
   const settingsFile = join(userData, 'settings.json')
@@ -104,6 +109,7 @@ async function main(): Promise<void> {
     debounceMs: SAVE_DEBOUNCE_MS,
     onHealth: (health) => {
       if (health.saveError) console.error(`BCA: ${health.saveError}`)
+      if (health.historyError) console.error(`BCA: ${health.historyError}`)
       server?.broadcastStatus()
     }
   })
@@ -142,11 +148,14 @@ async function main(): Promise<void> {
   const readerSettings = () => controller.settings.reader
   const ocrModelDir = resourcePath('ocr')
   const ocr = createOcrThread({ workerFile: resourcePath('app.asar', 'out', 'main', 'ocrWorker.js'), modelDir: ocrModelDir })
+  // the freight probe and the contract read's OCR share the last image's lines (one OCR pass per crop)
+  const lastOcr = rememberLastOcr(decodeBitmap, ocr.recognize)
+  const freightTemplates = createFreightTemplateStore(join(userData, 'freight-templates.json'))
   const readDeps: OrchestratorDeps = {
     engines: {
       claude: createClaudeReader({ secrets, settings: readerSettings }),
       openai: createOpenAIReader({ secrets, settings: readerSettings }),
-      paddle: createPaddleReader({ modelDir: ocrModelDir, decode: decodeBitmap, recognize: ocr.recognize })
+      paddle: createPaddleReader({ modelDir: ocrModelDir, decode: lastOcr.decode, recognize: lastOcr.recognize })
     },
     provider: () => controller.settings.reader.provider,
     ref,
@@ -158,15 +167,28 @@ async function main(): Promise<void> {
   const captures = createCaptureStore({ dir: join(userData, 'captures'), enabled: () => controller.settings.capture.storeCaptures })
 
   /**
-   * Captures the contract region of the game screen and reads it. A capture error becomes a failed result with
-   * that error; anything thrown is logged here and clients only see READ FAILED.
+   * Captures the game screen's crops and reads them: a FREIGHT MANAGER terminal as freight (Polish 2 §4), else the
+   * contract. A capture error becomes a failed result with that error; anything thrown is logged here and clients
+   * only see READ FAILED.
    */
   async function performRead(): Promise<ReadOutcome> {
     try {
-      const capture = await captureContract(controller.settings)
-      if ('error' in capture) return { result: failedRead(capture.error, readDeps), error: capture.error }
-      const result = await readContract(capture.png, readDeps)
-      captures.save(capture.png, result).catch(logError('saving the capture failed'))
+      const shot = await captureCrops(controller.settings)
+      if ('error' in shot) return { result: failedRead(shot.error, readDeps), error: shot.error }
+      const result = await scanScreen(shot, {
+        readContract: (png) => readContract(png, readDeps),
+        decode: lastOcr.decode,
+        // the strip check and the freight read run in the OCR worker; a contract screen's lines serve its OCR read
+        recognizeStrip: ocr.recognizeStrip,
+        scanFreight: ocr.scanFreight,
+        prime: lastOcr.prime,
+        ocrAvailable: () => Object.values(OCR_FILES).every((f) => existsSync(join(ocrModelDir, f))),
+        templates: freightTemplates,
+        provider: readDeps.provider,
+        onFreightError: logError('reading the freight terminal failed')
+      })
+      const png = result.freight ? (shot.freight ?? shot.contract) : shot.contract
+      if (png) captures.save(png, result).catch(logError('saving the capture failed'))
       return { result }
     } catch (e) {
       logError('reading the contract failed')(e)
@@ -207,6 +229,7 @@ async function main(): Promise<void> {
     if (!devUrl && mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(windowUrl()).catch(logError('reloading the window failed'))
   }
   server = await startServer({
+    startedAt,
     store,
     ref,
     settings: () => controller.settings,
@@ -217,6 +240,9 @@ async function main(): Promise<void> {
     getInstalls: () => installs,
     onCapturePreview: () => capturePreview(controller.settings.capture),
     onRead: performRead,
+    onFreightTeach: (readId, tile, size) => freightTemplates.teach(readId, tile, size),
+    onFreightForget: (size) => freightTemplates.forget(size),
+    getTaughtSizes: () => freightTemplates.counts(),
     getHotkeyError: () => hotkey.error,
     getUpdateStatus: () => updater.status,
     onUpdateInstall: () => updater.install(),
@@ -244,7 +270,7 @@ async function main(): Promise<void> {
     openTls: () => openTls({ dir: userData, safeStorage, interfaces: networkInterfaces }),
     getNotices: () => ({
       stateError: persistent.health.saveError,
-      warnings: [persistent.health.warning, opened.error, secrets.warning].filter((w): w is string => w !== null)
+      warnings: [persistent.health.warning, persistent.health.historyError, opened.error, secrets.warning].filter((w): w is string => w !== null)
     }),
     allowedOrigins: devUrl ? [new URL(devUrl).origin] : []
   })

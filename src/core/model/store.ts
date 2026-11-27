@@ -57,6 +57,8 @@ export class Store {
   private history: HistoryEntry[] = []
   private listeners = new Set<Listener>()
   private warnings: string[] = []
+  /** refuses commands the host cannot keep (e.g. ARCHIVE RUN while history.json cannot be written); null: none */
+  private guard: ((cmd: Command) => string | null) | null = null
 
   constructor(
     initial: AppState,
@@ -87,8 +89,17 @@ export class Store {
     return this.dispatchAll([cmd])
   }
 
+  /** Sets what refuses a command before it applies (its words are the refusal); null lifts it. */
+  setGuard(guard: ((cmd: Command) => string | null) | null): void {
+    this.guard = guard
+  }
+
   /** Applies the batch atomically as ONE history entry; on failure nothing changes. `readId`: the screen read it applies. */
   dispatchAll(cmds: Command[], readId?: string): ApplyResult {
+    for (const cmd of cmds) {
+      const refused = this.guard?.(cmd) ?? null
+      if (refused !== null) return { ok: false, error: refused }
+    }
     const now = this.clock()
     const r = applyBatch(this.current, cmds, this.ref, now)
     if (!r.ok) return r
@@ -103,6 +114,11 @@ export class Store {
     return this.history[this.lastUserIndex()]?.readId ?? null
   }
 
+  /** ARCHIVE RUN is the latest user entry: UNDO would revert it (its banner's UNDO shows only then; Polish 4 I3). */
+  get undoableArchive(): boolean {
+    return this.history[this.lastUserIndex()]?.commands.some((c) => c.type === 'run.archive') ?? false
+  }
+
   /** Reverts the apply of `readId` only while it is the latest user entry (see undo); false changes nothing. */
   undoRead(readId: string): boolean {
     return this.undoableRead === readId && this.undo()
@@ -114,7 +130,8 @@ export class Store {
    */
   dispatchSettled(cmds: Command[]): { applied: number; skipped: number } {
     const now = this.clock()
-    const { state, applied } = applySettled(this.current, cmds, this.ref, now)
+    const allowed = this.guard ? cmds.filter((c) => this.guard!(c) === null) : cmds
+    const { state, applied } = applySettled(this.current, allowed, this.ref, now)
     if (applied.length > 0) {
       this.commit(state, this.costs, () => this.history.push({ commands: applied, user: applied.some((c) => c.origin === 'user'), now, settled: true }))
       this.foldOverflow()

@@ -1,0 +1,315 @@
+// Runs (Polish 4): the stops a run completed, its contracts, and ARCHIVE RUN, which moves the finished contracts and
+// the run's stop records into history and starts the next run. The reducer calls trackRun after every command, so
+// every path that moves cargo records its stop, and UNDO (a replay) takes a record back with its cargo.
+import type { ReferenceData } from '../data/reference'
+import { allowedBoxSizes, maxBoxFor, parseBoxId, splitIntoBoxes } from '../plan/boxes'
+import { qtLeg } from '../plan/qt'
+import type { Command } from './commands'
+import { soleLeg } from './legs'
+import { findObjective } from './placement'
+import type { AppState, ArchivedContract, ArchivedRun, Contract, Run, RunSummary, RunTotals, StopCargo, StopRecord } from './types'
+
+/** cargo at the same place as the run's last stop within this long joins that stop */
+export const STOP_MERGE_MS = 30 * 60 * 1000
+/** archived runs kept in full; older ones fold into AppState.historyFolded */
+export const MAX_HISTORY_RUNS = 100
+
+const END_STATUSES: readonly Contract['status'][] = ['completed', 'abandoned', 'failed']
+export const isFinished = (c: Pick<Contract, 'status'>): boolean => END_STATUSES.includes(c.status)
+
+/** a run id unique among the archived ones */
+function runId(state: Pick<AppState, 'history'>, at: string): string {
+  const base = `run-${at}`
+  return state.history.some((h) => h.id === base) ? `${base}-${state.history.length}` : base
+}
+
+/** a new run at `at` holding the given contracts */
+export function newRun(state: Pick<AppState, 'history' | 'currentLocation'>, at: string, contractIds: string[]): Run {
+  return { id: runId(state, at), startedAt: at, stops: [], contractIds, origin: state.currentLocation }
+}
+
+/** the earliest valid acceptance time of some contracts */
+const earliestAccepted = (contracts: Contract[]): string | undefined =>
+  contracts
+    .filter((c) => typeof c.acceptedAt === 'string' && !Number.isNaN(Date.parse(c.acceptedAt)))
+    .map((c) => c.acceptedAt)
+    .sort()[0]
+
+/**
+ * The run of a state saved before runs existed (schema v3 → v4): it starts at the earliest active contract's
+ * acceptance and holds every contract the state has (the finished ones are archived with it). No active contract:
+ * no run (one starts when a contract next becomes active; fix round 1, I4).
+ */
+export function migratedRun(state: Pick<AppState, 'contracts' | 'history' | 'currentLocation'>, now: string): Run | null {
+  const contracts = Object.values(state.contracts)
+  const active = contracts.filter((c) => c.status === 'active')
+  if (active.length === 0) return null
+  return newRun(state, earliestAccepted(active) ?? now, contracts.map((c) => c.id))
+}
+
+/** where an archived contract is in history: its run's and its own index */
+export function findArchived(state: Pick<AppState, 'history'>, contractId: string): { run: number; contract: number } | null {
+  for (let r = state.history.length - 1; r >= 0; r--) {
+    const c = state.history[r]!.contracts.findIndex((x) => x.id === contractId)
+    if (c >= 0) return { run: r, contract: c }
+  }
+  return null
+}
+
+/** every archived contract id: tombstones the log never brings back (fix round 1, C1) */
+export const archivedIds = (state: Pick<AppState, 'history'>): Set<string> => new Set(state.history.flatMap((h) => h.contracts.map((c) => c.id)))
+
+/**
+ * A payment the game log reports for an archived contract (its Awarded line came after the archive): it goes into
+ * the contract's history entry and its run's totals, replacing what the entry counted for it before. The same
+ * payment again changes nothing.
+ */
+export function awardArchived(state: AppState, contractId: string, amount: number, at: string): AppState {
+  const where = findArchived(state, contractId)
+  if (!where) return state
+  const run = state.history[where.run]!
+  const c = run.contracts[where.contract]!
+  if (c.awarded?.amount === amount) return state
+  const before = contractEarning(c)
+  const paid: ArchivedContract = { ...c, awarded: { amount, at } }
+  const after = contractEarning(paid)!
+  const totals: RunTotals = {
+    ...run.totals,
+    earned: run.totals.earned - (before?.amount ?? 0) + after.amount,
+    earnedEstimated: run.totals.earnedEstimated - (before?.estimated ? before.amount : 0)
+  }
+  const updated: ArchivedRun = { ...run, contracts: run.contracts.map((x, i) => (i === where.contract ? paid : x)), totals }
+  return { ...state, history: state.history.map((h, i) => (i === where.run ? updated : h)) }
+}
+
+/** what a cargo command moved, and where: the leg's place for a pickup, the destination for a delivery */
+function cargoOf(before: AppState, cmd: Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' }>, ref: ReferenceData): { place: string | null; cargo: StopCargo } | null {
+  const found = findObjective(before, cmd.objectiveId)
+  if (!found) return null
+  const { contract, objective } = found
+  const pick = cmd.type === 'cargo.pickedUp'
+  const legId = pick ? (cmd.legId ?? soleLeg(objective)?.id ?? null) : null
+  // an unmatched pickup or destination: a stop with an unknown place, still counted (fix round 1, M1)
+  const place = pick ? (objective.pickups.find((l) => l.id === legId)?.location ?? null) : objective.destination
+  // the boxes the command names, else the boxes its SCU splits into for this contract and ship
+  const named = Array.isArray(cmd.boxIds) ? cmd.boxIds.filter((id) => parseBoxId(id) !== null).length : 0
+  const ship = ref.ships.find((s) => s.name === before.shipName) ?? null
+  const allowed = allowedBoxSizes(ship)
+  const boxes = named > 0 ? named : splitIntoBoxes(cmd.scu, maxBoxFor(contract, allowed), allowed).length
+  return { place, cargo: { contractId: contract.id, side: pick ? 'pick' : 'drop', scu: cmd.scu, boxes } }
+}
+
+/** adds `cargo` to a stop's list, joining the entry of the same contract and side */
+function withCargo(list: StopCargo[], cargo: StopCargo): StopCargo[] {
+  const at = list.findIndex((c) => c.contractId === cargo.contractId && c.side === cargo.side)
+  if (at < 0) return [...list, cargo]
+  return list.map((c, i) => (i === at ? { ...c, scu: c.scu + cargo.scu, boxes: c.boxes + cargo.boxes } : c))
+}
+
+/** records the stop a cargo command belongs to: the run's last stop when it is the same place and recent, else a new one */
+function recordStop(run: Run, before: AppState, place: string | null, cargo: StopCargo, ref: ReferenceData, now: string): Run {
+  const last = run.stops[run.stops.length - 1]
+  if (last && last.place === place && Date.parse(now) - Date.parse(last.at) <= STOP_MERGE_MS) {
+    return { ...run, stops: [...run.stops.slice(0, -1), { ...last, cargo: withCargo(last.cargo, cargo) }] }
+  }
+  // the leg flown to it: from the stop before, else from where the run started or the START, whichever differs;
+  // none to or from an unknown place
+  const from = last ? last.place : ([run.origin, before.currentLocation].find((id) => id != null && id !== place) ?? null)
+  const leg = from !== null && place !== null ? qtLeg(ref.locationById.get(from), ref.locationById.get(place), ref.locations) : null
+  const record: StopRecord = { place, at: now, cargo: [cargo], leg }
+  return { ...run, stops: [...run.stops, record] }
+}
+
+/**
+ * After every applied command: a run starts when there is none and a contract is active; every active contract
+ * joins the run; a pickup or a delivery records its stop. Pure and deterministic (replay and UNDO agree).
+ */
+export function trackRun(before: AppState, after: AppState, cmd: Command, ref: ReferenceData, now: string): AppState {
+  const active = Object.values(after.contracts).filter((c) => c.status === 'active').map((c) => c.id)
+  let run = after.run
+  if (run === null) {
+    if (active.length === 0) return after
+    run = newRun(after, now, active)
+  } else {
+    const joining = active.filter((id) => !run!.contractIds.includes(id))
+    if (joining.length > 0) run = { ...run, contractIds: [...run.contractIds, ...joining] }
+  }
+  if (cmd.type === 'cargo.pickedUp' || cmd.type === 'cargo.delivered') {
+    const moved = cargoOf(before, cmd, ref)
+    if (moved) run = recordStop(run, before, moved.place, moved.cargo, ref, now)
+  }
+  return run === after.run ? after : { ...after, run }
+}
+
+/** what a contract earned and when: the log's payment, else a completed contract's reward (estimated); null: nothing */
+export function contractEarning(c: Pick<Contract, 'status' | 'reward' | 'acceptedAt'> & { awarded?: { amount: number; at: string } | null; endedAt?: string | null }): {
+  amount: number
+  at: string
+  estimated: boolean
+} | null {
+  if (c.awarded) return { amount: c.awarded.amount, at: c.awarded.at, estimated: false }
+  if (c.status === 'completed' && c.reward !== null) return { amount: c.reward, at: c.endedAt ?? c.acceptedAt, estimated: true }
+  return null
+}
+
+const legGm = (s: StopRecord): number => (s.leg ? s.leg.jumpsGm.reduce((a, g) => a + g, 0) : 0)
+
+/** the delivered SCU and boxes of some stops */
+export function deliveredOf(stops: StopRecord[]): { scu: number; boxes: number } {
+  let scu = 0
+  let boxes = 0
+  for (const s of stops) for (const c of s.cargo) if (c.side === 'drop') ((scu += c.scu), (boxes += c.boxes))
+  return { scu, boxes }
+}
+
+/** the totals of some stops and contracts over `ms` */
+export function totalsOf(stops: StopRecord[], contracts: Parameters<typeof contractEarning>[0][], ms: number): RunTotals {
+  let earned = 0
+  let earnedEstimated = 0
+  for (const c of contracts) {
+    const e = contractEarning(c)
+    if (!e) continue
+    earned += e.amount
+    if (e.estimated) earnedEstimated += e.amount
+  }
+  return { earned, earnedEstimated, ...deliveredOf(stops), ms, gm: stops.reduce((a, s) => a + legGm(s), 0), stops: stops.length, contracts: contracts.length }
+}
+
+/** two totals added */
+export const addTotals = (a: RunTotals, b: RunTotals): RunTotals => ({
+  earned: a.earned + b.earned,
+  earnedEstimated: a.earnedEstimated + b.earnedEstimated,
+  scu: a.scu + b.scu,
+  boxes: a.boxes + b.boxes,
+  ms: a.ms + b.ms,
+  gm: a.gm + b.gm,
+  stops: a.stops + b.stops,
+  contracts: a.contracts + b.contracts
+})
+
+/** a finished contract as history keeps it */
+function archived(c: Contract, state: AppState): ArchivedContract {
+  return {
+    id: c.id,
+    title: c.title,
+    status: c.status as ArchivedContract['status'],
+    reward: c.reward,
+    awarded: c.awarded ?? null,
+    acceptedAt: c.acceptedAt,
+    endedAt: c.endedAt ?? null,
+    objectives: c.objectives.map((o) => ({
+      commodity: o.commodity,
+      scu: o.scuTotal,
+      delivered: state.delivered[o.id] ?? 0,
+      pickups: o.pickups.map((l) => l.location),
+      destination: o.destination
+    }))
+  }
+}
+
+/** the systems of some stops, in first-visit order */
+function systemsOf(stops: StopRecord[], ref: ReferenceData): string[] {
+  const out: string[] = []
+  for (const s of stops) {
+    const system = s.place === null ? null : (ref.locationById.get(s.place)?.system ?? null)
+    if (system !== null && !out.includes(system)) out.push(system)
+  }
+  return out
+}
+
+/** the refusal when a run has nothing to archive yet */
+export const NOTHING_TO_ARCHIVE = 'NOTHING TO ARCHIVE YET'
+
+/**
+ * ARCHIVE RUN: the finished contracts (completed, failed, abandoned), the run's stop records and its totals go to
+ * history; a new run starts at once, holding the active contracts (their remaining stops continue there). Everything
+ * the state keeps per finished contract (cargo counts, box spots, log completions) goes with it. Refused when the run
+ * has neither a finished contract nor a stop.
+ */
+export function archiveRun(state: AppState, ref: ReferenceData, now: string): AppState | string {
+  const finished = Object.values(state.contracts).filter(isFinished)
+  // no run (none was active since the last archive): the finished contracts' own span
+  const run = state.run ?? newRun(state, earliestAccepted(finished) ?? now, [])
+  if (finished.length === 0 && run.stops.length === 0) return NOTHING_TO_ARCHIVE
+  const ms = Math.max(0, Date.parse(now) - Date.parse(run.startedAt)) || 0
+  const entry: ArchivedRun = {
+    id: run.id,
+    startedAt: run.startedAt,
+    endedAt: now,
+    stops: run.stops,
+    contracts: finished.map((c) => archived(c, state)),
+    totals: totalsOf(run.stops, finished, ms),
+    systems: systemsOf(run.stops, ref)
+  }
+  // the oldest runs beyond the cap fold into one total
+  let history = [...state.history, entry]
+  let folded = state.historyFolded
+  while (history.length > MAX_HISTORY_RUNS) {
+    const [oldest, ...rest] = history
+    folded = folded ? addTotals(folded, oldest!.totals) : oldest!.totals
+    history = rest
+  }
+
+  const next: AppState = { ...withoutContracts(state, new Set(finished.map((c) => c.id))), history, ...(folded && { historyFolded: folded }) }
+  // the run goes on with the active contracts; with none, there is no run until a contract is next active (I4)
+  const active = Object.values(next.contracts)
+    .filter((c) => c.status === 'active')
+    .map((c) => c.id)
+  return { ...next, run: active.length > 0 ? newRun(next, now, active) : null }
+}
+
+/** the state without some contracts and everything it keeps for them (cargo counts, box spots, log completions) */
+function withoutContracts(state: AppState, gone: ReadonlySet<string>): AppState {
+  const finished = Object.values(state.contracts).filter((c) => gone.has(c.id))
+  const objectives = new Set(finished.flatMap((c) => c.objectives.map((o) => o.id)))
+  const legs = new Set(finished.flatMap((c) => c.objectives.flatMap((o) => o.pickups.map((l) => l.id))))
+  const keep = <T>(map: Record<string, T>, drop: (key: string) => boolean): Record<string, T> => Object.fromEntries(Object.entries(map).filter(([k]) => !drop(k)))
+  const boxGone = (boxId: string): boolean => objectives.has(parseBoxId(boxId)?.objectiveId ?? '')
+  return {
+    ...state,
+    contracts: keep(state.contracts, (id) => gone.has(id)),
+    aboard: keep(state.aboard, (id) => objectives.has(id)),
+    delivered: keep(state.delivered, (id) => objectives.has(id)),
+    collected: keep(state.collected, (id) => legs.has(id)),
+    boxPlacements: keep(state.boxPlacements, boxGone),
+    boxPins: keep(state.boxPins, boxGone),
+    boxOffGrid: state.boxOffGrid.filter((id) => !boxGone(id)),
+    ...(state.logCompletions && { logCompletions: keep(state.logCompletions, (key) => gone.has(state.logCompletions![key]!.missionId)) }),
+    ...(state.userCargoAt && { userCargoAt: keep(state.userCargoAt, (key) => gone.has(key.slice(0, key.lastIndexOf('/')))) })
+  }
+}
+
+/**
+ * A loaded state made consistent with its history (fix round 1, I2): history.json is written before state.json, so a
+ * crash between them leaves a state.json from before the archive. Contracts already archived leave the state, and a
+ * run already archived is replaced by a new one (from its archive) holding the active contracts, or none. A state
+ * that agrees with its history comes back as is.
+ */
+export function reconcileHistory(state: AppState): AppState {
+  const archived = archivedIds(state)
+  const gone = new Set(Object.keys(state.contracts).filter((id) => archived.has(id)))
+  const done = state.run ? state.history.find((h) => h.id === state.run!.id) : undefined
+  if (gone.size === 0 && !done) return state
+  const next = gone.size > 0 ? withoutContracts(state, gone) : state
+  if (!done) return next
+  const active = Object.values(next.contracts)
+    .filter((c) => c.status === 'active')
+    .map((c) => c.id)
+  return { ...next, run: active.length > 0 ? newRun(next, done.endedAt, active) : null }
+}
+
+/** an archived run's summary, what every client gets of it */
+export const runSummary = (r: ArchivedRun): RunSummary => ({ id: r.id, startedAt: r.startedAt, endedAt: r.endedAt, systems: r.systems, totals: r.totals })
+
+/** archived runs that ended this recently go to clients in full: TODAY needs their payments and stops */
+export const RECENT_HISTORY_MS = 36 * 60 * 60 * 1000
+
+/**
+ * What clients get of the history (fix round 1, I5): a summary of every run, and in full only the runs that ended
+ * within RECENT_HISTORY_MS or since BCA opened (`openedAt`, ms), which TODAY and SINCE BCA OPENED count from.
+ * HISTORY fetches any other run on demand.
+ */
+export function historyForClients(history: readonly ArchivedRun[], now: number, openedAt: number | null): { recent: ArchivedRun[]; index: RunSummary[] } {
+  const from = Math.min(now - RECENT_HISTORY_MS, openedAt ?? Infinity)
+  return { recent: history.filter((h) => Date.parse(h.endedAt) >= from), index: history.map(runSummary) }
+}

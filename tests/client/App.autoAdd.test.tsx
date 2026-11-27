@@ -21,7 +21,7 @@ const settings = (autoAddClean: boolean) => ({
   lanEnabled: false,
   lanHttps: true,
   lanPort: 4787,
-  capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean },
+  capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask' as const
 })

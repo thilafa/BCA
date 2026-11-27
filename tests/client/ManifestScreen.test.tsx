@@ -63,7 +63,9 @@ describe('ManifestScreen', () => {
     expect(group).toHaveTextContent('1 CONTRACT')
     expect(group).toHaveTextContent('64 SCU')
     expect(within(group).getByText('4×16')).toBeInTheDocument()
-    expect(screen.queryByText('DONE-1')).toBeNull()
+    expect(within(group).queryByText('DONE-1')).toBeNull()
+    // Polish 4: a finished contract stays in the Manifest, greyed, until the run is archived
+    expect(within(screen.getByRole('region', { name: 'FINISHED CONTRACTS' })).getByText('DONE-1')).toBeInTheDocument()
   })
 
   it('marks a field with a conflict amber', () => {
@@ -96,8 +98,11 @@ describe('ManifestScreen', () => {
   it('computes the run summary and the hold load', () => {
     mockBca()
     render(<ManifestScreen onOpenSettings={() => {}} />)
-    const run = screen.getByRole('region', { name: 'RUN' })
-    expect(run).toHaveTextContent('210,000')
+    // Polish 4 (M11): the side panel is the route ahead; the reward is the summary's STILL TO EARN
+    const run = screen.getByRole('region', { name: 'ROUTE AHEAD' })
+    expect(run).toHaveTextContent('ROUTE AHEAD')
+    expect(run).not.toHaveTextContent('REWARD')
+    expect(run).not.toHaveTextContent('210,000')
     expect(within(run).getByText('STOPS').nextSibling).toHaveTextContent('2')
     expect(within(run).getByText('BOXES').nextSibling).toHaveTextContent('4')
     expect(screen.getByRole('region', { name: 'HOLD LOAD' })).toHaveTextContent('64 / 696 SCU')

@@ -115,6 +115,14 @@ describe('toCommands', () => {
     expect(toCommands({ kind: 'awarded', amount: 12500 }, ctx)).toEqual([])
   })
 
+  it('the end and the award carry the log time of their line (Polish 4: when it was paid)', () => {
+    const ctx = ctxWithHauling()
+    ctx.lastTimestamp = '2026-11-27T01:02:03.000Z'
+    expect(toCommands(ended('Complete'), ctx)).toEqual([{ type: 'contract.ended', origin: 'log', id: MID, status: 'completed', at: '2026-11-27T01:02:03.000Z' }])
+    toCommands({ kind: 'completeNotice', missionId: MID }, ctx)
+    expect(toCommands({ kind: 'awarded', amount: 9 }, ctx)).toEqual([{ type: 'contract.reward', origin: 'log', id: MID, amount: 9, at: '2026-11-27T01:02:03.000Z' }])
+  })
+
   it('credits an award only when it directly follows a hauling completion notice', () => {
     const other = '11111111-2222-3333-4444-555555555555'
     const notice = (id: string): ParsedLine => ({ kind: 'completeNotice', missionId: id })

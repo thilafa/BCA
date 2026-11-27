@@ -1,6 +1,6 @@
 // Adapted from SuperCargo (MIT) — src/main/capture.ts (game-window capture, display fallback, preview/crop helpers)
 import { app, desktopCapturer, nativeImage, screen, type NativeImage } from 'electron'
-import { CAPTURE_BLACK_FRAME, CAPTURE_NO_CROP, CAPTURE_WINDOW_NOT_FOUND, type CaptureSettings } from '../../shared/protocol'
+import { CAPTURE_BLACK_FRAME, CAPTURE_NO_CROP, CAPTURE_WINDOW_NOT_FOUND, type CaptureCrop, type CaptureSettings } from '../../shared/protocol'
 import { cropRect, displayKey, isMostlyBlack, pickGameWindow } from './cropMath'
 
 const PREVIEW_JPEG_QUALITY = 80
@@ -76,14 +76,21 @@ export async function capturePreview(settings: CaptureSettings): Promise<{ dataU
 }
 
 /**
- * The contract region (the configured crop) as a PNG at native resolution. Without a crop nothing is captured:
+ * The contract region (the configured crop) and the FREIGHT MANAGER terminal's region (the freight crop), cut from
+ * one frame, as PNGs at native resolution; null where that crop is not set. Without any crop nothing is captured:
  * the whole frame (chat, other players, the HUD) is never read or sent to an AI provider.
  */
-export async function captureContract(settings: { capture: CaptureSettings }): Promise<{ png: Buffer } | { error: string }> {
-  if (settings.capture.crop === null) return { error: CAPTURE_NO_CROP }
+export async function captureCrops(settings: { capture: CaptureSettings }): Promise<{ contract: Buffer | null; freight: Buffer | null } | { error: string }> {
+  const { crop, freightCrop } = settings.capture
+  if (crop === null && freightCrop === null) return { error: CAPTURE_NO_CROP }
   const frame = await captureFrame(settings.capture)
   if ('error' in frame) return frame
   const { width, height } = frame.image.getSize()
-  const rect = cropRect(settings.capture.crop, width, height)
-  return rect ? { png: frame.image.crop(rect).toPNG() } : { error: CAPTURE_NO_CROP }
+  const cut = (c: CaptureCrop | null): Buffer | null => {
+    const rect = c === null ? null : cropRect(c, width, height)
+    return rect ? frame.image.crop(rect).toPNG() : null
+  }
+  const contract = cut(crop)
+  const freight = cut(freightCrop)
+  return contract === null && freight === null ? { error: CAPTURE_NO_CROP } : { contract, freight }
 }

@@ -1,7 +1,7 @@
 import type { Body } from '@core/data/bodies'
 import type { Ship, Location } from '@core/data/reference'
 import type { Command } from '@core/model/commands'
-import type { AppState } from '@core/model/types'
+import type { AppState, ArchivedRun, RunSummary } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { QtView } from '@core/plan/qt'
@@ -53,6 +53,8 @@ export interface CaptureSettings {
   displayId: string | null
   /** contract panel region; null = not calibrated yet, and reads fail with CAPTURE_NO_CROP */
   crop: CaptureCrop | null
+  /** FREIGHT MANAGER terminal region (Polish 2 §4.1); null = freight reads use the contract crop */
+  freightCrop: CaptureCrop | null
   /** Electron accelerator for the capture hotkey */
   hotkey: string
   storeCaptures: boolean
@@ -77,6 +79,9 @@ export interface ReaderSettings {
 
 /** Reader settings as clients see them: only whether a Claude workspace id is set, like the keys. */
 export type PublicReaderSettings = Omit<ReaderSettings, 'claudeWorkspaceId'> & { claudeWorkspaceIdSet: boolean }
+
+/** A SCAN whose OCR worker did not answer in time (it is restarted); shown amber, the owner scans again. */
+export const READ_TIMED_OUT = 'READ TIMED OUT — TRY AGAIN'
 
 /** Capture errors shown to the user. */
 export const CAPTURE_WINDOW_NOT_FOUND = 'STAR CITIZEN WINDOW NOT FOUND'
@@ -171,8 +176,14 @@ export type ClientMsg =
   | { type: 'capture.preview'; requestId: string }
   /** captures the game screen on this PC and reads the contract; any authorized client may ask (the tablet's SCAN) */
   | { type: 'read.request'; requestId: string }
+  /** teaches the box size of tile `tile` (FreightTileRead.index) of freight read `readId` (Polish 2 §4.3) */
+  | { type: 'freight.teach'; requestId: string; readId: string; tile: number; size: number }
+  /** forgets the taught box sizes of one size, or all (null); this PC only */
+  | { type: 'freight.forget'; requestId: string; size: number | null }
   /** restarts BCA into the downloaded update; only when update.state is 'ready', and only from this PC (it closes the app) */
   | { type: 'update.install'; requestId: string }
+  /** one archived run in full, for the HISTORY panel (Polish 4); read-only, any paired client */
+  | { type: 'history.run'; requestId: string; id: string }
 
 export interface LogStatus {
   connected: boolean
@@ -198,11 +209,21 @@ export type ServerMsg =
       bodies: Body[]
       /** the read whose apply is the latest user action: its banner UNDO may still revert it */
       undoableRead: string | null
+      /**
+       * Polish 4: a summary of every archived run, oldest first. `state.history` holds in full only the runs that
+       * ended in the last 36 hours or since BCA opened (TODAY and SINCE BCA OPENED count from them); HISTORY asks
+       * for any other with history.run
+       */
+      historyIndex: RunSummary[]
+      /** ARCHIVE RUN is the latest user action: its banner UNDO reverts it */
+      undoableArchive: boolean
     }
   /** sent once per connection after the snapshot: whether this connection is from this PC (only those may change API keys) */
   | { type: 'session'; local: boolean }
   | { type: 'ack'; requestId: string; ok: boolean; error?: string }
   | { type: 'preview'; requestId: string; plan: PlanView; diff: PlanDiff }
+  /** the answer to history.run: the run, or null when there is no such run */
+  | { type: 'history.run'; requestId: string; run: ArchivedRun | null }
   /** full game frame (at most 1920 px wide) for calibrating the crop; dataUrl is null with an error when it failed */
   | { type: 'capture.preview'; requestId: string; dataUrl: string | null; error?: string }
   /** a contract read, sent to every client; when nothing was read the fields are empty and `error` says why */
@@ -241,6 +262,10 @@ export type ServerMsg =
       update: UpdateStatus
       /** the running BCA version (x.y.z) */
       appVersion: string
+      /** taught freight box sizes: how many templates per size (Settings › CAPTURE › TAUGHT BOX SIZES); absent = none */
+      taughtSizes?: Record<number, number>
       /** quantum travel time: the default and each ship's fit from the owner's jumps (Polish 3); null: unavailable */
       qt?: QtView | null
+      /** when BCA started on the PC (ISO): the SINCE BCA OPENED earnings scope (Polish 4) */
+      startedAt?: string
     }

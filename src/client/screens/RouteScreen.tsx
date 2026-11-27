@@ -11,6 +11,7 @@ import { hasWebGL } from '../components/map/webgl'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 import { NoticeText } from '../components/manifest/NoticeText'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
+import { DoneStops } from '../components/route/DoneStops'
 import { HoldTimeline } from '../components/route/HoldTimeline'
 import { RouteHeader } from '../components/route/RouteHeader'
 import { reorderedLocationIds, unroutedObjectives } from '../components/route/routeModel'
@@ -92,6 +93,8 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
   const startRow = (
     <StartRow current={state.currentLocation} locations={locations} onChange={setStart} set={startSet} open={startOpen} onOpenChange={setStartOpen} />
   )
+  // Polish 4: the run's completed stops stay visible, above the START and the remaining stops
+  const doneStops = <DoneStops stops={state.run?.stops ?? []} locationById={locationById} />
   const startName = state.currentLocation !== null ? (locationById.get(state.currentLocation)?.name ?? state.currentLocation) : null
 
   // Polish 3: each leg's quantum travel time and the remaining route's, for the selected ship (once the PC sent them)
@@ -216,6 +219,7 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
       {plan.stops.length === 0 && (
         <section className="panel placeholder" aria-label={emptyText}>
           <p className="label">{emptyText}</p>
+          {doneStops}
           {startRow}
         </section>
       )}
@@ -242,6 +246,7 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
           {plan.stops.length > 0 && (
             <div className="route-side">
               <div className="stop-scroll">
+                {doneStops}
                 {startRow}
                 <StopList
                   stops={plan.stops}
