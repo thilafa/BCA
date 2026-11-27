@@ -99,3 +99,47 @@ electron-builder: appId `io.github.thilafa.bca`, productName `BCA`, `directories
   - the cookie is Secure on HTTPS;
   - the fallback works.
 - [ ] Commit `feat(lan): https with a local certificate authority`.
+
+### Task 8: Reader hardening from the owner's real contracts (2026-11-26)
+
+**Source:** two real Offers-page screenshots of multi-pickup contracts sent by the owner. The images stay local and git-ignored. The controller's eval report is `.superpowers/.../owner-contracts/eval-report.md`. The local OCR scored 3/14 fields, and the Claude read could not run because the key needs a workspace.
+
+**Files:**
+- Modify:
+  - `src/main/reader/paddleParse.ts`;
+  - `src/core/reader/normalize.ts`;
+  - `src/core/data/match.ts`;
+  - `src/main/reader/claude.ts`;
+  - `src/main/settings.ts` + Settings UI: an optional `reader.claudeWorkspaceId`;
+  - `scripts/eval-reader.mjs`.
+- Fixtures: commit `tests/fixtures/ocr/owner-*.lines.json` (the PaddleOCR line dumps of the two shots, with text, boxes and scores; derived text only, no images).
+
+**Rules:**
+1. **Bullets.** Strip OCR'd objective bullets: a leading lone `0`/`O`/`D`/`U`/`◇`/`◆` token or box left of the line is a diamond bullet, so "Deliver …" / "Collect …" anchor again.
+2. **`scuText`.** Accept the letter O as zero in `x/y` (`O/556` → 0/556), and treat it as uncertain like the slash rule. Join a destination that wraps onto the next line(s) within the objectives column.
+3. **Title.**
+   - Ignore the tab bar (OFFERS / ACCEPTED / HISTORY / BEACONS) and the rep tag `[a–b Rep]`.
+   - Join a title wrapped over two lines.
+   - Strip the `| Senior - L` style suffix only for matching. The title itself is kept verbatim.
+4. **Max box.**
+   - Parse the max box from the details prose ("(32 SCU or smaller)", possibly wrapped over two lines).
+   - `parseMaxBox` accepts trailing punctuation.
+5. **Uncertainty.** A read with no parsed objective, or a truncated title, is marked uncertain ("NOTHING RECOGNIZED — CHECK THE CROP" when it is empty).
+6. **Ambiguous names** like "Stanton Gateway" (it exists in Pyro and Nyx) are disambiguated by the system of the contract's other matched places. They stay null when there is still a tie.
+7. **Destination placeholders.** "DestinationAddress" / "Destinationname" (game placeholder bugs) are destination null + amber. The title shows them verbatim, with the note "GAME DID NOT NAME THE DESTINATION".
+8. **Claude workspace.**
+   - Optional `claudeWorkspaceId` setting, sent as the `anthropic-workspace-id` header. Check with the claude-api skill / SDK docs for the supported way to pass default headers.
+   - The 400 "not scoped to a workspace" error surfaces as the banner text "CLAUDE KEY NEEDS A WORKSPACE ID — SET IT IN SETTINGS", not a generic failure.
+   - The OCR fallback still runs.
+9. **Eval script.**
+   - Labels may use a `locationId` for ambiguous names.
+   - The output lists per-field results per capture.
+
+- [ ] **Tests (first, RED):**
+  - `paddleParse` on both line-dump fixtures gives the expected title, reward, max box, objective (commodity, SCU, destination or null) and pickups;
+  - a disambiguation unit test;
+  - the placeholder test;
+  - the workspace header is passed when set, and the error mapping;
+  - normalize trailing-paren max box.
+- [ ] Re-run the eval locally on the owner's PNGs with paddle only and report the score before → after. A Claude run happens only if the owner provides a workspace id.
+- [ ] Commit `fix(reader): parse real Offers pages; workspace-scoped Claude keys`.
