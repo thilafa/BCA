@@ -3704,14 +3704,11 @@ p.red {
   }
   /*
    * Fix round 1: the header in two rows: the stop, then the totals (compact, as on short viewports) with STOP DONE,
-   * AUTO-ORDER and MANUAL together at the right
+   * AUTO-ORDER and MANUAL together at the right. It wraps at every height: this block comes after the short one's
+   * one-row header (flex-wrap: nowrap), so a small window (800×700) gets the two rows too (fix round 2)
    */
   .route-header {
-    gap: 10px 16px;
-    padding: 10px 16px;
-  }
-  .next-name {
-    font-size: 36px;
+    flex-wrap: wrap;
   }
   .route-totals {
     gap: 14px;
@@ -3743,6 +3740,28 @@ p.red {
   }
   .earn-summary .earn-cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  /* no HOLD LOAD (no ship): ROUTE AHEAD alone takes the full width (fix round 2) */
+  .manifest-side > :only-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* the two-row header on the tall portrait tablet: room to breathe, a large name */
+@media (max-width: 899px) and (min-height: 821px) {
+  .route-header {
+    gap: 10px 16px;
+    padding: 10px 16px;
+  }
+  .next-name {
+    font-size: 36px;
+  }
+}
+
+/* the two-row header in a short narrow window: the short viewport's compact type (28 px name), rows close together */
+@media (max-width: 899px) and (max-height: 820px) {
+  .route-header {
+    row-gap: 4px;
   }
 }
 

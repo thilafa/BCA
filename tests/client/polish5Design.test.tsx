@@ -241,6 +241,27 @@ describe('fix round 1: the tablet (800×1280)', () => {
   it('Route: the totals and STOP DONE, AUTO-ORDER and MANUAL share the row under the stop', () => {
     expect(decls('.stop-done', portrait)).toMatchObject({ 'margin-left': 'auto', 'min-width': '128px' })
     expect(decls('.total-value', portrait)['font-size']).toBe('20px')
-    expect(decls('.route-header', portrait)).toMatchObject({ gap: '10px 16px', padding: '10px 16px' })
+    expect(decls('.route-header', atBlock('@media (max-width: 899px) and (min-height: 821px)'))).toMatchObject({ gap: '10px 16px', padding: '10px 16px' })
+  })
+})
+
+describe('fix round 2', () => {
+  const portrait = atBlock('@media (max-width: 899px)')
+
+  it('a short narrow window (800×700) gets the two-row header too, with the short type', () => {
+    // the short block sets the one-row header; the narrow block comes after it in the file and wraps it again
+    expect(decls('.route-header', atBlock('@media (max-height: 820px)'))['flex-wrap']).toBe('nowrap')
+    expect(noComments.indexOf('@media (max-width: 899px) {')).toBeGreaterThan(noComments.indexOf('@media (max-height: 820px) {'))
+    expect(decls('.route-header', portrait)['flex-wrap']).toBe('wrap')
+    expect(decls('.next-stop', portrait)['flex-basis']).toBe('100%')
+    // the large name and roomy header only where the height allows; short keeps its 28 px name
+    expect(decls('.next-name', portrait)['font-size']).toBeUndefined()
+    expect(decls('.next-name', atBlock('@media (max-width: 899px) and (min-height: 821px)'))['font-size']).toBe('36px')
+    expect(decls('.next-name', atBlock('@media (max-height: 820px)'))['font-size']).toBe('28px')
+    expect(decls('.route-header', atBlock('@media (max-width: 899px) and (max-height: 820px)'))['row-gap']).toBe('4px')
+  })
+
+  it('Manifest below 900 px: a lone side panel (no ship, no HOLD LOAD) spans both columns', () => {
+    expect(decls('.manifest-side > :only-child', portrait)['grid-column']).toBe('1 / -1')
   })
 })
