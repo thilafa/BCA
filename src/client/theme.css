@@ -1118,6 +1118,35 @@ button.primary {
   text-transform: uppercase;
 }
 
+/* the next stop's name with, under it, where the route starts from (Polish 3) */
+.next-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.next-from {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* START NOT SET · SET, beside the name: the header row is 56 px already (STOP DONE), so SET keeps a full touch target */
+.next-from.start-unset {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow: visible;
+}
+
+.start-set {
+  padding: 0 10px;
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+
 .route-totals {
   display: flex;
   gap: 22px;
@@ -1820,6 +1849,33 @@ button.primary {
   font-size: 15px;
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* Polish 3: where the route starts; above its place (clear of a stop's numbered badge), its caret pointing down to it */
+.map-start-badge {
+  position: relative;
+  display: inline-block;
+  transform: translateY(-26px);
+  padding: 1px 6px;
+  border: 2px solid var(--cyan);
+  background: var(--bg);
+  color: var(--cyan);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.map-start-badge::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: var(--cyan);
 }
 
 .map-badge.selected {
@@ -3072,9 +3128,14 @@ p.red {
     overflow: hidden;
     white-space: nowrap;
   }
-  .next-name {
+  /* the name and its FROM line under it share the name's room */
+  .next-title {
     flex: none;
     max-width: 60%;
+  }
+  .next-name {
+    flex: none;
+    max-width: 100%;
     font-size: 28px;
     min-width: 0;
     white-space: nowrap;

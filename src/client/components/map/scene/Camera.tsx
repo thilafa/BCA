@@ -260,7 +260,7 @@ export interface CameraRigProps {
   radius: number
   /** the places of the view: a stop is framed at its marker */
   markers: WorldMarker[]
-  /** the route's points in the view */
+  /** the route's points in the view, with the START and its leg to stop 1 (FIT ROUTE frames them too) */
   route: V3[]
   command: IssuedCommand | null
   /** the command is done with (applied, or the view changed without showing its stop) */

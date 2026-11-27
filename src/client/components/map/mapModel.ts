@@ -74,7 +74,18 @@ export interface MapCluster {
   summary: string
 }
 
+/** where the route starts (AppState.currentLocation), drawn as the START badge (Polish 3) */
+export interface MapStart {
+  locationId: string
+  name: string
+  pos: V3
+}
+
 export interface MapModel {
+  /** the START, when one is set and the view shows its place */
+  start?: MapStart | null
+  /** the leg from the START to the first stop on the map: dashed, not flown yet (through gateways like the route) */
+  startSegments?: { from: V3; to: V3 }[]
   markers: MapMarker[]
   bodies: MapBody[]
   routeSegments: MapSegment[]
@@ -164,7 +175,8 @@ export function systemSummary(plan: PlanView, system: SystemId, locations: Locat
 
 /**
  * The map of a plan in one view. `colors` are the server-assigned location colors
- * (AppState.locationColors); `elevators` the owner's elevator overrides (AppState.elevatorOverrides).
+ * (AppState.locationColors); `elevators` the owner's elevator overrides (AppState.elevatorOverrides);
+ * `start` where the route starts (AppState.currentLocation): its START badge and dashed leg to stop 1.
  */
 export function buildMapModel(
   plan: PlanView,
@@ -172,7 +184,8 @@ export function buildMapModel(
   bodies: Body[],
   view: MapView,
   colors: Record<string, number> = {},
-  elevators: Record<string, boolean> = {}
+  elevators: Record<string, boolean> = {},
+  start: string | null = null
 ): MapModel {
   const placedById = new Map<string, Placed>()
   for (const l of locations) {
@@ -296,44 +309,59 @@ export function buildMapModel(
     const p = placedById.get(s.locationId)
     return p ? [{ n: i + 1, p }] : []
   })
-  const routeSegments: MapSegment[] = []
-  const exits = new Map<string, MapExit>()
-  const addSegment = (from: V3, to: V3, stopFrom: number, stopTo: number): void => {
-    if (dist(from, to) > 0) routeSegments.push({ from, to, stopFrom, stopTo })
-  }
-  for (let i = 0; i + 1 < route.length; i++) {
-    const a = route[i]!
-    const b = route[i + 1]!
-    if (a.p.system === b.p.system) {
-      if (inScope(a.p) && inScope(b.p)) addSegment(transform(a.p.system, a.p.pos), transform(b.p.system, b.p.pos), a.n, b.n)
-      continue
+  /** the drawn pieces of one leg from `a` to `b` in this view (through the gateways between systems), and its exits */
+  const legOf = (a: Placed, b: Placed): { lines: [V3, V3][]; exits: MapExit[] } => {
+    const lines: [V3, V3][] = []
+    const legExits: MapExit[] = []
+    const add = (from: V3, to: V3): void => void (dist(from, to) > 0 && lines.push([from, to]))
+    if (a.system === b.system) {
+      if (inScope(a) && inScope(b)) add(transform(a.system, a.pos), transform(b.system, b.pos))
+      return { lines, exits: legExits }
     }
-    if (view.mode === 'focus') continue
-    const out = gatewayTo(locations, a.p.system, b.p.system)
-    const inn = gatewayTo(locations, b.p.system, a.p.system)
+    if (view.mode === 'focus') return { lines, exits: legExits }
+    const out = gatewayTo(locations, a.system, b.system)
+    const inn = gatewayTo(locations, b.system, a.system)
     const outPlaced = out && placedById.get(out.id)
     const innPlaced = inn && placedById.get(inn.id)
     if (view.mode === 'all') {
-      const aPos = transform(a.p.system, a.p.pos)
-      const bPos = transform(b.p.system, b.p.pos)
+      const aPos = transform(a.system, a.pos)
+      const bPos = transform(b.system, b.pos)
       if (outPlaced && innPlaced) {
         const o = transform(outPlaced.system, outPlaced.pos)
         const n = transform(innPlaced.system, innPlaced.pos)
-        addSegment(aPos, o, a.n, b.n)
-        addSegment(o, n, a.n, b.n)
-        addSegment(n, bPos, a.n, b.n)
-      } else addSegment(aPos, bPos, a.n, b.n)
-      continue
+        add(aPos, o)
+        add(o, n)
+        add(n, bPos)
+      } else add(aPos, bPos)
+      return { lines, exits: legExits }
     }
-    if (a.p.system === view.system && out && outPlaced) {
-      addSegment(a.p.pos, outPlaced.pos, a.n, b.n)
-      exits.set(out.id, { gatewayId: out.id, toSystem: b.p.system, pos: outPlaced.pos })
+    if (a.system === view.system && out && outPlaced) {
+      add(a.pos, outPlaced.pos)
+      legExits.push({ gatewayId: out.id, toSystem: b.system, pos: outPlaced.pos })
     }
-    if (b.p.system === view.system && inn && innPlaced) {
-      addSegment(innPlaced.pos, b.p.pos, a.n, b.n)
-      exits.set(inn.id, { gatewayId: inn.id, toSystem: a.p.system, pos: innPlaced.pos })
+    if (b.system === view.system && inn && innPlaced) {
+      add(innPlaced.pos, b.pos)
+      legExits.push({ gatewayId: inn.id, toSystem: a.system, pos: innPlaced.pos })
     }
+    return { lines, exits: legExits }
   }
+  const routeSegments: MapSegment[] = []
+  const exits = new Map<string, MapExit>()
+  for (let i = 0; i + 1 < route.length; i++) {
+    const a = route[i]!
+    const b = route[i + 1]!
+    const leg = legOf(a.p, b.p)
+    for (const [from, to] of leg.lines) routeSegments.push({ from, to, stopFrom: a.n, stopTo: b.n })
+    for (const x of leg.exits) exits.set(x.gatewayId, x)
+  }
+
+  // ---- the START (Polish 3): its badge where the view shows its place, and the dashed leg to the first stop on
+  // the map; the leg's gateways add no exit arrows (those belong to the route)
+  const startPlaced = start !== null ? placedById.get(start) : undefined
+  const mapStart: MapStart | null =
+    startPlaced && inScope(startPlaced) ? { locationId: startPlaced.loc.id, name: startPlaced.loc.name, pos: transform(startPlaced.system, startPlaced.pos) } : null
+  const first = route[0]
+  const startSegments = startPlaced && first ? legOf(startPlaced, first.p).lines.map(([from, to]) => ({ from, to })) : []
 
   // ---- lanes between the clusters (ALL)
   let lanes: { from: V3; to: V3 }[] | undefined
@@ -361,12 +389,13 @@ export function buildMapModel(
   }
   for (const m of markers) take(m.pos)
   for (const b of mapBodies) take(b.pos, b.kind === 'star' ? 0 : b.radius)
+  if (mapStart) take(mapStart.pos)
   if (!Number.isFinite(min[0])) {
     min.fill(0)
     max.fill(0)
   }
 
-  return { markers, bodies: mapBodies, routeSegments, exits: [...exits.values()], ...(clusters ? { clusters, lanes } : {}), unplaced, bounds: { min, max } }
+  return { start: mapStart, startSegments, markers, bodies: mapBodies, routeSegments, exits: [...exits.values()], ...(clusters ? { clusters, lanes } : {}), unplaced, bounds: { min, max } }
 }
 
 export interface CardLine {

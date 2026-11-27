@@ -139,20 +139,24 @@ describe('the GAME LOG line', () => {
 })
 
 describe('START from the game log', () => {
-  it('says FROM GAME LOG with the time when the log set the start', () => {
-    mockBca({}, { currentLocation: 'seraphim', currentLocationSet: { origin: 'log', at: AT } } as Partial<AppState>)
+  it('says FROM GAME LOG with its age when the log set the start (Polish 3: the clock time is its tooltip)', () => {
+    const at = new Date(Date.now() - 12 * 60_000 - 5_000).toISOString()
+    mockBca({}, { currentLocation: 'seraphim', currentLocationSet: { origin: 'log', at } } as Partial<AppState>)
     render(<RouteScreen onOpenManifest={() => {}} />)
     const start = screen.getByRole('region', { name: 'START' })
     expect(start).toHaveTextContent(`START · Seraphim Station`)
-    expect(start).toHaveTextContent(`FROM GAME LOG · ${logClock(AT)}`)
+    expect(start).toHaveTextContent('FROM GAME LOG · 12 MIN AGO')
+    expect(start.querySelector('.start-source')).toHaveAttribute('title', `GAME LOG · ${logClock(at)}`)
     expect(logClock(AT)).toMatch(/^\d\d:\d\d$/)
     expect(within(start).getByRole('button', { name: 'CHANGE' })).toBeInTheDocument()
   })
 
-  it('a manual start says nothing about the log', () => {
+  it('a manual start says SET BY YOU, nothing about the log', () => {
     mockBca({}, { currentLocation: 'seraphim', currentLocationSet: { origin: 'user', at: AT } })
     render(<RouteScreen onOpenManifest={() => {}} />)
-    expect(screen.getByRole('region', { name: 'START' })).not.toHaveTextContent('FROM GAME LOG')
+    const start = screen.getByRole('region', { name: 'START' })
+    expect(start).not.toHaveTextContent('FROM GAME LOG')
+    expect(start).toHaveTextContent('SET BY YOU')
   })
 })
 

@@ -4,7 +4,8 @@ import type { PlanView } from '@core/plan/buildPlan'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
 import { LogHintLines } from './LogHintLines'
-import { logNoteText, sumScu } from './routeModel'
+import { logNoteText, startSource, sumScu } from './routeModel'
+import { useNow } from './useNow'
 
 const METHOD_LABEL: Record<PlanView['method'], string> = { exact: 'EXACT', heuristic: 'HEURISTIC', manual: 'MANUAL', empty: '—' }
 
@@ -23,6 +24,10 @@ export interface RouteHeaderProps {
   onConfirmHint?: (hint: LogHint) => void
   /** the game log's completions that belong to no stop: muted notes, nothing to tap (Polish 2 §1) */
   logNotes?: LogNote[]
+  /** where the route starts (Polish 3): its name (null: not set) and who set it (AppState.currentLocationSet) */
+  start?: { name: string | null; set: { origin: 'log' | 'user'; at: string } | null }
+  /** START NOT SET · SET: opens the START row's picker */
+  onSetStart?: () => void
 }
 
 /** The next stop, the run's totals and the order controls; red banners while cargo is off the grid. */
@@ -47,7 +52,7 @@ export function RouteHeader(props: RouteHeaderProps): React.JSX.Element {
   )
 }
 
-function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, logHints = [], onConfirmHint, logNotes = [] }: RouteHeaderProps): React.JSX.Element {
+function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, logHints = [], onConfirmHint, logNotes = [], start, onSetStart }: RouteHeaderProps): React.JSX.Element {
   const next = plan.nextStop
   return (
     <header className={`route-header panel${logHints.length + logNotes.length > 0 ? ' has-log' : ''}`}>
@@ -55,7 +60,11 @@ function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDo
         <span className="label">NEXT STOP</span>
         {next ? (
           <>
-            <strong className="next-name">{locationById.get(next.locationId)?.name ?? next.locationId}</strong>
+            <span className="next-title">
+              <strong className="next-name">{locationById.get(next.locationId)?.name ?? next.locationId}</strong>
+              {start && start.name !== null && <StartFrom name={start.name} set={start.set} />}
+            </span>
+            {start && start.name === null && <StartNotSet onSetStart={onSetStart} />}
             <span className="chip-row mono">
               <span className={`chip-pick ${next.picks.length === 0 ? 'zero' : ''}`.trim()}>
                 PICK {next.picks.length} ({sumScu(next.picks)} SCU)
@@ -109,5 +118,36 @@ function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDo
         </div>
       )}
     </header>
+  )
+}
+
+/**
+ * Under the next stop's name, muted: FROM <START> and how the start was set (the log's age, refreshed each minute,
+ * amber CHECK START past 30 minutes; SET BY YOU) (Polish 3).
+ */
+function StartFrom({ name, set }: { name: string; set: { origin: 'log' | 'user'; at: string } | null }): React.JSX.Element {
+  const source = startSource(set, useNow())
+  return (
+    <span className="next-from label">
+      FROM {name.toUpperCase()}
+      {source?.origin === 'user' && ' · SET BY YOU'}
+      {source?.origin === 'log' && source.age !== null && (source.stale ? <span className="amber"> · {source.age} · CHECK START</span> : ` · ${source.age}`)}
+    </span>
+  )
+}
+
+/**
+ * Next to the next stop's name: amber START NOT SET and a 56 px SET, which opens the START row's picker. Beside
+ * the name, not under it, so the header row (already 56 px for STOP DONE) keeps its height (Polish 3).
+ */
+function StartNotSet({ onSetStart }: { onSetStart?: () => void }): React.JSX.Element {
+  return (
+    <span className="next-from start-unset label">
+      <span className="amber">START NOT SET</span>
+      {' · '}
+      <button type="button" className="touch-target start-set" aria-label="SET START" onClick={onSetStart}>
+        SET
+      </button>
+    </span>
   )
 }

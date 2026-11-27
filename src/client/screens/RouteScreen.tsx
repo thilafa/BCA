@@ -32,6 +32,8 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // the START row's picker: the row's own CHANGE/SET and the NEXT STOP header's SET open it (Polish 3)
+  const [startOpen, setStartOpen] = useState(false)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   // the 3D map and the stop list share the view and the selected stop
   // a lost WebGL context ends the 3D map for this screen: the 2D chart and the same list take over
@@ -74,8 +76,11 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
     }, 'The server rejected the start point')
     return taken
   }
-  const fromLogAt = state.currentLocationSet?.origin === 'log' ? state.currentLocationSet.at : null
-  const startRow = <StartRow current={state.currentLocation} locations={locations} onChange={setStart} fromLogAt={fromLogAt} />
+  const startSet = state.currentLocationSet ?? null
+  const startRow = (
+    <StartRow current={state.currentLocation} locations={locations} onChange={setStart} set={startSet} open={startOpen} onOpenChange={setStartOpen} />
+  )
+  const startName = state.currentLocation !== null ? (locationById.get(state.currentLocation)?.name ?? state.currentLocation) : null
 
   const next = plan.nextStop
   const nextIndex = next ? Math.max(0, plan.stops.indexOf(next)) : -1
@@ -142,6 +147,8 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
         logHints={hints}
         onConfirmHint={confirmHint}
         logNotes={logNotes(state)}
+        start={{ name: startName, set: startSet }}
+        onSetStart={() => setStartOpen(true)}
       />
       {error && (
         <div className="banner red" role="alert">

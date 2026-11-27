@@ -12,8 +12,8 @@ import { BodyView, OrbitRings, type BodyGeometries } from './scene/Bodies'
 import { CameraRig, MapControls, type Flight, type IssuedCommand, type MapCommands, type ViewCommand } from './scene/Camera'
 import { FOV, ORIGIN, lineGeometry, sharedGeometry, type OrbitHandle, type WorldBody, type WorldMarker } from './scene/kit'
 import { Labels, PolarGrid, type LabelItem } from './scene/Labels'
-import { Markers } from './scene/Markers'
-import { ExitArrow, Lanes, RouteLine } from './scene/RouteLines'
+import { Markers, StartBadge } from './scene/Markers'
+import { ExitArrow, Lanes, RouteLine, StartLeg } from './scene/RouteLines'
 import { useMapTargets } from './scene/Targets'
 import { onContextLost } from './webgl'
 
@@ -173,6 +173,10 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
       .map((b) => ({ id: `b:${b.id}`, text: b.name, world: b.world, priority: b.kind === 'star' || b.kind === 'planet' ? 3 : b.kind === 'jumppoint' ? 1 : 0 }))
   ]
   const route = useMemo(() => model.routeSegments.flatMap((s) => [toWorld(s.from, unit), toWorld(s.to, unit)]), [model.routeSegments, unit])
+  // Polish 3: the START badge and its dashed leg to stop 1; FIT ROUTE frames them with the route
+  const startWorld = useMemo(() => (model.start ? toWorld(model.start.pos, unit) : null), [model.start, unit])
+  const startLeg = useMemo(() => (model.startSegments ?? []).flatMap((s) => [toWorld(s.from, unit), toWorld(s.to, unit)]), [model.startSegments, unit])
+  const fitPoints = useMemo(() => [...route, ...startLeg, ...(startWorld ? [startWorld] : [])], [route, startLeg, startWorld])
   // §11: what a wheel or pinch zoom closes in on: every body (its true radius), every station and gateway
   const zoomSubjects = useMemo(() => zoomSubjectsOf(bodies, markers), [bodies, markers])
   const guards = useMemo(() => zoomSubjects.filter((s) => s.r > 0), [zoomSubjects])
@@ -186,7 +190,7 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
         max={max}
         radius={radius}
         markers={markers}
-        route={route}
+        route={fitPoints}
         command={command}
         onCommandDone={() => setCommand(null)}
         unit={unit}
@@ -204,7 +208,9 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
         <BodyView key={b.id} body={b} mode={view.mode} geometries={geometries} events={targets.events} />
       ))}
       <RouteLine points={route} origin={origin} />
+      <StartLeg points={startLeg} origin={origin} />
       <Markers markers={markers} selectedStop={selectedStop} card={card} events={targets.events} origin={origin} />
+      {startWorld && model.start && <StartBadge world={startWorld} name={model.start.name} />}
       {exits.map((x) => (
         <ExitArrow key={x.id} id={x.id} world={x.world} star={nearestStar(x.world) ?? [0, 0, 0]} />
       ))}

@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Location } from '@core/data/reference'
 import { LocationPicker } from '../manifest/LocationPicker'
-import { logClock } from './routeModel'
+import { logClock, startSource } from './routeModel'
+import { useNow } from './useNow'
 
 export interface StartRowProps {
   /** where the route starts (AppState.currentLocation); null: not set, and the route plans from its first pickup */
@@ -9,29 +10,51 @@ export interface StartRowProps {
   locations: Location[]
   /** sends location.setCurrent; resolves false when the server refused it (the caller shows why) */
   onChange: (id: string) => Promise<boolean>
-  /** the log time of the game log event that set `current` (AppState.currentLocationSet); null: set by hand */
-  fromLogAt?: string | null
+  /** who set `current` and when (AppState.currentLocationSet): the game log (its log time) or the owner */
+  set?: { origin: 'log' | 'user'; at: string } | null
+  /** the picker is open; given, the caller owns it (the NEXT STOP header's SET opens it too) */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }
 
 /**
  * The stop list's first row: `START · <place> · CHANGE`, or `START · NOT SET` in amber with SET. Either opens the
- * location search. A start the game log set says `FROM GAME LOG · <time>`; a manual change wins until the next
- * log location event (Polish 2 §2).
+ * location search. A start the game log set says `FROM GAME LOG · 12 MIN AGO`, refreshed each minute, and past
+ * 30 minutes reads CHECK START in amber; one set by hand says SET BY YOU. A manual change wins until the next log
+ * location event (Polish 2 §2, Polish 3).
  */
-export function StartRow({ current, locations, onChange, fromLogAt = null }: StartRowProps): React.JSX.Element {
-  const [open, setOpen] = useState(false)
+export function StartRow({ current, locations, onChange, set = null, open: openProp, onOpenChange }: StartRowProps): React.JSX.Element {
+  const [ownOpen, setOwnOpen] = useState(false)
+  const open = openProp ?? ownOpen
+  const setOpen = (next: boolean): void => {
+    if (onOpenChange) onOpenChange(next)
+    if (openProp === undefined) setOwnOpen(next)
+  }
+  const now = useNow()
+  const section = useRef<HTMLElement>(null)
+  // opened from elsewhere (the header): the row comes into view
+  useEffect(() => {
+    if (open) section.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [open])
   const place = current !== null ? (locations.find((l) => l.id === current)?.name ?? current) : null
+  const source = place !== null ? startSource(set, now) : null
   const pick = async (id: string): Promise<void> => {
     if (await onChange(id)) setOpen(false)
   }
   return (
-    <section className="start-row" aria-label="START">
+    <section className="start-row" aria-label="START" ref={section}>
       <div className="start-row-line">
         <span className="label">
           START · {place !== null ? <span className="start-place">{place}</span> : <span className="amber">NOT SET</span>}
-          {place !== null && fromLogAt !== null && <span className="start-source"> · FROM GAME LOG · {logClock(fromLogAt)}</span>}
+          {source?.origin === 'user' && <span className="start-source"> · SET BY YOU</span>}
+          {source?.origin === 'log' && set && (
+            <span className="start-source" title={`GAME LOG · ${logClock(set.at)}`}>
+              {' · FROM GAME LOG'}
+              {source.age !== null && (source.stale ? <span className="amber"> · {source.age} · CHECK START</span> : ` · ${source.age}`)}
+            </span>
+          )}
         </span>
-        <button type="button" className="touch-target" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <button type="button" className="touch-target" aria-expanded={open} onClick={() => setOpen(!open)}>
           {place !== null ? 'CHANGE' : 'SET'}
         </button>
       </div>

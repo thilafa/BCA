@@ -44,9 +44,10 @@ export function useRouteMap(plan: PlanView | null, state: AppState | null, locat
   const view = useMemo<MapView>(() => picked ?? { mode: 'system', system: opening }, [picked, opening])
   const colors = state?.locationColors
   const elevators = state?.elevatorOverrides
+  const start = state?.currentLocation ?? null
   const model = useMemo(
-    () => (plan && enabled ? buildMapModel(plan, locations, bodies, view, colors, elevators) : NO_MODEL),
-    [plan, locations, bodies, view, colors, elevators, enabled]
+    () => (plan && enabled ? buildMapModel(plan, locations, bodies, view, colors, elevators, start) : NO_MODEL),
+    [plan, locations, bodies, view, colors, elevators, start, enabled]
   )
   const selectedStop = selected && plan?.stops[selected.n - 1]?.locationId === selected.locationId ? selected.n : null
   const select = (n: number): void => {
