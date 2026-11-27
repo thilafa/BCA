@@ -57,7 +57,26 @@ export interface Objective {
   removedLegs?: string[]
   destination: string | null
   rawDestination: string | null
+  /**
+   * the N of the game's `dropoff_<id>_N` for this objective, from its New Objective notification: the game's
+   * completions of this objective's pickup (one-pickup contracts) and drop-off carry it (see log/stopConfirm)
+   */
+  logIndex?: number
 }
+
+/** A contract part the game log reported done (`<ObjectiveUpserted>` COMPLETED); it carries no SCU. */
+export interface LogCompletion {
+  missionId: string
+  side: 'pickup' | 'dropoff'
+  index: number
+  /** log timestamp */
+  at: string
+  /** confirmed by the owner (or applied automatically): it no longer asks */
+  handled: boolean
+}
+
+/** The key of a log completion in AppState.logCompletions. */
+export const completionKey = (missionId: string, side: LogCompletion['side'], index: number): string => `${missionId}/${side}/${index}`
 
 export interface Contract {
   id: string
@@ -85,6 +104,14 @@ export interface AppState {
   /** keyed by pickup leg id, SCU collected there; aboard/delivered stay the per-objective truth */
   collected: Record<string, number>
   currentLocation: string | null
+  /**
+   * who set currentLocation and when: `log` from a Game.log location event (its log time), `user` by hand (the
+   * time of the change). A log event applies only when it is later than this, so a manual change wins until the
+   * next log location event and a resync never replays an older one over it. Absent: never set.
+   */
+  currentLocationSet?: { origin: 'log' | 'user'; at: string }
+  /** completions the game log reported, by completionKey; kept once seen, so a resync adds nothing */
+  logCompletions?: Record<string, LogCompletion>
   shipName: string | null
   manualOrder: string[] | null
   elevatorOverrides: Record<string, boolean>

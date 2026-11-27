@@ -1,5 +1,5 @@
 import type { Command } from '../model/commands'
-import type { AppState } from '../model/types'
+import { completionKey, type AppState } from '../model/types'
 import { pickupMarkers, soleMarker } from './markerResolve'
 import { EPOCH, looksLikeContractEvent, parseLine, parseTimestamp, type MarkerEntry, type MarkerPoint, type ObjectiveEvent, type ParsedLine } from './parser'
 
@@ -14,10 +14,12 @@ export interface LogContext {
   lastTimestamp: string | null
   /** objectives already turned into commands, per mission, with the marker positions they carried */
   sent: Map<string, { objectives: ObjectiveEvent[]; sig: string }>
+  /** completion keys already sent: the game often logs the same completion line twice */
+  completed: Set<string>
 }
 
 export function createLogContext(): LogContext {
-  return { lastCompletedId: null, haulingIds: new Set(), markers: new Map(), lastTimestamp: null, sent: new Map() }
+  return { lastCompletedId: null, haulingIds: new Set(), markers: new Map(), lastTimestamp: null, sent: new Map(), completed: new Set() }
 }
 
 /**
@@ -46,6 +48,7 @@ function objectiveCommand(event: ObjectiveEvent, marker: MarkerEntry | undefined
     commodity: event.commodity,
     scuTotal: event.scuAmount,
     rawDestination: event.destination,
+    ...(event.logIndex !== undefined && { logIndex: event.logIndex }),
     ...(dropoff && { destPos: positionOf(dropoff) }),
     ...(pickups.length > 0 && { pickupLegs: pickups.map((p) => ({ index: p.index, pos: positionOf(p.point) })) })
   }
@@ -104,6 +107,18 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
       if (id === null) return []
       ctx.lastCompletedId = null
       return [{ type: 'contract.reward', origin: 'log', id, amount: parsed.amount }]
+    }
+    case 'objectiveCompleted': {
+      const { missionId, side, index, at } = parsed.event
+      if (!ctx.haulingIds.has(missionId)) return []
+      const key = completionKey(missionId, side, index)
+      if (ctx.completed.has(key)) return []
+      ctx.completed.add(key)
+      return [{ type: 'log.objectiveCompleted', origin: 'log', missionId, side, index, at }]
+    }
+    case 'location': {
+      const { event } = parsed
+      return [event.source === 'inventory' ? { type: 'location.fromLog', origin: 'log', at: event.at, code: event.code } : { type: 'location.fromLog', origin: 'log', at: event.at, name: event.name }]
     }
     default:
       return []

@@ -174,6 +174,27 @@ function withLegs(parsed: AppState): Pick<AppState, 'contracts' | 'collected'> {
   return { contracts, collected }
 }
 
+/** Who set the start (AppState.currentLocationSet) as saved; anything malformed reads as never set. */
+function locationSetOf(v: unknown): AppState['currentLocationSet'] {
+  return isObject(v) && (v.origin === 'log' || v.origin === 'user') && typeof v.at === 'string' ? { origin: v.origin, at: v.at } : undefined
+}
+
+/** The saved log completions, malformed entries dropped one by one (a resync records them again). */
+function completionsOf(v: unknown): AppState['logCompletions'] {
+  if (!isObject(v)) return undefined
+  const kept = Object.entries(v).filter(
+    ([, c]) =>
+      isObject(c) &&
+      typeof c.missionId === 'string' &&
+      (c.side === 'pickup' || c.side === 'dropoff') &&
+      Number.isInteger(c.index) &&
+      (c.index as number) >= 0 &&
+      typeof c.at === 'string' &&
+      typeof c.handled === 'boolean'
+  )
+  return Object.fromEntries(kept) as AppState['logCompletions']
+}
+
 /** A malformed state file that could not be moved aside: it must be left untouched and never saved over. */
 export class UnmovableFileError extends Error {
   constructor(readonly file: string) {
@@ -217,7 +238,9 @@ export function loadState(file: string): AppState {
         boxPlacements: placements.map,
         boxPins: pins.map,
         locationColors: sanitizeLocationColors((parsed as Partial<AppState>).locationColors),
-        parseWarnings: warnings
+        parseWarnings: warnings,
+        currentLocationSet: locationSetOf((parsed as Partial<AppState>).currentLocationSet),
+        logCompletions: completionsOf((parsed as Partial<AppState>).logCompletions)
       })
     }
   } catch {

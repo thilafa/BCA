@@ -63,7 +63,7 @@ describe('parseLine', () => {
   it('parses an objective', () => {
     expect(parse(objective)).toEqual({
       kind: 'objective',
-      event: { missionId: MID, scuAmount: 564, commodity: 'Potassium', destination: 'Stanton Gateway' }
+      event: { missionId: MID, scuAmount: 564, commodity: 'Potassium', destination: 'Stanton Gateway', logIndex: 0 }
     })
   })
 

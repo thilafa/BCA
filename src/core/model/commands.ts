@@ -1,4 +1,3 @@
-import { matchLocation } from '../data/match'
 import type { ReferenceData } from '../data/reference'
 import type { BoxPlacement } from '../hold/types'
 import { parseBoxId } from '../plan/boxes'
@@ -7,7 +6,8 @@ import { rekeyObjective } from './boxIdentity'
 import { withLocationColors } from './locationColors'
 import { legPath, legsAfterAdd, legsAtTotal, nextUserLegId, pickupsProblem, singleLeg, soleLeg } from './legs'
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
-import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
+import { matchLocation, normalize } from '../data/match'
+import { BOX_SIZES, completionKey, type AppState, type Contract, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
 export { placementProblem } from './placement'
 
@@ -30,6 +30,8 @@ export type Command =
       destPos?: MarkerPos
       /** the contract's pickup markers (see pickupMarkers): one leg `~p${index}` each; a position that matches no location is null */
       pickupLegs?: { index: number; pos: MarkerPos | null }[]
+      /** the notification's `dropoff_<id>_N` index (Objective.logIndex) */
+      logIndex?: number
     }
   | { type: 'contract.ended'; origin: Origin; id: string; status: 'completed' | 'abandoned' | 'failed' }
   | { type: 'contract.reward'; origin: Origin; id: string; amount: number }
@@ -69,6 +71,12 @@ export type Command =
   | { type: 'leg.remove'; origin: 'user'; objectiveId: string; legId: string }
   | { type: 'leg.setLocation'; origin: Origin; objectiveId: string; legId: string; location: string | null; rawLocation?: string | null }
   | { type: 'box.setOffGrid'; origin: 'user'; boxIds: string[]; offGrid: boolean }
+  /** the game log reports a pickup or drop-off of a contract done (recorded once per completionKey) */
+  | { type: 'log.objectiveCompleted'; origin: 'log'; missionId: string; side: LogCompletion['side']; index: number; at: string }
+  /** the owner confirmed a log completion (or it was applied automatically); refused when already handled */
+  | { type: 'log.completionHandled'; origin: Origin; key: string }
+  /** a Game.log location event: an inventory `code` (location-codes.json) or a projected start `name` */
+  | { type: 'location.fromLog'; origin: 'log'; at: string; code?: string; name?: string }
 
 export type ApplyResult = { ok: true; state: AppState } | { ok: false; error: string }
 
@@ -271,12 +279,15 @@ function addObjective(
   if (!isNonEmptyString(cmd.commodity)) return fail('commodity must be a non-empty string')
   const invalid = validate('scuTotal', cmd.scuTotal, ref)
   if (invalid) return fail(invalid)
+  if (cmd.logIndex !== undefined && !(Number.isInteger(cmd.logIndex) && cmd.logIndex >= 0)) return fail('logIndex must be an integer >= 0')
   const existing = c.objectives.find((o) => o.rawCommodity === cmd.commodity && o.rawDestination === cmd.rawDestination)
   if (existing) {
     const r = writeScuTotal(state, c, existing, cmd.scuTotal, cmd.origin, now, ref)
     if (!r.ok) return r
     const current = r.state.contracts[c.id]!
-    const filled = fillFromMarkers(current, existing.id, cmd, ref, now, r.state.collected)
+    // the first index the log gave this objective stays its own
+    const indexed = cmd.logIndex !== undefined && existing.logIndex === undefined ? setObjectiveField(current, existing.id, 'logIndex', cmd.logIndex) : current
+    const filled = fillFromMarkers(indexed, existing.id, cmd, ref, now, r.state.collected)
     return filled === current ? r : ok(withContract(r.state, filled))
   }
 
@@ -299,7 +310,8 @@ function addObjective(
     scuTotal: cmd.scuTotal,
     pickups,
     destination: matchLocation(cmd.rawDestination, ref.locations)?.id ?? null,
-    rawDestination: cmd.rawDestination
+    rawDestination: cmd.rawDestination,
+    ...(cmd.logIndex !== undefined && { logIndex: cmd.logIndex })
   }
   const stamp = { origin: cmd.origin, at: now }
   const provenance = { ...c.provenance }
@@ -688,6 +700,55 @@ function setOffGrid(state: AppState, boxIds: string[], offGrid: boolean, ref: Re
   return ok({ ...released, boxOffGrid: [...new Set([...state.boxOffGrid, ...ids])] })
 }
 
+const COMPLETION_SIDES: readonly LogCompletion['side'][] = ['pickup', 'dropoff']
+
+/** A log completion of a known contract, recorded once: a replay of the same key (resync) changes nothing. */
+function recordCompletion(state: AppState, cmd: Extract<Command, { type: 'log.objectiveCompleted' }>): ApplyResult {
+  if (cmd.origin !== 'log') return fail('completions come from the game log')
+  if (!state.contracts[cmd.missionId]) return fail(`unknown contract ${cmd.missionId}`)
+  if (!COMPLETION_SIDES.includes(cmd.side)) return fail(`invalid side ${String(cmd.side)}`)
+  if (!Number.isInteger(cmd.index) || cmd.index < 0) return fail('index must be an integer >= 0')
+  if (typeof cmd.at !== 'string') return fail('at must be a timestamp')
+  const key = completionKey(cmd.missionId, cmd.side, cmd.index)
+  if (state.logCompletions?.[key]) return ok(state)
+  const entry: LogCompletion = { missionId: cmd.missionId, side: cmd.side, index: cmd.index, at: cmd.at, handled: false }
+  return ok({ ...state, logCompletions: { ...state.logCompletions, [key]: entry } })
+}
+
+/** Refused for an unknown or already handled key, so a second confirm (another tablet) changes nothing. */
+function handleCompletion(state: AppState, key: string): ApplyResult {
+  const entry = typeof key === 'string' ? state.logCompletions?.[key] : undefined
+  if (!entry) return fail(`unknown log completion ${String(key)}`)
+  if (entry.handled) return fail('ALREADY CONFIRMED')
+  return ok({ ...state, logCompletions: { ...state.logCompletions, [key]: { ...entry, handled: true } } })
+}
+
+const SYSTEM_NAMES: readonly string[] = ['stanton', 'pyro', 'nyx']
+
+/** A projected start that names a whole system ("Stanton", "Stanton System") or a body ("Hurston", "Pyro V"). */
+const isSystemOrBody = (name: string, ref: ReferenceData): boolean => {
+  const n = normalize(name)
+  return SYSTEM_NAMES.some((s) => n === s || n === `${s} system`) || ref.bodies.some((b) => normalize(b.name) === n)
+}
+
+/**
+ * START from the log: the place a location event names, when it is a BCA location (an inventory code in
+ * location-codes.json, or a projected start that matches a station, city or outpost). It applies only when it
+ * is later than the last change of currentLocation (currentLocationSet): a manual change wins until the next
+ * log location event, and a replayed older event changes nothing. Anything else is refused (skipped).
+ */
+function locationFromLog(state: AppState, cmd: Extract<Command, { type: 'location.fromLog' }>, ref: ReferenceData): ApplyResult {
+  if (cmd.origin !== 'log') return fail('location events come from the game log')
+  if (typeof cmd.at !== 'string') return fail('at must be a timestamp')
+  let id: string | null = null
+  if (typeof cmd.code === 'string') id = ref.locationCodes?.[cmd.code] ?? null
+  else if (typeof cmd.name === 'string' && !isSystemOrBody(cmd.name, ref)) id = matchLocation(cmd.name, ref.locations)?.id ?? null
+  if (id === null || !ref.locationById.has(id)) return fail('not a known place')
+  const set = state.currentLocationSet
+  if (set && cmd.at <= set.at) return ok(state)
+  return ok({ ...state, currentLocation: id, currentLocationSet: { origin: 'log', at: cmd.at } })
+}
+
 /**
  * Pure reducer: never mutates `state`. Failed commands return `ok: false` and change nothing. After
  * every command the location colors are brought up to date (deterministic, so replay and undo agree).
@@ -752,7 +813,15 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return ok({ ...state, manualOrder: cmd.order })
     case 'location.setCurrent':
       if (cmd.id !== null && !ref.locationById.has(cmd.id)) return fail(`unknown location ${cmd.id}`)
+      // a manual change wins until the next log location event (see locationFromLog)
+      if (cmd.origin === 'user') return ok({ ...state, currentLocation: cmd.id, currentLocationSet: { origin: 'user', at: now } })
       return ok({ ...state, currentLocation: cmd.id })
+    case 'location.fromLog':
+      return locationFromLog(state, cmd, ref)
+    case 'log.objectiveCompleted':
+      return recordCompletion(state, cmd)
+    case 'log.completionHandled':
+      return handleCompletion(state, cmd.key)
     case 'location.setElevatorOverride': {
       if (!ref.locationById.has(cmd.id)) return fail(`unknown location ${cmd.id}`)
       const { [cmd.id]: _removed, ...rest } = state.elevatorOverrides

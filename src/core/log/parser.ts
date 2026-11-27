@@ -30,7 +30,26 @@ export interface ObjectiveEvent {
   scuAmount: number
   commodity: string
   destination: string
+  /** the N of the notification's `ObjectiveId: [dropoff_<id>_N]`: the index the game's completions use for this objective */
+  logIndex?: number
 }
+
+/**
+ * An `<ObjectiveUpserted>` line in state COMPLETED: the game reports a pickup or drop-off of a contract done.
+ * It carries no SCU. `index` is the N of `pickup_<id>_N` / `dropoff_<id>_N` (see core/log/stopConfirm).
+ */
+export interface ObjectiveCompletedEvent {
+  missionId: string
+  side: 'pickup' | 'dropoff'
+  index: number
+  at: string
+}
+
+/**
+ * Where the player is: a `<RequestLocationInventory>` code (opening a station's inventory or terminal, see
+ * data/reference/location-codes.json) or a `<Calculate Route>` projected start name (often a system or planet).
+ */
+export type LocationEvent = { source: 'inventory'; code: string; at: string } | { source: 'route'; name: string; at: string }
 
 export interface ContractEndedEvent {
   missionId: string
@@ -65,6 +84,14 @@ const PATTERN_END_MISSION =
 const PATTERN_COMPLETE =
   /Added notification "Contract Complete:\s*.*?"\s*\[[^\]]*\].*?MissionId: \[([^\]]+)\]/
 const PATTERN_AWARD = /Added notification "Awarded\s+([\d,]+)\s+aUEC/
+// the notification names the objective it creates; a hauling one is always `dropoff_<id>_N`
+const PATTERN_OBJECTIVE_INDEX = /ObjectiveId: \[dropoff_[0-9a-f-]+_(\d+)\]/
+// the objective uuid is not the mission id: the mission comes from `mission_id`
+const PATTERN_OBJECTIVE_COMPLETED =
+  /<ObjectiveUpserted>.*?mission_id ([0-9a-f-]+) - objective_id (pickup|dropoff)_[0-9a-f-]+_(\d+) - state MISSION_OBJECTIVE_STATE_COMPLETED\b/
+// the line also names the player: only the location code is taken
+const PATTERN_INVENTORY_LOCATION = /<RequestLocationInventory>.*?requested inventory for Location\[([^\]]+)\]/
+const PATTERN_ROUTE_START = /<Calculate Route>.*?Projected Start Location is (.+?) for route to /
 const PATTERN_IDENTITY = /<AccountLoginCharacterStatus_Character>.*?\bgeid (\d+)\b.*?\bname (\S+)/
 const PATTERN_SHARED = /<MissionShared>.*ownerId\[([^\]]+)\].*missionId\[([^\]]+)\]/
 const PATTERN_JOINED = /<PlayerJoined>.*mission_id\s+([0-9a-f-]+)\s+-\s+player_id\s+(\d+)/
@@ -83,6 +110,8 @@ export type ParsedLine =
   | { kind: 'completeNotice'; missionId: string }
   | { kind: 'awarded'; amount: number }
   | { kind: 'share'; event: ShareEvent }
+  | { kind: 'objectiveCompleted'; event: ObjectiveCompletedEvent }
+  | { kind: 'location'; event: LocationEvent }
   | null
 
 /** Kept to backfill generator and title when the accept notification arrives. */
@@ -160,9 +189,16 @@ export function parseLine(line: string, markers: Map<string, MarkerEntry>, fallb
 
   if ((match = PATTERN_OBJECTIVE.exec(line))) {
     const [, scu, commodity, destination, missionId] = match
+    const index = PATTERN_OBJECTIVE_INDEX.exec(line)
     return {
       kind: 'objective',
-      event: { missionId, scuAmount: parseInt(scu, 10), commodity: commodity.trim(), destination: destination.trim() }
+      event: {
+        missionId,
+        scuAmount: parseInt(scu, 10),
+        commodity: commodity.trim(),
+        destination: destination.trim(),
+        ...(index && { logIndex: parseInt(index[1], 10) })
+      }
     }
   }
 
@@ -187,6 +223,17 @@ export function parseLine(line: string, markers: Map<string, MarkerEntry>, fallb
   }
   if ((match = PATTERN_LEFT.exec(line))) {
     return { kind: 'share', event: { missionId: match[1], kind: 'left', actorId: match[2] } }
+  }
+
+  if ((match = PATTERN_OBJECTIVE_COMPLETED.exec(line))) {
+    const side = match[2] === 'pickup' ? 'pickup' : 'dropoff'
+    return { kind: 'objectiveCompleted', event: { missionId: match[1], side, index: parseInt(match[3], 10), at: parseTimestamp(line) ?? fallbackAt } }
+  }
+  if ((match = PATTERN_INVENTORY_LOCATION.exec(line))) {
+    return { kind: 'location', event: { source: 'inventory', code: match[1].trim(), at: parseTimestamp(line) ?? fallbackAt } }
+  }
+  if ((match = PATTERN_ROUTE_START.exec(line))) {
+    return { kind: 'location', event: { source: 'route', name: match[1].trim(), at: parseTimestamp(line) ?? fallbackAt } }
   }
 
   return null
