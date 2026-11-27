@@ -25,7 +25,7 @@ export interface BoxMeshProps {
   color: string
   /** destination unknown: amber outline */
   unknown: boolean
-  /** the badge (drop-off letter) when this box is highlighted */
+  /** set when this box is highlighted (in play at the stop): its badge text, the pull order; empty for no badge */
   badge?: string
   /** picked in a list: cyan outline */
   selected?: boolean
@@ -62,7 +62,7 @@ export function BoxMesh({ placement, bay, color, unknown, badge, selected = fals
         <meshBasicMaterial map={sizeLabelTexture(size)} transparent opacity={fade} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
       </mesh>
       {outline && <Edges color={outline} lineWidth={selected || highlighted ? 2 : 1.5} />}
-      {highlighted && (
+      {highlighted && badge !== '' && (
         <HoldHtml position={badgeOffset(placement, bay)} center zIndexRange={[20, 0]}>
           <span className="hold-badge">{badge}</span>
         </HoldHtml>

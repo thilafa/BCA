@@ -1739,17 +1739,18 @@ button.primary {
 }
 
 .hold-badge {
+  /* a small pull-order number (BEFORE): the box's colour says where it goes, no group letter */
   display: inline-grid;
   place-items: center;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 4px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 3px;
   background: var(--bg);
   border: 2px solid var(--text);
   color: var(--text);
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 16px;
+  font-size: 13px;
   pointer-events: none;
   user-select: none;
 }

@@ -140,11 +140,20 @@ describe('HoldScene', () => {
     expect(outlines.sort()).toEqual(['#dce0d8', '#f2a53a'])
   })
 
-  it('badges a highlighted box with its drop-off letter, and no other box', async () => {
+  it('badges a highlighted box with its pull-order number, and no other box (Polish 3: no group letters in 3D)', async () => {
+    const badges = () =>
+      html.children
+        .filter((c) => (c as { props?: { className?: string } })?.props?.className === 'hold-badge')
+        .map((c) => (c as { props: { children: unknown } }).props.children)
     html.children = []
-    await ReactThreeTestRenderer.create(<HoldScene {...props} highlight={{ a: 'B' }} />)
-    const badges = html.children.filter((c) => (c as { props?: { className?: string } })?.props?.className === 'hold-badge')
-    expect(badges.map((c) => (c as { props: { children: unknown } }).props.children)).toEqual(['B'])
+    await ReactThreeTestRenderer.create(<HoldScene {...props} highlight={{ a: '2' }} />)
+    expect(badges()).toEqual(['2'])
+    // highlighted without a number (AFTER LOADING): outlined and undimmed, no badge
+    html.children = []
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} highlight={{ a: '' }} />)
+    expect(badges()).toEqual([])
+    expect((r.scene.findByProps({ name: 'box:a' }).instance as unknown as { material: { opacity: number } }).material.opacity).toBe(1)
+    expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'outline' })).toHaveLength(1)
   })
 
   it('outlines the selected box in cyan and never dims it', async () => {

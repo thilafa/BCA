@@ -303,8 +303,8 @@ describe('HoldScreen', () => {
     const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, boxes: hold.boxes.map((b) => ({ ...b, destId: 'seraphim' })), hold: ship, initial: arrival, steps } }) }, { aboard: { 'C1:0': 48 } })
     render(<HoldScreen />)
     expect(lastCanvas().placements).toEqual(arrival.placements)
-    // the unload badge is the group letter (this stop, the route's first drop: A) plus the pull order, as in the UNLOAD rows
-    expect(lastCanvas().highlight).toEqual({ 'C1:0#0': 'A1', 'C1:0#1': 'A2', 'C1:0#2': 'A3' })
+    // the unload badge is the pull order alone (1, 2, 3, as numbered in the UNLOAD rows): no group letter in 3D
+    expect(lastCanvas().highlight).toEqual({ 'C1:0#0': '1', 'C1:0#1': '2', 'C1:0#2': '3' })
     expect(lastCanvas().dimOthers).toBe(true)
     expect(lastCanvas().view).toBe('iso')
     fireEvent.click(screen.getByRole('button', { name: 'TOP' }))
@@ -322,14 +322,14 @@ describe('HoldScreen', () => {
     expect(lastCanvas().placements).toEqual([])
   })
 
-  it('3D: AFTER LOADING badges each load with its group letter', () => {
+  it('3D: AFTER LOADING highlights each load without a badge: its destination colour says where it goes', () => {
     const { stops, hold } = twoDropOffs()
     mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship } }) }, { contracts: { C1: contract(), C2: c2Contract } })
     render(<HoldScreen />)
     fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
     expect(lastCanvas().highlight).toEqual({
-      'C1:0#0': 'A', 'C1:0#1': 'A', 'C1:0#2': 'A', 'C1:0#3': 'A',
-      'C2:0#0': 'B', 'C2:0#1': 'B', 'C2:0#2': 'B'
+      'C1:0#0': '', 'C1:0#1': '', 'C1:0#2': '', 'C1:0#3': '',
+      'C2:0#0': '', 'C2:0#1': '', 'C2:0#2': ''
     })
   })
 

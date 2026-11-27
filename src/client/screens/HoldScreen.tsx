@@ -4,7 +4,7 @@ import type { PlanStop } from '@core/plan/buildPlan'
 import type { AckResult } from '../connection'
 import { useBca } from '../BcaProvider'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
-import { dropLetters, groupByContract, groupByDestination, letterOf, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
+import { dropLetters, groupByContract, groupByDestination, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
 import { useHologramToggle, useHoloCalibration } from '../components/hold/holoClient'
 import type { HoloStatus } from '../components/hold/holoHull'
@@ -137,7 +137,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const letters = dropLetters(stops, plan.hold.boxes.flatMap((b) => (b.destId === null ? [] : [{ id: b.destId, name: nameOf(b.destId) }])))
   const badged = (groups: CheckGroup[], badge: (r: BoxInfo, i: number, g: CheckGroup) => string): CheckGroup<ChecklistRow>[] =>
     groups.map((g) => ({ ...g, rows: g.rows.map((r, i) => ({ ...r, badge: badge(r, i, g) })) }))
-  // unloads by contract, each box with this stop's letter and its pull order (A1, A2… also its 3D badge);
+  // unloads by contract, each box with this stop's letter and its pull order (A1, A2…; its 3D badge is the number);
   // loads by drop-off, each box numbered in its group (A1, A2…)
   const pullOrder = new Map((step?.unload ?? []).map((u) => [u.boxId, u.order]))
   const unloadGroups = badged(groupByContract((step?.unload ?? []).map((u) => info(u.boxId)), letters), (r, _, g) => `${g.letter}${pullOrder.get(r.id)}`)
@@ -153,13 +153,13 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   // 3D data mapping (routeHold): a box keeps one spot for its whole time aboard. BEFORE shows the
   // hold on arrival (hold.initial for the next stop, else the hold the previous stop leaves:
   // everything aboard on arrival, including the boxes delivered here) with this stop's unloads
-  // badged; AFTER LOADING shows step.placements (what stays aboard plus this stop's loads at their
-  // planned spots) with the loads badged. The badge is the box's drop-off letter.
+  // highlighted; AFTER LOADING shows step.placements (what stays aboard plus this stop's loads at their
+  // planned spots) with the loads highlighted. No box carries its group letter: its colour is its destination.
   const arrival = step ? arrivalOf(plan.hold, index) : null
   const placements: BoxPlacement[] = step ? (phase === 'before' ? arrival!.placements : step.placements) : []
-  // BEFORE: the unloads' row badges (letter + pull order); AFTER LOADING: the loads' plain letter
+  // BEFORE: the unloads with their pull order (1, 2… as in the UNLOAD rows); AFTER LOADING: the loads, unnumbered
   const highlight: Record<string, string> = Object.fromEntries(
-    phase === 'before' ? unloadRows.map((r) => [r.id, r.badge]) : loadRows.map((r) => [r.id, letterOf(letters, r.destId)])
+    phase === 'before' ? unloadRows.map((r) => [r.id, String(pullOrder.get(r.id) ?? '')]) : loadRows.map((r) => [r.id, ''])
   )
 
   // SCU HERE? for each pickup the next stop loads whose amount is not known yet

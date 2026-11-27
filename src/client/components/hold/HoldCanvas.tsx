@@ -45,7 +45,7 @@ export interface HoldCanvasProps {
   hold: ShipHold
   placements: BoxPlacement[]
   boxes: HoldBox[]
-  /** box id -> its badge (the drop-off letter); highlighted boxes get the badge and an outline */
+  /** the boxes in play at the stop, box id -> its badge (the pull order; empty: none): outlined, never dimmed */
   highlight: Record<string, string>
   /** draw every non-highlighted box 30 % dimmer (70 % opacity), its color mixed toward steel */
   dimOthers: boolean
