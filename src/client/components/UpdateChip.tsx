@@ -23,21 +23,24 @@ export function updateStateWords(u: UpdateStatus): string {
   return u.state === 'disabled' ? 'NO UPDATE CHANNEL' : u.state === 'checking' ? 'CHECKING FOR UPDATES' : 'UP TO DATE'
 }
 
-/** The auto-update status as a top-band chip with a label popover (hover, or tap). */
+/** A downloaded update as a top-band chip with a label popover (hover, or tap); nothing for the other states. */
 export function UpdateChip({ update }: { update: UpdateStatus }): React.JSX.Element | null {
-  const d = describeUpdate(update)
+  // only a downloaded update waiting for a restart asks something of the owner; downloading and unavailable are
+  // passive and SETTINGS › ABOUT says them (updateStateWords), so the top band keeps its room (Polish 5 fix round 1)
+  const d = update.state === 'ready' ? describeUpdate(update) : null
   const { root, setOpen, popover } = useLabelPopover(d?.label ?? '')
   if (!d) return null
   return (
     <span
       ref={root}
-      className={`chip ${d.tone === 'plain' ? '' : d.tone}`}
+      className={`chip chip-update ${d.tone === 'plain' ? '' : d.tone}`}
+      title={d.text}
       data-testid="update-chip"
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
       onClick={() => setOpen(true)}
     >
-      {d.text}
+      <span className="ellipsis">{d.text}</span>
       {popover}
     </span>
   )

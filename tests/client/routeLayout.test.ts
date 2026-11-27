@@ -196,7 +196,7 @@ describe('narrow viewports (max-width: 1100px): no horizontal page scroll down t
     expect(merged('.top-band .chips')).toMatchObject({ flex: '0 1 auto', 'min-width': '0' })
     expect(merged('.top-band .chip')).toMatchObject({ flex: '0 1 auto', 'min-width': '0' })
     // the ship chip keeps a touch target's width; its name is an .ellipsis span (TopBand)
-    expect(merged('.top-band .chip-ship')['min-width']).toBe('var(--touch)')
+    expect(merged('.top-band .chip-ship')['min-width']).toBe('120px')
     expect(rule(narrow, '.chip-ship')).toEqual({})
   })
 

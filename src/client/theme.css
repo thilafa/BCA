@@ -234,14 +234,16 @@ button:disabled {
 .top-band .chip {
   flex: 0 1 auto;
   min-width: 0;
+  white-space: nowrap;
 }
 
-.top-band .chip.ok {
+.top-band .chip-log.ok {
   flex: none;
 }
 
+/* the ship's name stays readable: a few words, ellipsized (the full name in its title) */
 .top-band .chip-ship {
-  min-width: var(--touch);
+  min-width: 120px;
 }
 
 .chip {
@@ -3683,6 +3685,13 @@ p.red {
   .top-band {
     gap: 8px;
   }
+  /*
+   * no room for UPDATE READY beside a readable ship name: the tablet cannot restart the PC's BCA anyway; the
+   * UPDATE READY banner and SETTINGS › ABOUT say it (fix round 1)
+   */
+  .top-band .chip-update {
+    display: none;
+  }
   .tab {
     padding: 0 8px;
   }
@@ -3692,6 +3701,48 @@ p.red {
   }
   .next-stop {
     flex-basis: 100%;
+  }
+  /*
+   * Fix round 1: the header in two rows: the stop, then the totals (compact, as on short viewports) with STOP DONE,
+   * AUTO-ORDER and MANUAL together at the right
+   */
+  .route-header {
+    gap: 10px 16px;
+    padding: 10px 16px;
+  }
+  .next-name {
+    font-size: 36px;
+  }
+  .route-totals {
+    gap: 14px;
+  }
+  .total-value {
+    font-size: 20px;
+  }
+  .total-label {
+    font-size: 11px;
+  }
+  .stop-done {
+    min-width: 128px;
+    margin-left: auto;
+    font-size: 18px;
+  }
+  /*
+   * The Manifest in one column: HOLD LOAD and ROUTE AHEAD side by side on top, then the earnings (periods and
+   * actions on one row, the five cards 3 + 2), the views and the contracts at full width
+   */
+  .manifest {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+  .manifest-side {
+    order: -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--gap-panel);
+  }
+  .earn-summary .earn-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

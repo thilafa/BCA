@@ -216,3 +216,31 @@ describe('P3: shared tokens and states', () => {
     for (const sel of ['input:focus-visible', 'select:focus-visible', 'textarea:focus-visible']) expect(decls(sel).outline, sel).toBe('2px solid var(--cyan)')
   })
 })
+
+describe('fix round 1: the tablet (800×1280)', () => {
+  const portrait = atBlock('@media (max-width: 899px)')
+
+  it('top band: one line per chip, the ship name keeps ~120 px, and no UPDATE READY chip below 900 px', () => {
+    expect(decls('.top-band .chip')['white-space']).toBe('nowrap')
+    expect(parseFloat(decls('.top-band .chip-ship')['min-width']!)).toBeGreaterThanOrEqual(120)
+    // only the LOG chip keeps its size; the update chip gives way with the others
+    expect(decls('.top-band .chip-log.ok').flex).toBe('none')
+    expect(decls('.top-band .chip.ok')).toEqual({})
+    expect(decls('.top-band .chip-update', portrait).display).toBe('none')
+    // 800 px holds: wordmark ~50, tabs ~340, SCAN 96, full screen 56, LOG ~75, ship 120, gaps and padding ~60
+    expect(50 + 340 + 96 + 56 + 75 + parseFloat(decls('.top-band .chip-ship')['min-width']!) + 60).toBeLessThanOrEqual(800)
+  })
+
+  it('Manifest: one column, HOLD LOAD and ROUTE AHEAD side by side on top, the earnings cards 3 + 2', () => {
+    expect(decls('.manifest', portrait)['grid-template-columns']).toBe('minmax(0, 1fr)')
+    expect(decls('.manifest-side', portrait)).toMatchObject({ order: '-1', display: 'grid', 'grid-template-columns': 'repeat(2, minmax(0, 1fr))' })
+    // more specific than the base .earn-cards rule, which comes later in the file
+    expect(decls('.earn-summary .earn-cards', portrait)['grid-template-columns']).toBe('repeat(3, minmax(0, 1fr))')
+  })
+
+  it('Route: the totals and STOP DONE, AUTO-ORDER and MANUAL share the row under the stop', () => {
+    expect(decls('.stop-done', portrait)).toMatchObject({ 'margin-left': 'auto', 'min-width': '128px' })
+    expect(decls('.total-value', portrait)['font-size']).toBe('20px')
+    expect(decls('.route-header', portrait)).toMatchObject({ gap: '10px 16px', padding: '10px 16px' })
+  })
+})

@@ -82,7 +82,7 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
             {w}
           </span>
         ))}
-        <span className={`chip ${logOk ? 'ok' : 'bad'}`} data-testid="log-chip" title={logText}>
+        <span className={`chip chip-log ${logOk ? 'ok' : 'bad'}`} data-testid="log-chip" title={logText}>
           <i className="dot" /> <span className="ellipsis">{logText}</span>
         </span>
         {/* the name ellipsizes when the band is short of room; the full name is its title */}

@@ -31,20 +31,24 @@ describe('TopBand update chip', () => {
     }
   })
 
-  it('shows a download chip with the version, and a ready chip', () => {
-    const { rerender } = render(<TopBand active="manifest" log={null} ship={null} update={update('downloading', { version: '1.2.0' })} />)
-    expect(chip()).toHaveTextContent('UPDATE 1.2.0 DOWNLOADING')
-    rerender(<TopBand active="manifest" log={null} ship={null} update={update('ready', { version: '1.2.0' })} />)
-    expect(chip()).toHaveTextContent('UPDATE READY')
-    expect(chip()).toHaveClass('ok')
+  // Polish 5 fix round 1: the top band shows only the state that asks something of the owner; downloading and
+  // unavailable are passive and SETTINGS > ABOUT says them (About.test.tsx)
+  it('shows no chip while an update downloads or updates are unavailable', () => {
+    for (const u of [update('downloading', { version: '1.2.0' }), update('unavailable', { error: 'UPDATES UNAVAILABLE' })]) {
+      const { unmount } = render(<TopBand active="manifest" log={null} ship={null} update={u} />)
+      expect(chip()).toBeNull()
+      unmount()
+    }
   })
 
-  it('shows an amber UPDATES UNAVAILABLE chip whose popover says the app works normally', () => {
-    render(<TopBand active="manifest" log={null} ship={null} update={update('unavailable', { error: 'UPDATES UNAVAILABLE' })} />)
-    expect(chip()).toHaveTextContent('UPDATES UNAVAILABLE')
-    expect(chip()).toHaveClass('amber')
+  it('shows a one-line ready chip (text ellipsized, full text in its title) whose popover says to restart', () => {
+    render(<TopBand active="manifest" log={null} ship={null} update={update('ready', { version: '1.2.0' })} />)
+    expect(chip()).toHaveTextContent('UPDATE READY')
+    expect(chip()).toHaveClass('ok', 'chip-update')
+    expect(chip()).toHaveAttribute('title', 'UPDATE READY')
+    expect(chip()!.querySelector('.ellipsis')).toHaveTextContent('UPDATE READY')
     fireEvent.mouseEnter(chip()!)
-    expect(screen.getByRole('tooltip')).toHaveTextContent('BCA WORKS NORMALLY')
+    expect(screen.getByRole('tooltip')).toHaveTextContent('RESTART BCA ON THE PC')
   })
 })
 
