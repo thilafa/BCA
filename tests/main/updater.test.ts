@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { UPDATE_RESTART_FAILED } from '../../src/shared/protocol'
 import { createUpdater, UPDATES_UNAVAILABLE, type UpdateStatus, type UpdaterLike } from '../../src/main/updater'
 
 /** An autoUpdater stand-in: no network, events fired by the test. */
@@ -268,6 +269,28 @@ describe('install', () => {
     fake.emit('update-downloaded', { version: '1.2.0' })
     expect(await failing.install()).toBe(true)
     expect(log).toHaveBeenCalledWith('saving before the update failed', expect.any(Error))
+  })
+
+  it('says RESTART FAILED when BCA still runs 5 s after quitAndInstall; RESTART again clears it and retries', async () => {
+    const u = make()
+    u.start()
+    fake.emit('update-downloaded', { version: '1.2.0' })
+    expect(await u.install()).toBe(true)
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(u.status).toEqual({ state: 'ready', version: '1.2.0', error: null })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(u.status).toEqual({ state: 'ready', version: '1.2.0', error: UPDATE_RESTART_FAILED })
+    expect(changes.at(-1)).toEqual(u.status)
+    expect(UPDATE_RESTART_FAILED).toBe('RESTART FAILED')
+    // still ready: later events do not replace it
+    fake.emit('update-not-available')
+    expect(u.status.state).toBe('ready')
+    expect(await u.install()).toBe(true)
+    expect(u.status).toEqual({ state: 'ready', version: '1.2.0', error: null })
+    expect(changes.at(-1)).toEqual(u.status)
+    expect(fake.quitAndInstall).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(u.status.error).toBe(UPDATE_RESTART_FAILED)
   })
 
   it('never installs by itself', async () => {

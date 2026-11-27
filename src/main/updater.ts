@@ -1,4 +1,4 @@
-import type { UpdateStatus } from '../shared/protocol'
+import { UPDATE_RESTART_FAILED, type UpdateStatus } from '../shared/protocol'
 
 export type { UpdateStatus }
 
@@ -7,6 +7,8 @@ export const UPDATES_UNAVAILABLE = 'UPDATES UNAVAILABLE'
 
 const START_DELAY_MS = 30_000
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+/** still running this long after quitAndInstall: the restart did not happen */
+const RESTART_TIMEOUT_MS = 5_000
 
 /** The part of electron-updater's autoUpdater this module uses (tests pass a fake). */
 export interface UpdaterLike {
@@ -33,7 +35,10 @@ export interface Updater {
   /** begins the schedule: a check 30 s later, then every 6 h; does nothing while disabled */
   start(): void
   stop(): void
-  /** saves state, then quits and installs the downloaded update; only when state is 'ready' (resolves whether it did) */
+  /**
+   * saves state, then quits and installs the downloaded update; only when state is 'ready' (resolves whether it did).
+   * If BCA still runs 5 s later, the status error becomes UPDATE_RESTART_FAILED; a second install() tries again
+   */
   install(): Promise<boolean>
 }
 
@@ -58,6 +63,7 @@ export function createUpdater(o: UpdaterOptions): Updater {
   let startTimer: ReturnType<typeof setTimeout> | null = null
   let interval: ReturnType<typeof setInterval> | null = null
   let installing = false
+  let restartTimer: ReturnType<typeof setTimeout> | null = null
 
   const set = (next: UpdateStatus): void => {
     // ready is final: the update is on disk and waits for the owner
@@ -109,7 +115,8 @@ export function createUpdater(o: UpdaterOptions): Updater {
     stop() {
       if (startTimer) clearTimeout(startTimer)
       if (interval) clearInterval(interval)
-      startTimer = interval = null
+      if (restartTimer) clearTimeout(restartTimer)
+      startTimer = interval = restartTimer = null
     },
     async install() {
       if (current.state !== 'ready' || installing) return false
@@ -122,6 +129,17 @@ export function createUpdater(o: UpdaterOptions): Updater {
       } finally {
         installing = false
       }
+      // ready is final for set(): the restart's outcome is the only change a ready status gets
+      const restartError = (error: string | null): void => {
+        if (current.error === error) return
+        current = { ...current, error }
+        o.onChange(current)
+      }
+      restartError(null)
+      if (restartTimer) clearTimeout(restartTimer)
+      // electron-updater's quitAndInstall does nothing when its installer cannot start (e.g. the file is gone)
+      restartTimer = setTimeout(() => restartError(UPDATE_RESTART_FAILED), RESTART_TIMEOUT_MS)
+      restartTimer.unref?.()
       autoUpdater.quitAndInstall()
       return true
     }

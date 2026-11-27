@@ -114,9 +114,12 @@ export interface UpdateStatus {
   state: 'disabled' | 'checking' | 'none' | 'downloading' | 'ready' | 'unavailable'
   /** the version found or downloaded; null before one is known */
   version: string | null
-  /** short message while unavailable, else null */
+  /** short message while unavailable, UPDATE_RESTART_FAILED while ready, else null */
   error: string | null
 }
+
+/** The update status error when BCA still runs a few seconds after the owner's RESTART (the installer did not start). */
+export const UPDATE_RESTART_FAILED = 'RESTART FAILED'
 
 /** requestIds must be globally unique (use UUIDs): the server dedupes by requestId across all connections. */
 export type ClientMsg =

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import type { UpdateStatus } from '@shared/protocol'
+import { UPDATE_RESTART_FAILED, type UpdateStatus } from '@shared/protocol'
 import { App } from '../../src/client/App'
 import { useBca } from '../../src/client/BcaProvider'
 import { TopBand } from '../../src/client/components/TopBand'
@@ -66,11 +66,31 @@ describe('update banner', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('NO UPDATE IS READY')
   })
 
+  it('shows RESTART FAILED when the PC says the restart did not happen, keeping RESTART to try again', () => {
+    vi.mocked(useBca).mockReturnValue(withUpdate(update('ready', { version: '1.2.0', error: UPDATE_RESTART_FAILED })))
+    render(<App />)
+    expect(screen.getByRole('alert')).toHaveTextContent('RESTART FAILED')
+    expect(screen.getByRole('button', { name: 'RESTART' })).toBeEnabled()
+  })
+
   it('offers no RESTART on a tablet: the PC restarts', () => {
     vi.mocked(useBca).mockReturnValue(withUpdate(update('ready', { version: '1.2.0' }), { local: false }))
     render(<App />)
     expect(screen.getByRole('status', { name: 'Update ready' })).toHaveTextContent('RESTART BCA ON THE PC TO APPLY')
     expect(screen.queryByRole('button', { name: 'RESTART' })).toBeNull()
+  })
+
+  it('a dismissal holds for that version only: a newer ready update shows the banner again', () => {
+    vi.mocked(useBca).mockReturnValue(withUpdate(update('ready', { version: '1.2.0' })))
+    const { rerender } = render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'DISMISS UPDATE NOTICE' }))
+    expect(screen.queryByRole('status', { name: 'Update ready' })).toBeNull()
+    rerender(<App />)
+    expect(screen.queryByRole('status', { name: 'Update ready' })).toBeNull()
+    // the tablet stayed open while the PC installed 1.2.0, restarted and downloaded 1.3.0
+    vi.mocked(useBca).mockReturnValue(withUpdate(update('ready', { version: '1.3.0' })))
+    rerender(<App />)
+    expect(screen.getByRole('status', { name: 'Update ready' })).toHaveTextContent('1.3.0')
   })
 
   it('can be dismissed, and is absent for other states', () => {

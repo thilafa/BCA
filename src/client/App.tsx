@@ -31,7 +31,8 @@ function Shell(): React.JSX.Element {
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
   const [reviewing, setReviewing] = useState(false)
-  const [updateDismissed, setUpdateDismissed] = useState(false)
+  /** the update whose banner the owner closed: a newer one shows it again (a tablet stays open across PC restarts) */
+  const [dismissedUpdate, setDismissedUpdate] = useState<{ version: string | null } | null>(null)
   /** the route-change notice of an APPLY from the contract panel (screens keep their own for theirs) */
   const panel = useRecalcNotice(bca.plan)
   const readId = useRef<string | null>(null)
@@ -71,11 +72,12 @@ function Shell(): React.JSX.Element {
         update={bca.status?.update ?? null}
         offGrid={bca.plan !== null && (bca.plan.offGridScu > 0 || bca.plan.hold.initial.offGrid.length > 0)}
       />
-      {bca.status?.update.state === 'ready' && !updateDismissed && (
+      {bca.status?.update.state === 'ready' && dismissedUpdate?.version !== bca.status.update.version && (
         <UpdateBanner
           version={bca.status.update.version}
+          statusError={bca.status.update.error}
           onRestart={bca.local ? () => bca.installUpdate() : undefined}
-          onDismiss={() => setUpdateDismissed(true)}
+          onDismiss={() => setDismissedUpdate({ version: bca.status?.update.version ?? null })}
         />
       )}
       {scanError && (

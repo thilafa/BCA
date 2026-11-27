@@ -3,13 +3,15 @@ import { messageOf } from './manifest/manifestModel'
 
 export interface UpdateBannerProps {
   version: string | null
+  /** the PC's word on the last RESTART (UPDATE_RESTART_FAILED when BCA kept running), shown until the next one */
+  statusError?: string | null
   /** given only on the PC running BCA: the restart closes the app there, so a tablet cannot ask for it */
   onRestart?: () => Promise<{ ok: boolean; error?: string }>
   onDismiss: () => void
 }
 
 /** A downloaded update waits for the owner: BCA never restarts by itself, so a run is never cut short. */
-export function UpdateBanner({ version, onRestart, onDismiss }: UpdateBannerProps): React.JSX.Element {
+export function UpdateBanner({ version, statusError = null, onRestart, onDismiss }: UpdateBannerProps): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const restart = async (): Promise<void> => {
     setError(null)
@@ -36,9 +38,9 @@ export function UpdateBanner({ version, onRestart, onDismiss }: UpdateBannerProp
           ✕
         </button>
       </div>
-      {error && (
+      {(error ?? statusError) && (
         <div className="banner red" role="alert">
-          <span>{error}</span>
+          <span>{error ?? statusError}</span>
         </div>
       )}
     </>
