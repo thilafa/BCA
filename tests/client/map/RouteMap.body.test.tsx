@@ -63,7 +63,8 @@ describe('MC-R15: a station leads to its body', () => {
     expect(map.props!.view).toEqual({ mode: 'system', system: 'stanton' })
     const baijini = map.props!.model.markers.find((m) => m.name === 'Baijini Point')!
     const tip = render(<>{map.props!.placeTooltip!(baijini)}</>)
-    expect(tip.container).toHaveTextContent(/BAIJINI POINT · NO STOP/)
+    expect(tip.container.querySelector('.map-tooltip-line')).toHaveTextContent(/^BAIJINI POINT$/)
+    expect(tip.container).not.toHaveTextContent(/NO STOP|MAX BOX/)
     const section = expectArcCorp(tip.container)
     // the stop at Area18 has its badge in the list
     expect(within(section).getByText('1')).toHaveClass('map-badge')

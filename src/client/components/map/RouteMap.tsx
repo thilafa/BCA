@@ -120,7 +120,7 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
     const loc = locationById.get(m.locationId)
     if (!loc) return null
     return (
-      <LocationTooltip name={loc.name} maxBox={loc.maxContainerSize} hasElevator={state.elevatorOverrides[loc.id] ?? loc.hasElevator} approx={m.approx}>
+      <LocationTooltip name={loc.name} hasElevator={state.elevatorOverrides[loc.id] ?? loc.hasElevator} approx={m.approx}>
         {bodySection(m.body)}
       </LocationTooltip>
     )
