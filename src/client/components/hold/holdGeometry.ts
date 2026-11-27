@@ -481,12 +481,25 @@ export const boxFill = (index: number | null): string => (index === null ? UNKNO
 /** How far a dimmed box's fill moves toward steel grey, so only the highlighted boxes stay saturated. */
 const DIM_DESATURATE = 0.2
 
-/** A fill mixed DIM_DESATURATE of the way toward steel grey (#rrggbb in and out). */
-export function dimmedFill(hex: string): string {
+/** `hex` mixed `share` of the way toward `toward` (#rrggbb in and out). */
+function mix(hex: string, toward: string, share: number): string {
   const channel = (h: string, i: number): number => parseInt(h.slice(1 + 2 * i, 3 + 2 * i), 16)
-  const mixed = [0, 1, 2].map((i) => Math.round(channel(hex, i) + (channel(UNKNOWN_HEX, i) - channel(hex, i)) * DIM_DESATURATE))
+  const mixed = [0, 1, 2].map((i) => Math.round(channel(hex, i) + (channel(toward, i) - channel(hex, i)) * share))
   return '#' + mixed.map((v) => v.toString(16).padStart(2, '0')).join('')
 }
+
+/** A fill mixed DIM_DESATURATE of the way toward steel grey (#rrggbb in and out). */
+export const dimmedFill = (hex: string): string => mix(hex, UNKNOWN_HEX, DIM_DESATURATE)
+
+/** How far a brightened box's fill (a hovered or pinned group) moves toward white: a stronger tint, same hue. */
+const BRIGHTEN = 0.35
+/** How far a faded box's fill (anything but the pin) moves toward steel grey. */
+const FADE_DESATURATE = 0.6
+
+/** A brightened box's fill (#rrggbb in and out). */
+export const brightFill = (hex: string): string => mix(hex, '#ffffff', BRIGHTEN)
+/** A faded box's fill: most of its colour gone toward steel (#rrggbb in and out). */
+export const fadedFill = (hex: string): string => mix(hex, UNKNOWN_HEX, FADE_DESATURATE)
 
 const AXIS_INDEX: Record<Axis, number> = { x: 0, y: 1, z: 2 }
 

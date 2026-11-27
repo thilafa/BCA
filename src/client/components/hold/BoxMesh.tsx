@@ -16,6 +16,8 @@ const CYAN = '#4fd1d9'
 const SEAM = '#0b0e10'
 /** opacity factor of a dimmed box: its body, seams and size label alike */
 const DIM_OPACITY = 0.7
+/** opacity factor of a faded box (another destination is pinned): still there for context */
+const FADE_OPACITY = 0.22
 const SEAM_OPACITY = 0.4
 
 export interface BoxMeshProps {
@@ -30,6 +32,11 @@ export interface BoxMeshProps {
   /** picked in a list: cyan outline */
   selected?: boolean
   dimmed: boolean
+  /**
+   * `bright`: hovered or pinned (a list group, a box row, a destination chip): outlined, the caller lightens its fill;
+   * `faded`: something else is pinned: low opacity, the caller greys its fill. Overrides `dimmed`.
+   */
+  tone?: 'bright' | 'faded'
   onPointerDown?: (e: ThreeEvent<PointerEvent>) => void
   onPointerUp?: (e: ThreeEvent<PointerEvent>) => void
 }
@@ -39,21 +46,23 @@ export interface BoxMeshProps {
  * every SCU cell boundary and its size (SCU) printed on its top face. Seams and label are never pick
  * targets; the top face's depth hides the label of a box under or behind another.
  */
-export function BoxMesh({ placement, bay, color, unknown, badge, selected = false, dimmed, onPointerDown, onPointerUp }: BoxMeshProps): React.JSX.Element {
+export function BoxMesh({ placement, bay, color, unknown, badge, selected = false, dimmed, tone, onPointerDown, onPointerUp }: BoxMeshProps): React.JSX.Element {
   const position = boxWorldPosition(placement, bay)
   const highlighted = badge !== undefined
-  const outline = selected ? CYAN : highlighted ? BONE : unknown ? AMBER : null
+  const bright = tone === 'bright'
+  const outline = selected ? CYAN : highlighted || bright ? BONE : unknown && tone !== 'faded' ? AMBER : null
   const { w, l, h } = placement
   const seams = useMemo(() => new BufferGeometry().setAttribute('position', new Float32BufferAttribute(boxSeamSegments({ w, l, h }, GAP), 3)), [w, l, h])
   useEffect(() => () => seams.dispose(), [seams])
-  const fade = dimmed ? DIM_OPACITY : 1
+  const fade = tone === 'faded' ? FADE_OPACITY : tone === 'bright' ? 1 : dimmed ? DIM_OPACITY : 1
+  const seeThrough = fade < 1
   const label = topLabelPlane(placement, bay, GAP)
   // every BOX_DIMS size fills its cells exactly, so the volume is the SCU size
   const size = String(w * l * h)
   return (
     <mesh position={position} onPointerDown={onPointerDown} onPointerUp={onPointerUp} name={`box:${placement.boxId}`}>
       <boxGeometry args={[w - GAP, h - GAP, l - GAP]} />
-      <meshStandardMaterial color={color} flatShading roughness={0.9} metalness={0} transparent={dimmed} opacity={fade} depthWrite={!dimmed} />
+      <meshStandardMaterial color={color} flatShading roughness={0.9} metalness={0} transparent={seeThrough} opacity={fade} depthWrite={!seeThrough} />
       <lineSegments geometry={seams} name="seams" raycast={noRaycast}>
         <lineBasicMaterial color={SEAM} transparent opacity={SEAM_OPACITY * fade} depthWrite={false} />
       </lineSegments>
@@ -61,7 +70,7 @@ export function BoxMesh({ placement, bay, color, unknown, badge, selected = fals
         <planeGeometry args={[label.width, label.height]} />
         <meshBasicMaterial map={sizeLabelTexture(size)} transparent opacity={fade} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
       </mesh>
-      {outline && <Edges color={outline} lineWidth={selected || highlighted ? 2 : 1.5} />}
+      {outline && <Edges color={outline} lineWidth={bright ? 3 : selected || highlighted ? 2 : 1.5} />}
       {highlighted && badge !== '' && (
         <HoldHtml position={badgeOffset(placement, bay)} center zIndexRange={[20, 0]}>
           <span className="hold-badge">{badge}</span>

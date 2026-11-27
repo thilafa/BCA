@@ -17,6 +17,8 @@ import {
   bayTransform,
   boxFill,
   boxWorldPosition,
+  brightFill,
+  fadedFill,
   cameraClip,
   cameraFrame,
   frameBounds,
@@ -51,6 +53,12 @@ export interface HoldCanvasProps {
   dimOthers: boolean
   /** the box picked in a list: cyan outline, never dimmed */
   selected?: string | null
+  /** boxes hovered or pinned in a list or the destination legend: a lighter tint and an outline */
+  bright?: readonly string[]
+  /** something is pinned: every box not bright fades strongly (the box being moved never does) */
+  fadeOthers?: boolean
+  /** told when a mouse drag starts and ends (the lists ignore hovers meanwhile) */
+  onDragging?: (dragging: boolean) => void
   view: HoldCameraView
   /** enables moving boxes (mouse drag, touch tap-tap); called with the new placement on a legal spot */
   onMoveBox?: (placement: BoxPlacement) => void
@@ -237,6 +245,8 @@ export function HoldScene({
   highlight,
   dimOthers,
   selected = null,
+  bright,
+  fadeOthers = false,
   view,
   onMoveBox,
   offGrid,
@@ -261,6 +271,7 @@ export function HoldScene({
   const canvas = useThree((s) => s.gl?.domElement)
   const byBox = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes])
   const canMove = useMemo(() => (movable ? new Set(movable) : null), [movable])
+  const brightSet = useMemo(() => new Set(bright ?? []), [bright])
   // one bay numbers its height ruler: the first loadable one
   const rulerBay = hold.bays.find((b) => b.autoLoad) ?? hold.bays[0]
   const pad = useMemo(() => offGridPad(hold.bays, offGrid ?? []), [hold.bays, offGrid])
@@ -493,8 +504,12 @@ export function HoldScene({
     const known = box !== undefined && box.destId !== null
     const badge = highlight[p.boxId]
     const picked = p.boxId === selected || (move?.mode === 'tap' && move.boxId === p.boxId)
-    const dimmed = dimOthers && badge === undefined && !picked
-    const fill = boxFill(known ? locationColor(box.destId!) : null)
+    // the box being moved shows at full strength, whatever is pinned
+    const moving = move?.boxId === p.boxId
+    const tone = brightSet.has(p.boxId) ? 'bright' : fadeOthers && !picked && !moving ? 'faded' : undefined
+    const dimmed = tone === undefined && dimOthers && badge === undefined && !picked && !moving
+    const base = boxFill(known ? locationColor(box.destId!) : null)
+    const fill = tone === 'bright' ? brightFill(base) : tone === 'faded' ? fadedFill(base) : base
     const movableHere = onBay && onMoveBox !== undefined && (canMove === null || canMove.has(p.boxId))
     // while a box is selected by touch, every box on a bay is a spot to stack onto
     const tappable = movableHere || (onBay && move?.mode === 'tap')
@@ -509,6 +524,7 @@ export function HoldScene({
         badge={badge}
         selected={picked}
         dimmed={dimmed}
+        tone={tone}
         onPointerDown={movableHere ? (e) => boxDown(p, e) : tappable ? pressed : undefined}
         onPointerUp={tappable ? (e) => boxUp(p, e, movableHere) : undefined}
       />
@@ -648,7 +664,7 @@ export const ROTATE_LABEL = 'ROTATE ⟳'
 export const HOLD_3D_LOST = '3D HOLD UNAVAILABLE · USE THE LISTS'
 
 /** The 3D hold: bays, boxes by destination, camera presets, optional moving of boxes (drag or tap-tap). */
-export default function HoldCanvas({ hologram, onHologram, ...props }: HoldCanvasProps): React.JSX.Element {
+export default function HoldCanvas({ hologram, onHologram, onDragging, ...props }: HoldCanvasProps): React.JSX.Element {
   // lost WebGL contexts: the first brings a fresh canvas without the hologram, the second a plain message
   const [lost, setLost] = useState(0)
   const glCanvas = useRef<HTMLCanvasElement | null>(null)
@@ -682,6 +698,7 @@ export default function HoldCanvas({ hologram, onHologram, ...props }: HoldCanva
     // switch the controls off at once: the orbit handler already saw this pointer-down
     if (controls.current) controls.current.enabled = !d
     setDragging(d)
+    onDragging?.(d)
     if (!d) setFlip(false)
   }
   const onMoving = useCallback((m: boolean): void => {

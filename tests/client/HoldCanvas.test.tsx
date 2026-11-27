@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { CARRIER_NOTE, HoldScene, holoView, LOADING_HOLOGRAM, NO_GRID_DATA } from '../../src/client/components/hold/HoldCanvas'
-import { boxFill, dimmedFill } from '../../src/client/components/hold/holdGeometry'
+import { boxFill, brightFill, dimmedFill } from '../../src/client/components/hold/holdGeometry'
 import { prepareHull } from '../../src/client/components/hold/holoHull'
 import { locationColor } from '../../src/client/components/locationColors'
 
@@ -154,6 +154,38 @@ describe('HoldScene', () => {
     expect(badges()).toEqual([])
     expect((r.scene.findByProps({ name: 'box:a' }).instance as unknown as { material: { opacity: number } }).material.opacity).toBe(1)
     expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'outline' })).toHaveLength(1)
+  })
+
+  describe('brightened and faded boxes (Polish 3: a hovered or pinned group or destination)', () => {
+    const materialOf = (r: Renderer, id: string) =>
+      (r.scene.findByProps({ name: `box:${id}` }).instance as unknown as { material: { opacity: number; color: { getHexString: () => string } } }).material
+    const outlineOf = (r: Renderer, id: string) => r.scene.findByProps({ name: `box:${id}` }).findAllByProps({ name: 'outline' })
+    type Renderer = Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>
+
+    it('a bright box: a lighter tint than its destination colour and an outline, at full opacity; the rest unchanged', async () => {
+      const plain = await ReactThreeTestRenderer.create(<HoldScene {...props} dimOthers={false} highlight={{}} />)
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} dimOthers={false} highlight={{}} bright={['a']} />)
+      expect(materialOf(r, 'a').color.getHexString()).toBe(brightFill(boxFill(locationColor('seraphim'))).slice(1))
+      expect(materialOf(r, 'a').opacity).toBe(1)
+      expect(outlineOf(r, 'a')).toHaveLength(1)
+      expect(outlineOf(plain, 'a')).toHaveLength(0)
+      expect(materialOf(r, 'b').color.getHexString()).toBe(materialOf(plain, 'b').color.getHexString())
+      expect(materialOf(r, 'b').opacity).toBe(materialOf(plain, 'b').opacity)
+    })
+
+    it('with a pin, every other box fades strongly (well below the light dim) but stays drawn', async () => {
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} bright={['a']} fadeOthers />)
+      expect(materialOf(r, 'a').opacity).toBe(1)
+      expect(materialOf(r, 'b').opacity).toBeLessThan(0.4)
+      expect(r.scene.findAllByProps({ name: 'box:b' })).toHaveLength(1)
+    })
+
+    it('a faded box can still be dragged, and the box being moved shows at full strength', async () => {
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} bright={['a']} fadeOthers onMoveBox={() => {}} />)
+      await r.fireEvent(r.scene.findByProps({ name: 'box:b' }), 'pointerDown', { stopPropagation: () => {} })
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
+      expect(materialOf(r, 'b').opacity).toBe(1)
+    })
   })
 
   it('outlines the selected box in cyan and never dims it', async () => {

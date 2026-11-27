@@ -27,7 +27,14 @@ export interface StopChecklistProps {
   onOpenContract?: (contractId: string) => void
   /** an OFF-GRID toggle on the rows whose box is aboard */
   offGrid?: OffGridToggles
+  /** a group opened (selected: its boxes pinned in 3D) or closed (unpinned) */
+  onGroupOpen?: (key: string, open: boolean) => void
+  /** the pointer entered (`on`) or left a group's row or one box row: its boxes brighten in 3D meanwhile */
+  onHover?: (target: RowTarget, on: boolean, pointerType: string) => void
 }
+
+/** A hovered row: a whole group (by key) or one box (by id). */
+export type RowTarget = { group: string } | { box: string }
 
 /** Where the boxes aboard are, for the OFF-GRID toggle; `onToggle` asks for the box off (true) or back on the grid. */
 export interface OffGridToggles {
@@ -96,7 +103,7 @@ function GroupCheck({ state, label, disabled, onChange }: { state: 'all' | 'some
 }
 
 /** One box row inside an open group: its check, what it is, its OFF-GRID toggle and its contract button. */
-function BoxRow({ row: r, verb, on, disabled, selected, onToggle, onSelect, onOpenContract, offGrid }: {
+function BoxRow({ row: r, verb, on, disabled, selected, onToggle, onSelect, onOpenContract, offGrid, onHover }: {
   row: ChecklistRow
   verb: string
   on: boolean
@@ -106,9 +113,14 @@ function BoxRow({ row: r, verb, on, disabled, selected, onToggle, onSelect, onOp
   onSelect: (boxId: string) => void
   onOpenContract?: (contractId: string) => void
   offGrid?: OffGridToggles
+  onHover?: StopChecklistProps['onHover']
 }): React.JSX.Element {
   return (
-    <li className={`check-row${on ? '' : ' off'}${selected === r.id ? ' selected' : ''}`}>
+    <li
+      className={`check-row${on ? '' : ' off'}${selected === r.id ? ' selected' : ''}`}
+      onPointerEnter={onHover && ((e) => onHover({ box: r.id }, true, e.pointerType))}
+      onPointerLeave={onHover && ((e) => onHover({ box: r.id }, false, e.pointerType))}
+    >
       <label className="check-hit touch-target">
         <input type="checkbox" className="check-box" checked={on} disabled={disabled} aria-label={`${verb} box ${r.badge} ${r.commodity}`} onChange={() => onToggle(r.id)} />
       </label>
@@ -182,16 +194,19 @@ export function OffGridList({ rows, moveBack, selected, onSelect, toggles }: Off
  * destination's color bar and letter, the sizes and one check for the whole group. Tapping the row
  * opens its boxes, each with its own check for partial loading.
  */
-export function StopChecklist({ title, groups, totalColor, checked, disabled, selected, onToggle, onToggleGroup, onSelect, onOpenContract, offGrid }: StopChecklistProps): React.JSX.Element {
+export function StopChecklist({ title, groups, totalColor, checked, disabled, selected, onToggle, onToggleGroup, onSelect, onOpenContract, offGrid, onGroupOpen, onHover }: StopChecklistProps): React.JSX.Element {
   const verb = title === 'UNLOAD HERE' ? 'Unloaded' : 'Loaded'
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
-  const flip = (key: string): void =>
+  const flip = (key: string): void => {
+    const opening = !open.has(key)
     setOpen((o) => {
       const next = new Set(o)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
+      if (opening) next.add(key)
+      else next.delete(key)
       return next
     })
+    onGroupOpen?.(key, opening)
+  }
   const rows = groups.flatMap((g) => g.rows)
   return (
     <section className="checklist panel" aria-label={title}>
@@ -213,7 +228,11 @@ export function StopChecklist({ title, groups, totalColor, checked, disabled, se
             const name = g.contract ?? g.destination ?? 'UNKNOWN DESTINATION'
             return (
               <li key={g.key} className={`check-group${state === 'none' ? ' off' : ''}`} style={{ borderLeftColor: color }}>
-                <div className="check-group-row">
+                <div
+                  className="check-group-row"
+                  onPointerEnter={onHover && ((e) => onHover({ group: g.key }, true, e.pointerType))}
+                  onPointerLeave={onHover && ((e) => onHover({ group: g.key }, false, e.pointerType))}
+                >
                   <GroupCheck state={state} label={`${verb} group ${g.letter} ${name}`} disabled={disabled} onChange={() => onToggleGroup(ids)} />
                   <button type="button" className="check-group-body touch-target" aria-expanded={expanded} onClick={() => flip(g.key)}>
                     <span className="group-letter mono" style={{ background: color }}>
@@ -242,6 +261,7 @@ export function StopChecklist({ title, groups, totalColor, checked, disabled, se
                         onSelect={onSelect}
                         onOpenContract={onOpenContract}
                         offGrid={offGrid}
+                        onHover={onHover}
                       />
                     ))}
                   </ul>

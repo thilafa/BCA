@@ -22,11 +22,12 @@ import {
   type ScuHereLeg,
   type StopChecks
 } from '../components/hold/holdModel'
+import { sameFocus, useHoldFocus, type Focus } from '../components/hold/holdFocus'
 import { LazyHoldCanvas } from '../components/hold/LazyHoldCanvas'
 import { PartialTurnIn } from '../components/hold/PartialTurnIn'
 import { ScuHereCard } from '../components/hold/ScuHereCard'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
-import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles } from '../components/hold/StopChecklist'
+import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, type RowTarget } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, boxInfo, holdIssues, holdLegend, type BoxInfo } from '../components/hold/stopView'
 import { locationColorVar } from '../components/locationColors'
@@ -62,7 +63,8 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const [offset, setOffset] = useState(0)
   const [view, setView] = useState<HoldCameraView>('iso')
   const [phase, setPhase] = useState<Phase>('before')
-  const [selected, setSelected] = useState<string | null>(null)
+  // the row or chip hovered and the one pinned (a box row pinned is the selected box), shared by lists and legend
+  const focus = useHoldFocus()
   // rows the owner unticked, by box id: a plan change (a contract accepted mid-stop) keeps them while
   // their boxes are still listed, and new rows start ticked
   const [unticked, setUnticked] = useState<StopChecks>(NO_CHECKS)
@@ -145,10 +147,14 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const unloadRows: ChecklistRow[] = unloadGroups.flatMap((g) => g.rows)
   const loadRows: ChecklistRow[] = loadGroups.flatMap((g) => g.rows)
 
+  // a box row: pins its box (selected, cyan in 3D) and shows the phase it is in; selecting it again unpins
+  const selected = focus.pin?.kind === 'box' ? focus.pin.boxId : null
   const select = (boxId: string): void => {
-    setSelected(boxId)
-    setPhase(step?.load.includes(boxId) ? 'after' : 'before')
+    focus.togglePin({ kind: 'box', boxId })
+    if (selected !== boxId) setPhase(step?.load.includes(boxId) ? 'after' : 'before')
   }
+  const groupFocus = (side: 'unload' | 'load', target: RowTarget): Focus =>
+    'box' in target ? { kind: 'box', boxId: target.box } : { kind: 'group', side, key: target.group }
 
   // 3D data mapping (routeHold): a box keeps one spot for its whole time aboard. BEFORE shows the
   // hold on arrival (hold.initial for the next stop, else the hold the previous stop leaves:
@@ -183,7 +189,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
       setAsk((a) => ({ text: ENTER_SCU_HERE, n: (a?.n ?? 0) + 1, place: stop.locationId }))
       return
     }
-    setSelected(null)
+    focus.setPin(null)
     void run(async () => {
       const r = await sendBatch(stopCompleteCommands(step, stop, checks, stop.locationId, { state, hold: plan.hold, entered: typedHere }))
       // the next stop starts with every row ticked and nothing typed
@@ -244,6 +250,29 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const moveBackRows: ChecklistRow[] = (step?.moveBack ?? []).map((id, i) => ({ ...info(id), badge: String(i + 1) }))
   const offGridShown = step ? (phase === 'before' ? offOnArrival : step.offGrid) : []
 
+  // the boxes a hovered or pinned row or chip stands for: brightened in 3D (the rest faded while one is pinned)
+  const groupsOf = { unload: unloadGroups, load: loadGroups }
+  const destOf = new Map(plan.hold.boxes.map((b) => [b.id, b.destId]))
+  const boxesOf = (f: Focus | null): string[] => {
+    if (!f) return []
+    if (f.kind === 'box') return [f.boxId]
+    if (f.kind === 'dest') return [...placements, ...offGridShown].filter((p) => (destOf.get(p.boxId) ?? null) === f.destId).map((p) => p.boxId)
+    return (groupsOf[f.side].find((g) => g.key === f.key)?.rows ?? []).map((r) => r.id)
+  }
+  const bright = [...new Set([...boxesOf(focus.pin), ...boxesOf(focus.hover)])]
+  const listFocus = (side: 'unload' | 'load') => ({
+    onGroupOpen: (key: string, open: boolean): void => {
+      const f: Focus = { kind: 'group', side, key }
+      if (open) focus.setPin(f)
+      else if (sameFocus(focus.pin, f)) focus.setPin(null)
+    },
+    onHover: (target: RowTarget, on: boolean, pointerType: string): void => {
+      const f = groupFocus(side, target)
+      if (on) focus.hoverOn(f, pointerType)
+      else focus.hoverOff(f)
+    }
+  })
+
   // near full, a box without a planned spot is the layout's packing limit, not an error (MP-R9)
   const aboardNow = activeContracts(state).reduce((n, c) => n + c.objectives.reduce((m, o) => m + (state.aboard[o.id] ?? 0), 0), 0)
   const arrivalLoad = index <= 0 ? aboardNow : (stops[index - 1]?.loadAfter ?? 0)
@@ -263,7 +292,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
           onSelect={(i) => {
             setOffset(i - nextIndex)
             setError(null)
-            setSelected(null)
+            focus.setPin(null)
             setPhase('before')
           }}
         />
@@ -324,6 +353,9 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     highlight={highlight}
                     dimOthers
                     selected={selected}
+                    bright={bright}
+                    fadeOthers={focus.pin !== null}
+                    onDragging={focus.setDragging}
                     view={view}
                     onMoveBox={preview ? undefined : phase === 'before' ? moveBox : moveLoad}
                     movable={phase === 'after' ? (step?.load ?? []) : undefined}
@@ -372,6 +404,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                   onSelect={select}
                   onOpenContract={openContractDetail}
                   offGrid={toggles}
+                  {...listFocus(side)}
                 />
               )
             })}
