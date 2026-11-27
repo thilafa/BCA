@@ -97,8 +97,13 @@ to force a line break.
   invisible hit area, not a bigger icon. No line break.
 - **Middle, line 2:** two equal blocks, PICK | DROP. Each has a tiny label, the SCU in a larger font (pick in cyan, drop
   in primary text, or a muted `—` when nothing moves on that side), and `<n> BOX` in muted below it. `n` is the number
-  of boxes from the plan's box split (the boxes of the stop's cargo lines), not the number of legs. When any amount on
-  that side is an estimate, an amber `EST` tag sits next to the box count and the SCU shows the estimate.
+  of boxes from the plan's box split (the boxes of the stop's cargo lines), not the number of legs. When the SCU on
+  that side is uncertain, the label reads `PICK · EST` / `DROP · EST` (EST in amber), the SCU shows the estimate,
+  and the box line stays `<n> BOX`.
+  - A pick is uncertain when its leg's amount is estimated.
+  - A drop is uncertain only when the estimates decide it, that is, when it delivers some but not all of its
+    objective's estimated cargo (the rest drops elsewhere or is not planned). A drop of the whole known total is
+    certain however its pickups are estimated.
 - **Middle, line 3:** a small underlined link: the contract title when the stop serves one contract, `<N> CONTRACTS ›`
   when it serves several. It opens the contract panel or the existing chooser, as today. The amber `MAY NOT FIT` chip
   and the `NO MAP POSITION` note sit on this line.

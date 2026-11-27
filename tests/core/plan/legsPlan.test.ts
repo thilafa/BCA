@@ -9,6 +9,7 @@ import { emptyState, type AppState, type Contract, type Objective, type PickupLe
 import { buildPlan, type PlanView } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { allChecked, stopCompleteCommands } from '../../../src/client/components/hold/holdModel'
+import { stopSides } from '../../../src/client/components/route/routeModel'
 import { objective } from '../../builders'
 
 const NOW = '2026-11-26T10:00:00.000Z'
@@ -72,6 +73,12 @@ describe('route over pickup legs (the owner example)', () => {
     expect(plan.stops[drop]!.drops.find((l) => l.objectiveId === 'm:0')).toMatchObject({ scu: 300, legId: null })
   })
 
+  it('the drop of the whole 300 is not an estimate: the known total fixes it, however the pickups split it', () => {
+    const plan = buildPlan(ownerExample(), line, DEFAULT_COSTS)
+    const d = plan.stops.find((s) => s.locationId === 'D')!
+    expect(d.drops.find((l) => l.objectiveId === 'm:0')).toMatchObject({ scu: 300, estimated: false })
+  })
+
   it('the load range at A runs to the whole remainder there: 400 + 300 may not fit a 696 SCU hold', () => {
     const plan = buildPlan(ownerExample(), line, DEFAULT_COSTS)
     const a = plan.stops[0]!
@@ -101,6 +108,8 @@ describe('route over pickup legs (the owner example)', () => {
     expect(plan.unmatched).toEqual([{ contractId: 'm', objectiveId: 'm:0', field: 'pickup', raw: 'Nowhere Gate' }])
     expect(picksOf(plan, 'm:0')).toEqual([['m:0~p0', 100, true], ['m:0~p2', 100, true]])
     expect(plan.hold.boxes.some((b) => b.id.startsWith('m:0~p1#'))).toBe(true)
+    // the unplanned leg's estimate is not delivered: what reaches D depends on the estimates
+    expect(plan.stops.find((s) => s.locationId === 'D')!.drops.find((l) => l.objectiveId === 'm:0')).toMatchObject({ scu: 200, estimated: true })
   })
 })
 
@@ -225,5 +234,40 @@ describe('boxes over pickup legs', () => {
     expect(picksOf(store.plan, 'm:0').map(([, scu, estimated]) => [scu, estimated])).toEqual([[100, true], [100, true], [100, true]])
     expect(waitingIds(store.plan)).toEqual(idsBefore)
     expect(store.state.boxPlacements).toEqual(initial.boxPlacements)
+  })
+})
+
+describe("buildPlan → stopSides: the stop card's PICK | DROP from a real plan (Polish 1 §7)", () => {
+  const sidesAt = (plan: PlanView, locationId: string) => stopSides(plan.stops.find((s) => s.locationId === locationId)!)
+  const holdBoxes = (plan: PlanView, ...objectiveIds: string[]): number => plan.hold.boxes.filter((b) => objectiveIds.includes(b.objectiveId)).length
+
+  it('an estimated leg: its pickup is EST, the drop of the known total is not; boxes match the hold', () => {
+    const plan = buildPlan(legsRun(), ref, DEFAULT_COSTS)
+    expect(sidesAt(plan, tressler).pick).toEqual({ scu: 100, boxes: 4, estimated: true })
+    // 300 of m:0 (12 boxes) and the 32 aboard of x:0, delivered whole
+    expect(sidesAt(plan, baijini).drop).toEqual({ scu: 332, boxes: holdBoxes(plan, 'm:0', 'x:0'), estimated: false })
+    expect(holdBoxes(plan, 'm:0')).toBe(12)
+  })
+
+  it('a partial pickup: what is left at the other legs, and the drop counts aboard and waiting boxes alike', () => {
+    const before = legsRun()
+    const after = run(before, confirmBatch(before).batch)
+    const plan = buildPlan(after, ref, DEFAULT_COSTS)
+    expect(sidesAt(plan, everus).pick).toEqual({ scu: 100, boxes: 4, estimated: true })
+    expect(sidesAt(plan, seraphim).pick).toEqual({ scu: 100, boxes: 4, estimated: true })
+    // m:0 100 aboard (m:0#k) + 2 × 100 waiting, x:0 32 aboard
+    expect(sidesAt(plan, baijini).drop).toEqual({ scu: 332, boxes: holdBoxes(plan, 'm:0', 'x:0'), estimated: false })
+  })
+
+  it('one contract that drops one objective and picks another at the same stop: each side counts its own boxes', () => {
+    const first = objective({ id: 'k:0', scuTotal: 64, pickup: 'A', rawPickup: 'A', destination: 'B', rawDestination: 'B' })
+    const second = objective({ id: 'k:1', scuTotal: 32, pickup: 'B', rawPickup: 'B', destination: 'D', rawDestination: 'D' })
+    const state: AppState = { ...emptyState(), contracts: { k: contract('k', [first, second]) }, shipName: 'C2', currentLocation: 'A' }
+    const plan = buildPlan(state, line, DEFAULT_COSTS)
+    const b = sidesAt(plan, 'B')
+    expect(b.drop).toEqual({ scu: 64, boxes: holdBoxes(plan, 'k:0'), estimated: false })
+    expect(b.pick).toEqual({ scu: 32, boxes: holdBoxes(plan, 'k:1'), estimated: false })
+    expect(b.drop!.boxes).toBeGreaterThan(0)
+    expect(b.pick!.boxes).toBeGreaterThan(0)
   })
 })

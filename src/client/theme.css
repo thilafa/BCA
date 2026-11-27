@@ -313,7 +313,11 @@ button:disabled {
   min-height: var(--touch);
 }
 
-/* the route stop card's inline icon (~14 px): no frame, the 56 px tap area is an invisible ::after */
+/*
+ * the route stop card's inline icon (~14 px): no frame, the 56 px tap area is an invisible ::after that grows
+ * left over the end of the name (a tap there shows the elevator label), never right toward ▲/▼; centred on the
+ * title line, so above it reaches only the card gap and padding, and below only the PICK/DROP label line
+ */
 .elevator-badge.compact {
   flex: none;
   width: 18px;
@@ -331,11 +335,11 @@ button:disabled {
 .elevator-badge.compact::after {
   content: "";
   position: absolute;
-  left: 50%;
+  right: 0;
   top: 50%;
   width: var(--touch);
   height: var(--touch);
-  transform: translate(-50%, -50%);
+  transform: translateY(-50%);
 }
 
 .elevator-popover {
@@ -1285,6 +1289,8 @@ button.primary {
 
 .stop-card {
   --tag: var(--dest-unknown);
+  /* positioned: a later card paints over an earlier one, so a tap area leaving its card never covers the next */
+  position: relative;
   /* Polish 1 §7: the number (drag handle) | the name, PICK | DROP and the contract link | ▲ ▼ */
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -1399,13 +1405,25 @@ button.primary {
   display: grid;
   justify-items: start;
   min-width: 0;
+  overflow: hidden;
   line-height: 1.15;
 }
 
+/* a safety net: each line stays on one line inside its block */
+.stop-side > span {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the narrow label face keeps "PICK · EST" inside a ~50 px block */
 .side-label {
-  font-size: 11px;
+  font-family: var(--font-label);
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.1em;
   color: var(--text-2);
 }
 
@@ -1430,7 +1448,6 @@ button.primary {
 .side-boxes {
   font-size: 12px;
   letter-spacing: 0.08em;
-  white-space: nowrap;
   color: var(--text-2);
 }
 
@@ -1448,12 +1465,16 @@ button.primary {
   min-width: 0;
 }
 
-/* a small underlined link; the padding makes its tap area 56 px tall, the negative margin keeps the line small */
+/*
+ * a small underlined link; the padding makes its tap area 56 px tall and the negative margin keeps the line
+ * small. The extra height goes down (4 px up stays in the body gap, clear of the box line); past the card's
+ * bottom the next card wins
+ */
 .stop-link {
   max-width: 100%;
   min-width: var(--touch);
-  padding: 20px 0;
-  margin: -20px 0;
+  padding: 4px 0 36px;
+  margin: -4px 0 -36px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1476,6 +1497,9 @@ button.primary {
 }
 
 .stop-move {
+  /* above the elevator's invisible tap area: ▲/▼ always win */
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
 }

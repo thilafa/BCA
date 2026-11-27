@@ -94,6 +94,28 @@ describe('the compact stop card (Polish 1 §7): number | name, PICK | DROP, link
     expect(rule(css, '.elevator-badge.compact::after')).toMatchObject({ position: 'absolute', width: 'var(--touch)', height: 'var(--touch)' })
   })
 
+  it('the elevator tap area reaches toward the name only, centred on the title line, and ▲/▼ always win (I2)', () => {
+    const area = rule(css, '.elevator-badge.compact::after')
+    // anchored at the icon's right edge: it grows left, over the name, never right toward ▲/▼
+    expect(area.right).toBe('0')
+    expect(area.left).toBeUndefined()
+    // centred on the title line: it covers the PICK/DROP label line least (above, the card gap and padding)
+    expect(area.top).toBe('50%')
+    expect(area.transform).toBe('translateY(-50%)')
+    expect(rule(css, '.stop-move')).toMatchObject({ position: 'relative', 'z-index': '1' })
+  })
+
+  it('later cards paint over earlier ones, so a tap area that leaves its card never covers the next card', () => {
+    expect(rule(css, '.stop-card').position).toBe('relative')
+  })
+
+  it('keeps every PICK | DROP line inside its block: one line each, ellipsized as a safety net (I1)', () => {
+    expect(rule(css, '.stop-side')).toMatchObject({ 'min-width': '0', overflow: 'hidden' })
+    expect(rule(css, '.stop-side > span')).toMatchObject({ 'max-width': '100%', 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' })
+    // the label line carries EST ("PICK · EST") in the narrow label face
+    expect(rule(css, '.side-label')['font-family']).toBe('var(--font-label)')
+  })
+
   it('splits PICK | DROP into two equal blocks: pick SCU cyan, drop SCU primary text, a muted dash and box count, amber EST', () => {
     expect(rule(css, '.stop-sides')).toMatchObject({ display: 'grid', 'grid-template-columns': 'minmax(0, 1fr) minmax(0, 1fr)' })
     expect(rule(css, '.stop-side.pick .side-scu').color).toBe('var(--cyan)')
@@ -106,8 +128,10 @@ describe('the compact stop card (Polish 1 §7): number | name, PICK | DROP, link
   it('makes the contract link small, underlined and cyan, its tap area 56 px tall without growing the line', () => {
     const link = rule(css, '.stop-link')
     expect(link).toMatchObject({ color: 'var(--cyan)', 'text-decoration': 'underline' })
-    expect(link.padding).toBe('20px 0')
-    expect(link.margin).toBe('-20px 0')
+    // M2: the extra height goes downward (4 px up stays within the body gap, clear of the box line)
+    expect(link.padding).toBe('4px 0 36px')
+    expect(link.margin).toBe('-4px 0 -36px')
+    expect(parseFloat(rule(css, '.stop-body').gap!)).toBeGreaterThanOrEqual(4)
     expect(link['min-width']).toBe('var(--touch)')
   })
 })

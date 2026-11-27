@@ -17,7 +17,12 @@ export interface CargoLine {
   commodity: string
   scu: number
   boxes: number[]
-  /** the SCU is an estimate (legAmounts), not known: an unknown leg's share, or cut down to what the objective has left */
+  /**
+   * the SCU is uncertain. A pick line: its leg's amount is an estimate (legAmounts), not known — an unknown
+   * leg's share, or cut down to what the objective has left. A drop line: what is delivered here depends on
+   * those estimates, because some of the objective's estimated cargo is delivered elsewhere or not planned;
+   * a drop that delivers all of it is fixed by the objective's known total (see dropEstimated)
+   */
   estimated: boolean
 }
 
@@ -212,6 +217,8 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
     .sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt))
 
   const unknownLegs: UnknownLegs[] = []
+  /** per objective: the jobs that carry an estimated amount, and whether estimated cargo is left unplanned */
+  const estimates = new Map<string, { jobs: string[]; unplanned: boolean }>()
   /** SCU aboard now, routable or not */
   let aboardNow = 0
   /** SCU aboard that no job can deliver (unknown destination): the solver's never-dropped base load */
@@ -235,9 +242,12 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
         continue
       }
       const destId = obj.destination
+      const est = { jobs: [] as string[], unplanned: false }
+      estimates.set(obj.id, est)
       const add = (id: string, legId: string | null, pickupId: string | null, boxes: number[], estimated: boolean): void => {
         const line = lineOf(contract, obj, legId, boxes, estimated)
         planned.push({ job: { id, pickup: null, dest: -1, scu: line.scu }, line, pickupId, destId })
+        if (estimated) est.jobs.push(id)
       }
       // the same boxes the hold view and the reducer use: aboard SCU and each leg's waiting SCU split on their own
       const boxes = objectiveBoxes(obj, contract, ship, delivered, aboard, state.collected)
@@ -246,15 +256,21 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
       unmatchedPickups()
       const unknownJobs: string[][] = []
       legs.forEach((l, i) => {
-        if (!known(l.leg.location)) return
         const estimated = l.kind === 'estimated' || l.trimmed
+        if (!known(l.leg.location)) {
+          est.unplanned ||= estimated
+          return
+        }
         const { chunks, oversized } = chunkBoxes(boxes.waitingByLeg[i]!.sizes, capacity)
         const ids = chunks.map((chunk, k) => {
           const id = k === 0 ? l.leg.id : `${l.leg.id}/${k}`
           add(id, l.leg.id, l.leg.location, chunk, estimated)
           return id
         })
-        if (oversized.length > 0) oversize.push(lineOf(contract, obj, l.leg.id, oversized, estimated))
+        if (oversized.length > 0) {
+          oversize.push(lineOf(contract, obj, l.leg.id, oversized, estimated))
+          est.unplanned ||= estimated
+        }
         if (l.leg.scu === null) unknownJobs.push(ids)
       })
       const unknown = legs.filter((l) => l.leg.scu === null)
@@ -316,6 +332,21 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
 
   const byJob = new Map(planned.map((p) => [p.job.id, p.line]))
   const linesOf = (jobIds: string[], byLeg: boolean): CargoLine[] => mergeLines(jobIds.map((id) => byJob.get(id)!), byLeg)
+  /**
+   * A drop is uncertain only when the estimates decide its amount: it delivers some of the objective's
+   * estimated cargo but not all of it (the rest drops at another stop, is unfittable or not planned).
+   * Delivering all of it, the drop is the objective's known total less what is delivered elsewhere or
+   * known: the estimated legs share a known remainder, so their split does not change it.
+   */
+  const dropEstimated = (objectiveId: string, dropJobs: Set<string>): boolean => {
+    const est = estimates.get(objectiveId)
+    if (!est || !est.jobs.some((id) => dropJobs.has(id))) return false
+    return est.unplanned || !est.jobs.every((id) => dropJobs.has(id))
+  }
+  const dropsOf = (jobIds: string[]): CargoLine[] => {
+    const here = new Set(jobIds)
+    return linesOf(jobIds, false).map((l) => ({ ...l, estimated: dropEstimated(l.objectiveId, here) }))
+  }
   const worst = worstLoads(result.stops, new Map(planned.map((p) => [p.job.id, p.job.scu])), unknownLegs)
 
   let at = start
@@ -337,7 +368,7 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
     return {
       locationId: locs[s.node].id,
       picks: linesOf(s.pick, true),
-      drops: linesOf(s.drop, false),
+      drops: dropsOf(s.drop),
       loadAfter: s.loadAfter,
       loadRange: { min: s.loadAfter, max: worst[i]! },
       mayNotFit: worst[i]! > capacity,

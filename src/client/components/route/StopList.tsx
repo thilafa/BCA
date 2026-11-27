@@ -181,24 +181,23 @@ export function StopList({ stops, locationById, nextIndex, onReorder, onToggleEl
   )
 }
 
-/** one of the card's PICK | DROP blocks: the SCU, then the boxes (EST when an amount is an estimate); a muted — when nothing moves */
+/** one of the card's PICK | DROP blocks: the label (· EST when the amount is uncertain), the SCU, the boxes; a muted — when nothing moves */
 function StopSideBlock({ kind, side }: { kind: 'pick' | 'drop'; side: StopSide | null }): React.JSX.Element {
   const label = kind === 'pick' ? 'PICK' : 'DROP'
   return (
     <div className={`stop-side ${kind}`} title={side ? `${label} ${side.scu} SCU · ${side.boxes} BOX${side.estimated ? ' · ESTIMATED' : ''}` : `NOTHING TO ${label}`}>
-      <span className="side-label">{label}</span>
+      {/* an estimate shows on the label line, "PICK · EST": the box line stays short */}
+      <span className="side-label">
+        {label}
+        {side?.estimated && (
+          <>
+            {' · '}
+            <span className="side-est amber">EST</span>
+          </>
+        )}
+      </span>
       <span className={side ? 'side-scu' : 'side-scu none'}>{side ? side.scu : '—'}</span>
-      {side && (
-        <span className="side-boxes">
-          {side.boxes} BOX
-          {side.estimated && (
-            <>
-              {' '}
-              <span className="side-est amber">EST</span>
-            </>
-          )}
-        </span>
-      )}
+      {side && <span className="side-boxes">{side.boxes} BOX</span>}
     </div>
   )
 }

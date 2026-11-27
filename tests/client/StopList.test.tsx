@@ -47,15 +47,20 @@ describe('stop card: PICK | DROP blocks', () => {
     expect(side(cards()[0]!, 'pick').querySelector('.side-boxes')).toHaveTextContent(/^5 BOX$/)
   })
 
-  it('tags a side EST in amber only when an amount on it is an estimate', () => {
+  it('tags a side EST in amber on its label line ("PICK · EST") only when an amount on it is an estimate', () => {
     const [first] = planView().stops
     renderList({ stops: [{ ...first!, picks: [line(), line({ legId: 'C1:0~p1', boxes: [8], scu: 8, estimated: true })], drops: [line({ objectiveId: 'C9:0' })] }] })
     const pick = side(cards()[0]!, 'pick')
     // the SCU shows the estimate
     expect(pick.querySelector('.side-scu')).toHaveTextContent(/^72$/)
-    expect(within(pick).getByText('EST')).toHaveClass('amber')
-    expect(pick.querySelector('.side-boxes')).toHaveTextContent('5 BOX')
-    expect(within(side(cards()[0]!, 'drop')).queryByText('EST')).toBeNull()
+    const est = within(pick).getByText('EST')
+    expect(est).toHaveClass('side-est', 'amber')
+    expect(est.closest('.side-label')).toHaveTextContent(/^PICK · EST$/)
+    // the box line is just the count
+    expect(pick.querySelector('.side-boxes')).toHaveTextContent(/^5 BOX$/)
+    const drop = side(cards()[0]!, 'drop')
+    expect(within(drop).queryByText('EST')).toBeNull()
+    expect(drop.querySelector('.side-label')).toHaveTextContent(/^DROP$/)
   })
 
   it('shows no EST anywhere when every amount is known', () => {
@@ -108,6 +113,13 @@ describe('stop card: the contract link line', () => {
     expect(link).toHaveAttribute('title', 'TITLE C1')
     fireEvent.click(link)
     expect(onOpenContract).toHaveBeenCalledWith('C1')
+    expect(screen.queryByText(/CONTRACTS ›/)).toBeNull()
+  })
+
+  it('one contract that picks and drops at the same stop is still one contract link', () => {
+    const [first] = planView().stops
+    renderList({ stops: [{ ...first!, picks: [line({ objectiveId: 'C1:1' })], drops: [line()] }], contractTitle: titles, onOpenContract: () => {} })
+    expect(within(cards()[0]!).getByRole('button', { name: 'Open contract TITLE C1' })).toHaveClass('stop-link')
     expect(screen.queryByText(/CONTRACTS ›/)).toBeNull()
   })
 
