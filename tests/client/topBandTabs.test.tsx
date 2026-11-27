@@ -71,6 +71,21 @@ describe('top tabs keep their boxes across selections', () => {
     expect(sizer['font-weight']).toBe(rule(".tab[aria-current='page']")['font-weight'])
   })
 
+  it('the visible label and its bold copy share one grid row: both are placed in cell 1 / 1, no bare text is auto-placed', () => {
+    render(<TopBand active="hold" log={null} ship={null} />)
+    for (const label of LABELS) {
+      const box = tab(label).querySelector('.tab-label')!
+      // a bare text node would be an auto-placed grid item, pushed past the copy's cell onto a second row
+      expect([...box.childNodes].map((n) => n.nodeType)).toEqual([Node.ELEMENT_NODE])
+      const text = box.querySelector(':scope > .tab-text')!
+      expect(text.textContent).toBe(label)
+    }
+    expect(rule('.tab-text')['grid-area']).toBe('1 / 1')
+    expect(rule('.tab-label::after')['grid-area']).toBe('1 / 1')
+    // no explicit tracks: one implicit row and column hold both
+    for (const p of ['grid-template', 'grid-template-rows', 'grid-template-columns', 'grid-auto-flow']) expect(rule('.tab-label')[p]).toBeUndefined()
+  })
+
   it('no media query (tablet widths, short screens) restyles the selected tab', () => {
     const queries = [...css.matchAll(/@media[^{]*\{/g)].length
     expect(queries).toBeGreaterThan(0)

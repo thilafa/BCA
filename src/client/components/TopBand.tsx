@@ -50,7 +50,7 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
           >
             {/* the label reserves its bold width (theme.css .tab-label): selecting a tab moves none */}
             <span className="tab-label" data-label={t.label}>
-              {t.label}
+              <span className="tab-text">{t.label}</span>
             </span>
           </button>
         ))}

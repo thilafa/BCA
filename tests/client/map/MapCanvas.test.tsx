@@ -543,6 +543,25 @@ describe('MapScene', () => {
           }
         })
 
+        it('a new snapshot of the places forgets what the mouse rested on: no stale hit re-resolves on a zoom', async () => {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          try {
+            const r = await ReactThreeTestRenderer.create(scene())
+            await move(r, 'pyro-vuur')
+            await wait(160)
+            expect(await cardNow(r)).toBe('Pyro V')
+            const snapshot: MapModel = { ...withHub, markers: withHub.markers.map((m) => ({ ...m })), bodies: withHub.bodies.map((b) => ({ ...b })) }
+            await r.update(scene({ model: snapshot }))
+            cam.current!.position.set(40.15, 0.5, 0.5)
+            cam.current!.lookAt(40.15, 0, 0)
+            await ReactThreeTestRenderer.act(async () => r.advanceFrames(1, 16))
+            await wait(200)
+            expect(await cardNow(r, { model: snapshot })).toBe('Pyro V')
+          } finally {
+            vi.useRealTimers()
+          }
+        })
+
         it('M5: a stop picked in the list closes an open zoom-level card, so the two never stack', async () => {
           const r = await ReactThreeTestRenderer.create(scene())
           await fire(r, 'body:pyro-v', 'click', { nativeEvent: { pointerType: 'touch', timeStamp: 1 } })
