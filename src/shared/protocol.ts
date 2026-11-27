@@ -12,6 +12,8 @@ import type { ReadResult } from '@core/reader/types'
 export const KEYS_LOCAL_ONLY = 'API KEYS CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for a Claude workspace id change from a LAN device. */
 export const WORKSPACE_LOCAL_ONLY = 'THE CLAUDE WORKSPACE ID CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for turning LAN HTTPS on or off from a LAN device: turning it off is a security downgrade. */
+export const LAN_HTTPS_LOCAL_ONLY = 'HTTPS CAN ONLY BE TURNED ON OR OFF ON THIS PC'
 
 export const NOTHING_TO_UNDO = 'NOTHING TO UNDO'
 

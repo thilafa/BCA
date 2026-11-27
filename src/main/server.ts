@@ -13,7 +13,7 @@ import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
 import type { ReadResult } from '../core/reader/types'
-import { KEYS_LOCAL_ONLY, NOTHING_TO_UNDO, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, NOTHING_TO_UNDO, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
@@ -99,7 +99,10 @@ const NO_UPDATE_READY = 'NO UPDATE IS READY'
 const READ_UNAVAILABLE = 'contract reading is not available'
 const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'rotateToken', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
+/** the pairing cookie over plain HTTP */
 const COOKIE_NAME = 'bca_token'
+/** the pairing cookie over HTTPS (see pairingCookies) */
+const SECURE_COOKIE_NAME = '__Host-bca_token'
 const ACK_CACHE_SIZE = 1000
 const APPLIED_READS_SIZE = 100
 const MAX_PAYLOAD = 1024 * 1024
@@ -144,19 +147,37 @@ function safeUrl(req: http.IncomingMessage): URL | null {
   }
 }
 
-function cookieToken(req: http.IncomingMessage): string | null {
-  for (const part of (req.headers.cookie ?? '').split(';')) {
+/**
+ * The pairing cookies a response sets. A Secure cookie set over HTTPS cannot be replaced over plain HTTP while one
+ * of the same name exists ("leave secure cookies alone", RFC 6265bis 5.7), and is never sent over HTTP: with one
+ * name, a tablet paired over HTTPS stayed locked out after HTTPS was turned off. So HTTPS uses its own name, and
+ * expires the plain-HTTP one, which the browser would otherwise keep sending over HTTP.
+ */
+export function pairingCookies(secure: boolean, token: string): string[] {
+  const attrs = 'HttpOnly; SameSite=Strict; Path=/'
+  if (!secure) return [`${COOKIE_NAME}=${encodeURIComponent(token)}; ${attrs}`]
+  // __Host-: the browser takes it only with Secure, Path=/ and no Domain
+  return [`${SECURE_COOKIE_NAME}=${encodeURIComponent(token)}; Secure; ${attrs}`, `${COOKIE_NAME}=; Max-Age=0; ${attrs}`]
+}
+
+/** The pairing tokens a Cookie header carries, under either name; a value that does not decode is skipped. */
+export function pairingCookieValues(header: string | undefined): string[] {
+  const out: string[] = []
+  for (const part of (header ?? '').split(';')) {
     const i = part.indexOf('=')
-    if (i > 0 && part.slice(0, i).trim() === COOKIE_NAME) {
-      try {
-        return decodeURIComponent(part.slice(i + 1).trim())
-      } catch {
-        return null
-      }
+    const name = i > 0 ? part.slice(0, i).trim() : ''
+    if (name !== COOKIE_NAME && name !== SECURE_COOKIE_NAME) continue
+    try {
+      out.push(decodeURIComponent(part.slice(i + 1).trim()))
+    } catch {
+      // not a token this server set
     }
   }
-  return null
+  return out
 }
+
+const hasCookie = (req: http.IncomingMessage, name: string): boolean =>
+  (req.headers.cookie ?? '').split(';').some((part) => part.split('=')[0]!.trim() === name)
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
@@ -315,14 +336,24 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   }
   const isSecure = (req: http.IncomingMessage): boolean => (req.socket as Partial<tls.TLSSocket>).encrypted === true
   const isLoopback = (req: http.IncomingMessage): boolean => req.socket.remoteAddress !== undefined && LOOPBACK.has(req.socket.remoteAddress)
-  /** plain HTTP from a LAN device while HTTPS runs: it gets only /ca.crt and /setup, everything else goes to HTTPS */
-  const mustUpgrade = (req: http.IncomingMessage): boolean => tlsInUse !== null && !isSecure(req) && !isLoopback(req)
+  /** the certificate covers the Host's address (Host was already checked to be one of this server's own) */
+  const certCovers = (ca: Tls, req: http.IncomingMessage): boolean => {
+    const host = (req.headers.host ?? '').toLowerCase()
+    const name = host.slice(0, host.lastIndexOf(':'))
+    return name === 'localhost' || name === '127.0.0.1' || ca.ips().includes(name)
+  }
+  /**
+   * plain HTTP from a LAN device while HTTPS runs: it gets only /ca.crt and /setup, everything else goes to HTTPS.
+   * Not for an address the certificate cannot cover (outside the private ranges, e.g. Tailscale, or new and not
+   * re-issued yet): HTTPS could never validate there, so it stays on HTTP as before
+   */
+  const mustUpgrade = (req: http.IncomingMessage): boolean => tlsInUse !== null && !isSecure(req) && !isLoopback(req) && certCovers(tlsInUse, req)
   const authorizedBy = (req: http.IncomingMessage, url: URL): 'query' | 'cookie' | 'loopback' | null => {
     const addr = req.socket.remoteAddress
     const token = opts.settings().lan.token
     if (isAuthorized(addr, null, token)) return 'loopback'
     if (isAuthorized(addr, url.searchParams.get('token'), token)) return 'query'
-    if (isAuthorized(addr, cookieToken(req), token)) return 'cookie'
+    if (pairingCookieValues(req.headers.cookie).some((value) => isAuthorized(addr, value, token))) return 'cookie'
     return null
   }
 
@@ -511,6 +542,10 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     if (msg.type === 'settings.update' && isPlainObject(msg.patch) && isPlainObject(msg.patch.reader) && 'claudeWorkspaceId' in msg.patch.reader && !localSockets.has(ws)) {
       return send(ws, { type: 'ack', requestId, ok: false, error: WORKSPACE_LOCAL_ONLY })
     }
+    // turning HTTPS off downgrades every tablet's connection: this PC only, like the key setup
+    if (msg.type === 'settings.update' && isPlainObject(msg.patch) && 'lanHttps' in msg.patch && !localSockets.has(ws)) {
+      return send(ws, { type: 'ack', requestId, ok: false, error: LAN_HTTPS_LOCAL_ONLY })
+    }
     const cached = acks.get(requestId)
     if (cached) {
       acks.delete(requestId)
@@ -652,11 +687,10 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       res.writeHead(401, { 'Content-Type': 'text/plain' }).end('Unauthorized')
       return
     }
-    // over HTTPS a cookie-paired device gets the cookie again with Secure: that replaces a cookie set before HTTPS,
-    // which the browser would otherwise keep sending over plain HTTP
+    // over HTTPS a device still holding the plain-HTTP cookie (paired before HTTPS) gets the HTTPS one instead
     const secure = isSecure(req)
-    if (how === 'query' || (how === 'cookie' && secure)) {
-      res.setHeader('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(opts.settings().lan.token)}; HttpOnly; SameSite=Strict; Path=/${secure ? '; Secure' : ''}`)
+    if (how === 'query' || (how === 'cookie' && secure && hasCookie(req, COOKIE_NAME))) {
+      res.setHeader('Set-Cookie', pairingCookies(secure, opts.settings().lan.token))
     }
     if (url.pathname === '/notices') serveNotices(req, res)
     else serveStatic(req, url, res)

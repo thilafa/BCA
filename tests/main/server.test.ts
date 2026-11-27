@@ -14,9 +14,9 @@ import { Store } from '@core/model/store'
 import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
-import type { ClientMsg, ServerMsg, SettingsPatch } from '@shared/protocol'
+import { LAN_HTTPS_LOCAL_ONLY, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
-import { HTTPS_NOT_SET_UP, isAuthorized, pickLanAddress, READ_ALREADY_APPLIED, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
+import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 import { createCa, openTls, TLS_FAILED, TLS_NO_ENCRYPTION, TlsUnavailableError, type Tls } from '../../src/main/tls'
 
 const ref = loadReferenceData(resolve(__dirname, '../../data/reference'))
@@ -115,6 +115,31 @@ describe('isAuthorized', () => {
     expect(isAuthorized('192.168.1.20', 'tok', 'tok')).toBe(true)
     expect(isAuthorized(undefined, 'tok', 'tok')).toBe(true)
     expect(isAuthorized('192.168.1.20', '', '')).toBe(false)
+  })
+})
+
+describe('pairing cookies', () => {
+  it('over HTTPS: a __Host- cookie (Secure, Path=/, no Domain) and the plain-HTTP name expired in the same response', () => {
+    const [secure, expired, ...rest] = pairingCookies(true, 'a b')
+    expect(rest).toEqual([])
+    expect(secure).toBe('__Host-bca_token=a%20b; Secure; HttpOnly; SameSite=Strict; Path=/')
+    expect(secure).not.toMatch(/Domain=/i)
+    expect(expired).toBe('bca_token=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/')
+  })
+
+  it('over plain HTTP: bca_token without Secure, a different name from the HTTPS one', () => {
+    expect(pairingCookies(false, 'tok')).toEqual(['bca_token=tok; HttpOnly; SameSite=Strict; Path=/'])
+    // a browser keeps a Secure cookie from being replaced over plain HTTP only when the names match (RFC 6265bis 5.7)
+    const name = (c: string) => c.slice(0, c.indexOf('='))
+    expect(name(pairingCookies(true, 'tok')[0]!)).not.toBe(name(pairingCookies(false, 'tok')[0]!))
+  })
+
+  it('reads the token from either name, decoded', () => {
+    expect(pairingCookieValues('bca_token=a%20b')).toEqual(['a b'])
+    expect(pairingCookieValues('x=1; __Host-bca_token=tok')).toEqual(['tok'])
+    expect(pairingCookieValues('__Host-bca_token=one; bca_token=two')).toEqual(['one', 'two'])
+    expect(pairingCookieValues('other_bca_token=x; bca_token=%E0%A4%A')).toEqual([])
+    expect(pairingCookieValues(undefined)).toEqual([])
   })
 })
 
@@ -1067,6 +1092,22 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect(JSON.stringify([...lan.messages, ...local.messages])).not.toContain('wrkspc_01KeepHere')
   })
 
+  it('LAN HTTPS is turned on or off only on this PC: a paired tablet sees it but cannot change it', async () => {
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    expect((await lan.waitFor('snapshot')).settings.lanHttps).toBe(true)
+    lan.send({ type: 'settings.update', requestId: 'h1', patch: { lanHttps: false } })
+    lan.send({ type: 'settings.update', requestId: 'h2', patch: { channel: 'PTU', lanHttps: true } })
+    await lan.waitFor('ack', 2)
+    expect(lan.of('ack').map((a) => a.error)).toEqual([LAN_HTTPS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY])
+    expect(LAN_HTTPS_LOCAL_ONLY).toBe('HTTPS CAN ONLY BE TURNED ON OR OFF ON THIS PC')
+    expect(onSettings).not.toHaveBeenCalled()
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'settings.update', requestId: 'h3', patch: { lanHttps: false } })
+    expect((await local.waitFor('ack')).ok).toBe(true)
+    expect(onSettings).toHaveBeenCalledWith({ lanHttps: false })
+  })
+
   it('survives an invalid frame sent after the upgrade, authorized or not', async () => {
     for (const query of ['', `?token=${TOKEN}`]) {
       const sock = net.connect(server.port, ip)
@@ -1101,6 +1142,35 @@ function httpsGet(
       res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }))
     }).on('error', reject)
   })
+}
+
+/**
+ * One host's browser cookie jar, as much of RFC 6265bis as pairing needs: a Secure cookie is set only from HTTPS and
+ * sent only over HTTPS; plain HTTP cannot replace a Secure cookie of the same name ("leave secure cookies alone",
+ * 5.7); a __Host- cookie must be Secure with Path=/ and no Domain; Max-Age=0 deletes.
+ */
+class CookieJar {
+  private readonly cookies = new Map<string, { value: string; secure: boolean }>()
+  store(setCookie: string[] | undefined, secureOrigin: boolean): void {
+    for (const line of setCookie ?? []) {
+      const [pair, ...attrs] = line.split(';').map((a) => a.trim())
+      const name = pair!.slice(0, pair!.indexOf('='))
+      const value = pair!.slice(pair!.indexOf('=') + 1)
+      const has = (re: RegExp) => attrs.some((a) => re.test(a))
+      const secure = has(/^secure$/i)
+      if (secure && !secureOrigin) continue
+      if (name.startsWith('__Host-') && (!secure || !has(/^path=\/$/i) || has(/^domain=/i))) continue
+      if (!secureOrigin && this.cookies.get(name)?.secure) continue
+      if (has(/^max-age=0$/i)) this.cookies.delete(name)
+      else this.cookies.set(name, { value, secure })
+    }
+  }
+  header(secureOrigin: boolean): string {
+    return [...this.cookies].filter(([, c]) => secureOrigin || !c.secure).map(([n, c]) => `${n}=${c.value}`).join('; ')
+  }
+  names(): string[] {
+    return [...this.cookies.keys()]
+  }
 }
 
 /** A TLS handshake trusting only `ca`; resolves with the server certificate's SANs, rejects when it is not trusted. */
@@ -1282,7 +1352,7 @@ describe('LAN HTTPS', () => {
     const acknowledgeReplaced = vi.fn(async () => void (replaced = false))
     const fake: Tls = {
       caPem: real.caPem, caName: real.caName, caFingerprint: real.caFingerprint, caExpiresSoon: () => false,
-      get caReplaced() { return replaced }, acknowledgeReplaced, credentials: () => real.credentials(), refresh: () => real.refresh()
+      get caReplaced() { return replaced }, acknowledgeReplaced, credentials: () => real.credentials(), ips: () => real.ips(), refresh: () => real.refresh()
     }
     await server.close()
     server = await start({ openTls: async () => fake })
@@ -1327,15 +1397,43 @@ describe('LAN HTTPS', () => {
   describe.skipIf(!lanIp())('from a LAN device', () => {
     const ip = lanIp()!
 
-    it('HTTPS upgrades a pairing cookie set before HTTPS: a cookie-only request gets it back with Secure', async () => {
+    it('HTTPS moves a pairing cookie set before HTTPS to the __Host- cookie and expires the plain one', async () => {
       const ca = caPem()
       const r = await httpsGet(ip, server.port, '/assets/app.js', { ca, headers: { Cookie: `bca_token=${TOKEN}` } })
       expect(r.status).toBe(200)
-      const cookie = String(r.headers['set-cookie']?.[0])
-      expect(cookie).toContain(`bca_token=${TOKEN}`)
-      expect(cookie).toMatch(/; Secure/)
+      expect(r.headers['set-cookie']).toEqual(pairingCookies(true, TOKEN))
+      // the __Host- cookie alone pairs, and is not set again
+      const again = await httpsGet(ip, server.port, '/assets/app.js', { ca, headers: { Cookie: `__Host-bca_token=${TOKEN}` } })
+      expect(again.status).toBe(200)
+      expect(again.headers['set-cookie']).toBeUndefined()
+      expect((await httpsGet(ip, server.port, '/assets/app.js', { ca, headers: { Cookie: '__Host-bca_token=nope' } })).status).toBe(401)
       // loopback never gets a cookie: it needs none
       expect((await httpsGet('127.0.0.1', server.port, '/assets/app.js', { ca })).headers['set-cookie']).toBeUndefined()
+    })
+
+    it('a tablet paired over HTTPS still loads over plain HTTP after HTTPS is turned off', async () => {
+      const ca = caPem()
+      const jar = new CookieJar()
+      // paired over plain HTTP before HTTPS, then over HTTPS
+      jar.store(pairingCookies(false, TOKEN), false)
+      const secure = await httpsGet(ip, server.port, '/assets/app.js', { ca, headers: { Cookie: jar.header(true) } })
+      expect(secure.status).toBe(200)
+      jar.store(secure.headers['set-cookie'], true)
+      expect(jar.names()).toEqual(['__Host-bca_token'])
+      settings = { ...settings, lan: { ...settings.lan, https: false } }
+      await server.restart()
+      // the Secure cookie is not sent over HTTP: the tablet pairs again with the QR code's ?token=
+      expect(jar.header(false)).toBe('')
+      const paired = await rawGet(ip, server.port, `/?token=${TOKEN}`)
+      expect(paired.status).toBe(200)
+      jar.store(paired.headers['set-cookie'], false)
+      const asset = await rawGet(ip, server.port, '/assets/app.js', { Cookie: jar.header(false) })
+      expect(asset.status).toBe(200)
+      // with one name for both, the browser would have kept the Secure cookie and dropped the new one
+      const sameName = new CookieJar()
+      sameName.store([`bca_token=${TOKEN}; Secure; HttpOnly; SameSite=Strict; Path=/`], true)
+      sameName.store(pairingCookies(false, TOKEN), false)
+      expect(sameName.header(false)).toBe('')
     })
 
     it('plain HTTP: /ca.crt and /setup are served without pairing, everything else is 308 to HTTPS with the token kept', async () => {
@@ -1362,6 +1460,22 @@ describe('LAN HTTPS', () => {
       expect((await rawGet(ip, server.port, '/setup', { Host: 'evil.example' })).status).toBe(403)
     })
 
+    it('plain HTTP to an address the certificate cannot cover (not a private range) is served as before, not sent to HTTPS', async () => {
+      // e.g. a Tailscale or CGNAT address (100.64/10): an https:// address there could never validate
+      const outside = '100.64.1.2'
+      await server.close()
+      server = await start({ networkInterfaces: () => ({ ...networkInterfaces(), tailscale: iface(outside) }) })
+      expect(opened.at(-1)!.ips()).not.toContain(outside)
+      const r = await rawGet(ip, server.port, `/?token=${TOKEN}`, { Host: `${outside}:${server.port}` })
+      expect(r.status).toBe(200)
+      expect(r.headers['set-cookie']).toEqual(pairingCookies(false, TOKEN))
+      expect((await rawGet(ip, server.port, '/assets/app.js', { Host: `${outside}:${server.port}`, Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
+      const c = await Client.open(server.port, `?token=${TOKEN}`, { host: ip, headers: { Host: `${outside}:${server.port}` } })
+      await c.waitFor('snapshot')
+      // an address the certificate covers still goes to HTTPS
+      expect((await rawGet(ip, server.port, `/?token=${TOKEN}`)).status).toBe(308)
+    })
+
     it('plain HTTP WebSockets from the LAN are refused', async () => {
       const c = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
       await until(() => c.closeCode !== null)
@@ -1375,12 +1489,8 @@ describe('LAN HTTPS', () => {
       expect((await httpsGet(ip, server.port, '/', { ca })).status).toBe(401)
       const first = await httpsGet(ip, server.port, `/?token=${TOKEN}`, { ca })
       expect(first.status).toBe(200)
-      const cookie = String(first.headers['set-cookie']?.[0])
-      expect(cookie).toContain(`bca_token=${TOKEN}`)
-      expect(cookie).toMatch(/; Secure/)
-      expect(cookie).toMatch(/HttpOnly/)
-      expect(cookie).toMatch(/SameSite=Strict/)
-      const paired = { Cookie: `bca_token=${TOKEN}` }
+      expect(first.headers['set-cookie']).toEqual(pairingCookies(true, TOKEN))
+      const paired = { Cookie: `__Host-bca_token=${TOKEN}` }
       expect((await httpsGet(ip, server.port, '/assets/app.js', { ca, headers: paired })).status).toBe(200)
       expect((await httpsGet(ip, server.port, '/', { ca, headers: { ...paired, Host: 'evil.example' } })).status).toBe(403)
       expect((await httpsGet(ip, server.port, '/', { ca, headers: { ...paired, Origin: `http://${ip}:${server.port}` } })).status).toBe(403)

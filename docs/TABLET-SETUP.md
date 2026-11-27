@@ -80,8 +80,11 @@ clear.
 
 ## Turning HTTPS off
 
-**Settings › Tablet / LAN › HTTPS** turns HTTPS off; tablets then use plain HTTP as before. Turning it
-back on needs no new install: the same CA is kept.
+**Settings › Tablet / LAN › HTTPS** on the PC turns HTTPS off (tablets show the setting but cannot change
+it); tablets then use plain HTTP as before. Turning it back on needs no new install: the same CA is kept.
+
+Home-screen icons and bookmarks made from the `https://` address stop working while HTTPS is off (or
+unavailable): open the `http://` address instead, by scanning the pairing QR code again.
 
 ## Removing the certificate later
 

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS } from '@core/plan/travel'
-import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, type PublicSettings } from '@shared/protocol'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, LAN_HTTPS_LOCAL_ONLY, type PublicSettings } from '@shared/protocol'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
@@ -205,6 +205,19 @@ describe('SettingsScreen', () => {
     mockBca()
     render(<SettingsScreen />)
     expect(within(section('TABLET / LAN')).queryByRole('button', { name: 'LAN HTTPS' })).toBeNull()
+  })
+
+  it('on a tablet the HTTPS state is shown read-only: only this PC turns it on or off', () => {
+    const api = mockBca({ local: false, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    const toggle = within(lan).getByRole('button', { name: 'LAN HTTPS' })
+    expect(toggle).toHaveTextContent('HTTPS · ON')
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle).toBeDisabled()
+    fireEvent.click(toggle)
+    expect(api.updateSettings).not.toHaveBeenCalled()
+    expect(within(lan).getByText(LAN_HTTPS_LOCAL_ONLY)).toBeInTheDocument()
   })
 
   it('does not treat the expected reconnect after a LAN toggle as an error', async () => {

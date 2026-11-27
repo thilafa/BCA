@@ -179,6 +179,8 @@ export interface Tls {
   acknowledgeReplaced(): Promise<void>
   /** the current server key and certificate */
   credentials(): { key: string; cert: string }
+  /** the LAN addresses the current server certificate covers, besides localhost and 127.0.0.1 */
+  ips(): string[]
   /** Re-issues the server certificate when the LAN addresses changed or it expires within 30 days; true when it did. */
   refresh(): Promise<boolean>
 }
@@ -282,6 +284,7 @@ export async function openTls(opts: TlsOptions): Promise<Tls> {
       await fs.promises.rm(replacedFile, { force: true }).catch(() => {})
     },
     credentials: () => credentials,
+    ips: () => [...current.ips],
     refresh() {
       refreshing ??= (async () => {
         const ips = lanIPv4Set(opts.interfaces())

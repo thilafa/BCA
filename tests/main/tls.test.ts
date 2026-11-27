@@ -167,6 +167,7 @@ describe('openTls', () => {
   it('issues the server certificate for the current addresses and keeps it in memory only', async () => {
     const t = await open()
     expect(new X509Certificate(t.credentials().cert).subjectAltName).toBe('DNS:localhost, IP Address:127.0.0.1, IP Address:192.168.1.20')
+    expect(t.ips()).toEqual(['192.168.1.20'])
     expect(existsSync(join(dir, 'tls', 'server.key'))).toBe(false)
     expect(t.caName).toBe(new X509Certificate(t.caPem).subject.slice(3))
   })
@@ -180,6 +181,7 @@ describe('openTls', () => {
     expect(await t.refresh()).toBe(true)
     const after = new X509Certificate(t.credentials().cert)
     expect(after.subjectAltName).toBe('DNS:localhost, IP Address:127.0.0.1, IP Address:10.0.0.7, IP Address:192.168.1.20')
+    expect(t.ips()).toEqual(['10.0.0.7', '192.168.1.20'])
     expect(after.checkIssued(new X509Certificate(t.caPem))).toBe(true)
     expect(t.credentials().key).not.toBe(before.key)
   })

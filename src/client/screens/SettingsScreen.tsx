@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Location, Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
-import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
@@ -222,7 +222,7 @@ function CostsSection({ costs }: { costs: CostSettings }): React.JSX.Element {
 const isExpectedReconnect = (message: string): boolean => message === 'disconnected'
 
 function LanSection({ enabled, httpsOn, status }: { enabled: boolean; httpsOn: boolean; status: StatusMsg | null }): React.JSX.Element {
-  const { updateSettings } = useBca()
+  const { updateSettings, local } = useBca()
   const { error, busy, run } = useAction(isExpectedReconnect)
   const [shown, setShown] = useState(false)
   useEffect(() => {
@@ -273,12 +273,13 @@ function LanSection({ enabled, httpsOn, status }: { enabled: boolean; httpsOn: b
           className={`touch-target ${httpsOn ? 'primary' : ''}`}
           aria-label="LAN HTTPS"
           aria-pressed={httpsOn}
-          disabled={busy}
+          disabled={!local || busy}
           onClick={() => void run(() => updateSettings({ lanHttps: !httpsOn }))}
         >
           HTTPS · {httpsOn ? 'ON' : 'OFF'}
         </button>
       )}
+      {enabled && !local && <p className="label">{LAN_HTTPS_LOCAL_ONLY}</p>}
       {enabled && httpsStatus?.state === 'unavailable' && (
         <>
           <p className="label amber">HTTPS UNAVAILABLE — TABLETS USE HTTP</p>
