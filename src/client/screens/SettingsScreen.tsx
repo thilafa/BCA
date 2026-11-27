@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Location, Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
-import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
@@ -221,7 +221,10 @@ function CostsSection({ costs }: { costs: CostSettings }): React.JSX.Element {
   )
 }
 
-/** Turning LAN on or off (or a new pairing code) restarts the server, which drops this connection before the ack arrives. */
+/** The pairing code as the PC shows it: `482 913`. */
+export const formatCode = (code: string): string => `${code.slice(0, 3)} ${code.slice(3)}`
+
+/** Turning LAN on or off (or UNPAIR ALL DEVICES) restarts the server, which drops this connection before the ack arrives. */
 const isExpectedReconnect = (message: string): boolean => message === 'disconnected'
 
 /** The port tablets connect to; this PC only. Rebinding drops every connection: this PC's window follows the new port. */
@@ -256,6 +259,8 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
   }, [enabled])
   const url = status?.lanUrl ?? null
   const qr = status?.lanQr ?? null
+  // only this PC's connections are sent the code
+  const code = status?.pairingCode ?? null
   const httpsStatus = status?.lanHttps ?? null
 
   return (
@@ -277,20 +282,37 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
         <p className="label amber">NO LAN ADDRESS FOUND</p>
       ) : (
         <>
-          <p className="label">SCAN ON THE TABLET · THE URL CONTAINS THE PAIRING TOKEN</p>
-          <button type="button" className="touch-target" onClick={() => setShown((s) => !s)}>
-            {shown ? 'HIDE' : 'SHOW'}
-          </button>
-          <button type="button" className="touch-target" disabled={busy} onClick={() => void run(() => updateSettings({ rotateToken: true }))}>
-            NEW PAIRING CODE
-          </button>
-          <p className="label">A NEW CODE DISCONNECTS EVERY PAIRED DEVICE</p>
-          {shown && (
-            <div className="lan-pairing">
-              {qr && <img src={qr} alt="Pairing QR code" width={200} height={200} />}
+          {local && code !== null ? (
+            <>
+              <p className="label">ENTER THE PAIRING CODE ON THE TABLET, OR SCAN THE QR CODE</p>
+              <button type="button" className="touch-target" onClick={() => setShown((s) => !s)}>
+                {shown ? 'HIDE' : 'SHOW'}
+              </button>
+              {shown && (
+                <div className="lan-pairing">
+                  <p className="pairing-code mono" aria-label="Pairing code">
+                    {formatCode(code)}
+                  </p>
+                  {qr && <img src={qr} alt="Pairing QR code" width={200} height={200} />}
+                  <p className="mono">{url}</p>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="label">{CODE_ON_PC}</p>
               <p className="mono">{url}</p>
-            </div>
+            </>
           )}
+          {local && status?.codeRotated && <p className="label amber">{CODE_CHANGED_NOTICE}</p>}
+          <button type="button" className="touch-target" disabled={!local || busy} onClick={() => void run(() => updateSettings({ rotateCode: true }))}>
+            ROTATE CODE
+          </button>
+          {!local && <p className="label">{CHANGE_ON_PC}</p>}
+          <button type="button" className="touch-target" disabled={busy} onClick={() => void run(() => updateSettings({ rotateToken: true }))}>
+            UNPAIR ALL DEVICES
+          </button>
+          <p className="label">DISCONNECTS EVERY PAIRED DEVICE AND CHANGES THE CODE</p>
         </>
       )}
       {enabled && (

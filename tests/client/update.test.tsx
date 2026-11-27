@@ -15,7 +15,7 @@ vi.mock('../../src/client/screens/ManifestScreen', () => ({ ManifestScreen: () =
 const update = (state: UpdateStatus['state'], over: Partial<UpdateStatus> = {}): UpdateStatus => ({ state, version: null, error: null, ...over })
 const withUpdate = (u: UpdateStatus, over: Partial<ReturnType<typeof bcaApi>> = {}) =>
   bcaApi({
-    status: { type: 'status', log: { connected: true, path: 'p' }, lanUrl: null, lanQr: null, lanError: null, lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false }, installs: [], hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [], update: u, appVersion: '0.1.0' },
+    status: { type: 'status', log: { connected: true, path: 'p' }, lanUrl: null, pairingCode: null, lanQr: null, codeRotated: false, lanError: null, lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false }, installs: [], hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [], update: u, appVersion: '0.1.0' },
     ...over
   })
 

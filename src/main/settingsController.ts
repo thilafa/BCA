@@ -1,6 +1,6 @@
 import type { CostSettings } from '../core/plan/travel'
 import type { KeyProvider, SettingsPatch } from '../shared/protocol'
-import { applyCapturePatch, applyReaderPatch, applyCostsPatch, generateToken, type Settings } from './settings'
+import { applyCapturePatch, applyReaderPatch, applyCostsPatch, generateCode, generateToken, type Settings } from './settings'
 
 export interface SettingsControllerDeps {
   save(settings: Settings): Promise<void>
@@ -55,12 +55,22 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
     }
   }
 
-  /** New pairing token: saved first, then the server restarts so every connected device is dropped and must pair again. */
+  /**
+   * New pairing token: saved first, then the server restarts so every connected device is dropped and must pair
+   * again. The code changes with it, so a code someone saw cannot pair them again.
+   */
   const rotateToken = async (): Promise<void> => {
-    const next: Settings = { ...settings, lan: { ...settings.lan, token: generateToken() } }
+    const next: Settings = { ...settings, lan: { ...settings.lan, token: generateToken(), code: generateCode() } }
     await deps.save(next)
     settings = next
     await deps.restartServer()
+  }
+
+  /** New pairing code; the token stays, so paired devices stay paired and nothing restarts. */
+  const rotateCode = async (): Promise<void> => {
+    const next: Settings = { ...settings, lan: { ...settings.lan, code: generateCode() } }
+    await deps.save(next)
+    settings = next
   }
 
   return {
@@ -100,6 +110,7 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
         if (patch.lanHttps !== undefined && patch.lanHttps !== settings.lan.https) await setLan('https', patch.lanHttps)
         if (patch.lanPort !== undefined && patch.lanPort !== settings.lan.port) await setLan('port', patch.lanPort)
         if (patch.rotateToken) await rotateToken()
+        else if (patch.rotateCode) await rotateCode()
       } finally {
         deps.broadcastStatus()
       }

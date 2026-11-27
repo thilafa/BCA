@@ -22,6 +22,12 @@ export const CAPTURE_SETTINGS_LOCAL_ONLY = 'CAPTURE SETTINGS CAN ONLY BE CHANGED
 export const READER_LOCAL_ONLY = 'THE READER CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for a log file change (path or install) from a LAN device: it decides which file this PC opens. */
 export const LOG_LOCAL_ONLY = 'THE LOG FILE CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for a pairing code change from a LAN device. */
+export const PAIRING_CODE_LOCAL_ONLY = 'THE PAIRING CODE CAN ONLY BE CHANGED ON THIS PC'
+/** The amber note on the PC after GLOBAL_WRONG_MAX wrong codes rotated the pairing code (src/main/pairing.ts). */
+export const CODE_CHANGED_NOTICE = 'PAIRING CODE CHANGED AFTER MANY WRONG TRIES'
+/** What a tablet shows where the PC shows the pairing code. */
+export const CODE_ON_PC = 'THE PAIRING CODE IS SHOWN ON THE PC'
 /** What a tablet shows next to the settings only this PC may change. */
 export const CHANGE_ON_PC = 'CHANGE ON THE PC'
 
@@ -94,8 +100,10 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   lanHttps?: boolean
   /** an integer 1-65535; the server rebinds on it */
   lanPort?: number
-  /** replaces the LAN pairing token; every paired device has to pair again */
+  /** replaces the LAN pairing token (and the code); every paired device has to pair again */
   rotateToken?: true
+  /** replaces the six-digit pairing code only; paired devices stay paired. This PC only (PAIRING_CODE_LOCAL_ONLY) */
+  rotateCode?: true
   /** the owner saw CA_REPLACED_NOTICE; sent alone, it changes no setting */
   dismissCaNotice?: true
 }
@@ -178,10 +186,14 @@ export type ServerMsg =
   | {
       type: 'status'
       log: LogStatus
-      /** pairing URL (carries the LAN token); null while LAN is off */
+      /** the address tablets open (no secret in it); null while LAN is off or without a LAN address */
       lanUrl: string | null
-      /** QR code of lanUrl as a data URL */
+      /** the six-digit pairing code; only this PC's connections get it, LAN devices get null */
+      pairingCode: string | null
+      /** QR code of lanUrl with the pairing code (`?code=`) as a data URL; this PC only, like pairingCode */
       lanQr: string | null
+      /** the code was rotated after too many wrong tries (show CODE_CHANGED_NOTICE); cleared by a pairing or ROTATE CODE */
+      codeRotated: boolean
       /** why the last LAN on/off change failed, or why the LAN port could not be bound; null once a change succeeds */
       lanError: string | null
       lanHttps: LanHttpsStatus

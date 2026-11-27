@@ -212,6 +212,27 @@ describe('settings', () => {
     expect(JSON.parse(readFileSync(file, 'utf8')).lan.token).toBe(t.lan.token)
   })
 
+  it('a new file gets a six-digit pairing code, persisted and stable across loads', () => {
+    const file = join(dir, 'settings.json')
+    const code = loadSettings(file).lan.code
+    expect(code).toMatch(/^\d{6}$/)
+    expect(JSON.parse(readFileSync(file, 'utf8')).lan.code).toBe(code)
+    expect(loadSettings(file).lan.code).toBe(code)
+    expect(DEFAULT_SETTINGS.lan.code).toBe('')
+  })
+
+  it('a file from before pairing codes keeps its token (paired tablets stay paired) and gets a code, saved at once', () => {
+    const file = join(dir, 'settings.json')
+    writeFileSync(file, JSON.stringify({ lan: { enabled: true, port: 4787, token: 'old-long-token', https: true } }))
+    const s = loadSettings(file)
+    expect(s.lan.token).toBe('old-long-token')
+    expect(s.lan.code).toMatch(/^\d{6}$/)
+    expect(JSON.parse(readFileSync(file, 'utf8')).lan).toMatchObject({ token: 'old-long-token', code: s.lan.code })
+    // an invalid stored code is replaced the same way
+    writeFileSync(file, JSON.stringify({ lan: { token: 'old-long-token', code: '12ab56' } }))
+    expect(loadSettings(file).lan.code).toMatch(/^\d{6}$/)
+  })
+
   it('invalid values fall back per key', () => {
     const file = join(dir, 'settings.json')
     writeFileSync(
@@ -232,6 +253,7 @@ describe('settings', () => {
     expect(opened.writable).toBe(false)
     expect(opened.error).toMatch(/^SETTINGS NOT SAVED: settings.json could not be read/)
     expect(opened.settings.lan.token).toBe('')
+    expect(opened.settings.lan.code).toBe('')
     expect(statSync(file).isDirectory()).toBe(true)
     expect(existsSync(file + '.bad')).toBe(false)
     expect(openSettings(join(dir, 'fresh.json'))).toMatchObject({ writable: true, error: null })

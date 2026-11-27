@@ -33,9 +33,31 @@ describe('settings controller', () => {
     const token = controller.settings.lan.token
     expect(token).not.toBe(initial.lan.token)
     expect(token).toHaveLength(24)
-    expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ lan: { ...initial.lan, token } }))
+    // unpairing every device also changes the code, so a code someone saw cannot pair them again
+    const code = controller.settings.lan.code
+    expect(code).toMatch(/^\d{6}$/)
+    expect(code).not.toBe(initial.lan.code)
+    expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ lan: { ...initial.lan, token, code } }))
     expect(deps.restartServer).toHaveBeenCalledTimes(1)
     expect(deps.broadcastStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('rotateCode saves a new six-digit code and keeps the token: paired devices stay paired, nothing restarts', async () => {
+    const { deps, initial, controller } = setup()
+    await controller.apply({ rotateCode: true })
+    const { code, token } = controller.settings.lan
+    expect(code).toMatch(/^\d{6}$/)
+    expect(code).not.toBe(initial.lan.code)
+    expect(token).toBe(initial.lan.token)
+    expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ lan: { ...initial.lan, code } }))
+    expect(deps.restartServer).not.toHaveBeenCalled()
+    expect(deps.broadcastStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('a code rotation whose save fails keeps the old code', async () => {
+    const { initial, controller } = setup({ save: vi.fn<(s: Settings) => Promise<void>>(async () => Promise.reject(new Error('EACCES'))) })
+    await expect(controller.apply({ rotateCode: true })).rejects.toThrow('EACCES')
+    expect(controller.settings.lan.code).toBe(initial.lan.code)
   })
 
   it('a rotation whose save fails keeps the old token and does not restart', async () => {

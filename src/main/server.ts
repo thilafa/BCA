@@ -13,8 +13,10 @@ import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
 import type { ReadResult } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, READER_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
+import { createPairingGuard } from './pairing'
+import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
 import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
 import { CA_FILE_NAME, setupPage } from './setupPage'
@@ -74,6 +76,8 @@ export interface ServerOptions {
   networkInterfaces?: () => InterfaceMap
   /** Overrides settings().lan.port (tests use 0 for an ephemeral port). */
   port?: number
+  /** the clock of the pairing code's attempt limits; default Date.now (tests move it) */
+  now?: () => number
   /** Extra browser origins allowed to connect (e.g. the Vite dev server), beyond the server's own. */
   allowedOrigins?: string[]
 }
@@ -87,7 +91,9 @@ export interface ServerHandle {
    * rejects with the error; the caller must then revert its LAN settings.
    */
   restart(): Promise<void>
+  /** the address tablets open, with no secret in it; null while there is no LAN address */
   lanUrl(): string | null
+  /** QR code of lanUrl with the pairing code (`?code=`), which the pairing page submits */
   qrDataUrl(): Promise<string | null>
   broadcastStatus(): void
   /** Reads the contract (the hotkey's path) and sends the result to every client; joins a read already running. */
@@ -101,7 +107,7 @@ const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update',
 const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
 const NO_UPDATE_READY = 'NO UPDATE IS READY'
 const READ_UNAVAILABLE = 'contract reading is not available'
-const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 /** lanError while LAN is on and its port could not be bound (in use, or reserved by Windows) */
 export const portInUse = (port: number): string => `PORT ${port} IS IN USE — CHOOSE ANOTHER`
@@ -117,6 +123,8 @@ const TLS_CHECK_MS = 60_000
 const FIRST_BYTE_TIMEOUT_MS = 60_000
 /** the first byte of a TLS handshake record */
 const TLS_HANDSHAKE = 0x16
+/** a POST /pair body is `code=` and six digits; anything much longer is refused unread */
+const MAX_PAIR_BODY = 256
 export const HTTPS_NOT_SET_UP = 'HTTPS IS NOT SET UP IN THIS BUILD'
 
 export function isAuthorized(remoteAddress: string | undefined, providedToken: string | null, token: string): boolean {
@@ -198,6 +206,7 @@ function localOnlyError(patch: Record<string, unknown>): string | null {
   if (isPlainObject(patch.reader) && 'claudeWorkspaceId' in patch.reader) return WORKSPACE_LOCAL_ONLY
   if ('lanHttps' in patch) return LAN_HTTPS_LOCAL_ONLY
   if ('lanPort' in patch) return LAN_PORT_LOCAL_ONLY
+  if ('rotateCode' in patch) return PAIRING_CODE_LOCAL_ONLY
   if ('reader' in patch) return READER_LOCAL_ONLY
   if ('capture' in patch) return CAPTURE_SETTINGS_LOCAL_ONLY
   if ('logPath' in patch || 'channel' in patch) return LOG_LOCAL_ONLY
@@ -261,6 +270,10 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
   if ('rotateToken' in patch) {
     if (patch.rotateToken !== true) return { error: 'rotateToken must be true' }
     out.rotateToken = true
+  }
+  if ('rotateCode' in patch) {
+    if (patch.rotateCode !== true) return { error: 'rotateCode must be true' }
+    out.rotateCode = true
   }
   return { patch: out }
 }
@@ -352,6 +365,19 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   let tlsInUse: Tls | null = null
   let httpsState: { state: LanHttpsStatus['state']; reason: string | null } = { state: 'off', reason: null }
   let tlsTimer: ReturnType<typeof setInterval> | null = null
+  /** the code was rotated after too many wrong tries; the PC shows CODE_CHANGED_NOTICE until a pairing or ROTATE CODE */
+  let codeRotated = false
+  /** kept across restarts: a LAN on/off or port change does not reset the attempt limits */
+  const pairing = createPairingGuard({
+    now: opts.now,
+    onLockout: () => {
+      codeRotated = true
+      void opts
+        .onSettings({ rotateCode: true })
+        .catch(() => {})
+        .finally(() => broadcastStatus())
+    }
+  })
 
   /** Host must be one of this server's own addresses (DNS-rebinding guard); a present Origin must match it or be allowed. */
   const hostAndOriginOk = (req: http.IncomingMessage): boolean => {
@@ -408,7 +434,13 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const lanIp = (): string | null => (lanBound ? pickLanAddress(interfaces()) : null)
   const lanUrl = (): string | null => {
     const ip = lanIp()
-    return ip ? `${tlsInUse ? 'https' : 'http'}://${ip}:${boundPort}/?token=${encodeURIComponent(opts.settings().lan.token)}` : null
+    return ip ? `${tlsInUse ? 'https' : 'http'}://${ip}:${boundPort}/` : null
+  }
+  /** what the QR code opens: the pairing page submits the code (and the attempt limits apply as to a typed one) */
+  const pairingUrl = (): string | null => {
+    const url = lanUrl()
+    const { code } = opts.settings().lan
+    return url && code ? `${url}?code=${code}` : null
   }
   /** the CA install page, over plain HTTP so a tablet without the CA can open it */
   const setupUrl = (): string | null => {
@@ -429,15 +461,20 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   /** what the last status said about the addresses and the CA's expiry, to tell when a new status is due */
   const advertised = (): string => JSON.stringify([lanUrl(), setupUrl(), tlsInUse?.caExpiresSoon() ?? false])
   let lastAdvertised = ''
-  const statusMsg = async (): Promise<ServerMsg> => {
+  /**
+   * The status for this PC's connections (`local`) and for LAN devices. Only this PC gets the pairing code and the
+   * QR code that carries it: a paired tablet has no use for it, and an unpaired one must type it.
+   */
+  const statusMsgs = async (): Promise<{ local: ServerMsg; lan: ServerMsg }> => {
     lastAdvertised = advertised()
     const url = lanUrl()
     const setup = setupUrl()
-    return {
-      type: 'status',
+    const { enabled, code } = opts.settings().lan
+    const base = {
+      type: 'status' as const,
       log: opts.getLogStatus?.() ?? { connected: false, path: null },
       lanUrl: url,
-      lanQr: await qrFor(url).catch(() => null),
+      codeRotated,
       lanError: opts.getLanError?.() ?? portError,
       lanHttps: {
         ...httpsState,
@@ -456,6 +493,23 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       appVersion: opts.appVersion ?? 'unknown',
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
+    return {
+      local: { ...base, pairingCode: enabled && code ? code : null, lanQr: await qrFor(pairingUrl()).catch(() => null) },
+      lan: { ...base, pairingCode: null, lanQr: null }
+    }
+  }
+  const sendStatus = (ws: WebSocket): void =>
+    void statusMsgs().then(
+      (m) => send(ws, localSockets.has(ws) ? m.local : m.lan),
+      () => {}
+    )
+  function broadcastStatus(): void {
+    void statusMsgs().then(
+      (m) => {
+        for (const ws of clients) send(ws, localSockets.has(ws) ? m.local : m.lan)
+      },
+      () => {}
+    )
   }
 
   /** Executes a state-changing message and returns its ack. */
@@ -486,7 +540,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
           if ('error' in checked) return { type: 'ack', requestId, ok: false, error: checked.error }
           if (checked.patch.dismissCaNotice) {
             await tlsInUse?.acknowledgeReplaced()
-            void statusMsg().then(broadcast, () => {})
+            broadcastStatus()
             return { type: 'ack', requestId, ok: true }
           }
           await opts.onSettings(checked.patch)
@@ -571,6 +625,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       const error = localOnlyError(msg.patch)
       if (error !== null) return send(ws, { type: 'ack', requestId, ok: false, error })
     }
+    // the owner changed the code by hand: the note about the automatic rotation is done
+    if (msg.type === 'settings.update' && isPlainObject(msg.patch) && msg.patch.rotateCode === true) codeRotated = false
     const cached = acks.get(requestId)
     if (cached) {
       acks.delete(requestId)
@@ -670,6 +726,55 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     })
   }
 
+  /** The pairing page (`error`: why the last try failed), never cached, with nothing but its own script allowed. */
+  function servePairingPage(res: http.ServerResponse, status: number, error?: string, extra: http.OutgoingHttpHeaders = {}): void {
+    const body = pairingPage(error)
+    res.writeHead(status, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': Buffer.byteLength(body),
+      'Content-Security-Policy': PAIRING_PAGE_CSP,
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      ...extra
+    })
+    res.end(body)
+  }
+
+  /**
+   * POST /pair from an unpaired LAN device: the six-digit code, through the attempt limits (src/main/pairing.ts).
+   * The right code sets the long-lived pairing cookie (the token, as a `?token=` link does) and goes on to `/`.
+   * Neither the code nor the token is ever logged or put into a response body.
+   */
+  function servePair(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const chunks: Buffer[] = []
+    let size = 0
+    let tooLarge = false
+    req.on('data', (chunk: Buffer) => {
+      if (tooLarge) return
+      size += chunk.length
+      if (size <= MAX_PAIR_BODY) return void chunks.push(chunk)
+      tooLarge = true
+      res.writeHead(413, { 'Content-Type': 'text/plain', Connection: 'close' }).end('Payload Too Large')
+    })
+    req.on('end', () => {
+      if (tooLarge) return
+      const submitted = new URLSearchParams(Buffer.concat(chunks).toString('utf8')).get('code') ?? ''
+      const { token, code } = opts.settings().lan
+      // no token (settings that could not be read): there is nothing to pair with
+      const result = pairing.check(req.socket.remoteAddress ?? '', submitted, token ? code : '')
+      if (result === 'limited') return servePairingPage(res, 429, TOO_MANY_TRIES, { 'Retry-After': '60' })
+      if (result === 'wrong') return servePairingPage(res, 401, WRONG_CODE)
+      res.writeHead(303, { Location: '/', 'Set-Cookie': pairingCookies(isSecure(req), token), 'Cache-Control': 'no-store' }).end()
+      if (codeRotated) {
+        codeRotated = false
+        broadcastStatus()
+      }
+    })
+    req.on('error', () => res.destroy())
+  }
+
   /** GET /ca.crt and GET /setup while HTTPS runs: public by nature, so served without pairing. */
   function serveTabletSetup(req: http.IncomingMessage, url: URL, res: http.ServerResponse, ca: Tls): void {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -708,7 +813,14 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       return
     }
     const how = authorizedBy(req, url)
+    if (url.pathname === '/pair' && req.method === 'POST') {
+      // already paired (or this PC): nothing to check
+      if (how) return void res.writeHead(303, { Location: '/' }).end()
+      return servePair(req, res)
+    }
     if (!how) {
+      // the app's pages get the code form; anything else (assets, notices) stays a plain 401
+      if ((req.method === 'GET' || req.method === 'HEAD') && !path.extname(url.pathname) && url.pathname !== '/notices') return servePairingPage(res, 401)
       res.writeHead(401, { 'Content-Type': 'text/plain' }).end('Unauthorized')
       return
     }
@@ -744,7 +856,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       ws.on('message', (data) => onMessage(ws, data.toString()))
       send(ws, snapshot())
       send(ws, { type: 'session', local: localSockets.has(ws) })
-      statusMsg().then((m) => send(ws, m), () => {})
+      sendStatus(ws)
     })
   }
 
@@ -784,7 +896,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       // keep serving the current certificate; the next check tries again
     }
     // the advertised addresses change with the network: clients get them without waiting for another status
-    if (secureServer === server && advertised() !== lastAdvertised) void statusMsg().then(broadcast, () => {})
+    if (secureServer === server && advertised() !== lastAdvertised) broadcastStatus()
   }
 
   async function listen(bind?: { host: string; port: number }): Promise<void> {
@@ -922,8 +1034,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       }
     },
     lanUrl,
-    qrDataUrl: () => qrFor(lanUrl()),
-    broadcastStatus: () => void statusMsg().then(broadcast, () => {}),
+    qrDataUrl: () => qrFor(pairingUrl()),
+    broadcastStatus,
     requestRead
   }
 }

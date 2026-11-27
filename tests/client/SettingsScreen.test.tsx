@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS } from '@core/plan/travel'
-import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, LAN_HTTPS_LOCAL_ONLY, type PublicSettings } from '@shared/protocol'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, type PublicSettings } from '@shared/protocol'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
@@ -16,7 +16,7 @@ const SHIPS: Ship[] = [
   { name: 'RSI Zeus Mk II CL', scu: 128, containerSizes: [1, 2, 4, 8, 16, 32] }
 ]
 
-const LAN_URL = 'http://192.168.1.20:4787/?token=secret-token'
+const LAN_URL = 'http://192.168.1.20:4787/'
 
 const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   logPath: null,
@@ -34,7 +34,9 @@ const status = (over: Partial<StatusMsg> = {}): StatusMsg => ({
   type: 'status',
   log: { connected: true, path: 'C:\\SC\\LIVE\\Game.log' },
   lanUrl: null,
+  pairingCode: null,
   lanQr: null,
+  codeRotated: false,
   lanError: null,
   lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false },
   hotkeyError: null,
@@ -108,32 +110,59 @@ describe('SettingsScreen', () => {
     await screen.findByRole('button', { name: 'LAN ACCESS' })
   })
 
-  it('keeps the LAN URL and QR hidden until SHOW is pressed', () => {
-    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, lanQr: 'data:image/png;base64,AAAA' }) })
+  it('keeps the pairing code and its QR hidden until SHOW is pressed, then shows the code as 482 913', () => {
+    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '482913', lanQr: 'data:image/png;base64,AAAA' }) })
     render(<SettingsScreen />)
     const lan = section('TABLET / LAN')
     expect(within(lan).getByRole('button', { name: 'LAN ACCESS' })).toHaveAttribute('aria-pressed', 'true')
-    expect(lan).not.toHaveTextContent(LAN_URL)
+    expect(lan).toHaveTextContent('ENTER THE PAIRING CODE ON THE TABLET, OR SCAN THE QR CODE')
+    expect(lan).not.toHaveTextContent('482 913')
     expect(within(lan).queryByRole('img', { name: 'Pairing QR code' })).toBeNull()
     fireEvent.click(within(lan).getByRole('button', { name: 'SHOW' }))
+    expect(within(lan).getByLabelText('Pairing code')).toHaveTextContent('482 913')
     expect(lan).toHaveTextContent(LAN_URL)
     expect(within(lan).getByRole('img', { name: 'Pairing QR code' })).toHaveAttribute('src', 'data:image/png;base64,AAAA')
     fireEvent.click(within(lan).getByRole('button', { name: 'HIDE' }))
-    expect(lan).not.toHaveTextContent(LAN_URL)
+    expect(lan).not.toHaveTextContent('482 913')
   })
 
-  it('NEW PAIRING CODE asks the server to rotate the token (only while LAN is on)', async () => {
-    const api = mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
+  it('ROTATE CODE asks for a new code (paired devices stay paired); UNPAIR ALL DEVICES rotates the token', async () => {
+    const api = mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '482913' }) })
     render(<SettingsScreen />)
-    fireEvent.click(within(section('TABLET / LAN')).getByRole('button', { name: 'NEW PAIRING CODE' }))
+    const lan = section('TABLET / LAN')
+    fireEvent.click(within(lan).getByRole('button', { name: 'ROTATE CODE' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ rotateCode: true })
+    await screen.findByRole('button', { name: 'ROTATE CODE' })
+    fireEvent.click(within(lan).getByRole('button', { name: 'UNPAIR ALL DEVICES' }))
     expect(api.updateSettings).toHaveBeenCalledWith({ rotateToken: true })
-    await screen.findByRole('button', { name: 'NEW PAIRING CODE' })
+    expect(lan).toHaveTextContent('DISCONNECTS EVERY PAIRED DEVICE AND CHANGES THE CODE')
+    await screen.findByRole('button', { name: 'UNPAIR ALL DEVICES' })
   })
 
-  it('has no NEW PAIRING CODE while LAN is off', () => {
+  it('has no pairing controls while LAN is off', () => {
     mockBca()
     render(<SettingsScreen />)
-    expect(screen.queryByRole('button', { name: 'NEW PAIRING CODE' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'ROTATE CODE' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'UNPAIR ALL DEVICES' })).toBeNull()
+  })
+
+  it('shows the amber note after the code was changed by many wrong tries', () => {
+    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '135790', codeRotated: true }) })
+    render(<SettingsScreen />)
+    expect(within(section('TABLET / LAN')).getByText(CODE_CHANGED_NOTICE)).toHaveClass('amber')
+    expect(CODE_CHANGED_NOTICE).toBe('PAIRING CODE CHANGED AFTER MANY WRONG TRIES')
+  })
+
+  it('on a tablet: no code (the server sends none), ROTATE CODE is the PC only', () => {
+    const api = mockBca({ local: false, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    expect(lan).toHaveTextContent(CODE_ON_PC)
+    expect(within(lan).queryByRole('button', { name: 'SHOW' })).toBeNull()
+    const rotate = within(lan).getByRole('button', { name: 'ROTATE CODE' })
+    expect(rotate).toBeDisabled()
+    fireEvent.click(rotate)
+    expect(api.updateSettings).not.toHaveBeenCalled()
   })
 
   it('shows the LAN failure the server reports', () => {

@@ -14,13 +14,15 @@ import { Store } from '@core/model/store'
 import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, READER_LOCAL_ONLY, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
+import QRCode from 'qrcode'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, READER_LOCAL_ONLY, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
 import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 import { createCa, openTls, TLS_FAILED, TLS_NO_ENCRYPTION, TlsUnavailableError, type Tls } from '../../src/main/tls'
 
 const ref = loadReferenceData(resolve(__dirname, '../../data/reference'))
 const TOKEN = 'tok-secret-123'
+const CODE = '482913'
 
 const accept: Command = {
   type: 'contract.accepted', origin: 'user', id: 'c1', title: 'Haul', acceptedAt: '2026-11-26T09:00:00Z', rawPickup: 'Area 18'
@@ -84,6 +86,7 @@ beforeEach(async () => {
   store = new Store(emptyState(), ref, DEFAULT_COSTS)
   settings = createDefaultSettings()
   settings.lan.token = TOKEN
+  settings.lan.code = CODE
   onSettings = vi.fn<(patch: SettingsPatch) => Promise<void>>(async () => {})
   onResync = vi.fn<() => void>()
   server = await startServer({
@@ -324,7 +327,7 @@ describe('server websocket', () => {
     expect(snap.bodies.length).toBeGreaterThan(0)
     expect(snap.settings.lanEnabled).toBe(false)
     expect(c.of('status')[0]).toEqual({
-      type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null,
+      type: 'status', log: { connected: false, path: null }, lanUrl: null, pairingCode: null, lanQr: null, codeRotated: false, lanError: null,
       lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false }, installs: [],
       hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [],
       update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown'
@@ -699,7 +702,7 @@ describe('lifecycle and LAN', () => {
     await until(() => c.ws.readyState === WebSocket.CLOSED)
     const lan = server.lanUrl()
     if (lan) {
-      expect(lan).toMatch(new RegExp(`^http://(10|172|192)\\.[\\d.]+:${server.port}/\\?token=${TOKEN}$`))
+      expect(lan).toMatch(new RegExp(`^http://(10|172|192)\\.[\\d.]+:${server.port}/$`))
       expect((await server.qrDataUrl())!.startsWith('data:image/png;base64,')).toBe(true)
     } else {
       expect(await server.qrDataUrl()).toBeNull()
@@ -710,6 +713,8 @@ describe('lifecycle and LAN', () => {
     const status = await again.waitFor('status')
     expect(status.lanUrl).toBe(lan)
     expect(status.lanQr).toBe(await server.qrDataUrl())
+    // this PC's window gets the code while LAN is on
+    expect(status.pairingCode).toBe(CODE)
   })
 })
 
@@ -1021,8 +1026,9 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     }
   })
 
-  it('lanUrl points at the private address with the encoded token', () => {
-    expect(server.lanUrl()).toBe(`http://${ip}:${server.port}/?token=${encodeURIComponent(TOKEN)}`)
+  it('lanUrl is the private address with no secret in it; the QR code carries the pairing code', async () => {
+    expect(server.lanUrl()).toBe(`http://${ip}:${server.port}/`)
+    expect(await server.qrDataUrl()).toBe(await QRCode.toDataURL(`http://${ip}:${server.port}/?code=${CODE}`))
   })
 
   it('WS: closes 4401 without a token, accepts token or cookie', async () => {
@@ -1201,6 +1207,190 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
   })
 })
 
+/** One HTTP(S) request with a body; `ca` makes it HTTPS. */
+function request(
+  host: string, port: number, path: string, o: { method?: string; body?: string; headers?: Record<string, string>; ca?: string } = {}
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    const headers = { ...(o.body !== undefined && { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': String(Buffer.byteLength(o.body)) }), ...o.headers }
+    const done = (res: http.IncomingMessage) => {
+      let body = ''
+      res.on('data', (d) => (body += d))
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }))
+    }
+    const req = o.ca
+      ? https.request({ host, port, path, method: o.method ?? 'POST', headers, ca: o.ca, agent: false, checkServerIdentity: (_n, cert) => tls.checkServerIdentity(host, cert) }, done)
+      : http.request({ host, port, path, method: o.method ?? 'POST', headers }, done)
+    req.on('error', reject)
+    req.end(o.body)
+  })
+}
+const postCode = (host: string, port: number, code: string, o: { headers?: Record<string, string>; ca?: string } = {}) =>
+  request(host, port, '/pair', { body: `code=${encodeURIComponent(code)}`, ...o })
+
+describe.skipIf(!lanIp())('LAN pairing code', () => {
+  const ip = lanIp()!
+  let clock: number
+  const start = (o: Partial<Parameters<typeof startServer>[0]> = {}) =>
+    startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, now: () => clock, ...o })
+
+  beforeEach(async () => {
+    clock = 1_000_000
+    await server.close()
+    settings = { ...settings, lan: { ...settings.lan, enabled: true, https: false } }
+    server = await start()
+  })
+
+  it('an unpaired device gets the ENTER PAIRING CODE page for the app, never the code; assets stay 401', async () => {
+    for (const path of ['/', `/?code=${CODE}`, '/route']) {
+      const r = await rawGet(ip, server.port, path)
+      expect(r.status).toBe(401)
+      expect(r.headers['content-type']).toBe('text/html; charset=utf-8')
+      expect(r.headers['content-security-policy']).toContain("default-src 'none'")
+      expect(r.headers['cache-control']).toBe('no-store')
+      expect(r.body).toContain('ENTER PAIRING CODE')
+      expect(r.body).not.toContain(CODE)
+      expect(r.body).not.toContain(TOKEN)
+      expect(r.headers['set-cookie']).toBeUndefined()
+    }
+    const asset = await rawGet(ip, server.port, '/assets/app.js')
+    expect([asset.status, asset.body]).toEqual([401, 'Unauthorized'])
+  })
+
+  it('the right code sets the long-lived pairing cookie (the token) and redirects to /; the cookie then works', async () => {
+    const r = await postCode(ip, server.port, '482 913')
+    expect(r.status).toBe(303)
+    expect(r.headers.location).toBe('/')
+    expect(r.headers['set-cookie']).toEqual(pairingCookies(false, TOKEN))
+    expect(r.body).not.toContain(CODE)
+    expect((await rawGet(ip, server.port, '/', { Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
+    const c = await Client.open(server.port, '', { host: ip, headers: { Cookie: `bca_token=${TOKEN}` } })
+    await c.waitFor('snapshot')
+  })
+
+  it('a wrong code is counted and says so; 5 wrong in 60 s refuse that address, even the right code, until the minute is over', async () => {
+    for (let i = 0; i < 5; i++) {
+      const r = await postCode(ip, server.port, '000000')
+      expect(r.status).toBe(401)
+      expect(r.body).toContain('WRONG CODE — TRY AGAIN')
+      expect(r.headers['set-cookie']).toBeUndefined()
+    }
+    const refused = await postCode(ip, server.port, CODE)
+    expect(refused.status).toBe(429)
+    expect(refused.headers['retry-after']).toBe('60')
+    expect(refused.body).toContain('TOO MANY TRIES — WAIT A MINUTE')
+    expect(refused.headers['set-cookie']).toBeUndefined()
+    // the QR link's page submits through the same POST: still refused
+    const viaQr = await rawGet(ip, server.port, `/?code=${CODE}`)
+    expect([viaQr.status, viaQr.headers['set-cookie']]).toEqual([401, undefined])
+    expect((await postCode(ip, server.port, CODE)).status).toBe(429)
+    clock += 60_000
+    expect((await postCode(ip, server.port, CODE)).status).toBe(303)
+  })
+
+  it('20 wrong codes in 10 minutes rotate the code and show the amber notice on the PC until a device pairs', async () => {
+    const local = await Client.open(server.port)
+    expect((await local.waitFor('status')).codeRotated).toBe(false)
+    for (let i = 0; i < 20; i++) {
+      if (i > 0 && i % 5 === 0) clock += 60_000
+      expect((await postCode(ip, server.port, '000000')).status).toBe(401)
+    }
+    expect(onSettings).toHaveBeenCalledWith({ rotateCode: true })
+    expect(onSettings).toHaveBeenCalledTimes(1)
+    await until(() => local.of('status').some((m) => m.codeRotated))
+    // the controller saved a new code; a device that pairs with it ends the notice
+    settings = { ...settings, lan: { ...settings.lan, code: '135790' } }
+    clock += 60_000
+    expect((await postCode(ip, server.port, CODE)).status).toBe(401)
+    expect((await postCode(ip, server.port, '135790')).status).toBe(303)
+    await until(() => local.of('status').at(-1)!.codeRotated === false)
+  })
+
+  it('a manual ROTATE CODE from this PC clears the notice', async () => {
+    for (let i = 0; i < 20; i++) {
+      if (i > 0 && i % 5 === 0) clock += 60_000
+      await postCode(ip, server.port, '000000')
+    }
+    const local = await Client.open(server.port)
+    expect((await local.waitFor('status')).codeRotated).toBe(true)
+    onSettings.mockImplementation(async () => server.broadcastStatus())
+    local.send({ type: 'settings.update', requestId: 'rc0', patch: { rotateCode: true } })
+    expect((await local.waitFor('ack')).ok).toBe(true)
+    await until(() => local.of('status').at(-1)!.codeRotated === false)
+  })
+
+  it('the code reaches this PC only: LAN devices get no code, no pairing QR and never the token', async () => {
+    const local = await Client.open(server.port)
+    const mine = await local.waitFor('status')
+    expect(mine.pairingCode).toBe(CODE)
+    expect(mine.lanUrl).toBe(`http://${ip}:${server.port}/`)
+    expect(mine.lanQr).toBe(await QRCode.toDataURL(`http://${ip}:${server.port}/?code=${CODE}`))
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('snapshot')
+    const theirs = await lan.waitFor('status')
+    expect([theirs.pairingCode, theirs.lanQr, theirs.lanUrl]).toEqual([null, null, `http://${ip}:${server.port}/`])
+    // a broadcast status keeps them apart too
+    server.broadcastStatus()
+    await lan.waitFor('status', 2)
+    await local.waitFor('status', 2)
+    expect(local.of('status')[1]!.pairingCode).toBe(CODE)
+    lan.send({ type: 'command', requestId: 'cx', command: accept })
+    await lan.waitFor('snapshot', 2)
+    const seen = JSON.stringify(lan.messages)
+    expect(seen).not.toContain(CODE)
+    expect(seen).not.toContain(TOKEN)
+  })
+
+  it('ROTATE CODE is this PC only: a paired tablet is refused', async () => {
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('snapshot')
+    lan.send({ type: 'settings.update', requestId: 'rc1', patch: { rotateCode: true } })
+    expect(await lan.waitFor('ack')).toEqual({ type: 'ack', requestId: 'rc1', ok: false, error: PAIRING_CODE_LOCAL_ONLY })
+    expect(PAIRING_CODE_LOCAL_ONLY).toBe('THE PAIRING CODE CAN ONLY BE CHANGED ON THIS PC')
+    expect(onSettings).not.toHaveBeenCalled()
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'settings.update', requestId: 'rc2', patch: { rotateCode: true } })
+    expect((await local.waitFor('ack')).ok).toBe(true)
+    expect(onSettings).toHaveBeenCalledWith({ rotateCode: true })
+  })
+
+  it('the code is never logged', async () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}))
+    try {
+      await rawGet(ip, server.port, `/?code=${CODE}`)
+      for (let i = 0; i < 20; i++) {
+        if (i > 0 && i % 5 === 0) clock += 60_000
+        await postCode(ip, server.port, '000000')
+      }
+      clock += 60_000
+      await postCode(ip, server.port, CODE)
+      await postCode(ip, server.port, 'x'.repeat(5000))
+      const local = await Client.open(server.port)
+      await local.waitFor('status')
+      for (const spy of spies) expect(JSON.stringify(spy.mock.calls)).not.toContain(CODE)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  })
+
+  it('a paired device or this PC is sent on to / without trying a code; an oversized or foreign-origin post is refused', async () => {
+    const paired = await postCode(ip, server.port, '000000', { headers: { Cookie: `bca_token=${TOKEN}` } })
+    expect([paired.status, paired.headers.location]).toEqual([303, '/'])
+    expect((await postCode('127.0.0.1', server.port, '000000')).status).toBe(303)
+    expect((await request(ip, server.port, '/pair', { body: `code=${'1'.repeat(2000)}` })).status).toBe(413)
+    expect((await postCode(ip, server.port, CODE, { headers: { Origin: 'http://evil.example' } })).status).toBe(403)
+    // none of them counted: five wrong codes are still allowed
+    for (let i = 0; i < 5; i++) expect((await postCode(ip, server.port, '000000')).status).toBe(401)
+  })
+
+  it('a code never pairs while the settings could not be read (no token, no code)', async () => {
+    settings = { ...settings, lan: { ...settings.lan, token: '', code: '' } }
+    expect((await postCode(ip, server.port, '')).status).toBe(401)
+    expect((await postCode(ip, server.port, '000000')).status).toBe(401)
+  })
+})
+
 /** reversible, never the plain text (see tests/main/tls.test.ts) */
 const fakeSafeStorage = (available = true) => ({
   isEncryptionAvailable: () => available,
@@ -1319,7 +1509,8 @@ describe('LAN HTTPS', () => {
     expect(st.lanHttps.reason).toBeNull()
     const ip = lanIp()
     if (ip) {
-      expect(st.lanUrl).toBe(`https://${ip}:${server.port}/?token=${encodeURIComponent(TOKEN)}`)
+      expect(st.lanUrl).toBe(`https://${ip}:${server.port}/`)
+      expect(st.lanQr).toBe(await QRCode.toDataURL(`https://${ip}:${server.port}/?code=${CODE}`))
       expect(st.lanHttps.setupUrl).toBe(`http://${ip}:${server.port}/setup`)
       expect(st.lanHttps.setupQr!.startsWith('data:image/png;base64,')).toBe(true)
       expect(await server.qrDataUrl()).toBe(st.lanQr)
@@ -1466,10 +1657,10 @@ describe('LAN HTTPS', () => {
       openTls: async () => openTls({ dir: tlsDir, safeStorage: fakeSafeStorage(), interfaces: () => interfaces })
     })
     const c = await Client.open(server.port)
-    expect((await c.waitFor('status')).lanUrl).toBe(`https://192.168.77.5:${server.port}/?token=${encodeURIComponent(TOKEN)}`)
+    expect((await c.waitFor('status')).lanUrl).toBe(`https://192.168.77.5:${server.port}/`)
     interfaces = one('192.168.77.6')
     await until(() => c.of('status').some((m) => m.lanHttps.setupUrl === `http://192.168.77.6:${server.port}/setup`))
-    expect(c.of('status').at(-1)!.lanUrl).toBe(`https://192.168.77.6:${server.port}/?token=${encodeURIComponent(TOKEN)}`)
+    expect(c.of('status').at(-1)!.lanUrl).toBe(`https://192.168.77.6:${server.port}/`)
   })
 
   describe.skipIf(!lanIp())('from a LAN device', () => {
@@ -1552,6 +1743,17 @@ describe('LAN HTTPS', () => {
       await c.waitFor('snapshot')
       // an address the certificate covers still goes to HTTPS
       expect((await rawGet(ip, server.port, `/?token=${TOKEN}`)).status).toBe(308)
+    })
+
+    it('HTTPS: the pairing page and the code work over HTTPS and set the Secure cookie; plain HTTP is sent to HTTPS first', async () => {
+      const ca = caPem()
+      const page = await httpsGet(ip, server.port, `/?code=${CODE}`, { ca })
+      expect([page.status, page.body.includes('ENTER PAIRING CODE'), page.body.includes(CODE)]).toEqual([401, true, false])
+      const plain = await postCode(ip, server.port, CODE)
+      expect([plain.status, plain.headers.location, plain.headers['set-cookie']]).toEqual([308, `https://${ip}:${server.port}/pair`, undefined])
+      const paired = await postCode(ip, server.port, CODE, { ca })
+      expect(paired.status).toBe(303)
+      expect(paired.headers['set-cookie']).toEqual(pairingCookies(true, TOKEN))
     })
 
     it('plain HTTP WebSockets from the LAN are refused', async () => {
