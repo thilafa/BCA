@@ -53,10 +53,12 @@ describe('the GAME LOG line', () => {
     expect(screen.queryByRole('button', { name: /GAME LOG/ })).toBeNull()
   })
 
-  it('one tap does STOP DONE for that part: one batch with the pickup and the completion confirmed', async () => {
+  it('a tap opens the STOP DONE panel for that part; CONFIRM STOP sends one batch with the pickup and the completion confirmed', async () => {
     const api = mockBca({ plan: legPlan() }, { logCompletions: completion('pickup') })
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE }))
+    expect(api.sendBatch).not.toHaveBeenCalled()
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'CONFIRM STOP' }))
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     const batch = vi.mocked(api.sendBatch).mock.calls[0]![0]
     expect(batch).toEqual(
@@ -69,17 +71,16 @@ describe('the GAME LOG line', () => {
     await waitFor(() => expect(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE })).toBeEnabled())
   })
 
-  it('opens SCU HERE? first when the leg has only an estimate', () => {
+  it('a leg with only an estimate opens the same panel (Polish 3: never the Hold screen)', () => {
     const legs: PickupLeg[] = [
       { id: LEG, location: 'tressler', rawLocation: null, scu: null, source: 'log' },
       { id: 'C1:0~p1', location: 'everus', rawLocation: null, scu: null, source: 'log' }
     ]
     const c = contract({ objectives: [objective({ id: 'C1:0', commodity: 'Agricium', scuTotal: 64, pickups: legs, destination: 'seraphim' })] })
-    const onEnterScuHere = vi.fn()
     const api = mockBca({ plan: planView({ stops: planView().stops.map((s, i) => (i === 0 ? { ...s, picks: [line({ legId: LEG, scu: 32, boxes: [16, 16], estimated: true })] } : s)) }) }, { contracts: { C1: c }, logCompletions: completion('pickup') })
-    render(<RouteScreen onOpenManifest={() => {}} onEnterScuHere={onEnterScuHere} />)
+    render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE }))
-    expect(onEnterScuHere).toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: 'STOP DONE' })).toHaveTextContent('PICK 32 SCU · 2 BOX (EST)')
     expect(api.sendBatch).not.toHaveBeenCalled()
   })
 
@@ -118,6 +119,7 @@ describe('the GAME LOG line', () => {
     const api = mockBca({ plan: legPlan(), sendBatch: vi.fn().mockResolvedValue({ ok: false, error: '0: ALREADY CONFIRMED' }) }, { logCompletions: completion('pickup') })
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'CONFIRM STOP' }))
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE })).toBeEnabled())
     expect(screen.queryByRole('alert')).toBeNull()
@@ -127,6 +129,7 @@ describe('the GAME LOG line', () => {
     mockBca({ plan: legPlan(), sendBatch: vi.fn().mockResolvedValue({ ok: false, error: '2: delivered more than is aboard' }) }, { logCompletions: completion('pickup') })
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'CONFIRM STOP' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('delivered more than is aboard')
   })
 
