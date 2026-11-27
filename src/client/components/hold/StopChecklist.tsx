@@ -68,9 +68,11 @@ function OffGridToggle({ row, toggles }: { row: ChecklistRow; toggles: OffGridTo
 /** A destination in its color, amber when unknown. */
 function Destination({ destId, name }: { destId: string | null; name: string | null }): React.JSX.Element {
   return destId === null ? (
-    <span className="amber">→ {name ?? 'UNKNOWN DESTINATION'}</span>
+    <span className="amber" title={name ?? 'UNKNOWN DESTINATION'}>→ {name ?? 'UNKNOWN DESTINATION'}</span>
   ) : (
-    <span style={{ color: locationColorVar(destId) }}>→ {name}</span>
+    <span style={{ color: locationColorVar(destId) }} title={name ?? undefined}>
+      → {name}
+    </span>
   )
 }
 
@@ -238,7 +240,7 @@ export function StopChecklist({ title, groups, checked, disabled, selected, onTo
                       {g.letter}
                     </span>
                     <span className="group-text">
-                      {g.contract !== null ? <span className="group-name mono">{g.contract}</span> : <Destination destId={g.destId} name={g.destination} />}
+                      {g.contract !== null ? <span className="group-name mono" title={g.contract}>{g.contract}</span> : <Destination destId={g.destId} name={g.destination} />}
                       <span className="group-sizes mono">{g.summary}</span>
                     </span>
                     <span className="group-chevron" aria-hidden="true">

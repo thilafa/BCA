@@ -74,6 +74,14 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+/* fields show the same cyan focus as buttons (not the browser's default ring), drawn on their own edge */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 0;
+}
+
 button:disabled {
   color: var(--text-2);
   opacity: 0.45;
@@ -342,7 +350,7 @@ button:disabled {
 }
 
 .elevator-badge.touch-target {
-  min-width: 56px;
+  min-width: var(--touch);
   min-height: var(--touch);
 }
 
@@ -403,7 +411,7 @@ button:disabled {
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 56px;
+  min-height: var(--touch);
   text-align: left;
 }
 
@@ -631,6 +639,7 @@ button.primary {
 }
 
 .cell-btn {
+  padding-inline: 0; /* its value lines up with the plain values of the rows around it */
   background: transparent;
   border-color: transparent;
   color: inherit;
@@ -759,12 +768,21 @@ button.primary {
   overflow: hidden;
 }
 
+/* a segment shows its SCU only when the number fits inside it; a sliver stays a plain colour (the legend has it) */
 .load-seg {
   display: grid;
   place-items: center;
   color: #0b0e10;
   font-weight: 700;
   min-width: 0;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+@container (max-width: 40px) {
+  .load-seg-text {
+    visibility: hidden;
+  }
 }
 
 .legend {
@@ -3095,7 +3113,7 @@ p.red {
 }
 
 .check-row .check-contract {
-  min-width: 56px;
+  min-width: var(--touch);
 }
 
 /* hold lists: one group per drop-off (load) or contract (unload), its boxes under it when open */
@@ -3137,11 +3155,19 @@ p.red {
   font-weight: 700;
 }
 
+/* a group's name (a contract title, a destination) and its sizes: one line each, ellipsized (full name in its title) */
 .group-text {
   flex: 1;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   min-width: 0;
+}
+
+.group-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .group-sizes {
@@ -3170,7 +3196,7 @@ p.red {
 
 .view-selector button {
   min-width: 140px;
-  min-height: 56px;
+  min-height: var(--touch);
   font-weight: 700;
   letter-spacing: 0.12em;
 }
@@ -3233,13 +3259,56 @@ p.red {
   grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) 220px 150px; /* fixed tracks: every row shares the same columns */
   align-items: center;
   gap: 12px;
-  min-height: 56px;
+  min-height: var(--touch);
   padding: 0 8px;
   border-top: 1px solid var(--hairline);
 }
 
-.contract-row .status {
-  margin-left: 8px;
+/* the place ellipsizes inside its column (full name in its title), its UNMATCHED status kept beside it */
+.cr-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* the cards are a size container: a narrow column (the portrait tablet) re-lays each row, never overlaps it */
+.contract-cards {
+  container-type: inline-size;
+}
+
+/* a narrow card: place | SCU, then commodity | progress */
+@container (max-width: 640px) {
+  .contract-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'place scu'
+      'commodity progress';
+    gap: 0 12px;
+    padding: 4px 8px;
+  }
+  .cr-place {
+    grid-area: place;
+  }
+  .cr-commodity {
+    grid-area: commodity;
+  }
+  /* a pickup's SCU is a 56 px button: a drop-off's plain SCU keeps the same line height, so every row matches */
+  .cr-scu {
+    grid-area: scu;
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    min-height: var(--touch);
+  }
+  /* a flex item drops its leading space: keep the one before SCU */
+  .cr-scu > .unit {
+    white-space: pre;
+  }
+  .cr-progress {
+    grid-area: progress;
+    justify-self: end;
+  }
 }
 
 .contract-error {

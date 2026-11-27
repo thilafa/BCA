@@ -45,7 +45,7 @@ export function HoldLoad({ load, capacity, segments, locations, range, mayNotFit
       <div className={`load-bar${over > 0 ? ' over' : ''}`} role="img" aria-label={`${load} of ${capacity} SCU`}>
         {segments.map((s) => (
           <span key={s.key} className="load-seg mono" style={{ width: `${pct(s.scu)}%`, background: colorVar(s.key) }}>
-            {s.scu}
+            <span className="load-seg-text">{s.scu}</span>
           </span>
         ))}
       </div>
