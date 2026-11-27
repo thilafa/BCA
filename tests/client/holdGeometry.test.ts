@@ -8,8 +8,10 @@ import {
   boxFill,
   boxSeamSegments,
   boxWorldPosition,
+  cameraClip,
   cameraFrame,
   dimmedFill,
+  frameBounds,
   floorGridSegments,
   heightRuler,
   holdBounds,
@@ -19,7 +21,8 @@ import {
   topFaceOffset,
   topLabelPlane,
   type HoldCameraView,
-  type Occupied
+  type Occupied,
+  type Vec3
 } from '../../src/client/components/hold/holdGeometry'
 
 const bay = (over: Partial<Bay> = {}): Bay => ({
@@ -446,5 +449,51 @@ describe('camera fit', () => {
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(8)
     expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(2)
     expect(spun.corners).toHaveLength(8)
+  })
+})
+
+describe('framing with the ship hologram (Polish 2 §3, controller check)', () => {
+  // grids inside a much larger hull, like the Ironclad's (cells): the hull runs 96 long, the grids 31
+  const grids = [bay({ x: -8, z: -32, w: 16, l: 31, h: 6 })]
+  const hull: Vec3[] = []
+  for (const x of [-22, 17]) for (const y of [-8, 9]) for (const z of [-48, 47]) hull.push([x, y, z])
+  const views: HoldCameraView[] = ['iso', 'top', 'side']
+
+  /** the corner's position in the camera's view: [across, up, depth] (depth > 0 in front) */
+  function inView(frame: { position: Vec3; target: Vec3 }, aspect: number, corner: Vec3): boolean {
+    const cam = new PerspectiveCamera(45, aspect, 0.01, 1e6)
+    cam.position.set(...frame.position)
+    cam.lookAt(...frame.target)
+    cam.updateMatrixWorld(true)
+    const p = new Vector3(...corner).project(cam)
+    return Math.abs(p.x) <= 1 + 1e-6 && Math.abs(p.y) <= 1 + 1e-6 && p.z < 1
+  }
+
+  it('frames the whole hull once it is shown, from every preset; the grids alone without it', () => {
+    for (const view of views) {
+      const withHull = frameBounds(grids, true, undefined, hull)
+      const frame = cameraFrame(view, withHull, 45, 1.6)
+      for (const c of hull) expect(inView(frame, 1.6, c), `${view} ${c}`).toBe(true)
+      // without the hologram: today's framing
+      expect(frameBounds(grids, true, undefined, undefined)).toEqual(holdBounds(grids, true))
+    }
+  })
+
+  it('near and far hold the hull and the grids from any view, also zoomed out as far as allowed', () => {
+    const bounds = frameBounds(grids, true, undefined, hull)
+    for (const view of views) {
+      const frame = cameraFrame(view, bounds, 45, 1.6)
+      const clip = cameraClip(frame, bounds)
+      const dist = (from: Vec3, c: Vec3) => Math.hypot(c[0] - from[0], c[1] - from[1], c[2] - from[2])
+      for (const c of bounds.corners) {
+        expect(dist(frame.position, c), view).toBeGreaterThan(clip.near)
+        expect(dist(frame.position, c), view).toBeLessThan(clip.far)
+      }
+      // orbiting at the zoom-out limit, from any direction, the farthest corner is still before the far plane
+      const reach = Math.max(...bounds.corners.map((c) => dist(frame.target, c)))
+      expect(clip.maxDistance + reach, view).toBeLessThan(clip.far)
+      // the limit leaves room to step back from the framed view
+      expect(clip.maxDistance, view).toBeGreaterThan(2 * dist(frame.position, frame.target))
+    }
   })
 })

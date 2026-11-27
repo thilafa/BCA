@@ -224,6 +224,40 @@ export function boundsOf(corners: Vec3[]): HoldBounds {
   }
 }
 
+/**
+ * What the camera frames: the hold's bays and, while the ship hologram's hull is shown, the whole hull (its corners in
+ * scene cells, holoLayout's hullCorners). Without a hull, holdBounds alone (today's framing).
+ */
+export function frameBounds(bays: Bay[], anchored: boolean, placed?: PlacedBays, hull?: Vec3[]): HoldBounds {
+  const hold = holdBounds(bays, anchored, placed)
+  return hull && hull.length > 0 ? boundsOf([...hold.corners, ...hull]) : hold
+}
+
+/** how far the orbit controls may back off, in multiples of the framed view's distance */
+const MAX_ZOOM_OUT = 4
+/** near and far stand this share clear of what they must hold */
+const CLIP_MARGIN = 0.05
+
+/**
+ * Near and far planes and the orbit controls' zoom-out limit for a framed view: from any orbit angle and any zoom up
+ * to `maxDistance`, every corner of `bounds` lies between near and far (the hull is never cut by a clip plane).
+ */
+export function cameraClip(frame: CameraFrame, bounds: HoldBounds): { near: number; far: number; maxDistance: number } {
+  const dist = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+  const corners = bounds.corners.length > 0 ? bounds.corners : [bounds.center]
+  // the farthest anything to show stands from the point the camera orbits
+  const reach = Math.max(bounds.radius, ...corners.map((c) => dist(frame.target, c)))
+  const framed = dist(frame.position, frame.target)
+  const maxDistance = Math.max(framed, reach) * MAX_ZOOM_OUT
+  const nearest = Math.min(...corners.map((c) => dist(frame.position, c)))
+  return {
+    // close enough for zooming into the cargo, never further than the nearest corner of the framed view
+    near: Math.max(0.05, Math.min(reach / 1000, nearest * (1 - CLIP_MARGIN))),
+    far: (maxDistance + reach) * (1 + CLIP_MARGIN),
+    maxDistance
+  }
+}
+
 const VIEW_DIR: Record<HoldCameraView, Vec3> = {
   iso: [0.62, 0.55, 0.78],
   // a hair off vertical so the orbit controls keep a defined up
