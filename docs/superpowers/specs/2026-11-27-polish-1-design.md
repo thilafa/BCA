@@ -1,6 +1,6 @@
 # Polish 1 — design (short)
 
-Status: the owner chose these options on 2026-11-27. Map zoom-level cards wait for mockup approval (item 6).
+Status: the owner chose these options on 2026-11-27. The owner approved the map zoom-level mockup (item 6) the same day.
 
 ## 1. Six-digit pairing code
 
@@ -58,7 +58,7 @@ Status: the owner chose these options on 2026-11-27. Map zoom-level cards wait f
 - The chunk is preloaded in idle time after the app starts, so the Route screen opens warm.
 - **Builder.** Measure before and after with a performance trace (long tasks over 50 ms) and report the numbers.
 
-## 6. Map cards by zoom level (pending mockup approval)
+## 6. Map cards by zoom level
 
 **Approaches considered:** zoom levels (chosen); the current design with fixes; click-only with a side list.
 
@@ -69,6 +69,13 @@ Status: the owner chose these options on 2026-11-27. Map zoom-level cards wait f
 | System | One target per planet system: the planet, its moons and its stations | Lists every body with FOCUS and its stops |
 | Body | One target per planet or moon | That body's stations and outposts, with stops |
 | Close | Per station or outpost | The waypoint card as today |
+
+**Mockup approved (2026-11-27), with this addition from the owner:**
+- Keep today's smooth zoom (wheel/pinch, zoom to cursor) and free navigation exactly as they feel now.
+- The level is never a mode switch. It is derived continuously from the camera's distance to the nearest body or
+  system, so as you fly toward a planet the targets and cards split from system → body → station on their own.
+- Hysteresis around each threshold keeps the level from flapping at the boundary.
+- FOCUS stays as a fast animated shortcut to the body level, not the only way in.
 
 **Behavior at every level:**
 - **Hover delay.** A 150 ms hover-intent delay, and the card stays open while the pointer travels into it. This fixes both the flicker and FOCUS closing the card.
