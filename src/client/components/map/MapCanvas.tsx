@@ -12,8 +12,8 @@ import { BodyView, OrbitRings, type BodyGeometries } from './scene/Bodies'
 import { CameraRig, MapControls, type Flight, type IssuedCommand, type MapCommands, type ViewCommand } from './scene/Camera'
 import { FOV, ORIGIN, lineGeometry, sharedGeometry, type OrbitHandle, type WorldBody, type WorldMarker } from './scene/kit'
 import { Labels, PolarGrid, type LabelItem } from './scene/Labels'
-import { Markers, StartBadge } from './scene/Markers'
-import { ExitArrow, Lanes, RouteLine, StartLeg } from './scene/RouteLines'
+import { DoneMark, Markers, StartBadge } from './scene/Markers'
+import { ExitArrow, FlownTrail, Lanes, RouteLine, StartLeg } from './scene/RouteLines'
 import { useMapTargets } from './scene/Targets'
 import { onContextLost } from './webgl'
 
@@ -177,6 +177,9 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
   const startWorld = useMemo(() => (model.start ? toWorld(model.start.pos, unit) : null), [model.start, unit])
   const startLeg = useMemo(() => (model.startSegments ?? []).flatMap((s) => [toWorld(s.from, unit), toWorld(s.to, unit)]), [model.startSegments, unit])
   const fitPoints = useMemo(() => [...route, ...startLeg, ...(startWorld ? [startWorld] : [])], [route, startLeg, startWorld])
+  // Polish 4: the flown trail and the done checks (FIT ROUTE frames the route ahead, not the trail)
+  const trail = useMemo(() => (model.trail ?? []).flatMap((s) => [toWorld(s.from, unit), toWorld(s.to, unit)]), [model.trail, unit])
+  const done = useMemo(() => (model.done ?? []).map((d) => ({ id: d.locationId, world: toWorld(d.pos, unit), name: d.name })), [model.done, unit])
   // §11: what a wheel or pinch zoom closes in on: every body (its true radius), every station and gateway
   const zoomSubjects = useMemo(() => zoomSubjectsOf(bodies, markers), [bodies, markers])
   const guards = useMemo(() => zoomSubjects.filter((s) => s.r > 0), [zoomSubjects])
@@ -207,10 +210,14 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
       {bodies.map((b) => (
         <BodyView key={b.id} body={b} mode={view.mode} geometries={geometries} events={targets.events} />
       ))}
+      <FlownTrail points={trail} origin={origin} />
       <RouteLine points={route} origin={origin} />
       <StartLeg points={startLeg} origin={origin} />
       <Markers markers={markers} selectedStop={selectedStop} card={card} events={targets.events} origin={origin} />
       {startWorld && model.start && <StartBadge world={startWorld} name={model.start.name} />}
+      {done.map((d) => (
+        <DoneMark key={d.id} world={d.world} name={d.name} />
+      ))}
       {exits.map((x) => (
         <ExitArrow key={x.id} id={x.id} world={x.world} star={nearestStar(x.world) ?? [0, 0, 0]} />
       ))}

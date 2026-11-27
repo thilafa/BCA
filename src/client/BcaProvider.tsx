@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Command } from '@core/model/commands'
+import type { ArchivedRun } from '@core/model/types'
 import type { PlanDiff } from '@core/plan/diff'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { ReadResult } from '@core/reader/types'
@@ -11,6 +12,8 @@ export interface BcaApi extends ConnectionSnapshot {
   /** `readId`: the batch applies that screen read (once, on any client) */
   sendBatch(cmds: Command[], readId?: string): Promise<AckResult>
   preview(cmds: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }>
+  /** one archived run in full, for HISTORY (Polish 4); null when there is no such run */
+  historyRun(id: string): Promise<ArchivedRun | null>
   /** `readId`: revert only the apply of that read (the auto-add banner's UNDO) */
   undo(readId?: string): Promise<void>
   updateSettings(patch: SettingsPatch): Promise<void>
@@ -72,6 +75,7 @@ export function useBca(): BcaApi {
       send: (cmd) => conn.send(cmd),
       sendBatch: (cmds, readId) => conn.sendBatch(cmds, readId),
       preview: (cmds) => conn.preview(cmds),
+      historyRun: (id) => conn.historyRun(id),
       undo: (readId) => conn.undo(readId),
       updateSettings: (patch) => conn.updateSettings(patch),
       resync: () => conn.resync(),

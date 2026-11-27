@@ -27,6 +27,34 @@ export function RouteLine({ points, origin = ORIGIN }: { points: V3[]; origin?: 
   )
 }
 
+/** the flown trail's opacity: dim, never the active route's look */
+export const TRAIL_OPACITY = 0.35
+
+/**
+ * The path the run has flown between its done stops (Polish 4): magenta like the route but thin and faded, drawn
+ * under it, so the active route stays the one that reads.
+ */
+export function FlownTrail({ points, origin = ORIGIN }: { points: V3[]; origin?: V3 }): React.JSX.Element | null {
+  const local = useMemo(() => points.map((p) => localOf(p, origin)), [points, origin])
+  if (points.length === 0) return null
+  return (
+    <group position={origin}>
+      <Line
+        name="flown-trail"
+        points={local}
+        segments
+        color={ROUTE}
+        lineWidth={1}
+        transparent
+        opacity={TRAIL_OPACITY}
+        raycast={noRaycast}
+        depthTest={false}
+        renderOrder={ABOVE_BODIES - 1}
+      />
+    </group>
+  )
+}
+
 /** the START leg's dashes: each piece cut into about this many dash-and-gap pairs, whatever its length */
 const START_DASHES = 24
 

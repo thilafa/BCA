@@ -377,8 +377,18 @@ describe('server websocket', () => {
       type: 'status', log: { connected: false, path: null }, lanUrl: null, pairingCode: null, lanQr: null, codeRotation: null, lanError: null,
       lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false }, installs: [],
       hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [],
-      update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown', taughtSizes: {}, qt: null
+      update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown', taughtSizes: {}, qt: null, startedAt: expect.any(String)
     })
+  })
+
+  it('status carries when BCA started, for the SINCE BCA OPENED earnings (Polish 4)', async () => {
+    const opened = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, startedAt: '2026-11-27T08:00:00.000Z' })
+    try {
+      const c = await Client.open(opened.port)
+      expect((await c.waitFor('status')).startedAt).toBe('2026-11-27T08:00:00.000Z')
+    } finally {
+      await opened.close()
+    }
   })
 
   it('status carries the quantum travel time estimates (Polish 3)', async () => {

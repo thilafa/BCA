@@ -2,7 +2,7 @@ import { setLocationColors } from './components/locationColors'
 import type { Body } from '@core/data/bodies'
 import type { Ship, Location } from '@core/data/reference'
 import type { Command } from '@core/model/commands'
-import type { AppState } from '@core/model/types'
+import type { AppState, ArchivedRun, RunSummary } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { ReadResult } from '@core/reader/types'
@@ -27,6 +27,10 @@ export interface ConnectionSnapshot {
   read: ReadResult | null
   /** the read whose apply is the latest user action on the PC (any client): its banner UNDO may still revert it */
   undoableRead: string | null
+  /** Polish 4: a summary of every archived run, oldest first (state.history holds only the recent ones in full) */
+  historyIndex: RunSummary[]
+  /** ARCHIVE RUN is the latest user action on the PC: its banner UNDO reverts it */
+  undoableArchive: boolean
 }
 
 export interface ConnectionOptions {
@@ -66,7 +70,9 @@ export class BcaConnection {
     status: null,
     local: false,
     read: null,
-    undoableRead: null
+    undoableRead: null,
+    historyIndex: [],
+    undoableArchive: false
   }
   private listeners = new Set<() => void>()
   private pending = new Map<string, Pending>()
@@ -148,6 +154,14 @@ export class BcaConnection {
     if (msg.type === 'ack') throw new Error(msg.error ?? 'request failed')
     if (msg.type !== 'preview') throw new Error('unexpected response')
     return { plan: msg.plan, diff: msg.diff }
+  }
+
+  /** one archived run in full (HISTORY); null when the PC has no such run */
+  async historyRun(id: string): Promise<ArchivedRun | null> {
+    const msg = await this.request({ type: 'history.run', id })
+    if (msg.type === 'ack') throw new Error(msg.error ?? 'request failed')
+    if (msg.type !== 'history.run') throw new Error('unexpected response')
+    return msg.run
   }
 
   /** `readId`: revert only the apply of that read, refused once anything else was done since */
@@ -240,7 +254,9 @@ export class BcaConnection {
           ships: msg.ships,
           locations: msg.locations,
           bodies: msg.bodies,
-          undoableRead: msg.undoableRead ?? null
+          undoableRead: msg.undoableRead ?? null,
+          historyIndex: msg.historyIndex ?? [],
+          undoableArchive: msg.undoableArchive ?? false
         })
         break
       case 'session':
@@ -257,6 +273,7 @@ export class BcaConnection {
         break
       case 'ack':
       case 'preview':
+      case 'history.run':
       case 'capture.preview': {
         const p = this.pending.get(msg.requestId)
         if (p && (!p.accept || p.accept(msg))) {
