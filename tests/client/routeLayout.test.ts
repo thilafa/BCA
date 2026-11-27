@@ -67,40 +67,91 @@ describe('short viewports (max-height: 820px: the Fire HD 10 in full screen and 
   })
 })
 
-describe('compact stop cards on short viewports: three or more in view, touch targets kept', () => {
-  it('lay the card out as a grid: title and ▲/▼ on the first row, counts and contract chips on the second', () => {
-    const card = rule(short, '.stop-card')
-    expect(card.display).toBe('grid')
-    expect(card['grid-template-areas']).toMatch(/"handle num title move"\s*"handle num meta contracts"/)
-    // the body's title, counts and contracts are the card's own grid items
-    expect(rule(short, '.stop-body').display).toBe('contents')
-    for (const [sel, area] of [['.drag-handle', 'handle'], ['.stop-number', 'num'], ['.stop-title', 'title'], ['.stop-meta', 'meta'], ['.stop-contracts', 'contracts'], ['.stop-move', 'move']]) {
-      expect(rule(short, sel!)['grid-area'], sel).toBe(area)
-    }
+describe('the compact stop card (Polish 1 §7): number | name, PICK | DROP, link | ▲ ▼ in a ~250 px column', () => {
+  it('lays the card out as number, body and ▲/▼; the body stacks its three lines', () => {
+    expect(rule(css, '.stop-card')).toMatchObject({ display: 'grid', 'grid-template-columns': 'auto minmax(0, 1fr) auto' })
+    expect(rule(css, '.stop-body')).toMatchObject({ display: 'grid', 'min-width': '0' })
+    expect(rule(css, '.stop-move')['flex-direction']).toBe('column')
+    // no compact layout regroups the card any more
+    for (const block of [short, narrow, narrowest]) expect(rule(block, '.stop-card')['grid-template-areas'], 'grid areas').toBeUndefined()
   })
 
-  it('put ▲ and ▼ side by side, each still a 56 px button', () => {
-    expect(rule(short, '.stop-move')['flex-direction']).toBe('row')
-    expect(rule(short, '.stop-move button')).toEqual({})
+  it('the number is a large drag handle that keeps touch scrolling for the list off it', () => {
+    expect(rule(css, '.stop-number')).toMatchObject({ 'touch-action': 'none', cursor: 'grab' })
+    expect(parseFloat(rule(css, '.stop-number')['font-size']!)).toBeGreaterThanOrEqual(32)
   })
 
-  it('on a narrow list column the name takes the whole first row; ▲/▼ and the chips share the second, the counts the third', () => {
-    const narrowShort = media('(max-height: 820px) and (max-width: 1100px)')
-    expect(rule(narrowShort, '.stop-card')['grid-template-areas']).toMatch(/"handle num title title"\s*"handle num move contracts"\s*"handle num meta meta"/)
+  it('keeps the name on one line, ellipsized, with the elevator after it', () => {
+    expect(rule(css, '.stop-title')).toMatchObject({ display: 'flex', 'flex-wrap': 'nowrap', 'min-width': '0' })
+    expect(rule(css, '.stop-name')).toMatchObject({ 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' })
   })
 
-  it('keep several contracts on one row: the first chip and a +N chip that opens the chooser (all chips, wrapped)', () => {
-    expect(rule(css, '.stop-more').display).toBe('none')
-    expect(rule(short, '.stop-more').display).toBe('inline-block')
-    expect(rule(short, '.stop-contracts > .chip:not(:first-child):not(.stop-more)').display).toBe('none')
-    expect(rule(short, '.stop-contracts.open > .chip:not(:first-child)').display).toBe('inline-block')
-    expect(rule(short, '.stop-contracts')['flex-wrap']).toBe('nowrap')
-    expect(rule(short, '.stop-contracts.open')['flex-wrap']).toBe('wrap')
+  it('draws a ~14 px elevator icon with an invisible 56 px tap area', () => {
+    const badge = rule(css, '.elevator-badge.compact')
+    expect(badge).toMatchObject({ 'min-width': '0', 'min-height': '0', padding: '0' })
+    expect(parseFloat(badge.width!)).toBeLessThanOrEqual(20)
+    expect(parseFloat(badge.height!)).toBeLessThanOrEqual(20)
+    expect(rule(css, '.elevator-badge.compact::after')).toMatchObject({ position: 'absolute', width: 'var(--touch)', height: 'var(--touch)' })
   })
 
-  it('ellipsize a long stop name instead of wrapping the title row', () => {
-    expect(rule(short, '.stop-title')['flex-wrap']).toBe('nowrap')
-    expect(rule(short, '.stop-name')).toMatchObject({ 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' })
+  it('the elevator tap area reaches toward the name only, centred on the title line, and ▲/▼ always win (I2)', () => {
+    const area = rule(css, '.elevator-badge.compact::after')
+    // anchored at the icon's right edge: it grows left, over the name, never right toward ▲/▼
+    expect(area.right).toBe('0')
+    expect(area.left).toBeUndefined()
+    // centred on the title line: it covers the PICK/DROP label line least (above, the card gap and padding)
+    expect(area.top).toBe('50%')
+    expect(area.transform).toBe('translateY(-50%)')
+    expect(rule(css, '.stop-move')).toMatchObject({ position: 'relative', 'z-index': '1' })
+  })
+
+  it('later cards paint over earlier ones, so a tap area that leaves its card never covers the next card', () => {
+    expect(rule(css, '.stop-card').position).toBe('relative')
+  })
+
+  it('keeps every PICK | DROP line inside its block: one line each, ellipsized as a safety net (I1)', () => {
+    expect(rule(css, '.stop-side')).toMatchObject({ 'min-width': '0', overflow: 'hidden' })
+    expect(rule(css, '.stop-side > span')).toMatchObject({ 'max-width': '100%', 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' })
+    // the label line carries EST ("PICK · EST") in the narrow label face
+    expect(rule(css, '.side-label')['font-family']).toBe('var(--font-label)')
+  })
+
+  it('splits PICK | DROP into two equal blocks: pick SCU cyan, drop SCU primary text, a muted dash and box count, amber EST', () => {
+    expect(rule(css, '.stop-sides')).toMatchObject({ display: 'grid', 'grid-template-columns': 'minmax(0, 1fr) minmax(0, 1fr)' })
+    expect(rule(css, '.stop-side.pick .side-scu').color).toBe('var(--cyan)')
+    expect(rule(css, '.stop-side.drop .side-scu').color).toBe('var(--text)')
+    expect(rule(css, '.stop-side .side-scu.none').color).toBe('var(--text-2)')
+    expect(rule(css, '.side-boxes').color).toBe('var(--text-2)')
+    expect(rule(css, '.side-est').color).toBe('var(--amber)')
+  })
+
+  it('makes the contract link small, underlined and cyan, its text one ellipsized line', () => {
+    expect(rule(css, '.stop-link')).toMatchObject({ color: 'var(--cyan)', 'min-width': 'var(--touch)' })
+    expect(rule(css, '.stop-link-text')).toMatchObject({
+      'text-decoration': 'underline',
+      'min-width': '0',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+      'white-space': 'nowrap'
+    })
+  })
+
+  it('keeps the compact card: 4 px bottom padding, not grown for the link (§7 exception to the 56 px rule)', () => {
+    expect(rule(css, '.stop-card').padding).toBe('4px 4px 4px 0')
+  })
+
+  it("gives the link's tap area all the room below PICK | DROP inside its own card, never over the box line", () => {
+    // the body fills the card's row, and the link line takes what is left below PICK | DROP
+    expect(rule(css, '.stop-body')).toMatchObject({ 'align-self': 'stretch', 'grid-template-rows': 'auto auto 1fr' })
+    expect(rule(css, '.stop-links')).toMatchObject({ 'align-self': 'stretch', 'align-items': 'flex-end' })
+    // the link fills that row, its text at the bottom
+    expect(rule(css, '.stop-link')).toMatchObject({ 'align-self': 'stretch', display: 'flex', 'align-items': 'flex-end' })
+    const [up, , down] = rule(css, '.stop-link').padding!.split(' ').map(parseFloat)
+    expect(rule(css, '.stop-link').margin).toBe(`-${up}px 0 -${down}px`)
+    // up: only the body gap (the box line is just above it); down: only the card's bottom padding
+    expect(up).toBeLessThanOrEqual(parseFloat(rule(css, '.stop-body').gap!))
+    expect(down).toBeLessThanOrEqual(parseFloat(rule(css, '.stop-card').padding!.split(' ')[2]!))
+    expect(up! + down!).toBeGreaterThan(0)
   })
 })
 
@@ -127,7 +178,7 @@ describe('narrow viewports (max-width: 1100px): no horizontal page scroll down t
 describe('touch targets stay 56 px in the compact layouts', () => {
   it('no compact rule sets a height on a touch target', () => {
     for (const block of [short, narrow, narrowest]) {
-      for (const sel of ['.touch-target', '.tab', '.stop-done', '.scan-btn', '.map-focus', '.map-controls button', '.drag-handle', '.stop-move', '.stop-contracts .chip', '.elevator-badge']) {
+      for (const sel of ['.touch-target', '.tab', '.stop-done', '.scan-btn', '.map-row', '.map-controls button', '.stop-number', '.stop-move', '.stop-contracts .chip', '.elevator-badge']) {
         const r = rule(block, sel)
         expect(r['min-height'], sel).toBeUndefined()
         expect(r.height, sel).toBeUndefined()
@@ -136,9 +187,14 @@ describe('touch targets stay 56 px in the compact layouts', () => {
   })
 })
 
-describe("the body card's chip (I4)", () => {
-  it("takes the stop card's other side, and its list of places scrolls inside it", () => {
-    expect(rule(css, ".map-focus-chip[data-side='left']").transform).toMatch(/-100%/)
-    expect(rule(css, '.map-focus-places')).toMatchObject({ 'overflow-y': 'auto', 'touch-action': 'pan-y' })
+describe("the zoom-level cards (I4, Polish 1 §6)", () => {
+  it("take the stop card's other side, and a long card or list of places scrolls inside it", () => {
+    expect(rule(css, ".map-target-anchor[data-side='left']").transform).toMatch(/-100%/)
+    expect(rule(css, '.map-target-places')).toMatchObject({ 'overflow-y': 'auto', 'touch-action': 'pan-y' })
+    expect(rule(css, '.map-target-card')).toMatchObject({ 'overflow-y': 'auto', 'touch-action': 'pan-y' })
+  })
+
+  it('LOADING MAP… covers a canvas still compiling its shaders', () => {
+    expect(rule(css, '.map-loading-over')).toMatchObject({ position: 'absolute', inset: '0' })
   })
 })

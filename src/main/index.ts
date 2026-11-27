@@ -5,6 +5,9 @@ import { autoUpdater } from 'electron-updater'
 import { loadReferenceData } from '../core/data/load'
 import { captureContract, capturePreview } from './capture/capture'
 import { createHotkey } from './capture/hotkey'
+import { createHoloCalibrationStore } from './holo/calibrationStore'
+import { createHoloModels } from './holo/models'
+import { createHoloRoutes } from './holo/routes'
 import { detectInstalls, type DetectedInstall } from './installDetect'
 import { createSecretStore, keysUnreadable, keyStatus } from './secrets'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
@@ -170,7 +173,7 @@ async function main(): Promise<void> {
     pipeline?.stop()
     const { logPath, channel } = controller.settings
     const path = logPath ?? installs.find((i) => i.channel === channel)?.logPath ?? null
-    pipeline = startLogPipeline({ store, path, onStatus: () => server?.broadcastStatus() })
+    pipeline = startLogPipeline({ store, path, onStatus: () => server?.broadcastStatus(), autoConfirm: () => controller.settings.logConfirm === 'automatic' })
   }
 
   // GitHub Releases updates: they download by themselves and install when BCA quits; only the owner's
@@ -216,6 +219,14 @@ async function main(): Promise<void> {
     getKeyStatus: () => keyStatus(secrets),
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
+    // the ship hologram: FleetYards models cached in userData/holo, the calibration with the user's override
+    holo: createHoloRoutes({
+      calibration: createHoloCalibrationStore({
+        shippedFile: resourcePath('data', 'reference', 'holo-calibration.json'),
+        overrideFile: join(userData, 'holo-calibration.json')
+      }),
+      models: createHoloModels({ dir: join(userData, 'holo') })
+    }),
     // the CA lives in userData/tls (its key encrypted by the OS); opened the first time LAN HTTPS is needed
     openTls: () => openTls({ dir: userData, safeStorage, interfaces: networkInterfaces }),
     getNotices: () => ({

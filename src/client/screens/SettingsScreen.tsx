@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react'
-import type { Location, Ship } from '@core/data/reference'
+import { useEffect, useRef, useState } from 'react'
+import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
-import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type LogConfirmMode, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
 import { Stepper } from '../components/Stepper'
 import { AboutSection } from '../components/AboutSection'
-import { LocationPicker } from '../components/manifest/LocationPicker'
+import { useHoloCalibration } from '../components/hold/holoClient'
 import { messageOf } from '../components/manifest/manifestModel'
 
 export const SHIP_LIST_LIMIT = 12
@@ -16,6 +16,26 @@ export const SHIP_LIST_LIMIT = 12
 export function filterShips(query: string, ships: Ship[]): Ship[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   return ships.filter((s) => words.every((w) => s.name.toLowerCase().includes(w))).slice(0, SHIP_LIST_LIMIT)
+}
+
+/**
+ * One ship as the picker lists it, on two lines: the name with the row's full width, then capacity · largest
+ * container (MAX BOX). The settings columns are narrow: side columns next to the name cut it to a few letters.
+ */
+function ShipLine({ ship }: { ship: Ship }): React.JSX.Element {
+  const maxBox = ship.containerSizes.length ? Math.max(...ship.containerSizes) : null
+  return (
+    <span className="ship-line">
+      <span className="ship-name" title={ship.name}>
+        {ship.name}
+      </span>
+      <span className="ship-meta">
+        <span className="ship-scu mono">{ship.scu} SCU</span>
+        {' · '}
+        <span className={`ship-maxbox${maxBox === null ? ' amber' : ''}`}>{maxBox === null ? 'NO SIZE DATA' : `MAX BOX ${maxBox}`}</span>
+      </span>
+    </span>
+  )
 }
 
 /** Runs one request at a time and keeps its error text for inline display. */
@@ -45,6 +65,11 @@ function InlineError({ text }: { text: string | null | undefined }): React.JSX.E
     </div>
   ) : null
 }
+
+const LOG_CONFIRM_LABELS: { id: LogConfirmMode; label: string }[] = [
+  { id: 'ask', label: 'ASK' },
+  { id: 'automatic', label: 'AUTOMATIC' }
+]
 
 function LogSection({ settings, status }: { settings: PublicSettings; status: StatusMsg | null }): React.JSX.Element {
   const { updateSettings, resync, local } = useBca()
@@ -106,25 +131,51 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
       <button type="button" className="touch-target primary" disabled={busy} onClick={() => void run(resync)}>
         RESYNC LOG
       </button>
+      {/* a play preference, not this PC's: a tablet may change it too */}
+      <h3 className="label">CONFIRM STOPS FROM THE GAME LOG</h3>
+      <div className="segmented" role="group" aria-label="Confirm stops from the game log">
+        {LOG_CONFIRM_LABELS.map((m) => (
+          <button key={m.id} type="button" className="touch-target" aria-pressed={settings.logConfirm === m.id} disabled={busy} onClick={() => void update({ logConfirm: m.id })}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <p className="label">{settings.logConfirm === 'automatic' ? 'A PART THE GAME LOG REPORTS DONE IS CONFIRMED ON ITS OWN · UNDO REVERTS IT' : 'THE STOP CARD ASKS BEFORE ANYTHING CHANGES'}</p>
       <InlineError text={error} />
     </section>
   )
 }
 
-function ShipSection({ ships, shipName }: { ships: Ship[]; shipName: string | null }): React.JSX.Element {
-  const { send } = useBca()
+function ShipSection({ ships, shipName, focus, onCalibrateHologram }: { ships: Ship[]; shipName: string | null; focus: number; onCalibrateHologram?: () => void }): React.JSX.Element {
+  const { send, local } = useBca()
+  // the hologram tool is this PC's alone: a LAN device never even asks for the calibration
+  const { calibration } = useHoloCalibration(local)
+  const calibrated = local && shipName !== null && calibration?.ships[shipName] !== undefined
   const { error, busy, run } = useAction()
   const [query, setQuery] = useState('')
   const selected = ships.find((s) => s.name === shipName) ?? null
+  const sectionRef = useRef<HTMLElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  // the top band's ship chip: this section comes into view with its search focused
+  useEffect(() => {
+    if (focus === 0) return
+    sectionRef.current?.scrollIntoView?.({ block: 'start' })
+    searchRef.current?.focus()
+  }, [focus])
 
   return (
-    <section className="panel settings-section" aria-label="SHIP">
+    <section className="panel settings-section" aria-label="SHIP" ref={sectionRef}>
       <h2 className="label">SHIP</h2>
       <div className={`picker-value ${selected ? 'matched' : 'amber'}`}>
-        <span>{selected ? selected.name : 'NO SHIP SELECTED'}</span>
-        {selected && <span className="mono">{selected.scu} SCU</span>}
+        {selected ? <ShipLine ship={selected} /> : <span>NO SHIP SELECTED</span>}
       </div>
+      {calibrated && (
+        <button type="button" className="touch-target" onClick={() => onCalibrateHologram?.()}>
+          CALIBRATE HOLOGRAM
+        </button>
+      )}
       <input
+        ref={searchRef}
         className="field-input"
         type="search"
         placeholder="Search ship name"
@@ -144,31 +195,11 @@ function ShipSection({ ships, shipName }: { ships: Ship[]; shipName: string | nu
               aria-pressed={s.name === shipName}
               onClick={() => void run(() => send({ type: 'ship.select', origin: 'user', name: s.name }), 'The server rejected the ship')}
             >
-              <span>{s.name}</span>
-              <span className="mono">{s.scu} SCU</span>
-              <span className="label">{s.containerSizes.length ? s.containerSizes.join(' · ') : 'NO SIZE DATA'}</span>
+              <ShipLine ship={s} />
             </button>
           </li>
         ))}
       </ul>
-      <InlineError text={error} />
-    </section>
-  )
-}
-
-function LocationSection({ locations, current }: { locations: Location[]; current: string | null }): React.JSX.Element {
-  const { send } = useBca()
-  const { error, run } = useAction()
-  return (
-    <section className="panel settings-section" aria-label="CURRENT LOCATION">
-      <h2 className="label">CURRENT LOCATION</h2>
-      <LocationPicker
-        label="Current location"
-        value={current}
-        raw={null}
-        locations={locations}
-        onChange={(id) => void run(() => send({ type: 'location.setCurrent', origin: 'user', id }), 'The server rejected the location')}
-      />
       <InlineError text={error} />
     </section>
   )
@@ -221,7 +252,26 @@ function CostsSection({ costs }: { costs: CostSettings }): React.JSX.Element {
   )
 }
 
-/** Turning LAN on or off (or a new pairing code) restarts the server, which drops this connection before the ack arrives. */
+/** The pairing code as the PC shows it: `482 913`. */
+export const formatCode = (code: string): string => `${code.slice(0, 3)} ${code.slice(3)}`
+
+/** A local clock time as `14:32`. */
+const clockTime = (iso: string): string => {
+  const d = new Date(iso)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/** After many wrong codes: the code changed (or changed only in memory, and why), and until when no device can pair. */
+function CodeRotationNotice({ rotation }: { rotation: NonNullable<StatusMsg['codeRotation']> }): React.JSX.Element {
+  return (
+    <>
+      <p className="label amber">{rotation.notSaved ? `PAIRING CODE CHANGED — NOT SAVED: ${rotation.notSaved}` : CODE_CHANGED_NOTICE}</p>
+      {Date.parse(rotation.cooldownUntil) > Date.now() && <p className="label amber">{`NO NEW DEVICE CAN PAIR UNTIL ${clockTime(rotation.cooldownUntil)}`}</p>}
+    </>
+  )
+}
+
+/** Turning LAN on or off (or UNPAIR ALL DEVICES) restarts the server, which drops this connection before the ack arrives. */
 const isExpectedReconnect = (message: string): boolean => message === 'disconnected'
 
 /** The port tablets connect to; this PC only. Rebinding drops every connection: this PC's window follows the new port. */
@@ -256,6 +306,8 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
   }, [enabled])
   const url = status?.lanUrl ?? null
   const qr = status?.lanQr ?? null
+  // only this PC's connections are sent the code
+  const code = status?.pairingCode ?? null
   const httpsStatus = status?.lanHttps ?? null
 
   return (
@@ -277,20 +329,38 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
         <p className="label amber">NO LAN ADDRESS FOUND</p>
       ) : (
         <>
-          <p className="label">SCAN ON THE TABLET · THE URL CONTAINS THE PAIRING TOKEN</p>
-          <button type="button" className="touch-target" onClick={() => setShown((s) => !s)}>
-            {shown ? 'HIDE' : 'SHOW'}
-          </button>
-          <button type="button" className="touch-target" disabled={busy} onClick={() => void run(() => updateSettings({ rotateToken: true }))}>
-            NEW PAIRING CODE
-          </button>
-          <p className="label">A NEW CODE DISCONNECTS EVERY PAIRED DEVICE</p>
-          {shown && (
-            <div className="lan-pairing">
-              {qr && <img src={qr} alt="Pairing QR code" width={200} height={200} />}
+          {local && code !== null ? (
+            <>
+              <p className="label">ENTER THE PAIRING CODE ON THE TABLET, OR SCAN THE QR CODE</p>
+              <button type="button" className="touch-target" onClick={() => setShown((s) => !s)}>
+                {shown ? 'HIDE' : 'SHOW'}
+              </button>
+              {shown && (
+                <div className="lan-pairing">
+                  <p className="pairing-code mono" aria-label="Pairing code">
+                    {formatCode(code)}
+                  </p>
+                  {qr && <img src={qr} alt="Pairing QR code" width={200} height={200} />}
+                  <p className="mono">{url}</p>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="label">{CODE_ON_PC}</p>
               <p className="mono">{url}</p>
-            </div>
+            </>
           )}
+          {local && status?.codeRotation && <CodeRotationNotice rotation={status.codeRotation} />}
+          <button type="button" className="touch-target" disabled={!local || busy} onClick={() => void run(() => updateSettings({ rotateCode: true }))}>
+            ROTATE CODE
+          </button>
+          {!local && <p className="label">{CHANGE_ON_PC}</p>}
+          <button type="button" className="touch-target" disabled={!local || busy} onClick={() => void run(() => updateSettings({ rotateToken: true }))}>
+            UNPAIR ALL DEVICES
+          </button>
+          <p className="label">DISCONNECTS EVERY PAIRED DEVICE AND CHANGES THE CODE</p>
+          {!local && <p className="label">{CHANGE_ON_PC}</p>}
         </>
       )}
       {enabled && (
@@ -519,8 +589,16 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
   )
 }
 
-export function SettingsScreen({ onCalibrate }: { onCalibrate?: () => void } = {}): React.JSX.Element {
-  const { state, settings, status, ships, locations } = useBca()
+export interface SettingsScreenProps {
+  onCalibrate?: () => void
+  /** opens CALIBRATE HOLOGRAM (this PC only) for the selected ship */
+  onCalibrateHologram?: () => void
+  /** changes on each ship chip click: the SHIP section scrolls into view with its search focused; 0: never asked */
+  focusShip?: number
+}
+
+export function SettingsScreen({ onCalibrate, onCalibrateHologram, focusShip = 0 }: SettingsScreenProps = {}): React.JSX.Element {
+  const { state, settings, status, ships } = useBca()
 
   if (!state || !settings) {
     return (
@@ -538,8 +616,7 @@ export function SettingsScreen({ onCalibrate }: { onCalibrate?: () => void } = {
         <AboutSection appVersion={status?.appVersion ?? null} update={status?.update ?? null} />
       </div>
       <div className="settings-col">
-        <ShipSection ships={ships} shipName={state.shipName} />
-        <LocationSection locations={locations} current={state.currentLocation} />
+        <ShipSection ships={ships} shipName={state.shipName} focus={focusShip} onCalibrateHologram={onCalibrateHologram} />
       </div>
       <div className="settings-col">
         <CostsSection costs={settings.costs} />

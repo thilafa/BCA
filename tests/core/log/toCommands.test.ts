@@ -83,6 +83,7 @@ describe('toCommands', () => {
       {
         type: 'objective.added', origin: 'log', contractId: expect.stringMatching(/^ad41986f/), commodity: 'Potassium', scuTotal: 420,
         rawDestination: 'Ruin Station above Pyro VI',
+        logIndex: 0,
         destPos: { x: expect.any(Number), y: expect.any(Number), z: expect.closeTo(-100477.9, 0) },
         pickupLegs: [{ index: 0, pos: { x: expect.any(Number), y: expect.any(Number), z: expect.closeTo(17665446.1, 0) } }]
       }

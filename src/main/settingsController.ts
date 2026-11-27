@@ -1,6 +1,6 @@
 import type { CostSettings } from '../core/plan/travel'
 import type { KeyProvider, SettingsPatch } from '../shared/protocol'
-import { applyCapturePatch, applyReaderPatch, applyCostsPatch, generateToken, type Settings } from './settings'
+import { applyCapturePatch, applyReaderPatch, applyCostsPatch, generateCode, generateToken, isLogConfirmMode, type Settings } from './settings'
 
 export interface SettingsControllerDeps {
   save(settings: Settings): Promise<void>
@@ -55,12 +55,22 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
     }
   }
 
-  /** New pairing token: saved first, then the server restarts so every connected device is dropped and must pair again. */
+  /**
+   * New pairing token: saved first, then the server restarts so every connected device is dropped and must pair
+   * again. The code changes with it, so a code someone saw cannot pair them again.
+   */
   const rotateToken = async (): Promise<void> => {
-    const next: Settings = { ...settings, lan: { ...settings.lan, token: generateToken() } }
+    const next: Settings = { ...settings, lan: { ...settings.lan, token: generateToken(), code: generateCode() } }
     await deps.save(next)
     settings = next
     await deps.restartServer()
+  }
+
+  /** New pairing code; the token stays, so paired devices stay paired and nothing restarts. */
+  const rotateCode = async (): Promise<void> => {
+    const next: Settings = { ...settings, lan: { ...settings.lan, code: generateCode() } }
+    await deps.save(next)
+    settings = next
   }
 
   return {
@@ -73,6 +83,7 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
     async apply(patch) {
       // validate everything before changing anything
       if (patch.lanPort !== undefined && !validPort(patch.lanPort)) throw new Error('lanPort must be an integer from 1 to 65535')
+      if (patch.logConfirm !== undefined && !isLogConfirmMode(patch.logConfirm)) throw new Error('logConfirm must be ask or automatic')
       const costs = patch.costs !== undefined ? applyCostsPatch(settings.costs, patch.costs as unknown as Record<string, unknown>) : null
       const capture = patch.capture !== undefined ? applyCapturePatch(settings.capture, patch.capture as Record<string, unknown>) : null
       const reader = patch.reader !== undefined ? applyReaderPatch(settings.reader, patch.reader as Record<string, unknown>) : null
@@ -82,9 +93,11 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
         ...(capture && { capture }),
         ...(reader && { reader }),
         ...('logPath' in patch && { logPath: patch.logPath ?? null }),
-        ...(patch.channel !== undefined && { channel: patch.channel })
+        ...(patch.channel !== undefined && { channel: patch.channel }),
+        ...(patch.logConfirm !== undefined && { logConfirm: patch.logConfirm })
       }
-      const changed = costs !== null || capture !== null || reader !== null || next.logPath !== settings.logPath || next.channel !== settings.channel
+      const changed =
+        costs !== null || capture !== null || reader !== null || next.logPath !== settings.logPath || next.channel !== settings.channel || next.logConfirm !== settings.logConfirm
       const logChanged = next.logPath !== settings.logPath || next.channel !== settings.channel
       try {
         if (changed) {
@@ -100,6 +113,7 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
         if (patch.lanHttps !== undefined && patch.lanHttps !== settings.lan.https) await setLan('https', patch.lanHttps)
         if (patch.lanPort !== undefined && patch.lanPort !== settings.lan.port) await setLan('port', patch.lanPort)
         if (patch.rotateToken) await rotateToken()
+        else if (patch.rotateCode) await rotateCode()
       } finally {
         deps.broadcastStatus()
       }

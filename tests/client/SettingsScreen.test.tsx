@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS } from '@core/plan/travel'
-import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, LAN_HTTPS_LOCAL_ONLY, type PublicSettings } from '@shared/protocol'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, type PublicSettings } from '@shared/protocol'
+import css from '../../src/client/theme.css?raw'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
@@ -13,10 +14,12 @@ vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 const SHIPS: Ship[] = [
   { name: 'Drake Caterpillar', scu: 576, containerSizes: [1, 2, 4, 8, 16, 24, 32] },
   { name: 'MISC Hull A', scu: 64, containerSizes: [1, 2, 4, 8, 16] },
-  { name: 'RSI Zeus Mk II CL', scu: 128, containerSizes: [1, 2, 4, 8, 16, 32] }
+  { name: 'RSI Zeus Mk II CL', scu: 128, containerSizes: [1, 2, 4, 8, 16, 32] },
+  { name: 'Drake Ironclad', scu: 2200, containerSizes: [1, 2, 4, 8, 16, 24, 32] },
+  { name: 'Anvil Pisces C8', scu: 4, containerSizes: [] }
 ]
 
-const LAN_URL = 'http://192.168.1.20:4787/?token=secret-token'
+const LAN_URL = 'http://192.168.1.20:4787/'
 
 const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   logPath: null,
@@ -27,6 +30,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   lanPort: 4787,
   capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
   reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
+  logConfirm: 'ask',
   ...over
 })
 
@@ -34,7 +38,9 @@ const status = (over: Partial<StatusMsg> = {}): StatusMsg => ({
   type: 'status',
   log: { connected: true, path: 'C:\\SC\\LIVE\\Game.log' },
   lanUrl: null,
+  pairingCode: null,
   lanQr: null,
+  codeRotation: null,
   lanError: null,
   lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false },
   hotkeyError: null,
@@ -70,10 +76,66 @@ describe('SettingsScreen', () => {
     expect(within(ship).queryByRole('button', { name: /Drake Caterpillar/ })).toBeNull()
     const hull = within(ship).getByRole('button', { name: /MISC Hull A/ })
     expect(hull).toHaveTextContent('64 SCU')
-    expect(hull).toHaveTextContent('1 · 2 · 4 · 8 · 16')
+    expect(hull).toHaveTextContent('MAX BOX 16')
     fireEvent.click(hull)
     expect(api.send).toHaveBeenCalledWith({ type: 'ship.select', origin: 'user', name: 'MISC Hull A' })
     await screen.findByRole('button', { name: /MISC Hull A/ })
+  })
+
+  it('a ship row is two lines: the full name, then capacity · max box; never the full list of sizes', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    const ship = section('SHIP')
+    fireEvent.change(within(ship).getByRole('searchbox', { name: 'Search ships' }), { target: { value: 'ironclad' } })
+    const row = within(ship).getByRole('button', { name: /Drake Ironclad/ })
+    const name = row.querySelector('.ship-name')!
+    expect(name).toHaveTextContent('Drake Ironclad')
+    expect(name).toHaveAttribute('title', 'Drake Ironclad')
+    const scu = row.querySelector('.ship-scu')!
+    expect(scu).toHaveTextContent('2200 SCU')
+    expect(scu).toHaveClass('mono')
+    expect(row.querySelector('.ship-maxbox')).toHaveTextContent('MAX BOX 32')
+    expect(row.querySelector('.ship-maxbox')).not.toHaveClass('amber')
+    expect(row).not.toHaveTextContent('1 · 2')
+    // line 1 is the name alone (no side columns share it); line 2 is `2200 SCU · MAX BOX 32`
+    expect([...row.querySelector('.ship-line')!.children].map((c) => c.className)).toEqual(['ship-name', 'ship-meta'])
+    expect(row.querySelector('.ship-meta')).toHaveTextContent(/^2200 SCU · MAX BOX 32$/)
+  })
+
+  it('a ship without size data says NO SIZE DATA in amber on its second line', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    const ship = section('SHIP')
+    fireEvent.change(within(ship).getByRole('searchbox', { name: 'Search ships' }), { target: { value: 'pisces' } })
+    const box = within(ship).getByRole('button', { name: /Anvil Pisces C8/ }).querySelector('.ship-maxbox')!
+    expect(box).toHaveTextContent('NO SIZE DATA')
+    expect(box).toHaveClass('amber')
+    expect(box.closest('.ship-meta')).toHaveTextContent(/^4 SCU · NO SIZE DATA$/)
+  })
+
+  it('the chosen ship header uses the same two lines', () => {
+    mockBca({}, { shipName: 'Drake Ironclad' })
+    render(<SettingsScreen />)
+    const header = section('SHIP').querySelector('.picker-value')!
+    expect(header.querySelector('.ship-name')).toHaveTextContent('Drake Ironclad')
+    expect(header.querySelector('.ship-scu')).toHaveTextContent('2200 SCU')
+    expect(header.querySelector('.ship-maxbox')).toHaveTextContent('MAX BOX 32')
+    expect([...header.querySelector('.ship-line')!.children].map((c) => c.className)).toEqual(['ship-name', 'ship-meta'])
+  })
+
+  it('the ship row layout: two stacked lines at least 56 px, the name has the full width (ellipsis only when it still does not fit), capacity neutral, max box muted', () => {
+    const rule = (selector: string): string => new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+    // no side columns next to the name
+    expect(rule('.ship-line')).not.toMatch(/grid-template-columns/)
+    expect(rule('.ship-line')).toMatch(/flex-direction:\s*column/)
+    expect(rule('.ship-line')).toMatch(/min-height:\s*var\(--touch\)/)
+    expect(rule('.ship-name')).toMatch(/max-width:\s*100%/)
+    expect(rule('.ship-meta')).toMatch(/font-size:\s*14px/)
+    expect(rule('.ship-meta')).toMatch(/white-space:\s*nowrap/)
+    expect(rule('.ship-name')).toMatch(/text-overflow:\s*ellipsis/)
+    expect(rule('.ship-name')).toMatch(/white-space:\s*nowrap/)
+    expect(rule('.ship-scu')).toMatch(/color:\s*var\(--text\)/)
+    expect(rule('.ship-maxbox')).toMatch(/color:\s*var\(--text-2\)/)
   })
 
   it('marks the selected ship', () => {
@@ -89,12 +151,11 @@ describe('SettingsScreen', () => {
     expect(await within(section('SHIP')).findByRole('alert')).toHaveTextContent('unknown ship Foo')
   })
 
-  it('current location picker sends location.setCurrent', async () => {
-    const api = mockBca()
+  it('has no current location block: the start point is set on the Route screen', () => {
+    mockBca()
     render(<SettingsScreen />)
-    fireEvent.click(within(section('CURRENT LOCATION')).getByRole('button', { name: 'Current location: Everus Harbor' }))
-    expect(api.send).toHaveBeenCalledWith({ type: 'location.setCurrent', origin: 'user', id: 'everus' })
-    await screen.findByRole('button', { name: 'Current location: Everus Harbor' })
+    expect(screen.queryByRole('region', { name: 'CURRENT LOCATION' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Current location/ })).toBeNull()
   })
 
   it('LAN toggle sends settings.update { lanEnabled: true }', async () => {
@@ -108,32 +169,76 @@ describe('SettingsScreen', () => {
     await screen.findByRole('button', { name: 'LAN ACCESS' })
   })
 
-  it('keeps the LAN URL and QR hidden until SHOW is pressed', () => {
-    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, lanQr: 'data:image/png;base64,AAAA' }) })
+  it('keeps the pairing code and its QR hidden until SHOW is pressed, then shows the code as 482 913', () => {
+    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '482913', lanQr: 'data:image/png;base64,AAAA' }) })
     render(<SettingsScreen />)
     const lan = section('TABLET / LAN')
     expect(within(lan).getByRole('button', { name: 'LAN ACCESS' })).toHaveAttribute('aria-pressed', 'true')
-    expect(lan).not.toHaveTextContent(LAN_URL)
+    expect(lan).toHaveTextContent('ENTER THE PAIRING CODE ON THE TABLET, OR SCAN THE QR CODE')
+    expect(lan).not.toHaveTextContent('482 913')
     expect(within(lan).queryByRole('img', { name: 'Pairing QR code' })).toBeNull()
     fireEvent.click(within(lan).getByRole('button', { name: 'SHOW' }))
+    expect(within(lan).getByLabelText('Pairing code')).toHaveTextContent('482 913')
     expect(lan).toHaveTextContent(LAN_URL)
     expect(within(lan).getByRole('img', { name: 'Pairing QR code' })).toHaveAttribute('src', 'data:image/png;base64,AAAA')
     fireEvent.click(within(lan).getByRole('button', { name: 'HIDE' }))
-    expect(lan).not.toHaveTextContent(LAN_URL)
+    expect(lan).not.toHaveTextContent('482 913')
   })
 
-  it('NEW PAIRING CODE asks the server to rotate the token (only while LAN is on)', async () => {
-    const api = mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
+  it('ROTATE CODE asks for a new code (paired devices stay paired); UNPAIR ALL DEVICES rotates the token', async () => {
+    const api = mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '482913' }) })
     render(<SettingsScreen />)
-    fireEvent.click(within(section('TABLET / LAN')).getByRole('button', { name: 'NEW PAIRING CODE' }))
+    const lan = section('TABLET / LAN')
+    fireEvent.click(within(lan).getByRole('button', { name: 'ROTATE CODE' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ rotateCode: true })
+    await screen.findByRole('button', { name: 'ROTATE CODE' })
+    fireEvent.click(within(lan).getByRole('button', { name: 'UNPAIR ALL DEVICES' }))
     expect(api.updateSettings).toHaveBeenCalledWith({ rotateToken: true })
-    await screen.findByRole('button', { name: 'NEW PAIRING CODE' })
+    expect(lan).toHaveTextContent('DISCONNECTS EVERY PAIRED DEVICE AND CHANGES THE CODE')
+    await screen.findByRole('button', { name: 'UNPAIR ALL DEVICES' })
   })
 
-  it('has no NEW PAIRING CODE while LAN is off', () => {
+  it('has no pairing controls while LAN is off', () => {
     mockBca()
     render(<SettingsScreen />)
-    expect(screen.queryByRole('button', { name: 'NEW PAIRING CODE' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'ROTATE CODE' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'UNPAIR ALL DEVICES' })).toBeNull()
+  })
+
+  it('after many wrong tries: the amber notice with the time the cooldown ends', () => {
+    const end = new Date(Date.now() + 4 * 60_000)
+    const hhmm = `${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`
+    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '135790', codeRotation: { cooldownUntil: end.toISOString(), notSaved: null } }) })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    expect(within(lan).getByText(CODE_CHANGED_NOTICE)).toHaveClass('amber')
+    expect(CODE_CHANGED_NOTICE).toBe('PAIRING CODE CHANGED AFTER MANY WRONG TRIES')
+    expect(within(lan).getByText(`NO NEW DEVICE CAN PAIR UNTIL ${hhmm}`)).toHaveClass('amber')
+  })
+
+  it('a rotation that could not be saved says NOT SAVED with the reason; a past cooldown shows no time', () => {
+    const past = new Date(Date.now() - 60_000).toISOString()
+    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '135790', codeRotation: { cooldownUntil: past, notSaved: 'SETTINGS NOT SAVED: EACCES' } }) })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    expect(within(lan).getByText('PAIRING CODE CHANGED — NOT SAVED: SETTINGS NOT SAVED: EACCES')).toHaveClass('amber')
+    expect(within(lan).queryByText(CODE_CHANGED_NOTICE)).toBeNull()
+    expect(lan).not.toHaveTextContent('NO NEW DEVICE CAN PAIR')
+  })
+
+  it('on a tablet: no code (the server sends none); ROTATE CODE and UNPAIR ALL DEVICES are the PC only', () => {
+    const api = mockBca({ local: false, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    expect(lan).toHaveTextContent(CODE_ON_PC)
+    expect(within(lan).queryByRole('button', { name: 'SHOW' })).toBeNull()
+    for (const name of ['ROTATE CODE', 'UNPAIR ALL DEVICES']) {
+      const button = within(lan).getByRole('button', { name })
+      expect(button).toBeDisabled()
+      fireEvent.click(button)
+    }
+    expect(api.updateSettings).not.toHaveBeenCalled()
+    expect(within(lan).getAllByText(CHANGE_ON_PC).length).toBeGreaterThanOrEqual(2)
   })
 
   it('shows the LAN failure the server reports', () => {
@@ -525,5 +630,38 @@ describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
     expect(within(lan).getByLabelText('LAN port')).toHaveValue('4787')
     expect(within(lan).getByRole('button', { name: 'SET LAN PORT' })).toBeDisabled()
     expect(within(lan).getByText(CHANGE_ON_PC)).toBeInTheDocument()
+  })
+})
+
+describe('SHIP → CALIBRATE HOLOGRAM (Polish 2 §3)', () => {
+  const entry = { slug: 'drak-ironclad', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: {} }
+  const fetchMock = vi.fn<typeof fetch>()
+  beforeEach(() => {
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async () => Response.json({ ships: { 'Drake Ironclad': entry }, overridden: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('on this PC, a calibrated selected ship offers the tool', async () => {
+    mockBca({}, { shipName: 'Drake Ironclad' })
+    const open = vi.fn()
+    render(<SettingsScreen onCalibrateHologram={open} />)
+    fireEvent.click(await within(section('SHIP')).findByRole('button', { name: 'CALIBRATE HOLOGRAM' }))
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
+  it('never for a ship without a hologram, nor on a LAN device (which never asks for the calibration)', async () => {
+    mockBca({}, { shipName: 'Drake Caterpillar' })
+    const { unmount } = render(<SettingsScreen onCalibrateHologram={() => {}} />)
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: 'CALIBRATE HOLOGRAM' })).toBeNull()
+    unmount()
+    fetchMock.mockClear()
+    mockBca({ local: false }, { shipName: 'Drake Ironclad' })
+    render(<SettingsScreen onCalibrateHologram={() => {}} />)
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: 'CALIBRATE HOLOGRAM' })).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

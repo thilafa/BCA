@@ -3,33 +3,41 @@ import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { BackSide, BoxGeometry, EdgesGeometry, Vector3, type Group } from 'three'
 import { bayCtx } from '@core/hold/frame'
+import { CELL_METRES, HOLO_UNAVAILABLE, type HoloEntry, type HoloModelTransform } from '@core/hold/holoCalibration'
+import { isSupported } from '@core/hold/support'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { locationColor } from '../locationColors'
 import { BayShell } from './BayShell'
 import { BoxMesh } from './BoxMesh'
 import { HoldHtml } from './HoldHtml'
 import { HtmlTarget } from './htmlTarget'
+import { holoLayout, hullCorners, padTransform } from './holoLayout'
+import { cloneHull, useHoloHull, type HoloStatus, type LoadedHull } from './holoHull'
 import {
   bayTransform,
   boxFill,
   boxWorldPosition,
+  cameraClip,
   cameraFrame,
+  frameBounds,
   dimmedFill,
-  holdBounds,
   noRaycast,
   offGridPad,
   pickTargetBay,
   type BayHit,
+  type PlacedBays,
   snapToSlot,
   type Occupied,
   type HoldCameraView,
-  type SnapResult
+  type SnapResult,
+  type Vec3
 } from './holdGeometry'
 
 const FOV = 45
 const CYAN = '#4fd1d9'
 const RED = '#e5484d'
 const GHOST_GAP = 0.06
+const DEG = Math.PI / 180
 /** the pad's outline stands this far (cells) clear of its boxes */
 const PAD_MARGIN = 0.6
 
@@ -37,22 +45,60 @@ export interface HoldCanvasProps {
   hold: ShipHold
   placements: BoxPlacement[]
   boxes: HoldBox[]
-  /** box id -> unload order (1 = first); highlighted boxes get a badge and an outline */
-  highlight: Record<string, number>
+  /** box id -> its badge (the drop-off letter); highlighted boxes get the badge and an outline */
+  highlight: Record<string, string>
   /** draw every non-highlighted box 30 % dimmer (70 % opacity), its color mixed toward steel */
   dimOthers: boolean
   /** the box picked in a list: cyan outline, never dimmed */
   selected?: string | null
   view: HoldCameraView
-  /** enables dragging; called with the new placement on a legal drop */
+  /** enables moving boxes (mouse drag, touch tap-tap); called with the new placement on a legal spot */
   onMoveBox?: (placement: BoxPlacement) => void
+  /** the boxes that can be moved; every box on a bay when absent */
+  movable?: readonly string[]
+  /**
+   * per box on view, the index of the stop it leaves at (Infinity: never). When given, a box rests only
+   * on carriers listed here that stay aboard at least as long as it does: the planner's rule for a pin
+   */
+  stays?: Readonly<Record<string, number>>
   /** boxes aboard off the grid (bay OFFGRID_BAY, x = pad slot): drawn on the OFF-GRID pad beside the bays */
   offGrid?: BoxPlacement[]
+  /**
+   * the ship's hologram calibration (HOLOGRAM ON and the ship calibrated): the main grids at their placements inside
+   * the ship's model, loaded without holding up the hold. Absent, or the model unavailable: today's view
+   */
+  hologram?: HoloEntry | null
+  /** told how the hologram is doing (off, loading, ready, unavailable) */
+  onHologram?: (status: HoloStatus) => void
+  /** a grid drawn in cyan: the calibration tool's selection */
+  selectedBay?: string | null
+}
+
+/**
+ * What HoldScene draws of the hologram: the grids' scene transforms (none for a ship without grid data: today's
+ * layout stays, the hull behind it as a background) and, once loaded, the hull.
+ */
+export interface HoloSceneData {
+  placed?: PlacedBays
+  hull: LoadedHull | null
+  model: HoloModelTransform
+}
+
+/** The hull behind the grids: metres to cells, then the model's own transform (scaled, turned, moved). */
+function HoloHull({ hull, model }: { hull: LoadedHull; model: HoloModelTransform }): React.JSX.Element {
+  const object = useMemo(() => cloneHull(hull), [hull])
+  return (
+    <group name="holo-hull" scale={1 / CELL_METRES}>
+      <group position={model.offset} rotation={[model.rotation[0] * DEG, model.rotation[1] * DEG, model.rotation[2] * DEG]} scale={model.scale}>
+        <primitive object={object} />
+      </group>
+    </group>
+  )
 }
 
 /** The OFF-GRID pad: a red outline beside the bays, its boxes drawn as on a bay (never dragged). */
-function OffGridPadView({ pad, allBays, anchored, children }: { pad: Bay; allBays: Bay[]; anchored: boolean; children: React.ReactNode }): React.JSX.Element {
-  const { position, rotation } = bayTransform(pad, anchored, allBays)
+function OffGridPadView({ pad, allBays, anchored, placed, children }: { pad: Bay; allBays: Bay[]; anchored: boolean; placed?: PlacedBays; children: React.ReactNode }): React.JSX.Element {
+  const { position, rotation } = bayTransform(pad, anchored, allBays, placed)
   const edges = useMemo(() => {
     const box = new BoxGeometry(pad.w + PAD_MARGIN, pad.h, pad.l + PAD_MARGIN)
     const lines = new EdgesGeometry(box)
@@ -73,40 +119,80 @@ function OffGridPadView({ pad, allBays, anchored, children }: { pad: Bay; allBay
   )
 }
 
-interface Drag {
+/** How a box is being moved: held under the mouse (`drag`), or selected by a tap and waiting for a tap on its new spot (`tap`). */
+interface Move {
   boxId: string
-  /** pointer that started the drag: a second finger (the TURN button) must not end it */
+  mode: 'drag' | 'tap'
+  /** pointer that started a drag: a second finger (the TURN button) must not end it */
   pointerId: number | null
   /** orientation the box had when picked up */
   turned: boolean
 }
 
+/** a release this close (px) to its press is a tap; a finger that moves further turns the view */
+const TAP_SLOP = 10
+
+/** shown while the box being moved carries another: it cannot go anywhere until the top box moves */
+export const CARRIER_NOTE = 'NOTHING CAN REST ON AIR — MOVE THE TOP BOX FIRST'
+
+/** another box rests on `boxId`: taking it away leaves that box unsupported */
+function carriesOthers(bays: Bay[], placements: BoxPlacement[], boxId: string): boolean {
+  const without = placements.filter((p) => p.boxId !== boxId)
+  return without.some((q) => {
+    const bay = bays.find((b) => b.id === q.bayId)
+    return bay !== undefined && isSupported(bay, q, placements) && !isSupported(bay, q, without)
+  })
+}
+
+/** what HoldScene reads off a pointer event (R3F copies the DOM event's fields; tests pass them plainly) */
+interface PointerFields {
+  pointerType?: string
+  clientX?: number
+  clientY?: number
+  nativeEvent?: { pointerType?: string; clientX?: number; clientY?: number; pointerId?: number }
+}
+const isTouch = (e: PointerFields): boolean => (e.pointerType ?? e.nativeEvent?.pointerType) === 'touch'
+const screenAt = (e: PointerFields): { x: number; y: number } => ({ x: e.clientX ?? e.nativeEvent?.clientX ?? 0, y: e.clientY ?? e.nativeEvent?.clientY ?? 0 })
+
 interface OrbitHandle {
   target: Vector3
+  maxDistance: number
   update: () => void
 }
 
+interface CameraRigProps {
+  view: HoldCameraView
+  bays: Bay[]
+  anchored: boolean
+  placed?: PlacedBays
+  /** the hologram's hull corners (scene cells) while it is shown: framed with the bays */
+  hull?: Vec3[]
+}
+
 /**
- * Camera preset: frames the whole hold when the preset, the hold itself or the canvas size changes
- * (not on a new array of the same bays); the orbit controls take over after.
+ * Camera preset: frames the whole hold when the preset, the hold itself, the hologram's arrival or the canvas size
+ * changes (not on a new array of the same bays, nor on a grid nudged by the calibration tool); the orbit controls
+ * take over after.
  */
-function CameraRig({ view, bays, anchored }: { view: HoldCameraView; bays: Bay[]; anchored: boolean }): null {
+function CameraRig({ view, bays, anchored, placed, hull }: CameraRigProps): null {
   const camera = useThree((s) => s.camera)
   const controls = useThree((s) => s.controls) as OrbitHandle | null
   const size = useThree((s) => s.size)
-  const latest = useRef({ bays, anchored, aspect: 1 })
-  latest.current = { bays, anchored, aspect: size.width / Math.max(1, size.height) }
-  const holdKey = bays.map((b) => b.id).join('|')
+  const latest = useRef({ bays, anchored, placed, hull, aspect: 1 })
+  latest.current = { bays, anchored, placed, hull, aspect: size.width / Math.max(1, size.height) }
+  const holdKey = `${bays.map((b) => b.id).join('|')}${placed ? ':holo' : ''}${hull ? ':hull' : ''}`
   const ready = controls !== null
   useEffect(() => {
-    const { bays: now, anchored: fixed, aspect } = latest.current
-    const bounds = holdBounds(now, fixed)
+    const { bays: now, anchored: fixed, placed: at, hull: shell, aspect } = latest.current
+    const bounds = frameBounds(now, fixed, at, shell)
     const frame = cameraFrame(view, bounds, FOV, aspect)
+    const clip = cameraClip(frame, bounds)
     camera.position.set(...frame.position)
-    camera.near = Math.max(0.1, bounds.radius / 100)
-    camera.far = bounds.radius * 20
+    camera.near = clip.near
+    camera.far = clip.far
     camera.updateProjectionMatrix()
     if (controls) {
+      controls.maxDistance = clip.maxDistance
       controls.target.set(...frame.target)
       controls.update()
     } else {
@@ -120,39 +206,252 @@ function CameraRig({ view, bays, anchored }: { view: HoldCameraView; bays: Bay[]
 export interface HoldSceneProps extends HoldCanvasProps {
   /** turns the held box 90 degrees from how it was picked up (TURN button / R key) */
   flip?: boolean
-  /** lets the controls be switched off the instant a drag starts */
+  /** lets the controls be switched off the instant a mouse drag starts (a tap selection keeps them) */
   onDragChange?: (dragging: boolean) => void
   /** the element every HTML label attaches to (see htmlTarget); the canvas wrapper */
   htmlTarget?: RefObject<HTMLElement | null>
+  /** a line to show over the hold while a move is refused (CARRIER_NOTE), null once the move ends */
+  onNote?: (note: string | null) => void
+  /** the ship hologram: grids at their calibrated placements, the hull behind them */
+  holo?: HoloSceneData
 }
 
 /** Plane size [w, h] before it is turned to lie across the bay's up axis. */
 const planeSize = (bay: Bay, up: 'x' | 'y' | 'z'): [number, number] =>
   up === 'y' ? [bay.w, bay.l] : up === 'x' ? [bay.l, bay.h] : [bay.w, bay.h]
 
-/** Everything inside the canvas: bays, boxes, a drag plane per loadable bay and the ghost. */
-export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selected = null, view, onMoveBox, offGrid, flip = false, onDragChange, htmlTarget }: HoldSceneProps): React.JSX.Element {
-  const [drag, setDrag] = useState<Drag | null>(null)
+/**
+ * Everything inside the canvas: bays, boxes, a target plane per loadable bay and the ghost. A box is
+ * moved with the mouse by dragging it, or on a touch screen by tapping it and then its new spot.
+ */
+export function HoldScene({
+  hold,
+  placements,
+  boxes,
+  highlight,
+  dimOthers,
+  selected = null,
+  view,
+  onMoveBox,
+  offGrid,
+  movable,
+  stays,
+  flip = false,
+  onDragChange,
+  htmlTarget,
+  onNote,
+  holo,
+  selectedBay = null
+}: HoldSceneProps): React.JSX.Element {
+  const [move, setMove] = useState<Move | null>(null)
   const [ghost, setGhost] = useState<SnapResult | null>(null)
   const ghostRef = useRef<SnapResult | null>(null)
-  const dragRef = useRef<Drag | null>(null)
+  const moveRef = useRef<Move | null>(null)
   const lastHit = useRef<BayHit | null>(null)
+  // where the latest press went down on screen: a release near it is a tap
+  const downAt = useRef<{ x: number; y: number } | null>(null)
   const groups = useRef(new Map<string, Group>())
   const canvas = useThree((s) => s.gl?.domElement)
   const byBox = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes])
+  const canMove = useMemo(() => (movable ? new Set(movable) : null), [movable])
   // one bay numbers its height ruler: the first loadable one
   const rulerBay = hold.bays.find((b) => b.autoLoad) ?? hold.bays[0]
   const pad = useMemo(() => offGridPad(hold.bays, offGrid ?? []), [hold.bays, offGrid])
   // the pad is framed and centred with the bays
   const sceneBays = useMemo(() => (pad ? [...hold.bays, pad.bay] : hold.bays), [hold.bays, pad])
+  // with the hologram, the grids stand at their calibrated placements and the pad beside them
+  const placed = useMemo((): PlacedBays | undefined => {
+    if (!holo?.placed) return undefined
+    return pad ? { ...holo.placed, [pad.bay.id]: padTransform(pad.bay, hold.bays, hold.anchored, holo.placed) } : holo.placed
+  }, [holo, pad, hold.bays, hold.anchored])
+  const hullBox = holo?.hull?.box
+  const hullModel = holo?.model
+  const hullFrame = useMemo(() => (hullBox && hullModel ? hullCorners(hullBox, hullModel) : undefined), [hullBox, hullModel])
 
-  const boxMesh = (p: BoxPlacement, bay: Bay, draggable: boolean): React.JSX.Element => {
+  const noted = useRef(false)
+  const begin = (next: Move): void => {
+    moveRef.current = next
+    setMove(next)
+    ghostRef.current = null
+    lastHit.current = null
+    setGhost(null)
+    // a box with another on top goes nowhere: the same support rule the reducer applies before the stop
+    const carrier = carriesOthers(hold.bays, placements, next.boxId)
+    if (carrier || noted.current) onNote?.(carrier ? CARRIER_NOTE : null)
+    noted.current = carrier
+  }
+
+  // a release ends every press: a later release (a pan that started off the hold) is never a tap
+  useEffect(() => {
+    const clear = (): void => {
+      downAt.current = null
+    }
+    window.addEventListener('pointerup', clear)
+    window.addEventListener('pointercancel', clear)
+    return () => {
+      window.removeEventListener('pointerup', clear)
+      window.removeEventListener('pointercancel', clear)
+    }
+  }, [])
+
+  const snap = useCallback(
+    (hit: BayHit | null, m: Move): void => {
+      lastHit.current = hit
+      if (!hit) {
+        ghostRef.current = null
+        setGhost(null)
+        return
+      }
+      // with stays, a box rests only on carriers that stay aboard at least as long (the planner's rule for a pin)
+      const leaves = stays?.[m.boxId] ?? Infinity
+      const rest: Occupied[] = placements
+        .filter((p) => p.boxId !== m.boxId)
+        .map((p) => {
+          const size = byBox.get(p.boxId)?.size ?? p.w * p.l * p.h
+          return { ...p, size: !stays || (stays[p.boxId] ?? -Infinity) >= leaves ? size : 0 }
+        })
+      const size = byBox.get(m.boxId)?.size ?? 1
+      const snapped = snapToSlot(hit.bay, { id: m.boxId, size }, hit.point, rest, m.turned !== flip)
+      const result = carriesOthers(hold.bays, placements, m.boxId) ? { ...snapped, legal: false } : snapped
+      ghostRef.current = result
+      setGhost(result)
+    },
+    [byBox, placements, flip, stays, hold.bays]
+  )
+
+  // ends a move; only a legal ghost commits, a cancel or a spot off the bays never
+  const finish = useCallback((commit = true): void => {
+    const g = ghostRef.current
+    const m = moveRef.current
+    if (commit && g && g.legal && m) onMoveBox?.(g.placement)
+    moveRef.current = null
+    ghostRef.current = null
+    lastHit.current = null
+    setMove(null)
+    setGhost(null)
+    if (noted.current) onNote?.(null)
+    noted.current = false
+    // the controls back on and TURN reset, after a drag or a tap move alike
+    if (m) onDragChange?.(false)
+  }, [onMoveBox, onDragChange, onNote])
+
+  // a turn while the pointer rests re-snaps the ghost
+  useEffect(() => {
+    if (move && lastHit.current) snap(lastHit.current, move)
+  }, [flip, move, snap])
+
+  useEffect(() => {
+    if (!move) return
+    const key = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') finish(false)
+    }
+    window.addEventListener('keydown', key)
+    if (move.mode === 'tap') return () => window.removeEventListener('keydown', key)
+    const up = (e: PointerEvent): void => {
+      if (move.pointerId === null || e.pointerId === move.pointerId) finish()
+    }
+    const cancel = (): void => finish(false)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    // leaving the canvas drops the ghost: a release outside must not commit the last spot
+    const el = canvas as HTMLElement | undefined
+    const leave = (): void => snap(null, move)
+    el?.addEventListener?.('pointerleave', leave)
+    return () => {
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      el?.removeEventListener?.('pointerleave', leave)
+    }
+  }, [move, finish, snap, canvas])
+
+  /** the target under the pointer: the nearest hit on a loadable bay whose footprint holds the point */
+  const targetOf = (e: ThreeEvent<PointerEvent>): BayHit | null => {
+    const hits: BayHit[] = []
+    for (const i of e.intersections ?? []) {
+      const bay = hold.bays.find((b) => b.id === i.object.userData.bayId)
+      const group = bay && groups.current.get(bay.id)
+      if (!bay || !group) continue
+      const local = group.worldToLocal(new Vector3().copy(i.point))
+      hits.push({ bay, point: { x: local.x + bay.w / 2, y: local.y + bay.h / 2, z: local.z + bay.l / 2 } })
+    }
+    return pickTargetBay(hits)
+  }
+
+  const pressed = (e: ThreeEvent<PointerEvent>): void => {
+    downAt.current = screenAt(e)
+  }
+  // a release is a tap once: its press is spent either way
+  const isTap = (e: ThreeEvent<PointerEvent>): boolean => {
+    const from = downAt.current
+    downAt.current = null
+    if (!from) return false
+    const at = screenAt(e)
+    return Math.hypot(at.x - from.x, at.y - from.y) <= TAP_SLOP
+  }
+
+  /** the spot under a tap on a box: where the ray met the box (its top), not the bay plane behind it */
+  const onTopOf = (p: BoxPlacement, e: ThreeEvent<PointerEvent>): BayHit | null => {
+    const bay = hold.bays.find((b) => b.id === p.bayId)
+    const group = bay && groups.current.get(bay.id)
+    if (!bay || !group || !e.point) return targetOf(e)
+    const local = group.worldToLocal(new Vector3().copy(e.point))
+    return pickTargetBay([{ bay, point: { x: local.x + bay.w / 2, y: local.y + bay.h / 2, z: local.z + bay.l / 2 } }])
+  }
+
+  // the tap after a selection: a legal spot moves the box there; an illegal one shows the red ghost and
+  // keeps the selection; a tap off every bay cancels
+  const tapSpot = (e: ThreeEvent<PointerEvent>, m: Move): void => {
+    const hit = targetOf(e)
+    if (!hit) {
+      finish(false)
+      return
+    }
+    snap(hit, m)
+    if (ghostRef.current?.legal) finish()
+  }
+
+  const boxDown = (p: BoxPlacement, e: ThreeEvent<PointerEvent>): void => {
+    pressed(e)
+    // a finger selects on release (a tap) and otherwise turns the view; the mouse drags right away
+    if (isTouch(e)) return
+    e.stopPropagation()
+    const next: Move = { boxId: p.boxId, mode: 'drag', pointerId: e.nativeEvent?.pointerId ?? null, turned: p.rotated }
+    begin(next)
+    onDragChange?.(true)
+  }
+
+  const boxUp = (p: BoxPlacement, e: ThreeEvent<PointerEvent>, movableHere: boolean): void => {
+    if (!isTouch(e) || !isTap(e)) return
+    e.stopPropagation()
+    const m = moveRef.current
+    const select = (): void => begin({ boxId: p.boxId, mode: 'tap', pointerId: null, turned: p.rotated })
+    if (m?.mode === 'tap' && m.boxId === p.boxId) {
+      finish(false)
+      return
+    }
+    if (m?.mode !== 'tap') {
+      if (!m && movableHere) select()
+      return
+    }
+    // a tap on another box while one is selected: stack onto its top when that is legal, else select the
+    // tapped box instead (one that cannot move keeps the red ghost)
+    const hit = onTopOf(p, e)
+    if (hit) snap(hit, m)
+    if (hit && ghostRef.current?.legal) finish()
+    else if (movableHere) select()
+  }
+
+  const boxMesh = (p: BoxPlacement, bay: Bay, onBay: boolean): React.JSX.Element => {
     const box = byBox.get(p.boxId)
     const known = box !== undefined && box.destId !== null
-    const order = highlight[p.boxId]
-    const picked = p.boxId === selected
-    const dimmed = dimOthers && order === undefined && !picked
+    const badge = highlight[p.boxId]
+    const picked = p.boxId === selected || (move?.mode === 'tap' && move.boxId === p.boxId)
+    const dimmed = dimOthers && badge === undefined && !picked
     const fill = boxFill(known ? locationColor(box.destId!) : null)
+    const movableHere = onBay && onMoveBox !== undefined && (canMove === null || canMove.has(p.boxId))
+    // while a box is selected by touch, every box on a bay is a spot to stack onto
+    const tappable = movableHere || (onBay && move?.mode === 'tap')
     return (
       <BoxMesh
         key={p.boxId}
@@ -161,124 +460,68 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
         // only the boxes in play keep a saturated destination color
         color={dimmed ? dimmedFill(fill) : fill}
         unknown={!known}
-        badge={order}
+        badge={badge}
         selected={picked}
         dimmed={dimmed}
-        onPointerDown={draggable && onMoveBox ? (e) => startDrag(p, e) : undefined}
+        onPointerDown={movableHere ? (e) => boxDown(p, e) : tappable ? pressed : undefined}
+        onPointerUp={tappable ? (e) => boxUp(p, e, movableHere) : undefined}
       />
     )
   }
 
-  const snap = useCallback(
-    (hit: BayHit | null, d: Drag): void => {
-      lastHit.current = hit
-      if (!hit) {
-        ghostRef.current = null
-        setGhost(null)
-        return
-      }
-      const rest: Occupied[] = placements
-        .filter((p) => p.boxId !== d.boxId)
-        .map((p) => ({ ...p, size: byBox.get(p.boxId)?.size ?? p.w * p.l * p.h }))
-      const size = byBox.get(d.boxId)?.size ?? 1
-      const result = snapToSlot(hit.bay, { id: d.boxId, size }, hit.point, rest, d.turned !== flip)
-      ghostRef.current = result
-      setGhost(result)
-    },
-    [byBox, placements, flip]
-  )
-
-  // ends the drag; only a legal ghost under the pointer commits, a cancel or an off-bay release never
-  const finish = useCallback((commit = true): void => {
-    const g = ghostRef.current
-    if (commit && g && g.legal && dragRef.current) onMoveBox?.(g.placement)
-    dragRef.current = null
-    ghostRef.current = null
-    lastHit.current = null
-    setDrag(null)
-    setGhost(null)
-    onDragChange?.(false)
-  }, [onMoveBox, onDragChange])
-
-  // a turn while the pointer rests re-snaps the ghost
-  useEffect(() => {
-    if (drag && lastHit.current) snap(lastHit.current, drag)
-  }, [flip, drag, snap])
-
-  useEffect(() => {
-    if (!drag) return
-    const up = (e: PointerEvent): void => {
-      if (drag.pointerId === null || e.pointerId === drag.pointerId) finish()
-    }
-    const cancel = (): void => finish(false)
-    const key = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') finish(false)
-    }
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', cancel)
-    window.addEventListener('keydown', key)
-    // leaving the canvas drops the ghost: a release outside must not commit the last spot
-    const el = canvas as HTMLElement | undefined
-    const leave = (): void => snap(null, drag)
-    el?.addEventListener?.('pointerleave', leave)
-    return () => {
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', cancel)
-      window.removeEventListener('keydown', key)
-      el?.removeEventListener?.('pointerleave', leave)
-    }
-  }, [drag, finish, snap, canvas])
-
-  const startDrag = (p: BoxPlacement, e: ThreeEvent<PointerEvent>): void => {
-    e.stopPropagation()
-    const next = { boxId: p.boxId, pointerId: e.nativeEvent?.pointerId ?? null, turned: p.rotated }
-    dragRef.current = next
-    setDrag(next)
-    onDragChange?.(true)
-  }
-
-  // every loadable bay has a plane; the nearest bay whose footprint holds the pointer is the target
-  const onPlaneMove = (e: ThreeEvent<PointerEvent>, d: Drag): void => {
-    e.stopPropagation()
-    const hits: BayHit[] = []
-    for (const i of e.intersections) {
-      const bay = hold.bays.find((b) => b.id === i.object.userData.bayId)
-      const group = bay && groups.current.get(bay.id)
-      if (!bay || !group) continue
-      const local = group.worldToLocal(new Vector3().copy(i.point))
-      hits.push({ bay, point: { x: local.x + bay.w / 2, y: local.y + bay.h / 2, z: local.z + bay.l / 2 } })
-    }
-    snap(pickTargetBay(hits), d)
-  }
+  const tapping = move?.mode === 'tap' ? move : null
+  const dragging = move?.mode === 'drag' ? move : null
 
   return (
     <HtmlTarget.Provider value={htmlTarget}>
       <ambientLight intensity={1.1} />
       <directionalLight position={[6, 12, 8]} intensity={1.8} />
-      {drag && (
-        // behind every bay plane: a pointer over no loadable bay clears the ghost, so releasing there cancels
-        <mesh name="drag-catchall" onPointerMove={(e) => { e.stopPropagation(); snap(null, drag) }}>
+      {move && (
+        // behind every bay plane: a pointer over no loadable bay clears the ghost, so releasing there
+        // cancels a drag; a tap there cancels a selection
+        <mesh
+          name="drag-catchall"
+          onPointerMove={(e) => {
+            if (!dragging) return
+            e.stopPropagation()
+            snap(null, dragging)
+          }}
+          onPointerDown={pressed}
+          onPointerUp={(e) => {
+            if (tapping && isTap(e)) finish(false)
+          }}
+        >
           <sphereGeometry args={[1000, 8, 6]} />
           <meshBasicMaterial visible={false} side={BackSide} />
         </mesh>
       )}
-      <CameraRig view={view} bays={sceneBays} anchored={hold.anchored} />
+      <CameraRig view={view} bays={sceneBays} anchored={hold.anchored} placed={placed} hull={hullFrame} />
+      {holo?.hull && <HoloHull hull={holo.hull} model={holo.model} />}
       {hold.bays.map((bay) => (
-        <BayShell key={bay.id} bay={bay} anchored={hold.anchored} allBays={sceneBays} rulerLabels={bay.id === rulerBay?.id} />
+        <BayShell
+          key={bay.id}
+          bay={bay}
+          anchored={hold.anchored}
+          allBays={sceneBays}
+          placed={placed}
+          selected={bay.id === selectedBay}
+          rulerLabels={bay.id === rulerBay?.id}
+        />
       ))}
       {pad && (
-        <OffGridPadView pad={pad.bay} allBays={sceneBays} anchored={hold.anchored}>
+        <OffGridPadView pad={pad.bay} allBays={sceneBays} anchored={hold.anchored} placed={placed}>
           {pad.placements.map((p) => boxMesh(p, pad.bay, false))}
         </OffGridPadView>
       )}
       {hold.bays.map((bay) => {
-        const { position, rotation } = bayTransform(bay, hold.anchored, sceneBays)
+        const { position, rotation } = bayTransform(bay, hold.anchored, sceneBays, placed)
         const up = bayCtx(bay, 0).up
-        // the held box is shown as the ghost only
-        const shown = placements.filter((p) => p.bayId === bay.id && p.boxId !== drag?.boxId)
+        // a box held under the mouse is shown as the ghost only; a selected one stays in place
+        const shown = placements.filter((p) => p.bayId === bay.id && p.boxId !== dragging?.boxId)
         return (
           <group
             key={bay.id}
+            name={`cargo:${bay.id}`}
             position={position}
             rotation={rotation}
             ref={(g) => {
@@ -287,18 +530,28 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
             }}
           >
             {shown.map((p) => boxMesh(p, bay, true))}
-            {drag && bay.autoLoad && (
+            {move && bay.autoLoad && (
               <mesh
                 userData={{ bayId: bay.id }}
                 rotation={up === 'y' ? [-Math.PI / 2, 0, 0] : up === 'x' ? [0, Math.PI / 2, 0] : [0, 0, 0]}
-                onPointerMove={(e) => onPlaneMove(e, drag)}
+                onPointerMove={(e) => {
+                  if (!dragging) return
+                  e.stopPropagation()
+                  snap(targetOf(e), dragging)
+                }}
+                onPointerDown={pressed}
+                onPointerUp={(e) => {
+                  if (!tapping || !isTap(e)) return
+                  e.stopPropagation()
+                  tapSpot(e, tapping)
+                }}
                 name={`drag-plane:${bay.id}`}
               >
                 <planeGeometry args={planeSize(bay, up)} />
                 <meshBasicMaterial visible={false} />
               </mesh>
             )}
-            {ghost && drag && ghost.placement.bayId === bay.id && (
+            {ghost && move && ghost.placement.bayId === bay.id && (
               <mesh position={boxWorldPosition(ghost.placement, bay)} name="ghost">
                 <boxGeometry args={[ghost.placement.w - GHOST_GAP, ghost.placement.h - GHOST_GAP, ghost.placement.l - GHOST_GAP]} />
                 <meshBasicMaterial color={ghost.legal ? CYAN : RED} transparent opacity={0.45} depthWrite={false} />
@@ -311,10 +564,69 @@ export function HoldScene({ hold, placements, boxes, highlight, dimOthers, selec
   )
 }
 
-/** The 3D hold: bays, boxes by destination, camera presets, optional drag to re-place a box. */
-export default function HoldCanvas(props: HoldCanvasProps): React.JSX.Element {
+/** shown with the hull as a background: the ship has a model but no calibrated grid */
+export const NO_GRID_DATA = 'NO CARGO GRID DATA FOR THIS SHIP YET'
+export const LOADING_HOLOGRAM = 'LOADING HOLOGRAM'
+
+/**
+ * What the canvas draws for a hologram and its load status: the main grids at their placements (as soon as the
+ * calibration is known; the hull joins them once loaded); for a ship without grid data, today's whole view (every bay,
+ * box and the off-grid pad, moves included) with the hull behind it once loaded; or today's view alone (no hologram,
+ * or the model unavailable).
+ */
+export function holoView(
+  hold: ShipHold,
+  hologram: HoloEntry | null | undefined,
+  status: HoloStatus,
+  hull: LoadedHull | null
+): { hold: ShipHold; holo?: HoloSceneData; hullOnly: boolean; note: string | null } {
+  if (!hologram) return { hold, hullOnly: false, note: null }
+  if (status === 'unavailable') return { hold, hullOnly: false, note: HOLO_UNAVAILABLE }
+  const layout = holoLayout(hold, hologram)
+  const loading = status === 'ready' ? null : LOADING_HOLOGRAM
+  if (layout.hullOnly && (status !== 'ready' || !hull)) return { hold, hullOnly: false, note: loading }
+  if (layout.hullOnly) return { hold, holo: { placed: undefined, hull, model: hologram.model }, hullOnly: true, note: NO_GRID_DATA }
+  return {
+    hold: { ...hold, bays: layout.bays },
+    holo: { placed: layout.placed, hull: status === 'ready' ? hull : null, model: hologram.model },
+    hullOnly: false,
+    note: loading
+  }
+}
+
+/** the pixel ratio while the hull is drawn: its additive overdraw costs per pixel (a tablet's 2x screen doubles it) */
+const HULL_MAX_DPR = 1.5
+/** the canvas's device-pixel-ratio range */
+export const canvasDpr = (hullShown: boolean): [number, number] => [1, hullShown ? HULL_MAX_DPR : 2]
+/** after a second lost WebGL context the hold is not drawn in 3D: the lists beside it still work */
+export const HOLD_3D_LOST = '3D HOLD UNAVAILABLE · USE THE LISTS'
+
+/** The 3D hold: bays, boxes by destination, camera presets, optional moving of boxes (drag or tap-tap). */
+export default function HoldCanvas({ hologram, onHologram, ...props }: HoldCanvasProps): React.JSX.Element {
+  // lost WebGL contexts: the first brings a fresh canvas without the hologram, the second a plain message
+  const [lost, setLost] = useState(0)
+  const glCanvas = useRef<HTMLCanvasElement | null>(null)
+  const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null)
+  useEffect(() => {
+    if (!canvasEl) return
+    const onLost = (): void => {
+      // only the canvas in use: R3F's own teardown of a replaced one loses its context too
+      if (glCanvas.current !== canvasEl) return
+      glCanvas.current = null
+      setLost((n) => n + 1)
+    }
+    canvasEl.addEventListener('webglcontextlost', onLost)
+    return () => canvasEl.removeEventListener('webglcontextlost', onLost)
+  }, [canvasEl])
+  const wanted = lost === 0 ? (hologram ?? null) : null
+  const { status, hull } = useHoloHull(wanted?.slug ?? null)
+  useEffect(() => {
+    onHologram?.(status)
+  }, [onHologram, status])
+  const shown = useMemo(() => holoView(props.hold, wanted, status, hull), [props.hold, wanted, status, hull])
   const [dragging, setDragging] = useState(false)
   const [flip, setFlip] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
   const controls = useRef<{ enabled: boolean } | null>(null)
   // the HTML labels' one element: set before the canvas renders its scene, never moved
   const wrapper = useRef<HTMLDivElement>(null)
@@ -335,12 +647,49 @@ export default function HoldCanvas(props: HoldCanvasProps): React.JSX.Element {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [props.onMoveBox])
+  if (lost >= 2) {
+    return (
+      <div className="hold-canvas hold-loading" data-view={props.view}>
+        <p className="label" role="status">
+          {HOLD_3D_LOST}
+        </p>
+      </div>
+    )
+  }
   return (
     <div className="hold-canvas" data-view={props.view} ref={wrapper}>
-      <Canvas dpr={[1, 2]} gl={{ antialias: true }} camera={{ fov: FOV, position: [20, 16, 20] }} frameloop="demand">
+      <Canvas
+        key={lost}
+        dpr={canvasDpr(shown.holo?.hull != null)}
+        gl={{ antialias: true }}
+        camera={{ fov: FOV, position: [20, 16, 20] }}
+        frameloop="demand"
+        onCreated={({ gl }) => {
+          glCanvas.current = gl.domElement
+          setCanvasEl(gl.domElement)
+        }}
+      >
         <OrbitControls ref={controls as never} makeDefault enabled={!dragging} enableDamping={false} />
-        <HoldScene {...props} flip={flip} onDragChange={onDragChange} htmlTarget={wrapper} />
+        <HoldScene
+          {...props}
+          hold={shown.hold}
+          holo={shown.holo}
+          flip={flip}
+          onDragChange={onDragChange}
+          htmlTarget={wrapper}
+          onNote={setNote}
+        />
       </Canvas>
+      {shown.note && (
+        <p className={`hold-holo-note${shown.note === HOLO_UNAVAILABLE ? ' amber' : ''}`} role="status">
+          {shown.note}
+        </p>
+      )}
+      {note && (
+        <p className="hold-move-note" role="status">
+          {note}
+        </p>
+      )}
       {props.onMoveBox && (
         // pointer-down, not click: a second finger can turn the box while the first holds it
         <button type="button" className={`hold-turn${flip ? ' on' : ''}`} aria-pressed={flip} onPointerDown={() => setFlip((f) => !f)}>

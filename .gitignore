@@ -15,3 +15,6 @@ eval-results/
 
 # local agent handoff notes (never committed)
 AGENTS.md
+
+# agent worktrees
+.claude/worktrees/

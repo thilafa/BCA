@@ -1,8 +1,9 @@
 import type { Location, SystemId } from '@core/data/reference'
 import type { HoldStep } from '@core/hold/types'
+import type { LogHint } from '@core/log/stopConfirm'
 import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
-import type { PlanStop, PlanView } from '@core/plan/buildPlan'
+import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
 import { allChecked, stopCompleteCommands, type StopContext } from '../hold/holdModel'
 
 export const SYSTEM_TABS: SystemId[] = ['stanton', 'pyro', 'nyx']
@@ -35,6 +36,29 @@ export const reorderedLocationIds = (plan: PlanView, from: number, to: number): 
 export const stopDoneCommands = (step: HoldStep, stop: PlanStop, context: StopContext): Command[] =>
   stopCompleteCommands(step, stop, allChecked(step), stop.locationId, context)
 
+/**
+ * A GAME LOG line's words: what the game log reports done at the stop, then CONFIRM, with the commodities under
+ * it. A line the log does not tie to a part names the contract in the line (the commodities then tell two
+ * contracts with one title apart); a specific one names the contract after its commodities.
+ */
+export function logHintText(hint: Pick<LogHint, 'side' | 'specific' | 'title' | 'commodities'>): { text: string; detail: string } {
+  const what = hint.side === 'pickup' ? 'PICKUP' : 'DROP-OFF'
+  if (!hint.specific) return { text: `GAME LOG: ${what} DONE FOR ${hint.title} — CONFIRM`, detail: hint.commodities.join(' · ') }
+  return { text: `GAME LOG: ${what} DONE ✓ — CONFIRM`, detail: [...hint.commodities, hint.title].join(' · ') }
+}
+
+/** A GAME LOG note's words: the log reports a part of the contract done, but not where (nothing to confirm). */
+export const logNoteText = (note: { side: 'pickup' | 'dropoff'; title: string }): string =>
+  `GAME LOG: A ${note.side === 'pickup' ? 'PICKUP' : 'DROP-OFF'} FOR ${note.title} FINISHED`
+
+const pad2 = (n: number): string => String(n).padStart(2, '0')
+
+/** A log timestamp as this device's local HH:MM (FROM GAME LOG · 01:30). */
+export function logClock(at: string): string {
+  const d = new Date(at)
+  return Number.isNaN(d.getTime()) ? at : `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+}
+
 export interface UnroutedObjective {
   objectiveId: string
   commodity: string
@@ -61,6 +85,21 @@ export function unroutedObjectives(plan: PlanView, state: AppState): UnroutedObj
 }
 
 export const sumScu = (lines: { scu: number }[]): number => lines.reduce((a, l) => a + l.scu, 0)
+
+/** what a stop moves on one side (its picks or its drops) */
+export interface StopSide {
+  scu: number
+  /** the boxes of the plan's box split (CargoLine.boxes), not the number of legs */
+  boxes: number
+  /** an amount on this side is an estimate (CargoLine.estimated) */
+  estimated: boolean
+}
+
+const sideOf = (lines: CargoLine[]): StopSide | null =>
+  lines.length === 0 ? null : { scu: sumScu(lines), boxes: lines.reduce((n, l) => n + l.boxes.length, 0), estimated: lines.some((l) => l.estimated) }
+
+/** the stop card's PICK and DROP blocks; a side is null when nothing moves there */
+export const stopSides = (s: Pick<PlanStop, 'picks' | 'drops'>): { pick: StopSide | null; drop: StopSide | null } => ({ pick: sideOf(s.picks), drop: sideOf(s.drops) })
 
 /** estimates are involved in the load leaving a stop: its range is open (PlanStop.loadRange) */
 export const ranged = (s: Pick<PlanStop, 'loadRange'>): boolean => s.loadRange.max > s.loadRange.min

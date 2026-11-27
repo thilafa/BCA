@@ -1,4 +1,3 @@
-import { matchLocation } from '../data/match'
 import type { ReferenceData } from '../data/reference'
 import type { BoxPlacement } from '../hold/types'
 import { parseBoxId } from '../plan/boxes'
@@ -7,7 +6,9 @@ import { rekeyObjective } from './boxIdentity'
 import { withLocationColors } from './locationColors'
 import { legPath, legsAfterAdd, legsAtTotal, nextUserLegId, pickupsProblem, singleLeg, soleLeg } from './legs'
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
-import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
+import { matchLocation, normalize } from '../data/match'
+import { completionStop } from '../log/completionParts'
+import { BOX_SIZES, completionKey, type AppState, type Contract, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
 export { placementProblem } from './placement'
 
@@ -30,6 +31,8 @@ export type Command =
       destPos?: MarkerPos
       /** the contract's pickup markers (see pickupMarkers): one leg `~p${index}` each; a position that matches no location is null */
       pickupLegs?: { index: number; pos: MarkerPos | null }[]
+      /** the notification's `dropoff_<id>_N` index (Objective.logIndex) */
+      logIndex?: number
     }
   | { type: 'contract.ended'; origin: Origin; id: string; status: 'completed' | 'abandoned' | 'failed' }
   | { type: 'contract.reward'; origin: Origin; id: string; amount: number }
@@ -69,6 +72,25 @@ export type Command =
   | { type: 'leg.remove'; origin: 'user'; objectiveId: string; legId: string }
   | { type: 'leg.setLocation'; origin: Origin; objectiveId: string; legId: string; location: string | null; rawLocation?: string | null }
   | { type: 'box.setOffGrid'; origin: 'user'; boxIds: string[]; offGrid: boolean }
+  /** the game log reports a pickup or drop-off of a contract done (recorded once per completionKey) */
+  | {
+      type: 'log.objectiveCompleted'
+      origin: 'log'
+      missionId: string
+      side: LogCompletion['side']
+      index: number
+      at: string
+      /**
+       * the RequestLocationInventory code logged at most 5 minutes before it with no QT route in between (see
+       * toCommands): where the player is, used to bind a contract-only completion (log/completionParts)
+       */
+      inventoryCode?: string
+    }
+  /** the owner confirmed a log completion (or it was applied automatically); refused when already handled */
+  /** `quiet`: a stop batch settling what is still open; an unknown or handled key is no error */
+  | { type: 'log.completionHandled'; origin: Origin; key: string; quiet?: boolean }
+  /** a Game.log location event: an inventory `code` (location-codes.json) or a projected start `name` */
+  | { type: 'location.fromLog'; origin: 'log'; at: string; code?: string; name?: string }
 
 export type ApplyResult = { ok: true; state: AppState } | { ok: false; error: string }
 
@@ -271,12 +293,15 @@ function addObjective(
   if (!isNonEmptyString(cmd.commodity)) return fail('commodity must be a non-empty string')
   const invalid = validate('scuTotal', cmd.scuTotal, ref)
   if (invalid) return fail(invalid)
+  if (cmd.logIndex !== undefined && !(Number.isInteger(cmd.logIndex) && cmd.logIndex >= 0)) return fail('logIndex must be an integer >= 0')
   const existing = c.objectives.find((o) => o.rawCommodity === cmd.commodity && o.rawDestination === cmd.rawDestination)
   if (existing) {
     const r = writeScuTotal(state, c, existing, cmd.scuTotal, cmd.origin, now, ref)
     if (!r.ok) return r
     const current = r.state.contracts[c.id]!
-    const filled = fillFromMarkers(current, existing.id, cmd, ref, now, r.state.collected)
+    // the first index the log gave this objective stays its own
+    const indexed = cmd.logIndex !== undefined && existing.logIndex === undefined ? setObjectiveField(current, existing.id, 'logIndex', cmd.logIndex) : current
+    const filled = fillFromMarkers(indexed, existing.id, cmd, ref, now, r.state.collected)
     return filled === current ? r : ok(withContract(r.state, filled))
   }
 
@@ -299,7 +324,8 @@ function addObjective(
     scuTotal: cmd.scuTotal,
     pickups,
     destination: matchLocation(cmd.rawDestination, ref.locations)?.id ?? null,
-    rawDestination: cmd.rawDestination
+    rawDestination: cmd.rawDestination,
+    ...(cmd.logIndex !== undefined && { logIndex: cmd.logIndex })
   }
   const stamp = { origin: cmd.origin, at: now }
   const provenance = { ...c.provenance }
@@ -440,12 +466,16 @@ function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: Refere
  * A drag: a box aboard (confirmed or not) is confirmed at the new spot — the owner moved a real box —
  * when it rests on the floor or on boxes at least its size and leaves no box above it unsupported;
  * an off-grid box moved onto a bay this way is back on the grid (its toggle goes). A box still
- * waiting gets a pin, the planner's target for loading it (the planner checks it).
+ * waiting gets a pin, the planner's target for loading it. A pin may overlap a confirmed box: that
+ * box may leave before this one loads (a load taking the spot of a box delivered at the same stop),
+ * and the planner checks every pin against who is aboard when.
  */
 function moveBox(state: AppState, p: BoxPlacement, ref: ReferenceData): ApplyResult {
-  const invalid = placementProblem(state, p, ref, Object.values(state.boxPlacements))
+  const invalid = placementProblem(state, p, ref)
   if (invalid) return fail(invalid)
   if (placementProblem(state, p, ref, [], { aboard: true }) === null) {
+    const clash = placementProblem(state, p, ref, Object.values(state.boxPlacements))
+    if (clash) return fail(clash)
     const placed = { ...state.boxPlacements, [p.boxId]: p }
     const unsupported = supportProblem(state, p, ref, Object.values(placed)) ?? strandedProblem(state, Object.values(state.boxPlacements), Object.values(placed), ref)
     if (unsupported) return fail(unsupported)
@@ -684,6 +714,82 @@ function setOffGrid(state: AppState, boxIds: string[], offGrid: boolean, ref: Re
   return ok({ ...released, boxOffGrid: [...new Set([...state.boxOffGrid, ...ids])] })
 }
 
+const COMPLETION_SIDES: readonly LogCompletion['side'][] = ['pickup', 'dropoff']
+
+/**
+ * A log completion of an active contract, recorded once: a replay of the same key (resync) changes nothing, and an
+ * ended contract records none (its completions were dropped at its end). One that names the contract only is
+ * bound to its stop by completionStop (one stop left, else the inventory code it came with); never by the START.
+ */
+function recordCompletion(state: AppState, cmd: Extract<Command, { type: 'log.objectiveCompleted' }>, ref: ReferenceData): ApplyResult {
+  if (cmd.origin !== 'log') return fail('completions come from the game log')
+  const contract = state.contracts[cmd.missionId]
+  if (!contract) return fail(`unknown contract ${cmd.missionId}`)
+  if (contract.status !== 'active') return fail(`contract ${cmd.missionId} has ended`)
+  if (!COMPLETION_SIDES.includes(cmd.side)) return fail(`invalid side ${String(cmd.side)}`)
+  if (!Number.isInteger(cmd.index) || cmd.index < 0) return fail('index must be an integer >= 0')
+  if (typeof cmd.at !== 'string') return fail('at must be a timestamp')
+  const key = completionKey(cmd.missionId, cmd.side, cmd.index)
+  if (state.logCompletions?.[key]) return ok(state)
+  const base: LogCompletion = { missionId: cmd.missionId, side: cmd.side, index: cmd.index, at: cmd.at, handled: false }
+  const codeLocation = typeof cmd.inventoryCode === 'string' ? (ref.locationCodes?.[cmd.inventoryCode] ?? null) : null
+  const entry: LogCompletion = { ...base, stop: completionStop(state, base, codeLocation) }
+  return ok({ ...state, logCompletions: { ...state.logCompletions, [key]: entry } })
+}
+
+type CargoCommand = Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' | 'cargo.setAboard' | 'cargo.setDelivered' }>
+
+/** An applied user cargo command stamps its contract and side (AppState.userCargoAt). */
+function withUserCargo(r: ApplyResult, cmd: CargoCommand, now: string): ApplyResult {
+  if (!r.ok || cmd.origin !== 'user') return r
+  const contractId = findObjective(r.state, cmd.objectiveId)?.contract.id
+  if (!contractId) return r
+  const side = cmd.type === 'cargo.pickedUp' || cmd.type === 'cargo.setAboard' ? 'pickup' : 'dropoff'
+  return ok({ ...r.state, userCargoAt: { ...r.state.userCargoAt, [`${contractId}/${side}`]: now } })
+}
+
+/** a second confirm of the same GAME LOG line (another tablet): the client shows no error for it */
+export const ALREADY_CONFIRMED = 'ALREADY CONFIRMED'
+
+/**
+ * Refused for an unknown or already handled key, so a second confirm (another tablet) changes nothing; `quiet`
+ * (a stop batch settling what is still open) never fails.
+ */
+function handleCompletion(state: AppState, key: string, quiet: boolean): ApplyResult {
+  const entry = typeof key === 'string' ? state.logCompletions?.[key] : undefined
+  if (!entry || entry.handled) {
+    if (quiet) return ok(state)
+    return fail(entry ? ALREADY_CONFIRMED : `unknown log completion ${String(key)}`)
+  }
+  return ok({ ...state, logCompletions: { ...state.logCompletions, [key]: { ...entry, handled: true } } })
+}
+
+const SYSTEM_NAMES: readonly string[] = ['stanton', 'pyro', 'nyx']
+
+/** A projected start that names a whole system ("Stanton", "Stanton System") or a body ("Hurston", "Pyro V"). */
+const isSystemOrBody = (name: string, ref: ReferenceData): boolean => {
+  const n = normalize(name)
+  return SYSTEM_NAMES.some((s) => n === s || n === `${s} system`) || ref.bodies.some((b) => normalize(b.name) === n)
+}
+
+/**
+ * START from the log: the place a location event names, when it is a BCA location (an inventory code in
+ * location-codes.json, or a projected start that matches a station, city or outpost). It applies only when it
+ * is later than the last change of currentLocation (currentLocationSet): a manual change wins until the next
+ * log location event, and a replayed older event changes nothing. Anything else is refused (skipped).
+ */
+function locationFromLog(state: AppState, cmd: Extract<Command, { type: 'location.fromLog' }>, ref: ReferenceData): ApplyResult {
+  if (cmd.origin !== 'log') return fail('location events come from the game log')
+  if (typeof cmd.at !== 'string') return fail('at must be a timestamp')
+  let id: string | null = null
+  if (typeof cmd.code === 'string') id = ref.locationCodes?.[cmd.code] ?? null
+  else if (typeof cmd.name === 'string' && !isSystemOrBody(cmd.name, ref)) id = matchLocation(cmd.name, ref.locations)?.id ?? null
+  if (id === null || !ref.locationById.has(id)) return fail('not a known place')
+  const set = state.currentLocationSet
+  if (set && cmd.at <= set.at) return ok(state)
+  return ok({ ...state, currentLocation: id, currentLocationSet: { origin: 'log', at: cmd.at } })
+}
+
 /**
  * Pure reducer: never mutates `state`. Failed commands return `ok: false` and change nothing. After
  * every command the location colors are brought up to date (deterministic, so replay and undo agree).
@@ -725,9 +831,12 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       if (next === c) return ok(state)
       const written = withContract(state, next)
       if (!END_STATUSES.includes(next.status)) return ok(written)
-      // an ended contract's boxes are no longer planned: drop their placements and pins
+      // an ended contract's boxes are no longer planned: drop their placements and pins, and its log completions
       const mine = new Set(next.objectives.map((o) => o.id))
-      return ok(releaseBoxes(written, (id) => mine.has(parseBoxId(id)?.objectiveId ?? ''), ref))
+      const completions = written.logCompletions && Object.fromEntries(Object.entries(written.logCompletions).filter(([, c]) => c.missionId !== next.id))
+      const stamps = written.userCargoAt && Object.fromEntries(Object.entries(written.userCargoAt).filter(([k]) => !k.startsWith(`${next.id}/`)))
+      const pruned = { ...written, ...(completions && { logCompletions: completions }), ...(stamps && { userCargoAt: stamps }) }
+      return ok(releaseBoxes(pruned, (id) => mine.has(parseBoxId(id)?.objectiveId ?? ''), ref))
     }
     case 'contract.reward':
       return editField(
@@ -742,13 +851,21 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return editField(state, cmd, ref, now)
     case 'cargo.pickedUp':
     case 'cargo.delivered':
-      return moveCargo(state, cmd, ref)
+      return withUserCargo(moveCargo(state, cmd, ref), cmd, now)
     case 'route.setManualOrder':
       if (cmd.order !== null && cmd.order.some((id) => !ref.locationById.has(id))) return fail('order contains an unknown location')
       return ok({ ...state, manualOrder: cmd.order })
     case 'location.setCurrent':
       if (cmd.id !== null && !ref.locationById.has(cmd.id)) return fail(`unknown location ${cmd.id}`)
+      // a manual change wins until the next log location event (see locationFromLog)
+      if (cmd.origin === 'user') return ok({ ...state, currentLocation: cmd.id, currentLocationSet: { origin: 'user', at: now } })
       return ok({ ...state, currentLocation: cmd.id })
+    case 'location.fromLog':
+      return locationFromLog(state, cmd, ref)
+    case 'log.objectiveCompleted':
+      return recordCompletion(state, cmd, ref)
+    case 'log.completionHandled':
+      return handleCompletion(state, cmd.key, cmd.quiet === true)
     case 'location.setElevatorOverride': {
       if (!ref.locationById.has(cmd.id)) return fail(`unknown location ${cmd.id}`)
       const { [cmd.id]: _removed, ...rest } = state.elevatorOverrides
@@ -782,9 +899,9 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return ok(releaseBoxes(state, (id) => ids.has(id), ref))
     }
     case 'cargo.setAboard':
-      return cmd.origin === 'user' ? setAboard(state, cmd.objectiveId, cmd.scu, ref) : fail('cargo corrections are user-only')
+      return cmd.origin === 'user' ? withUserCargo(setAboard(state, cmd.objectiveId, cmd.scu, ref), cmd, now) : fail('cargo corrections are user-only')
     case 'cargo.setDelivered':
-      return cmd.origin === 'user' ? setDelivered(state, cmd.objectiveId, cmd.scu, ref) : fail('cargo corrections are user-only')
+      return cmd.origin === 'user' ? withUserCargo(setDelivered(state, cmd.objectiveId, cmd.scu, ref), cmd, now) : fail('cargo corrections are user-only')
     case 'parse.warning':
       // a resync replays the same lines, so an identical warning is not recorded twice
       if (state.parseWarnings.some((w) => w.line === cmd.line && w.at === cmd.at)) return ok(state)

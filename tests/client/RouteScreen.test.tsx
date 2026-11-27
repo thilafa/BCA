@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Location } from '@core/data/reference'
 import { RouteScreen } from '../../src/client/screens/RouteScreen'
 import { SystemChart } from '../../src/client/components/route/SystemChart'
@@ -63,6 +63,49 @@ describe('RouteScreen', () => {
     fireEvent.click(within(banner).getByRole('button', { name: 'OPEN MANIFEST' }))
     expect(onOpenManifest).toHaveBeenCalled()
     expect(api.send).not.toHaveBeenCalled()
+  })
+
+  it('the stop list starts with START · NOT SET in amber and a SET action when there is no start point', () => {
+    mockBca({}, { currentLocation: null })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    const start = screen.getByRole('region', { name: 'START' })
+    expect(start).toHaveTextContent('START · NOT SET')
+    expect(within(start).getByText('NOT SET')).toHaveClass('amber')
+    expect(within(start).getByRole('button', { name: 'SET' })).toBeInTheDocument()
+    // no start yet: nothing came from the game log either
+    expect(start).not.toHaveTextContent('FROM GAME LOG')
+  })
+
+  it('START · <place> · CHANGE opens the location search; picking one sends location.setCurrent and closes it', async () => {
+    const api = mockBca({}, { currentLocation: 'seraphim' })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    const start = screen.getByRole('region', { name: 'START' })
+    expect(start).toHaveTextContent('START · Seraphim Station')
+    expect(within(start).queryByRole('searchbox')).toBeNull()
+    fireEvent.click(within(start).getByRole('button', { name: 'CHANGE' }))
+    fireEvent.change(within(start).getByRole('searchbox', { name: 'Search start point' }), { target: { value: 'everus' } })
+    fireEvent.click(within(start).getByRole('button', { name: 'Start point: Everus Harbor' }))
+    expect(api.send).toHaveBeenCalledWith({ type: 'location.setCurrent', origin: 'user', id: 'everus' })
+    await waitFor(() => expect(within(start).queryByRole('searchbox')).toBeNull())
+  })
+
+  it('CANCEL closes the start point search without sending anything; a rejection is shown', async () => {
+    const api = mockBca({ send: vi.fn().mockResolvedValue({ ok: false, error: 'unknown location x' }) }, { currentLocation: null })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    const start = screen.getByRole('region', { name: 'START' })
+    fireEvent.click(within(start).getByRole('button', { name: 'SET' }))
+    fireEvent.click(within(start).getByRole('button', { name: 'CANCEL' }))
+    expect(within(start).queryByRole('searchbox')).toBeNull()
+    expect(api.send).not.toHaveBeenCalled()
+    fireEvent.click(within(start).getByRole('button', { name: 'SET' }))
+    fireEvent.click(within(start).getByRole('button', { name: 'Start point: Port Tressler' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('unknown location x')
+  })
+
+  it('the start point can be set before there are any stops', () => {
+    mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' }) }, { contracts: {}, currentLocation: null })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(screen.getByRole('region', { name: 'START' })).toHaveTextContent('START · NOT SET')
   })
 
   it('keeps the chart with the YOU marker after the last stop is done', () => {
@@ -153,7 +196,6 @@ describe('StopList drag', () => {
     render(
       <StopList
         stops={planView().stops}
-        capacity={696}
         locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
         nextIndex={0}
         onReorder={onReorder}
@@ -221,7 +263,6 @@ describe('StopList: compact-friendly names and contract chips', () => {
     render(
       <StopList
         stops={three.stops}
-        capacity={696}
         locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
         nextIndex={0}
         onReorder={() => {}}
@@ -236,27 +277,24 @@ describe('StopList: compact-friendly names and contract chips', () => {
     expect(screen.getByText('Port Tressler')).toHaveAttribute('title', 'Port Tressler')
   })
 
-  it('a stop with several contracts has a +N chip that opens the full chooser; one contract has none', () => {
+  it('a stop with several contracts links them as "N CONTRACTS ›", which opens the chooser (Polish 1 §7)', () => {
     const onOpenContract = vi.fn()
     list(onOpenContract)
-    const more = screen.getByRole('button', { name: 'Show 2 more contracts' })
-    expect(more).toHaveTextContent('+2')
+    const more = screen.getByRole('button', { name: 'Show 3 contracts' })
+    expect(more).toHaveTextContent('3 CONTRACTS ›')
     expect(more).toHaveAttribute('aria-expanded', 'false')
-    expect(more).toHaveClass('touch-target')
-    const chips = more.closest('.stop-contracts')!
-    expect(chips).not.toHaveClass('open')
+    expect(document.querySelector('.stop-contracts')).toBeNull()
     fireEvent.click(more)
-    expect(chips).toHaveClass('open')
+    expect(document.querySelector('.stop-contracts')).not.toBeNull()
     expect(more).toHaveAttribute('aria-expanded', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'Open contract TITLE C3' }))
     expect(onOpenContract).toHaveBeenCalledWith('C3')
   })
 
-  it('one contract: no +N chip', () => {
+  it('one contract: its title is the link, no chooser', () => {
     render(
       <StopList
         stops={planView().stops}
-        capacity={696}
         locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
         nextIndex={0}
         onReorder={() => {}}
@@ -265,6 +303,7 @@ describe('StopList: compact-friendly names and contract chips', () => {
         onOpenContract={() => {}}
       />
     )
-    expect(screen.queryByRole('button', { name: /more contracts/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Show \d+ contracts$/ })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Open contract C1' })[0]).toHaveClass('stop-link')
   })
 })

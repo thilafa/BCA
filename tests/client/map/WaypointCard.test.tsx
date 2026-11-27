@@ -133,17 +133,19 @@ describe('WaypointCard', () => {
 })
 
 describe('LocationTooltip', () => {
-  it('reads NAME · NO STOP · MAX BOX n SCU with the elevator icon when there is one', () => {
-    const { container } = render(<LocationTooltip name="Ruin Station" maxBox={32} hasElevator approx={false} />)
-    expect(container).toHaveTextContent('RUIN STATION · NO STOP · MAX BOX 32 SCU')
-    expect(screen.getByRole('img', { name: 'EXTERNAL FREIGHT ELEVATOR' })).toBeInTheDocument()
+  it('reads only the place name, with the small elevator icon when there is one', () => {
+    const { container } = render(<LocationTooltip name="Ruin Station" hasElevator approx={false} />)
+    expect(container.querySelector('.map-tooltip-line')).toHaveTextContent(/^RUIN STATION$/)
+    expect(container).not.toHaveTextContent(/NO STOP|MAX BOX/)
+    const icon = screen.getByRole('img', { name: 'EXTERNAL FREIGHT ELEVATOR' })
+    expect(icon.closest('.elevator-badge')).toHaveClass('compact')
     expect(container).not.toHaveTextContent('≈')
   })
 
   it('says nothing about an absent elevator, and ≈ POSITION ESTIMATED at an estimated body', () => {
-    const { container } = render(<LocationTooltip name="Checkmate" maxBox={8} hasElevator={false} approx />)
-    expect(container).toHaveTextContent('CHECKMATE · NO STOP · MAX BOX 8 SCU')
-    expect(container).not.toHaveTextContent(/ELEV/)
+    const { container } = render(<LocationTooltip name="Checkmate" hasElevator={false} approx />)
+    expect(container.querySelector('.map-tooltip-line')).toHaveTextContent(/^CHECKMATE$/)
+    expect(container).not.toHaveTextContent(/NO STOP|MAX BOX|ELEV/)
     expect(screen.queryByRole('img', { name: /ELEVATOR/ })).toBeNull()
     expect(screen.getByText('≈ POSITION ESTIMATED')).toHaveClass('amber')
   })

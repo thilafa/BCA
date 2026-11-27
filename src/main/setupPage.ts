@@ -45,7 +45,7 @@ them when you install it.</p>
 <p>In Safari, open <a href="/ca.crt">the certificate</a> and allow the profile download. Install it in Settings › General ›
 VPN &amp; Device Management, then turn it on in Settings › General › About › Certificate Trust Settings.</p>
 <p><a class="button" href="https://${escapeHtml(host)}/">CONTINUE TO BCA</a></p>
-<p>Then pair the tablet with the QR code in BCA on the PC (Settings › Tablet / LAN).</p>
+<p>Then pair the tablet with the pairing code or the QR code in BCA on the PC (Settings › Tablet / LAN).</p>
 </body></html>
 `
 }

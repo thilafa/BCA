@@ -9,10 +9,11 @@ vi.hoisted(() => {
 
 // the real Canvas needs WebGL: the frame around it is what is under test here
 // (onCreated is what the real Canvas calls with its renderer, whose element is the canvas)
-const frame = vi.hoisted(() => ({ canvas: null as HTMLCanvasElement | null }))
+const frame = vi.hoisted(() => ({ canvas: null as HTMLCanvasElement | null, frameloop: [] as unknown[] }))
 vi.mock('@react-three/fiber', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  Canvas: ({ onCreated }: { onCreated?: (state: unknown) => void }) => (
+  Canvas: ({ onCreated, frameloop }: { onCreated?: (state: unknown) => void; frameloop?: unknown }) => (
+    frame.frameloop.push(frameloop),
     <canvas
       ref={(el) => {
         if (el && frame.canvas !== el) {
@@ -30,6 +31,14 @@ const { default: MapCanvas } = await import('../../../src/client/components/map/
 const empty: MapModel = { markers: [], bodies: [], routeSegments: [], exits: [], unplaced: [], bounds: { min: [0, 0, 0], max: [0, 0, 0] } }
 
 describe('MapCanvas frame', () => {
+  it('draws nothing until the shaders are compiled: no frame loop yet, and LOADING MAP… over the canvas', () => {
+    frame.frameloop = []
+    const { container } = render(<MapCanvas model={empty} view={{ mode: 'system', system: 'pyro' }} />)
+    expect(frame.frameloop.at(-1)).toBe('never')
+    expect(container.querySelector('.map-canvas canvas')).not.toBeNull()
+    expect(container.querySelector('.map-loading-over')?.textContent).toBe('LOADING MAP…')
+  })
+
   it('suppresses the browser context menu over the map (right-drag rotates)', () => {
     const { container } = render(<MapCanvas model={empty} view={{ mode: 'system', system: 'pyro' }} />)
     const frame = container.querySelector('.map-canvas')!

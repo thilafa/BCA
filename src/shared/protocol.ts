@@ -22,6 +22,14 @@ export const CAPTURE_SETTINGS_LOCAL_ONLY = 'CAPTURE SETTINGS CAN ONLY BE CHANGED
 export const READER_LOCAL_ONLY = 'THE READER CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for a log file change (path or install) from a LAN device: it decides which file this PC opens. */
 export const LOG_LOCAL_ONLY = 'THE LOG FILE CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for a pairing code change from a LAN device. */
+export const PAIRING_CODE_LOCAL_ONLY = 'THE PAIRING CODE CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for UNPAIR ALL DEVICES (rotateToken) from a LAN device. */
+export const UNPAIR_LOCAL_ONLY = 'DEVICES CAN ONLY BE UNPAIRED ON THIS PC'
+/** The amber note on the PC after GLOBAL_WRONG_MAX wrong codes rotated the pairing code (src/main/pairing.ts). */
+export const CODE_CHANGED_NOTICE = 'PAIRING CODE CHANGED AFTER MANY WRONG TRIES'
+/** What a tablet shows where the PC shows the pairing code. */
+export const CODE_ON_PC = 'THE PAIRING CODE IS SHOWN ON THE PC'
 /** What a tablet shows next to the settings only this PC may change. */
 export const CHANGE_ON_PC = 'CHANGE ON THE PC'
 
@@ -81,9 +89,15 @@ export interface PublicSettings {
   lanPort: number
   capture: CaptureSettings
   reader: PublicReaderSettings
+  /** CONFIRM STOPS FROM THE GAME LOG: ask on the stop card, or apply the same batch on its own */
+  logConfirm: LogConfirmMode
 }
 
-export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' | 'costs'>> & {
+/** how a game-log completion confirms its stop part (Polish 2 §1); 'ask' by default */
+export type LogConfirmMode = 'ask' | 'automatic'
+export const LOG_CONFIRM_MODES: readonly LogConfirmMode[] = ['ask', 'automatic']
+
+export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' | 'costs' | 'logConfirm'>> & {
   /** fields to change; the merged result is validated as a whole */
   capture?: Partial<CaptureSettings>
   reader?: Partial<ReaderSettings>
@@ -94,8 +108,10 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   lanHttps?: boolean
   /** an integer 1-65535; the server rebinds on it */
   lanPort?: number
-  /** replaces the LAN pairing token; every paired device has to pair again */
+  /** replaces the LAN pairing token (and the code); every paired device has to pair again. This PC only (UNPAIR_LOCAL_ONLY) */
   rotateToken?: true
+  /** replaces the six-digit pairing code only; paired devices stay paired. This PC only (PAIRING_CODE_LOCAL_ONLY) */
+  rotateCode?: true
   /** the owner saw CA_REPLACED_NOTICE; sent alone, it changes no setting */
   dismissCaNotice?: true
 }
@@ -178,10 +194,18 @@ export type ServerMsg =
   | {
       type: 'status'
       log: LogStatus
-      /** pairing URL (carries the LAN token); null while LAN is off */
+      /** the address tablets open (no secret in it); null while LAN is off or without a LAN address */
       lanUrl: string | null
-      /** QR code of lanUrl as a data URL */
+      /** the six-digit pairing code; only this PC's connections get it, LAN devices get null */
+      pairingCode: string | null
+      /** QR code of lanUrl with the pairing code (`?code=`) as a data URL; this PC only, like pairingCode */
       lanQr: string | null
+      /**
+       * this PC only (LAN devices get null): the code was rotated after too many wrong tries. `cooldownUntil` (ISO):
+       * no device can pair before then. `notSaved`: why the new code could not be saved; it is then kept in memory
+       * until BCA restarts. Cleared by a device pairing with a saved code, or a ROTATE CODE after the cooldown.
+       */
+      codeRotation: { cooldownUntil: string; notSaved: string | null } | null
       /** why the last LAN on/off change failed, or why the LAN port could not be bound; null once a change succeeds */
       lanError: string | null
       lanHttps: LanHttpsStatus

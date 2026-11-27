@@ -2,31 +2,14 @@
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BoxGeometry, BufferGeometry, EdgesGeometry, Float32BufferAttribute, Vector3, type Group } from 'three'
-import { bayCtx } from '@core/hold/frame'
 import type { Bay } from '@core/hold/types'
-import { bayTransform, floorGridSegments, heightRuler, noRaycast, rulerLabelStep, type Vec3 } from './holdGeometry'
+import { bayTransform, floorGridSegments, heightRuler, noRaycast, rulerLabelStep, type PlacedBays, type Vec3 } from './holdGeometry'
 import { HoldHtml } from './HoldHtml'
 
-const CYAN = '#4fd1d9'
 const AMBER = '#f2a53a'
+const CYAN = '#4fd1d9'
 const HULL = '#9aa5ab'
 const GRID = '#7d878c'
-const STRIP = 0.3
-
-/** The exit-face strip: a slab along the floor edge of the exit face, sized and placed in bay axes. */
-function exitStrip(bay: Bay): { size: Vec3; position: Vec3 } {
-  const ctx = bayCtx(bay, 0)
-  const len = (a: 'x' | 'y' | 'z'): number => (a === 'x' ? bay.w : a === 'y' ? bay.h : bay.l)
-  const idx = { x: 0, y: 1, z: 2 }
-  const size: Vec3 = [0, 0, 0]
-  const position: Vec3 = [0, 0, 0]
-  size[idx[ctx.cross]] = len(ctx.cross)
-  size[idx[ctx.depth]] = STRIP
-  size[idx[ctx.up]] = STRIP
-  position[idx[ctx.depth]] = bay.exit.dir * (len(ctx.depth) / 2 - STRIP / 2)
-  position[idx[ctx.up]] = (ctx.upFlip ? 1 : -1) * (len(ctx.up) / 2 - STRIP / 2)
-  return { size, position }
-}
 
 /** A line geometry from segment endpoints, freed when it is replaced or unmounted. */
 function useLines(segments: Float32Array): BufferGeometry {
@@ -41,13 +24,18 @@ export interface BayShellProps {
   allBays: Bay[]
   /** number the height ruler (one bay carries the numbers; every bay shows its ticks) */
   rulerLabels?: boolean
+  /** calibrated scene transforms (the ship hologram) */
+  placed?: PlacedBays
+  /** drawn cyan: the grid the calibration tool moves */
+  selected?: boolean
 }
 
 /**
- * Wireframe bay with a faint fill, a 1-SCU lattice on its real floor, a height ruler on its exit-side
- * edge and its exit marked: reference-only bays (no autoLoad) draw amber.
+ * Wireframe bay with a faint fill, a 1-SCU lattice on its real floor and a height ruler on its exit-side
+ * edge: reference-only bays (no autoLoad) draw amber. The exit side is not drawn (the owner's call); the
+ * planner still loads and unloads by it.
  */
-export function BayShell({ bay, anchored, allBays, rulerLabels = false }: BayShellProps): React.JSX.Element {
+export function BayShell({ bay, anchored, allBays, rulerLabels = false, placed, selected = false }: BayShellProps): React.JSX.Element {
   const geometry = useMemo(() => new BoxGeometry(bay.w, bay.h, bay.l), [bay.w, bay.h, bay.l])
   const edges = useMemo(() => new EdgesGeometry(geometry), [geometry])
   const grid = useLines(useMemo(() => floorGridSegments(bay), [bay]))
@@ -68,12 +56,11 @@ export function BayShell({ bay, anchored, allBays, rulerLabels = false }: BayShe
     const next = rulerLabelStep(Math.hypot(((a.x - b.x) * size.width) / 2, ((a.y - b.y) * size.height) / 2))
     if (next !== step) setStep(next)
   })
-  const { position, rotation } = bayTransform(bay, anchored, allBays)
-  const line = bay.autoLoad ? HULL : AMBER
-  const strip = exitStrip(bay)
+  const { position, rotation } = bayTransform(bay, anchored, allBays, placed)
+  const line = selected ? CYAN : bay.autoLoad ? HULL : AMBER
   return (
     <group ref={group} position={position} rotation={rotation} name={`bay:${bay.id}`}>
-      <lineSegments geometry={edges} raycast={noRaycast}>
+      <lineSegments geometry={edges} raycast={noRaycast} name={`edges:${bay.id}`}>
         <lineBasicMaterial color={line} transparent opacity={0.9} />
       </lineSegments>
       <mesh geometry={geometry}>
@@ -91,13 +78,6 @@ export function BayShell({ bay, anchored, allBays, rulerLabels = false }: BayShe
             <span className="hold-ruler-label">{t.value}</span>
           </HoldHtml>
         ))}
-      <mesh position={strip.position} name={`exit:${bay.id}`}>
-        <boxGeometry args={strip.size} />
-        <meshBasicMaterial color={CYAN} transparent opacity={0.85} />
-      </mesh>
-      <HoldHtml position={strip.position} center zIndexRange={[10, 0]}>
-        <span className="hold-exit-label">EXIT</span>
-      </HoldHtml>
     </group>
   )
 }

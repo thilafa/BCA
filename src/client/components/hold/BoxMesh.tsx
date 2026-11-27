@@ -25,12 +25,13 @@ export interface BoxMeshProps {
   color: string
   /** destination unknown: amber outline */
   unknown: boolean
-  /** unload order badge when this box is highlighted */
-  badge?: number
+  /** the badge (drop-off letter) when this box is highlighted */
+  badge?: string
   /** picked in a list: cyan outline */
   selected?: boolean
   dimmed: boolean
   onPointerDown?: (e: ThreeEvent<PointerEvent>) => void
+  onPointerUp?: (e: ThreeEvent<PointerEvent>) => void
 }
 
 /**
@@ -38,7 +39,7 @@ export interface BoxMeshProps {
  * every SCU cell boundary and its size (SCU) printed on its top face. Seams and label are never pick
  * targets; the top face's depth hides the label of a box under or behind another.
  */
-export function BoxMesh({ placement, bay, color, unknown, badge, selected = false, dimmed, onPointerDown }: BoxMeshProps): React.JSX.Element {
+export function BoxMesh({ placement, bay, color, unknown, badge, selected = false, dimmed, onPointerDown, onPointerUp }: BoxMeshProps): React.JSX.Element {
   const position = boxWorldPosition(placement, bay)
   const highlighted = badge !== undefined
   const outline = selected ? CYAN : highlighted ? BONE : unknown ? AMBER : null
@@ -50,7 +51,7 @@ export function BoxMesh({ placement, bay, color, unknown, badge, selected = fals
   // every BOX_DIMS size fills its cells exactly, so the volume is the SCU size
   const size = String(w * l * h)
   return (
-    <mesh position={position} onPointerDown={onPointerDown} name={`box:${placement.boxId}`}>
+    <mesh position={position} onPointerDown={onPointerDown} onPointerUp={onPointerUp} name={`box:${placement.boxId}`}>
       <boxGeometry args={[w - GAP, h - GAP, l - GAP]} />
       <meshStandardMaterial color={color} flatShading roughness={0.9} metalness={0} transparent={dimmed} opacity={fade} depthWrite={!dimmed} />
       <lineSegments geometry={seams} name="seams" raycast={noRaycast}>

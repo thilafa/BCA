@@ -58,6 +58,12 @@ describe('electron-builder.yml', () => {
     expect(pkg.scripts['predist:dir']).toBe('node scripts/check-ocr-models.mjs')
   })
 
+  it('checks after building that the packaged app loads every runtime package from app.asar', () => {
+    const pkg = JSON.parse(read('package.json').toString('utf8')) as { scripts: Record<string, string> }
+    expect(pkg.scripts['postdist']).toBe('node scripts/check-packaged-deps.mjs')
+    expect(pkg.scripts['postdist:dir']).toBe('node scripts/check-packaged-deps.mjs')
+  })
+
   it('unpacks the onnxruntime native files and leaves out every platform but win32/x64', () => {
     expect(config).toMatch(/^asarUnpack:\n {2}- node_modules\/onnxruntime-node\/bin\/\*\*$/m)
     expect(config).toContain("- '!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}/**'")
@@ -133,9 +139,14 @@ describe('release workflow', () => {
     for (const step of ['npm ci', 'npm run fetch:ocr', 'npm test', 'npm run typecheck', 'npx electron-vite build']) {
       expect(workflow).toContain(`run: ${step}`)
     }
-    expect(workflow).toContain('run: npx electron-builder --win --publish always')
+    // the unpacked app is checked (every runtime package loads from app.asar) before the installer is built from that
+    // same folder and published; nothing else publishes
+    expect(workflow).toContain('run: npx electron-builder --win --dir --publish never')
+    expect(workflow).toContain('run: node scripts/check-packaged-deps.mjs')
+    expect(workflow).toContain('run: npx electron-builder --win --prepackaged dist/win-unpacked --publish always')
+    expect(workflow.match(/--publish always/g)).toHaveLength(1)
     expect(workflow).toMatch(/uses: actions\/checkout@[0-9a-f]{40} # v4\.4\.0\n\s+with:\n\s+persist-credentials: false/)
-    // step order: install, tag check, models, tests, typecheck, model check, build, publish last
+    // step order: install, tag check, models, tests, typecheck, model check, build, package, check the package, publish last
     const order = [
       'run: npm ci',
       'GITHUB_REF_NAME',
@@ -144,7 +155,9 @@ describe('release workflow', () => {
       'run: npm run typecheck',
       'run: node scripts/check-ocr-models.mjs',
       'run: npx electron-vite build',
-      'run: npx electron-builder --win --publish always'
+      'run: npx electron-builder --win --dir --publish never',
+      'run: node scripts/check-packaged-deps.mjs',
+      'run: npx electron-builder --win --prepackaged dist/win-unpacked --publish always'
     ].map((s) => workflow.indexOf(s))
     expect(order.every((i) => i >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))

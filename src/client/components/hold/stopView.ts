@@ -1,6 +1,7 @@
 import type { Location } from '@core/data/reference'
 import type { BoxPlacement, ConcessionKind, HoldBox, HoldStep, HoldView, PlannerStep } from '@core/hold/types'
 import type { AppState } from '@core/model/types'
+import { UNKNOWN_LETTER } from './dropGroups'
 
 /** One box as the stop view lists it. */
 export interface BoxInfo {
@@ -39,23 +40,33 @@ export function boxInfo(id: string, view: Pick<HoldView, 'boxes' | 'boxSizes'>, 
   }
 }
 
-/** One destination color key of the hold legend; key null = destination unknown. */
+/** One destination of the hold legend: its letter, its color key (null = destination unknown) and name. */
 export interface LegendEntry {
   key: string | null
+  /** the destination's drop letter (dropGroups), `?` when it has none */
+  letter: string
   name: string
   /** the stop shown */
   here: boolean
 }
 
-/** A key per destination of the boxes on view: the stop shown first, then by name, unknown last. */
-export function holdLegend(placements: BoxPlacement[], boxes: HoldBox[], locationById: Map<string, Location>, hereId: string): LegendEntry[] {
+/** A key per destination of the boxes on view, in letter (drop) order; unknown and unlettered ones last. */
+export function holdLegend(
+  placements: BoxPlacement[],
+  boxes: HoldBox[],
+  locationById: Map<string, Location>,
+  hereId: string,
+  letters: ReadonlyMap<string, string>
+): LegendEntry[] {
   const byId = new Map(boxes.map((b) => [b.id, b]))
   const keys = new Set(placements.map((p) => byId.get(p.boxId)?.destId ?? null))
+  const rank = new Map([...letters.keys()].map((id, i) => [id, i]))
+  const at = (key: string): number => rank.get(key) ?? rank.size
   const named: LegendEntry[] = [...keys]
     .filter((k): k is string => k !== null)
-    .map((key) => ({ key, name: locationById.get(key)?.name ?? key, here: key === hereId }))
-    .sort((a, b) => Number(b.here) - Number(a.here) || a.name.localeCompare(b.name))
-  return keys.has(null) ? [...named, { key: null, name: 'UNKNOWN DESTINATION', here: false }] : named
+    .map((key) => ({ key, letter: letters.get(key) ?? UNKNOWN_LETTER, name: locationById.get(key)?.name ?? key, here: key === hereId }))
+    .sort((a, b) => at(a.key) - at(b.key) || a.name.localeCompare(b.name))
+  return keys.has(null) ? [...named, { key: null, letter: UNKNOWN_LETTER, name: 'UNKNOWN DESTINATION', here: false }] : named
 }
 
 export const scuOf = (boxes: { size: number }[]): number => boxes.reduce((a, b) => a + b.size, 0)
@@ -67,37 +78,7 @@ export function achievableScu(boxes: { size: number }[]): number[] {
   return [...sums].sort((a, b) => a - b)
 }
 
-/**
- * Whole boxes whose SCU adds up to exactly `scu`, preferring boxes earlier in the given order (a box
- * is taken whenever the boxes after it can still make up the rest). When no combination is exact,
- * the boxes walked in order up to at most `scu`, skipping one that would overshoot.
- */
-export function boxesForScu(boxes: { id: string; size: number }[], scu: number): string[] {
-  // reach[i]: the sums boxes i.. can make
-  const reach: Set<number>[] = [new Set([0])]
-  for (let i = boxes.length - 1; i >= 0; i--) {
-    const after = reach[0]!
-    reach.unshift(new Set([...after, ...[...after].map((s) => s + boxes[i]!.size)]))
-  }
-  const out: string[] = []
-  if (reach[0]!.has(scu)) {
-    let left = scu
-    boxes.forEach((b, i) => {
-      if (b.size <= left && reach[i + 1]!.has(left - b.size)) {
-        out.push(b.id)
-        left -= b.size
-      }
-    })
-    return out
-  }
-  let sum = 0
-  for (const b of boxes) {
-    if (sum + b.size > scu) continue
-    out.push(b.id)
-    sum += b.size
-  }
-  return out
-}
+export { boxesForScu } from '@core/plan/stopCommands'
 
 export interface HoldIssue {
   boxId: string

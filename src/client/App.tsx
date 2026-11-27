@@ -14,6 +14,7 @@ import { UpdateBanner } from './components/UpdateBanner'
 import { TopBand, type ScreenId } from './components/TopBand'
 import { CalibrateScreen } from './screens/CalibrateScreen'
 import { HoldScreen } from './screens/HoldScreen'
+import { HoloCalibrateScreen } from './screens/HoloCalibrateScreen'
 import { ManifestScreen } from './screens/ManifestScreen'
 import { RouteScreen } from './screens/RouteScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
@@ -28,6 +29,12 @@ function Shell(): React.JSX.Element {
     setScreenNow(next)
   }
   const shipName = bca.state?.shipName ?? null
+  /** counts ship chip clicks: each one has Settings scroll to SHIP and focus its search, also when already open */
+  const [shipFocus, setShipFocus] = useState(0)
+  const openShip = (): void => {
+    setScreen('settings')
+    setShipFocus((n) => n + 1)
+  }
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
   const [reviewing, setReviewing] = useState(false)
@@ -67,6 +74,7 @@ function Shell(): React.JSX.Element {
         stateError={bca.status?.stateError ?? null}
         warnings={bca.status?.warnings ?? []}
         onSelect={setScreen}
+        onShip={openShip}
         onScan={() => void scan()}
         scanning={scanning}
         update={bca.status?.update ?? null}
@@ -124,10 +132,12 @@ function Shell(): React.JSX.Element {
           />
         ) : screen === 'calibrate' ? (
           <CalibrateScreen onBack={() => setScreen('settings')} />
+        ) : screen === 'holo-calibrate' && bca.local ? (
+          <HoloCalibrateScreen onBack={() => setScreen('settings')} />
         ) : screen === 'hold' ? (
           <HoldScreen notice={holdNotice} />
         ) : (
-          <SettingsScreen onCalibrate={() => setScreen('calibrate')} />
+          <SettingsScreen onCalibrate={() => setScreen('calibrate')} onCalibrateHologram={() => setScreen('holo-calibrate')} focusShip={shipFocus} />
         )}
       </main>
       {bca.contractDetailId && <ContractDetail key={bca.contractDetailId} contractId={bca.contractDetailId} onClose={bca.closeContractDetail} track={panel.track} />}

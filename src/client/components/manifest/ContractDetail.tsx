@@ -24,7 +24,7 @@ const passThrough: Track = (run) => run()
  * pickups. Nothing is sent before APPLY & RECALCULATE. Standalone: it only needs a contract id.
  */
 export function ContractDetail({ contractId, onClose, track = passThrough }: ContractDetailProps): React.JSX.Element {
-  const { state, locations, sendBatch, preview } = useBca()
+  const { state, locations, send, sendBatch, preview } = useBca()
   const contract = state?.contracts[contractId] ?? null
   const [drafts, setDrafts] = useState<LegDrafts>(() => (contract ? initialDrafts(contract) : {}))
   /** the pickup whose location list is open: `objectiveId/legId` */
@@ -32,6 +32,8 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pv, setPv] = useState<PreviewState>({ status: 'idle' })
+  /** REMOVE CONTRACT asks inline before it sends */
+  const [confirmRemove, setConfirmRemove] = useState(false)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
 
   const commands: Command[] = contract && state ? detailCommands(contract, state, drafts) : []
@@ -89,6 +91,25 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
       setBusy(false)
     }
   }
+
+  /**
+   * REMOVE CONTRACT: the contract ends as abandoned (contract.ended), so UNDO brings it back and the log can still
+   * match it later; it leaves the route and the hold plan.
+   */
+  const remove = async (): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await track(() => send({ type: 'contract.ended', origin: 'user', id: contract.id, status: 'abandoned' }))
+      if (!result.ok) setError(result.error ?? 'The server rejected the removal')
+      else onClose()
+    } catch (e) {
+      setError(messageOf(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const aboardScu = contract.objectives.reduce((sum, o) => sum + (state.aboard[o.id] ?? 0), 0)
 
   const pickups = (o: Objective, oi: number): React.JSX.Element => {
     const legs = legsOf(o)
@@ -250,6 +271,26 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
             {error}
           </p>
         )}
+        <section className="drawer-remove" aria-label="Remove">
+          {confirmRemove ? (
+            <div role="group" aria-label="Remove contract" className="drawer-remove-ask">
+              <p>{`REMOVE "${contract.title}"? IT LEAVES THE ROUTE AND THE HOLD PLAN.`}</p>
+              {aboardScu > 0 && <p className="amber">{`${aboardScu} SCU OF IT IS ABOARD — UNLOAD IT IN GAME.`}</p>}
+              <div className="drawer-remove-actions">
+                <button type="button" className="touch-target" disabled={busy} onClick={() => void remove()}>
+                  REMOVE
+                </button>
+                <button type="button" className="touch-target" disabled={busy} onClick={() => setConfirmRemove(false)}>
+                  CANCEL
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="touch-target" disabled={busy} onClick={() => setConfirmRemove(true)}>
+              REMOVE CONTRACT
+            </button>
+          )}
+        </section>
       </div>
 
       <footer className="drawer-foot">

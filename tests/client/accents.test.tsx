@@ -173,21 +173,22 @@ describe('Route accents', () => {
     expect(header.querySelectorAll('.total-label')).toHaveLength(3)
   })
 
-  it('gives each stop card a destination color, a cyan +SCU and a destination-colored -SCU', () => {
+  it('gives each stop card its location color, the pick SCU and the drop SCU (Polish 1 §7)', () => {
     const byId = new Map(LOCATIONS.map((l) => [l.id, l]))
-    render(<StopList stops={planView().stops} capacity={696} locationById={byId} nextIndex={0} onReorder={() => {}} onToggleElevator={() => {}} />)
+    render(<StopList stops={planView().stops} locationById={byId} nextIndex={0} onReorder={() => {}} onToggleElevator={() => {}} />)
     const card = screen.getAllByRole('listitem')[0]!
     // pickup-only stop: its own location color, zero delta dim
     expect(tagOf(card)).toBe(destVar('tressler'))
     expect(card.querySelector('.stop-number')).toHaveTextContent('1')
-    expect(card.querySelector('.plus')).toHaveTextContent('+64')
-    expect(card.querySelector('.minus')).toHaveTextContent(/^0$/)
-    expect(card.querySelector('.minus')).toHaveClass('zero')
+    expect(card.querySelector('.stop-side.pick .side-scu')).toHaveTextContent(/^64$/)
+    // nothing dropped: a muted dash
+    expect(card.querySelector('.stop-side.drop .side-scu')).toHaveTextContent(/^—$/)
+    expect(card.querySelector('.stop-side.drop .side-scu')).toHaveClass('none')
     expect(card.querySelector('.stop-name')).toHaveTextContent('Port Tressler')
     // a destination stop wears its color
     const dest = screen.getAllByRole('listitem')[1]!
     expect(tagOf(dest)).toBe(destVar('seraphim'))
-    expect(dest.querySelector('.minus')).toHaveTextContent('−64')
+    expect(dest.querySelector('.stop-side.drop .side-scu')).toHaveTextContent(/^64$/)
   })
 
   it('fills chart stop squares with the destination color', () => {

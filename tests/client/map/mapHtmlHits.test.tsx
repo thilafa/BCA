@@ -6,7 +6,7 @@ import type { MapModel, MapView } from '../../../src/client/components/map/mapMo
 import { MapScene } from '../../../src/client/components/map/MapCanvas'
 import { StopList } from '../../../src/client/components/route/StopList'
 import { WaypointCard } from '../../../src/client/components/map/WaypointCard'
-import { LOCATIONS, planView } from '../bcaFixtures'
+import { LOCATIONS, line, planView } from '../bcaFixtures'
 
 // the test renderer's CJS build require()s three, which logs a one-off deprecation warning
 vi.hoisted(() => {
@@ -109,8 +109,7 @@ describe('touch targets: a chip that is a button is 56 px', () => {
           onClose={() => {}}
         />
         <StopList
-          stops={planView().stops}
-          capacity={696}
+          stops={[{ ...planView().stops[0]!, picks: [line({ contractId: 'C1' }), line({ contractId: 'C2' })] }]}
           locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
           nextIndex={0}
           onReorder={() => {}}
@@ -121,6 +120,8 @@ describe('touch targets: a chip that is a button is 56 px', () => {
       </>
     )
     fireEvent.click(document.querySelector<HTMLButtonElement>('.map-card-actions button')!)
+    // the stop card's contract chooser
+    fireEvent.click(document.querySelector<HTMLButtonElement>('.stop-more')!)
     const chips = [...document.querySelectorAll<HTMLElement>('button.chip.touch-target')]
     expect(chips.length).toBeGreaterThanOrEqual(4)
     expect(touch()).not.toBe('36px')
@@ -131,8 +132,8 @@ describe('touch targets: a chip that is a button is 56 px', () => {
   })
 })
 
-describe("a body's chip beside its own stop's card (MC-R14)", () => {
-  it('opens on the side the card leaves free, and its list of places takes the pointer', async () => {
+describe("a body's zoom-level card beside its own stop's card (MC-R14)", () => {
+  it('opens on the side the stop card leaves free, and its stops take the pointer', async () => {
     const surface: MapModel = {
       ...model,
       bodies: model.bodies.map((b) =>
@@ -158,19 +159,19 @@ describe("a body's chip beside its own stop's card (MC-R14)", () => {
     }
     await settle()
     const pick = r.scene.findByProps({ name: 'body:pyro-v' })
-    const hits = r.scene.findByProps({ name: 'marker-hits' })
+    // the planet beside its stop's square (a tap on the square itself selects the stop, I1)
     await r.fireEvent(pick, 'click', {
       delta: 0,
-      intersections: [{ object: pick.instance }, { object: hits.instance, instanceId: 2 }],
+      intersections: [{ object: pick.instance }],
       nativeEvent: { pointerType: 'mouse', timeStamp: 1 },
       stopPropagation: () => {}
     })
     await settle()
     const card = wrapper.querySelector<HTMLElement>('.map-card-anchor')!
-    const chip = wrapper.querySelector<HTMLElement>('.map-focus-chip')!
+    const chip = wrapper.querySelector<HTMLElement>('.map-target-anchor')!
     expect(card.dataset.side).toBe('right')
     expect(chip.dataset.side).toBe('left')
-    expect(takesPointer(wrapper.querySelector('.map-focus-places li')!, wrapper)).toBe(true)
+    expect(takesPointer(wrapper.querySelector('.map-target-stops li button')!, wrapper)).toBe(true)
   })
 })
 

@@ -184,8 +184,11 @@ function build(raw: unknown): Command {
     case 'box.setOffGrid':
       if (typeof raw.offGrid !== 'boolean') throw new Error('offGrid must be a boolean')
       return { type: raw.type, origin, boxIds: idList(raw, 'boxIds'), offGrid: raw.offGrid }
+    case 'log.completionHandled':
+      if (raw.quiet !== undefined && raw.quiet !== true) throw new Error('quiet must be true when given')
+      return { type: raw.type, origin, key: str(raw, 'key'), ...(raw.quiet === true && { quiet: true }) }
     default:
-      // parse.warning and anything unknown: only the log produces those
+      // parse.warning, log completions and log locations and anything unknown: only the log produces those
       throw new Error(`unknown command type: ${String(raw.type)}`)
   }
 }

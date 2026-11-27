@@ -9,13 +9,22 @@ import { noRaycast } from '../../hold/holdGeometry'
 import { UNIT_M, toWorld, type V3 } from '../mapGeometry'
 import { isClick } from '../mapPointer'
 import { CLUSTER_SIZE, type MapModel } from '../mapModel'
-import { ABOVE_BODIES, BONE, EXIT_PX, HIT_PX, ROUTE, STEEL, useScreenScale } from './kit'
+import { localOf } from '../mapZoom'
+import { ABOVE_BODIES, BONE, EXIT_PX, HIT_PX, ORIGIN, ROUTE, STEEL, useScreenScale } from './kit'
 import { MapHtml } from './MapHtml'
 
-/** The route as one magenta screen-space line of segments, drawn above the bodies. */
-export function RouteLine({ points }: { points: V3[] }): React.JSX.Element | null {
+/**
+ * The route as one magenta screen-space line of segments, drawn above the bodies; its points relative to
+ * the floating origin (mapZoom), so a close zoom sees it where its stops are.
+ */
+export function RouteLine({ points, origin = ORIGIN }: { points: V3[]; origin?: V3 }): React.JSX.Element | null {
+  const local = useMemo(() => points.map((p) => localOf(p, origin)), [points, origin])
   if (points.length === 0) return null
-  return <Line name="route" points={points} segments color={ROUTE} lineWidth={3} raycast={noRaycast} depthTest={false} renderOrder={ABOVE_BODIES} />
+  return (
+    <group position={origin}>
+      <Line name="route" points={local} segments color={ROUTE} lineWidth={3} raycast={noRaycast} depthTest={false} renderOrder={ABOVE_BODIES} />
+    </group>
+  )
 }
 
 /** An arrow glyph at a gateway the route leaves or enters by, pointing out of the system. */

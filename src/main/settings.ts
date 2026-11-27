@@ -1,5 +1,5 @@
 import * as crypto from 'node:crypto'
-import type { CaptureSettings, ReaderSettings } from '../shared/protocol'
+import { LOG_CONFIRM_MODES, type CaptureSettings, type LogConfirmMode, type ReaderSettings } from '../shared/protocol'
 import { isValidAccelerator, isValidCrop } from './capture/cropMath'
 import { DEFAULT_COSTS, type CostSettings } from '../core/plan/travel'
 import { isObject, quarantine, readIfExists, UnreadableFileError, writeFileAtomic, writeFileAtomicSync } from './persistence'
@@ -8,40 +8,53 @@ export interface Settings {
   logPath: string | null
   channel: string
   costs: CostSettings
-  /** `https`: tablets connect over HTTPS through BCA's local certificate authority (src/main/tls.ts) */
-  lan: { enabled: boolean; port: number; token: string; https: boolean }
+  /**
+   * `https`: tablets connect over HTTPS through BCA's local certificate authority (src/main/tls.ts). `token`: the
+   * long pairing secret a paired device's cookie carries. `code`: the six digits a new device types once to get it.
+   */
+  lan: { enabled: boolean; port: number; token: string; code: string; https: boolean }
   capture: CaptureSettings
   reader: ReaderSettings
   /** auto-update from GitHub Releases; edit settings.json to turn it off */
   updates: { enabled: boolean }
+  /** CONFIRM STOPS FROM THE GAME LOG: ASK (the stop card asks) or AUTOMATIC */
+  logConfirm: LogConfirmMode
 }
+
+export const isLogConfirmMode = (v: unknown): v is LogConfirmMode => typeof v === 'string' && (LOG_CONFIRM_MODES as readonly string[]).includes(v)
 
 export const DEFAULT_CAPTURE: Readonly<CaptureSettings> = Object.freeze({ displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true })
 
 export const DEFAULT_READER: Readonly<ReaderSettings> = Object.freeze({ provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: null, openaiModel: null })
 
-/** Static defaults; the LAN token is empty here and generated per install by createDefaultSettings. */
+/** Static defaults; the LAN token and code are empty here and generated per install by createDefaultSettings. */
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   logPath: null,
   channel: 'LIVE',
   costs: Object.freeze({ ...DEFAULT_COSTS }),
-  lan: Object.freeze({ enabled: false, port: 4787, token: '', https: true }),
+  lan: Object.freeze({ enabled: false, port: 4787, token: '', code: '', https: true }),
   capture: DEFAULT_CAPTURE,
   reader: DEFAULT_READER,
-  updates: Object.freeze({ enabled: true })
+  updates: Object.freeze({ enabled: true }),
+  logConfirm: 'ask'
 })
 
 export const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
+
+/** A pairing code: six digits, 000000-999999, crypto-random. */
+export const generateCode = (): string => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
+export const isValidCode = (v: unknown): v is string => typeof v === 'string' && /^\d{6}$/.test(v)
 
 export function createDefaultSettings(): Settings {
   return {
     logPath: DEFAULT_SETTINGS.logPath,
     channel: DEFAULT_SETTINGS.channel,
     costs: { ...DEFAULT_SETTINGS.costs },
-    lan: { ...DEFAULT_SETTINGS.lan, token: generateToken() },
+    lan: { ...DEFAULT_SETTINGS.lan, token: generateToken(), code: generateCode() },
     capture: { ...DEFAULT_CAPTURE },
     reader: { ...DEFAULT_READER },
-    updates: { ...DEFAULT_SETTINGS.updates }
+    updates: { ...DEFAULT_SETTINGS.updates },
+    logConfirm: DEFAULT_SETTINGS.logConfirm
   }
 }
 
@@ -140,6 +153,7 @@ function merge(raw: unknown): Settings {
   if (!isObject(raw)) return base
   const lan = mergeKnown(base.lan, raw.lan)
   if (lan.token === '') lan.token = base.lan.token
+  if (!isValidCode(lan.code)) lan.code = base.lan.code
   return {
     logPath: typeof raw.logPath === 'string' ? raw.logPath : null,
     channel: typeof raw.channel === 'string' ? raw.channel : base.channel,
@@ -147,14 +161,16 @@ function merge(raw: unknown): Settings {
     lan,
     capture: mergeCapture(base.capture, raw.capture),
     reader: mergeReader(base.reader, raw.reader),
-    updates: mergeKnown(base.updates, raw.updates)
+    updates: mergeKnown(base.updates, raw.updates),
+    logConfirm: isLogConfirmMode(raw.logConfirm) ? raw.logConfirm : base.logConfirm
   }
 }
 
 /**
- * Loads settings, merging the file over defaults. A missing file or one without a token gets a new
- * token, persisted at once; unparseable content is moved aside as `.bad`. A file that cannot be read
- * at all throws UnreadableFileError and is left untouched (see openSettings).
+ * Loads settings, merging the file over defaults. A missing file or one without a token or a pairing code gets a
+ * new one, persisted at once (a file from before pairing codes keeps its token: paired devices stay paired);
+ * unparseable content is moved aside as `.bad`. A file that cannot be read at all throws UnreadableFileError and
+ * is left untouched (see openSettings).
  */
 export function loadSettings(file: string): Settings {
   const text = readIfExists(file)
@@ -170,8 +186,9 @@ export function loadSettings(file: string): Settings {
   if (exists && raw !== undefined && !isObject(raw)) quarantine(file)
   const settings = merge(raw)
   const hadToken = isObject(raw) && isObject(raw.lan) && typeof raw.lan.token === 'string' && raw.lan.token !== ''
-  if (!exists || !hadToken) {
-    // Persist immediately so the generated token stays stable across loads.
+  const hadCode = isObject(raw) && isObject(raw.lan) && isValidCode(raw.lan.code)
+  if (!exists || !hadToken || !hadCode) {
+    // Persist immediately so the generated token and code stay stable across loads.
     try {
       writeFileAtomicSync(file, JSON.stringify(settings))
     } catch {
@@ -190,8 +207,8 @@ export interface OpenedSettings {
 }
 
 /**
- * Settings for startup. An unreadable file is left untouched: defaults in memory, no LAN token (so no
- * device can pair with a token that was never saved) and `writable` false.
+ * Settings for startup. An unreadable file is left untouched: defaults in memory, no LAN token or code (so no
+ * device can pair with a secret that was never saved) and `writable` false.
  */
 export function openSettings(file: string): OpenedSettings {
   try {
@@ -199,7 +216,7 @@ export function openSettings(file: string): OpenedSettings {
   } catch (e) {
     if (!(e instanceof UnreadableFileError)) throw e
     const defaults = createDefaultSettings()
-    return { settings: { ...defaults, lan: { ...defaults.lan, token: '' } }, writable: false, error: `SETTINGS NOT SAVED: ${e.message}` }
+    return { settings: { ...defaults, lan: { ...defaults.lan, token: '', code: '' } }, writable: false, error: `SETTINGS NOT SAVED: ${e.message}` }
   }
 }
 

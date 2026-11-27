@@ -346,7 +346,6 @@ describe('opening the panel from route and hold', () => {
     render(
       <StopList
         stops={planView().stops}
-        capacity={696}
         locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
         nextIndex={0}
         onReorder={() => {}}
@@ -361,20 +360,23 @@ describe('opening the panel from route and hold', () => {
     expect(openContract).toHaveBeenCalledWith('C1')
   })
 
-  it('a hold checklist row opens its contract', () => {
+  it('a hold checklist box row opens its contract', () => {
     const openContract = vi.fn()
+    const row = { id: 'C1:0#0', objectiveId: 'C1:0', contractId: 'C1', size: 16, commodity: 'Agricium', contract: 'CX-2291', destination: 'Seraphim Station', destId: 'seraphim', badge: 'A1' }
     render(
       <StopChecklist
         title="LOAD HERE"
-        rows={[{ id: 'C1:0#0', objectiveId: 'C1:0', contractId: 'C1', size: 16, commodity: 'Agricium', contract: 'CX-2291', destination: 'Seraphim Station', destId: 'seraphim', badge: 1 }]}
+        groups={[{ key: 'seraphim', letter: 'A', destId: 'seraphim', destination: 'Seraphim Station', contract: null, rows: [row], scu: 16, summary: '1× 16 SCU = 16 SCU · 1 BOX' }]}
         checked={new Set()}
         disabled={false}
         selected={null}
         onToggle={() => {}}
+        onToggleGroup={() => {}}
         onSelect={() => {}}
         onOpenContract={openContract}
       />
     )
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
     fireEvent.click(screen.getByRole('button', { name: 'Open contract CX-2291' }))
     expect(openContract).toHaveBeenCalledWith('C1')
   })
@@ -400,5 +402,53 @@ describe('BcaProvider panel state', () => {
     expect(api!.contractDetailId).toBe('C9')
     act(() => api!.closeContractDetail())
     expect(api!.contractDetailId).toBeNull()
+  })
+})
+
+describe('REMOVE CONTRACT', () => {
+  it('sits in the footer apart from APPLY & RECALCULATE, in the secondary style, and asks inline first', () => {
+    const { api } = open()
+    const remove = screen.getByRole('button', { name: 'REMOVE CONTRACT' })
+    expect(remove).not.toHaveClass('primary')
+    expect(remove.closest('.drawer-remove')).not.toBeNull()
+    expect(screen.getByRole('button', { name: /APPLY/ }).closest('.drawer-remove')).toBeNull()
+    fireEvent.click(remove)
+    const ask = screen.getByRole('group', { name: 'Remove contract' })
+    expect(ask).toHaveTextContent('REMOVE "CX-3000"? IT LEAVES THE ROUTE AND THE HOLD PLAN.')
+    expect(ask).not.toHaveTextContent('ABOARD')
+    expect(api.send).not.toHaveBeenCalled()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('with cargo aboard, adds the amber line with its SCU', () => {
+    open(multi(), { aboard: { 'C2:0': 48 } })
+    fireEvent.click(screen.getByRole('button', { name: 'REMOVE CONTRACT' }))
+    const line = within(screen.getByRole('group', { name: 'Remove contract' })).getByText('48 SCU OF IT IS ABOARD — UNLOAD IT IN GAME.')
+    expect(line).toHaveClass('amber')
+  })
+
+  it('CANCEL keeps the contract and sends nothing', () => {
+    const { api, onClose } = open()
+    fireEvent.click(screen.getByRole('button', { name: 'REMOVE CONTRACT' }))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Remove contract' })).getByRole('button', { name: 'CANCEL' }))
+    expect(screen.queryByRole('group', { name: 'Remove contract' })).toBeNull()
+    expect(api.send).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('confirming sends contract.ended abandoned (UNDO brings it back) and closes the panel', async () => {
+    const { api, onClose } = open()
+    fireEvent.click(screen.getByRole('button', { name: 'REMOVE CONTRACT' }))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Remove contract' })).getByRole('button', { name: 'REMOVE' }))
+    expect(api.send).toHaveBeenCalledWith({ type: 'contract.ended', origin: 'user', id: 'C2', status: 'abandoned' })
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it('a refused removal stays open and says why', async () => {
+    const { onClose } = open(multi(), {}, { send: vi.fn().mockResolvedValue({ ok: false, error: 'unknown contract C2' }) })
+    fireEvent.click(screen.getByRole('button', { name: 'REMOVE CONTRACT' }))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Remove contract' })).getByRole('button', { name: 'REMOVE' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('unknown contract C2')
+    expect(onClose).not.toHaveBeenCalled()
   })
 })

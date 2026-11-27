@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import css from '../../src/client/theme.css?raw'
+import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
 import type { Command } from '@core/model/commands'
 import type { PlanStop } from '@core/plan/buildPlan'
@@ -7,7 +9,8 @@ import { HoldScreen } from '../../src/client/screens/HoldScreen'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
 import { useBca } from '../../src/client/BcaProvider'
 import { locationColorVar } from '../../src/client/components/locationColors'
-import { bcaApi, holdViewOf, line, planView } from './bcaFixtures'
+import { objective } from '../builders'
+import { bcaApi, contract, holdViewOf, line, planView } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
@@ -50,7 +53,29 @@ function dropThree(): { stops: PlanStop[]; hold: HoldView } {
 
 const commandsOf = (api: ReturnType<typeof bcaApi>): Command[] => vi.mocked(api.sendBatch).mock.calls[0]![0]
 const region = (name: string): HTMLElement => screen.getByRole('region', { name })
-const checkboxes = (name: string): HTMLInputElement[] => within(region(name)).getAllByRole('checkbox') as HTMLInputElement[]
+/** opens every collapsed group of a list */
+const openGroups = (name: string): void => {
+  for (const b of within(region(name)).queryAllByRole('button', { expanded: false })) fireEvent.click(b)
+}
+/** the per-box checks of a list, its groups opened first */
+const checkboxes = (name: string): HTMLInputElement[] => {
+  openGroups(name)
+  return within(region(name)).getAllByRole('checkbox', { name: /box/ }) as HTMLInputElement[]
+}
+const groupChecks = (name: string): HTMLInputElement[] => within(region(name)).getAllByRole('checkbox', { name: /group/ }) as HTMLInputElement[]
+
+/** the next stop loads C1 (64 SCU, 4 × 16) for Seraphim and C2 (40 SCU: 24 + 8 + 8) for Everus, dropped in that order */
+function twoDropOffs(): { stops: PlanStop[]; hold: HoldView } {
+  const c2 = { contractId: 'C2', objectiveId: 'C2:0', scu: 40, boxes: [24, 8, 8], commodity: 'Gold' }
+  const stops = [
+    { ...pickStop, picks: [line(), line(c2)] },
+    { ...dropStop, drops: [line()] },
+    { ...dropStop, locationId: 'everus', drops: [line(c2)] }
+  ]
+  const hold = holdViewOf(stops)
+  return { stops, hold: { ...hold, boxes: hold.boxes.map((b) => ({ ...b, destId: b.objectiveId === 'C2:0' ? 'everus' : 'seraphim' })) } }
+}
+const c2Contract = contract({ id: 'C2', title: 'CX-3000', objectives: [objective({ id: 'C2:0', scuTotal: 40, commodity: 'Gold', destination: 'everus' })] })
 
 describe('HoldScreen', () => {
   it('STOP COMPLETE with two of three unload rows checked delivers the checked boxes only', async () => {
@@ -230,10 +255,12 @@ describe('HoldScreen', () => {
     expect(within(stepper).getByTestId('stepper-value')).toHaveValue('0')
   })
 
-  it('checkboxes name the box number and commodity', () => {
+  it('checkboxes name the group, or the box (its letter and number in the group) and commodity', () => {
     mockBca()
     render(<HoldScreen />)
-    expect(screen.getByRole('checkbox', { name: 'Loaded box 1 Agricium' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Loaded group ? UNKNOWN DESTINATION' })).toBeInTheDocument()
+    openGroups('LOAD HERE')
+    expect(screen.getByRole('checkbox', { name: 'Loaded box ?1 Agricium' })).toBeInTheDocument()
   })
 
   it('renders a banner for every hold warning and no canvas without a ship', () => {
@@ -273,16 +300,18 @@ describe('HoldScreen', () => {
     const { stops, hold } = dropThree()
     const arrival = { placements: [box16('C1:0#0', 0), box16('C1:0#1', 4), box16('C1:0#2', 8)], offGrid: [], moveBack: [], unplaced: [], concessions: [] }
     const steps = [hold.steps[0]!, { ...hold.steps[1]!, placements: [box16('C1:0#3', 0)] }]
-    const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship, initial: arrival, steps } }) }, { aboard: { 'C1:0': 48 } })
+    const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, boxes: hold.boxes.map((b) => ({ ...b, destId: 'seraphim' })), hold: ship, initial: arrival, steps } }) }, { aboard: { 'C1:0': 48 } })
     render(<HoldScreen />)
     expect(lastCanvas().placements).toEqual(arrival.placements)
-    expect(lastCanvas().highlight).toEqual({ 'C1:0#0': 1, 'C1:0#1': 2, 'C1:0#2': 3 })
+    // the unload badge is the group letter (this stop, the route's first drop: A) plus the pull order, as in the UNLOAD rows
+    expect(lastCanvas().highlight).toEqual({ 'C1:0#0': 'A1', 'C1:0#1': 'A2', 'C1:0#2': 'A3' })
     expect(lastCanvas().dimOthers).toBe(true)
     expect(lastCanvas().view).toBe('iso')
     fireEvent.click(screen.getByRole('button', { name: 'TOP' }))
     expect(lastCanvas().view).toBe('top')
     // a row body selects its box
     // (each row also has its OFF-GRID toggle)
+    openGroups('UNLOAD HERE')
     fireEvent.click(within(region('UNLOAD HERE')).getAllByRole('button', { pressed: false }).filter((b) => b.classList.contains('check-body'))[1]!)
     expect(lastCanvas().selected).toBe('C1:0#1')
     // dragging a box on the arrival view sends box.move
@@ -291,9 +320,17 @@ describe('HoldScreen', () => {
     expect(api.send).toHaveBeenCalledWith({ type: 'box.move', origin: 'user', placement: moved })
     fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
     expect(lastCanvas().placements).toEqual([])
-    expect(screen.getByText('NUMBERS = LOAD HERE ROWS')).toBeInTheDocument()
-    // boxes delivered here are hidden after loading: a drop there could overlap one still aboard
-    expect(lastCanvas().onMoveBox).toBeUndefined()
+  })
+
+  it('3D: AFTER LOADING badges each load with its group letter', () => {
+    const { stops, hold } = twoDropOffs()
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship } }) }, { contracts: { C1: contract(), C2: c2Contract } })
+    render(<HoldScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+    expect(lastCanvas().highlight).toEqual({
+      'C1:0#0': 'A', 'C1:0#1': 'A', 'C1:0#2': 'A', 'C1:0#3': 'A',
+      'C2:0#0': 'B', 'C2:0#1': 'B', 'C2:0#2': 'B'
+    })
   })
 
   it('legend: 1 SQUARE = 1 SCU and a color key per destination on view, this stop first', () => {
@@ -305,7 +342,9 @@ describe('HoldScreen', () => {
     const legend = screen.getByRole('complementary', { name: 'Hold legend' })
     expect(legend).toHaveTextContent('1 SQUARE = 1 SCU')
     const keys = within(legend).getAllByRole('listitem')
-    expect(keys.map((k) => k.textContent)).toEqual(['Seraphim Station (THIS STOP)', 'Port Tressler'])
+    // letter, color, destination: Seraphim is the route's first drop; Port Tressler is never dropped at, so it follows
+    expect(keys.map((k) => k.textContent)).toEqual(['ASeraphim Station (THIS STOP)', 'BPort Tressler'])
+    expect(keys[1]!.querySelector('.hold-legend-letter')).toHaveTextContent(/^B$/)
     const swatch = keys[1]!.querySelector('.hold-legend-swatch') as HTMLElement
     expect(swatch.style.background).toBe(locationColorVar('tressler'))
   })
@@ -322,25 +361,91 @@ describe('HoldScreen', () => {
     mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, boxes } }) }, { aboard: { 'C1:0': 48 } })
     render(<HoldScreen />)
     const unload = region('UNLOAD HERE')
+    openGroups('UNLOAD HERE')
     const pills = within(unload).getAllByText('16 SCU')
     expect(pills).toHaveLength(3)
     expect(pills.every((p) => p.classList.contains('size-pill'))).toBe(true)
     const total = within(unload).getByText('48 SCU')
     expect(total).toHaveClass('checklist-total')
     expect(total.style.color).toBe(locationColorVar('seraphim'))
-    const dest = within(unload).getAllByText(/→ Seraphim Station/)[0]!
-    expect(dest.style.color).toBe(locationColorVar('seraphim'))
   })
 
-  it('LOAD rows show their destination in its color; the load total stays bone', () => {
+  it('a LOAD group shows its destination in its color; the load total stays bone', () => {
     const base = holdViewOf(planView().stops)
     mockBca({ plan: planView({ hold: { ...base, boxes: base.boxes.map((b) => ({ ...b, destId: 'seraphim' })) } }) })
     render(<HoldScreen />)
     const load = region('LOAD HERE')
     const dests = within(load).getAllByText('→ Seraphim Station')
-    expect(dests).toHaveLength(4)
+    expect(dests).toHaveLength(1)
     expect(dests[0]!.style.color).toBe(locationColorVar('seraphim'))
     expect(within(load).getByText('64 SCU').style.color).toBe('')
+  })
+
+  it('LOAD HERE: one collapsed group per drop-off, lettered in drop order, with color bar, destination and sizes; tapping it opens its boxes', () => {
+    const { stops, hold } = twoDropOffs()
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold }) }, { contracts: { C1: contract(), C2: c2Contract } })
+    render(<HoldScreen />)
+    const load = region('LOAD HERE')
+    expect(load).toHaveTextContent('LOAD HERE · 7 BOXES · 104 SCU')
+    // collapsed: no box rows yet
+    expect(within(load).queryAllByRole('checkbox', { name: /box/ })).toHaveLength(0)
+    const [a, b] = within(load).getAllByRole('button', { expanded: false })
+    expect(a).toHaveTextContent('A→ Seraphim Station4× 16 SCU = 64 SCU · 4 BOXES')
+    expect(b).toHaveTextContent('B→ Everus Harbor1× 24 SCU · 2× 8 = 40 SCU · 3 BOXES')
+    expect((a!.querySelector('.group-letter') as HTMLElement).style.background).toBe(locationColorVar('seraphim'))
+    expect((a!.closest('.check-group') as HTMLElement).style.borderLeftColor).toBe(locationColorVar('seraphim'))
+    fireEvent.click(b!)
+    expect(b).toHaveAttribute('aria-expanded', 'true')
+    expect(within(load).getAllByRole('checkbox', { name: /box/ }).map((c) => c.getAttribute('aria-label'))).toEqual([
+      'Loaded box B1 Gold', 'Loaded box B2 Gold', 'Loaded box B3 Gold'
+    ])
+    // a box row still opens its contract
+    expect(within(load).getAllByRole('button', { name: 'Open contract CX-3000' })).toHaveLength(3)
+    fireEvent.click(b!)
+    expect(within(load).queryAllByRole('checkbox', { name: /box/ })).toHaveLength(0)
+  })
+
+  it('a group check ticks or unticks the whole group; a partly ticked group is indeterminate; STOP COMPLETE sends what is ticked', async () => {
+    const { stops, hold } = twoDropOffs()
+    const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold }) }, { contracts: { C1: contract(), C2: c2Contract } })
+    render(<HoldScreen />)
+    const [a, b] = groupChecks('LOAD HERE')
+    expect(a!.checked && b!.checked).toBe(true)
+    // B unticked whole
+    fireEvent.click(b!)
+    expect(b!.checked).toBe(false)
+    expect(b!.indeterminate).toBe(false)
+    // one box of A unticked: A is partly ticked
+    fireEvent.click(within(region('LOAD HERE')).getAllByRole('button', { expanded: false })[0]!)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Loaded box A2 Agricium' }))
+    expect(a!.checked).toBe(false)
+    expect(a!.indeterminate).toBe(true)
+    // ticking B's group again ticks all of it, then one of its boxes goes back off
+    fireEvent.click(b!)
+    expect(b!.checked).toBe(true)
+    openGroups('LOAD HERE')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Loaded box B1 Gold' }))
+    expect(b!.indeterminate).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    expect(commandsOf(api).filter((c) => c.type === 'cargo.pickedUp').map((c) => [c.objectiveId, (c as { boxIds?: string[] }).boxIds])).toEqual([
+      ['C1:0', ['C1:0#0', 'C1:0#2', 'C1:0#3']],
+      ['C2:0', ['C2:0#1', 'C2:0#2']]
+    ])
+    await screen.findByRole('button', { name: /STOP COMPLETE/ })
+  })
+
+  it('UNLOAD HERE groups the boxes by contract, in pull order, lettered by this stop', () => {
+    const c2 = { contractId: 'C2', objectiveId: 'C2:0', scu: 16, boxes: [16], commodity: 'Gold' }
+    const stops = [{ ...dropStop, drops: [line({ scu: 32, boxes: [16, 16] }), line(c2)] }]
+    const base = holdViewOf(stops)
+    const hold = { ...base, boxes: base.boxes.map((b) => ({ ...b, destId: 'seraphim' })) }
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold }) }, { contracts: { C1: contract(), C2: c2Contract }, aboard: { 'C1:0': 32, 'C2:0': 16 } })
+    render(<HoldScreen />)
+    const groups = within(region('UNLOAD HERE')).getAllByRole('button', { expanded: false })
+    expect(groups.map((g) => g.textContent)).toEqual(['ACX-22912× 16 SCU = 32 SCU · 2 BOXES▸', 'ACX-30001× 16 SCU = 16 SCU · 1 BOX▸'])
+    expect(groupChecks('UNLOAD HERE').map((c) => c.getAttribute('aria-label'))).toEqual(['Unloaded group A CX-2291', 'Unloaded group A CX-3000'])
+    // the boxes keep their pull order, after this stop's letter (as on their 3D badges)
+    expect(checkboxes('UNLOAD HERE').map((c) => c.getAttribute('aria-label'))).toEqual(['Unloaded box A1 Agricium', 'Unloaded box A2 Agricium', 'Unloaded box A3 Gold'])
   })
 
   it('a later stop arrives with the hold the previous stop leaves', () => {
@@ -350,6 +455,87 @@ describe('HoldScreen', () => {
     render(<HoldScreen />)
     fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
     expect(lastCanvas().placements).toEqual(left)
+  })
+
+  describe('moving boxes (Polish 1 §9)', () => {
+    const fine = (yes: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(any-pointer: fine)' ? yes : false }))
+    afterEach(() => vi.unstubAllGlobals())
+
+    /** the next stop loads C1 for Seraphim and C2 for Everus; K:0#1 is aboard and confirmed, K:0#0 aboard without a confirmed spot */
+    function atPickup() {
+      const { stops, hold } = twoDropOffs()
+      const after = [box16('C2:0#0', 0), box16('C2:0#1', 4), box16('C2:0#2', 8), box16('C1:0#0', 12), { ...box16('K:0#0', 0), bayId: 'other' }, { ...box16('K:0#1', 4), bayId: 'other' }]
+      const steps = [{ ...hold.steps[0]!, placements: after }, ...hold.steps.slice(1)]
+      return { stops, hold: { ...hold, hold: ship, current: [{ ...box16('K:0#1', 4), bayId: 'other' }], steps } }
+    }
+
+    it('AFTER LOADING: only this stop\'s loads move, and a move pins them all in one batch: the moved box at its new spot, the others where they are shown', async () => {
+      const { stops, hold } = atPickup()
+      const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold }) }, { contracts: { C1: contract(), C2: c2Contract } })
+      render(<HoldScreen />)
+      fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+      const c = lastCanvas()
+      expect(c.onMoveBox).toBeDefined()
+      expect([...c.movable!].sort()).toEqual([...hold.steps[0]!.load].sort())
+      const moved = box16('C2:0#1', 12)
+      await act(async () => c.onMoveBox!(moved))
+      expect(api.send).not.toHaveBeenCalled()
+      const batch = commandsOf(api)
+      const loadsShown = hold.steps[0]!.placements.filter((p) => hold.steps[0]!.load.includes(p.boxId) && p.boxId !== 'C2:0#1')
+      expect(batch).toEqual([...loadsShown, moved].map((placement) => ({ type: 'box.move', origin: 'user', placement })))
+    })
+
+    it('AFTER LOADING: a box rests only on carriers confirmed aboard or loaded here that stay as long (stays: the stop each leaves at)', () => {
+      const { stops, hold } = atPickup()
+      mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold }) }, { contracts: { C1: contract(), C2: c2Contract } })
+      render(<HoldScreen />)
+      fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+      // C1 drops at stop index 1, C2 at index 2; K:0#1 never on this route; K:0#0, not confirmed, carries nothing
+      expect(lastCanvas().stays).toEqual({ 'C2:0#0': 2, 'C2:0#1': 2, 'C2:0#2': 2, 'C1:0#0': 1, 'K:0#1': Infinity })
+    })
+
+    it('BEFORE: every box moves on its own with box.move, as before; no stays rule', async () => {
+      const { stops, hold } = atPickup()
+      const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold }) }, { contracts: { C1: contract(), C2: c2Contract } })
+      render(<HoldScreen />)
+      expect(lastCanvas().movable).toBeUndefined()
+      expect(lastCanvas().stays).toBeUndefined()
+      await act(async () => lastCanvas().onMoveBox!(box16('K:0#1', 0)))
+      expect(api.send).toHaveBeenCalledWith({ type: 'box.move', origin: 'user', placement: box16('K:0#1', 0) })
+    })
+
+    it('no hint when nothing can be moved: AFTER LOADING at a stop that loads nothing, BEFORE with an empty hold', () => {
+      fine(true)
+      const { stops, hold } = dropThree()
+      const arrival = { placements: [box16('C1:0#0', 0)], offGrid: [], moveBack: [], unplaced: [], concessions: [] }
+      mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship, initial: arrival } }) }, { aboard: { 'C1:0': 48 } })
+      const { unmount } = render(<HoldScreen />)
+      expect(screen.getByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+      expect(screen.queryByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeNull()
+      unmount()
+      mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship } }) }, { aboard: { 'C1:0': 48 } })
+      render(<HoldScreen />)
+      expect(screen.queryByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeNull()
+    })
+
+    it('the hold header says how to move a box: drag with a mouse, tap-tap on a touch screen; nothing in a preview', () => {
+      fine(true)
+      const base = holdViewOf(planView().stops)
+      const aboard = { placements: [box16('K:0#0', 12)], offGrid: [], moveBack: [], unplaced: [], concessions: [] }
+      const steps = [{ ...base.steps[0]!, placements: [box16('C1:0#0', 0)] }, base.steps[1]!]
+      mockBca({ plan: planView({ hold: { ...base, hold: ship, initial: aboard, steps } }) })
+      const { unmount } = render(<HoldScreen />)
+      expect(screen.getByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+      expect(screen.getByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+      expect(screen.queryByText(/DRAG A BOX|TAP A BOX/)).toBeNull()
+      unmount()
+      fine(false)
+      render(<HoldScreen />)
+      expect(screen.getByText('TAP A BOX, THEN ITS NEW SPOT')).toBeInTheDocument()
+    })
   })
 
   it('arrows browse later stops as a read-only PREVIEW', () => {
@@ -390,5 +576,60 @@ describe('HoldScreen', () => {
     render(<HoldScreen />)
     expect(screen.getByText('NO ACTIVE CONTRACTS')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /STOP COMPLETE/ })).toBeNull()
+  })
+})
+
+describe('ship hologram (Polish 2 §3)', () => {
+  const entry: HoloEntry = { slug: 'test-ship', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: { bay: { x: 0, y: 0, z: 0, rotY: 0 } } }
+  const fetchMock = vi.fn<typeof fetch>()
+  beforeEach(() => {
+    localStorage.removeItem('bca.hologram')
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async () => Response.json({ ships: { Test: entry }, overridden: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+  const withShip = (): void => {
+    const { stops, hold } = dropThree()
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship } }) }, { aboard: { 'C1:0': 48 } })
+  }
+
+  it('a calibrated ship gets HOLOGRAM · ON, and its calibration goes to the canvas; OFF is remembered by this client', async () => {
+    withShip()
+    const { unmount } = render(<HoldScreen />)
+    const toggle = await screen.findByRole('button', { name: 'HOLOGRAM · ON' })
+    expect(lastCanvas().hologram).toEqual(entry)
+    fireEvent.click(toggle)
+    expect(screen.getByRole('button', { name: 'HOLOGRAM · OFF' })).toHaveAttribute('aria-pressed', 'false')
+    expect(lastCanvas().hologram).toBeNull()
+    unmount()
+    render(<HoldScreen />)
+    expect(await screen.findByRole('button', { name: 'HOLOGRAM · OFF' })).toBeInTheDocument()
+  })
+
+  it('a ship without a calibration has no toggle and no hologram', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ ships: {}, overridden: [] }))
+    withShip()
+    render(<HoldScreen />)
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: /HOLOGRAM/ })).toBeNull()
+    expect(lastCanvas().hologram ?? null).toBeNull()
+  })
+
+  it('credits FleetYards in the hold legend while the hologram is shown', async () => {
+    withShip()
+    render(<HoldScreen />)
+    await screen.findByRole('button', { name: 'HOLOGRAM · ON' })
+    expect(screen.queryByText(/Ship model:/)).toBeNull()
+    act(() => lastCanvas().onHologram?.('ready'))
+    const link = screen.getByRole('link', { name: 'FleetYards.net' })
+    expect(link).toHaveAttribute('href', 'https://fleetyards.net')
+    expect(link.closest('p')).toHaveTextContent('Ship model: FleetYards.net')
+  })
+
+  it('the credit link can be clicked: the legend lets pointers through, the credit takes them', () => {
+    const rule = (selector: string): string => new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+    expect(rule('.hold-legend')).toMatch(/pointer-events:\s*none/)
+    expect(rule('.hold-legend-credit')).toMatch(/pointer-events:\s*auto/)
   })
 })

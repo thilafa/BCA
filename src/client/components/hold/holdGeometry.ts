@@ -14,12 +14,17 @@ export interface BayTransform {
   rotation: Vec3
 }
 
+/** Scene transforms that replace the computed ones, by bay id: the ship hologram's calibrated grids (holoLayout). */
+export type PlacedBays = Readonly<Record<string, BayTransform>>
+
 /**
  * Anchored holds are authored around world 0 and render at their real coordinates; the rest are
  * centred on the bounding box of all bays. Boxes are drawn inside the bay's group, so a spun bay
- * carries its cargo with it.
+ * carries its cargo with it. A bay listed in `placed` sits where that says instead.
  */
-export function bayTransform(bay: Bay, anchored: boolean, allBays: Bay[]): BayTransform {
+export function bayTransform(bay: Bay, anchored: boolean, allBays: Bay[], placed?: PlacedBays): BayTransform {
+  const fixed = placed?.[bay.id]
+  if (fixed) return fixed
   let origin: Vec3 = [0, 0, 0]
   if (!anchored && allBays.length > 0) {
     const lo: Vec3 = [Infinity, Infinity, Infinity]
@@ -184,7 +189,7 @@ export interface HoldBounds {
 }
 
 /** Turns a point by euler angles in three's default XYZ order (the matrix Rx·Ry·Rz). */
-function rotateXYZ(v: Vec3, [rx, ry, rz]: Vec3): Vec3 {
+export function rotateXYZ(v: Vec3, [rx, ry, rz]: Vec3): Vec3 {
   let [x, y, z] = v
   ;[x, y] = [x * Math.cos(rz) - y * Math.sin(rz), x * Math.sin(rz) + y * Math.cos(rz)]
   ;[x, z] = [x * Math.cos(ry) + z * Math.sin(ry), -x * Math.sin(ry) + z * Math.cos(ry)]
@@ -193,11 +198,10 @@ function rotateXYZ(v: Vec3, [rx, ry, rz]: Vec3): Vec3 {
 }
 
 /** Scene-space bounds of every bay, as bayTransform places and spins them. */
-export function holdBounds(bays: Bay[], anchored: boolean): HoldBounds {
-  if (bays.length === 0) return { center: [0, 0, 0], radius: 5, corners: [] }
+export function holdBounds(bays: Bay[], anchored: boolean, placed?: PlacedBays): HoldBounds {
   const corners: Vec3[] = []
   for (const bay of bays) {
-    const { position, rotation } = bayTransform(bay, anchored, bays)
+    const { position, rotation } = bayTransform(bay, anchored, bays, placed)
     for (const sx of [-1, 1])
       for (const sy of [-1, 1])
         for (const sz of [-1, 1]) {
@@ -205,12 +209,52 @@ export function holdBounds(bays: Bay[], anchored: boolean): HoldBounds {
           corners.push([position[0] + local[0], position[1] + local[1], position[2] + local[2]])
         }
   }
+  return boundsOf(corners)
+}
+
+/** The bounds of scene-space corners (a radius of 5 around the origin without any). */
+export function boundsOf(corners: Vec3[]): HoldBounds {
+  if (corners.length === 0) return { center: [0, 0, 0], radius: 5, corners: [] }
   const lo = [0, 1, 2].map((a) => Math.min(...corners.map((c) => c[a]!))) as Vec3
   const hi = [0, 1, 2].map((a) => Math.max(...corners.map((c) => c[a]!))) as Vec3
   return {
     center: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2],
     radius: Math.max(Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2, 3),
     corners
+  }
+}
+
+/**
+ * What the camera frames: the hold's bays and, while the ship hologram's hull is shown, the whole hull (its corners in
+ * scene cells, holoLayout's hullCorners). Without a hull, holdBounds alone (today's framing).
+ */
+export function frameBounds(bays: Bay[], anchored: boolean, placed?: PlacedBays, hull?: Vec3[]): HoldBounds {
+  const hold = holdBounds(bays, anchored, placed)
+  return hull && hull.length > 0 ? boundsOf([...hold.corners, ...hull]) : hold
+}
+
+/** how far the orbit controls may back off, in multiples of the framed view's distance */
+const MAX_ZOOM_OUT = 4
+/** near and far stand this share clear of what they must hold */
+const CLIP_MARGIN = 0.05
+
+/**
+ * Near and far planes and the orbit controls' zoom-out limit for a framed view: from any orbit angle and any zoom up
+ * to `maxDistance`, every corner of `bounds` lies between near and far (the hull is never cut by a clip plane).
+ */
+export function cameraClip(frame: CameraFrame, bounds: HoldBounds): { near: number; far: number; maxDistance: number } {
+  const dist = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+  const corners = bounds.corners.length > 0 ? bounds.corners : [bounds.center]
+  // the farthest anything to show stands from the point the camera orbits
+  const reach = Math.max(bounds.radius, ...corners.map((c) => dist(frame.target, c)))
+  const framed = dist(frame.position, frame.target)
+  const maxDistance = Math.max(framed, reach) * MAX_ZOOM_OUT
+  const nearest = Math.min(...corners.map((c) => dist(frame.position, c)))
+  return {
+    // close enough for zooming into the cargo, never further than the nearest corner of the framed view
+    near: Math.max(0.05, Math.min(reach / 1000, nearest * (1 - CLIP_MARGIN))),
+    far: (maxDistance + reach) * (1 + CLIP_MARGIN),
+    maxDistance
   }
 }
 

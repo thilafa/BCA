@@ -176,6 +176,8 @@ function mountHold(over: Parameters<typeof offGridHold>[0] = {}, toggled: string
     { contracts: { C1: contract(), C2: c2 }, aboard: { 'C1:0': 32, 'C2:0': 16 }, boxOffGrid: toggled }
   )
   render(<HoldScreen />)
+  // the per-box toggles sit in the groups: open them
+  for (const b of screen.queryAllByRole('button', { expanded: false })) fireEvent.click(b)
   return api
 }
 
@@ -183,7 +185,7 @@ describe('off-grid in the stop view', () => {
   it('the OFF-GRID toggle of an aboard box sends box.setOffGrid', () => {
     const api = mountHold()
     const unload = screen.getByRole('region', { name: 'UNLOAD HERE' })
-    const toggle = within(unload).getByRole('button', { name: 'Off-grid box 2 Agricium' })
+    const toggle = within(unload).getByRole('button', { name: 'Off-grid box A2 Agricium' })
     expect(toggle).toHaveAttribute('aria-pressed', 'false')
     expect(toggle).toHaveClass('touch-target')
     fireEvent.click(toggle)
@@ -192,7 +194,7 @@ describe('off-grid in the stop view', () => {
 
   it('a toggled box is pressed and toggles back onto the grid', () => {
     const api = mountHold({ offGrid: [pad('C1:0#1', 0)] }, ['C1:0#1'])
-    const toggle = within(screen.getByRole('region', { name: 'UNLOAD HERE' })).getByRole('button', { name: 'Off-grid box 2 Agricium' })
+    const toggle = within(screen.getByRole('region', { name: 'UNLOAD HERE' })).getByRole('button', { name: 'Off-grid box A2 Agricium' })
     expect(toggle).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(toggle)
     expect(api.send).toHaveBeenCalledWith({ type: 'box.setOffGrid', origin: 'user', boxIds: ['C1:0#1'], offGrid: false })
@@ -200,7 +202,7 @@ describe('off-grid in the stop view', () => {
 
   it('a box off the grid because the hold is full is shown pressed and cannot be toggled', () => {
     mountHold({ offGrid: [pad('C1:0#1', 0)] })
-    const toggle = within(screen.getByRole('region', { name: 'UNLOAD HERE' })).getByRole('button', { name: 'Off-grid box 2 Agricium' })
+    const toggle = within(screen.getByRole('region', { name: 'UNLOAD HERE' })).getByRole('button', { name: 'Off-grid box A2 Agricium' })
     expect(toggle).toHaveAttribute('aria-pressed', 'true')
     expect(toggle).toBeDisabled()
   })
@@ -270,16 +272,13 @@ describe('load range and MAY NOT FIT per stop on the Route screen (M-2)', () => 
     ]
   }
 
-  it('each stop card shows its load range in amber and MAY NOT FIT where the worst case would not fit', () => {
-    render(<StopList stops={ranged()} capacity={696} locationById={locations} nextIndex={0} onReorder={() => {}} onToggleElevator={() => {}} />)
+  it('each stop card shows MAY NOT FIT where the worst case would not fit; the load range is left to the hold bars (Polish 1 §7)', () => {
+    render(<StopList stops={ranged()} locationById={locations} nextIndex={0} onReorder={() => {}} onToggleElevator={() => {}} />)
     const [first, second, third] = screen.getAllByRole('listitem')
-    expect(within(first!).getByText('224–310 / 696')).toHaveClass('amber')
     expect(within(first!).queryByText('MAY NOT FIT')).toBeNull()
-    expect(within(second!).getByText('640–760 / 696')).toHaveClass('amber')
     expect(within(second!).getByText('MAY NOT FIT')).toHaveClass('chip', 'amber')
-    // a known load keeps its plain "load / capacity"
-    expect(within(third!).getByText('0 / 696')).not.toHaveClass('amber')
     expect(within(third!).queryByText('MAY NOT FIT')).toBeNull()
+    for (const card of [first!, second!, third!]) expect(card).not.toHaveTextContent(/\/ 696|–760|–310/)
   })
 
   it('the hold timeline outlines a MAY NOT FIT stop in amber and gives its range in the tooltip', () => {

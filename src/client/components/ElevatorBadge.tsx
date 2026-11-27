@@ -13,10 +13,12 @@ export interface ElevatorBadgeProps {
    * location without an elevator shows a faint dashed slot instead of nothing.
    */
   onToggle?: () => void
+  /** a ~14 px icon that sits inline with text (the route stop card); the tap area stays 56 px, invisible */
+  compact?: boolean
 }
 
 /** The external freight elevator as an icon with a label popover (hover, or tap); nothing when there is none. */
-export function ElevatorBadge({ has, onToggle }: ElevatorBadgeProps): React.JSX.Element | null {
+export function ElevatorBadge({ has, onToggle, compact = false }: ElevatorBadgeProps): React.JSX.Element | null {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const longPressFired = useRef(false)
   const touch = useRef(false)
@@ -28,7 +30,8 @@ export function ElevatorBadge({ has, onToggle }: ElevatorBadgeProps): React.JSX.
   const label = has ? HAS_LABEL : NONE_LABEL
   const { root, setOpen, popover } = useLabelPopover(label)
   if (!has && !onToggle) return null
-  const cls = `elevator-badge ${has ? 'has' : 'none slot'}`
+  const cls = `elevator-badge ${has ? 'has' : 'none slot'}${compact ? ' compact' : ''}`
+  const icon = <ElevatorIcon size={compact ? 14 : undefined} />
   const hover = {
     onMouseEnter: () => setOpen(true),
     onMouseLeave: () => setOpen(false)
@@ -42,7 +45,7 @@ export function ElevatorBadge({ has, onToggle }: ElevatorBadgeProps): React.JSX.
           setOpen(true)
         }}
       >
-        <ElevatorIcon />
+        {icon}
         {popover}
       </span>
     )
@@ -81,7 +84,7 @@ export function ElevatorBadge({ has, onToggle }: ElevatorBadgeProps): React.JSX.
           if (e.key === 'Enter' && !e.repeat) onToggle()
         }}
       >
-        {has && <ElevatorIcon />}
+        {has && icon}
       </button>
       {popover}
     </span>

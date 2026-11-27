@@ -70,6 +70,14 @@ export class FocusGate {
 export const CLICK_SLOP = 6
 export const TAP_SLOP = 12
 
+/**
+ * M2: a press and release on empty map within this (px) is a tap there and closes a pinned card. A finger
+ * on the Fire HD 10 drifts a few px on a deliberate tap; a pan that moved farther keeps the card. It is a
+ * little under TAP_SLOP: the drift that still picks a target also closes the card on empty map, while a
+ * short deliberate pan does not.
+ */
+export const TAP_DRIFT_PX = 10
+
 /** r3f's click `delta` (px between press and release) is a pick, not the end of a drag */
 export const isClick = (delta: number | undefined, pointerType: string | undefined): boolean => (delta ?? 0) <= (pointerType === 'touch' ? TAP_SLOP : CLICK_SLOP)
 

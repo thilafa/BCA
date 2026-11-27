@@ -134,3 +134,70 @@ export function mapCameraFrame(dir: V3, min: V3, max: V3, fovDeg: number, aspect
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) corners.push([center[0] + sx * half[0], center[1] + sy * half[1], center[2] + sz * half[2]])
   return fitCamera(dir, { center, radius: Math.hypot(...half), corners }, fovDeg, aspect)
 }
+
+/**
+ * The camera's clipping planes at `distance` from its target in a view of `radius` (world units): they
+ * follow the distance, so the depth buffer keeps its precision from a whole system down to a planet's
+ * neighbourhood (mapZoom). The far plane reaches past the whole view: `reach` is the camera's distance to
+ * the farthest corner of the view's bounds, with a margin for the grid's outer ring; never beyond the old
+ * `distance + 6 radius`. A tighter far plane keeps more depth precision for the far bodies.
+ */
+export function clipPlanes(distance: number, radius: number, reach = distance + radius * 6): { near: number; far: number } {
+  return { near: Math.max(distance / 2000, radius * 1e-7), far: Math.min(distance + radius * 6, reach * 1.1 + radius * 0.5) }
+}
+
+/**
+ * The system's orbit rings and polar grid (128 segments, in world positions) show while the camera is at
+ * least a tenth of the ring's radius from it: nearer, the straight segments stray visibly from the true
+ * circle (and float32 shows), so the system-scale lines give way as the zoom flies into a planet system.
+ */
+export const systemLineVisible = (distanceToLine: number, ringRadius: number): boolean => distanceToLine >= 0.1 * ringRadius
+
+/** A label's projected point (NDC) is shown: within the view and a margin, between the near and far planes (not behind the camera). */
+export const labelOnScreen = (v: { x: number; y: number; z: number }): boolean => v.z >= -1 && v.z <= 1 && Math.abs(v.x) <= 1.2 && Math.abs(v.y) <= 1.2
+
+/** a camera pose: where it is and where it looks */
+export interface Pose {
+  position: V3
+  target: V3
+}
+
+const easeInOut = (t: number): number => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
+const lerp = (a: number, b: number, k: number): number => a + (b - a) * k
+
+/**
+ * The camera of a flight from `from` to `to` at time `t` (0..1, eased in and out): the look point
+ * slides, the view direction turns, and the distance changes evenly in scale (a flight from a whole
+ * system down to one planet spends as long at each order of magnitude).
+ */
+export function flyPose(from: Pose, to: Pose, t: number): Pose {
+  if (t <= 0) return from
+  const k = easeInOut(Math.min(1, t))
+  const target = [0, 1, 2].map((i) => lerp(from.target[i]!, to.target[i]!, k)) as V3
+  const offFrom = [0, 1, 2].map((i) => from.position[i]! - from.target[i]!) as V3
+  const offTo = [0, 1, 2].map((i) => to.position[i]! - to.target[i]!) as V3
+  const dFrom = Math.max(Math.hypot(...offFrom), 1e-12)
+  const dTo = Math.max(Math.hypot(...offTo), 1e-12)
+  const dir = [0, 1, 2].map((i) => lerp(offFrom[i]! / dFrom, offTo[i]! / dTo, k)) as V3
+  const len = Math.hypot(...dir)
+  const unit = len > 1e-9 ? (dir.map((v) => v / len) as V3) : (offTo.map((v) => v / dTo) as V3)
+  const d = Math.exp(lerp(Math.log(dFrom), Math.log(dTo), k))
+  return { position: [0, 1, 2].map((i) => target[i]! + unit[i]! * d) as V3, target }
+}
+
+/**
+ * A card row's zoom flight (mapZoom.zoomLanding): the camera moves along the straight line from where it
+ * is toward the place, its distance changing evenly in scale, while the look point slides onto the place.
+ * `to.position` lies on the line from `to.target` through `from.position`, so every frame stays on it: a
+ * stretch the landing rule keeps clear of every planet.
+ */
+export function lineFlightPose(from: Pose, to: Pose, t: number): Pose {
+  if (t <= 0) return from
+  const k = easeInOut(Math.min(1, t))
+  const target = [0, 1, 2].map((i) => lerp(from.target[i]!, to.target[i]!, k)) as V3
+  const off = [0, 1, 2].map((i) => from.position[i]! - to.target[i]!) as V3
+  const s0 = Math.max(Math.hypot(...off), 1e-12)
+  const s1 = Math.max(Math.hypot(to.position[0] - to.target[0], to.position[1] - to.target[1], to.position[2] - to.target[2]), 1e-12)
+  const s = Math.exp(lerp(Math.log(s0), Math.log(s1), k))
+  return { position: [0, 1, 2].map((i) => to.target[i]! + (off[i]! / s0) * s) as V3, target }
+}

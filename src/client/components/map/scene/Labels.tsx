@@ -3,15 +3,30 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useMemo, useRef, useState } from 'react'
 import { noRaycast } from '../../hold/holdGeometry'
-import { gridRings, polarGridSegments, type V3 } from '../mapGeometry'
+import { gridRings, labelOnScreen, polarGridSegments, systemLineVisible, type V3 } from '../mapGeometry'
 import { cullLabels } from '../mapModel'
 import { GRID, LABEL_MIN_PX, fmt, lineGeometry, scratch, useGeometry } from './kit'
 import { MapHtml } from './MapHtml'
 
-/** The polar grid on the ecliptic with its distance rings labelled in the view's unit. */
-export function PolarGrid({ extent, unit }: { extent: number; unit: string }): React.JSX.Element {
+/**
+ * The polar grid on the ecliptic with its distance rings labelled in the view's unit. It gives way while
+ * the camera is close to the ecliptic for its size (§11: a zoom into a planet system, where its rings'
+ * straight segments would stray from true circles).
+ */
+export function PolarGrid({ extent, unit }: { extent: number; unit: string }): React.JSX.Element | null {
   const { radii } = useMemo(() => gridRings(extent), [extent])
   const geometry = useGeometry(() => lineGeometry(polarGridSegments(radii)), [radii])
+  const camera = useThree((s) => s.camera)
+  const invalidate = useThree((s) => s.invalidate)
+  const outer = radii[radii.length - 1] ?? extent
+  const [shown, setShown] = useState(true)
+  useFrame(() => {
+    const next = systemLineVisible(Math.abs(camera.position.y), outer)
+    if (next === shown) return
+    setShown(next)
+    invalidate()
+  })
+  if (!shown) return null
   return (
     <group name="polar-grid">
       <lineSegments geometry={geometry} name="grid-lines" raycast={noRaycast}>
@@ -47,7 +62,8 @@ export function Labels({ items }: { items: LabelItem[] }): React.JSX.Element {
     const onScreen: { id: string; priority: number; screen: [number, number] }[] = []
     for (const it of items) {
       const v = scratch.set(...it.world).project(camera)
-      if (v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2) continue
+      // off the view, behind the camera or nearer than the near plane: no label (any zoom, §11)
+      if (!labelOnScreen(v)) continue
       onScreen.push({ id: it.id, priority: it.priority, screen: [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height] })
     }
     const keep = cullLabels(onScreen, LABEL_MIN_PX)

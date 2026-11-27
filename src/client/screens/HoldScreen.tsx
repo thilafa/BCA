@@ -4,7 +4,10 @@ import type { PlanStop } from '@core/plan/buildPlan'
 import type { AckResult } from '../connection'
 import { useBca } from '../BcaProvider'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
+import { dropLetters, groupByContract, groupByDestination, letterOf, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
+import { useHologramToggle, useHoloCalibration } from '../components/hold/holoClient'
+import type { HoloStatus } from '../components/hold/holoHull'
 import { HoldIssues } from '../components/hold/HoldIssues'
 import { HoldLegend } from '../components/hold/HoldLegend'
 import {
@@ -75,6 +78,10 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const [ask, setAsk] = useState<{ text: string; n: number; place: string | null } | null>(
     notice ? { text: notice, n: 1, place: plan?.stops[0]?.locationId ?? null } : null
   )
+  // the ship hologram: the calibration the PC serves, this client's ON/OFF, and how the canvas is doing with it
+  const { calibration: holoCalibration } = useHoloCalibration()
+  const [hologramOn, setHologramOn] = useHologramToggle()
+  const [holoStatus, setHoloStatus] = useState<HoloStatus>('off')
 
   // unticks belong to the next stop: forget those whose box it no longer lists (ids are positional
   // and change once cargo moves, so a stale id could name another box)
@@ -125,8 +132,18 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
     setUnticked({ unload: without(listed.unload, next.unload), load: without(listed.load, next.load) })
 
   const info = (id: string): BoxInfo => boxInfo(id, plan.hold, state, locationById)
-  const unloadRows: ChecklistRow[] = (step?.unload ?? []).map((u) => ({ ...info(u.boxId), badge: u.order }))
-  const loadRows: ChecklistRow[] = (step?.load ?? []).map((id, i) => ({ ...info(id), badge: i + 1 }))
+  // a letter per drop-off, in the order the route drops there, the same on every stop of the route
+  const nameOf = (id: string): string => locationById.get(id)?.name ?? id
+  const letters = dropLetters(stops, plan.hold.boxes.flatMap((b) => (b.destId === null ? [] : [{ id: b.destId, name: nameOf(b.destId) }])))
+  const badged = (groups: CheckGroup[], badge: (r: BoxInfo, i: number, g: CheckGroup) => string): CheckGroup<ChecklistRow>[] =>
+    groups.map((g) => ({ ...g, rows: g.rows.map((r, i) => ({ ...r, badge: badge(r, i, g) })) }))
+  // unloads by contract, each box with this stop's letter and its pull order (A1, A2… also its 3D badge);
+  // loads by drop-off, each box numbered in its group (A1, A2…)
+  const pullOrder = new Map((step?.unload ?? []).map((u) => [u.boxId, u.order]))
+  const unloadGroups = badged(groupByContract((step?.unload ?? []).map((u) => info(u.boxId)), letters), (r, _, g) => `${g.letter}${pullOrder.get(r.id)}`)
+  const loadGroups = badged(groupByDestination((step?.load ?? []).map(info), letters), (_, i, g) => `${g.letter}${i + 1}`)
+  const unloadRows: ChecklistRow[] = unloadGroups.flatMap((g) => g.rows)
+  const loadRows: ChecklistRow[] = loadGroups.flatMap((g) => g.rows)
 
   const select = (boxId: string): void => {
     setSelected(boxId)
@@ -136,11 +153,14 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   // 3D data mapping (routeHold): a box keeps one spot for its whole time aboard. BEFORE shows the
   // hold on arrival (hold.initial for the next stop, else the hold the previous stop leaves:
   // everything aboard on arrival, including the boxes delivered here) with this stop's unloads
-  // badged in pull order; AFTER LOADING shows step.placements (what stays aboard plus this stop's
-  // loads at their planned spots) with the loads badged by their LOAD HERE row number.
+  // badged; AFTER LOADING shows step.placements (what stays aboard plus this stop's loads at their
+  // planned spots) with the loads badged. The badge is the box's drop-off letter.
   const arrival = step ? arrivalOf(plan.hold, index) : null
   const placements: BoxPlacement[] = step ? (phase === 'before' ? arrival!.placements : step.placements) : []
-  const highlight: Record<string, number> = Object.fromEntries(phase === 'before' ? unloadRows.map((r) => [r.id, r.badge]) : loadRows.map((r) => [r.id, r.badge]))
+  // BEFORE: the unloads' row badges (letter + pull order); AFTER LOADING: the loads' plain letter
+  const highlight: Record<string, string> = Object.fromEntries(
+    phase === 'before' ? unloadRows.map((r) => [r.id, r.badge]) : loadRows.map((r) => [r.id, letterOf(letters, r.destId)])
+  )
 
   // SCU HERE? for each pickup the next stop loads whose amount is not known yet
   const asks = stop && !preview ? scuHereLegs(state, stop, ships) : []
@@ -174,7 +194,27 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
       return r
     }, 'The server rejected the stop')
   }
+  // BEFORE: a box aboard is confirmed where the owner put it
   const moveBox = (placement: BoxPlacement): void => void run(() => send({ type: 'box.move', origin: 'user', placement }), 'The server rejected the move')
+  // AFTER LOADING: a load still waits, so a move is a pin (the planner's target, kept for its whole stay). One
+  // batch (one UNDO) pins every load of the stop: the moved box at its new spot, the others where they are shown,
+  // so moving one box never reshuffles the rest
+  const loadsHere = new Set(step?.load ?? [])
+  const moveLoad = (placement: BoxPlacement): void => {
+    const shown = (step?.placements ?? []).filter((p) => loadsHere.has(p.boxId) && p.boxId !== placement.boxId)
+    void run(() => sendBatch([...shown, placement].map((p) => ({ type: 'box.move', origin: 'user', placement: p }))), 'The server rejected the move')
+  }
+  // AFTER LOADING: the stop each box leaves at, for the boxes the planner lets carry a pin (confirmed aboard, or
+  // loaded here); a box rests only on carriers that stay at least as long
+  const leavesAt = new Map(plan.hold.steps.flatMap((s, i) => s.unload.map((u) => [u.boxId, i] as const)))
+  const confirmed = new Set(plan.hold.current.map((p) => p.boxId))
+  const stays: Record<string, number> = Object.fromEntries(
+    (step?.placements ?? []).filter((p) => confirmed.has(p.boxId) || loadsHere.has(p.boxId)).map((p) => [p.boxId, leavesAt.get(p.boxId) ?? Infinity])
+  )
+  // a touch-only screen (the tablet) moves by tap-tap, a mouse by dragging (as main.tsx tells them apart)
+  const touchOnly = typeof matchMedia === 'function' && !matchMedia('(any-pointer: fine)').matches
+  // the hint only while something can be moved: a box on a bay before the stop, a load placed after it
+  const canMoveSome = phase === 'before' ? (arrival?.placements.length ?? 0) > 0 : (step?.placements ?? []).some((p) => loadsHere.has(p.boxId))
   const setAboard = (objectiveId: string, scu: number): void =>
     void run(() => send({ type: 'cargo.setAboard', origin: 'user', objectiveId, scu }), 'The server rejected the correction')
 
@@ -200,8 +240,8 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
     onToggle: (boxId, offGrid) =>
       void run(() => send({ type: 'box.setOffGrid', origin: 'user', boxIds: [boxId], offGrid }), 'The server rejected the change')
   }
-  const offGridRows: ChecklistRow[] = offOnArrival.map((p) => ({ ...info(p.boxId), badge: p.x + 1 }))
-  const moveBackRows: ChecklistRow[] = (step?.moveBack ?? []).map((id, i) => ({ ...info(id), badge: i + 1 }))
+  const offGridRows: ChecklistRow[] = offOnArrival.map((p) => ({ ...info(p.boxId), badge: String(p.x + 1) }))
+  const moveBackRows: ChecklistRow[] = (step?.moveBack ?? []).map((id, i) => ({ ...info(id), badge: String(i + 1) }))
   const offGridShown = step ? (phase === 'before' ? offOnArrival : step.offGrid) : []
 
   // near full, a box without a planned spot is the layout's packing limit, not an error (MP-R9)
@@ -210,6 +250,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const nearFull = plan.capacity !== null && stop !== undefined && Math.max(arrivalLoad, stop.loadAfter) >= 0.9 * plan.capacity
 
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
+  const holoEntry = (plan.hold.hold && holoCalibration?.ships[plan.hold.hold.ship]) ?? null
 
   return (
     <div className="hold-screen hold-fixed">
@@ -265,8 +306,13 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                   AFTER LOADING
                 </button>
               </div>
+              {holoEntry && (
+                <button type="button" className={`touch-target ${hologramOn ? 'on' : ''}`} aria-pressed={hologramOn} onClick={() => setHologramOn(!hologramOn)}>
+                  HOLOGRAM · {hologramOn ? 'ON' : 'OFF'}
+                </button>
+              )}
             </div>
-            {phase === 'after' && <p className="label">NUMBERS = LOAD HERE ROWS</p>}
+            {!preview && plan.hold.hold && canMoveSome && <p className="label hold-hint">{touchOnly ? 'TAP A BOX, THEN ITS NEW SPOT' : 'DRAG A BOX TO WHERE YOU PUT IT'}</p>}
             <div className="hold-viewport">
               {plan.hold.hold ? (
                 <>
@@ -279,11 +325,16 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     dimOthers
                     selected={selected}
                     view={view}
-                    // only on arrival: after loading, boxes delivered here are hidden and a drop
-                    // onto their spot could overlap a box still aboard before the stop
-                    onMoveBox={preview || phase !== 'before' ? undefined : moveBox}
+                    onMoveBox={preview ? undefined : phase === 'before' ? moveBox : moveLoad}
+                    movable={phase === 'after' ? (step?.load ?? []) : undefined}
+                    stays={phase === 'after' ? stays : undefined}
+                    hologram={hologramOn ? holoEntry : null}
+                    onHologram={setHoloStatus}
                   />
-                  <HoldLegend entries={holdLegend([...placements, ...offGridShown], plan.hold.boxes, locationById, stop.locationId)} />
+                  <HoldLegend
+                    entries={holdLegend([...placements, ...offGridShown], plan.hold.boxes, locationById, stop.locationId, letters)}
+                    credit={hologramOn && holoEntry !== null && holoStatus === 'ready'}
+                  />
                 </>
               ) : (
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>
@@ -310,13 +361,14 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                 <StopChecklist
                   key={title}
                   title={title}
-                  rows={side === 'unload' ? unloadRows : loadRows}
+                  groups={side === 'unload' ? unloadGroups : loadGroups}
                   // unloads all go to this stop: their total takes its color
                   totalColor={side === 'unload' ? locationColorVar(stop.locationId) : undefined}
                   checked={new Set(checks[side])}
                   disabled={preview}
                   selected={selected}
                   onToggle={(id) => setChecks({ ...checks, [side]: toggled(checks[side], id) })}
+                  onToggleGroup={(ids) => setChecks({ ...checks, [side]: toggleGroup(checks[side], ids) })}
                   onSelect={select}
                   onOpenContract={openContractDetail}
                   offGrid={toggles}

@@ -2,7 +2,7 @@ import type { LogStatus, UpdateStatus } from '@shared/protocol'
 import { FullscreenButton } from './FullscreenButton'
 import { UpdateChip } from './UpdateChip'
 
-export type ScreenId = 'manifest' | 'route' | 'hold' | 'settings' | 'calibrate'
+export type ScreenId = 'manifest' | 'route' | 'hold' | 'settings' | 'calibrate' | 'holo-calibrate'
 
 const TABS: { id: ScreenId; label: string }[] = [
   { id: 'manifest', label: 'MANIFEST' },
@@ -21,6 +21,8 @@ export interface TopBandProps {
   /** startup problems, e.g. the saved state was reset */
   warnings?: string[]
   onSelect?: (screen: ScreenId) => void
+  /** the ship chip (NO SHIP or the ship's name): opens Settings at the SHIP section */
+  onShip?: () => void
   /** SCAN: read the contract screen now */
   onScan?: () => void
   scanning?: boolean
@@ -30,7 +32,7 @@ export interface TopBandProps {
   update?: UpdateStatus | null
 }
 
-export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onScan, scanning = false, offGrid = false, update = null }: TopBandProps): React.JSX.Element {
+export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onShip, onScan, scanning = false, offGrid = false, update = null }: TopBandProps): React.JSX.Element {
   const logOk = log?.connected === true
   return (
     <header className="top-band">
@@ -46,7 +48,10 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
             aria-current={t.id === active ? 'page' : undefined}
             onClick={() => onSelect?.(t.id)}
           >
-            {t.label}
+            {/* the label reserves its bold width (theme.css .tab-label): selecting a tab moves none */}
+            <span className="tab-label" data-label={t.label}>
+              <span className="tab-text">{t.label}</span>
+            </span>
           </button>
         ))}
       </nav>
@@ -79,9 +84,15 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
         <span className={`chip ${logOk ? 'ok' : 'bad'}`} data-testid="log-chip">
           <i className="dot" /> LOG{!logOk && log?.error ? ` · ${log.error}` : ''}
         </span>
-        <span className={`chip chip-ship ${ship ? '' : 'bad'}`} data-testid="ship-chip">
+        <button
+          type="button"
+          className={`chip chip-ship touch-target ${ship ? '' : 'bad'}`}
+          data-testid="ship-chip"
+          aria-label={ship ? `Ship ${ship} · change in Settings` : 'No ship · choose one in Settings'}
+          onClick={() => onShip?.()}
+        >
           {ship ?? 'NO SHIP'}
-        </span>
+        </button>
       </div>
     </header>
   )

@@ -159,18 +159,42 @@ button:disabled {
   flex: 1;
 }
 
+/*
+ * Real tabs: selecting one never moves or resizes any. Every tab keeps room for the 3 px underline, and
+ * its label reserves the width of the bold active form (a hidden bold copy in the same grid cell), so the
+ * selected tab changes colours and weight only.
+ */
 .tab {
   padding: 0 22px;
   font-weight: 600;
   background: transparent;
   border-color: transparent;
+  border-bottom-width: 3px;
   color: var(--text-2);
 }
 
 .tab[aria-current='page'] {
   color: var(--cyan);
   font-weight: 700;
-  border-bottom: 3px solid var(--cyan);
+  border-bottom-color: var(--cyan);
+}
+
+/* one cell: the visible text and the hidden bold copy are both placed in it (a bare text node would be
+   auto-placed after the copy's cell, on a second row) */
+.tab-label {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.tab-text {
+  grid-area: 1 / 1;
+}
+
+.tab-label::after {
+  content: attr(data-label);
+  grid-area: 1 / 1;
+  font-weight: 700;
+  visibility: hidden;
 }
 
 .chips {
@@ -287,6 +311,35 @@ button:disabled {
 .elevator-badge.touch-target {
   min-width: 56px;
   min-height: var(--touch);
+}
+
+/*
+ * the route stop card's inline icon (~14 px): no frame, the 56 px tap area is an invisible ::after that grows
+ * left over the end of the name (a tap there shows the elevator label), never right toward ▲/▼; centred on the
+ * title line, so above it reaches only the card gap and padding, and below only the PICK/DROP label line
+ */
+.elevator-badge.compact {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+}
+
+.elevator-badge.compact.slot {
+  border-color: currentColor;
+}
+
+.elevator-badge.compact::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: var(--touch);
+  height: var(--touch);
+  transform: translateY(-50%);
 }
 
 .elevator-popover {
@@ -831,6 +884,27 @@ button.primary {
   font-weight: 700;
 }
 
+/* REMOVE CONTRACT: at the bottom of the panel, apart from APPLY & RECALCULATE */
+.drawer-remove {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.drawer-remove-ask {
+  display: grid;
+  gap: 8px;
+}
+
+.drawer-remove-ask p {
+  margin: 0;
+}
+
+.drawer-remove-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .drawer-foot button.primary {
   background: var(--cyan);
   color: #0b0e10;
@@ -902,6 +976,53 @@ button.primary {
   width: 100%;
   padding: 0 12px;
   text-align: left;
+}
+
+/* a ship in the SHIP picker and its header, on two lines: the name (full width), then capacity · max box */
+.ship-line {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--touch);
+  padding: 6px 0;
+  box-sizing: border-box;
+}
+
+.ship-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ship-meta {
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ship-scu {
+  color: var(--text);
+}
+
+.ship-maxbox {
+  color: var(--text-2);
+}
+
+.ship-maxbox.amber {
+  color: var(--amber);
+}
+
+/* the selected row keeps its cyan name and border; capacity and max box stay neutral and muted */
+.picker-list button[aria-pressed='true'] .ship-scu {
+  color: var(--text);
 }
 
 .picker-list button[aria-pressed='true'],
@@ -1168,10 +1289,14 @@ button.primary {
 
 .stop-card {
   --tag: var(--dest-unknown);
-  display: flex;
+  /* positioned: a later card paints over an earlier one, so a tap area leaving its card never covers the next */
+  position: relative;
+  /* Polish 1 §7: the number (drag handle) | the name, PICK | DROP and the contract link | ▲ ▼ */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
+  gap: 0 6px;
+  padding: 4px 4px 4px 0;
   border: 1px solid var(--hairline);
   border-left: 6px solid var(--tag);
   background: var(--panel);
@@ -1179,6 +1304,99 @@ button.primary {
 
 .stop-card.next {
   border-color: var(--cyan);
+}
+
+/* the stop list's first row: where the route starts */
+.start-row {
+  display: grid;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--hairline);
+  background: var(--panel);
+}
+
+.start-row-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.start-row-line .label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start-place {
+  color: var(--text);
+}
+
+/* the start the game log set: where it came from, muted (Polish 2 §2) */
+.start-source {
+  color: var(--text-2);
+}
+
+/* GAME LOG lines (Polish 2 §1): the game reports a part of the next stop done; one tap confirms it, so cyan */
+.log-hints {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.route-header .log-hints {
+  flex-basis: 100%;
+}
+
+.log-hint {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 12px;
+  text-align: left;
+  border: 1px solid var(--cyan);
+  background: transparent;
+  color: var(--cyan);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+/* a GAME LOG note: the log reports a contract's part done but not where; information only, muted */
+.log-notes {
+  display: grid;
+  gap: 2px;
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.log-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-hint-detail {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+
+.start-row-picker {
+  display: grid;
+  gap: 8px;
 }
 
 /* selected with the map: its card is open there */
@@ -1194,66 +1412,166 @@ button.primary {
   border-top: 4px solid var(--cyan);
 }
 
-.drag-handle {
+.stop-number {
+  /* the drag handle: a 56 px (touch-target) button, the list does not scroll under it */
   touch-action: none;
   cursor: grab;
+  padding: 0;
   background: transparent;
   border-color: transparent;
-  color: var(--text-2);
-}
-
-.stop-number {
-  min-width: 1.1ch;
-  font-size: 44px;
+  font-size: 40px;
   font-weight: 700;
   line-height: 1;
+  letter-spacing: 0;
   color: var(--text);
 }
 
+/* the body fills the card's row; the link line sits at its bottom */
 .stop-body {
-  flex: 1;
+  align-self: stretch;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 0 0;
+}
+
+/* the name on one line, ellipsized, with the small elevator icon right after it */
+.stop-title {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
 }
 
-.stop-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-}
-
 .stop-name {
-  font-size: 22px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 20px;
   font-weight: 700;
   color: var(--tag);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-.stop-meta {
+/* PICK | DROP: two equal blocks, the SCU large, the boxes muted below */
+.stop-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.stop-side {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.15;
+}
+
+/* a safety net: each line stays on one line inside its block */
+.stop-side > span {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the narrow label face keeps "PICK · EST" inside a ~50 px block */
+.side-label {
+  font-family: var(--font-label);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--text-2);
+}
+
+.side-scu {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.stop-side.pick .side-scu {
+  color: var(--cyan);
+}
+
+.stop-side.drop .side-scu {
+  color: var(--text);
+}
+
+.stop-side .side-scu.none {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.side-boxes {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+}
+
+.side-est {
+  font-weight: 700;
+  color: var(--amber);
+}
+
+/* the contract link, MAY NOT FIT and NO MAP POSITION */
+/* fills the room left below PICK | DROP: the link's tap area takes all of it, the line sits at the bottom */
+.stop-links {
+  align-self: stretch;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  color: var(--text-2);
+  align-items: flex-end;
+  gap: 2px 8px;
+  min-width: 0;
 }
 
-.stop-meta .plus.zero,
-.stop-meta .minus.zero {
-  color: var(--text-2);
-  font-weight: 500;
-}
-
-.stop-meta .plus {
+/*
+ * a small underlined link. Its tap area is the exception to the 56 px rule (spec §7): it fills the link row,
+ * plus the body gap above (the box line sits just above it) and the card's bottom padding below, so it stays
+ * inside its own card without growing it (about 35-40 px)
+ */
+.stop-link {
+  align-self: stretch;
+  display: flex;
+  align-items: flex-end;
+  max-width: 100%;
+  min-width: var(--touch);
+  padding: 4px 0 4px;
+  margin: -4px 0 -4px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  font-size: 12px;
+  letter-spacing: 0.08em;
   color: var(--cyan);
-  font-weight: 700;
 }
 
-.stop-meta .minus {
-  color: var(--tag);
-  font-weight: 700;
+.stop-link-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 16px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.stop-links .chip {
+  min-height: 0;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 18px;
 }
 
 .stop-move {
+  /* above the elevator's invisible tap area: ▲/▼ always win */
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
 }
@@ -1389,6 +1707,13 @@ button.primary {
   padding: 8px;
 }
 
+.pairing-code {
+  font-size: 2.5rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  margin: 0;
+}
+
 @media (max-width: 1279px) {
   .settings {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1449,7 +1774,7 @@ button.primary {
 
 /*
  * drei Html's wrapper divs (MapHtml) never take the pointer, so a click or wheel on a badge or label
- * reaches the canvas under it; only a card, a tooltip and the FOCUS chip opt back in
+ * reaches the canvas under it; only the cards (a stop's, a zoom level's, a tooltip) opt back in
  */
 .map-html {
   pointer-events: none;
@@ -1472,6 +1797,14 @@ button.primary {
   place-items: center;
   color: var(--text-2);
   letter-spacing: 0.16em;
+}
+
+/* over a canvas whose shaders are still compiling */
+.map-loading-over {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  background: var(--bg);
 }
 
 .map-badge {
@@ -1522,101 +1855,142 @@ button.primary {
   pointer-events: none;
 }
 
-.map-focus-chip {
+/*
+ * a zoom-level card (a planet system, a body, a place without a stop), beside its target: data-side and
+ * --dy are set every frame (overlayPlacement); beside its own stop's card it takes the other side
+ */
+.map-target-anchor {
   pointer-events: auto;
+  transform: translate(24px, calc(-50% + var(--dy, 0px)));
+}
+
+.map-target-anchor[data-side='left'] {
+  transform: translate(calc(-100% - 24px), calc(-50% + var(--dy, 0px)));
+}
+
+.map-target-card {
   display: inline-flex;
   flex-direction: column;
-  transform: translate(24px, -50%);
+  max-height: 420px;
   background: color-mix(in srgb, var(--panel) 94%, transparent);
   border: 1px solid var(--hairline);
   white-space: nowrap;
-}
-
-/* beside its own stop's card, the chip takes the card's other side */
-.map-focus-chip[data-side='left'] {
-  transform: translate(calc(-100% - 24px), -50%);
-}
-
-.map-focus-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-left: 12px;
-}
-
-/* MC-R15: a station's tooltip or a stop's card leads to its body (name, FOCUS, surface places) */
-.map-body-section {
-  display: grid;
-  margin-top: 6px;
-  padding-top: 4px;
-  border-top: 1px solid var(--hairline);
-  font-size: 15px;
-  white-space: nowrap;
-}
-
-.map-body-section .map-focus-head {
-  padding-left: 0;
-}
-
-.map-body-section .map-focus-places {
-  padding: 4px 0 0;
-  border-top: 0;
-}
-
-/* the body card: its surface places (MC-R1/MC-R14), stops first; a long list scrolls inside the card */
-.map-focus-places {
-  display: grid;
-  gap: 4px;
-  max-height: 232px;
-  margin: 0;
-  padding: 8px 12px;
-  border-top: 1px solid var(--hairline);
-  list-style: none;
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
 }
 
-.map-focus-place {
+.map-target-body + .map-target-body {
+  border-top: 1px solid var(--hairline);
+}
+
+/*
+ * §11: every row of a zoom-level card or a body section is one full-width button of the same height:
+ * kind icon, a stop's badge, the name, the muted kind label and the cyan target icon on the right
+ */
+.map-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 28px;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--touch);
+  padding: 0 12px;
+  background: transparent;
+  border: 0;
   color: var(--text-2);
   font-family: var(--font-label);
   font-weight: 600;
   font-size: 14px;
   letter-spacing: 0.06em;
+  text-align: left;
   text-transform: uppercase;
+  cursor: pointer;
 }
 
-.map-focus-place.stop {
-  color: var(--text);
-  font-weight: 700;
+.map-row:hover,
+.map-row:focus-visible {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
-.map-focus-name {
+/* a planet's or moon's row, and a stop's */
+.map-target-card > .map-row,
+.map-target-body > .map-row,
+.map-body-section > .map-row,
+.map-row.stop {
   color: var(--text);
-  font-family: var(--font-label);
   font-weight: 700;
   font-size: 15px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
-.map-focus {
-  min-width: var(--touch);
-  min-height: var(--touch);
-  padding: 0 16px;
-  background: transparent;
-  border: 0;
-  border-left: 1px solid var(--hairline);
+.map-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-row-est {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* the kind labels line up at the right, before the target icon */
+.map-row-kind {
+  flex: none;
+  min-width: 64px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-align: right;
+}
+
+.map-row-go {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
   color: var(--cyan);
-  font-family: var(--font-label);
-  font-weight: 700;
-  font-size: 16px;
-  letter-spacing: 0.12em;
-  cursor: pointer;
+}
+
+/* a stop's rows under its body in a system card */
+.map-target-stops {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* the body card's places (MC-R1/MC-R14), stops first; a long list scrolls inside the card */
+.map-target-places {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 232px;
+  border-top: 1px solid var(--hairline);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.map-target-places > li + li,
+.map-target-stops > li + li {
+  border-top: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
+}
+
+/* MC-R15: a station's tooltip or a stop's card leads to its body (its row, its surface places) */
+.map-body-section {
+  display: grid;
+  margin-top: 6px;
+  border-top: 1px solid var(--hairline);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.map-body-section .map-row {
+  padding: 0;
 }
 
 .map-cluster-tag {
@@ -1631,12 +2005,6 @@ button.primary {
   letter-spacing: 0.08em;
   white-space: nowrap;
   pointer-events: none;
-}
-
-.map-focus-est {
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  white-space: nowrap;
 }
 
 /* the Route screen's map: the controls lie over the canvas, only their buttons take the pointer */
@@ -1699,6 +2067,33 @@ button.primary {
   font-size: 12px;
   letter-spacing: 0.04em;
   text-shadow: 0 1px 2px var(--bg);
+}
+
+/* §11: the kind key, each kind's icon and name */
+.map-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-family: var(--font-label);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 2px var(--bg);
+}
+
+.map-kinds li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.kind-icon,
+.target-icon {
+  flex: none;
 }
 
 /* a stop's card, beside its marker */
@@ -1860,6 +2255,12 @@ button.primary {
   gap: 8px;
 }
 
+.hold-legend-letter {
+  flex: none;
+  min-width: 1.4em;
+  font-weight: 700;
+}
+
 .hold-legend-swatch {
   flex: none;
   width: 14px;
@@ -1868,15 +2269,6 @@ button.primary {
 
 .hold-legend-swatch.unknown {
   outline: 1px solid var(--amber);
-}
-
-.hold-exit-label {
-  color: var(--bg);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  pointer-events: none;
-  user-select: none;
 }
 
 .hold-turn {
@@ -1889,9 +2281,57 @@ button.primary {
   touch-action: manipulation;
 }
 
+.hold-move-note {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--bg);
+  border-left: 6px solid var(--amber);
+  color: var(--amber);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+}
+
 .hold-turn.on {
   color: var(--cyan);
   border-color: var(--cyan);
+}
+
+/* the ship hologram's state over the canvas: LOADING HOLOGRAM, HOLOGRAM UNAVAILABLE (amber), NO CARGO GRID DATA */
+.hold-holo-note {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 6px 10px;
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  pointer-events: none;
+}
+
+.hold-holo-note.amber {
+  color: var(--amber);
+}
+
+.hold-legend-credit {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-2);
+  /* the legend lets pointers through to the canvas; its link takes them */
+  pointer-events: auto;
+}
+
+.hold-legend-credit a {
+  display: inline-block;
+  padding: 8px 0;
+  color: var(--cyan);
 }
 
 /* Hold / stop view screen */
@@ -2185,6 +2625,48 @@ button.primary {
   gap: 12px;
 }
 
+/* CALIBRATE HOLOGRAM: the hologram beside its nudge controls */
+.holo-calibrate-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 16px;
+}
+
+.holo-calibrate-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 520px;
+}
+
+.holo-calibrate-controls {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.holo-nudge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.holo-nudge > .label {
+  min-width: 3em;
+}
+
+.holo-export {
+  width: 100%;
+  min-height: 160px;
+}
+
+@media (max-width: 900px) {
+  .holo-calibrate-body {
+    grid-template-columns: 1fr;
+  }
+}
+
 .calibrate-actions button {
   min-height: 64px;
   font-weight: 700;
@@ -2228,15 +2710,16 @@ p.red {
   margin: 0;
 }
 
+/* the stop card's contract chooser (N CONTRACTS ›): one chip per contract */
 .stop-contracts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px 8px;
+  min-width: 0;
 }
 
-/* the +N contract chip belongs to the compact stop card (short viewports) */
-.stop-more {
-  display: none;
+.stop-contracts > .chip {
+  max-width: 100%;
 }
 
 /* one line per contract chip, even when the title is long */
@@ -2260,6 +2743,71 @@ p.red {
 
 .check-row .check-contract {
   min-width: 56px;
+}
+
+/* hold lists: one group per drop-off (load) or contract (unload), its boxes under it when open */
+.check-group {
+  border-left: 6px solid var(--dest-unknown);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.check-group-row {
+  display: flex;
+  align-items: center;
+}
+
+.check-group.off .check-group-body {
+  color: var(--text-2);
+}
+
+.check-group-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 18px;
+  text-transform: uppercase;
+}
+
+.group-letter {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--bg);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.group-text {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.group-sizes {
+  color: var(--text-2);
+  font-size: 15px;
+}
+
+.group-chevron {
+  flex: none;
+  color: var(--text-2);
+}
+
+.group-rows {
+  padding-left: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.group-rows .check-row:last-child {
+  border-bottom: 0;
 }
 
 /* manifest views: CONTRACTS | PICKUPS | DROP-OFFS */
@@ -2505,6 +3053,11 @@ p.red {
     gap: 12px;
     padding: 4px 12px;
   }
+  /* its GAME LOG lines take a row of their own under it */
+  .route-header.has-log {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
   .next-stop {
     flex-wrap: nowrap;
     min-width: 0;
@@ -2566,73 +3119,15 @@ p.red {
   .stop-list {
     gap: 6px;
   }
-  /*
-   * compact stop cards (three or more in view): the name, its elevator and ▲ ▼ side by side on the
-   * first row; the counts and the contract chips on the second
-   */
-  .stop-card {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      "handle num title move"
-      "handle num meta contracts";
-    align-items: center;
-    gap: 2px 8px;
-    padding: 4px 8px;
-  }
-  .stop-body {
-    display: contents;
-  }
-  .drag-handle {
-    grid-area: handle;
-  }
+  /* compact stop cards (three or more in view): the same layout, smaller type */
   .stop-number {
-    grid-area: num;
-    font-size: 36px;
-  }
-  .stop-title {
-    grid-area: title;
-    flex-wrap: nowrap;
-    min-width: 0;
+    font-size: 34px;
   }
   .stop-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 20px;
+    font-size: 18px;
   }
-  .stop-meta {
-    grid-area: meta;
-    gap: 0 10px;
-    font-size: 13px;
-  }
-  .stop-contracts {
-    grid-area: contracts;
-    justify-content: flex-end;
-    flex-wrap: nowrap;
-    gap: 4px;
-    min-width: 0;
-    max-width: 120px;
-  }
-  /* several contracts: the first chip and +N on one row; +N opens them all (wrapped) */
-  .stop-contracts > .chip:not(:first-child):not(.stop-more) {
-    display: none;
-  }
-  .stop-more {
-    display: inline-block;
-    flex: none;
-    padding: 0 8px;
-  }
-  .stop-contracts.open {
-    flex-wrap: wrap;
-  }
-  .stop-contracts.open > .chip:not(:first-child) {
-    display: inline-block;
-  }
-  .stop-move {
-    grid-area: move;
-    flex-direction: row;
+  .side-scu {
+    font-size: 19px;
   }
   /* the hold timeline as one slim strip: the percent on its bar (the section keeps its aria-label, each bar its title) */
   .hold-timeline {
@@ -2728,59 +3223,64 @@ p.red {
   }
 }
 
-/* short and narrow (960×600): the list column is too narrow for the name beside ▲ ▼; the name takes the first row */
-@media (max-height: 820px) and (max-width: 1100px) {
-  .stop-card {
-    grid-template-columns: auto auto auto minmax(0, 1fr);
-    grid-template-areas:
-      "handle num title title"
-      "handle num move contracts"
-      "handle num meta meta";
-  }
-  .stop-contracts {
-    justify-content: flex-start;
-    max-width: none;
-  }
-}
-
-/* SETTINGS > ABOUT: the third-party notices panel (its own scroll) */
+/* SETTINGS > ABOUT: the third-party notices, a modal over the whole app. It is rendered into <body>, outside the
+   clipped settings panels; centred, at most 900 px x 85vh, opaque over a dimmed page; only its body scrolls. */
 .notices-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 100;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
-  background: rgb(0 0 0 / 70%);
+  padding: 16px;
+  background: rgb(0 0 0 / 75%);
 }
 
-.notices-panel {
+.notices-dialog {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  width: min(960px, 100%);
-  max-height: 100%;
+  width: min(900px, 100%);
+  max-height: min(85vh, 100%);
   min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  background: var(--panel);
+  color: var(--text);
 }
 
 .notices-head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  padding: 8px 8px 8px 21px;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .notices-head h2 {
+  min-width: 0;
   margin: 0;
 }
 
-.notices-text {
-  flex: 1;
+.notices-close {
+  flex: none;
+  min-width: var(--touch);
+  min-height: var(--touch);
+}
+
+.notices-body {
+  flex: 1 1 auto;
   min-height: 0;
-  margin: 0;
   overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 21px;
+}
+
+.notices-text {
+  margin: 0;
   font-size: 13px;
+  line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

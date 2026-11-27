@@ -1,10 +1,10 @@
 // Shared pieces of the 3D route map scene: constants, constant-pixel scaling, screen projection,
 // and line geometries.
-import { useThree, useFrame, type ThreeEvent } from '@react-three/fiber'
+import { useThree, useFrame } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { BufferGeometry, Float32BufferAttribute, Vector3, type Camera, type PerspectiveCamera } from 'three'
 import { worldPerPixel, type V3 } from '../mapGeometry'
-import type { MapBody } from '../mapModel'
+import type { MapBody, MapMarker } from '../mapModel'
 import type { Px } from '../mapPointer'
 
 export const FOV = 45
@@ -16,23 +16,22 @@ export const BONE = '#dce0d8'
 export const GRID = '#2a3236'
 export const ORBIT = '#3d474c'
 export const STAR = '#f0bf6a'
-/** marker sizes on screen (CSS px): a stop, any other place, and the invisible pick area around each (touch target) */
-export const STOP_PX = 22
-export const PLACE_PX = 12
+/** the invisible pick area around each place on screen (CSS px): a touch target (each kind's drawn size: mapKinds.MODEL_PX) */
 export const HIT_PX = 56
 export const EXIT_PX = 16
 /** a planet or moon is picked within this screen radius (px): a 56 px touch target */
 export const BODY_PICK_PX = 28
 /** when pick areas overlap, a planet wins over a moon closer than this (px) to the pointer */
 export const PLANET_BONUS_PX = 12
-/** a FOCUS chip opened by hovering closes this long (ms) after the pointer leaves body and chip */
-export const CHIP_LINGER_MS = 1200
 /** labels closer than this (px) to a higher-priority one are hidden */
 export const LABEL_MIN_PX = 56
 /** drawn after the bodies, without depth test: places, the route and the exits are never hidden by an inflated planet */
 export const ABOVE_BODIES = 2
 
 export const fmt = (n: number): string => String(Number(n.toPrecision(3)))
+
+/** the scene's own origin: a view's floating origin starts here (mapZoom) */
+export const ORIGIN: V3 = [0, 0, 0]
 
 export const scratch = new Vector3()
 
@@ -49,29 +48,24 @@ export interface WorldMarker {
   id: string
   name: string
   world: V3
+  /** what the place is: its model and kind colour (mapKinds) */
+  kind: MapMarker['kind']
+  /** its location colour, or its kind colour outside the run (mapKinds.markerLook) */
   color: string
   stop: boolean
   stopNumbers: number[]
   approx: boolean
+  /** the planet or moon the place belongs to (MC-R14), for its zoom-level groups */
+  body?: string | null
 }
-
-/**
- * The pointer is over a marker's pick square (Markers marks its instances' ids): a body's pick sphere
- * in front of it yields, the marker wins the tap (a stop is selected, a station shows its tooltip).
- * `except` is a marker id that does not count (a body's own collapsed marker: its stop is selected and
- * the body's chip opens too).
- */
-export const markerUnder = (e: ThreeEvent<MouseEvent | PointerEvent>, except?: string): boolean =>
-  (e.intersections ?? []).some((i) => {
-    if (i.instanceId === undefined) return false
-    const id = (i.object.userData as { markerIds?: string[] } | undefined)?.markerIds?.[i.instanceId]
-    return id !== undefined && id !== except
-  })
 
 /** the bits of drei's OrbitControls the scene drives */
 export interface OrbitHandle {
   target: Vector3
   update: () => void
+  enabled: boolean
+  /** the least camera distance a zoom keeps (§11: follows what is under the cursor) */
+  minDistance: number
 }
 
 /**
@@ -116,6 +110,22 @@ export function useScreenPx(): ScreenPx {
 
 export const lineGeometry = (positions: Float32Array | number[]): BufferGeometry =>
   new BufferGeometry().setAttribute('position', new Float32BufferAttribute(positions, 3))
+
+const shared = new Map<string, BufferGeometry>()
+
+/**
+ * A unit-sized geometry every map scene shares (a sphere, the lat/long lines, a ring), built once for
+ * the app's life and scaled where it is used: a remount or another view builds nothing. It is never
+ * disposed; a new WebGL context uploads it again. It survives a mesh's unmount because R3F disposes
+ * only the unmounted object and its child instances (its materials), never a geometry given as a prop
+ * (Object3D.dispose only dispatches an event). So the meshes need no `dispose={null}`, which would also
+ * keep their materials from being disposed.
+ */
+export function sharedGeometry(key: string, make: () => BufferGeometry): BufferGeometry {
+  let g = shared.get(key)
+  if (!g) shared.set(key, (g = make()))
+  return g
+}
 
 /** a geometry made from `make`, disposed when it is replaced or the component leaves */
 export function useGeometry(make: () => BufferGeometry, deps: unknown[]): BufferGeometry {

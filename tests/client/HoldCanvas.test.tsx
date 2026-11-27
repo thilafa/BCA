@@ -1,9 +1,12 @@
 import ReactThreeTestRenderer from '@react-three/test-renderer'
-import { Raycaster, Vector3, type Object3D } from 'three'
+import { useThree } from '@react-three/fiber'
+import { BoxGeometry, FrontSide, Mesh, PerspectiveCamera, Raycaster, Vector3, type Object3D } from 'three'
 import { describe, expect, it, vi } from 'vitest'
+import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
-import { HoldScene } from '../../src/client/components/hold/HoldCanvas'
+import { CARRIER_NOTE, HoldScene, holoView, LOADING_HOLOGRAM, NO_GRID_DATA } from '../../src/client/components/hold/HoldCanvas'
 import { boxFill, dimmedFill } from '../../src/client/components/hold/holdGeometry'
+import { prepareHull } from '../../src/client/components/hold/holoHull'
 import { locationColor } from '../../src/client/components/locationColors'
 
 // the test renderer's CJS build require()s three, which logs a one-off deprecation warning
@@ -13,10 +16,11 @@ vi.hoisted(() => {
 
 // drei's Html needs a real DOM canvas parent; the scene graph is what is under test here (each Html's
 // props are recorded: where it attaches its element)
-const html = vi.hoisted(() => ({ portals: [] as unknown[] }))
+const html = vi.hoisted(() => ({ portals: [] as unknown[], children: [] as unknown[] }))
 vi.mock('@react-three/drei', () => ({
-  Html: ({ portal }: { portal?: unknown }) => {
+  Html: ({ portal, children }: { portal?: unknown; children?: unknown }) => {
     html.portals.push(portal)
+    html.children.push(children)
     return null
   },
   // like drei's own Edges, the outline is never a pick target
@@ -48,16 +52,16 @@ const props = {
   hold,
   placements: [place('a', 0), place('b', 2)],
   boxes: [box('a', 'seraphim'), box('b', null)],
-  highlight: { a: 1 } as Record<string, number>,
+  highlight: { a: 'A' } as Record<string, string>,
   dimOthers: true,
   view: 'iso' as const
 }
 
 describe('HoldScene', () => {
-  it('draws the bay, its exit strip and one mesh per placed box', async () => {
+  it('draws the bay and one mesh per placed box, and no EXIT strip (the planner still uses the exit side)', async () => {
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
     expect(r.scene.findByProps({ name: 'bay:b1' })).toBeTruthy()
-    expect(r.scene.findByProps({ name: 'exit:b1' })).toBeTruthy()
+    expect(r.scene.findAllByProps({ name: 'exit:b1' })).toHaveLength(0)
     expect(r.scene.findAllByProps({ name: 'box:a' })).toHaveLength(1)
     expect(r.scene.findAllByProps({ name: 'box:b' })).toHaveLength(1)
   })
@@ -124,6 +128,13 @@ describe('HoldScene', () => {
     expect(outlines.sort()).toEqual(['#dce0d8', '#f2a53a'])
   })
 
+  it('badges a highlighted box with its drop-off letter, and no other box', async () => {
+    html.children = []
+    await ReactThreeTestRenderer.create(<HoldScene {...props} highlight={{ a: 'B' }} />)
+    const badges = html.children.filter((c) => (c as { props?: { className?: string } })?.props?.className === 'hold-badge')
+    expect(badges.map((c) => (c as { props: { children: unknown } }).props.children)).toEqual(['B'])
+  })
+
   it('outlines the selected box in cyan and never dims it', async () => {
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} selected="b" />)
     const box = r.scene.findByProps({ name: 'box:b' })
@@ -188,15 +199,15 @@ describe('HoldScene', () => {
     const off: BoxPlacement = { boxId: 'z', bayId: 'offgrid', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
     html.portals = []
     const r = await ReactThreeTestRenderer.create(
-      <HoldScene {...props} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 1, z: 2 }} offGrid={[off]} htmlTarget={target} />
+      <HoldScene {...props} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 'A', z: 'B' }} offGrid={[off]} htmlTarget={target} />
     )
-    // ruler labels, EXIT, two badges, OFF-GRID
-    expect(html.portals.length).toBeGreaterThanOrEqual(5)
+    // ruler labels, two badges, OFF-GRID
+    expect(html.portals.length).toBeGreaterThanOrEqual(4)
     expect(html.portals.every((p) => p === target)).toBe(true)
     // a box moves from the bay to the pad and back; the pad comes and goes; nothing throws
     html.portals = []
-    await r.update(<HoldScene {...props} placements={[place('b', 2)]} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 1 }} offGrid={[{ ...off, boxId: 'a' }, off]} htmlTarget={target} />)
-    await r.update(<HoldScene {...props} highlight={{ a: 1 }} offGrid={[]} htmlTarget={target} />)
+    await r.update(<HoldScene {...props} placements={[place('b', 2)]} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 'A' }} offGrid={[{ ...off, boxId: 'a' }, off]} htmlTarget={target} />)
+    await r.update(<HoldScene {...props} highlight={{ a: 'A' }} offGrid={[]} htmlTarget={target} />)
     expect(html.portals.every((p) => p === target)).toBe(true)
     await r.unmount()
   })
@@ -258,5 +269,351 @@ describe('HoldScene', () => {
         expect(r.scene.findAllByProps({ name: 'box:a' }), end).toHaveLength(1)
       }
     })
+  })
+})
+
+describe('moving boxes (Polish 1 §9)', () => {
+  type Renderer = Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>
+  // world point on the bay's plane; the unanchored lone bay sits at the origin, so bay-local = point + (2, 2, 4)
+  const hits = (x: number, z: number) => [{ object: { userData: { bayId: 'b1' } }, point: new Vector3(x, 0, z) }]
+  const mouse = (x = 0, z = 0) => ({ stopPropagation: () => {}, pointerType: 'mouse', clientX: 0, clientY: 0, intersections: hits(x, z) })
+  const finger = (cx: number, x = 0, z = 0) => ({ stopPropagation: () => {}, pointerType: 'touch', clientX: cx, clientY: 0, intersections: hits(x, z) })
+  const ghostColor = (r: Renderer): string =>
+    (r.scene.findByProps({ name: 'ghost' }).instance as unknown as { material: { color: { getHexString: () => string } } }).material.color.getHexString()
+  const release = () =>
+    ReactThreeTestRenderer.act(async () => {
+      window.dispatchEvent(new Event('pointerup'))
+    })
+  /** a tap: down and up at the same screen point */
+  const tap = async (r: Renderer, name: string, x = 0, z = 0) => {
+    const el = r.scene.findByProps({ name })
+    await r.fireEvent(el, 'pointerDown', finger(100, x, z))
+    await r.fireEvent(el, 'pointerUp', finger(102, x, z))
+  }
+  // a bay one cell high: nothing stacks
+  const low: ShipHold = { ...hold, bays: [{ ...bay, h: 1 }] }
+
+  it('only the boxes listed in movable can be picked up', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} movable={['b']} />)
+    expect(r.scene.findByProps({ name: 'box:a' }).props.onPointerDown).toBeUndefined()
+    await r.fireEvent(r.scene.findByProps({ name: 'box:b' }), 'pointerDown', mouse())
+    expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
+  })
+
+  it('mouse: a legal spot shows a cyan ghost; an illegal one a red ghost, and releasing there leaves the box where it was', async () => {
+    const moved: BoxPlacement[] = []
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={low} onMoveBox={(p) => moved.push(p)} />)
+    await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', mouse())
+    await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', mouse(-1, 1))
+    expect(ghostColor(r)).toBe('4fd1d9')
+    // onto box b: no room above it
+    await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', mouse(1, -3))
+    expect(ghostColor(r)).toBe('e5484d')
+    await release()
+    expect(moved).toEqual([])
+    expect(r.scene.findAllByProps({ name: 'box:a' })).toHaveLength(1)
+    expect(r.scene.findAllByProps({ name: 'ghost' })).toHaveLength(0)
+  })
+
+  it('with stays, a box rests only on carriers that stay aboard at least as long as it does', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} stays={{ a: 2, b: 1 }} />)
+    await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', mouse())
+    await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', mouse(1, -3))
+    // b leaves first: it cannot carry a
+    expect(ghostColor(r)).toBe('e5484d')
+    const ok = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} stays={{ a: 1, b: 2 }} />)
+    await ok.fireEvent(ok.scene.findByProps({ name: 'box:a' }), 'pointerDown', mouse())
+    await ok.fireEvent(ok.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', mouse(1, -3))
+    expect(ghostColor(ok)).toBe('4fd1d9')
+  })
+
+  describe('touch: tap a box, then its new spot', () => {
+    it('a tap selects the box (cyan outline, still in place, view controls untouched); a tap on a legal spot moves it there', async () => {
+      const moved: BoxPlacement[] = []
+      const dragging: boolean[] = []
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={(p) => moved.push(p)} onDragChange={(d) => dragging.push(d)} />)
+      await tap(r, 'box:a')
+      expect(r.scene.findAllByProps({ name: 'box:a' })).toHaveLength(1)
+      const outline = r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)
+      expect(outline).toEqual(['#4fd1d9'])
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
+      expect(dragging).toEqual([])
+      await tap(r, 'drag-plane:b1', -1, 1)
+      expect(moved).toHaveLength(1)
+      expect(moved[0]).toMatchObject({ boxId: 'a', bayId: 'b1', x: 0, z: 4 })
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+    })
+
+    it('a tap on an illegal spot shows the red ghost and keeps the box selected', async () => {
+      const moved: BoxPlacement[] = []
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={low} onMoveBox={(p) => moved.push(p)} />)
+      await tap(r, 'box:a')
+      await tap(r, 'drag-plane:b1', 1, -3)
+      expect(moved).toEqual([])
+      expect(ghostColor(r)).toBe('e5484d')
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
+    })
+
+    it('tapping the box again, or empty space, cancels', async () => {
+      for (const target of ['box:a', 'drag-catchall']) {
+        const moved: BoxPlacement[] = []
+        const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={(p) => moved.push(p)} />)
+        await tap(r, 'box:a')
+        await tap(r, target)
+        expect(moved, target).toEqual([])
+        expect(r.scene.findAllByProps({ name: 'drag-plane:b1' }), target).toHaveLength(0)
+      }
+    })
+
+    it('a finger that moves turns the view: it selects nothing', async () => {
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} />)
+      const box = r.scene.findByProps({ name: 'box:a' })
+      await r.fireEvent(box, 'pointerDown', finger(100))
+      await r.fireEvent(box, 'pointerUp', finger(160))
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+    })
+
+    const outlineOf = (r: Renderer, id: string): string[] =>
+      r.scene.findByProps({ name: `box:${id}` }).findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)
+
+    it('with a box selected, tapping another box stacks it there when that spot is legal (the tapped top, not the plane behind it)', async () => {
+      const moved: BoxPlacement[] = []
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={(p) => moved.push(p)} />)
+      await tap(r, 'box:a')
+      // a tap on b's top face (b spans world x 0..2, z -4..-2, top at y -1); no plane hit is given
+      const top = { ...finger(100), intersections: [], point: new Vector3(1, -1, -3) }
+      const b = r.scene.findByProps({ name: 'box:b' })
+      await r.fireEvent(b, 'pointerDown', top)
+      await r.fireEvent(b, 'pointerUp', { ...top, clientX: 101 })
+      expect(moved).toEqual([expect.objectContaining({ boxId: 'a', x: 2, y: 1, z: 0 })])
+    })
+
+    it('with a box selected, tapping another box where the selected one cannot go selects the tapped box instead', async () => {
+      const moved: BoxPlacement[] = []
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={low} onMoveBox={(p) => moved.push(p)} />)
+      await tap(r, 'box:a')
+      const top = { ...finger(100), intersections: [], point: new Vector3(1, -1.5, -3) }
+      const b = r.scene.findByProps({ name: 'box:b' })
+      await r.fireEvent(b, 'pointerDown', top)
+      await r.fireEvent(b, 'pointerUp', top)
+      expect(moved).toEqual([])
+      expect(outlineOf(r, 'b')).toEqual(['#4fd1d9'])
+      expect(outlineOf(r, 'a')).not.toContain('#4fd1d9')
+      expect(r.scene.findAllByProps({ name: 'ghost' })).toHaveLength(0)
+    })
+
+    it('a release whose press was not on the hold (a pan that started off the boxes) selects nothing', async () => {
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} />)
+      await tap(r, 'box:a')
+      await tap(r, 'box:a')
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+      // the finger comes up on box a, near the earlier tap, with no press of its own
+      await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerUp', finger(101))
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+    })
+  })
+
+  describe('a box carrying another cannot be moved out from under it', () => {
+    // c (4 SCU) rests on a
+    const stacked = {
+      ...props,
+      placements: [place('a', 0), place('b', 2), { ...place('c', 0), y: 1 }],
+      boxes: [...props.boxes, box('c', 'seraphim')]
+    }
+
+    it('mouse: every spot is red, the release commits nothing, and the note says to move the top box first', async () => {
+      const moved: BoxPlacement[] = []
+      const notes: (string | null)[] = []
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...stacked} onMoveBox={(p) => moved.push(p)} onNote={(n) => notes.push(n)} />)
+      await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', mouse())
+      // a free floor spot that would be legal for a box carrying nothing
+      await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', mouse(-1, 1))
+      expect(ghostColor(r)).toBe('e5484d')
+      expect(notes).toEqual([CARRIER_NOTE])
+      await release()
+      expect(moved).toEqual([])
+      expect(notes).toEqual([CARRIER_NOTE, null])
+      // the box on top moves freely
+      await r.fireEvent(r.scene.findByProps({ name: 'box:c' }), 'pointerDown', mouse())
+      await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', mouse(-1, 1))
+      expect(ghostColor(r)).toBe('4fd1d9')
+    })
+
+    it('touch: a tap on a free spot shows the red ghost and moves nothing', async () => {
+      const moved: BoxPlacement[] = []
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...stacked} onMoveBox={(p) => moved.push(p)} />)
+      await tap(r, 'box:a')
+      await tap(r, 'drag-plane:b1', -1, 1)
+      expect(moved).toEqual([])
+      expect(ghostColor(r)).toBe('e5484d')
+    })
+  })
+})
+
+describe('ship hologram (Polish 2 §3)', () => {
+  type Renderer = Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>
+  // the lone bay placed off the origin and turned a quarter: its centre at (10, 3, -20) cells
+  const placed = { b1: { position: [10, 3, -20] as [number, number, number], rotation: [0, Math.PI / 2, 0] as [number, number, number] } }
+  const model = { scale: 1, rotation: [0, 0, 0] as [number, number, number], offset: [0, 0, 0] as [number, number, number] }
+  const holo = (withHull = true) => ({ placed, hull: withHull ? prepareHull(new Mesh(new BoxGeometry(40, 10, 80))) : null, model })
+  const positionOf = (r: Renderer, name: string): number[] => (r.scene.findByProps({ name }).instance as unknown as { position: Vector3 }).position.toArray()
+  const sceneOf = (r: Renderer): Object3D => r.scene.instance as unknown as Object3D
+
+  it('draws each grid, and the boxes inside it, at its calibrated placement', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} holo={holo()} />)
+    expect(positionOf(r, 'bay:b1')).toEqual([10, 3, -20])
+    expect(positionOf(r, 'cargo:b1')).toEqual([10, 3, -20])
+    expect(r.scene.findByProps({ name: 'cargo:b1' }).findAllByProps({ name: 'box:a' })).toHaveLength(1)
+  })
+
+  it('draws the hull behind the grids: the hologram material, drawn first, never a pick target', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} holo={holo()} />)
+    const group = r.scene.findByProps({ name: 'holo-hull' }).instance as unknown as Object3D
+    // metres to cells
+    expect(group.scale.x).toBeCloseTo(1 / 1.25)
+    const meshes: Mesh[] = []
+    group.traverse((o) => {
+      if ((o as Mesh).isMesh) meshes.push(o as Mesh)
+    })
+    expect(meshes).toHaveLength(1)
+    // front faces only: half the overdraw of a double-sided shell
+    expect(meshes[0]!.material).toMatchObject({ transparent: true, depthWrite: false, name: 'holo-hull', side: FrontSide })
+    expect(meshes[0]!.renderOrder).toBeLessThan(0)
+    sceneOf(r).updateMatrixWorld(true)
+    expect(new Raycaster(new Vector3(0, 50, 0), new Vector3(0, -1, 0)).intersectObject(group, true)).toEqual([])
+  })
+
+  it('once the hull is shown the camera frames all of it, and near/far hold it; without it, the grids alone', async () => {
+    // a hull far larger than the bay (metres): 40 x 10 x 200 around the origin
+    const big = { placed, hull: prepareHull(new Mesh(new BoxGeometry(40, 10, 200))), model }
+    let camera: PerspectiveCamera | null = null
+    const Grab = (): null => {
+      camera = useThree((s) => s.camera) as PerspectiveCamera
+      return null
+    }
+    const corners: Vector3[] = []
+    for (const x of [-20, 20]) for (const y of [-5, 5]) for (const z of [-100, 100]) corners.push(new Vector3(x, y, z).divideScalar(1.25))
+    const seen = (c: Vector3): boolean => {
+      const cam = camera!
+      cam.updateMatrixWorld(true)
+      const p = c.clone().project(cam)
+      const d = c.distanceTo(cam.position)
+      return Math.abs(p.x) <= 1.0001 && Math.abs(p.y) <= 1.0001 && d > cam.near && d < cam.far
+    }
+    await ReactThreeTestRenderer.create(
+      <>
+        <HoldScene {...props} holo={big} />
+        <Grab />
+      </>
+    )
+    expect(corners.every(seen)).toBe(true)
+    await ReactThreeTestRenderer.create(
+      <>
+        <HoldScene {...props} holo={{ ...big, hull: null }} />
+        <Grab />
+      </>
+    )
+    // the grids alone: the hull's far ends fall outside the view
+    expect(corners.every(seen)).toBe(false)
+  })
+
+  it('draws no hull until the model has loaded, the grids already placed', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} holo={holo(false)} />)
+    expect(r.scene.findAllByProps({ name: 'holo-hull' })).toHaveLength(0)
+    expect(positionOf(r, 'bay:b1')).toEqual([10, 3, -20])
+  })
+
+  it('a dragged box lands where the pointer is inside the placed grid', async () => {
+    const moved: BoxPlacement[] = []
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} holo={holo()} onMoveBox={(p) => moved.push(p)} />)
+    await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', { stopPropagation: () => {} })
+    sceneOf(r).updateMatrixWorld(true)
+    // the grid is turned a quarter: bay-local (x, z) = (1, 7) sits at world (10 + (7 - 4), 3, -20 - (1 - 2))
+    await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', {
+      stopPropagation: () => {},
+      intersections: [{ object: { userData: { bayId: 'b1' } }, point: new Vector3(13, 1, -19) }]
+    })
+    await ReactThreeTestRenderer.act(async () => {
+      window.dispatchEvent(new Event('pointerup'))
+    })
+    // a 2 x 2 box centred on (1, 7): its corner at (0, 6)
+    expect(moved).toEqual([expect.objectContaining({ boxId: 'a', bayId: 'b1', x: 0, z: 6 })])
+  })
+
+  it('puts the OFF-GRID pad beside the placed grids', async () => {
+    const off: BoxPlacement = { boxId: 'z', bayId: 'offgrid', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} boxes={[...props.boxes, box('z', null)]} offGrid={[off]} holo={holo()} />)
+    // the placed bay spans x 6..14 once turned: the pad (2 wide) starts 2 cells past it
+    expect(positionOf(r, 'offgrid-pad')[0]).toBeCloseTo(14 + 2 + 1)
+  })
+
+  describe('holoView: what the canvas draws for the hologram and its load status', () => {
+    const lift: Bay = { ...bay, id: 'lift', x: 8, w: 2, l: 2, h: 2, autoLoad: false }
+    const ship: ShipHold = { ...hold, bays: [bay, lift] }
+    const entry = (grids: HoloEntry['grids']): HoloEntry => ({ slug: 'test-ship', verified: false, model, grids })
+    const calibrated = entry({ b1: { x: 0, y: 0, z: 0, rotY: 0 } })
+    const loaded = prepareHull(new Mesh(new BoxGeometry(1, 1, 1)))
+
+    it("without a calibration, today's view", () => {
+      expect(holoView(ship, null, 'off', null)).toEqual({ hold: ship, hullOnly: false, note: null })
+    })
+
+    it('while the model loads, the main grids already stand at their placements, without the hull', () => {
+      const v = holoView(ship, calibrated, 'loading', null)
+      expect(v.hold.bays.map((b) => b.id)).toEqual(['b1'])
+      expect(v.holo).toMatchObject({ hull: null })
+      expect(v.note).toBe(LOADING_HOLOGRAM)
+    })
+
+    it('once loaded, the hull joins them and the note goes', () => {
+      const v = holoView(ship, calibrated, 'ready', loaded)
+      expect(v.holo?.hull).toBe(loaded)
+      expect(v.note).toBeNull()
+    })
+
+    it("offline or failing: today's view (every bay, no hologram) and HOLOGRAM UNAVAILABLE", () => {
+      expect(holoView(ship, calibrated, 'unavailable', null)).toEqual({ hold: ship, hullOnly: false, note: 'HOLOGRAM UNAVAILABLE' })
+    })
+
+    it("a ship without grid data keeps today's whole view, the hull behind it as a background, with a note", () => {
+      expect(holoView(ship, entry({}), 'loading', null)).toEqual({ hold: ship, hullOnly: false, note: LOADING_HOLOGRAM })
+      const v = holoView(ship, entry({}), 'ready', loaded)
+      // every bay (the reference ones too) at its schematic place: nothing disappears
+      expect(v.hold).toBe(ship)
+      expect(v.holo).toEqual({ placed: undefined, hull: loaded, model })
+      expect(v.hullOnly).toBe(true)
+      expect(v.note).toBe('NO CARGO GRID DATA FOR THIS SHIP YET')
+      expect(NO_GRID_DATA).toBe(v.note)
+    })
+  })
+
+  it("hull as a background: the bays, boxes and OFF-GRID pad stay where today's view puts them, and moves work", async () => {
+    const off: BoxPlacement = { boxId: 'z', bayId: 'offgrid', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
+    const moved: BoxPlacement[] = []
+    const background = { hull: prepareHull(new Mesh(new BoxGeometry(40, 10, 80))), model }
+    const r = await ReactThreeTestRenderer.create(
+      <HoldScene {...props} boxes={[...props.boxes, box('z', null)]} offGrid={[off]} holo={background} onMoveBox={(p) => moved.push(p)} />
+    )
+    expect(r.scene.findAllByProps({ name: 'holo-hull' })).toHaveLength(1)
+    const plain = await ReactThreeTestRenderer.create(<HoldScene {...props} boxes={[...props.boxes, box('z', null)]} offGrid={[off]} />)
+    for (const name of ['bay:b1', 'cargo:b1', 'offgrid-pad']) expect(positionOf(r, name), name).toEqual(positionOf(plain, name))
+    await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', { stopPropagation: () => {} })
+    sceneOf(r).updateMatrixWorld(true)
+    // bay-local (1, 1): the bay's centre (where the pad's company puts it) less half its 4 x 8 footprint, plus 1
+    const [cx, , cz] = positionOf(r, 'cargo:b1') as [number, number, number]
+    await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', {
+      stopPropagation: () => {},
+      intersections: [{ object: { userData: { bayId: 'b1' } }, point: new Vector3(cx - 1, 0, cz - 3) }]
+    })
+    await ReactThreeTestRenderer.act(async () => {
+      window.dispatchEvent(new Event('pointerup'))
+    })
+    expect(moved).toEqual([expect.objectContaining({ boxId: 'a', bayId: 'b1', x: 0, z: 0 })])
+  })
+
+  it('draws the selected grid in cyan (the calibration tool)', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} holo={holo()} selectedBay="b1" />)
+    const edges = r.scene.findByProps({ name: 'edges:b1' }).instance as unknown as { material: { color: { getHexString: () => string } } }
+    expect(edges.material.color.getHexString()).toBe('4fd1d9')
   })
 })
