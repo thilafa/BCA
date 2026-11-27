@@ -2,7 +2,7 @@ import type { Location, SystemId } from '@core/data/reference'
 import type { HoldStep } from '@core/hold/types'
 import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
-import type { PlanStop, PlanView } from '@core/plan/buildPlan'
+import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
 import { allChecked, stopCompleteCommands, type StopContext } from '../hold/holdModel'
 
 export const SYSTEM_TABS: SystemId[] = ['stanton', 'pyro', 'nyx']
@@ -61,6 +61,21 @@ export function unroutedObjectives(plan: PlanView, state: AppState): UnroutedObj
 }
 
 export const sumScu = (lines: { scu: number }[]): number => lines.reduce((a, l) => a + l.scu, 0)
+
+/** what a stop moves on one side (its picks or its drops) */
+export interface StopSide {
+  scu: number
+  /** the boxes of the plan's box split (CargoLine.boxes), not the number of legs */
+  boxes: number
+  /** an amount on this side is an estimate (CargoLine.estimated) */
+  estimated: boolean
+}
+
+const sideOf = (lines: CargoLine[]): StopSide | null =>
+  lines.length === 0 ? null : { scu: sumScu(lines), boxes: lines.reduce((n, l) => n + l.boxes.length, 0), estimated: lines.some((l) => l.estimated) }
+
+/** the stop card's PICK and DROP blocks; a side is null when nothing moves there */
+export const stopSides = (s: Pick<PlanStop, 'picks' | 'drops'>): { pick: StopSide | null; drop: StopSide | null } => ({ pick: sideOf(s.picks), drop: sideOf(s.drops) })
 
 /** estimates are involved in the load leaving a stop: its range is open (PlanStop.loadRange) */
 export const ranged = (s: Pick<PlanStop, 'loadRange'>): boolean => s.loadRange.max > s.loadRange.min

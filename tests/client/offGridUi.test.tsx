@@ -270,16 +270,13 @@ describe('load range and MAY NOT FIT per stop on the Route screen (M-2)', () => 
     ]
   }
 
-  it('each stop card shows its load range in amber and MAY NOT FIT where the worst case would not fit', () => {
-    render(<StopList stops={ranged()} capacity={696} locationById={locations} nextIndex={0} onReorder={() => {}} onToggleElevator={() => {}} />)
+  it('each stop card shows MAY NOT FIT where the worst case would not fit; the load range is left to the hold bars (Polish 1 §7)', () => {
+    render(<StopList stops={ranged()} locationById={locations} nextIndex={0} onReorder={() => {}} onToggleElevator={() => {}} />)
     const [first, second, third] = screen.getAllByRole('listitem')
-    expect(within(first!).getByText('224–310 / 696')).toHaveClass('amber')
     expect(within(first!).queryByText('MAY NOT FIT')).toBeNull()
-    expect(within(second!).getByText('640–760 / 696')).toHaveClass('amber')
     expect(within(second!).getByText('MAY NOT FIT')).toHaveClass('chip', 'amber')
-    // a known load keeps its plain "load / capacity"
-    expect(within(third!).getByText('0 / 696')).not.toHaveClass('amber')
     expect(within(third!).queryByText('MAY NOT FIT')).toBeNull()
+    for (const card of [first!, second!, third!]) expect(card).not.toHaveTextContent(/\/ 696|–760|–310/)
   })
 
   it('the hold timeline outlines a MAY NOT FIT stop in amber and gives its range in the tooltip', () => {

@@ -98,7 +98,6 @@ describe('StopList', () => {
     render(
       <StopList
         stops={stops}
-        capacity={696}
         locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
         nextIndex={0}
         onReorder={() => {}}
@@ -133,11 +132,13 @@ describe('StopList', () => {
     expect(tagOf(pick!)).not.toBe(tagOf(drop!))
   })
 
-  it('keeps a long contract chip on one line with an ellipsis and its full text in the title', () => {
+  it('keeps a long contract link on one line with an ellipsis and its full text in the title', () => {
     renderList(vi.fn(), { contractTitle: () => 'COVALEX SHIPPING: LOCAL DELIVERY', onOpenContract: () => {} })
-    const chip = screen.getAllByRole('button', { name: /Open contract/ })[0]!
-    expect(chip).toHaveClass('ellipsis')
-    expect(chip).toHaveAttribute('title', 'COVALEX SHIPPING: LOCAL DELIVERY')
+    const link = screen.getAllByRole('button', { name: /Open contract/ })[0]!
+    expect(link).toHaveClass('stop-link')
+    expect(link).toHaveAttribute('title', 'COVALEX SHIPPING: LOCAL DELIVERY')
+    expect(rule('.stop-link')).toMatch(/white-space:\s*nowrap/)
+    expect(rule('.stop-link')).toMatch(/text-overflow:\s*ellipsis/)
   })
 })
 

@@ -346,7 +346,6 @@ describe('opening the panel from route and hold', () => {
     render(
       <StopList
         stops={planView().stops}
-        capacity={696}
         locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
         nextIndex={0}
         onReorder={() => {}}

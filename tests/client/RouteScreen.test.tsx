@@ -196,7 +196,6 @@ describe('StopList drag', () => {
     render(
       <StopList
         stops={planView().stops}
-        capacity={696}
         locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
         nextIndex={0}
         onReorder={onReorder}
@@ -264,7 +263,6 @@ describe('StopList: compact-friendly names and contract chips', () => {
     render(
       <StopList
         stops={three.stops}
-        capacity={696}
         locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
         nextIndex={0}
         onReorder={() => {}}
@@ -279,27 +277,24 @@ describe('StopList: compact-friendly names and contract chips', () => {
     expect(screen.getByText('Port Tressler')).toHaveAttribute('title', 'Port Tressler')
   })
 
-  it('a stop with several contracts has a +N chip that opens the full chooser; one contract has none', () => {
+  it('a stop with several contracts links them as "N CONTRACTS ›", which opens the chooser (Polish 1 §7)', () => {
     const onOpenContract = vi.fn()
     list(onOpenContract)
-    const more = screen.getByRole('button', { name: 'Show 2 more contracts' })
-    expect(more).toHaveTextContent('+2')
+    const more = screen.getByRole('button', { name: 'Show 3 contracts' })
+    expect(more).toHaveTextContent('3 CONTRACTS ›')
     expect(more).toHaveAttribute('aria-expanded', 'false')
-    expect(more).toHaveClass('touch-target')
-    const chips = more.closest('.stop-contracts')!
-    expect(chips).not.toHaveClass('open')
+    expect(document.querySelector('.stop-contracts')).toBeNull()
     fireEvent.click(more)
-    expect(chips).toHaveClass('open')
+    expect(document.querySelector('.stop-contracts')).not.toBeNull()
     expect(more).toHaveAttribute('aria-expanded', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'Open contract TITLE C3' }))
     expect(onOpenContract).toHaveBeenCalledWith('C3')
   })
 
-  it('one contract: no +N chip', () => {
+  it('one contract: its title is the link, no chooser', () => {
     render(
       <StopList
         stops={planView().stops}
-        capacity={696}
         locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
         nextIndex={0}
         onReorder={() => {}}
@@ -308,6 +303,7 @@ describe('StopList: compact-friendly names and contract chips', () => {
         onOpenContract={() => {}}
       />
     )
-    expect(screen.queryByRole('button', { name: /more contracts/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Show \d+ contracts$/ })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Open contract C1' })[0]).toHaveClass('stop-link')
   })
 })

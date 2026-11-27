@@ -313,6 +313,31 @@ button:disabled {
   min-height: var(--touch);
 }
 
+/* the route stop card's inline icon (~14 px): no frame, the 56 px tap area is an invisible ::after */
+.elevator-badge.compact {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+}
+
+.elevator-badge.compact.slot {
+  border-color: currentColor;
+}
+
+.elevator-badge.compact::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--touch);
+  height: var(--touch);
+  transform: translate(-50%, -50%);
+}
+
 .elevator-popover {
   position: fixed; /* never clipped by a scroll container; placed and clamped by ElevatorBadge */
   z-index: 50;
@@ -1260,10 +1285,12 @@ button.primary {
 
 .stop-card {
   --tag: var(--dest-unknown);
-  display: flex;
+  /* Polish 1 §7: the number (drag handle) | the name, PICK | DROP and the contract link | ▲ ▼ */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
+  gap: 0 6px;
+  padding: 4px 4px 4px 0;
   border: 1px solid var(--hairline);
   border-left: 6px solid var(--tag);
   background: var(--panel);
@@ -1319,63 +1346,133 @@ button.primary {
   border-top: 4px solid var(--cyan);
 }
 
-.drag-handle {
+.stop-number {
+  /* the drag handle: a 56 px (touch-target) button, the list does not scroll under it */
   touch-action: none;
   cursor: grab;
+  padding: 0;
   background: transparent;
   border-color: transparent;
-  color: var(--text-2);
-}
-
-.stop-number {
-  min-width: 1.1ch;
-  font-size: 44px;
+  font-size: 40px;
   font-weight: 700;
   line-height: 1;
+  letter-spacing: 0;
   color: var(--text);
 }
 
 .stop-body {
-  flex: 1;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+/* the name on one line, ellipsized, with the small elevator icon right after it */
+.stop-title {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
 }
 
-.stop-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-}
-
 .stop-name {
-  font-size: 22px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 20px;
   font-weight: 700;
   color: var(--tag);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-.stop-meta {
+/* PICK | DROP: two equal blocks, the SCU large, the boxes muted below */
+.stop-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.stop-side {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.side-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--text-2);
+}
+
+.side-scu {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.stop-side.pick .side-scu {
+  color: var(--cyan);
+}
+
+.stop-side.drop .side-scu {
+  color: var(--text);
+}
+
+.stop-side .side-scu.none {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.side-boxes {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.side-est {
+  font-weight: 700;
+  color: var(--amber);
+}
+
+/* the contract link, MAY NOT FIT and NO MAP POSITION */
+.stop-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  color: var(--text-2);
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
 }
 
-.stop-meta .plus.zero,
-.stop-meta .minus.zero {
-  color: var(--text-2);
-  font-weight: 500;
-}
-
-.stop-meta .plus {
+/* a small underlined link; the padding makes its tap area 56 px tall, the negative margin keeps the line small */
+.stop-link {
+  max-width: 100%;
+  min-width: var(--touch);
+  padding: 20px 0;
+  margin: -20px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  line-height: 16px;
   color: var(--cyan);
-  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
-.stop-meta .minus {
-  color: var(--tag);
-  font-weight: 700;
+.stop-links .chip {
+  min-height: 0;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 18px;
 }
 
 .stop-move {
@@ -2405,15 +2502,16 @@ p.red {
   margin: 0;
 }
 
+/* the stop card's contract chooser (N CONTRACTS ›): one chip per contract */
 .stop-contracts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px 8px;
+  min-width: 0;
 }
 
-/* the +N contract chip belongs to the compact stop card (short viewports) */
-.stop-more {
-  display: none;
+.stop-contracts > .chip {
+  max-width: 100%;
 }
 
 /* one line per contract chip, even when the title is long */
@@ -2743,73 +2841,15 @@ p.red {
   .stop-list {
     gap: 6px;
   }
-  /*
-   * compact stop cards (three or more in view): the name, its elevator and ▲ ▼ side by side on the
-   * first row; the counts and the contract chips on the second
-   */
-  .stop-card {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      "handle num title move"
-      "handle num meta contracts";
-    align-items: center;
-    gap: 2px 8px;
-    padding: 4px 8px;
-  }
-  .stop-body {
-    display: contents;
-  }
-  .drag-handle {
-    grid-area: handle;
-  }
+  /* compact stop cards (three or more in view): the same layout, smaller type */
   .stop-number {
-    grid-area: num;
-    font-size: 36px;
-  }
-  .stop-title {
-    grid-area: title;
-    flex-wrap: nowrap;
-    min-width: 0;
+    font-size: 34px;
   }
   .stop-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 20px;
+    font-size: 18px;
   }
-  .stop-meta {
-    grid-area: meta;
-    gap: 0 10px;
-    font-size: 13px;
-  }
-  .stop-contracts {
-    grid-area: contracts;
-    justify-content: flex-end;
-    flex-wrap: nowrap;
-    gap: 4px;
-    min-width: 0;
-    max-width: 120px;
-  }
-  /* several contracts: the first chip and +N on one row; +N opens them all (wrapped) */
-  .stop-contracts > .chip:not(:first-child):not(.stop-more) {
-    display: none;
-  }
-  .stop-more {
-    display: inline-block;
-    flex: none;
-    padding: 0 8px;
-  }
-  .stop-contracts.open {
-    flex-wrap: wrap;
-  }
-  .stop-contracts.open > .chip:not(:first-child) {
-    display: inline-block;
-  }
-  .stop-move {
-    grid-area: move;
-    flex-direction: row;
+  .side-scu {
+    font-size: 19px;
   }
   /* the hold timeline as one slim strip: the percent on its bar (the section keeps its aria-label, each bar its title) */
   .hold-timeline {
@@ -2902,21 +2942,6 @@ p.red {
   .route-body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(220px, 3fr) minmax(0, 2fr);
-  }
-}
-
-/* short and narrow (960×600): the list column is too narrow for the name beside ▲ ▼; the name takes the first row */
-@media (max-height: 820px) and (max-width: 1100px) {
-  .stop-card {
-    grid-template-columns: auto auto auto minmax(0, 1fr);
-    grid-template-areas:
-      "handle num title title"
-      "handle num move contracts"
-      "handle num meta meta";
-  }
-  .stop-contracts {
-    justify-content: flex-start;
-    max-width: none;
   }
 }
 

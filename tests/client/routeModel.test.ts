@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Location } from '@core/data/reference'
 import { emptyState, type AppState } from '@core/model/types'
 import type { PlanStop } from '@core/plan/buildPlan'
-import { buildChartModel, defaultSystem, projectSystem, reorder, reorderedLocationIds, stopDoneCommands } from '../../src/client/components/route/routeModel'
+import { buildChartModel, defaultSystem, projectSystem, reorder, reorderedLocationIds, stopDoneCommands, stopSides } from '../../src/client/components/route/routeModel'
 import { holdViewOf, line, planView } from './bcaFixtures'
 
 const place = (id: string, system: Location['system'], x: number, y: number, over: Partial<Location> = {}): Location => ({
@@ -30,6 +30,25 @@ describe('reorder', () => {
     const base = planView().stops
     const plan = planView({ stops: [base[0]!, base[1]!, { ...base[0]! }] })
     expect(reorderedLocationIds(plan, 2, 0)).toEqual(['tressler', 'tressler', 'seraphim'])
+  })
+})
+
+describe('stopSides (Polish 1 §7: what a stop card shows under PICK and DROP)', () => {
+  const [first] = planView().stops
+
+  it('sums the SCU and counts the boxes of the plan box split on each side, not the legs', () => {
+    const stop = { ...first!, picks: [line({ boxes: [16, 16], scu: 32 }), line({ contractId: 'C2', boxes: [8, 8, 8], scu: 24 })], drops: [line()] }
+    expect(stopSides(stop)).toEqual({ pick: { scu: 56, boxes: 5, estimated: false }, drop: { scu: 64, boxes: 4, estimated: false } })
+  })
+
+  it('a side with no cargo lines is null (nothing moves there)', () => {
+    expect(stopSides({ ...first!, picks: [], drops: [] })).toEqual({ pick: null, drop: null })
+  })
+
+  it('marks a side estimated when any of its lines is an estimate', () => {
+    const stop = { ...first!, picks: [line(), line({ legId: 'C1:0~p1', boxes: [8], scu: 8, estimated: true })], drops: [line()] }
+    expect(stopSides(stop).pick).toEqual({ scu: 72, boxes: 5, estimated: true })
+    expect(stopSides(stop).drop?.estimated).toBe(false)
   })
 })
 

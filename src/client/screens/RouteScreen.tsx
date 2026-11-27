@@ -180,7 +180,6 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
                 {startRow}
                 <StopList
                   stops={plan.stops}
-                  capacity={plan.capacity}
                   locationById={locationById}
                   nextIndex={nextIndex}
                   contractTitle={(id) => state.contracts[id]?.title ?? id}

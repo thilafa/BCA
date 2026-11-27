@@ -3,17 +3,16 @@ import type { Location } from '@core/data/reference'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
-import { loadText, ranged, sumScu } from './routeModel'
+import { stopSides, type StopSide } from './routeModel'
 
 export interface StopListProps {
   stops: PlanStop[]
-  capacity: number | null
   locationById: Map<string, Location>
   /** the index of the next stop, highlighted */
   nextIndex: number
   onReorder: (from: number, to: number) => void
   onToggleElevator: (locationId: string, has: boolean) => void
-  /** with `onOpenContract`, each stop card lists its contracts as buttons that open the contract detail panel */
+  /** with `onOpenContract`, each stop card links its contracts: one opens the contract detail panel, several open a chooser */
   contractTitle?: (contractId: string) => string
   onOpenContract?: (contractId: string) => void
   /** the stop selected with the map (highlighted, scrolled into view) */
@@ -24,10 +23,10 @@ export interface StopListProps {
   unplaced?: number[]
 }
 
-export function StopList({ stops, capacity, locationById, nextIndex, onReorder, onToggleElevator, contractTitle, onOpenContract, selectedIndex = null, onSelect, unplaced = [] }: StopListProps): React.JSX.Element {
+export function StopList({ stops, locationById, nextIndex, onReorder, onToggleElevator, contractTitle, onOpenContract, selectedIndex = null, onSelect, unplaced = [] }: StopListProps): React.JSX.Element {
   const listRef = useRef<HTMLOListElement>(null)
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null)
-  // the stop whose contract chips are all shown (the compact card shows the first and +N)
+  // the stop whose contract chooser is open (a card serving several contracts links them as "N CONTRACTS ›")
   const [chooser, setChooser] = useState<string | null>(null)
   // a stop selected on the map comes into view in the list
   useEffect(() => {
@@ -53,6 +52,8 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
     return Math.max(0, found)
   }
 
+  const titleOf = (id: string): string => contractTitle?.(id) ?? id
+
   return (
     <ol className="stop-list" ref={listRef}>
       {stops.flatMap((s, i) => {
@@ -60,6 +61,12 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
         const system = locationById.get(s.locationId)?.system ?? null
         const before = system !== null && i > 0 ? stops.slice(0, i).reduceRight<string | null>((found, p) => found ?? locationById.get(p.locationId)?.system ?? null, null) : null
         const name = locationById.get(s.locationId)?.name ?? s.locationId
+        const sides = stopSides(s)
+        // with onOpenContract the card links its contracts: one by its title, several through the chooser
+        const contractIds = onOpenContract ? [...new Set([...s.picks, ...s.drops].map((l) => l.contractId))] : []
+        const key = `${i}-${s.locationId}`
+        const open = chooser === key && contractIds.length > 1
+        const unplacedHere = unplaced.includes(i + 1)
         const classes = [
           'stop-card',
           i === nextIndex ? 'next' : '',
@@ -75,7 +82,7 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
           ) : null
         const card = (
           <li
-            key={`${i}-${s.locationId}`}
+            key={key}
             className={classes.filter(Boolean).join(' ')}
             style={{ ['--tag' as string]: stopColor(s) }}
             aria-current={i === selectedIndex ? 'true' : undefined}
@@ -84,9 +91,10 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
               if (onSelect && !(e.target as Element).closest('button, .elevator-wrap')) onSelect(i)
             }}
           >
+            {/* the large number is the drag handle */}
             <button
               type="button"
-              className="drag-handle touch-target"
+              className="stop-number touch-target mono"
               aria-label={`Drag stop ${i + 1} to reorder`}
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture?.(e.pointerId)
@@ -104,60 +112,58 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
               }}
               onPointerCancel={() => setDrag(null)}
             >
-              ⠿
+              {i + 1}
             </button>
-            <span className="stop-number mono">{i + 1}</span>
             <div className="stop-body">
               <div className="stop-title">
                 {/* the compact card ellipsizes the name: the full text stays at hand */}
                 <span className="stop-name" title={name}>
                   {name}
                 </span>
-                <ElevatorBadge has={s.hasElevator} onToggle={() => onToggleElevator(s.locationId, s.hasElevator)} />
+                <ElevatorBadge has={s.hasElevator} compact onToggle={() => onToggleElevator(s.locationId, s.hasElevator)} />
               </div>
-              <div className="stop-meta mono">
-                <span>
-                  PICK {s.picks.length} · DROP {s.drops.length}
-                </span>
-                <span>
-                  <span className={`plus ${s.picks.length === 0 ? 'zero' : ''}`.trim()}>{s.picks.length === 0 ? '0' : `+${sumScu(s.picks)}`}</span> /{' '}
-                  <span className={`minus ${s.drops.length === 0 ? 'zero' : ''}`.trim()}>{s.drops.length === 0 ? '0' : `−${sumScu(s.drops)}`}</span>
-                </span>
-                {/* estimates involved: the load's range in amber (spec G4) */}
-                <span className={ranged(s) ? 'amber' : undefined}>{`${loadText(s)} / ${capacity ?? '—'}`}</span>
-                {s.mayNotFit && <span className="chip amber">MAY NOT FIT</span>}
-                {unplaced.includes(i + 1) && <span className="stop-note">NO MAP POSITION</span>}
+              <div className="stop-sides mono">
+                <StopSideBlock kind="pick" side={sides.pick} />
+                <StopSideBlock kind="drop" side={sides.drop} />
               </div>
-              {onOpenContract &&
-                (() => {
-                  const ids = [...new Set([...s.picks, ...s.drops].map((l) => l.contractId))]
-                  const key = `${i}-${s.locationId}`
-                  const open = chooser === key
-                  return (
-                    <div className={`stop-contracts${open ? ' open' : ''}`}>
-                      {ids.map((id) => {
-                        const title = contractTitle?.(id) ?? id
-                        return (
-                          <button key={id} type="button" className="chip ellipsis touch-target mono" title={title} aria-label={`Open contract ${title}`} onClick={() => onOpenContract(id)}>
-                            {title}
-                          </button>
-                        )
-                      })}
-                      {/* the compact card keeps one row: the first chip and +N, which shows them all */}
-                      {ids.length > 1 && (
-                        <button
-                          type="button"
-                          className="chip stop-more touch-target mono"
-                          aria-label={`Show ${ids.length - 1} more contracts`}
-                          aria-expanded={open}
-                          onClick={() => setChooser(open ? null : key)}
-                        >
-                          {open ? '−' : `+${ids.length - 1}`}
-                        </button>
-                      )}
-                    </div>
-                  )
-                })()}
+              {(contractIds.length > 0 || s.mayNotFit || unplacedHere) && (
+                <div className="stop-links mono">
+                  {contractIds.length === 1 && (
+                    <button
+                      type="button"
+                      className="stop-link"
+                      title={titleOf(contractIds[0]!)}
+                      aria-label={`Open contract ${titleOf(contractIds[0]!)}`}
+                      onClick={() => onOpenContract?.(contractIds[0]!)}
+                    >
+                      {titleOf(contractIds[0]!)}
+                    </button>
+                  )}
+                  {contractIds.length > 1 && (
+                    <button
+                      type="button"
+                      className="stop-link stop-more"
+                      aria-label={`Show ${contractIds.length} contracts`}
+                      aria-expanded={open}
+                      onClick={() => setChooser(open ? null : key)}
+                    >
+                      {contractIds.length} CONTRACTS ›
+                    </button>
+                  )}
+                  {s.mayNotFit && <span className="chip amber">MAY NOT FIT</span>}
+                  {unplacedHere && <span className="stop-note">NO MAP POSITION</span>}
+                </div>
+              )}
+              {/* the chooser: one chip per contract */}
+              {open && (
+                <div className="stop-contracts">
+                  {contractIds.map((id) => (
+                    <button key={id} type="button" className="chip ellipsis touch-target mono" title={titleOf(id)} aria-label={`Open contract ${titleOf(id)}`} onClick={() => onOpenContract?.(id)}>
+                      {titleOf(id)}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="stop-move">
               <button type="button" className="touch-target" aria-label={`Move stop ${i + 1} up`} disabled={i === 0} onClick={() => onReorder(i, i - 1)}>
@@ -172,5 +178,27 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
         return divider ? [divider, card] : [card]
       })}
     </ol>
+  )
+}
+
+/** one of the card's PICK | DROP blocks: the SCU, then the boxes (EST when an amount is an estimate); a muted — when nothing moves */
+function StopSideBlock({ kind, side }: { kind: 'pick' | 'drop'; side: StopSide | null }): React.JSX.Element {
+  const label = kind === 'pick' ? 'PICK' : 'DROP'
+  return (
+    <div className={`stop-side ${kind}`} title={side ? `${label} ${side.scu} SCU · ${side.boxes} BOX${side.estimated ? ' · ESTIMATED' : ''}` : `NOTHING TO ${label}`}>
+      <span className="side-label">{label}</span>
+      <span className={side ? 'side-scu' : 'side-scu none'}>{side ? side.scu : '—'}</span>
+      {side && (
+        <span className="side-boxes">
+          {side.boxes} BOX
+          {side.estimated && (
+            <>
+              {' '}
+              <span className="side-est amber">EST</span>
+            </>
+          )}
+        </span>
+      )}
+    </div>
   )
 }
