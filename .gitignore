@@ -1,5 +1,17 @@
 node_modules/
 dist/
-out/
 .env
 *.log
+out/
+coverage/
+!tests/fixtures/logs/*.log
+resources/ocr/
+
+# owner's offline evaluation output; captures and label files live in the app data folder, never in the repo
+eval-results/
+
+# build-time API responses (scripts/fetch-bodies.mjs)
+.cache/
+
+# local agent handoff notes (never committed)
+AGENTS.md

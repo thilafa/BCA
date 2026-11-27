@@ -1,0 +1,170 @@
+import { Canvas } from '@react-three/fiber'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import type { SystemId } from '@core/data/reference'
+import { SphereGeometry } from 'three'
+import { HtmlTarget } from '../hold/htmlTarget'
+import { GRID_UNIT, UNIT_M, inflateCap, latLongSegments, orbitRing, toWorld, worldBounds, type V3 } from './mapGeometry'
+import type { MapMarker, MapModel, MapView } from './mapModel'
+import { BodyView, OrbitRings, useBodyFocus, type BodyGeometries } from './scene/Bodies'
+import { CameraRig, MapControls, type IssuedCommand, type MapCommands, type ViewCommand } from './scene/Camera'
+import { FOV, STEEL, lineGeometry, useGeometry, type WorldBody, type WorldMarker } from './scene/kit'
+import { Labels, PolarGrid, type LabelItem } from './scene/Labels'
+import { Markers } from './scene/Markers'
+import { ExitArrow, Lanes, RouteLine } from './scene/RouteLines'
+import { onContextLost } from './webgl'
+
+export interface MapCanvasProps {
+  model: MapModel
+  view: MapView
+  /** 1-based plan position of the selected stop: its badge gets the cyan ring */
+  selectedStop?: number | null
+  /** a stop marker was clicked: its first stop number (1-based plan position) */
+  onSelectStop?: (stopNumber: number) => void
+  /** a planet or moon was double-clicked (or its FOCUS chip pressed) */
+  onFocus?: (bodyId: string) => void
+  /** the selected stop's waypoint card (DOM), anchored at its marker */
+  card?: ReactNode
+  /** the tooltip of a place without a stop, shown on mouse hover or a tap */
+  placeTooltip?: (marker: MapMarker) => ReactNode
+  /** a system cluster was clicked in ALL view */
+  onOpenSystem?: (system: SystemId) => void
+  /** the browser took the WebGL context away: the owner shows the 2D chart instead */
+  onContextLost?: () => void
+  /** the view commands: FIT ROUTE, RESET VIEW, frame a stop */
+  ref?: Ref<MapCommands>
+}
+
+export type { MapCommands }
+
+export interface MapSceneProps extends MapCanvasProps {
+  /** the element every HTML label attaches to (see hold/htmlTarget); the canvas wrapper */
+  htmlTarget?: RefObject<HTMLElement | null>
+}
+
+const viewKeyOf = (view: MapView): string => (view.mode === 'all' ? 'all' : view.mode === 'focus' ? `focus:${view.system}:${view.bodyId}` : `system:${view.system}`)
+
+/** Everything inside the canvas: grid, orbits, bodies, markers, route, exits, labels and the controls. */
+export function MapScene({ model, view, selectedStop = null, onSelectStop, onFocus, onOpenSystem, card, placeTooltip, ref, htmlTarget }: MapSceneProps): React.JSX.Element {
+  const unit = UNIT_M[view.mode]
+  const latLong = useGeometry(() => lineGeometry(latLongSegments()), [])
+  const sphere = useGeometry(() => new SphereGeometry(1, 32, 16), [])
+  const pickSphere = useGeometry(() => new SphereGeometry(1, 12, 8), [])
+  const ring = useGeometry(() => lineGeometry(orbitRing([0, 0, 0], 1.2, 64)), [])
+  const geometries = useMemo<BodyGeometries>(() => ({ sphere, pick: pickSphere, latLong, ring }), [sphere, pickSphere, latLong, ring])
+
+  const markers: WorldMarker[] = useMemo(
+    () =>
+      model.markers.map((m) => ({
+        id: m.locationId,
+        name: m.name,
+        world: toWorld(m.pos, unit),
+        color: m.color ?? STEEL,
+        stop: m.stopNumbers.length > 0,
+        stopNumbers: m.stopNumbers,
+        approx: m.approx
+      })),
+    [model.markers, unit]
+  )
+  const bodies: WorldBody[] = useMemo(() => {
+    const places = markers.map((m) => m.world)
+    return model.bodies.map((b) => {
+      const world = toWorld(b.pos, unit)
+      const r = b.radius / unit
+      // inflation never swallows the stations around a body (focus is true scale: nothing to cap)
+      return { ...b, world, r, cap: view.mode === 'focus' ? Infinity : inflateCap(world, r, places) }
+    })
+  }, [model.bodies, markers, unit, view.mode])
+  const stars = bodies.filter((b) => b.kind === 'star')
+  const nearestStar = (p: V3): V3 | null =>
+    stars.reduce<V3 | null>((best, s) => (!best || Math.hypot(p[0] - s.world[0], p[2] - s.world[2]) < Math.hypot(p[0] - best[0], p[2] - best[2]) ? s.world : best), null)
+  const exits = useMemo(() => model.exits.map((x) => ({ id: x.gatewayId, world: toWorld(x.pos, unit) })), [model.exits, unit])
+
+  const viewKey = viewKeyOf(view)
+  // ---- view commands: kept until the rig applies them (a framed stop may wait for the next view)
+  const [command, setCommand] = useState<IssuedCommand | null>(null)
+  const latestViewKey = useRef(viewKey)
+  latestViewKey.current = viewKey
+  useImperativeHandle(ref, (): MapCommands => {
+    const issue = (c: ViewCommand): void => setCommand({ command: c, viewKey: latestViewKey.current })
+    return { fitRoute: () => issue({ kind: 'route' }), resetView: () => issue({ kind: 'reset' }), frameStop: (stop) => issue({ kind: 'stop', stop }) }
+  }, [])
+  // a stop card open on a body's collapsed marker: that body's chip goes on the card's other side
+  const cardMarker = card && selectedStop !== null ? model.markers.find((m) => m.stopNumbers.includes(selectedStop)) : undefined
+  const cardBody = cardMarker?.locationId.startsWith('body:') ? cardMarker.locationId.slice('body:'.length) : null
+  const focus = useBodyFocus(bodies, viewKey, onFocus, cardBody)
+  const { min, max } = useMemo(() => worldBounds(model.bounds, unit), [model.bounds, unit])
+  const radius = Math.max(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, 1)
+  // the grid reaches the farthest corner of the bounds from the view's centre (the star, or the focused body)
+  const extent = Math.max(...[min[0], max[0]].flatMap((x) => [min[2], max[2]].map((z) => Math.hypot(x, z))), 1)
+
+  const labels: LabelItem[] = [
+    ...model.markers.map((m, i) => ({
+      id: `m:${m.locationId}`,
+      text: m.name,
+      world: markers[i]!.world,
+      priority: m.stopNumbers.length > 0 ? 5 : m.kind === 'gateway' ? 2 : 1
+    })),
+    ...bodies
+      .filter((b) => b.kind !== 'jumppoint' || view.mode !== 'all')
+      .map((b) => ({ id: `b:${b.id}`, text: b.name, world: b.world, priority: b.kind === 'star' || b.kind === 'planet' ? 3 : b.kind === 'jumppoint' ? 1 : 0 }))
+  ]
+  const route = useMemo(() => model.routeSegments.flatMap((s) => [toWorld(s.from, unit), toWorld(s.to, unit)]), [model.routeSegments, unit])
+
+  return (
+    <HtmlTarget.Provider value={htmlTarget}>
+      <MapControls mode={view.mode} min={min} max={max} radius={radius} />
+      <CameraRig viewKey={viewKey} min={min} max={max} radius={radius} markers={markers} route={route} command={command} onCommandDone={() => setCommand(null)} />
+      <ambientLight intensity={0.9} />
+      <directionalLight position={[0.5, 1, 0.3]} intensity={1.4} />
+      {view.mode !== 'all' && <PolarGrid extent={extent} unit={GRID_UNIT[view.mode]} />}
+      <OrbitRings bodies={bodies} nearestStar={nearestStar} />
+      {bodies.map((b) => (
+        <BodyView key={b.id} body={b} mode={view.mode} geometries={geometries} events={focus.events} />
+      ))}
+      <RouteLine points={route} />
+      <Markers markers={markers} viewKey={viewKey} selectedStop={selectedStop} onSelectStop={onSelectStop} card={card} tooltip={placeTooltip && ((i) => placeTooltip(model.markers[i]!))} />
+      {exits.map((x) => (
+        <ExitArrow key={x.id} id={x.id} world={x.world} star={nearestStar(x.world) ?? [0, 0, 0]} />
+      ))}
+      {focus.chip}
+      <Lanes model={model} unit={unit} onOpenSystem={onOpenSystem} />
+      <Labels items={labels} />
+    </HtmlTarget.Provider>
+  )
+}
+
+/** The 3D route map: one system, a focused body, or every system; pan/rotate/zoom, click a stop, double-click a body. */
+export default function MapCanvas(props: MapCanvasProps): React.JSX.Element {
+  // the canvas is created once: the latest callback is read when the context is lost
+  const lost = useRef(props.onContextLost)
+  lost.current = props.onContextLost
+  // listened to while the map is mounted: R3F's own teardown force-loses the context of the canvas it
+  // leaves (unmountComponentAtNode), which is no loss to report; a late event is ignored too
+  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null)
+  const alive = useRef(false)
+  useEffect(() => {
+    if (!canvas) return
+    alive.current = true
+    const stop = onContextLost(canvas, () => alive.current && lost.current?.())
+    return () => {
+      alive.current = false
+      stop()
+    }
+  }, [canvas])
+  // the HTML labels' one element: set before the canvas renders its scene, never moved
+  const wrapper = useRef<HTMLDivElement>(null)
+  return (
+    // right-drag rotates: the browser menu must not open over the map
+    <div className="map-canvas" ref={wrapper} onContextMenu={(e) => e.preventDefault()}>
+      <Canvas
+        dpr={[1, 2]}
+        gl={{ antialias: true }}
+        onCreated={({ gl }) => setCanvas(gl.domElement)}
+        camera={{ fov: FOV, position: [0, 80, 100], near: 0.01, far: 1000 }}
+        frameloop="demand"
+      >
+        <MapScene {...props} htmlTarget={wrapper} />
+      </Canvas>
+    </div>
+  )
+}

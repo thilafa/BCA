@@ -1,0 +1,208 @@
+import * as crypto from 'node:crypto'
+import type { CaptureSettings, ReaderSettings } from '../shared/protocol'
+import { isValidAccelerator, isValidCrop } from './capture/cropMath'
+import { DEFAULT_COSTS, type CostSettings } from '../core/plan/travel'
+import { isObject, quarantine, readIfExists, UnreadableFileError, writeFileAtomic, writeFileAtomicSync } from './persistence'
+
+export interface Settings {
+  logPath: string | null
+  channel: string
+  costs: CostSettings
+  /** `https`: tablets connect over HTTPS through BCA's local certificate authority (src/main/tls.ts) */
+  lan: { enabled: boolean; port: number; token: string; https: boolean }
+  capture: CaptureSettings
+  reader: ReaderSettings
+  /** auto-update from GitHub Releases; edit settings.json to turn it off */
+  updates: { enabled: boolean }
+}
+
+export const DEFAULT_CAPTURE: Readonly<CaptureSettings> = Object.freeze({ displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true })
+
+export const DEFAULT_READER: Readonly<ReaderSettings> = Object.freeze({ provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: null, openaiModel: null })
+
+/** Static defaults; the LAN token is empty here and generated per install by createDefaultSettings. */
+export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
+  logPath: null,
+  channel: 'LIVE',
+  costs: Object.freeze({ ...DEFAULT_COSTS }),
+  lan: Object.freeze({ enabled: false, port: 4787, token: '', https: true }),
+  capture: DEFAULT_CAPTURE,
+  reader: DEFAULT_READER,
+  updates: Object.freeze({ enabled: true })
+})
+
+export const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
+
+export function createDefaultSettings(): Settings {
+  return {
+    logPath: DEFAULT_SETTINGS.logPath,
+    channel: DEFAULT_SETTINGS.channel,
+    costs: { ...DEFAULT_SETTINGS.costs },
+    lan: { ...DEFAULT_SETTINGS.lan, token: generateToken() },
+    capture: { ...DEFAULT_CAPTURE },
+    reader: { ...DEFAULT_READER },
+    updates: { ...DEFAULT_SETTINGS.updates }
+  }
+}
+
+/** Field by field: an invalid field falls back to `base`, so one bad value never discards the rest. */
+function mergeCapture(base: CaptureSettings, over: unknown): CaptureSettings {
+  if (!isObject(over)) return { ...base }
+  return {
+    displayId: over.displayId === null || typeof over.displayId === 'string' ? over.displayId : base.displayId,
+    crop: over.crop === null ? null : isValidCrop(over.crop) ? { x: over.crop.x, y: over.crop.y, w: over.crop.w, h: over.crop.h } : base.crop,
+    hotkey: isValidAccelerator(over.hotkey) ? over.hotkey : base.hotkey,
+    storeCaptures: typeof over.storeCaptures === 'boolean' ? over.storeCaptures : base.storeCaptures
+  }
+}
+
+const CAPTURE_KEYS = ['displayId', 'crop', 'hotkey', 'storeCaptures']
+
+/** Returns `current` with the patch applied; throws when a given field is invalid. */
+export function applyCapturePatch(current: CaptureSettings, patch: Record<string, unknown>): CaptureSettings {
+  for (const k of Object.keys(patch)) if (!CAPTURE_KEYS.includes(k)) throw new Error(`unknown capture setting: ${k}`)
+  if ('displayId' in patch && patch.displayId !== null && typeof patch.displayId !== 'string') throw new Error('capture.displayId must be a string or null')
+  if ('crop' in patch && patch.crop !== null && !isValidCrop(patch.crop)) throw new Error('capture.crop must be null or a fraction rect with w,h > 0 inside the frame')
+  if ('hotkey' in patch && !isValidAccelerator(patch.hotkey)) throw new Error('capture.hotkey is not a valid accelerator')
+  if ('storeCaptures' in patch && typeof patch.storeCaptures !== 'boolean') throw new Error('capture.storeCaptures must be a boolean')
+  return mergeCapture(current, patch)
+}
+
+const PROVIDERS = ['claude', 'openai', 'ocr']
+const MAX_MODEL_LENGTH = 100
+const modelName = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' && v.trim().length <= MAX_MODEL_LENGTH ? v.trim() : null)
+/** a workspace id goes into a request header, so only id characters are taken */
+const workspaceId = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(v.trim()) ? v.trim() : null)
+
+function mergeReader(base: ReaderSettings, over: unknown): ReaderSettings {
+  if (!isObject(over)) return { ...base }
+  return {
+    provider: typeof over.provider === 'string' && PROVIDERS.includes(over.provider) ? (over.provider as ReaderSettings['provider']) : base.provider,
+    claudeModel: modelName(over.claudeModel) ?? base.claudeModel,
+    claudeWorkspaceId: over.claudeWorkspaceId === null ? null : (workspaceId(over.claudeWorkspaceId) ?? base.claudeWorkspaceId),
+    openaiModel: over.openaiModel === null ? null : (modelName(over.openaiModel) ?? base.openaiModel)
+  }
+}
+
+const READER_KEYS = ['provider', 'claudeModel', 'claudeWorkspaceId', 'openaiModel']
+
+/** Returns `current` with the patch applied; throws when a given field is invalid. */
+export function applyReaderPatch(current: ReaderSettings, patch: Record<string, unknown>): ReaderSettings {
+  for (const k of Object.keys(patch)) if (!READER_KEYS.includes(k)) throw new Error(`unknown reader setting: ${k}`)
+  if ('provider' in patch && !(typeof patch.provider === 'string' && PROVIDERS.includes(patch.provider))) throw new Error('reader.provider must be claude, openai or ocr')
+  if ('claudeModel' in patch && modelName(patch.claudeModel) === null) throw new Error(`reader.claudeModel must be a non-empty string of at most ${MAX_MODEL_LENGTH} characters`)
+  if ('openaiModel' in patch && patch.openaiModel !== null && modelName(patch.openaiModel) === null) throw new Error(`reader.openaiModel must be null or a non-empty string of at most ${MAX_MODEL_LENGTH} characters`)
+  if ('claudeWorkspaceId' in patch && patch.claudeWorkspaceId !== null && workspaceId(patch.claudeWorkspaceId) === null)
+    throw new Error('reader.claudeWorkspaceId must be null or at most 100 letters, digits, "_" or "-"')
+  return mergeReader(current, patch)
+}
+
+function validValue(key: string, value: unknown): boolean {
+  if (typeof value !== 'number') return true
+  if (!Number.isFinite(value)) return false
+  if (key === 'port') return Number.isInteger(value) && value >= 1 && value <= 65535
+  if (key === 'nearFullPct' || key === 'nearEmptyPct') return value >= 0 && value <= 1
+  return value >= 0
+}
+
+/**
+ * Returns `current` with the patch's known cost fields applied; unknown keys are ignored.
+ * Throws when a known field is not a finite number >= 0 (near-full/near-empty also <= 1).
+ */
+export function applyCostsPatch(current: CostSettings, patch: Record<string, unknown>): CostSettings {
+  const out = { ...current }
+  for (const key of Object.keys(current) as (keyof CostSettings)[]) {
+    if (!(key in patch)) continue
+    const value = patch[key]
+    if (typeof value !== 'number' || !validValue(key, value)) {
+      const range = key === 'nearFullPct' || key === 'nearEmptyPct' ? 'between 0 and 1' : '>= 0'
+      throw new Error(`costs.${key} must be a finite number ${range}`)
+    }
+    out[key] = value
+  }
+  return out
+}
+
+/** Keeps only keys present in `defaults`, taking file values of the same primitive type. */
+function mergeKnown<T extends object>(defaults: T, over: unknown): T {
+  const out = { ...defaults } as Record<string, unknown>
+  if (isObject(over)) {
+    for (const key of Object.keys(defaults)) {
+      const value = over[key]
+      if (typeof value === typeof out[key] && validValue(key, value)) out[key] = value
+    }
+  }
+  return out as T
+}
+
+function merge(raw: unknown): Settings {
+  const base = createDefaultSettings()
+  if (!isObject(raw)) return base
+  const lan = mergeKnown(base.lan, raw.lan)
+  if (lan.token === '') lan.token = base.lan.token
+  return {
+    logPath: typeof raw.logPath === 'string' ? raw.logPath : null,
+    channel: typeof raw.channel === 'string' ? raw.channel : base.channel,
+    costs: mergeKnown(base.costs, raw.costs),
+    lan,
+    capture: mergeCapture(base.capture, raw.capture),
+    reader: mergeReader(base.reader, raw.reader),
+    updates: mergeKnown(base.updates, raw.updates)
+  }
+}
+
+/**
+ * Loads settings, merging the file over defaults. A missing file or one without a token gets a new
+ * token, persisted at once; unparseable content is moved aside as `.bad`. A file that cannot be read
+ * at all throws UnreadableFileError and is left untouched (see openSettings).
+ */
+export function loadSettings(file: string): Settings {
+  const text = readIfExists(file)
+  const exists = text !== null
+  let raw: unknown = undefined
+  if (text !== null) {
+    try {
+      raw = JSON.parse(text)
+    } catch {
+      quarantine(file)
+    }
+  }
+  if (exists && raw !== undefined && !isObject(raw)) quarantine(file)
+  const settings = merge(raw)
+  const hadToken = isObject(raw) && isObject(raw.lan) && typeof raw.lan.token === 'string' && raw.lan.token !== ''
+  if (!exists || !hadToken) {
+    // Persist immediately so the generated token stays stable across loads.
+    try {
+      writeFileAtomicSync(file, JSON.stringify(settings))
+    } catch {
+      // read-only location: keep running with the in-memory settings
+    }
+  }
+  return settings
+}
+
+export interface OpenedSettings {
+  settings: Settings
+  /** false when the file exists but could not be read: it must never be saved over */
+  writable: boolean
+  /** why the file is not writable, for the log and the user */
+  error: string | null
+}
+
+/**
+ * Settings for startup. An unreadable file is left untouched: defaults in memory, no LAN token (so no
+ * device can pair with a token that was never saved) and `writable` false.
+ */
+export function openSettings(file: string): OpenedSettings {
+  try {
+    return { settings: loadSettings(file), writable: true, error: null }
+  } catch (e) {
+    if (!(e instanceof UnreadableFileError)) throw e
+    const defaults = createDefaultSettings()
+    return { settings: { ...defaults, lan: { ...defaults.lan, token: '' } }, writable: false, error: `SETTINGS NOT SAVED: ${e.message}` }
+  }
+}
+
+export function saveSettings(file: string, s: Settings): Promise<void> {
+  return writeFileAtomic(file, JSON.stringify(s))
+}

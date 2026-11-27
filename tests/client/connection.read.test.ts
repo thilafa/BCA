@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BcaConnection } from '../../src/client/connection'
+import type { ClientMsg, ServerMsg } from '@shared/protocol'
+
+class MockSocket {
+  static all: MockSocket[] = []
+  readyState = 0
+  sent: ClientMsg[] = []
+  onopen: (() => void) | null = null
+  onclose: (() => void) | null = null
+  onmessage: ((e: { data: string }) => void) | null = null
+  constructor(public url: string) {
+    MockSocket.all.push(this)
+  }
+  send(data: string): void {
+    this.sent.push(JSON.parse(data))
+  }
+  close(): void {
+    this.readyState = 3
+    this.onclose?.()
+  }
+  receive(msg: ServerMsg): void {
+    this.onmessage?.({ data: JSON.stringify(msg) })
+  }
+}
+
+function open(): { c: BcaConnection; sock: MockSocket } {
+  const c = new BcaConnection({ pageUrl: 'http://localhost:5173/', WebSocketImpl: MockSocket as unknown as typeof WebSocket })
+  c.connect()
+  const sock = MockSocket.all.at(-1)!
+  sock.readyState = 1
+  sock.onopen?.()
+  return { c, sock }
+}
+
+const result = { id: 'R1', engine: 'paddle', fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] } }
+
+beforeEach(() => {
+  MockSocket.all = []
+  vi.useFakeTimers()
+})
+afterEach(() => vi.useRealTimers())
+
+describe('BcaConnection screen reading', () => {
+  it('keeps the latest read.result (from any client or the hotkey) until dismissed', () => {
+    const { c, sock } = open()
+    sock.receive({ type: 'read.result', result } as unknown as ServerMsg)
+    expect(c.getSnapshot().read).toMatchObject({ id: 'R1' })
+    c.dismissRead()
+    expect(c.getSnapshot().read).toBeNull()
+  })
+
+  it('read.applied (from any client) clears that read, not a newer one', () => {
+    const { c, sock } = open()
+    sock.receive({ type: 'read.result', result } as unknown as ServerMsg)
+    sock.receive({ type: 'read.applied', readId: 'OTHER' })
+    expect(c.getSnapshot().read).toMatchObject({ id: 'R1' })
+    sock.receive({ type: 'read.applied', readId: 'R1' })
+    expect(c.getSnapshot().read).toBeNull()
+  })
+
+  it('sendBatch names the read it applies', async () => {
+    const { c, sock } = open()
+    const p = c.sendBatch([], 'R1')
+    expect(sock.sent[0]).toMatchObject({ type: 'batch', commands: [], readId: 'R1' })
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true })
+    await expect(p).resolves.toEqual({ ok: true })
+    void c.sendBatch([])
+    expect(sock.sent[1]).not.toHaveProperty('readId')
+  })
+
+  it('readNow sends read.request and resolves with the ack, also a refusal', async () => {
+    const { c, sock } = open()
+    const p = c.readNow()
+    expect(sock.sent[0]).toMatchObject({ type: 'read.request' })
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: false, error: 'READ FAILED' })
+    await expect(p).resolves.toEqual({ ok: false, error: 'READ FAILED' })
+  })
+
+  it('installUpdate sends update.install and resolves with the ack, also a refusal', async () => {
+    const { c, sock } = open()
+    const p = c.installUpdate()
+    expect(sock.sent[0]).toMatchObject({ type: 'update.install' })
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: false, error: 'NO UPDATE IS READY' })
+    await expect(p).resolves.toEqual({ ok: false, error: 'NO UPDATE IS READY' })
+  })
+
+  it('a read waits longer than the usual 15 s', async () => {
+    const { c, sock } = open()
+    const p = c.readNow()
+    vi.advanceTimersByTime(60000)
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true })
+    await expect(p).resolves.toMatchObject({ ok: true })
+  })
+
+  it('capturePreview skips the ok ack and resolves with the data url', async () => {
+    const { c, sock } = open()
+    const p = c.capturePreview()
+    const requestId = sock.sent[0]!.requestId
+    sock.receive({ type: 'ack', requestId, ok: true })
+    sock.receive({ type: 'capture.preview', requestId, dataUrl: 'data:image/png;base64,AAA' })
+    await expect(p).resolves.toBe('data:image/png;base64,AAA')
+  })
+
+  it('capturePreview rejects with the refusal a LAN device gets (an ack alone) and with a failed capture', async () => {
+    const { c, sock } = open()
+    const lan = c.capturePreview()
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: false, error: 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC' })
+    await expect(lan).rejects.toThrow('ONLY AVAILABLE ON THIS PC')
+    const failed = c.capturePreview()
+    const requestId = sock.sent[1]!.requestId
+    sock.receive({ type: 'ack', requestId, ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND' })
+    sock.receive({ type: 'capture.preview', requestId, dataUrl: null, error: 'STAR CITIZEN WINDOW NOT FOUND' })
+    await expect(failed).rejects.toThrow('WINDOW NOT FOUND')
+  })
+})

@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest'
+import type { HoldStep } from '@core/hold/types'
+import { emptyState } from '@core/model/types'
+import { achievableScu, arrivalOf, boxesForScu, boxInfo, holdIssues, holdLegend } from '../../src/client/components/hold/stopView'
+import { contract, LOCATIONS } from './bcaFixtures'
+
+const boxes = (...sizes: number[]) => sizes.map((size, k) => ({ id: `o#${k}`, size }))
+
+describe('boxesForScu', () => {
+  it('takes whole boxes in order up to the amount', () => {
+    expect(boxesForScu(boxes(16, 16, 16), 32)).toEqual(['o#0', 'o#1'])
+    expect(boxesForScu(boxes(16, 16, 16), 31)).toEqual(['o#0'])
+    expect(boxesForScu(boxes(16, 16, 16), 0)).toEqual([])
+  })
+
+  it('skips a box that would overshoot so a smaller one can make up the amount', () => {
+    expect(boxesForScu(boxes(32, 8), 8)).toEqual(['o#1'])
+  })
+
+  it('finds an exact combination when walking in order would miss it, preferring earlier boxes', () => {
+    // 8 first in pull order: 32 needs the second box alone
+    expect(boxesForScu(boxes(8, 32), 32)).toEqual(['o#1'])
+    expect(boxesForScu(boxes(8, 16, 16, 32), 48)).toEqual(['o#1', 'o#3'])
+    expect(boxesForScu(boxes(8, 32), 40)).toEqual(['o#0', 'o#1'])
+  })
+})
+
+describe('achievableScu', () => {
+  it('lists every SCU whole boxes can add up to, ascending', () => {
+    expect(achievableScu(boxes(8, 32))).toEqual([0, 8, 32, 40])
+    expect(achievableScu(boxes(16, 16, 16))).toEqual([0, 16, 32, 48])
+    expect(achievableScu([])).toEqual([0])
+  })
+})
+
+describe('boxInfo', () => {
+  const c = contract()
+  const state = { ...emptyState(), contracts: { [c.id]: c } }
+  const byId = new Map(LOCATIONS.map((l) => [l.id, l]))
+
+  it('names the commodity, contract title and destination', () => {
+    const view = { boxes: [{ id: 'C1:0#0', size: 16, objectiveId: 'C1:0', contractId: 'C1', destId: 'seraphim', commodity: 'Agricium' }], boxSizes: {} }
+    expect(boxInfo('C1:0#0', view, state, byId)).toEqual({
+      id: 'C1:0#0', objectiveId: 'C1:0', contractId: 'C1', size: 16, commodity: 'Agricium', contract: 'CX-2291', destination: 'Seraphim Station', destId: 'seraphim'
+    })
+  })
+
+  it('still shows the id and size of a box the view does not list', () => {
+    expect(boxInfo('C1:0#1', { boxes: [], boxSizes: { 'C1:0': [16, 8] } }, state, byId)).toMatchObject({ objectiveId: 'C1:0', size: 8, destination: null, destId: null })
+  })
+})
+
+describe('holdLegend', () => {
+  const byId = new Map(LOCATIONS.map((l) => [l.id, l]))
+  const held = (id: string, destId: string | null) => ({ id, size: 16, objectiveId: 'o', contractId: 'c', destId, commodity: 'x' })
+  const at = (boxId: string) => ({ boxId, bayId: 'b', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false })
+  const boxes = [held('a', 'tressler'), held('b', 'seraphim'), held('c', 'everus'), held('d', null), held('e', 'tressler'), held('f', 'ghost')]
+
+  it('keys each destination on view once: this stop first, then by name, unknown last', () => {
+    const legend = holdLegend(['a', 'b', 'c', 'd', 'e'].map(at), boxes, byId, 'seraphim')
+    expect(legend.map((e) => [e.name, e.here])).toEqual([
+      ['Seraphim Station', true],
+      ['Everus Harbor', false],
+      ['Port Tressler', false],
+      ['UNKNOWN DESTINATION', false]
+    ])
+    expect(legend[0]!.key).toBe('seraphim')
+    expect(legend[3]!.key).toBeNull()
+  })
+
+  it('lists only boxes in the view and names an unlisted location by its id', () => {
+    expect(holdLegend([at('f')], boxes, byId, 'seraphim').map((e) => e.name)).toEqual(['ghost'])
+    expect(holdLegend([], boxes, byId, 'seraphim')).toEqual([])
+  })
+})
+
+describe('arrivalOf', () => {
+  it('is the initial hold for the first stop, then the hold the previous stop leaves', () => {
+    const initial = { placements: [], offGrid: [], moveBack: [], unplaced: ['a'], concessions: [] }
+    const step = (i: number): HoldStep => ({ stopIndex: i, placements: [], load: [], unload: [], offGrid: [], moveBack: [], unplaced: [`s${i}`], concessions: [] })
+    const view = { initial, steps: [step(0), step(1)] }
+    expect(arrivalOf(view, 0)).toBe(initial)
+    expect(arrivalOf(view, 1)).toBe(view.steps[0])
+  })
+})
+
+describe('holdIssues', () => {
+  it('merges arrival and after-stop issues, each box and kind once', () => {
+    const arrival = { placements: [], offGrid: [], moveBack: [], unplaced: ['a'], concessions: [{ boxId: 'b', kind: 'peel' as const }] }
+    const step: HoldStep = {
+      stopIndex: 0,
+      placements: [],
+      load: [],
+      unload: [],
+      offGrid: [],
+      moveBack: [],
+      unplaced: ['a', 'c'],
+      concessions: [{ boxId: 'b', kind: 'peel' }, { boxId: 'd', kind: 'dig' }]
+    }
+    expect(holdIssues(arrival, step)).toEqual([
+      { boxId: 'a', kind: 'unplaced' },
+      { boxId: 'c', kind: 'unplaced' },
+      { boxId: 'b', kind: 'peel' },
+      { boxId: 'd', kind: 'dig' }
+    ])
+  })
+})

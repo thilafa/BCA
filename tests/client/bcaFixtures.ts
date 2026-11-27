@@ -1,0 +1,186 @@
+import { vi } from 'vitest'
+import type { Location } from '@core/data/reference'
+import type { AppState, Contract } from '@core/model/types'
+import { withLocationColors } from '@core/model/locationColors'
+import { emptyState } from '@core/model/types'
+import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
+import type { PlanDiff } from '@core/plan/diff'
+import type { HoldBox, HoldView } from '@core/hold/types'
+import type { BcaApi } from '../../src/client/BcaProvider'
+import { objective } from '../builders'
+import { setLocationColors } from '../../src/client/components/locationColors'
+
+const loc = (id: string, name: string, hasElevator = true): Location => ({
+  id,
+  name,
+  system: 'stanton',
+  pos: null,
+  body: null,
+  maxContainerSize: 32,
+  hasElevator,
+  isCity: false,
+  isGateway: false,
+  aliases: []
+})
+
+export const LOCATIONS: Location[] = [
+  loc('seraphim', 'Seraphim Station'),
+  loc('everus', 'Everus Harbor'),
+  loc('everus-annex', 'Everus Harbor Annex', false),
+  loc('tressler', 'Port Tressler')
+]
+
+export function contract(over: Partial<Contract> = {}): Contract {
+  return {
+    id: 'C1',
+    title: 'CX-2291',
+    status: 'active',
+    origin: 'log',
+    acceptedAt: '2026-11-26T10:00:00.000Z',
+    reward: 210000,
+    maxBoxSize: 16,
+    objectives: [
+      objective({
+        id: 'C1:0',
+        commodity: 'Agricium',
+        scuTotal: 64,
+        pickup: 'tressler',
+        rawPickup: 'Port Tressler',
+        destination: 'seraphim',
+        rawDestination: 'Seraphim Station'
+      })
+    ],
+    rawPickup: 'Port Tressler',
+    provenance: {},
+    conflicts: [],
+    ...over
+  }
+}
+
+export const line = (over: Partial<CargoLine> = {}): CargoLine => ({
+  contractId: 'C1',
+  objectiveId: 'C1:0',
+  legId: null,
+  commodity: 'Agricium',
+  scu: 64,
+  boxes: [16, 16, 16, 16],
+  estimated: false,
+  ...over
+})
+
+const stop = (locationId: string, over: Partial<PlanStop> = {}): PlanStop => ({
+  locationId,
+  picks: [],
+  drops: [],
+  loadAfter: 0,
+  loadRange: { min: 0, max: 0 },
+  mayNotFit: false,
+  loadPct: 0,
+  hasElevator: true,
+  legGm: 1,
+  flags: [],
+  ...over
+})
+
+/**
+ * A shipless hold view matching `stops`: box ids `${objectiveId}#k` (a pick line with a leg:
+ * `${legId}#k`) numbered in the order the lines meet them; a drop takes the boxes picked earlier,
+ * else boxes already aboard.
+ */
+export function holdViewOf(stops: PlanStop[]): HoldView {
+  const boxSizes: Record<string, number[]> = {}
+  const boxes: HoldBox[] = []
+  const onboard = new Map<string, string[]>()
+  const fresh = (l: CargoLine, size: number): string => {
+    const owner = l.legId ?? l.objectiveId
+    const sizes = (boxSizes[owner] ??= [])
+    sizes.push(size)
+    const id = `${owner}#${sizes.length - 1}`
+    boxes.push({ id, size, objectiveId: l.objectiveId, contractId: l.contractId, destId: null, commodity: l.commodity })
+    return id
+  }
+  const steps = stops.map((s, stopIndex) => {
+    const unload = s.drops.flatMap((l) => {
+      const queue = onboard.get(l.objectiveId) ?? []
+      return l.boxes.map((size) => queue.shift() ?? fresh(l, size))
+    })
+    const load = s.picks.flatMap((l) => {
+      const ids = l.boxes.map((size) => fresh(l, size))
+      onboard.set(l.objectiveId, [...(onboard.get(l.objectiveId) ?? []), ...ids])
+      return ids
+    })
+    return {
+      stopIndex,
+      placements: [],
+      load,
+      unload: unload.map((boxId, i) => ({ boxId, order: i + 1 })),
+      offGrid: [],
+      moveBack: [],
+      unplaced: [],
+      concessions: []
+    }
+  })
+  return { hold: null, boxes, boxSizes, current: [], initial: { placements: [], offGrid: [], moveBack: [], unplaced: [], concessions: [] }, steps, warnings: [] }
+}
+
+export function planView(over: Partial<PlanView> = {}): PlanView {
+  const stops = over.stops ?? [
+    stop('tressler', { picks: [line()], loadAfter: 64, loadPct: 0.09 }),
+    stop('seraphim', { drops: [line()], loadAfter: 0 })
+  ]
+  return {
+    stops,
+    nextStop: stops[0] ?? null,
+    stopCount: 2,
+    travelGm: 10,
+    capacity: 696,
+    offGridScu: 0,
+    overflowForced: false,
+    unfittable: [],
+    unmatched: [],
+    method: 'exact',
+    hold: holdViewOf(stops),
+    ...over
+  }
+}
+
+export const diff = (over: Partial<PlanDiff> = {}): PlanDiff => ({
+  stopCountDelta: 0,
+  travelGmDelta: 0,
+  reordered: false,
+  changedLocations: [],
+  ...over
+})
+
+export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): BcaApi {
+  const c = contract()
+  const colored = withLocationColors({ ...emptyState(), contracts: { [c.id]: c }, ...state })
+  // what the connection does when a snapshot arrives
+  setLocationColors(colored.locationColors)
+  return {
+    connected: true,
+    state: colored,
+    plan: planView(),
+    settings: null,
+    ships: [],
+    locations: LOCATIONS,
+    bodies: [],
+    status: null,
+    local: true,
+    read: null,
+    send: vi.fn().mockResolvedValue({ ok: true }),
+    sendBatch: vi.fn().mockResolvedValue({ ok: true }),
+    preview: vi.fn().mockResolvedValue({ plan: planView(), diff: diff() }),
+    undo: vi.fn().mockResolvedValue(undefined),
+    updateSettings: vi.fn().mockResolvedValue(undefined),
+    resync: vi.fn().mockResolvedValue(undefined),
+    readNow: vi.fn().mockResolvedValue({ ok: true }),
+    installUpdate: vi.fn().mockResolvedValue({ ok: true }),
+    capturePreview: vi.fn().mockResolvedValue('data:image/png;base64,AAAA'),
+    dismissRead: vi.fn(),
+    contractDetailId: null,
+    openContractDetail: vi.fn(),
+    closeContractDetail: vi.fn(),
+    ...over
+  }
+}

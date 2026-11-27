@@ -1,0 +1,51 @@
+# Windows installer (npm run dist) and unpacked app (npm run dist:dir). Nothing is published from a local
+# build: both scripts pass --publish never; the publish block only tells electron-updater where releases live.
+appId: io.github.thilafa.bca
+productName: BCA
+directories:
+  output: dist
+files:
+  - out/**/*
+  - package.json
+  # onnxruntime-node ships native binaries for every platform; the installer needs only win32/x64
+  - '!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}/**'
+  - '!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**'
+  # OCR runs on the CPU: DirectML.dll and dxcompiler.dll (the DirectML execution provider) are never loaded;
+  # the packaged worker reads the sample contract without them
+  - '!node_modules/onnxruntime-node/bin/napi-v*/win32/x64/{DirectML.dll,dxcompiler.dll}'
+# bundled files the main process finds through resourcePath() (src/main/resources.ts)
+extraResources:
+  - from: data/reference
+    to: data/reference
+  # shown by About > THIRD-PARTY NOTICES (src/main/notices.ts)
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+  - from: LICENSE
+    to: LICENSE
+  - from: resources/ocr
+    to: ocr
+    filter:
+      - '**/*'
+# native modules (and the DLLs next to them) cannot load from inside app.asar
+asarUnpack:
+  - node_modules/onnxruntime-node/bin/**
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  # the assisted installer shows an install-mode page; without elevation its "Anyone who uses this computer" choice
+  # stays disabled (unless the installer is run as administrator), so installs are per-user and never ask for admin
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  artifactName: BCA-Setup-${version}.${ext}
+publish:
+  provider: github
+  owner: thilafa
+  repo: BCA
+  # the release workflow creates a DRAFT; the owner reviews it and clicks "Publish release" (docs/RELEASING.md)
+  releaseType: draft

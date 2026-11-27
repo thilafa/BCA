@@ -1,0 +1,96 @@
+import type { Location } from '@core/data/reference'
+import type { PlanView } from '@core/plan/buildPlan'
+import { ElevatorBadge } from '../ElevatorBadge'
+import { stopColor } from '../manifest/manifestModel'
+import { sumScu } from './routeModel'
+
+const METHOD_LABEL: Record<PlanView['method'], string> = { exact: 'EXACT', heuristic: 'HEURISTIC', manual: 'MANUAL', empty: '—' }
+
+export interface RouteHeaderProps {
+  plan: PlanView
+  locationById: Map<string, Location>
+  manual: boolean
+  busy: boolean
+  /** shown instead of the next stop when the plan has none */
+  emptyText: string
+  onStopDone: () => void
+  onAuto: () => void
+  onManual: () => void
+}
+
+/** The next stop, the run's totals and the order controls; red banners while cargo is off the grid. */
+export function RouteHeader(props: RouteHeaderProps): React.JSX.Element {
+  const { plan } = props
+  return (
+    <>
+      <RouteHeaderBody {...props} />
+      {plan.offGridScu > 0 && (
+        <div className="banner red" role="alert">
+          <span>OFF-GRID — DROP FIRST</span>
+        </div>
+      )}
+      {plan.overflowForced && (
+        <div className="banner red" role="alert">
+          <span>NO ROUTE WITHOUT LOADING OVER THE GRID</span>
+          {/* in MANUAL mode the owner's order is the cause, not the absence of a route */}
+          {props.manual && <span className="banner-note">YOUR ORDER LOADS OVER THE GRID</span>}
+        </div>
+      )}
+    </>
+  )
+}
+
+function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual }: RouteHeaderProps): React.JSX.Element {
+  const next = plan.nextStop
+  return (
+    <header className="route-header panel">
+      <div className="next-stop">
+        <span className="label">NEXT STOP</span>
+        {next ? (
+          <>
+            <strong className="next-name">{locationById.get(next.locationId)?.name ?? next.locationId}</strong>
+            <span className="chip-row mono">
+              <span className={`chip-pick ${next.picks.length === 0 ? 'zero' : ''}`.trim()}>
+                PICK {next.picks.length} ({sumScu(next.picks)} SCU)
+              </span>
+              <span
+                className={`chip-drop ${next.drops.length === 0 ? 'zero' : ''}`.trim()}
+                style={next.drops.length > 0 ? ({ '--tag': stopColor(next) } as React.CSSProperties) : undefined}
+              >
+                DROP {next.drops.length} ({sumScu(next.drops)} SCU)
+              </span>
+            </span>
+            <ElevatorBadge has={next.hasElevator} />
+          </>
+        ) : (
+          <strong className="next-name">{emptyText}</strong>
+        )}
+      </div>
+      <div className="route-totals mono">
+        <span className="total">
+          <span className="total-value">{plan.stopCount}</span> <span className="total-label label">STOPS</span>
+        </span>
+        <span className="total">
+          <span className="total-value">
+            {plan.travelGm.toFixed(1)} <span className="run-unit">Gm</span>
+          </span>
+          <span className="total-label label">DISTANCE</span>
+        </span>
+        <span className="total">
+          <span className="total-value">{METHOD_LABEL[plan.method]}</span> <span className="total-label label">ROUTE</span>
+        </span>
+      </div>
+      <button type="button" className="primary touch-target stop-done" disabled={!next || busy} onClick={onStopDone}>
+        STOP DONE
+      </button>
+      <div className="segmented order-toggle" role="group" aria-label="Order mode">
+        <button type="button" className={`touch-target ${manual ? '' : 'on'}`} aria-pressed={!manual} onClick={onAuto}>
+          AUTO-ORDER
+        </button>
+        <button type="button" className={`touch-target ${manual ? 'on' : ''}`} aria-pressed={manual} onClick={onManual} disabled={plan.stops.length === 0}>
+          MANUAL
+        </button>
+      </div>
+    </header>
+  )
+}

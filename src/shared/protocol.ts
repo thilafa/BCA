@@ -1,0 +1,202 @@
+import type { Body } from '@core/data/bodies'
+import type { Ship, Location } from '@core/data/reference'
+import type { Command } from '@core/model/commands'
+import type { AppState } from '@core/model/types'
+import type { PlanView } from '@core/plan/buildPlan'
+import type { PlanDiff } from '@core/plan/diff'
+import type { CostSettings } from '@core/plan/travel'
+import type { ReadResult } from '@core/reader/types'
+
+/** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
+/** The ack error for an API key change from a LAN device. */
+export const KEYS_LOCAL_ONLY = 'API KEYS CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for a Claude workspace id change from a LAN device. */
+export const WORKSPACE_LOCAL_ONLY = 'THE CLAUDE WORKSPACE ID CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for turning LAN HTTPS on or off from a LAN device: turning it off is a security downgrade. */
+export const LAN_HTTPS_LOCAL_ONLY = 'HTTPS CAN ONLY BE TURNED ON OR OFF ON THIS PC'
+/** The ack error for a LAN port change from a LAN device. */
+export const LAN_PORT_LOCAL_ONLY = 'THE LAN PORT CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for a capture setting change (crop, display, hotkey, stored captures) from a LAN device. */
+export const CAPTURE_SETTINGS_LOCAL_ONLY = 'CAPTURE SETTINGS CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for a reader change (provider, models) from a LAN device: it decides where this PC's screen goes. */
+export const READER_LOCAL_ONLY = 'THE READER CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for a log file change (path or install) from a LAN device: it decides which file this PC opens. */
+export const LOG_LOCAL_ONLY = 'THE LOG FILE CAN ONLY BE CHANGED ON THIS PC'
+/** What a tablet shows next to the settings only this PC may change. */
+export const CHANGE_ON_PC = 'CHANGE ON THE PC'
+
+export const NOTHING_TO_UNDO = 'NOTHING TO UNDO'
+
+/** A crop rectangle as fractions (0-1) of the captured frame, so it holds at any resolution. */
+export interface CaptureCrop {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface CaptureSettings {
+  /** display used when the game window cannot be captured; null = no display fallback */
+  displayId: string | null
+  /** contract panel region; null = not calibrated yet, and reads fail with CAPTURE_NO_CROP */
+  crop: CaptureCrop | null
+  /** Electron accelerator for the capture hotkey */
+  hotkey: string
+  storeCaptures: boolean
+}
+
+export type ReaderProvider = 'claude' | 'openai' | 'ocr'
+/** Providers whose API key can be stored. */
+export type KeyProvider = 'claude' | 'openai'
+/** Where a provider's key comes from: typed in the app, the environment, or nowhere. Never the key itself. */
+export type KeySource = 'app' | 'env' | 'none'
+
+export interface ReaderSettings {
+  provider: ReaderProvider
+  claudeModel: string
+  /** sent as the anthropic-workspace-id header; needed by keys not scoped to a workspace. null: not sent */
+  claudeWorkspaceId: string | null
+  /** null until the owner picks a model */
+  openaiModel: string | null
+}
+
+/** Reader settings as clients see them: only whether a Claude workspace id is set, like the keys. */
+export type PublicReaderSettings = Omit<ReaderSettings, 'claudeWorkspaceId'> & { claudeWorkspaceIdSet: boolean }
+
+/** Capture errors shown to the user. */
+export const CAPTURE_WINDOW_NOT_FOUND = 'STAR CITIZEN WINDOW NOT FOUND'
+export const CAPTURE_BLACK_FRAME = 'SET THE GAME TO BORDERLESS WINDOWED'
+/** A read before the contract crop is calibrated (or with a crop too small to use): nothing is captured or sent. */
+export const CAPTURE_NO_CROP = 'SET THE CONTRACT CROP FIRST — SETTINGS › CALIBRATE'
+
+/** Settings as seen by clients; never carries the LAN token. */
+export interface PublicSettings {
+  logPath: string | null
+  channel: string
+  costs: CostSettings
+  lanEnabled: boolean
+  /** tablets connect over HTTPS through BCA's local certificate authority (when it can run) */
+  lanHttps: boolean
+  /** the port tablets connect to (this PC's window uses whichever port BCA could bind) */
+  lanPort: number
+  capture: CaptureSettings
+  reader: PublicReaderSettings
+}
+
+export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' | 'costs'>> & {
+  /** fields to change; the merged result is validated as a whole */
+  capture?: Partial<CaptureSettings>
+  reader?: Partial<ReaderSettings>
+  /** stores an API key encrypted; the key is never echoed back */
+  setKey?: { provider: KeyProvider; key: string }
+  clearKey?: KeyProvider
+  lanEnabled?: boolean
+  lanHttps?: boolean
+  /** an integer 1-65535; the server rebinds on it */
+  lanPort?: number
+  /** replaces the LAN pairing token; every paired device has to pair again */
+  rotateToken?: true
+  /** the owner saw CA_REPLACED_NOTICE; sent alone, it changes no setting */
+  dismissCaNotice?: true
+}
+
+/**
+ * LAN HTTPS: `off` while LAN or the HTTPS setting is off; `unavailable` (tablets use HTTP) with `reason` in plain
+ * words when it could not start.
+ */
+export interface LanHttpsStatus {
+  state: 'on' | 'off' | 'unavailable'
+  reason: string | null
+  /** the plain-HTTP page that installs the CA on a tablet (no token); null unless on with a LAN address */
+  setupUrl: string | null
+  /** QR code of setupUrl as a data URL */
+  setupQr: string | null
+  /** the CA as a tablet lists it, and the first 8 bytes of its SHA-256 fingerprint ("AB:12:…"); null unless on */
+  caName: string | null
+  caFingerprint: string | null
+  /** the stored CA could not be used and a new one was made: show CA_REPLACED_NOTICE until it is dismissed */
+  caReplaced: boolean
+  /** the CA ends within 30 days: show CA_EXPIRES_SOON_NOTICE */
+  caExpiresSoon: boolean
+}
+
+export const CA_REPLACED_NOTICE = 'NEW TABLET CERTIFICATE — INSTALL IT AGAIN ON EACH TABLET'
+export const CA_EXPIRES_SOON_NOTICE = 'TABLET CERTIFICATE EXPIRES SOON — AFTER THAT BCA MAKES A NEW ONE TO INSTALL ON EACH TABLET'
+
+/** Auto-update progress; `disabled` in development and when the user turned updates off. */
+export interface UpdateStatus {
+  state: 'disabled' | 'checking' | 'none' | 'downloading' | 'ready' | 'unavailable'
+  /** the version found or downloaded; null before one is known */
+  version: string | null
+  /** short message while unavailable, UPDATE_RESTART_FAILED while ready, else null */
+  error: string | null
+}
+
+/** The update status error when BCA still runs a few seconds after the owner's RESTART (the installer did not start). */
+export const UPDATE_RESTART_FAILED = 'RESTART FAILED'
+
+/** requestIds must be globally unique (use UUIDs): the server dedupes by requestId across all connections. */
+export type ClientMsg =
+  | { type: 'command'; requestId: string; command: Command }
+  /** `readId`: the batch applies that screen read (Quick Fix APPLY); a read is applied at most once */
+  | { type: 'batch'; requestId: string; commands: Command[]; readId?: string }
+  | { type: 'preview'; requestId: string; commands: Command[] }
+  | { type: 'undo'; requestId: string }
+  | { type: 'settings.update'; requestId: string; patch: SettingsPatch }
+  | { type: 'log.resync'; requestId: string }
+  | { type: 'capture.preview'; requestId: string }
+  /** captures the game screen on this PC and reads the contract; any authorized client may ask (the tablet's SCAN) */
+  | { type: 'read.request'; requestId: string }
+  /** restarts BCA into the downloaded update; only when update.state is 'ready', and only from this PC (it closes the app) */
+  | { type: 'update.install'; requestId: string }
+
+export interface LogStatus {
+  connected: boolean
+  path: string | null
+  error?: string
+}
+
+/** A Star Citizen install found on this machine. */
+export interface InstallInfo {
+  channel: string
+  logPath: string
+}
+
+export type ServerMsg =
+  /** `bodies`: the star, planets, moons and jump points the 3D route map draws */
+  | { type: 'snapshot'; state: AppState; plan: PlanView; settings: PublicSettings; ships: Ship[]; locations: Location[]; bodies: Body[] }
+  /** sent once per connection after the snapshot: whether this connection is from this PC (only those may change API keys) */
+  | { type: 'session'; local: boolean }
+  | { type: 'ack'; requestId: string; ok: boolean; error?: string }
+  | { type: 'preview'; requestId: string; plan: PlanView; diff: PlanDiff }
+  /** full game frame (at most 1920 px wide) for calibrating the crop; dataUrl is null with an error when it failed */
+  | { type: 'capture.preview'; requestId: string; dataUrl: string | null; error?: string }
+  /** a contract read, sent to every client; when nothing was read the fields are empty and `error` says why */
+  | { type: 'read.result'; result: ReadResult }
+  /** a read was applied (by any client): its banner and review are done everywhere */
+  | { type: 'read.applied'; readId: string }
+  | {
+      type: 'status'
+      log: LogStatus
+      /** pairing URL (carries the LAN token); null while LAN is off */
+      lanUrl: string | null
+      /** QR code of lanUrl as a data URL */
+      lanQr: string | null
+      /** why the last LAN on/off change failed, or why the LAN port could not be bound; null once a change succeeds */
+      lanError: string | null
+      lanHttps: LanHttpsStatus
+      installs: InstallInfo[]
+      /** why the capture hotkey is not registered; null while it is */
+      hotkeyError: string | null
+      /** where each provider's key comes from; never the key */
+      keys: Record<KeyProvider, KeySource>
+      /** a key stored in the app cannot be decrypted on this PC; it has to be set again */
+      keysUnreadable: Record<KeyProvider, boolean>
+      /** "STATE NOT SAVED: <reason>" while changes are not being saved; null once a save succeeds */
+      stateError: string | null
+      /** startup problems the user should see (state reset, settings file unreadable) */
+      warnings: string[]
+      update: UpdateStatus
+      /** the running BCA version (x.y.z) */
+      appVersion: string
+    }

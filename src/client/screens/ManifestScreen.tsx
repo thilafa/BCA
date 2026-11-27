@@ -1,0 +1,257 @@
+import { useMemo, useState } from 'react'
+import type { Command } from '@core/model/commands'
+import { NOTHING_TO_UNDO } from '@shared/protocol'
+import { useBca } from '../BcaProvider'
+import { QuickFix } from '../components/QuickFix'
+import { ManifestTable } from '../components/manifest/ManifestTable'
+import { ContractsView } from '../components/manifest/ContractsView'
+import { PickupsView } from '../components/manifest/PickupsView'
+import { HoldLoad, RunPanel } from '../components/manifest/SidePanels'
+import {
+  MANIFEST_VIEWS,
+  activeContracts,
+  boxesByObjective,
+  contractsModel,
+  fullyDelivered,
+  groupByDestination,
+  holdSegments,
+  messageOf,
+  parseManifestView,
+  pickupsModel,
+  summarize,
+  type ManifestView,
+  type ObjectiveRow
+} from '../components/manifest/manifestModel'
+import { NoticeText } from '../components/manifest/NoticeText'
+import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
+
+export interface ManifestScreenProps {
+  /** opens the SETTINGS screen (used by the NO SHIP SELECTED banner) */
+  onOpenSettings: () => void
+}
+
+const VIEW_KEY = 'bca.manifestView'
+
+/** The view this client used last (localStorage can be unavailable). */
+function storedView(): ManifestView {
+  try {
+    return parseManifestView(localStorage.getItem(VIEW_KEY))
+  } catch {
+    return parseManifestView(null)
+  }
+}
+
+export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.JSX.Element {
+  const { state, plan, locations, send, sendBatch, undo, openContractDetail } = useBca()
+  const { notice, dismiss, track } = useRecalcNotice(plan)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [fix, setFix] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  /** a neutral message, e.g. NOTHING TO UNDO */
+  const [info, setInfo] = useState<string | null>(null)
+  const [showWarnings, setShowWarnings] = useState(false)
+  const [view, setView] = useState<ManifestView>(storedView)
+  const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
+
+  if (!state || !plan) {
+    return (
+      <section className="panel placeholder" aria-label="MANIFEST">
+        <p className="label">WAITING FOR DATA…</p>
+      </section>
+    )
+  }
+
+  const contracts = activeContracts(state)
+  const groups = groupByDestination(contracts, plan)
+  const summary = summarize(contracts, plan)
+  const load = plan.nextStop?.loadAfter ?? 0
+
+  /** sends one user command, showing a rejection's text; resolves true when it was accepted */
+  const sendUser = async (cmd: Command): Promise<boolean> => {
+    setError(null)
+    try {
+      const r = await track(() => send(cmd))
+      if (!r.ok) setError(r.error ?? 'The server rejected the change')
+      return r.ok
+    } catch (e) {
+      setError(messageOf(e))
+      return false
+    }
+  }
+
+  const chooseView = (next: ManifestView): void => {
+    setView(next)
+    try {
+      localStorage.setItem(VIEW_KEY, next)
+    } catch {
+      // the choice then lasts until the screen closes
+    }
+  }
+
+  /** one pickup's amount as one user batch; resolves to the rejection text, or null when accepted */
+  const setLegScu = async (objectiveId: string, legId: string, scu: number): Promise<string | null> => {
+    try {
+      const r = await track(() => sendBatch([{ type: 'leg.setScu', origin: 'user', objectiveId, legId, scu }]))
+      return r.ok ? null : (r.error ?? 'The server rejected the change')
+    } catch (e) {
+      return messageOf(e)
+    }
+  }
+
+  const commitScu = async (row: ObjectiveRow, value: number): Promise<void> => {
+    const accepted = await sendUser({ type: 'field.edit', origin: 'user', contractId: row.contract.id, objectiveId: row.objective.id, field: 'scuTotal', value })
+    if (accepted) setEditing(null)
+  }
+
+  const doUndo = async (): Promise<void> => {
+    setError(null)
+    setInfo(null)
+    try {
+      await track(async () => {
+        await undo()
+        return { ok: true }
+      })
+    } catch (e) {
+      const message = messageOf(e)
+      if (message === NOTHING_TO_UNDO) setInfo(message)
+      else setError(message)
+    }
+  }
+
+  return (
+    <div className="manifest">
+      <div className="manifest-main">
+        <div className="segmented view-selector" role="group" aria-label="MANIFEST VIEW">
+          {MANIFEST_VIEWS.map((v) => (
+            <button key={v.view} type="button" className="touch-target" aria-pressed={view === v.view} onClick={() => chooseView(v.view)}>
+              {v.label}
+            </button>
+          ))}
+        </div>
+        {plan.capacity === null && (
+          <div className="banner red" role="alert">
+            <span>NO SHIP SELECTED</span>
+            <button type="button" className="touch-target" onClick={onOpenSettings}>
+              OPEN SETTINGS
+            </button>
+          </div>
+        )}
+        {plan.unfittable.length > 0 && (
+          <div className="banner amber" role="alert">
+            <span>UNFITTABLE CARGO</span>
+            <ul>
+              {plan.unfittable.map((l) => (
+                <li key={l.objectiveId} className="mono">
+                  {l.commodity} · {l.scu} SCU
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {notice && (
+          <div className="banner notice" role="status">
+            <span>
+              <NoticeText text={notice} />
+            </span>
+            <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={dismiss}>
+              ✕
+            </button>
+          </div>
+        )}
+        {info && (
+          <div className="banner notice" role="status">
+            <span>{info}</span>
+            <button type="button" className="touch-target" aria-label="Dismiss" onClick={() => setInfo(null)}>
+              ✕
+            </button>
+          </div>
+        )}
+        {error && (
+          <div className="banner amber" role="alert">
+            <span>{error}</span>
+            <button type="button" className="touch-target" aria-label="Dismiss error" onClick={() => setError(null)}>
+              ✕
+            </button>
+          </div>
+        )}
+        {state.parseWarnings.length > 0 && (
+          <div>
+            <button type="button" className="chip amber touch-target" aria-expanded={showWarnings} onClick={() => setShowWarnings((v) => !v)}>
+              {state.parseWarnings.length} LOG WARNINGS
+            </button>
+            {showWarnings && (
+              <ul className="warnings mono">
+                {state.parseWarnings.map((w, i) => (
+                  <li key={`${i}:${w.at}`}>{w.line}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {fullyDelivered(contracts, state).map((c) => (
+          <div key={c.id} className="banner notice" role="group" aria-label={`${c.title} · ALL DELIVERED`}>
+            <span>
+              <span className="mono">{c.title}</span> · ALL DELIVERED · MARK COMPLETE?
+            </span>
+            <button type="button" className="primary touch-target" onClick={() => void sendUser({ type: 'contract.ended', origin: 'user', id: c.id, status: 'completed' })}>
+              MARK COMPLETE
+            </button>
+          </div>
+        ))}
+        {contracts
+          .filter((c) => c.objectives.length === 0)
+          .map((c) => (
+            <div key={c.id} className="banner amber" role="group" aria-label={`${c.title} · NO OBJECTIVES PARSED`}>
+              <span>
+                NO OBJECTIVES PARSED · <span className="mono">{c.title}</span>
+              </span>
+              <button type="button" className="touch-target" onClick={() => setFix(c.id)}>
+                FIX
+              </button>
+            </div>
+          ))}
+        {contracts.length === 0 && <p className="label">NO ACTIVE CONTRACTS · ADD ONE WITH + CONTRACT</p>}
+        {view === 'contracts' && <ContractsView cards={contractsModel(state, plan, locationById)} onEdit={openContractDetail} onSetLegScu={setLegScu} />}
+        {view === 'pickups' && <PickupsView groups={pickupsModel(state, plan, locationById)} />}
+        {view === 'dropoffs' && (
+          <ManifestTable
+            groups={groups}
+            state={state}
+            locations={locationById}
+            boxes={boxesByObjective(plan)}
+            editing={editing}
+            onEditScu={setEditing}
+            onCommitScu={(row, v) => void commitScu(row, v)}
+            onOpenFix={setFix}
+            onOpenDetail={openContractDetail}
+          />
+        )}
+      </div>
+
+      <aside className="manifest-side">
+        {plan.capacity !== null && (
+          <HoldLoad
+            load={load}
+            capacity={plan.capacity}
+            segments={holdSegments(state, plan)}
+            locations={locationById}
+            range={plan.nextStop?.loadRange}
+            mayNotFit={plan.nextStop?.mayNotFit ?? false}
+          />
+        )}
+        <RunPanel summary={summary} next={plan.nextStop} locations={locationById} />
+      </aside>
+
+      <footer className="bottom-bar">
+        <button type="button" className="primary touch-target" onClick={() => setFix('new')}>
+          + CONTRACT
+        </button>
+        <button type="button" className="touch-target" onClick={() => void doUndo()}>
+          UNDO
+        </button>
+      </footer>
+
+      {fix && <QuickFix contractId={fix} track={track} onClose={() => setFix(null)} />}
+    </div>
+  )
+}

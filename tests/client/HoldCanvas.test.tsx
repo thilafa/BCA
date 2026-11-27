@@ -1,0 +1,262 @@
+import ReactThreeTestRenderer from '@react-three/test-renderer'
+import { Raycaster, Vector3, type Object3D } from 'three'
+import { describe, expect, it, vi } from 'vitest'
+import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
+import { HoldScene } from '../../src/client/components/hold/HoldCanvas'
+import { boxFill, dimmedFill } from '../../src/client/components/hold/holdGeometry'
+import { locationColor } from '../../src/client/components/locationColors'
+
+// the test renderer's CJS build require()s three, which logs a one-off deprecation warning
+vi.hoisted(() => {
+  ;(globalThis as unknown as { process: { noDeprecation: boolean } }).process.noDeprecation = true
+})
+
+// drei's Html needs a real DOM canvas parent; the scene graph is what is under test here (each Html's
+// props are recorded: where it attaches its element)
+const html = vi.hoisted(() => ({ portals: [] as unknown[] }))
+vi.mock('@react-three/drei', () => ({
+  Html: ({ portal }: { portal?: unknown }) => {
+    html.portals.push(portal)
+    return null
+  },
+  // like drei's own Edges, the outline is never a pick target
+  Edges: ({ color }: { color: string }) => <lineSegments name="outline" userData={{ color }} raycast={() => null} />,
+  OrbitControls: () => null
+}))
+
+// the size label draws on a 2D canvas, which jsdom lacks: a blank texture stands in
+const labels = vi.hoisted(() => ({ texts: [] as string[] }))
+vi.mock('../../src/client/components/hold/sizeLabel', async () => {
+  const { Texture } = await import('three')
+  return {
+    sizeLabelTexture: (text: string) => {
+      labels.texts.push(text)
+      return new Texture()
+    }
+  }
+})
+
+const bay: Bay = {
+  id: 'b1', name: 'Bay', x: 0, y: 0, z: 0, w: 4, l: 8, h: 4, scu: 128, maxSize: null, group: 0,
+  autoLoad: true, moduleId: null, exit: { axis: 'z', dir: -1 }, floor: 'y-', rot: [0, 0, 0]
+}
+const hold: ShipHold = { ship: 'Test', totalScu: 128, loadableScu: 128, layout: 'sccargo', anchored: false, bays: [bay] }
+const box = (id: string, destId: string | null): HoldBox => ({ id, size: 4, objectiveId: 'o', contractId: 'c', destId, commodity: 'x' })
+const place = (boxId: string, x: number): BoxPlacement => ({ boxId, bayId: 'b1', x, y: 0, z: 0, w: 2, l: 2, h: 1, rotated: false })
+
+const props = {
+  hold,
+  placements: [place('a', 0), place('b', 2)],
+  boxes: [box('a', 'seraphim'), box('b', null)],
+  highlight: { a: 1 } as Record<string, number>,
+  dimOthers: true,
+  view: 'iso' as const
+}
+
+describe('HoldScene', () => {
+  it('draws the bay, its exit strip and one mesh per placed box', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
+    expect(r.scene.findByProps({ name: 'bay:b1' })).toBeTruthy()
+    expect(r.scene.findByProps({ name: 'exit:b1' })).toBeTruthy()
+    expect(r.scene.findAllByProps({ name: 'box:a' })).toHaveLength(1)
+    expect(r.scene.findAllByProps({ name: 'box:b' })).toHaveLength(1)
+  })
+
+  it('draws a 1-SCU floor grid and a height ruler on every bay as one line geometry each', async () => {
+    const two: ShipHold = { ...hold, bays: [bay, { ...bay, id: 'wall', x: 6, w: 2, floor: 'x-' }] }
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={two} />)
+    const vertices = (name: string) =>
+      (r.scene.findByProps({ name }).instance as unknown as { geometry: { getAttribute: (a: string) => { count: number } } }).geometry.getAttribute('position').count
+    // (4 + 1) + (8 + 1) lines, two vertices each
+    expect(vertices('floor-grid:b1')).toBe(28)
+    // wall floor x-: the lattice spans y (4) and z (8)
+    expect(vertices('floor-grid:wall')).toBe(28)
+    // spine + ticks at 0..4
+    expect(vertices('ruler:b1')).toBe(12)
+    expect(vertices('ruler:wall')).toBe(2 + 3 * 2)
+  })
+
+  it('draws SCU seams on every box', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
+    const seams = r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'seams' })
+    expect(seams).toHaveLength(1)
+    // a 2 x 2 x 1 box: one interior boundary across x and one across z, on four faces each
+    const count = (seams[0]!.instance as unknown as { geometry: { getAttribute: (a: string) => { count: number } } }).geometry.getAttribute('position').count
+    expect(count).toBe(8 * 2)
+  })
+
+  it('lays a size label on every box top face', async () => {
+    labels.texts = []
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
+    expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'size-label' })).toHaveLength(1)
+    expect(r.scene.findByProps({ name: 'box:b' }).findAllByProps({ name: 'size-label' })).toHaveLength(1)
+    expect(labels.texts).toContain('4')
+  })
+
+  it('never picks a decoration: a ray past seams, floor grid, ruler and labels hits only solid meshes', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
+    const scene = r.scene.instance as unknown as Object3D
+    scene.updateMatrixWorld(true)
+    const hit = (x: number, z: number): Object3D[] =>
+      new Raycaster(new Vector3(x, 10, z), new Vector3(0, -1, 0)).intersectObject(scene, true).map((i) => i.object)
+    // straight down through box a (bay at the origin: box a spans x -2..0, z -4..-2) and over bare floor
+    for (const objects of [hit(-1, -3), hit(1.5, 3.5), hit(-2.4, -4)]) {
+      expect(objects.filter((o) => (o as { isLine?: boolean }).isLine).map((o) => o.name)).toEqual([])
+      expect(objects.filter((o) => o.name === 'size-label')).toEqual([])
+    }
+    expect(hit(-1, -3).some((o) => o.name === 'box:a')).toBe(true)
+  })
+
+  it('desaturates dimmed boxes toward steel; highlighted boxes keep their full destination color', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} boxes={[box('a', 'seraphim'), box('b', 'tressler')]} />)
+    const color = (id: string) =>
+      '#' + (r.scene.findByProps({ name: `box:${id}` }).instance as unknown as { material: { color: { getHexString: () => string } } }).material.color.getHexString()
+    expect(color('a')).toBe(boxFill(locationColor('seraphim')))
+    expect(color('b')).toBe(dimmedFill(boxFill(locationColor('tressler'))))
+  })
+
+  it('dims boxes that are not highlighted and outlines highlighted and unknown ones', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
+    const material = (id: string) => (r.scene.findByProps({ name: `box:${id}` }).instance as unknown as { material: { opacity: number } }).material
+    expect(material('a').opacity).toBe(1)
+    expect(material('b').opacity).toBe(0.7)
+    const outlines = r.scene.findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)
+    expect(outlines.sort()).toEqual(['#dce0d8', '#f2a53a'])
+  })
+
+  it('outlines the selected box in cyan and never dims it', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} selected="b" />)
+    const box = r.scene.findByProps({ name: 'box:b' })
+    expect((box.instance as unknown as { material: { opacity: number } }).material.opacity).toBe(1)
+    const outlines = box.findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)
+    expect(outlines).toEqual(['#4fd1d9'])
+  })
+
+  it('shows no drag plane while idle', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} />)
+    expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+    expect(r.scene.findAllByProps({ name: 'ghost' })).toHaveLength(0)
+  })
+
+  it('starts a drag on pointer-down when onMoveBox is given, and not otherwise', async () => {
+    const down = { stopPropagation: () => {} }
+    const live = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} />)
+    await live.fireEvent(live.scene.findByProps({ name: 'box:a' }), 'pointerDown', down)
+    expect(live.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
+    // the held box leaves its spot: only the ghost stands in for it
+    expect(live.scene.findAllByProps({ name: 'box:a' })).toHaveLength(0)
+    const still = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
+    await still.fireEvent(still.scene.findByProps({ name: 'box:a' }), 'pointerDown', down)
+    expect(still.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+  })
+
+  it('gives every loadable bay a drag plane and none to a reference-only bay', async () => {
+    const two: ShipHold = {
+      ...hold,
+      bays: [bay, { ...bay, id: 'b2', x: 6 }, { ...bay, id: 'ref', x: 12, autoLoad: false }]
+    }
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={two} onMoveBox={() => {}} />)
+    await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', { stopPropagation: () => {} })
+    expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
+    expect(r.scene.findAllByProps({ name: 'drag-plane:b2' })).toHaveLength(1)
+    expect(r.scene.findAllByProps({ name: 'drag-plane:ref' })).toHaveLength(0)
+  })
+
+  it('draws boxes off the grid on a red-outlined OFF-GRID pad beside the bays, never draggable', async () => {
+    const off = (boxId: string, slot: number): BoxPlacement => ({ boxId, bayId: 'offgrid', x: slot, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false })
+    const offGrid = [off('z', 0), off('y', 1)]
+    const r = await ReactThreeTestRenderer.create(
+      <HoldScene {...props} boxes={[...props.boxes, box('z', 'seraphim'), box('y', null)]} offGrid={offGrid} onMoveBox={() => {}} />
+    )
+    const padGroup = r.scene.findByProps({ name: 'offgrid-pad' })
+    const outline = padGroup.findByProps({ name: 'offgrid-outline' }).instance as unknown as { material: { color: { getHexString: () => string } } }
+    expect(outline.material.color.getHexString()).toBe('e5484d')
+    expect(padGroup.findAllByProps({ name: 'box:z' })).toHaveLength(1)
+    expect(padGroup.findAllByProps({ name: 'box:y' })).toHaveLength(1)
+    // beside the bay, not in it: the pad's centre is right of every bay
+    const [bayGroup, pad] = [r.scene.findByProps({ name: 'bay:b1' }), padGroup].map((n) => (n.instance as unknown as { position: Vector3 }).position)
+    expect(pad!.x).toBeGreaterThan(bayGroup!.x + bay.w / 2)
+    await r.fireEvent(padGroup.findByProps({ name: 'box:z' }), 'pointerDown', { stopPropagation: () => {} })
+    expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+  })
+
+  it('pins every HTML label (ruler, exit, badges, the pad) to the one element it is given, for its whole life', async () => {
+    // drei's Html otherwise attaches to `events.connected || canvas parent`, which changes once the canvas
+    // connects its events: a re-rendered label then re-creates its React root on the same element and the
+    // old root's pending unmount throws NotFoundError (removeChild) in the app's tree (seen with off-grid)
+    const target = { current: document.createElement('div') }
+    const off: BoxPlacement = { boxId: 'z', bayId: 'offgrid', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
+    html.portals = []
+    const r = await ReactThreeTestRenderer.create(
+      <HoldScene {...props} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 1, z: 2 }} offGrid={[off]} htmlTarget={target} />
+    )
+    // ruler labels, EXIT, two badges, OFF-GRID
+    expect(html.portals.length).toBeGreaterThanOrEqual(5)
+    expect(html.portals.every((p) => p === target)).toBe(true)
+    // a box moves from the bay to the pad and back; the pad comes and goes; nothing throws
+    html.portals = []
+    await r.update(<HoldScene {...props} placements={[place('b', 2)]} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 1 }} offGrid={[{ ...off, boxId: 'a' }, off]} htmlTarget={target} />)
+    await r.update(<HoldScene {...props} highlight={{ a: 1 }} offGrid={[]} htmlTarget={target} />)
+    expect(html.portals.every((p) => p === target)).toBe(true)
+    await r.unmount()
+  })
+
+  it('draws no pad without boxes off the grid', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} offGrid={[]} />)
+    expect(r.scene.findAllByProps({ name: 'offgrid-pad' })).toHaveLength(0)
+  })
+
+  describe('ending a drag', () => {
+    const grab = { stopPropagation: () => {} }
+    // world point on the bay's plane; the unanchored lone bay sits at the origin, so bay-local = point + (2, 2, 4)
+    const over = (x: number, z: number) => ({
+      stopPropagation: () => {},
+      intersections: [{ object: { userData: { bayId: 'b1' } }, point: new Vector3(x, 0, z) }]
+    })
+    const release = (r: Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>, type = 'pointerup') =>
+      ReactThreeTestRenderer.act(async () => {
+        window.dispatchEvent(new Event(type))
+      })
+
+    async function start(onMoveBox: (p: BoxPlacement) => void) {
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={onMoveBox} />)
+      await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', grab)
+      return r
+    }
+
+    it('commits a legal ghost on release', async () => {
+      const moved: BoxPlacement[] = []
+      const r = await start((p) => moved.push(p))
+      await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', over(-1, -3))
+      expect(r.scene.findAllByProps({ name: 'ghost' })).toHaveLength(1)
+      await release(r)
+      expect(moved).toHaveLength(1)
+      expect(moved[0]).toMatchObject({ boxId: 'a', bayId: 'b1', x: 0, z: 0 })
+    })
+
+    it('commits nothing when the pointer left every bay before release', async () => {
+      const moved: BoxPlacement[] = []
+      const r = await start((p) => moved.push(p))
+      await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', over(-1, -3))
+      await r.fireEvent(r.scene.findByProps({ name: 'drag-catchall' }), 'pointerMove', { stopPropagation: () => {} })
+      expect(r.scene.findAllByProps({ name: 'ghost' })).toHaveLength(0)
+      await release(r)
+      expect(moved).toEqual([])
+      expect(r.scene.findAllByProps({ name: 'drag-catchall' })).toHaveLength(0)
+    })
+
+    it('Escape and pointer-cancel abandon the drag without committing', async () => {
+      for (const end of ['escape', 'pointercancel']) {
+        const moved: BoxPlacement[] = []
+        const r = await start((p) => moved.push(p))
+        await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', over(-1, -3))
+        await ReactThreeTestRenderer.act(async () => {
+          window.dispatchEvent(end === 'escape' ? new KeyboardEvent('keydown', { key: 'Escape' }) : new Event('pointercancel'))
+        })
+        await release(r)
+        expect(moved, end).toEqual([])
+        expect(r.scene.findAllByProps({ name: 'box:a' }), end).toHaveLength(1)
+      }
+    })
+  })
+})

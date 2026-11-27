@@ -1,0 +1,550 @@
+import { useEffect, useState } from 'react'
+import type { Location, Ship } from '@core/data/reference'
+import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
+import { useBca } from '../BcaProvider'
+import type { AckResult, StatusMsg } from '../connection'
+import { selectOnFocusProps } from '../components/selectOnFocus'
+import { Stepper } from '../components/Stepper'
+import { AboutSection } from '../components/AboutSection'
+import { LocationPicker } from '../components/manifest/LocationPicker'
+import { messageOf } from '../components/manifest/manifestModel'
+
+export const SHIP_LIST_LIMIT = 12
+
+/** Ships whose name contains every word of the query (case-insensitive); the first SHIP_LIST_LIMIT. */
+export function filterShips(query: string, ships: Ship[]): Ship[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  return ships.filter((s) => words.every((w) => s.name.toLowerCase().includes(w))).slice(0, SHIP_LIST_LIMIT)
+}
+
+/** Runs one request at a time and keeps its error text for inline display. */
+function useAction(ignoreError?: (message: string) => boolean) {
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const run = async (action: () => Promise<AckResult | void>, fallback = 'The server rejected the change'): Promise<void> => {
+    setError(null)
+    setBusy(true)
+    try {
+      const r = await action()
+      if (r && !r.ok) setError(r.error ?? fallback)
+    } catch (e) {
+      const message = messageOf(e)
+      if (!ignoreError?.(message)) setError(message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { error, busy, run }
+}
+
+function InlineError({ text }: { text: string | null | undefined }): React.JSX.Element | null {
+  return text ? (
+    <div className="banner red" role="alert">
+      <span>{text}</span>
+    </div>
+  ) : null
+}
+
+function LogSection({ settings, status }: { settings: PublicSettings; status: StatusMsg | null }): React.JSX.Element {
+  const { updateSettings, resync, local } = useBca()
+  const { error, busy, run } = useAction()
+  const [manual, setManual] = useState(settings.logPath ?? '')
+  // follow the saved path when it changes (e.g. from another client or after choosing an install)
+  useEffect(() => setManual(settings.logPath ?? ''), [settings.logPath])
+  const log = status?.log
+  const installs = status?.installs ?? []
+  const update = (patch: SettingsPatch): Promise<void> => run(() => updateSettings(patch))
+
+  return (
+    <section className="panel settings-section" aria-label="LOG">
+      <h2 className="label">LOG</h2>
+      <p role="status" className={log?.connected ? '' : 'red-text'}>
+        {log?.connected ? 'CONNECTED' : 'NOT CONNECTED'}
+        {log?.path && <span className="mono"> · {log.path}</span>}
+        {log?.error && <span> · {log.error}</span>}
+      </p>
+      <h3 className="label">DETECTED INSTALLS</h3>
+      {installs.length === 0 ? (
+        <p className="label amber">NO INSTALLS DETECTED</p>
+      ) : (
+        <ul className="picker-list">
+          {installs.map((i) => (
+            <li key={i.channel}>
+              <button
+                type="button"
+                className="touch-target"
+                disabled={!local || busy}
+                aria-pressed={settings.logPath === null && settings.channel === i.channel}
+                onClick={() => void update({ logPath: null, channel: i.channel })}
+              >
+                <span>{i.channel}</span>
+                <span className="mono label">{i.logPath}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h3 className="label">MANUAL PATH{settings.logPath !== null && ' · IN USE'}</h3>
+      <div className="settings-row">
+        <input
+          className="field-input mono"
+          type="text"
+          aria-label="Manual log path"
+          placeholder="C:\…\StarCitizen\LIVE\Game.log"
+          disabled={!local}
+          value={manual}
+          {...selectOnFocusProps}
+          onChange={(e) => setManual(e.target.value)}
+        />
+        <button type="button" className="touch-target" disabled={!local || busy || manual.trim() === ''} onClick={() => void update({ logPath: manual.trim() })}>
+          USE PATH
+        </button>
+      </div>
+      {/* which file this PC opens is decided on this PC */}
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
+      <button type="button" className="touch-target primary" disabled={busy} onClick={() => void run(resync)}>
+        RESYNC LOG
+      </button>
+      <InlineError text={error} />
+    </section>
+  )
+}
+
+function ShipSection({ ships, shipName }: { ships: Ship[]; shipName: string | null }): React.JSX.Element {
+  const { send } = useBca()
+  const { error, busy, run } = useAction()
+  const [query, setQuery] = useState('')
+  const selected = ships.find((s) => s.name === shipName) ?? null
+
+  return (
+    <section className="panel settings-section" aria-label="SHIP">
+      <h2 className="label">SHIP</h2>
+      <div className={`picker-value ${selected ? 'matched' : 'amber'}`}>
+        <span>{selected ? selected.name : 'NO SHIP SELECTED'}</span>
+        {selected && <span className="mono">{selected.scu} SCU</span>}
+      </div>
+      <input
+        className="field-input"
+        type="search"
+        placeholder="Search ship name"
+        aria-label="Search ships"
+        value={query}
+        {...selectOnFocusProps}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {query.trim() === '' && <p className="label">TYPE TO SEARCH · SHOWING FIRST {SHIP_LIST_LIMIT}</p>}
+      <ul className="picker-list">
+        {filterShips(query, ships).map((s) => (
+          <li key={s.name}>
+            <button
+              type="button"
+              className="touch-target"
+              disabled={busy}
+              aria-pressed={s.name === shipName}
+              onClick={() => void run(() => send({ type: 'ship.select', origin: 'user', name: s.name }), 'The server rejected the ship')}
+            >
+              <span>{s.name}</span>
+              <span className="mono">{s.scu} SCU</span>
+              <span className="label">{s.containerSizes.length ? s.containerSizes.join(' · ') : 'NO SIZE DATA'}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <InlineError text={error} />
+    </section>
+  )
+}
+
+function LocationSection({ locations, current }: { locations: Location[]; current: string | null }): React.JSX.Element {
+  const { send } = useBca()
+  const { error, run } = useAction()
+  return (
+    <section className="panel settings-section" aria-label="CURRENT LOCATION">
+      <h2 className="label">CURRENT LOCATION</h2>
+      <LocationPicker
+        label="Current location"
+        value={current}
+        raw={null}
+        locations={locations}
+        onChange={(id) => void run(() => send({ type: 'location.setCurrent', origin: 'user', id }), 'The server rejected the location')}
+      />
+      <InlineError text={error} />
+    </section>
+  )
+}
+
+const GM_COSTS: { key: keyof CostSettings; label: string }[] = [
+  { key: 'stopCostGm', label: 'Stop cost (Gm)' },
+  { key: 'cityExtraGm', label: 'City extra (Gm)' },
+  { key: 'noElevatorExtraGm', label: 'No-elevator extra (Gm)' },
+  { key: 'gateHopGm', label: 'Gate hop (Gm)' }
+]
+const PCT_COSTS: { key: keyof CostSettings; label: string }[] = [
+  { key: 'nearFullPct', label: 'Near-full %' },
+  { key: 'nearEmptyPct', label: 'Near-empty %' }
+]
+
+function CostsSection({ costs }: { costs: CostSettings }): React.JSX.Element {
+  const { updateSettings } = useBca()
+  const { error, busy, run } = useAction()
+  const commit = (next: CostSettings): Promise<void> => run(() => updateSettings({ costs: next }))
+
+  return (
+    <section className="panel settings-section" aria-label="ROUTE COSTS">
+      <h2 className="label">ROUTE COSTS</h2>
+      {GM_COSTS.map(({ key, label }) => (
+        <div key={key} className="cost-row">
+          <span className="label">{label}</span>
+          <Stepper label={label} value={costs[key]} min={0} max={1000} step={5} amberWhenEdited onCommit={(v) => void commit({ ...costs, [key]: v })} />
+        </div>
+      ))}
+      {PCT_COSTS.map(({ key, label }) => (
+        <div key={key} className="cost-row">
+          <span className="label">{label}</span>
+          <Stepper
+            label={label}
+            value={Math.round(costs[key] * 100)}
+            min={0}
+            max={100}
+            step={5}
+            amberWhenEdited
+            onCommit={(v) => void commit({ ...costs, [key]: v / 100 })}
+          />
+        </div>
+      ))}
+      <button type="button" className="touch-target" disabled={busy} onClick={() => void commit({ ...DEFAULT_COSTS })}>
+        RESET DEFAULTS
+      </button>
+      <InlineError text={error} />
+    </section>
+  )
+}
+
+/** Turning LAN on or off (or a new pairing code) restarts the server, which drops this connection before the ack arrives. */
+const isExpectedReconnect = (message: string): boolean => message === 'disconnected'
+
+/** The port tablets connect to; this PC only. Rebinding drops every connection: this PC's window follows the new port. */
+function PortRow({ port }: { port: number }): React.JSX.Element {
+  const { updateSettings, local } = useBca()
+  const { error, busy, run } = useAction(isExpectedReconnect)
+  const [text, setText] = useState(String(port))
+  useEffect(() => setText(String(port)), [port])
+  const value = /^\d{1,5}$/.test(text.trim()) ? Number(text.trim()) : NaN
+  const valid = value >= 1 && value <= 65535
+  return (
+    <>
+      <h3 className="label">PORT</h3>
+      <div className="settings-row">
+        <input className="field-input mono" type="text" inputMode="numeric" aria-label="LAN port" disabled={!local} value={text} {...selectOnFocusProps} onChange={(e) => setText(e.target.value)} />
+        <button type="button" className="touch-target" aria-label="SET LAN PORT" disabled={!local || busy || !valid || value === port} onClick={() => void run(() => updateSettings({ lanPort: value }))}>
+          SET
+        </button>
+      </div>
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
+      <InlineError text={error} />
+    </>
+  )
+}
+
+function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; httpsOn: boolean; port: number; status: StatusMsg | null }): React.JSX.Element {
+  const { updateSettings, local } = useBca()
+  const { error, busy, run } = useAction(isExpectedReconnect)
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    if (!enabled) setShown(false)
+  }, [enabled])
+  const url = status?.lanUrl ?? null
+  const qr = status?.lanQr ?? null
+  const httpsStatus = status?.lanHttps ?? null
+
+  return (
+    <section className="panel settings-section" aria-label="TABLET / LAN">
+      <h2 className="label">TABLET / LAN</h2>
+      <button
+        type="button"
+        className={`touch-target ${enabled ? 'primary' : ''}`}
+        aria-label="LAN ACCESS"
+        aria-pressed={enabled}
+        disabled={busy}
+        onClick={() => void run(() => updateSettings({ lanEnabled: !enabled }))}
+      >
+        LAN ACCESS · {enabled ? 'ON' : 'OFF'}
+      </button>
+      {!enabled ? (
+        <p className="label">OFF · ONLY THIS PC CAN CONNECT</p>
+      ) : url === null ? (
+        <p className="label amber">NO LAN ADDRESS FOUND</p>
+      ) : (
+        <>
+          <p className="label">SCAN ON THE TABLET · THE URL CONTAINS THE PAIRING TOKEN</p>
+          <button type="button" className="touch-target" onClick={() => setShown((s) => !s)}>
+            {shown ? 'HIDE' : 'SHOW'}
+          </button>
+          <button type="button" className="touch-target" disabled={busy} onClick={() => void run(() => updateSettings({ rotateToken: true }))}>
+            NEW PAIRING CODE
+          </button>
+          <p className="label">A NEW CODE DISCONNECTS EVERY PAIRED DEVICE</p>
+          {shown && (
+            <div className="lan-pairing">
+              {qr && <img src={qr} alt="Pairing QR code" width={200} height={200} />}
+              <p className="mono">{url}</p>
+            </div>
+          )}
+        </>
+      )}
+      {enabled && (
+        <button
+          type="button"
+          className={`touch-target ${httpsOn ? 'primary' : ''}`}
+          aria-label="LAN HTTPS"
+          aria-pressed={httpsOn}
+          disabled={!local || busy}
+          onClick={() => void run(() => updateSettings({ lanHttps: !httpsOn }))}
+        >
+          HTTPS · {httpsOn ? 'ON' : 'OFF'}
+        </button>
+      )}
+      {enabled && !local && <p className="label">{LAN_HTTPS_LOCAL_ONLY}</p>}
+      {enabled && httpsStatus?.state === 'unavailable' && (
+        <>
+          <p className="label amber">HTTPS UNAVAILABLE — TABLETS USE HTTP</p>
+          {httpsStatus.reason && <p className="label">{httpsStatus.reason}</p>}
+        </>
+      )}
+      {enabled && httpsStatus?.state === 'on' && httpsStatus.setupUrl && (
+        // the setup page carries no token: it is shown without SHOW
+        <section className="lan-pairing" aria-label="TABLET SETUP">
+          <h3 className="label">TABLET SETUP</h3>
+          <p className="label">INSTALL ON EACH TABLET ONCE · SCAN, DOWNLOAD THE CERTIFICATE, FOLLOW THE STEPS</p>
+          {httpsStatus.caReplaced && (
+            <>
+              <p className="label amber">{CA_REPLACED_NOTICE}</p>
+              <button type="button" className="touch-target" disabled={busy} onClick={() => void run(() => updateSettings({ dismissCaNotice: true }))}>
+                GOT IT
+              </button>
+            </>
+          )}
+          {httpsStatus.caExpiresSoon && <p className="label amber">{CA_EXPIRES_SOON_NOTICE}</p>}
+          {httpsStatus.setupQr && <img src={httpsStatus.setupQr} alt="Tablet setup QR code" width={200} height={200} />}
+          <p className="mono">{httpsStatus.setupUrl}</p>
+          <p className="mono">
+            {httpsStatus.caName} · SHA-256 {httpsStatus.caFingerprint}
+          </p>
+          <p className="label">COMPARE THIS NAME AND FINGERPRINT WITH THE CERTIFICATE ON EACH TABLET</p>
+        </section>
+      )}
+      <PortRow port={port} />
+      <InlineError text={error ?? status?.lanError} />
+    </section>
+  )
+}
+
+const PROVIDER_LABELS: { id: ReaderProvider; label: string }[] = [
+  { id: 'claude', label: 'CLAUDE' },
+  { id: 'openai', label: 'OPENAI' },
+  { id: 'ocr', label: 'OCR ONLY' }
+]
+const KEY_SOURCE_TEXT: Record<KeySource, string> = { app: 'KEY SET · IN APP', env: 'KEY SET · ENVIRONMENT', none: 'NO KEY' }
+
+function KeyRow({ provider, label, source, unreadable }: { provider: KeyProvider; label: string; source: KeySource; unreadable: boolean }): React.JSX.Element {
+  const { updateSettings, local } = useBca()
+  const { error, busy, run } = useAction()
+  const [key, setKey] = useState('')
+  const trimmed = key.trim()
+  const set = (): Promise<void> =>
+    run(async () => {
+      await updateSettings({ setKey: { provider, key: trimmed } })
+      setKey('') // the key is never kept or shown after it is sent
+    })
+  return (
+    <div className="key-row">
+      <div className="settings-row">
+        <span className="label">{label} API KEY</span>
+        <span className={`label ${source === 'none' ? 'amber' : ''}`}>{KEY_SOURCE_TEXT[source]}</span>
+      </div>
+      {unreadable && <p className="label amber">KEY CAN'T BE READ ON THIS PC — SET IT AGAIN</p>}
+      <div className="settings-row">
+        <input
+          className="field-input mono"
+          type="password"
+          autoComplete="new-password"
+          data-lpignore="true"
+          data-1p-ignore="true"
+          disabled={!local}
+          aria-label={`${label} API key`}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+        />
+        <button type="button" className="touch-target" disabled={!local || busy || trimmed === ''} aria-label={`SET ${label} KEY`} onClick={() => void set()}>
+          SET
+        </button>
+        <button
+          type="button"
+          className="touch-target"
+          disabled={!local || busy || (source !== 'app' && !unreadable)}
+          aria-label={`CLEAR ${label} KEY`}
+          onClick={() => void run(() => updateSettings({ clearKey: provider }))}
+        >
+          CLEAR
+        </button>
+      </div>
+      {!local && <p className="label">API KEYS CAN ONLY BE CHANGED ON THIS PC</p>}
+      <InlineError text={error} />
+    </div>
+  )
+}
+
+/**
+ * The Claude workspace id, needed only by keys not scoped to a workspace. Part of the key setup, so like a key it
+ * is changed only on this PC and never shown again: clients only learn whether one is set.
+ */
+function WorkspaceRow({ isSet }: { isSet: boolean }): React.JSX.Element {
+  const { updateSettings, local } = useBca()
+  const { error, busy, run } = useAction()
+  const [id, setId] = useState('')
+  const trimmed = id.trim()
+  const set = (): Promise<void> =>
+    run(async () => {
+      await updateSettings({ reader: { claudeWorkspaceId: trimmed } })
+      setId('')
+    })
+  return (
+    <div className="key-row">
+      <div className="settings-row">
+        <span className="label">CLAUDE WORKSPACE ID · ONLY FOR KEYS NOT SCOPED TO A WORKSPACE</span>
+        <span className="label">{isSet ? 'WORKSPACE ID SET' : 'NO WORKSPACE ID'}</span>
+      </div>
+      <div className="settings-row">
+        <input className="field-input mono" type="text" disabled={!local} aria-label="Claude workspace ID" value={id} onChange={(e) => setId(e.target.value)} />
+        <button type="button" className="touch-target" disabled={!local || busy || trimmed === ''} aria-label="SET CLAUDE WORKSPACE ID" onClick={() => void set()}>
+          SET
+        </button>
+        <button
+          type="button"
+          className="touch-target"
+          disabled={!local || busy || !isSet}
+          aria-label="CLEAR CLAUDE WORKSPACE ID"
+          onClick={() => void run(() => updateSettings({ reader: { claudeWorkspaceId: null } }))}
+        >
+          CLEAR
+        </button>
+      </div>
+      {!local && <p className="label">{WORKSPACE_LOCAL_ONLY}</p>}
+      <InlineError text={error} />
+    </div>
+  )
+}
+
+/** A text input with its own SAVE button; follows the saved value when it changes elsewhere. */
+function SavedTextRow({
+  label,
+  value,
+  placeholder,
+  disabled = false,
+  onSave
+}: {
+  label: string
+  value: string
+  placeholder?: string
+  disabled?: boolean
+  onSave: (v: string) => Promise<void>
+}): React.JSX.Element {
+  const [text, setText] = useState(value)
+  useEffect(() => setText(value), [value])
+  const trimmed = text.trim()
+  return (
+    <div className="settings-row">
+      <input className="field-input mono" type="text" aria-label={label} placeholder={placeholder} disabled={disabled} value={text} {...selectOnFocusProps} onChange={(e) => setText(e.target.value)} />
+      <button type="button" className="touch-target" aria-label={`SAVE ${label}`} disabled={disabled || trimmed === '' || trimmed === value} onClick={() => void onSave(trimmed)}>
+        SAVE
+      </button>
+    </div>
+  )
+}
+
+function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSettings; status: StatusMsg | null; onCalibrate?: () => void }): React.JSX.Element {
+  // where this PC's screen crops go, which model reads them and the global hotkey: changed on this PC only
+  const { updateSettings, local } = useBca()
+  const { error, busy, run } = useAction()
+  const { reader, capture } = settings
+  const keys = status?.keys ?? { claude: 'none', openai: 'none' }
+  const unreadable = status?.keysUnreadable ?? { claude: false, openai: false }
+  const patch = (p: SettingsPatch): Promise<void> => run(() => updateSettings(p))
+
+  return (
+    <section className="panel settings-section" aria-label="SCREEN READING">
+      <h2 className="label">SCREEN READING</h2>
+      <div className="segmented" role="group" aria-label="Reader provider">
+        {PROVIDER_LABELS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className="touch-target"
+            aria-pressed={reader.provider === p.id}
+            disabled={!local || busy}
+            onClick={() => void patch({ reader: { provider: p.id } })}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
+      <h3 className="label">CLAUDE MODEL</h3>
+      <SavedTextRow label="Claude model" value={reader.claudeModel} disabled={!local} onSave={(v) => patch({ reader: { claudeModel: v } })} />
+      <WorkspaceRow isSet={reader.claudeWorkspaceIdSet} />
+      <h3 className="label">OPENAI MODEL</h3>
+      <SavedTextRow label="OpenAI model" value={reader.openaiModel ?? ''} placeholder="not set" disabled={!local} onSave={(v) => patch({ reader: { openaiModel: v } })} />
+      <KeyRow provider="claude" label="CLAUDE" source={keys.claude} unreadable={unreadable.claude} />
+      <KeyRow provider="openai" label="OPENAI" source={keys.openai} unreadable={unreadable.openai} />
+      <p className="label">KEYS ARE ENCRYPTED ON THIS PC AND NEVER SHOWN AGAIN · OCR NEEDS NO KEY</p>
+      <h3 className="label">CAPTURE HOTKEY</h3>
+      <SavedTextRow label="Capture hotkey" value={capture.hotkey} disabled={!local} onSave={(v) => patch({ capture: { hotkey: v } })} />
+      {status?.hotkeyError && <p className="label amber">{status.hotkeyError}</p>}
+      <button
+        type="button"
+        className="touch-target"
+        aria-pressed={capture.storeCaptures}
+        disabled={!local || busy}
+        onClick={() => void patch({ capture: { storeCaptures: !capture.storeCaptures } })}
+      >
+        STORE CAPTURES · {capture.storeCaptures ? 'ON' : 'OFF'}
+      </button>
+      <button type="button" className="touch-target primary" onClick={() => onCalibrate?.()}>
+        CALIBRATE
+      </button>
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
+      <InlineError text={error} />
+    </section>
+  )
+}
+
+export function SettingsScreen({ onCalibrate }: { onCalibrate?: () => void } = {}): React.JSX.Element {
+  const { state, settings, status, ships, locations } = useBca()
+
+  if (!state || !settings) {
+    return (
+      <section className="panel placeholder" aria-label="SETTINGS">
+        <p className="label">WAITING FOR DATA…</p>
+      </section>
+    )
+  }
+
+  return (
+    <div className="settings">
+      <div className="settings-col">
+        <LogSection settings={settings} status={status} />
+        <LanSection enabled={settings.lanEnabled} httpsOn={settings.lanHttps} port={settings.lanPort} status={status} />
+        <AboutSection appVersion={status?.appVersion ?? null} update={status?.update ?? null} />
+      </div>
+      <div className="settings-col">
+        <ShipSection ships={ships} shipName={state.shipName} />
+        <LocationSection locations={locations} current={state.currentLocation} />
+      </div>
+      <div className="settings-col">
+        <CostsSection costs={settings.costs} />
+        <ReaderSection settings={settings} status={status} onCalibrate={onCalibrate} />
+      </div>
+    </div>
+  )
+}

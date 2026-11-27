@@ -1,0 +1,462 @@
+// bayTransform/boxLocalPosition adapted from SuperCargo (MIT) — src/renderer/src/pages/CargoGridPage.tsx (center, bayRot)
+import { bayCtx, boxFrameExtents, type BayCtx } from '@core/hold/frame'
+import { isSupported } from '@core/hold/support'
+import { OFFGRID_BAY, type Bay, type BoxPlacement } from '@core/hold/types'
+import { LOCATION_PALETTE } from '../locationColors'
+
+export type Vec3 = [number, number, number]
+
+const DEG = Math.PI / 180
+
+/** Where a bay's group sits in the scene (its centre) and how it is spun (euler radians). */
+export interface BayTransform {
+  position: Vec3
+  rotation: Vec3
+}
+
+/**
+ * Anchored holds are authored around world 0 and render at their real coordinates; the rest are
+ * centred on the bounding box of all bays. Boxes are drawn inside the bay's group, so a spun bay
+ * carries its cargo with it.
+ */
+export function bayTransform(bay: Bay, anchored: boolean, allBays: Bay[]): BayTransform {
+  let origin: Vec3 = [0, 0, 0]
+  if (!anchored && allBays.length > 0) {
+    const lo: Vec3 = [Infinity, Infinity, Infinity]
+    const hi: Vec3 = [-Infinity, -Infinity, -Infinity]
+    for (const b of allBays) {
+      const min: Vec3 = [b.x, b.y, b.z]
+      const max: Vec3 = [b.x + b.w, b.y + b.h, b.z + b.l]
+      for (let a = 0; a < 3; a++) {
+        lo[a] = Math.min(lo[a]!, min[a]!)
+        hi[a] = Math.max(hi[a]!, max[a]!)
+      }
+    }
+    origin = [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2]
+  }
+  return {
+    position: [bay.x + bay.w / 2 - origin[0], bay.y + bay.h / 2 - origin[1], bay.z + bay.l / 2 - origin[2]],
+    rotation: [bay.rot[0] * DEG, bay.rot[1] * DEG, bay.rot[2] * DEG]
+  }
+}
+
+/** Centre of a placement relative to its bay's centre, i.e. inside the bay's group frame. */
+export const boxWorldPosition = (p: BoxPlacement, bay: Bay): Vec3 => [
+  p.x + p.w / 2 - bay.w / 2,
+  p.y + p.h / 2 - bay.h / 2,
+  p.z + p.l / 2 - bay.l / 2
+]
+
+/** cells between the bays and the OFF-GRID pad, and between boxes on it */
+const PAD_GAP = 2
+const PAD_SPACING = 1
+
+/**
+ * The OFF-GRID pad: a floor beside the bays (past their largest x) holding the off-grid boxes in a
+ * row by pad slot, each at its own extents, as a pseudo-bay the boxes are drawn in like on any bay.
+ * Null without boxes off the grid.
+ */
+export function offGridPad(bays: Bay[], offGrid: BoxPlacement[]): { bay: Bay; placements: BoxPlacement[] } | null {
+  if (offGrid.length === 0) return null
+  let x = 0
+  const placements = [...offGrid]
+    .sort((a, b) => a.x - b.x)
+    .map((p) => {
+      const at = { ...p, x, y: 0, z: 0 }
+      x += p.w + PAD_SPACING
+      return at
+    })
+  const edge = (pick: (b: Bay) => number, fold: (...n: number[]) => number): number => (bays.length > 0 ? fold(...bays.map(pick)) : 0)
+  const bay: Bay = {
+    id: OFFGRID_BAY,
+    name: 'OFF-GRID',
+    x: edge((b) => b.x + b.w, Math.max) + PAD_GAP,
+    y: edge((b) => b.y, Math.min),
+    z: edge((b) => b.z, Math.min),
+    w: Math.max(1, x - PAD_SPACING),
+    l: Math.max(...placements.map((p) => p.l)),
+    h: Math.max(...placements.map((p) => p.h)),
+    scu: 0,
+    maxSize: null,
+    group: -1,
+    autoLoad: false,
+    moduleId: null,
+    exit: { axis: 'z', dir: -1 },
+    floor: 'y-',
+    rot: [0, 0, 0]
+  }
+  return { bay, placements }
+}
+
+export interface SnapResult {
+  placement: BoxPlacement
+  legal: boolean
+}
+
+/** A box already standing in the hold; `size` (SCU) decides what it may carry. */
+export type Occupied = BoxPlacement & { size: number }
+
+type Axis = 'x' | 'y' | 'z'
+const AXES: Axis[] = ['x', 'y', 'z']
+const lenOf = (b: Bay, a: Axis): number => (a === 'x' ? b.w : a === 'y' ? b.h : b.l)
+const extOf = (p: BoxPlacement, a: Axis): number => (a === 'x' ? p.w : a === 'y' ? p.h : p.l)
+const posOf = (p: BoxPlacement, a: Axis): number => p[a]
+
+/**
+ * Snaps a dragged box to the slot under `point` (bay-local cells; the component along the bay's up
+ * axis is ignored — the box always comes to rest). Extents are the bay-frame ones the planner and
+ * the reducer use (boxFrameExtents); `rotated` is honoured only for a box that can turn there. The
+ * footprint centres on the point and rounds to whole cells, then clamps inside the bay. The box sits
+ * on the highest top beneath its footprint (the floor when empty) and is legal only when: the point
+ * is inside the bay, the bay is loadable and takes this size (and the box is no longer than the bay), the box fits the bay's height, and
+ * every cell under it is carried by the floor or by a box of at least its own size whose top is
+ * exactly at its base — never floating, overhanging or sitting on a smaller box.
+ * `occupied` must not contain the dragged box itself.
+ */
+export function snapToSlot(
+  bay: Bay,
+  box: { id: string; size: number },
+  point: { x: number; y: number; z: number },
+  occupied: Occupied[],
+  rotated = false
+): SnapResult {
+  const plain = boxFrameExtents(bay, box.size, false)
+  // a size without known dimensions is dragged as one cell and never legal
+  const frame = (rotated ? boxFrameExtents(bay, box.size, true) : null) ?? plain ?? { w: 1, l: 1, h: 1 }
+  const turned = rotated && boxFrameExtents(bay, box.size, true) !== null
+  const { up, upFlip } = bayCtx(bay, 0)
+  const [a1, a2] = AXES.filter((a) => a !== up) as [Axis, Axis]
+  const ext: Record<Axis, number> = { x: frame.w, y: frame.h, z: frame.l }
+  const pos: Record<Axis, number> = { x: 0, y: 0, z: 0 }
+  let legal = bay.autoLoad && plain !== null
+  for (const a of [a1, a2]) {
+    const len = lenOf(bay, a)
+    if (point[a] < 0 || point[a] > len || ext[a] > len) legal = false
+    pos[a] = Math.max(0, Math.min(len - ext[a], Math.round(point[a] - ext[a] / 2)))
+  }
+
+  // up axis measured off the floor face (flipped when the floor is the plus face)
+  const upLen = lenOf(bay, up)
+  const base = (o: BoxPlacement): number => (upFlip ? upLen - (posOf(o, up) + extOf(o, up)) : posOf(o, up))
+  const under = occupied.filter(
+    (o) =>
+      o.bayId === bay.id &&
+      pos[a1] < posOf(o, a1) + extOf(o, a1) && posOf(o, a1) < pos[a1] + ext[a1] &&
+      pos[a2] < posOf(o, a2) + extOf(o, a2) && posOf(o, a2) < pos[a2] + ext[a2]
+  )
+  const rest = under.reduce((top, o) => Math.max(top, base(o) + extOf(o, up)), 0)
+  if (rest + ext[up] > upLen) legal = false
+  if (bay.maxSize !== null && box.size > bay.maxSize) legal = false
+  pos[up] = upFlip ? upLen - (rest + ext[up]) : rest
+
+  const placement: BoxPlacement = { boxId: box.id, bayId: bay.id, x: pos.x, y: pos.y, z: pos.z, w: ext.x, l: ext.z, h: ext.y, rotated: turned }
+  // the reducer's rule (core/hold/support): carried cell by cell by boxes at least its size
+  return { placement, legal: legal && isSupported(bay, placement, occupied, (o) => o.size) }
+}
+
+/** The pointer's hit on one bay's drag plane, as a bay-local point (cells from the bay's min corner). */
+export interface BayHit {
+  bay: Bay
+  point: { x: number; y: number; z: number }
+}
+
+/**
+ * The drop target under the pointer: the nearest hit (hits come nearest first) on a loadable bay
+ * whose floor footprint contains the point; null when the pointer is over no loadable bay.
+ */
+export function pickTargetBay(hits: BayHit[]): BayHit | null {
+  for (const h of hits) {
+    if (!h.bay.autoLoad) continue
+    const [a1, a2] = AXES.filter((a) => a !== bayCtx(h.bay, 0).up) as [Axis, Axis]
+    if ([a1, a2].every((a) => h.point[a] >= 0 && h.point[a] <= lenOf(h.bay, a))) return h
+  }
+  return null
+}
+
+export type HoldCameraView = 'iso' | 'top' | 'side'
+
+export interface HoldBounds {
+  center: Vec3
+  /** half the diagonal of the box that holds every bay */
+  radius: number
+  /** the 8 scene-space corners of every bay, spun bays turned */
+  corners: Vec3[]
+}
+
+/** Turns a point by euler angles in three's default XYZ order (the matrix Rx·Ry·Rz). */
+function rotateXYZ(v: Vec3, [rx, ry, rz]: Vec3): Vec3 {
+  let [x, y, z] = v
+  ;[x, y] = [x * Math.cos(rz) - y * Math.sin(rz), x * Math.sin(rz) + y * Math.cos(rz)]
+  ;[x, z] = [x * Math.cos(ry) + z * Math.sin(ry), -x * Math.sin(ry) + z * Math.cos(ry)]
+  ;[y, z] = [y * Math.cos(rx) - z * Math.sin(rx), y * Math.sin(rx) + z * Math.cos(rx)]
+  return [x, y, z]
+}
+
+/** Scene-space bounds of every bay, as bayTransform places and spins them. */
+export function holdBounds(bays: Bay[], anchored: boolean): HoldBounds {
+  if (bays.length === 0) return { center: [0, 0, 0], radius: 5, corners: [] }
+  const corners: Vec3[] = []
+  for (const bay of bays) {
+    const { position, rotation } = bayTransform(bay, anchored, bays)
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1])
+        for (const sz of [-1, 1]) {
+          const local = rotateXYZ([(sx * bay.w) / 2, (sy * bay.h) / 2, (sz * bay.l) / 2], rotation)
+          corners.push([position[0] + local[0], position[1] + local[1], position[2] + local[2]])
+        }
+  }
+  const lo = [0, 1, 2].map((a) => Math.min(...corners.map((c) => c[a]!))) as Vec3
+  const hi = [0, 1, 2].map((a) => Math.max(...corners.map((c) => c[a]!))) as Vec3
+  return {
+    center: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2],
+    radius: Math.max(Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2, 3),
+    corners
+  }
+}
+
+const VIEW_DIR: Record<HoldCameraView, Vec3> = {
+  iso: [0.62, 0.55, 0.78],
+  // a hair off vertical so the orbit controls keep a defined up
+  top: [0, 1, 0.001],
+  side: [1, 0.05, 0]
+}
+
+/** Share of the half-viewport kept clear around the framed hold (NDC units). */
+const FIT_MARGIN = 0.1
+
+const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const cross3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+const unit = (v: Vec3): Vec3 => {
+  const n = Math.hypot(...v)
+  return [v[0] / n, v[1] / n, v[2] / n]
+}
+
+/** Where the camera sits and what it looks at. */
+export interface CameraFrame {
+  position: Vec3
+  target: Vec3
+}
+
+/**
+ * The least distance along one screen axis (half-view slope `slope`) at which some pan along that
+ * axis fits every corner, and the pan that centres the corners' projection at a given distance. A
+ * corner at offset x across and z toward the camera projects to (x - pan) / (distance - z); two
+ * corners i, j both fit within the slope only from distance ((x_i - x_j) / slope + z_i + z_j) / 2 on.
+ */
+function fitAxis(xs: number[], zs: number[], slope: number): { distance: number; pan: (distance: number) => number } {
+  let distance = 0
+  for (let i = 0; i < xs.length; i++)
+    for (let j = 0; j < xs.length; j++) distance = Math.max(distance, ((xs[i]! - xs[j]!) / slope + zs[i]! + zs[j]!) / 2)
+  const pan = (d: number): number => {
+    // the projection's (max + min) falls as the pan grows: bisect for zero (centred); the centred pan
+    // always fits, since moving toward it only shrinks the side that would overflow
+    const skew = (p: number): number => {
+      const v = xs.map((x, i) => (x - p) / (d - zs[i]!))
+      return Math.max(...v) + Math.min(...v)
+    }
+    let [lo, hi] = [Math.min(...xs), Math.max(...xs)]
+    for (let n = 0; n < 60; n++) {
+      const mid = (lo + hi) / 2
+      if (skew(mid) > 0) lo = mid
+      else hi = mid
+    }
+    return (lo + hi) / 2
+  }
+  return { distance, pan }
+}
+
+/**
+ * Camera for a preset (vertical fov in degrees): looking along the preset direction, at the least
+ * distance — and panned in the view plane — so every bay corner projects inside the viewport with a
+ * FIT_MARGIN border for this aspect, centred on the hold's projection. The camera basis matches
+ * three's lookAt with world up +Y.
+ */
+export function cameraFrame(view: HoldCameraView, bounds: HoldBounds, fovDeg: number, aspect: number): CameraFrame {
+  return fitCamera(VIEW_DIR[view], bounds, fovDeg, aspect)
+}
+
+/** cameraFrame for any view direction (toward the camera; need not be unit length, must not be vertical) */
+export function fitCamera(direction: Vec3, bounds: HoldBounds, fovDeg: number, aspect: number): CameraFrame {
+  const tanV = Math.tan((fovDeg * DEG) / 2)
+  const tanH = tanV * aspect
+  const dir = unit(direction)
+  const at = (target: Vec3, distance: number): CameraFrame => ({
+    target,
+    position: [0, 1, 2].map((a) => target[a]! + dir[a]! * distance) as Vec3
+  })
+  if (bounds.corners.length === 0) return at(bounds.center, bounds.radius / Math.sin(Math.min(Math.atan(tanV), Math.atan(tanH))))
+  const right = unit(cross3([0, 1, 0], dir))
+  const up = cross3(dir, right)
+  const k = 1 - FIT_MARGIN
+  const qs = bounds.corners.map((c) => [c[0] - bounds.center[0], c[1] - bounds.center[1], c[2] - bounds.center[2]] as Vec3)
+  const zs = qs.map((q) => dot(q, dir))
+  const across = fitAxis(qs.map((q) => dot(q, right)), zs, tanH * k)
+  const upward = fitAxis(qs.map((q) => dot(q, up)), zs, tanV * k)
+  const distance = Math.max(across.distance, upward.distance)
+  const [px, py] = [across.pan(distance), upward.pan(distance)]
+  return at([0, 1, 2].map((a) => bounds.center[a]! + right[a]! * px + up[a]! * py) as Vec3, distance)
+}
+
+const UNKNOWN_HEX = '#6b7479'
+
+/** Box fill from a location color index (locationColor); null = destination unknown: steel grey. */
+export const boxFill = (index: number | null): string => (index === null ? UNKNOWN_HEX : LOCATION_PALETTE[(index - 1) % LOCATION_PALETTE.length]!)
+
+/** How far a dimmed box's fill moves toward steel grey, so only the highlighted boxes stay saturated. */
+const DIM_DESATURATE = 0.2
+
+/** A fill mixed DIM_DESATURATE of the way toward steel grey (#rrggbb in and out). */
+export function dimmedFill(hex: string): string {
+  const channel = (h: string, i: number): number => parseInt(h.slice(1 + 2 * i, 3 + 2 * i), 16)
+  const mixed = [0, 1, 2].map((i) => Math.round(channel(hex, i) + (channel(UNKNOWN_HEX, i) - channel(hex, i)) * DIM_DESATURATE))
+  return '#' + mixed.map((v) => v.toString(16).padStart(2, '0')).join('')
+}
+
+const AXIS_INDEX: Record<Axis, number> = { x: 0, y: 1, z: 2 }
+
+/**
+ * A point in the bay frame — c across and d along the exit axis (both from the low side), u up off
+ * the real floor — in the bay group's centred axes. Wall-floored bays map u onto their own floor axis.
+ */
+function framePoint(ctx: BayCtx, c: number, d: number, u: number): Vec3 {
+  const out: Vec3 = [0, 0, 0]
+  out[AXIS_INDEX[ctx.cross]] = c - ctx.cw / 2
+  out[AXIS_INDEX[ctx.depth]] = d - ctx.dl / 2
+  out[AXIS_INDEX[ctx.up]] = ctx.upFlip ? ctx.h / 2 - u : u - ctx.h / 2
+  return out
+}
+
+/** Floor lines sit this far above the floor face so they never fight with it. */
+const FLOOR_LIFT = 0.01
+
+/**
+ * The 1-SCU floor lattice of a bay as line-segment endpoints (x, y, z per vertex, two vertices per
+ * line) in the bay group's centred axes: a line at every whole cell across and along the exit axis,
+ * on the bay's real floor face — one merged geometry per bay.
+ */
+export function floorGridSegments(bay: Bay): Float32Array {
+  const ctx = bayCtx(bay, 0)
+  const out: number[] = []
+  for (let c = 0; c <= ctx.cw; c++) out.push(...framePoint(ctx, c, 0, FLOOR_LIFT), ...framePoint(ctx, c, ctx.dl, FLOOR_LIFT))
+  for (let d = 0; d <= ctx.dl; d++) out.push(...framePoint(ctx, 0, d, FLOOR_LIFT), ...framePoint(ctx, ctx.cw, d, FLOOR_LIFT))
+  return new Float32Array(out)
+}
+
+/** How far the ruler spine stands off the bay's low across side, its tick length and label gap. */
+const RULER_GAP = 0.5
+const RULER_TICK = 0.35
+const RULER_LABEL_GAP = 0.45
+
+export interface HeightRuler {
+  /** spine plus a tick at every level 0..h, as line-segment endpoints */
+  segments: Float32Array
+  /** a number beside every step-th tick (1..h) */
+  labels: { value: number; position: Vec3 }[]
+}
+
+/** Screen gap (px) a ruler number needs from the next one. */
+const RULER_LABEL_PX = 18
+
+/** Label every tick when ticks are at least RULER_LABEL_PX apart on screen, else every 2nd, else every 4th. */
+export const rulerLabelStep = (pxPerCell: number): number => [1, 2].find((s) => s * pxPerCell >= RULER_LABEL_PX) ?? 4
+
+/**
+ * A tick ruler up the exit-side vertical edge of a bay, just outside its low across side: a tick at
+ * every level, a number at every `step`-th.
+ */
+export function heightRuler(bay: Bay, step = 1): HeightRuler {
+  const ctx = bayCtx(bay, 0)
+  const d = ctx.depthFlip ? ctx.dl : 0
+  const spine = -RULER_GAP
+  const segments = [...framePoint(ctx, spine, d, 0), ...framePoint(ctx, spine, d, ctx.h)]
+  const labels: HeightRuler['labels'] = []
+  for (let u = 0; u <= ctx.h; u++) {
+    segments.push(...framePoint(ctx, spine, d, u), ...framePoint(ctx, spine + RULER_TICK, d, u))
+    if (u > 0 && u % step === 0) labels.push({ value: u, position: framePoint(ctx, spine - RULER_LABEL_GAP, d, u) })
+  }
+  return { segments: new Float32Array(segments), labels }
+}
+
+/** Seams sit this far outside the drawn faces so they never fight with them. */
+const SEAM_LIFT = 0.004
+
+/**
+ * Seams at every interior SCU cell boundary on all six faces of a box, as line-segment endpoints in
+ * box-centred axes. `ext` is the box's extent per bay axis (w along x, l along z, h along y); `gap`
+ * is how much smaller than its cells the box is drawn.
+ */
+export function boxSeamSegments(ext: { w: number; l: number; h: number }, gap: number): Float32Array {
+  const e: Vec3 = [ext.w, ext.h, ext.l]
+  const half = e.map((v) => (v - gap) / 2) as Vec3
+  const out: number[] = []
+  for (let n = 0; n < 3; n++) {
+    for (const side of [-1, 1]) {
+      for (const a of [0, 1, 2].filter((i) => i !== n)) {
+        // a seam cuts axis a at a cell boundary and runs along the remaining axis b
+        const b = 3 - n - a
+        for (let k = 1; k < e[a]!; k++) {
+          const p: Vec3 = [0, 0, 0]
+          const q: Vec3 = [0, 0, 0]
+          p[n] = q[n] = side * (half[n]! + SEAM_LIFT)
+          p[a] = q[a] = k - e[a]! / 2
+          p[b] = -half[b]!
+          q[b] = half[b]!
+          out.push(...p, ...q)
+        }
+      }
+    }
+  }
+  return new Float32Array(out)
+}
+
+/** From a box's centre to the middle of its top face, along the bay's up axis (away from the floor). */
+export function topFaceOffset(p: BoxPlacement, bay: Bay): Vec3 {
+  const { up, upFlip } = bayCtx(bay, 0)
+  const out: Vec3 = [0, 0, 0]
+  out[AXIS_INDEX[up]] = ((upFlip ? -1 : 1) * extOf(p, up)) / 2
+  return out
+}
+
+/** Share of the footprint the size label may cover; the rest is margin. */
+const LABEL_FILL = 0.85
+/** The label floats this far above the drawn top face. */
+const LABEL_LIFT = 0.005
+
+/** Euler that turns a plane facing +z to face `axis` (sign = which way along it); its +x then runs along `textAxis`. */
+function faceTo(axis: Axis, sign: 1 | -1, textAxis: Axis): Vec3 {
+  const base: Vec3 = axis === 'y' ? [(-sign * Math.PI) / 2, 0, 0] : axis === 'x' ? [0, (sign * Math.PI) / 2, 0] : [0, sign === 1 ? 0 : Math.PI, 0]
+  // where the plane's +x lands without a spin; a quarter spin about its normal (applied first) swaps it
+  const unspun: Axis = axis === 'x' ? 'z' : 'x'
+  return textAxis === unspun ? base : [base[0], base[1], Math.PI / 2]
+}
+
+/**
+ * Where a box's size label lies: a 2:1 plane on its drawn top face (the box is drawn `gap` smaller
+ * than its cells), facing away from the floor, its text running along the footprint's long side;
+ * position is an offset from the box centre.
+ */
+export function topLabelPlane(p: BoxPlacement, bay: Bay, gap: number): { position: Vec3; rotation: Vec3; width: number; height: number } {
+  const { up, upFlip } = bayCtx(bay, 0)
+  const sign = upFlip ? -1 : 1
+  const position: Vec3 = [0, 0, 0]
+  position[AXIS_INDEX[up]] = sign * ((extOf(p, up) - gap) / 2 + LABEL_LIFT)
+  const [a1, a2] = AXES.filter((a) => a !== up) as [Axis, Axis]
+  const [long, short] = extOf(p, a2) > extOf(p, a1) ? [a2, a1] : [a1, a2]
+  const width = Math.min(2 * LABEL_FILL * (extOf(p, short) - gap), LABEL_FILL * (extOf(p, long) - gap))
+  return { position, rotation: faceTo(up, sign, long), width, height: width / 2 }
+}
+
+/**
+ * The unload-order badge's anchor: the top-face corner on the exit side and the high across side
+ * (the ruler numbers stand off the low side).
+ */
+export function badgeOffset(p: BoxPlacement, bay: Bay): Vec3 {
+  const ctx = bayCtx(bay, 0)
+  const out = topFaceOffset(p, bay)
+  out[AXIS_INDEX[ctx.cross]] = extOf(p, ctx.cross) / 2
+  out[AXIS_INDEX[ctx.depth]] = (bay.exit.dir * extOf(p, ctx.depth)) / 2
+  return out
+}
+
+/** Raycast stand-in for decorative objects: never a pick target, so a press near them can't grab a box. */
+export const noRaycast = (): void => undefined

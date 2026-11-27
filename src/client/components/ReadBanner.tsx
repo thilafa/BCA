@@ -1,0 +1,56 @@
+import type { ReadResult } from '@core/reader/types'
+import { CAPTURE_NO_CROP } from '@shared/protocol'
+import { ENGINE_LABELS, hasReadData } from './readModel'
+
+export interface ReadBannerProps {
+  read: ReadResult
+  /** title of the one active contract the read matches now; null for a new contract or an ambiguous match */
+  matchedTitle: string | null
+  /** how many active contracts the read may belong to when it matches several (REVIEW asks which) */
+  choices?: number
+  onReview: () => void
+  onDismiss: () => void
+  /** opens calibration; given only on the PC running BCA, where a read without a crop can be fixed */
+  onCalibrate?: () => void
+}
+
+/** The latest screen read: what read it, how long it took and what it belongs to. Nothing is applied from here. */
+export function ReadBanner({ read, matchedTitle, choices = 0, onReview, onDismiss, onCalibrate }: ReadBannerProps): React.JSX.Element {
+  const engine = ENGINE_LABELS[read.engine]
+  const dismiss = (
+    <button type="button" className="touch-target" onClick={onDismiss}>
+      DISMISS
+    </button>
+  )
+  if (!hasReadData(read)) {
+    return (
+      <div className="banner red" role="alert" aria-label="Screen read failed">
+        <span>
+          READ FAILED · {engine}
+          <small className="read-chain mono">{read.error ?? 'NOTHING RECOGNIZED — CHECK THE CROP'}</small>
+        </span>
+        {onCalibrate && read.error === CAPTURE_NO_CROP && (
+          <button type="button" className="touch-target primary" onClick={onCalibrate}>
+            CALIBRATE
+          </button>
+        )}
+        {dismiss}
+      </div>
+    )
+  }
+  const match = matchedTitle ? `MATCHED ${matchedTitle}` : choices > 1 ? `${choices} POSSIBLE CONTRACTS` : 'NEW CONTRACT'
+  return (
+    <div className="banner read-banner" role="status" aria-label="Screen read">
+      <span>
+        READ · {engine}
+        {read.model ? ` · ${read.model}` : ''} · {(read.ms / 1000).toFixed(1)} s ·{' '}
+        <b className={matchedTitle || choices > 1 ? '' : 'notice-add'}>{match}</b>
+        {read.error && <small className="read-chain mono amber">{read.error}</small>}
+      </span>
+      <button type="button" className="touch-target primary" onClick={onReview}>
+        REVIEW
+      </button>
+      {dismiss}
+    </div>
+  )
+}

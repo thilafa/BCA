@@ -1,0 +1,256 @@
+import { setLocationColors } from './components/locationColors'
+import type { Body } from '@core/data/bodies'
+import type { Ship, Location } from '@core/data/reference'
+import type { Command } from '@core/model/commands'
+import type { AppState } from '@core/model/types'
+import type { PlanView } from '@core/plan/buildPlan'
+import type { PlanDiff } from '@core/plan/diff'
+import type { ReadResult } from '@core/reader/types'
+import type { ClientMsg, PublicSettings, ServerMsg, SettingsPatch } from '@shared/protocol'
+
+export type StatusMsg = ServerMsg & { type: 'status' }
+export type AckResult = { ok: boolean; error?: string }
+
+export interface ConnectionSnapshot {
+  connected: boolean
+  state: AppState | null
+  plan: PlanView | null
+  settings: PublicSettings | null
+  ships: Ship[]
+  locations: Location[]
+  /** the star, planets, moons and jump points the 3D route map draws */
+  bodies: Body[]
+  status: StatusMsg | null
+  /** this connection is from the PC running BCA (API keys can only be changed there) */
+  local: boolean
+  /** the latest contract read (from this client's SCAN, another client's or the hotkey); null until one arrives, after DISMISS or once any client applied it */
+  read: ReadResult | null
+}
+
+export interface ConnectionOptions {
+  pageUrl?: string
+  WebSocketImpl?: typeof WebSocket
+}
+
+const MIN_DELAY_MS = 500
+const MAX_DELAY_MS = 5000
+const OPEN = 1
+const REQUEST_TIMEOUT_MS = 15000
+/** a read waits for the capture and an AI call, which may fall back to OCR */
+const READ_TIMEOUT_MS = 120000
+
+interface Pending {
+  /** messages with this request's id that do not pass are skipped (e.g. the ok ack ahead of a capture.preview) */
+  accept?: (msg: ServerMsg) => boolean
+  resolve: (msg: ServerMsg) => void
+  reject: (err: Error) => void
+}
+
+type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K> : never
+
+/** Live link to the main process: holds the latest server state and request/response bookkeeping. */
+export class BcaConnection {
+  private snapshot: ConnectionSnapshot = {
+    connected: false,
+    state: null,
+    plan: null,
+    settings: null,
+    ships: [],
+    locations: [],
+    bodies: [],
+    status: null,
+    local: false,
+    read: null
+  }
+  private listeners = new Set<() => void>()
+  private pending = new Map<string, Pending>()
+  private socket: WebSocket | null = null
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private delay = MIN_DELAY_MS
+  private disposed = false
+  private readonly wsUrl: string
+  private readonly WS: typeof WebSocket
+
+  constructor(options: ConnectionOptions = {}) {
+    const page = new URL(options.pageUrl ?? window.location.href)
+    const url = new URL('/ws', page)
+    url.protocol = page.protocol === 'https:' ? 'wss:' : 'ws:'
+    const token = page.searchParams.get('token')
+    if (token) url.searchParams.set('token', token)
+    this.wsUrl = url.toString()
+    this.WS = options.WebSocketImpl ?? WebSocket
+  }
+
+  getSnapshot = (): ConnectionSnapshot => this.snapshot
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  connect(): void {
+    this.disposed = false
+    const socket = new this.WS(this.wsUrl)
+    this.socket = socket
+    socket.onopen = () => {
+      this.delay = MIN_DELAY_MS
+      this.update({ connected: true })
+    }
+    socket.onmessage = (e) => {
+      let msg: ServerMsg
+      try {
+        msg = JSON.parse(String(e.data)) as ServerMsg
+      } catch {
+        return // ignore malformed frames
+      }
+      this.handle(msg)
+    }
+    socket.onclose = () => {
+      if (this.socket !== socket) return
+      this.socket = null
+      this.rejectAll()
+      this.update({ connected: false })
+      if (this.disposed) return
+      this.timer = setTimeout(() => this.connect(), this.delay)
+      this.delay = Math.min(this.delay * 2, MAX_DELAY_MS)
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true
+    if (this.timer) clearTimeout(this.timer)
+    const socket = this.socket
+    this.socket = null
+    socket?.close()
+    this.rejectAll()
+  }
+
+  send(command: Command): Promise<AckResult> {
+    return this.ack({ type: 'command', command })
+  }
+
+  /** `readId`: the batch applies that screen read; the server applies a read once and tells every client */
+  sendBatch(commands: Command[], readId?: string): Promise<AckResult> {
+    return this.ack(readId === undefined ? { type: 'batch', commands } : { type: 'batch', commands, readId })
+  }
+
+  async preview(commands: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }> {
+    const msg = await this.request({ type: 'preview', commands })
+    if (msg.type === 'ack') throw new Error(msg.error ?? 'request failed')
+    if (msg.type !== 'preview') throw new Error('unexpected response')
+    return { plan: msg.plan, diff: msg.diff }
+  }
+
+  async undo(): Promise<void> {
+    await this.ackOrThrow({ type: 'undo' })
+  }
+
+  async updateSettings(patch: SettingsPatch): Promise<void> {
+    await this.ackOrThrow({ type: 'settings.update', patch })
+  }
+
+  async resync(): Promise<void> {
+    await this.ackOrThrow({ type: 'log.resync' })
+  }
+
+  /** Captures and reads the contract on the PC. The result arrives as `read` (also for the hotkey); the ack says if it worked. */
+  readNow(): Promise<AckResult> {
+    return this.ack({ type: 'read.request' }, READ_TIMEOUT_MS)
+  }
+
+  /** Restarts BCA into the downloaded update (this PC only); resolves with the ack, which refuses when none is ready. */
+  installUpdate(): Promise<AckResult> {
+    return this.ack({ type: 'update.install' })
+  }
+
+  /** The full game frame for calibrating the crop; throws the server's reason when the capture failed or this is a LAN device. */
+  async capturePreview(): Promise<string> {
+    const msg = await this.request({ type: 'capture.preview' }, REQUEST_TIMEOUT_MS * 2, (m) => m.type === 'capture.preview' || (m.type === 'ack' && !m.ok))
+    if (msg.type === 'ack') throw new Error(msg.error ?? 'capture failed')
+    if (msg.type !== 'capture.preview') throw new Error('unexpected response')
+    if (msg.dataUrl === null) throw new Error(msg.error ?? 'capture failed')
+    return msg.dataUrl
+  }
+
+  dismissRead(): void {
+    this.update({ read: null })
+  }
+
+  private async ackOrThrow(body: DistributiveOmit<ClientMsg, 'requestId'>): Promise<void> {
+    const res = await this.ack(body)
+    if (!res.ok) throw new Error(res.error ?? 'request failed')
+  }
+
+  private async ack(body: DistributiveOmit<ClientMsg, 'requestId'>, timeoutMs?: number): Promise<AckResult> {
+    const msg = await this.request(body, timeoutMs)
+    if (msg.type !== 'ack') throw new Error('unexpected response')
+    return { ok: msg.ok, error: msg.error }
+  }
+
+  private request(body: DistributiveOmit<ClientMsg, 'requestId'>, timeoutMs = REQUEST_TIMEOUT_MS, accept?: Pending['accept']): Promise<ServerMsg> {
+    const socket = this.socket
+    if (!socket || socket.readyState !== OPEN) return Promise.reject(new Error('disconnected'))
+    const requestId = crypto.randomUUID()
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(requestId)
+        reject(new Error('timeout'))
+      }, timeoutMs)
+      this.pending.set(requestId, {
+        accept,
+        resolve: (m) => (clearTimeout(timer), resolve(m)),
+        reject: (e) => (clearTimeout(timer), reject(e))
+      })
+      socket.send(JSON.stringify({ ...body, requestId }))
+    })
+  }
+
+  private handle(msg: ServerMsg): void {
+    switch (msg.type) {
+      case 'snapshot':
+        this.update({
+          state: msg.state,
+          plan: msg.plan,
+          settings: msg.settings,
+          ships: msg.ships,
+          locations: msg.locations,
+          bodies: msg.bodies
+        })
+        break
+      case 'session':
+        this.update({ local: msg.local })
+        break
+      case 'status':
+        this.update({ status: msg })
+        break
+      case 'read.result':
+        this.update({ read: msg.result })
+        break
+      case 'read.applied':
+        if (this.snapshot.read?.id === msg.readId) this.update({ read: null })
+        break
+      case 'ack':
+      case 'preview':
+      case 'capture.preview': {
+        const p = this.pending.get(msg.requestId)
+        if (p && (!p.accept || p.accept(msg))) {
+          this.pending.delete(msg.requestId)
+          p.resolve(msg)
+        }
+        break
+      }
+    }
+  }
+
+  private rejectAll(): void {
+    for (const p of this.pending.values()) p.reject(new Error('disconnected'))
+    this.pending.clear()
+  }
+
+  private update(patch: Partial<ConnectionSnapshot>): void {
+    this.snapshot = { ...this.snapshot, ...patch }
+    // the shared location colors are in place before any subscriber re-renders
+    if (patch.state) setLocationColors(patch.state.locationColors)
+    for (const l of this.listeners) l()
+  }
+}

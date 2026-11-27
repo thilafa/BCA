@@ -1,0 +1,529 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { Ship } from '@core/data/reference'
+import { DEFAULT_COSTS } from '@core/plan/travel'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, LAN_HTTPS_LOCAL_ONLY, type PublicSettings } from '@shared/protocol'
+import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
+import { useBca } from '../../src/client/BcaProvider'
+import type { StatusMsg } from '../../src/client/connection'
+import { bcaApi } from './bcaFixtures'
+
+vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
+
+const SHIPS: Ship[] = [
+  { name: 'Drake Caterpillar', scu: 576, containerSizes: [1, 2, 4, 8, 16, 24, 32] },
+  { name: 'MISC Hull A', scu: 64, containerSizes: [1, 2, 4, 8, 16] },
+  { name: 'RSI Zeus Mk II CL', scu: 128, containerSizes: [1, 2, 4, 8, 16, 32] }
+]
+
+const LAN_URL = 'http://192.168.1.20:4787/?token=secret-token'
+
+const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
+  logPath: null,
+  channel: 'LIVE',
+  costs: { ...DEFAULT_COSTS },
+  lanEnabled: false,
+  lanHttps: true,
+  lanPort: 4787,
+  capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
+  reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
+  ...over
+})
+
+const status = (over: Partial<StatusMsg> = {}): StatusMsg => ({
+  type: 'status',
+  log: { connected: true, path: 'C:\\SC\\LIVE\\Game.log' },
+  lanUrl: null,
+  lanQr: null,
+  lanError: null,
+  lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false },
+  hotkeyError: null,
+  keys: { claude: 'none', openai: 'none' },
+  keysUnreadable: { claude: false, openai: false },
+  update: { state: 'disabled', version: null, error: null },
+  appVersion: '0.1.0',
+  stateError: null,
+  warnings: [],
+  installs: [
+    { channel: 'LIVE', logPath: 'C:\\SC\\LIVE\\Game.log' },
+    { channel: 'PTU', logPath: 'C:\\SC\\PTU\\Game.log' }
+  ],
+  ...over
+})
+
+const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> => {
+  const api = bcaApi({ ships: SHIPS, settings: settings(), status: status(), ...args[0] }, args[1])
+  vi.mocked(useBca).mockReturnValue(api)
+  return api
+}
+
+const section = (name: string): HTMLElement => screen.getByRole('region', { name })
+
+beforeEach(() => vi.mocked(useBca).mockReset())
+
+describe('SettingsScreen', () => {
+  it('ship picker searches by name, shows SCU and container sizes, and sends ship.select', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    const ship = section('SHIP')
+    fireEvent.change(within(ship).getByRole('searchbox', { name: 'Search ships' }), { target: { value: 'hull' } })
+    expect(within(ship).queryByRole('button', { name: /Drake Caterpillar/ })).toBeNull()
+    const hull = within(ship).getByRole('button', { name: /MISC Hull A/ })
+    expect(hull).toHaveTextContent('64 SCU')
+    expect(hull).toHaveTextContent('1 · 2 · 4 · 8 · 16')
+    fireEvent.click(hull)
+    expect(api.send).toHaveBeenCalledWith({ type: 'ship.select', origin: 'user', name: 'MISC Hull A' })
+    await screen.findByRole('button', { name: /MISC Hull A/ })
+  })
+
+  it('marks the selected ship', () => {
+    mockBca({}, { shipName: 'Drake Caterpillar' })
+    render(<SettingsScreen />)
+    expect(within(section('SHIP')).getByRole('button', { name: /Drake Caterpillar/ })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('shows a rejected ship selection inline', async () => {
+    mockBca({ send: vi.fn().mockResolvedValue({ ok: false, error: 'unknown ship Foo' }) })
+    render(<SettingsScreen />)
+    fireEvent.click(within(section('SHIP')).getByRole('button', { name: /Drake Caterpillar/ }))
+    expect(await within(section('SHIP')).findByRole('alert')).toHaveTextContent('unknown ship Foo')
+  })
+
+  it('current location picker sends location.setCurrent', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    fireEvent.click(within(section('CURRENT LOCATION')).getByRole('button', { name: 'Current location: Everus Harbor' }))
+    expect(api.send).toHaveBeenCalledWith({ type: 'location.setCurrent', origin: 'user', id: 'everus' })
+    await screen.findByRole('button', { name: 'Current location: Everus Harbor' })
+  })
+
+  it('LAN toggle sends settings.update { lanEnabled: true }', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    const toggle = within(lan).getByRole('button', { name: 'LAN ACCESS' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(toggle)
+    expect(api.updateSettings).toHaveBeenCalledWith({ lanEnabled: true })
+    await screen.findByRole('button', { name: 'LAN ACCESS' })
+  })
+
+  it('keeps the LAN URL and QR hidden until SHOW is pressed', () => {
+    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, lanQr: 'data:image/png;base64,AAAA' }) })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    expect(within(lan).getByRole('button', { name: 'LAN ACCESS' })).toHaveAttribute('aria-pressed', 'true')
+    expect(lan).not.toHaveTextContent(LAN_URL)
+    expect(within(lan).queryByRole('img', { name: 'Pairing QR code' })).toBeNull()
+    fireEvent.click(within(lan).getByRole('button', { name: 'SHOW' }))
+    expect(lan).toHaveTextContent(LAN_URL)
+    expect(within(lan).getByRole('img', { name: 'Pairing QR code' })).toHaveAttribute('src', 'data:image/png;base64,AAAA')
+    fireEvent.click(within(lan).getByRole('button', { name: 'HIDE' }))
+    expect(lan).not.toHaveTextContent(LAN_URL)
+  })
+
+  it('NEW PAIRING CODE asks the server to rotate the token (only while LAN is on)', async () => {
+    const api = mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
+    render(<SettingsScreen />)
+    fireEvent.click(within(section('TABLET / LAN')).getByRole('button', { name: 'NEW PAIRING CODE' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ rotateToken: true })
+    await screen.findByRole('button', { name: 'NEW PAIRING CODE' })
+  })
+
+  it('has no NEW PAIRING CODE while LAN is off', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    expect(screen.queryByRole('button', { name: 'NEW PAIRING CODE' })).toBeNull()
+  })
+
+  it('shows the LAN failure the server reports', () => {
+    mockBca({ status: status({ lanError: 'LAN enable failed: listen EADDRINUSE' }) })
+    render(<SettingsScreen />)
+    expect(within(section('TABLET / LAN')).getByRole('alert')).toHaveTextContent('listen EADDRINUSE')
+  })
+
+  it('with HTTPS on, shows the tablet setup QR and URL (no token) without SHOW', () => {
+    const setupUrl = 'http://192.168.1.20:4787/setup'
+    mockBca({
+      settings: settings({ lanEnabled: true }),
+      status: status({ lanUrl: LAN_URL.replace('http:', 'https:'), lanHttps: { state: 'on', reason: null, setupUrl, setupQr: 'data:image/png;base64,SETUP', caName: 'BCA Local CA (1A2B3C4D)', caFingerprint: 'AB:12:CD:34:EF:56:78:90', caReplaced: false, caExpiresSoon: false } })
+    })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    const setup = within(lan).getByRole('region', { name: 'TABLET SETUP' })
+    expect(setup).toHaveTextContent('INSTALL ON EACH TABLET ONCE')
+    expect(setup).toHaveTextContent('BCA Local CA (1A2B3C4D)')
+    expect(setup).toHaveTextContent('AB:12:CD:34:EF:56:78:90')
+    expect(setup).toHaveTextContent('COMPARE')
+    expect(within(setup).queryByText(CA_REPLACED_NOTICE)).toBeNull()
+    expect(setup).toHaveTextContent(setupUrl)
+    expect(within(setup).getByRole('img', { name: 'Tablet setup QR code' })).toHaveAttribute('src', 'data:image/png;base64,SETUP')
+    expect(within(lan).getByRole('button', { name: 'LAN HTTPS' })).toHaveAttribute('aria-pressed', 'true')
+    expect(lan).not.toHaveTextContent('HTTPS UNAVAILABLE')
+  })
+
+  it('a replaced CA shows an amber notice until GOT IT dismisses it', async () => {
+    const setupUrl = 'http://192.168.1.20:4787/setup'
+    const api = mockBca({
+      settings: settings({ lanEnabled: true }),
+      status: status({ lanUrl: LAN_URL, lanHttps: { ...{ state: 'on', reason: null, setupUrl, setupQr: 'data:image/png;base64,SETUP', caName: 'BCA Local CA (1A2B3C4D)', caFingerprint: 'AB:12:CD:34:EF:56:78:90', caReplaced: false, caExpiresSoon: false }, caReplaced: true } })
+    })
+    render(<SettingsScreen />)
+    const setup = within(section('TABLET / LAN')).getByRole('region', { name: 'TABLET SETUP' })
+    expect(within(setup).getByText(CA_REPLACED_NOTICE)).toHaveClass('amber')
+    fireEvent.click(within(setup).getByRole('button', { name: 'GOT IT' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ dismissCaNotice: true })
+    await screen.findByRole('button', { name: 'GOT IT' })
+  })
+
+  it('warns when the tablet certificate expires soon', () => {
+    const setupUrl = 'http://192.168.1.20:4787/setup'
+    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, lanHttps: { ...{ state: 'on', reason: null, setupUrl, setupQr: 'data:image/png;base64,SETUP', caName: 'BCA Local CA (1A2B3C4D)', caFingerprint: 'AB:12:CD:34:EF:56:78:90', caReplaced: false, caExpiresSoon: false }, caExpiresSoon: true } }) })
+    render(<SettingsScreen />)
+    expect(within(section('TABLET / LAN')).getByText(CA_EXPIRES_SOON_NOTICE)).toHaveClass('amber')
+  })
+
+  it('says plainly when HTTPS is unavailable and tablets use HTTP', () => {
+    mockBca({
+      settings: settings({ lanEnabled: true }),
+      status: status({ lanUrl: LAN_URL, lanHttps: { state: 'unavailable', reason: 'THIS PC CANNOT ENCRYPT THE CERTIFICATE KEY (OS ENCRYPTION IS UNAVAILABLE)', setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false } })
+    })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    const note = within(lan).getByText('HTTPS UNAVAILABLE — TABLETS USE HTTP')
+    expect(note).toHaveClass('amber')
+    expect(lan).toHaveTextContent('THIS PC CANNOT ENCRYPT THE CERTIFICATE KEY')
+    expect(within(lan).queryByRole('region', { name: 'TABLET SETUP' })).toBeNull()
+  })
+
+  it('the HTTPS toggle sends settings.update { lanHttps } and is hidden while LAN is off', async () => {
+    const api = mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
+    const { unmount } = render(<SettingsScreen />)
+    fireEvent.click(within(section('TABLET / LAN')).getByRole('button', { name: 'LAN HTTPS' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ lanHttps: false })
+    await screen.findByRole('button', { name: 'LAN HTTPS' })
+    unmount()
+    mockBca()
+    render(<SettingsScreen />)
+    expect(within(section('TABLET / LAN')).queryByRole('button', { name: 'LAN HTTPS' })).toBeNull()
+  })
+
+  it('on a tablet the HTTPS state is shown read-only: only this PC turns it on or off', () => {
+    const api = mockBca({ local: false, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    const toggle = within(lan).getByRole('button', { name: 'LAN HTTPS' })
+    expect(toggle).toHaveTextContent('HTTPS · ON')
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle).toBeDisabled()
+    fireEvent.click(toggle)
+    expect(api.updateSettings).not.toHaveBeenCalled()
+    expect(within(lan).getByText(LAN_HTTPS_LOCAL_ONLY)).toBeInTheDocument()
+  })
+
+  it('does not treat the expected reconnect after a LAN toggle as an error', async () => {
+    const api = mockBca({ updateSettings: vi.fn().mockRejectedValue(new Error('disconnected')) })
+    render(<SettingsScreen />)
+    fireEvent.click(within(section('TABLET / LAN')).getByRole('button', { name: 'LAN ACCESS' }))
+    await vi.waitFor(() => expect(api.updateSettings).toHaveBeenCalled())
+    await screen.findByRole('button', { name: 'LAN ACCESS' })
+    expect(within(section('TABLET / LAN')).queryByRole('alert')).toBeNull()
+  })
+
+  it('shows the ABOUT section with the version from the status message', () => {
+    mockBca({ status: status({ appVersion: '4.5.6', update: { state: 'ready', version: '4.6.0', error: null } }) })
+    render(<SettingsScreen />)
+    expect(section('ABOUT')).toHaveTextContent('VERSION 4.5.6')
+    expect(section('ABOUT')).toHaveTextContent('UPDATE READY')
+  })
+
+  it('RESET DEFAULTS sends DEFAULT_COSTS', async () => {
+    const api = mockBca({ settings: settings({ costs: { ...DEFAULT_COSTS, stopCostGm: 45, nearFullPct: 0.5 } }) })
+    render(<SettingsScreen />)
+    fireEvent.click(within(section('ROUTE COSTS')).getByRole('button', { name: 'RESET DEFAULTS' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ costs: DEFAULT_COSTS })
+    await screen.findByRole('button', { name: 'RESET DEFAULTS' })
+  })
+
+  it('cost steppers show percentages and send fractions', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    const costs = section('ROUTE COSTS')
+    const nearEmpty = within(costs).getByRole('group', { name: 'Near-empty %' })
+    expect(within(nearEmpty).getByTestId('stepper-value')).toHaveValue('30')
+    fireEvent.click(within(nearEmpty).getByRole('button', { name: 'Increase' }))
+    fireEvent.click(within(nearEmpty).getByRole('button', { name: 'Confirm' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ costs: { ...DEFAULT_COSTS, nearEmptyPct: 0.35 } })
+    await screen.findByRole('button', { name: 'RESET DEFAULTS' })
+  })
+
+  it('shows a rejected cost change inline', async () => {
+    mockBca({ updateSettings: vi.fn().mockRejectedValue(new Error('costs.stopCostGm must be a finite number >= 0')) })
+    render(<SettingsScreen />)
+    const costs = section('ROUTE COSTS')
+    fireEvent.click(within(costs).getByRole('button', { name: 'RESET DEFAULTS' }))
+    expect(await within(costs).findByRole('alert')).toHaveTextContent('stopCostGm must be a finite number')
+  })
+
+  it('log section lists detected installs, accepts a manual path and resyncs', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    const log = section('LOG')
+    expect(within(log).getByRole('button', { name: /LIVE/ })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(log).getByRole('button', { name: /PTU/ }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ logPath: null, channel: 'PTU' })
+    await screen.findByRole('button', { name: 'RESYNC LOG' })
+
+    fireEvent.change(within(log).getByRole('textbox', { name: 'Manual log path' }), { target: { value: '  D:\\Games\\Game.log ' } })
+    fireEvent.click(within(log).getByRole('button', { name: 'USE PATH' }))
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ logPath: 'D:\\Games\\Game.log' })
+    await screen.findByRole('button', { name: 'RESYNC LOG' })
+
+    fireEvent.click(within(log).getByRole('button', { name: 'RESYNC LOG' }))
+    expect(api.resync).toHaveBeenCalled()
+    await screen.findByRole('button', { name: 'RESYNC LOG' })
+  })
+
+  it('the manual path field follows the saved log path', () => {
+    mockBca({ settings: settings({ logPath: 'D:/Old/Game.log' }) })
+    const { rerender } = render(<SettingsScreen />)
+    const input = within(section('LOG')).getByRole('textbox', { name: 'Manual log path' })
+    expect(input).toHaveValue('D:/Old/Game.log')
+    mockBca({ settings: settings({ logPath: 'E:/New/Game.log' }) })
+    rerender(<SettingsScreen />)
+    expect(input).toHaveValue('E:/New/Game.log')
+    mockBca({ settings: settings({ logPath: null }) })
+    rerender(<SettingsScreen />)
+    expect(input).toHaveValue('')
+  })
+
+  it('shows the log error and a rejected resync inline', async () => {
+    mockBca({
+      status: status({ log: { connected: false, path: null, error: 'Game.log not found' }, installs: [] }),
+      resync: vi.fn().mockRejectedValue(new Error('disconnected'))
+    })
+    render(<SettingsScreen />)
+    const log = section('LOG')
+    expect(log).toHaveTextContent('Game.log not found')
+    expect(log).toHaveTextContent('NO INSTALLS DETECTED')
+    fireEvent.click(within(log).getByRole('button', { name: 'RESYNC LOG' }))
+    expect(await within(log).findByRole('alert')).toHaveTextContent('disconnected')
+  })
+})
+
+describe('SCREEN READING section', () => {
+  const reading = (): HTMLElement => section('SCREEN READING')
+
+  it('the provider control shows the saved provider and sends a reader patch', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    expect(within(reading()).getByRole('button', { name: 'CLAUDE' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(reading()).getByRole('button', { name: 'OCR ONLY' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ reader: { provider: 'ocr' } })
+    await within(reading()).findByRole('button', { name: 'OCR ONLY' })
+  })
+
+  it('saves model names trimmed, only when changed', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    const save = within(reading()).getByRole('button', { name: 'SAVE Claude model' })
+    expect(save).toBeDisabled()
+    fireEvent.change(within(reading()).getByRole('textbox', { name: 'Claude model' }), { target: { value: ' claude-haiku-5-5 ' } })
+    fireEvent.click(save)
+    expect(api.updateSettings).toHaveBeenCalledWith({ reader: { claudeModel: 'claude-haiku-5-5' } })
+    fireEvent.change(within(reading()).getByRole('textbox', { name: 'OpenAI model' }), { target: { value: 'gpt-x' } })
+    fireEvent.click(within(reading()).getByRole('button', { name: 'SAVE OpenAI model' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ reader: { openaiModel: 'gpt-x' } })
+    await within(reading()).findByRole('button', { name: 'SAVE OpenAI model' })
+  })
+
+  it('SET sends a Claude workspace id trimmed and empties the field; CLEAR is there only when one is set', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    expect(within(reading()).getByText('NO WORKSPACE ID')).toBeInTheDocument()
+    expect(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE WORKSPACE ID' })).toBeDisabled()
+    const input = within(reading()).getByRole('textbox', { name: 'Claude workspace ID' }) as HTMLInputElement
+    const set = within(reading()).getByRole('button', { name: 'SET CLAUDE WORKSPACE ID' })
+    expect(set).toBeDisabled()
+    fireEvent.change(input, { target: { value: ' wrkspc_01Test ' } })
+    fireEvent.click(set)
+    expect(api.updateSettings).toHaveBeenCalledWith({ reader: { claudeWorkspaceId: 'wrkspc_01Test' } })
+    await waitFor(() => expect(input.value).toBe(''))
+  })
+
+  it('a set workspace id is not shown, only that it is set, and CLEAR clears it', async () => {
+    const api = mockBca({ settings: settings({ reader: { ...settings().reader, claudeWorkspaceIdSet: true } }) })
+    render(<SettingsScreen />)
+    expect(within(reading()).getByText('WORKSPACE ID SET')).toBeInTheDocument()
+    expect(within(reading()).getByRole('textbox', { name: 'Claude workspace ID' })).toHaveValue('')
+    fireEvent.click(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE WORKSPACE ID' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ reader: { claudeWorkspaceId: null } })
+    await within(reading()).findByRole('button', { name: 'CLEAR CLAUDE WORKSPACE ID' })
+  })
+
+  it('a LAN device cannot change the workspace id', () => {
+    mockBca({ local: false, settings: settings({ reader: { ...settings().reader, claudeWorkspaceIdSet: true } }) })
+    render(<SettingsScreen />)
+    expect(within(reading()).getByRole('textbox', { name: 'Claude workspace ID' })).toBeDisabled()
+    expect(within(reading()).getByRole('button', { name: 'SET CLAUDE WORKSPACE ID' })).toBeDisabled()
+    expect(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE WORKSPACE ID' })).toBeDisabled()
+    expect(within(reading()).getByText('THE CLAUDE WORKSPACE ID CAN ONLY BE CHANGED ON THIS PC')).toBeInTheDocument()
+  })
+
+  it('SET sends the key from a password field and then empties it; the key is not shown anywhere', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    const input = within(reading()).getByLabelText('CLAUDE API key') as HTMLInputElement
+    expect(input.type).toBe('password')
+    const set = within(reading()).getByRole('button', { name: 'SET CLAUDE KEY' })
+    expect(set).toBeDisabled()
+    fireEvent.change(input, { target: { value: ' sk-ant-secret ' } })
+    fireEvent.click(set)
+    expect(api.updateSettings).toHaveBeenCalledWith({ setKey: { provider: 'claude', key: 'sk-ant-secret' } })
+    await waitFor(() => expect(input.value).toBe(''))
+    expect(reading()).not.toHaveTextContent('sk-ant-secret')
+  })
+
+  it('keeps the typed key and shows the error when SET is rejected', async () => {
+    mockBca({ updateSettings: vi.fn().mockRejectedValue(new Error('KEY NOT SAVED: this PC cannot encrypt secrets')) })
+    render(<SettingsScreen />)
+    const input = within(reading()).getByLabelText('OPENAI API key') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'sk-x' } })
+    fireEvent.click(within(reading()).getByRole('button', { name: 'SET OPENAI KEY' }))
+    expect(await within(reading()).findByRole('alert')).toHaveTextContent('KEY NOT SAVED')
+    expect(input.value).toBe('sk-x')
+  })
+
+  it('shows where each key comes from; CLEAR is only for an in-app key and sends clearKey', async () => {
+    const api = mockBca({ status: status({ keys: { claude: 'app', openai: 'env' } }) })
+    render(<SettingsScreen />)
+    expect(reading()).toHaveTextContent('KEY SET · IN APP')
+    expect(reading()).toHaveTextContent('KEY SET · ENVIRONMENT')
+    expect(within(reading()).getByRole('button', { name: 'CLEAR OPENAI KEY' })).toBeDisabled()
+    fireEvent.click(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE KEY' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ clearKey: 'claude' })
+    await within(reading()).findByRole('button', { name: 'CLEAR CLAUDE KEY' })
+  })
+
+  it('says NO KEY when there is none', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    expect(reading()).toHaveTextContent('NO KEY')
+    expect(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE KEY' })).toBeDisabled()
+  })
+
+  it('saves the capture hotkey and toggles storeCaptures', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    fireEvent.change(within(reading()).getByRole('textbox', { name: 'Capture hotkey' }), { target: { value: 'F8' } })
+    fireEvent.click(within(reading()).getByRole('button', { name: 'SAVE Capture hotkey' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ capture: { hotkey: 'F8' } })
+    const store = within(reading()).getByRole('button', { name: 'STORE CAPTURES · ON' })
+    await waitFor(() => expect(store).toBeEnabled()) // one request at a time
+    fireEvent.click(store)
+    expect(api.updateSettings).toHaveBeenCalledWith({ capture: { storeCaptures: false } })
+    await waitFor(() => expect(store).toBeEnabled())
+  })
+
+  it('an unreadable stored key shows an amber notice and can be cleared or set again', async () => {
+    const api = mockBca({ status: status({ keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: true, openai: false } }) })
+    render(<SettingsScreen />)
+    expect(reading()).toHaveTextContent("KEY CAN'T BE READ ON THIS PC — SET IT AGAIN")
+    const clear = within(reading()).getByRole('button', { name: 'CLEAR CLAUDE KEY' })
+    expect(clear).toBeEnabled()
+    fireEvent.click(clear)
+    expect(api.updateSettings).toHaveBeenCalledWith({ clearKey: 'claude' })
+    await waitFor(() => expect(clear).toBeEnabled())
+  })
+
+  it('shows an environment key as the source even when the stored one is unreadable', () => {
+    mockBca({ status: status({ keys: { claude: 'env', openai: 'none' }, keysUnreadable: { claude: true, openai: false } }) })
+    render(<SettingsScreen />)
+    expect(reading()).toHaveTextContent('KEY SET · ENVIRONMENT')
+    expect(reading()).toHaveTextContent("KEY CAN'T BE READ ON THIS PC")
+  })
+
+  it('on a LAN device the key fields are disabled with a note, status still shows', () => {
+    mockBca({ local: false, status: status({ keys: { claude: 'app', openai: 'none' } }) })
+    render(<SettingsScreen />)
+    expect(reading()).toHaveTextContent('KEY SET · IN APP')
+    expect(reading()).toHaveTextContent('API KEYS CAN ONLY BE CHANGED ON THIS PC')
+    expect(within(reading()).getByLabelText('CLAUDE API key')).toBeDisabled()
+    expect(within(reading()).getByRole('button', { name: 'SET CLAUDE KEY' })).toBeDisabled()
+    expect(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE KEY' })).toBeDisabled()
+  })
+
+  it('the key field asks password managers to stay out', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    const input = within(reading()).getByLabelText('CLAUDE API key')
+    expect(input).toHaveAttribute('autocomplete', 'new-password')
+    expect(input).toHaveAttribute('data-lpignore', 'true')
+    expect(input).toHaveAttribute('data-1p-ignore', 'true')
+  })
+
+  it('CALIBRATE calls onCalibrate', () => {
+    mockBca()
+    const onCalibrate = vi.fn()
+    render(<SettingsScreen onCalibrate={onCalibrate} />)
+    fireEvent.click(within(reading()).getByRole('button', { name: 'CALIBRATE' }))
+    expect(onCalibrate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
+  const reading = (): HTMLElement => section('SCREEN READING')
+
+  it('on a tablet the log, reader and capture settings are shown read-only with CHANGE ON THE PC', () => {
+    const api = mockBca({ local: false, settings: settings({ logPath: 'C:\SC\LIVE\Game.log' }) })
+    render(<SettingsScreen />)
+    const log = section('LOG')
+    for (const b of within(log).getAllByRole('button', { name: /LIVE|PTU/ })) expect(b).toBeDisabled()
+    expect(within(log).getByLabelText('Manual log path')).toBeDisabled()
+    expect(within(log).getByRole('button', { name: 'USE PATH' })).toBeDisabled()
+    expect(within(log).getByRole('button', { name: 'RESYNC LOG' })).toBeEnabled() // resync changes no setting
+    expect(within(log).getByText(CHANGE_ON_PC)).toBeInTheDocument()
+
+    for (const b of within(within(reading()).getByRole('group', { name: 'Reader provider' })).getAllByRole('button')) expect(b).toBeDisabled()
+    for (const label of ['Claude model', 'OpenAI model', 'Capture hotkey']) {
+      expect(within(reading()).getByLabelText(label)).toBeDisabled()
+      expect(within(reading()).getByRole('button', { name: `SAVE ${label}` })).toBeDisabled()
+    }
+    expect(within(reading()).getByLabelText('Capture hotkey')).toHaveValue('Ctrl+Shift+F9') // still shown
+    expect(within(reading()).getByRole('button', { name: /STORE CAPTURES/ })).toBeDisabled()
+    // CALIBRATE still opens the calibration screen, which tells a tablet to calibrate on the PC
+    expect(within(reading()).getAllByText(CHANGE_ON_PC).length).toBeGreaterThan(0)
+    fireEvent.click(within(reading()).getByRole('button', { name: /STORE CAPTURES/ }))
+    expect(api.updateSettings).not.toHaveBeenCalled()
+  })
+
+  it('on this PC the LAN port can be changed', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    const input = within(lan).getByLabelText('LAN port')
+    expect(input).toHaveValue('4787')
+    expect(within(lan).getByRole('button', { name: 'SET LAN PORT' })).toBeDisabled() // unchanged
+    fireEvent.change(input, { target: { value: '4790' } })
+    fireEvent.click(within(lan).getByRole('button', { name: 'SET LAN PORT' }))
+    await vi.waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({ lanPort: 4790 }))
+    fireEvent.change(input, { target: { value: '70000' } })
+    expect(within(lan).getByRole('button', { name: 'SET LAN PORT' })).toBeDisabled()
+  })
+
+  it('a busy port is said in plain words in the LAN section', () => {
+    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanError: 'PORT 4787 IS IN USE — CHOOSE ANOTHER' }) })
+    render(<SettingsScreen />)
+    expect(within(section('TABLET / LAN')).getByRole('alert')).toHaveTextContent('PORT 4787 IS IN USE — CHOOSE ANOTHER')
+  })
+
+  it('on a tablet the LAN port is shown read-only', () => {
+    mockBca({ local: false })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    expect(within(lan).getByLabelText('LAN port')).toBeDisabled()
+    expect(within(lan).getByLabelText('LAN port')).toHaveValue('4787')
+    expect(within(lan).getByRole('button', { name: 'SET LAN PORT' })).toBeDisabled()
+    expect(within(lan).getByText(CHANGE_ON_PC)).toBeInTheDocument()
+  })
+})

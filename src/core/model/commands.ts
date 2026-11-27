@@ -1,0 +1,793 @@
+import { matchLocation } from '../data/match'
+import type { ReferenceData } from '../data/reference'
+import type { BoxPlacement } from '../hold/types'
+import { parseBoxId } from '../plan/boxes'
+import { locationAt, type MarkerPos } from '../log/markerResolve'
+import { rekeyObjective } from './boxIdentity'
+import { withLocationColors } from './locationColors'
+import { legPath, legsAfterAdd, legsAtTotal, nextUserLegId, pickupsProblem, singleLeg, soleLeg } from './legs'
+import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
+import { BOX_SIZES, type AppState, type Contract, type ContractStatus, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
+
+export { placementProblem } from './placement'
+
+/** A manual contract as a client sends it: an objective without `pickups` gets one single leg for its total. */
+export type ManualObjective = Omit<Objective, 'pickups'> & { pickups?: PickupLeg[] }
+export type ManualContract = Omit<Contract, 'objectives'> & { objectives: ManualObjective[] }
+
+export type EditableField = 'title' | 'reward' | 'maxBoxSize' | 'commodity' | 'scuTotal' | 'pickup' | 'destination'
+
+export type Command =
+  | { type: 'contract.accepted'; origin: Origin; id: string; title: string; acceptedAt: string; rawPickup: string | null }
+  | {
+      type: 'objective.added'
+      origin: Origin
+      contractId: string
+      commodity: string
+      scuTotal: number
+      rawDestination: string
+      /** log marker position of the contract's only dropoff; fills a field text matching left null */
+      destPos?: MarkerPos
+      /** the contract's pickup markers (see pickupMarkers): one leg `~p${index}` each; a position that matches no location is null */
+      pickupLegs?: { index: number; pos: MarkerPos | null }[]
+    }
+  | { type: 'contract.ended'; origin: Origin; id: string; status: 'completed' | 'abandoned' | 'failed' }
+  | { type: 'contract.reward'; origin: Origin; id: string; amount: number }
+  | { type: 'contract.manual'; origin: 'user'; contract: ManualContract }
+  | { type: 'field.edit'; origin: Origin; contractId: string; objectiveId: string | null; field: EditableField; value: unknown }
+  | {
+      type: 'cargo.pickedUp'
+      origin: Origin
+      objectiveId: string
+      scu: number
+      /** which waiting boxes came aboard (ids before the command) and where they now sit; see rekeyObjective */
+      boxIds?: string[]
+      placements?: BoxPlacement[]
+      /** the pickup leg the cargo came from (default: the objective's only leg); adds to its `collected` */
+      legId?: string
+    }
+  | {
+      type: 'cargo.delivered'
+      origin: Origin
+      objectiveId: string
+      scu: number
+      /** which aboard boxes left (ids before the command); without it they are guessed in pull order */
+      boxIds?: string[]
+    }
+  | { type: 'route.setManualOrder'; origin: 'user'; order: string[] | null }
+  | { type: 'location.setCurrent'; origin: Origin; id: string | null }
+  | { type: 'location.setElevatorOverride'; origin: 'user'; id: string; value: boolean | null }
+  | { type: 'box.placeConfirmed'; origin: 'user'; placements: BoxPlacement[] }
+  | { type: 'box.move'; origin: 'user'; placement: BoxPlacement }
+  | { type: 'box.release'; origin: 'user'; boxIds: string[] }
+  | { type: 'cargo.setAboard'; origin: 'user'; objectiveId: string; scu: number }
+  | { type: 'cargo.setDelivered'; origin: 'user'; objectiveId: string; scu: number }
+  | { type: 'ship.select'; origin: 'user'; name: string | null }
+  | { type: 'parse.warning'; origin: 'log'; line: string; at: string }
+  | { type: 'leg.setScu'; origin: Origin; objectiveId: string; legId: string; scu: number | null }
+  | { type: 'leg.add'; origin: 'user'; objectiveId: string; location: string | null }
+  | { type: 'leg.remove'; origin: 'user'; objectiveId: string; legId: string }
+  | { type: 'leg.setLocation'; origin: Origin; objectiveId: string; legId: string; location: string | null; rawLocation?: string | null }
+  | { type: 'box.setOffGrid'; origin: 'user'; boxIds: string[]; offGrid: boolean }
+
+export type ApplyResult = { ok: true; state: AppState } | { ok: false; error: string }
+
+const MAX_PARSE_WARNINGS = 50
+
+const ok = (state: AppState): ApplyResult => ({ ok: true, state })
+const fail = (error: string): ApplyResult => ({ ok: false, error })
+
+const END_STATUSES: readonly ContractStatus[] = ['completed', 'abandoned', 'failed']
+const CONTRACT_FIELDS: readonly EditableField[] = ['title', 'reward', 'maxBoxSize']
+const OBJECTIVE_FIELDS: readonly EditableField[] = ['commodity', 'scuTotal', 'pickup', 'destination']
+
+const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
+
+/** Returns an error message, or null when `value` is acceptable for `field`. */
+function validate(field: EditableField, value: unknown, ref: ReferenceData): string | null {
+  switch (field) {
+    case 'title':
+    case 'commodity':
+      return isNonEmptyString(value) ? null : `${field} must be a non-empty string`
+    case 'scuTotal':
+      return Number.isInteger(value) && (value as number) >= 1 ? null : 'scuTotal must be an integer >= 1'
+    case 'reward':
+      return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? null : 'reward must be a number >= 0'
+    case 'maxBoxSize':
+      return (BOX_SIZES as readonly unknown[]).includes(value) ? null : 'maxBoxSize must be one of the known box sizes'
+    case 'pickup':
+    case 'destination':
+      return typeof value === 'string' && ref.locationById.has(value) ? null : `${field} must be a known location id`
+  }
+}
+
+/**
+ * Writes one value under the user-wins rule. A user write always applies, records provenance (keeping
+ * the incoming values seen) and clears conflicts on the path. A non-user write that equals the
+ * current value is a no-op; one that differs from a user-owned value is a conflict unless that same
+ * value was already seen (so a resolved conflict does not return on resync); otherwise it applies.
+ */
+function writeField(
+  c: Contract,
+  path: string,
+  current: unknown,
+  value: unknown,
+  origin: Origin,
+  now: string,
+  apply: (c: Contract) => Contract
+): Contract {
+  const prev = c.provenance[path]
+  if (origin === 'user') {
+    const next = apply(c)
+    const seen = seenOn(prev)
+    const stamp: Provenance = seen.length === 0 ? { origin, at: now } : { origin, at: now, seenIncoming: seen }
+    return {
+      ...next,
+      provenance: { ...next.provenance, [path]: stamp },
+      conflicts: next.conflicts.filter((x) => x.path !== path)
+    }
+  }
+  const userOwned = prev?.origin === 'user'
+  if (current === value) {
+    const others = c.conflicts.filter((x) => !(x.path === path && x.origin === origin))
+    const agreed = others.length === c.conflicts.length ? c : { ...c, conflicts: others }
+    return userOwned ? rememberIncoming(agreed, path, value) : agreed
+  }
+  if (userOwned) return conflictIfNew(c, path, current, value, origin, now)
+  const next = apply(c)
+  return { ...next, provenance: { ...next.provenance, [path]: { origin, at: now } } }
+}
+
+/** How many incoming values a path remembers; the oldest is forgotten first. */
+const MAX_SEEN_INCOMING = 8
+
+/** The incoming values already seen on a path (a pre-seenIncoming state file kept only the last one). */
+function seenOn(p: Provenance | undefined): unknown[] {
+  if (!p) return []
+  return p.seenIncoming ?? (p.lastIncoming === undefined ? [] : [p.lastIncoming])
+}
+
+/** Adds `value` to the incoming values seen on `path` (needs an existing provenance entry). */
+function rememberIncoming(c: Contract, path: string, value: unknown): Contract {
+  const p = c.provenance[path]
+  if (!p) return c
+  const seen = seenOn(p)
+  if (seen.includes(value)) return c
+  const { lastIncoming: _legacy, ...rest } = p
+  const stamp: Provenance = { ...rest, seenIncoming: [...seen, value].slice(-MAX_SEEN_INCOMING) }
+  return { ...c, provenance: { ...c.provenance, [path]: stamp } }
+}
+
+/**
+ * Raises (or refreshes) a conflict for an incoming value that differs from the current one, unless it
+ * equals an incoming value already seen on the path: that one was shown before and is either still
+ * listed or was resolved by the user.
+ */
+function conflictIfNew(c: Contract, path: string, current: unknown, incoming: unknown, origin: Origin, now: string): Contract {
+  if (seenOn(c.provenance[path]).includes(incoming)) return c
+  return rememberIncoming(withConflict(c, path, current, incoming, origin, now), path, incoming)
+}
+
+/** Stores a disagreement, replacing any earlier conflict on the same path from the same origin. */
+function withConflict(c: Contract, path: string, current: unknown, incoming: unknown, origin: Origin, now: string): Contract {
+  const others = c.conflicts.filter((x) => !(x.path === path && x.origin === origin))
+  return { ...c, conflicts: [...others, { path, current, incoming, origin, at: now }] }
+}
+
+function withContract(state: AppState, c: Contract): AppState {
+  return { ...state, contracts: { ...state.contracts, [c.id]: c } }
+}
+
+function setObjectiveField(c: Contract, objectiveId: string, field: keyof Objective, value: unknown): Contract {
+  return { ...c, objectives: c.objectives.map((o) => (o.id === objectiveId ? { ...o, [field]: value } : o)) }
+}
+
+function setLeg(c: Contract, objectiveId: string, legId: string, patch: Partial<PickupLeg>): Contract {
+  return {
+    ...c,
+    objectives: c.objectives.map((o) => (o.id === objectiveId ? { ...o, pickups: o.pickups.map((l) => (l.id === legId ? { ...l, ...patch } : l)) } : o))
+  }
+}
+
+/** A new total; an objective's single leg carries the whole of it, unless its amount was entered. */
+function setScuTotal(c: Contract, objectiveId: string, value: number): Contract {
+  const next = setObjectiveField(c, objectiveId, 'scuTotal', value)
+  return setObjectiveField(next, objectiveId, 'pickups', legsAtTotal(c, next.objectives.find((o) => o.id === objectiveId)!, value))
+}
+
+/**
+ * Writes an objective's scuTotal. A value below the cargo already moved is rejected for the user
+ * and, for log/reader input, kept visible as a conflict instead of being applied or lost.
+ */
+function writeScuTotal(
+  state: AppState,
+  c: Contract,
+  objective: Objective,
+  value: number,
+  origin: Origin,
+  now: string,
+  ref: ReferenceData
+): ApplyResult {
+  const path = `objectives.${objective.id}.scuTotal`
+  const moved = (state.aboard[objective.id] ?? 0) + (state.delivered[objective.id] ?? 0)
+  let next: Contract
+  if (value < moved) {
+    if (origin === 'user') return fail('scuTotal is below the cargo already aboard or delivered')
+    next = conflictIfNew(c, path, objective.scuTotal, value, origin, now)
+  } else {
+    next = writeField(c, path, objective.scuTotal, value, origin, now, (x) => setScuTotal(x, objective.id, value))
+  }
+  if (next === c) return ok(state)
+  return ok(rekeyObjective(state, withContract(state, next), objective.id, ref))
+}
+
+function editField(
+  state: AppState,
+  cmd: Extract<Command, { type: 'field.edit' }>,
+  ref: ReferenceData,
+  now: string
+): ApplyResult {
+  const c = state.contracts[cmd.contractId]
+  if (!c) return fail(`unknown contract ${cmd.contractId}`)
+  const invalid = validate(cmd.field, cmd.value, ref)
+  if (invalid) return fail(invalid)
+
+  if (cmd.objectiveId === null) {
+    if (!CONTRACT_FIELDS.includes(cmd.field)) return fail(`${cmd.field} needs an objectiveId`)
+    const field = cmd.field as 'title' | 'reward' | 'maxBoxSize'
+    const next = writeField(c, field, c[field], cmd.value, cmd.origin, now, (x) => ({ ...x, [field]: cmd.value }))
+    if (next === c) return ok(state)
+    const written = withContract(state, next)
+    // a box size limit re-splits the cargo: carry the confirmed spots over to the new boxes
+    return ok(field === 'maxBoxSize' ? next.objectives.reduce((s, o) => rekeyObjective(state, s, o.id, ref), written) : written)
+  }
+
+  if (!OBJECTIVE_FIELDS.includes(cmd.field)) return fail(`${cmd.field} is a contract field`)
+  const objective = c.objectives.find((o) => o.id === cmd.objectiveId)
+  if (!objective) return fail(`unknown objective ${cmd.objectiveId}`)
+  const field = cmd.field as 'commodity' | 'scuTotal' | 'pickup' | 'destination'
+  const objectiveId = cmd.objectiveId
+  if (field === 'scuTotal') return writeScuTotal(state, c, objective, cmd.value as number, cmd.origin, now, ref)
+  if (field === 'pickup') {
+    // the objective-level pickup is its single leg's location; several legs are edited one by one
+    const only = soleLeg(objective)
+    if (!only) return fail('pickup can only be edited on an objective with one pickup; edit its pickups instead')
+    return ok(writeLegLocation(state, c, objectiveId, only, cmd.value as string, undefined, cmd.origin, now))
+  }
+  const next = writeField(c, `objectives.${objectiveId}.${field}`, objective[field], cmd.value, cmd.origin, now, (x) =>
+    setObjectiveField(x, objectiveId, field, cmd.value)
+  )
+  return ok(next === c ? state : withContract(state, next))
+}
+
+function addObjective(
+  state: AppState,
+  cmd: Extract<Command, { type: 'objective.added' }>,
+  ref: ReferenceData,
+  now: string
+): ApplyResult {
+  const c = state.contracts[cmd.contractId]
+  if (!c) return fail(`unknown contract ${cmd.contractId}`)
+  if (!isNonEmptyString(cmd.commodity)) return fail('commodity must be a non-empty string')
+  const invalid = validate('scuTotal', cmd.scuTotal, ref)
+  if (invalid) return fail(invalid)
+  const existing = c.objectives.find((o) => o.rawCommodity === cmd.commodity && o.rawDestination === cmd.rawDestination)
+  if (existing) {
+    const r = writeScuTotal(state, c, existing, cmd.scuTotal, cmd.origin, now, ref)
+    if (!r.ok) return r
+    const current = r.state.contracts[c.id]!
+    const filled = fillFromMarkers(current, existing.id, cmd, ref, now, r.state.collected)
+    return filled === current ? r : ok(withContract(r.state, filled))
+  }
+
+  const rawPickup = c.rawPickup ?? null
+  const id = `${c.id}:${c.objectives.length}`
+  const markers = cmd.pickupLegs ?? []
+  if (!Array.isArray(markers) || markers.some((m, i) => !Number.isInteger(m?.index) || m.index < 0 || markers.findIndex((x) => x.index === m.index) !== i)) {
+    return fail('pickupLegs must list distinct marker indices')
+  }
+  const textMatch = rawPickup ? (matchLocation(rawPickup, ref.locations)?.id ?? null) : null
+  const single = singleLeg(id, textMatch, rawPickup, cmd.scuTotal)
+  const pickups: PickupLeg[] =
+    markers.length > 1
+      ? markers.map((m): PickupLeg => ({ id: `${id}~p${m.index}`, location: null, rawLocation: null, scu: null, source: 'log' }))
+      : [markers.length === 1 ? { ...single, id: `${id}~p${markers[0]!.index}` } : single]
+  const objective: Objective = {
+    id,
+    commodity: cmd.commodity,
+    rawCommodity: cmd.commodity,
+    scuTotal: cmd.scuTotal,
+    pickups,
+    destination: matchLocation(cmd.rawDestination, ref.locations)?.id ?? null,
+    rawDestination: cmd.rawDestination
+  }
+  const stamp = { origin: cmd.origin, at: now }
+  const provenance = { ...c.provenance }
+  provenance[`objectives.${id}.commodity`] = stamp
+  provenance[`objectives.${id}.scuTotal`] = stamp
+  for (const leg of pickups) if (leg.location !== null) provenance[legPath(id, leg.id, 'location')] = stamp
+  if (objective.destination !== null) provenance[`objectives.${id}.destination`] = stamp
+  const added = { ...c, objectives: [...c.objectives, objective], provenance }
+  return ok(withContract(state, fillFromMarkers(added, objective.id, cmd, ref, now, state.collected)))
+}
+
+/**
+ * Last step of the resolution order (user value -> text match -> marker position -> null): fills a
+ * pickup legs and the destination that are still null from the log marker positions. Each pickup
+ * marker is the leg `${objectiveId}~p${index}`; a missing one is added (never renumbering the others,
+ * a single leg turning multi by MP-R1). A position never replaces a value the owner set: it raises a
+ * conflict instead, and a replay of the same markers adds nothing.
+ */
+function fillFromMarkers(
+  c: Contract,
+  objectiveId: string,
+  cmd: Extract<Command, { type: 'objective.added' }>,
+  ref: ReferenceData,
+  now: string,
+  collected: Record<string, number>
+): Contract {
+  const found = c.objectives.find((o) => o.id === objectiveId)
+  if (!found) return c
+  let objective = found
+  let next = c
+  const stamp = (path: string): void => {
+    next = { ...next, provenance: { ...next.provenance, [path]: { origin: 'log', at: now } } }
+  }
+  const markers = cmd.pickupLegs ?? []
+  // the lone marker of a one-pickup contract belongs to the objective's single leg, whatever its index
+  const only = soleLeg(found)
+  const legIdOf = (index: number): string => (markers.length === 1 && only?.source === 'single' ? only.id : `${objectiveId}~p${index}`)
+  const removed = found.removedLegs ?? []
+  const missing = markers.filter((m) => !found.pickups.some((l) => l.id === legIdOf(m.index)) && !removed.includes(legIdOf(m.index)))
+  if (missing.length > 0) {
+    const added = missing.map((m): PickupLeg => ({ id: legIdOf(m.index), location: null, rawLocation: null, scu: null, source: 'log' }))
+    next = setObjectiveField(next, objectiveId, 'pickups', [...legsAfterAdd(next, found, collected, 'log'), ...added])
+    objective = next.objectives.find((o) => o.id === objectiveId)!
+  }
+  for (const m of markers) {
+    const leg = objective.pickups.find((l) => l.id === legIdOf(m.index))
+    if (!leg) continue // removed by the owner
+    const hit = m.pos ? locationAt(m.pos, ref.locations) : null
+    const path = legPath(objectiveId, leg.id, 'location')
+    // only a null leg or one the owner set takes part: a text match or an earlier log value stays
+    if (hit && (leg.location === null || next.provenance[path]?.origin === 'user')) {
+      next = writeField(next, path, leg.location, hit.id, 'log', now, (x) => setLeg(x, objectiveId, leg.id, { location: hit.id }))
+    }
+  }
+  const destHit = cmd.destPos && objective.destination === null ? locationAt(cmd.destPos, ref.locations) : null
+  if (destHit) {
+    next = setObjectiveField(next, objectiveId, 'destination', destHit.id)
+    stamp(`objectives.${objectiveId}.destination`)
+  }
+  return next
+}
+
+const isIdList = (v: unknown): boolean => v === undefined || (Array.isArray(v) && v.every((x) => typeof x === 'string'))
+
+function moveCargo(
+  state: AppState,
+  cmd: Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' }>,
+  ref: ReferenceData
+): ApplyResult {
+  const found = findObjective(state, cmd.objectiveId)
+  if (!found) return fail(`unknown objective ${cmd.objectiveId}`)
+  if (!Number.isInteger(cmd.scu) || cmd.scu <= 0) return fail('scu must be an integer > 0')
+  if (!isIdList(cmd.boxIds)) return fail('boxIds must be a list of box ids')
+  const aboard = state.aboard[cmd.objectiveId] ?? 0
+  const delivered = state.delivered[cmd.objectiveId] ?? 0
+  if (cmd.type === 'cargo.pickedUp') {
+    if (cmd.placements !== undefined && !Array.isArray(cmd.placements)) return fail('placements must be a list')
+    if (aboard + delivered + cmd.scu > found.objective.scuTotal) return fail('picked up more than the objective total')
+    const legId = cmd.legId ?? soleLeg(found.objective)?.id ?? null
+    if (legId !== null && !found.objective.pickups.some((l) => l.id === legId)) return fail(`unknown pickup ${legId} of objective ${cmd.objectiveId}`)
+    const collected = legId === null ? state.collected : { ...state.collected, [legId]: (state.collected[legId] ?? 0) + cmd.scu }
+    const next = { ...state, aboard: { ...state.aboard, [cmd.objectiveId]: aboard + cmd.scu }, collected }
+    return ok(rekeyObjective(state, next, cmd.objectiveId, ref, { added: cmd.boxIds, placements: cmd.placements }))
+  }
+  if (cmd.scu > aboard) return fail('delivered more than is aboard')
+  const next = {
+    ...state,
+    aboard: { ...state.aboard, [cmd.objectiveId]: aboard - cmd.scu },
+    delivered: { ...state.delivered, [cmd.objectiveId]: delivered + cmd.scu }
+  }
+  return ok(rekeyObjective(state, next, cmd.objectiveId, ref, { removed: cmd.boxIds }))
+}
+
+function withoutKeys<T>(map: Record<string, T>, drop: (key: string) => boolean): Record<string, T> {
+  return Object.fromEntries(Object.entries(map).filter(([k]) => !drop(k)))
+}
+
+/** Drops placements, pins and off-grid toggles of the matching boxes, and the confirmed boxes left without support. */
+function releaseBoxes(state: AppState, drop: (boxId: string) => boolean, ref: ReferenceData): AppState {
+  const hit = (map: Record<string, BoxPlacement>): boolean => Object.keys(map).some(drop)
+  if (!hit(state.boxPlacements) && !hit(state.boxPins) && !state.boxOffGrid.some(drop)) return state
+  // a box that rested on a released one is unconfirmed too (support fixpoint)
+  return {
+    ...state,
+    boxPlacements: supportFixpoint(state, withoutKeys(state.boxPlacements, drop), ref),
+    boxPins: withoutKeys(state.boxPins, drop),
+    boxOffGrid: state.boxOffGrid.filter((id) => !drop(id))
+  }
+}
+
+/**
+ * Records placements as one replacement: each is checked against the others in the command and the
+ * stored placements of boxes not in it, so a box may take a spot another box of the same command
+ * leaves (two boxes can swap spots).
+ */
+function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: ReferenceData): ApplyResult {
+  if (!Array.isArray(placements)) return fail('placements must be a list')
+  const replaced = new Set(placements.map((p) => p.boxId))
+  const after = [...Object.values(state.boxPlacements).filter((o) => !replaced.has(o.boxId)), ...placements]
+  const placed = { ...state.boxPlacements }
+  for (const p of placements) {
+    const invalid = placementProblem(state, p, ref, after, { aboard: true }) ?? supportProblem(state, p, ref, after)
+    if (invalid) return fail(invalid)
+    placed[p.boxId] = p
+  }
+  const stranded = strandedProblem(state, Object.values(state.boxPlacements), Object.values(placed), ref)
+  if (stranded) return fail(stranded)
+  // a box confirmed on the grid is no longer off it
+  return ok({
+    ...state,
+    boxPlacements: placed,
+    boxPins: withoutKeys(state.boxPins, (id) => id in placed),
+    boxOffGrid: state.boxOffGrid.filter((id) => !(id in placed))
+  })
+}
+
+/**
+ * A drag: a box aboard (confirmed or not) is confirmed at the new spot — the owner moved a real box —
+ * when it rests on the floor or on boxes at least its size and leaves no box above it unsupported;
+ * an off-grid box moved onto a bay this way is back on the grid (its toggle goes). A box still
+ * waiting gets a pin, the planner's target for loading it (the planner checks it).
+ */
+function moveBox(state: AppState, p: BoxPlacement, ref: ReferenceData): ApplyResult {
+  const invalid = placementProblem(state, p, ref, Object.values(state.boxPlacements))
+  if (invalid) return fail(invalid)
+  if (placementProblem(state, p, ref, [], { aboard: true }) === null) {
+    const placed = { ...state.boxPlacements, [p.boxId]: p }
+    const unsupported = supportProblem(state, p, ref, Object.values(placed)) ?? strandedProblem(state, Object.values(state.boxPlacements), Object.values(placed), ref)
+    if (unsupported) return fail(unsupported)
+    return ok({
+      ...state,
+      boxPlacements: placed,
+      boxPins: withoutKeys(state.boxPins, (id) => id === p.boxId),
+      boxOffGrid: state.boxOffGrid.filter((id) => id !== p.boxId)
+    })
+  }
+  return ok({ ...state, boxPins: { ...state.boxPins, [p.boxId]: p } })
+}
+
+function setAboard(state: AppState, objectiveId: string, scu: number, ref: ReferenceData): ApplyResult {
+  const found = findObjective(state, objectiveId)
+  if (!found) return fail(`unknown objective ${objectiveId}`)
+  const delivered = state.delivered[objectiveId] ?? 0
+  if (!Number.isInteger(scu) || scu < 0 || scu > found.objective.scuTotal - delivered) {
+    return fail('aboard must be an integer between 0 and the SCU not yet delivered')
+  }
+  const next = withSoleCollected({ ...state, aboard: { ...state.aboard, [objectiveId]: scu } }, found.objective)
+  return ok(rekeyObjective(state, next, objectiveId, ref))
+}
+
+/**
+ * MP-R2: an objective with one pickup has collected there everything aboard or delivered, so ADJUST
+ * ABOARD / DELIVERED keep its leg's `collected` with them. With several legs the edit does not say
+ * which leg it concerns: `collected` stays, and the plan never picks more than the objective has left.
+ */
+function withSoleCollected(state: AppState, objective: Objective): AppState {
+  const only = soleLeg(objective)
+  if (!only) return state
+  const moved = (state.aboard[objective.id] ?? 0) + (state.delivered[objective.id] ?? 0)
+  const rest = withoutKeys(state.collected, (id) => id === only.id)
+  return { ...state, collected: moved > 0 ? { ...rest, [only.id]: moved } : rest }
+}
+
+function setDelivered(state: AppState, objectiveId: string, scu: number, ref: ReferenceData): ApplyResult {
+  const found = findObjective(state, objectiveId)
+  if (!found) return fail(`unknown objective ${objectiveId}`)
+  const total = found.objective.scuTotal
+  if (!Number.isInteger(scu) || scu < 0 || scu > total) return fail('delivered must be an integer between 0 and the objective total')
+  const aboard = Math.min(state.aboard[objectiveId] ?? 0, total - scu)
+  const next = withSoleCollected({ ...state, delivered: { ...state.delivered, [objectiveId]: scu }, aboard: { ...state.aboard, [objectiveId]: aboard } }, found.objective)
+  return ok(rekeyObjective(state, next, objectiveId, ref))
+}
+
+/** Switching ship drops placements and pins that are no longer a legal spot on the new ship. */
+function selectShip(state: AppState, name: string | null, ref: ReferenceData, now: string): AppState {
+  if (name === state.shipName) return state
+  // the new ship's box sizes can split the cargo differently: carry the spots over first
+  const objectives = Object.values(state.contracts).flatMap((c) => c.objectives)
+  const moved = objectives.reduce((s, o) => rekeyObjective(state, s, o.id, ref), { ...state, shipName: name })
+  // an entry stays only when it is still a legal spot on the new ship (a bay id can exist on both with another size)
+  const stale = (map: Record<string, BoxPlacement>) => (id: string) => placementProblem(moved, map[id]!, ref) !== null
+  const next = {
+    ...moved,
+    boxPlacements: supportFixpoint(moved, withoutKeys(moved.boxPlacements, stale(moved.boxPlacements)), ref),
+    boxPins: withoutKeys(moved.boxPins, stale(moved.boxPins))
+  }
+  const count = (s: AppState): number => Object.keys(s.boxPlacements).length + Object.keys(s.boxPins).length
+  if (count(next) === count(state)) return next
+  const warnings = [...next.parseWarnings, { line: 'PLACEMENTS CLEARED: ship changed', at: now }]
+  return { ...next, parseWarnings: warnings.slice(-MAX_PARSE_WARNINGS) }
+}
+
+const LEG_SOURCES: readonly PickupLeg['source'][] = ['log', 'reader', 'user', 'single']
+
+/**
+ * Returns an error message, or null when the legs are a valid pickup list for the objective. Leg ids
+ * key `collected`, so one already used anywhere (`taken`) is rejected too.
+ */
+function legsProblem(objectiveId: string, scuTotal: number, legs: PickupLeg[], ref: ReferenceData, taken: ReadonlySet<string>): string | null {
+  if (!Array.isArray(legs)) return 'pickups must be a list'
+  const shape = pickupsProblem(objectiveId, scuTotal, legs)
+  if (shape) return shape
+  for (const l of legs) {
+    if (taken.has(l.id)) return `invalid or duplicate pickup id ${l.id}`
+    if (l.location !== null && !ref.locationById.has(l.location)) return 'pickup location must be a known location id'
+    if (!LEG_SOURCES.includes(l.source)) return `invalid pickup source ${String(l.source)}`
+  }
+  return knownScu(legs) > scuTotal ? overTotal(scuTotal) : null
+}
+
+const knownScu = (legs: PickupLeg[]): number => legs.reduce((sum, l) => sum + (l.scu ?? 0), 0)
+const overTotal = (scuTotal: number): string => `MORE THAN THE CONTRACT TOTAL (${scuTotal} SCU)`
+
+function addManual(state: AppState, contract: ManualContract, ref: ReferenceData, now: string): ApplyResult {
+  if (state.contracts[contract.id]) return fail(`contract ${contract.id} already exists`)
+  let invalid = validate('title', contract.title, ref)
+  if (!invalid && contract.reward !== null) invalid = validate('reward', contract.reward, ref)
+  if (!invalid && contract.maxBoxSize !== null) invalid = validate('maxBoxSize', contract.maxBoxSize, ref)
+  const ids = new Set<string>()
+  const legIds = new Set(Object.values(state.contracts).flatMap((c) => c.objectives.flatMap((o) => o.pickups.map((l) => l.id))))
+  for (const o of contract.objectives) {
+    if (invalid) break
+    invalid = validate('commodity', o.commodity, ref) ?? validate('scuTotal', o.scuTotal, ref)
+    if (!invalid && o.pickups !== undefined) invalid = legsProblem(o.id, o.scuTotal, o.pickups, ref, legIds)
+    for (const l of o.pickups ?? []) legIds.add(l.id)
+    if (!invalid && o.destination !== null) invalid = validate('destination', o.destination, ref)
+    if (!invalid && (!isNonEmptyString(o.id) || ids.has(o.id))) invalid = `invalid or duplicate objective id ${o.id}`
+    ids.add(o.id)
+  }
+  if (invalid) return fail(invalid)
+
+  const stamp = { origin: 'user' as const, at: now }
+  const provenance: Contract['provenance'] = { title: stamp }
+  if (contract.reward !== null) provenance.reward = stamp
+  if (contract.maxBoxSize !== null) provenance.maxBoxSize = stamp
+  const objectives: Objective[] = contract.objectives.map((o) => ({
+    ...o,
+    rawCommodity: o.commodity,
+    pickups: o.pickups ? o.pickups.map((l) => ({ ...l })) : [singleLeg(o.id, null, null, o.scuTotal)]
+  }))
+  for (const o of objectives) {
+    provenance[`objectives.${o.id}.commodity`] = stamp
+    provenance[`objectives.${o.id}.scuTotal`] = stamp
+    for (const l of o.pickups) {
+      if (l.location !== null) provenance[legPath(o.id, l.id, 'location')] = stamp
+      if (l.scu !== null && l.source !== 'single') provenance[legPath(o.id, l.id, 'scu')] = stamp
+    }
+    if (o.destination !== null) provenance[`objectives.${o.id}.destination`] = stamp
+  }
+  return ok(
+    withContract(state, {
+      ...contract,
+      status: 'active',
+      origin: 'user',
+      rawPickup: contract.rawPickup ?? null,
+      objectives,
+      provenance,
+      conflicts: []
+    })
+  )
+}
+
+function findLeg(state: AppState, objectiveId: string, legId: string): { contract: Contract; objective: Objective; leg: PickupLeg } | string {
+  const found = findObjective(state, objectiveId)
+  if (!found) return `unknown objective ${objectiveId}`
+  const leg = found.objective.pickups.find((l) => l.id === legId)
+  return leg ? { ...found, leg } : `unknown pickup ${legId} of objective ${objectiveId}`
+}
+
+/** Writes a leg's location under the user-wins rule; the raw text, when given, is kept as read. */
+function writeLegLocation(
+  state: AppState,
+  c: Contract,
+  objectiveId: string,
+  leg: PickupLeg,
+  location: string | null,
+  rawLocation: string | null | undefined,
+  origin: Origin,
+  now: string
+): AppState {
+  let next = writeField(c, legPath(objectiveId, leg.id, 'location'), leg.location, location, origin, now, (x) => setLeg(x, objectiveId, leg.id, { location }))
+  if (rawLocation !== undefined && rawLocation !== leg.rawLocation) next = setLeg(next, objectiveId, leg.id, { rawLocation })
+  return next === c ? state : withContract(state, next)
+}
+
+/**
+ * Records how much a leg holds (null: unknown again). The known legs may not add up past the
+ * objective total. On a leg already collected, the entry corrects what was collected there, and
+ * aboard follows by the difference.
+ */
+function setLegScu(state: AppState, cmd: Extract<Command, { type: 'leg.setScu' }>, ref: ReferenceData, now: string): ApplyResult {
+  const found = findLeg(state, cmd.objectiveId, cmd.legId)
+  if (typeof found === 'string') return fail(found)
+  const { contract: c, objective, leg } = found
+  const scu = cmd.scu
+  if (scu !== null && !(Number.isInteger(scu) && scu >= 0)) return fail('scu must be an integer >= 0 or null')
+  const collected = state.collected[leg.id] ?? 0
+  if (scu === null && collected > 0) return fail('a pickup with collected cargo needs its SCU')
+  if (scu !== null && knownScu(objective.pickups.filter((l) => l.id !== leg.id)) + scu > objective.scuTotal) return fail(overTotal(objective.scuTotal))
+
+  const next = writeField(c, legPath(objective.id, leg.id, 'scu'), leg.scu, scu, cmd.origin, now, (x) => setLeg(x, objective.id, leg.id, { scu }))
+  const written = next === c ? state : withContract(state, next)
+  const stored = next.objectives.find((o) => o.id === objective.id)!.pickups.find((l) => l.id === leg.id)!.scu
+  if (scu === null || stored !== scu || collected === 0 || collected === scu) return ok(written)
+  const delivered = state.delivered[objective.id] ?? 0
+  const aboard = Math.min(Math.max(0, (state.aboard[objective.id] ?? 0) + scu - collected), objective.scuTotal - delivered)
+  const moved = { ...written, aboard: { ...written.aboard, [objective.id]: aboard }, collected: { ...written.collected, [leg.id]: scu } }
+  return ok(rekeyObjective(state, moved, objective.id, ref))
+}
+
+/**
+ * A pickup the owner adds: unknown amount, id `${objectiveId}~u${k}` after the highest k present.
+ * A single leg stops carrying the whole total (MP-R1): its amount becomes unknown too, unless it was
+ * entered (user/reader) or cargo was already collected there.
+ */
+function addLeg(state: AppState, cmd: Extract<Command, { type: 'leg.add' }>, ref: ReferenceData, now: string): ApplyResult {
+  const found = findObjective(state, cmd.objectiveId)
+  if (!found) return fail(`unknown objective ${cmd.objectiveId}`)
+  if (cmd.location !== null && !ref.locationById.has(cmd.location)) return fail('location must be a known location id')
+  const { contract: c, objective } = found
+  const leg: PickupLeg = { id: nextUserLegId(objective.id, objective.pickups.map((l) => l.id)), location: cmd.location, rawLocation: null, scu: null, source: 'user' }
+  const provenance = leg.location === null ? c.provenance : { ...c.provenance, [legPath(objective.id, leg.id, 'location')]: { origin: 'user' as const, at: now } }
+  const objectives = c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: [...legsAfterAdd(c, objective, state.collected, 'user'), leg] } : o))
+  return ok(withContract(state, { ...c, objectives, provenance }))
+}
+
+/** Drops a pickup nothing was collected at, with its provenance, conflicts and waiting-box pins. */
+function removeLeg(state: AppState, cmd: Extract<Command, { type: 'leg.remove' }>, ref: ReferenceData): ApplyResult {
+  const found = findLeg(state, cmd.objectiveId, cmd.legId)
+  if (typeof found === 'string') return fail(found)
+  const { contract: c, objective, leg } = found
+  if ((state.collected[leg.id] ?? 0) > 0) return fail('a pickup with collected cargo cannot be removed')
+  if (objective.pickups.length === 1) return fail('an objective needs at least one pickup')
+  const prefix = `objectives.${objective.id}.pickups.${leg.id}.`
+  const next: Contract = {
+    ...c,
+    objectives: c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: o.pickups.filter((l) => l.id !== leg.id), removedLegs: [...new Set([...(o.removedLegs ?? []), leg.id])] } : o)),
+    provenance: withoutKeys(c.provenance, (path) => path.startsWith(prefix)),
+    conflicts: c.conflicts.filter((x) => !x.path.startsWith(prefix))
+  }
+  const written = { ...withContract(state, next), collected: withoutKeys(state.collected, (id) => id === leg.id) }
+  return ok(releaseBoxes(written, (id) => id.startsWith(`${leg.id}#`), ref))
+}
+
+/**
+ * The owner keeps boxes aboard off the grid (`offGrid: true`): their confirmed spots go (the boxes
+ * that rested on them are unconfirmed too, as in a release) and the planner keeps them off the grid
+ * until they are delivered or moved back. `offGrid: false` only removes the toggles: the next plan
+ * places the boxes.
+ */
+function setOffGrid(state: AppState, boxIds: string[], offGrid: boolean, ref: ReferenceData): ApplyResult {
+  if (!Array.isArray(boxIds) || !isIdList(boxIds)) return fail('boxIds must be a list of box ids')
+  if (typeof offGrid !== 'boolean') return fail('offGrid must be a boolean')
+  const ids = new Set(boxIds)
+  if (!offGrid) return ok({ ...state, boxOffGrid: state.boxOffGrid.filter((id) => !ids.has(id)) })
+  for (const id of ids) {
+    const box = parseBoxId(id)
+    const boxes = box && box.legId === null ? boxesIn(state, box.objectiveId, ref) : null
+    if (!box || !boxes || box.index < boxes.aboard[0] || box.index >= boxes.aboard[1]) return fail(`box ${id} is not aboard`)
+  }
+  const released = releaseBoxes(state, (id) => ids.has(id), ref)
+  return ok({ ...released, boxOffGrid: [...new Set([...state.boxOffGrid, ...ids])] })
+}
+
+/**
+ * Pure reducer: never mutates `state`. Failed commands return `ok: false` and change nothing. After
+ * every command the location colors are brought up to date (deterministic, so replay and undo agree).
+ */
+export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, now: string): ApplyResult {
+  const r = reduce(state, cmd, ref, now)
+  return r.ok ? { ok: true, state: withLocationColors(r.state) } : r
+}
+
+function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string): ApplyResult {
+  switch (cmd.type) {
+    case 'contract.accepted': {
+      if (state.contracts[cmd.id]) return ok(state)
+      const stamp = { origin: cmd.origin, at: now }
+      return ok(
+        withContract(state, {
+          id: cmd.id,
+          title: cmd.title,
+          status: 'active',
+          origin: cmd.origin,
+          acceptedAt: cmd.acceptedAt,
+          reward: null,
+          maxBoxSize: null,
+          objectives: [],
+          rawPickup: cmd.rawPickup,
+          provenance: { title: stamp },
+          conflicts: []
+        })
+      )
+    }
+    case 'objective.added':
+      return addObjective(state, cmd, ref, now)
+    case 'contract.ended': {
+      const c = state.contracts[cmd.id]
+      if (!c) return fail(`unknown contract ${cmd.id}`)
+      if (!END_STATUSES.includes(cmd.status)) return fail(`invalid end status ${String(cmd.status)}`)
+      // a user end (COMPLETE / ABANDON) owns the status like any other user edit
+      const next = writeField(c, 'status', c.status, cmd.status, cmd.origin, now, (x) => ({ ...x, status: cmd.status }))
+      if (next === c) return ok(state)
+      const written = withContract(state, next)
+      if (!END_STATUSES.includes(next.status)) return ok(written)
+      // an ended contract's boxes are no longer planned: drop their placements and pins
+      const mine = new Set(next.objectives.map((o) => o.id))
+      return ok(releaseBoxes(written, (id) => mine.has(parseBoxId(id)?.objectiveId ?? ''), ref))
+    }
+    case 'contract.reward':
+      return editField(
+        state,
+        { type: 'field.edit', origin: cmd.origin, contractId: cmd.id, objectiveId: null, field: 'reward', value: cmd.amount },
+        ref,
+        now
+      )
+    case 'contract.manual':
+      return addManual(state, cmd.contract, ref, now)
+    case 'field.edit':
+      return editField(state, cmd, ref, now)
+    case 'cargo.pickedUp':
+    case 'cargo.delivered':
+      return moveCargo(state, cmd, ref)
+    case 'route.setManualOrder':
+      if (cmd.order !== null && cmd.order.some((id) => !ref.locationById.has(id))) return fail('order contains an unknown location')
+      return ok({ ...state, manualOrder: cmd.order })
+    case 'location.setCurrent':
+      if (cmd.id !== null && !ref.locationById.has(cmd.id)) return fail(`unknown location ${cmd.id}`)
+      return ok({ ...state, currentLocation: cmd.id })
+    case 'location.setElevatorOverride': {
+      if (!ref.locationById.has(cmd.id)) return fail(`unknown location ${cmd.id}`)
+      const { [cmd.id]: _removed, ...rest } = state.elevatorOverrides
+      return ok({ ...state, elevatorOverrides: cmd.value === null ? rest : { ...rest, [cmd.id]: cmd.value } })
+    }
+    case 'ship.select':
+      if (cmd.name !== null && !ref.ships.some((s) => s.name === cmd.name)) return fail(`unknown ship ${cmd.name}`)
+      return ok(selectShip(state, cmd.name, ref, now))
+    case 'box.placeConfirmed':
+      return cmd.origin === 'user' ? placeConfirmed(state, cmd.placements, ref) : fail('box commands are user-only')
+    case 'box.move':
+      return cmd.origin === 'user' ? moveBox(state, cmd.placement, ref) : fail('box commands are user-only')
+    case 'box.setOffGrid':
+      return cmd.origin === 'user' ? setOffGrid(state, cmd.boxIds, cmd.offGrid, ref) : fail('box commands are user-only')
+    case 'leg.setScu':
+      return setLegScu(state, cmd, ref, now)
+    case 'leg.setLocation': {
+      if (cmd.location !== null && !ref.locationById.has(cmd.location)) return fail('location must be a known location id')
+      const found = findLeg(state, cmd.objectiveId, cmd.legId)
+      if (typeof found === 'string') return fail(found)
+      return ok(writeLegLocation(state, found.contract, cmd.objectiveId, found.leg, cmd.location, cmd.rawLocation, cmd.origin, now))
+    }
+    case 'leg.add':
+      return cmd.origin === 'user' ? addLeg(state, cmd, ref, now) : fail('adding a pickup is user-only')
+    case 'leg.remove':
+      return cmd.origin === 'user' ? removeLeg(state, cmd, ref) : fail('removing a pickup is user-only')
+    case 'box.release': {
+      if (cmd.origin !== 'user') return fail('box commands are user-only')
+      if (!Array.isArray(cmd.boxIds)) return fail('boxIds must be a list')
+      const ids = new Set(cmd.boxIds)
+      return ok(releaseBoxes(state, (id) => ids.has(id), ref))
+    }
+    case 'cargo.setAboard':
+      return cmd.origin === 'user' ? setAboard(state, cmd.objectiveId, cmd.scu, ref) : fail('cargo corrections are user-only')
+    case 'cargo.setDelivered':
+      return cmd.origin === 'user' ? setDelivered(state, cmd.objectiveId, cmd.scu, ref) : fail('cargo corrections are user-only')
+    case 'parse.warning':
+      // a resync replays the same lines, so an identical warning is not recorded twice
+      if (state.parseWarnings.some((w) => w.line === cmd.line && w.at === cmd.at)) return ok(state)
+      return ok({ ...state, parseWarnings: [...state.parseWarnings, { line: cmd.line, at: cmd.at }].slice(-MAX_PARSE_WARNINGS) })
+  }
+}

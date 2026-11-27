@@ -1,0 +1,2786 @@
+:root {
+  --bg: #0b0e10;
+  --panel: #151a1d;
+  --hairline: #2a3236;
+  --text: #dce0d8;
+  --text-2: #7d878c;
+  --cyan: #4fd1d9;
+  --amber: #f2a53a;
+  --red: #e5484d;
+  --route: #d946ef;
+  --green: #5fbf7a;
+  --touch: 56px;
+  --chamfer: 10px;
+  --font-label: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.015) 0 1px, transparent 1px 3px);
+  color: var(--text);
+  font-family: var(--font-label);
+  font-weight: 500;
+  font-size: 18px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  margin: 0;
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+button {
+  font: inherit;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--cyan);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  color: var(--text-2);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.touch-target {
+  min-width: var(--touch);
+  min-height: var(--touch);
+}
+
+/* Square panel with 45-degree chamfered corners */
+.panel {
+  position: relative;
+  isolation: isolate;
+  background: var(--hairline); /* shows as the 1px border, including along the chamfers */
+  padding: 17px 21px;
+  clip-path: polygon(
+    var(--chamfer) 0,
+    calc(100% - var(--chamfer)) 0,
+    100% var(--chamfer),
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    var(--chamfer) 100%,
+    0 calc(100% - var(--chamfer)),
+    0 var(--chamfer)
+  );
+}
+
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  background: var(--panel);
+  --c: calc(var(--chamfer) - 0.59px);
+  clip-path: polygon(
+    var(--c) 0,
+    calc(100% - var(--c)) 0,
+    100% var(--c),
+    100% calc(100% - var(--c)),
+    calc(100% - var(--c)) 100%,
+    var(--c) 100%,
+    0 calc(100% - var(--c)),
+    0 var(--c)
+  );
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.screen {
+  flex: 1;
+  padding: 16px;
+  overflow: auto;
+}
+
+/* Top band */
+.top-band {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 64px;
+  padding: 0 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.wordmark {
+  position: relative;
+  font-weight: 700;
+  font-size: 30px;
+  letter-spacing: 0.3em;
+  color: var(--text);
+  padding-right: 4px;
+  /* stencil cuts: thin horizontal gaps through the letters */
+  -webkit-mask-image: linear-gradient(to bottom, #000 0 46%, transparent 46% 54%, #000 54% 100%);
+  mask-image: linear-gradient(to bottom, #000 0 46%, transparent 46% 54%, #000 54% 100%);
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+}
+
+.tab {
+  padding: 0 22px;
+  font-weight: 600;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+}
+
+.tab[aria-current='page'] {
+  color: var(--cyan);
+  font-weight: 700;
+  border-bottom: 3px solid var(--cyan);
+}
+
+.chips {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.chip-ship {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.chip.bad {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+}
+
+.chip.ok .dot {
+  background: var(--green);
+}
+
+.chip.bad .dot {
+  background: var(--red);
+}
+
+/* Stepper */
+.stepper {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+
+.stepper[data-edited='true'] {
+  outline: 2px solid var(--amber);
+}
+
+.stepper-value {
+  width: 96px;
+  min-width: 72px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.stepper[data-invalid='true'] {
+  outline: 2px solid var(--red);
+}
+
+.stepper button.confirm {
+  color: var(--cyan);
+}
+
+/* Elevator badge: the Lucide boxes icon in the cyan chip frame; the label shows in a popover */
+.ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.elevator-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.elevator-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  background: transparent;
+}
+
+.elevator-badge.has {
+  color: var(--cyan);
+}
+
+/* no elevator, but overridable: a faint fixed-width dashed slot, no text */
+.elevator-badge.slot {
+  color: var(--text-2);
+  border-style: dashed;
+  opacity: 0.45;
+}
+
+.elevator-badge.touch-target {
+  min-width: 56px;
+  min-height: var(--touch);
+}
+
+.elevator-popover {
+  position: fixed; /* never clipped by a scroll container; placed and clamped by ElevatorBadge */
+  z-index: 50;
+  max-width: 280px;
+  padding: 6px 10px;
+  border: 1px solid var(--cyan);
+  background: var(--bg);
+  color: var(--cyan);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  white-space: normal;
+  pointer-events: none;
+}
+
+.elevator-badge.slot ~ .elevator-popover,
+.elevator-badge.slot > .elevator-popover {
+  border-color: var(--text-2);
+  color: var(--text-2);
+}
+
+/* Location card: [color swatch | name | system | elevator slot], one line */
+.location-card {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) minmax(0, 150px) 44px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  text-align: left;
+}
+
+.loc-swatch {
+  width: 12px;
+  height: 32px;
+}
+
+.loc-name {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.loc-name.next {
+  color: var(--cyan);
+}
+
+.loc-name.amber {
+  color: var(--amber);
+}
+
+.loc-system {
+  text-align: right;
+}
+
+.loc-elev-slot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Manifest screen */
+:root {
+  --loc-1: #c8b07f; /* sand */
+  --loc-2: #8fae7e; /* sage */
+  --loc-3: #6f8fc4; /* slate blue */
+  --loc-4: #a76b5e; /* clay */
+  --loc-5: #a18bc4; /* lilac */
+  --loc-6: #d48fa6; /* rose */
+  --loc-7: #5fa89a; /* teal */
+  --loc-8: #a8b04f; /* olive */
+  --loc-9: #7b6fc9; /* indigo */
+  --loc-10: #b88f6e; /* tan */
+  --loc-11: #6fae5a; /* green */
+  --loc-12: #7fc4a0; /* mint */
+  --dest-unknown: #6b7479; /* steel: destination unknown */
+}
+
+.amber {
+  color: var(--amber);
+}
+
+button.amber,
+.banner.amber,
+.chip.amber {
+  border-color: var(--amber);
+}
+
+.manifest {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-rows: 1fr auto;
+  gap: 16px;
+  min-height: 100%;
+}
+
+.manifest-main,
+.manifest-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.bottom-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 12px;
+}
+
+.bottom-bar button {
+  flex: 1;
+  min-height: 64px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+button.primary {
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  border: 1px solid var(--hairline);
+  border-left: 6px solid var(--amber);
+  background: var(--panel);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.banner > span {
+  flex: 1;
+}
+
+.banner > span.banner-note {
+  flex: 0 1 auto;
+  font-weight: 500;
+}
+
+.notice-add {
+  color: var(--cyan);
+  font-weight: 700;
+}
+
+.banner.red {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.banner ul,
+.warnings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.warnings {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.dest-group {
+  --tag: var(--dest-unknown);
+  overflow-x: auto;
+  border: 1px solid var(--hairline);
+  border-left: 8px solid var(--tag); /* the color bar spans the whole group */
+  background: var(--panel);
+  margin-bottom: 14px;
+}
+
+.dest-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  background: color-mix(in srgb, var(--tag) 22%, var(--panel));
+  border-bottom: 1px solid var(--tag);
+}
+
+.dest-head .location-card {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 640px;
+}
+
+.dest-head h2.loc-name {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--tag);
+}
+
+.dest-head h2.loc-name.next {
+  color: var(--cyan);
+}
+
+.dest-head h2.loc-name.amber {
+  color: var(--amber);
+}
+
+.dest-head .dest-meta {
+  margin-left: auto;
+}
+
+.dest-meta {
+  white-space: nowrap;
+}
+
+.dest-total {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.swatch {
+  display: inline-block;
+  width: 26px;
+  height: 16px;
+  background: var(--tag);
+}
+
+.swatch.empty {
+  background: transparent;
+  border: 1px solid var(--text-2);
+}
+
+.dest-group table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.dest-group th {
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.dest-group th,
+.dest-group td {
+  padding: 4px 8px;
+  text-align: left;
+  border-top: 1px solid var(--hairline);
+  vertical-align: middle;
+}
+
+.cell-btn {
+  background: transparent;
+  border-color: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: inherit;
+}
+
+.cell-btn.amber {
+  border-color: var(--amber);
+}
+
+.raw {
+  font-size: 13px;
+}
+
+.box-chip {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--text-2);
+  font-size: 15px;
+}
+
+.box-chip.amber {
+  border-color: var(--amber);
+}
+
+.scu-picked {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.scu-total {
+  font-size: 18px;
+  color: var(--text-2);
+  white-space: pre;
+}
+
+.pickup-loc {
+  color: var(--tag);
+  font-weight: 600;
+}
+
+.inline-edit {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.status {
+  display: inline-block;
+  max-width: 100%;
+  padding: 4px 8px;
+  font-size: 15px;
+  border: 1px solid currentColor;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+/* filled = a state the hauler has acted on */
+.status.aboard {
+  background: var(--cyan);
+  border-color: var(--cyan);
+  color: var(--bg);
+}
+
+.status.edited {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--bg);
+}
+
+/* outline = still to come / needs a look */
+.status.planned {
+  color: var(--cyan);
+}
+
+.status.unmatched {
+  color: var(--amber);
+}
+
+.status.conflict {
+  color: var(--amber);
+}
+
+.status.conflict::before {
+  content: '!\00a0';
+  font-weight: 700;
+}
+
+.status.unmatched::before {
+  content: '\26A0\00a0';
+}
+
+.status.done {
+  color: var(--green);
+}
+
+.side-panel h2 {
+  margin-bottom: 8px;
+}
+
+.big {
+  margin: 0 0 10px;
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.load-picked {
+  font-size: 44px;
+  line-height: 1;
+  color: var(--text);
+}
+
+.load-cap {
+  font-size: 28px;
+  color: var(--text-2);
+  white-space: pre;
+}
+
+.load-bar {
+  display: flex;
+  height: 36px;
+  border: 1px solid var(--text-2);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.load-seg {
+  display: grid;
+  place-items: center;
+  color: #0b0e10;
+  font-weight: 700;
+  min-width: 0;
+}
+
+.legend {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.legend li {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.legend .swatch {
+  width: 20px;
+  height: 14px;
+}
+
+.run-rows {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.run-rows > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  border-bottom: 1px solid var(--hairline);
+  padding: 6px 0;
+}
+
+.run-rows dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.run-value {
+  font-size: 30px;
+  color: var(--text);
+}
+
+.run-unit {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: pre;
+}
+
+.chip-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip-pick,
+.chip-drop {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid currentColor;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.chip-pick {
+  color: var(--cyan);
+}
+
+.chip-drop {
+  color: var(--tag, var(--text-2));
+}
+
+.chip-pick.zero,
+.chip-drop.zero {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.next-card {
+  --tag: var(--dest-unknown);
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--cyan);
+  border-left: 6px solid var(--tag);
+}
+
+.next-card .label {
+  color: var(--cyan);
+}
+
+.next-card-name {
+  font-size: 34px;
+  line-height: 1.05;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cyan); /* the next stop is cyan; its destination color is the bar */
+}
+
+/* Quick fix drawer */
+.drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(720px, 100%);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  clip-path: none;
+  box-shadow: -12px 0 40px rgb(0 0 0 / 0.6);
+}
+
+.drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.drawer-head h2 {
+  margin: 0;
+  font-size: 30px;
+  letter-spacing: 0.1em;
+}
+
+.drawer-body {
+  flex: 1;
+  overflow: auto;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.drawer-foot {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+}
+
+.drawer-foot button {
+  min-height: 64px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.drawer-foot button.primary {
+  background: var(--cyan);
+  color: #0b0e10;
+}
+
+.fix-objective {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fix-row {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.field-input {
+  min-height: var(--touch);
+  padding: 0 12px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--hairline);
+  font: inherit;
+  width: 100%;
+}
+
+.picker {
+  display: grid;
+  gap: 8px;
+}
+
+.picker-value {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding: 0 12px;
+  border: 1px solid var(--cyan);
+  font-size: 20px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.picker-value.amber {
+  border-color: var(--amber);
+}
+
+.picker-suggestions,
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.picker-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.picker-list button {
+  width: 100%;
+  padding: 0 12px;
+  text-align: left;
+}
+
+.picker-list button[aria-pressed='true'],
+.segmented button[aria-pressed='true'],
+.segmented button.on {
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+
+.scu-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.was {
+  padding: 4px 10px;
+  border: 1px solid var(--amber);
+}
+
+.impact {
+  border-left: 6px solid var(--amber);
+  padding: 8px 14px;
+  background: var(--bg);
+}
+
+.conflicts {
+  display: grid;
+  gap: 8px;
+}
+
+.conflict-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-left: 6px solid var(--amber);
+  background: var(--bg);
+}
+
+/* Route screen */
+.route-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 100%;
+}
+
+/* the screen fills the viewport below the top band; the page itself never scrolls */
+.screen.screen-fixed {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.route-fixed {
+  flex: 1;
+  min-height: 0;
+}
+
+/* a long banner scrolls inside itself instead of squeezing the chart and the list */
+.route-fixed > .banner {
+  flex-shrink: 0;
+  max-height: 18vh;
+  overflow-y: auto;
+}
+
+.route-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 12px 20px;
+}
+
+.next-stop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  flex: 1;
+  min-width: 260px;
+}
+
+.next-name {
+  font-size: 44px;
+  line-height: 1;
+  font-weight: 700;
+  color: var(--cyan);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.route-totals {
+  display: flex;
+  gap: 22px;
+}
+
+.total {
+  display: inline-flex;
+  flex-direction: column-reverse; /* the value reads first; the label sits under it */
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.total-value {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+}
+
+.total-label {
+  font-size: 13px;
+}
+
+.stop-done {
+  min-width: 160px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.segmented {
+  display: inline-flex;
+}
+
+.route-body {
+  display: grid;
+  /* the map takes about 65 % and the stop list about 35 % */
+  grid-template-columns: minmax(0, 65fr) minmax(340px, 35fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+}
+
+/* the chart (and later the 3D map) is fixed: it never scrolls with the list */
+.route-chart {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px;
+  overflow: hidden;
+}
+
+.route-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* the stop list is the only scroller of the screen (touch scroll on tablets too) */
+.stop-scroll {
+  flex: 1;
+  min-height: 160px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.stop-list .stop-divider {
+  list-style: none;
+  padding: 6px 0;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--text-2);
+}
+
+.stop-note {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+}
+
+.system-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.system-tabs button.on {
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+
+.system-chart {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.system-chart svg {
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  display: block;
+}
+
+.chart-dot {
+  fill: var(--text-2);
+  opacity: 0.35;
+}
+
+.chart-route {
+  stroke: var(--route);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.chart-stop {
+  --tag: var(--dest-unknown);
+}
+
+.chart-stop rect {
+  fill: var(--tag);
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+
+.chart-stop text {
+  fill: var(--bg);
+}
+
+.chart-stop text,
+.chart-gate text,
+.chart-you text {
+  fill: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.chart-gate rect {
+  fill: none;
+  stroke: var(--cyan);
+  stroke-width: 2;
+}
+
+.chart-gate text {
+  fill: var(--cyan);
+}
+
+.chart-you path {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.stop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stop-card {
+  --tag: var(--dest-unknown);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-left: 6px solid var(--tag);
+  background: var(--panel);
+}
+
+.stop-card.next {
+  border-color: var(--cyan);
+}
+
+/* selected with the map: its card is open there */
+.stop-card.selected {
+  box-shadow: 0 0 0 2px var(--cyan), 0 0 12px color-mix(in srgb, var(--cyan) 45%, transparent);
+}
+
+.stop-card.dragging {
+  opacity: 0.6;
+}
+
+.stop-card.drop-target {
+  border-top: 4px solid var(--cyan);
+}
+
+.drag-handle {
+  touch-action: none;
+  cursor: grab;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+}
+
+.stop-number {
+  min-width: 1.1ch;
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+}
+
+.stop-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.stop-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.stop-name {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--tag);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.stop-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--text-2);
+}
+
+.stop-meta .plus.zero,
+.stop-meta .minus.zero {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.stop-meta .plus {
+  color: var(--cyan);
+  font-weight: 700;
+}
+
+.stop-meta .minus {
+  color: var(--tag);
+  font-weight: 700;
+}
+
+.stop-move {
+  display: flex;
+  flex-direction: column;
+}
+
+.hold-timeline {
+  padding: 8px 0;
+}
+
+/* a compact row of equal-width bars; the fill grows from the bottom of a fixed-height track */
+.hold-bars {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 48px;
+  justify-content: start;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+}
+
+.hold-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.hold-track {
+  display: flex;
+  align-items: flex-end;
+  height: 64px;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+
+.hold-fill {
+  display: block;
+  width: 100%;
+  background: var(--cyan);
+}
+
+.hold-pct {
+  order: -1; /* above the bar; kept after the track in the DOM */
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.hold-bar.near-full .hold-pct {
+  color: var(--amber);
+}
+
+.hold-bar.near-full .hold-track {
+  border: 2px solid var(--amber);
+}
+
+.hold-bar.near-empty .hold-track {
+  border: 1px dashed var(--text-2);
+}
+
+/* the worst case would not fit after this stop (MAY NOT FIT) */
+.hold-bar.may-not-fit .hold-track {
+  outline: 2px dashed var(--amber);
+  outline-offset: 2px;
+}
+
+.hold-index {
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+/* Settings screen */
+.settings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.settings-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-section h2,
+.settings-section h3,
+.settings-section p {
+  margin: 0;
+}
+
+.settings-section p,
+.settings-section .mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-row {
+  display: flex;
+  gap: 8px;
+}
+
+.cost-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.red-text {
+  color: var(--red);
+}
+
+.lan-pairing {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  word-break: break-all;
+}
+
+.lan-pairing img {
+  background: #fff;
+  padding: 8px;
+}
+
+@media (max-width: 1279px) {
+  .settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 3D hold canvas */
+.hold-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  touch-action: none;
+}
+
+.hold-loading {
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  letter-spacing: 0.16em;
+}
+
+.hold-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  background: var(--bg);
+  border: 2px solid var(--text);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 16px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.hold-ruler-label {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 14px;
+  text-shadow: 0 1px 2px var(--bg);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* the hold's labels (HoldHtml): drei Html's wrapper divs never take the pointer, so a badge or label does not block a box */
+.hold-html {
+  pointer-events: none;
+}
+
+/* 3D route map canvas: its labels are DOM, pinned to the wrapper (see hold/htmlTarget) */
+
+/*
+ * drei Html's wrapper divs (MapHtml) never take the pointer, so a click or wheel on a badge or label
+ * reaches the canvas under it; only a card, a tooltip and the FOCUS chip opt back in
+ */
+.map-html {
+  pointer-events: none;
+}
+.map-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  touch-action: none;
+  user-select: none;
+  /* its labels, card and tooltips stack inside it, under the map controls */
+  isolation: isolate;
+}
+
+.map-loading {
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  letter-spacing: 0.16em;
+}
+
+.map-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  border: 2px solid var(--bg);
+  color: var(--bg);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.map-badge.selected {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.map-label {
+  display: inline-block;
+  transform: translate(16px, -50%);
+  color: var(--text-2);
+  font-family: var(--font-label);
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px var(--bg), 0 0 4px var(--bg);
+  pointer-events: none;
+}
+
+.map-label.stop {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.map-grid-label {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.map-focus-chip {
+  pointer-events: auto;
+  display: inline-flex;
+  flex-direction: column;
+  transform: translate(24px, -50%);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border: 1px solid var(--hairline);
+  white-space: nowrap;
+}
+
+/* beside its own stop's card, the chip takes the card's other side */
+.map-focus-chip[data-side='left'] {
+  transform: translate(calc(-100% - 24px), -50%);
+}
+
+.map-focus-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 12px;
+}
+
+/* MC-R15: a station's tooltip or a stop's card leads to its body (name, FOCUS, surface places) */
+.map-body-section {
+  display: grid;
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--hairline);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.map-body-section .map-focus-head {
+  padding-left: 0;
+}
+
+.map-body-section .map-focus-places {
+  padding: 4px 0 0;
+  border-top: 0;
+}
+
+/* the body card: its surface places (MC-R1/MC-R14), stops first; a long list scrolls inside the card */
+.map-focus-places {
+  display: grid;
+  gap: 4px;
+  max-height: 232px;
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--hairline);
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.map-focus-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--text-2);
+  font-family: var(--font-label);
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.map-focus-place.stop {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.map-focus-name {
+  color: var(--text);
+  font-family: var(--font-label);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.map-focus {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 16px;
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--hairline);
+  color: var(--cyan);
+  font-family: var(--font-label);
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+
+.map-cluster-tag {
+  display: inline-block;
+  padding: 4px 10px;
+  border: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  color: var(--text);
+  font-family: var(--font-label);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.map-focus-est {
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+/* the Route screen's map: the controls lie over the canvas, only their buttons take the pointer */
+.route-map {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.map-controls {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.map-controls-top,
+.map-controls-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.map-controls-top {
+  justify-content: flex-end;
+}
+
+.map-controls button {
+  pointer-events: auto;
+  padding: 0 16px;
+}
+
+.map-crumb {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: auto;
+}
+
+.map-crumb-path {
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: 0.1em;
+  text-shadow: 0 1px 2px var(--bg);
+}
+
+.map-controls button.map-fit {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.map-legend {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 2px var(--bg);
+}
+
+/* a stop's card, beside its marker */
+.map-card-anchor {
+  pointer-events: auto;
+  /* beside the marker, kept inside the canvas: data-side and --dy are set every frame (overlayPlacement) */
+  transform: translate(28px, calc(-50% + var(--dy, 0px)));
+}
+
+.map-card-anchor[data-side='left'] {
+  transform: translate(calc(-100% - 28px), calc(-50% + var(--dy, 0px)));
+}
+
+.map-card {
+  display: grid;
+  gap: 8px;
+  width: 310px;
+  padding: 8px 12px 12px;
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
+  border: 2px solid var(--cyan);
+  font-family: var(--font-label);
+  font-size: 16px;
+}
+
+.map-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-card-title {
+  flex: 1;
+  margin: 0;
+  color: var(--cyan);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.map-card-close {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+}
+
+.map-card-lines {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-card-line {
+  display: grid;
+  grid-template-columns: 44px 1fr 14px;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-card-swatch {
+  width: 14px;
+  height: 14px;
+}
+
+.map-card-leg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.map-card-actions,
+.map-card-chooser {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.map-card-actions button {
+  flex: 1;
+}
+
+.map-card-chooser {
+  flex-direction: column;
+}
+
+/* a place's tooltip (no stop there) */
+.map-tip-anchor {
+  pointer-events: auto;
+  transform: translate(18px, calc(-50% + var(--dy, 0px)));
+}
+
+.map-tip-anchor[data-side='left'] {
+  transform: translate(calc(-100% - 18px), calc(-50% + var(--dy, 0px)));
+}
+
+.map-tooltip {
+  display: inline-grid;
+  gap: 2px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border: 1px solid var(--hairline);
+  font-family: var(--font-label);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.map-tooltip-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-tooltip-est {
+  font-size: 13px;
+}
+
+.hold-legend {
+  /* a column beside the canvas, not over it: the camera fit fills the canvas edge to edge */
+  flex: none;
+  align-self: flex-end;
+  display: grid;
+  gap: 6px;
+  width: 200px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid var(--hairline);
+  pointer-events: none;
+}
+
+.hold-legend-scale {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.hold-legend .label {
+  font-size: 11px;
+}
+
+.hold-legend ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hold-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hold-legend-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.hold-legend-swatch.unknown {
+  outline: 1px solid var(--amber);
+}
+
+.hold-exit-label {
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  pointer-events: none;
+  user-select: none;
+}
+
+.hold-turn {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  letter-spacing: 0.16em;
+  touch-action: manipulation;
+}
+
+.hold-turn.on {
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+
+/* Hold / stop view screen */
+.hold-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 100%;
+}
+
+.stop-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 12px 20px;
+}
+
+.stop-heading {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 240px;
+}
+
+.stop-heading-name {
+  font-size: 34px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.preview-tag {
+  margin-left: 12px;
+  padding: 0 8px;
+  border: 1px solid var(--amber);
+  color: var(--amber);
+}
+
+.stop-strip {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stop-strip li {
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--text-2);
+}
+
+.stop-strip li.past {
+  background: var(--text-2);
+}
+
+.stop-strip li.on {
+  border-color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 45%, transparent);
+}
+
+/* the screen fills the viewport below the top band: the 3D pane keeps the available height, only .hold-side scrolls */
+.hold-fixed {
+  flex: 1;
+  min-height: 0;
+}
+
+.hold-fixed > .banner,
+.hold-fixed > .stop-header,
+.hold-fixed > .bottom-bar {
+  flex-shrink: 0;
+}
+
+.hold-fixed > .banner {
+  max-height: 18vh;
+  overflow-y: auto;
+}
+
+.hold-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(380px, 520px);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+}
+
+.hold-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.hold-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.hold-viewport {
+  flex: 1 1 0;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  min-height: 320px;
+  overflow: hidden;
+}
+
+.hold-none {
+  margin: auto;
+}
+
+.hold-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto; /* the only scroller of the screen (touch scroll on tablets too) */
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.checklist-title {
+  margin: 0 0 8px;
+  font-size: 24px;
+  letter-spacing: 0.08em;
+}
+
+.checklist-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checklist-total {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.check-row.off .check-body {
+  color: var(--text-2);
+}
+
+.check-row.selected .check-body {
+  color: var(--cyan);
+}
+
+.check-hit {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.check-box {
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+
+.check-body {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 18px;
+  text-transform: uppercase;
+}
+
+.size-pill {
+  padding: 2px 8px;
+  border: 1px solid var(--text-2);
+  font-weight: 600;
+}
+
+.order-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  border: 2px solid currentColor;
+  font-weight: 700;
+}
+
+.hold-issues {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.hold-issues li {
+  padding: 6px 12px;
+  border-left: 6px solid currentColor;
+  background: var(--bg);
+}
+
+.hold-issues li.red {
+  color: var(--red);
+}
+
+.stop-complete {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+@media (max-width: 1100px) {
+  .hold-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(280px, 3fr) minmax(0, 2fr);
+  }
+}
+
+/* Screen reading */
+.scan-btn {
+  min-width: 96px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.read-chain {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: none;
+}
+
+.unsure {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.field-input.amber {
+  border-color: var(--amber);
+}
+
+.calibrate {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.calibrate-stage {
+  position: relative;
+  min-height: 160px;
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+
+.calibrate-stage img {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+}
+
+.crop-box {
+  position: absolute;
+  border: 2px solid var(--cyan);
+  background: rgb(79 209 217 / 0.14);
+  pointer-events: none;
+}
+
+.calibrate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.calibrate-actions button {
+  min-height: 64px;
+  font-weight: 700;
+}
+
+/* Contract detail panel */
+p.red {
+  color: var(--red);
+}
+
+.detail-objective {
+  display: grid;
+  gap: 10px;
+}
+
+.detail-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.detail-table td,
+.detail-table th {
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: middle;
+  border-top: 1px solid var(--hairline);
+}
+
+.detail-table .field-input {
+  width: 96px;
+}
+
+.est-badge {
+  padding: 2px 8px;
+  border: 1px solid var(--amber);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.detail-totals {
+  margin: 0;
+}
+
+.stop-contracts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* the +N contract chip belongs to the compact stop card (short viewports) */
+.stop-more {
+  display: none;
+}
+
+/* one line per contract chip, even when the title is long */
+.chip.ellipsis {
+  display: inline-block;
+  max-width: 100%;
+  line-height: 36px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* a chip that is a button is still a 56 px touch target (.chip and .chip.ellipsis come after .touch-target) */
+.chip.touch-target {
+  min-height: var(--touch);
+}
+
+.chip.ellipsis.touch-target {
+  line-height: calc(var(--touch) - 2px);
+}
+
+.check-row .check-contract {
+  min-width: 56px;
+}
+
+/* manifest views: CONTRACTS | PICKUPS | DROP-OFFS */
+.view-selector {
+  margin-bottom: 12px;
+}
+
+.view-selector button {
+  min-width: 140px;
+  min-height: 56px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.contract-cards {
+  display: grid;
+  gap: 14px;
+}
+
+.contract-card {
+  border: 1px solid var(--hairline);
+  border-left: 8px solid var(--text-2); /* neutral bar: destination colors are for destinations */
+  background: var(--panel);
+  padding: 8px 14px 12px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.card-head h2 {
+  margin: 0;
+  font-size: 26px;
+  letter-spacing: 0.08em;
+}
+
+.card-head button {
+  margin-left: auto;
+}
+
+.contract-card h3 {
+  margin: 10px 0 2px;
+}
+
+/* one grid for pickups and drop-offs: [location | commodity | SCU | progress] */
+.contract-grid {
+  display: grid;
+  margin-top: 6px;
+}
+
+.contract-section {
+  padding: 8px 8px 2px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.pick-mark {
+  color: var(--cyan);
+}
+
+.drop-mark {
+  color: var(--text-2);
+}
+
+.contract-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) 220px 150px; /* fixed tracks: every row shares the same columns */
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 8px;
+  border-top: 1px solid var(--hairline);
+}
+
+.contract-row .status {
+  margin-left: 8px;
+}
+
+.contract-error {
+  margin: 0;
+  padding: 0 8px 6px;
+}
+
+.dest-text,
+.dest-chip {
+  color: var(--tag);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.dest-chip {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid var(--tag);
+  white-space: nowrap;
+}
+
+.dest-chip.amber {
+  --tag: var(--amber);
+}
+
+/* pickup groups wear their location's color bar; the name stays bone, cyan for the next stop, amber if unmatched */
+
+.pickup-group .dest-head h2.loc-name {
+  color: var(--text);
+}
+
+.pickup-group .dest-head h2.loc-name.next {
+  color: var(--cyan);
+}
+
+.pickup-group .dest-head h2.loc-name.amber {
+  color: var(--amber);
+}
+
+.unit {
+  font-size: 0.7em;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+/* SCU HERE? (stop view) */
+.scu-here {
+  display: grid;
+  gap: 10px;
+}
+
+.scu-here-what {
+  margin: 0;
+  font-size: 18px;
+  text-transform: uppercase;
+}
+
+.scu-here-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.scu-here-value.amber .stepper-value {
+  color: var(--amber);
+  border-color: var(--amber);
+}
+
+.scu-here-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.scu-here-actions button {
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.est-badge.plain {
+  border-color: var(--text-2);
+}
+
+/* off the grid */
+.offgrid-toggle {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.offgrid-toggle.on {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.load-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.load-bar.over {
+  border-color: var(--red);
+  outline: 2px solid var(--red);
+}
+
+.load-over {
+  margin: 8px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.hold-offgrid-label {
+  color: var(--red);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  pointer-events: none;
+  user-select: none;
+}
+
+.fix-legs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+/* Full-screen toggle (tablet browsers): icon only, label in the shared popover */
+.fullscreen-btn {
+  min-width: var(--touch);
+  font-size: 26px;
+  line-height: 1;
+}
+
+/*
+ * MC-R13: the Route screen on short viewports (Fire HD 10 in full screen, 1280×800, and with Silk bars,
+ * ~1280×690; small tablets, 960×600). Kept last so it wins over the base rules above; every touch
+ * target keeps its 56 px.
+ */
+@media (max-height: 820px) {
+  .screen {
+    padding: 8px 12px;
+  }
+  .top-band {
+    min-height: 56px;
+  }
+  .route-screen {
+    gap: 8px;
+  }
+  .route-fixed > .banner {
+    max-height: 12vh;
+  }
+  /* the NEXT STOP header on one row */
+  .route-header {
+    flex-wrap: nowrap;
+    gap: 12px;
+    padding: 4px 12px;
+  }
+  .next-stop {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    gap: 10px;
+  }
+  /* short of room, the PICK/DROP chips give way first: the stop's name stays readable */
+  .next-stop .chip-row {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .next-name {
+    flex: none;
+    max-width: 60%;
+    font-size: 28px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .route-totals {
+    flex: none;
+    gap: 14px;
+  }
+  .total-value {
+    font-size: 20px;
+  }
+  .total-label {
+    font-size: 11px;
+  }
+  .stop-done {
+    flex: none;
+    min-width: 128px;
+    font-size: 18px;
+  }
+  .order-toggle {
+    flex: none;
+  }
+  /* map and list */
+  .route-body {
+    gap: 10px;
+  }
+  .route-chart {
+    padding: 6px;
+  }
+  /* a 320 px floor overflows a short map pane: the canvas is measured taller than shown and the controls no longer line up */
+  .map-canvas {
+    min-height: 0;
+  }
+  .route-side {
+    gap: 8px;
+  }
+  .stop-scroll {
+    min-height: 0;
+  }
+  .stop-list {
+    gap: 6px;
+  }
+  /*
+   * compact stop cards (three or more in view): the name, its elevator and ▲ ▼ side by side on the
+   * first row; the counts and the contract chips on the second
+   */
+  .stop-card {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "handle num title move"
+      "handle num meta contracts";
+    align-items: center;
+    gap: 2px 8px;
+    padding: 4px 8px;
+  }
+  .stop-body {
+    display: contents;
+  }
+  .drag-handle {
+    grid-area: handle;
+  }
+  .stop-number {
+    grid-area: num;
+    font-size: 36px;
+  }
+  .stop-title {
+    grid-area: title;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .stop-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 20px;
+  }
+  .stop-meta {
+    grid-area: meta;
+    gap: 0 10px;
+    font-size: 13px;
+  }
+  .stop-contracts {
+    grid-area: contracts;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+    max-width: 120px;
+  }
+  /* several contracts: the first chip and +N on one row; +N opens them all (wrapped) */
+  .stop-contracts > .chip:not(:first-child):not(.stop-more) {
+    display: none;
+  }
+  .stop-more {
+    display: inline-block;
+    flex: none;
+    padding: 0 8px;
+  }
+  .stop-contracts.open {
+    flex-wrap: wrap;
+  }
+  .stop-contracts.open > .chip:not(:first-child) {
+    display: inline-block;
+  }
+  .stop-move {
+    grid-area: move;
+    flex-direction: row;
+  }
+  /* the hold timeline as one slim strip: the percent on its bar (the section keeps its aria-label, each bar its title) */
+  .hold-timeline {
+    padding: 0;
+  }
+  .hold-timeline > h2 {
+    display: none;
+  }
+  .hold-bars {
+    margin: 0;
+    gap: 4px;
+    grid-auto-columns: 30px;
+  }
+  .hold-bar {
+    position: relative;
+    gap: 0;
+  }
+  .hold-track {
+    height: 28px;
+  }
+  .hold-pct {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    text-shadow: 0 0 3px var(--bg), 0 1px 2px var(--bg);
+    pointer-events: none;
+  }
+  .hold-index {
+    display: none;
+  }
+}
+
+/* narrow tablets: no horizontal page scroll from 900 px up */
+@media (max-width: 1100px) {
+  .top-band {
+    gap: 10px;
+    padding: 0 10px;
+  }
+  .wordmark {
+    font-size: 22px;
+    letter-spacing: 0.2em;
+  }
+  .tabs {
+    min-width: 0;
+  }
+  .tab {
+    padding: 0 12px;
+  }
+  .chips {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 6px;
+  }
+  .chip-ship {
+    display: block;
+    min-width: 0;
+    max-width: 18ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 34px;
+  }
+  .route-body {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
+  }
+  /* the ROUTE method label: room for the next stop's name */
+  .route-totals .total:nth-child(3) {
+    display: none;
+  }
+  /* the legend's exact copy, ellipsized */
+  .map-legend {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .map-crumb-path {
+    font-size: 15px;
+  }
+  .map-card {
+    width: 280px;
+  }
+}
+
+/* below 900 px: the map above, the list below (no side-by-side squeeze) */
+@media (max-width: 899px) {
+  .route-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 3fr) minmax(0, 2fr);
+  }
+}
+
+/* short and narrow (960×600): the list column is too narrow for the name beside ▲ ▼; the name takes the first row */
+@media (max-height: 820px) and (max-width: 1100px) {
+  .stop-card {
+    grid-template-columns: auto auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "handle num title title"
+      "handle num move contracts"
+      "handle num meta meta";
+  }
+  .stop-contracts {
+    justify-content: flex-start;
+    max-width: none;
+  }
+}
+
+/* SETTINGS > ABOUT: the third-party notices panel (its own scroll) */
+.notices-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 70%);
+}
+
+.notices-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(960px, 100%);
+  max-height: 100%;
+  min-height: 0;
+}
+
+.notices-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.notices-head h2 {
+  margin: 0;
+}
+
+.notices-text {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

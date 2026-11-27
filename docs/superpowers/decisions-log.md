@@ -1,0 +1,112 @@
+# Decisions log (autonomous run, from 2026-11-26)
+
+Decisions made while implementing without the owner available. Each entry: what was
+decided, why, and what it costs if wrong. Items marked **REVIEW** are questions I would have
+asked.
+
+## Process
+- **Stacked branches, no merge to main.** Plan 1 lives on `plan-1-foundation`; each later plan
+  branches from the previous one. All are pushed to `origin` for backup. Merge into `main` is
+  left to the owner. Cost if wrong: one merge per branch, in order.
+
+## Plan 1
+- **Atomic multi-command actions.** "Stop done" and "Apply & recalculate" send one batch that
+  applies all-or-nothing and undoes as one step (plan text sent separate commands). Cost if
+  wrong: small change in store/protocol/client.
+- **Manual order + new contract.** When the route is in manual order and a new contract adds
+  locations, they are inserted at their cheapest position; existing order is kept.
+- **Location matching is strict.** A log/OCR place name only auto-matches a station when it is
+  exact, or a close spelling variant that is clearly better than any other station and has the
+  same numbers (so "ArcCorp Mining 046" never becomes "045"). Anything doubtful stays unmatched
+  and shows amber for you to pick. Cost if wrong: a few more manual picks.
+- **Reference data loader is node-only** (`src/core/data/load.ts`), so the tablet/web client can
+  never pull filesystem code.
+- **Objectives bigger than the hold** are split into box chunks so the route carries them over several fill/empty passes; only a single box that can never fit is flagged.
+- **REVIEW — "Cargo Boxes" objectives.** Some contracts in your logs say "Deliver N/M Cargo Boxes to X"
+  (counted in boxes, not SCU), and a few RSI Event Platform deliveries. Plan 1 does not turn those into
+  cargo; they show up as amber parse warnings. Do these matter to your runs?
+- **Parse warnings are narrow on purpose.** Only real contract notifications that fail to parse raise
+  a warning; combat/travel objectives and UI echoes are ignored (they produced hundreds of false
+  warnings on your logs).
+- **Log fixtures** are extracted from your 129 logs with every player name/id replaced by fake
+  values (PILOT_1, 1000001…); the reviewer verified no real identifier survived.
+- **Tablet pairing uses a cookie after the QR link.** The QR URL carries the token once; the
+  server then sets an HttpOnly, SameSite=Strict cookie so the tablet can load the app's files.
+  (The plan required the token on every request, which would have left the tablet on a blank page.)
+- **Web pages can't drive BCA.** The local server rejects requests whose Origin/Host isn't BCA's
+  own address (blocks malicious websites from talking to 127.0.0.1). The review also found and
+  fixed two ways a single bad request could crash the app.
+- **QR prefers your real Wi-Fi/Ethernet adapter** over WSL/Hyper-V/VirtualBox ones, and the
+  server accepts any of this PC's addresses, so typing another IP by hand also works.
+- **Conflicts resolve with one tap.** When the log disagrees with a value you edited, the row
+  shows both; "keep mine" re-confirms your value and "take incoming" accepts the log's.
+- **Editing how much you already picked up** (partial pickups) is done per stop/box in Plan 2's
+  Stop view; Plan 1's Quick Fix edits contract totals, destinations, box size and reward.
+- **Contracts can be ended by hand** (COMPLETE / ABANDON in Quick Fix, undoable), and contracts
+  accepted in an earlier game session keep receiving their end/reward events after a restart.
+- **Game wording like "Ruin Station above Pyro VI"** is reduced to the station name and then must
+  match exactly; anything still ambiguous stays amber for you to pick.
+- **Route never claims "no contracts" while hiding cargo** - unroutable objectives get an amber
+  banner pointing to the Manifest.
+- **New pairing code** button in Settings rotates the tablet token (useful if you stream).
+
+## Plan 2
+- **Pickups/destinations from log coordinates.** The log's marker positions now fill origins and
+  destinations the text couldn't (unmatched destinations 29 → 10 of 55, missing pickups 42 → 15 on
+  your fixtures). Matching is exact to within 1 m on the marker's Z coordinate and refuses any
+  place that shares coordinates with another (e.g. Orison/August Dunlow), so it never guesses.
+  Only contracts with a single pickup or drop use this.
+- **REVIEW — one-to-many "Pyro System" contracts.** Contracts whose drops all read "Pyro System"
+  collapse into one objective; the per-drop destinations come from markers only for single-drop
+  shapes. Worth looking at once you run such a contract.
+- **Box identity is stable.** Each contract's boxes are numbered over its full total, so a
+  partial delivery never renumbers them. When you pull boxes in unload order (nearest the ramp
+  first), BCA re-assigns the remaining physical positions by box size, so the 3D view keeps
+  showing where things really are.
+- **REVIEW — cargo grids need an in-game check.** The grids of your five ships (Ironclad, Railen,
+  C2, Hull B, Hull C) come from sc-cargo.space data (via SuperCargo). Hull C is modelled the way
+  SuperCargo does it: 8 normal bays arranged around the spindle, each with its own floor and exit.
+  Please compare the 3D view with the real ship on your next run.
+- **REVIEW — 6 and 12 SCU containers.** The ship data lists 6 and 12 SCU container sizes for the
+  Hull B (and 6 for the Tyilui), but BCA only knows the box dimensions of 1/2/4/8/16/24/32. Until
+  the real 6/12 dimensions are confirmed in game, BCA plans those contracts with the known sizes.
+- **Box identity is per segment.** Delivered, aboard and still-waiting cargo are each split into
+  boxes on their own, so recording a partial pickup or turn-in in any order never shows a box that
+  isn't there and never traps the route at a stop (found by fuzz-testing the full cycle).
+- **REVIEW — ships with only large containers** (e.g. Gatac Hyun, 8 SCU only): an amount that isn't
+  a multiple of the container size is rounded up to whole boxes, so the hold shows slightly more
+  SCU than you carry. Tell me how the game actually packs those.
+- **Known small issue carried into Plan 3:** if you untick a big box at pickup, a smaller box's
+  planned spot on top of it could be confirmed "floating"; fixed as Plan 3's first task.
+- **Merging after corrections (accepted).** If you correct amounts so that two aboard boxes now
+  count as one bigger box (e.g. 16 aboard + a log pickup of 16 → one 32), BCA forgets their two
+  confirmed spots and re-plans that box rather than inventing a position. A box whose support was
+  pulled out from under it is also re-planned instead of being shown floating.
+- **Later — ship hologram overlay (Cargo Vector style).** Research in
+  `docs/research/2026-11-27-ship-hologram.md`: the likely source is FleetYards' holo GLB models
+  (fetched at runtime from their API, not bundled). The models are CIG assets, so before using them
+  ask FleetYards for an OK and keep attribution. Aligning the cargo grids to the hull also needs
+  per-ship offsets. Proposed as a post-v1 item, not scheduled.
+- **REVIEW — starmap.space data reuse.** The 3D map (Plan 3c) takes planet/moon/jump-point
+  positions from the starmap.space object-container API at build time, committed as derived JSON
+  with attribution. The API states no license; please ask its maintainer to confirm reuse.
+- **Owner request (2026-11-26): HTTPS on the LAN** so tablets get a secure context (installable app,
+  fullscreen app icon). Chosen approach (controller, pending owner objection): BCA creates its own small
+  local certificate authority once, keeps its key encrypted with safeStorage, and issues a server
+  certificate for the PC's LAN addresses (re-issued when they change). The owner installs the CA once on
+  each tablet (download link + QR from Settings). Plain HTTP keeps working as a fallback. Scheduled as a
+  Plan 4 task together with the web app manifest. Alternatives rejected: self-signed per-run certificate
+  (warning every time, no PWA), public DNS tricks / tunnels (external services, published keys).
+- **Public-readiness scan (2026-11-26, Plan 4 T4):** `scripts/check-public-ready.mjs` over every branch's
+  history with 192 identifiers extracted locally from the owner's Game.log files (never committed):
+  **0 findings** (no real keys, no player identifiers, no raw logs, no stray images).
+- **Plan 4 done (2026-11-26).** Installer `dist/BCA-Setup-0.1.0.exe` builds locally (per-user, unsigned, x64);
+  nothing was published or tagged. The scan was re-run after the last fix: **0 findings** across all refs.
+  LAN HTTPS is on by default with a local CA; the pairing cookie uses its own name over HTTPS so the HTTP
+  fallback keeps working.
+- **REVIEW — tablet HTTPS.** On the Fire HD 10 open `http://<pc-ip>:4787/setup`, install the BCA tablet
+  certificate (compare the fingerprint with Settings), then confirm `https://<pc-ip>:4787` opens without a
+  warning. Then turn HTTPS off once and confirm the tablet still opens BCA over `http://`. If Silk rejects
+  the certificate, the fallback is a CA without IP name constraints.
+- **REVIEW — installer.** Run the installer once by hand: SmartScreen shows "More info → Run anyway"
+  (unsigned); the install is per-user.

@@ -1,0 +1,929 @@
+import * as crypto from 'node:crypto'
+import * as fs from 'node:fs'
+import * as http from 'node:http'
+import * as https from 'node:https'
+import * as net from 'node:net'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import type * as stream from 'node:stream'
+import type * as tls from 'node:tls'
+import QRCode from 'qrcode'
+import { WebSocketServer, type WebSocket } from 'ws'
+import type { ReferenceData } from '../core/data/reference'
+import type { Command } from '../core/model/commands'
+import type { Store } from '../core/model/store'
+import type { ReadResult } from '../core/reader/types'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, READER_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { parseClientCommand } from './clientCommand'
+import { failedRead } from './reader/orchestrator'
+import { validateKey } from './secrets'
+import { CA_FILE_NAME, setupPage } from './setupPage'
+import type { Settings } from './settings'
+import { TLS_FAILED, TlsUnavailableError, type Tls } from './tls'
+
+/**
+ * A finished contract read. `error` is set when the read could not run (the capture failed, or "READ FAILED");
+ * the requester's ack fails with it and the result carries it too.
+ */
+export interface ReadOutcome {
+  result: ReadResult
+  error?: string
+}
+
+/** What clients see when reading threw: never the exception's own text. */
+export const READ_FAILED = 'READ FAILED'
+/** The ack error for a second APPLY of a read (e.g. on the tablet that got the same read). */
+export const READ_ALREADY_APPLIED = 'THIS READ WAS ALREADY APPLIED'
+
+export interface ServerOptions {
+  store: Store
+  ref: ReferenceData
+  settings: () => Settings
+  staticDir: string
+  onSettings: (patch: SettingsPatch) => Promise<void>
+  onResync: () => void
+  getLogStatus?: () => LogStatus
+  getInstalls?: () => InstallInfo[]
+  /** why the last LAN on/off change failed, if it did */
+  getLanError?: () => string | null
+  /** state save error and startup warnings for the status message */
+  /** captures the full game frame for calibration; absent = capture unavailable */
+  onCapturePreview?: () => Promise<{ dataUrl: string } | { error: string }>
+  /** captures the contract and reads it; absent = reading unavailable */
+  onRead?: () => Promise<ReadOutcome>
+  /** why the capture hotkey is not registered, if it is not */
+  getHotkeyError?: () => string | null
+  /** where each provider's key comes from (never the key); absent = none */
+  getKeyStatus?: () => Record<KeyProvider, KeySource>
+  /** stored keys that cannot be decrypted on this PC; absent = none */
+  getKeysUnreadable?: () => Record<KeyProvider, boolean>
+  /** auto-update progress for the status message; absent = disabled */
+  getUpdateStatus?: () => UpdateStatus
+  /** saves state, quits and installs the downloaded update; resolves false when none is ready; absent = false */
+  onUpdateInstall?: () => boolean | Promise<boolean>
+  /** the running BCA version for the status message and the About section */
+  appVersion?: string
+  /** the text GET /notices serves (third-party notices, license, bundled packages); absent = the route is 404 */
+  readNotices?: () => Promise<string>
+  getNotices?: () => { stateError: string | null; warnings: string[] }
+  /** opens the LAN certificate authority (src/main/tls.ts); absent = LAN HTTPS is unavailable and tablets use HTTP */
+  openTls?: () => Promise<Tls>
+  /** how often the LAN addresses and the server certificate's expiry are checked; default 60 s */
+  tlsCheckMs?: number
+  /** this PC's network interfaces; default os.networkInterfaces (tests change the addresses) */
+  networkInterfaces?: () => InterfaceMap
+  /** Overrides settings().lan.port (tests use 0 for an ephemeral port). */
+  port?: number
+  /** Extra browser origins allowed to connect (e.g. the Vite dev server), beyond the server's own. */
+  allowedOrigins?: string[]
+}
+
+export interface ServerHandle {
+  port: number
+  close(): Promise<void>
+  /**
+   * Closes and listens again with the current settings. A configured port that cannot be bound is no failure: this
+   * PC keeps its port on loopback (see listen). If even that fails, rebinds with the previous host and port and
+   * rejects with the error; the caller must then revert its LAN settings.
+   */
+  restart(): Promise<void>
+  lanUrl(): string | null
+  qrDataUrl(): Promise<string | null>
+  broadcastStatus(): void
+  /** Reads the contract (the hotkey's path) and sends the result to every client; joins a read already running. */
+  requestRead(): Promise<ReadOutcome>
+}
+
+type Ack = Extract<ServerMsg, { type: 'ack' }>
+
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'update.install']
+const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
+const NO_UPDATE_READY = 'NO UPDATE IS READY'
+const READ_UNAVAILABLE = 'contract reading is not available'
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey']
+const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
+/** lanError while LAN is on and its port could not be bound (in use, or reserved by Windows) */
+export const portInUse = (port: number): string => `PORT ${port} IS IN USE — CHOOSE ANOTHER`
+/** the pairing cookie over plain HTTP */
+const COOKIE_NAME = 'bca_token'
+/** the pairing cookie over HTTPS (see pairingCookies) */
+const SECURE_COOKIE_NAME = '__Host-bca_token'
+const ACK_CACHE_SIZE = 1000
+const APPLIED_READS_SIZE = 100
+const MAX_PAYLOAD = 1024 * 1024
+const TLS_CHECK_MS = 60_000
+/** a connection that sends nothing for this long is closed before it reaches either server */
+const FIRST_BYTE_TIMEOUT_MS = 60_000
+/** the first byte of a TLS handshake record */
+const TLS_HANDSHAKE = 0x16
+export const HTTPS_NOT_SET_UP = 'HTTPS IS NOT SET UP IN THIS BUILD'
+
+export function isAuthorized(remoteAddress: string | undefined, providedToken: string | null, token: string): boolean {
+  if (remoteAddress && LOOPBACK.has(remoteAddress)) return true
+  if (!providedToken || !token) return false
+  const a = Buffer.from(providedToken)
+  const b = Buffer.from(token)
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+
+const CONTENT_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json',
+  '.json': 'application/json; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+  '.map': 'application/json; charset=utf-8',
+  '.woff': 'font/woff',
+  '.txt': 'text/plain; charset=utf-8'
+}
+
+/** Parses the request target; null when it is not a valid URL (e.g. `//`). */
+function safeUrl(req: http.IncomingMessage): URL | null {
+  try {
+    return new URL(req.url ?? '/', 'http://localhost')
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The pairing cookies a response sets. A Secure cookie set over HTTPS cannot be replaced over plain HTTP while one
+ * of the same name exists ("leave secure cookies alone", RFC 6265bis 5.7), and is never sent over HTTP: with one
+ * name, a tablet paired over HTTPS stayed locked out after HTTPS was turned off. So HTTPS uses its own name, and
+ * expires the plain-HTTP one, which the browser would otherwise keep sending over HTTP.
+ */
+export function pairingCookies(secure: boolean, token: string): string[] {
+  const attrs = 'HttpOnly; SameSite=Strict; Path=/'
+  if (!secure) return [`${COOKIE_NAME}=${encodeURIComponent(token)}; ${attrs}`]
+  // __Host-: the browser takes it only with Secure, Path=/ and no Domain
+  return [`${SECURE_COOKIE_NAME}=${encodeURIComponent(token)}; Secure; ${attrs}`, `${COOKIE_NAME}=; Max-Age=0; ${attrs}`]
+}
+
+/** The pairing tokens a Cookie header carries, under either name; a value that does not decode is skipped. */
+export function pairingCookieValues(header: string | undefined): string[] {
+  const out: string[] = []
+  for (const part of (header ?? '').split(';')) {
+    const i = part.indexOf('=')
+    const name = i > 0 ? part.slice(0, i).trim() : ''
+    if (name !== COOKIE_NAME && name !== SECURE_COOKIE_NAME) continue
+    try {
+      out.push(decodeURIComponent(part.slice(i + 1).trim()))
+    } catch {
+      // not a token this server set
+    }
+  }
+  return out
+}
+
+const hasCookie = (req: http.IncomingMessage, name: string): boolean =>
+  (req.headers.cookie ?? '').split(';').some((part) => part.split('=')[0]!.trim() === name)
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/**
+ * Why a LAN device may not send this patch, or null. These settings decide what this PC does with its screen, its
+ * keys, its files and its network: the key setup, the reader (where screen crops are sent, which paid model reads
+ * them), the capture (crop, display, stored captures and the global hotkey), the log file it opens, and the LAN's
+ * HTTPS and port. Checked before the ack cache, so a cached ack can never let one through.
+ */
+function localOnlyError(patch: Record<string, unknown>): string | null {
+  if ('setKey' in patch || 'clearKey' in patch) return KEYS_LOCAL_ONLY
+  if (isPlainObject(patch.reader) && 'claudeWorkspaceId' in patch.reader) return WORKSPACE_LOCAL_ONLY
+  if ('lanHttps' in patch) return LAN_HTTPS_LOCAL_ONLY
+  if ('lanPort' in patch) return LAN_PORT_LOCAL_ONLY
+  if ('reader' in patch) return READER_LOCAL_ONLY
+  if ('capture' in patch) return CAPTURE_SETTINGS_LOCAL_ONLY
+  if ('logPath' in patch || 'channel' in patch) return LOG_LOCAL_ONLY
+  return null
+}
+
+/** Returns a sanitized patch, or an error message. */
+function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string } {
+  if (!isPlainObject(patch)) return { error: 'patch must be an object' }
+  for (const k of Object.keys(patch)) if (!SETTINGS_KEYS.includes(k)) return { error: `unknown setting: ${k}` }
+  const out: SettingsPatch = {}
+  if (('setKey' in patch || 'clearKey' in patch) && Object.keys(patch).length > 1) return { error: 'setKey and clearKey must be sent alone' }
+  if ('dismissCaNotice' in patch) {
+    if (patch.dismissCaNotice !== true || Object.keys(patch).length > 1) return { error: 'dismissCaNotice must be true and sent alone' }
+    return { patch: { dismissCaNotice: true } }
+  }
+  if ('logPath' in patch) {
+    if (patch.logPath !== null && typeof patch.logPath !== 'string') return { error: 'logPath must be a string or null' }
+    out.logPath = patch.logPath
+  }
+  if ('channel' in patch) {
+    if (typeof patch.channel !== 'string' || patch.channel.trim() === '') return { error: 'channel must be a non-empty string' }
+    out.channel = patch.channel
+  }
+  if ('costs' in patch) {
+    if (!isPlainObject(patch.costs)) return { error: 'costs must be an object' }
+    out.costs = patch.costs as unknown as SettingsPatch['costs']
+  }
+  if ('capture' in patch) {
+    if (!isPlainObject(patch.capture)) return { error: 'capture must be an object' }
+    out.capture = patch.capture as SettingsPatch['capture'] // field values are validated by the settings controller
+  }
+  if ('reader' in patch) {
+    if (!isPlainObject(patch.reader)) return { error: 'reader must be an object' }
+    out.reader = patch.reader as SettingsPatch['reader'] // field values are validated by the settings controller
+  }
+  if ('setKey' in patch) {
+    const k = patch.setKey
+    if (!isPlainObject(k) || Object.keys(k).some((f) => f !== 'provider' && f !== 'key')) return { error: 'setKey must be { provider, key }' }
+    if (k.provider !== 'claude' && k.provider !== 'openai') return { error: 'setKey.provider must be claude or openai' }
+    const problem = validateKey(k.key)
+    if (problem) return { error: problem }
+    out.setKey = { provider: k.provider, key: k.key as string }
+  }
+  if ('clearKey' in patch) {
+    if (patch.clearKey !== 'claude' && patch.clearKey !== 'openai') return { error: 'clearKey must be claude or openai' }
+    out.clearKey = patch.clearKey
+  }
+  if ('lanEnabled' in patch) {
+    if (typeof patch.lanEnabled !== 'boolean') return { error: 'lanEnabled must be a boolean' }
+    out.lanEnabled = patch.lanEnabled
+  }
+  if ('lanHttps' in patch) {
+    if (typeof patch.lanHttps !== 'boolean') return { error: 'lanHttps must be a boolean' }
+    out.lanHttps = patch.lanHttps
+  }
+  if ('lanPort' in patch) {
+    if (typeof patch.lanPort !== 'number') return { error: 'lanPort must be a number' }
+    out.lanPort = patch.lanPort // the range is checked by the settings controller
+  }
+  if ('rotateToken' in patch) {
+    if (patch.rotateToken !== true) return { error: 'rotateToken must be true' }
+    out.rotateToken = true
+  }
+  return { patch: out }
+}
+
+export type InterfaceMap = Record<string, os.NetworkInterfaceInfo[] | undefined>
+
+const VIRTUAL_ADAPTER = /vEthernet|WSL|Hyper-V|VirtualBox|VMware|Loopback|Docker/i
+
+function privateRank(address: string): number {
+  const [p, q] = address.split('.').map(Number)
+  if (p === 192 && q === 168) return 0
+  if (p === 10) return 1
+  if (p === 172 && q >= 16 && q <= 31) return 2
+  return -1
+}
+
+/** Picks the address to advertise: real adapters before virtual ones, then 192.168/16, 10/8, 172.16/12. */
+export function pickLanAddress(interfaces: InterfaceMap): string | null {
+  let best: { address: string; key: number } | null = null
+  for (const [name, addrs] of Object.entries(interfaces)) {
+    for (const a of addrs ?? []) {
+      if (a.family !== 'IPv4' || a.internal) continue
+      const rank = privateRank(a.address)
+      if (rank < 0) continue
+      const key = (VIRTUAL_ADAPTER.test(name) ? 10 : 0) + rank
+      if (!best || key < best.key) best = { address: a.address, key }
+    }
+  }
+  return best?.address ?? null
+}
+
+function localIPv4Addresses(interfaces: InterfaceMap): string[] {
+  const out: string[] = []
+  for (const addrs of Object.values(interfaces)) {
+    for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) out.push(a.address)
+  }
+  return out
+}
+
+const toPublic = (s: Settings): PublicSettings => ({
+  logPath: s.logPath,
+  channel: s.channel,
+  costs: s.costs,
+  lanEnabled: s.lan.enabled,
+  lanHttps: s.lan.https,
+  lanPort: s.lan.port,
+  capture: s.capture,
+  // the workspace id stays on this PC; clients only learn whether one is set
+  reader: { provider: s.reader.provider, claudeModel: s.reader.claudeModel, claudeWorkspaceIdSet: s.reader.claudeWorkspaceId !== null, openaiModel: s.reader.openaiModel }
+})
+
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+/** Validates a client's command list (one command or a batch) into user commands, or explains the first problem. */
+function clientCommands(msg: ClientMsg): { commands: Command[] } | { error: string } {
+  const list: unknown = msg.type === 'command' ? [msg.command] : 'commands' in msg ? msg.commands : null
+  if (!Array.isArray(list)) return { error: 'commands must be a list' }
+  const commands: Command[] = []
+  for (let i = 0; i < list.length; i++) {
+    const r = parseClientCommand(list[i])
+    if ('error' in r) return { error: msg.type === 'command' ? `invalid command: ${r.error}` : `${i}: invalid command: ${r.error}` }
+    commands.push(r.command)
+  }
+  return { commands }
+}
+
+export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
+  const { store, ref } = opts
+  const interfaces = opts.networkInterfaces ?? os.networkInterfaces
+  const clients = new Set<WebSocket>()
+  const acks = new Map<string, Ack>() // LRU: hits refresh recency
+  const pending = new Map<string, Promise<Ack>>()
+  /** reads a batch has applied (oldest first): a read is applied once, whichever client sends it */
+  const appliedReads = new Set<string>()
+  let lastBind = { host: '127.0.0.1', port: 0 }
+  /** the listener (it hands each connection to `plainServer` or `secureServer`) and every socket it accepted */
+  let frontServer: net.Server | null = null
+  const rawSockets = new Set<net.Socket>()
+  let plainServer: http.Server | null = null
+  let secureServer: https.Server | null = null
+  let wss: WebSocketServer | null = null
+  let boundPort = 0
+  /** the listener takes LAN connections (it may be loopback-only with LAN on: see portError) */
+  let lanBound = false
+  /** why LAN is on but the listener is loopback-only: its port could not be bound */
+  let portError: string | null = null
+  /** the CA once opened (kept across restarts); `tlsInUse` is set while the current listener serves HTTPS */
+  let tlsOpened: Promise<Tls> | null = null
+  let tlsInUse: Tls | null = null
+  let httpsState: { state: LanHttpsStatus['state']; reason: string | null } = { state: 'off', reason: null }
+  let tlsTimer: ReturnType<typeof setInterval> | null = null
+
+  /** Host must be one of this server's own addresses (DNS-rebinding guard); a present Origin must match it or be allowed. */
+  const hostAndOriginOk = (req: http.IncomingMessage): boolean => {
+    const host = req.headers.host
+    if (!host) return false
+    const own = [`127.0.0.1:${boundPort}`, `localhost:${boundPort}`, `[::1]:${boundPort}`]
+    if (lanBound) {
+      for (const ip of localIPv4Addresses(interfaces())) own.push(`${ip}:${boundPort}`)
+    }
+    if (!own.includes(host.toLowerCase())) return false
+    const origin = req.headers.origin
+    if (origin === undefined) return true
+    return origin.toLowerCase() === `${isSecure(req) ? 'https' : 'http'}://${host.toLowerCase()}` || (opts.allowedOrigins ?? []).includes(origin)
+  }
+  const isSecure = (req: http.IncomingMessage): boolean => (req.socket as Partial<tls.TLSSocket>).encrypted === true
+  const isLoopback = (req: http.IncomingMessage): boolean => req.socket.remoteAddress !== undefined && LOOPBACK.has(req.socket.remoteAddress)
+  /** the certificate covers the Host's address (Host was already checked to be one of this server's own) */
+  const certCovers = (ca: Tls, req: http.IncomingMessage): boolean => {
+    const host = (req.headers.host ?? '').toLowerCase()
+    const name = host.slice(0, host.lastIndexOf(':'))
+    return name === 'localhost' || name === '127.0.0.1' || ca.ips().includes(name)
+  }
+  /**
+   * plain HTTP from a LAN device while HTTPS runs: it gets only /ca.crt and /setup, everything else goes to HTTPS.
+   * Not for an address the certificate cannot cover (outside the private ranges, e.g. Tailscale, or new and not
+   * re-issued yet): HTTPS could never validate there, so it stays on HTTP as before
+   */
+  const mustUpgrade = (req: http.IncomingMessage): boolean => tlsInUse !== null && !isSecure(req) && !isLoopback(req) && certCovers(tlsInUse, req)
+  const authorizedBy = (req: http.IncomingMessage, url: URL): 'query' | 'cookie' | 'loopback' | null => {
+    const addr = req.socket.remoteAddress
+    const token = opts.settings().lan.token
+    if (isAuthorized(addr, null, token)) return 'loopback'
+    if (isAuthorized(addr, url.searchParams.get('token'), token)) return 'query'
+    if (pairingCookieValues(req.headers.cookie).some((value) => isAuthorized(addr, value, token))) return 'cookie'
+    return null
+  }
+
+  const send = (ws: WebSocket, msg: ServerMsg): void => {
+    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg))
+  }
+  const broadcast = (msg: ServerMsg): void => {
+    const data = JSON.stringify(msg)
+    for (const ws of clients) if (ws.readyState === ws.OPEN) ws.send(data)
+  }
+  const snapshot = (): ServerMsg => ({
+    type: 'snapshot',
+    state: store.state,
+    plan: store.plan,
+    settings: toPublic(opts.settings()),
+    ships: ref.ships,
+    locations: ref.locations,
+    bodies: ref.bodies
+  })
+  const lanIp = (): string | null => (lanBound ? pickLanAddress(interfaces()) : null)
+  const lanUrl = (): string | null => {
+    const ip = lanIp()
+    return ip ? `${tlsInUse ? 'https' : 'http'}://${ip}:${boundPort}/?token=${encodeURIComponent(opts.settings().lan.token)}` : null
+  }
+  /** the CA install page, over plain HTTP so a tablet without the CA can open it */
+  const setupUrl = (): string | null => {
+    const ip = tlsInUse ? lanIp() : null
+    return ip ? `http://${ip}:${boundPort}/setup` : null
+  }
+  /** a QR code maker that keeps the last code it drew */
+  const cachedQr = () => {
+    let cache: { url: string; dataUrl: string } | null = null
+    return async (url: string | null): Promise<string | null> => {
+      if (!url) return null
+      if (cache?.url !== url) cache = { url, dataUrl: await QRCode.toDataURL(url) }
+      return cache.dataUrl
+    }
+  }
+  const qrFor = cachedQr()
+  const setupQrFor = cachedQr()
+  /** what the last status said about the addresses and the CA's expiry, to tell when a new status is due */
+  const advertised = (): string => JSON.stringify([lanUrl(), setupUrl(), tlsInUse?.caExpiresSoon() ?? false])
+  let lastAdvertised = ''
+  const statusMsg = async (): Promise<ServerMsg> => {
+    lastAdvertised = advertised()
+    const url = lanUrl()
+    const setup = setupUrl()
+    return {
+      type: 'status',
+      log: opts.getLogStatus?.() ?? { connected: false, path: null },
+      lanUrl: url,
+      lanQr: await qrFor(url).catch(() => null),
+      lanError: opts.getLanError?.() ?? portError,
+      lanHttps: {
+        ...httpsState,
+        setupUrl: setup,
+        setupQr: await setupQrFor(setup).catch(() => null),
+        caName: tlsInUse?.caName ?? null,
+        caFingerprint: tlsInUse?.caFingerprint ?? null,
+        caReplaced: tlsInUse?.caReplaced ?? false,
+        caExpiresSoon: tlsInUse?.caExpiresSoon() ?? false
+      },
+      installs: opts.getInstalls?.() ?? [],
+      hotkeyError: opts.getHotkeyError?.() ?? null,
+      keys: opts.getKeyStatus?.() ?? { claude: 'none', openai: 'none' },
+      keysUnreadable: opts.getKeysUnreadable?.() ?? { claude: false, openai: false },
+      update: opts.getUpdateStatus?.() ?? { state: 'disabled', version: null, error: null },
+      appVersion: opts.appVersion ?? 'unknown',
+      ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
+    }
+  }
+
+  /** Executes a state-changing message and returns its ack. */
+  async function execute(msg: ClientMsg): Promise<Ack> {
+    const requestId = msg.requestId
+    try {
+      switch (msg.type) {
+        case 'command':
+        case 'batch': {
+          const checked = clientCommands(msg)
+          if ('error' in checked) return { type: 'ack', requestId, ok: false, error: checked.error }
+          const readId: unknown = msg.type === 'batch' ? msg.readId : undefined
+          if (readId !== undefined && (typeof readId !== 'string' || readId === '')) return { type: 'ack', requestId, ok: false, error: 'readId must be a non-empty string' }
+          if (readId !== undefined && appliedReads.has(readId)) return { type: 'ack', requestId, ok: false, error: READ_ALREADY_APPLIED }
+          const r = store.dispatchAll(checked.commands)
+          if (!r.ok) return { type: 'ack', requestId, ok: false, error: r.error }
+          if (readId !== undefined) {
+            appliedReads.add(readId)
+            if (appliedReads.size > APPLIED_READS_SIZE) appliedReads.delete(appliedReads.values().next().value as string)
+            broadcast({ type: 'read.applied', readId })
+          }
+          return { type: 'ack', requestId, ok: true }
+        }
+        case 'undo':
+          return store.undo() ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NOTHING_TO_UNDO }
+        case 'settings.update': {
+          const checked = checkPatch(msg.patch)
+          if ('error' in checked) return { type: 'ack', requestId, ok: false, error: checked.error }
+          if (checked.patch.dismissCaNotice) {
+            await tlsInUse?.acknowledgeReplaced()
+            void statusMsg().then(broadcast, () => {})
+            return { type: 'ack', requestId, ok: true }
+          }
+          await opts.onSettings(checked.patch)
+          return { type: 'ack', requestId, ok: true }
+        }
+        case 'log.resync':
+          opts.onResync()
+          return { type: 'ack', requestId, ok: true }
+        default:
+          return { type: 'ack', requestId, ok: false, error: 'unsupported message' }
+      }
+    } catch (e) {
+      return { type: 'ack', requestId, ok: false, error: errorText(e) }
+    }
+  }
+
+  let capturing: Promise<{ dataUrl: string } | { error: string }> | null = null
+  /** connections from this PC; screenshots are never sent to LAN devices */
+  const localSockets = new WeakSet<WebSocket>()
+
+  let reading: Promise<ReadOutcome> | null = null
+  /** One read at a time: a request while one runs gets the same outcome, and the result is broadcast once. */
+  const requestRead = (): Promise<ReadOutcome> => {
+    reading ??= (async (): Promise<ReadOutcome> => {
+      let outcome: ReadOutcome
+      const failed = (error: string): ReadOutcome => ({ result: failedRead(error, { provider: () => opts.settings().reader.provider }), error })
+      try {
+        outcome = opts.onRead ? await opts.onRead() : failed(READ_UNAVAILABLE)
+      } catch {
+        outcome = failed(READ_FAILED)
+      }
+      broadcast({ type: 'read.result', result: outcome.result })
+      return outcome
+    })().finally(() => (reading = null))
+    return reading
+  }
+
+  async function handle(ws: WebSocket, msg: ClientMsg): Promise<void> {
+    const requestId = msg.requestId
+    if (msg.type === 'preview') {
+      try {
+        const checked = clientCommands(msg)
+        if ('error' in checked) return send(ws, { type: 'ack', requestId, ok: false, error: checked.error })
+        const r = store.preview(checked.commands)
+        send(ws, 'error' in r ? { type: 'ack', requestId, ok: false, error: r.error } : { type: 'preview', requestId, plan: r.plan, diff: r.diff })
+      } catch (e) {
+        send(ws, { type: 'ack', requestId, ok: false, error: errorText(e) })
+      }
+      return
+    }
+    if (msg.type === 'capture.preview') {
+      // a screen grab changes no state: no ack caching; requests arriving during a grab share it
+      if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: CAPTURE_LOCAL_ONLY })
+      capturing ??= (async (): Promise<{ dataUrl: string } | { error: string }> => {
+        try {
+          return opts.onCapturePreview ? await opts.onCapturePreview() : { error: 'capture is not available' }
+        } catch (e) {
+          return { error: errorText(e) }
+        }
+      })().finally(() => (capturing = null))
+      const result = await capturing
+      if ('error' in result) {
+        send(ws, { type: 'ack', requestId, ok: false, error: result.error })
+        return send(ws, { type: 'capture.preview', requestId, dataUrl: null, error: result.error })
+      }
+      send(ws, { type: 'ack', requestId, ok: true })
+      return send(ws, { type: 'capture.preview', requestId, dataUrl: result.dataUrl })
+    }
+    if (msg.type === 'read.request') {
+      // allowed from LAN devices too: only the cropped contract is read and clients get structured fields, never
+      // the image; a read changes no state, so no ack caching
+      if (!opts.onRead) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
+      const outcome = await requestRead()
+      return send(ws, outcome.error === undefined ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: outcome.error })
+    }
+    if (msg.type === 'update.install') {
+      // restarts the app on this PC, so a tablet may not; no ack caching: a repeat re-checks that an update is ready
+      if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: UPDATE_LOCAL_ONLY })
+      return send(ws, (await opts.onUpdateInstall?.()) ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NO_UPDATE_READY })
+    }
+    if (msg.type === 'settings.update' && isPlainObject(msg.patch) && !localSockets.has(ws)) {
+      const error = localOnlyError(msg.patch)
+      if (error !== null) return send(ws, { type: 'ack', requestId, ok: false, error })
+    }
+    const cached = acks.get(requestId)
+    if (cached) {
+      acks.delete(requestId)
+      acks.set(requestId, cached)
+      return send(ws, cached)
+    }
+    const inflight = pending.get(requestId)
+    if (inflight) return send(ws, await inflight)
+    const run = execute(msg)
+    pending.set(requestId, run)
+    const ack = await run
+    pending.delete(requestId)
+    acks.set(requestId, ack)
+    if (acks.size > ACK_CACHE_SIZE) acks.delete(acks.keys().next().value as string)
+    send(ws, ack)
+    if (msg.type === 'settings.update' && ack.ok) {
+      try {
+        broadcast(snapshot())
+      } catch {
+        // a failed broadcast must not turn a successful ack into a second one
+      }
+    }
+  }
+
+  function onMessage(ws: WebSocket, raw: string): void {
+    let msg: unknown
+    try {
+      msg = JSON.parse(raw)
+    } catch {
+      return
+    }
+    const m = msg as { type?: unknown; requestId?: unknown } | null
+    if (!m || typeof m !== 'object' || typeof m.requestId !== 'string') return
+    if (typeof m.type !== 'string' || !MESSAGE_TYPES.includes(m.type)) {
+      return send(ws, { type: 'ack', requestId: m.requestId, ok: false, error: `unknown message type: ${String(m.type)}` })
+    }
+    handle(ws, msg as ClientMsg).catch(() => {})
+  }
+
+  /** GET /notices: the notices text, read fresh on every request (it changes with the app version). */
+  function serveNotices(req: http.IncomingMessage, res: http.ServerResponse): void {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' }).end()
+      return
+    }
+    if (!opts.readNotices) {
+      res.writeHead(404).end()
+      return
+    }
+    const headers = { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }
+    opts.readNotices().then(
+      (text) => {
+        res.writeHead(200, { ...headers, 'Content-Length': Buffer.byteLength(text) })
+        res.end(req.method === 'HEAD' ? undefined : text)
+      },
+      () => res.writeHead(500, { 'Content-Type': 'text/plain' }).end('NOTICES UNAVAILABLE')
+    )
+  }
+
+  function serveStatic(req: http.IncomingMessage, url: URL, res: http.ServerResponse): void {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' }).end()
+      return
+    }
+    let pathname: string
+    try {
+      pathname = decodeURIComponent(url.pathname)
+    } catch {
+      res.writeHead(400).end()
+      return
+    }
+    if (pathname.includes('\0')) {
+      res.writeHead(400).end()
+      return
+    }
+    const root = path.resolve(opts.staticDir)
+    let file = path.resolve(root, '.' + pathname)
+    if (file !== root && !file.startsWith(root + path.sep)) {
+      res.writeHead(403).end()
+      return
+    }
+    if (!path.extname(pathname)) file = path.join(root, 'index.html')
+    fs.stat(file, (err, st) => {
+      if (err || !st.isFile()) {
+        res.writeHead(404).end()
+        return
+      }
+      res.writeHead(200, {
+        'Content-Type': CONTENT_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
+        'Content-Length': st.size,
+        'X-Content-Type-Options': 'nosniff'
+      })
+      if (req.method === 'HEAD') return void res.end()
+      fs.createReadStream(file)
+        .on('error', () => res.destroy())
+        .pipe(res)
+    })
+  }
+
+  /** GET /ca.crt and GET /setup while HTTPS runs: public by nature, so served without pairing. */
+  function serveTabletSetup(req: http.IncomingMessage, url: URL, res: http.ServerResponse, ca: Tls): void {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' }).end()
+      return
+    }
+    const cert = url.pathname === '/ca.crt'
+    // PEM: Android's and iOS's certificate installers take it as readily as DER, and it is readable text.
+    // `?download` is the same file as a plain download: Android 11+ and Fire OS hand the certificate type to their
+    // installer, which refuses CA certificates from a browser and may not keep the file
+    const certType = url.searchParams.has('download') ? 'application/octet-stream' : 'application/x-x509-ca-cert'
+    const body = cert ? ca.caPem : setupPage(req.headers.host!, ca.caName, ca.caFingerprint)
+    const headers: http.OutgoingHttpHeaders = cert
+      ? { 'Content-Type': certType, 'Content-Disposition': `attachment; filename="${CA_FILE_NAME}"` }
+      : { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Referrer-Policy': 'no-referrer' }
+    res.writeHead(200, { ...headers, 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' })
+    res.end(req.method === 'HEAD' ? undefined : body)
+  }
+
+  function onRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const url = safeUrl(req)
+    if (!url) {
+      res.writeHead(400, { 'Content-Type': 'text/plain' }).end('Bad Request')
+      return
+    }
+    if (!hostAndOriginOk(req)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Forbidden')
+      return
+    }
+    const ca = tlsInUse
+    if (ca && (url.pathname === '/ca.crt' || url.pathname === '/setup')) return serveTabletSetup(req, url, res, ca)
+    if (mustUpgrade(req)) {
+      // the Host is one of this server's own addresses (checked above); a pairing token in the query goes along.
+      // No HSTS: the LAN must keep working over HTTP when HTTPS is turned off or unavailable.
+      res.writeHead(308, { Location: `https://${req.headers.host!}${url.pathname}${url.search}` }).end()
+      return
+    }
+    const how = authorizedBy(req, url)
+    if (!how) {
+      res.writeHead(401, { 'Content-Type': 'text/plain' }).end('Unauthorized')
+      return
+    }
+    // over HTTPS a device still holding the plain-HTTP cookie (paired before HTTPS) gets the HTTPS one instead
+    const secure = isSecure(req)
+    if (how === 'query' || (how === 'cookie' && secure && hasCookie(req, COOKIE_NAME))) {
+      res.setHeader('Set-Cookie', pairingCookies(secure, opts.settings().lan.token))
+    }
+    if (url.pathname === '/notices') serveNotices(req, res)
+    else serveStatic(req, url, res)
+  }
+
+  function onUpgrade(sockets: WebSocketServer, req: http.IncomingMessage, socket: stream.Duplex, head: Buffer): void {
+    socket.on('error', () => {})
+    const url = safeUrl(req)
+    if (!url || url.pathname !== '/ws') {
+      socket.destroy()
+      return
+    }
+    sockets.handleUpgrade(req, socket, head, (ws) => {
+      ws.on('error', () => clients.delete(ws))
+      const reject = (code: number, reason: string): void => {
+        ws.close(code, reason)
+        setTimeout(() => ws.terminate(), 1000).unref()
+      }
+      if (!hostAndOriginOk(req)) return reject(4403, 'Forbidden')
+      // a LAN page still open over plain HTTP gets nothing: reloading it goes to HTTPS
+      if (mustUpgrade(req)) return reject(4403, 'HTTPS required')
+      if (!authorizedBy(req, url)) return reject(4401, 'Unauthorized')
+      clients.add(ws)
+      if (isLoopback(req)) localSockets.add(ws)
+      ws.on('close', () => clients.delete(ws))
+      ws.on('message', (data) => onMessage(ws, data.toString()))
+      send(ws, snapshot())
+      send(ws, { type: 'session', local: localSockets.has(ws) })
+      statusMsg().then((m) => send(ws, m), () => {})
+    })
+  }
+
+  /** The CA for the next listener, or null with httpsState saying why not (off, or unavailable with a plain reason). */
+  async function tlsForListen(): Promise<Tls | null> {
+    const { lan } = opts.settings()
+    if (!lan.enabled || !lan.https) {
+      httpsState = { state: 'off', reason: null }
+      return null
+    }
+    try {
+      const open = opts.openTls
+      if (!open) throw new TlsUnavailableError(HTTPS_NOT_SET_UP)
+      tlsOpened ??= open().catch((e: unknown) => {
+        tlsOpened = null // a later restart tries again
+        throw e
+      })
+      const ca = await tlsOpened
+      await ca.refresh()
+      httpsState = { state: 'on', reason: null }
+      return ca
+    } catch (e) {
+      // never the error's own text: it may carry a path with the Windows user name
+      httpsState = { state: 'unavailable', reason: e instanceof TlsUnavailableError ? e.message : TLS_FAILED }
+      return null
+    }
+  }
+
+  /** Re-issues the server certificate when the addresses changed or expiry nears; new handshakes get it, open connections stay. */
+  async function refreshTls(): Promise<void> {
+    const ca = tlsInUse
+    const server = secureServer
+    if (!ca || !server) return
+    try {
+      if ((await ca.refresh()) && secureServer === server) server.setSecureContext(ca.credentials())
+    } catch {
+      // keep serving the current certificate; the next check tries again
+    }
+    // the advertised addresses change with the network: clients get them without waiting for another status
+    if (secureServer === server && advertised() !== lastAdvertised) void statusMsg().then(broadcast, () => {})
+  }
+
+  async function listen(bind?: { host: string; port: number }): Promise<void> {
+    const { lan } = opts.settings()
+    const { host, port } = bind ?? { host: lan.enabled ? '0.0.0.0' : '127.0.0.1', port: opts.port ?? lan.port }
+    let ca = await tlsForListen()
+    const plain = http.createServer(onRequest)
+    let secure: https.Server | null = null
+    try {
+      if (ca) secure = https.createServer(ca.credentials(), onRequest)
+    } catch {
+      // certificates Node refuses: the LAN stays on HTTP, never closed
+      ca = null
+      httpsState = { state: 'unavailable', reason: TLS_FAILED }
+    }
+    const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD })
+    for (const server of secure ? [plain, secure] : [plain]) {
+      server.on('clientError', (_err, socket) => {
+        if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
+        else socket.destroy()
+      })
+      server.on('upgrade', (req, socket, head) => onUpgrade(sockets, req, socket, head))
+    }
+    // One port for both: a connection whose first byte starts a TLS handshake goes to the HTTPS server, any other
+    // to the HTTP server. The byte is put back first, so the chosen server reads the stream from its start.
+    const front = net.createServer((socket) => {
+      rawSockets.add(socket)
+      socket.on('close', () => rawSockets.delete(socket))
+      socket.on('error', () => {})
+      const idle = (): void => void socket.destroy()
+      socket.setTimeout(FIRST_BYTE_TIMEOUT_MS)
+      socket.once('timeout', idle)
+      socket.once('data', (chunk) => {
+        socket.setTimeout(0)
+        socket.off('timeout', idle)
+        socket.pause()
+        socket.unshift(chunk)
+        const target = chunk[0] === TLS_HANDSHAKE ? secure : plain
+        if (!target) return void socket.destroy()
+        target.emit('connection', socket)
+        process.nextTick(() => socket.resume())
+      })
+    })
+    const bindTo = (p: number, h: string): Promise<void> =>
+      new Promise<void>((resolve, reject) => {
+        front.once('error', reject)
+        front.listen(p, h, () => {
+          front.off('error', reject)
+          resolve()
+        })
+      })
+    let boundHost = host
+    try {
+      await bindTo(port, host)
+      portError = null
+    } catch (e) {
+      // an explicit rebind (restart's way back) is not retried
+      if (bind) throw e
+      // A configured port in use, or reserved (Hyper-V, WSL2 and Docker reserve port ranges on Windows), never
+      // stops BCA: it goes on loopback-only, on the port this PC's window already uses when there is one, else
+      // on any free port (the window is opened on whichever port is bound)
+      boundHost = '127.0.0.1'
+      try {
+        await bindTo(boundPort, boundHost)
+      } catch {
+        await bindTo(0, boundHost)
+      }
+      portError = lan.enabled ? portInUse(port) : null
+    }
+    // the inner servers never listen themselves: this starts their request-timeout tracking, as listen() would
+    plain.emit('listening')
+    secure?.emit('listening')
+    boundPort = (front.address() as net.AddressInfo).port
+    lastBind = { host: boundHost, port: boundPort }
+    lanBound = boundHost !== '127.0.0.1'
+    frontServer = front
+    plainServer = plain
+    secureServer = secure
+    tlsInUse = ca
+    wss = sockets
+    if (ca) {
+      tlsTimer = setInterval(() => void refreshTls(), opts.tlsCheckMs ?? TLS_CHECK_MS)
+      tlsTimer.unref()
+    }
+  }
+
+  async function shutdown(): Promise<void> {
+    const front = frontServer
+    const sockets = wss
+    if (tlsTimer) clearInterval(tlsTimer)
+    tlsTimer = null
+    frontServer = null
+    wss = null
+    if (!front) return
+    for (const ws of clients) ws.terminate()
+    clients.clear()
+    sockets?.close()
+    // stops their request-timeout timers; the connections themselves are the front's sockets
+    plainServer?.close()
+    secureServer?.close()
+    plainServer = null
+    secureServer = null
+    tlsInUse = null
+    await new Promise<void>((resolve) => {
+      front.close(() => resolve())
+      for (const socket of rawSockets) socket.destroy()
+    })
+  }
+
+  let unsubscribe: (() => void) | null = store.subscribe(() => broadcast(snapshot()))
+  try {
+    await listen()
+  } catch (e) {
+    unsubscribe()
+    throw e
+  }
+
+  return {
+    get port() {
+      return boundPort
+    },
+    async close() {
+      unsubscribe?.()
+      unsubscribe = null
+      await shutdown()
+    },
+    async restart() {
+      const previous = lastBind
+      await shutdown()
+      try {
+        await listen()
+      } catch (e) {
+        await listen(previous).catch(() => {})
+        throw e
+      }
+    },
+    lanUrl,
+    qrDataUrl: () => qrFor(lanUrl()),
+    broadcastStatus: () => void statusMsg().then(broadcast, () => {}),
+    requestRead
+  }
+}

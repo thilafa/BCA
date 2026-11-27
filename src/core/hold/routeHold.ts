@@ -1,0 +1,195 @@
+import type { ReferenceData } from '../data/reference'
+import { placementProblem } from '../model/placement'
+import type { AppState } from '../model/types'
+import type { CargoLine, PlanView } from '../plan/buildPlan'
+import { boxIdOf, objectiveBoxes, parseBoxId } from '../plan/boxes'
+import { holdFor } from './grids'
+import { planHold } from './planner'
+import { pullOrder } from './pullOrder'
+import type { BoxPlacement, FixedBox, HoldBox, HoldEvent, HoldStep, HoldView, PlanBox, PlannerStep, UnloadItem } from './types'
+
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+/** share of the ship's SCU from which a box without a spot is the layout's packing limit, not an error */
+const NEAR_FULL = 0.9
+
+/**
+ * Takes one box per wanted size from the front of `queue` (the first box of that size, else the
+ * first box at all), removing them. Plan cargo lines carry sizes, not box ids; matching sizes keeps
+ * the mapping exact whenever the plan's split agrees with the box ids, and total otherwise.
+ */
+function take(queue: string[], sizes: readonly number[], sizeOf: Map<string, number>): string[] {
+  const out: string[] = []
+  for (const size of sizes) {
+    if (queue.length === 0) break
+    const k = Math.max(0, queue.findIndex((id) => sizeOf.get(id) === size))
+    out.push(queue.splice(k, 1)[0]!)
+  }
+  return out
+}
+
+/**
+ * The selected ship's hold along the plan: which boxes load and unload at every stop, where each
+ * box sits after it, and the order to pull this stop's boxes.
+ *
+ * Box identity, over objectiveBoxes (the rule the route plan and the reducer use): aboard boxes are
+ * `${objectiveId}#${k}` and waiting boxes `${legId}#${k}`, delivered, aboard and each leg's waiting
+ * SCU split on their own, so the plan's aboard and waiting lines are exactly these boxes. Plan cargo
+ * lines map onto the ids by size, in route order; a leg's last pick line loads all of its boxes
+ * still waiting (unless part of it is unfittable) and an objective's last drop line delivers all of
+ * its boxes still aboard.
+ *
+ * Aboard boxes with a confirmed placement that is still legal stay fixed; the other aboard boxes
+ * (no or stale placement) are planned as loaded in a planner event before the first stop, so the
+ * hold before every stop is known and stop i is planner event i + 1.
+ *
+ * Off the grid (planHold): the owner's toggles (`state.boxOffGrid`) of boxes aboard, over any stored
+ * spot, and the excess over the ship's SCU, recomputed on every plan. Off-grid boxes are pulled first.
+ */
+export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, state: AppState, ref: ReferenceData): HoldView {
+  const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
+  const hold = ship ? holdFor(ship.name, ref.holdData, ship.scu) : null
+  const warnings: string[] = []
+  if (!hold) warnings.push('NO SHIP SELECTED')
+  else if (hold.layout === 'fallback') warnings.push('GRID NOT MAPPED')
+
+  const boxes: HoldBox[] = []
+  const boxSizes: Record<string, number[]> = {}
+  const sizeOf = new Map<string, number>()
+  const onboard = new Map<string, string[]>()
+  const waiting = new Map<string, string[]>()
+  const aboardNow: string[] = []
+  const active = new Set<string>()
+  const contracts = Object.values(state.contracts)
+    .filter((c) => c.status === 'active')
+    .sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt))
+  for (const contract of contracts) {
+    for (const obj of contract.objectives) {
+      active.add(obj.id)
+      const split = objectiveBoxes(obj, contract, ship, state.delivered[obj.id] ?? 0, state.aboard[obj.id] ?? 0, state.collected)
+      boxSizes[obj.id] = split.sizes
+      const destId = obj.destination !== null && ref.locationById.has(obj.destination) ? obj.destination : null
+      const add = (ownerId: string, sizes: number[], from: number): string[] =>
+        sizes.slice(from).map((size, i) => {
+          const id = boxIdOf(ownerId, from + i)
+          boxes.push({ id, size, objectiveId: obj.id, contractId: contract.id, destId, commodity: obj.commodity })
+          sizeOf.set(id, size)
+          return id
+        })
+      const aboardIds = add(obj.id, split.sizes, split.aboard[0])
+      onboard.set(obj.id, aboardIds)
+      aboardNow.push(...aboardIds)
+      for (const leg of split.waitingByLeg) {
+        boxSizes[leg.legId] = leg.sizes
+        waiting.set(leg.legId, add(leg.legId, leg.sizes, 0))
+      }
+    }
+  }
+
+  // map plan lines onto box ids, stop by stop (drops before picks, as at the terminal)
+  // waiting boxes are per leg (pick lines name it), aboard boxes per objective
+  const pickKey = (l: CargoLine): string => l.legId ?? l.objectiveId
+  const lastDrop = new Map<string, number>()
+  const lastPick = new Map<string, number>()
+  plan.stops.forEach((s, i) => {
+    s.drops.forEach((l) => lastDrop.set(l.objectiveId, i))
+    s.picks.forEach((l) => lastPick.set(pickKey(l), i))
+  })
+  // a leg with unfittable cargo keeps its boxes beyond the plan's lines waiting
+  const partial = new Set(plan.unfittable.map(pickKey))
+  const loads: string[][] = []
+  const drops: string[][] = []
+  plan.stops.forEach((stop, i) => {
+    const dropped: string[] = []
+    for (const line of stop.drops) {
+      const queue = onboard.get(line.objectiveId)
+      if (!queue) continue
+      dropped.push(...(lastDrop.get(line.objectiveId) === i ? queue.splice(0) : take(queue, line.boxes, sizeOf)))
+    }
+    const loaded: string[] = []
+    for (const line of stop.picks) {
+      const queue = waiting.get(pickKey(line))
+      if (!queue) continue
+      const sweep = lastPick.get(pickKey(line)) === i && !partial.has(pickKey(line))
+      const got = sweep ? queue.splice(0) : take(queue, line.boxes, sizeOf)
+      onboard.get(line.objectiveId)!.push(...got)
+      loaded.push(...got)
+    }
+    drops.push(dropped)
+    loads.push(loaded)
+  })
+
+  const empty: PlannerStep = { placements: [], offGrid: [], moveBack: [], unplaced: [], concessions: [] }
+  const steps = (planned: PlannerStep[] | null, order: (i: number) => UnloadItem[]): HoldStep[] =>
+    plan.stops.map((_, i) => ({
+      stopIndex: i,
+      placements: planned?.[i + 1]!.placements ?? [],
+      load: loads[i]!,
+      unload: order(i),
+      offGrid: planned?.[i + 1]!.offGrid ?? [],
+      moveBack: planned?.[i + 1]!.moveBack ?? [],
+      unplaced: planned?.[i + 1]!.unplaced ?? [],
+      concessions: planned?.[i + 1]!.concessions ?? []
+    }))
+
+  if (!hold) {
+    const inDropOrder = (i: number): UnloadItem[] => drops[i]!.map((boxId, k) => ({ boxId, order: k + 1 }))
+    return { hold: null, boxes, boxSizes, current: [], initial: empty, steps: steps(null, inDropOrder), warnings }
+  }
+
+  // the owner's off-grid toggles of boxes aboard win over a stored spot
+  const aboardSet = new Set(aboardNow)
+  const toggled = state.boxOffGrid.filter((id) => aboardSet.has(id))
+  const offGridPinned = new Set(toggled)
+  // confirmed placements of aboard boxes that are still legal stay where they are
+  const fixedAt: BoxPlacement[] = []
+  for (const id of aboardNow) {
+    if (offGridPinned.has(id)) continue
+    const p = state.boxPlacements[id]
+    if (p && p.boxId === id && placementProblem(state, p, ref, fixedAt, { aboard: true }) === null) fixedAt.push(p)
+  }
+  const fixedIds = new Set(fixedAt.map((p) => p.boxId))
+  // only active objectives count: an ended contract's leftovers are not part of the run
+  const stale = Object.keys(state.boxPlacements).filter((id) => active.has(parseBoxId(id)?.objectiveId ?? '') && !fixedIds.has(id)).length
+  if (stale > 0) warnings.push(plural(stale, 'PLACEMENT NO LONGER VALID', 'PLACEMENTS NO LONGER VALID'))
+
+  // planner events: 0 = aboard before the route, i + 1 = stop i
+  const dropEvent = new Map<string, number>()
+  drops.forEach((ids, i) => ids.forEach((id) => dropEvent.set(id, i + 1)))
+  const eventCount = plan.stops.length + 1
+  const objectiveOf = new Map(boxes.map((b) => [b.id, b.objectiveId]))
+  const planBox = (id: string): PlanBox => ({ id, size: sizeOf.get(id)!, dropIndex: dropEvent.get(id) ?? eventCount, group: objectiveOf.get(id)! })
+  const fixed: FixedBox[] = fixedAt.map((placement) => ({ box: planBox(placement.boxId), placement }))
+  const events: HoldEvent[] = [
+    { load: aboardNow.filter((id) => !fixedIds.has(id)).map(planBox), drop: [] },
+    ...plan.stops.map((_, i) => ({ load: loads[i]!.map(planBox), drop: drops[i]! }))
+  ]
+  // the excess over the ship's SCU goes off-grid: what the route counts (PlanView.offGridScu)
+  const planned = planHold(hold.bays, events, { fixed, pins: Object.values(state.boxPins), offGridPinned: toggled, capacity: ship!.scu }).steps
+
+  const byExit = (i: number): UnloadItem[] => {
+    const before = new Map(planned[i]!.placements.map((p) => [p.boxId, p]))
+    const offGrid = new Set(planned[i]!.offGrid.map((p) => p.boxId))
+    return pullOrder(drops[i]!, before, hold.bays, (id) => sizeOf.get(id)!, offGrid).map((boxId, k) => ({ boxId, order: k + 1 }))
+  }
+
+  // each box without a spot is reported once, at the stop that loads it (aboard ones at the first stop);
+  // at 90% of the ship or more it is the layout's packing limit, not an error (MP-R9)
+  const aboardScu = [...active].reduce((n, id) => n + (state.aboard[id] ?? 0), 0)
+  const reported = new Set<string>()
+  plan.stops.forEach((stop, i) => {
+    const fresh = [...(i === 0 ? planned[0]!.unplaced : []), ...planned[i + 1]!.unplaced].filter((id) => !reported.has(id))
+    const n = new Set(fresh).size
+    fresh.forEach((id) => reported.add(id))
+    if (n === 0) return
+    const name = (ref.locationById.get(stop.locationId)?.name ?? stop.locationId).toUpperCase()
+    const arrival = i === 0 ? aboardScu : plan.stops[i - 1]!.loadAfter
+    const nearFull = Math.max(arrival, stop.loadAfter) >= NEAR_FULL * ship!.scu
+    warnings.push(
+      nearFull
+        ? `${plural(n, 'BOX HAS', 'BOXES HAVE')} NO PLANNED SPOT — PLACE WHERE ${n === 1 ? 'IT FITS' : 'THEY FIT'} AT ${name}`
+        : `${plural(n, "BOX DOESN'T", "BOXES DON'T")} FIT THE DELIVERY-ORDER LAYOUT AT ${name}`
+    )
+  })
+
+  return { hold, boxes, boxSizes, current: fixedAt, initial: planned[0]!, steps: steps(planned, byExit), warnings }
+}

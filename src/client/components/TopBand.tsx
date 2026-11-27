@@ -1,0 +1,88 @@
+import type { LogStatus, UpdateStatus } from '@shared/protocol'
+import { FullscreenButton } from './FullscreenButton'
+import { UpdateChip } from './UpdateChip'
+
+export type ScreenId = 'manifest' | 'route' | 'hold' | 'settings' | 'calibrate'
+
+const TABS: { id: ScreenId; label: string }[] = [
+  { id: 'manifest', label: 'MANIFEST' },
+  { id: 'route', label: 'ROUTE' },
+  { id: 'hold', label: 'HOLD' },
+  { id: 'settings', label: 'SETTINGS' }
+]
+
+export interface TopBandProps {
+  active: ScreenId
+  log: LogStatus | null | undefined
+  ship: string | null
+  connected?: boolean
+  /** "STATE NOT SAVED: ..." while state is not being saved */
+  stateError?: string | null
+  /** startup problems, e.g. the saved state was reset */
+  warnings?: string[]
+  onSelect?: (screen: ScreenId) => void
+  /** SCAN: read the contract screen now */
+  onScan?: () => void
+  scanning?: boolean
+  /** cargo is aboard off the grid */
+  offGrid?: boolean
+  /** auto-update progress; a chip appears while one downloads, is ready or cannot be checked */
+  update?: UpdateStatus | null
+}
+
+export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onScan, scanning = false, offGrid = false, update = null }: TopBandProps): React.JSX.Element {
+  const logOk = log?.connected === true
+  return (
+    <header className="top-band">
+      <div className="wordmark" role="img" aria-label="BCA">
+        BCA
+      </div>
+      <nav className="tabs" aria-label="Screens">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className="tab touch-target"
+            aria-current={t.id === active ? 'page' : undefined}
+            onClick={() => onSelect?.(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+      <button type="button" className="scan-btn touch-target primary" disabled={scanning || !connected} onClick={() => onScan?.()}>
+        {scanning ? 'READING…' : 'SCAN'}
+      </button>
+      <FullscreenButton />
+      <div className="chips" role="group" aria-label="Status">
+        {!connected && (
+          <span className="chip bad" role="status">
+            <i className="dot" /> CONNECTION LOST
+          </span>
+        )}
+        {stateError && (
+          <span className="chip bad" data-testid="state-chip">
+            <i className="dot" /> {stateError}
+          </span>
+        )}
+        {update && <UpdateChip update={update} />}
+        {offGrid && (
+          <span className="chip bad" data-testid="offgrid-chip">
+            OFF-GRID
+          </span>
+        )}
+        {warnings.map((w) => (
+          <span key={w} className="chip amber">
+            {w}
+          </span>
+        ))}
+        <span className={`chip ${logOk ? 'ok' : 'bad'}`} data-testid="log-chip">
+          <i className="dot" /> LOG{!logOk && log?.error ? ` · ${log.error}` : ''}
+        </span>
+        <span className={`chip chip-ship ${ship ? '' : 'bad'}`} data-testid="ship-chip">
+          {ship ?? 'NO SHIP'}
+        </span>
+      </div>
+    </header>
+  )
+}

@@ -1,0 +1,209 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BcaConnection } from '../../src/client/connection'
+import type { ClientMsg, ServerMsg } from '@shared/protocol'
+
+class MockSocket {
+  static all: MockSocket[] = []
+  readyState = 0
+  sent: ClientMsg[] = []
+  onopen: (() => void) | null = null
+  onclose: (() => void) | null = null
+  onmessage: ((e: { data: string }) => void) | null = null
+  constructor(public url: string) {
+    MockSocket.all.push(this)
+  }
+  send(data: string): void {
+    this.sent.push(JSON.parse(data))
+  }
+  close(): void {
+    this.readyState = 3
+    this.onclose?.()
+  }
+  open(): void {
+    this.readyState = 1
+    this.onopen?.()
+  }
+  receive(msg: ServerMsg): void {
+    this.onmessage?.({ data: JSON.stringify(msg) })
+  }
+}
+
+const snap = (tag: string): ServerMsg =>
+  ({
+    type: 'snapshot',
+    state: { tag },
+    plan: { tag },
+    settings: { lanEnabled: false },
+    ships: [],
+    locations: [],
+    bodies: [{ tag }]
+  }) as unknown as ServerMsg
+
+const tagOf = (c: BcaConnection): string => (c.getSnapshot().state as unknown as { tag: string }).tag
+
+function make(url = 'http://localhost:5173/'): BcaConnection {
+  return new BcaConnection({ pageUrl: url, WebSocketImpl: MockSocket as unknown as typeof WebSocket })
+}
+
+beforeEach(() => {
+  MockSocket.all = []
+  vi.useFakeTimers()
+})
+afterEach(() => vi.useRealTimers())
+
+describe('BcaConnection', () => {
+  it('builds the ws url from the page origin and passes the token through', () => {
+    make('https://10.0.0.5:8080/?token=abc').connect()
+    expect(MockSocket.all[0].url).toBe('wss://10.0.0.5:8080/ws?token=abc')
+    make('http://localhost:1/').connect()
+    expect(MockSocket.all[1].url).toBe('ws://localhost:1/ws')
+  })
+
+  it('reconnects with doubling backoff and replaces state with the new snapshot', () => {
+    const c = make()
+    c.connect()
+    const s1 = MockSocket.all[0]
+    s1.open()
+    s1.receive(snap('one'))
+    expect(c.getSnapshot().connected).toBe(true)
+    expect(tagOf(c)).toBe('one')
+
+    s1.close()
+    expect(c.getSnapshot().connected).toBe(false)
+    vi.advanceTimersByTime(499)
+    expect(MockSocket.all).toHaveLength(1)
+    vi.advanceTimersByTime(1)
+    expect(MockSocket.all).toHaveLength(2)
+
+    MockSocket.all[1].close() // failed attempt, never opened: next delay is 1000
+    vi.advanceTimersByTime(999)
+    expect(MockSocket.all).toHaveLength(2)
+    vi.advanceTimersByTime(1)
+    expect(MockSocket.all).toHaveLength(3)
+
+    const s3 = MockSocket.all[2]
+    s3.open()
+    s3.receive(snap('two'))
+    expect(tagOf(c)).toBe('two')
+    // the map's bodies come with the snapshot, like the locations
+    expect(c.getSnapshot().bodies).toEqual([{ tag: 'two' }])
+    expect(c.getSnapshot().connected).toBe(true)
+  })
+
+  it('caps backoff at 5 s and resets after a successful open', () => {
+    const c = make()
+    c.connect()
+    for (let i = 0; i < 8; i++) {
+      MockSocket.all[i].close()
+      vi.advanceTimersByTime(5000)
+    }
+    const n = MockSocket.all.length
+    MockSocket.all[n - 1].close()
+    vi.advanceTimersByTime(4999)
+    expect(MockSocket.all).toHaveLength(n)
+    vi.advanceTimersByTime(1)
+    expect(MockSocket.all).toHaveLength(n + 1)
+    MockSocket.all[n].open()
+    MockSocket.all[n].close()
+    vi.advanceTimersByTime(500)
+    expect(MockSocket.all).toHaveLength(n + 2)
+  })
+
+  it('resolves send() and sendBatch() on the matching ack using unique request ids', async () => {
+    const c = make()
+    c.connect()
+    const s = MockSocket.all[0]
+    s.open()
+    const p1 = c.send({ type: 'x' } as never)
+    const p2 = c.sendBatch([])
+    expect(s.sent[0].type).toBe('command')
+    expect(s.sent[1].type).toBe('batch')
+    const [a, b] = s.sent.map((m) => (m as { requestId: string }).requestId)
+    expect(a).not.toBe(b)
+    s.receive({ type: 'ack', requestId: b, ok: false, error: 'nope' })
+    s.receive({ type: 'ack', requestId: a, ok: true })
+    expect(await p1).toEqual({ ok: true, error: undefined })
+    expect(await p2).toEqual({ ok: false, error: 'nope' })
+  })
+
+  it('resolves preview() with plan and diff', async () => {
+    const c = make()
+    c.connect()
+    const s = MockSocket.all[0]
+    s.open()
+    const p = c.preview([])
+    const id = (s.sent[0] as { requestId: string }).requestId
+    s.receive({ type: 'preview', requestId: id, plan: { p: 1 }, diff: { d: 1 } } as never)
+    expect(await p).toEqual({ plan: { p: 1 }, diff: { d: 1 } })
+  })
+
+  it('rejects pending calls on disconnect and calls made while disconnected', async () => {
+    const c = make()
+    c.connect()
+    const s = MockSocket.all[0]
+    s.open()
+    const caught = expect(c.undo()).rejects.toThrow('disconnected')
+    s.close()
+    await caught
+    await expect(c.resync()).rejects.toThrow('disconnected')
+    await expect(c.updateSettings({ lanEnabled: true })).rejects.toThrow('disconnected')
+  })
+
+  it('rejects undo/settings/resync/preview with the server error when ack is not ok', async () => {
+    const c = make()
+    c.connect()
+    const s = MockSocket.all[0]
+    s.open()
+    const fail = (i: number, error?: string): void =>
+      s.receive({ type: 'ack', requestId: (s.sent[i] as { requestId: string }).requestId, ok: false, error })
+    const calls = [c.undo(), c.updateSettings({ lanEnabled: true }), c.resync(), c.preview([])]
+    const checks = [
+      expect(calls[0]).rejects.toThrow('nothing to undo'),
+      expect(calls[1]).rejects.toThrow('bad patch'),
+      expect(calls[2]).rejects.toThrow('request failed'),
+      expect(calls[3]).rejects.toThrow('invalid command')
+    ]
+    fail(0, 'nothing to undo')
+    fail(1, 'bad patch')
+    fail(2)
+    fail(3, 'invalid command')
+    await Promise.all(checks)
+  })
+
+  it('ignores malformed frames', () => {
+    const c = make()
+    c.connect()
+    const s = MockSocket.all[0]
+    s.open()
+    expect(() => s.onmessage?.({ data: 'not json' })).not.toThrow()
+    expect(c.getSnapshot().connected).toBe(true)
+  })
+
+  it('rejects a request that gets no response within 15 s', async () => {
+    const c = make()
+    c.connect()
+    MockSocket.all[0].open()
+    const caught = expect(c.undo()).rejects.toThrow('timeout')
+    vi.advanceTimersByTime(15000)
+    await caught
+  })
+
+  it('notifies subscribers and exposes status messages', () => {
+    const c = make()
+    const cb = vi.fn()
+    c.subscribe(cb)
+    c.connect()
+    MockSocket.all[0].open()
+    MockSocket.all[0].receive({ type: 'status', log: { connected: true, path: 'p' }, lanUrl: null, lanQr: null, lanError: null, lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false }, installs: [], hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [], update: { state: 'none', version: null, error: null }, appVersion: '0.1.0' })
+    expect(cb).toHaveBeenCalled()
+    expect(c.getSnapshot().status?.log.connected).toBe(true)
+  })
+
+  it('does not reconnect after dispose', () => {
+    const c = make()
+    c.connect()
+    c.dispose()
+    vi.advanceTimersByTime(10000)
+    expect(MockSocket.all).toHaveLength(1)
+  })
+})

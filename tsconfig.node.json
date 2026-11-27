@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "types": ["node"],
+    "paths": {
+      "@core/*": ["./src/core/*"],
+      "@shared/*": ["./src/shared/*"]
+    }
+  },
+  "include": [
+    "electron.vite.config.ts",
+    "scripts/bundledLicenses.ts",
+    "vitest.config.mts",
+    "src/main/**/*",
+    "src/core/**/*",
+    "src/shared/**/*",
+    "tests/core/**/*",
+    "tests/main/**/*",
+    "tests/perf/**/*",
+    "tests/setup/**/*",
+    "tests/*.ts"
+  ]
+}

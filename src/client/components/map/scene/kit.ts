@@ -1,0 +1,126 @@
+// Shared pieces of the 3D route map scene: constants, constant-pixel scaling, screen projection,
+// and line geometries.
+import { useThree, useFrame, type ThreeEvent } from '@react-three/fiber'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { BufferGeometry, Float32BufferAttribute, Vector3, type Camera, type PerspectiveCamera } from 'three'
+import { worldPerPixel, type V3 } from '../mapGeometry'
+import type { MapBody } from '../mapModel'
+import type { Px } from '../mapPointer'
+
+export const FOV = 45
+/** the default look: from above the ecliptic, about 40 degrees up, north (game +y) away from the viewer */
+export const VIEW_DIR: V3 = [0, 0.85, 1]
+export const ROUTE = '#d946ef'
+export { STEEL } from '../mapModel'
+export const BONE = '#dce0d8'
+export const GRID = '#2a3236'
+export const ORBIT = '#3d474c'
+export const STAR = '#f0bf6a'
+/** marker sizes on screen (CSS px): a stop, any other place, and the invisible pick area around each (touch target) */
+export const STOP_PX = 22
+export const PLACE_PX = 12
+export const HIT_PX = 56
+export const EXIT_PX = 16
+/** a planet or moon is picked within this screen radius (px): a 56 px touch target */
+export const BODY_PICK_PX = 28
+/** when pick areas overlap, a planet wins over a moon closer than this (px) to the pointer */
+export const PLANET_BONUS_PX = 12
+/** a FOCUS chip opened by hovering closes this long (ms) after the pointer leaves body and chip */
+export const CHIP_LINGER_MS = 1200
+/** labels closer than this (px) to a higher-priority one are hidden */
+export const LABEL_MIN_PX = 56
+/** drawn after the bodies, without depth test: places, the route and the exits are never hidden by an inflated planet */
+export const ABOVE_BODIES = 2
+
+export const fmt = (n: number): string => String(Number(n.toPrecision(3)))
+
+export const scratch = new Vector3()
+
+/** a body placed in the scene's world units */
+export interface WorldBody extends MapBody {
+  world: V3
+  r: number
+  /** the most its drawn radius may grow to (inflateCap) */
+  cap: number
+}
+
+/** a place placed in the scene's world units */
+export interface WorldMarker {
+  id: string
+  name: string
+  world: V3
+  color: string
+  stop: boolean
+  stopNumbers: number[]
+  approx: boolean
+}
+
+/**
+ * The pointer is over a marker's pick square (Markers marks its instances' ids): a body's pick sphere
+ * in front of it yields, the marker wins the tap (a stop is selected, a station shows its tooltip).
+ * `except` is a marker id that does not count (a body's own collapsed marker: its stop is selected and
+ * the body's chip opens too).
+ */
+export const markerUnder = (e: ThreeEvent<MouseEvent | PointerEvent>, except?: string): boolean =>
+  (e.intersections ?? []).some((i) => {
+    if (i.instanceId === undefined) return false
+    const id = (i.object.userData as { markerIds?: string[] } | undefined)?.markerIds?.[i.instanceId]
+    return id !== undefined && id !== except
+  })
+
+/** the bits of drei's OrbitControls the scene drives */
+export interface OrbitHandle {
+  target: Vector3
+  update: () => void
+}
+
+/**
+ * Calls `apply` with a world-units-per-pixel function for a point, before the first paint and on every
+ * frame: whatever it scales keeps a constant size on screen.
+ */
+export function useScreenScale(apply: (perPx: (p: V3) => number) => void): void {
+  const camera = useThree((s) => s.camera)
+  const height = useThree((s) => s.size.height)
+  // one function per component, not one per frame
+  const view = useRef({ fov: FOV, height: 1 })
+  const perPx = useMemo(() => (p: V3): number => worldPerPixel(camera.position.distanceTo(scratch.set(...p)), view.current.fov, view.current.height), [camera])
+  const run = (): void => {
+    view.current.fov = (camera as PerspectiveCamera).fov ?? FOV
+    view.current.height = height
+    apply(perPx)
+  }
+  useLayoutEffect(run)
+  useFrame(run)
+}
+
+export interface ScreenPx {
+  /** a world point's screen position (CSS px) through `camera` */
+  (p: V3, camera: Camera): Px
+  /** r3f's pointer (NDC) in CSS px */
+  pointer: (ndc: { x: number; y: number }) => Px
+}
+
+/** world and pointer positions in the canvas's CSS pixels, to compare them on screen */
+export function useScreenPx(): ScreenPx {
+  const size = useThree((s) => s.size)
+  return useMemo(() => {
+    const fromNdc = (x: number, y: number): Px => [((x + 1) / 2) * size.width, ((1 - y) / 2) * size.height]
+    const f = ((p: V3, camera: Camera): Px => {
+      const v = scratch.set(...p).project(camera)
+      return fromNdc(v.x, v.y)
+    }) as ScreenPx
+    f.pointer = (ndc) => fromNdc(ndc.x, ndc.y)
+    return f
+  }, [size.width, size.height])
+}
+
+export const lineGeometry = (positions: Float32Array | number[]): BufferGeometry =>
+  new BufferGeometry().setAttribute('position', new Float32BufferAttribute(positions, 3))
+
+/** a geometry made from `make`, disposed when it is replaced or the component leaves */
+export function useGeometry(make: () => BufferGeometry, deps: unknown[]): BufferGeometry {
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller names what the geometry depends on
+  const geometry = useMemo(make, deps)
+  useEffect(() => () => geometry.dispose(), [geometry])
+  return geometry
+}

@@ -1,0 +1,291 @@
+import { networkInterfaces } from 'node:os'
+import { join } from 'node:path'
+import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
+import { autoUpdater } from 'electron-updater'
+import { loadReferenceData } from '../core/data/load'
+import { captureContract, capturePreview } from './capture/capture'
+import { createHotkey } from './capture/hotkey'
+import { detectInstalls, type DetectedInstall } from './installDetect'
+import { createSecretStore, keysUnreadable, keyStatus } from './secrets'
+import { startLogPipeline, type LogPipeline } from './logPipeline'
+import { fitForAi, type ImageCodec } from './reader/aiImage'
+import { createCaptureStore } from './reader/captureStore'
+import { createClaudeReader } from './reader/claude'
+import { createOpenAIReader } from './reader/openai'
+import { createOcrThread } from './reader/ocrThread'
+import { failedRead, readContract, type OrchestratorDeps } from './reader/orchestrator'
+import { createPaddleReader, type Bitmap } from './reader/paddle'
+import { resourcePath } from './resources'
+import { loadNotices } from './notices'
+import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
+import { openSettings, saveSettings } from './settings'
+import { createSettingsController } from './settingsController'
+import { openTls } from './tls'
+import { openPersistentStore } from './stateStore'
+import { createUpdater } from './updater'
+
+const SAVE_DEBOUNCE_MS = 250
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+const logError = (what: string) => (e: unknown) => console.error(`BCA: ${what}:`, errorText(e))
+/** "Name: message", with the cause's message when there is one (reader errors carry only scrubbed messages) */
+const describe = (e: unknown): string => {
+  if (!(e instanceof Error)) return 'unknown error'
+  return e.cause === undefined ? `${e.name}: ${e.message}` : `${e.name}: ${e.message} (${errorText(e.cause)})`
+}
+
+let mainWindow: BrowserWindow | null = null
+
+/** PNG to raw pixels for the OCR engine (nativeImage bitmaps are BGRA on Windows). */
+function decodeBitmap(png: Uint8Array): Bitmap {
+  const img = nativeImage.createFromBuffer(Buffer.from(png))
+  const { width, height } = img.getSize()
+  return { width, height, data: img.toBitmap() }
+}
+
+/** Electron's image operations, for fitting a crop to the AI providers' limits. */
+const nativeCodec: ImageCodec = {
+  size: (image) => nativeImage.createFromBuffer(Buffer.from(image)).getSize(),
+  resize: (image, width, height) => nativeImage.createFromBuffer(Buffer.from(image)).resize({ width, height, quality: 'best' }).toPNG(),
+  jpeg: (image, quality) => nativeImage.createFromBuffer(Buffer.from(image)).toJPEG(quality)
+}
+
+function createWindow(url: string): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1600,
+    height: 1000,
+    minWidth: 1024,
+    minHeight: 640,
+    title: 'BCA',
+    backgroundColor: '#0b0e10',
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
+  })
+  // Keep the title set here instead of letting the page override it.
+  win.on('page-title-updated', (e) => e.preventDefault())
+  const openExternal = (target: string): void => {
+    if (/^https?:\/\//i.test(target)) shell.openExternal(target).catch(logError('opening an external link failed'))
+  }
+  win.webContents.setWindowOpenHandler(({ url: target }) => {
+    openExternal(target)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, target) => {
+    if (new URL(target).origin === new URL(url).origin) return
+    e.preventDefault()
+    openExternal(target)
+  })
+  win.loadURL(url).catch(logError('loading the window failed'))
+  return win
+}
+
+async function main(): Promise<void> {
+  await app.whenReady()
+  const userData = app.getPath('userData')
+  const settingsFile = join(userData, 'settings.json')
+  const stateFile = join(userData, 'state.json')
+  const secrets = createSecretStore(join(userData, 'secrets.json'), safeStorage)
+  // an unreadable settings file is left alone: defaults in memory, never saved over
+  const opened = openSettings(settingsFile)
+  if (opened.error) console.error(`BCA: ${opened.error}`)
+  const initialSettings = opened.settings
+  const ref = loadReferenceData(resourcePath('data', 'reference'))
+  let server: ServerHandle | null = null
+  const persistent = openPersistentStore({
+    file: stateFile,
+    ref,
+    costs: initialSettings.costs,
+    debounceMs: SAVE_DEBOUNCE_MS,
+    onHealth: (health) => {
+      if (health.saveError) console.error(`BCA: ${health.saveError}`)
+      server?.broadcastStatus()
+    }
+  })
+  const { store } = persistent
+  for (const problem of [persistent.health.saveError, persistent.health.warning]) if (problem) console.error(`BCA: ${problem}`)
+
+  // the hotkey reads like a client's read.request: one read at a time, the result sent to every client
+  const hotkey = createHotkey(() => void server?.requestRead())
+  let registeredHotkey = initialSettings.capture.hotkey
+
+  let installs: DetectedInstall[] = []
+  let pipeline: LogPipeline | null = null
+
+  const controller = createSettingsController(initialSettings, {
+    save: (s) => (opened.writable ? saveSettings(settingsFile, s) : Promise.reject(new Error(opened.error ?? 'settings not saved'))),
+    setCosts: (costs) => store.setCosts(costs),
+    restartLog: () => startLog(),
+    restartServer: async () => {
+      const before = server!.port
+      await server!.restart()
+      // a new port (the owner's, or a free one when the configured port is busy) takes this PC's window along
+      if (server!.port !== before) followServerPort()
+    },
+    captureChanged: (capture) => {
+      if (capture.hotkey !== registeredHotkey) {
+        registeredHotkey = capture.hotkey
+        if (hotkey.set(capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
+      }
+      server?.broadcastStatus()
+    },
+    setKey: (provider, key) => secrets.set(provider, key),
+    clearKey: (provider) => secrets.clear(provider),
+    broadcastStatus: () => server?.broadcastStatus()
+  })
+
+  const readerSettings = () => controller.settings.reader
+  const ocrModelDir = resourcePath('ocr')
+  const ocr = createOcrThread({ workerFile: resourcePath('app.asar', 'out', 'main', 'ocrWorker.js'), modelDir: ocrModelDir })
+  const readDeps: OrchestratorDeps = {
+    engines: {
+      claude: createClaudeReader({ secrets, settings: readerSettings }),
+      openai: createOpenAIReader({ secrets, settings: readerSettings }),
+      paddle: createPaddleReader({ modelDir: ocrModelDir, decode: decodeBitmap, recognize: ocr.recognize })
+    },
+    provider: () => controller.settings.reader.provider,
+    ref,
+    state: () => store.state,
+    // reader errors carry only scrubbed messages
+    onEngineError: (engine, e) => console.error(`BCA: ${engine} read failed: ${describe(e)}`),
+    prepareAiImage: (png) => fitForAi(png, nativeCodec)
+  }
+  const captures = createCaptureStore({ dir: join(userData, 'captures'), enabled: () => controller.settings.capture.storeCaptures })
+
+  /**
+   * Captures the contract region of the game screen and reads it. A capture error becomes a failed result with
+   * that error; anything thrown is logged here and clients only see READ FAILED.
+   */
+  async function performRead(): Promise<ReadOutcome> {
+    try {
+      const capture = await captureContract(controller.settings)
+      if ('error' in capture) return { result: failedRead(capture.error, readDeps), error: capture.error }
+      const result = await readContract(capture.png, readDeps)
+      captures.save(capture.png, result).catch(logError('saving the capture failed'))
+      return { result }
+    } catch (e) {
+      logError('reading the contract failed')(e)
+      return { result: failedRead(READ_FAILED, readDeps), error: READ_FAILED }
+    }
+  }
+
+  function startLog(): void {
+    pipeline?.stop()
+    const { logPath, channel } = controller.settings
+    const path = logPath ?? installs.find((i) => i.channel === channel)?.logPath ?? null
+    pipeline = startLogPipeline({ store, path, onStatus: () => server?.broadcastStatus() })
+  }
+
+  // GitHub Releases updates: they download by themselves and install when BCA quits; only the owner's
+  // update.install message (this PC only) restarts the app earlier
+  const updater = createUpdater({
+    autoUpdater,
+    isPackaged: app.isPackaged,
+    enabled: () => controller.settings.updates.enabled,
+    onChange: () => server?.broadcastStatus(),
+    // the installer starts as soon as quitAndInstall runs: what the quit handler saves is saved first
+    beforeInstall: () => persistent.flush(),
+    log: (what, e) => logError(what)(e)
+  })
+
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  /** this PC's window: the core server's page on whichever port it bound (a busy port never stops BCA) */
+  const windowUrl = (): string => devUrl ?? `http://127.0.0.1:${server!.port}/`
+  function followServerPort(): void {
+    if (!devUrl && mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(windowUrl()).catch(logError('reloading the window failed'))
+  }
+  server = await startServer({
+    store,
+    ref,
+    settings: () => controller.settings,
+    staticDir: resourcePath('app.asar', 'out', 'renderer'),
+    onSettings: (patch) => controller.apply(patch),
+    onResync: () => pipeline?.resync(),
+    getLogStatus: () => pipeline?.status ?? { connected: false, path: null },
+    getInstalls: () => installs,
+    onCapturePreview: () => capturePreview(controller.settings.capture),
+    onRead: performRead,
+    getHotkeyError: () => hotkey.error,
+    getUpdateStatus: () => updater.status,
+    onUpdateInstall: () => updater.install(),
+    appVersion: app.getVersion(),
+    readNotices: () =>
+      loadNotices({
+        notices: resourcePath('THIRD_PARTY_NOTICES.md'),
+        license: resourcePath('LICENSE'),
+        // emitted by the renderer build (scripts/bundledLicenses.ts)
+        list: resourcePath('app.asar', 'out', 'renderer', 'notices', 'bundled-licenses.txt')
+      }),
+    getKeyStatus: () => keyStatus(secrets),
+    getKeysUnreadable: () => keysUnreadable(secrets),
+    getLanError: () => controller.lanError,
+    // the CA lives in userData/tls (its key encrypted by the OS); opened the first time LAN HTTPS is needed
+    openTls: () => openTls({ dir: userData, safeStorage, interfaces: networkInterfaces }),
+    getNotices: () => ({
+      stateError: persistent.health.saveError,
+      warnings: [persistent.health.warning, opened.error, secrets.warning].filter((w): w is string => w !== null)
+    }),
+    allowedOrigins: devUrl ? [new URL(devUrl).origin] : []
+  })
+  if (hotkey.set(controller.settings.capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
+  updater.start()
+  console.log(`BCA: core server listening on http://127.0.0.1:${server.port}/`)
+
+  mainWindow = createWindow(windowUrl())
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow(windowUrl())
+  })
+
+  // A configured path needs no detection; otherwise the log starts once the (slow) scan finishes
+  // and status reports no installs until then.
+  if (controller.settings.logPath !== null) startLog()
+  void detectInstalls()
+    .catch((e) => {
+      logError('install detection failed')(e)
+      return []
+    })
+    .then((found) => {
+      installs = found
+      // an auto-resolved path may now exist; a manual path is unaffected
+      if (controller.settings.logPath === null) startLog()
+      server?.broadcastStatus()
+    })
+
+  let quitting = false
+  app.on('before-quit', (e) => {
+    if (quitting) return
+    e.preventDefault()
+    quitting = true
+    updater.stop()
+    pipeline?.stop()
+    hotkey.dispose()
+    persistent.stop()
+    void (server?.close() ?? Promise.resolve())
+      .catch(logError('closing the server failed'))
+      .then(() => persistent.flush())
+      .catch(logError('saving state failed'))
+      // a read in progress may finish first (a few seconds at most): stopping the worker mid-inference can crash
+      // the process, which is harmless now that the state is saved
+      .then(() => ocr.close())
+      .then(({ abandonedReads }) => {
+        if (abandonedReads > 0) console.error(`BCA: quitting with ${abandonedReads} OCR read(s) still running`)
+      })
+      .catch(logError('stopping the OCR worker failed'))
+      .finally(() => app.quit())
+  })
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  })
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+  main().catch((e) => {
+    console.error('BCA: startup failed:', e)
+    dialog.showErrorBox('BCA could not start', errorText(e))
+    app.exit(1)
+  })
+}
