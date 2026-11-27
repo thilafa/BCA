@@ -16,14 +16,14 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-describe('state v2 → v3', () => {
+describe('state v2 → v3 (and on to v4)', () => {
   it('loads a v2 file as v3 with one single leg per objective and the cargo untouched', () => {
     const v2 = JSON.parse(readFileSync(V2_FIXTURE, 'utf8'))
     const file = join(dir, 'state.json')
     writeFileSync(file, JSON.stringify(v2))
     const s = loadState(file)
     expect(existsSync(file + '.bad')).toBe(false)
-    expect(s.version).toBe(3)
+    expect(s.version).toBe(4)
     expect(s.aboard).toEqual(v2.aboard)
     expect(s.delivered).toEqual(v2.delivered)
     expect(s.boxPlacements).toEqual(v2.boxPlacements)
@@ -54,11 +54,13 @@ describe('state v2 → v3', () => {
     expect(b.conflicts.map((c) => c.path)).toEqual(['objectives.B:0.pickups.B:0~p0.location'])
   })
 
-  it('a v1 file goes straight to v3', () => {
+  it('a v1 file goes straight to v4', () => {
     const file = join(dir, 'state.json')
     const { boxPlacements: _p, boxPins: _q, collected: _c, boxOffGrid: _o, ...v1 } = { ...emptyState(), aboard: { o1: 4 }, shipName: 'X' }
     writeFileSync(file, JSON.stringify({ ...v1, version: 1 }))
-    expect(loadState(file)).toEqual({ ...emptyState(), aboard: { o1: 4 }, shipName: 'X' })
+    const now = '2026-11-27T10:00:00.000Z'
+    const run = { id: `run-${now}`, startedAt: now, stops: [], contractIds: [], origin: null }
+    expect(loadState(file, now)).toEqual({ ...emptyState(), aboard: { o1: 4 }, shipName: 'X', run })
   })
 })
 
@@ -93,7 +95,7 @@ describe('state v3', () => {
 
   it('an unknown later version is still treated as corrupt', () => {
     const file = join(dir, 'state.json')
-    writeFileSync(file, JSON.stringify({ ...emptyState(), version: 4 }))
+    writeFileSync(file, JSON.stringify({ ...emptyState(), version: 5 }))
     expect(loadState(file)).toEqual(emptyState())
     expect(existsSync(file + '.bad')).toBe(true)
   })

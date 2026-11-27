@@ -8,6 +8,7 @@ import { legPath, legsAfterAdd, legsAtTotal, nextUserLegId, pickupsProblem, sing
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { matchLocation, normalize } from '../data/match'
 import { completionStop } from '../log/completionParts'
+import { archiveRun, trackRun } from './run'
 import { titleKey } from '../reader/titleKey'
 import { BOX_SIZES, completionKey, type AppState, type Contract, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
@@ -73,8 +74,12 @@ export type Command =
       /** the notification's `dropoff_<id>_N` index (Objective.logIndex) */
       logIndex?: number
     }
-  | { type: 'contract.ended'; origin: Origin; id: string; status: 'completed' | 'abandoned' | 'failed' }
-  | { type: 'contract.reward'; origin: Origin; id: string; amount: number }
+  /** `at`: the log time of the end (default: when it is applied) */
+  | { type: 'contract.ended'; origin: Origin; id: string; status: 'completed' | 'abandoned' | 'failed'; at?: string }
+  /** from the log, the contract's Awarded line: what was paid (Contract.awarded); `at` its log time */
+  | { type: 'contract.reward'; origin: Origin; id: string; amount: number; at?: string }
+  /** ARCHIVE RUN (Polish 4): the finished contracts and the run's stops go to history; a new run starts */
+  | { type: 'run.archive'; origin: 'user' }
   | { type: 'contract.manual'; origin: 'user'; contract: ManualContract }
   /** `rawText`: for a pickup or destination, the read text the place stands in for (the game's location placeholder) */
   | { type: 'field.edit'; origin: Origin; contractId: string; objectiveId: string | null; field: EditableField; value: unknown; rawText?: string }
@@ -850,8 +855,11 @@ function locationFromLog(state: AppState, cmd: Extract<Command, { type: 'locatio
  */
 export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, now: string): ApplyResult {
   const r = reduce(state, cmd, ref, now)
-  return r.ok ? { ok: true, state: withLocationColors(r.state) } : r
+  return r.ok ? { ok: true, state: withLocationColors(trackRun(state, r.state, cmd, ref, now)) } : r
 }
+
+/** a log time when it is one, else `now` */
+const timeOr = (at: unknown, now: string): string => (typeof at === 'string' && !Number.isNaN(Date.parse(at)) ? at : now)
 
 function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string): ApplyResult {
   switch (cmd.type) {
@@ -884,8 +892,10 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       if (!c) return fail(`unknown contract ${cmd.id}`)
       if (!END_STATUSES.includes(cmd.status)) return fail(`invalid end status ${String(cmd.status)}`)
       // a user end (COMPLETE / ABANDON) owns the status like any other user edit
-      const next = writeField(c, 'status', c.status, cmd.status, cmd.origin, now, (x) => ({ ...x, status: cmd.status }))
-      if (next === c) return ok(state)
+      const edited = writeField(c, 'status', c.status, cmd.status, cmd.origin, now, (x) => ({ ...x, status: cmd.status }))
+      if (edited === c) return ok(state)
+      // Polish 4: when it ended (its earnings count then when the log names no payment)
+      const next = END_STATUSES.includes(edited.status) && edited.status !== c.status ? { ...edited, endedAt: timeOr(cmd.at, now) } : edited
       const written = withContract(state, next)
       if (!END_STATUSES.includes(next.status)) return ok(written)
       // an ended contract's boxes are no longer planned: drop their placements and pins, and its log completions
@@ -895,13 +905,24 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       const pruned = { ...written, ...(completions && { logCompletions: completions }), ...(stamps && { userCargoAt: stamps }) }
       return ok(releaseBoxes(pruned, (id) => mine.has(parseBoxId(id)?.objectiveId ?? ''), ref))
     }
-    case 'contract.reward':
-      return editField(
+    case 'contract.reward': {
+      const r = editField(
         state,
         { type: 'field.edit', origin: cmd.origin, contractId: cmd.id, objectiveId: null, field: 'reward', value: cmd.amount },
         ref,
         now
       )
+      if (!r.ok || cmd.origin !== 'log') return r
+      // Polish 4: the log's Awarded line is what was paid, whatever reward the owner typed
+      const c = r.state.contracts[cmd.id]!
+      if (c.awarded?.amount === cmd.amount) return r
+      return ok(withContract(r.state, { ...c, awarded: { amount: cmd.amount, at: timeOr(cmd.at, now) } }))
+    }
+    case 'run.archive': {
+      if (cmd.origin !== 'user') return fail('archiving a run is user-only')
+      const archived = archiveRun(state, ref, now)
+      return typeof archived === 'string' ? fail(archived) : ok(archived)
+    }
     case 'contract.manual':
       return addManual(state, cmd.contract, ref, now)
     case 'field.edit':

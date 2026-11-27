@@ -3,7 +3,8 @@ import * as path from 'node:path'
 import type { BoxPlacement } from '../core/hold/types'
 import { legPath, singleLeg } from '../core/model/legs'
 import { sanitizeLocationColors, withLocationColors } from '../core/model/locationColors'
-import { emptyState, type AppState, type Contract } from '../core/model/types'
+import { migratedRun } from '../core/model/run'
+import { emptyState, type AppState, type ArchivedRun, type Contract, type Run, type RunTotals, type StopCargo, type StopRecord } from '../core/model/types'
 
 const chains = new Map<string, Promise<void>>()
 
@@ -53,8 +54,18 @@ export function quarantine(file: string): boolean {
   }
 }
 
+/** Saves the state without its history (Polish 4: history.json holds it, see saveHistory). */
 export function saveState(file: string, state: AppState): Promise<void> {
-  return writeFileAtomic(file, JSON.stringify(state))
+  const { history: _history, historyFolded: _folded, ...rest } = state
+  return writeFileAtomic(file, JSON.stringify(rest))
+}
+
+/** The archived runs file next to state.json (Polish 4). */
+export const historyFileOf = (stateFile: string): string => path.join(path.dirname(stateFile), 'history.json')
+
+/** Saves the archived runs (Polish 4) on their own: state.json stays small, and this file changes only on an archive. */
+export function saveHistory(file: string, state: Pick<AppState, 'history' | 'historyFolded'>): Promise<void> {
+  return writeFileAtomic(file, JSON.stringify({ version: 1, runs: state.history, ...(state.historyFolded && { folded: state.historyFolded }) }))
 }
 
 export interface DebouncedSaver {
@@ -130,7 +141,7 @@ function placementsOf(v: unknown): { map: Record<string, BoxPlacement>; dropped:
 function isAppState(v: unknown): v is AppState {
   return (
     isObject(v) &&
-    (v.version === 1 || v.version === 2 || v.version === 3) &&
+    (v.version === 1 || v.version === 2 || v.version === 3 || v.version === 4) &&
     isObject(v.contracts) &&
     isObject(v.aboard) &&
     isObject(v.delivered) &&
@@ -202,6 +213,77 @@ function completionsOf(v: unknown): AppState['logCompletions'] {
   return Object.fromEntries(kept) as AppState['logCompletions']
 }
 
+const isTime = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v))
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0
+
+const isCargo = (v: unknown): v is StopCargo =>
+  isObject(v) && typeof v.contractId === 'string' && (v.side === 'pick' || v.side === 'drop') && isCount(v.scu) && isCount(v.boxes)
+
+const isLeg = (v: unknown): boolean =>
+  v === null || (isObject(v) && Array.isArray(v.jumpsGm) && v.jumpsGm.every((g) => amount(g)) && isCount(v.gateways))
+
+/** a stop record as saved; malformed cargo entries dropped, a malformed record dropped whole */
+function stopOf(v: unknown): StopRecord | null {
+  if (!isObject(v) || typeof v.place !== 'string' || !isTime(v.at) || !Array.isArray(v.cargo) || !isLeg(v.leg ?? null)) return null
+  return { place: v.place, at: v.at, cargo: v.cargo.filter(isCargo), leg: (v.leg ?? null) as StopRecord['leg'] }
+}
+
+const stopsOf = (v: unknown): StopRecord[] => (Array.isArray(v) ? v.map(stopOf).filter((s): s is StopRecord => s !== null) : [])
+
+/** the saved run (schema v4); undefined when it is malformed (the run is then rebuilt as for a v3 file) */
+function runOf(v: unknown): Run | null | undefined {
+  if (v === null) return null
+  if (!isObject(v) || typeof v.id !== 'string' || !isTime(v.startedAt) || !Array.isArray(v.contractIds)) return undefined
+  return {
+    id: v.id,
+    startedAt: v.startedAt,
+    stops: stopsOf(v.stops),
+    contractIds: v.contractIds.filter((id) => typeof id === 'string'),
+    origin: typeof v.origin === 'string' ? v.origin : null
+  }
+}
+
+const isTotals = (v: unknown): v is RunTotals =>
+  isObject(v) && ['earned', 'earnedEstimated', 'scu', 'boxes', 'ms', 'gm', 'stops', 'contracts'].every((k) => amount(v[k]))
+
+/** an archived run as saved; null when malformed */
+function archivedRunOf(v: unknown): ArchivedRun | null {
+  if (!isObject(v) || typeof v.id !== 'string' || !isTime(v.startedAt) || !isTime(v.endedAt) || !isTotals(v.totals)) return null
+  const contracts = Array.isArray(v.contracts)
+    ? v.contracts.filter((c) => isObject(c) && typeof c.id === 'string' && typeof c.title === 'string' && Array.isArray(c.objectives))
+    : []
+  return {
+    id: v.id,
+    startedAt: v.startedAt,
+    endedAt: v.endedAt,
+    stops: stopsOf(v.stops),
+    contracts: contracts as unknown as ArchivedRun['contracts'],
+    totals: v.totals,
+    systems: Array.isArray(v.systems) ? v.systems.filter((x) => typeof x === 'string') : []
+  }
+}
+
+/**
+ * Loads the archived runs (Polish 4). A missing file is no history yet; unparseable content is moved aside as
+ * `.bad` (history starts empty); a file that cannot be read throws UnreadableFileError and is left untouched.
+ * Malformed runs are dropped one by one.
+ */
+export function loadHistory(file: string): Pick<AppState, 'history' | 'historyFolded'> {
+  const text = readIfExists(file)
+  if (text === null) return { history: [] }
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (isObject(parsed) && Array.isArray(parsed.runs)) {
+      const history = parsed.runs.map(archivedRunOf).filter((r): r is ArchivedRun => r !== null)
+      return isTotals(parsed.folded) ? { history, historyFolded: parsed.folded } : { history }
+    }
+  } catch {
+    // fall through to quarantine
+  }
+  if (!quarantine(file)) throw new UnmovableFileError(file)
+  return { history: [] }
+}
+
 /** A malformed state file that could not be moved aside: it must be left untouched and never saved over. */
 export class UnmovableFileError extends Error {
   constructor(readonly file: string) {
@@ -217,7 +299,7 @@ export class UnmovableFileError extends Error {
  * untouched. A malformed placement or pin entry is dropped on its own with a warning: the rest of
  * the state (contracts, counts) is kept.
  */
-export function loadState(file: string): AppState {
+export function loadState(file: string, now: string = new Date().toISOString()): AppState {
   const text = readIfExists(file)
   if (text === null) return emptyState()
   try {
@@ -230,18 +312,24 @@ export function loadState(file: string): AppState {
         dropped === 0
           ? parsed.parseWarnings
           : [...parsed.parseWarnings, { line: `PLACEMENTS DROPPED: ${dropped} malformed saved ${dropped === 1 ? 'entry' : 'entries'}`, at: new Date().toISOString() }]
-      // older files (v1 before hold planning, v2 before pickup legs) upgrade in memory and are saved as v3 on the next save
+      // older files (v1 before hold planning, v2 before pickup legs, v3 before runs) upgrade in memory and are saved
+      // as v4 on the next save
       const legs =
-        parsed.version === 3
+        parsed.version >= 3
           ? {
               collected: Object.fromEntries(Object.entries(isObject(parsed.collected) ? parsed.collected : {}).filter(([, n]) => amount(n))),
               boxOffGrid: Array.isArray(parsed.boxOffGrid) ? parsed.boxOffGrid.filter((id) => typeof id === 'string') : []
             }
           : { ...withLegs(parsed), boxOffGrid: [] }
+      const { history: _history, historyFolded: _folded, ...saved } = parsed as AppState
+      // v4 (Polish 4) keeps the run; an older file (or a malformed run) starts one as of its active contracts
+      const run = parsed.version === 4 ? runOf((parsed as Partial<AppState>).run) : undefined
       return withLocationColors({
-        ...parsed,
+        ...saved,
         ...legs,
-        version: 3,
+        version: 4,
+        history: [],
+        run: run === undefined ? migratedRun({ contracts: parsed.contracts, history: [], currentLocation: parsed.currentLocation }, now) : run,
         boxPlacements: placements.map,
         boxPins: pins.map,
         locationColors: sanitizeLocationColors((parsed as Partial<AppState>).locationColors),

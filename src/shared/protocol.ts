@@ -243,4 +243,6 @@ export type ServerMsg =
       appVersion: string
       /** quantum travel time: the default and each ship's fit from the owner's jumps (Polish 3); null: unavailable */
       qt?: QtView | null
+      /** when BCA started on the PC (ISO): the SINCE BCA OPENED earnings scope (Polish 4) */
+      startedAt?: string
     }

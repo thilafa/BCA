@@ -68,6 +68,8 @@ export interface ServerOptions {
   appVersion?: string
   /** quantum travel time estimates for the status (qtLearning.ts); absent = none */
   getQt?: () => QtView | null
+  /** when BCA started (ISO), for the SINCE BCA OPENED earnings (Polish 4); absent = when the server started */
+  startedAt?: string
   /** the ship hologram's /holo/ routes (src/main/holo/routes.ts), behind the pairing check; absent = they are 404 */
   holo?: HoloRoutes
   /** the text GET /notices serves (third-party notices, license, bundled packages); absent = the route is 404 */
@@ -352,6 +354,7 @@ function clientCommands(msg: ClientMsg): { commands: Command[] } | { error: stri
 }
 
 export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
+  const startedAt = opts.startedAt ?? new Date().toISOString()
   const { store, ref } = opts
   const interfaces = opts.networkInterfaces ?? os.networkInterfaces
   const clients = new Set<WebSocket>()
@@ -531,6 +534,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       update: opts.getUpdateStatus?.() ?? { state: 'disabled', version: null, error: null },
       appVersion: opts.appVersion ?? 'unknown',
       qt: opts.getQt?.() ?? null,
+      startedAt,
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
     return {

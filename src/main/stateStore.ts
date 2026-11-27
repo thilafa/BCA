@@ -3,7 +3,7 @@ import type { ReferenceData } from '../core/data/reference'
 import { Store } from '../core/model/store'
 import { emptyState, type AppState } from '../core/model/types'
 import type { CostSettings } from '../core/plan/travel'
-import { debouncedSaver, loadState, quarantine, saveState, UnmovableFileError } from './persistence'
+import { debouncedSaver, historyFileOf, loadHistory, loadState, quarantine, saveHistory, saveState, UnmovableFileError } from './persistence'
 
 /** What the user must know about the saved state; shown in the status message and the top band. */
 export interface StateHealth {
@@ -40,7 +40,10 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  *   read / moved aside);
  * - a state that cannot be planned is moved aside as `.bad` and the session starts empty with a warning;
  *   one that cannot be moved aside is left untouched and never saved over, like an unreadable file;
- * - a failed save shows as STATE NOT SAVED until a later save succeeds.
+ * - a failed save shows as STATE NOT SAVED until a later save succeeds;
+ * - the archived runs (Polish 4) live in history.json beside it, written only when they changed. One that cannot
+ *   be read is left untouched and never saved over (history starts empty, with a warning); a malformed one is moved
+ *   aside as `.bad`.
  */
 export function openPersistentStore(opts: PersistentStoreOptions): PersistentStore {
   const { file, ref, costs } = opts
@@ -61,6 +64,15 @@ export function openPersistentStore(opts: PersistentStoreOptions): PersistentSto
     const when = e instanceof UnmovableFileError ? 'it can be moved aside' : 'it can be read'
     health = { ...health, saveError: `STATE NOT SAVED: ${errorText(e)}; restart BCA once ${when}` }
   }
+  const historyFile = historyFileOf(file)
+  let historyWritable = true
+  try {
+    loaded = { ...loaded, ...loadHistory(historyFile) }
+  } catch (e) {
+    historyWritable = false
+    const when = e instanceof UnmovableFileError ? 'it can be moved aside' : 'it can be read'
+    health = { ...health, warning: `HISTORY NOT LOADED: ${errorText(e)}; restart BCA once ${when}` }
+  }
 
   let store: Store
   try {
@@ -80,10 +92,19 @@ export function openPersistentStore(opts: PersistentStoreOptions): PersistentSto
     }
   }
 
+  // the history as last saved (or loaded): history.json is written only when it changed
+  let savedHistory = store.state.history
+  let savedFolded = store.state.historyFolded
   const save = async (): Promise<void> => {
     if (!writable) return
     try {
-      await saveState(file, store.state)
+      const state = store.state
+      if (historyWritable && (state.history !== savedHistory || state.historyFolded !== savedFolded)) {
+        await saveHistory(historyFile, state)
+        savedHistory = state.history
+        savedFolded = state.historyFolded
+      }
+      await saveState(file, state)
       setHealth({ saveError: null })
     } catch (e) {
       setHealth({ saveError: `STATE NOT SAVED: ${errorText(e)}` })

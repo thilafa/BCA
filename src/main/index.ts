@@ -82,6 +82,8 @@ function createWindow(url: string): BrowserWindow {
 }
 
 async function main(): Promise<void> {
+  // the SINCE BCA OPENED earnings scope starts here (Polish 4)
+  const startedAt = new Date().toISOString()
   await app.whenReady()
   const userData = app.getPath('userData')
   const settingsFile = join(userData, 'settings.json')
@@ -207,6 +209,7 @@ async function main(): Promise<void> {
     if (!devUrl && mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(windowUrl()).catch(logError('reloading the window failed'))
   }
   server = await startServer({
+    startedAt,
     store,
     ref,
     settings: () => controller.settings,

@@ -1,4 +1,5 @@
 import type { BoxPlacement } from '../hold/types'
+import type { QtLeg } from '../plan/qt'
 
 export type Origin = 'log' | 'reader' | 'user'
 export type ContractStatus = 'candidate' | 'active' | 'completed' | 'abandoned' | 'failed'
@@ -103,10 +104,87 @@ export interface Contract {
   boundFrom?: string
   /** remarks for the owner, e.g. that it may duplicate a scanned contract */
   notes?: string[]
+  /** what the game log says was paid for it (its Awarded line) and when; absent: no payment seen */
+  awarded?: { amount: number; at: string }
+  /** when it ended (completed, abandoned or failed); absent while active, or on contracts ended before it existed */
+  endedAt?: string
+}
+
+/** what moved for one contract at a stop (Polish 4) */
+export interface StopCargo {
+  contractId: string
+  side: 'pick' | 'drop'
+  scu: number
+  boxes: number
+}
+
+/** one completed stop of a run (Polish 4): recorded by the reducer from the cargo commands that complete it */
+export interface StopRecord {
+  /** location id */
+  place: string
+  /** when the stop was recorded (its first cargo command) */
+  at: string
+  /** per contract and side, in the order recorded */
+  cargo: StopCargo[]
+  /** the quantum jumps from the stop before it (the first: from the START); null: none (same place, off the map) */
+  leg: QtLeg | null
+}
+
+/** the current run (Polish 4): from a contract becoming active (or an archive) to the next ARCHIVE RUN */
+export interface Run {
+  id: string
+  startedAt: string
+  /** completed stops, in completion order */
+  stops: StopRecord[]
+  /** every contract active at some point of the run */
+  contractIds: string[]
+  /** where the ship was when the run started (the first stop's leg starts here when no START differs) */
+  origin?: string | null
+}
+
+/** a finished contract as history keeps it: what the history panel shows, nothing more */
+export interface ArchivedContract {
+  id: string
+  title: string
+  status: 'completed' | 'abandoned' | 'failed'
+  reward: number | null
+  awarded: { amount: number; at: string } | null
+  acceptedAt: string
+  endedAt: string | null
+  objectives: { commodity: string; scu: number; delivered: number; pickups: (string | null)[]; destination: string | null }[]
+}
+
+/** a run's (or several runs') totals */
+export interface RunTotals {
+  /** aUEC paid, plus completed rewards without a payment */
+  earned: number
+  /** the part of `earned` that is a reward without a payment (≈) */
+  earnedEstimated: number
+  /** SCU delivered */
+  scu: number
+  boxes: number
+  /** the run's span, ms */
+  ms: number
+  gm: number
+  stops: number
+  contracts: number
+}
+
+/** an archived run (Polish 4) */
+export interface ArchivedRun {
+  id: string
+  startedAt: string
+  endedAt: string
+  stops: StopRecord[]
+  /** the finished contracts it archived */
+  contracts: ArchivedContract[]
+  totals: RunTotals
+  /** the systems its stops were in, in first-visit order */
+  systems: string[]
 }
 
 export interface AppState {
-  version: 3
+  version: 4
   contracts: Record<string, Contract>
   /** keyed by objective id, SCU */
   aboard: Record<string, number>
@@ -140,13 +218,19 @@ export interface AppState {
   boxPins: Record<string, BoxPlacement>
   /** aboard box ids the owner keeps off the grid */
   boxOffGrid: string[]
+  /** the current run; null until a contract becomes active (Polish 4) */
+  run: Run | null
+  /** archived runs, oldest first (saved in userData/history.json, not state.json) */
+  history: ArchivedRun[]
+  /** the totals of the oldest runs dropped from `history` beyond its cap; absent: none dropped */
+  historyFolded?: RunTotals
 }
 
 export const BOX_SIZES = [1, 2, 4, 8, 16, 24, 32] as const
 
 export function emptyState(): AppState {
   return {
-    version: 3,
+    version: 4,
     contracts: {},
     aboard: {},
     delivered: {},
@@ -159,6 +243,8 @@ export function emptyState(): AppState {
     parseWarnings: [],
     boxPlacements: {},
     boxPins: {},
-    boxOffGrid: []
+    boxOffGrid: [],
+    run: null,
+    history: []
   }
 }
