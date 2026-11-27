@@ -23,11 +23,17 @@ Release of `thilafa/BCA`. A release is made by pushing a version tag; the workfl
 3. `npm run fetch:ocr` (downloads the pinned, SHA-256-checked OCR models from their official sources)
 4. `npm test` and `npm run typecheck`
 5. `node scripts/check-ocr-models.mjs`, then `npx electron-vite build`
-6. `npx electron-builder --win --publish always`, which creates the GitHub Release for the tag and uploads
+6. `npx electron-builder --win --publish always`, which creates a DRAFT GitHub Release for the tag and uploads
    the installer, its blockmap and `latest.yml`
 
 It needs no secrets: it uses the `GITHUB_TOKEN` that Actions provides, and only the release job has
 `contents: write`. A failing test or typecheck stops the run before anything is published.
+
+## Publish the draft (manual step)
+
+The release is created as a draft (`releaseType: draft` in `electron-builder.yml`) so you can review it first.
+Open the repository's Releases page, check the draft for the tag (installer, blockmap, `latest.yml`), and click
+"Publish release". Auto-update only picks up PUBLISHED releases: until you publish, installed apps see nothing.
 
 ## Unsigned installer
 

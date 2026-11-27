@@ -24,6 +24,7 @@ describe('electron-builder.yml', () => {
     expect(config).toMatch(/^ {2}allowToChangeInstallationDirectory: true$/m)
     expect(config).toContain('artifactName: BCA-Setup-${version}.${ext}')
     expect(config).toMatch(/^publish:\n {2}provider: github\n {2}owner: thilafa\n {2}repo: BCA$/m)
+    expect(config).toMatch(/^ {2}releaseType: draft$/m)
     const pkg = JSON.parse(read('package.json').toString('utf8')) as { scripts: Record<string, string> }
     expect(pkg.scripts['dist']).toBe('electron-vite build && electron-builder --win --publish never')
     expect(pkg.scripts['dist:dir']).toMatch(/--dir/)
@@ -121,6 +122,20 @@ describe('release workflow', () => {
       expect(workflow).toContain(`run: ${step}`)
     }
     expect(workflow).toContain('run: npx electron-builder --win --publish always')
+    expect(workflow).toMatch(/uses: actions\/checkout@v4\n\s+with:\n\s+persist-credentials: false/)
+    // step order: install, tag check, models, tests, typecheck, model check, build, publish last
+    const order = [
+      'run: npm ci',
+      'GITHUB_REF_NAME',
+      'run: npm run fetch:ocr',
+      'run: npm test',
+      'run: npm run typecheck',
+      'run: node scripts/check-ocr-models.mjs',
+      'run: npx electron-vite build',
+      'run: npx electron-builder --win --publish always'
+    ].map((s) => workflow.indexOf(s))
+    expect(order.every((i) => i >= 0)).toBe(true)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(workflow).toContain('GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}')
   })
 

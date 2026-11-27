@@ -37,3 +37,5 @@ publish:
   provider: github
   owner: thilafa
   repo: BCA
+  # the release workflow creates a DRAFT; the owner reviews it and clicks "Publish release" (docs/RELEASING.md)
+  releaseType: draft
