@@ -102,6 +102,24 @@ describe('RouteScreen', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('unknown location x')
   })
 
+  it('the NEXT STOP header says where the route starts: FROM <START>; without one, START NOT SET · SET opens the START row picker', () => {
+    mockBca({}, { currentLocation: 'seraphim', currentLocationSet: { origin: 'user', at: new Date().toISOString() } })
+    const { unmount } = render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(screen.getByRole('banner').querySelector('.next-from')).toHaveTextContent('FROM SERAPHIM STATION · SET BY YOU')
+    unmount()
+    mockBca({}, { currentLocation: null })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    const header = screen.getByRole('banner')
+    expect(header.querySelector('.next-from')).toHaveTextContent('START NOT SET · SET')
+    const start = screen.getByRole('region', { name: 'START' })
+    expect(within(start).queryByRole('searchbox')).toBeNull()
+    fireEvent.click(within(header).getByRole('button', { name: 'SET START' }))
+    expect(within(start).getByRole('searchbox', { name: 'Search start point' })).toBeInTheDocument()
+    // the row's own CANCEL closes the picker the header opened
+    fireEvent.click(within(start).getByRole('button', { name: 'CANCEL' }))
+    expect(within(start).queryByRole('searchbox')).toBeNull()
+  })
+
   it('the start point can be set before there are any stops', () => {
     mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' }) }, { contracts: {}, currentLocation: null })
     render(<RouteScreen onOpenManifest={() => {}} />)
@@ -124,6 +142,7 @@ describe('RouteScreen', () => {
     const api = mockBca({ plan: planView({ stops: [idle, stops[1]!], nextStop: idle, method: 'manual' }) }, { manualOrder: ['tressler', 'seraphim'] })
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
+    fireEvent.click(screen.getByRole('button', { name: 'CONFIRM STOP' }))
     expect(api.sendBatch).toHaveBeenCalledWith([
       { type: 'location.setCurrent', origin: 'user', id: 'tressler' },
       { type: 'route.setManualOrder', origin: 'user', order: ['seraphim'] }
@@ -137,6 +156,7 @@ describe('RouteScreen', () => {
     const api = mockBca({ plan: planView({ stops: [both, stops[1]!], nextStop: both }) }, { aboard: { 'C2:0': 8 } })
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
+    fireEvent.click(screen.getByRole('button', { name: 'CONFIRM STOP' }))
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     expect(api.sendBatch).toHaveBeenCalledWith([
       { type: 'cargo.delivered', origin: 'user', objectiveId: 'C2:0', scu: 8, boxIds: ['C2:0#0'] },
@@ -150,6 +170,7 @@ describe('RouteScreen', () => {
     mockBca({ sendBatch: vi.fn().mockResolvedValue({ ok: false, error: 'delivered more than is aboard' }) })
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
+    fireEvent.click(screen.getByRole('button', { name: 'CONFIRM STOP' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('delivered more than is aboard')
   })
 

@@ -171,7 +171,7 @@ describe('settings controller', () => {
   it('applies a capture patch: saves, then tells the hotkey owner about the merged settings', async () => {
     const { deps, controller } = setup()
     await controller.apply({ capture: { hotkey: 'F8', crop: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 } } })
-    const expected = { displayId: null, crop: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 }, hotkey: 'F8', storeCaptures: true }
+    const expected = { displayId: null, crop: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 }, hotkey: 'F8', storeCaptures: true, autoAddClean: true }
     expect(controller.settings.capture).toEqual(expected)
     expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ capture: expected }))
     expect(deps.captureChanged).toHaveBeenCalledWith(expected)

@@ -4,6 +4,7 @@ import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
+import type { QtView } from '@core/plan/qt'
 import type { CostSettings } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 
@@ -16,7 +17,11 @@ export const WORKSPACE_LOCAL_ONLY = 'THE CLAUDE WORKSPACE ID CAN ONLY BE CHANGED
 export const LAN_HTTPS_LOCAL_ONLY = 'HTTPS CAN ONLY BE TURNED ON OR OFF ON THIS PC'
 /** The ack error for a LAN port change from a LAN device. */
 export const LAN_PORT_LOCAL_ONLY = 'THE LAN PORT CAN ONLY BE CHANGED ON THIS PC'
-/** The ack error for a capture setting change (crop, display, hotkey, stored captures) from a LAN device. */
+/** The ack error for the UNDO of an auto-added read once anything else was done since (the manifest's UNDO still works). */
+export const TOO_LATE_TO_UNDO = 'TOO LATE TO UNDO HERE — USE UNDO'
+/** The ack error for a second APPLY of a read (e.g. on the tablet that got the same read, or a client that auto-added it). */
+export const READ_ALREADY_APPLIED = 'THIS READ WAS ALREADY APPLIED'
+/** The ack error for a capture setting change (crop, display, hotkey, stored captures, auto-add) from a LAN device. */
 export const CAPTURE_SETTINGS_LOCAL_ONLY = 'CAPTURE SETTINGS CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for a reader change (provider, models) from a LAN device: it decides where this PC's screen goes. */
 export const READER_LOCAL_ONLY = 'THE READER CAN ONLY BE CHANGED ON THIS PC'
@@ -51,6 +56,8 @@ export interface CaptureSettings {
   /** Electron accelerator for the capture hotkey */
   hotkey: string
   storeCaptures: boolean
+  /** a clean screen read (nothing amber, no warning, one place it belongs) is applied without the review */
+  autoAddClean: boolean
 }
 
 export type ReaderProvider = 'claude' | 'openai' | 'ocr'
@@ -157,7 +164,8 @@ export type ClientMsg =
   /** `readId`: the batch applies that screen read (Quick Fix APPLY); a read is applied at most once */
   | { type: 'batch'; requestId: string; commands: Command[]; readId?: string }
   | { type: 'preview'; requestId: string; commands: Command[] }
-  | { type: 'undo'; requestId: string }
+  /** `readId`: revert only the apply of that read, and only while it is the latest user action */
+  | { type: 'undo'; requestId: string; readId?: string }
   | { type: 'settings.update'; requestId: string; patch: SettingsPatch }
   | { type: 'log.resync'; requestId: string }
   | { type: 'capture.preview'; requestId: string }
@@ -180,7 +188,17 @@ export interface InstallInfo {
 
 export type ServerMsg =
   /** `bodies`: the star, planets, moons and jump points the 3D route map draws */
-  | { type: 'snapshot'; state: AppState; plan: PlanView; settings: PublicSettings; ships: Ship[]; locations: Location[]; bodies: Body[] }
+  | {
+      type: 'snapshot'
+      state: AppState
+      plan: PlanView
+      settings: PublicSettings
+      ships: Ship[]
+      locations: Location[]
+      bodies: Body[]
+      /** the read whose apply is the latest user action: its banner UNDO may still revert it */
+      undoableRead: string | null
+    }
   /** sent once per connection after the snapshot: whether this connection is from this PC (only those may change API keys) */
   | { type: 'session'; local: boolean }
   | { type: 'ack'; requestId: string; ok: boolean; error?: string }
@@ -223,4 +241,6 @@ export type ServerMsg =
       update: UpdateStatus
       /** the running BCA version (x.y.z) */
       appVersion: string
+      /** quantum travel time: the default and each ship's fit from the owner's jumps (Polish 3); null: unavailable */
+      qt?: QtView | null
     }

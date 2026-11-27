@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from 'react'
+import type { QtEstimate } from '@core/plan/qt'
 import { ElevatorBadge } from '../ElevatorBadge'
+import { QtTime } from '../route/QtTime'
 import type { CardLine, WaypointCardModel } from './mapModel'
 
 export interface WaypointCardProps {
@@ -12,6 +14,8 @@ export interface WaypointCardProps {
   onClose: () => void
   /** the body the stop's place belongs to (MC-R15: its FOCUS and places) */
   body?: ReactNode
+  /** the leg's estimated quantum travel time (Polish 3) */
+  qt?: QtEstimate | null
 }
 
 /** `64 SCU COPPER`, or for an estimate `? SCU COPPER (EST 64)` */
@@ -31,7 +35,7 @@ function Line({ kind, line }: { kind: 'DROP' | 'PICK'; line: CardLine }): React.
  * none), its DROP and PICK lines in destination colors (estimates amber), the leg, OPEN CONTRACTS and,
  * for unknown pickups, SCU HERE?.
  */
-export function WaypointCard({ card, contracts, onOpenContract, onScuHere, onClose, body }: WaypointCardProps): React.JSX.Element {
+export function WaypointCard({ card, contracts, onOpenContract, onScuHere, onClose, body, qt = null }: WaypointCardProps): React.JSX.Element {
   const [choosing, setChoosing] = useState(false)
   const openContracts = (): void => {
     if (contracts.length === 1) onOpenContract(contracts[0]!.id)
@@ -58,6 +62,7 @@ export function WaypointCard({ card, contracts, onOpenContract, onScuHere, onClo
       </ul>
       <p className="map-card-leg">
         <span className="label">LEG</span> <span className="mono">{card.legGm.toFixed(1)} Gm</span>
+        {qt && <QtTime est={qt} />}
         {card.mayNotFit && <span className="chip amber">MAY NOT FIT</span>}
       </p>
       <div className="map-card-actions">

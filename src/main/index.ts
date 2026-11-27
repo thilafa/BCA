@@ -1,5 +1,5 @@
 import { networkInterfaces } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { loadReferenceData } from '../core/data/load'
@@ -11,6 +11,7 @@ import { createHoloRoutes } from './holo/routes'
 import { detectInstalls, type DetectedInstall } from './installDetect'
 import { createSecretStore, keysUnreadable, keyStatus } from './secrets'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
+import { createQtLearner, createQtStore, seedQtFromBackups } from './qtLearning'
 import { fitForAi, type ImageCodec } from './reader/aiImage'
 import { createCaptureStore } from './reader/captureStore'
 import { createClaudeReader } from './reader/claude'
@@ -92,6 +93,10 @@ async function main(): Promise<void> {
   const initialSettings = opened.settings
   const ref = loadReferenceData(resourcePath('data', 'reference'))
   let server: ServerHandle | null = null
+  // quantum travel times learned from the owner's own jumps (Polish 3), in userData; clients get them with the status
+  const qtStore = createQtStore({ file: join(userData, 'qt-learned.json'), onError: logError('saving the learned QT times failed') })
+  const qtLearner = createQtLearner({ ref, store: qtStore, onChange: () => server?.broadcastStatus() })
+  let qtSeeding = false
   const persistent = openPersistentStore({
     file: stateFile,
     ref,
@@ -173,7 +178,14 @@ async function main(): Promise<void> {
     pipeline?.stop()
     const { logPath, channel } = controller.settings
     const path = logPath ?? installs.find((i) => i.channel === channel)?.logPath ?? null
-    pipeline = startLogPipeline({ store, path, onStatus: () => server?.broadcastStatus(), autoConfirm: () => controller.settings.logConfirm === 'automatic' })
+    pipeline = startLogPipeline({ store, path, onStatus: () => server?.broadcastStatus(), autoConfirm: () => controller.settings.logConfirm === 'automatic', qt: qtLearner })
+    // once per install, in the background: the QT times of the log backups next to the live log (fix round 1)
+    if (path !== null && !qtSeeding) {
+      qtSeeding = true
+      seedQtFromBackups({ dir: join(dirname(path), 'logbackups'), ref, store: qtStore, onChange: () => server?.broadcastStatus() })
+        .catch(logError('learning QT times from the log backups failed'))
+        .finally(() => (qtSeeding = false))
+    }
   }
 
   // GitHub Releases updates: they download by themselves and install when BCA quits; only the owner's
@@ -209,6 +221,7 @@ async function main(): Promise<void> {
     getUpdateStatus: () => updater.status,
     onUpdateInstall: () => updater.install(),
     appVersion: app.getVersion(),
+    getQt: () => (ref.qtDefaults ? qtStore.view(ref.qtDefaults) : null),
     readNotices: () =>
       loadNotices({
         notices: resourcePath('THIRD_PARTY_NOTICES.md'),

@@ -59,6 +59,38 @@ export function logClock(at: string): string {
   return Number.isNaN(d.getTime()) ? at : `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 }
 
+/** a START the game log set this many minutes ago or more is worth a look: amber, CHECK START (Polish 3) */
+export const START_CHECK_MIN = 30
+
+/** where the START came from (AppState.currentLocationSet) and, for the game log's, how old it is */
+export interface StartSource {
+  origin: 'log' | 'user'
+  /** a log start's age ("12 MIN AGO"); null for a start set by hand, or a log time this device cannot read */
+  age: string | null
+  /** a log start older than START_CHECK_MIN minutes: the owner may have flown on since */
+  stale: boolean
+}
+
+/** whole minutes as relative time: JUST NOW, 12 MIN AGO, 1 H 15 MIN AGO, 2 D AGO */
+export function agoText(minutes: number): string {
+  if (minutes < 1) return 'JUST NOW'
+  if (minutes < 60) return `${minutes} MIN AGO`
+  const h = Math.floor(minutes / 60)
+  if (h >= 24) return `${Math.floor(h / 24)} D AGO`
+  const m = minutes % 60
+  return m > 0 ? `${h} H ${m} MIN AGO` : `${h} H AGO`
+}
+
+/** the START's source at `now` (ms); a log time ahead of this device's clock reads JUST NOW */
+export function startSource(set: { origin: 'log' | 'user'; at: string } | null | undefined, now: number): StartSource | null {
+  if (!set) return null
+  if (set.origin === 'user') return { origin: 'user', age: null, stale: false }
+  const at = Date.parse(set.at)
+  if (Number.isNaN(at)) return { origin: 'log', age: null, stale: false }
+  const ms = Math.max(0, now - at)
+  return { origin: 'log', age: agoText(Math.floor(ms / 60_000)), stale: ms > START_CHECK_MIN * 60_000 }
+}
+
 export interface UnroutedObjective {
   objectiveId: string
   commodity: string

@@ -95,3 +95,9 @@ Every decision the controller took on the owner's behalf while executing Plans 3
 - Ruling P4-R14: one fix wave covers I1, I2 and all of M1–M8 (each is small; M4 pins workflow actions by commit SHA looked up read-only) — cost if wrong: a slightly larger fix diff to re-review
 - Ruling P4-R15: residual Minor parked — scanner private-key rule can miss a real key that follows a bare prose header in the same file (lazy match spans to the real footer); current history unaffected — cost if wrong: one exotic file layout slips the gate; fix is a (?!-----) guard per body char
 - Ruling P4-R16: keep the SDD workspaces (git-ignored) until the owner has reviewed; docs/superpowers/rulings.md is the committed record — cost if wrong: some MB of scratch on disk
+
+## Polish 3 (2026-11-27)
+
+- Ruling MP-R27 overridden by the owner (2026-11-27): on the Route screen, CONFIRM STOP records a planned estimate as the amount loaded — the owner explicitly accepts the plan by confirming. The Hold's STOP COMPLETE and AUTOMATIC game-log confirmation still never record an estimate as known — cost if wrong: a wrong estimate becomes "known" until the owner adjusts it.
+- Ruling P3-QT: quantum travel time = overhead + distance × s/Gm, fitted per vehicle (Theil–Sen on pairs ≥ 10 Gm apart, ≥ 3 pairs, speed clamped to 0.3×–3× the default), same-vehicle jumps only, one-time seed from the last 90 days of log backups — cost if wrong: estimates off until more jumps are flown.
+- Ruling P3-BIND: a log-accepted contract binds to exactly one unbound scanned contract with the same title (and reward when both have one) created within 24 h; several candidates → a new contract with a "MAY DUPLICATE" note — cost if wrong: an unaccepted scan with the same title can be bound to a different offer.

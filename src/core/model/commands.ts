@@ -8,9 +8,47 @@ import { legPath, legsAfterAdd, legsAtTotal, nextUserLegId, pickupsProblem, sing
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { matchLocation, normalize } from '../data/match'
 import { completionStop } from '../log/completionParts'
+import { titleKey } from '../reader/titleKey'
 import { BOX_SIZES, completionKey, type AppState, type Contract, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
 export { placementProblem } from './placement'
+
+/** The note on a log contract when several scanned contracts could have been it. */
+export const MAY_DUPLICATE_SCAN = 'MAY DUPLICATE A SCANNED CONTRACT — CHECK AND REMOVE ONE'
+/** how long before (or after) the log's acceptance a scanned contract may have been added and still be bound to it */
+const BIND_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/**
+ * The active contracts a scan (or the owner) added that the log's newly accepted contract may be: added by the
+ * user, not bound to a mission yet, within BIND_WINDOW_MS of the acceptance, with the same title (rank suffix
+ * aside) and, when both have one, the same reward.
+ */
+function scannedCandidates(state: AppState, cmd: Extract<Command, { type: 'contract.accepted' }>): Contract[] {
+  const title = titleKey(cmd.title)
+  const at = Date.parse(cmd.acceptedAt)
+  return Object.values(state.contracts).filter(
+    (c) =>
+      c.status === 'active' &&
+      c.origin === 'user' &&
+      c.boundFrom === undefined &&
+      title !== '' &&
+      titleKey(c.title) === title &&
+      (cmd.reward == null || c.reward === null || c.reward === cmd.reward) &&
+      Math.abs(at - Date.parse(c.acceptedAt)) <= BIND_WINDOW_MS
+  )
+}
+
+/**
+ * Binds a scanned contract to the log's mission: it takes the mission id (so the log's objectives, completions,
+ * reward and end reach it) and the log as its source; its values stay, and log values that contradict them
+ * become conflicts as usual (see addObjective).
+ */
+function bindScanned(state: AppState, c: Contract, cmd: Extract<Command, { type: 'contract.accepted' }>): AppState {
+  const { [c.id]: _scanned, ...others } = state.contracts
+  const bound: Contract = { ...c, id: cmd.id, origin: cmd.origin, boundFrom: c.id, acceptedAt: cmd.acceptedAt, rawPickup: c.rawPickup ?? cmd.rawPickup }
+  const stamps = state.userCargoAt && Object.fromEntries(Object.entries(state.userCargoAt).map(([k, v]) => [k.startsWith(`${c.id}/`) ? `${cmd.id}${k.slice(c.id.length)}` : k, v]))
+  return { ...state, contracts: { ...others, [cmd.id]: bound }, ...(stamps && { userCargoAt: stamps }) }
+}
 
 /** A manual contract as a client sends it: an objective without `pickups` gets one single leg for its total. */
 export type ManualObjective = Omit<Objective, 'pickups'> & { pickups?: PickupLeg[] }
@@ -19,7 +57,8 @@ export type ManualContract = Omit<Contract, 'objectives'> & { objectives: Manual
 export type EditableField = 'title' | 'reward' | 'maxBoxSize' | 'commodity' | 'scuTotal' | 'pickup' | 'destination'
 
 export type Command =
-  | { type: 'contract.accepted'; origin: Origin; id: string; title: string; acceptedAt: string; rawPickup: string | null }
+  /** `reward`: when the accepted event names one, a scanned contract with another reward is not bound to it */
+  | { type: 'contract.accepted'; origin: Origin; id: string; title: string; acceptedAt: string; rawPickup: string | null; reward?: number | null }
   | {
       type: 'objective.added'
       origin: Origin
@@ -37,7 +76,8 @@ export type Command =
   | { type: 'contract.ended'; origin: Origin; id: string; status: 'completed' | 'abandoned' | 'failed' }
   | { type: 'contract.reward'; origin: Origin; id: string; amount: number }
   | { type: 'contract.manual'; origin: 'user'; contract: ManualContract }
-  | { type: 'field.edit'; origin: Origin; contractId: string; objectiveId: string | null; field: EditableField; value: unknown }
+  /** `rawText`: for a pickup or destination, the read text the place stands in for (the game's location placeholder) */
+  | { type: 'field.edit'; origin: Origin; contractId: string; objectiveId: string | null; field: EditableField; value: unknown; rawText?: string }
   | {
       type: 'cargo.pickedUp'
       origin: Origin
@@ -68,7 +108,8 @@ export type Command =
   | { type: 'ship.select'; origin: 'user'; name: string | null }
   | { type: 'parse.warning'; origin: 'log'; line: string; at: string }
   | { type: 'leg.setScu'; origin: Origin; objectiveId: string; legId: string; scu: number | null }
-  | { type: 'leg.add'; origin: 'user'; objectiveId: string; location: string | null }
+  /** `rawLocation`: the read text the place stands in for (the game's location placeholder) */
+  | { type: 'leg.add'; origin: 'user'; objectiveId: string; location: string | null; rawLocation?: string | null }
   | { type: 'leg.remove'; origin: 'user'; objectiveId: string; legId: string }
   | { type: 'leg.setLocation'; origin: Origin; objectiveId: string; legId: string; location: string | null; rawLocation?: string | null }
   | { type: 'box.setOffGrid'; origin: 'user'; boxIds: string[]; offGrid: boolean }
@@ -274,12 +315,22 @@ function editField(
     // the objective-level pickup is its single leg's location; several legs are edited one by one
     const only = soleLeg(objective)
     if (!only) return fail('pickup can only be edited on an objective with one pickup; edit its pickups instead')
-    return ok(writeLegLocation(state, c, objectiveId, only, cmd.value as string, undefined, cmd.origin, now))
+    return ok(writeLegLocation(state, c, objectiveId, only, cmd.value as string, cmd.rawText, cmd.origin, now))
   }
-  const next = writeField(c, `objectives.${objectiveId}.${field}`, objective[field], cmd.value, cmd.origin, now, (x) =>
-    setObjectiveField(x, objectiveId, field, cmd.value)
-  )
+  const rawText = field === 'destination' ? cmd.rawText : undefined
+  const next = writeField(c, `objectives.${objectiveId}.${field}`, objective[field], cmd.value, cmd.origin, now, (x) => {
+    const written = setObjectiveField(x, objectiveId, field, cmd.value)
+    return rawText === undefined ? written : setObjectiveField(written, objectiveId, 'rawDestination', rawText)
+  })
   return ok(next === c ? state : withContract(state, next))
+}
+
+/** The objective of a bound scanned contract the log's objective is: same commodity, same destination (or one not known on a side), not yet given a log index. */
+function scannedObjective(c: Contract, cmd: Extract<Command, { type: 'objective.added' }>, ref: ReferenceData): Objective | undefined {
+  const destination = matchLocation(cmd.rawDestination, ref.locations)?.id ?? null
+  return c.objectives.find(
+    (o) => o.logIndex === undefined && o.commodity.toLowerCase() === cmd.commodity.toLowerCase() && (o.destination === null || destination === null || o.destination === destination)
+  )
 }
 
 function addObjective(
@@ -294,7 +345,10 @@ function addObjective(
   const invalid = validate('scuTotal', cmd.scuTotal, ref)
   if (invalid) return fail(invalid)
   if (cmd.logIndex !== undefined && !(Number.isInteger(cmd.logIndex) && cmd.logIndex >= 0)) return fail('logIndex must be an integer >= 0')
-  const existing = c.objectives.find((o) => o.rawCommodity === cmd.commodity && o.rawDestination === cmd.rawDestination)
+  const existing =
+    c.objectives.find((o) => o.rawCommodity === cmd.commodity && o.rawDestination === cmd.rawDestination) ??
+    // a bound scan's objective, whose texts came from the screen: the same commodity to the same place
+    (c.boundFrom === undefined ? undefined : scannedObjective(c, cmd, ref))
   if (existing) {
     const r = writeScuTotal(state, c, existing, cmd.scuTotal, cmd.origin, now, ref)
     if (!r.ok) return r
@@ -670,7 +724,7 @@ function addLeg(state: AppState, cmd: Extract<Command, { type: 'leg.add' }>, ref
   if (!found) return fail(`unknown objective ${cmd.objectiveId}`)
   if (cmd.location !== null && !ref.locationById.has(cmd.location)) return fail('location must be a known location id')
   const { contract: c, objective } = found
-  const leg: PickupLeg = { id: nextUserLegId(objective.id, objective.pickups.map((l) => l.id)), location: cmd.location, rawLocation: null, scu: null, source: 'user' }
+  const leg: PickupLeg = { id: nextUserLegId(objective.id, objective.pickups.map((l) => l.id)), location: cmd.location, rawLocation: cmd.rawLocation ?? null, scu: null, source: 'user' }
   const provenance = leg.location === null ? c.provenance : { ...c.provenance, [legPath(objective.id, leg.id, 'location')]: { origin: 'user' as const, at: now } }
   const objectives = c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: [...legsAfterAdd(c, objective, state.collected, 'user'), leg] } : o))
   return ok(withContract(state, { ...c, objectives, provenance }))
@@ -767,7 +821,7 @@ function handleCompletion(state: AppState, key: string, quiet: boolean): ApplyRe
 const SYSTEM_NAMES: readonly string[] = ['stanton', 'pyro', 'nyx']
 
 /** A projected start that names a whole system ("Stanton", "Stanton System") or a body ("Hurston", "Pyro V"). */
-const isSystemOrBody = (name: string, ref: ReferenceData): boolean => {
+export const isSystemOrBody = (name: string, ref: ReferenceData): boolean => {
   const n = normalize(name)
   return SYSTEM_NAMES.some((s) => n === s || n === `${s} system`) || ref.bodies.some((b) => normalize(b.name) === n)
 }
@@ -803,6 +857,8 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
   switch (cmd.type) {
     case 'contract.accepted': {
       if (state.contracts[cmd.id]) return ok(state)
+      const candidates = cmd.origin === 'log' ? scannedCandidates(state, cmd) : []
+      if (candidates.length === 1) return ok(bindScanned(state, candidates[0]!, cmd))
       const stamp = { origin: cmd.origin, at: now }
       return ok(
         withContract(state, {
@@ -816,7 +872,8 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
           objectives: [],
           rawPickup: cmd.rawPickup,
           provenance: { title: stamp },
-          conflicts: []
+          conflicts: [],
+          ...(candidates.length > 1 && { notes: [MAY_DUPLICATE_SCAN] })
         })
       )
     }

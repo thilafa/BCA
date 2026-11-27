@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HoldStep } from '@core/hold/types'
 import { emptyState } from '@core/model/types'
-import { achievableScu, arrivalOf, boxesForScu, boxInfo, holdIssues, holdLegend } from '../../src/client/components/hold/stopView'
+import { achievableScu, arrivalOf, boxesForScu, boxInfo, holdIssues, holdLegend, nextDrop } from '../../src/client/components/hold/stopView'
 import { contract, LOCATIONS } from './bcaFixtures'
 
 const boxes = (...sizes: number[]) => sizes.map((size, k) => ({ id: `o#${k}`, size }))
@@ -59,21 +59,34 @@ describe('holdLegend', () => {
   // the route drops at Seraphim (A), then Port Tressler (B); Everus Harbor is on view but never dropped at (C)
   const letters = new Map([['seraphim', 'A'], ['tressler', 'B'], ['everus', 'C']])
 
-  it('keys each destination on view once with its letter, in letter order, unknown (?) last; the stop shown is marked', () => {
-    const legend = holdLegend(['a', 'b', 'c', 'd', 'e'].map(at), boxes, byId, 'tressler', letters)
-    expect(legend.map((e) => [e.letter, e.name, e.here])).toEqual([
-      ['A', 'Seraphim Station', false],
-      ['B', 'Port Tressler', true],
-      ['C', 'Everus Harbor', false],
-      ['?', 'UNKNOWN DESTINATION', false]
+  it('keys each destination on view once with its letter and box count, in letter (drop) order, unknown (?) last; the next drop is marked', () => {
+    const legend = holdLegend(['a', 'b', 'c', 'd', 'e'].map(at), boxes, byId, letters, 'tressler')
+    expect(legend.map((e) => [e.letter, e.name, e.count, e.next])).toEqual([
+      ['A', 'Seraphim Station', 1, false],
+      ['B', 'Port Tressler', 2, true],
+      ['C', 'Everus Harbor', 1, false],
+      ['?', 'UNKNOWN DESTINATION', 1, false]
     ])
     expect(legend[0]!.key).toBe('seraphim')
     expect(legend[3]!.key).toBeNull()
   })
 
   it('lists only boxes in the view and names an unlisted location by its id', () => {
-    expect(holdLegend([at('f')], boxes, byId, 'seraphim', letters).map((e) => [e.letter, e.name])).toEqual([['?', 'ghost']])
-    expect(holdLegend([], boxes, byId, 'seraphim', letters)).toEqual([])
+    expect(holdLegend([at('f')], boxes, byId, letters).map((e) => [e.letter, e.name])).toEqual([['?', 'ghost']])
+    expect(holdLegend([], boxes, byId, letters)).toEqual([])
+  })
+})
+
+describe('nextDrop', () => {
+  const step = (unload: string[]): HoldStep => ({ stopIndex: 0, placements: [], load: [], unload: unload.map((boxId, i) => ({ boxId, order: i + 1 })), offGrid: [], moveBack: [], unplaced: [], concessions: [] })
+  const stops = [{ locationId: 'everus' }, { locationId: 'seraphim' }, { locationId: 'tressler' }]
+
+  it('is the first stop, from the one shown on, that unloads a box on view', () => {
+    const steps = [step(['gone']), step(['b']), step(['a'])]
+    expect(nextDrop(stops, steps, 0, new Set(['a', 'b']))).toBe('seraphim')
+    expect(nextDrop(stops, steps, 2, new Set(['a', 'b']))).toBe('tressler')
+    expect(nextDrop(stops, steps, 0, new Set(['a']))).toBe('tressler')
+    expect(nextDrop(stops, steps, 0, new Set())).toBeUndefined()
   })
 })
 

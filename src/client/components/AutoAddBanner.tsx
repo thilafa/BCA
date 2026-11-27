@@ -1,0 +1,65 @@
+import { useEffect, useRef, useState } from 'react'
+import { messageOf } from './manifest/manifestModel'
+
+/** how long the notice of an auto-added scan stays */
+export const AUTO_ADD_BANNER_MS = 8000
+
+export interface AutoAddBannerProps {
+  kind: 'added' | 'updated'
+  title: string
+  /** opens the contract detail panel */
+  onOpen: () => void
+  /**
+   * reverts exactly this apply (by its read id); absent when it can no longer be (anything else was done
+   * since, on any client) or when another client applied the read
+   */
+  onUndo?: () => Promise<void>
+  onDismiss: () => void
+}
+
+/** A clean scan applied without review: a short neutral notice that goes away on its own, unless an UNDO was refused. */
+export function AutoAddBanner({ kind, title, onOpen, onUndo, onDismiss }: AutoAddBannerProps): React.JSX.Element {
+  const [busy, setBusy] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  const dismiss = useRef(onDismiss)
+  dismiss.current = onDismiss
+  useEffect(() => {
+    if (refused !== null) return
+    const timer = setTimeout(() => dismiss.current(), AUTO_ADD_BANNER_MS)
+    return () => clearTimeout(timer)
+  }, [refused])
+
+  const undo = async (): Promise<void> => {
+    if (!onUndo) return
+    setBusy(true)
+    try {
+      await onUndo()
+      dismiss.current()
+    } catch (e) {
+      setRefused(messageOf(e))
+      setBusy(false)
+    }
+  }
+  const added = kind === 'added'
+  return (
+    <div className="banner notice" role="status" aria-label={added ? 'Contract added' : 'Contract updated'}>
+      <span>
+        {added ? 'ADDED' : 'UPDATED'} · {title}
+        {refused && <small className="read-chain mono">{refused}</small>}
+      </span>
+      <button type="button" className="touch-target" onClick={onOpen}>
+        OPEN
+      </button>
+      {onUndo && refused === null && (
+        <button type="button" className="touch-target" disabled={busy} onClick={() => void undo()}>
+          UNDO
+        </button>
+      )}
+      {refused && (
+        <button type="button" className="touch-target" onClick={() => dismiss.current()}>
+          DISMISS
+        </button>
+      )}
+    </div>
+  )
+}

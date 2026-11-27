@@ -11,9 +11,10 @@ import QRCode from 'qrcode'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
+import type { QtView } from '../core/plan/qt'
 import type { Store } from '../core/model/store'
 import type { ReadResult } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
@@ -35,8 +36,7 @@ export interface ReadOutcome {
 
 /** What clients see when reading threw: never the exception's own text. */
 export const READ_FAILED = 'READ FAILED'
-/** The ack error for a second APPLY of a read (e.g. on the tablet that got the same read). */
-export const READ_ALREADY_APPLIED = 'THIS READ WAS ALREADY APPLIED'
+export { READ_ALREADY_APPLIED }
 
 export interface ServerOptions {
   store: Store
@@ -66,6 +66,8 @@ export interface ServerOptions {
   onUpdateInstall?: () => boolean | Promise<boolean>
   /** the running BCA version for the status message and the About section */
   appVersion?: string
+  /** quantum travel time estimates for the status (qtLearning.ts); absent = none */
+  getQt?: () => QtView | null
   /** the ship hologram's /holo/ routes (src/main/holo/routes.ts), behind the pairing check; absent = they are 404 */
   holo?: HoloRoutes
   /** the text GET /notices serves (third-party notices, license, bundled packages); absent = the route is 404 */
@@ -464,7 +466,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     settings: toPublic(opts.settings()),
     ships: ref.ships,
     locations: ref.locations,
-    bodies: ref.bodies
+    bodies: ref.bodies,
+    undoableRead: store.undoableRead
   })
   const lanIp = (): string | null => (lanBound ? pickLanAddress(interfaces()) : null)
   const lanUrl = (): string | null => {
@@ -527,6 +530,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       keysUnreadable: opts.getKeysUnreadable?.() ?? { claude: false, openai: false },
       update: opts.getUpdateStatus?.() ?? { state: 'disabled', version: null, error: null },
       appVersion: opts.appVersion ?? 'unknown',
+      qt: opts.getQt?.() ?? null,
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
     return {
@@ -565,7 +569,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
           const readId: unknown = msg.type === 'batch' ? msg.readId : undefined
           if (readId !== undefined && (typeof readId !== 'string' || readId === '')) return { type: 'ack', requestId, ok: false, error: 'readId must be a non-empty string' }
           if (readId !== undefined && appliedReads.has(readId)) return { type: 'ack', requestId, ok: false, error: READ_ALREADY_APPLIED }
-          const r = store.dispatchAll(checked.commands)
+          const r = typeof readId === 'string' ? store.dispatchAll(checked.commands, readId) : store.dispatchAll(checked.commands)
           if (!r.ok) return { type: 'ack', requestId, ok: false, error: r.error }
           if (readId !== undefined) {
             appliedReads.add(readId)
@@ -574,8 +578,15 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
           }
           return { type: 'ack', requestId, ok: true }
         }
-        case 'undo':
-          return store.undo() ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NOTHING_TO_UNDO }
+        case 'undo': {
+          const readId: unknown = msg.readId
+          if (readId === undefined) return store.undo() ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NOTHING_TO_UNDO }
+          if (typeof readId !== 'string' || readId === '') return { type: 'ack', requestId, ok: false, error: 'readId must be a non-empty string' }
+          if (!store.undoRead(readId)) return { type: 'ack', requestId, ok: false, error: TOO_LATE_TO_UNDO }
+          // undone, the read can be applied again from its review
+          appliedReads.delete(readId)
+          return { type: 'ack', requestId, ok: true }
+        }
         case 'settings.update': {
           const checked = checkPatch(msg.patch)
           if ('error' in checked) return { type: 'ack', requestId, ok: false, error: checked.error }

@@ -1,8 +1,9 @@
 import { matchLocation, normalize } from '../data/match'
+import { titleKey } from './titleKey'
 import type { ReferenceData, Ship } from '../data/reference'
 import { BOX_SIZES, type AppState, type Contract } from '../model/types'
 import { allowedBoxSizes } from '../plan/boxes'
-import type { RawRead, ReadFields, ReadPickup } from './types'
+import { GAME_PLACEHOLDER, type RawRead, type ReadFields, type ReadPickup } from './types'
 
 const MIN_CONFIDENCE = 0.8
 
@@ -49,6 +50,14 @@ const clean = (s: string | null): string | null => s?.trim() || null
 const PLACEHOLDER = /\bdestination\s*(?:address|name)\b/i
 const isPlaceholder = (text: string): boolean => /^destination ?(?:address|name)$/.test(normalize(text))
 
+/** The game's placeholder for a place it failed to name ("location.", "Locationname", "LocationAddress"): the whole text, any case. */
+const LOCATION_PLACEHOLDERS = new Set(['location', 'locationname', 'location name', 'locationaddress', 'location address'])
+export const isLocationPlaceholder = (text: string | null): boolean => text !== null && LOCATION_PLACEHOLDERS.has(normalize(text))
+/** What the game's location placeholder stands for, per the owner: the Nyx gateway in Pyro. */
+export const PLACEHOLDER_LOCATION = 'Nyx Gateway (Pyro)'
+/** The note shown beside a place read from the game's location placeholder. */
+export const PLACEHOLDER_ASSUMED_NOTE = '≈ NYX GATEWAY (GAME TEXT PLACEHOLDER)'
+
 /** The banner note of a read whose title or destination is the game's placeholder. */
 export const DESTINATION_NOT_NAMED = 'GAME DID NOT NAME THE DESTINATION'
 
@@ -73,10 +82,10 @@ export function readNotes(fields: ReadFields): string[] {
  * Nyx and in Pyro) takes the system of the read's other matched places when they are all in one system, as a
  * guess (`guessed`, shown amber); it stays unmatched otherwise. A placeholder is never matched.
  */
-function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => { id: string | null; guessed: boolean } {
+function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => { id: string | null; guessed: boolean; assumed?: boolean } {
   const texts = raw.objectives
     .flatMap((o) => [o.destination, o.pickup, ...(o.pickups ?? []).map((p) => p.location)])
-    .flatMap((t) => (t === null || t.trim() === '' || isPlaceholder(t) ? [] : [t.trim()]))
+    .flatMap((t) => (t === null || t.trim() === '' || isPlaceholder(t) || isLocationPlaceholder(t) ? [] : [t.trim()]))
   const systems = new Set(
     texts.flatMap((t) => {
       const id = matchLocation(t, ref.locations)?.id
@@ -85,8 +94,11 @@ function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => { id:
     })
   )
   const system = systems.size === 1 ? [...systems][0]! : null
+  // the location placeholder stands for the Nyx Gateway (Pyro) in a Pyro contract, or one whose system is unknown
+  const standIn = systems.size === 0 || (systems.size === 1 && systems.has('pyro')) ? (ref.locations.find((l) => l.name === PLACEHOLDER_LOCATION)?.id ?? null) : null
   return (text) => {
     if (isPlaceholder(text)) return { id: null, guessed: false }
+    if (isLocationPlaceholder(text)) return standIn === null ? { id: null, guessed: false } : { id: standIn, guessed: false, assumed: true }
     const read = matchLocation(text, ref.locations)?.id ?? null
     if (read !== null || system === null) return { id: read, guessed: false }
     const hinted = matchLocation(text, ref.locations, { system })?.id ?? null
@@ -137,14 +149,14 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
       // an amount is usually not shown: absent is expected, an unreadable or unconfident one is not
       const scu = parseScu(rawAmount)
       if (rawAmount !== null) flag(`${at}.scu`, `${p}.pickups.${j}.scu`, scu !== null)
-      pickups.push({ locationId, rawLocation, scu })
+      pickups.push({ locationId, rawLocation, scu, ...(place?.assumed && { assumed: GAME_PLACEHOLDER }) })
     }
     if (pickups.length === 0) {
       const rawLocation = clean(o.pickup)
       if (rawLocation !== null) {
-        const { id: locationId, guessed } = locate(rawLocation)
+        const { id: locationId, guessed, assumed } = locate(rawLocation)
         flag(`${p}.pickup`, `${p}.pickup`, locationId !== null && !guessed)
-        pickups.push({ locationId, rawLocation, scu: null })
+        pickups.push({ locationId, rawLocation, scu: null, ...(assumed && { assumed: GAME_PLACEHOLDER }) })
       }
     }
     const sole = pickups.length === 1 ? pickups[0]! : null
@@ -154,7 +166,16 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
     const destinationId = destination?.id ?? null
     flag(`${p}.destination`, `${p}.destination`, destinationId !== null && !destination!.guessed)
 
-    return { commodity: known?.name ?? text, scuTotal, pickupId: sole?.locationId ?? null, rawPickup: sole?.rawLocation ?? null, pickups, destinationId, rawDestination }
+    return {
+      commodity: known?.name ?? text,
+      scuTotal,
+      pickupId: sole?.locationId ?? null,
+      rawPickup: sole?.rawLocation ?? null,
+      pickups,
+      destinationId,
+      rawDestination,
+      ...(destination?.assumed && { destinationAssumed: GAME_PLACEHOLDER })
+    }
   })
 
   // every contract has an objective: a read without one is incomplete
@@ -188,7 +209,7 @@ function agrees(r: ReadObjective, index: number, uncertain: readonly string[], o
   const known = (field: string): boolean => !uncertain.includes(`objectives.${index}.${field}`)
   return (
     (r.commodity === null || !known('commodity') || r.commodity.toLowerCase() === o.commodity.toLowerCase()) &&
-    (r.destinationId === null || !known('destination') || o.destination === null || r.destinationId === o.destination) &&
+    (r.destinationId === null || !known('destination') || r.destinationAssumed !== undefined || o.destination === null || r.destinationId === o.destination) &&
     (r.scuTotal === null || !known('scuTotal') || r.scuTotal === o.scuTotal)
   )
 }
@@ -218,12 +239,19 @@ function compatible(fields: ReadFields, contract: Contract): boolean {
   return place(0)
 }
 
+/** an assumed destination (the game's placeholder) is never matched on */
 const readKey = (fields: ReadFields): string | null =>
-  objectiveKey(fields.objectives.map((o) => ({ commodity: o.commodity, destination: o.destinationId, scuTotal: o.scuTotal })))
+  objectiveKey(fields.objectives.map((o) => ({ commodity: o.commodity, destination: o.destinationAssumed ? null : o.destinationId, scuTotal: o.scuTotal })))
 
-/** the rank suffix of a title, "| Senior - L"; OCR often cuts or misreads it, so it never decides a match */
-const RANK_SUFFIX = /\s*\|\s*(?:trainee|rookie|junior|member|experienced|senior|expert|master)\b[^|>]*$/i
-const titleKey = (title: string): string => normalize(title.replace(RANK_SUFFIX, ''))
+/** The ended contracts (completed, abandoned, failed) a read repeats: the same title and exactly the read's objectives. */
+export function endedContractsLikeRead(fields: ReadFields, state: AppState): string[] {
+  const title = fields.title === null ? '' : titleKey(fields.title)
+  const key = readKey(fields)
+  if (!title || key === null) return []
+  return Object.values(state.contracts)
+    .filter((c) => c.status !== 'active' && titleKey(c.title) === title && objectiveKey(c.objectives) === key)
+    .map((c) => c.id)
+}
 
 /**
  * The active contracts a read may belong to, matched against the state as it is now (call it again when the
@@ -248,6 +276,15 @@ export function matchReadCandidates(fields: ReadFields, state: AppState): string
     return (fitting.length > 1 && exact.length === 1 ? exact : fitting).map((c) => c.id)
   }
   return active.filter(sameSet).map((c) => c.id)
+}
+
+/** The active contracts with the read's title (its rank suffix aside), whether or not their values fit the read. */
+export function contractsWithReadTitle(fields: ReadFields, state: AppState): string[] {
+  const title = fields.title === null ? '' : titleKey(fields.title)
+  if (!title) return []
+  return Object.values(state.contracts)
+    .filter((c) => c.status === 'active' && titleKey(c.title) === title)
+    .map((c) => c.id)
 }
 
 /** The one active contract a read belongs to, or null (a new contract, or a choice for the owner); see matchReadCandidates. */

@@ -15,6 +15,8 @@ export interface LogPipelineOptions {
   onStatus?: (status: LogStatus) => void
   /** CONFIRM STOPS FROM THE GAME LOG is AUTOMATIC: a live completion applies its CONFIRM batch on its own */
   autoConfirm?: () => boolean
+  /** learns the owner's quantum travel times (qtLearning.ts): reset on every full pass, fed every line */
+  qt?: { reset(): void; feed(lines: string[]): void }
 }
 
 export interface LogPipeline {
@@ -68,7 +70,18 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
 
   // Log commands may legitimately fail (e.g. an end for a contract this log never accepted); those are
   // skipped. A dispatch that throws (e.g. a state that cannot be planned) only costs this line.
+  /** QT learning is best effort: it never stops the log */
+  const learnQt = (lines: string[], fresh: boolean): void => {
+    try {
+      if (fresh) opts.qt?.reset()
+      opts.qt?.feed(lines)
+    } catch {
+      // the next jump is learned as usual
+    }
+  }
+
   watcher.on('line', (line) => {
+    learnQt([line], false)
     const before = store.state.logCompletions
     try {
       store.dispatchSettled(linesToCommands([line], ctx))
@@ -92,6 +105,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     watcher.stop()
     ctx = logContextFor(store.state)
     const { lines, offset } = watcher.readAll()
+    learnQt(lines, true)
     try {
       store.dispatchSettled(linesToCommands(lines, ctx))
     } catch (e) {

@@ -34,11 +34,17 @@ export interface RawRead {
   note?: string
 }
 
+/** A place the read did not name but stands in for (the game's location placeholder is the Nyx Gateway (Pyro)). */
+export type AssumedPlace = 'game-placeholder'
+export const GAME_PLACEHOLDER: AssumedPlace = 'game-placeholder'
+
 /** A pickup of a read objective: the location through the strict matcher (null: unmatched), the text as read, the amount if shown. */
 export interface ReadPickup {
   locationId: string | null
   rawLocation: string | null
   scu: number | null
+  /** the location stands in for the game's placeholder text; not amber, but noted */
+  assumed?: AssumedPlace
 }
 
 export interface ReadFields {
@@ -55,6 +61,8 @@ export interface ReadFields {
     pickups?: ReadPickup[]
     destinationId: string | null
     rawDestination: string | null
+    /** the destination stands in for the game's placeholder text; not amber, but noted */
+    destinationAssumed?: AssumedPlace
   }[]
   /** field paths to show amber: "title", "reward", "maxBoxSize", "objectives.<i>.<commodity|scuTotal|pickup|destination>",
    * "objectives.<i>.pickups.<j>.<location|scu>", and "objectives" when the read has none */

@@ -30,6 +30,34 @@ function seeded(): Store {
   return s
 }
 
+describe('Store: undoing an applied read', () => {
+  it('a read batch is undoable by its read id only while it is the latest user entry; log entries after it stay', () => {
+    const s = seeded()
+    const seen: (string | null)[] = []
+    s.subscribe(() => seen.push(s.undoableRead))
+    expect(s.dispatchAll([rename('Read title')], 'R1').ok).toBe(true)
+    expect(s.undoableRead).toBe('R1')
+    expect(seen).toEqual(['R1']) // listeners already see it
+    s.dispatch({ ...addObj, commodity: 'Gold' }) // the log goes on
+    expect(s.undoableRead).toBe('R1')
+    expect(s.undoRead('R2')).toBe(false)
+    expect(s.undoRead('R1')).toBe(true)
+    expect(s.state.contracts.c1!.title).toBe('Haul')
+    expect(s.state.contracts.c1!.objectives.map((o) => o.commodity)).toEqual(['Iron', 'Gold'])
+    expect(s.undoableRead).toBeNull()
+    expect(seen.at(-1)).toBeNull()
+  })
+
+  it('another user action after the read makes it too late: nothing is undone', () => {
+    const s = seeded()
+    s.dispatchAll([rename('Read title')], 'R1')
+    s.dispatch(rename('Mine'))
+    expect(s.undoableRead).toBeNull()
+    expect(s.undoRead('R1')).toBe(false)
+    expect(s.state.contracts.c1!.title).toBe('Mine')
+  })
+})
+
 describe('Store', () => {
   it('a user contract end is undoable', () => {
     const s = seeded()

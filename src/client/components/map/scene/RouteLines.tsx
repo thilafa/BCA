@@ -27,6 +27,45 @@ export function RouteLine({ points, origin = ORIGIN }: { points: V3[]; origin?: 
   )
 }
 
+/** the START leg's dashes: each piece cut into about this many dash-and-gap pairs, whatever its length */
+const START_DASHES = 24
+
+/**
+ * The leg from the START to stop 1 (Polish 3): magenta like the route, thinner and dashed, since it is not a leg
+ * flown yet. One line per piece (`points` in pairs), its dashes scaled to its length so every piece reads dashed.
+ */
+export function StartLeg({ points, origin = ORIGIN }: { points: V3[]; origin?: V3 }): React.JSX.Element | null {
+  const pieces = useMemo(() => {
+    const out: { points: [V3, V3]; dash: number }[] = []
+    for (let i = 0; i + 1 < points.length; i += 2) {
+      const [a, b] = [localOf(points[i]!, origin), localOf(points[i + 1]!, origin)]
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+      if (len > 0) out.push({ points: [a, b], dash: len / START_DASHES / 1.6 })
+    }
+    return out
+  }, [points, origin])
+  if (pieces.length === 0) return null
+  return (
+    <group position={origin}>
+      {pieces.map((p, i) => (
+        <Line
+          key={i}
+          name="start-leg"
+          points={p.points}
+          color={ROUTE}
+          lineWidth={1.5}
+          dashed
+          dashSize={p.dash}
+          gapSize={p.dash * 0.6}
+          raycast={noRaycast}
+          depthTest={false}
+          renderOrder={ABOVE_BODIES}
+        />
+      ))}
+    </group>
+  )
+}
+
 /** An arrow glyph at a gateway the route leaves or enters by, pointing out of the system. */
 export function ExitArrow({ id, world, star }: { id: string; world: V3; star: V3 }): React.JSX.Element {
   const group = useRef<Group>(null)

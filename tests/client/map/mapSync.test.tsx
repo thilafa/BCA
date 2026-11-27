@@ -145,7 +145,7 @@ describe('list ↔ map sync on the Route screen', () => {
     expect(stopItem(2)).not.toHaveClass('selected')
   })
 
-  it("SCU HERE? on the next stop's card opens the Hold screen's SCU HERE? (as STOP DONE does)", () => {
+  it("SCU HERE? on the next stop's card opens the STOP DONE panel's ADJUST SCU list (Polish 3: never the Hold screen)", () => {
     const unknown = planView({
       stops: [
         { ...planView().stops[0]!, picks: [line({ legId: 'C1:0~p0', scu: 100, estimated: true })] },
@@ -153,13 +153,13 @@ describe('list ↔ map sync on the Route screen', () => {
       ]
     })
     mockBca({ locations: PLACED, bodies: BODIES, plan: unknown })
-    const onEnterScuHere = vi.fn()
-    render(<RouteScreen onOpenManifest={() => {}} onEnterScuHere={onEnterScuHere} />)
+    render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'MAP STOP 1' }))
     const card = screen.getByRole('region', { name: 'STOP 1' })
     expect(card).toHaveTextContent('PICK ? SCU AGRICIUM (EST 100)')
     fireEvent.click(within(card).getByRole('button', { name: 'SCU HERE?' }))
-    expect(onEnterScuHere).toHaveBeenCalledTimes(1)
+    const panel = screen.getByRole('dialog', { name: 'STOP DONE' })
+    expect(within(panel).getByRole('button', { name: 'CONFIRM & NEXT' })).toBeInTheDocument()
   })
 
   it("another stop's card starts with its contract chooser closed", () => {

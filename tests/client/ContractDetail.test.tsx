@@ -69,6 +69,34 @@ describe('ContractDetail', () => {
     expect(within(row(1)).getByText('Port Tressler')).toBeInTheDocument()
   })
 
+  it("a place that stands in for the game's location placeholder has a small amber note", () => {
+    const nyx = { ...LOCATIONS[0]!, id: 'nyx-pyro', name: 'Nyx Gateway (Pyro)', system: 'pyro' as const }
+    const c = contract({
+      id: 'C2',
+      title: 'CX-3000',
+      objectives: [
+        objective({
+          id: 'C2:0',
+          commodity: 'Agricium',
+          scuTotal: 300,
+          destination: 'nyx-pyro',
+          rawDestination: 'Locationname',
+          pickups: [leg(0, null, { location: 'nyx-pyro', rawLocation: 'location' }), leg(1), leg(2, null, { rawLocation: 'location' })]
+        })
+      ]
+    })
+    open(c, {}, { locations: [...LOCATIONS, nyx] })
+    expect(within(row(1)).getByText('≈ NYX GATEWAY (GAME TEXT PLACEHOLDER)')).toHaveClass('amber')
+    // the owner put another place there: no note
+    expect(within(row(3)).queryByText(/GAME TEXT PLACEHOLDER/)).toBeNull()
+    expect(within(screen.getByRole('table', { name: 'DROP-OFFS' })).getByText('≈ NYX GATEWAY (GAME TEXT PLACEHOLDER)')).toBeInTheDocument()
+  })
+
+  it("shows the contract's notes in amber, e.g. that it may duplicate a scanned contract", () => {
+    open(contract({ id: 'C2', title: 'CX-3000', notes: ['MAY DUPLICATE A SCANNED CONTRACT — CHECK AND REMOVE ONE'] }))
+    expect(screen.getByText('MAY DUPLICATE A SCANNED CONTRACT — CHECK AND REMOVE ONE')).toHaveClass('amber')
+  })
+
   it('a single unknown pickup is DEDUCED from what the others hold', () => {
     open(multi([leg(0, 100), leg(1, 50), leg(2)]))
     expect(within(row(3)).getByText('DEDUCED')).toHaveClass('amber')
