@@ -39,6 +39,18 @@ describe('Store', () => {
     expect(s.state.contracts.c1.status).toBe('active')
   })
 
+  it('REMOVE CONTRACT (a user abandon) takes the contract off the route; UNDO brings it back with its stops', () => {
+    const s = seeded()
+    const before = { contract: s.state.contracts.c1, stops: s.plan.stops.map((st) => st.locationId) }
+    expect(before.stops.length).toBeGreaterThan(0)
+    expect(s.dispatch({ type: 'contract.ended', origin: 'user', id: 'c1', status: 'abandoned' }).ok).toBe(true)
+    expect(s.state.contracts.c1.status).toBe('abandoned')
+    expect(s.plan.stops).toEqual([])
+    expect(s.undo()).toBe(true)
+    expect(s.state.contracts.c1).toEqual(before.contract)
+    expect(s.plan.stops.map((st) => st.locationId)).toEqual(before.stops)
+  })
+
   it('dispatch notifies subscribers once with the new plan', () => {
     const s = newStore()
     const fn = vi.fn()

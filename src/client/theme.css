@@ -831,6 +831,27 @@ button.primary {
   font-weight: 700;
 }
 
+/* REMOVE CONTRACT: at the bottom of the panel, apart from APPLY & RECALCULATE */
+.drawer-remove {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.drawer-remove-ask {
+  display: grid;
+  gap: 8px;
+}
+
+.drawer-remove-ask p {
+  margin: 0;
+}
+
+.drawer-remove-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .drawer-foot button.primary {
   background: var(--cyan);
   color: #0b0e10;

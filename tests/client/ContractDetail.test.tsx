@@ -402,3 +402,51 @@ describe('BcaProvider panel state', () => {
     expect(api!.contractDetailId).toBeNull()
   })
 })
+
+describe('REMOVE CONTRACT', () => {
+  it('sits in the footer apart from APPLY & RECALCULATE, in the secondary style, and asks inline first', () => {
+    const { api } = open()
+    const remove = screen.getByRole('button', { name: 'REMOVE CONTRACT' })
+    expect(remove).not.toHaveClass('primary')
+    expect(remove.closest('.drawer-remove')).not.toBeNull()
+    expect(screen.getByRole('button', { name: /APPLY/ }).closest('.drawer-remove')).toBeNull()
+    fireEvent.click(remove)
+    const ask = screen.getByRole('group', { name: 'Remove contract' })
+    expect(ask).toHaveTextContent('REMOVE "CX-3000"? IT LEAVES THE ROUTE AND THE HOLD PLAN.')
+    expect(ask).not.toHaveTextContent('ABOARD')
+    expect(api.send).not.toHaveBeenCalled()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('with cargo aboard, adds the amber line with its SCU', () => {
+    open(multi(), { aboard: { 'C2:0': 48 } })
+    fireEvent.click(screen.getByRole('button', { name: 'REMOVE CONTRACT' }))
+    const line = within(screen.getByRole('group', { name: 'Remove contract' })).getByText('48 SCU OF IT IS ABOARD — UNLOAD IT IN GAME.')
+    expect(line).toHaveClass('amber')
+  })
+
+  it('CANCEL keeps the contract and sends nothing', () => {
+    const { api, onClose } = open()
+    fireEvent.click(screen.getByRole('button', { name: 'REMOVE CONTRACT' }))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Remove contract' })).getByRole('button', { name: 'CANCEL' }))
+    expect(screen.queryByRole('group', { name: 'Remove contract' })).toBeNull()
+    expect(api.send).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('confirming sends contract.ended abandoned (UNDO brings it back) and closes the panel', async () => {
+    const { api, onClose } = open()
+    fireEvent.click(screen.getByRole('button', { name: 'REMOVE CONTRACT' }))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Remove contract' })).getByRole('button', { name: 'REMOVE' }))
+    expect(api.send).toHaveBeenCalledWith({ type: 'contract.ended', origin: 'user', id: 'C2', status: 'abandoned' })
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it('a refused removal stays open and says why', async () => {
+    const { onClose } = open(multi(), {}, { send: vi.fn().mockResolvedValue({ ok: false, error: 'unknown contract C2' }) })
+    fireEvent.click(screen.getByRole('button', { name: 'REMOVE CONTRACT' }))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Remove contract' })).getByRole('button', { name: 'REMOVE' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('unknown contract C2')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})
