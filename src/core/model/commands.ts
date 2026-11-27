@@ -7,6 +7,7 @@ import { withLocationColors } from './locationColors'
 import { legPath, legsAfterAdd, legsAtTotal, nextUserLegId, pickupsProblem, singleLeg, soleLeg } from './legs'
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { matchLocation, normalize } from '../data/match'
+import { completionStop } from '../log/completionParts'
 import { BOX_SIZES, completionKey, type AppState, type Contract, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
 export { placementProblem } from './placement'
@@ -79,8 +80,11 @@ export type Command =
       side: LogCompletion['side']
       index: number
       at: string
-      /** the plan's next stop when the line arrived (set by the log pipeline): the stop it binds to without a fresh log location */
-      nextStop?: string | null
+      /**
+       * the RequestLocationInventory code logged at most 5 minutes before it with no QT route in between (see
+       * toCommands): where the player is, used to bind a contract-only completion (log/completionParts)
+       */
+      inventoryCode?: string
     }
   /** the owner confirmed a log completion (or it was applied automatically); refused when already handled */
   /** `quiet`: a stop batch settling what is still open; an unknown or handled key is no error */
@@ -712,22 +716,12 @@ function setOffGrid(state: AppState, boxIds: string[], offGrid: boolean, ref: Re
 
 const COMPLETION_SIDES: readonly LogCompletion['side'][] = ['pickup', 'dropoff']
 
-/** a log location this recent before a completion is where it happened */
-export const COMPLETION_LOCATION_MAX_MS = 10 * 60_000
-
-/** The stop a completion was raised for: the log location just before it, else the pipeline's next stop. */
-function completionStop(state: AppState, cmd: Extract<Command, { type: 'log.objectiveCompleted' }>): string | null {
-  const set = state.currentLocationSet
-  const age = set ? Date.parse(cmd.at) - Date.parse(set.at) : NaN
-  if (set?.origin === 'log' && state.currentLocation !== null && age >= 0 && age <= COMPLETION_LOCATION_MAX_MS) return state.currentLocation
-  return typeof cmd.nextStop === 'string' ? cmd.nextStop : null
-}
-
 /**
- * A log completion of an active contract, recorded once with the stop it was raised for: a replay of the same
- * key (resync) changes nothing, and an ended contract records none (its completions were dropped at its end).
+ * A log completion of an active contract, recorded once: a replay of the same key (resync) changes nothing, and an
+ * ended contract records none (its completions were dropped at its end). One that names the contract only is
+ * bound to its stop by completionStop (one stop left, else the inventory code it came with); never by the START.
  */
-function recordCompletion(state: AppState, cmd: Extract<Command, { type: 'log.objectiveCompleted' }>): ApplyResult {
+function recordCompletion(state: AppState, cmd: Extract<Command, { type: 'log.objectiveCompleted' }>, ref: ReferenceData): ApplyResult {
   if (cmd.origin !== 'log') return fail('completions come from the game log')
   const contract = state.contracts[cmd.missionId]
   if (!contract) return fail(`unknown contract ${cmd.missionId}`)
@@ -737,7 +731,9 @@ function recordCompletion(state: AppState, cmd: Extract<Command, { type: 'log.ob
   if (typeof cmd.at !== 'string') return fail('at must be a timestamp')
   const key = completionKey(cmd.missionId, cmd.side, cmd.index)
   if (state.logCompletions?.[key]) return ok(state)
-  const entry: LogCompletion = { missionId: cmd.missionId, side: cmd.side, index: cmd.index, at: cmd.at, handled: false, stop: completionStop(state, cmd) }
+  const base: LogCompletion = { missionId: cmd.missionId, side: cmd.side, index: cmd.index, at: cmd.at, handled: false }
+  const codeLocation = typeof cmd.inventoryCode === 'string' ? (ref.locationCodes?.[cmd.inventoryCode] ?? null) : null
+  const entry: LogCompletion = { ...base, stop: completionStop(state, base, codeLocation) }
   return ok({ ...state, logCompletions: { ...state.logCompletions, [key]: entry } })
 }
 
@@ -854,7 +850,7 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
     case 'location.fromLog':
       return locationFromLog(state, cmd, ref)
     case 'log.objectiveCompleted':
-      return recordCompletion(state, cmd)
+      return recordCompletion(state, cmd, ref)
     case 'log.completionHandled':
       return handleCompletion(state, cmd.key, cmd.quiet === true)
     case 'location.setElevatorOverride': {

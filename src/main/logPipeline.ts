@@ -1,7 +1,6 @@
 import { EPOCH, parseTimestamp } from '../core/log/parser'
 import { autoConfirmBatch } from '../core/log/stopConfirm'
 import { linesToCommands, logContextFor, type LogContext } from '../core/log/toCommands'
-import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
 import type { LogStatus } from '../shared/protocol'
 import { LogWatcher } from './logWatcher'
@@ -51,15 +50,6 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   }
 
   /**
-   * A completion binds to the stop it was raised for: the log location just before it (the reducer), else the
-   * plan's next stop as the line arrives (for the startup pass: the next stop before it).
-   */
-  const withNextStop = (cmds: Command[]): Command[] => {
-    const nextStop = store.plan.nextStop?.locationId ?? null
-    return cmds.map((c) => (c.type === 'log.objectiveCompleted' ? { ...c, nextStop } : c))
-  }
-
-  /**
    * AUTOMATIC: the completions this live line recorded apply their GAME LOG CONFIRM batch, one line at a time
    * (each batch changes the plan), as user entries UNDO reverts like STOP DONE. Only these fresh completions and
    * their parts: older open ones (startup pass, resync, ASK, reverted by UNDO) wait for the owner's tap.
@@ -81,7 +71,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   watcher.on('line', (line) => {
     const before = store.state.logCompletions
     try {
-      store.dispatchSettled(withNextStop(linesToCommands([line], ctx)))
+      store.dispatchSettled(linesToCommands([line], ctx))
     } catch {
       warn(line)
       return
@@ -103,7 +93,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     ctx = logContextFor(store.state)
     const { lines, offset } = watcher.readAll()
     try {
-      store.dispatchSettled(withNextStop(linesToCommands(lines, ctx)))
+      store.dispatchSettled(linesToCommands(lines, ctx))
     } catch (e) {
       // a throwing pass must never keep the app from starting or stop the tailing
       warn(`BCA could not apply the log (${lines.length} lines): ${e instanceof Error ? e.message : String(e)}`)

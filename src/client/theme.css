@@ -1365,6 +1365,24 @@ button.primary {
   letter-spacing: 0.08em;
 }
 
+/* a GAME LOG note: the log reports a contract's part done but not where; information only, muted */
+.log-notes {
+  display: grid;
+  gap: 2px;
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.log-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .log-hint-detail {
   max-width: 100%;
   overflow: hidden;

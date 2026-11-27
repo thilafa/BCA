@@ -16,10 +16,15 @@ export interface LogContext {
   sent: Map<string, { objectives: ObjectiveEvent[]; sig: string }>
   /** completion keys already sent: the game often logs the same completion line twice */
   completed: Set<string>
+  /** the last inventory location code, until a QT route line says the player is leaving */
+  lastInventory: { code: string; at: string } | null
 }
 
+/** an inventory code this recent before a completion says where the player is */
+export const INVENTORY_CODE_MAX_MS = 5 * 60_000
+
 export function createLogContext(): LogContext {
-  return { lastCompletedId: null, haulingIds: new Set(), markers: new Map(), lastTimestamp: null, sent: new Map(), completed: new Set() }
+  return { lastCompletedId: null, haulingIds: new Set(), markers: new Map(), lastTimestamp: null, sent: new Map(), completed: new Set(), lastInventory: null }
 }
 
 /**
@@ -114,10 +119,15 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
       const key = completionKey(missionId, side, index)
       if (ctx.completed.has(key)) return []
       ctx.completed.add(key)
-      return [{ type: 'log.objectiveCompleted', origin: 'log', missionId, side, index, at }]
+      // the inventory code just before it, with no QT route in between (a route means the player flew elsewhere)
+      const inv = ctx.lastInventory
+      const age = inv ? Date.parse(at) - Date.parse(inv.at) : NaN
+      const fresh = inv && age >= 0 && age <= INVENTORY_CODE_MAX_MS ? { inventoryCode: inv.code } : {}
+      return [{ type: 'log.objectiveCompleted', origin: 'log', missionId, side, index, at, ...fresh }]
     }
     case 'location': {
       const { event } = parsed
+      ctx.lastInventory = event.source === 'inventory' ? { code: event.code, at: event.at } : null
       return [event.source === 'inventory' ? { type: 'location.fromLog', origin: 'log', at: event.at, code: event.code } : { type: 'location.fromLog', origin: 'log', at: event.at, name: event.name }]
     }
     default:

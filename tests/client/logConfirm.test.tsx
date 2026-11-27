@@ -101,6 +101,19 @@ describe('the GAME LOG line', () => {
     expect(screen.queryByRole('button', { name: /GAME LOG/ })).toBeNull()
   })
 
+  it('an unbound contract-only completion is a muted note on the NEXT STOP panel only: nothing to tap', () => {
+    const c = contract()
+    const second = objective({ ...c.objectives[0]!, pickups: undefined, id: 'C1:1', commodity: 'Gold', pickup: 'tressler' })
+    const api = mockBca({ plan: legPlan() }, { contracts: { C1: { ...c, objectives: [c.objectives[0]!, second] } }, logCompletions: completion('pickup', 0, false, null) })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    const note = within(screen.getByRole('banner')).getByText('GAME LOG: A PICKUP FOR CX-2291 FINISHED')
+    expect(note).toHaveClass('log-note')
+    expect(note.closest('button')).toBeNull()
+    expect(screen.queryByRole('button', { name: /GAME LOG/ })).toBeNull()
+    expect(document.querySelector('.stop-card .log-note')).toBeNull()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
   it('a line another device already confirmed fails quietly: no red banner', async () => {
     const api = mockBca({ plan: legPlan(), sendBatch: vi.fn().mockResolvedValue({ ok: false, error: '0: ALREADY CONFIRMED' }) }, { logCompletions: completion('pickup') })
     render(<RouteScreen onOpenManifest={() => {}} />)

@@ -114,18 +114,37 @@ describe('fix round 1: where a completion was raised, and when it goes', () => {
   const at = (iso: string): Command => ({ type: 'log.objectiveCompleted', origin: 'log', missionId: MID, side: 'dropoff', index: 0, at: iso })
   const fromLog = (code: string, iso: string): Command => ({ type: 'location.fromLog', origin: 'log', at: iso, code })
 
-  it('binds a completion to the log location just before it', () => {
-    const s = run(withContract(), fromLog('RR_P6_LEO', '2026-11-27T01:00:00.000Z'), at('2026-11-27T01:03:00.000Z'))
-    expect(s.logCompletions?.[completionKey(MID, 'dropoff', 0)]?.stop).toBe('Ruin Station')
+  /** two objectives without notification indices: Ruin Station and Gaslight, so a drop-off completion names the contract only */
+  const twoDrops = (): AppState =>
+    run(
+      withContract(),
+      { type: 'objective.added', origin: 'log', contractId: MID, commodity: 'Iron', scuTotal: 8, rawDestination: 'Ruin Station' },
+      { type: 'objective.added', origin: 'log', contractId: MID, commodity: 'Gold', scuTotal: 8, rawDestination: 'Gaslight' }
+    )
+  const stopOf = (s: AppState): string | null | undefined => s.logCompletions?.[completionKey(MID, 'dropoff', 0)]?.stop
+
+  it('binds a contract-only completion to the fresh inventory code the log sent with it, when that is one of its stops', () => {
+    expect(stopOf(run(twoDrops(), { ...at('2026-11-27T01:03:00.000Z'), inventoryCode: 'RR_P6_LEO' } as Command))).toBe('Ruin Station')
+    expect(stopOf(run(twoDrops(), { ...at('2026-11-27T01:03:00.000Z'), inventoryCode: 'RR_P3_LEO' } as Command))).toBeNull()
   })
 
-  it('falls back to the next stop the pipeline saw when the log location is stale, set by hand or unknown', () => {
-    const stale = run(withContract(), fromLog('RR_P6_LEO', '2026-11-27T00:30:00.000Z'), { ...at('2026-11-27T01:00:00.000Z'), nextStop: 'Gaslight' } as Command)
-    expect(stale.logCompletions?.[completionKey(MID, 'dropoff', 0)]?.stop).toBe('Gaslight')
-    const manual = run(withContract(), { type: 'location.setCurrent', origin: 'user', id: 'Orbituary' }, { ...at('2026-11-27T02:05:00.000Z'), nextStop: 'Gaslight' } as Command)
-    expect(manual.logCompletions?.[completionKey(MID, 'dropoff', 0)]?.stop).toBe('Gaslight')
-    const unknown = run(withContract(), at('2026-11-27T01:00:00.000Z'))
-    expect(unknown.logCompletions?.[completionKey(MID, 'dropoff', 0)]?.stop).toBeNull()
+  it('never binds from the START (a projected start, a manual change, an older log location)', () => {
+    const viaRoute = run(twoDrops(), { type: 'location.fromLog', origin: 'log', at: '2026-11-27T01:00:00.000Z', name: 'Ruin Station' }, at('2026-11-27T01:01:00.000Z'))
+    expect(viaRoute.currentLocation).toBe('Ruin Station')
+    expect(stopOf(viaRoute)).toBeNull()
+    expect(stopOf(run(twoDrops(), fromLog('RR_P6_LEO', '2026-11-27T01:00:00.000Z'), at('2026-11-27T01:01:00.000Z')))).toBeNull()
+  })
+
+  it('binds to the only stop left on that side, whatever the log location (rule 1)', () => {
+    const one = run(withContract(), { type: 'objective.added', origin: 'log', contractId: MID, commodity: 'Iron', scuTotal: 8, rawDestination: 'Ruin Station' }, {
+      type: 'objective.added', origin: 'log', contractId: MID, commodity: 'Gold', scuTotal: 8, rawDestination: 'Ruin Station'
+    })
+    expect(stopOf(run(one, { ...at('2026-11-27T01:03:00.000Z'), inventoryCode: 'RR_P3_LEO' } as Command))).toBe('Ruin Station')
+  })
+
+  it('a specific completion records no stop: it belongs to its part', () => {
+    const indexed = run(withContract(), { type: 'objective.added', origin: 'log', contractId: MID, commodity: 'Iron', scuTotal: 8, rawDestination: 'Ruin Station', logIndex: 0 })
+    expect(stopOf(run(indexed, { ...at('2026-11-27T01:03:00.000Z'), inventoryCode: 'RR_P3_LEO' } as Command))).toBeNull()
   })
 
   it('a quiet handled mark never fails: a stop batch settles what is still open', () => {

@@ -85,3 +85,21 @@ describe('linesToCommands: locations', () => {
     ])
   })
 })
+
+describe('linesToCommands: the inventory code a completion carries (fix round 2)', () => {
+  const at = (mm: string): string => `<2026-11-27T01:${mm}.000Z> [Notice] `
+  const inv = (mm: string, code: string): string => inventory(code).replace(TS, at(mm))
+  const qt = (mm: string): string => route('Gaslight').replace(TS, at(mm))
+  const doneAt = (mm: string): string => upserted('dropoff', 0).replace(TS, at(mm))
+  const completed = (lines: string[]) => linesToCommands([marker, accepted, ...lines], createLogContext()).find((c) => c.type === 'log.objectiveCompleted')
+
+  it('carries the inventory code logged up to 5 minutes before it', () => {
+    expect(completed([inv('40:00', 'RR_P6_LEO'), doneAt('44:30')])).toMatchObject({ inventoryCode: 'RR_P6_LEO' })
+    expect(completed([inv('40:00', 'RR_P6_LEO'), doneAt('45:30')])).not.toHaveProperty('inventoryCode')
+  })
+
+  it('a QT route between the code and the completion drops it: the player flew from A to B', () => {
+    expect(completed([inv('40:00', 'RR_P6_LEO'), qt('41:00'), doneAt('43:00')])).not.toHaveProperty('inventoryCode')
+    expect(completed([inv('40:00', 'RR_P6_LEO'), qt('41:00'), inv('43:00', 'RR_P5_L2'), doneAt('43:10')])).toMatchObject({ inventoryCode: 'RR_P5_L2' })
+  })
+})

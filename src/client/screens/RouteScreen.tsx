@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { logConfirmCommands, logHints, type LogHint } from '@core/log/stopConfirm'
+import { logConfirmCommands, logHints, logNotes, type LogHint } from '@core/log/stopConfirm'
 import { ALREADY_CONFIRMED } from '@core/model/commands'
 import { useBca } from '../BcaProvider'
 import { ENTER_SCU_HERE, legsAwaitingScu, scuHereLegs, typedFor, typedInvalid } from '../components/hold/holdModel'
@@ -141,6 +141,7 @@ export function RouteScreen({ onOpenManifest, onEnterScuHere }: RouteScreenProps
         onManual={() => void setOrder(plan.stops.map((s) => s.locationId))}
         logHints={hints}
         onConfirmHint={confirmHint}
+        logNotes={logNotes(state)}
       />
       {error && (
         <div className="banner red" role="alert">

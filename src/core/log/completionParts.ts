@@ -7,7 +7,7 @@
 // (`~pN`) in a multi-pickup one (its legs come from the log's markers). A contract with one objective and no
 // index takes N = 0 as its own (a guess the research did not count separately: never applied automatically).
 // Anything else is ambiguous.
-import { soleLeg } from '../model/legs'
+import { legsToCollect, soleLeg } from '../model/legs'
 import type { AppState, Contract, LogCompletion, Objective } from '../model/types'
 
 /** One part of a contract a completion covers: a pickup leg (`legId`) or an objective's drop-off (`legId` null). */
@@ -50,3 +50,31 @@ export function completionMapping(state: AppState, completion: LogCompletion): C
 
 /** The part a completion names, or null when the mapping is ambiguous. */
 export const completionParts = (state: AppState, completion: LogCompletion): LogPart[] | null => completionMapping(state, completion)?.parts ?? null
+
+/**
+ * Where a contract still has cargo on one side: the locations of its legs with something left to collect
+ * (pickup), or the destinations of its objectives with something left to deliver (drop-off). Null stands for a
+ * place not known yet. Distinct, in objective order.
+ */
+export function sideLocations(state: AppState, contract: Contract, side: LogCompletion['side']): (string | null)[] {
+  const out = contract.objectives.flatMap((o): (string | null)[] => {
+    if (side === 'dropoff') return o.scuTotal - (state.delivered[o.id] ?? 0) > 0 ? [o.destination] : []
+    const moved = (state.aboard[o.id] ?? 0) + (state.delivered[o.id] ?? 0)
+    return legsToCollect(o, state.collected, moved).map((t) => t.leg.location)
+  })
+  return [...new Set(out)]
+}
+
+/**
+ * The stop a completion that names the contract only belongs to (fix round 2 ruling): the one stop the contract
+ * still has cargo at on that side; else the fresh inventory location it came with (`codeLocation`), when that is
+ * one of those stops; else null (unbound). A specific completion gets null: it belongs to its part's own stop.
+ * Never the START or the plan's next stop.
+ */
+export function completionStop(state: AppState, completion: LogCompletion, codeLocation: string | null): string | null {
+  const contract = state.contracts[completion.missionId]
+  if (!contract || completionMapping(state, completion)) return null
+  const candidates = sideLocations(state, contract, completion.side)
+  if (candidates.length === 1) return candidates[0] ?? null
+  return codeLocation !== null && candidates.includes(codeLocation) ? codeLocation : null
+}

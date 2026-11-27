@@ -74,9 +74,10 @@ export interface LogCompletion {
   /** confirmed by the owner (or applied automatically): it no longer asks */
   handled: boolean
   /**
-   * the location id of the stop it was raised for: the log location just before it, else the plan's next stop
-   * when it arrived; null when neither was known. A line that names the contract only shows at this stop alone,
-   * and a stop batch there settles it (log/stopConfirm). Absent on entries saved before it existed: read as null.
+   * a completion that names the contract only: the location id of the stop it belongs to (the only stop left on
+   * that side, else the fresh inventory code it came with, see log/completionParts); null: unbound, shown as a
+   * note only. Its line shows at this stop alone, and a stop batch there settles it. Null for a specific
+   * completion, which belongs to its part's own stop. Absent on entries saved before it existed: read as null.
    */
   stop?: string | null
 }

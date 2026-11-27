@@ -2,11 +2,11 @@
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
-import { autoConfirmBatch, completionParts, estimatedLegs, logConfirmCommands, logHints, type LogHint } from '@core/log/stopConfirm'
+import { autoConfirmBatch, completionParts, estimatedLegs, logConfirmCommands, logHints, logNotes, type LogHint } from '@core/log/stopConfirm'
 import { ALREADY_CONFIRMED, applyCommand, type Command } from '@core/model/commands'
 import { completionKey, emptyState, type AppState, type PickupLeg } from '@core/model/types'
 import { buildPlan, type PlanView } from '@core/plan/buildPlan'
-import { allChecked, stopCompleteCommands } from '@core/plan/stopCommands'
+import { allChecked, settledCompletions, stopCompleteCommands } from '@core/plan/stopCommands'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
@@ -26,9 +26,9 @@ function run(state: AppState, cmds: Command[]): AppState {
   }, state)
 }
 const plan = (s: AppState): PlanView => buildPlan(s, ref, DEFAULT_COSTS)
-/** a completion as the log pipeline sends it: `nextStop` is the plan's next stop when the line arrived */
-const done = (missionId: string, side: 'pickup' | 'dropoff', index: number, nextStop?: string): Command => ({
-  type: 'log.objectiveCompleted', origin: 'log', missionId, side, index, at: AT, ...(nextStop !== undefined && { nextStop })
+/** a completion as the log sends it: `inventoryCode` is a fresh inventory location code just before it */
+const done = (missionId: string, side: 'pickup' | 'dropoff', index: number, inventoryCode?: string): Command => ({
+  type: 'log.objectiveCompleted', origin: 'log', missionId, side, index, at: AT, ...(inventoryCode !== undefined && { inventoryCode })
 })
 
 /** a log contract: Port Tressler > Everus Harbor, two commodities with their notification indices */
@@ -117,7 +117,7 @@ describe('logHints: the next stop only', () => {
   })
 
   it('an ambiguous completion names the contract and covers its whole side at the stop', () => {
-    const s = run(logContract([undefined, undefined]), [done('L', 'pickup', 0, TRESSLER)])
+    const s = run(logContract([undefined, undefined]), [done('L', 'pickup', 0)])
     const [hint] = logHints(s, plan(s))
     expect(hint).toMatchObject({ specific: false, contractId: 'L', side: 'pickup', commodities: ['Iron', 'Gold'] })
     expect(hint!.parts).toHaveLength(2)
@@ -148,11 +148,12 @@ describe('logConfirmCommands: STOP DONE for the part the log covered', () => {
     const step = p.hold.steps[0]!
     const [hint] = logHints(s, p)
     const stopDone = stopCompleteCommands(step, p.nextStop!, allChecked(step), p.nextStop!.locationId, { state: s, hold: p.hold })
-    // the completions first (a second device fails on them), then STOP DONE itself
+    // the completions first (a second device fails on them), then STOP DONE itself, which would settle them quietly
+    const mine = [completionKey('L', 'pickup', 0), completionKey('L', 'pickup', 1)]
+    expect(stopDone.filter((c) => c.type === 'log.completionHandled').map((c) => (c as { key: string }).key)).toEqual(mine)
     expect(logConfirmCommands(hint!, { state: s, plan: p })).toEqual([
-      { type: 'log.completionHandled', origin: 'user', key: completionKey('L', 'pickup', 0) },
-      { type: 'log.completionHandled', origin: 'user', key: completionKey('L', 'pickup', 1) },
-      ...stopDone
+      ...mine.map((key) => ({ type: 'log.completionHandled', origin: 'user', key })),
+      ...stopDone.filter((c) => c.type !== 'log.completionHandled')
     ])
   })
 
@@ -216,7 +217,7 @@ describe('autoConfirmBatch (AUTOMATIC)', () => {
   })
 
   it('leaves ambiguous lines, estimated legs and older completions to the owner', () => {
-    const ambiguous = run(logContract([undefined, undefined]), [done('L', 'pickup', 0, TRESSLER)])
+    const ambiguous = run(logContract([undefined, undefined]), [done('L', 'pickup', 0)])
     expect(autoConfirmBatch(ambiguous, plan(ambiguous), new Set([completionKey('L', 'pickup', 0)]))).toBeNull()
     const estimated = run(multiPickup([null, null], TRESSLER), [done('M', 'pickup', 0)])
     expect(autoConfirmBatch(estimated, plan(estimated), new Set([completionKey('M', 'pickup', 0)]))).toBeNull()
@@ -225,7 +226,7 @@ describe('autoConfirmBatch (AUTOMATIC)', () => {
   })
 })
 
-describe('fix round 1 (C1): an ambiguous completion stays at the stop it was raised for', () => {
+describe('fix round 2: where a completion belongs', () => {
   /** Port Tressler > Everus Harbor (Iron) and Seraphim Station (Gold), no notification indices, both loaded */
   function twoDestinations(): AppState {
     const s = run(emptyState(), [
@@ -244,63 +245,99 @@ describe('fix round 1 (C1): an ambiguous completion stays at the stop it was rai
   }
   const key = completionKey('T', 'dropoff', 0)
 
-  it('STOP DONE at its stop settles it, so it never shows at the next drop-off', () => {
+  it('a contract-only completion with one stop left on its side binds to that stop (rule 1)', () => {
+    const s = run(logContract([undefined, undefined]), [done('L', 'pickup', 0)])
+    expect(s.logCompletions?.[completionKey('L', 'pickup', 0)]?.stop).toBe(TRESSLER)
+  })
+
+  it('with several stops left, the inventory code just before it binds it, if that is one of them (rule 2)', () => {
     const loaded = twoDestinations()
-    const first = plan(loaded).nextStop!.locationId
-    const s = run(loaded, [done('T', 'dropoff', 0, first)])
+    expect(run(loaded, [done('T', 'dropoff', 0, 'RR_CRU_LEO')]).logCompletions?.[key]?.stop).toBe(SERAPHIM)
+    // a code that is none of the contract's stops binds nothing
+    expect(run(loaded, [done('T', 'dropoff', 0, 'RR_P6_LEO')]).logCompletions?.[key]?.stop).toBeNull()
+  })
+
+  it('otherwise it stays unbound: an informational note, no line to confirm anywhere', () => {
+    const loaded = twoDestinations()
+    const s = run(loaded, [done('T', 'dropoff', 0)])
+    expect(s.logCompletions?.[key]?.stop).toBeNull()
+    expect(logHints(s, plan(s))).toEqual([])
+    expect(logNotes(s)).toEqual([{ keys: [key], side: 'dropoff', contractId: 'T', title: 'Two drops', commodities: ['Iron', 'Gold'] }])
+    // never automatic
+    expect(autoConfirmBatch(s, plan(s), new Set([key]))).toBeNull()
+  })
+
+  it('the note clears when the contract has nothing left on that side, or ends', () => {
+    const s = run(twoDestinations(), [done('T', 'dropoff', 0)])
+    const both = stopDone(stopDone(s))
+    expect(logNotes(both)).toEqual([])
+    expect(logNotes(run(s, [{ type: 'contract.ended', origin: 'user', id: 'T', status: 'abandoned' }]))).toEqual([])
+  })
+
+  it('a bound contract-only line shows only at its stop and STOP DONE there settles it', () => {
+    const loaded = twoDestinations()
+    const [first, second] = plan(loaded).stops.map((x) => x.locationId)
+    const code = first === SERAPHIM ? 'RR_CRU_LEO' : 'RR_HUR_LEO'
+    const s = run(loaded, [done('T', 'dropoff', 0, code)])
     expect(logHints(s, plan(s))).toMatchObject([{ specific: false, keys: [key] }])
+    const reordered = run(s, [{ type: 'route.setManualOrder', origin: 'user', order: [second!, first!] }])
+    expect(logHints(reordered, plan(reordered))).toEqual([])
     const p = plan(s)
     const step = p.hold.steps[0]!
-    const batch = stopCompleteCommands(step, p.nextStop!, allChecked(step), first, { state: s, hold: p.hold })
+    const batch = stopCompleteCommands(step, p.nextStop!, allChecked(step), first!, { state: s, hold: p.hold })
     expect(batch).toContainEqual({ type: 'log.completionHandled', origin: 'user', key, quiet: true })
     const after = run(s, batch)
-    expect(after.logCompletions?.[key]?.handled).toBe(true)
-    expect(plan(after).nextStop?.locationId).not.toBe(first)
     expect(logHints(after, plan(after))).toEqual([])
   })
 
-  it('even when not settled, it never shows at another stop', () => {
-    const loaded = twoDestinations()
-    const [first, second] = plan(loaded).stops.map((x) => x.locationId)
-    const s = run(loaded, [done('T', 'dropoff', 0, first), { type: 'route.setManualOrder', origin: 'user', order: [second!, first!] }])
-    expect(plan(s).nextStop?.locationId).toBe(second)
-    expect(logHints(s, plan(s))).toEqual([])
-  })
-
-  it('an out-of-order drop-off binds to the log location and shows only there', () => {
-    const loaded = twoDestinations()
-    // the player delivers at Seraphim first; BCA keeps Everus next (manual order)
-    const s = run(loaded, [
-      // after the STOP DONE at Port Tressler (NOW), in log time
-      { type: 'location.fromLog', origin: 'log', at: '2026-11-27T02:10:00.000Z', code: 'RR_CRU_LEO' },
-      { type: 'route.setManualOrder', origin: 'user', order: [EVERUS, SERAPHIM] },
-      { ...done('T', 'dropoff', 0, EVERUS), at: '2026-11-27T02:12:00.000Z' } as Command
+  it('a specific completion belongs to its part: never shown at the stop the log location names', () => {
+    // the player sits at Seraphim (inventory code) but the log reports Iron delivered: Iron goes to Everus
+    const loaded = run(twoDestinations(), [{ type: 'route.setManualOrder', origin: 'user', order: [SERAPHIM, EVERUS] }])
+    const indexed = run(loaded, [
+      { type: 'objective.added', origin: 'log', contractId: 'T', commodity: 'Iron', scuTotal: 16, rawDestination: 'Everus Harbor', logIndex: 0 },
+      done('T', 'dropoff', 0, 'RR_CRU_LEO')
     ])
-    expect(s.logCompletions?.[key]?.stop).toBe(SERAPHIM)
-    expect(plan(s).nextStop?.locationId).toBe(EVERUS)
-    expect(logHints(s, plan(s))).toEqual([])
-    // STOP DONE at Everus does not settle it: it was raised at Seraphim
-    const atEverus = stopDone(s)
-    expect(atEverus.logCompletions?.[key]?.handled).toBe(false)
-    expect(plan(atEverus).nextStop?.locationId).toBe(SERAPHIM)
-    expect(logHints(atEverus, plan(atEverus))).toMatchObject([{ specific: false, side: 'dropoff', commodities: ['Gold'] }])
+    expect(plan(indexed).nextStop?.locationId).toBe(SERAPHIM)
+    expect(logHints(indexed, plan(indexed))).toEqual([])
+    const atEverus = stopDone(indexed)
+    expect(plan(atEverus).nextStop?.locationId).toBe(EVERUS)
+    expect(logHints(atEverus, plan(atEverus))).toMatchObject([{ specific: true, commodities: ['Iron'] }])
   })
 
-  it('a stop batch settles only the completions whose part it moved', () => {
-    const s = run(logContract([0, 1]), [done('L', 'pickup', 0, TRESSLER), done('L', 'pickup', 1, TRESSLER)])
+  it('a partial turn-in settles nothing; the whole of the part does', () => {
+    const s = run(logContract([undefined, undefined]), [done('L', 'pickup', 0)])
     const p = plan(s)
     const step = p.hold.steps[0]!
     const [o0] = s.contracts.L!.objectives
     const onlyIron = { unload: [], load: step.load.filter((id) => id.startsWith(o0!.pickups[0]!.id)) }
-    const batch = stopCompleteCommands(step, p.nextStop!, onlyIron, TRESSLER, { state: s, hold: p.hold })
-    const settled = batch.flatMap((c) => (c.type === 'log.completionHandled' ? [c.key] : []))
-    expect(settled).toEqual([completionKey('L', 'pickup', 0)])
+    const partial = stopCompleteCommands(step, p.nextStop!, onlyIron, TRESSLER, { state: s, hold: p.hold })
+    expect(partial.some((c) => c.type === 'log.completionHandled')).toBe(false)
+    const whole = stopCompleteCommands(step, p.nextStop!, allChecked(step), TRESSLER, { state: s, hold: p.hold })
+    expect(whole).toContainEqual({ type: 'log.completionHandled', origin: 'user', key: completionKey('L', 'pickup', 0), quiet: true })
+  })
+
+  it('a specific completion settles only when its own part is fully moved', () => {
+    const s = run(logContract([0, 1]), [done('L', 'pickup', 0), done('L', 'pickup', 1)])
+    const p = plan(s)
+    const step = p.hold.steps[0]!
+    const [o0] = s.contracts.L!.objectives
+    const ironBoxes = step.load.filter((id) => id.startsWith(o0!.pickups[0]!.id))
+    const settled = (load: string[]): string[] =>
+      stopCompleteCommands(step, p.nextStop!, { unload: [], load }, TRESSLER, { state: s, hold: p.hold }).flatMap((c) => (c.type === 'log.completionHandled' ? [c.key] : []))
+    expect(settled(ironBoxes)).toEqual([completionKey('L', 'pickup', 0)])
+    // part of the leg: still open
+    const keys = (scu: number): string[] =>
+      settledCompletions(s, TRESSLER, [{ type: 'cargo.pickedUp', origin: 'user', objectiveId: o0!.id, scu }]).map((c) => (c as { key: string }).key)
+    expect(keys(8)).toEqual([])
+    expect(keys(16)).toEqual([completionKey('L', 'pickup', 0)])
+    // the same amount picked at another stop settles nothing here
+    expect(settledCompletions(s, EVERUS, [{ type: 'cargo.pickedUp', origin: 'user', objectiveId: o0!.id, scu: 16 }])).toEqual([])
   })
 })
 
 describe('fix round 1 (I1, M1, M3): what AUTOMATIC and CONFIRM send', () => {
   it('AUTOMATIC sends only the fresh completion and its part, never an older one of the same line', () => {
-    const s = run(logContract([0, 1]), [done('L', 'pickup', 0, TRESSLER), done('L', 'pickup', 1, TRESSLER)])
+    const s = run(logContract([0, 1]), [done('L', 'pickup', 0), done('L', 'pickup', 1)])
     const batch = autoConfirmBatch(s, plan(s), new Set([completionKey('L', 'pickup', 1)]))!
     const [, o1] = s.contracts.L!.objectives
     expect(batch.filter((c) => c.type === 'cargo.pickedUp').map((c) => (c as { objectiveId: string }).objectiveId)).toEqual([o1!.id])
@@ -309,7 +346,7 @@ describe('fix round 1 (I1, M1, M3): what AUTOMATIC and CONFIRM send', () => {
   })
 
   it('AUTOMATIC leaves the lone-objective guess (no notification index) to the owner', () => {
-    const s = run(logContract([undefined]), [done('L', 'pickup', 0, TRESSLER)])
+    const s = run(logContract([undefined]), [done('L', 'pickup', 0)])
     expect(logHints(s, plan(s))).toMatchObject([{ specific: true }])
     expect(autoConfirmBatch(s, plan(s), new Set([completionKey('L', 'pickup', 0)]))).toBeNull()
   })

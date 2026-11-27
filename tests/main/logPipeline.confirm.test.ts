@@ -112,12 +112,50 @@ describe('log pipeline: AUTOMATIC applies only the fresh completion (fix round 1
   const GOLD = `${MID}:1`
   const twoObjectives = (): void => writeFileSync(file, [lines.marker, lines.accepted, lines.objective, lines.second].join('\n') + '\n')
 
-  it('binds a live completion to the next stop when the log gives no location', async () => {
+  it('a specific completion binds to nothing: it belongs to its part, never to the next stop', async () => {
     twoObjectives()
     pipeline = start()
     appendFileSync(file, lines.pickupDone + '\n')
     await until(() => store.state.logCompletions?.[KEY] !== undefined)
-    expect(store.state.logCompletions?.[KEY]?.stop).toBe('Port Tressler')
+    expect(store.state.logCompletions?.[KEY]?.stop).toBeNull()
+  })
+
+  it('the startup pass binds a contract-only completion from the inventory code before it, with no next stop involved', () => {
+    const notice = (commodity: string, dest: string, s: number): string =>
+      `${TS(s)}<SHUDEvent_OnNotification> Added notification "New Objective: Deliver 0/16 SCU of ${commodity} to ${dest}: " ` +
+      `[1] to queue. New queue size: 2, MissionId: [${MID}] [Team_CoreGameplayFeatures][Missions][Comms]`
+    const code = `${TS(7)}<RequestLocationInventory> Player[TEST_PILOT] requested inventory for Location[RR_CRU_LEO] [Team_CoreGameplayFeatures][Inventory]`
+    const dropped =
+      `${TS(9)}<ObjectiveUpserted> Received ObjectiveUpserted push message for: mission_id ${MID} - objective_id dropoff_${OBJ}_0 - ` +
+      'state MISSION_OBJECTIVE_STATE_COMPLETED - created 0 - flags=ShowInLog| [Team_GameServices][Missions]'
+    store = new Store(emptyState(), ref, DEFAULT_COSTS)
+    expect(store.plan.nextStop).toBeNull()
+    writeFileSync(file, [lines.marker, lines.accepted, notice('Iron', 'Everus Harbor', 3), notice('Gold', 'Seraphim Station', 4), code, dropped].join('\n') + '\n')
+    pipeline = start()
+    expect(store.state.logCompletions?.[completionKey(MID, 'dropoff', 0)]?.stop).toBe('Seraphim')
+  })
+
+  it('a QT hop from A to B with the drop-off at B: the code at A binds nothing; a code at B binds B', () => {
+    const notice = (commodity: string, dest: string, sec: number): string =>
+      `${TS(sec)}<SHUDEvent_OnNotification> Added notification "New Objective: Deliver 0/16 SCU of ${commodity} to ${dest}: " ` +
+      `[1] to queue. New queue size: 2, MissionId: [${MID}] [Team_CoreGameplayFeatures][Missions][Comms]`
+    const code = (c: string, sec: number): string => `${TS(sec)}<RequestLocationInventory> Player[TEST_PILOT] requested inventory for Location[${c}] [Team_CoreGameplayFeatures][Inventory]`
+    const qt = `${TS(6)}<Calculate Route> [ItemNavigation][CL][100] | NOT AUTH | SHIP_1[1000001]|CSCItemNavigation::CalculateRoute|Projected Start Location is Everus Harbor for route to destination rs_ext_test [Team_CGP4][QuantumTravel]`
+    const dropped =
+      `${TS(9)}<ObjectiveUpserted> Received ObjectiveUpserted push message for: mission_id ${MID} - objective_id dropoff_${OBJ}_0 - ` +
+      'state MISSION_OBJECTIVE_STATE_COMPLETED - created 0 - flags=ShowInLog| [Team_GameServices][Missions]'
+    const head = [lines.marker, lines.accepted, notice('Iron', 'Everus Harbor', 3), notice('Gold', 'Seraphim Station', 4)]
+    const KEY0 = completionKey(MID, 'dropoff', 0)
+
+    writeFileSync(file, [...head, code('RR_HUR_LEO', 5), qt, dropped].join('\n') + '\n')
+    pipeline = start()
+    expect(store.state.logCompletions?.[KEY0]?.stop).toBeNull()
+    pipeline.stop()
+
+    store = new Store(emptyState(), ref, DEFAULT_COSTS)
+    writeFileSync(file, [...head, code('RR_HUR_LEO', 5), qt, code('RR_CRU_LEO', 8), dropped].join('\n') + '\n')
+    pipeline = start()
+    expect(store.state.logCompletions?.[KEY0]?.stop).toBe('Seraphim')
   })
 
   it('a completion read at startup does not ride along with a live one', async () => {

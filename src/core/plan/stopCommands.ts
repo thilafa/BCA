@@ -5,7 +5,7 @@ import { baseLevel } from '../hold/support'
 import type { BoxPlacement, HoldStep, HoldView } from '../hold/types'
 import type { Command } from '../model/commands'
 import { completionParts } from '../log/completionParts'
-import { soleLeg } from '../model/legs'
+import { legsToCollect, soleLeg } from '../model/legs'
 import type { AppState, Objective, PickupLeg } from '../model/types'
 import { parseBoxId } from './boxes'
 import type { PlanStop } from './buildPlan'
@@ -160,35 +160,64 @@ export function stopCompleteCommands(
 }
 
 /**
- * The game-log completions a stop batch settles (Polish 2 §1), as quiet `log.completionHandled`: the open ones
- * raised at this stop whose part the batch moves (a pickup of that leg, a delivery of that objective), or, for
- * one that names the contract only, any cargo of that contract on that side. So a completion never outlives the
- * stop it was raised for and never shows at the contract's next stop.
+ * The game-log completions a stop batch settles (Polish 2 §1), as quiet `log.completionHandled`, only when the
+ * batch moves the whole of what they cover at this stop:
+ * - a specific completion: its leg has nothing left to collect here (pickup), or its objective has nothing left
+ *   aboard to deliver here (drop-off), after the batch, and the batch moved some of it;
+ * - one that names the contract only, raised at this stop: no cargo of that contract on that side is left here.
+ * A partial turn-in or a one-leg confirm leaves the others open.
  */
 export function settledCompletions(state: AppState, locationId: string, batch: readonly Command[]): Command[] {
-  const legs = new Set<string>()
-  const delivered = new Set<string>()
-  const sides = new Set<string>()
+  const picked = new Map<string, number>()
+  const pickedFor = new Map<string, number>()
+  const delivered = new Map<string, number>()
+  const typed = new Map<string, number>()
+  const add = (m: Map<string, number>, k: string, n: number): void => void m.set(k, (m.get(k) ?? 0) + n)
   for (const cmd of batch) {
+    if (cmd.type === 'leg.setScu' && cmd.scu !== null) typed.set(cmd.legId, cmd.scu)
     if (cmd.type !== 'cargo.pickedUp' && cmd.type !== 'cargo.delivered') continue
     const found = objectiveWithContract(state, cmd.objectiveId)
     if (!found) continue
-    if (cmd.type === 'cargo.pickedUp') {
-      const legId = cmd.legId ?? soleLeg(found.objective)?.id
-      if (legId) legs.add(legId)
-      sides.add(`${found.contractId}|pickup`)
-    } else {
-      delivered.add(cmd.objectiveId)
-      sides.add(`${found.contractId}|dropoff`)
+    if (cmd.type === 'cargo.delivered') {
+      add(delivered, cmd.objectiveId, cmd.scu)
+      continue
     }
+    const legId = cmd.legId ?? soleLeg(found.objective)?.id
+    if (legId) add(picked, legId, cmd.scu)
+    add(pickedFor, cmd.objectiveId, cmd.scu)
   }
+  /** what is still to collect at a leg after the batch (a typed amount is the leg's) */
+  const legLeft = (o: Objective, leg: PickupLeg): number => {
+    const collected = state.collected[leg.id] ?? 0
+    const moved = (state.aboard[o.id] ?? 0) + (state.delivered[o.id] ?? 0)
+    const before = typed.has(leg.id) ? Math.max(0, typed.get(leg.id)! - collected) : (legsToCollect(o, state.collected, moved).find((t) => t.leg.id === leg.id)?.scu ?? 0)
+    return Math.max(0, before - (picked.get(leg.id) ?? 0))
+  }
+  /** what of an objective is still aboard after the batch, to deliver at its destination */
+  const aboardLeft = (o: Objective): number => (state.aboard[o.id] ?? 0) + (pickedFor.get(o.id) ?? 0) - (delivered.get(o.id) ?? 0)
+  const objective = (id: string): Objective | null => objectiveWithContract(state, id)?.objective ?? null
+
   return Object.entries(state.logCompletions ?? {}).flatMap(([key, c]): Command[] => {
-    if (c.handled || (c.stop ?? null) !== locationId) return []
+    const contract = state.contracts[c.missionId]
+    if (c.handled || !contract) return []
     const parts = completionParts(state, c)
-    const moved = parts
-      ? parts.some((p) => (c.side === 'pickup' ? p.legId !== null && legs.has(p.legId) : delivered.has(p.objectiveId)))
-      : sides.has(`${c.missionId}|${c.side}`)
-    return moved ? [{ type: 'log.completionHandled', origin: 'user', key, quiet: true }] : []
+    let done: boolean
+    if (parts) {
+      done = parts.every((p) => {
+        const o = objective(p.objectiveId)
+        if (!o) return false
+        if (c.side === 'dropoff') return o.destination === locationId && delivered.has(o.id) && aboardLeft(o) <= 0
+        const leg = o.pickups.find((l) => l.id === p.legId)
+        return leg !== undefined && leg.location === locationId && picked.has(leg.id) && legLeft(o, leg) === 0
+      })
+    } else {
+      done =
+        (c.stop ?? null) === locationId &&
+        contract.objectives.every((o) =>
+          c.side === 'dropoff' ? o.destination !== locationId || aboardLeft(o) <= 0 : o.pickups.every((l) => l.location !== locationId || legLeft(o, l) === 0)
+        )
+    }
+    return done ? [{ type: 'log.completionHandled', origin: 'user', key, quiet: true }] : []
   })
 }
 

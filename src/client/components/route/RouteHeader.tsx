@@ -1,10 +1,10 @@
 import type { Location } from '@core/data/reference'
-import type { LogHint } from '@core/log/stopConfirm'
+import type { LogHint, LogNote } from '@core/log/stopConfirm'
 import type { PlanView } from '@core/plan/buildPlan'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
 import { LogHintLines } from './LogHintLines'
-import { sumScu } from './routeModel'
+import { logNoteText, sumScu } from './routeModel'
 
 const METHOD_LABEL: Record<PlanView['method'], string> = { exact: 'EXACT', heuristic: 'HEURISTIC', manual: 'MANUAL', empty: '—' }
 
@@ -21,6 +21,8 @@ export interface RouteHeaderProps {
   /** the next stop's GAME LOG lines (Polish 2 §1) */
   logHints?: LogHint[]
   onConfirmHint?: (hint: LogHint) => void
+  /** the game log's completions that belong to no stop: muted notes, nothing to tap (Polish 2 §1) */
+  logNotes?: LogNote[]
 }
 
 /** The next stop, the run's totals and the order controls; red banners while cargo is off the grid. */
@@ -45,10 +47,10 @@ export function RouteHeader(props: RouteHeaderProps): React.JSX.Element {
   )
 }
 
-function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, logHints = [], onConfirmHint }: RouteHeaderProps): React.JSX.Element {
+function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, logHints = [], onConfirmHint, logNotes = [] }: RouteHeaderProps): React.JSX.Element {
   const next = plan.nextStop
   return (
-    <header className={`route-header panel${logHints.length > 0 ? ' has-log' : ''}`}>
+    <header className={`route-header panel${logHints.length + logNotes.length > 0 ? ' has-log' : ''}`}>
       <div className="next-stop">
         <span className="label">NEXT STOP</span>
         {next ? (
@@ -97,6 +99,15 @@ function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDo
         </button>
       </div>
       {next && onConfirmHint && <LogHintLines hints={logHints} busy={busy} onConfirm={onConfirmHint} />}
+      {logNotes.length > 0 && (
+        <div className="log-notes">
+          {logNotes.map((note) => (
+            <p key={note.keys.join(' ')} className="log-note" title={note.commodities.join(' · ')}>
+              {logNoteText(note)}
+            </p>
+          ))}
+        </div>
+      )}
     </header>
   )
 }

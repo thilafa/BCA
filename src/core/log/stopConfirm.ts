@@ -9,7 +9,7 @@ import type { AppState, LogCompletion, Objective } from '../model/types'
 import { parseBoxId } from '../plan/boxes'
 import type { PlanView } from '../plan/buildPlan'
 import { stopCompleteCommands, type StopChecks } from '../plan/stopCommands'
-import { completionMapping, type LogPart } from './completionParts'
+import { completionMapping, sideLocations, type LogPart } from './completionParts'
 
 export { completionMapping, completionParts, type LogPart } from './completionParts'
 
@@ -140,7 +140,48 @@ export function logConfirmCommands(hint: LogHint, context: LogConfirmContext): C
 export function autoConfirmBatch(state: AppState, plan: Pick<PlanView, 'stops' | 'nextStop' | 'hold'>, fresh: ReadonlySet<string>): Command[] | null {
   for (const hint of logHints(state, plan, fresh)) {
     if (!hint.specific || !hint.automatic || estimatedLegs(state, hint).length > 0) continue
-    return logConfirmCommands(hint, { state, plan })
+    // the stop batch may settle open completions too: AUTOMATIC marks the fresh ones only
+    return logConfirmCommands(hint, { state, plan }).filter((c) => c.type !== 'log.completionHandled' || fresh.has(c.key))
   }
   return null
+}
+
+/** A completion that names the contract only and belongs to no stop yet: a note, never a line to confirm. */
+export interface LogNote {
+  keys: string[]
+  side: LogCompletion['side']
+  contractId: string
+  title: string
+  /** the commodities the contract still has on that side */
+  commodities: string[]
+}
+
+/**
+ * The NEXT STOP panel's notes (fix round 2): open contract-only completions of active contracts that are bound
+ * to no stop, one per contract and side, while that contract still has cargo on that side somewhere. They move
+ * nothing and are never applied automatically; they go when the side is done or the contract ends.
+ */
+export function logNotes(state: AppState): LogNote[] {
+  const notes = new Map<string, LogNote>()
+  for (const [key, completion] of Object.entries(state.logCompletions ?? {})) {
+    const c = state.contracts[completion.missionId]
+    if (completion.handled || !c || c.status !== 'active' || (completion.stop ?? null) !== null || completionMapping(state, completion)) continue
+    if (sideLocations(state, c, completion.side).length === 0) continue
+    const group = `${c.id}|${completion.side}`
+    const note = notes.get(group) ?? { keys: [], side: completion.side, contractId: c.id, title: c.title, commodities: openCommodities(state, c.id, completion.side) }
+    note.keys.push(key)
+    notes.set(group, note)
+  }
+  return [...notes.values()]
+}
+
+/** the commodities of a contract's objectives with cargo left on one side */
+function openCommodities(state: AppState, contractId: string, side: LogCompletion['side']): string[] {
+  const c = state.contracts[contractId]!
+  const open = c.objectives.filter((o) => {
+    if (side === 'dropoff') return o.scuTotal - (state.delivered[o.id] ?? 0) > 0
+    const moved = (state.aboard[o.id] ?? 0) + (state.delivered[o.id] ?? 0)
+    return legsToCollect(o, state.collected, moved).length > 0
+  })
+  return [...new Set(open.map((o) => o.commodity))]
 }

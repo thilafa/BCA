@@ -47,6 +47,10 @@ export function logHintText(hint: Pick<LogHint, 'side' | 'specific' | 'title' | 
   return { text: `GAME LOG: ${what} DONE ✓ — CONFIRM`, detail: [...hint.commodities, hint.title].join(' · ') }
 }
 
+/** A GAME LOG note's words: the log reports a part of the contract done, but not where (nothing to confirm). */
+export const logNoteText = (note: { side: 'pickup' | 'dropoff'; title: string }): string =>
+  `GAME LOG: A ${note.side === 'pickup' ? 'PICKUP' : 'DROP-OFF'} FOR ${note.title} FINISHED`
+
 const pad2 = (n: number): string => String(n).padStart(2, '0')
 
 /** A log timestamp as this device's local HH:MM (FROM GAME LOG · 01:30). */
