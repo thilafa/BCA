@@ -21,6 +21,11 @@ describe('electron-builder.yml', () => {
     expect(config).toMatch(/^directories:\n {2}output: dist$/m)
     expect(config).toMatch(/^ {2}oneClick: false$/m)
     expect(config).toMatch(/^ {2}perMachine: false$/m)
+    // the assisted installer shows a "for me / for everyone" page; with elevation refused, "everyone" stays disabled
+    // unless the installer was started as administrator, so a normal install is per-user with no admin prompt
+    expect(config).toMatch(/^ {2}allowElevation: false$/m)
+    // Windows x64 whatever the build host is
+    expect(config).toMatch(/^win:\n {2}target:\n {4}- target: nsis\n {6}arch:\n {8}- x64$/m)
     expect(config).toMatch(/^ {2}allowToChangeInstallationDirectory: true$/m)
     expect(config).toContain('artifactName: BCA-Setup-${version}.${ext}')
     expect(config).toMatch(/^publish:\n {2}provider: github\n {2}owner: thilafa\n {2}repo: BCA$/m)
@@ -122,14 +127,14 @@ describe('release workflow', () => {
   it('runs on v* tags on Windows with Node 24 and publishes through electron-builder with the Actions token', () => {
     expect(workflow).toMatch(/^on:\n {2}push:\n {4}tags:\n {6}- 'v\*'$/m)
     expect(workflow).toMatch(/^ {4}runs-on: windows-latest$/m)
-    expect(workflow).toContain('uses: actions/checkout@v4')
-    expect(workflow).toContain('uses: actions/setup-node@v4')
+    expect(workflow).toContain('uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0')
+    expect(workflow).toContain('uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0')
     expect(workflow).toMatch(/node-version: 24\n\s+cache: npm/)
     for (const step of ['npm ci', 'npm run fetch:ocr', 'npm test', 'npm run typecheck', 'npx electron-vite build']) {
       expect(workflow).toContain(`run: ${step}`)
     }
     expect(workflow).toContain('run: npx electron-builder --win --publish always')
-    expect(workflow).toMatch(/uses: actions\/checkout@v4\n\s+with:\n\s+persist-credentials: false/)
+    expect(workflow).toMatch(/uses: actions\/checkout@[0-9a-f]{40} # v4\.4\.0\n\s+with:\n\s+persist-credentials: false/)
     // step order: install, tag check, models, tests, typecheck, model check, build, publish last
     const order = [
       'run: npm ci',
@@ -144,6 +149,15 @@ describe('release workflow', () => {
     expect(order.every((i) => i >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(workflow).toContain('GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}')
+  })
+
+  it('pins every action to a full commit SHA, its release named in a comment', () => {
+    const uses = [...workflow.matchAll(/uses: (\S+)(.*)$/gm)]
+    expect(uses).toHaveLength(2)
+    for (const [, ref, comment] of uses) {
+      expect(ref).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/)
+      expect(comment).toMatch(/^ # v\d+\.\d+\.\d+$/)
+    }
   })
 
   it('grants write access to the release job only and uses no other secret', () => {

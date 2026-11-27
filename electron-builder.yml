@@ -31,11 +31,16 @@ asarUnpack:
   - node_modules/onnxruntime-node/bin/**
 win:
   target:
-    - nsis
+    - target: nsis
+      arch:
+        - x64
   icon: build/icon.ico
 nsis:
   oneClick: false
   perMachine: false
+  # the assisted installer shows an install-mode page; without elevation its "Anyone who uses this computer" choice
+  # stays disabled (unless the installer is run as administrator), so installs are per-user and never ask for admin
+  allowElevation: false
   allowToChangeInstallationDirectory: true
   artifactName: BCA-Setup-${version}.${ext}
 publish:

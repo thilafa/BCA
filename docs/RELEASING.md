@@ -39,6 +39,9 @@ Open the repository's Releases page, check the draft for the tag (installer, blo
 
 The installer is not code-signed, so Windows SmartScreen shows "Windows protected your PC" on first run.
 Choose "More info", then "Run anyway". The installer is per-user and asks for no administrator rights.
+Its "Choose Installation Options" page offers "Only for me" (selected) and "Anyone who uses this computer (all
+users)", which is disabled and marked "(must run as admin)": keep "Only for me". A per-machine install happens only when the installer itself
+was started as administrator, and every later update would then ask for administrator rights too.
 
 ## How auto-update picks it up
 
