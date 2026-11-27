@@ -20,7 +20,11 @@ export interface HoloLayout {
 /** mm: calibration values never carry float noise */
 const mm = (v: number): number => Math.round(v * 1000) / 1000 + 0
 
-/** A grid at a placement: its centre (cells) a half height above the placement's floor, its own spin plus rotY. */
+/**
+ * A grid at a placement: its centre (cells) a half height above the placement's floor, its own spin plus rotY.
+ * Assumes an upright grid (no spin about x or z): `h` is then its vertical extent and rotY adds to its y spin. Every
+ * calibrated main grid is upright; a tilted one would need rotY composed as a world-Y turn.
+ */
 export function placementTransform(bay: Bay, p: GridPlacement): BayTransform {
   return {
     position: [p.x / CELL_METRES, p.y / CELL_METRES + bay.h / 2, p.z / CELL_METRES],

@@ -79,7 +79,8 @@ moon of Pyro V); they were cross-checked on 2026-11-26 against the Star Citizen 
 
 The ship hologram in the hold view draws the selected ship's "holoLite" 3D model from FleetYards.net
 (https://fleetyards.net). The models are fetched at runtime only, from the FleetYards API
-(`https://api.fleetyards.net/v1/models/<slug>`), when a client opens the hold of a ship BCA has a calibration for. The
+(`https://api.fleetyards.net/v1/models/<slug>`, the file itself from `api.fleetyards.net` or FleetYards' storage host
+`storage.fltyrd.net`, over https only), when a client opens the hold of a ship BCA has a calibration for. The
 PC sends the User-Agent `BCA (open-source Star Citizen hauling assistant; github.com/thilafa/BCA)`, makes one request
 at a time, caches the file in its own user-data folder and serves it to the owner's own tablets. No model is stored in
 this repository or bundled in the installer: BCA does not redistribute them. The hold legend credits

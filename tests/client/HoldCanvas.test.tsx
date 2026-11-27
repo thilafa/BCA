@@ -1,5 +1,5 @@
 import ReactThreeTestRenderer from '@react-three/test-renderer'
-import { BoxGeometry, Mesh, Raycaster, Vector3, type Object3D } from 'three'
+import { BoxGeometry, FrontSide, Mesh, Raycaster, Vector3, type Object3D } from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
@@ -475,7 +475,8 @@ describe('ship hologram (Polish 2 §3)', () => {
       if ((o as Mesh).isMesh) meshes.push(o as Mesh)
     })
     expect(meshes).toHaveLength(1)
-    expect(meshes[0]!.material).toMatchObject({ transparent: true, depthWrite: false, name: 'holo-hull' })
+    // front faces only: half the overdraw of a double-sided shell
+    expect(meshes[0]!.material).toMatchObject({ transparent: true, depthWrite: false, name: 'holo-hull', side: FrontSide })
     expect(meshes[0]!.renderOrder).toBeLessThan(0)
     sceneOf(r).updateMatrixWorld(true)
     expect(new Raycaster(new Vector3(0, 50, 0), new Vector3(0, -1, 0)).intersectObject(group, true)).toEqual([])
@@ -539,14 +540,40 @@ describe('ship hologram (Polish 2 §3)', () => {
       expect(holoView(ship, calibrated, 'unavailable', null)).toEqual({ hold: ship, hullOnly: false, note: 'HOLOGRAM UNAVAILABLE' })
     })
 
-    it('a ship without grid data shows the hull alone, with a note, once it has loaded', () => {
+    it("a ship without grid data keeps today's whole view, the hull behind it as a background, with a note", () => {
       expect(holoView(ship, entry({}), 'loading', null)).toEqual({ hold: ship, hullOnly: false, note: LOADING_HOLOGRAM })
       const v = holoView(ship, entry({}), 'ready', loaded)
-      expect(v.hold.bays).toEqual([])
+      // every bay (the reference ones too) at its schematic place: nothing disappears
+      expect(v.hold).toBe(ship)
+      expect(v.holo).toEqual({ placed: undefined, hull: loaded, model })
       expect(v.hullOnly).toBe(true)
       expect(v.note).toBe('NO CARGO GRID DATA FOR THIS SHIP YET')
       expect(NO_GRID_DATA).toBe(v.note)
     })
+  })
+
+  it("hull as a background: the bays, boxes and OFF-GRID pad stay where today's view puts them, and moves work", async () => {
+    const off: BoxPlacement = { boxId: 'z', bayId: 'offgrid', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
+    const moved: BoxPlacement[] = []
+    const background = { hull: prepareHull(new Mesh(new BoxGeometry(40, 10, 80))), model }
+    const r = await ReactThreeTestRenderer.create(
+      <HoldScene {...props} boxes={[...props.boxes, box('z', null)]} offGrid={[off]} holo={background} onMoveBox={(p) => moved.push(p)} />
+    )
+    expect(r.scene.findAllByProps({ name: 'holo-hull' })).toHaveLength(1)
+    const plain = await ReactThreeTestRenderer.create(<HoldScene {...props} boxes={[...props.boxes, box('z', null)]} offGrid={[off]} />)
+    for (const name of ['bay:b1', 'cargo:b1', 'offgrid-pad']) expect(positionOf(r, name), name).toEqual(positionOf(plain, name))
+    await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', { stopPropagation: () => {} })
+    sceneOf(r).updateMatrixWorld(true)
+    // bay-local (1, 1): the bay's centre (where the pad's company puts it) less half its 4 x 8 footprint, plus 1
+    const [cx, , cz] = positionOf(r, 'cargo:b1') as [number, number, number]
+    await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', {
+      stopPropagation: () => {},
+      intersections: [{ object: { userData: { bayId: 'b1' } }, point: new Vector3(cx - 1, 0, cz - 3) }]
+    })
+    await ReactThreeTestRenderer.act(async () => {
+      window.dispatchEvent(new Event('pointerup'))
+    })
+    expect(moved).toEqual([expect.objectContaining({ boxId: 'a', bayId: 'b1', x: 0, z: 0 })])
   })
 
   it('draws the selected grid in cyan (the calibration tool)', async () => {

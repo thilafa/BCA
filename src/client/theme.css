@@ -2264,10 +2264,14 @@ button.primary {
   margin: 0;
   font-size: 11px;
   color: var(--text-2);
+  /* the legend lets pointers through to the canvas; its link takes them */
+  pointer-events: auto;
 }
 
 .hold-legend-credit a {
-  color: inherit;
+  display: inline-block;
+  padding: 8px 0;
+  color: var(--cyan);
 }
 
 /* Hold / stop view screen */

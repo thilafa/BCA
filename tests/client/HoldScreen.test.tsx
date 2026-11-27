@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import css from '../../src/client/theme.css?raw'
 import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
 import type { Command } from '@core/model/commands'
@@ -624,5 +625,11 @@ describe('ship hologram (Polish 2 §3)', () => {
     const link = screen.getByRole('link', { name: 'FleetYards.net' })
     expect(link).toHaveAttribute('href', 'https://fleetyards.net')
     expect(link.closest('p')).toHaveTextContent('Ship model: FleetYards.net')
+  })
+
+  it('the credit link can be clicked: the legend lets pointers through, the credit takes them', () => {
+    const rule = (selector: string): string => new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+    expect(rule('.hold-legend')).toMatch(/pointer-events:\s*none/)
+    expect(rule('.hold-legend-credit')).toMatch(/pointer-events:\s*auto/)
   })
 })

@@ -29,14 +29,14 @@ function readCalibration(file: string): HoloCalibration {
 export function createHoloCalibrationStore(files: { shippedFile: string; overrideFile: string }): HoloCalibrationStore {
   const shipped = readCalibration(files.shippedFile)
   // only entries that still apply (a later release may drop a ship or change its slug)
-  let override = Object.fromEntries(Object.entries(readCalibration(files.overrideFile)).filter(([name, e]) => shipped[name]?.slug === e.slug))
+  let override = Object.fromEntries(Object.entries(readCalibration(files.overrideFile)).filter(([name, e]) => Object.hasOwn(shipped, name) && shipped[name]!.slug === e.slug))
   const write = (): Promise<void> => writeFileAtomic(files.overrideFile, JSON.stringify({ ships: override }, null, 2))
   return {
     get: () => mergeHoloCalibration(shipped, override),
     shipped: () => shipped,
     overridden: () => Object.keys(override),
     async save(ship, entry) {
-      if (shipped[ship]?.slug !== entry.slug) throw new Error('not a calibrated ship and model')
+      if (!Object.hasOwn(shipped, ship) || shipped[ship]!.slug !== entry.slug) throw new Error('not a calibrated ship and model')
       override = { ...override, [ship]: entry }
       await write()
     },

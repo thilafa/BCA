@@ -1,7 +1,7 @@
 // The ship hologram's hull: the FleetYards model the PC serves at /holo/<slug>.glb, drawn as a translucent blue
 // Fresnel shell (the look of the holo spike). Part of the hold's lazy three chunk.
 import { useEffect, useState } from 'react'
-import { AdditiveBlending, Box3, Color, DoubleSide, ShaderMaterial, type Mesh, type Object3D } from 'three'
+import { AdditiveBlending, Box3, Color, FrontSide, ShaderMaterial, type Material, type Mesh, type Object3D } from 'three'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { Vec3 } from './holdGeometry'
@@ -20,7 +20,10 @@ export type HoloStatus = 'off' | 'loading' | 'ready' | 'unavailable'
 
 let material: ShaderMaterial | null = null
 
-/** Fresnel rim, additive, no depth write: the hull glows at its silhouette and never hides the cargo grids. */
+/**
+ * Fresnel rim, additive, no depth write: the hull glows at its silhouette and never hides the cargo grids. Front faces
+ * only: a double-sided shell drew every pixel of the hull twice (the far side through the near one).
+ */
 export function holoMaterial(): ShaderMaterial {
   material ??= new ShaderMaterial({
     name: 'holo-hull',
@@ -43,17 +46,22 @@ export function holoMaterial(): ShaderMaterial {
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
-    side: DoubleSide
+    side: FrontSide
   })
   return material
 }
 
-/** Puts every mesh of a loaded model on the hologram material, drawn before the grids and never picked. */
+/**
+ * Puts every mesh of a loaded model on the hologram material (its own materials freed), drawn before the grids and
+ * never picked.
+ */
 export function prepareHull(object: Object3D): LoadedHull {
+  const shared = holoMaterial()
   object.traverse((o) => {
     const mesh = o as Mesh
     if (!mesh.isMesh) return
-    mesh.material = holoMaterial()
+    for (const m of ([] as Material[]).concat(mesh.material)) if (m !== shared) m.dispose()
+    mesh.material = shared
     mesh.raycast = noRaycast
     mesh.renderOrder = -1
   })
@@ -70,28 +78,51 @@ export function cloneHull(hull: LoadedHull): Object3D {
   return copy
 }
 
-let loader: GLTFLoader | null = null
-function gltfLoader(): GLTFLoader {
-  if (!loader) {
-    loader = new GLTFLoader()
-    // three's DRACOLoader names its decoder files by import.meta.url: the build bundles them as the app's own assets,
-    // served by the PC like the rest of the client (never a CDN)
-    loader.setDRACOLoader(new DRACOLoader())
+/**
+ * Loads and decodes one model, then frees the Draco decoder and its worker pool (up to 4 workers, each holding a wasm
+ * instance): a tablet keeps none of them alive between ships. three's DRACOLoader names its decoder files by
+ * import.meta.url, so the build bundles them as the app's own assets, served by the PC (never a CDN).
+ */
+async function decode(url: string): Promise<Object3D> {
+  const draco = new DRACOLoader()
+  const loader = new GLTFLoader()
+  loader.setDRACOLoader(draco)
+  try {
+    return (await loader.loadAsync(url)).scene
+  } finally {
+    draco.dispose()
   }
-  return loader
 }
 
+/** frees a hull no canvas shows any more (another ship's): its geometry is the bulk of its memory */
+function release(hull: Promise<LoadedHull>): void {
+  hull.then(
+    (h) =>
+      h.object.traverse((o) => {
+        if ((o as Mesh).isMesh) (o as Mesh).geometry.dispose()
+      }),
+    () => undefined
+  )
+}
+
+/** the hull of the ship in view: one at a time */
 const hulls = new Map<string, Promise<LoadedHull>>()
 
-/** The ship's model from the PC, once per page; a failure is not kept, so the next hold view asks again. */
+/**
+ * The ship's model from the PC, kept while it is the ship in view; a failure is not kept, so the next hold view asks
+ * again. Asking for another ship frees the previous one.
+ */
 export function loadHull(slug: string): Promise<LoadedHull> {
   let hull = hulls.get(slug)
   if (!hull) {
-    hull = gltfLoader()
-      .loadAsync(`/holo/${slug}.glb`)
-      .then((gltf) => prepareHull(gltf.scene))
-    hull.catch(() => hulls.delete(slug))
-    hulls.set(slug, hull)
+    for (const [other, old] of hulls) {
+      hulls.delete(other)
+      release(old)
+    }
+    const loading = decode(`/holo/${slug}.glb`).then(prepareHull)
+    loading.catch(() => hulls.get(slug) === loading && hulls.delete(slug))
+    hulls.set(slug, loading)
+    hull = loading
   }
   return hull
 }

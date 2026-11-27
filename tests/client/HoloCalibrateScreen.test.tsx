@@ -63,6 +63,8 @@ describe('CALIBRATE HOLOGRAM', () => {
     expect(lastCanvas().hologram).toEqual(entry)
     expect(lastCanvas().selectedBay).toBe('a')
     expect(screen.getByText(/NOT VERIFIED/)).toBeInTheDocument()
+    // the model is shown, so its source is credited
+    expect(screen.getByRole('link', { name: 'FleetYards.net' })).toHaveAttribute('href', 'https://fleetyards.net')
   })
 
   it('nudges the selected grid by a cell or a quarter metre, turns it, and moves and scales the model', async () => {
@@ -98,6 +100,17 @@ describe('CALIBRATE HOLOGRAM', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'RESET' })))
     expect(calls('DELETE')).toHaveLength(1)
     await waitFor(() => expect(lastCanvas().hologram!.grids.a).toEqual(entry.grids.a))
+  })
+
+  it('EXPORT waits while a SAVE or RESET is under way', async () => {
+    mockBca()
+    render(<HoloCalibrateScreen onBack={() => {}} />)
+    await screen.findByRole('button', { name: 'A' })
+    let answer: (r: Response) => void = () => {}
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => (answer = r)))
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'SAVE' })))
+    expect(screen.getByRole('button', { name: 'EXPORT' })).toBeDisabled()
+    await act(async () => answer(new Response(null, { status: 204 })))
   })
 
   it('a refused SAVE shows why', async () => {

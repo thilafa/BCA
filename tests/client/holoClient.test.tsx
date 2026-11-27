@@ -44,11 +44,22 @@ describe('the calibration from the PC', () => {
 describe('HOLOGRAM · ON/OFF', () => {
   beforeEach(() => localStorage.removeItem('bca.hologram'))
 
-  it('is on by default and remembered per client', () => {
+  const pointer = (fine: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(any-pointer: fine)' ? fine : false }))
+
+  it('is on by default on a PC (a fine pointer) and remembered per client', () => {
+    pointer(true)
     const first = renderHook(() => useHologramToggle())
     expect(first.result.current[0]).toBe(true)
     act(() => first.result.current[1](false))
     expect(first.result.current[0]).toBe(false)
     expect(renderHook(() => useHologramToggle()).result.current[0]).toBe(false)
+  })
+
+  it('is off by default on a touch tablet until the owner has tried it there; turning it on is remembered', () => {
+    pointer(false)
+    const first = renderHook(() => useHologramToggle())
+    expect(first.result.current[0]).toBe(false)
+    act(() => first.result.current[1](true))
+    expect(renderHook(() => useHologramToggle()).result.current[0]).toBe(true)
   })
 })

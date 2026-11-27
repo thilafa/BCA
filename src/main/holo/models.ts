@@ -8,6 +8,10 @@ import { HOLO_UNAVAILABLE, isHoloSlug } from '../../core/hold/holoCalibration'
 export { HOLO_UNAVAILABLE }
 export const FLEETYARDS_USER_AGENT = 'BCA (open-source Star Citizen hauling assistant; github.com/thilafa/BCA)'
 const API = 'https://api.fleetyards.net/v1/models/'
+/** the only hosts a model file is fetched from: the API's own blob links redirect to FleetYards' storage */
+const MODEL_HOSTS = ['api.fleetyards.net', 'storage.fltyrd.net']
+const MAX_REDIRECTS = 3
+const REDIRECT = new Set([301, 302, 303, 307, 308])
 /** larger than any holoLite seen (the Ironclad's is 13 MB) */
 const MAX_BYTES = 64 * 1024 * 1024
 /** after a failed fetch, FleetYards is not asked about that ship again for this long */
@@ -47,6 +51,63 @@ export function isGlb(b: Uint8Array): boolean {
   return v.getUint32(0, true) === GLB_MAGIC && v.getUint32(4, true) === 2 && v.getUint32(8, true) === b.length && v.getUint32(16, true) === JSON_CHUNK
 }
 
+/**
+ * The GLB names no outside file: every buffer and image is in the binary chunk or a data: URI. GLTFLoader on every
+ * tablet would otherwise fetch what it names.
+ */
+export function isSelfContainedGlb(b: Uint8Array): boolean {
+  if (!isGlb(b)) return false
+  const length = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(12, true)
+  if (20 + length > b.length) return false
+  let json: { buffers?: unknown; images?: unknown }
+  try {
+    json = JSON.parse(new TextDecoder().decode(b.subarray(20, 20 + length))) as typeof json
+  } catch {
+    return false
+  }
+  const entries = [json.buffers, json.images].flatMap((list) => (Array.isArray(list) ? (list as unknown[]) : []))
+  return entries.every((e) => {
+    const uri = (e as { uri?: unknown } | null)?.uri
+    return uri === undefined || (typeof uri === 'string' && uri.startsWith('data:'))
+  })
+}
+
+/** an https URL on one of `hosts` (exact host, default port, no credentials) */
+function allowedUrl(url: string, hosts: readonly string[]): URL | null {
+  try {
+    const u = new URL(url)
+    return u.protocol === 'https:' && hosts.includes(u.host) && u.username === '' && u.password === '' ? u : null
+  } catch {
+    return null
+  }
+}
+
+/** The body, read until it passes `max` bytes at most (a missing or wrong Content-Length never lets more in). */
+async function readCapped(res: Response, max: number): Promise<Uint8Array> {
+  if (Number(res.headers.get('content-length') ?? 0) > max) throw new Error('model too large')
+  const reader = res.body?.getReader()
+  if (!reader) return new Uint8Array(0)
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.length
+    if (size > max) {
+      await reader.cancel().catch(() => undefined)
+      throw new Error('model too large')
+    }
+    chunks.push(value)
+  }
+  const out = new Uint8Array(size)
+  let at = 0
+  for (const c of chunks) {
+    out.set(c, at)
+    at += c.length
+  }
+  return out
+}
+
 const sha256 = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex')
 
 interface Sidecar {
@@ -77,7 +138,7 @@ export function createHoloModels(opts: HoloModelsOptions): HoloModels {
     try {
       const meta = JSON.parse(await fs.readFile(sidecarOf(slug), 'utf8')) as Partial<Sidecar>
       const data = await fs.readFile(fileOf(slug))
-      if (typeof meta.sha256 !== 'string' || sha256(data) !== meta.sha256 || !isGlb(data)) return null
+      if (typeof meta.sha256 !== 'string' || sha256(data) !== meta.sha256 || !isSelfContainedGlb(data)) return null
       return { file: fileOf(slug), sha256: meta.sha256, bytes: data.length }
     } catch {
       return null
@@ -86,17 +147,33 @@ export function createHoloModels(opts: HoloModelsOptions): HoloModels {
 
   const headers = { 'User-Agent': FLEETYARDS_USER_AGENT }
 
+  /**
+   * GETs a model file, following at most MAX_REDIRECTS redirects itself: every hop must be https on MODEL_HOSTS, so
+   * neither FleetYards' answer nor a redirect can point this PC anywhere else.
+   */
+  async function fetchModel(first: string, signal: AbortSignal): Promise<{ res: Response; url: string }> {
+    let url = first
+    for (let hop = 0; ; hop++) {
+      const at = allowedUrl(url, MODEL_HOSTS)
+      if (!at) throw new Error('model url not on the allowlist')
+      const res = await fetchFn(at.href, { headers, redirect: 'manual', signal })
+      if (!REDIRECT.has(res.status)) return { res, url: at.href }
+      const location = res.headers.get('location')
+      if (hop >= MAX_REDIRECTS || !location) throw new Error('too many redirects')
+      url = new URL(location, at).href
+    }
+  }
+
   async function download(slug: string): Promise<HoloModel> {
-    const api = await fetchFn(API + slug, { headers: { ...headers, Accept: 'application/json' }, signal: AbortSignal.timeout(API_TIMEOUT_MS) })
+    const api = await fetchFn(API + slug, { headers: { ...headers, Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(API_TIMEOUT_MS) })
     if (!api.ok) throw new Error(`model API ${api.status}`)
     const info = (await api.json()) as { media?: { holoLite?: { url?: unknown } } } | null
-    const url = info?.media?.holoLite?.url
-    if (typeof url !== 'string' || new URL(url).protocol !== 'https:') throw new Error('no holoLite model')
-    const res = await fetchFn(url, { headers, signal: AbortSignal.timeout(MODEL_TIMEOUT_MS) })
+    const link = info?.media?.holoLite?.url
+    if (typeof link !== 'string') throw new Error('no holoLite model')
+    const { res, url } = await fetchModel(link, AbortSignal.timeout(MODEL_TIMEOUT_MS))
     if (!res.ok) throw new Error(`model ${res.status}`)
-    if (Number(res.headers.get('content-length') ?? 0) > maxBytes) throw new Error('model too large')
-    const data = new Uint8Array(await res.arrayBuffer())
-    if (data.length > maxBytes || !isGlb(data)) throw new Error('not a glTF model')
+    const data = await readCapped(res, maxBytes)
+    if (!isSelfContainedGlb(data)) throw new Error('not a self-contained glTF model')
     const model: HoloModel = { file: fileOf(slug), sha256: sha256(data), bytes: data.length }
     await fs.mkdir(opts.dir, { recursive: true })
     const tmp = model.file + '.tmp'

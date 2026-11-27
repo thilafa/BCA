@@ -53,21 +53,24 @@ export function createHoloRoutes(deps: { calibration: HoloCalibrationStore; mode
     // only a slug the shipped file lists: no client can make this PC download anything else
     const listed = Object.values(calibration.shipped()).some((e) => e.slug === slug)
     if (!isHoloSlug(slug) || !listed) return text(res, 404, 'Not Found')
-    void models.get(slug).then((got) => {
-      if ('error' in got) return text(res, 503, HOLO_UNAVAILABLE)
-      const etag = `"${got.sha256}"`
-      const headers = { ETag: etag, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }
-      if (req.headers['if-none-match'] === etag) return void res.writeHead(304, headers).end()
-      res.writeHead(200, { ...headers, 'Content-Type': 'model/gltf-binary', 'Content-Length': got.bytes })
-      if (req.method === 'HEAD') return void res.end()
-      createReadStream(got.file)
-        .on('error', () => res.destroy())
-        .pipe(res)
-    })
+    void models
+      .get(slug)
+      .then((got) => {
+        if ('error' in got) return text(res, 503, HOLO_UNAVAILABLE)
+        const etag = `"${got.sha256}"`
+        const headers = { ETag: etag, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }
+        if (req.headers['if-none-match'] === etag) return void res.writeHead(304, headers).end()
+        res.writeHead(200, { ...headers, 'Content-Type': 'model/gltf-binary', 'Content-Length': got.bytes })
+        if (req.method === 'HEAD') return void res.end()
+        createReadStream(got.file)
+          .on('error', () => res.destroy())
+          .pipe(res)
+      })
+      .catch(() => (res.headersSent ? res.destroy() : text(res, 503, HOLO_UNAVAILABLE)))
   }
 
   function changeEntry(req: http.IncomingMessage, res: http.ServerResponse, ship: string): void {
-    if (!(ship in calibration.shipped())) return text(res, 404, 'NO HOLOGRAM FOR THIS SHIP')
+    if (!Object.hasOwn(calibration.shipped(), ship)) return text(res, 404, 'NO HOLOGRAM FOR THIS SHIP')
     const done = (p: Promise<void>): void =>
       void p.then(
         () => res.writeHead(204).end(),

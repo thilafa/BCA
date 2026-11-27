@@ -52,6 +52,9 @@ const MAX_GRID_ID = 100
 /** A FleetYards slug: lower-case words joined by single dashes, so it is always safe in a URL and a file name. */
 export const isHoloSlug = (v: unknown): v is string => typeof v === 'string' && v.length <= MAX_SLUG && SLUG.test(v)
 
+/** a key that would set the prototype of the object it is assigned to */
+const UNSAFE_KEY = '__proto__'
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const vec3 = (v: unknown): Vec3 | null => (Array.isArray(v) && v.length === 3 && v.every(finite) ? [v[0], v[1], v[2]] : null)
@@ -80,7 +83,7 @@ export function parseHoloEntry(raw: unknown): HoloEntry | null {
   const grids: Record<string, GridPlacement> = {}
   for (const [id, g] of Object.entries(raw.grids)) {
     const placement = parsePlacement(g)
-    if (id === '' || id.length > MAX_GRID_ID || !placement) return null
+    if (id === '' || id === UNSAFE_KEY || id.length > MAX_GRID_ID || !placement) return null
     grids[id] = placement
   }
   return { slug: raw.slug, verified: raw.verified === true, model, grids }
@@ -91,6 +94,7 @@ export function parseHoloCalibration(raw: unknown): HoloCalibration {
   const out: HoloCalibration = {}
   const ships = isRecord(raw) && isRecord(raw.ships) ? raw.ships : {}
   for (const [name, value] of Object.entries(ships)) {
+    if (name === UNSAFE_KEY) continue
     const entry = parseHoloEntry(value)
     if (entry) out[name] = entry
   }
@@ -104,7 +108,7 @@ export function parseHoloCalibration(raw: unknown): HoloCalibration {
 export function mergeHoloCalibration(shipped: HoloCalibration, override: HoloCalibration): HoloCalibration {
   const out: HoloCalibration = { ...shipped }
   for (const [name, entry] of Object.entries(override)) {
-    if (shipped[name]?.slug === entry.slug) out[name] = entry
+    if (Object.hasOwn(shipped, name) && shipped[name]!.slug === entry.slug) out[name] = entry
   }
   return out
 }

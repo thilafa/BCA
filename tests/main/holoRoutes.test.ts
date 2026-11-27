@@ -123,6 +123,13 @@ describe('changing the calibration', () => {
     expect((await call('PUT', path, { entry: entry(), pad: 'x'.repeat(70_000) })).status).toBe(413)
   })
 
+  it('an inherited name (toString, constructor) is no ship', async () => {
+    for (const name of ['toString', 'constructor', '__proto__']) {
+      expect((await call('DELETE', `/holo/calibration/${name}`)).status, name).toBe(404)
+      expect((await call('PUT', `/holo/calibration/${name}`, { entry: entry() })).status, name).toBe(404)
+    }
+  })
+
   it('a corrupt override file is ignored, never fatal', async () => {
     writeFileSync(join(dir, 'user-bad.json'), '{oops')
     const store = createHoloCalibrationStore({ shippedFile, overrideFile: join(dir, 'user-bad.json') })

@@ -47,6 +47,15 @@ describe('parseHoloCalibration', () => {
     expect(parseHoloCalibration(raw)).toEqual({ 'Drake Ironclad': entry() })
     expect(parseHoloCalibration(null)).toEqual({})
   })
+
+  it('a __proto__ key is dropped, never set as a prototype', () => {
+    const raw = JSON.parse(`{"ships":{"__proto__":${JSON.stringify(entry())},"Drake Ironclad":${JSON.stringify(entry())}}}`) as unknown
+    const parsed = parseHoloCalibration(raw)
+    expect(Object.keys(parsed)).toEqual(['Drake Ironclad'])
+    expect(Object.getPrototypeOf(parsed)).toBe(Object.prototype)
+    const grid = JSON.parse(`{"slug":"drak-ironclad","grids":{"__proto__":{"x":0,"y":0,"z":0,"rotY":0}}}`) as unknown
+    expect(parseHoloEntry(grid)).toBeNull()
+  })
 })
 
 describe('mergeHoloCalibration', () => {

@@ -51,15 +51,23 @@ export const resetHoloEntry = (ship: string): Promise<void> => change(ship, { me
 
 const TOGGLE_KEY = 'bca.hologram'
 
+/**
+ * ON on a PC (a fine pointer), OFF on a touch tablet until the owner has tried the hull on the Fire HD 10 (a model of
+ * about 2 M triangles); as main.tsx tells them apart.
+ */
+const defaultOn = (): boolean => typeof matchMedia !== 'function' || matchMedia('(any-pointer: fine)').matches
+
 function readToggle(): boolean {
   try {
-    return localStorage.getItem(TOGGLE_KEY) !== 'off'
+    const stored = localStorage.getItem(TOGGLE_KEY)
+    if (stored === 'on' || stored === 'off') return stored === 'on'
   } catch {
-    return true
+    // storage refused: the default
   }
+  return defaultOn()
 }
 
-/** HOLOGRAM · ON/OFF: on by default, remembered by this browser */
+/** HOLOGRAM · ON/OFF: on by default on a PC, off on a touch tablet; the choice is remembered by this browser */
 export function useHologramToggle(): [boolean, (on: boolean) => void] {
   const [on, setOn] = useState(readToggle)
   const set = useCallback((next: boolean) => {

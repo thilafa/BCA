@@ -74,9 +74,12 @@ export interface HoldCanvasProps {
   selectedBay?: string | null
 }
 
-/** What HoldScene draws of the hologram: the grids' scene transforms and, once loaded, the hull behind them. */
+/**
+ * What HoldScene draws of the hologram: the grids' scene transforms (none for a ship without grid data: today's
+ * layout stays, the hull behind it as a background) and, once loaded, the hull.
+ */
 export interface HoloSceneData {
-  placed: PlacedBays
+  placed?: PlacedBays
   hull: LoadedHull | null
   model: HoloModelTransform
 }
@@ -255,7 +258,7 @@ export function HoldScene({
   const sceneBays = useMemo(() => (pad ? [...hold.bays, pad.bay] : hold.bays), [hold.bays, pad])
   // with the hologram, the grids stand at their calibrated placements and the pad beside them
   const placed = useMemo((): PlacedBays | undefined => {
-    if (!holo) return undefined
+    if (!holo?.placed) return undefined
     return pad ? { ...holo.placed, [pad.bay.id]: padTransform(pad.bay, hold.bays, hold.anchored, holo.placed) } : holo.placed
   }, [holo, pad, hold.bays, hold.anchored])
   const hullBox = holo?.hull?.box
@@ -558,14 +561,15 @@ export function HoldScene({
   )
 }
 
-/** shown with the hull alone: the ship has a model but no calibrated grid */
+/** shown with the hull as a background: the ship has a model but no calibrated grid */
 export const NO_GRID_DATA = 'NO CARGO GRID DATA FOR THIS SHIP YET'
 export const LOADING_HOLOGRAM = 'LOADING HOLOGRAM'
 
 /**
  * What the canvas draws for a hologram and its load status: the main grids at their placements (as soon as the
- * calibration is known; the hull joins them once loaded), the hull alone for a ship without grid data (once loaded),
- * or today's view (no hologram, or the model unavailable).
+ * calibration is known; the hull joins them once loaded); for a ship without grid data, today's whole view (every bay,
+ * box and the off-grid pad, moves included) with the hull behind it once loaded; or today's view alone (no hologram,
+ * or the model unavailable).
  */
 export function holoView(
   hold: ShipHold,
@@ -578,19 +582,45 @@ export function holoView(
   const layout = holoLayout(hold, hologram)
   const loading = status === 'ready' ? null : LOADING_HOLOGRAM
   if (layout.hullOnly && (status !== 'ready' || !hull)) return { hold, hullOnly: false, note: loading }
+  if (layout.hullOnly) return { hold, holo: { placed: undefined, hull, model: hologram.model }, hullOnly: true, note: NO_GRID_DATA }
   return {
     hold: { ...hold, bays: layout.bays },
     holo: { placed: layout.placed, hull: status === 'ready' ? hull : null, model: hologram.model },
-    hullOnly: layout.hullOnly,
-    note: layout.hullOnly ? NO_GRID_DATA : loading
+    hullOnly: false,
+    note: loading
   }
 }
 
+/** the pixel ratio while the hull is drawn: its additive overdraw costs per pixel (a tablet's 2x screen doubles it) */
+const HULL_MAX_DPR = 1.5
+/** the canvas's device-pixel-ratio range */
+export const canvasDpr = (hullShown: boolean): [number, number] => [1, hullShown ? HULL_MAX_DPR : 2]
+/** after a second lost WebGL context the hold is not drawn in 3D: the lists beside it still work */
+export const HOLD_3D_LOST = '3D HOLD UNAVAILABLE · USE THE LISTS'
+
 /** The 3D hold: bays, boxes by destination, camera presets, optional moving of boxes (drag or tap-tap). */
 export default function HoldCanvas({ hologram, onHologram, ...props }: HoldCanvasProps): React.JSX.Element {
-  const { status, hull } = useHoloHull(hologram?.slug ?? null)
-  useEffect(() => onHologram?.(status), [onHologram, status])
-  const shown = useMemo(() => holoView(props.hold, hologram, status, hull), [props.hold, hologram, status, hull])
+  // lost WebGL contexts: the first brings a fresh canvas without the hologram, the second a plain message
+  const [lost, setLost] = useState(0)
+  const glCanvas = useRef<HTMLCanvasElement | null>(null)
+  const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null)
+  useEffect(() => {
+    if (!canvasEl) return
+    const onLost = (): void => {
+      // only the canvas in use: R3F's own teardown of a replaced one loses its context too
+      if (glCanvas.current !== canvasEl) return
+      glCanvas.current = null
+      setLost((n) => n + 1)
+    }
+    canvasEl.addEventListener('webglcontextlost', onLost)
+    return () => canvasEl.removeEventListener('webglcontextlost', onLost)
+  }, [canvasEl])
+  const wanted = lost === 0 ? (hologram ?? null) : null
+  const { status, hull } = useHoloHull(wanted?.slug ?? null)
+  useEffect(() => {
+    onHologram?.(status)
+  }, [onHologram, status])
+  const shown = useMemo(() => holoView(props.hold, wanted, status, hull), [props.hold, wanted, status, hull])
   const [dragging, setDragging] = useState(false)
   const [flip, setFlip] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -614,15 +644,32 @@ export default function HoldCanvas({ hologram, onHologram, ...props }: HoldCanva
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [props.onMoveBox])
+  if (lost >= 2) {
+    return (
+      <div className="hold-canvas hold-loading" data-view={props.view}>
+        <p className="label" role="status">
+          {HOLD_3D_LOST}
+        </p>
+      </div>
+    )
+  }
   return (
     <div className="hold-canvas" data-view={props.view} ref={wrapper}>
-      <Canvas dpr={[1, 2]} gl={{ antialias: true }} camera={{ fov: FOV, position: [20, 16, 20] }} frameloop="demand">
+      <Canvas
+        key={lost}
+        dpr={canvasDpr(shown.holo?.hull != null)}
+        gl={{ antialias: true }}
+        camera={{ fov: FOV, position: [20, 16, 20] }}
+        frameloop="demand"
+        onCreated={({ gl }) => {
+          glCanvas.current = gl.domElement
+          setCanvasEl(gl.domElement)
+        }}
+      >
         <OrbitControls ref={controls as never} makeDefault enabled={!dragging} enableDamping={false} />
         <HoldScene
           {...props}
           hold={shown.hold}
-          // the hull alone: no grid to put the off-grid pad beside
-          offGrid={shown.hullOnly ? [] : props.offGrid}
           holo={shown.holo}
           flip={flip}
           onDragChange={onDragChange}
