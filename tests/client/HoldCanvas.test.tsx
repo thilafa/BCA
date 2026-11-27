@@ -2,7 +2,7 @@ import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { Raycaster, Vector3, type Object3D } from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
-import { HoldScene } from '../../src/client/components/hold/HoldCanvas'
+import { CARRIER_NOTE, HoldScene } from '../../src/client/components/hold/HoldCanvas'
 import { boxFill, dimmedFill } from '../../src/client/components/hold/holdGeometry'
 import { locationColor } from '../../src/client/components/locationColors'
 
@@ -368,6 +368,81 @@ describe('moving boxes (Polish 1 §9)', () => {
       await r.fireEvent(box, 'pointerDown', finger(100))
       await r.fireEvent(box, 'pointerUp', finger(160))
       expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+    })
+
+    const outlineOf = (r: Renderer, id: string): string[] =>
+      r.scene.findByProps({ name: `box:${id}` }).findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)
+
+    it('with a box selected, tapping another box stacks it there when that spot is legal (the tapped top, not the plane behind it)', async () => {
+      const moved: BoxPlacement[] = []
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={(p) => moved.push(p)} />)
+      await tap(r, 'box:a')
+      // a tap on b's top face (b spans world x 0..2, z -4..-2, top at y -1); no plane hit is given
+      const top = { ...finger(100), intersections: [], point: new Vector3(1, -1, -3) }
+      const b = r.scene.findByProps({ name: 'box:b' })
+      await r.fireEvent(b, 'pointerDown', top)
+      await r.fireEvent(b, 'pointerUp', { ...top, clientX: 101 })
+      expect(moved).toEqual([expect.objectContaining({ boxId: 'a', x: 2, y: 1, z: 0 })])
+    })
+
+    it('with a box selected, tapping another box where the selected one cannot go selects the tapped box instead', async () => {
+      const moved: BoxPlacement[] = []
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={low} onMoveBox={(p) => moved.push(p)} />)
+      await tap(r, 'box:a')
+      const top = { ...finger(100), intersections: [], point: new Vector3(1, -1.5, -3) }
+      const b = r.scene.findByProps({ name: 'box:b' })
+      await r.fireEvent(b, 'pointerDown', top)
+      await r.fireEvent(b, 'pointerUp', top)
+      expect(moved).toEqual([])
+      expect(outlineOf(r, 'b')).toEqual(['#4fd1d9'])
+      expect(outlineOf(r, 'a')).not.toContain('#4fd1d9')
+      expect(r.scene.findAllByProps({ name: 'ghost' })).toHaveLength(0)
+    })
+
+    it('a release whose press was not on the hold (a pan that started off the boxes) selects nothing', async () => {
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} />)
+      await tap(r, 'box:a')
+      await tap(r, 'box:a')
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+      // the finger comes up on box a, near the earlier tap, with no press of its own
+      await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerUp', finger(101))
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+    })
+  })
+
+  describe('a box carrying another cannot be moved out from under it', () => {
+    // c (4 SCU) rests on a
+    const stacked = {
+      ...props,
+      placements: [place('a', 0), place('b', 2), { ...place('c', 0), y: 1 }],
+      boxes: [...props.boxes, box('c', 'seraphim')]
+    }
+
+    it('mouse: every spot is red, the release commits nothing, and the note says to move the top box first', async () => {
+      const moved: BoxPlacement[] = []
+      const notes: (string | null)[] = []
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...stacked} onMoveBox={(p) => moved.push(p)} onNote={(n) => notes.push(n)} />)
+      await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', mouse())
+      // a free floor spot that would be legal for a box carrying nothing
+      await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', mouse(-1, 1))
+      expect(ghostColor(r)).toBe('e5484d')
+      expect(notes).toEqual([CARRIER_NOTE])
+      await release()
+      expect(moved).toEqual([])
+      expect(notes).toEqual([CARRIER_NOTE, null])
+      // the box on top moves freely
+      await r.fireEvent(r.scene.findByProps({ name: 'box:c' }), 'pointerDown', mouse())
+      await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', mouse(-1, 1))
+      expect(ghostColor(r)).toBe('4fd1d9')
+    })
+
+    it('touch: a tap on a free spot shows the red ghost and moves nothing', async () => {
+      const moved: BoxPlacement[] = []
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...stacked} onMoveBox={(p) => moved.push(p)} />)
+      await tap(r, 'box:a')
+      await tap(r, 'drag-plane:b1', -1, 1)
+      expect(moved).toEqual([])
+      expect(ghostColor(r)).toBe('e5484d')
     })
   })
 })

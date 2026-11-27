@@ -3,6 +3,7 @@ import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { BackSide, BoxGeometry, EdgesGeometry, Vector3, type Group } from 'three'
 import { bayCtx } from '@core/hold/frame'
+import { isSupported } from '@core/hold/support'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { locationColor } from '../locationColors'
 import { BayShell } from './BayShell'
@@ -93,6 +94,18 @@ interface Move {
 /** a release this close (px) to its press is a tap; a finger that moves further turns the view */
 const TAP_SLOP = 10
 
+/** shown while the box being moved carries another: it cannot go anywhere until the top box moves */
+export const CARRIER_NOTE = 'NOTHING CAN REST ON AIR — MOVE THE TOP BOX FIRST'
+
+/** another box rests on `boxId`: taking it away leaves that box unsupported */
+function carriesOthers(bays: Bay[], placements: BoxPlacement[], boxId: string): boolean {
+  const without = placements.filter((p) => p.boxId !== boxId)
+  return without.some((q) => {
+    const bay = bays.find((b) => b.id === q.bayId)
+    return bay !== undefined && isSupported(bay, q, placements) && !isSupported(bay, q, without)
+  })
+}
+
 /** what HoldScene reads off a pointer event (R3F copies the DOM event's fields; tests pass them plainly) */
 interface PointerFields {
   pointerType?: string
@@ -146,6 +159,8 @@ export interface HoldSceneProps extends HoldCanvasProps {
   onDragChange?: (dragging: boolean) => void
   /** the element every HTML label attaches to (see htmlTarget); the canvas wrapper */
   htmlTarget?: RefObject<HTMLElement | null>
+  /** a line to show over the hold while a move is refused (CARRIER_NOTE), null once the move ends */
+  onNote?: (note: string | null) => void
 }
 
 /** Plane size [w, h] before it is turned to lie across the bay's up axis. */
@@ -170,7 +185,8 @@ export function HoldScene({
   stays,
   flip = false,
   onDragChange,
-  htmlTarget
+  htmlTarget,
+  onNote
 }: HoldSceneProps): React.JSX.Element {
   const [move, setMove] = useState<Move | null>(null)
   const [ghost, setGhost] = useState<SnapResult | null>(null)
@@ -189,10 +205,31 @@ export function HoldScene({
   // the pad is framed and centred with the bays
   const sceneBays = useMemo(() => (pad ? [...hold.bays, pad.bay] : hold.bays), [hold.bays, pad])
 
-  const begin = (next: Move | null): void => {
+  const noted = useRef(false)
+  const begin = (next: Move): void => {
     moveRef.current = next
     setMove(next)
+    ghostRef.current = null
+    lastHit.current = null
+    setGhost(null)
+    // a box with another on top goes nowhere: the same support rule the reducer applies before the stop
+    const carrier = carriesOthers(hold.bays, placements, next.boxId)
+    if (carrier || noted.current) onNote?.(carrier ? CARRIER_NOTE : null)
+    noted.current = carrier
   }
+
+  // a release ends every press: a later release (a pan that started off the hold) is never a tap
+  useEffect(() => {
+    const clear = (): void => {
+      downAt.current = null
+    }
+    window.addEventListener('pointerup', clear)
+    window.addEventListener('pointercancel', clear)
+    return () => {
+      window.removeEventListener('pointerup', clear)
+      window.removeEventListener('pointercancel', clear)
+    }
+  }, [])
 
   const snap = useCallback(
     (hit: BayHit | null, m: Move): void => {
@@ -211,11 +248,12 @@ export function HoldScene({
           return { ...p, size: !stays || (stays[p.boxId] ?? -Infinity) >= leaves ? size : 0 }
         })
       const size = byBox.get(m.boxId)?.size ?? 1
-      const result = snapToSlot(hit.bay, { id: m.boxId, size }, hit.point, rest, m.turned !== flip)
+      const snapped = snapToSlot(hit.bay, { id: m.boxId, size }, hit.point, rest, m.turned !== flip)
+      const result = carriesOthers(hold.bays, placements, m.boxId) ? { ...snapped, legal: false } : snapped
       ghostRef.current = result
       setGhost(result)
     },
-    [byBox, placements, flip, stays]
+    [byBox, placements, flip, stays, hold.bays]
   )
 
   // ends a move; only a legal ghost commits, a cancel or a spot off the bays never
@@ -228,9 +266,11 @@ export function HoldScene({
     lastHit.current = null
     setMove(null)
     setGhost(null)
+    if (noted.current) onNote?.(null)
+    noted.current = false
     // the controls back on and TURN reset, after a drag or a tap move alike
     if (m) onDragChange?.(false)
-  }, [onMoveBox, onDragChange])
+  }, [onMoveBox, onDragChange, onNote])
 
   // a turn while the pointer rests re-snaps the ghost
   useEffect(() => {
@@ -278,11 +318,22 @@ export function HoldScene({
   const pressed = (e: ThreeEvent<PointerEvent>): void => {
     downAt.current = screenAt(e)
   }
+  // a release is a tap once: its press is spent either way
   const isTap = (e: ThreeEvent<PointerEvent>): boolean => {
     const from = downAt.current
+    downAt.current = null
     if (!from) return false
     const at = screenAt(e)
     return Math.hypot(at.x - from.x, at.y - from.y) <= TAP_SLOP
+  }
+
+  /** the spot under a tap on a box: where the ray met the box (its top), not the bay plane behind it */
+  const onTopOf = (p: BoxPlacement, e: ThreeEvent<PointerEvent>): BayHit | null => {
+    const bay = hold.bays.find((b) => b.id === p.bayId)
+    const group = bay && groups.current.get(bay.id)
+    if (!bay || !group || !e.point) return targetOf(e)
+    const local = group.worldToLocal(new Vector3().copy(e.point))
+    return pickTargetBay([{ bay, point: { x: local.x + bay.w / 2, y: local.y + bay.h / 2, z: local.z + bay.l / 2 } }])
   }
 
   // the tap after a selection: a legal spot moves the box there; an illegal one shows the red ghost and
@@ -307,14 +358,25 @@ export function HoldScene({
     onDragChange?.(true)
   }
 
-  const boxUp = (p: BoxPlacement, e: ThreeEvent<PointerEvent>): void => {
+  const boxUp = (p: BoxPlacement, e: ThreeEvent<PointerEvent>, movableHere: boolean): void => {
     if (!isTouch(e) || !isTap(e)) return
     e.stopPropagation()
     const m = moveRef.current
-    if (m?.mode === 'tap' && m.boxId === p.boxId) finish(false)
-    // a tap on another box while one is selected: its top is the new spot
-    else if (m?.mode === 'tap') tapSpot(e, m)
-    else if (!m) begin({ boxId: p.boxId, mode: 'tap', pointerId: null, turned: p.rotated })
+    const select = (): void => begin({ boxId: p.boxId, mode: 'tap', pointerId: null, turned: p.rotated })
+    if (m?.mode === 'tap' && m.boxId === p.boxId) {
+      finish(false)
+      return
+    }
+    if (m?.mode !== 'tap') {
+      if (!m && movableHere) select()
+      return
+    }
+    // a tap on another box while one is selected: stack onto its top when that is legal, else select the
+    // tapped box instead (one that cannot move keeps the red ghost)
+    const hit = onTopOf(p, e)
+    if (hit) snap(hit, m)
+    if (hit && ghostRef.current?.legal) finish()
+    else if (movableHere) select()
   }
 
   const boxMesh = (p: BoxPlacement, bay: Bay, onBay: boolean): React.JSX.Element => {
@@ -325,6 +387,8 @@ export function HoldScene({
     const dimmed = dimOthers && badge === undefined && !picked
     const fill = boxFill(known ? locationColor(box.destId!) : null)
     const movableHere = onBay && onMoveBox !== undefined && (canMove === null || canMove.has(p.boxId))
+    // while a box is selected by touch, every box on a bay is a spot to stack onto
+    const tappable = movableHere || (onBay && move?.mode === 'tap')
     return (
       <BoxMesh
         key={p.boxId}
@@ -336,8 +400,8 @@ export function HoldScene({
         badge={badge}
         selected={picked}
         dimmed={dimmed}
-        onPointerDown={movableHere ? (e) => boxDown(p, e) : undefined}
-        onPointerUp={movableHere ? (e) => boxUp(p, e) : undefined}
+        onPointerDown={movableHere ? (e) => boxDown(p, e) : tappable ? pressed : undefined}
+        onPointerUp={tappable ? (e) => boxUp(p, e, movableHere) : undefined}
       />
     )
   }
@@ -431,6 +495,7 @@ export function HoldScene({
 export default function HoldCanvas(props: HoldCanvasProps): React.JSX.Element {
   const [dragging, setDragging] = useState(false)
   const [flip, setFlip] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
   const controls = useRef<{ enabled: boolean } | null>(null)
   // the HTML labels' one element: set before the canvas renders its scene, never moved
   const wrapper = useRef<HTMLDivElement>(null)
@@ -455,8 +520,13 @@ export default function HoldCanvas(props: HoldCanvasProps): React.JSX.Element {
     <div className="hold-canvas" data-view={props.view} ref={wrapper}>
       <Canvas dpr={[1, 2]} gl={{ antialias: true }} camera={{ fov: FOV, position: [20, 16, 20] }} frameloop="demand">
         <OrbitControls ref={controls as never} makeDefault enabled={!dragging} enableDamping={false} />
-        <HoldScene {...props} flip={flip} onDragChange={onDragChange} htmlTarget={wrapper} />
+        <HoldScene {...props} flip={flip} onDragChange={onDragChange} htmlTarget={wrapper} onNote={setNote} />
       </Canvas>
+      {note && (
+        <p className="hold-move-note" role="status">
+          {note}
+        </p>
+      )}
       {props.onMoveBox && (
         // pointer-down, not click: a second finger can turn the box while the first holds it
         <button type="button" className={`hold-turn${flip ? ' on' : ''}`} aria-pressed={flip} onPointerDown={() => setFlip((f) => !f)}>

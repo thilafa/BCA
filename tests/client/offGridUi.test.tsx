@@ -185,7 +185,7 @@ describe('off-grid in the stop view', () => {
   it('the OFF-GRID toggle of an aboard box sends box.setOffGrid', () => {
     const api = mountHold()
     const unload = screen.getByRole('region', { name: 'UNLOAD HERE' })
-    const toggle = within(unload).getByRole('button', { name: 'Off-grid box 2 Agricium' })
+    const toggle = within(unload).getByRole('button', { name: 'Off-grid box A2 Agricium' })
     expect(toggle).toHaveAttribute('aria-pressed', 'false')
     expect(toggle).toHaveClass('touch-target')
     fireEvent.click(toggle)
@@ -194,7 +194,7 @@ describe('off-grid in the stop view', () => {
 
   it('a toggled box is pressed and toggles back onto the grid', () => {
     const api = mountHold({ offGrid: [pad('C1:0#1', 0)] }, ['C1:0#1'])
-    const toggle = within(screen.getByRole('region', { name: 'UNLOAD HERE' })).getByRole('button', { name: 'Off-grid box 2 Agricium' })
+    const toggle = within(screen.getByRole('region', { name: 'UNLOAD HERE' })).getByRole('button', { name: 'Off-grid box A2 Agricium' })
     expect(toggle).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(toggle)
     expect(api.send).toHaveBeenCalledWith({ type: 'box.setOffGrid', origin: 'user', boxIds: ['C1:0#1'], offGrid: false })
@@ -202,7 +202,7 @@ describe('off-grid in the stop view', () => {
 
   it('a box off the grid because the hold is full is shown pressed and cannot be toggled', () => {
     mountHold({ offGrid: [pad('C1:0#1', 0)] })
-    const toggle = within(screen.getByRole('region', { name: 'UNLOAD HERE' })).getByRole('button', { name: 'Off-grid box 2 Agricium' })
+    const toggle = within(screen.getByRole('region', { name: 'UNLOAD HERE' })).getByRole('button', { name: 'Off-grid box A2 Agricium' })
     expect(toggle).toHaveAttribute('aria-pressed', 'true')
     expect(toggle).toBeDisabled()
   })

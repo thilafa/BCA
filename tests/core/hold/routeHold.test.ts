@@ -371,6 +371,23 @@ describe('moving a box in AFTER LOADING (Polish 1 §9): a pin on the box still w
     expect(store.plan.hold.steps[0]!.placements.find((p) => p.boxId === moved.boxId)).toEqual(moved)
   })
 
+  it('no reshuffle: with loads of the stop stacked, moving another load keeps the stack and every other load where it was shown', () => {
+    const state0 = stateOf([contract('c1', [obj('o1', 'A', 'C', 32)]), contract('c2', [obj('o2', 'A', 'B', 32)]), contract('c3', [obj('o3', 'A', 'B', 16)])])
+    // an earlier move stacked o2's box on o1's (o2 leaves first, so o1 carries it for its whole stay)
+    const stacked = [bigBox('o1~p0#0', 0), { ...bigBox('o2~p0#0', 0), y: 2 }]
+    const store = new Store(stacked.reduce((s, p) => run(s, move(p)), state0), ref, DEFAULT_COSTS, () => '2026-11-26T11:00:00Z')
+    const [atA] = store.plan.hold.steps
+    for (const p of stacked) expect(atA!.placements.find((q) => q.boxId === p.boxId)).toEqual(p)
+    const loads = new Set(atA!.load)
+    const moved = atA!.placements.find((p) => p.boxId.startsWith('o3~'))!
+    const target = freeSpot(store.plan.hold, moved, atA!.placements)
+    const kept = atA!.placements.filter((p) => loads.has(p.boxId) && p.boxId !== moved.boxId)
+    expect(store.dispatchAll([...kept, target].map(move)).ok).toBe(true)
+    const after = store.plan.hold.steps[0]!.placements
+    expect(after.find((p) => p.boxId === moved.boxId)).toEqual(target)
+    for (const p of kept) expect(after.find((q) => q.boxId === p.boxId)).toEqual(p)
+  })
+
   it('a load may take the spot of a confirmed box delivered at the same stop: the reducer accepts the pin, the planner honors it after the delivery', () => {
     const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 32)]), contract('c2', [obj('o2', 'B', 'C', 32)])], {
       aboard: { o1: 32 },

@@ -297,3 +297,58 @@ describe('stopCompleteCommands batch shape', () => {
     expect(types(cmds)).toEqual(['cargo.delivered', 'location.setCurrent'])
   })
 })
+
+describe('stopCompleteCommands and the pins of AFTER LOADING moves (Polish 1 §9)', () => {
+  const pin = (p: BoxPlacement): Command => ({ type: 'box.move', origin: 'user', placement: p })
+
+  it('releases the pins of the loads left unticked, first in the same batch, so no stale pin lingers', () => {
+    const state0 = stateOf([contract('c1', [obj('o1', 'A', 'B', 32)])])
+    const plan0 = buildPlan(state0, ref, DEFAULT_COSTS)
+    // a move in AFTER LOADING pinned every load of the stop
+    const state = applyAll(state0, plan0.hold.steps[0]!.placements.map(pin))
+    expect(Object.keys(state.boxPins).sort()).toEqual(['o1~p0#0', 'o1~p0#1'])
+    const plan = buildPlan(state, ref, DEFAULT_COSTS)
+    const step = plan.hold.steps[0]!
+    const cmds = stopCompleteCommands(step, plan.stops[0]!, { unload: [], load: ['o1~p0#0'] }, 'A', ctx(state, plan.hold))
+    expect(cmds[0]).toEqual({ type: 'box.release', origin: 'user', boxIds: ['o1~p0#1'] })
+    const after = applyAll(state, cmds)
+    expect(after.boxPins).toEqual({})
+    expect(Object.keys(after.boxPlacements)).toEqual(['o1#0'])
+  })
+
+  it('releases nothing when every load is ticked, or when the unticked loads have no pin', () => {
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 32)])])
+    const plan = buildPlan(state, ref, DEFAULT_COSTS)
+    const step = plan.hold.steps[0]!
+    expect(types(stopCompleteCommands(step, plan.stops[0]!, { unload: [], load: ['o1~p0#0'] }, 'A', ctx(state, plan.hold)))).not.toContain('box.release')
+  })
+
+  // o1 (16 SCU) aboard and confirmed at the front of the bay, delivered at B; o2 loads at B, pinned onto that same spot
+  function pinnedOverDelivery(): AppState {
+    const aboard = stateOf([contract('c1', [obj('o1', 'A', 'B', 16)]), contract('c2', [obj('o2', 'B', 'C', 16)])], {
+      aboard: { o1: 16 },
+      boxPlacements: { 'o1#0': box16('o1#0', 0) }
+    })
+    return applyAll(aboard, [pin(box16('o2~p0#0', 0))])
+  }
+
+  it('a load pinned onto the spot of a box delivered at the same stop: STOP COMPLETE removes the delivered box and confirms the load there', () => {
+    const state = pinnedOverDelivery()
+    const plan = buildPlan(state, ref, DEFAULT_COSTS)
+    expect(plan.stops.map((s) => s.locationId)).toEqual(['B', 'C'])
+    const step = plan.hold.steps[0]!
+    expect(step.placements).toEqual([box16('o2~p0#0', 0)])
+    const after = applyAll(state, stopCompleteCommands(step, plan.stops[0]!, allChecked(step), 'B', ctx(state, plan.hold)))
+    expect(after.boxPlacements).toEqual({ 'o2#0': box16('o2#0', 0) })
+    expect(after.boxPins).toEqual({})
+  })
+
+  it('the same with the delivery left unticked: the delivered box stays where it is and the load comes aboard unconfirmed, never on top of it', () => {
+    const state = pinnedOverDelivery()
+    const plan = buildPlan(state, ref, DEFAULT_COSTS)
+    const step = plan.hold.steps[0]!
+    const after = applyAll(state, stopCompleteCommands(step, plan.stops[0]!, { unload: [], load: step.load }, 'B', ctx(state, plan.hold)))
+    expect(after.aboard).toEqual({ o1: 16, o2: 16 })
+    expect(after.boxPlacements).toEqual({ 'o1#0': box16('o1#0', 0) })
+  })
+})

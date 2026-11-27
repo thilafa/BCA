@@ -2205,6 +2205,21 @@ button.primary {
   touch-action: manipulation;
 }
 
+.hold-move-note {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--bg);
+  border-left: 6px solid var(--amber);
+  color: var(--amber);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+}
+
 .hold-turn.on {
   color: var(--cyan);
   border-color: var(--cyan);

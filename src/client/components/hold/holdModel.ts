@@ -87,6 +87,8 @@ function legPickupBoxes(step: HoldStep | undefined, legId: string, scu: number, 
  * in the batch is the id the hold view shows (the state before the batch): the reducer re-keys
  * confirmed spots onto the new positional ids itself (model/boxIdentity).
  *
+ * 0. box.release of the pins of this stop's loads that are not picked up (left unticked): an AFTER
+ *    LOADING move pins every load of the stop, and a pin left behind would bind a later plan.
  * 1. box.placeConfirmed for the boxes aboard that had no confirmed spot yet, at the spot the hold
  *    view shows on arrival (`initial`), so after a stop every box aboard is confirmed. Boxes pulled
  *    here are included (the delivery then removes them): a kept box may rest on one; the reducer
@@ -208,6 +210,12 @@ export function stopCompleteCommands(step: HoldStep, stop: PlanStop, checked: St
   }
   // after every pickup: an amount re-estimates the objective's other legs, whose boxes must be re-keyed first
   commands.push(...legScu)
+
+  // the pins of loads left behind (an AFTER LOADING move pins every load of the stop) go first, under the
+  // ids the hold view shows: a stale pin would bind a later plan of those boxes
+  const pickedIds = new Set(commands.flatMap((c) => (c.type === 'cargo.pickedUp' ? (c.boxIds ?? []) : [])))
+  const stalePins = step.load.filter((id) => !pickedIds.has(id) && state.boxPins[id]?.boxId === id)
+  if (stalePins.length > 0) commands.unshift({ type: 'box.release', origin: 'user', boxIds: stalePins })
 
   commands.push(...arriveCommands(state, locationId))
   return commands

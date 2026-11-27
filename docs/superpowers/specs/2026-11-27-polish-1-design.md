@@ -128,17 +128,19 @@ to force a line break.
   Destinations on view that the route never drops at follow, by name; an unknown destination is `?`. The letters
   are route-wide, so the lists, the 3D badges and the legend agree on every stop, previews included.
 - **LOAD HERE:** one group per destination. The group row has the destination color as a left bar, the letter in a
-  square of that color, `→ <DESTINATION>`, a size line such as `4× 24 SCU · 1× 8 · 2× 4 = 110 SCU · 7 BOXES`
+  square of that color, `→ <DESTINATION>`, a size line such as `4× 24 SCU · 1× 8 · 2× 4 = 112 SCU · 7 BOXES`
   (largest size first), and one check for the whole group.
 - **UNLOAD HERE:** every box goes to this stop, so its groups are per contract (the in-game turn-in unit): the
   contract title in place of the destination, the same letter square, size line and check.
 - **Expanding.** Groups start collapsed; tapping the row opens its boxes, each with its own check (partial loading),
   its OFF-GRID toggle and its ⓘ contract button as before. A partly ticked group shows an indeterminate check.
-  Unload boxes keep their pull-order number; load boxes are numbered `A1`, `A2`… within their group.
+  Unload boxes show this stop's letter plus their pull order (`A1`, `A2`…); load boxes are numbered `A1`, `A2`…
+  within their group.
 - **Checks.** Group and box checks edit the same `StopChecks`, so STOP COMPLETE, PARTIAL TURN-IN and ADJUST ABOARD
   are unchanged.
-- **3D.** Boxes keep their destination color; the badge shows the group letter instead of a number (unloads before,
-  loads after loading).
+- **3D.** Boxes keep their destination color. BEFORE: the unload badges show the letter plus the pull order (`A1`,
+  `A2`…), as in the opened UNLOAD rows (controller ruling, fix round 1). AFTER LOADING: the load badges show the
+  plain letter.
 - **Legend.** One line per destination on view: letter, color swatch, name, `(THIS STOP)` for the stop shown.
 
 ## 9. Moving boxes
@@ -153,16 +155,23 @@ loads, which are waiting boxes, so a move there is a pin. No new command.
   planned.
 - A legal spot in AFTER LOADING also needs carriers the planner honors: boxes confirmed aboard or loaded here, that
   stay aboard at least as long as the moved box. The ghost is red otherwise.
-- BEFORE keeps today's behavior (any box aboard, confirmed at the new spot).
+- A box another box rests on cannot be moved out from under it, in either view: every ghost is red and the hold
+  shows `NOTHING CAN REST ON AIR — MOVE THE TOP BOX FIRST` (the reducer's rule before the stop).
+- STOP COMPLETE releases (`box.release`, in the same batch) the pins of this stop's loads that were not picked up,
+  so no stale pin binds a later plan.
+- BEFORE otherwise keeps today's behavior (any box aboard, confirmed at the new spot).
 
 **Input:**
 - **Mouse:** drag; the ghost is cyan on a legal spot, red on an illegal one; releasing over an illegal spot (or off
   the bays) leaves the box where it was.
 - **Touch:** tap a box to select it (cyan outline), then tap its new spot: a legal one moves it; an illegal one shows
-  the red ghost and keeps the selection. Tapping the box again or empty space cancels. A finger that moves pans or
-  rotates the view, selected or not.
-- **Hint** in the hold header: `DRAG A BOX TO WHERE YOU PUT IT` (mouse) / `TAP A BOX, THEN ITS NEW SPOT` (touch,
-  `pointer: coarse`), shown while boxes can be moved.
+  the red ghost and keeps the selection. With a box selected, a tap on another box stacks the selected one on that
+  box's top when that is legal, and otherwise selects the tapped box instead. Tapping the box again or empty space
+  cancels. A finger that moves pans or rotates the view, selected or not, and a release never counts as a tap
+  without its own press on the hold.
+- **Hint** in the hold header: `DRAG A BOX TO WHERE YOU PUT IT` (mouse) / `TAP A BOX, THEN ITS NEW SPOT` (touch:
+  no fine pointer, `any-pointer: fine` false, the same test the app uses to preload the map), shown only while at
+  least one box can be moved.
 
 ## 10. Map place tooltip
 

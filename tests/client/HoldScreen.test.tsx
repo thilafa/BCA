@@ -301,8 +301,8 @@ describe('HoldScreen', () => {
     const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, boxes: hold.boxes.map((b) => ({ ...b, destId: 'seraphim' })), hold: ship, initial: arrival, steps } }) }, { aboard: { 'C1:0': 48 } })
     render(<HoldScreen />)
     expect(lastCanvas().placements).toEqual(arrival.placements)
-    // the badge is the group letter: every unload goes to this stop, the route's first drop (A)
-    expect(lastCanvas().highlight).toEqual({ 'C1:0#0': 'A', 'C1:0#1': 'A', 'C1:0#2': 'A' })
+    // the unload badge is the group letter (this stop, the route's first drop: A) plus the pull order, as in the UNLOAD rows
+    expect(lastCanvas().highlight).toEqual({ 'C1:0#0': 'A1', 'C1:0#1': 'A2', 'C1:0#2': 'A3' })
     expect(lastCanvas().dimOthers).toBe(true)
     expect(lastCanvas().view).toBe('iso')
     fireEvent.click(screen.getByRole('button', { name: 'TOP' }))
@@ -442,8 +442,8 @@ describe('HoldScreen', () => {
     const groups = within(region('UNLOAD HERE')).getAllByRole('button', { expanded: false })
     expect(groups.map((g) => g.textContent)).toEqual(['ACX-22912× 16 SCU = 32 SCU · 2 BOXES▸', 'ACX-30001× 16 SCU = 16 SCU · 1 BOX▸'])
     expect(groupChecks('UNLOAD HERE').map((c) => c.getAttribute('aria-label'))).toEqual(['Unloaded group A CX-2291', 'Unloaded group A CX-3000'])
-    // the boxes keep their pull-order number
-    expect(checkboxes('UNLOAD HERE').map((c) => c.getAttribute('aria-label'))).toEqual(['Unloaded box 1 Agricium', 'Unloaded box 2 Agricium', 'Unloaded box 3 Gold'])
+    // the boxes keep their pull order, after this stop's letter (as on their 3D badges)
+    expect(checkboxes('UNLOAD HERE').map((c) => c.getAttribute('aria-label'))).toEqual(['Unloaded box A1 Agricium', 'Unloaded box A2 Agricium', 'Unloaded box A3 Gold'])
   })
 
   it('a later stop arrives with the hold the previous stop leaves', () => {
@@ -502,9 +502,27 @@ describe('HoldScreen', () => {
       expect(api.send).toHaveBeenCalledWith({ type: 'box.move', origin: 'user', placement: box16('K:0#1', 0) })
     })
 
+    it('no hint when nothing can be moved: AFTER LOADING at a stop that loads nothing, BEFORE with an empty hold', () => {
+      fine(true)
+      const { stops, hold } = dropThree()
+      const arrival = { placements: [box16('C1:0#0', 0)], offGrid: [], moveBack: [], unplaced: [], concessions: [] }
+      mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship, initial: arrival } }) }, { aboard: { 'C1:0': 48 } })
+      const { unmount } = render(<HoldScreen />)
+      expect(screen.getByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+      expect(screen.queryByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeNull()
+      unmount()
+      mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship } }) }, { aboard: { 'C1:0': 48 } })
+      render(<HoldScreen />)
+      expect(screen.queryByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeNull()
+    })
+
     it('the hold header says how to move a box: drag with a mouse, tap-tap on a touch screen; nothing in a preview', () => {
       fine(true)
-      mockBca({ plan: planView({ hold: { ...holdViewOf(planView().stops), hold: ship } }) })
+      const base = holdViewOf(planView().stops)
+      const aboard = { placements: [box16('K:0#0', 12)], offGrid: [], moveBack: [], unplaced: [], concessions: [] }
+      const steps = [{ ...base.steps[0]!, placements: [box16('C1:0#0', 0)] }, base.steps[1]!]
+      mockBca({ plan: planView({ hold: { ...base, hold: ship, initial: aboard, steps } }) })
       const { unmount } = render(<HoldScreen />)
       expect(screen.getByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))

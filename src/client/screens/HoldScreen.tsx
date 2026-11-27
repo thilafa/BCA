@@ -131,9 +131,10 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const letters = dropLetters(stops, plan.hold.boxes.flatMap((b) => (b.destId === null ? [] : [{ id: b.destId, name: nameOf(b.destId) }])))
   const badged = (groups: CheckGroup[], badge: (r: BoxInfo, i: number, g: CheckGroup) => string): CheckGroup<ChecklistRow>[] =>
     groups.map((g) => ({ ...g, rows: g.rows.map((r, i) => ({ ...r, badge: badge(r, i, g) })) }))
-  // unloads by contract, each box with its pull order; loads by drop-off, each box numbered in its group (A1, A2…)
+  // unloads by contract, each box with this stop's letter and its pull order (A1, A2… also its 3D badge);
+  // loads by drop-off, each box numbered in its group (A1, A2…)
   const pullOrder = new Map((step?.unload ?? []).map((u) => [u.boxId, u.order]))
-  const unloadGroups = badged(groupByContract((step?.unload ?? []).map((u) => info(u.boxId)), letters), (r) => String(pullOrder.get(r.id)))
+  const unloadGroups = badged(groupByContract((step?.unload ?? []).map((u) => info(u.boxId)), letters), (r, _, g) => `${g.letter}${pullOrder.get(r.id)}`)
   const loadGroups = badged(groupByDestination((step?.load ?? []).map(info), letters), (_, i, g) => `${g.letter}${i + 1}`)
   const unloadRows: ChecklistRow[] = unloadGroups.flatMap((g) => g.rows)
   const loadRows: ChecklistRow[] = loadGroups.flatMap((g) => g.rows)
@@ -150,7 +151,10 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   // planned spots) with the loads badged. The badge is the box's drop-off letter.
   const arrival = step ? arrivalOf(plan.hold, index) : null
   const placements: BoxPlacement[] = step ? (phase === 'before' ? arrival!.placements : step.placements) : []
-  const highlight: Record<string, string> = Object.fromEntries((phase === 'before' ? unloadRows : loadRows).map((r) => [r.id, letterOf(letters, r.destId)]))
+  // BEFORE: the unloads' row badges (letter + pull order); AFTER LOADING: the loads' plain letter
+  const highlight: Record<string, string> = Object.fromEntries(
+    phase === 'before' ? unloadRows.map((r) => [r.id, r.badge]) : loadRows.map((r) => [r.id, letterOf(letters, r.destId)])
+  )
 
   // SCU HERE? for each pickup the next stop loads whose amount is not known yet
   const asks = stop && !preview ? scuHereLegs(state, stop, ships) : []
@@ -203,6 +207,8 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   )
   // a touch-only screen (the tablet) moves by tap-tap, a mouse by dragging (as main.tsx tells them apart)
   const touchOnly = typeof matchMedia === 'function' && !matchMedia('(any-pointer: fine)').matches
+  // the hint only while something can be moved: a box on a bay before the stop, a load placed after it
+  const canMoveSome = phase === 'before' ? (arrival?.placements.length ?? 0) > 0 : (step?.placements ?? []).some((p) => loadsHere.has(p.boxId))
   const setAboard = (objectiveId: string, scu: number): void =>
     void run(() => send({ type: 'cargo.setAboard', origin: 'user', objectiveId, scu }), 'The server rejected the correction')
 
@@ -294,7 +300,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                 </button>
               </div>
             </div>
-            {!preview && plan.hold.hold && <p className="label hold-hint">{touchOnly ? 'TAP A BOX, THEN ITS NEW SPOT' : 'DRAG A BOX TO WHERE YOU PUT IT'}</p>}
+            {!preview && plan.hold.hold && canMoveSome && <p className="label hold-hint">{touchOnly ? 'TAP A BOX, THEN ITS NEW SPOT' : 'DRAG A BOX TO WHERE YOU PUT IT'}</p>}
             <div className="hold-viewport">
               {plan.hold.hold ? (
                 <>
