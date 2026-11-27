@@ -7,6 +7,7 @@ import { bodyCard, systemCard } from '../mapCards'
 import { IDLE, deadline, enterCard, hover, leaveCard, tap, tick, type IntentState } from '../mapIntent'
 import { buildTargetTree, pickTarget, resolveSplits, sameSplits, soleStop, targetOf, type Hit, type Splits, type Target } from '../mapLevels'
 import type { MapModel, V3 } from '../mapModel'
+import type { ZoomSubject } from '../mapZoom'
 import { FocusGate, TAP_DRIFT_PX, isClick, nearestOnScreen, overlayPlacement, type Px } from '../mapPointer'
 import { BodyCard, SystemCard } from '../MapTargetCards'
 import { PLANET_BONUS_PX, useScreenPx, useScreenScale, type WorldBody, type WorldMarker } from './kit'
@@ -30,6 +31,8 @@ export interface MapTargetsProps {
   onSelectStop?: (stop: number) => void
   /** focus a planet or moon (FOCUS, a double click or a double tap) */
   onFocus: (bodyId: string) => void
+  /** zoom the camera to a place or body, the view unchanged (a card row, §11) */
+  onZoom?: (subject: ZoomSubject) => void
   /** the tooltip of a place without a stop (by marker index) */
   placeTooltip?: (index: number) => ReactNode
   /** where the selected stop's card is anchored, if it is open */
@@ -54,7 +57,7 @@ const native = (e: ThreeEvent<MouseEvent | PointerEvent>): Partial<PointerEvent>
  * never fight. A mouse resting on a target opens its card after the hover intent; a tap or click opens
  * and pins it; a tap on nothing closes it. Clicks inside a card stay in the card.
  */
-export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, onFocus, placeTooltip, stopCardAt = null, selectedStop = null, htmlTarget }: MapTargetsProps): { events: TargetEvents; card: ReactNode } {
+export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, onFocus, onZoom, placeTooltip, stopCardAt = null, selectedStop = null, htmlTarget }: MapTargetsProps): { events: TargetEvents; card: ReactNode } {
   const camera = useThree((s) => s.camera)
   const size = useThree((s) => s.size)
   const get = useThree((s) => s.get)
@@ -250,6 +253,14 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
 
   const actions = {
     onFocus: (bodyId: string) => onFocus(bodyId),
+    // a station or gateway is zoomed to at its marker; a surface place at its planet or moon
+    onZoomTo: (locationId: string) => {
+      const m = markers.find((x) => x.id === locationId)
+      if (m) return onZoom?.({ id: m.id, world: m.world, r: 0 })
+      const host = model.bodies.find((b) => b.outposts.some((o) => o.locationId === locationId))
+      const b = host && bodyById.get(host.id)
+      if (b) onZoom?.({ id: b.id, world: b.world, r: b.r })
+    },
     onSelectStop: (stop: number) => {
       dispatch(() => tap(IDLE, null))
       onSelectStop?.(stop)

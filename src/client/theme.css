@@ -1824,83 +1824,121 @@ button.primary {
   border-top: 1px solid var(--hairline);
 }
 
-.map-target-stops {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0 12px 8px;
-  list-style: none;
-}
-
-/* a stop in a zoom-level card opens the stop's own card: a 56 px touch target */
-.map-target-stop {
+/*
+ * §11: every row of a zoom-level card or a body section is one full-width button of the same height:
+ * kind icon, a stop's badge, the name, the muted kind label and the cyan target icon on the right
+ */
+.map-row {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 0 8px 0 0;
+  min-height: var(--touch);
+  padding: 0 12px;
   background: transparent;
   border: 0;
-  color: var(--text);
+  color: var(--text-2);
   font-family: var(--font-label);
-  font-weight: 700;
-  font-size: 15px;
+  font-weight: 600;
+  font-size: 14px;
   letter-spacing: 0.06em;
   text-align: left;
   text-transform: uppercase;
   cursor: pointer;
 }
 
-.map-target-stop-name {
+.map-row:hover,
+.map-row:focus-visible {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+/* a planet's or moon's row, and a stop's */
+.map-target-card > .map-row,
+.map-target-body > .map-row,
+.map-body-section > .map-row,
+.map-row.stop {
+  color: var(--text);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.map-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.map-focus-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-left: 12px;
-}
-
-/* MC-R15: a station's tooltip or a stop's card leads to its body (name, FOCUS, surface places) */
-.map-body-section {
-  display: grid;
-  margin-top: 6px;
-  padding-top: 4px;
-  border-top: 1px solid var(--hairline);
-  font-size: 15px;
   white-space: nowrap;
 }
 
-.map-body-section .map-focus-head {
-  padding-left: 0;
+.map-row-est {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.map-body-section .map-focus-places {
-  padding: 4px 0 0;
-  border-top: 0;
+/* the kind labels line up at the right, before the target icon */
+.map-row-kind {
+  flex: none;
+  min-width: 64px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-align: right;
 }
 
-/* the body card: its surface places (MC-R1/MC-R14), stops first; a long list scrolls inside the card */
-.map-focus-places {
+.map-row-go {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--cyan);
+}
+
+/* a stop's rows under its body in a system card */
+.map-target-stops {
   display: grid;
-  gap: 4px;
-  max-height: 232px;
   margin: 0;
-  padding: 8px 12px;
-  border-top: 1px solid var(--hairline);
+  padding: 0;
   list-style: none;
+}
+
+/* the body card's places (MC-R1/MC-R14), stops first; a long list scrolls inside the card */
+.map-target-places {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 232px;
+  border-top: 1px solid var(--hairline);
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
 }
 
-.map-focus-place {
+.map-target-places > li + li,
+.map-target-stops > li + li {
+  border-top: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
+}
+
+/* MC-R15: a station's tooltip or a stop's card leads to its body (its row, its surface places) */
+.map-body-section {
+  display: grid;
+  margin-top: 6px;
+  border-top: 1px solid var(--hairline);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.map-body-section .map-row {
+  padding: 0;
+}
+
+/* a surface place in a body section: the row's look, not a button */
+.map-place-line {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 28px;
+  gap: 10px;
+  min-height: 36px;
   color: var(--text-2);
   font-family: var(--font-label);
   font-weight: 600;
@@ -1909,33 +1947,9 @@ button.primary {
   text-transform: uppercase;
 }
 
-.map-focus-place.stop {
+.map-place-line.stop {
   color: var(--text);
   font-weight: 700;
-}
-
-.map-focus-name {
-  color: var(--text);
-  font-family: var(--font-label);
-  font-weight: 700;
-  font-size: 15px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.map-focus {
-  min-width: var(--touch);
-  min-height: var(--touch);
-  padding: 0 16px;
-  background: transparent;
-  border: 0;
-  border-left: 1px solid var(--hairline);
-  color: var(--cyan);
-  font-family: var(--font-label);
-  font-weight: 700;
-  font-size: 16px;
-  letter-spacing: 0.12em;
-  cursor: pointer;
 }
 
 .map-cluster-tag {
@@ -1950,12 +1964,6 @@ button.primary {
   letter-spacing: 0.08em;
   white-space: nowrap;
   pointer-events: none;
-}
-
-.map-focus-est {
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  white-space: nowrap;
 }
 
 /* the Route screen's map: the controls lie over the canvas, only their buttons take the pointer */
@@ -2018,6 +2026,33 @@ button.primary {
   font-size: 12px;
   letter-spacing: 0.04em;
   text-shadow: 0 1px 2px var(--bg);
+}
+
+/* §11: the kind key, each kind's icon and name */
+.map-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-family: var(--font-label);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 2px var(--bg);
+}
+
+.map-kinds li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.kind-icon,
+.target-icon {
+  flex: none;
 }
 
 /* a stop's card, beside its marker */

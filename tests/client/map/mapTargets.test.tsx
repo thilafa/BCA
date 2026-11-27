@@ -3,7 +3,7 @@
 import { useThree } from '@react-three/fiber'
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { fireEvent } from '@testing-library/react'
-import type { PerspectiveCamera } from 'three'
+import { Vector3, type PerspectiveCamera } from 'three'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import css from '../../../src/client/theme.css?raw'
 import type { MapModel, MapView } from '../../../src/client/components/map/mapModel'
@@ -119,7 +119,11 @@ function Probe(): null {
   return null
 }
 
-const rowNames = (card: HTMLElement): string[] => [...card.querySelectorAll('.map-focus-name')].map((e) => e.textContent!)
+/** the body rows of a card (a planet or moon: its whole row focuses it) */
+const bodyRows = (card: HTMLElement): HTMLButtonElement[] => [...card.querySelectorAll<HTMLButtonElement>('.map-target-body > .map-row, .map-target-card > .map-row')]
+const rowNames = (card: HTMLElement): string[] => bodyRows(card).map((r) => r.querySelector('.map-row-name')!.textContent!)
+/** the place rows of a card: their names */
+const placeNames = (card: HTMLElement): string[] => [...card.querySelectorAll('li .map-row-name')].map((e) => e.textContent!)
 const button = (card: HTMLElement, text: string): HTMLButtonElement => [...card.querySelectorAll('button')].find((b) => b.textContent!.includes(text) || b.getAttribute('aria-label') === text)!
 
 describe('zoomed out: one target per planet system', () => {
@@ -132,8 +136,9 @@ describe('zoomed out: one target per planet system', () => {
       const card = m.card()!
       expect(card.getAttribute('aria-label')).toBe('PYRO V SYSTEM')
       expect(rowNames(card)).toEqual(['Pyro V', 'Vuur'])
-      expect([...card.querySelectorAll('.map-focus')].map((b) => b.getAttribute('aria-label'))).toEqual(['FOCUS PYRO V', 'FOCUS VUUR'])
-      expect([...card.querySelectorAll('.map-target-stop')].map((b) => b.textContent)).toEqual(['1Hub', '2Ashland'])
+      expect(bodyRows(card).map((b) => b.getAttribute('aria-label'))).toEqual(['FOCUS PYRO V', 'FOCUS VUUR'])
+      expect(placeNames(card)).toEqual(['Hub', 'Ashland'])
+      expect([...card.querySelectorAll('li .map-badge')].map((b) => b.textContent)).toEqual(['1', '2'])
     }
     expect(m.onSelectStop).not.toHaveBeenCalled()
   })
@@ -162,8 +167,9 @@ describe('zoomed out: one target per planet system', () => {
   it('marks only the estimated body ≈ POSITION ESTIMATED; a place of no body keeps its own tooltip', async () => {
     const m = await mount({ placeTooltip: (p) => <span className="probe-tip">TIP {p.name}</span> })
     await m.body('pyro-v', 'click', 'mouse')
-    const rows = [...m.card()!.querySelectorAll('.map-target-body')]
-    expect(rows.map((r) => r.querySelector('.map-focus-est') !== null)).toEqual([false, true])
+    const rows = bodyRows(m.card()!)
+    // in amber on the row itself, as before
+    expect(rows.map((r) => r.querySelector('.map-row-est.amber') !== null)).toEqual([false, true])
     await m.marker(2, 'click', 'touch')
     expect(m.card()).toBeNull()
     expect(m.wrapper.querySelector('.probe-tip')?.textContent).toBe('TIP Checkmate')
@@ -235,12 +241,12 @@ describe('nearer: one target per body; close: each place', () => {
     await m.body('pyro-v', 'click', 'mouse')
     const card = m.card()!
     expect(card.getAttribute('aria-label')).toBe('PYRO V')
-    expect([...card.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['1Hub', 'Quiet Post'])
+    expect(placeNames(card)).toEqual(['Hub', 'Quiet Post'])
     // the elevator is the boxes icon, shown only where there is one
-    expect([...card.querySelectorAll('li')].map((li) => li.querySelector('svg') !== null)).toEqual([true, false])
+    expect([...card.querySelectorAll('li')].map((li) => li.querySelector('.elevator-badge') !== null)).toEqual([true, false])
     await m.body('pyro-vuur', 'click', 'mouse')
     expect(m.card()!.getAttribute('aria-label')).toBe('VUUR')
-    expect([...m.card()!.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['2Ashland'])
+    expect(placeNames(m.card()!)).toEqual(['Ashland'])
     fireEvent.click(button(m.card()!, 'FOCUS VUUR'))
     expect(m.onFocus.mock.calls).toEqual([['pyro-vuur']])
   })
@@ -252,6 +258,76 @@ describe('nearer: one target per body; close: each place', () => {
     expect(m.card()).toBeNull()
     await m.body('pyro-v', 'click', 'mouse')
     expect(m.card()!.getAttribute('aria-label')).toBe('PYRO V')
+  })
+})
+
+describe('§11 card rows: each row is one full-width button', () => {
+  it('every row of the system and body cards is uniform: kind icon, name, muted kind label, cyan target icon; 56 px, full width', async () => {
+    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    for (const open of ['pyro-v', 'pyro-vuur']) {
+      await m.body(open, 'click', 'touch')
+      const rows = [...m.card()!.querySelectorAll<HTMLElement>('.map-row')]
+      expect(rows.length).toBeGreaterThan(1)
+      for (const r of rows) {
+        // the whole row is the one button
+        expect(r.tagName).toBe('BUTTON')
+        expect(r.querySelector('button')).toBeNull()
+        expect(r.querySelector('svg.kind-icon')).not.toBeNull()
+        expect(r.querySelector('.map-row-go svg.target-icon')).not.toBeNull()
+        expect(getComputedStyle(r).minHeight).toBe('var(--touch)')
+        expect(getComputedStyle(r).width).toBe('100%')
+      }
+    }
+    expect(getComputedStyle(m.card()!.querySelector('.map-row-go')!).color).toBe('var(--cyan)')
+    expect(getComputedStyle(m.card()!.querySelector('.map-row-kind')!).color).toBe('var(--text-2)')
+  })
+
+  it('names each row its kind with the matching icon', async () => {
+    const m = await mount({})
+    await m.body('pyro-v', 'click', 'mouse')
+    const rows = [...m.card()!.querySelectorAll<HTMLElement>('.map-row')]
+    // Pyro V, its station stop Hub, its moon Vuur, Vuur's surface stop Ashland
+    expect(rows.map((r) => r.querySelector('svg.kind-icon')!.getAttribute('data-kind'))).toEqual(['planet', 'station', 'moon', 'surface'])
+    expect(rows.map((r) => r.querySelector('.map-row-kind')!.textContent)).toEqual(['PLANET', 'STATION', 'MOON', 'SURFACE'])
+  })
+
+  it("a tap anywhere on a body's row focuses it", async () => {
+    const m = await mount({})
+    await m.body('pyro-v', 'click', 'mouse')
+    fireEvent.click(bodyRows(m.card()!)[1]!.querySelector('.map-row-kind')!)
+    expect(m.onFocus.mock.calls).toEqual([['pyro-vuur']])
+  })
+
+  it('a place row zooms the camera to the place (a short flight, the view unchanged); a stop row also opens its card', async () => {
+    let now = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    const lookingAt = (p: [number, number, number]): { off: number; d: number } => {
+      const cam = camera.current!
+      cam.updateMatrixWorld()
+      const v = new Vector3(...p).project(cam)
+      return { off: Math.hypot(v.x, v.y), d: cam.position.distanceTo(new Vector3(...p)) }
+    }
+    const before = lookingAt([-15, 0, 0]).d
+    await m.body('pyro-v', 'click', 'mouse')
+    fireEvent.click(button(m.card()!, 'ZOOM TO QUIET POST'))
+    await m.settle()
+    now += FLY_MS * 1.5
+    await m.r.advanceFrames(2, 16)
+    // Quiet Post (15 Mm off Pyro V) is in the middle of the view, 4 x its least distance away (4 x 50 km)
+    const quiet = lookingAt([-15, 0, 0])
+    expect(quiet.off).toBeLessThan(1e-6)
+    expect(quiet.d).toBeCloseTo(0.2, 6)
+    expect(quiet.d).toBeLessThan(before)
+    expect(m.onFocus).not.toHaveBeenCalled()
+
+    await m.body('pyro-v', 'click', 'mouse')
+    fireEvent.click(button(m.card()!, 'Hub'))
+    await m.settle()
+    expect(m.onSelectStop.mock.calls).toEqual([[1]])
+    now += FLY_MS * 1.5
+    await m.r.advanceFrames(2, 16)
+    expect(lookingAt([15, 0, 0]).off).toBeLessThan(1e-6)
   })
 })
 

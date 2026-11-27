@@ -5,10 +5,12 @@ import { SphereGeometry, type Camera, type Scene } from 'three'
 import { HtmlTarget } from '../hold/htmlTarget'
 import { MapLoading } from './MapLoading'
 import { GRID_UNIT, UNIT_M, inflateCap, latLongSegments, orbitRing, toWorld, worldBounds, type V3 } from './mapGeometry'
+import { markerLook } from './mapKinds'
+import { zoomScale, zoomToDistance, type ZoomSubject } from './mapZoom'
 import type { MapMarker, MapModel, MapView } from './mapModel'
 import { BodyView, OrbitRings, type BodyGeometries } from './scene/Bodies'
 import { CameraRig, MapControls, type Flight, type IssuedCommand, type MapCommands, type ViewCommand } from './scene/Camera'
-import { FOV, STEEL, lineGeometry, sharedGeometry, type OrbitHandle, type WorldBody, type WorldMarker } from './scene/kit'
+import { FOV, lineGeometry, sharedGeometry, type OrbitHandle, type WorldBody, type WorldMarker } from './scene/kit'
 import { Labels, PolarGrid, type LabelItem } from './scene/Labels'
 import { Markers } from './scene/Markers'
 import { ExitArrow, Lanes, RouteLine } from './scene/RouteLines'
@@ -66,7 +68,8 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
         id: m.locationId,
         name: m.name,
         world: toWorld(m.pos, unit),
-        color: m.color ?? STEEL,
+        kind: m.kind,
+        color: markerLook({ kind: m.kind, color: m.color, stop: m.stopNumbers.length > 0 }).color,
         stop: m.stopNumbers.length > 0,
         stopNumbers: m.stopNumbers,
         approx: m.approx,
@@ -116,6 +119,8 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
     }
     onFocus?.(bodyId)
   }
+  // ---- §11: a card row zooms to its place (a short flight; the view and its units stay)
+  const zoomTo = (subject: ZoomSubject): void => setCommand({ command: { kind: 'zoom', world: subject.world, distance: zoomToDistance(subject, scale) }, viewKey })
   // the selected stop's card: a card of the same place goes on its other side
   const cardMarker = card && selectedStop !== null ? markers.find((m) => m.stopNumbers.includes(selectedStop)) : undefined
   const targets = useMapTargets({
@@ -125,6 +130,7 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
     viewKey,
     onSelectStop,
     onFocus: focusBody,
+    onZoom: zoomTo,
     placeTooltip: placeTooltip && ((i) => placeTooltip(model.markers[i]!)),
     stopCardAt: cardMarker?.world ?? null,
     selectedStop,
@@ -132,6 +138,8 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
   })
   const { min, max } = useMemo(() => worldBounds(model.bounds, unit), [model.bounds, unit])
   const radius = Math.max(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, 1)
+  // §11: the view's least zoom distances (the schematic ALL view keeps its old one)
+  const scale = useMemo(() => zoomScale(view.mode === 'all' ? null : unit, radius), [view.mode, unit, radius])
   // the grid reaches the farthest corner of the bounds from the view's centre (the star, or the focused body)
   const extent = Math.max(...[min[0], max[0]].flatMap((x) => [min[2], max[2]].map((z) => Math.hypot(x, z))), 1)
 
@@ -147,10 +155,15 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
       .map((b) => ({ id: `b:${b.id}`, text: b.name, world: b.world, priority: b.kind === 'star' || b.kind === 'planet' ? 3 : b.kind === 'jumppoint' ? 1 : 0 }))
   ]
   const route = useMemo(() => model.routeSegments.flatMap((s) => [toWorld(s.from, unit), toWorld(s.to, unit)]), [model.routeSegments, unit])
+  // §11: what a wheel or pinch zoom closes in on: every body (its true radius) and every place
+  const zoomSubjects = useMemo<ZoomSubject[]>(
+    () => [...bodies.filter((b) => b.r > 0).map((b) => ({ id: b.id, world: b.world, r: b.r })), ...markers.map((m) => ({ id: m.id, world: m.world, r: 0 }))],
+    [bodies, markers]
+  )
 
   return (
     <HtmlTarget.Provider value={htmlTarget}>
-      <MapControls mode={view.mode} min={min} max={max} radius={radius} />
+      <MapControls min={min} max={max} radius={radius} subjects={zoomSubjects} scale={scale} />
       <CameraRig
         viewKey={viewKey}
         min={min}

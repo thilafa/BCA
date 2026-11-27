@@ -2,12 +2,14 @@
 // the scene model of each view and the line geometry the scene builds. Runs in the sequential
 // `perf` vitest project, on the committed reference data.
 import { resolve } from 'node:path'
+import { InstancedMesh, Object3D, Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import type { PlanStop, PlanView } from '@core/plan/buildPlan'
 import { UNIT_M, latLongSegments, orbitRing, polarGridSegments, gridRings, toWorld } from '../../src/client/components/map/mapGeometry'
 import { buildTargetTree, resolveSplits } from '../../src/client/components/map/mapLevels'
 import { buildMapModel, type MapModel, type MapView } from '../../src/client/components/map/mapModel'
+import { gatewayGlowGeometry, gatewayRingGeometry, stationGeometry } from '../../src/client/components/map/scene/models'
 
 const BUDGET_MS = 25
 const data = loadReferenceData(resolve(__dirname, '../../data/reference'))
@@ -95,6 +97,43 @@ describe('3D route map mount work', () => {
     const ms = medianMs(work)
     console.log(`Polish 1 map mount work: unit geometry ${once.toFixed(2)} ms once, first mount ${cold.toFixed(2)} ms, median ${ms.toFixed(2)} ms for three views`)
     expect(ms).toBeLessThan(BUDGET_MS)
+  })
+
+  it(`§11 kind models: the unit geometries build once in < ${BUDGET_MS} ms; every place's instance matrix updates per frame in < 1 ms`, () => {
+    const t0 = performance.now()
+    const triangles = [stationGeometry(), gatewayRingGeometry(), gatewayGlowGeometry()].reduce((n, g) => n + (g.index ?? g.getAttribute('position')).count / 3, 0)
+    const once = performance.now() - t0
+    expect(triangles).toBeLessThan(700)
+    expect(once).toBeLessThan(BUDGET_MS)
+    // every Stanton place in the system view: the model's matrix and the pick square's, as the scene does per frame
+    const unit = UNIT_M.system
+    const model = buildMapModel(plan, data.locations, bodies, VIEWS[0]!)
+    const worlds = model.markers.map((m) => toWorld(m.pos, unit))
+    const visual = new InstancedMesh(stationGeometry(), undefined, worlds.length)
+    const hits = new InstancedMesh(stationGeometry(), undefined, worlds.length)
+    const dummy = new Object3D()
+    const tilt = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.95)
+    const camera = new Quaternion()
+    const frame = (): void => {
+      worlds.forEach((w, i) => {
+        dummy.position.set(...w)
+        dummy.quaternion.copy(camera).multiply(tilt)
+        dummy.scale.setScalar(14 * 0.01)
+        dummy.updateMatrix()
+        visual.setMatrixAt(i, dummy.matrix)
+        dummy.quaternion.copy(camera)
+        dummy.scale.setScalar(56 * 0.01)
+        dummy.updateMatrix()
+        hits.setMatrixAt(i, dummy.matrix)
+      })
+      hits.computeBoundingSphere()
+    }
+    const ms = medianMs(() => {
+      for (let i = 0; i < 100; i++) frame()
+    })
+    console.log(`§11 kind models: ${triangles} triangles built in ${once.toFixed(2)} ms once; ${(ms / 100).toFixed(4)} ms per frame for ${worlds.length} places`)
+    expect(worlds.length).toBeGreaterThan(30)
+    expect(ms / 100).toBeLessThan(1)
   })
 
   it('the zoom levels of a whole system resolve per frame in well under a millisecond', () => {

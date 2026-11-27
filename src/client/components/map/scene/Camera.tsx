@@ -1,19 +1,27 @@
-// The camera of the 3D route map: the controls (pan left, rotate right, zoom to the cursor, the target
-// kept near the bounds) and the rig that frames each view.
+// The camera of the 3D route map: the controls (pan left, rotate right, zoom to the cursor into a planet's
+// neighbourhood, the target kept near the bounds) and the rig that frames each view and flies its
+// shortcuts (FOCUS, a card row's zoom).
 import { OrbitControls } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { MOUSE, TOUCH, Vector3, type PerspectiveCamera } from 'three'
-import { clampToBox, flyPose, mapCameraFrame, type Pose, type V3 } from '../mapGeometry'
-import type { MapView } from '../mapModel'
-import { FOV, VIEW_DIR, scratch, type OrbitHandle, type WorldMarker } from './kit'
+import { clampToBox, clipPlanes, flyPose, mapCameraFrame, worldPerPixel, type Pose, type V3 } from '../mapGeometry'
+import { minZoomDistance, pickZoomSubject, steadyMinDistance, type ZoomCandidate, type ZoomScale, type ZoomSubject } from '../mapZoom'
+import { FOV, VIEW_DIR, scratch, useScreenPx, type OrbitHandle, type WorldMarker } from './kit'
 
 /**
  * OrbitControls as the map wants them: mouse left pans, right rotates, the wheel zooms to the cursor;
  * one finger pans, two rotate and pinch. The target stays within the bounds and a margin around them.
+ *
+ * §11: the zoom goes on into a planet's neighbourhood. The least distance follows what is under or
+ * nearest the cursor (mapZoom), worked out as a zoom starts and on every frame. A larger one never
+ * pushes the camera back: the zoom just stops where it is.
  */
-export function MapControls({ mode, min, max, radius }: { mode: MapView['mode']; min: V3; max: V3; radius: number }): React.JSX.Element {
-  const camera = useThree((s) => s.camera)
+export function MapControls({ min, max, radius, subjects, scale }: { min: V3; max: V3; radius: number; subjects: ZoomSubject[]; scale: ZoomScale }): React.JSX.Element {
+  const camera = useThree((s) => s.camera) as PerspectiveCamera
+  const height = useThree((s) => s.size.height)
+  const get = useThree((s) => s.get)
+  const toScreen = useScreenPx()
   const controls = useRef<OrbitHandle | null>(null)
   const margin = Math.max(radius * 0.25, 1)
   const lo: V3 = [min[0] - margin, min[1] - margin, min[2] - margin]
@@ -28,6 +36,22 @@ export function MapControls({ mode, min, max, radius }: { mode: MapView['mode'];
     camera.position.add(scratch.set(x - t.x, y - t.y, z - t.z))
     t.set(x, y, z)
   }
+  /** the least distance for a zoom at the cursor (the last pointer; the middle of the view before any) */
+  const holdLeast = (): void => {
+    const c = controls.current
+    if (!c) return
+    const cands: ZoomCandidate[] = []
+    for (const s of subjects) {
+      const depth = camera.position.distanceTo(scratch.set(...s.world))
+      const ndc = scratch.project(camera)
+      if (ndc.z < -1 || ndc.z > 1) continue
+      cands.push({ subject: s, screen: toScreen(s.world, camera), screenR: s.r / worldPerPixel(depth, camera.fov ?? FOV, height), depth })
+    }
+    const subject = pickZoomSubject(cands, toScreen.pointer(get().pointer))
+    const t = c.target
+    c.minDistance = steadyMinDistance(minZoomDistance(subject, [t.x, t.y, t.z], scale), camera.position.distanceTo(t))
+  }
+  useFrame(holdLeast)
   return (
     <OrbitControls
       ref={controls as never}
@@ -38,10 +62,14 @@ export function MapControls({ mode, min, max, radius }: { mode: MapView['mode'];
       zoomToCursor
       // pan slides over the ecliptic, like a map
       screenSpacePanning={false}
-      // close-ups belong to the focus view: the system view stops well short of a planet's face
-      minDistance={mode === 'focus' ? radius / 5000 : radius / 1000}
       maxDistance={radius * 8}
-      onChange={clampTarget}
+      // a wheel step or a pinch starts: its least distance from where the cursor is now
+      onStart={holdLeast}
+      // after every move: a pan, a rotation or a zoom's new target never leaves the least distance above the camera's
+      onChange={() => {
+        clampTarget()
+        holdLeast()
+      }}
     />
   )
 }
@@ -59,7 +87,8 @@ export interface MapCommands {
   frameStop(stop: number): void
 }
 
-export type ViewCommand = { kind: 'route' } | { kind: 'reset' } | { kind: 'stop'; stop: number }
+/** `zoom`: a short flight to look at `world` from `distance` (or nearer, if the camera already is), the view unchanged (§11) */
+export type ViewCommand = { kind: 'route' } | { kind: 'reset' } | { kind: 'stop'; stop: number } | { kind: 'zoom'; world: V3; distance: number }
 
 /** a command and the view it was given in */
 export interface IssuedCommand {
@@ -149,6 +178,8 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
     lookAt.current.set(...t)
     if (controls) {
       controls.target.set(...t)
+      // a framing or a landing nearer than the last least distance stays where it is put (the update clamps)
+      controls.minDistance = steadyMinDistance(controls.minDistance, camera.position.distanceTo(controls.target))
       controls.update()
     } else camera.lookAt(...t)
   }
@@ -194,6 +225,16 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
       const points = [...markers.filter((m) => m.stop).map((m) => m.world), ...route]
       const { lo, hi } = points.length > 0 ? boxOf(points) : { lo: min, hi: max }
       frameBox(lo, hi)
+    } else if (c.kind === 'zoom') {
+      // a short flight that keeps the view's direction: the place in the middle, from its distance or nearer
+      const look = controls?.target ?? lookAt.current
+      const from: Pose = { position: [camera.position.x, camera.position.y, camera.position.z], target: [look.x, look.y, look.z] }
+      const off = [0, 1, 2].map((k) => from.position[k]! - from.target[k]!) as V3
+      const len = Math.hypot(...off)
+      const dir: V3 = len > 0 ? (off.map((v) => v / len) as V3) : [0, 0, 1]
+      const d = Math.min(len > 0 ? len : c.distance, c.distance)
+      flying.current = { from, to: { position: [0, 1, 2].map((k) => c.world[k]! + dir[k]! * d) as V3, target: c.world }, t0: performance.now() }
+      if (controls) controls.enabled = false
     } else {
       const m = markers.find((x) => x.stopNumbers.includes(c.stop))
       // not here yet: wait for the view the screen is switching to, then give up
@@ -221,9 +262,7 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
         invalidate()
       }
     }
-    const d = camera.position.distanceTo(controls?.target ?? lookAt.current)
-    const near = Math.max(d / 2000, radius * 1e-7)
-    const far = d + radius * 6
+    const { near, far } = clipPlanes(camera.position.distanceTo(controls?.target ?? lookAt.current), radius)
     if (camera.near !== near || camera.far !== far) {
       camera.near = near
       camera.far = far

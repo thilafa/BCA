@@ -135,6 +135,18 @@ export function mapCameraFrame(dir: V3, min: V3, max: V3, fovDeg: number, aspect
   return fitCamera(dir, { center, radius: Math.hypot(...half), corners }, fovDeg, aspect)
 }
 
+/**
+ * The camera's clipping planes at `distance` from its target in a view of `radius` (world units): they
+ * follow the distance, so the depth buffer keeps its precision from a whole system down to a planet's
+ * neighbourhood (mapZoom), and the far plane always reaches past the whole view.
+ */
+export function clipPlanes(distance: number, radius: number): { near: number; far: number } {
+  return { near: Math.max(distance / 2000, radius * 1e-7), far: distance + radius * 6 }
+}
+
+/** A label's projected point (NDC) is shown: within the view and a margin, between the near and far planes (not behind the camera). */
+export const labelOnScreen = (v: { x: number; y: number; z: number }): boolean => v.z >= -1 && v.z <= 1 && Math.abs(v.x) <= 1.2 && Math.abs(v.y) <= 1.2
+
 /** a camera pose: where it is and where it looks */
 export interface Pose {
   position: V3

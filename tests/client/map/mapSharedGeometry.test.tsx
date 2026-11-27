@@ -43,7 +43,7 @@ describe('shared map geometry (M3)', () => {
   it('is never disposed when the scene unmounts or the view changes; per-scene geometry is', async () => {
     const r = await ReactThreeTestRenderer.create(<MapScene model={model} view={view} />)
     const all = geometries(r.scene.instance as unknown as { children: unknown[] })
-    const shared = ['sphere:pyro-v', 'lat-long', 'approx-outline', 'body:pyro-v', 'orbit:pyro-v', 'markers', 'marker-hits'].map((n) => {
+    const shared = ['sphere:pyro-v', 'lat-long', 'approx-outline', 'body:pyro-v', 'orbit:pyro-v', 'markers:station', 'marker-hits'].map((n) => {
       expect(all.has(n), n).toBe(true)
       return all.get(n)!
     })
@@ -61,7 +61,7 @@ describe('shared map geometry (M3)', () => {
     // R3F 9.8 disposes the unmounted object and its child instances (the materials), never a prop geometry: no
     // dispose={null} is needed to keep the shared geometry, and one would leak these materials
     const r = await ReactThreeTestRenderer.create(<MapScene model={model} view={view} />)
-    const names = ['sphere:pyro-v', 'lat-long', 'approx-outline', 'body:pyro-v', 'orbit:pyro-v', 'markers', 'marker-hits']
+    const names = ['sphere:pyro-v', 'lat-long', 'approx-outline', 'body:pyro-v', 'orbit:pyro-v', 'markers:station', 'marker-hits']
     const materials = names.flatMap((name) => r.scene.findAllByProps({ name }).map((n) => (n.instance as unknown as { material: { addEventListener: (t: string, f: () => void) => void } }).material))
     expect(materials.length).toBeGreaterThanOrEqual(names.length)
     let disposed = 0

@@ -1,10 +1,13 @@
 // Pure content of the 3D route map's zoom-level cards: a planet system's card (every body with FOCUS
 // and its stops) and a body's card (its stations and outposts, stops first). No React.
+import { markerKind, type MapKind } from './mapKinds'
 import type { MapBody, MapModel } from './mapModel'
 
 export interface CardPlace {
   locationId: string
   name: string
+  /** a station or gateway around the body, or a place on its surface (§11: its icon and label) */
+  kind: MapKind
   /** 1-based plan positions of the stops here, in plan order (empty: not a stop) */
   stopNumbers: number[]
   /** palette hex of the place's color; null = outside the run */
@@ -37,8 +40,15 @@ export function bodyCard(model: MapModel, bodyId: string): BodyCardModel | null 
   if (!body) return null
   const stations: CardPlace[] = model.markers
     .filter((m) => m.body === bodyId && m.kind !== 'outpost')
-    .map((m) => ({ locationId: m.locationId, name: m.name, stopNumbers: m.stopNumbers, color: m.color, hasElevator: m.hasElevator ?? null }))
-  const outposts: CardPlace[] = body.outposts.map((o) => ({ locationId: o.locationId, name: o.name, stopNumbers: o.stopNumbers, color: o.color, hasElevator: o.hasElevator }))
+    .map((m) => ({ locationId: m.locationId, name: m.name, kind: markerKind(m.kind), stopNumbers: m.stopNumbers, color: m.color, hasElevator: m.hasElevator ?? null }))
+  const outposts: CardPlace[] = body.outposts.map((o) => ({
+    locationId: o.locationId,
+    name: o.name,
+    kind: 'surface',
+    stopNumbers: o.stopNumbers,
+    color: o.color,
+    hasElevator: o.hasElevator
+  }))
   // a stable sort: the stops by their first visit, the other places keep their order
   const places = [...stations, ...outposts].sort((a, b) => firstStop(a) - firstStop(b) || 0)
   return { id: body.id, name: body.name, kind: body.kind, approx: body.approx, places }

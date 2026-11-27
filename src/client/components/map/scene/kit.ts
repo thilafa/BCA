@@ -4,7 +4,7 @@ import { useThree, useFrame } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { BufferGeometry, Float32BufferAttribute, Vector3, type Camera, type PerspectiveCamera } from 'three'
 import { worldPerPixel, type V3 } from '../mapGeometry'
-import type { MapBody } from '../mapModel'
+import type { MapBody, MapMarker } from '../mapModel'
 import type { Px } from '../mapPointer'
 
 export const FOV = 45
@@ -16,9 +16,7 @@ export const BONE = '#dce0d8'
 export const GRID = '#2a3236'
 export const ORBIT = '#3d474c'
 export const STAR = '#f0bf6a'
-/** marker sizes on screen (CSS px): a stop, any other place, and the invisible pick area around each (touch target) */
-export const STOP_PX = 22
-export const PLACE_PX = 12
+/** the invisible pick area around each place on screen (CSS px): a touch target (each kind's drawn size: mapKinds.MODEL_PX) */
 export const HIT_PX = 56
 export const EXIT_PX = 16
 /** a planet or moon is picked within this screen radius (px): a 56 px touch target */
@@ -47,6 +45,9 @@ export interface WorldMarker {
   id: string
   name: string
   world: V3
+  /** what the place is: its model and kind colour (mapKinds) */
+  kind: MapMarker['kind']
+  /** its location colour, or its kind colour outside the run (mapKinds.markerLook) */
   color: string
   stop: boolean
   stopNumbers: number[]
@@ -60,6 +61,8 @@ export interface OrbitHandle {
   target: Vector3
   update: () => void
   enabled: boolean
+  /** the least camera distance a zoom keeps (§11: follows what is under the cursor) */
+  minDistance: number
 }
 
 /**
