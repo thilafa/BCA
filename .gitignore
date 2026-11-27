@@ -12,3 +12,6 @@ eval-results/
 
 # build-time API responses (scripts/fetch-bodies.mjs)
 .cache/
+
+# local agent handoff notes (never committed)
+AGENTS.md
