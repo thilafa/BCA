@@ -3,10 +3,11 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BoxGeometry, BufferGeometry, EdgesGeometry, Float32BufferAttribute, Vector3, type Group } from 'three'
 import type { Bay } from '@core/hold/types'
-import { bayTransform, floorGridSegments, heightRuler, noRaycast, rulerLabelStep, type Vec3 } from './holdGeometry'
+import { bayTransform, floorGridSegments, heightRuler, noRaycast, rulerLabelStep, type PlacedBays, type Vec3 } from './holdGeometry'
 import { HoldHtml } from './HoldHtml'
 
 const AMBER = '#f2a53a'
+const CYAN = '#4fd1d9'
 const HULL = '#9aa5ab'
 const GRID = '#7d878c'
 
@@ -23,6 +24,10 @@ export interface BayShellProps {
   allBays: Bay[]
   /** number the height ruler (one bay carries the numbers; every bay shows its ticks) */
   rulerLabels?: boolean
+  /** calibrated scene transforms (the ship hologram) */
+  placed?: PlacedBays
+  /** drawn cyan: the grid the calibration tool moves */
+  selected?: boolean
 }
 
 /**
@@ -30,7 +35,7 @@ export interface BayShellProps {
  * edge: reference-only bays (no autoLoad) draw amber. The exit side is not drawn (the owner's call); the
  * planner still loads and unloads by it.
  */
-export function BayShell({ bay, anchored, allBays, rulerLabels = false }: BayShellProps): React.JSX.Element {
+export function BayShell({ bay, anchored, allBays, rulerLabels = false, placed, selected = false }: BayShellProps): React.JSX.Element {
   const geometry = useMemo(() => new BoxGeometry(bay.w, bay.h, bay.l), [bay.w, bay.h, bay.l])
   const edges = useMemo(() => new EdgesGeometry(geometry), [geometry])
   const grid = useLines(useMemo(() => floorGridSegments(bay), [bay]))
@@ -51,11 +56,11 @@ export function BayShell({ bay, anchored, allBays, rulerLabels = false }: BayShe
     const next = rulerLabelStep(Math.hypot(((a.x - b.x) * size.width) / 2, ((a.y - b.y) * size.height) / 2))
     if (next !== step) setStep(next)
   })
-  const { position, rotation } = bayTransform(bay, anchored, allBays)
-  const line = bay.autoLoad ? HULL : AMBER
+  const { position, rotation } = bayTransform(bay, anchored, allBays, placed)
+  const line = selected ? CYAN : bay.autoLoad ? HULL : AMBER
   return (
     <group ref={group} position={position} rotation={rotation} name={`bay:${bay.id}`}>
-      <lineSegments geometry={edges} raycast={noRaycast}>
+      <lineSegments geometry={edges} raycast={noRaycast} name={`edges:${bay.id}`}>
         <lineBasicMaterial color={line} transparent opacity={0.9} />
       </lineSegments>
       <mesh geometry={geometry}>

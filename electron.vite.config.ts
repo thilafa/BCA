@@ -27,7 +27,7 @@ export default defineConfig({
     // the license list of every packaged npm package is emitted into the renderer output (About > third-party notices)
     plugins: [react(), bundledLicensesPlugin(__dirname)],
     // the dev page talks to the core server through this proxy; the server allows the Vite origin
-    server: { proxy: { '/ws': { target: `http://127.0.0.1:${CORE_PORT}`, ws: true, changeOrigin: true }, '/notices': { target: `http://127.0.0.1:${CORE_PORT}`, changeOrigin: true } } },
+    server: { proxy: { '/ws': { target: `http://127.0.0.1:${CORE_PORT}`, ws: true, changeOrigin: true }, '/notices': { target: `http://127.0.0.1:${CORE_PORT}`, changeOrigin: true }, '/holo': { target: `http://127.0.0.1:${CORE_PORT}`, changeOrigin: true } } },
     build: { rollupOptions: { input: { index: resolve(__dirname, 'src/client/index.html') } } }
   }
 })

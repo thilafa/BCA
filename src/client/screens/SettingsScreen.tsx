@@ -7,6 +7,7 @@ import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
 import { Stepper } from '../components/Stepper'
 import { AboutSection } from '../components/AboutSection'
+import { useHoloCalibration } from '../components/hold/holoClient'
 import { messageOf } from '../components/manifest/manifestModel'
 
 export const SHIP_LIST_LIMIT = 12
@@ -145,8 +146,11 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
   )
 }
 
-function ShipSection({ ships, shipName, focus }: { ships: Ship[]; shipName: string | null; focus: number }): React.JSX.Element {
-  const { send } = useBca()
+function ShipSection({ ships, shipName, focus, onCalibrateHologram }: { ships: Ship[]; shipName: string | null; focus: number; onCalibrateHologram?: () => void }): React.JSX.Element {
+  const { send, local } = useBca()
+  // the hologram tool is this PC's alone: a LAN device never even asks for the calibration
+  const { calibration } = useHoloCalibration(local)
+  const calibrated = local && shipName !== null && calibration?.ships[shipName] !== undefined
   const { error, busy, run } = useAction()
   const [query, setQuery] = useState('')
   const selected = ships.find((s) => s.name === shipName) ?? null
@@ -165,6 +169,11 @@ function ShipSection({ ships, shipName, focus }: { ships: Ship[]; shipName: stri
       <div className={`picker-value ${selected ? 'matched' : 'amber'}`}>
         {selected ? <ShipLine ship={selected} /> : <span>NO SHIP SELECTED</span>}
       </div>
+      {calibrated && (
+        <button type="button" className="touch-target" onClick={() => onCalibrateHologram?.()}>
+          CALIBRATE HOLOGRAM
+        </button>
+      )}
       <input
         ref={searchRef}
         className="field-input"
@@ -582,11 +591,13 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
 
 export interface SettingsScreenProps {
   onCalibrate?: () => void
+  /** opens CALIBRATE HOLOGRAM (this PC only) for the selected ship */
+  onCalibrateHologram?: () => void
   /** changes on each ship chip click: the SHIP section scrolls into view with its search focused; 0: never asked */
   focusShip?: number
 }
 
-export function SettingsScreen({ onCalibrate, focusShip = 0 }: SettingsScreenProps = {}): React.JSX.Element {
+export function SettingsScreen({ onCalibrate, onCalibrateHologram, focusShip = 0 }: SettingsScreenProps = {}): React.JSX.Element {
   const { state, settings, status, ships } = useBca()
 
   if (!state || !settings) {
@@ -605,7 +616,7 @@ export function SettingsScreen({ onCalibrate, focusShip = 0 }: SettingsScreenPro
         <AboutSection appVersion={status?.appVersion ?? null} update={status?.update ?? null} />
       </div>
       <div className="settings-col">
-        <ShipSection ships={ships} shipName={state.shipName} focus={focusShip} />
+        <ShipSection ships={ships} shipName={state.shipName} focus={focusShip} onCalibrateHologram={onCalibrateHologram} />
       </div>
       <div className="settings-col">
         <CostsSection costs={settings.costs} />

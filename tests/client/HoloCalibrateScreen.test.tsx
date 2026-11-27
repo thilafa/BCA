@@ -1,0 +1,142 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { HoloEntry } from '@core/hold/holoCalibration'
+import type { Bay, ShipHold } from '@core/hold/types'
+import { useBca } from '../../src/client/BcaProvider'
+import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
+import { HoloCalibrateScreen } from '../../src/client/screens/HoloCalibrateScreen'
+import { bcaApi, holdViewOf, planView } from './bcaFixtures'
+
+vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
+const canvas = vi.hoisted(() => ({ props: [] as HoldCanvasProps[] }))
+vi.mock('../../src/client/components/hold/LazyHoldCanvas', () => ({
+  LazyHoldCanvas: (props: HoldCanvasProps) => {
+    canvas.props.push(props)
+    return <div data-testid="hold-canvas" />
+  }
+}))
+const lastCanvas = (): HoldCanvasProps => canvas.props[canvas.props.length - 1]!
+
+const bay = (id: string, over: Partial<Bay> = {}): Bay => ({
+  id, name: id.toUpperCase(), x: 0, y: 0, z: 0, w: 4, l: 8, h: 4, scu: 128, maxSize: null, group: 0,
+  autoLoad: true, moduleId: null, exit: { axis: 'z', dir: -1 }, floor: 'y-', rot: [0, 0, 0], ...over
+})
+const ship: ShipHold = { ship: 'Drake Ironclad', totalScu: 0, loadableScu: 0, layout: 'sccargo', anchored: false, bays: [bay('a'), bay('b', { x: 6 }), bay('lift', { autoLoad: false })] }
+const entry: HoloEntry = {
+  slug: 'drak-ironclad',
+  verified: false,
+  model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] },
+  grids: { a: { x: 0, y: 0, z: 0, rotY: 0 }, b: { x: 5, y: 0, z: 0, rotY: 0 } }
+}
+
+const fetchMock = vi.fn<typeof fetch>()
+const calls = (method: string): [string, RequestInit][] =>
+  fetchMock.mock.calls.filter(([, init]) => (init?.method ?? 'GET') === method).map(([u, init]) => [String(u), init ?? {}])
+
+function mockBca(local = true): void {
+  vi.mocked(useBca).mockReturnValue(bcaApi({ local, plan: planView({ hold: { ...holdViewOf([]), hold: ship } }) }))
+}
+
+beforeEach(() => {
+  canvas.props = []
+  fetchMock.mockReset()
+  // the PC: SAVE keeps the override, RESET drops it, the calibration shows whichever is in force
+  let saved: HoloEntry | null = null
+  fetchMock.mockImplementation(async (_url, init) => {
+    const method = init?.method ?? 'GET'
+    if (method === 'PUT') saved = (JSON.parse(String(init!.body)) as { entry: HoloEntry }).entry
+    if (method === 'DELETE') saved = null
+    if (method !== 'GET') return new Response(null, { status: 204 })
+    return Response.json({ ships: { 'Drake Ironclad': saved ?? entry }, overridden: saved ? ['Drake Ironclad'] : [] })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('CALIBRATE HOLOGRAM', () => {
+  it('shows the selected ship’s hologram with its main grids; the first grid is selected', async () => {
+    mockBca()
+    render(<HoloCalibrateScreen onBack={() => {}} />)
+    await screen.findByRole('button', { name: 'A' })
+    expect(screen.getByRole('button', { name: 'A' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('button', { name: 'LIFT' })).toBeNull()
+    expect(lastCanvas().hologram).toEqual(entry)
+    expect(lastCanvas().selectedBay).toBe('a')
+    expect(screen.getByText(/NOT VERIFIED/)).toBeInTheDocument()
+    // the model is shown, so its source is credited
+    expect(screen.getByRole('link', { name: 'FleetYards.net' })).toHaveAttribute('href', 'https://fleetyards.net')
+  })
+
+  it('nudges the selected grid by a cell or a quarter metre, turns it, and moves and scales the model', async () => {
+    mockBca()
+    render(<HoloCalibrateScreen onBack={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'B' }))
+    fireEvent.click(screen.getByRole('button', { name: 'X +1 CELL' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Z −0.25 M' }))
+    fireEvent.click(screen.getByRole('button', { name: 'ROTATE 90°' }))
+    expect(lastCanvas().hologram!.grids.b).toEqual({ x: 6.25, y: 0, z: -0.25, rotY: 90 })
+    expect(lastCanvas().hologram!.grids.a).toEqual(entry.grids.a)
+    fireEvent.click(screen.getByRole('button', { name: 'MODEL SCALE +' }))
+    fireEvent.click(screen.getByRole('button', { name: 'MODEL Y +0.25 M' }))
+    expect(lastCanvas().hologram!.model).toEqual({ scale: 1.01, rotation: [0, 0, 0], offset: [0, 0.25, 0] })
+  })
+
+  it('SAVE writes the entry as this PC’s override; EXPORT copies the JSON for the repo; RESET goes back to the shipped entry', async () => {
+    const writeText = vi.fn(async (_text: string) => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    mockBca()
+    render(<HoloCalibrateScreen onBack={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'X +0.25 M' }))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'SAVE' })))
+    const [url, init] = calls('PUT')[0]!
+    expect(url).toBe('/holo/calibration/Drake%20Ironclad')
+    expect(JSON.parse(String(init.body)).entry.grids.a).toEqual({ x: 0.25, y: 0, z: 0, rotY: 0 })
+    expect(await screen.findByText('SAVED ON THIS PC')).toBeInTheDocument()
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'EXPORT' })))
+    expect(JSON.parse(writeText.mock.calls[0]![0])).toEqual({ 'Drake Ironclad': { ...entry, grids: { ...entry.grids, a: { x: 0.25, y: 0, z: 0, rotY: 0 } } } })
+    expect(screen.getByText('COPIED')).toBeInTheDocument()
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'RESET' })))
+    expect(calls('DELETE')).toHaveLength(1)
+    await waitFor(() => expect(lastCanvas().hologram!.grids.a).toEqual(entry.grids.a))
+  })
+
+  it('EXPORT waits while a SAVE or RESET is under way', async () => {
+    mockBca()
+    render(<HoloCalibrateScreen onBack={() => {}} />)
+    await screen.findByRole('button', { name: 'A' })
+    let answer: (r: Response) => void = () => {}
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => (answer = r)))
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'SAVE' })))
+    expect(screen.getByRole('button', { name: 'EXPORT' })).toBeDisabled()
+    await act(async () => answer(new Response(null, { status: 204 })))
+  })
+
+  it('a refused SAVE shows why', async () => {
+    mockBca()
+    render(<HoloCalibrateScreen onBack={() => {}} />)
+    await screen.findByRole('button', { name: 'A' })
+    fetchMock.mockImplementation(async () => new Response('not a valid calibration entry for this ship', { status: 400 }))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'SAVE' })))
+    expect(await screen.findByRole('alert')).toHaveTextContent('not a valid calibration entry for this ship')
+  })
+
+  it('a LAN device gets no tool', () => {
+    mockBca(false)
+    render(<HoloCalibrateScreen onBack={() => {}} />)
+    expect(screen.getByText('HOLOGRAM CALIBRATION CAN ONLY BE CHANGED ON THIS PC')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'SAVE' })).toBeNull()
+    expect(screen.queryByTestId('hold-canvas')).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('a ship without grid data shows its hull with no grid to move', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ ships: { 'Drake Ironclad': { ...entry, grids: {} } }, overridden: [] }))
+    mockBca()
+    render(<HoloCalibrateScreen onBack={() => {}} />)
+    await waitFor(() => expect(lastCanvas().hologram?.grids).toEqual({}))
+    expect(screen.queryByRole('button', { name: 'ROTATE 90°' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'MODEL SCALE +' })).toBeInTheDocument()
+  })
+})

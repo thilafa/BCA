@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, type PublicSettings } from '@shared/protocol'
@@ -630,5 +630,38 @@ describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
     expect(within(lan).getByLabelText('LAN port')).toHaveValue('4787')
     expect(within(lan).getByRole('button', { name: 'SET LAN PORT' })).toBeDisabled()
     expect(within(lan).getByText(CHANGE_ON_PC)).toBeInTheDocument()
+  })
+})
+
+describe('SHIP → CALIBRATE HOLOGRAM (Polish 2 §3)', () => {
+  const entry = { slug: 'drak-ironclad', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: {} }
+  const fetchMock = vi.fn<typeof fetch>()
+  beforeEach(() => {
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async () => Response.json({ ships: { 'Drake Ironclad': entry }, overridden: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('on this PC, a calibrated selected ship offers the tool', async () => {
+    mockBca({}, { shipName: 'Drake Ironclad' })
+    const open = vi.fn()
+    render(<SettingsScreen onCalibrateHologram={open} />)
+    fireEvent.click(await within(section('SHIP')).findByRole('button', { name: 'CALIBRATE HOLOGRAM' }))
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
+  it('never for a ship without a hologram, nor on a LAN device (which never asks for the calibration)', async () => {
+    mockBca({}, { shipName: 'Drake Caterpillar' })
+    const { unmount } = render(<SettingsScreen onCalibrateHologram={() => {}} />)
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: 'CALIBRATE HOLOGRAM' })).toBeNull()
+    unmount()
+    fetchMock.mockClear()
+    mockBca({ local: false }, { shipName: 'Drake Ironclad' })
+    render(<SettingsScreen onCalibrateHologram={() => {}} />)
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: 'CALIBRATE HOLOGRAM' })).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

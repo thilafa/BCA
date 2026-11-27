@@ -6,6 +6,8 @@ import { useBca } from '../BcaProvider'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
 import { dropLetters, groupByContract, groupByDestination, letterOf, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
+import { useHologramToggle, useHoloCalibration } from '../components/hold/holoClient'
+import type { HoloStatus } from '../components/hold/holoHull'
 import { HoldIssues } from '../components/hold/HoldIssues'
 import { HoldLegend } from '../components/hold/HoldLegend'
 import {
@@ -76,6 +78,10 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const [ask, setAsk] = useState<{ text: string; n: number; place: string | null } | null>(
     notice ? { text: notice, n: 1, place: plan?.stops[0]?.locationId ?? null } : null
   )
+  // the ship hologram: the calibration the PC serves, this client's ON/OFF, and how the canvas is doing with it
+  const { calibration: holoCalibration } = useHoloCalibration()
+  const [hologramOn, setHologramOn] = useHologramToggle()
+  const [holoStatus, setHoloStatus] = useState<HoloStatus>('off')
 
   // unticks belong to the next stop: forget those whose box it no longer lists (ids are positional
   // and change once cargo moves, so a stale id could name another box)
@@ -244,6 +250,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const nearFull = plan.capacity !== null && stop !== undefined && Math.max(arrivalLoad, stop.loadAfter) >= 0.9 * plan.capacity
 
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
+  const holoEntry = (plan.hold.hold && holoCalibration?.ships[plan.hold.hold.ship]) ?? null
 
   return (
     <div className="hold-screen hold-fixed">
@@ -299,6 +306,11 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                   AFTER LOADING
                 </button>
               </div>
+              {holoEntry && (
+                <button type="button" className={`touch-target ${hologramOn ? 'on' : ''}`} aria-pressed={hologramOn} onClick={() => setHologramOn(!hologramOn)}>
+                  HOLOGRAM · {hologramOn ? 'ON' : 'OFF'}
+                </button>
+              )}
             </div>
             {!preview && plan.hold.hold && canMoveSome && <p className="label hold-hint">{touchOnly ? 'TAP A BOX, THEN ITS NEW SPOT' : 'DRAG A BOX TO WHERE YOU PUT IT'}</p>}
             <div className="hold-viewport">
@@ -316,8 +328,13 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     onMoveBox={preview ? undefined : phase === 'before' ? moveBox : moveLoad}
                     movable={phase === 'after' ? (step?.load ?? []) : undefined}
                     stays={phase === 'after' ? stays : undefined}
+                    hologram={hologramOn ? holoEntry : null}
+                    onHologram={setHoloStatus}
                   />
-                  <HoldLegend entries={holdLegend([...placements, ...offGridShown], plan.hold.boxes, locationById, stop.locationId, letters)} />
+                  <HoldLegend
+                    entries={holdLegend([...placements, ...offGridShown], plan.hold.boxes, locationById, stop.locationId, letters)}
+                    credit={hologramOn && holoEntry !== null && holoStatus === 'ready'}
+                  />
                 </>
               ) : (
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>

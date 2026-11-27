@@ -1,0 +1,40 @@
+{
+  "source": "BCA calibration of FleetYards holoLite models (fetched at runtime, never bundled). Keyed by BCA ship name; grid placements in metres in the model frame: x/z the footprint centre, y the grid's lowest face, rotY degrees. Initial entries derived from the model geometry (cargo floor height and extent), unverified.",
+  "ships": {
+    "Drake Ironclad": {
+      "slug": "drak-ironclad",
+      "verified": false,
+      "model": { "scale": 1, "rotation": [0, 0, 0], "offset": [0, 0, 0] },
+      "grids": {
+        "hold-center-1": { "x": -6.25, "y": -6.76, "z": -27, "rotY": 0 },
+        "hold-center-2": { "x": 6.25, "y": -6.76, "z": -27, "rotY": 0 },
+        "hold-1": { "x": -6.25, "y": -6.76, "z": -7, "rotY": 0 },
+        "hold-2": { "x": 6.25, "y": -6.76, "z": -7, "rotY": 0 }
+      }
+    },
+    "Drake Ironclad Assault": {
+      "slug": "drak-ironclad-assault",
+      "verified": false,
+      "model": { "scale": 1, "rotation": [0, 0, 0], "offset": [0, 0, 0] },
+      "grids": {
+        "hold-center-1": { "x": -6.25, "y": -6.76, "z": -27, "rotY": 0 },
+        "hold-center-2": { "x": 6.25, "y": -6.76, "z": -27, "rotY": 0 }
+      }
+    },
+    "Crusader C2 Hercules Starlifter": {
+      "slug": "crus-c2-hercules",
+      "verified": false,
+      "model": { "scale": 1, "rotation": [0, 0, 0], "offset": [0, 0, 0] },
+      "grids": {
+        "small-c2": { "x": 0, "y": -10.12, "z": -4.5, "rotY": 0 },
+        "large-c2": { "x": 0, "y": -10.12, "z": 11.75, "rotY": 0 }
+      }
+    },
+    "RSI Galaxy": {
+      "slug": "rsi-galaxy",
+      "verified": false,
+      "model": { "scale": 1, "rotation": [0, 0, 0], "offset": [0, 0, 0] },
+      "grids": {}
+    }
+  }
+}
