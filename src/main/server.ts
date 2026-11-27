@@ -13,7 +13,7 @@ import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
 import type { ReadResult } from '../core/reader/types'
-import { KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, NOTHING_TO_UNDO, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, READER_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
@@ -81,7 +81,11 @@ export interface ServerOptions {
 export interface ServerHandle {
   port: number
   close(): Promise<void>
-  /** Closes and listens again with the current settings; if that fails, rebinds with the previous host and port and rejects with the error; the caller must then revert lan.enabled in its settings. */
+  /**
+   * Closes and listens again with the current settings. A configured port that cannot be bound is no failure: this
+   * PC keeps its port on loopback (see listen). If even that fails, rebinds with the previous host and port and
+   * rejects with the error; the caller must then revert its LAN settings.
+   */
   restart(): Promise<void>
   lanUrl(): string | null
   qrDataUrl(): Promise<string | null>
@@ -97,8 +101,10 @@ const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update',
 const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
 const NO_UPDATE_READY = 'NO UPDATE IS READY'
 const READ_UNAVAILABLE = 'contract reading is not available'
-const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'rotateToken', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
+/** lanError while LAN is on and its port could not be bound (in use, or reserved by Windows) */
+export const portInUse = (port: number): string => `PORT ${port} IS IN USE — CHOOSE ANOTHER`
 /** the pairing cookie over plain HTTP */
 const COOKIE_NAME = 'bca_token'
 /** the pairing cookie over HTTPS (see pairingCookies) */
@@ -181,6 +187,23 @@ const hasCookie = (req: http.IncomingMessage, name: string): boolean =>
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
+/**
+ * Why a LAN device may not send this patch, or null. These settings decide what this PC does with its screen, its
+ * keys, its files and its network: the key setup, the reader (where screen crops are sent, which paid model reads
+ * them), the capture (crop, display, stored captures and the global hotkey), the log file it opens, and the LAN's
+ * HTTPS and port. Checked before the ack cache, so a cached ack can never let one through.
+ */
+function localOnlyError(patch: Record<string, unknown>): string | null {
+  if ('setKey' in patch || 'clearKey' in patch) return KEYS_LOCAL_ONLY
+  if (isPlainObject(patch.reader) && 'claudeWorkspaceId' in patch.reader) return WORKSPACE_LOCAL_ONLY
+  if ('lanHttps' in patch) return LAN_HTTPS_LOCAL_ONLY
+  if ('lanPort' in patch) return LAN_PORT_LOCAL_ONLY
+  if ('reader' in patch) return READER_LOCAL_ONLY
+  if ('capture' in patch) return CAPTURE_SETTINGS_LOCAL_ONLY
+  if ('logPath' in patch || 'channel' in patch) return LOG_LOCAL_ONLY
+  return null
+}
+
 /** Returns a sanitized patch, or an error message. */
 function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string } {
   if (!isPlainObject(patch)) return { error: 'patch must be an object' }
@@ -231,6 +254,10 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
     if (typeof patch.lanHttps !== 'boolean') return { error: 'lanHttps must be a boolean' }
     out.lanHttps = patch.lanHttps
   }
+  if ('lanPort' in patch) {
+    if (typeof patch.lanPort !== 'number') return { error: 'lanPort must be a number' }
+    out.lanPort = patch.lanPort // the range is checked by the settings controller
+  }
   if ('rotateToken' in patch) {
     if (patch.rotateToken !== true) return { error: 'rotateToken must be true' }
     out.rotateToken = true
@@ -279,6 +306,7 @@ const toPublic = (s: Settings): PublicSettings => ({
   costs: s.costs,
   lanEnabled: s.lan.enabled,
   lanHttps: s.lan.https,
+  lanPort: s.lan.port,
   capture: s.capture,
   // the workspace id stays on this PC; clients only learn whether one is set
   reader: { provider: s.reader.provider, claudeModel: s.reader.claudeModel, claudeWorkspaceIdSet: s.reader.claudeWorkspaceId !== null, openaiModel: s.reader.openaiModel }
@@ -315,6 +343,10 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   let secureServer: https.Server | null = null
   let wss: WebSocketServer | null = null
   let boundPort = 0
+  /** the listener takes LAN connections (it may be loopback-only with LAN on: see portError) */
+  let lanBound = false
+  /** why LAN is on but the listener is loopback-only: its port could not be bound */
+  let portError: string | null = null
   /** the CA once opened (kept across restarts); `tlsInUse` is set while the current listener serves HTTPS */
   let tlsOpened: Promise<Tls> | null = null
   let tlsInUse: Tls | null = null
@@ -326,7 +358,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     const host = req.headers.host
     if (!host) return false
     const own = [`127.0.0.1:${boundPort}`, `localhost:${boundPort}`, `[::1]:${boundPort}`]
-    if (opts.settings().lan.enabled) {
+    if (lanBound) {
       for (const ip of localIPv4Addresses(interfaces())) own.push(`${ip}:${boundPort}`)
     }
     if (!own.includes(host.toLowerCase())) return false
@@ -373,7 +405,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     locations: ref.locations,
     bodies: ref.bodies
   })
-  const lanIp = (): string | null => (opts.settings().lan.enabled ? pickLanAddress(interfaces()) : null)
+  const lanIp = (): string | null => (lanBound ? pickLanAddress(interfaces()) : null)
   const lanUrl = (): string | null => {
     const ip = lanIp()
     return ip ? `${tlsInUse ? 'https' : 'http'}://${ip}:${boundPort}/?token=${encodeURIComponent(opts.settings().lan.token)}` : null
@@ -406,7 +438,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       log: opts.getLogStatus?.() ?? { connected: false, path: null },
       lanUrl: url,
       lanQr: await qrFor(url).catch(() => null),
-      lanError: opts.getLanError?.() ?? null,
+      lanError: opts.getLanError?.() ?? portError,
       lanHttps: {
         ...httpsState,
         setupUrl: setup,
@@ -535,16 +567,9 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: UPDATE_LOCAL_ONLY })
       return send(ws, (await opts.onUpdateInstall?.()) ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NO_UPDATE_READY })
     }
-    if (msg.type === 'settings.update' && isPlainObject(msg.patch) && ('setKey' in msg.patch || 'clearKey' in msg.patch) && !localSockets.has(ws)) {
-      return send(ws, { type: 'ack', requestId, ok: false, error: KEYS_LOCAL_ONLY })
-    }
-    // the workspace id decides which workspace the owner's key works in: part of the key setup, so this PC only
-    if (msg.type === 'settings.update' && isPlainObject(msg.patch) && isPlainObject(msg.patch.reader) && 'claudeWorkspaceId' in msg.patch.reader && !localSockets.has(ws)) {
-      return send(ws, { type: 'ack', requestId, ok: false, error: WORKSPACE_LOCAL_ONLY })
-    }
-    // turning HTTPS off downgrades every tablet's connection: this PC only, like the key setup
-    if (msg.type === 'settings.update' && isPlainObject(msg.patch) && 'lanHttps' in msg.patch && !localSockets.has(ws)) {
-      return send(ws, { type: 'ack', requestId, ok: false, error: LAN_HTTPS_LOCAL_ONLY })
+    if (msg.type === 'settings.update' && isPlainObject(msg.patch) && !localSockets.has(ws)) {
+      const error = localOnlyError(msg.patch)
+      if (error !== null) return send(ws, { type: 'ack', requestId, ok: false, error })
     }
     const cached = acks.get(requestId)
     if (cached) {
@@ -803,18 +828,38 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         process.nextTick(() => socket.resume())
       })
     })
-    await new Promise<void>((resolve, reject) => {
-      front.once('error', reject)
-      front.listen(port, host, () => {
-        front.off('error', reject)
-        resolve()
+    const bindTo = (p: number, h: string): Promise<void> =>
+      new Promise<void>((resolve, reject) => {
+        front.once('error', reject)
+        front.listen(p, h, () => {
+          front.off('error', reject)
+          resolve()
+        })
       })
-    })
+    let boundHost = host
+    try {
+      await bindTo(port, host)
+      portError = null
+    } catch (e) {
+      // an explicit rebind (restart's way back) is not retried
+      if (bind) throw e
+      // A configured port in use, or reserved (Hyper-V, WSL2 and Docker reserve port ranges on Windows), never
+      // stops BCA: it goes on loopback-only, on the port this PC's window already uses when there is one, else
+      // on any free port (the window is opened on whichever port is bound)
+      boundHost = '127.0.0.1'
+      try {
+        await bindTo(boundPort, boundHost)
+      } catch {
+        await bindTo(0, boundHost)
+      }
+      portError = lan.enabled ? portInUse(port) : null
+    }
     // the inner servers never listen themselves: this starts their request-timeout tracking, as listen() would
     plain.emit('listening')
     secure?.emit('listening')
     boundPort = (front.address() as net.AddressInfo).port
-    lastBind = { host, port: boundPort }
+    lastBind = { host: boundHost, port: boundPort }
+    lanBound = boundHost !== '127.0.0.1'
     frontServer = front
     plainServer = plain
     secureServer = secure

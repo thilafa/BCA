@@ -14,7 +14,7 @@ import { Store } from '@core/model/store'
 import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
-import { LAN_HTTPS_LOCAL_ONLY, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, READER_LOCAL_ONLY, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
 import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 import { createCa, openTls, TLS_FAILED, TLS_NO_ENCRYPTION, TlsUnavailableError, type Tls } from '../../src/main/tls'
@@ -907,17 +907,67 @@ describe('hardening', () => {
     expect(c.of('ack')[0]).toEqual(c.of('ack')[1])
   })
 
-  it('restart failure rebinds with the previous bind and rejects', async () => {
-    const blocker = net.createServer()
-    await new Promise<void>((r) => blocker.listen(0, '127.0.0.1', () => r()))
-    const busy = (blocker.address() as net.AddressInfo).port
+})
+
+describe('a busy or reserved port never stops the server (I2)', () => {
+  let blockers: net.Server[]
+  let busy: number
+  const start = () => startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync })
+  const hold = (port: number, host: string): Promise<net.Server | null> =>
+    new Promise((resolve) => {
+      const b = net.createServer()
+      b.once('error', () => resolve(null))
+      b.listen(port, host, () => resolve(b))
+    })
+  beforeEach(async () => {
+    // held on every address and on loopback, as another app or a Windows reserved range would (Windows lets a
+    // loopback bind share a port held on 0.0.0.0, Linux does not)
+    const any = (await hold(0, '0.0.0.0'))!
+    busy = (any.address() as net.AddressInfo).port
+    blockers = [any, ...[await hold(busy, '127.0.0.1')].filter((b): b is net.Server => b !== null)]
     await server.close()
-    settings = { ...settings, lan: { ...settings.lan, port: 0 } }
-    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync })
+  })
+  afterEach(async () => {
+    for (const b of blockers) await new Promise<void>((r) => b.close(() => r()))
+  })
+
+  it('LAN off: starts on a free loopback port instead, with no error to show', async () => {
     settings = { ...settings, lan: { ...settings.lan, port: busy } }
-    await expect(server.restart()).rejects.toThrow()
+    server = await start()
+    expect(server.port).not.toBe(busy)
     expect((await rawGet('127.0.0.1', server.port, '/')).status).toBe(200)
-    blocker.close()
+    const c = await Client.open(server.port)
+    expect((await c.waitFor('status')).lanError).toBeNull()
+  })
+
+  it('LAN on: starts loopback-only on a free port and says in plain words that the port is in use', async () => {
+    settings = { ...settings, lan: { ...settings.lan, enabled: true, port: busy } }
+    server = await start()
+    expect(server.port).not.toBe(busy)
+    expect(server.lanUrl()).toBeNull()
+    const c = await Client.open(server.port)
+    await c.waitFor('snapshot')
+    expect((await c.waitFor('status')).lanError).toBe(`PORT ${busy} IS IN USE — CHOOSE ANOTHER`)
+    const ip = lanIp()
+    if (ip) await expect(rawGet(ip, server.port, `/?token=${TOKEN}`)).rejects.toThrow()
+    // a port that is free: the LAN is bound again and the error is gone
+    settings = { ...settings, lan: { ...settings.lan, port: 0 } }
+    await server.restart()
+    const again = await Client.open(server.port)
+    expect((await again.waitFor('status')).lanError).toBeNull()
+    expect(server.lanUrl() === null).toBe(ip === null)
+  })
+
+  it('a restart onto a busy port keeps serving on the port this PC already uses', async () => {
+    settings = { ...settings, lan: { ...settings.lan, port: 0 } }
+    server = await start()
+    const before = server.port
+    settings = { ...settings, lan: { ...settings.lan, enabled: true, port: busy } }
+    await server.restart()
+    expect(server.port).toBe(before)
+    expect((await rawGet('127.0.0.1', server.port, '/')).status).toBe(200)
+    const c = await Client.open(server.port)
+    expect((await c.waitFor('status')).lanError).toBe(`PORT ${busy} IS IN USE — CHOOSE ANOTHER`)
   })
 })
 
@@ -1064,7 +1114,7 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect(lan.of('ack').map((a) => a.error)).toEqual(['API KEYS CAN ONLY BE CHANGED ON THIS PC', 'API KEYS CAN ONLY BE CHANGED ON THIS PC'])
     expect(JSON.stringify(lan.messages)).not.toContain('sk-lan-secret')
     expect(onSettings).not.toHaveBeenCalled()
-    lan.send({ type: 'settings.update', requestId: 'lk3', patch: { channel: 'PTU' } }) // other settings still work from the LAN
+    lan.send({ type: 'settings.update', requestId: 'lk3', patch: { costs: { stopCostGm: 1 } as never } }) // other settings still work from the LAN
     expect((await lan.waitFor('ack', 3)).ok).toBe(true)
     const local = await Client.open(server.port)
     await local.waitFor('snapshot')
@@ -1082,14 +1132,42 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     await lan.waitFor('ack', 2)
     expect(lan.of('ack').map((a) => a.error)).toEqual(['THE CLAUDE WORKSPACE ID CAN ONLY BE CHANGED ON THIS PC', 'THE CLAUDE WORKSPACE ID CAN ONLY BE CHANGED ON THIS PC'])
     expect(onSettings).not.toHaveBeenCalled()
-    lan.send({ type: 'settings.update', requestId: 'w3', patch: { reader: { provider: 'ocr' } } }) // other reader settings still work from the LAN
-    expect((await lan.waitFor('ack', 3)).ok).toBe(true)
     const local = await Client.open(server.port)
     await local.waitFor('snapshot')
     local.send({ type: 'settings.update', requestId: 'w4', patch: { reader: { claudeWorkspaceId: 'wrkspc_01Local' } } })
     expect((await local.waitFor('ack')).ok).toBe(true)
     expect(onSettings).toHaveBeenCalledWith({ reader: { claudeWorkspaceId: 'wrkspc_01Local' } })
     expect(JSON.stringify([...lan.messages, ...local.messages])).not.toContain('wrkspc_01KeepHere')
+  })
+
+  it('capture, reader, log and LAN port settings are changed only on this PC: a paired tablet is refused (M2)', async () => {
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    const shown = (await lan.waitFor('snapshot')).settings
+    expect(shown.capture.hotkey).toBe('Ctrl+Shift+F9') // still seen, read-only
+    const refused: [SettingsPatch, string][] = [
+      [{ capture: { hotkey: 'W' } }, CAPTURE_SETTINGS_LOCAL_ONLY],
+      [{ capture: { crop: { x: 0, y: 0, w: 1, h: 1 }, storeCaptures: true } }, CAPTURE_SETTINGS_LOCAL_ONLY],
+      [{ reader: { provider: 'ocr' } }, READER_LOCAL_ONLY],
+      [{ reader: { claudeModel: 'claude-other' } }, READER_LOCAL_ONLY],
+      [{ reader: { openaiModel: 'gpt-x' } }, READER_LOCAL_ONLY],
+      [{ logPath: 'C:\Windows\win.ini' }, LOG_LOCAL_ONLY],
+      [{ logPath: null, channel: 'PTU' }, LOG_LOCAL_ONLY],
+      [{ lanPort: 4790 }, LAN_PORT_LOCAL_ONLY],
+      // mixed with an allowed setting: the whole patch is refused
+      [{ costs: { stopCostGm: 1 } as never, capture: { storeCaptures: false } }, CAPTURE_SETTINGS_LOCAL_ONLY]
+    ]
+    refused.forEach(([patch], i) => lan.send({ type: 'settings.update', requestId: `m${i}`, patch }))
+    await lan.waitFor('ack', refused.length)
+    expect(lan.of('ack').map((a) => [a.ok, a.error])).toEqual(refused.map(([, error]) => [false, error]))
+    expect(onSettings).not.toHaveBeenCalled()
+    // the same patches from this PC go through
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'settings.update', requestId: 'm0', patch: { reader: { provider: 'ocr' } } })
+    local.send({ type: 'settings.update', requestId: 'p1', patch: { lanPort: 4790 } })
+    await local.waitFor('ack', 2)
+    expect(local.of('ack').every((a) => a.ok)).toBe(true)
+    expect(onSettings.mock.calls.map(([p]) => p)).toEqual([{ reader: { provider: 'ocr' } }, { lanPort: 4790 }])
   })
 
   it('LAN HTTPS is turned on or off only on this PC: a paired tablet sees it but cannot change it', async () => {

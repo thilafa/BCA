@@ -96,6 +96,8 @@ describe('isValidCrop', () => {
 describe('isValidAccelerator', () => {
   it.each(['Ctrl+Shift+F9', 'F9', 'CommandOrControl+Alt+K', 'Alt+1', 'Ctrl+Space', 'Shift+PageUp', 'ctrl+f12'])('accepts %s', (a) => expect(isValidAccelerator(a)).toBe(true))
   it.each(['', '   ', 'Ctrl+', '+F9', 'Ctrl+Ctrl+F9', 'Ctrl+Shift', 'Hyper+F9', 'Ctrl+F25', 'Ctrl+AB', ' Ctrl+F9', 'Ctrl + F9'])('rejects %j', (a) => expect(isValidAccelerator(a)).toBe(false))
+  // a global shortcut takes the key from every app, the game included: only an F-key may go without a modifier
+  it.each(['W', 'Space', 'a', '1', 'Enter', 'num5'])('rejects the bare key %j', (a) => expect(isValidAccelerator(a)).toBe(false))
   it('rejects non-strings', () => {
     expect(isValidAccelerator(undefined)).toBe(false)
     expect(isValidAccelerator(9)).toBe(false)

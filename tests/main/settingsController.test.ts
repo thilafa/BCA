@@ -124,6 +124,28 @@ describe('settings controller', () => {
     expect(deps.restartServer).toHaveBeenCalledTimes(2)
   })
 
+  it('a new LAN port is saved and the server rebinds on it; a failed rebind reverts it', async () => {
+    const restartServer = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('listen EACCES')).mockResolvedValue(undefined)
+    const { deps, initial, controller } = setup({ restartServer })
+    expect(initial.lan.port).toBe(4787)
+    await expect(controller.apply({ lanPort: 4790 })).rejects.toThrow('listen EACCES')
+    expect(controller.settings.lan.port).toBe(4787)
+    expect(controller.lanError).toBe('LAN PORT 4790 failed: listen EACCES')
+    expect(deps.save.mock.calls.map(([s]) => s.lan.port)).toEqual([4790, 4787])
+    await controller.apply({ lanPort: 4790 })
+    expect(controller.settings.lan.port).toBe(4790)
+    expect(controller.lanError).toBeNull()
+    await controller.apply({ lanPort: 4790 }) // unchanged: no rebind
+    expect(deps.restartServer).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([0, 65536, 47.5, Number.NaN])('rejects LAN port %s before saving anything', async (lanPort) => {
+    const { deps, controller } = setup()
+    await expect(controller.apply({ lanPort })).rejects.toThrow('lanPort must be an integer from 1 to 65535')
+    expect(deps.save).not.toHaveBeenCalled()
+    expect(deps.restartServer).not.toHaveBeenCalled()
+  })
+
   it('applies a capture patch: saves, then tells the hotkey owner about the merged settings', async () => {
     const { deps, controller } = setup()
     await controller.apply({ capture: { hotkey: 'F8', crop: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 } } })

@@ -14,6 +14,16 @@ export const KEYS_LOCAL_ONLY = 'API KEYS CAN ONLY BE CHANGED ON THIS PC'
 export const WORKSPACE_LOCAL_ONLY = 'THE CLAUDE WORKSPACE ID CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for turning LAN HTTPS on or off from a LAN device: turning it off is a security downgrade. */
 export const LAN_HTTPS_LOCAL_ONLY = 'HTTPS CAN ONLY BE TURNED ON OR OFF ON THIS PC'
+/** The ack error for a LAN port change from a LAN device. */
+export const LAN_PORT_LOCAL_ONLY = 'THE LAN PORT CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for a capture setting change (crop, display, hotkey, stored captures) from a LAN device. */
+export const CAPTURE_SETTINGS_LOCAL_ONLY = 'CAPTURE SETTINGS CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for a reader change (provider, models) from a LAN device: it decides where this PC's screen goes. */
+export const READER_LOCAL_ONLY = 'THE READER CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for a log file change (path or install) from a LAN device: it decides which file this PC opens. */
+export const LOG_LOCAL_ONLY = 'THE LOG FILE CAN ONLY BE CHANGED ON THIS PC'
+/** What a tablet shows next to the settings only this PC may change. */
+export const CHANGE_ON_PC = 'CHANGE ON THE PC'
 
 export const NOTHING_TO_UNDO = 'NOTHING TO UNDO'
 
@@ -67,6 +77,8 @@ export interface PublicSettings {
   lanEnabled: boolean
   /** tablets connect over HTTPS through BCA's local certificate authority (when it can run) */
   lanHttps: boolean
+  /** the port tablets connect to (this PC's window uses whichever port BCA could bind) */
+  lanPort: number
   capture: CaptureSettings
   reader: PublicReaderSettings
 }
@@ -80,6 +92,8 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   clearKey?: KeyProvider
   lanEnabled?: boolean
   lanHttps?: boolean
+  /** an integer 1-65535; the server rebinds on it */
+  lanPort?: number
   /** replaces the LAN pairing token; every paired device has to pair again */
   rotateToken?: true
   /** the owner saw CA_REPLACED_NOTICE; sent alone, it changes no setting */
@@ -168,7 +182,7 @@ export type ServerMsg =
       lanUrl: string | null
       /** QR code of lanUrl as a data URL */
       lanQr: string | null
-      /** why the last LAN on/off change failed; null once a change succeeds */
+      /** why the last LAN on/off change failed, or why the LAN port could not be bound; null once a change succeeds */
       lanError: string | null
       lanHttps: LanHttpsStatus
       installs: InstallInfo[]

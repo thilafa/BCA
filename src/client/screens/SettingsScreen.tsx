@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Location, Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
-import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
@@ -47,7 +47,7 @@ function InlineError({ text }: { text: string | null | undefined }): React.JSX.E
 }
 
 function LogSection({ settings, status }: { settings: PublicSettings; status: StatusMsg | null }): React.JSX.Element {
-  const { updateSettings, resync } = useBca()
+  const { updateSettings, resync, local } = useBca()
   const { error, busy, run } = useAction()
   const [manual, setManual] = useState(settings.logPath ?? '')
   // follow the saved path when it changes (e.g. from another client or after choosing an install)
@@ -74,7 +74,7 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
               <button
                 type="button"
                 className="touch-target"
-                disabled={busy}
+                disabled={!local || busy}
                 aria-pressed={settings.logPath === null && settings.channel === i.channel}
                 onClick={() => void update({ logPath: null, channel: i.channel })}
               >
@@ -92,14 +92,17 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
           type="text"
           aria-label="Manual log path"
           placeholder="C:\…\StarCitizen\LIVE\Game.log"
+          disabled={!local}
           value={manual}
           {...selectOnFocusProps}
           onChange={(e) => setManual(e.target.value)}
         />
-        <button type="button" className="touch-target" disabled={busy || manual.trim() === ''} onClick={() => void update({ logPath: manual.trim() })}>
+        <button type="button" className="touch-target" disabled={!local || busy || manual.trim() === ''} onClick={() => void update({ logPath: manual.trim() })}>
           USE PATH
         </button>
       </div>
+      {/* which file this PC opens is decided on this PC */}
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
       <button type="button" className="touch-target primary" disabled={busy} onClick={() => void run(resync)}>
         RESYNC LOG
       </button>
@@ -221,7 +224,30 @@ function CostsSection({ costs }: { costs: CostSettings }): React.JSX.Element {
 /** Turning LAN on or off (or a new pairing code) restarts the server, which drops this connection before the ack arrives. */
 const isExpectedReconnect = (message: string): boolean => message === 'disconnected'
 
-function LanSection({ enabled, httpsOn, status }: { enabled: boolean; httpsOn: boolean; status: StatusMsg | null }): React.JSX.Element {
+/** The port tablets connect to; this PC only. Rebinding drops every connection: this PC's window follows the new port. */
+function PortRow({ port }: { port: number }): React.JSX.Element {
+  const { updateSettings, local } = useBca()
+  const { error, busy, run } = useAction(isExpectedReconnect)
+  const [text, setText] = useState(String(port))
+  useEffect(() => setText(String(port)), [port])
+  const value = /^\d{1,5}$/.test(text.trim()) ? Number(text.trim()) : NaN
+  const valid = value >= 1 && value <= 65535
+  return (
+    <>
+      <h3 className="label">PORT</h3>
+      <div className="settings-row">
+        <input className="field-input mono" type="text" inputMode="numeric" aria-label="LAN port" disabled={!local} value={text} {...selectOnFocusProps} onChange={(e) => setText(e.target.value)} />
+        <button type="button" className="touch-target" aria-label="SET LAN PORT" disabled={!local || busy || !valid || value === port} onClick={() => void run(() => updateSettings({ lanPort: value }))}>
+          SET
+        </button>
+      </div>
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
+      <InlineError text={error} />
+    </>
+  )
+}
+
+function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; httpsOn: boolean; port: number; status: StatusMsg | null }): React.JSX.Element {
   const { updateSettings, local } = useBca()
   const { error, busy, run } = useAction(isExpectedReconnect)
   const [shown, setShown] = useState(false)
@@ -308,6 +334,7 @@ function LanSection({ enabled, httpsOn, status }: { enabled: boolean; httpsOn: b
           <p className="label">COMPARE THIS NAME AND FINGERPRINT WITH THE CERTIFICATE ON EACH TABLET</p>
         </section>
       )}
+      <PortRow port={port} />
       <InlineError text={error ?? status?.lanError} />
     </section>
   )
@@ -410,14 +437,26 @@ function WorkspaceRow({ isSet }: { isSet: boolean }): React.JSX.Element {
 }
 
 /** A text input with its own SAVE button; follows the saved value when it changes elsewhere. */
-function SavedTextRow({ label, value, placeholder, onSave }: { label: string; value: string; placeholder?: string; onSave: (v: string) => Promise<void> }): React.JSX.Element {
+function SavedTextRow({
+  label,
+  value,
+  placeholder,
+  disabled = false,
+  onSave
+}: {
+  label: string
+  value: string
+  placeholder?: string
+  disabled?: boolean
+  onSave: (v: string) => Promise<void>
+}): React.JSX.Element {
   const [text, setText] = useState(value)
   useEffect(() => setText(value), [value])
   const trimmed = text.trim()
   return (
     <div className="settings-row">
-      <input className="field-input mono" type="text" aria-label={label} placeholder={placeholder} value={text} {...selectOnFocusProps} onChange={(e) => setText(e.target.value)} />
-      <button type="button" className="touch-target" aria-label={`SAVE ${label}`} disabled={trimmed === '' || trimmed === value} onClick={() => void onSave(trimmed)}>
+      <input className="field-input mono" type="text" aria-label={label} placeholder={placeholder} disabled={disabled} value={text} {...selectOnFocusProps} onChange={(e) => setText(e.target.value)} />
+      <button type="button" className="touch-target" aria-label={`SAVE ${label}`} disabled={disabled || trimmed === '' || trimmed === value} onClick={() => void onSave(trimmed)}>
         SAVE
       </button>
     </div>
@@ -425,7 +464,8 @@ function SavedTextRow({ label, value, placeholder, onSave }: { label: string; va
 }
 
 function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSettings; status: StatusMsg | null; onCalibrate?: () => void }): React.JSX.Element {
-  const { updateSettings } = useBca()
+  // where this PC's screen crops go, which model reads them and the global hotkey: changed on this PC only
+  const { updateSettings, local } = useBca()
   const { error, busy, run } = useAction()
   const { reader, capture } = settings
   const keys = status?.keys ?? { claude: 'none', openai: 'none' }
@@ -442,29 +482,30 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
             type="button"
             className="touch-target"
             aria-pressed={reader.provider === p.id}
-            disabled={busy}
+            disabled={!local || busy}
             onClick={() => void patch({ reader: { provider: p.id } })}
           >
             {p.label}
           </button>
         ))}
       </div>
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
       <h3 className="label">CLAUDE MODEL</h3>
-      <SavedTextRow label="Claude model" value={reader.claudeModel} onSave={(v) => patch({ reader: { claudeModel: v } })} />
+      <SavedTextRow label="Claude model" value={reader.claudeModel} disabled={!local} onSave={(v) => patch({ reader: { claudeModel: v } })} />
       <WorkspaceRow isSet={reader.claudeWorkspaceIdSet} />
       <h3 className="label">OPENAI MODEL</h3>
-      <SavedTextRow label="OpenAI model" value={reader.openaiModel ?? ''} placeholder="not set" onSave={(v) => patch({ reader: { openaiModel: v } })} />
+      <SavedTextRow label="OpenAI model" value={reader.openaiModel ?? ''} placeholder="not set" disabled={!local} onSave={(v) => patch({ reader: { openaiModel: v } })} />
       <KeyRow provider="claude" label="CLAUDE" source={keys.claude} unreadable={unreadable.claude} />
       <KeyRow provider="openai" label="OPENAI" source={keys.openai} unreadable={unreadable.openai} />
       <p className="label">KEYS ARE ENCRYPTED ON THIS PC AND NEVER SHOWN AGAIN · OCR NEEDS NO KEY</p>
       <h3 className="label">CAPTURE HOTKEY</h3>
-      <SavedTextRow label="Capture hotkey" value={capture.hotkey} onSave={(v) => patch({ capture: { hotkey: v } })} />
+      <SavedTextRow label="Capture hotkey" value={capture.hotkey} disabled={!local} onSave={(v) => patch({ capture: { hotkey: v } })} />
       {status?.hotkeyError && <p className="label amber">{status.hotkeyError}</p>}
       <button
         type="button"
         className="touch-target"
         aria-pressed={capture.storeCaptures}
-        disabled={busy}
+        disabled={!local || busy}
         onClick={() => void patch({ capture: { storeCaptures: !capture.storeCaptures } })}
       >
         STORE CAPTURES · {capture.storeCaptures ? 'ON' : 'OFF'}
@@ -472,6 +513,7 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
       <button type="button" className="touch-target primary" onClick={() => onCalibrate?.()}>
         CALIBRATE
       </button>
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
       <InlineError text={error} />
     </section>
   )
@@ -492,7 +534,7 @@ export function SettingsScreen({ onCalibrate }: { onCalibrate?: () => void } = {
     <div className="settings">
       <div className="settings-col">
         <LogSection settings={settings} status={status} />
-        <LanSection enabled={settings.lanEnabled} httpsOn={settings.lanHttps} status={status} />
+        <LanSection enabled={settings.lanEnabled} httpsOn={settings.lanHttps} port={settings.lanPort} status={status} />
         <AboutSection appVersion={status?.appVersion ?? null} update={status?.update ?? null} />
       </div>
       <div className="settings-col">

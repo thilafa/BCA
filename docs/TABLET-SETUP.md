@@ -86,6 +86,14 @@ it); tablets then use plain HTTP as before. Turning it back on needs no new inst
 Home-screen icons and bookmarks made from the `https://` address stop working while HTTPS is off (or
 unavailable): open the `http://` address instead, by scanning the pairing QR code again.
 
+## "PORT 4787 IS IN USE — CHOOSE ANOTHER"
+
+Tablets connect to port 4787 by default. When another app holds that port, or Windows reserves it
+(Hyper-V, WSL2 and Docker often reserve port ranges), BCA still starts and works on the PC, but tablets
+cannot connect. Enter another port under **Settings › Tablet / LAN › PORT** on the PC (tablets show the
+setting but cannot change it), for example 4790, and **SET** it. Then scan the pairing QR code again on
+each tablet: the old address has the old port in it.
+
 ## Removing the certificate later
 
 - **Fire tablet / Android:** **Settings › Security › Encryption & credentials › User credentials** (Fire

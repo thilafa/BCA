@@ -113,7 +113,12 @@ async function main(): Promise<void> {
     save: (s) => (opened.writable ? saveSettings(settingsFile, s) : Promise.reject(new Error(opened.error ?? 'settings not saved'))),
     setCosts: (costs) => store.setCosts(costs),
     restartLog: () => startLog(),
-    restartServer: () => server!.restart(),
+    restartServer: async () => {
+      const before = server!.port
+      await server!.restart()
+      // a new port (the owner's, or a free one when the configured port is busy) takes this PC's window along
+      if (server!.port !== before) followServerPort()
+    },
     captureChanged: (capture) => {
       if (capture.hotkey !== registeredHotkey) {
         registeredHotkey = capture.hotkey
@@ -181,6 +186,11 @@ async function main(): Promise<void> {
   })
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
+  /** this PC's window: the core server's page on whichever port it bound (a busy port never stops BCA) */
+  const windowUrl = (): string => devUrl ?? `http://127.0.0.1:${server!.port}/`
+  function followServerPort(): void {
+    if (!devUrl && mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(windowUrl()).catch(logError('reloading the window failed'))
+  }
   server = await startServer({
     store,
     ref,
@@ -218,10 +228,9 @@ async function main(): Promise<void> {
   updater.start()
   console.log(`BCA: core server listening on http://127.0.0.1:${server.port}/`)
 
-  const windowUrl = devUrl ?? `http://127.0.0.1:${server.port}/`
-  mainWindow = createWindow(windowUrl)
+  mainWindow = createWindow(windowUrl())
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow(windowUrl)
+    if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow(windowUrl())
   })
 
   // A configured path needs no detection; otherwise the log starts once the (slow) scan finishes

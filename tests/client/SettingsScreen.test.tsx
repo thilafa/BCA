@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS } from '@core/plan/travel'
-import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, LAN_HTTPS_LOCAL_ONLY, type PublicSettings } from '@shared/protocol'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, LAN_HTTPS_LOCAL_ONLY, type PublicSettings } from '@shared/protocol'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
@@ -24,6 +24,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   costs: { ...DEFAULT_COSTS },
   lanEnabled: false,
   lanHttps: true,
+  lanPort: 4787,
   capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
   reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
   ...over
@@ -467,5 +468,62 @@ describe('SCREEN READING section', () => {
     render(<SettingsScreen onCalibrate={onCalibrate} />)
     fireEvent.click(within(reading()).getByRole('button', { name: 'CALIBRATE' }))
     expect(onCalibrate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
+  const reading = (): HTMLElement => section('SCREEN READING')
+
+  it('on a tablet the log, reader and capture settings are shown read-only with CHANGE ON THE PC', () => {
+    const api = mockBca({ local: false, settings: settings({ logPath: 'C:\SC\LIVE\Game.log' }) })
+    render(<SettingsScreen />)
+    const log = section('LOG')
+    for (const b of within(log).getAllByRole('button', { name: /LIVE|PTU/ })) expect(b).toBeDisabled()
+    expect(within(log).getByLabelText('Manual log path')).toBeDisabled()
+    expect(within(log).getByRole('button', { name: 'USE PATH' })).toBeDisabled()
+    expect(within(log).getByRole('button', { name: 'RESYNC LOG' })).toBeEnabled() // resync changes no setting
+    expect(within(log).getByText(CHANGE_ON_PC)).toBeInTheDocument()
+
+    for (const b of within(within(reading()).getByRole('group', { name: 'Reader provider' })).getAllByRole('button')) expect(b).toBeDisabled()
+    for (const label of ['Claude model', 'OpenAI model', 'Capture hotkey']) {
+      expect(within(reading()).getByLabelText(label)).toBeDisabled()
+      expect(within(reading()).getByRole('button', { name: `SAVE ${label}` })).toBeDisabled()
+    }
+    expect(within(reading()).getByLabelText('Capture hotkey')).toHaveValue('Ctrl+Shift+F9') // still shown
+    expect(within(reading()).getByRole('button', { name: /STORE CAPTURES/ })).toBeDisabled()
+    // CALIBRATE still opens the calibration screen, which tells a tablet to calibrate on the PC
+    expect(within(reading()).getAllByText(CHANGE_ON_PC).length).toBeGreaterThan(0)
+    fireEvent.click(within(reading()).getByRole('button', { name: /STORE CAPTURES/ }))
+    expect(api.updateSettings).not.toHaveBeenCalled()
+  })
+
+  it('on this PC the LAN port can be changed', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    const input = within(lan).getByLabelText('LAN port')
+    expect(input).toHaveValue('4787')
+    expect(within(lan).getByRole('button', { name: 'SET LAN PORT' })).toBeDisabled() // unchanged
+    fireEvent.change(input, { target: { value: '4790' } })
+    fireEvent.click(within(lan).getByRole('button', { name: 'SET LAN PORT' }))
+    await vi.waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({ lanPort: 4790 }))
+    fireEvent.change(input, { target: { value: '70000' } })
+    expect(within(lan).getByRole('button', { name: 'SET LAN PORT' })).toBeDisabled()
+  })
+
+  it('a busy port is said in plain words in the LAN section', () => {
+    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanError: 'PORT 4787 IS IN USE — CHOOSE ANOTHER' }) })
+    render(<SettingsScreen />)
+    expect(within(section('TABLET / LAN')).getByRole('alert')).toHaveTextContent('PORT 4787 IS IN USE — CHOOSE ANOTHER')
+  })
+
+  it('on a tablet the LAN port is shown read-only', () => {
+    mockBca({ local: false })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    expect(within(lan).getByLabelText('LAN port')).toBeDisabled()
+    expect(within(lan).getByLabelText('LAN port')).toHaveValue('4787')
+    expect(within(lan).getByRole('button', { name: 'SET LAN PORT' })).toBeDisabled()
+    expect(within(lan).getByText(CHANGE_ON_PC)).toBeInTheDocument()
   })
 })
