@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { Body } from '@core/data/bodies'
 import { normalizeLocations } from '@core/data/reference'
 import type { PlanStop, PlanView } from '@core/plan/buildPlan'
-import { UNIT_M, clipPlanes, labelOnScreen, systemLineVisible, toWorld, worldBounds, worldPerPixel, type V3 } from '../../../src/client/components/map/mapGeometry'
+import { UNIT_M, clipPlanes, labelOnScreen, lineFlightPose, systemLineVisible, toWorld, worldBounds, worldPerPixel, type V3 } from '../../../src/client/components/map/mapGeometry'
 import { buildTargetTree, resolveSplits, type Splits } from '../../../src/client/components/map/mapLevels'
 import { buildMapModel } from '../../../src/client/components/map/mapModel'
 import {
@@ -16,14 +16,17 @@ import {
   PLACE_MIN_M,
   REBASE_RATIO,
   ZOOM_TO_FACTOR,
-  bodyGuard,
   clearOf,
+  refuseMove,
+  zoomLanding,
   leastZoomDistance,
   localOf,
   minZoomDistance,
   nextOrigin,
   pickZoomSubject,
   pinchAnchor,
+  rayTravel,
+  retargetOnPlane,
   steadyMinDistance,
   zoomScale,
   zoomSubjectsOf,
@@ -119,16 +122,56 @@ describe('pickZoomSubject: what the cursor zooms toward', () => {
   })
 })
 
+describe('fix round 3: moves and card-row flights never cross a planet', () => {
+  const body: ZoomSubject = { id: 'b', world: [0, 0, 0], r: 1 }
+  it('refuseMove takes back a small move into or through a clearance, never a large one (a framing) or one already inside', () => {
+    expect(refuseMove([3, 0, 0], [30, 0, 0], [1.05, 0, 0], [body])).toBe(true)
+    // straight through, landing outside on the far side
+    expect(refuseMove([3, 0, 0], [30, 0, 0], [-3, 0, 0], [body])).toBe(true)
+    expect(refuseMove([3, 0, 0], [30, 0, 0], [3, 2, 0], [body])).toBe(false)
+    expect(refuseMove([3, 0, 0], [4, 0, 0], [-3, 0, 0], [body])).toBe(false)
+    expect(refuseMove([1.05, 0, 0], [30, 0, 0], [1.0, 0, 0], [body])).toBe(false)
+  })
+
+  it('zoomLanding lands on the camera’s side of a planet between the camera and the place, and keeps a clear landing as it is', () => {
+    // the place 1.2 behind the body from the camera at +10
+    const behind = zoomLanding([10, 0, 0], [-1.2, 0, 0], 0.2, [body])
+    expect(behind.dir).toEqual([1, 0, 0])
+    expect(behind.d).toBeCloseTo(1.2 + CLEAR_RADII, 12)
+    const clear = zoomLanding([10, 0, 0], [5, 0, 0], 0.2, [body])
+    expect(clear.d).toBeCloseTo(0.2, 12)
+    // already nearer than the distance: it does not back away
+    expect(zoomLanding([5.1, 0, 0], [5, 0, 0], 0.2, [body]).d).toBeCloseTo(0.1, 12)
+  })
+
+  it('lineFlightPose keeps every frame on the straight line from the camera to the landing', () => {
+    const from = { position: [10, 0, 0] as V3, target: [0, 5, 0] as V3 }
+    const to = { position: [2.3, 0, 0] as V3, target: [-1.2, 0, 0] as V3 }
+    for (const t of [0, 0.1, 0.3, 0.5, 0.8, 1]) {
+      const p = lineFlightPose(from, to, t)
+      expect(p.position[1]).toBeCloseTo(0, 12)
+      expect(p.position[2]).toBeCloseTo(0, 12)
+      expect(p.position[0]).toBeGreaterThanOrEqual(2.3 - 1e-9)
+      expect(p.position[0]).toBeLessThanOrEqual(10 + 1e-9)
+    }
+    expect(lineFlightPose(from, to, 1)).toEqual({ position: [2.3, 0, 0], target: [-1.2, 0, 0] })
+  })
+})
+
 describe('the camera never enters a planet or moon', () => {
   const body: ZoomSubject = { id: 'b', world: [0, 0, 0], r: 1 }
-  it('bodyGuard: a zoom along the camera ray stops at the clearance sphere of a body on the way', () => {
-    // the camera 10 out on +x looks at a target 5 behind the body
-    expect(bodyGuard([-5, 0, 0], [1, 0, 0], 15, [body])).toBeCloseTo(5 + CLEAR_RADII, 12)
-    // a body off the ray, or one already passed, does not count
-    expect(bodyGuard([-5, 0, 0], [0, 1, 0], 15, [body])).toBe(0)
-    expect(bodyGuard([-5, 0, 0], [1, 0, 0], 3, [body])).toBe(0)
-    // a camera resting on the sphere, a rounding error inside it, still stops there
-    expect(bodyGuard([-5, 0, 0], [1, 0, 0], (5 + CLEAR_RADII) * (1 - 1e-12), [body])).toBeCloseTo(5 + CLEAR_RADII, 12)
+  it('rayTravel: along the zoom ray (the cursor’s), the camera may go only as far as the first clearance sphere', () => {
+    // the camera 10 out on +x, zooming toward −x: the body's clearance 10 − 1.1 away
+    expect(rayTravel([10, 0, 0], [-1, 0, 0], [body])).toBeCloseTo(10 - CLEAR_RADII, 12)
+    // a ray that misses the body, or leads away from it, is free
+    expect(rayTravel([10, 0, 0], [0, 1, 0], [body])).toBe(Infinity)
+    expect(rayTravel([10, 0, 0], [1, 0, 0], [body])).toBe(Infinity)
+    // off the line to the body's centre but still through its clearance (the old guard missed this)
+    const off: V3 = [-1, 0.05, 0].map((v) => v / Math.hypot(1, 0.05)) as V3
+    expect(rayTravel([10, 0, 0], off, [body])).toBeLessThan(10)
+    // a camera already inside the clearance (a pan put it there) goes no deeper, but may back out
+    expect(rayTravel([1.05, 0, 0], [-1, 0, 0], [body])).toBe(0)
+    expect(rayTravel([1.05, 0, 0], [1, 0, 0], [body])).toBe(Infinity)
   })
 
   it("clearOf: a flight's landing inside a body moves out to its clearance", () => {
@@ -182,7 +225,11 @@ function viewOf(camera: V3, target: V3): ZoomView {
       const v = new Vector3(...p).project(cam)
       return { screen: [((v.x + 1) / 2) * VIEW_W, ((1 - v.y) / 2) * VIEW_H], depth: cam.position.distanceTo(new Vector3(...p)), inFront: v.z >= -1 && v.z <= 1 }
     },
-    perPx: (depth) => worldPerPixel(depth, 45, VIEW_H)
+    perPx: (depth) => worldPerPixel(depth, 45, VIEW_H),
+    rayAt: ([x, y]) => {
+      const d = new Vector3((x / VIEW_W) * 2 - 1, -(y / VIEW_H) * 2 + 1, 1).unproject(cam).sub(cam.position).normalize()
+      return [d.x, d.y, d.z]
+    }
   }
 }
 
@@ -288,6 +335,23 @@ describe('the floating origin: precise positions at any depth, and no jump at a 
   it('local positions put back by the origin are the world positions (float64), with no -0', () => {
     expect(localOf([28, 0, -9], [28, 0, -9])).toEqual([0, 0, 0])
     expect(Object.is(localOf([0, -0, 0], [0, 0, 0])[1], -0)).toBe(false)
+  })
+})
+
+describe('fix round 2: retargetOnPlane (the zoom to the cursor closes in on the subject’s height)', () => {
+  it('moves the target along the line of sight onto the plane: the view direction is unchanged', () => {
+    const camera: V3 = [0, 10, 10]
+    const t = retargetOnPlane(camera, [0, 3.6, 3.6], 0)!
+    expect(t).toEqual([0, 0, 0])
+    const before = [0, 3.6 - 10, 3.6 - 10].map((v) => v / Math.hypot(0, 6.4, 6.4))
+    const after = [0, -10, -10].map((v) => v / Math.hypot(0, 10, 10))
+    for (let k = 0; k < 3; k++) expect(after[k]).toBeCloseTo(before[k]!, 12)
+  })
+
+  it('leaves it alone for a plane behind the camera, edge-on, or absurdly far', () => {
+    expect(retargetOnPlane([0, 10, 10], [0, 5, 5], 20)).toBeNull()
+    expect(retargetOnPlane([0, 1, 10], [0, 1, 0], 0)).toBeNull()
+    expect(retargetOnPlane([0, 1, 0], [100, 0.999, 0], 0)).toBeNull()
   })
 })
 

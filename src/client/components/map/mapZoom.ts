@@ -120,20 +120,59 @@ function crossing(target: V3, u: V3, body: ZoomSubject): [number, number] | null
 }
 
 /**
- * The least distance along the camera's direction `u` (unit, from the target to the camera) that keeps it
- * out of every body it would fly into from `current`: the far side of the first clearance sphere the zoom
- * would enter. A body the camera is already in does not count (nothing pushes it out); 0 when none is in
- * the way.
+ * How far the camera may travel from `camera` along `dir` (unit: the cursor's or the pinch midpoint's ray,
+ * which is where three's zoom to the cursor moves it) before it enters any planet's or moon's clearance
+ * sphere. A camera already inside a clearance sphere may not go any deeper into it (0 while the ray heads
+ * inward). Infinity when nothing is in the way.
+ *
+ * Fix round 3: the guard was taken along the line from the orbit target to the camera, which is the zoom's
+ * path only when the cursor is on the view's centre; off it, a step could jump through a planet.
  */
-export function bodyGuard(target: V3, u: V3, current: number, bodies: ZoomSubject[]): number {
-  let least = 0
+export function rayTravel(camera: V3, dir: V3, bodies: ZoomSubject[]): number {
+  let travel = Infinity
   for (const b of bodies) {
     if (b.r <= 0) continue
-    const x = crossing(target, u, b)
-    // a camera resting on the sphere (its exit a rounding error past it) is not inside it
-    if (x && x[1] > 0 && x[1] <= current * (1 + 1e-6)) least = Math.max(least, x[1])
+    const R = CLEAR_RADII * b.r
+    const o = [0, 1, 2].map((k) => camera[k]! - b.world[k]!) as V3
+    const along = o[0] * dir[0] + o[1] * dir[1] + o[2] * dir[2]
+    const c = o[0] ** 2 + o[1] ** 2 + o[2] ** 2 - R * R
+    if (c <= 0) {
+      // inside the clearance (a rounding error past its edge, or put there by a pan): never deeper
+      if (along < 0) travel = 0
+      continue
+    }
+    const disc = along * along - c
+    if (disc <= 0 || along >= 0) continue
+    travel = Math.min(travel, -along - Math.sqrt(disc))
   }
-  return least
+  return Math.max(0, travel)
+}
+
+/** The camera at `p` is inside some planet's or moon's clearance sphere. */
+// (a camera stopped on the sphere by the zoom guard, a rounding error inside it, is not in)
+export const insideClearance = (p: V3, bodies: ZoomSubject[]): boolean => bodies.some((b) => b.r > 0 && dist3(p, b.world) < CLEAR_RADII * b.r * (1 - 1e-6))
+
+/**
+ * After a move of the controls (a pinch's rotation, a pan, a rotation, a zoom step): the move is taken
+ * back when it took the camera into, or through, a clearance sphere it was outside of. Only a small move
+ * is taken back (at most a quarter of the camera's distance to its target), never a framing or a flight's
+ * landing, so nothing jumps: the camera just does not go in.
+ */
+export function refuseMove(from: V3, fromTarget: V3, to: V3, bodies: ZoomSubject[]): boolean {
+  if (dist3(from, to) > 0.25 * dist3(from, fromTarget)) return false
+  return bodies.some((b) => {
+    if (b.r <= 0) return false
+    const R = CLEAR_RADII * b.r * (1 - 1e-6)
+    return dist3(from, b.world) >= R && segmentDistance(from, to, b.world) < R
+  })
+}
+
+/** the least distance from the straight move a → b to `c` */
+function segmentDistance(a: V3, b: V3, c: V3): number {
+  const ab = [0, 1, 2].map((k) => b[k]! - a[k]!) as V3
+  const len2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2
+  const t = len2 > 0 ? Math.min(1, Math.max(0, ((c[0] - a[0]) * ab[0] + (c[1] - a[1]) * ab[1] + (c[2] - a[2]) * ab[2]) / len2)) : 0
+  return dist3([a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t], c)
 }
 
 /** `d`, moved out along `u` until the camera at target + u·d is clear of every body (a flight's landing). */
@@ -153,6 +192,32 @@ export function clearOf(target: V3, u: V3, d: number, bodies: ZoomSubject[]): nu
   return out
 }
 
+/**
+ * A card row's zoom to `world`: the camera flies along the straight line from where it is to the place
+ * and lands `distance` from it (or nearer, if it already is). The landing moves back toward the camera
+ * past any planet or moon on that line, so the whole flight stays on a clear stretch of it (fix round 3:
+ * a straight flight never crosses a planet; it ends on the camera's side of it). Returns the landing's
+ * direction from the place (toward the camera) and its distance.
+ */
+export function zoomLanding(camera: V3, world: V3, distance: number, bodies: ZoomSubject[]): { dir: V3; d: number } {
+  const s0 = dist3(camera, world)
+  const dir: V3 = s0 > 0 ? ([0, 1, 2].map((k) => (camera[k]! - world[k]!) / s0) as V3) : [0, 0, 1]
+  let d = Math.min(s0 > 0 ? s0 : distance, distance)
+  for (let pass = 0; pass <= bodies.length; pass++) {
+    let moved = false
+    for (const b of bodies) {
+      const x = b.r > 0 ? crossing(world, dir, b) : null
+      // a clearance sphere between the landing and the camera (or around the landing): land on its camera side
+      if (x && x[1] > d && x[0] < s0) {
+        d = x[1]
+        moved = true
+      }
+    }
+    if (!moved) break
+  }
+  return { dir, d }
+}
+
 /** The least distance the controls take: a larger one never pushes the camera back, the zoom just stops where it is. */
 export const steadyMinDistance = (min: number, current: number): number => Math.min(min, current)
 
@@ -160,6 +225,8 @@ export const steadyMinDistance = (min: number, current: number): number => Math.
 export interface ZoomView {
   camera: V3
   target: V3
+  /** the unit ray from the camera through a screen point (px): where three's zoom to the cursor moves it */
+  rayAt: (at: Px) => V3
   /** a point's screen position (px), its distance from the camera and whether it is in front of it */
   project: (p: V3) => { screen: Px; depth: number; inFront: boolean }
   /** world units per px at a distance */
@@ -170,20 +237,45 @@ export interface ZoomView {
  * The controls' least distance now, for a zoom at `at`: the subject's own least distance, and never into a
  * body on the way; never above the current distance (no jump).
  */
-export function leastZoomDistance(subjects: ZoomSubject[], view: ZoomView, at: Px, scale: ZoomScale): number {
+export function leastZoomDistance(subjects: ZoomSubject[], view: ZoomView, at: Px, scale: ZoomScale, subject = zoomSubjectAt(subjects, view, at)): number {
+  const current = dist3(view.camera, view.target)
+  const own = minZoomDistance(subject, scale)
+  // three moves the camera current − least along the ray: never as far as the first clearance it would enter
+  const guard = current - rayTravel(view.camera, view.rayAt(at), subjects)
+  return steadyMinDistance(Math.max(own, guard), current)
+}
+
+/** What a zoom at `at` closes in on, as the camera sees the subjects now (pickZoomSubject). */
+export function zoomSubjectAt(subjects: ZoomSubject[], view: ZoomView, at: Px): ZoomSubject | null {
   const cands: ZoomCandidate[] = []
   for (const s of subjects) {
     const p = view.project(s.world)
     if (p.inFront) cands.push({ subject: s, screen: p.screen, screenR: s.r / view.perPx(p.depth), depth: p.depth })
   }
-  const current = dist3(view.camera, view.target)
-  const u = current > 0 ? ([0, 1, 2].map((k) => (view.camera[k]! - view.target[k]!) / current) as V3) : ([0, 1, 0] as V3)
-  const own = minZoomDistance(pickZoomSubject(cands, at), scale)
-  return steadyMinDistance(Math.max(own, bodyGuard(view.target, u, current, subjects)), current)
+  return pickZoomSubject(cands, at)
 }
 
 /** How far from a place a card row's zoom lands: its neighbourhood in view. */
 export const zoomToDistance = (subject: ZoomSubject, scale: ZoomScale): number => ZOOM_TO_FACTOR * minZoomDistance(subject, scale)
+
+/**
+ * The orbit target moved along the camera's line of sight onto the horizontal plane at `planeY` (the
+ * height of what the cursor zooms toward), or null when that plane is behind the camera, edge-on, or more
+ * than `maxFactor` times farther than the target now.
+ *
+ * Fix round 2: OrbitControls' zoom to the cursor (with `screenSpacePanning` off) closes in on the plane
+ * through its target. The view's opening target is the centre of its bounds, which can be gigametres
+ * above the ecliptic, so a zoom at a planet converged on a point of that plane above it and stopped
+ * short. The target moved along the line of sight leaves the view exactly as it is.
+ */
+export function retargetOnPlane(camera: V3, target: V3, planeY: number, maxFactor = 20): V3 | null {
+  const dir = [0, 1, 2].map((k) => target[k]! - camera[k]!) as V3
+  const len = Math.hypot(...dir)
+  if (len <= 0 || Math.abs(dir[1]) < 1e-12 * len) return null
+  const t = (planeY - camera[1]) / dir[1]
+  if (t <= 0 || t > maxFactor) return null
+  return [camera[0] + dir[0] * t, planeY, camera[2] + dir[2] * t]
+}
 
 /** Where a pinch zooms: the midpoint of the fingers down (two or more), else `fallback` (the last pointer). */
 export function pinchAnchor(fingers: Px[], fallback: Px): Px {

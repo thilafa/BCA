@@ -196,7 +196,10 @@ A place without a stop shows only its name, plus the small elevator icon when it
   what is under or nearest the cursor:
   - a few radii from a planet or moon (a surface stop counts as its planet);
   - a short distance from a station;
-  - the camera never enters a planet or moon.
+  - the camera never enters a planet or moon. The guard follows the ray that the zoom actually moves the camera
+    along: the cursor's ray, or the ray through the pinch's midpoint. An interactive move into a planet is taken
+    back.
+  - A card row's flight goes straight toward the place. It lands on the camera's side of any planet in the way.
   - A new least distance never pushes the camera back, so the zoom stays smooth.
   - The places, their drop lines and the route are drawn relative to a floating origin near the camera's target,
     so float precision never shows. The system's orbit rings and grid give way when the camera is close.

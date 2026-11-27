@@ -532,7 +532,8 @@ describe('MapScene', () => {
       const move = (r: Awaited<ReturnType<typeof render>>, id: string) => fire(r, `body:${id}`, 'pointerMove', { nativeEvent: { pointerType: 'mouse' } })
 
       it('a mouse resting 150 ms on a body opens its card; moving back and forth between two bodies opens nothing', async () => {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        // the clock too: the hover intent reads performance.now, so a loaded machine cannot let real time slip in
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
         try {
           const r = await render({ model: apart })
           for (let i = 0; i < 20; i++) {

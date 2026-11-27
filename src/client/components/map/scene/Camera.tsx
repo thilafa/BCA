@@ -3,11 +3,11 @@
 // shortcuts (FOCUS, a card row's zoom).
 import { OrbitControls } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { MOUSE, TOUCH, Vector3, type PerspectiveCamera } from 'three'
-import { clampToBox, clipPlanes, flyPose, mapCameraFrame, worldPerPixel, type Pose, type V3 } from '../mapGeometry'
+import { clampToBox, clipPlanes, flyPose, lineFlightPose, mapCameraFrame, worldPerPixel, type Pose, type V3 } from '../mapGeometry'
 import type { Px } from '../mapPointer'
-import { clearOf, leastZoomDistance, nextOrigin, pinchAnchor, steadyMinDistance, type ZoomScale, type ZoomSubject, type ZoomView } from '../mapZoom'
+import { leastZoomDistance, nextOrigin, pinchAnchor, refuseMove, retargetOnPlane, steadyMinDistance, zoomLanding, zoomSubjectAt, type ZoomScale, type ZoomSubject, type ZoomView } from '../mapZoom'
 import { FOV, ORIGIN, VIEW_DIR, scratch, useScreenPx, type OrbitHandle, type WorldMarker } from './kit'
 
 /**
@@ -22,6 +22,7 @@ import { FOV, ORIGIN, VIEW_DIR, scratch, useScreenPx, type OrbitHandle, type Wor
 export function MapControls({ min, max, radius, subjects, scale }: { min: V3; max: V3; radius: number; subjects: ZoomSubject[]; scale: ZoomScale }): React.JSX.Element {
   const camera = useThree((s) => s.camera) as PerspectiveCamera
   const height = useThree((s) => s.size.height)
+  const width = useThree((s) => s.size.width)
   const get = useThree((s) => s.get)
   const toScreen = useScreenPx()
   const controls = useRef<OrbitHandle | null>(null)
@@ -38,31 +39,68 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
     camera.position.add(scratch.set(x - t.x, y - t.y, z - t.z))
     t.set(x, y, z)
   }
-  // ---- the fingers down on the canvas (a pinch zooms toward their midpoint, as three's dolly does)
+  // ---- the last pose of the controls outside every clearance: a move into a planet is taken back (a pinch's
+  // rotation, a pan or a rotation close to a planet; a zoom step is already held off by the least distance)
+  const guards = useMemo(() => subjects.filter((s) => s.r > 0), [subjects])
+  const safe = useRef<{ position: V3; target: V3 } | null>(null)
+  // only the owner's own moves (between the controls' start and end) are checked; a framing or a flight's
+  // landing is the rig's, and lands clear by itself
+  const interacting = useRef(false)
+  const keepSafe = (): void => {
+    const c = controls.current
+    if (c) safe.current = { position: [camera.position.x, camera.position.y, camera.position.z], target: [c.target.x, c.target.y, c.target.z] }
+  }
+  const keepOut = (): void => {
+    const c = controls.current
+    if (!c) return
+    const p: V3 = [camera.position.x, camera.position.y, camera.position.z]
+    const last = safe.current
+    if (interacting.current && last && refuseMove(last.position, last.target, p, guards)) {
+      camera.position.set(...last.position)
+      c.target.set(...last.target)
+      camera.lookAt(c.target)
+      return
+    }
+    safe.current = { position: p, target: [c.target.x, c.target.y, c.target.z] }
+  }
+  // ---- where a zoom points: the cursor as the wheel event itself gives it (r3f's pointer only follows
+  // pointer moves, and a wheel needs none), and the fingers down (a pinch zooms toward their midpoint, as
+  // three's dolly does)
   const canvas = useThree((s) => s.gl.domElement) as HTMLElement | undefined
   const fingers = useRef(new Map<number, Px>())
+  const cursor = useRef<Px | null>(null)
   useEffect(() => {
     if (!canvas || typeof canvas.addEventListener !== 'function') return
-    const at = (e: PointerEvent): Px => {
+    const at = (e: MouseEvent): Px => {
       const r = canvas.getBoundingClientRect()
       return [e.clientX - r.left, e.clientY - r.top]
     }
     const put = (e: PointerEvent): void => void (e.pointerType === 'touch' && fingers.current.set(e.pointerId, at(e)))
-    const move = (e: PointerEvent): void => void (fingers.current.has(e.pointerId) && fingers.current.set(e.pointerId, at(e)))
+    const move = (e: PointerEvent): void => {
+      if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, at(e))
+      else cursor.current = at(e)
+    }
+    const wheel = (e: WheelEvent): void => void (cursor.current = at(e))
     const lift = (e: PointerEvent): void => void fingers.current.delete(e.pointerId)
     const ends = ['pointerup', 'pointercancel', 'pointerleave'] as const
-    // capture: before OrbitControls' own listeners, so a pinch's first step already knows both fingers
+    // capture: before OrbitControls' own listeners, so a wheel step or a pinch already knows where it points
     canvas.addEventListener('pointerdown', put, true)
     canvas.addEventListener('pointermove', move, true)
+    canvas.addEventListener('wheel', wheel, { capture: true, passive: true })
     for (const type of ends) canvas.addEventListener(type, lift, true)
     return () => {
       canvas.removeEventListener('pointerdown', put, true)
       canvas.removeEventListener('pointermove', move, true)
+      canvas.removeEventListener('wheel', wheel, true)
       for (const type of ends) canvas.removeEventListener(type, lift, true)
     }
   }, [canvas])
-  /** the least distance for a zoom at the cursor, or the pinch's midpoint (the middle of the view before any pointer) */
-  const holdLeast = (): void => {
+  /**
+   * the least distance for a zoom at the cursor, or the pinch's midpoint (the middle of the view before any
+   * pointer). As a zoom starts (`aim`), the orbit target also moves along the line of sight onto the height
+   * of what the zoom closes in on, so three's zoom to the cursor flies to it, not to a plane above it.
+   */
+  const holdLeast = (aim = false): void => {
     const c = controls.current
     if (!c) return
     const t = c.target
@@ -74,12 +112,24 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
         const z = scratch.project(camera).z
         return { screen: toScreen(p, camera), depth, inFront: z >= -1 && z <= 1 }
       },
-      perPx: (depth) => worldPerPixel(depth, camera.fov ?? FOV, height)
+      perPx: (depth) => worldPerPixel(depth, camera.fov ?? FOV, height),
+      rayAt: ([x, y]) => {
+        // as three aims its zoom to the cursor: the screen point unprojected at the far plane, from the camera
+        const d = scratch.set((x / width) * 2 - 1, -(y / height) * 2 + 1, 1).unproject(camera).sub(camera.position).normalize()
+        return [d.x, d.y, d.z]
+      }
     }
-    const at = pinchAnchor([...fingers.current.values()], toScreen.pointer(get().pointer))
-    c.minDistance = leastZoomDistance(subjects, view, at, scale)
+    const at = pinchAnchor([...fingers.current.values()], cursor.current ?? toScreen.pointer(get().pointer))
+    const subject = zoomSubjectAt(subjects, view, at)
+    const onPlane = aim && subject ? retargetOnPlane(view.camera, view.target, subject.world[1]) : null
+    // only within the target's allowed box: a clamp after it would pan the view
+    if (onPlane && clampToBox(onPlane, lo, hi).every((v, k) => v === onPlane[k])) {
+      t.set(...onPlane)
+      view.target = onPlane
+    }
+    c.minDistance = leastZoomDistance(subjects, view, at, scale, subject)
   }
-  useFrame(holdLeast)
+  useFrame(() => holdLeast())
   return (
     <OrbitControls
       ref={controls as never}
@@ -92,10 +142,16 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
       screenSpacePanning={false}
       maxDistance={radius * 8}
       // a wheel step or a pinch starts: its least distance from where the cursor is now
-      onStart={holdLeast}
+      onStart={() => {
+        holdLeast(true)
+        interacting.current = true
+        keepSafe()
+      }}
+      onEnd={() => void (interacting.current = false)}
       // after every move: a pan, a rotation or a zoom's new target never leaves the least distance above the camera's
       onChange={() => {
         clampTarget()
+        keepOut()
         holdLeast()
       }}
     />
@@ -212,7 +268,8 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
   const lookAt = useRef(new Vector3())
   const ready = controls !== null
   // a FOCUS flight under way: the controls wait for it
-  const flying = useRef<{ from: Pose; to: Pose; t0: number } | null>(null)
+  // `line`: a card row's zoom (along a straight, clear line); else FOCUS's flight
+  const flying = useRef<{ from: Pose; to: Pose; t0: number; line?: boolean } | null>(null)
   const land = (): void => {
     flying.current = null
     if (controls) controls.enabled = true
@@ -269,15 +326,12 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
       const { lo, hi } = points.length > 0 ? boxOf(points) : { lo: min, hi: max }
       frameBox(lo, hi)
     } else if (c.kind === 'zoom') {
-      // a short flight that keeps the view's direction: the place in the middle, from its distance or nearer
+      // a short flight straight toward the place, from its distance or nearer; it lands on the camera's side of
+      // any planet or moon on the way, so it never passes through one (a station behind its planet)
       const look = controls?.target ?? lookAt.current
       const from: Pose = { position: [camera.position.x, camera.position.y, camera.position.z], target: [look.x, look.y, look.z] }
-      const off = [0, 1, 2].map((k) => from.position[k]! - from.target[k]!) as V3
-      const len = Math.hypot(...off)
-      const dir: V3 = len > 0 ? (off.map((v) => v / len) as V3) : [0, 0, 1]
-      // never landing inside a planet or moon on the way (a station close above its planet)
-      const d = clearOf(c.world, dir, Math.min(len > 0 ? len : c.distance, c.distance), bodies)
-      flying.current = { from, to: { position: [0, 1, 2].map((k) => c.world[k]! + dir[k]! * d) as V3, target: c.world }, t0: performance.now() }
+      const { dir, d } = zoomLanding(from.position, c.world, c.distance, bodies)
+      flying.current = { from, to: { position: [0, 1, 2].map((k) => c.world[k]! + dir[k]! * d) as V3, target: c.world }, t0: performance.now(), line: true }
       if (controls) controls.enabled = false
     } else {
       const m = markers.find((x) => x.stopNumbers.includes(c.stop))
@@ -302,7 +356,7 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
         camera.position.set(...f.to.position)
         aim(f.to.target)
       } else {
-        pose(flyPose(f.from, f.to, t))
+        pose((f.line ? lineFlightPose : flyPose)(f.from, f.to, t))
         invalidate()
       }
     }

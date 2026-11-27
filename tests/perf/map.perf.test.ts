@@ -137,7 +137,7 @@ describe('3D route map mount work', () => {
     expect(ms / 100).toBeLessThan(1)
   })
 
-  it("§11 the zoom's least distance (every subject projected, picked, guarded) costs well under a millisecond per frame", () => {
+  it("§11 the zoom's least distance (every subject projected, picked, guarded along the cursor ray) costs well under a millisecond per frame", () => {
     const unit = UNIT_M.system
     const model = buildMapModel(plan, data.locations, bodies, VIEWS[0]!)
     const subjects = zoomSubjectsOf(
@@ -158,7 +158,11 @@ describe('3D route map mount work', () => {
         const n = v.project(cam)
         return { screen: [((n.x + 1) / 2) * 1200, ((1 - n.y) / 2) * 800], depth, inFront: n.z >= -1 && n.z <= 1 }
       },
-      perPx: (depth) => (depth * 0.83) / 800
+      perPx: (depth) => (depth * 0.83) / 800,
+      rayAt: ([x, y]) => {
+        const d = v.set((x / 1200) * 2 - 1, -(y / 800) * 2 + 1, 1).unproject(cam).sub(cam.position).normalize()
+        return [d.x, d.y, d.z]
+      }
     }
     let least = 0
     const ms = medianMs(() => {

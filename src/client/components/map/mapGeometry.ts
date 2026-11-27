@@ -184,3 +184,20 @@ export function flyPose(from: Pose, to: Pose, t: number): Pose {
   const d = Math.exp(lerp(Math.log(dFrom), Math.log(dTo), k))
   return { position: [0, 1, 2].map((i) => target[i]! + unit[i]! * d) as V3, target }
 }
+
+/**
+ * A card row's zoom flight (mapZoom.zoomLanding): the camera moves along the straight line from where it
+ * is toward the place, its distance changing evenly in scale, while the look point slides onto the place.
+ * `to.position` lies on the line from `to.target` through `from.position`, so every frame stays on it: a
+ * stretch the landing rule keeps clear of every planet.
+ */
+export function lineFlightPose(from: Pose, to: Pose, t: number): Pose {
+  if (t <= 0) return from
+  const k = easeInOut(Math.min(1, t))
+  const target = [0, 1, 2].map((i) => lerp(from.target[i]!, to.target[i]!, k)) as V3
+  const off = [0, 1, 2].map((i) => from.position[i]! - to.target[i]!) as V3
+  const s0 = Math.max(Math.hypot(...off), 1e-12)
+  const s1 = Math.max(Math.hypot(to.position[0] - to.target[0], to.position[1] - to.target[1], to.position[2] - to.target[2]), 1e-12)
+  const s = Math.exp(lerp(Math.log(s0), Math.log(s1), k))
+  return { position: [0, 1, 2].map((i) => to.target[i]! + (off[i]! / s0) * s) as V3, target }
+}
