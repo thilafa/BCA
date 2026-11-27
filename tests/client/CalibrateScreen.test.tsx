@@ -15,7 +15,7 @@ const settings = (crop: PublicSettings['capture']['crop'] = null): PublicSetting
   costs: { ...DEFAULT_COSTS },
   lanEnabled: false,
   capture: { displayId: null, crop, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
-  reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceId: null, openaiModel: null }
+  reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null }
 })
 
 const mock = (over: Parameters<typeof bcaApi>[0] = {}): ReturnType<typeof bcaApi> => {

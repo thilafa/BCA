@@ -52,18 +52,28 @@ const isPlaceholder = (text: string): boolean => /^destination ?(?:address|name)
 /** The banner note of a read whose title or destination is the game's placeholder. */
 export const DESTINATION_NOT_NAMED = 'GAME DID NOT NAME THE DESTINATION'
 
-/** Remarks for the owner's banner about what the read shows: the game's own placeholders. */
+/** The banner note of a read that found contract fields but no objective, whichever engine read it. */
+export const NO_OBJECTIVE_RECOGNIZED = 'NO OBJECTIVE RECOGNIZED — CHECK THE READ'
+
+/**
+ * Remarks for the owner's banner about what the read shows: no objective although other fields were read, and
+ * the game's own placeholders. A read with nothing at all gets none (the banner says nothing was recognized).
+ */
 export function readNotes(fields: ReadFields): string[] {
+  const notes: string[] = []
+  const anything = fields.title !== null || fields.reward !== null || fields.maxBoxSize !== null
+  if (fields.objectives.length === 0 && anything) notes.push(NO_OBJECTIVE_RECOGNIZED)
   const inTitle = fields.title !== null && PLACEHOLDER.test(fields.title)
-  return inTitle || fields.objectives.some((o) => o.rawDestination !== null && isPlaceholder(o.rawDestination)) ? [DESTINATION_NOT_NAMED] : []
+  if (inTitle || fields.objectives.some((o) => o.rawDestination !== null && isPlaceholder(o.rawDestination))) notes.push(DESTINATION_NOT_NAMED)
+  return notes
 }
 
 /**
  * Every place of the read through the strict matcher. A name several locations share ("Stanton Gateway" is in
- * Nyx and in Pyro) takes the system of the read's other matched places when they are all in one system; it
- * stays unmatched otherwise. A placeholder is never matched.
+ * Nyx and in Pyro) takes the system of the read's other matched places when they are all in one system, as a
+ * guess (`guessed`, shown amber); it stays unmatched otherwise. A placeholder is never matched.
  */
-function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => string | null {
+function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => { id: string | null; guessed: boolean } {
   const texts = raw.objectives
     .flatMap((o) => [o.destination, o.pickup, ...(o.pickups ?? []).map((p) => p.location)])
     .flatMap((t) => (t === null || t.trim() === '' || isPlaceholder(t) ? [] : [t.trim()]))
@@ -75,7 +85,13 @@ function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => strin
     })
   )
   const system = systems.size === 1 ? [...systems][0]! : null
-  return (text) => (isPlaceholder(text) ? null : (matchLocation(text, ref.locations, { system })?.id ?? null))
+  return (text) => {
+    if (isPlaceholder(text)) return { id: null, guessed: false }
+    const read = matchLocation(text, ref.locations)?.id ?? null
+    if (read !== null || system === null) return { id: read, guessed: false }
+    const hinted = matchLocation(text, ref.locations, { system })?.id ?? null
+    return { id: hinted, guessed: hinted !== null }
+  }
 }
 
 export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | null): ReadFields {
@@ -113,9 +129,11 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
       const rawAmount = clean(rp.scu)
       if (rawLocation === null && rawAmount === null) continue
       const at = `${p}.pickups.${pickups.length}`
-      const locationId = rawLocation === null ? null : locate(rawLocation)
-      // a pickup place nothing matched is flagged; no place at all (only an amount) is the missing field of the list
-      flag(`${at}.location`, `${p}.pickups.${j}.location`, locationId !== null)
+      const place = rawLocation === null ? null : locate(rawLocation)
+      const locationId = place?.id ?? null
+      // a pickup place nothing matched (or only guessed) is flagged; no place at all (only an amount) is the
+      // missing field of the list
+      flag(`${at}.location`, `${p}.pickups.${j}.location`, locationId !== null && !place!.guessed)
       // an amount is usually not shown: absent is expected, an unreadable or unconfident one is not
       const scu = parseScu(rawAmount)
       if (rawAmount !== null) flag(`${at}.scu`, `${p}.pickups.${j}.scu`, scu !== null)
@@ -124,19 +142,23 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
     if (pickups.length === 0) {
       const rawLocation = clean(o.pickup)
       if (rawLocation !== null) {
-        const locationId = locate(rawLocation)
-        flag(`${p}.pickup`, `${p}.pickup`, locationId !== null)
+        const { id: locationId, guessed } = locate(rawLocation)
+        flag(`${p}.pickup`, `${p}.pickup`, locationId !== null && !guessed)
         pickups.push({ locationId, rawLocation, scu: null })
       }
     }
     const sole = pickups.length === 1 ? pickups[0]! : null
 
     const rawDestination = clean(o.destination)
-    const destinationId = rawDestination === null ? null : locate(rawDestination)
-    flag(`${p}.destination`, `${p}.destination`, destinationId !== null)
+    const destination = rawDestination === null ? null : locate(rawDestination)
+    const destinationId = destination?.id ?? null
+    flag(`${p}.destination`, `${p}.destination`, destinationId !== null && !destination!.guessed)
 
     return { commodity: known?.name ?? text, scuTotal, pickupId: sole?.locationId ?? null, rawPickup: sole?.rawLocation ?? null, pickups, destinationId, rawDestination }
   })
+
+  // every contract has an objective: a read without one is incomplete
+  if (objectives.length === 0) uncertain.push('objectives')
 
   return { title, reward, maxBoxSize, objectives, uncertain }
 }

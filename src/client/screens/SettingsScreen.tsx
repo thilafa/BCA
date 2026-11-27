@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Location, Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
-import type { KeyProvider, KeySource, PublicSettings, ReaderProvider, SettingsPatch } from '@shared/protocol'
+import { WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
@@ -326,29 +326,55 @@ function KeyRow({ provider, label, source, unreadable }: { provider: KeyProvider
 }
 
 /**
- * A text input with its own SAVE button; follows the saved value when it changes elsewhere. An `optional` value
- * may be saved empty, which clears it.
+ * The Claude workspace id, needed only by keys not scoped to a workspace. Part of the key setup, so like a key it
+ * is changed only on this PC and never shown again: clients only learn whether one is set.
  */
-function SavedTextRow({
-  label,
-  value,
-  placeholder,
-  optional = false,
-  onSave
-}: {
-  label: string
-  value: string
-  placeholder?: string
-  optional?: boolean
-  onSave: (v: string) => Promise<void>
-}): React.JSX.Element {
+function WorkspaceRow({ isSet }: { isSet: boolean }): React.JSX.Element {
+  const { updateSettings, local } = useBca()
+  const { error, busy, run } = useAction()
+  const [id, setId] = useState('')
+  const trimmed = id.trim()
+  const set = (): Promise<void> =>
+    run(async () => {
+      await updateSettings({ reader: { claudeWorkspaceId: trimmed } })
+      setId('')
+    })
+  return (
+    <div className="key-row">
+      <div className="settings-row">
+        <span className="label">CLAUDE WORKSPACE ID · ONLY FOR KEYS NOT SCOPED TO A WORKSPACE</span>
+        <span className="label">{isSet ? 'WORKSPACE ID SET' : 'NO WORKSPACE ID'}</span>
+      </div>
+      <div className="settings-row">
+        <input className="field-input mono" type="text" disabled={!local} aria-label="Claude workspace ID" value={id} onChange={(e) => setId(e.target.value)} />
+        <button type="button" className="touch-target" disabled={!local || busy || trimmed === ''} aria-label="SET CLAUDE WORKSPACE ID" onClick={() => void set()}>
+          SET
+        </button>
+        <button
+          type="button"
+          className="touch-target"
+          disabled={!local || busy || !isSet}
+          aria-label="CLEAR CLAUDE WORKSPACE ID"
+          onClick={() => void run(() => updateSettings({ reader: { claudeWorkspaceId: null } }))}
+        >
+          CLEAR
+        </button>
+      </div>
+      {!local && <p className="label">{WORKSPACE_LOCAL_ONLY}</p>}
+      <InlineError text={error} />
+    </div>
+  )
+}
+
+/** A text input with its own SAVE button; follows the saved value when it changes elsewhere. */
+function SavedTextRow({ label, value, placeholder, onSave }: { label: string; value: string; placeholder?: string; onSave: (v: string) => Promise<void> }): React.JSX.Element {
   const [text, setText] = useState(value)
   useEffect(() => setText(value), [value])
   const trimmed = text.trim()
   return (
     <div className="settings-row">
       <input className="field-input mono" type="text" aria-label={label} placeholder={placeholder} value={text} {...selectOnFocusProps} onChange={(e) => setText(e.target.value)} />
-      <button type="button" className="touch-target" aria-label={`SAVE ${label}`} disabled={(trimmed === '' && !optional) || trimmed === value} onClick={() => void onSave(trimmed)}>
+      <button type="button" className="touch-target" aria-label={`SAVE ${label}`} disabled={trimmed === '' || trimmed === value} onClick={() => void onSave(trimmed)}>
         SAVE
       </button>
     </div>
@@ -382,14 +408,7 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
       </div>
       <h3 className="label">CLAUDE MODEL</h3>
       <SavedTextRow label="Claude model" value={reader.claudeModel} onSave={(v) => patch({ reader: { claudeModel: v } })} />
-      <h3 className="label">CLAUDE WORKSPACE ID · ONLY FOR KEYS NOT SCOPED TO A WORKSPACE</h3>
-      <SavedTextRow
-        label="Claude workspace ID"
-        value={reader.claudeWorkspaceId ?? ''}
-        placeholder="not set"
-        optional
-        onSave={(v) => patch({ reader: { claudeWorkspaceId: v === '' ? null : v } })}
-      />
+      <WorkspaceRow isSet={reader.claudeWorkspaceIdSet} />
       <h3 className="label">OPENAI MODEL</h3>
       <SavedTextRow label="OpenAI model" value={reader.openaiModel ?? ''} placeholder="not set" onSave={(v) => patch({ reader: { openaiModel: v } })} />
       <KeyRow provider="claude" label="CLAUDE" source={keys.claude} unreadable={unreadable.claude} />

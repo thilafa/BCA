@@ -176,6 +176,14 @@ describe('readContract', () => {
     expect(result.error).toBe('CLAUDE KEY NEEDS A WORKSPACE ID — SET IT IN SETTINGS')
   })
 
+  it('notes an AI read without objectives', async () => {
+    const { deps } = setup('claude', { claude: fakeEngine('claude', { read: async () => ({ ...RAW, objectives: [] }) }) })
+    const result = await readContract(PNG, deps)
+    expect(result.engine).toBe('claude')
+    expect(result.fields.uncertain).toContain('objectives')
+    expect(result.error).toBe('NO OBJECTIVE RECOGNIZED — CHECK THE READ')
+  })
+
   it('notes a destination the game did not name', async () => {
     const placeholder: RawRead = { ...RAW, objectives: [{ ...RAW.objectives[0]!, destination: 'DestinationAddress' }] }
     const { deps } = setup('ocr', { paddle: fakeEngine('paddle', { read: async () => placeholder }) })

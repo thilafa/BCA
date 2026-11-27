@@ -800,7 +800,7 @@ describe('hardening', () => {
       expect(c.of('ack').map((a) => a.ok)).toEqual([true, false, false])
       expect(stored.has(SECRET)).toBe(true)
       expect(c.of('status').at(-1)?.keys).toEqual({ claude: 'app', openai: 'env' })
-      expect(c.of('snapshot').at(-1)?.settings.reader).toEqual({ provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: null, openaiModel: null })
+      expect(c.of('snapshot').at(-1)?.settings.reader).toEqual({ provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null })
       expect(JSON.stringify(c.messages)).not.toContain('sk-ant-SECRET')
     } finally {
       await leaky.close()
@@ -974,6 +974,25 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     local.send({ type: 'settings.update', requestId: 'lk4', patch: { clearKey: 'claude' } })
     expect((await local.waitFor('ack')).ok).toBe(true)
     expect(onSettings).toHaveBeenCalledWith({ clearKey: 'claude' })
+  })
+
+  it('the Claude workspace id is changed only on this PC, and no snapshot carries it', async () => {
+    settings = { ...settings, reader: { ...settings.reader, claudeWorkspaceId: 'wrkspc_01KeepHere' } }
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    expect((await lan.waitFor('snapshot')).settings.reader).toEqual({ provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: true, openaiModel: null })
+    lan.send({ type: 'settings.update', requestId: 'w1', patch: { reader: { claudeWorkspaceId: 'wrkspc_01FromLan' } } })
+    lan.send({ type: 'settings.update', requestId: 'w2', patch: { reader: { provider: 'ocr', claudeWorkspaceId: null } } })
+    await lan.waitFor('ack', 2)
+    expect(lan.of('ack').map((a) => a.error)).toEqual(['THE CLAUDE WORKSPACE ID CAN ONLY BE CHANGED ON THIS PC', 'THE CLAUDE WORKSPACE ID CAN ONLY BE CHANGED ON THIS PC'])
+    expect(onSettings).not.toHaveBeenCalled()
+    lan.send({ type: 'settings.update', requestId: 'w3', patch: { reader: { provider: 'ocr' } } }) // other reader settings still work from the LAN
+    expect((await lan.waitFor('ack', 3)).ok).toBe(true)
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'settings.update', requestId: 'w4', patch: { reader: { claudeWorkspaceId: 'wrkspc_01Local' } } })
+    expect((await local.waitFor('ack')).ok).toBe(true)
+    expect(onSettings).toHaveBeenCalledWith({ reader: { claudeWorkspaceId: 'wrkspc_01Local' } })
+    expect(JSON.stringify([...lan.messages, ...local.messages])).not.toContain('wrkspc_01KeepHere')
   })
 
   it('survives an invalid frame sent after the upgrade, authorized or not', async () => {

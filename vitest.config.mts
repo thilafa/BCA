@@ -6,6 +6,7 @@ const alias = {
   '@shared': resolve(import.meta.dirname, 'src/shared')
 }
 
+// every project runs tests/setup/noNetwork.ts first: no test may reach a host off this PC
 export default defineConfig({
   test: {
     projects: [
@@ -15,7 +16,8 @@ export default defineConfig({
           name: 'node',
           environment: 'node',
           include: ['tests/**/*.test.ts'],
-          exclude: ['tests/client/**', 'tests/perf/**']
+          exclude: ['tests/client/**', 'tests/perf/**'],
+          setupFiles: ['tests/setup/noNetwork.ts']
         }
       },
       {
@@ -26,7 +28,7 @@ export default defineConfig({
           include: ['tests/client/**/*.test.{ts,tsx}'],
           // theme.css is read as text by the style-contract tests
           css: { include: [/theme\.css/] },
-          setupFiles: ['tests/client/setup.ts']
+          setupFiles: ['tests/setup/noNetwork.ts', 'tests/client/setup.ts']
         }
       },
       {
@@ -37,6 +39,7 @@ export default defineConfig({
           environment: 'node',
           include: ['tests/perf/**/*.test.ts'],
           fileParallelism: false,
+          setupFiles: ['tests/setup/noNetwork.ts'],
           sequence: { groupOrder: 1 }
         }
       }

@@ -165,8 +165,10 @@ function sentences(lines: Line[]): Found[] {
 
 /**
  * The title: the first line above the first label or objective that has words, is not the tab bar and does not
- * start right of the labels (UI chrome there), joined with the lines it wraps onto. The rep tag ends it and is
- * dropped. A title that still ends on a separator was cut short, so it is a guess.
+ * start right of the labels (UI chrome there). It is joined with the line below it in its column only when it
+ * wraps: it stops on a separator ("Stanton Gateway, Rat's Nest >") or that line ends in the rep tag; any other
+ * line there (a subtitle, prose) is not the title. The rep tag ends it and is dropped. A title that still ends on
+ * a separator was cut short, so it is a guess.
  */
 function titleOf(lines: Line[]): Found | null {
   const firstAnchor = lines.findIndex((l) => isLabel(l.text) || isObjective(l.text))
@@ -180,7 +182,8 @@ function titleOf(lines: Line[]): Found | null {
   for (let j = nextInColumn(lines, i); j !== null && !REP_TAG.test(text); j = nextInColumn(lines, j, first)) {
     const next = lines[j]!
     const more = next.text.replace(REP_TAG, '').trim()
-    if (more === '' || isLabel(next.text) || isObjective(next.text)) break
+    const wraps = CUT_TITLE.test(text) || REP_TAG.test(next.text)
+    if (!wraps || more === '' || isLabel(next.text) || isObjective(next.text)) break
     text = `${text} ${next.text.trim()}`
     confidence = Math.min(confidence, next.confidence)
   }

@@ -214,7 +214,8 @@ describe('parseOcrLines', () => {
     expect(fields.objectives[0]).toMatchObject({ commodity: 'Waste', scuTotal: 512, destinationId: null, rawDestination: 'DestinationAddress' })
     // "Stanton Gateway" is in Nyx and in Pyro; the contract's other places are all in Pyro
     expect(fields.objectives[0]!.pickups!.map((p) => p.locationId)).toEqual([idOf('Stanton Gateway (Pyro)'), idOf("Rat's Nest"), idOf('Patch City')])
-    expect(fields.uncertain).toEqual(['objectives.0.scuTotal', 'objectives.0.destination'])
+    // the Pyro gateway is inferred from the other places, so it is a guess too
+    expect(fields.uncertain).toEqual(['objectives.0.scuTotal', 'objectives.0.pickups.0.location', 'objectives.0.destination'])
     expect(readNotes(fields)).toEqual(['GAME DID NOT NAME THE DESTINATION'])
   })
 
@@ -227,6 +228,18 @@ describe('parseOcrLines', () => {
     ])
     expect(raw.objectives).toEqual([{ commodity: 'Agricium', scu: '0/64', pickup: null, pickups: [{ location: 'Baijini Point', scu: null }], destination: 'Seraphim Station' }])
     expect(raw.confidence['objectives.0.pickups.0.location']).toBe(0.98)
+  })
+
+  it('a complete title is never joined with the line below it in its column', () => {
+    const below = (text: string) => parseOcrLines([line('Endgame > Ruin Station | Senior - L', 20, 40, 0.97, 400), line(text, 46), line('Contracted By', 120), line('Red Wind', 120, 400)]).title
+    expect(below('[200-4,000 Rep]')).toBe('Endgame > Ruin Station | Senior - L')
+    expect(below('Reward 1,000')).toBe('Endgame > Ruin Station | Senior - L')
+    expect(below('Red Wind needs a hand')).toBe('Endgame > Ruin Station | Senior - L')
+    // a title cut on a separator, or a second line ending in the rep tag, is joined
+    expect(parseOcrLines([line('Endgame, Gaslight >', 20), line('Ruin Station | Senior - L', 46), line('Reward 1,000', 120)]).title).toBe('Endgame, Gaslight > Ruin Station | Senior - L')
+    expect(parseOcrLines([line('Endgame, Gaslight > Ruin', 20), line('Station | Senior - L [200-4,000 Rep]', 46), line('Reward 1,000', 120)]).title).toBe(
+      'Endgame, Gaslight > Ruin Station | Senior - L'
+    )
   })
 
   it('a title cut short is unconfident; the rep tag and the tab bar are never the title', () => {

@@ -23,6 +23,7 @@
     "tests/core/**/*",
     "tests/main/**/*",
     "tests/perf/**/*",
+    "tests/setup/**/*",
     "tests/*.ts"
   ]
 }

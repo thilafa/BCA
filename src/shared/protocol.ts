@@ -10,6 +10,8 @@ import type { ReadResult } from '@core/reader/types'
 /** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
 /** The ack error for an API key change from a LAN device. */
 export const KEYS_LOCAL_ONLY = 'API KEYS CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for a Claude workspace id change from a LAN device. */
+export const WORKSPACE_LOCAL_ONLY = 'THE CLAUDE WORKSPACE ID CAN ONLY BE CHANGED ON THIS PC'
 
 export const NOTHING_TO_UNDO = 'NOTHING TO UNDO'
 
@@ -46,6 +48,9 @@ export interface ReaderSettings {
   openaiModel: string | null
 }
 
+/** Reader settings as clients see them: only whether a Claude workspace id is set, like the keys. */
+export type PublicReaderSettings = Omit<ReaderSettings, 'claudeWorkspaceId'> & { claudeWorkspaceIdSet: boolean }
+
 /** Capture errors shown to the user. */
 export const CAPTURE_WINDOW_NOT_FOUND = 'STAR CITIZEN WINDOW NOT FOUND'
 export const CAPTURE_BLACK_FRAME = 'SET THE GAME TO BORDERLESS WINDOWED'
@@ -59,7 +64,7 @@ export interface PublicSettings {
   costs: CostSettings
   lanEnabled: boolean
   capture: CaptureSettings
-  reader: ReaderSettings
+  reader: PublicReaderSettings
 }
 
 export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' | 'costs'>> & {

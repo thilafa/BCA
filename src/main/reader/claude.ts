@@ -78,12 +78,20 @@ export function sdkClient(apiKey: string | undefined, workspaceId: string | null
 /** The banner text when the key needs a workspace id the settings do not give. */
 export const CLAUDE_NEEDS_WORKSPACE = 'CLAUDE KEY NEEDS A WORKSPACE ID — SET IT IN SETTINGS'
 
+/** The banner text when the API turns down the workspace id the settings give. */
+export const CLAUDE_WORKSPACE_REJECTED = 'CLAUDE REJECTED THE WORKSPACE ID — CHECK SETTINGS'
+
 /**
- * The API's 400 for a key that is not scoped to a workspace sent without an anthropic-workspace-id header. The
- * error has no stable code, so its message is matched.
+ * The owner-facing reason for a workspace error, or null for any other error. Without a workspace id it is the
+ * API's 400 for a key not scoped to a workspace; with one, any 400/403/404 about the workspace means the id was
+ * turned down. These errors have no stable code, so their messages are matched.
  */
-const needsWorkspace = (e: unknown): boolean =>
-  e instanceof Anthropic.BadRequestError && /not scoped to a workspace|anthropic-workspace-id/i.test(e.apiMessage ?? e.message)
+function workspaceProblem(e: unknown, workspaceId: string | null): string | null {
+  if (!(e instanceof Anthropic.APIError) || ![400, 403, 404].includes(e.status ?? 0)) return null
+  const message = e.apiMessage ?? e.message
+  if (workspaceId === null) return e.status === 400 && /not scoped to a workspace|anthropic-workspace-id/i.test(message) ? CLAUDE_NEEDS_WORKSPACE : null
+  return /workspace/i.test(message) ? CLAUDE_WORKSPACE_REJECTED : null
+}
 
 /** the last element matching `p` (Array#findLast needs ES2023; the project targets ES2022) */
 const lastOf = <T>(xs: readonly T[], p: (x: T) => boolean): T | undefined => [...xs].reverse().find(p)
@@ -140,8 +148,8 @@ export function createClaudeReader(deps: EngineDeps & { createClient?: (apiKey: 
       const reason = unavailableReason()
       if (reason !== null) throw new ReaderUnavailable(reason)
       const key = appKey()
+      const settings = deps.settings()
       try {
-        const settings = deps.settings()
         const client = createClient(key ?? undefined, settings.claudeWorkspaceId)
         const request = buildRequest(settings.claudeModel, png, hints)
         const response = await withDeadline((signal) => client.create(request, { signal }))
@@ -149,7 +157,8 @@ export function createClaudeReader(deps: EngineDeps & { createClient?: (apiKey: 
         if (response.stop_reason === 'refusal') throw new ReaderRefused('CLAUDE DECLINED TO READ THIS IMAGE')
         return { ...toRawRead(contractRead(response.content)), model: servedModel(response) }
       } catch (e) {
-        if (needsWorkspace(e)) throw new ReaderMisconfigured(CLAUDE_NEEDS_WORKSPACE)
+        const workspace = workspaceProblem(e, settings.claudeWorkspaceId)
+        if (workspace !== null) throw new ReaderMisconfigured(workspace)
         throw toReaderError(e, (x) => x instanceof Anthropic.APIConnectionTimeoutError, [key, envKey()])
       }
     }

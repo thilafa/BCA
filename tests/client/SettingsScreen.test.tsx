@@ -24,7 +24,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   costs: { ...DEFAULT_COSTS },
   lanEnabled: false,
   capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
-  reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: null, openaiModel: null },
+  reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
   ...over
 })
 
@@ -247,28 +247,37 @@ describe('SCREEN READING section', () => {
     await within(reading()).findByRole('button', { name: 'SAVE OpenAI model' })
   })
 
-  it('saves an optional Claude workspace id; saving it empty clears it', async () => {
+  it('SET sends a Claude workspace id trimmed and empties the field; CLEAR is there only when one is set', async () => {
     const api = mockBca()
     render(<SettingsScreen />)
-    const input = within(reading()).getByRole('textbox', { name: 'Claude workspace ID' })
-    const save = within(reading()).getByRole('button', { name: 'SAVE Claude workspace ID' })
-    expect(input).toHaveAttribute('placeholder', 'not set')
-    expect(save).toBeDisabled()
+    expect(within(reading()).getByText('NO WORKSPACE ID')).toBeInTheDocument()
+    expect(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE WORKSPACE ID' })).toBeDisabled()
+    const input = within(reading()).getByRole('textbox', { name: 'Claude workspace ID' }) as HTMLInputElement
+    const set = within(reading()).getByRole('button', { name: 'SET CLAUDE WORKSPACE ID' })
+    expect(set).toBeDisabled()
     fireEvent.change(input, { target: { value: ' wrkspc_01Test ' } })
-    fireEvent.click(save)
+    fireEvent.click(set)
     expect(api.updateSettings).toHaveBeenCalledWith({ reader: { claudeWorkspaceId: 'wrkspc_01Test' } })
-    await within(reading()).findByRole('button', { name: 'SAVE Claude workspace ID' })
+    await waitFor(() => expect(input.value).toBe(''))
   })
 
-  it('a saved workspace id is shown and can be cleared', async () => {
-    const api = mockBca({ settings: settings({ reader: { ...settings().reader, claudeWorkspaceId: 'wrkspc_01Test' } }) })
+  it('a set workspace id is not shown, only that it is set, and CLEAR clears it', async () => {
+    const api = mockBca({ settings: settings({ reader: { ...settings().reader, claudeWorkspaceIdSet: true } }) })
     render(<SettingsScreen />)
-    const input = within(reading()).getByRole('textbox', { name: 'Claude workspace ID' })
-    expect(input).toHaveValue('wrkspc_01Test')
-    fireEvent.change(input, { target: { value: '  ' } })
-    fireEvent.click(within(reading()).getByRole('button', { name: 'SAVE Claude workspace ID' }))
+    expect(within(reading()).getByText('WORKSPACE ID SET')).toBeInTheDocument()
+    expect(within(reading()).getByRole('textbox', { name: 'Claude workspace ID' })).toHaveValue('')
+    fireEvent.click(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE WORKSPACE ID' }))
     expect(api.updateSettings).toHaveBeenCalledWith({ reader: { claudeWorkspaceId: null } })
-    await within(reading()).findByRole('button', { name: 'SAVE Claude workspace ID' })
+    await within(reading()).findByRole('button', { name: 'CLEAR CLAUDE WORKSPACE ID' })
+  })
+
+  it('a LAN device cannot change the workspace id', () => {
+    mockBca({ local: false, settings: settings({ reader: { ...settings().reader, claudeWorkspaceIdSet: true } }) })
+    render(<SettingsScreen />)
+    expect(within(reading()).getByRole('textbox', { name: 'Claude workspace ID' })).toBeDisabled()
+    expect(within(reading()).getByRole('button', { name: 'SET CLAUDE WORKSPACE ID' })).toBeDisabled()
+    expect(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE WORKSPACE ID' })).toBeDisabled()
+    expect(within(reading()).getByText('THE CLAUDE WORKSPACE ID CAN ONLY BE CHANGED ON THIS PC')).toBeInTheDocument()
   })
 
   it('SET sends the key from a password field and then empties it; the key is not shown anywhere', async () => {

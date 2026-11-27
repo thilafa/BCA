@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReaderSettings } from '../../../src/shared/protocol'
-import { CLAUDE_NEEDS_WORKSPACE, createClaudeReader, sdkClient, type ClaudeClient, type ClaudeResponse } from '../../../src/main/reader/claude'
+import { CLAUDE_NEEDS_WORKSPACE, CLAUDE_WORKSPACE_REJECTED, createClaudeReader, sdkClient, type ClaudeClient, type ClaudeResponse } from '../../../src/main/reader/claude'
 import { ReaderFailed, ReaderMisconfigured, ReaderRefused, ReaderTimeout, ReaderUnavailable } from '../../../src/main/reader/engine'
 import { createOpenAIReader, type OpenAIClient } from '../../../src/main/reader/openai'
 import { buildPrompt, type ContractRead } from '../../../src/main/reader/prompt'
@@ -263,6 +263,23 @@ describe('Claude workspace', () => {
     expect((error as Error).message).toBe('CLAUDE KEY NEEDS A WORKSPACE ID — SET IT IN SETTINGS')
     expect(CLAUDE_NEEDS_WORKSPACE).toBe((error as Error).message)
     expect(JSON.stringify({ message: (error as Error).message, stack: (error as Error).stack, cause: (error as Error).cause })).not.toContain('SECRETSECRET')
+  })
+
+  it('with a workspace id set, a workspace error says the id was rejected', async () => {
+    for (const [status, body] of [
+      [400, NOT_SCOPED],
+      [404, { type: 'error', error: { type: 'not_found_error', message: 'Workspace wrkspc_01Bad not found' } }],
+      [403, { type: 'error', error: { type: 'permission_error', message: 'This API key cannot access the requested workspace' } }]
+    ] as const) {
+      const create = vi.fn<ClaudeClient['create']>(async () => {
+        throw Anthropic.APIError.generate(status, body, undefined, new Headers())
+      })
+      const reader = createClaudeReader({ secrets: secrets({ claude: CLAUDE_KEY }), settings: settings({ claudeWorkspaceId: 'wrkspc_01Bad' }), env: {}, createClient: () => ({ create }) })
+      const error = await reader.read(PNG, HINTS).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(ReaderMisconfigured)
+      expect((error as Error).message).toBe('CLAUDE REJECTED THE WORKSPACE ID — CHECK SETTINGS')
+      expect(CLAUDE_WORKSPACE_REJECTED).toBe((error as Error).message)
+    }
   })
 
   it('any other bad request stays a ReaderFailed', async () => {

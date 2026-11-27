@@ -220,11 +220,12 @@ describe('createPaddleReader', () => {
     expect(raw).toMatchObject({ title: null, reward: null, objectives: [], note: 'NOTHING RECOGNIZED — CHECK THE CROP' })
   })
 
-  it('says so when no objective was recognized, though other fields were', async () => {
+  it('a read with fields but no objective has no engine note (the read notes cover every engine)', async () => {
     install()
     const r = reader(async (file) => (file.endsWith(OCR_FILES.det) ? fakeDet([[20, 10, 200, 25]]) : fakeRec(['Reward 184,250'])))
     const raw = await r.read(new Uint8Array([1]), { locations: [], commodities: [] })
-    expect(raw).toMatchObject({ reward: '184,250', objectives: [], note: 'NO OBJECTIVE RECOGNIZED — CHECK THE READ' })
+    expect(raw).toMatchObject({ reward: '184,250', objectives: [] })
+    expect(raw.note).toBeUndefined()
   })
 
   it('a model that fails to load is ReaderFailed with the original error as its cause, and the next read tries again', async () => {

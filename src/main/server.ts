@@ -10,7 +10,7 @@ import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
 import type { ReadResult } from '../core/reader/types'
-import { KEYS_LOCAL_ONLY, NOTHING_TO_UNDO, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { KEYS_LOCAL_ONLY, NOTHING_TO_UNDO, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
@@ -229,7 +229,8 @@ const toPublic = (s: Settings): PublicSettings => ({
   costs: s.costs,
   lanEnabled: s.lan.enabled,
   capture: s.capture,
-  reader: s.reader
+  // the workspace id stays on this PC; clients only learn whether one is set
+  reader: { provider: s.reader.provider, claudeModel: s.reader.claudeModel, claudeWorkspaceIdSet: s.reader.claudeWorkspaceId !== null, openaiModel: s.reader.openaiModel }
 })
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -432,6 +433,10 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     }
     if (msg.type === 'settings.update' && isPlainObject(msg.patch) && ('setKey' in msg.patch || 'clearKey' in msg.patch) && !localSockets.has(ws)) {
       return send(ws, { type: 'ack', requestId, ok: false, error: KEYS_LOCAL_ONLY })
+    }
+    // the workspace id decides which workspace the owner's key works in: part of the key setup, so this PC only
+    if (msg.type === 'settings.update' && isPlainObject(msg.patch) && isPlainObject(msg.patch.reader) && 'claudeWorkspaceId' in msg.patch.reader && !localSockets.has(ws)) {
+      return send(ws, { type: 'ack', requestId, ok: false, error: WORKSPACE_LOCAL_ONLY })
     }
     const cached = acks.get(requestId)
     if (cached) {

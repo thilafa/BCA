@@ -511,10 +511,10 @@ describe('places the game did not name, and names shared by several locations', 
     expect(readNotes(normalizeRead(read('Ruin Station', ['Everus Harbor']), ref, ship))).toEqual([])
   })
 
-  it("an ambiguous name takes the system of the contract's other matched places", () => {
+  it("an ambiguous name takes the system of the contract's other matched places, as a guess (amber)", () => {
     const f = normalizeRead(read('Ruin Station', ['Stanton Gateway', "Rat's Nest"]), ref, ship)
     expect(f.objectives[0]!.pickups!.map((p) => p.locationId)).toEqual([idOf('Stanton Gateway (Pyro)'), idOf("Rat's Nest")])
-    expect(f.uncertain).toEqual([])
+    expect(f.uncertain).toEqual(['objectives.0.pickups.0.location'])
     // the places of every objective count
     const two = raw({
       objectives: [
@@ -531,6 +531,19 @@ describe('places the game did not name, and names shared by several locations', 
     expect(mixed.uncertain).toEqual(['objectives.0.pickups.0.location'])
     const alone = normalizeRead(read('DestinationAddress', ['Stanton Gateway']), ref, ship)
     expect(alone.objectives[0]!.pickups![0]!.locationId).toBeNull()
+  })
+})
+
+describe('a read without objectives', () => {
+  it('is uncertain and noted, whichever engine read it', () => {
+    const f = normalizeRead(raw({ objectives: [] }), ref, ship)
+    expect(f.uncertain).toContain('objectives')
+    expect(readNotes(f)).toEqual(['NO OBJECTIVE RECOGNIZED — CHECK THE READ'])
+  })
+
+  it('a read with nothing at all gets no such note (the banner says nothing was recognized)', () => {
+    const f = normalizeRead(raw({ title: null, reward: null, maxBoxSize: null, objectives: [] }), ref, ship)
+    expect(readNotes(f)).toEqual([])
   })
 })
 

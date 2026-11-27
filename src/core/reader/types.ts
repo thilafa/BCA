@@ -56,8 +56,8 @@ export interface ReadFields {
     destinationId: string | null
     rawDestination: string | null
   }[]
-  /** field paths to show amber: "title", "reward", "maxBoxSize", "objectives.<i>.<commodity|scuTotal|pickup|destination>" and
-   * "objectives.<i>.pickups.<j>.<location|scu>" */
+  /** field paths to show amber: "title", "reward", "maxBoxSize", "objectives.<i>.<commodity|scuTotal|pickup|destination>",
+   * "objectives.<i>.pickups.<j>.<location|scu>", and "objectives" when the read has none */
   uncertain: string[]
 }
 
