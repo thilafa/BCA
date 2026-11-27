@@ -25,8 +25,8 @@ export interface BoxMeshProps {
   color: string
   /** destination unknown: amber outline */
   unknown: boolean
-  /** unload order badge when this box is highlighted */
-  badge?: number
+  /** the badge (drop-off letter) when this box is highlighted */
+  badge?: string
   /** picked in a list: cyan outline */
   selected?: boolean
   dimmed: boolean

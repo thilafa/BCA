@@ -4,6 +4,7 @@ import type { PlanStop } from '@core/plan/buildPlan'
 import type { AckResult } from '../connection'
 import { useBca } from '../BcaProvider'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
+import { dropLetters, groupByContract, groupByDestination, letterOf, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
 import { HoldIssues } from '../components/hold/HoldIssues'
 import { HoldLegend } from '../components/hold/HoldLegend'
@@ -125,8 +126,17 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
     setUnticked({ unload: without(listed.unload, next.unload), load: without(listed.load, next.load) })
 
   const info = (id: string): BoxInfo => boxInfo(id, plan.hold, state, locationById)
-  const unloadRows: ChecklistRow[] = (step?.unload ?? []).map((u) => ({ ...info(u.boxId), badge: u.order }))
-  const loadRows: ChecklistRow[] = (step?.load ?? []).map((id, i) => ({ ...info(id), badge: i + 1 }))
+  // a letter per drop-off, in the order the route drops there, the same on every stop of the route
+  const nameOf = (id: string): string => locationById.get(id)?.name ?? id
+  const letters = dropLetters(stops, plan.hold.boxes.flatMap((b) => (b.destId === null ? [] : [{ id: b.destId, name: nameOf(b.destId) }])))
+  const badged = (groups: CheckGroup[], badge: (r: BoxInfo, i: number, g: CheckGroup) => string): CheckGroup<ChecklistRow>[] =>
+    groups.map((g) => ({ ...g, rows: g.rows.map((r, i) => ({ ...r, badge: badge(r, i, g) })) }))
+  // unloads by contract, each box with its pull order; loads by drop-off, each box numbered in its group (A1, A2…)
+  const pullOrder = new Map((step?.unload ?? []).map((u) => [u.boxId, u.order]))
+  const unloadGroups = badged(groupByContract((step?.unload ?? []).map((u) => info(u.boxId)), letters), (r) => String(pullOrder.get(r.id)))
+  const loadGroups = badged(groupByDestination((step?.load ?? []).map(info), letters), (_, i, g) => `${g.letter}${i + 1}`)
+  const unloadRows: ChecklistRow[] = unloadGroups.flatMap((g) => g.rows)
+  const loadRows: ChecklistRow[] = loadGroups.flatMap((g) => g.rows)
 
   const select = (boxId: string): void => {
     setSelected(boxId)
@@ -136,11 +146,11 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   // 3D data mapping (routeHold): a box keeps one spot for its whole time aboard. BEFORE shows the
   // hold on arrival (hold.initial for the next stop, else the hold the previous stop leaves:
   // everything aboard on arrival, including the boxes delivered here) with this stop's unloads
-  // badged in pull order; AFTER LOADING shows step.placements (what stays aboard plus this stop's
-  // loads at their planned spots) with the loads badged by their LOAD HERE row number.
+  // badged; AFTER LOADING shows step.placements (what stays aboard plus this stop's loads at their
+  // planned spots) with the loads badged. The badge is the box's drop-off letter.
   const arrival = step ? arrivalOf(plan.hold, index) : null
   const placements: BoxPlacement[] = step ? (phase === 'before' ? arrival!.placements : step.placements) : []
-  const highlight: Record<string, number> = Object.fromEntries(phase === 'before' ? unloadRows.map((r) => [r.id, r.badge]) : loadRows.map((r) => [r.id, r.badge]))
+  const highlight: Record<string, string> = Object.fromEntries((phase === 'before' ? unloadRows : loadRows).map((r) => [r.id, letterOf(letters, r.destId)]))
 
   // SCU HERE? for each pickup the next stop loads whose amount is not known yet
   const asks = stop && !preview ? scuHereLegs(state, stop, ships) : []
@@ -200,8 +210,8 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
     onToggle: (boxId, offGrid) =>
       void run(() => send({ type: 'box.setOffGrid', origin: 'user', boxIds: [boxId], offGrid }), 'The server rejected the change')
   }
-  const offGridRows: ChecklistRow[] = offOnArrival.map((p) => ({ ...info(p.boxId), badge: p.x + 1 }))
-  const moveBackRows: ChecklistRow[] = (step?.moveBack ?? []).map((id, i) => ({ ...info(id), badge: i + 1 }))
+  const offGridRows: ChecklistRow[] = offOnArrival.map((p) => ({ ...info(p.boxId), badge: String(p.x + 1) }))
+  const moveBackRows: ChecklistRow[] = (step?.moveBack ?? []).map((id, i) => ({ ...info(id), badge: String(i + 1) }))
   const offGridShown = step ? (phase === 'before' ? offOnArrival : step.offGrid) : []
 
   // near full, a box without a planned spot is the layout's packing limit, not an error (MP-R9)
@@ -266,7 +276,6 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                 </button>
               </div>
             </div>
-            {phase === 'after' && <p className="label">NUMBERS = LOAD HERE ROWS</p>}
             <div className="hold-viewport">
               {plan.hold.hold ? (
                 <>
@@ -283,7 +292,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     // onto their spot could overlap a box still aboard before the stop
                     onMoveBox={preview || phase !== 'before' ? undefined : moveBox}
                   />
-                  <HoldLegend entries={holdLegend([...placements, ...offGridShown], plan.hold.boxes, locationById, stop.locationId)} />
+                  <HoldLegend entries={holdLegend([...placements, ...offGridShown], plan.hold.boxes, locationById, stop.locationId, letters)} />
                 </>
               ) : (
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>
@@ -310,13 +319,14 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                 <StopChecklist
                   key={title}
                   title={title}
-                  rows={side === 'unload' ? unloadRows : loadRows}
+                  groups={side === 'unload' ? unloadGroups : loadGroups}
                   // unloads all go to this stop: their total takes its color
                   totalColor={side === 'unload' ? locationColorVar(stop.locationId) : undefined}
                   checked={new Set(checks[side])}
                   disabled={preview}
                   selected={selected}
                   onToggle={(id) => setChecks({ ...checks, [side]: toggled(checks[side], id) })}
+                  onToggleGroup={(ids) => setChecks({ ...checks, [side]: toggleGroup(checks[side], ids) })}
                   onSelect={select}
                   onOpenContract={openContractDetail}
                   offGrid={toggles}

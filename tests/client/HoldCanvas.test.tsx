@@ -13,10 +13,11 @@ vi.hoisted(() => {
 
 // drei's Html needs a real DOM canvas parent; the scene graph is what is under test here (each Html's
 // props are recorded: where it attaches its element)
-const html = vi.hoisted(() => ({ portals: [] as unknown[] }))
+const html = vi.hoisted(() => ({ portals: [] as unknown[], children: [] as unknown[] }))
 vi.mock('@react-three/drei', () => ({
-  Html: ({ portal }: { portal?: unknown }) => {
+  Html: ({ portal, children }: { portal?: unknown; children?: unknown }) => {
     html.portals.push(portal)
+    html.children.push(children)
     return null
   },
   // like drei's own Edges, the outline is never a pick target
@@ -48,7 +49,7 @@ const props = {
   hold,
   placements: [place('a', 0), place('b', 2)],
   boxes: [box('a', 'seraphim'), box('b', null)],
-  highlight: { a: 1 } as Record<string, number>,
+  highlight: { a: 'A' } as Record<string, string>,
   dimOthers: true,
   view: 'iso' as const
 }
@@ -124,6 +125,13 @@ describe('HoldScene', () => {
     expect(outlines.sort()).toEqual(['#dce0d8', '#f2a53a'])
   })
 
+  it('badges a highlighted box with its drop-off letter, and no other box', async () => {
+    html.children = []
+    await ReactThreeTestRenderer.create(<HoldScene {...props} highlight={{ a: 'B' }} />)
+    const badges = html.children.filter((c) => (c as { props?: { className?: string } })?.props?.className === 'hold-badge')
+    expect(badges.map((c) => (c as { props: { children: unknown } }).props.children)).toEqual(['B'])
+  })
+
   it('outlines the selected box in cyan and never dims it', async () => {
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} selected="b" />)
     const box = r.scene.findByProps({ name: 'box:b' })
@@ -188,15 +196,15 @@ describe('HoldScene', () => {
     const off: BoxPlacement = { boxId: 'z', bayId: 'offgrid', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
     html.portals = []
     const r = await ReactThreeTestRenderer.create(
-      <HoldScene {...props} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 1, z: 2 }} offGrid={[off]} htmlTarget={target} />
+      <HoldScene {...props} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 'A', z: 'B' }} offGrid={[off]} htmlTarget={target} />
     )
     // ruler labels, two badges, OFF-GRID
     expect(html.portals.length).toBeGreaterThanOrEqual(4)
     expect(html.portals.every((p) => p === target)).toBe(true)
     // a box moves from the bay to the pad and back; the pad comes and goes; nothing throws
     html.portals = []
-    await r.update(<HoldScene {...props} placements={[place('b', 2)]} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 1 }} offGrid={[{ ...off, boxId: 'a' }, off]} htmlTarget={target} />)
-    await r.update(<HoldScene {...props} highlight={{ a: 1 }} offGrid={[]} htmlTarget={target} />)
+    await r.update(<HoldScene {...props} placements={[place('b', 2)]} boxes={[...props.boxes, box('z', 'seraphim')]} highlight={{ a: 'A' }} offGrid={[{ ...off, boxId: 'a' }, off]} htmlTarget={target} />)
+    await r.update(<HoldScene {...props} highlight={{ a: 'A' }} offGrid={[]} htmlTarget={target} />)
     expect(html.portals.every((p) => p === target)).toBe(true)
     await r.unmount()
   })

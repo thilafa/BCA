@@ -1,14 +1,17 @@
+import { useEffect, useRef, useState } from 'react'
 import { locationColorVar } from '../locationColors'
+import { groupCheck, type CheckGroup } from './dropGroups'
 import { scuOf, type BoxInfo } from './stopView'
 
 export interface ChecklistRow extends BoxInfo {
-  /** number shown on the row and on the box in 3D */
-  badge: number
+  /** shown on the row: an unload's pull order, `A1`… within its group for a load, the pad slot off the grid */
+  badge: string
 }
 
 export interface StopChecklistProps {
   title: 'UNLOAD HERE' | 'LOAD HERE'
-  rows: ChecklistRow[]
+  /** the stop's boxes by drop-off (loads) or by contract (unloads), each group collapsed until tapped */
+  groups: CheckGroup<ChecklistRow>[]
   /** CSS color of the SCU total (the stop's destination color for unloads); bone when absent */
   totalColor?: string
   checked: Set<string>
@@ -16,7 +19,9 @@ export interface StopChecklistProps {
   disabled: boolean
   selected: string | null
   onToggle: (boxId: string) => void
-  /** tapping a row body highlights its box in 3D */
+  /** a group's check: the whole group ticked, or unticked when it was all ticked */
+  onToggleGroup: (boxIds: string[]) => void
+  /** tapping a box row's body highlights its box in 3D */
   onSelect: (boxId: string) => void
   /** opens the contract detail panel of a row's contract */
   onOpenContract?: (contractId: string) => void
@@ -55,20 +60,66 @@ function OffGridToggle({ row, toggles }: { row: ChecklistRow; toggles: OffGridTo
   )
 }
 
-/** A row's body: what the box is; tapping it selects the box in 3D. */
-function RowBody({ row: r, selected, onSelect }: { row: ChecklistRow; selected: string | null; onSelect: (boxId: string) => void }): React.JSX.Element {
+/** A destination in its color, amber when unknown. */
+function Destination({ destId, name }: { destId: string | null; name: string | null }): React.JSX.Element {
+  return destId === null ? (
+    <span className="amber">→ {name ?? 'UNKNOWN DESTINATION'}</span>
+  ) : (
+    <span style={{ color: locationColorVar(destId) }}>→ {name}</span>
+  )
+}
+
+/** A row's body: what the box is; tapping it selects the box in 3D. Inside a group the destination is the group's. */
+function RowBody({ row: r, selected, onSelect, destination = true }: { row: ChecklistRow; selected: string | null; onSelect: (boxId: string) => void; destination?: boolean }): React.JSX.Element {
   return (
     <button type="button" className="check-body touch-target" aria-pressed={selected === r.id} onClick={() => onSelect(r.id)}>
       <span className="order-badge mono">{r.badge}</span>
       <span className="size-pill mono">{r.size} SCU</span>
       <span>· {r.commodity}</span>
       <span className="mono">· {r.contract}</span>
-      {r.destId === null ? (
-        <span className="amber">→ {r.destination ?? 'UNKNOWN DESTINATION'}</span>
-      ) : (
-        <span style={{ color: locationColorVar(r.destId) }}>→ {r.destination}</span>
-      )}
+      {destination && <Destination destId={r.destId} name={r.destination} />}
     </button>
+  )
+}
+
+/** The check of a whole group: ticked when all its boxes are, indeterminate when only some are. */
+function GroupCheck({ state, label, disabled, onChange }: { state: 'all' | 'some' | 'none'; label: string; disabled: boolean; onChange: () => void }): React.JSX.Element {
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = state === 'some'
+  }, [state])
+  return (
+    <label className="check-hit touch-target">
+      <input ref={ref} type="checkbox" className="check-box" checked={state === 'all'} disabled={disabled} aria-label={label} onChange={onChange} />
+    </label>
+  )
+}
+
+/** One box row inside an open group: its check, what it is, its OFF-GRID toggle and its contract button. */
+function BoxRow({ row: r, verb, on, disabled, selected, onToggle, onSelect, onOpenContract, offGrid }: {
+  row: ChecklistRow
+  verb: string
+  on: boolean
+  disabled: boolean
+  selected: string | null
+  onToggle: (boxId: string) => void
+  onSelect: (boxId: string) => void
+  onOpenContract?: (contractId: string) => void
+  offGrid?: OffGridToggles
+}): React.JSX.Element {
+  return (
+    <li className={`check-row${on ? '' : ' off'}${selected === r.id ? ' selected' : ''}`}>
+      <label className="check-hit touch-target">
+        <input type="checkbox" className="check-box" checked={on} disabled={disabled} aria-label={`${verb} box ${r.badge} ${r.commodity}`} onChange={() => onToggle(r.id)} />
+      </label>
+      <RowBody row={r} selected={selected} onSelect={onSelect} destination={false} />
+      {offGrid && <OffGridToggle row={r} toggles={offGrid} />}
+      {onOpenContract && r.contractId !== '' && (
+        <button type="button" className="check-contract touch-target" aria-label={`Open contract ${r.contract}`} onClick={() => onOpenContract(r.contractId)}>
+          ⓘ
+        </button>
+      )}
+    </li>
   )
 }
 
@@ -126,9 +177,22 @@ export function OffGridList({ rows, moveBack, selected, onSelect, toggles }: Off
   )
 }
 
-/** One box per row: a big checkbox (really pulled / loaded) and a body that selects the box in 3D. */
-export function StopChecklist({ title, rows, totalColor, checked, disabled, selected, onToggle, onSelect, onOpenContract, offGrid }: StopChecklistProps): React.JSX.Element {
+/**
+ * The stop's boxes in groups: one row per drop-off (LOAD HERE) or contract (UNLOAD HERE) with the
+ * destination's color bar and letter, the sizes and one check for the whole group. Tapping the row
+ * opens its boxes, each with its own check for partial loading.
+ */
+export function StopChecklist({ title, groups, totalColor, checked, disabled, selected, onToggle, onToggleGroup, onSelect, onOpenContract, offGrid }: StopChecklistProps): React.JSX.Element {
   const verb = title === 'UNLOAD HERE' ? 'Unloaded' : 'Loaded'
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
+  const flip = (key: string): void =>
+    setOpen((o) => {
+      const next = new Set(o)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  const rows = groups.flatMap((g) => g.rows)
   return (
     <section className="checklist panel" aria-label={title}>
       <h2 className="checklist-title">
@@ -141,26 +205,46 @@ export function StopChecklist({ title, rows, totalColor, checked, disabled, sele
         <p className="label">NOTHING TO {title === 'UNLOAD HERE' ? 'UNLOAD' : 'LOAD'}</p>
       ) : (
         <ul className="checklist-rows">
-          {rows.map((r) => {
-            const on = checked.has(r.id)
+          {groups.map((g) => {
+            const ids = g.rows.map((r) => r.id)
+            const state = groupCheck(ids, checked)
+            const expanded = open.has(g.key)
+            const color = g.destId === null ? 'var(--dest-unknown)' : locationColorVar(g.destId)
+            const name = g.contract ?? g.destination ?? 'UNKNOWN DESTINATION'
             return (
-              <li key={r.id} className={`check-row${on ? '' : ' off'}${selected === r.id ? ' selected' : ''}`}>
-                <label className="check-hit touch-target">
-                  <input
-                    type="checkbox"
-                    className="check-box"
-                    checked={on}
-                    disabled={disabled}
-                    aria-label={`${verb} box ${r.badge} ${r.commodity}`}
-                    onChange={() => onToggle(r.id)}
-                  />
-                </label>
-                <RowBody row={r} selected={selected} onSelect={onSelect} />
-                {offGrid && <OffGridToggle row={r} toggles={offGrid} />}
-                {onOpenContract && r.contractId !== '' && (
-                  <button type="button" className="check-contract touch-target" aria-label={`Open contract ${r.contract}`} onClick={() => onOpenContract(r.contractId)}>
-                    ⓘ
+              <li key={g.key} className={`check-group${state === 'none' ? ' off' : ''}`} style={{ borderLeftColor: color }}>
+                <div className="check-group-row">
+                  <GroupCheck state={state} label={`${verb} group ${g.letter} ${name}`} disabled={disabled} onChange={() => onToggleGroup(ids)} />
+                  <button type="button" className="check-group-body touch-target" aria-expanded={expanded} onClick={() => flip(g.key)}>
+                    <span className="group-letter mono" style={{ background: color }}>
+                      {g.letter}
+                    </span>
+                    <span className="group-text">
+                      {g.contract !== null ? <span className="group-name mono">{g.contract}</span> : <Destination destId={g.destId} name={g.destination} />}
+                      <span className="group-sizes mono">{g.summary}</span>
+                    </span>
+                    <span className="group-chevron" aria-hidden="true">
+                      {expanded ? '▾' : '▸'}
+                    </span>
                   </button>
+                </div>
+                {expanded && (
+                  <ul className="checklist-rows group-rows">
+                    {g.rows.map((r) => (
+                      <BoxRow
+                        key={r.id}
+                        row={r}
+                        verb={verb}
+                        on={checked.has(r.id)}
+                        disabled={disabled}
+                        selected={selected}
+                        onToggle={onToggle}
+                        onSelect={onSelect}
+                        onOpenContract={onOpenContract}
+                        offGrid={offGrid}
+                      />
+                    ))}
+                  </ul>
                 )}
               </li>
             )

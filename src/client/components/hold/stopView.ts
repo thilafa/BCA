@@ -1,6 +1,7 @@
 import type { Location } from '@core/data/reference'
 import type { BoxPlacement, ConcessionKind, HoldBox, HoldStep, HoldView, PlannerStep } from '@core/hold/types'
 import type { AppState } from '@core/model/types'
+import { UNKNOWN_LETTER } from './dropGroups'
 
 /** One box as the stop view lists it. */
 export interface BoxInfo {
@@ -39,23 +40,33 @@ export function boxInfo(id: string, view: Pick<HoldView, 'boxes' | 'boxSizes'>, 
   }
 }
 
-/** One destination color key of the hold legend; key null = destination unknown. */
+/** One destination of the hold legend: its letter, its color key (null = destination unknown) and name. */
 export interface LegendEntry {
   key: string | null
+  /** the destination's drop letter (dropGroups), `?` when it has none */
+  letter: string
   name: string
   /** the stop shown */
   here: boolean
 }
 
-/** A key per destination of the boxes on view: the stop shown first, then by name, unknown last. */
-export function holdLegend(placements: BoxPlacement[], boxes: HoldBox[], locationById: Map<string, Location>, hereId: string): LegendEntry[] {
+/** A key per destination of the boxes on view, in letter (drop) order; unknown and unlettered ones last. */
+export function holdLegend(
+  placements: BoxPlacement[],
+  boxes: HoldBox[],
+  locationById: Map<string, Location>,
+  hereId: string,
+  letters: ReadonlyMap<string, string>
+): LegendEntry[] {
   const byId = new Map(boxes.map((b) => [b.id, b]))
   const keys = new Set(placements.map((p) => byId.get(p.boxId)?.destId ?? null))
+  const rank = new Map([...letters.keys()].map((id, i) => [id, i]))
+  const at = (key: string): number => rank.get(key) ?? rank.size
   const named: LegendEntry[] = [...keys]
     .filter((k): k is string => k !== null)
-    .map((key) => ({ key, name: locationById.get(key)?.name ?? key, here: key === hereId }))
-    .sort((a, b) => Number(b.here) - Number(a.here) || a.name.localeCompare(b.name))
-  return keys.has(null) ? [...named, { key: null, name: 'UNKNOWN DESTINATION', here: false }] : named
+    .map((key) => ({ key, letter: letters.get(key) ?? UNKNOWN_LETTER, name: locationById.get(key)?.name ?? key, here: key === hereId }))
+    .sort((a, b) => at(a.key) - at(b.key) || a.name.localeCompare(b.name))
+  return keys.has(null) ? [...named, { key: null, letter: UNKNOWN_LETTER, name: 'UNKNOWN DESTINATION', here: false }] : named
 }
 
 export const scuOf = (boxes: { size: number }[]): number => boxes.reduce((a, b) => a + b.size, 0)

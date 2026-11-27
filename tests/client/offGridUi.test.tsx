@@ -176,6 +176,8 @@ function mountHold(over: Parameters<typeof offGridHold>[0] = {}, toggled: string
     { contracts: { C1: contract(), C2: c2 }, aboard: { 'C1:0': 32, 'C2:0': 16 }, boxOffGrid: toggled }
   )
   render(<HoldScreen />)
+  // the per-box toggles sit in the groups: open them
+  for (const b of screen.queryAllByRole('button', { expanded: false })) fireEvent.click(b)
   return api
 }
 

@@ -2179,6 +2179,12 @@ button.primary {
   gap: 8px;
 }
 
+.hold-legend-letter {
+  flex: none;
+  min-width: 1.4em;
+  font-weight: 700;
+}
+
 .hold-legend-swatch {
   flex: none;
   width: 14px;
@@ -2571,6 +2577,71 @@ p.red {
 
 .check-row .check-contract {
   min-width: 56px;
+}
+
+/* hold lists: one group per drop-off (load) or contract (unload), its boxes under it when open */
+.check-group {
+  border-left: 6px solid var(--dest-unknown);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.check-group-row {
+  display: flex;
+  align-items: center;
+}
+
+.check-group.off .check-group-body {
+  color: var(--text-2);
+}
+
+.check-group-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 18px;
+  text-transform: uppercase;
+}
+
+.group-letter {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--bg);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.group-text {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.group-sizes {
+  color: var(--text-2);
+  font-size: 15px;
+}
+
+.group-chevron {
+  flex: none;
+  color: var(--text-2);
+}
+
+.group-rows {
+  padding-left: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.group-rows .check-row:last-child {
+  border-bottom: 0;
 }
 
 /* manifest views: CONTRACTS | PICKUPS | DROP-OFFS */

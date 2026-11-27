@@ -56,21 +56,24 @@ describe('holdLegend', () => {
   const at = (boxId: string) => ({ boxId, bayId: 'b', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false })
   const boxes = [held('a', 'tressler'), held('b', 'seraphim'), held('c', 'everus'), held('d', null), held('e', 'tressler'), held('f', 'ghost')]
 
-  it('keys each destination on view once: this stop first, then by name, unknown last', () => {
-    const legend = holdLegend(['a', 'b', 'c', 'd', 'e'].map(at), boxes, byId, 'seraphim')
-    expect(legend.map((e) => [e.name, e.here])).toEqual([
-      ['Seraphim Station', true],
-      ['Everus Harbor', false],
-      ['Port Tressler', false],
-      ['UNKNOWN DESTINATION', false]
+  // the route drops at Seraphim (A), then Port Tressler (B); Everus Harbor is on view but never dropped at (C)
+  const letters = new Map([['seraphim', 'A'], ['tressler', 'B'], ['everus', 'C']])
+
+  it('keys each destination on view once with its letter, in letter order, unknown (?) last; the stop shown is marked', () => {
+    const legend = holdLegend(['a', 'b', 'c', 'd', 'e'].map(at), boxes, byId, 'tressler', letters)
+    expect(legend.map((e) => [e.letter, e.name, e.here])).toEqual([
+      ['A', 'Seraphim Station', false],
+      ['B', 'Port Tressler', true],
+      ['C', 'Everus Harbor', false],
+      ['?', 'UNKNOWN DESTINATION', false]
     ])
     expect(legend[0]!.key).toBe('seraphim')
     expect(legend[3]!.key).toBeNull()
   })
 
   it('lists only boxes in the view and names an unlisted location by its id', () => {
-    expect(holdLegend([at('f')], boxes, byId, 'seraphim').map((e) => e.name)).toEqual(['ghost'])
-    expect(holdLegend([], boxes, byId, 'seraphim')).toEqual([])
+    expect(holdLegend([at('f')], boxes, byId, 'seraphim', letters).map((e) => [e.letter, e.name])).toEqual([['?', 'ghost']])
+    expect(holdLegend([], boxes, byId, 'seraphim', letters)).toEqual([])
   })
 })
 

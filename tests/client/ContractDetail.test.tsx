@@ -360,20 +360,23 @@ describe('opening the panel from route and hold', () => {
     expect(openContract).toHaveBeenCalledWith('C1')
   })
 
-  it('a hold checklist row opens its contract', () => {
+  it('a hold checklist box row opens its contract', () => {
     const openContract = vi.fn()
+    const row = { id: 'C1:0#0', objectiveId: 'C1:0', contractId: 'C1', size: 16, commodity: 'Agricium', contract: 'CX-2291', destination: 'Seraphim Station', destId: 'seraphim', badge: 'A1' }
     render(
       <StopChecklist
         title="LOAD HERE"
-        rows={[{ id: 'C1:0#0', objectiveId: 'C1:0', contractId: 'C1', size: 16, commodity: 'Agricium', contract: 'CX-2291', destination: 'Seraphim Station', destId: 'seraphim', badge: 1 }]}
+        groups={[{ key: 'seraphim', letter: 'A', destId: 'seraphim', destination: 'Seraphim Station', contract: null, rows: [row], scu: 16, summary: '1× 16 SCU = 16 SCU · 1 BOX' }]}
         checked={new Set()}
         disabled={false}
         selected={null}
         onToggle={() => {}}
+        onToggleGroup={() => {}}
         onSelect={() => {}}
         onOpenContract={openContract}
       />
     )
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
     fireEvent.click(screen.getByRole('button', { name: 'Open contract CX-2291' }))
     expect(openContract).toHaveBeenCalledWith('C1')
   })

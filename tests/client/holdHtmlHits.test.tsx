@@ -55,7 +55,7 @@ describe('the hold DOM over the canvas lets clicks through to the boxes (the map
         hold={hold}
         placements={[place('a', 'b1', 0)]}
         boxes={[box('a', 'seraphim'), box('z', 'seraphim')]}
-        highlight={{ a: 1, z: 2 }}
+        highlight={{ a: 'A', z: 'B' }}
         dimOthers
         view="iso"
         offGrid={[off]}
