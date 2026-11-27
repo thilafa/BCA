@@ -111,8 +111,10 @@ to force a line break.
   - The elevator's invisible 56 px hit area grows from the icon toward the name, never toward ▲/▼ (which sit above
     it). It may cover the last letter of the name and the top of the DROP label line: a tap there shows the elevator
     label instead of selecting the stop.
-  - The contract link's 56 px tap area lies inside its own card: 12 px up (clear of the box line) and 28 px down into
-    the card's bottom padding. The card is taller for it.
+  - **Exception to the 56 px rule, for the contract link only** (owner's ruling: compact cards matter more for this
+    secondary link, and the contract also opens from the map card and the manifest). The card is not grown for it
+    (about 122 px). The link's tap area fills the room left below PICK | DROP inside its own card, about 35–40 px.
+    It never covers the box line and never reaches into the next card.
 - **Removed:** the "load after stop / capacity" text. The HOLD AFTER EACH STOP bars already show the load.
 - **Kept:** the location color as the left border, the cyan next-stop highlight, map selection, and everything else the
   card does today. Cyan for pick SCU and actions, amber for estimates and warnings, magenta only for the route line.

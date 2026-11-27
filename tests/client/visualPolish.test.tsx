@@ -137,8 +137,9 @@ describe('StopList', () => {
     const link = screen.getAllByRole('button', { name: /Open contract/ })[0]!
     expect(link).toHaveClass('stop-link')
     expect(link).toHaveAttribute('title', 'COVALEX SHIPPING: LOCAL DELIVERY')
-    expect(rule('.stop-link')).toMatch(/white-space:\s*nowrap/)
-    expect(rule('.stop-link')).toMatch(/text-overflow:\s*ellipsis/)
+    expect(link.querySelector('.stop-link-text')).toHaveTextContent('COVALEX SHIPPING: LOCAL DELIVERY')
+    expect(rule('.stop-link-text')).toMatch(/white-space:\s*nowrap/)
+    expect(rule('.stop-link-text')).toMatch(/text-overflow:\s*ellipsis/)
   })
 })
 

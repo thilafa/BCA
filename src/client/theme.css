@@ -1296,8 +1296,7 @@ button.primary {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 6px;
-  /* the bottom padding holds the contract link's downward tap area (.stop-link) */
-  padding: 4px 4px 28px 0;
+  padding: 4px 4px 4px 0;
   border: 1px solid var(--hairline);
   border-left: 6px solid var(--tag);
   background: var(--panel);
@@ -1461,37 +1460,43 @@ button.primary {
 }
 
 /* the contract link, MAY NOT FIT and NO MAP POSITION */
+/* fills the room left below PICK | DROP: the link's tap area takes all of it, the line sits at the bottom */
 .stop-links {
-  align-self: end;
+  align-self: stretch;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   gap: 2px 8px;
   min-width: 0;
-  /* with the body gap, room for the link's 12 px upward tap area clear of the box line */
-  margin-top: 8px;
 }
 
 /*
- * a small underlined link; the padding makes its tap area 56 px tall (12 + 16 + 28) and the negative margin
- * keeps the line small. Up, it stays in the gap above the line (clear of the box line); down, in the card's
- * bottom padding, so the whole area is inside its own card on every card
+ * a small underlined link. Its tap area is the exception to the 56 px rule (spec §7): it fills the link row,
+ * plus the body gap above (the box line sits just above it) and the card's bottom padding below, so it stays
+ * inside its own card without growing it (about 35-40 px)
  */
 .stop-link {
+  align-self: stretch;
+  display: flex;
+  align-items: flex-end;
   max-width: 100%;
   min-width: var(--touch);
-  padding: 12px 0 28px;
-  margin: -12px 0 -28px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: 4px 0 4px;
+  margin: -4px 0 -4px;
   text-align: left;
   background: transparent;
   border: 0;
   font-size: 12px;
   letter-spacing: 0.08em;
-  line-height: 16px;
   color: var(--cyan);
+}
+
+.stop-link-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 16px;
   text-decoration: underline;
   text-underline-offset: 2px;
 }

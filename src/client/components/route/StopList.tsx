@@ -136,7 +136,7 @@ export function StopList({ stops, locationById, nextIndex, onReorder, onToggleEl
                       aria-label={`Open contract ${titleOf(contractIds[0]!)}`}
                       onClick={() => onOpenContract?.(contractIds[0]!)}
                     >
-                      {titleOf(contractIds[0]!)}
+                      <span className="stop-link-text">{titleOf(contractIds[0]!)}</span>
                     </button>
                   )}
                   {contractIds.length > 1 && (
@@ -147,7 +147,7 @@ export function StopList({ stops, locationById, nextIndex, onReorder, onToggleEl
                       aria-expanded={open}
                       onClick={() => setChooser(open ? null : key)}
                     >
-                      {contractIds.length} CONTRACTS ›
+                      <span className="stop-link-text">{contractIds.length} CONTRACTS ›</span>
                     </button>
                   )}
                   {s.mayNotFit && <span className="chip amber">MAY NOT FIT</span>}

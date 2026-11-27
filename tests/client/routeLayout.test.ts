@@ -125,25 +125,33 @@ describe('the compact stop card (Polish 1 §7): number | name, PICK | DROP, link
     expect(rule(css, '.side-est').color).toBe('var(--amber)')
   })
 
-  it('makes the contract link small, underlined and cyan, its tap area 56 px tall without growing the line', () => {
-    const link = rule(css, '.stop-link')
-    expect(link).toMatchObject({ color: 'var(--cyan)', 'text-decoration': 'underline' })
-    const [up, , down] = link.padding!.split(' ').map(parseFloat)
-    expect(link.margin).toBe(`-${up}px 0 -${down}px`)
-    expect(up! + parseFloat(link['line-height']!) + down!).toBeGreaterThanOrEqual(56)
-    expect(link['min-width']).toBe('var(--touch)')
+  it('makes the contract link small, underlined and cyan, its text one ellipsized line', () => {
+    expect(rule(css, '.stop-link')).toMatchObject({ color: 'var(--cyan)', 'min-width': 'var(--touch)' })
+    expect(rule(css, '.stop-link-text')).toMatchObject({
+      'text-decoration': 'underline',
+      'min-width': '0',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+      'white-space': 'nowrap'
+    })
   })
 
-  it('the whole 56 px tap area of the link lies inside its own card, clear of the box line, on every card', () => {
-    const [up, , down] = rule(css, '.stop-link').padding!.split(' ').map(parseFloat)
-    // the link line sits at the bottom of the body, which fills the card's row
+  it('keeps the compact card: 4 px bottom padding, not grown for the link (§7 exception to the 56 px rule)', () => {
+    expect(rule(css, '.stop-card').padding).toBe('4px 4px 4px 0')
+  })
+
+  it("gives the link's tap area all the room below PICK | DROP inside its own card, never over the box line", () => {
+    // the body fills the card's row, and the link line takes what is left below PICK | DROP
     expect(rule(css, '.stop-body')).toMatchObject({ 'align-self': 'stretch', 'grid-template-rows': 'auto auto 1fr' })
-    expect(rule(css, '.stop-links')['align-self']).toBe('end')
-    // above: the body gap plus the link line's own margin keep it off the box line
-    expect(parseFloat(rule(css, '.stop-body').gap!) + parseFloat(rule(css, '.stop-links')['margin-top']!)).toBeGreaterThanOrEqual(up!)
-    // below: the card's bottom padding holds the rest, so the next card never has to cover it
-    const cardPadding = rule(css, '.stop-card').padding!.split(' ').map(parseFloat)
-    expect(cardPadding[2]).toBeGreaterThanOrEqual(down!)
+    expect(rule(css, '.stop-links')).toMatchObject({ 'align-self': 'stretch', 'align-items': 'flex-end' })
+    // the link fills that row, its text at the bottom
+    expect(rule(css, '.stop-link')).toMatchObject({ 'align-self': 'stretch', display: 'flex', 'align-items': 'flex-end' })
+    const [up, , down] = rule(css, '.stop-link').padding!.split(' ').map(parseFloat)
+    expect(rule(css, '.stop-link').margin).toBe(`-${up}px 0 -${down}px`)
+    // up: only the body gap (the box line is just above it); down: only the card's bottom padding
+    expect(up).toBeLessThanOrEqual(parseFloat(rule(css, '.stop-body').gap!))
+    expect(down).toBeLessThanOrEqual(parseFloat(rule(css, '.stop-card').padding!.split(' ')[2]!))
+    expect(up! + down!).toBeGreaterThan(0)
   })
 })
 
