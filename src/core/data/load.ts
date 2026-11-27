@@ -2,7 +2,7 @@
 // Node-only loader (main process and tests). Not importable from the client bundle.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { normalizeLocations } from './reference'
+import { normalizeLocationCodes, normalizeLocations } from './reference'
 import type { Body } from './bodies'
 import type { Commodity, ReferenceData, Ship } from './reference'
 
@@ -27,5 +27,7 @@ export function loadReferenceData(dir: string): ReferenceData {
   const bodies = readList(dir, 'bodies.json', 'bodies') as Body[]
   const readJson = (file: string): unknown => JSON.parse(readFileSync(join(dir, file), 'utf8'))
   const holdData = { grids: readJson('cargo-grids.json'), faces: readJson('grid-faces.json') }
-  return { locations, ships, commodities, bodies, locationById: new Map(locations.map((l) => [l.id, l])), holdData }
+  const locationById = new Map(locations.map((l) => [l.id, l]))
+  const locationCodes = normalizeLocationCodes(readJson('location-codes.json'), locationById)
+  return { locations, ships, commodities, bodies, locationById, holdData, locationCodes }
 }

@@ -38,6 +38,11 @@ export interface ReferenceData {
   locationById: Map<string, Location>
   /** raw cargo-grid reference JSON; parsed per ship by holdFor */
   holdData: HoldData
+  /**
+   * Game.log inventory location codes (`RequestLocationInventory … Location[<code>]`) -> location id, from
+   * data/reference/location-codes.json; a code not listed is not a known place
+   */
+  locationCodes?: Readonly<Record<string, string>>
 }
 
 // isCity: the dataset cannot tell planet-surface cities from stations, so this is
@@ -101,4 +106,19 @@ export function normalizeLocations(raw: unknown): Location[] {
       aliases: Array.isArray(r.aliases) ? r.aliases.filter((a): a is string => typeof a === 'string') : []
     }
   })
+}
+
+/**
+ * The `codes` of location-codes.json as code -> location id, keeping only entries `{ id, why }` whose id is a
+ * known location; anything malformed reads as no codes.
+ */
+export function normalizeLocationCodes(raw: unknown, ids: { has(id: string): boolean }): Record<string, string> {
+  const codes = typeof raw === 'object' && raw !== null ? (raw as { codes?: unknown }).codes : undefined
+  if (typeof codes !== 'object' || codes === null || Array.isArray(codes)) return {}
+  const out: Record<string, string> = {}
+  for (const [code, entry] of Object.entries(codes as Record<string, unknown>)) {
+    const id = typeof entry === 'object' && entry !== null ? (entry as { id?: unknown }).id : undefined
+    if (typeof id === 'string' && ids.has(id)) out[code] = id
+  }
+  return out
 }
