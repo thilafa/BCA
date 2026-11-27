@@ -123,6 +123,10 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
   const resolve = (e: ThreeEvent<MouseEvent | PointerEvent>, own: Hit | null): Target | null => targetAt(hitsOf(e, own), pointerOf(e), e.camera ?? camera)
   /** M1: where the mouse rests and what is under it, so a level change under a still mouse re-resolves it */
   const lastHover = useRef<{ hits: Hit[]; pointer: Px | null } | null>(null)
+  // its hits index this view's places: a new view or snapshot waits for the next mouse move
+  useEffect(() => {
+    lastHover.current = null
+  }, [viewKey, markers, bodies])
   /** the planet or moon under the pointer, for focus (planets win near ties) */
   const bodyUnder = (e: ThreeEvent<MouseEvent | PointerEvent>, own: Hit | null): string | null => {
     const under = hitsOf(e, own).flatMap((h) => ('body' in h && bodyById.has(h.body) ? [bodyById.get(h.body)!] : []))

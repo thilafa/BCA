@@ -179,9 +179,15 @@ button:disabled {
   border-bottom-color: var(--cyan);
 }
 
+/* one cell: the visible text and the hidden bold copy are both placed in it (a bare text node would be
+   auto-placed after the copy's cell, on a second row) */
 .tab-label {
   display: inline-grid;
   justify-items: center;
+}
+
+.tab-text {
+  grid-area: 1 / 1;
 }
 
 .tab-label::after {

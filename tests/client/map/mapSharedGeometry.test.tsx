@@ -57,15 +57,17 @@ describe('shared map geometry (M3)', () => {
     expect(disposed.has(drops)).toBe(true)
   })
 
-  it('opts the plain meshes and lines that draw shared geometry out of R3F unmount disposal', async () => {
-    // R3F 9.8 disposes only the unmounted object itself, which leaves a prop geometry alone; dispose={null} keeps it so
-    // under any R3F that also disposes an object's props. The instanced markers keep their own disposal: it frees their
-    // instance buffers and never touches the geometry.
+  it('the materials of the meshes and lines drawing it are disposed on unmount: nothing leaks per remount', async () => {
+    // R3F 9.8 disposes the unmounted object and its child instances (the materials), never a prop geometry: no
+    // dispose={null} is needed to keep the shared geometry, and one would leak these materials
     const r = await ReactThreeTestRenderer.create(<MapScene model={model} view={view} />)
-    for (const name of ['sphere:pyro-v', 'lat-long', 'approx-outline', 'body:pyro-v', 'orbit:pyro-v']) {
-      for (const node of r.scene.findAllByProps({ name })) expect(node.props.dispose, name).toBeNull()
-    }
-    for (const name of ['markers', 'marker-hits']) expect(r.scene.findByProps({ name }).props.dispose, name).toBeUndefined()
+    const names = ['sphere:pyro-v', 'lat-long', 'approx-outline', 'body:pyro-v', 'orbit:pyro-v', 'markers', 'marker-hits']
+    const materials = names.flatMap((name) => r.scene.findAllByProps({ name }).map((n) => (n.instance as unknown as { material: { addEventListener: (t: string, f: () => void) => void } }).material))
+    expect(materials.length).toBeGreaterThanOrEqual(names.length)
+    let disposed = 0
+    for (const m of materials) m.addEventListener('dispose', () => disposed++)
+    for (const name of names) for (const n of r.scene.findAllByProps({ name })) expect(n.props.dispose, name).toBeUndefined()
     await r.unmount()
+    expect(disposed).toBe(materials.length)
   })
 })
