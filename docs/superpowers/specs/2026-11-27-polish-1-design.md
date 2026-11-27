@@ -203,7 +203,8 @@ A place without a stop shows only its name, plus the small elevator icon when it
   - A new least distance never pushes the camera back, so the zoom stays smooth.
   - A wheel step scales the camera and its target about the point under the cursor, about 6 % per tick. The view
     never turns, so what is under the cursor stays there, and 200 ticks aimed once fly from the whole system to a
-    planet.
+    planet. The wheel is the map's alone; three never zooms it as well. A wheel zooming out never backs into a
+    planet. The pinch keeps three's own speed.
   - The places, their drop lines and the route are drawn relative to a floating origin near the camera's target,
     so float precision never shows. The system's orbit rings and grid give way when the camera is close.
   - A planet is never drawn smaller than a stop's badge, so it reads as a sand sphere at every zoom.

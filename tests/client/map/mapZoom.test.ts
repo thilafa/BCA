@@ -165,6 +165,24 @@ describe('fix round 4: wheelZoom scales the view about the point under the curso
   })
 })
 
+describe('fix round 5: zooming out and the target slide', () => {
+  const behind: ZoomSubject = { id: 'b', world: [0, 0, 20], r: 1 }
+  it('a wheel step out never carries the camera into or through a planet behind it', () => {
+    // the camera at z 10 looking at the origin (-z), the cursor on the view's centre, a planet 10 behind the camera
+    const out = wheelZoom([0, 0, 10], [0, 0, 0], [0, 0, -1], 1 / 0.5, null, [behind], SYS, 1e9)
+    // a free step would put the camera at z 20, in the planet: it stops at its clearance
+    expect(out.camera[2]).toBeCloseTo(20 - CLEAR_RADII, 9)
+    // with nothing behind, the full step
+    expect(wheelZoom([0, 0, 10], [0, 0, 0], [0, 0, -1], 1 / 0.5, null, [], SYS, 1e9).camera[2]).toBeCloseTo(20, 9)
+  })
+
+  it('the target slide never takes the target farther than the farthest zoom distance', () => {
+    expect(retargetOnPlane([0, 10, 10], [0, 3.6, 3.6], 0, 20, 100)).toEqual([0, 0, 0])
+    // the plane far down a shallow look: past the farthest distance, no slide
+    expect(retargetOnPlane([0, 1, 0], [10, 0.9, 0], 0, 20, 50)).toBeNull()
+  })
+})
+
 describe('fix round 3: moves and card-row flights never cross a planet', () => {
   const body: ZoomSubject = { id: 'b', world: [0, 0, 0], r: 1 }
   it('refuseMove takes back a small move into or through a clearance, never a large one (a framing) or one already inside', () => {

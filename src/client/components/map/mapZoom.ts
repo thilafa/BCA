@@ -263,7 +263,8 @@ export function zoomSubjectAt(subjects: ZoomSubject[], view: ZoomView, at: Px): 
  * under the cursor, on the cursor's ray `dir` at the depth of `subject` (or of the target). The view never
  * turns, so every point on the cursor's ray stays under the cursor. Zooming in (step < 1) stops at the
  * subject's own least distance, before the first planet's clearance on the ray, and at the view's least
- * distance; never pushing the camera back. Zooming out stops at `maxDistance` from the target.
+ * distance; never pushing the camera back. Zooming out stops at `maxDistance` from the target and before
+ * the clearance of a planet behind the camera.
  */
 export function wheelZoom(
   camera: V3,
@@ -285,7 +286,11 @@ export function wheelZoom(
     const lows = [scale.least / Math.max(radius, 1e-300), 1 - rayTravel(camera, dir, subjects) / depth]
     if (subject) lows.push(minZoomDistance(subject, scale) / Math.max(dist3(camera, subject.world), 1e-300))
     k = Math.min(1, Math.max(step, ...lows))
-  } else k = Math.max(1, Math.min(step, maxDistance / Math.max(radius, 1e-300)))
+  } else {
+    // the camera backs away along the cursor's ray: never into or through a planet behind it
+    const back = rayTravel(camera, [-dir[0], -dir[1], -dir[2]], subjects)
+    k = Math.max(1, Math.min(step, maxDistance / Math.max(radius, 1e-300), 1 + back / depth))
+  }
   const scaled = (p: V3): V3 => [0, 1, 2].map((i) => anchor[i]! + (p[i]! - anchor[i]!) * k) as V3
   return { camera: scaled(camera), target: scaled(target) }
 }
@@ -296,19 +301,20 @@ export const zoomToDistance = (subject: ZoomSubject, scale: ZoomScale): number =
 /**
  * The orbit target moved along the camera's line of sight onto the horizontal plane at `planeY` (the
  * height of what the cursor zooms toward), or null when that plane is behind the camera, edge-on, or more
- * than `maxFactor` times farther than the target now.
+ * than `maxFactor` times farther than the target now, or farther from the camera than `maxDistance` (the
+ * controls would pull the camera in on their next update).
  *
  * Fix round 2: OrbitControls' zoom to the cursor (with `screenSpacePanning` off) closes in on the plane
  * through its target. The view's opening target is the centre of its bounds, which can be gigametres
  * above the ecliptic, so a zoom at a planet converged on a point of that plane above it and stopped
  * short. The target moved along the line of sight leaves the view exactly as it is.
  */
-export function retargetOnPlane(camera: V3, target: V3, planeY: number, maxFactor = 20): V3 | null {
+export function retargetOnPlane(camera: V3, target: V3, planeY: number, maxFactor = 20, maxDistance = Infinity): V3 | null {
   const dir = [0, 1, 2].map((k) => target[k]! - camera[k]!) as V3
   const len = Math.hypot(...dir)
   if (len <= 0 || Math.abs(dir[1]) < 1e-12 * len) return null
   const t = (planeY - camera[1]) / dir[1]
-  if (t <= 0 || t > maxFactor) return null
+  if (t <= 0 || t > maxFactor || len * t > maxDistance) return null
   return [camera[0] + dir[0] * t, planeY, camera[2] + dir[2] * t]
 }
 

@@ -19,7 +19,11 @@ import { FOV, ORIGIN, VIEW_DIR, scratch, useScreenPx, type OrbitHandle, type Wor
  * planet or moon. It is worked out as a zoom starts, after every move and on every frame. A larger one
  * never pushes the camera back: the zoom just stops where it is.
  */
-/** the wheel and pinch zoom speed (three's zoomSpeed): 0.95 ^ 1.25 ≈ 6 % per wheel tick */
+/**
+ * the wheel's zoom speed (on three's scale, where 1 is 0.95 per tick): 0.95 ^ 1.25 ≈ 6 % per tick, since a
+ * system spans five orders of magnitude and 200 ticks should fly from the whole system to a planet. The pinch
+ * keeps three's own speed (it follows the fingers).
+ */
 export const ZOOM_SPEED = 1.25
 
 export function MapControls({ min, max, radius, subjects, scale }: { min: V3; max: V3; radius: number; subjects: ZoomSubject[]; scale: ZoomScale }): React.JSX.Element {
@@ -27,6 +31,7 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
   const height = useThree((s) => s.size.height)
   const width = useThree((s) => s.size.width)
   const get = useThree((s) => s.get)
+  const invalidate = useThree((s) => s.invalidate)
   const toScreen = useScreenPx()
   const controls = useRef<OrbitHandle | null>(null)
   const margin = Math.max(radius * 0.25, 1)
@@ -84,24 +89,36 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
       if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, at(e))
       else cursor.current = at(e)
     }
-    const wheel = (e: WheelEvent): void => {
-      cursor.current = at(e)
-      zoomWheelNow.current(e, cursor.current)
-    }
     const lift = (e: PointerEvent): void => void fingers.current.delete(e.pointerId)
     const ends = ['pointerup', 'pointercancel', 'pointerleave'] as const
     // capture: before OrbitControls' own listeners, so a wheel step or a pinch already knows where it points
     canvas.addEventListener('pointerdown', put, true)
     canvas.addEventListener('pointermove', move, true)
-    // not passive: the page must not scroll under the map
-    canvas.addEventListener('wheel', wheel, { capture: true, passive: false })
     for (const type of ends) canvas.addEventListener(type, lift, true)
     return () => {
       canvas.removeEventListener('pointerdown', put, true)
       canvas.removeEventListener('pointermove', move, true)
-      canvas.removeEventListener('wheel', wheel, true)
       for (const type of ends) canvas.removeEventListener(type, lift, true)
     }
+  }, [canvas])
+  // ---- the wheel is the map's alone (fix round 5): taken on the window in the capture phase, before any
+  // element sees it, and stopped there, so three's own wheel handler (on r3f's wrapper div) never runs it too.
+  // No toggle of three's enableZoom, which a native event's microtask checkpoint between listeners undoes.
+  useEffect(() => {
+    if (!canvas || typeof window === 'undefined') return
+    const wheel = (e: WheelEvent): void => {
+      const c = controls.current as unknown as { domElement?: HTMLElement } | null
+      const area = c?.domElement ?? canvas
+      if (!(e.target instanceof Node) || !(area === e.target || area.contains(e.target))) return
+      // not passive: the page must not scroll under the map
+      e.preventDefault()
+      e.stopPropagation()
+      const r = canvas.getBoundingClientRect()
+      cursor.current = [e.clientX - r.left, e.clientY - r.top]
+      zoomWheelNow.current(e, cursor.current)
+    }
+    window.addEventListener('wheel', wheel, { capture: true, passive: false })
+    return () => window.removeEventListener('wheel', wheel, true)
   }, [canvas])
   /**
    * the least distance for a zoom at the cursor, or the pinch's midpoint (the middle of the view before any
@@ -131,7 +148,7 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
     }
     const at = pinchAnchor([...fingers.current.values()], cursor.current ?? toScreen.pointer(get().pointer))
     const subject = zoomSubjectAt(subjects, view, at)
-    const onPlane = aim && subject ? retargetOnPlane(view.camera, view.target, subject.world[1]) : null
+    const onPlane = aim && subject ? retargetOnPlane(view.camera, view.target, subject.world[1], 20, (c as unknown as { maxDistance: number }).maxDistance) : null
     // only within the target's allowed box: a clamp after it would pan the view
     if (onPlane && clampToBox(onPlane, lo, hi).every((v, k) => v === onPlane[k])) {
       t.set(...onPlane)
@@ -150,15 +167,14 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
    */
   const zoomWheel = (e: WheelEvent, at: Px): void => {
     // (the canvas listener reads the latest one through zoomWheelNow)
-    const c = controls.current as (OrbitHandle & { enableZoom: boolean; maxDistance: number; zoomSpeed: number }) | null
+    const c = controls.current as (OrbitHandle & { maxDistance: number }) | null
+    // during a FOCUS or card-row flight the controls are off: the wheel does nothing
     if (!c || !c.enabled) return
-    e.preventDefault()
-    c.enableZoom = false
-    queueMicrotask(() => void (controls.current && ((controls.current as unknown as { enableZoom: boolean }).enableZoom = true)))
-    // three's step: 0.95 per 100 px of wheel (a line 16 px, a page 100 lines; a trackpad pinch, ctrl, ×10)
+    // three's step: 0.95 per 100 px of wheel (a line 16 px, a page 100 lines; a trackpad pinch, ctrl, ×10),
+    // at the map's own wheel speed
     const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1) * (e.ctrlKey ? 10 : 1)
     if (delta === 0) return
-    const step = 0.95 ** ((c.zoomSpeed ?? 1) * Math.abs(delta) * 0.01)
+    const step = 0.95 ** (ZOOM_SPEED * Math.abs(delta) * 0.01)
     const t = c.target
     const view: ZoomView = {
       camera: [camera.position.x, camera.position.y, camera.position.z],
@@ -177,6 +193,12 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
     // the controls take the new pose as it is (the least distance is the step's own business)
     c.minDistance = Math.min(c.minDistance, camera.position.distanceTo(t))
     c.update()
+    // fix round 5: three announces a change only past 1e-3 units (1000 km in Gm), so a deep step may announce
+    // none: the step runs the after-move rules itself and asks for its frame (the loop renders on demand)
+    clampTarget()
+    keepOut()
+    holdLeast()
+    invalidate()
   }
   zoomWheelNow.current = zoomWheel
   return (
@@ -187,9 +209,6 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
       mouseButtons={{ LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }}
       touches={{ ONE: TOUCH.PAN, TWO: TOUCH.DOLLY_ROTATE }}
       zoomToCursor
-      // a system spans five orders of magnitude: a wheel tick is 6 % (three's default is 5 %), so 200 ticks fly
-      // from the whole system to a planet's neighbourhood
-      zoomSpeed={ZOOM_SPEED}
       // pan slides over the ecliptic, like a map
       screenSpacePanning={false}
       maxDistance={radius * 8}

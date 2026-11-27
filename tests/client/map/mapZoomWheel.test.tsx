@@ -19,7 +19,7 @@ import { buildTargetTree, resolveSplits, type Splits } from '../../../src/client
 import { buildMapModel, type MapView } from '../../../src/client/components/map/mapModel'
 import { MapScene, type MapCommands } from '../../../src/client/components/map/MapCanvas'
 import { CLEAR_RADII } from '../../../src/client/components/map/mapZoom'
-import { FLY_MS } from '../../../src/client/components/map/scene/Camera'
+import { FLY_MS, ZOOM_SPEED } from '../../../src/client/components/map/scene/Camera'
 import bodiesJson from '../../../data/reference/bodies.json?raw'
 import locationsJson from '../../../data/reference/locations.json?raw'
 
@@ -71,8 +71,14 @@ interface Controls {
   target: Vector3
   update: () => void
 }
-const probe = { camera: null as PerspectiveCamera | null, canvas: null as HTMLCanvasElement | null, controls: null as Controls | null }
+const probe = {
+  camera: null as PerspectiveCamera | null,
+  canvas: null as HTMLCanvasElement | null,
+  controls: null as Controls | null,
+  get: null as null | (() => { internal: { frames: number }; setFrameloop: (f: 'demand') => void })
+}
 function Probe(): null {
+  probe.get = useThree((s) => s.get) as unknown as typeof probe.get
   probe.camera = useThree((s) => s.camera) as PerspectiveCamera
   probe.canvas = useThree((s) => s.gl.domElement) as HTMLCanvasElement
   probe.controls = useThree((s) => s.controls) as Controls | null
@@ -80,10 +86,13 @@ function Probe(): null {
 }
 
 let mounted: { unmount: () => Promise<void> } | null = null
+const detach: (() => void)[] = []
 afterEach(async () => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   await mounted?.unmount()
   mounted = null
+  for (const d of detach.splice(0)) d()
 })
 
 async function mount({ w = W, h = H }: { w?: number; h?: number } = {}) {
@@ -97,6 +106,11 @@ async function mount({ w = W, h = H }: { w?: number; h?: number } = {}) {
   )
   mounted = r
   const canvas = probe.canvas!
+  // in the page, as in the browser: r3f's wrapper div around the canvas, the div is where three listens
+  const wrapper = document.createElement('div')
+  wrapper.appendChild(canvas)
+  document.body.appendChild(wrapper)
+  detach.push(() => wrapper.remove())
   // jsdom lays nothing out: the canvas is the whole 1280 × 800 view; pointer capture is a no-op
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
   Object.defineProperty(canvas, 'clientWidth', { value: w, configurable: true })
@@ -163,6 +177,61 @@ function offAxis(): { camera: Vector3; target: Vector3; arc: { centre: Vector3; 
   const camera = arc.centre.clone().add(new Vector3(0.004 * 20 * arc.r, 0, 20 * arc.r))
   return { camera, target: camera.clone().add(new Vector3(0, 0, -220 * arc.r)), arc }
 }
+
+/** drei's controls (three-stdlib's OrbitControls), as far as these tests reach into them */
+interface ThreeControls {
+  domElement: HTMLElement
+  connect: (el: HTMLElement) => void
+  dispose: () => void
+  addEventListener: (type: string, f: () => void) => void
+  minDistance: number
+  zoomSpeed: number
+}
+
+describe('fix round 4: the map takes the whole wheel; three never zooms it too', () => {
+  it("three's own wheel handler never runs, also where three listens on r3f's wrapper div (as in the browser): 10 ticks are 10 single steps", async () => {
+    const m = await mount()
+    const three = probe.controls as unknown as ThreeControls
+    // as in the browser: three on the wrapper div, the wheel aimed at the canvas inside it
+    three.dispose()
+    three.connect(m.canvas.parentElement!)
+    // a native event runs the microtask checkpoint between listeners: anything queued in one has run by the next
+    vi.stubGlobal('queueMicrotask', (f: () => void) => f())
+    // three's wheel handler announces itself with 'start' before it zooms
+    let handled = 0
+    three.addEventListener('start', () => void handled++)
+    // far out in empty space: no least distance in the way
+    const before = m.camera.position.distanceTo(probe.controls!.target)
+    for (let i = 0; i < 10; i++) await m.wheel({ clientX: 40, clientY: 40 })
+    expect(handled).toBe(0)
+    expect(m.camera.position.distanceTo(probe.controls!.target) / before).toBeCloseTo((0.95 ** ZOOM_SPEED) ** 10, 9)
+  })
+
+  it("the pinch keeps three's own speed; only the wheel is faster", async () => {
+    await mount()
+    expect((probe.controls as unknown as ThreeControls).zoomSpeed).toBe(1)
+    expect(ZOOM_SPEED).toBeGreaterThan(1)
+  })
+
+  it('a deep step (well under three’s 1e-3 change threshold) still asks for a frame and runs the least-distance rule', async () => {
+    const m = await mount()
+    const arc = sphereOf('stanton-arccorp')
+    const three = probe.controls as unknown as ThreeControls
+    // 3 ArcCorp radii out, looking at it: a tick moves the camera about 0.15 radius, 120 km
+    await m.pose(arc.centre.clone().add(new Vector3(0, 0.6, 0.8).multiplyScalar(3 * arc.r)), arc.centre.clone())
+    const frames = (): number => probe.get!().internal.frames
+    probe.get!().setFrameloop('demand')
+    three.minDistance = 0
+    const at = m.screenOf(arc.centre)
+    // no frame pending
+    probe.get!().internal.frames = 0
+    m.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, deltaMode: 0, bubbles: true, cancelable: true, ...at }))
+    // no frame advanced: the wheel itself asked for one and ran the rule
+    expect(frames()).toBeGreaterThan(0)
+    expect(three.minDistance).toBeGreaterThan(0)
+    expect(three.minDistance).toBeLessThanOrEqual(m.camera.position.distanceTo(probe.controls!.target) + 1e-12)
+  })
+})
 
 describe('real wheel ticks through the real OrbitControls (Stanton, a seeded route)', () => {
   it('200 ticks at ArcCorp reach 2–3 radii and split ArcCorp into its stations, without FOCUS, never inside a planet', async () => {
