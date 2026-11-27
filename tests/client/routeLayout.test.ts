@@ -34,11 +34,11 @@ function rule(block: string, selector: string): Record<string, string> {
   return out
 }
 
-const short = media('(max-height: 760px)')
+const short = media('(max-height: 820px)')
 const narrow = media('(max-width: 1100px)')
 const narrowest = media('(max-width: 899px)')
 
-describe('short viewports (max-height: 760px)', () => {
+describe('short viewports (max-height: 820px: the Fire HD 10 in full screen and with Silk bars)', () => {
   it('exist', () => expect(short).not.toBe(''))
 
   it('keep the NEXT STOP header on one row: the name ellipsizes, totals and buttons never shrink', () => {
@@ -66,6 +66,34 @@ describe('short viewports (max-height: 760px)', () => {
   })
 })
 
+describe('compact stop cards on short viewports: three or more in view, touch targets kept', () => {
+  it('lay the card out as a grid: title and ▲/▼ on the first row, counts and contract chips on the second', () => {
+    const card = rule(short, '.stop-card')
+    expect(card.display).toBe('grid')
+    expect(card['grid-template-areas']).toMatch(/"handle num title move"\s*"handle num meta contracts"/)
+    // the body's title, counts and contracts are the card's own grid items
+    expect(rule(short, '.stop-body').display).toBe('contents')
+    for (const [sel, area] of [['.drag-handle', 'handle'], ['.stop-number', 'num'], ['.stop-title', 'title'], ['.stop-meta', 'meta'], ['.stop-contracts', 'contracts'], ['.stop-move', 'move']]) {
+      expect(rule(short, sel!)['grid-area'], sel).toBe(area)
+    }
+  })
+
+  it('put ▲ and ▼ side by side, each still a 56 px button', () => {
+    expect(rule(short, '.stop-move')['flex-direction']).toBe('row')
+    expect(rule(short, '.stop-move button')).toEqual({})
+  })
+
+  it('on a narrow list column the name takes the whole first row; ▲/▼ and the chips share the second, the counts the third', () => {
+    const narrowShort = media('(max-height: 820px) and (max-width: 1100px)')
+    expect(rule(narrowShort, '.stop-card')['grid-template-areas']).toMatch(/"handle num title title"\s*"handle num move contracts"\s*"handle num meta meta"/)
+  })
+
+  it('ellipsize a long stop name instead of wrapping the title row', () => {
+    expect(rule(short, '.stop-title')['flex-wrap']).toBe('nowrap')
+    expect(rule(short, '.stop-name')).toMatchObject({ 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' })
+  })
+})
+
 describe('narrow viewports (max-width: 1100px): no horizontal page scroll down to 900 px', () => {
   it('exist', () => expect(narrow).not.toBe(''))
 
@@ -89,7 +117,7 @@ describe('narrow viewports (max-width: 1100px): no horizontal page scroll down t
 describe('touch targets stay 56 px in the compact layouts', () => {
   it('no compact rule sets a height on a touch target', () => {
     for (const block of [short, narrow, narrowest]) {
-      for (const sel of ['.touch-target', '.tab', '.stop-done', '.scan-btn', '.map-focus', '.map-controls button']) {
+      for (const sel of ['.touch-target', '.tab', '.stop-done', '.scan-btn', '.map-focus', '.map-controls button', '.drag-handle', '.stop-move', '.stop-contracts .chip', '.elevator-badge']) {
         const r = rule(block, sel)
         expect(r['min-height'], sel).toBeUndefined()
         expect(r.height, sel).toBeUndefined()

@@ -18,7 +18,7 @@ import {
   STAR,
   STEEL,
   lineGeometry,
-  stopUnder,
+  markerUnder,
   useGeometry,
   useScreenPx,
   useScreenScale,
@@ -243,9 +243,9 @@ export function useBodyFocus(
       const touch = n.pointerType === 'touch'
       if (!isClick(e.delta, n.pointerType)) return
       const b = bodyAt(e, own)
-      // a stop marker in front of or on the body takes the click (it selects the stop): no chip; the
-      // body's own collapsed marker selects its stop and the chip opens too
-      if (!stopUnder(e, `body:${b.id}`)) {
+      // a marker in front of or on the body takes the click (a stop is selected, a station shows its
+      // tooltip): no chip; the body's own collapsed marker selects its stop and the chip opens too
+      if (!markerUnder(e, `body:${b.id}`)) {
         holdChip(true)
         setChip(b.id)
       }
@@ -259,7 +259,7 @@ export function useBodyFocus(
       // a mouse hover opens the chip; a finger opens it by tapping
       if (native(e).pointerType !== 'mouse') return
       const b = bodyAt(e, own)
-      if (over && !stopUnder(e, `body:${b.id}`)) {
+      if (over && !markerUnder(e, `body:${b.id}`)) {
         holdChip(true)
         setChip(b.id)
       } else holdChip(false)

@@ -2458,10 +2458,11 @@ p.red {
 }
 
 /*
- * MC-R13: the Route screen on short viewports (Fire HD 10 with Silk bars, ~1280×690; small tablets,
- * 960×600). Kept last so it wins over the base rules above; every touch target keeps its 56 px.
+ * MC-R13: the Route screen on short viewports (Fire HD 10 in full screen, 1280×800, and with Silk bars,
+ * ~1280×690; small tablets, 960×600). Kept last so it wins over the base rules above; every touch
+ * target keeps its 56 px.
  */
-@media (max-height: 760px) {
+@media (max-height: 820px) {
   .screen {
     padding: 8px 12px;
   }
@@ -2537,6 +2538,60 @@ p.red {
   }
   .stop-scroll {
     min-height: 0;
+  }
+  .stop-list {
+    gap: 6px;
+  }
+  /*
+   * compact stop cards (three or more in view): the name, its elevator and ▲ ▼ side by side on the
+   * first row; the counts and the contract chips on the second
+   */
+  .stop-card {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "handle num title move"
+      "handle num meta contracts";
+    align-items: center;
+    gap: 2px 8px;
+    padding: 4px 8px;
+  }
+  .stop-body {
+    display: contents;
+  }
+  .drag-handle {
+    grid-area: handle;
+  }
+  .stop-number {
+    grid-area: num;
+    font-size: 36px;
+  }
+  .stop-title {
+    grid-area: title;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .stop-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 20px;
+  }
+  .stop-meta {
+    grid-area: meta;
+    gap: 0 10px;
+    font-size: 13px;
+  }
+  .stop-contracts {
+    grid-area: contracts;
+    justify-content: flex-end;
+    min-width: 0;
+    max-width: 112px;
+  }
+  .stop-move {
+    grid-area: move;
+    flex-direction: row;
   }
   /* the hold timeline as one slim strip: the percent on its bar (the section keeps its aria-label, each bar its title) */
   .hold-timeline {
@@ -2629,5 +2684,20 @@ p.red {
   .route-body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(220px, 3fr) minmax(0, 2fr);
+  }
+}
+
+/* short and narrow (960×600): the list column is too narrow for the name beside ▲ ▼; the name takes the first row */
+@media (max-height: 820px) and (max-width: 1100px) {
+  .stop-card {
+    grid-template-columns: auto auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "handle num title title"
+      "handle num move contracts"
+      "handle num meta meta";
+  }
+  .stop-contracts {
+    justify-content: flex-start;
+    max-width: none;
   }
 }

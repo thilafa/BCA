@@ -408,9 +408,27 @@ describe('MapScene', () => {
       await fire(r, 'marker-hits', 'click', { instanceId: 2, intersections, nativeEvent: { pointerType: 'mouse' } })
       expect(drei.html.map((h) => findButton((h as { children?: unknown }).children)).filter((b) => b !== null)).toEqual([])
       expect(onSelectStop.mock.calls).toEqual([[2]])
-      // a place without a stop does not hide the body
-      await fire(r, 'body:pyro-v', 'click', { intersections: [{ object: pick.instance }, { object: hits.instance, instanceId: 1 }], nativeEvent: { pointerType: 'mouse', timeStamp: 2 } })
-      expect(drei.html.some((h) => findButton((h as { children?: unknown }).children) !== null)).toBe(true)
+    })
+
+    it('a station overlapping a body wins the tap (its tooltip only); the FOCUS chip opens only on the body with no marker under the pointer', async () => {
+      const placeTooltip = (m: { name: string }) => <span>{`TIP ${m.name}`}</span>
+      const chips = (): number => drei.html.filter((h) => findButton((h as { children?: unknown }).children) !== null).length
+      drei.html = []
+      const r = await render({ placeTooltip })
+      const hits = r.scene.findByProps({ name: 'marker-hits' })
+      const pick = r.scene.findByProps({ name: 'body:pyro-v' })
+      // Checkmate (no stop, index 1) under the finger, its pick square over the planet's pick sphere
+      const over = [{ object: pick.instance }, { object: hits.instance, instanceId: 1 }]
+      await fire(r, 'body:pyro-v', 'click', { intersections: over, nativeEvent: { pointerType: 'touch', timeStamp: 1 } })
+      await fire(r, 'marker-hits', 'click', { instanceId: 1, intersections: over, nativeEvent: { pointerType: 'touch' } })
+      expect(htmlWith('TIP Checkmate')).toBeDefined()
+      expect(chips()).toBe(0)
+      // a mouse hover there: the tooltip, no chip
+      await fire(r, 'body:pyro-v', 'pointerOver', { intersections: over, nativeEvent: { pointerType: 'mouse' } })
+      expect(chips()).toBe(0)
+      // the body alone: the chip
+      await fire(r, 'body:pyro-v', 'click', { intersections: [{ object: pick.instance }], nativeEvent: { pointerType: 'mouse', timeStamp: 2 } })
+      expect(chips()).toBe(1)
     })
 
     it('says ≈ POSITION ESTIMATED in the chip of an estimated body', async () => {
