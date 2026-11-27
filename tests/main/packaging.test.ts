@@ -9,7 +9,8 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const pngSize = (png: Buffer): [number, number] => [png.readUInt32BE(16), png.readUInt32BE(20)]
 
 describe('electron-builder.yml', () => {
-  const config = read('electron-builder.yml').toString('utf8')
+  // a Windows checkout may have CRLF line ends
+  const config = read('electron-builder.yml').toString('utf8').replace(/\r\n/g, '\n')
 
   it('builds the per-user BCA installer from the built app, publishing nowhere by itself', () => {
     expect(config).toMatch(/^appId: io\.github\.thilafa\.bca$/m)
