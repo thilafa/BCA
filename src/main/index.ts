@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
+import { autoUpdater } from 'electron-updater'
 import { loadReferenceData } from '../core/data/load'
 import { captureContract, capturePreview } from './capture/capture'
 import { createHotkey } from './capture/hotkey'
@@ -18,6 +19,7 @@ import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from '.
 import { openSettings, saveSettings } from './settings'
 import { createSettingsController } from './settingsController'
 import { openPersistentStore } from './stateStore'
+import { createUpdater } from './updater'
 
 const SAVE_DEBOUNCE_MS = 250
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -163,6 +165,16 @@ async function main(): Promise<void> {
     pipeline = startLogPipeline({ store, path, onStatus: () => server?.broadcastStatus() })
   }
 
+  // GitHub Releases updates: they download by themselves and install when BCA quits; only the owner's
+  // update.install message (this PC only) restarts the app earlier
+  const updater = createUpdater({
+    autoUpdater,
+    isPackaged: app.isPackaged,
+    enabled: () => controller.settings.updates.enabled,
+    onChange: () => server?.broadcastStatus(),
+    log: (what, e) => logError(what)(e)
+  })
+
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   server = await startServer({
     store,
@@ -176,6 +188,8 @@ async function main(): Promise<void> {
     onCapturePreview: () => capturePreview(controller.settings.capture),
     onRead: performRead,
     getHotkeyError: () => hotkey.error,
+    getUpdateStatus: () => updater.status,
+    onUpdateInstall: () => updater.install(),
     getKeyStatus: () => keyStatus(secrets),
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
@@ -186,6 +200,7 @@ async function main(): Promise<void> {
     allowedOrigins: devUrl ? [new URL(devUrl).origin] : []
   })
   if (hotkey.set(controller.settings.capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
+  updater.start()
   console.log(`BCA: core server listening on http://127.0.0.1:${server.port}/`)
 
   const windowUrl = devUrl ?? `http://127.0.0.1:${server.port}/`
@@ -214,6 +229,7 @@ async function main(): Promise<void> {
     if (quitting) return
     e.preventDefault()
     quitting = true
+    updater.stop()
     pipeline?.stop()
     hotkey.dispose()
     persistent.stop()

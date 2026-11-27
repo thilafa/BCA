@@ -297,7 +297,8 @@ describe('server websocket', () => {
     expect(snap.settings.lanEnabled).toBe(false)
     expect(c.of('status')[0]).toEqual({
       type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null, installs: [],
-      hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: []
+      hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [],
+      update: { state: 'disabled', version: null, error: null }
     })
   })
 
@@ -915,6 +916,45 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect((await lan.waitFor('ack')).ok).toBe(true)
     expect((await lan.waitFor('read.result')).result.id).toBe('r')
     expect(onRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('update.install restarts into the update from this PC only, and only when it is ready', async () => {
+    await server.close()
+    const onUpdateInstall = vi.fn(() => true)
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onUpdateInstall })
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('snapshot')
+    lan.send({ type: 'update.install', requestId: 'ui1' })
+    expect(await lan.waitFor('ack')).toEqual({ type: 'ack', requestId: 'ui1', ok: false, error: 'UPDATES CAN ONLY BE INSTALLED ON THIS PC' })
+    expect(onUpdateInstall).not.toHaveBeenCalled()
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'update.install', requestId: 'ui2' })
+    expect(await local.waitFor('ack')).toEqual({ type: 'ack', requestId: 'ui2', ok: true })
+    expect(onUpdateInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it('update.install fails with an ack when no update is ready, or when updating is not wired', async () => {
+    await server.close()
+    const notReady = vi.fn(() => false)
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onUpdateInstall: notReady })
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'update.install', requestId: 'ui3' })
+    expect(await local.waitFor('ack')).toEqual({ type: 'ack', requestId: 'ui3', ok: false, error: 'NO UPDATE IS READY' })
+    await server.close()
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0 })
+    const bare = await Client.open(server.port)
+    await bare.waitFor('snapshot')
+    bare.send({ type: 'update.install', requestId: 'ui4' })
+    expect(await bare.waitFor('ack')).toMatchObject({ ok: false, error: 'NO UPDATE IS READY' })
+  })
+
+  it('status carries the update status', async () => {
+    await server.close()
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, getUpdateStatus: () => ({ state: 'ready', version: '1.2.0', error: null }) })
+    const c = await Client.open(server.port)
+    expect((await c.waitFor('status')).update).toEqual({ state: 'ready', version: '1.2.0', error: null })
   })
 
   it('setKey and clearKey are refused for a paired LAN device without touching onSettings; the local PC may', async () => {

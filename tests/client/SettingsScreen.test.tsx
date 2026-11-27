@@ -37,6 +37,7 @@ const status = (over: Partial<StatusMsg> = {}): StatusMsg => ({
   hotkeyError: null,
   keys: { claude: 'none', openai: 'none' },
   keysUnreadable: { claude: false, openai: false },
+  update: { state: 'disabled', version: null, error: null },
   stateError: null,
   warnings: [],
   installs: [

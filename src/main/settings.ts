@@ -11,6 +11,8 @@ export interface Settings {
   lan: { enabled: boolean; port: number; token: string }
   capture: CaptureSettings
   reader: ReaderSettings
+  /** auto-update from GitHub Releases; edit settings.json to turn it off */
+  updates: { enabled: boolean }
 }
 
 export const DEFAULT_CAPTURE: Readonly<CaptureSettings> = Object.freeze({ displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true })
@@ -24,7 +26,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   costs: Object.freeze({ ...DEFAULT_COSTS }),
   lan: Object.freeze({ enabled: false, port: 4787, token: '' }),
   capture: DEFAULT_CAPTURE,
-  reader: DEFAULT_READER
+  reader: DEFAULT_READER,
+  updates: Object.freeze({ enabled: true })
 })
 
 export const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
@@ -36,7 +39,8 @@ export function createDefaultSettings(): Settings {
     costs: { ...DEFAULT_SETTINGS.costs },
     lan: { ...DEFAULT_SETTINGS.lan, token: generateToken() },
     capture: { ...DEFAULT_CAPTURE },
-    reader: { ...DEFAULT_READER }
+    reader: { ...DEFAULT_READER },
+    updates: { ...DEFAULT_SETTINGS.updates }
   }
 }
 
@@ -136,7 +140,8 @@ function merge(raw: unknown): Settings {
     costs: mergeKnown(base.costs, raw.costs),
     lan,
     capture: mergeCapture(base.capture, raw.capture),
-    reader: mergeReader(base.reader, raw.reader)
+    reader: mergeReader(base.reader, raw.reader),
+    updates: mergeKnown(base.updates, raw.updates)
   }
 }
 

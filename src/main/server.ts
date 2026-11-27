@@ -10,7 +10,7 @@ import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
 import type { ReadResult } from '../core/reader/types'
-import { KEYS_LOCAL_ONLY, NOTHING_TO_UNDO, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LogStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { KEYS_LOCAL_ONLY, NOTHING_TO_UNDO, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
@@ -52,6 +52,10 @@ export interface ServerOptions {
   getKeyStatus?: () => Record<KeyProvider, KeySource>
   /** stored keys that cannot be decrypted on this PC; absent = none */
   getKeysUnreadable?: () => Record<KeyProvider, boolean>
+  /** auto-update progress for the status message; absent = disabled */
+  getUpdateStatus?: () => UpdateStatus
+  /** quits and installs the downloaded update; returns false when none is ready; absent = false */
+  onUpdateInstall?: () => boolean
   getNotices?: () => { stateError: string | null; warnings: string[] }
   /** Overrides settings().lan.port (tests use 0 for an ephemeral port). */
   port?: number
@@ -74,7 +78,9 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'update.install']
+const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
+const NO_UPDATE_READY = 'NO UPDATE IS READY'
 const READ_UNAVAILABLE = 'contract reading is not available'
 const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'rotateToken', 'capture', 'reader', 'setKey', 'clearKey']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
@@ -315,6 +321,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       hotkeyError: opts.getHotkeyError?.() ?? null,
       keys: opts.getKeyStatus?.() ?? { claude: 'none', openai: 'none' },
       keysUnreadable: opts.getKeysUnreadable?.() ?? { claude: false, openai: false },
+      update: opts.getUpdateStatus?.() ?? { state: 'disabled', version: null, error: null },
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
   }
@@ -417,6 +424,11 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (!opts.onRead) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
       const outcome = await requestRead()
       return send(ws, outcome.error === undefined ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: outcome.error })
+    }
+    if (msg.type === 'update.install') {
+      // restarts the app on this PC, so a tablet may not; no ack caching: a repeat re-checks that an update is ready
+      if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: UPDATE_LOCAL_ONLY })
+      return send(ws, opts.onUpdateInstall?.() ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NO_UPDATE_READY })
     }
     if (msg.type === 'settings.update' && isPlainObject(msg.patch) && ('setKey' in msg.patch || 'clearKey' in msg.patch) && !localSockets.has(ws)) {
       return send(ws, { type: 'ack', requestId, ok: false, error: KEYS_LOCAL_ONLY })

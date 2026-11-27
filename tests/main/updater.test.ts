@@ -1,0 +1,189 @@
+import { EventEmitter } from 'node:events'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { createUpdater, UPDATES_UNAVAILABLE, type UpdateStatus, type UpdaterLike } from '../../src/main/updater'
+
+/** An autoUpdater stand-in: no network, events fired by the test. */
+class FakeAutoUpdater extends EventEmitter {
+  autoDownload = false
+  autoInstallOnAppQuit = false
+  checkForUpdates = vi.fn<() => Promise<unknown>>(async () => null)
+  quitAndInstall = vi.fn()
+}
+
+const START_DELAY_MS = 30_000
+const INTERVAL_MS = 6 * 60 * 60 * 1000
+
+let fake: FakeAutoUpdater
+let changes: UpdateStatus[]
+let log: Mock<(what: string, e: unknown) => void>
+
+const make = (over: { isPackaged?: boolean; enabled?: boolean } = {}) =>
+  createUpdater({
+    autoUpdater: fake as unknown as UpdaterLike,
+    isPackaged: over.isPackaged ?? true,
+    enabled: () => over.enabled ?? true,
+    onChange: (s) => changes.push(s),
+    log
+  })
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  fake = new FakeAutoUpdater()
+  changes = []
+  log = vi.fn<(what: string, e: unknown) => void>()
+})
+afterEach(() => vi.useRealTimers())
+
+describe('disabled', () => {
+  it('is disabled in development (not packaged): no check, no timers, install does nothing', async () => {
+    const u = make({ isPackaged: false })
+    u.start()
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS * 2)
+    expect(u.status).toEqual({ state: 'disabled', version: null, error: null })
+    expect(fake.checkForUpdates).not.toHaveBeenCalled()
+    expect(u.install()).toBe(false)
+    expect(fake.quitAndInstall).not.toHaveBeenCalled()
+  })
+
+  it('is disabled when the user turned updates off', async () => {
+    const u = make({ enabled: false })
+    u.start()
+    await vi.advanceTimersByTimeAsync(START_DELAY_MS + 1)
+    expect(u.status.state).toBe('disabled')
+    expect(fake.checkForUpdates).not.toHaveBeenCalled()
+  })
+})
+
+describe('schedule', () => {
+  it('downloads automatically, installs on quit, and checks 30 s after start then every 6 h', async () => {
+    const u = make()
+    u.start()
+    expect(fake.autoDownload).toBe(true)
+    expect(fake.autoInstallOnAppQuit).toBe(true)
+    await vi.advanceTimersByTimeAsync(START_DELAY_MS - 1)
+    expect(fake.checkForUpdates).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fake.checkForUpdates).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    expect(fake.checkForUpdates).toHaveBeenCalledTimes(2)
+    u.stop()
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    expect(fake.checkForUpdates).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('state machine', () => {
+
+  it('maps each autoUpdater event to a status', () => {
+    const u = make()
+    u.start()
+    expect(u.status.state).toBe('none')
+    fake.emit('checking-for-update')
+    expect(u.status).toEqual({ state: 'checking', version: null, error: null })
+    fake.emit('update-available', { version: '1.2.0' })
+    expect(u.status).toEqual({ state: 'downloading', version: '1.2.0', error: null })
+    fake.emit('download-progress', { percent: 40 })
+    expect(u.status).toEqual({ state: 'downloading', version: '1.2.0', error: null })
+    fake.emit('update-downloaded', { version: '1.2.0' })
+    expect(u.status).toEqual({ state: 'ready', version: '1.2.0', error: null })
+  })
+
+  it('no update available ends in none', () => {
+    const u = make()
+    u.start()
+    fake.emit('checking-for-update')
+    fake.emit('update-not-available', { version: '1.0.0' })
+    expect(u.status).toEqual({ state: 'none', version: null, error: null })
+  })
+
+  it('notifies on every change, not on repeats', () => {
+    const u = make()
+    u.start()
+    changes.length = 0
+    fake.emit('checking-for-update')
+    fake.emit('update-available', { version: '1.2.0' })
+    fake.emit('download-progress', { percent: 50 })
+    expect(changes.map((c) => c.state)).toEqual(['checking', 'downloading'])
+  })
+
+  it('an error event becomes unavailable with a short message and never throws', () => {
+    const u = make()
+    u.start()
+    expect(() => fake.emit('error', new Error('404 https://api.github.com/repos/x/y/releases/latest <html>long</html>'))).not.toThrow()
+    expect(u.status).toEqual({ state: 'unavailable', version: null, error: UPDATES_UNAVAILABLE })
+    expect(UPDATES_UNAVAILABLE).toBe('UPDATES UNAVAILABLE')
+    expect(log).toHaveBeenCalled()
+  })
+
+  it('a rejected check becomes unavailable too, and the next check can recover', async () => {
+    const u = make()
+    u.start()
+    fake.checkForUpdates.mockRejectedValueOnce(new Error('net::ERR_INTERNET_DISCONNECTED'))
+    await vi.advanceTimersByTimeAsync(START_DELAY_MS)
+    expect(u.status.state).toBe('unavailable')
+    fake.checkForUpdates.mockImplementationOnce(async () => {
+      fake.emit('checking-for-update')
+      fake.emit('update-not-available', {})
+      return null
+    })
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    expect(u.status.state).toBe('none')
+  })
+
+  it('a check that throws synchronously is contained', async () => {
+    const u = make()
+    u.start()
+    fake.checkForUpdates.mockImplementationOnce(() => {
+      throw new Error('boom')
+    })
+    await vi.advanceTimersByTimeAsync(START_DELAY_MS)
+    expect(u.status.state).toBe('unavailable')
+  })
+
+  it('ready is final: later events and checks do not downgrade it', async () => {
+    const u = make()
+    u.start()
+    fake.emit('update-downloaded', { version: '1.2.0' })
+    fake.emit('checking-for-update')
+    fake.emit('error', new Error('x'))
+    fake.emit('update-not-available', {})
+    expect(u.status).toEqual({ state: 'ready', version: '1.2.0', error: null })
+    await vi.advanceTimersByTimeAsync(START_DELAY_MS + INTERVAL_MS)
+    expect(fake.checkForUpdates).not.toHaveBeenCalled()
+  })
+
+  it('does not start a second check while one is downloading', async () => {
+    const u = make()
+    u.start()
+    fake.emit('update-available', { version: '1.2.0' })
+    await vi.advanceTimersByTimeAsync(START_DELAY_MS)
+    expect(fake.checkForUpdates).not.toHaveBeenCalled()
+  })
+})
+
+describe('install', () => {
+  it('quits and installs only when ready', () => {
+    const u = make()
+    u.start()
+    for (const ev of ['checking-for-update', 'update-available'] as const) {
+      fake.emit(ev, { version: '1.2.0' })
+      expect(u.install()).toBe(false)
+    }
+    fake.emit('error', new Error('x'))
+    expect(u.install()).toBe(false)
+    expect(fake.quitAndInstall).not.toHaveBeenCalled()
+    const ready = make()
+    ready.start()
+    fake.emit('update-downloaded', { version: '1.2.0' })
+    expect(ready.install()).toBe(true)
+    expect(fake.quitAndInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it('never installs by itself', async () => {
+    const u = make()
+    u.start()
+    fake.emit('update-downloaded', { version: '1.2.0' })
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS * 3)
+    expect(fake.quitAndInstall).not.toHaveBeenCalled()
+  })
+})

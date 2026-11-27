@@ -10,6 +10,7 @@ import { hasReadData } from './components/readModel'
 import { messageOf } from './components/manifest/manifestModel'
 import { NoticeText } from './components/manifest/NoticeText'
 import { useRecalcNotice } from './components/manifest/useRecalcNotice'
+import { UpdateBanner } from './components/UpdateBanner'
 import { TopBand, type ScreenId } from './components/TopBand'
 import { CalibrateScreen } from './screens/CalibrateScreen'
 import { HoldScreen } from './screens/HoldScreen'
@@ -30,6 +31,7 @@ function Shell(): React.JSX.Element {
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
   const [reviewing, setReviewing] = useState(false)
+  const [updateDismissed, setUpdateDismissed] = useState(false)
   /** the route-change notice of an APPLY from the contract panel (screens keep their own for theirs) */
   const panel = useRecalcNotice(bca.plan)
   const readId = useRef<string | null>(null)
@@ -66,8 +68,16 @@ function Shell(): React.JSX.Element {
         onSelect={setScreen}
         onScan={() => void scan()}
         scanning={scanning}
+        update={bca.status?.update ?? null}
         offGrid={bca.plan !== null && (bca.plan.offGridScu > 0 || bca.plan.hold.initial.offGrid.length > 0)}
       />
+      {bca.status?.update.state === 'ready' && !updateDismissed && (
+        <UpdateBanner
+          version={bca.status.update.version}
+          onRestart={bca.local ? () => bca.installUpdate() : undefined}
+          onDismiss={() => setUpdateDismissed(true)}
+        />
+      )}
       {scanError && (
         <div className="banner red" role="alert">
           <span>{scanError}</span>

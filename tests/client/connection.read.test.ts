@@ -77,6 +77,14 @@ describe('BcaConnection screen reading', () => {
     await expect(p).resolves.toEqual({ ok: false, error: 'READ FAILED' })
   })
 
+  it('installUpdate sends update.install and resolves with the ack, also a refusal', async () => {
+    const { c, sock } = open()
+    const p = c.installUpdate()
+    expect(sock.sent[0]).toMatchObject({ type: 'update.install' })
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: false, error: 'NO UPDATE IS READY' })
+    await expect(p).resolves.toEqual({ ok: false, error: 'NO UPDATE IS READY' })
+  })
+
   it('a read waits longer than the usual 15 s', async () => {
     const { c, sock } = open()
     const p = c.readNow()

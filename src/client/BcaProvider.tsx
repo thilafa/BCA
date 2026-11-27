@@ -15,6 +15,8 @@ export interface BcaApi extends ConnectionSnapshot {
   resync(): Promise<void>
   /** SCAN: captures and reads the contract on the PC; the result arrives as `read` */
   readNow(): Promise<AckResult>
+  /** restarts BCA into the downloaded update; only the PC running BCA may */
+  installUpdate(): Promise<AckResult>
   capturePreview(): Promise<string>
   dismissRead(): void
   /** the contract whose detail panel is open, if any */
@@ -66,6 +68,7 @@ export function useBca(): BcaApi {
       updateSettings: (patch) => conn.updateSettings(patch),
       resync: () => conn.resync(),
       readNow: () => conn.readNow(),
+      installUpdate: () => conn.installUpdate(),
       capturePreview: () => conn.capturePreview(),
       dismissRead: () => conn.dismissRead()
     }),

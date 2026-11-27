@@ -1,0 +1,105 @@
+import type { UpdateStatus } from '../shared/protocol'
+
+export type { UpdateStatus }
+
+/** The only error text clients see: the updater's own messages (URLs, response bodies) stay in the log. */
+export const UPDATES_UNAVAILABLE = 'UPDATES UNAVAILABLE'
+
+const START_DELAY_MS = 30_000
+const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+
+/** The part of electron-updater's autoUpdater this module uses (tests pass a fake). */
+export interface UpdaterLike {
+  autoDownload: boolean
+  autoInstallOnAppQuit: boolean
+  checkForUpdates(): Promise<unknown>
+  quitAndInstall(): void
+  on(event: string, listener: (...args: any[]) => void): unknown
+}
+
+export interface UpdaterOptions {
+  autoUpdater: UpdaterLike
+  isPackaged: boolean
+  /** the user's `updates.enabled` setting, read at start */
+  enabled: () => boolean
+  onChange: (status: UpdateStatus) => void
+  log: (what: string, e: unknown) => void
+}
+
+export interface Updater {
+  readonly status: UpdateStatus
+  /** begins the schedule: a check 30 s later, then every 6 h; does nothing while disabled */
+  start(): void
+  stop(): void
+  /** quits and installs the downloaded update; only when state is 'ready' (returns whether it did) */
+  install(): boolean
+}
+
+const status = (state: UpdateStatus['state'], version: string | null = null, error: string | null = null): UpdateStatus => ({ state, version, error })
+
+/**
+ * Auto-update from GitHub Releases. The update downloads by itself and installs when the app quits;
+ * restarting to apply it right now happens only through install(), which the owner triggers. Any
+ * updater error (no release yet, private repo, offline) is a visible, non-blocking 'unavailable'.
+ */
+export function createUpdater(o: UpdaterOptions): Updater {
+  const { autoUpdater } = o
+  const active = o.isPackaged && o.enabled()
+  let current = status(active ? 'none' : 'disabled')
+  let startTimer: ReturnType<typeof setTimeout> | null = null
+  let interval: ReturnType<typeof setInterval> | null = null
+
+  const set = (next: UpdateStatus): void => {
+    // ready is final: the update is on disk and waits for the owner
+    if (current.state === 'ready' || (next.state === current.state && next.version === current.version && next.error === current.error)) return
+    current = next
+    o.onChange(current)
+  }
+  const fail = (e: unknown): void => {
+    if (current.state === 'ready') return
+    o.log('update check failed', e)
+    set(status('unavailable', null, UPDATES_UNAVAILABLE))
+  }
+
+  const check = (): void => {
+    if (current.state === 'ready' || current.state === 'downloading') return
+    try {
+      autoUpdater.checkForUpdates().catch(fail)
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  return {
+    get status() {
+      return current
+    },
+    start() {
+      if (!active || startTimer || interval) return
+      autoUpdater.autoDownload = true
+      autoUpdater.autoInstallOnAppQuit = true
+      autoUpdater.on('checking-for-update', () => set(status('checking')))
+      autoUpdater.on('update-available', (info: { version?: string }) => set(status('downloading', info?.version ?? null)))
+      autoUpdater.on('update-not-available', () => set(status('none')))
+      // progress repeats the same state: set() drops it
+      autoUpdater.on('download-progress', () => set(status('downloading', current.version)))
+      autoUpdater.on('update-downloaded', (info: { version?: string }) => set(status('ready', info?.version ?? current.version)))
+      autoUpdater.on('error', fail)
+      startTimer = setTimeout(() => {
+        startTimer = null
+        check()
+        interval = setInterval(check, CHECK_INTERVAL_MS)
+      }, START_DELAY_MS)
+    },
+    stop() {
+      if (startTimer) clearTimeout(startTimer)
+      if (interval) clearInterval(interval)
+      startTimer = interval = null
+    },
+    install() {
+      if (current.state !== 'ready') return false
+      autoUpdater.quitAndInstall()
+      return true
+    }
+  }
+}

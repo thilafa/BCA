@@ -163,6 +163,15 @@ describe('settings', () => {
     expect(s).not.toHaveProperty('extra')
   })
 
+  it('updates default to on; a file may turn them off, and a bad value falls back', () => {
+    const file = join(dir, 'settings.json')
+    expect(loadSettings(file).updates).toEqual({ enabled: true })
+    writeFileSync(file, JSON.stringify({ updates: { enabled: false } }))
+    expect(loadSettings(file).updates).toEqual({ enabled: false })
+    writeFileSync(file, JSON.stringify({ updates: { enabled: 'no' } }))
+    expect(loadSettings(file).updates).toEqual({ enabled: true })
+  })
+
   it('invalid JSON → defaults with new persisted token and .bad file', () => {
     const file = join(dir, 'settings.json')
     writeFileSync(file, 'nope')

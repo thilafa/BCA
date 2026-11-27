@@ -1,5 +1,6 @@
-import type { LogStatus } from '@shared/protocol'
+import type { LogStatus, UpdateStatus } from '@shared/protocol'
 import { FullscreenButton } from './FullscreenButton'
+import { UpdateChip } from './UpdateChip'
 
 export type ScreenId = 'manifest' | 'route' | 'hold' | 'settings' | 'calibrate'
 
@@ -25,9 +26,11 @@ export interface TopBandProps {
   scanning?: boolean
   /** cargo is aboard off the grid */
   offGrid?: boolean
+  /** auto-update progress; a chip appears while one downloads, is ready or cannot be checked */
+  update?: UpdateStatus | null
 }
 
-export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onScan, scanning = false, offGrid = false }: TopBandProps): React.JSX.Element {
+export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onScan, scanning = false, offGrid = false, update = null }: TopBandProps): React.JSX.Element {
   const logOk = log?.connected === true
   return (
     <header className="top-band">
@@ -62,6 +65,7 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
             <i className="dot" /> {stateError}
           </span>
         )}
+        {update && <UpdateChip update={update} />}
         {offGrid && (
           <span className="chip bad" data-testid="offgrid-chip">
             OFF-GRID

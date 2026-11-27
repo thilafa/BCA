@@ -72,6 +72,15 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   rotateToken?: true
 }
 
+/** Auto-update progress; `disabled` in development and when the user turned updates off. */
+export interface UpdateStatus {
+  state: 'disabled' | 'checking' | 'none' | 'downloading' | 'ready' | 'unavailable'
+  /** the version found or downloaded; null before one is known */
+  version: string | null
+  /** short message while unavailable, else null */
+  error: string | null
+}
+
 /** requestIds must be globally unique (use UUIDs): the server dedupes by requestId across all connections. */
 export type ClientMsg =
   | { type: 'command'; requestId: string; command: Command }
@@ -84,6 +93,8 @@ export type ClientMsg =
   | { type: 'capture.preview'; requestId: string }
   /** captures the game screen on this PC and reads the contract; any authorized client may ask (the tablet's SCAN) */
   | { type: 'read.request'; requestId: string }
+  /** restarts BCA into the downloaded update; only when update.state is 'ready', and only from this PC (it closes the app) */
+  | { type: 'update.install'; requestId: string }
 
 export interface LogStatus {
   connected: boolean
@@ -130,4 +141,5 @@ export type ServerMsg =
       stateError: string | null
       /** startup problems the user should see (state reset, settings file unreadable) */
       warnings: string[]
+      update: UpdateStatus
     }

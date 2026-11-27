@@ -158,6 +158,11 @@ export class BcaConnection {
     return this.ack({ type: 'read.request' }, READ_TIMEOUT_MS)
   }
 
+  /** Restarts BCA into the downloaded update (this PC only); resolves with the ack, which refuses when none is ready. */
+  installUpdate(): Promise<AckResult> {
+    return this.ack({ type: 'update.install' })
+  }
+
   /** The full game frame for calibrating the crop; throws the server's reason when the capture failed or this is a LAN device. */
   async capturePreview(): Promise<string> {
     const msg = await this.request({ type: 'capture.preview' }, REQUEST_TIMEOUT_MS * 2, (m) => m.type === 'capture.preview' || (m.type === 'ack' && !m.ok))
