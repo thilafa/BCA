@@ -4,10 +4,10 @@ import type { PlanStop } from '@core/plan/buildPlan'
 import type { AckResult } from '../connection'
 import { useBca } from '../BcaProvider'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
-import { dropLetters, groupByContract, groupByDestination, letterOf, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
+import { DestinationChips } from '../components/hold/DestinationChips'
+import { dropLetters, groupByContract, groupByDestination, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
 import { useHologramToggle, useHoloCalibration } from '../components/hold/holoClient'
-import type { HoloStatus } from '../components/hold/holoHull'
 import { HoldIssues } from '../components/hold/HoldIssues'
 import { HoldLegend } from '../components/hold/HoldLegend'
 import {
@@ -22,13 +22,14 @@ import {
   type ScuHereLeg,
   type StopChecks
 } from '../components/hold/holdModel'
+import { sameFocus, useHoldFocus, type Focus } from '../components/hold/holdFocus'
 import { LazyHoldCanvas } from '../components/hold/LazyHoldCanvas'
 import { PartialTurnIn } from '../components/hold/PartialTurnIn'
 import { ScuHereCard } from '../components/hold/ScuHereCard'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
-import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles } from '../components/hold/StopChecklist'
+import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, type RowTarget } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
-import { arrivalOf, boxInfo, holdIssues, holdLegend, type BoxInfo } from '../components/hold/stopView'
+import { arrivalOf, boxInfo, holdIssues, holdLegend, nextDrop, type BoxInfo } from '../components/hold/stopView'
 import { locationColorVar } from '../components/locationColors'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 
@@ -62,7 +63,8 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const [offset, setOffset] = useState(0)
   const [view, setView] = useState<HoldCameraView>('iso')
   const [phase, setPhase] = useState<Phase>('before')
-  const [selected, setSelected] = useState<string | null>(null)
+  // the row or chip hovered and the one pinned (a box row pinned is the selected box), shared by lists and legend
+  const focus = useHoldFocus()
   // rows the owner unticked, by box id: a plan change (a contract accepted mid-stop) keeps them while
   // their boxes are still listed, and new rows start ticked
   const [unticked, setUnticked] = useState<StopChecks>(NO_CHECKS)
@@ -78,10 +80,9 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const [ask, setAsk] = useState<{ text: string; n: number; place: string | null } | null>(
     notice ? { text: notice, n: 1, place: plan?.stops[0]?.locationId ?? null } : null
   )
-  // the ship hologram: the calibration the PC serves, this client's ON/OFF, and how the canvas is doing with it
+  // the ship hologram: the calibration the PC serves and this client's ON/OFF
   const { calibration: holoCalibration } = useHoloCalibration()
   const [hologramOn, setHologramOn] = useHologramToggle()
-  const [holoStatus, setHoloStatus] = useState<HoloStatus>('off')
 
   // unticks belong to the next stop: forget those whose box it no longer lists (ids are positional
   // and change once cargo moves, so a stale id could name another box)
@@ -137,7 +138,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const letters = dropLetters(stops, plan.hold.boxes.flatMap((b) => (b.destId === null ? [] : [{ id: b.destId, name: nameOf(b.destId) }])))
   const badged = (groups: CheckGroup[], badge: (r: BoxInfo, i: number, g: CheckGroup) => string): CheckGroup<ChecklistRow>[] =>
     groups.map((g) => ({ ...g, rows: g.rows.map((r, i) => ({ ...r, badge: badge(r, i, g) })) }))
-  // unloads by contract, each box with this stop's letter and its pull order (A1, A2… also its 3D badge);
+  // unloads by contract, each box with this stop's letter and its pull order (A1, A2…; its 3D badge is the number);
   // loads by drop-off, each box numbered in its group (A1, A2…)
   const pullOrder = new Map((step?.unload ?? []).map((u) => [u.boxId, u.order]))
   const unloadGroups = badged(groupByContract((step?.unload ?? []).map((u) => info(u.boxId)), letters), (r, _, g) => `${g.letter}${pullOrder.get(r.id)}`)
@@ -145,21 +146,25 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const unloadRows: ChecklistRow[] = unloadGroups.flatMap((g) => g.rows)
   const loadRows: ChecklistRow[] = loadGroups.flatMap((g) => g.rows)
 
+  // a box row: pins its box (selected, cyan in 3D) and shows the phase it is in; selecting it again unpins
+  const selected = focus.pin?.kind === 'box' ? focus.pin.boxId : null
   const select = (boxId: string): void => {
-    setSelected(boxId)
-    setPhase(step?.load.includes(boxId) ? 'after' : 'before')
+    focus.togglePin({ kind: 'box', boxId })
+    if (selected !== boxId) setPhase(step?.load.includes(boxId) ? 'after' : 'before')
   }
+  const groupFocus = (side: 'unload' | 'load', target: RowTarget): Focus =>
+    'box' in target ? { kind: 'box', boxId: target.box } : { kind: 'group', side, key: target.group }
 
   // 3D data mapping (routeHold): a box keeps one spot for its whole time aboard. BEFORE shows the
   // hold on arrival (hold.initial for the next stop, else the hold the previous stop leaves:
   // everything aboard on arrival, including the boxes delivered here) with this stop's unloads
-  // badged; AFTER LOADING shows step.placements (what stays aboard plus this stop's loads at their
-  // planned spots) with the loads badged. The badge is the box's drop-off letter.
+  // highlighted; AFTER LOADING shows step.placements (what stays aboard plus this stop's loads at their
+  // planned spots) with the loads highlighted. No box carries its group letter: its colour is its destination.
   const arrival = step ? arrivalOf(plan.hold, index) : null
   const placements: BoxPlacement[] = step ? (phase === 'before' ? arrival!.placements : step.placements) : []
-  // BEFORE: the unloads' row badges (letter + pull order); AFTER LOADING: the loads' plain letter
+  // BEFORE: the unloads with their pull order (1, 2… as in the UNLOAD rows); AFTER LOADING: the loads, unnumbered
   const highlight: Record<string, string> = Object.fromEntries(
-    phase === 'before' ? unloadRows.map((r) => [r.id, r.badge]) : loadRows.map((r) => [r.id, letterOf(letters, r.destId)])
+    phase === 'before' ? unloadRows.map((r) => [r.id, String(pullOrder.get(r.id) ?? '')]) : loadRows.map((r) => [r.id, ''])
   )
 
   // SCU HERE? for each pickup the next stop loads whose amount is not known yet
@@ -183,7 +188,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
       setAsk((a) => ({ text: ENTER_SCU_HERE, n: (a?.n ?? 0) + 1, place: stop.locationId }))
       return
     }
-    setSelected(null)
+    focus.setPin(null)
     void run(async () => {
       const r = await sendBatch(stopCompleteCommands(step, stop, checks, stop.locationId, { state, hold: plan.hold, entered: typedHere }))
       // the next stop starts with every row ticked and nothing typed
@@ -244,6 +249,33 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const moveBackRows: ChecklistRow[] = (step?.moveBack ?? []).map((id, i) => ({ ...info(id), badge: String(i + 1) }))
   const offGridShown = step ? (phase === 'before' ? offOnArrival : step.offGrid) : []
 
+  // the boxes a hovered or pinned row or chip stands for: brightened in 3D (the rest faded while one is pinned)
+  const shownBoxes = [...placements, ...offGridShown]
+  const groupsOf = { unload: unloadGroups, load: loadGroups }
+  const destOf = new Map(plan.hold.boxes.map((b) => [b.id, b.destId]))
+  const boxesOf = (f: Focus | null): string[] => {
+    if (!f) return []
+    if (f.kind === 'box') return [f.boxId]
+    if (f.kind === 'dest') return shownBoxes.filter((p) => (destOf.get(p.boxId) ?? null) === f.destId).map((p) => p.boxId)
+    return (groupsOf[f.side].find((g) => g.key === f.key)?.rows ?? []).map((r) => r.id)
+  }
+  const bright = [...new Set([...boxesOf(focus.pin), ...boxesOf(focus.hover)])]
+  const shownIds = new Set(shownBoxes.map((p) => p.boxId))
+  // a pin fades the rest only while one of its boxes is on view (a group pinned, then BEFORE / AFTER switched: none is)
+  const fadeOthers = boxesOf(focus.pin).some((id) => shownIds.has(id))
+  const listFocus = (side: 'unload' | 'load') => ({
+    onGroupOpen: (key: string, open: boolean): void => {
+      const f: Focus = { kind: 'group', side, key }
+      if (open) focus.setPin(f)
+      else if (sameFocus(focus.pin, f)) focus.setPin(null)
+    },
+    onHover: (target: RowTarget, on: boolean, pointerType: string): void => {
+      const f = groupFocus(side, target)
+      if (on) focus.hoverOn(f, pointerType)
+      else focus.hoverOff(f)
+    }
+  })
+
   // near full, a box without a planned spot is the layout's packing limit, not an error (MP-R9)
   const aboardNow = activeContracts(state).reduce((n, c) => n + c.objectives.reduce((m, o) => m + (state.aboard[o.id] ?? 0), 0), 0)
   const arrivalLoad = index <= 0 ? aboardNow : (stops[index - 1]?.loadAfter ?? 0)
@@ -263,7 +295,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
           onSelect={(i) => {
             setOffset(i - nextIndex)
             setError(null)
-            setSelected(null)
+            focus.setPin(null)
             setPhase('before')
           }}
         />
@@ -324,17 +356,22 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     highlight={highlight}
                     dimOthers
                     selected={selected}
+                    bright={bright}
+                    fadeOthers={fadeOthers}
+                    onDragging={focus.setDragging}
                     view={view}
                     onMoveBox={preview ? undefined : phase === 'before' ? moveBox : moveLoad}
                     movable={phase === 'after' ? (step?.load ?? []) : undefined}
                     stays={phase === 'after' ? stays : undefined}
                     hologram={hologramOn ? holoEntry : null}
-                    onHologram={setHoloStatus}
                   />
-                  <HoldLegend
-                    entries={holdLegend([...placements, ...offGridShown], plan.hold.boxes, locationById, stop.locationId, letters)}
-                    credit={hologramOn && holoEntry !== null && holoStatus === 'ready'}
+                  <DestinationChips
+                    entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, shownIds))}
+                    pinned={focus.pin?.kind === 'dest' ? focus.pin.destId : undefined}
+                    onHover={(destId, on, pointerType) => (on ? focus.hoverOn({ kind: 'dest', destId }, pointerType) : focus.hoverOff({ kind: 'dest', destId }))}
+                    onToggle={(destId) => focus.togglePin({ kind: 'dest', destId })}
                   />
+                  <HoldLegend />
                 </>
               ) : (
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>
@@ -372,6 +409,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                   onSelect={select}
                   onOpenContract={openContractDetail}
                   offGrid={toggles}
+                  {...listFocus(side)}
                 />
               )
             })}

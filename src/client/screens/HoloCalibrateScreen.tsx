@@ -118,12 +118,6 @@ export function HoloCalibrateScreen({ onBack }: { onBack: () => void }): React.J
             <div className="hold-viewport">
               <LazyHoldCanvas hold={hold} placements={[]} boxes={[]} highlight={{}} dimOthers={false} view={view} hologram={draft} selectedBay={gridId} />
             </div>
-            <p className="hold-legend-credit">
-              Ship model:{' '}
-              <a href="https://fleetyards.net" target="_blank" rel="noreferrer">
-                FleetYards.net
-              </a>
-            </p>
           </div>
           <div className="holo-calibrate-controls">
             {grids.length > 0 && (
