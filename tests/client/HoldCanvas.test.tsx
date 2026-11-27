@@ -1,5 +1,6 @@
 import ReactThreeTestRenderer from '@react-three/test-renderer'
-import { BoxGeometry, FrontSide, Mesh, Raycaster, Vector3, type Object3D } from 'three'
+import { useThree } from '@react-three/fiber'
+import { BoxGeometry, FrontSide, Mesh, PerspectiveCamera, Raycaster, Vector3, type Object3D } from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
@@ -480,6 +481,40 @@ describe('ship hologram (Polish 2 §3)', () => {
     expect(meshes[0]!.renderOrder).toBeLessThan(0)
     sceneOf(r).updateMatrixWorld(true)
     expect(new Raycaster(new Vector3(0, 50, 0), new Vector3(0, -1, 0)).intersectObject(group, true)).toEqual([])
+  })
+
+  it('once the hull is shown the camera frames all of it, and near/far hold it; without it, the grids alone', async () => {
+    // a hull far larger than the bay (metres): 40 x 10 x 200 around the origin
+    const big = { placed, hull: prepareHull(new Mesh(new BoxGeometry(40, 10, 200))), model }
+    let camera: PerspectiveCamera | null = null
+    const Grab = (): null => {
+      camera = useThree((s) => s.camera) as PerspectiveCamera
+      return null
+    }
+    const corners: Vector3[] = []
+    for (const x of [-20, 20]) for (const y of [-5, 5]) for (const z of [-100, 100]) corners.push(new Vector3(x, y, z).divideScalar(1.25))
+    const seen = (c: Vector3): boolean => {
+      const cam = camera!
+      cam.updateMatrixWorld(true)
+      const p = c.clone().project(cam)
+      const d = c.distanceTo(cam.position)
+      return Math.abs(p.x) <= 1.0001 && Math.abs(p.y) <= 1.0001 && d > cam.near && d < cam.far
+    }
+    await ReactThreeTestRenderer.create(
+      <>
+        <HoldScene {...props} holo={big} />
+        <Grab />
+      </>
+    )
+    expect(corners.every(seen)).toBe(true)
+    await ReactThreeTestRenderer.create(
+      <>
+        <HoldScene {...props} holo={{ ...big, hull: null }} />
+        <Grab />
+      </>
+    )
+    // the grids alone: the hull's far ends fall outside the view
+    expect(corners.every(seen)).toBe(false)
   })
 
   it('draws no hull until the model has loaded, the grids already placed', async () => {

@@ -15,12 +15,12 @@ import { holoLayout, hullCorners, padTransform } from './holoLayout'
 import { cloneHull, useHoloHull, type HoloStatus, type LoadedHull } from './holoHull'
 import {
   bayTransform,
-  boundsOf,
   boxFill,
   boxWorldPosition,
+  cameraClip,
   cameraFrame,
+  frameBounds,
   dimmedFill,
-  holdBounds,
   noRaycast,
   offGridPad,
   pickTargetBay,
@@ -156,6 +156,7 @@ const screenAt = (e: PointerFields): { x: number; y: number } => ({ x: e.clientX
 
 interface OrbitHandle {
   target: Vector3
+  maxDistance: number
   update: () => void
 }
 
@@ -164,7 +165,7 @@ interface CameraRigProps {
   bays: Bay[]
   anchored: boolean
   placed?: PlacedBays
-  /** framed when there are no bays: the hull alone */
+  /** the hologram's hull corners (scene cells) while it is shown: framed with the bays */
   hull?: Vec3[]
 }
 
@@ -179,17 +180,19 @@ function CameraRig({ view, bays, anchored, placed, hull }: CameraRigProps): null
   const size = useThree((s) => s.size)
   const latest = useRef({ bays, anchored, placed, hull, aspect: 1 })
   latest.current = { bays, anchored, placed, hull, aspect: size.width / Math.max(1, size.height) }
-  const holdKey = `${bays.map((b) => b.id).join('|')}${placed ? ':holo' : ''}${bays.length === 0 && hull ? ':hull' : ''}`
+  const holdKey = `${bays.map((b) => b.id).join('|')}${placed ? ':holo' : ''}${hull ? ':hull' : ''}`
   const ready = controls !== null
   useEffect(() => {
     const { bays: now, anchored: fixed, placed: at, hull: shell, aspect } = latest.current
-    const bounds = now.length === 0 && shell ? boundsOf(shell) : holdBounds(now, fixed, at)
+    const bounds = frameBounds(now, fixed, at, shell)
     const frame = cameraFrame(view, bounds, FOV, aspect)
+    const clip = cameraClip(frame, bounds)
     camera.position.set(...frame.position)
-    camera.near = Math.max(0.1, bounds.radius / 100)
-    camera.far = bounds.radius * 20
+    camera.near = clip.near
+    camera.far = clip.far
     camera.updateProjectionMatrix()
     if (controls) {
+      controls.maxDistance = clip.maxDistance
       controls.target.set(...frame.target)
       controls.update()
     } else {
