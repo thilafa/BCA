@@ -179,6 +179,12 @@ function locationSetOf(v: unknown): AppState['currentLocationSet'] {
   return isObject(v) && (v.origin === 'log' || v.origin === 'user') && typeof v.at === 'string' ? { origin: v.origin, at: v.at } : undefined
 }
 
+/** The owner's last cargo move per contract and side, malformed entries dropped. */
+function stampsOf(v: unknown): AppState['userCargoAt'] {
+  if (!isObject(v)) return undefined
+  return Object.fromEntries(Object.entries(v).filter(([, at]) => typeof at === 'string')) as Record<string, string>
+}
+
 /** The saved log completions, malformed entries dropped one by one (a resync records them again). */
 function completionsOf(v: unknown): AppState['logCompletions'] {
   if (!isObject(v)) return undefined
@@ -241,7 +247,8 @@ export function loadState(file: string): AppState {
         locationColors: sanitizeLocationColors((parsed as Partial<AppState>).locationColors),
         parseWarnings: warnings,
         currentLocationSet: locationSetOf((parsed as Partial<AppState>).currentLocationSet),
-        logCompletions: completionsOf((parsed as Partial<AppState>).logCompletions)
+        logCompletions: completionsOf((parsed as Partial<AppState>).logCompletions),
+        userCargoAt: stampsOf((parsed as Partial<AppState>).userCargoAt)
       })
     }
   } catch {

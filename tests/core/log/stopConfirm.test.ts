@@ -360,3 +360,59 @@ describe('fix round 1 (I1, M1, M3): what AUTOMATIC and CONFIRM send', () => {
     expect(r.ok ? '' : r.error).toBe(ALREADY_CONFIRMED)
   })
 })
+
+describe('fix round 3 (R1): rule 1 never runs behind the owner', () => {
+  /** Port Tressler > Everus Harbor (Iron) and Seraphim Station (Gold), no indices; loaded at Tressler by STOP DONE (NOW) */
+  function loaded(dest2 = 'Seraphim Station'): AppState {
+    const s = run(emptyState(), [
+      { type: 'ship.select', origin: 'user', name: SHIP },
+      { type: 'contract.accepted', origin: 'log', id: 'T', title: 'Two drops', acceptedAt: AT, rawPickup: 'Port Tressler' },
+      { type: 'objective.added', origin: 'log', contractId: 'T', commodity: 'Iron', scuTotal: 16, rawDestination: 'Everus Harbor' },
+      { type: 'objective.added', origin: 'log', contractId: 'T', commodity: 'Gold', scuTotal: 16, rawDestination: dest2 },
+      { type: 'location.setCurrent', origin: 'user', id: TRESSLER }
+    ])
+    return stopDone(s)
+  }
+  function stopDone(s: AppState): AppState {
+    const p = plan(s)
+    const step = p.hold.steps[0]!
+    return run(s, stopCompleteCommands(step, p.nextStop!, allChecked(step), p.nextStop!.locationId, { state: s, hold: p.hold }))
+  }
+  const dropAt = (at: string): Command => ({ ...done('T', 'dropoff', 0), at }) as Command
+  const key = completionKey('T', 'dropoff', 0)
+
+  it("STOP DONE at A, then A's late log line: no confirm line at B, only the note", () => {
+    const atA = stopDone(loaded())
+    const b = plan(atA).nextStop!.locationId
+    // the game wrote A's drop-off a moment before the owner's tap (NOW), and the line arrives after it
+    const s = run(atA, [dropAt('2026-11-27T01:59:30.000Z')])
+    expect(s.logCompletions?.[key]?.stop).toBeNull()
+    expect(plan(s).nextStop?.locationId).toBe(b)
+    expect(logHints(s, plan(s))).toEqual([])
+    expect(logNotes(s)).toMatchObject([{ keys: [key], side: 'dropoff' }])
+  })
+
+  it('a resync replaying an older completion after manual progress binds nothing by rule 1', () => {
+    const s = run(stopDone(loaded()), [dropAt('2026-11-27T01:00:00.000Z')])
+    expect(s.logCompletions?.[key]?.stop).toBeNull()
+    expect(logHints(s, plan(s))).toEqual([])
+  })
+
+  it('rule 2 still binds when the inventory code names a candidate', () => {
+    const atA = stopDone(loaded())
+    const b = plan(atA).nextStop!.locationId
+    const code = b === SERAPHIM ? 'RR_CRU_LEO' : 'RR_HUR_LEO'
+    const s = run(atA, [{ ...done('T', 'dropoff', 0, code), at: '2026-11-27T01:59:30.000Z' } as Command])
+    expect(s.logCompletions?.[key]?.stop).toBe(b)
+  })
+
+  it('rule 1 still applies without a recent owner command on that side', () => {
+    // the owner's last drop-off is more than 10 minutes before the completion
+    const atA = stopDone(loaded())
+    const b = plan(atA).nextStop!.locationId
+    expect(run(atA, [dropAt('2026-11-27T02:15:00.000Z')]).logCompletions?.[key]?.stop).toBe(b)
+    // a pickup by the owner says nothing about the drop-off side
+    const sameDest = loaded('Everus Harbor')
+    expect(run(sameDest, [dropAt('2026-11-27T01:59:30.000Z')]).logCompletions?.[key]?.stop).toBe(EVERUS)
+  })
+})

@@ -65,16 +65,23 @@ export function sideLocations(state: AppState, contract: Contract, side: LogComp
   return [...new Set(out)]
 }
 
+/** an owner cargo command this close before a completion (or any time after it) may be the same move */
+export const OWNER_AHEAD_MS = 10 * 60_000
+
 /**
  * The stop a completion that names the contract only belongs to (fix round 2 ruling): the one stop the contract
  * still has cargo at on that side; else the fresh inventory location it came with (`codeLocation`), when that is
  * one of those stops; else null (unbound). A specific completion gets null: it belongs to its part's own stop.
- * Never the START or the plan's next stop.
+ * Never the START or the plan's next stop. Rule 1 reads BCA's progress, so it is skipped when the owner moved
+ * cargo of that contract and side within OWNER_AHEAD_MS before the completion or after it (a STOP DONE just
+ * before the log line, a resync after manual progress): BCA may be ahead of the log.
  */
 export function completionStop(state: AppState, completion: LogCompletion, codeLocation: string | null): string | null {
   const contract = state.contracts[completion.missionId]
   if (!contract || completionMapping(state, completion)) return null
   const candidates = sideLocations(state, contract, completion.side)
-  if (candidates.length === 1) return candidates[0] ?? null
+  const owner = state.userCargoAt?.[`${contract.id}/${completion.side}`]
+  const ownerAhead = owner !== undefined && Date.parse(owner) >= Date.parse(completion.at) - OWNER_AHEAD_MS
+  if (candidates.length === 1 && !ownerAhead) return candidates[0] ?? null
   return codeLocation !== null && candidates.includes(codeLocation) ? codeLocation : null
 }

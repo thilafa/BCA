@@ -737,6 +737,17 @@ function recordCompletion(state: AppState, cmd: Extract<Command, { type: 'log.ob
   return ok({ ...state, logCompletions: { ...state.logCompletions, [key]: entry } })
 }
 
+type CargoCommand = Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' | 'cargo.setAboard' | 'cargo.setDelivered' }>
+
+/** An applied user cargo command stamps its contract and side (AppState.userCargoAt). */
+function withUserCargo(r: ApplyResult, cmd: CargoCommand, now: string): ApplyResult {
+  if (!r.ok || cmd.origin !== 'user') return r
+  const contractId = findObjective(r.state, cmd.objectiveId)?.contract.id
+  if (!contractId) return r
+  const side = cmd.type === 'cargo.pickedUp' || cmd.type === 'cargo.setAboard' ? 'pickup' : 'dropoff'
+  return ok({ ...r.state, userCargoAt: { ...r.state.userCargoAt, [`${contractId}/${side}`]: now } })
+}
+
 /** a second confirm of the same GAME LOG line (another tablet): the client shows no error for it */
 export const ALREADY_CONFIRMED = 'ALREADY CONFIRMED'
 
@@ -823,7 +834,9 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       // an ended contract's boxes are no longer planned: drop their placements and pins, and its log completions
       const mine = new Set(next.objectives.map((o) => o.id))
       const completions = written.logCompletions && Object.fromEntries(Object.entries(written.logCompletions).filter(([, c]) => c.missionId !== next.id))
-      return ok(releaseBoxes(completions ? { ...written, logCompletions: completions } : written, (id) => mine.has(parseBoxId(id)?.objectiveId ?? ''), ref))
+      const stamps = written.userCargoAt && Object.fromEntries(Object.entries(written.userCargoAt).filter(([k]) => !k.startsWith(`${next.id}/`)))
+      const pruned = { ...written, ...(completions && { logCompletions: completions }), ...(stamps && { userCargoAt: stamps }) }
+      return ok(releaseBoxes(pruned, (id) => mine.has(parseBoxId(id)?.objectiveId ?? ''), ref))
     }
     case 'contract.reward':
       return editField(
@@ -838,7 +851,7 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return editField(state, cmd, ref, now)
     case 'cargo.pickedUp':
     case 'cargo.delivered':
-      return moveCargo(state, cmd, ref)
+      return withUserCargo(moveCargo(state, cmd, ref), cmd, now)
     case 'route.setManualOrder':
       if (cmd.order !== null && cmd.order.some((id) => !ref.locationById.has(id))) return fail('order contains an unknown location')
       return ok({ ...state, manualOrder: cmd.order })
@@ -886,9 +899,9 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return ok(releaseBoxes(state, (id) => ids.has(id), ref))
     }
     case 'cargo.setAboard':
-      return cmd.origin === 'user' ? setAboard(state, cmd.objectiveId, cmd.scu, ref) : fail('cargo corrections are user-only')
+      return cmd.origin === 'user' ? withUserCargo(setAboard(state, cmd.objectiveId, cmd.scu, ref), cmd, now) : fail('cargo corrections are user-only')
     case 'cargo.setDelivered':
-      return cmd.origin === 'user' ? setDelivered(state, cmd.objectiveId, cmd.scu, ref) : fail('cargo corrections are user-only')
+      return cmd.origin === 'user' ? withUserCargo(setDelivered(state, cmd.objectiveId, cmd.scu, ref), cmd, now) : fail('cargo corrections are user-only')
     case 'parse.warning':
       // a resync replays the same lines, so an identical warning is not recorded twice
       if (state.parseWarnings.some((w) => w.line === cmd.line && w.at === cmd.at)) return ok(state)

@@ -24,6 +24,12 @@ describe('log fields in state.json', () => {
     expect(loaded.currentLocationSet).toEqual(state.currentLocationSet)
   })
 
+  it('keeps the owner cargo stamps and drops malformed ones', () => {
+    const file = join(dir, 'state.json')
+    writeFileSync(file, JSON.stringify({ ...emptyState(), userCargoAt: { 'C1/pickup': '2026-11-27T01:00:00.000Z', 'C1/dropoff': 7 } }))
+    expect(loadState(file).userCargoAt).toEqual({ 'C1/pickup': '2026-11-27T01:00:00.000Z' })
+  })
+
   it('drops malformed entries one by one', () => {
     const file = join(dir, 'state.json')
     writeFileSync(

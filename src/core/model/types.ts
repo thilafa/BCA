@@ -119,6 +119,11 @@ export interface AppState {
   currentLocationSet?: { origin: 'log' | 'user'; at: string }
   /** completions the game log reported, by completionKey; kept once seen, so a resync adds nothing */
   logCompletions?: Record<string, LogCompletion>
+  /**
+   * when the owner last moved cargo of a contract on one side (a pickup or a delivery, by `${contractId}/${side}`):
+   * rule 1 of a contract-only completion's binding never runs behind the owner (log/completionParts)
+   */
+  userCargoAt?: Record<string, string>
   shipName: string | null
   manualOrder: string[] | null
   elevatorOverrides: Record<string, boolean>
