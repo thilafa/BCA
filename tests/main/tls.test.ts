@@ -1,11 +1,11 @@
 import { X509Certificate, createPrivateKey } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InterfaceMap } from '../../src/main/server'
 import type { SafeStorageLike } from '../../src/main/secrets'
-import { certLibs, createCa, issueServerCert, lanIPv4Set, openTls, TLS_NO_ENCRYPTION, TlsUnavailableError, type CaMaterial } from '../../src/main/tls'
+import { certLibs, createCa, issueServerCert, lanIPv4Set, openTls, TLS_NO_ENCRYPTION, TLS_UNREADABLE, TlsUnavailableError, type CaMaterial } from '../../src/main/tls'
 
 const HOUR = 3600_000
 const DAY = 24 * HOUR
@@ -202,16 +202,80 @@ describe('openTls', () => {
     expect(existsSync(join(dir, 'tls', 'ca.crt'))).toBe(false)
   })
 
-  it('replaces a CA whose key cannot be read or does not match the certificate', async () => {
+  it('replaces a CA that can never work, moving the old files aside first, and says so until acknowledged', async () => {
     const first = await open()
+    expect(first.caReplaced).toBe(false)
+    const keyBefore = readFileSync(join(dir, 'tls', 'ca.key.enc'), 'utf8')
     writeFileSync(join(dir, 'tls', 'ca.key.enc'), 'not a key')
     const second = await open()
     expect(second.caPem).not.toBe(first.caPem)
+    expect(second.caReplaced).toBe(true)
+    expect(readFileSync(join(dir, 'tls', 'ca.key.enc.bad'), 'utf8')).toBe('not a key')
+    expect(readFileSync(join(dir, 'tls', 'ca.crt.bad'), 'utf8')).toBe(first.caPem)
+    expect(keyBefore).not.toBe('not a key')
+    // the notice survives a restart until the owner acknowledges it
+    const reopened = await open()
+    expect(reopened.caPem).toBe(second.caPem)
+    expect(reopened.caReplaced).toBe(true)
+    await reopened.acknowledgeReplaced()
+    expect(reopened.caReplaced).toBe(false)
+    expect((await open()).caReplaced).toBe(false)
+    // a certificate that does not match its key, and one that cannot be parsed
     const other = await createCa(NOW)
     writeFileSync(join(dir, 'tls', 'ca.crt'), other.certPem)
     const third = await open()
     expect(third.caPem).not.toBe(other.certPem)
+    expect(third.caReplaced).toBe(true)
+    expect(readFileSync(join(dir, 'tls', 'ca.crt.bad'), 'utf8')).toBe(other.certPem)
     expect(new X509Certificate(third.credentials().cert).checkIssued(new X509Certificate(third.caPem))).toBe(true)
+    writeFileSync(join(dir, 'tls', 'ca.crt'), 'garbage')
+    expect((await open()).caPem).not.toBe(third.caPem)
+  })
+
+  it('a first CA (no files yet) is not a replacement', async () => {
+    expect((await open()).caReplaced).toBe(false)
+    expect(existsSync(join(dir, 'tls', 'ca.replaced'))).toBe(false)
+  })
+
+  it('a CA file that exists but cannot be read is left alone: unavailable, nothing written', async () => {
+    const first = await open()
+    const key = readFileSync(join(dir, 'tls', 'ca.key.enc'), 'utf8')
+    rmSync(join(dir, 'tls', 'ca.crt'))
+    mkdirSync(join(dir, 'tls', 'ca.crt')) // reading it fails with EISDIR, like EACCES or EBUSY would
+    const err = (await open().catch((e: unknown) => e)) as Error
+    expect(err).toBeInstanceOf(TlsUnavailableError)
+    expect(err.message).toBe(TLS_UNREADABLE)
+    expect(readFileSync(join(dir, 'tls', 'ca.key.enc'), 'utf8')).toBe(key)
+    expect(existsSync(join(dir, 'tls', 'ca.key.enc.bad'))).toBe(false)
+    expect(existsSync(join(dir, 'tls', 'ca.replaced'))).toBe(false)
+    rmSync(join(dir, 'tls', 'ca.crt'), { recursive: true })
+    writeFileSync(join(dir, 'tls', 'ca.crt'), first.caPem)
+    expect((await open()).caPem).toBe(first.caPem)
+  })
+
+  it('shows the CA fingerprint as tablets do: the first 8 bytes of its SHA-256', async () => {
+    const t = await open()
+    expect(t.caFingerprint).toMatch(/^([0-9A-F]{2}:){7}[0-9A-F]{2}$/)
+    expect(new X509Certificate(t.caPem).fingerprint256.startsWith(t.caFingerprint + ':')).toBe(true)
+  })
+
+  it('in the CA\'s last 30 days: says it expires soon and does not re-issue on every check', async () => {
+    const t0 = await open()
+    const caEnd = new Date(new X509Certificate(t0.caPem).validTo).getTime()
+    expect(t0.caExpiresSoon()).toBe(false)
+    now = new Date(caEnd - 10 * DAY)
+    const t = await open()
+    expect(t.caPem).toBe(t0.caPem)
+    expect(t.caExpiresSoon()).toBe(true)
+    expect(new Date(new X509Certificate(t.credentials().cert).validTo).getTime()).toBe(caEnd)
+    expect(await t.refresh()).toBe(false)
+    now = new Date(caEnd - 9 * DAY)
+    expect(await t.refresh()).toBe(false)
+    // once the CA has ended, the next start makes a new one (and tells the owner)
+    now = new Date(caEnd + DAY)
+    const renewed = await open()
+    expect(renewed.caPem).not.toBe(t0.caPem)
+    expect(renewed.caReplaced).toBe(true)
   })
 
   it('a failure to save explains itself without a path', async () => {

@@ -1,8 +1,9 @@
 // LAN HTTPS: a certificate authority created once per PC (its key encrypted with the OS, never served) and a
 // server certificate for this PC's LAN addresses, re-issued in memory whenever they change or expiry nears.
 import * as crypto from 'node:crypto'
+import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { readIfExists, writeFileAtomic } from './persistence'
+import { quarantine, readIfExists, writeFileAtomic } from './persistence'
 import { installReflectMetadata } from './reflectMetadata'
 import type { SafeStorageLike } from './secrets'
 import type { InterfaceMap } from './server'
@@ -25,6 +26,7 @@ export const PERMITTED_DNS_NAMES = ['localhost'] as const
 export const TLS_NO_ENCRYPTION = 'THIS PC CANNOT ENCRYPT THE CERTIFICATE KEY (OS ENCRYPTION IS UNAVAILABLE)'
 export const TLS_NOT_SAVED = 'THE CERTIFICATE FILES COULD NOT BE SAVED'
 export const TLS_FAILED = 'THE CERTIFICATES COULD NOT BE CREATED'
+export const TLS_UNREADABLE = 'THE CERTIFICATE FILES CANNOT BE READ RIGHT NOW (IN USE OR ACCESS DENIED) — RESTART BCA TO TRY AGAIN'
 
 /** Why LAN HTTPS cannot run, in plain words: never a path, a key or a stack trace. */
 export class TlsUnavailableError extends Error {
@@ -167,31 +169,55 @@ export interface Tls {
   readonly caPem: string
   /** the CA's name as a tablet lists it, e.g. "BCA Local CA (1A2B3C4D)" */
   readonly caName: string
+  /** the first 8 bytes of the CA's SHA-256 fingerprint, as tablets show it: "AB:12:CD:34:EF:56:78:90" */
+  readonly caFingerprint: string
+  /** the stored CA could not be used and a new one was made: every tablet must install it again (until acknowledged) */
+  readonly caReplaced: boolean
+  /** the CA ends within 30 days (BCA makes a new one at the first start after it has ended) */
+  caExpiresSoon(): boolean
+  /** clears caReplaced, here and on disk */
+  acknowledgeReplaced(): Promise<void>
   /** the current server key and certificate */
   credentials(): { key: string; cert: string }
   /** Re-issues the server certificate when the LAN addresses changed or it expires within 30 days; true when it did. */
   refresh(): Promise<boolean>
 }
 
-/** The stored CA, or null when it is missing, unreadable, mismatched or about to expire (a new one is then made). */
-function loadCa(certFile: string, keyFile: string, safeStorage: SafeStorageLike, now: Date): CaMaterial | null {
+type Stored = { ca: CaMaterial } | { missing: true } | { bad: true }
+
+/**
+ * The stored CA. `missing` when neither file exists; `bad` when what is there can never work (one file missing,
+ * an undecryptable key, a key that does not match, an unparsable or ended certificate). A file that exists but
+ * cannot be read right now (in use, access denied) throws TlsUnavailableError: nothing is replaced for that.
+ */
+function loadCa(certFile: string, keyFile: string, safeStorage: SafeStorageLike, now: Date): Stored {
+  let certPem: string | null
+  let blob: string | null
   try {
-    const certPem = readIfExists(certFile)
-    const blob = readIfExists(keyFile)
-    if (certPem === null || blob === null) return null
+    certPem = readIfExists(certFile)
+    blob = readIfExists(keyFile)
+  } catch {
+    throw new TlsUnavailableError(TLS_UNREADABLE)
+  }
+  if (certPem === null && blob === null) return { missing: true }
+  if (certPem === null || blob === null) return { bad: true }
+  try {
     const keyPem = safeStorage.decryptString(Buffer.from(blob, 'base64'))
     const cert = new crypto.X509Certificate(certPem)
-    if (!cert.ca || !cert.checkPrivateKey(crypto.createPrivateKey(keyPem))) return null
-    if (new Date(cert.validTo).getTime() - now.getTime() < RENEW_DAYS * DAY_MS) return null
-    return { certPem, keyPem }
+    if (!cert.ca || !cert.checkPrivateKey(crypto.createPrivateKey(keyPem))) return { bad: true }
+    if (new Date(cert.validTo).getTime() <= now.getTime()) return { bad: true }
+    return { ca: { certPem, keyPem } }
   } catch {
-    return null
+    return { bad: true }
   }
 }
 
+const fingerprintOf = (certPem: string): string => new crypto.X509Certificate(certPem).fingerprint256.split(':').slice(0, 8).join(':')
+
 /**
  * Opens (or creates, once) the CA in `<dir>/tls/` and issues a server certificate for the current addresses.
- * The CA key is written only encrypted with safeStorage; the server key is never written. Throws
+ * The CA key is written only encrypted with safeStorage; the server key is never written. A CA that can never
+ * work is moved aside as `.bad` before a new one is made, and `caReplaced` tells the owner. Throws
  * TlsUnavailableError when HTTPS cannot run here.
  */
 export async function openTls(opts: TlsOptions): Promise<Tls> {
@@ -199,29 +225,42 @@ export async function openTls(opts: TlsOptions): Promise<Tls> {
   if (!opts.safeStorage.isEncryptionAvailable()) throw new TlsUnavailableError(TLS_NO_ENCRYPTION)
   const certFile = path.join(opts.dir, 'tls', 'ca.crt')
   const keyFile = path.join(opts.dir, 'tls', 'ca.key.enc')
-  let ca = loadCa(certFile, keyFile, opts.safeStorage, clock())
-  if (!ca) {
-    let created: CaMaterial
+  const replacedFile = path.join(opts.dir, 'tls', 'ca.replaced')
+  const stored = loadCa(certFile, keyFile, opts.safeStorage, clock())
+  let material: CaMaterial
+  let replaced = fs.existsSync(replacedFile)
+  if ('ca' in stored) {
+    material = stored.ca
+  } else {
+    if ('bad' in stored) {
+      // never destroyed: the old files stay next to the new ones as .bad
+      for (const file of [certFile, keyFile]) if (fs.existsSync(file) && !quarantine(file)) throw new TlsUnavailableError(TLS_NOT_SAVED)
+    }
     let blob: string
     try {
-      created = await createCa(clock())
-      blob = opts.safeStorage.encryptString(created.keyPem).toString('base64')
+      material = await createCa(clock())
+      blob = opts.safeStorage.encryptString(material.keyPem).toString('base64')
     } catch {
       throw new TlsUnavailableError(TLS_FAILED)
     }
     try {
-      // the key first: a certificate without its key is replaced on the next start
+      // the key first: a certificate without its key is moved aside on the next start
       await writeFileAtomic(keyFile, blob)
-      await writeFileAtomic(certFile, created.certPem)
+      await writeFileAtomic(certFile, material.certPem)
     } catch {
       throw new TlsUnavailableError(TLS_NOT_SAVED)
     }
-    ca = created
+    if ('bad' in stored) {
+      replaced = true
+      // the notice outlives a restart until the owner acknowledges it; if this write fails it lasts this session
+      await writeFileAtomic(replacedFile, clock().toISOString()).catch(() => {})
+    }
   }
-  const material = ca
+  const ca = material
+  const caEnd = new Date(new crypto.X509Certificate(ca.certPem).validTo).getTime()
   const issue = async (): Promise<ServerCert> => {
     try {
-      return await issueServerCert(material, lanIPv4Set(opts.interfaces()), clock())
+      return await issueServerCert(ca, lanIPv4Set(opts.interfaces()), clock())
     } catch {
       throw new TlsUnavailableError(TLS_FAILED)
     }
@@ -229,17 +268,27 @@ export async function openTls(opts: TlsOptions): Promise<Tls> {
   let current = await issue()
   let credentials = { key: current.key, cert: current.cert }
   let refreshing: Promise<boolean> | null = null
-  const caName = new crypto.X509Certificate(material.certPem).subject.replace(/^CN=/, '')
 
   return {
-    caPem: material.certPem,
-    caName,
+    caPem: ca.certPem,
+    caName: new crypto.X509Certificate(ca.certPem).subject.replace(/^CN=/, ''),
+    caFingerprint: fingerprintOf(ca.certPem),
+    get caReplaced() {
+      return replaced
+    },
+    caExpiresSoon: () => caEnd - clock().getTime() < RENEW_DAYS * DAY_MS,
+    async acknowledgeReplaced() {
+      replaced = false
+      await fs.promises.rm(replacedFile, { force: true }).catch(() => {})
+    },
     credentials: () => credentials,
     refresh() {
       refreshing ??= (async () => {
         const ips = lanIPv4Set(opts.interfaces())
         const sameIps = ips.length === current.ips.length && ips.every((ip, i) => ip === current.ips[i])
-        if (sameIps && current.notAfter.getTime() - clock().getTime() > RENEW_DAYS * DAY_MS) return false
+        // in the CA's last 30 days the certificate already ends with the CA: a new one would not last longer
+        const renewDue = current.notAfter.getTime() - clock().getTime() <= RENEW_DAYS * DAY_MS && current.notAfter.getTime() < caEnd
+        if (sameIps && !renewDue) return false
         current = await issue()
         credentials = { key: current.key, cert: current.cert }
         return true

@@ -80,6 +80,8 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   lanHttps?: boolean
   /** replaces the LAN pairing token; every paired device has to pair again */
   rotateToken?: true
+  /** the owner saw CA_REPLACED_NOTICE; sent alone, it changes no setting */
+  dismissCaNotice?: true
 }
 
 /**
@@ -93,7 +95,17 @@ export interface LanHttpsStatus {
   setupUrl: string | null
   /** QR code of setupUrl as a data URL */
   setupQr: string | null
+  /** the CA as a tablet lists it, and the first 8 bytes of its SHA-256 fingerprint ("AB:12:…"); null unless on */
+  caName: string | null
+  caFingerprint: string | null
+  /** the stored CA could not be used and a new one was made: show CA_REPLACED_NOTICE until it is dismissed */
+  caReplaced: boolean
+  /** the CA ends within 30 days: show CA_EXPIRES_SOON_NOTICE */
+  caExpiresSoon: boolean
 }
+
+export const CA_REPLACED_NOTICE = 'NEW TABLET CERTIFICATE — INSTALL IT AGAIN ON EACH TABLET'
+export const CA_EXPIRES_SOON_NOTICE = 'TABLET CERTIFICATE EXPIRES SOON — AFTER THAT BCA MAKES A NEW ONE TO INSTALL ON EACH TABLET'
 
 /** Auto-update progress; `disabled` in development and when the user turned updates off. */
 export interface UpdateStatus {

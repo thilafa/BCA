@@ -300,7 +300,7 @@ describe('server websocket', () => {
     expect(snap.settings.lanEnabled).toBe(false)
     expect(c.of('status')[0]).toEqual({
       type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null,
-      lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null }, installs: [],
+      lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false }, installs: [],
       hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [],
       update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown'
     })
@@ -1205,7 +1205,7 @@ describe('LAN HTTPS', () => {
       await server.close()
       server = await start({ openTls: async () => Promise.reject(failure) })
       const st = await status(server.port)
-      expect(st.lanHttps).toEqual({ state: 'unavailable', reason, setupUrl: null, setupQr: null })
+      expect(st.lanHttps).toEqual({ state: 'unavailable', reason, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false })
       if (st.lanUrl) expect(st.lanUrl.startsWith('http://')).toBe(true)
       expect((await rawGet('127.0.0.1', server.port, '/assets/app.js')).status).toBe(200)
       expect((await rawGet('127.0.0.1', server.port, '/ca.crt')).status).toBe(404)
@@ -1213,7 +1213,7 @@ describe('LAN HTTPS', () => {
     }
     await server.close()
     server = await start({ openTls: undefined })
-    expect((await status(server.port)).lanHttps).toEqual({ state: 'unavailable', reason: HTTPS_NOT_SET_UP, setupUrl: null, setupQr: null })
+    expect((await status(server.port)).lanHttps).toEqual({ state: 'unavailable', reason: HTTPS_NOT_SET_UP, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false })
   })
 
   it('without OS encryption: unavailable, and no key file is written', async () => {
@@ -1230,7 +1230,7 @@ describe('LAN HTTPS', () => {
       settings = { ...settings, lan: { ...settings.lan, ...lan } }
       const openSpy = vi.fn(open())
       server = await start({ openTls: openSpy })
-      expect((await status(server.port)).lanHttps).toEqual({ state: 'off', reason: null, setupUrl: null, setupQr: null })
+      expect((await status(server.port)).lanHttps).toEqual({ state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false })
       expect(openSpy).not.toHaveBeenCalled()
       expect((await rawGet('127.0.0.1', server.port, '/assets/app.js')).status).toBe(200)
     }
@@ -1253,8 +1253,90 @@ describe('LAN HTTPS', () => {
     }
   })
 
+  it('status and /setup carry the CA name and the start of its fingerprint, for comparing with the tablet', async () => {
+    const st = await status(server.port)
+    const t = opened[0]!
+    expect(st.lanHttps).toMatchObject({ caName: t.caName, caFingerprint: t.caFingerprint, caReplaced: false, caExpiresSoon: false })
+    expect(st.lanHttps.caFingerprint).toMatch(/^([0-9A-F]{2}:){7}[0-9A-F]{2}$/)
+    const setup = await rawGet('127.0.0.1', server.port, '/setup')
+    expect(setup.body).toContain(t.caName)
+    expect(setup.body).toContain(t.caFingerprint)
+  })
+
+  it('/ca.crt?download saves the same certificate as a plain download; both name the file BCA-Local-CA.crt', async () => {
+    const open_ = await rawGet('127.0.0.1', server.port, '/ca.crt')
+    expect(open_.headers['content-disposition']).toBe('attachment; filename="BCA-Local-CA.crt"')
+    const saved = await rawGet('127.0.0.1', server.port, '/ca.crt?download')
+    expect(saved.status).toBe(200)
+    expect(saved.headers['content-type']).toBe('application/octet-stream')
+    expect(saved.headers['content-disposition']).toBe('attachment; filename="BCA-Local-CA.crt"')
+    expect(saved.body).toBe(caPem())
+    const setup = (await rawGet('127.0.0.1', server.port, '/setup')).body
+    expect(setup).toContain('href="/ca.crt?download"')
+    expect(setup).toContain('href="/ca.crt"')
+  })
+
+  it('a replaced CA is shown until acknowledged; the acknowledgement is not a settings change', async () => {
+    const real = await open()()
+    let replaced = true
+    const acknowledgeReplaced = vi.fn(async () => void (replaced = false))
+    const fake: Tls = {
+      caPem: real.caPem, caName: real.caName, caFingerprint: real.caFingerprint, caExpiresSoon: () => false,
+      get caReplaced() { return replaced }, acknowledgeReplaced, credentials: () => real.credentials(), refresh: () => real.refresh()
+    }
+    await server.close()
+    server = await start({ openTls: async () => fake })
+    const c = await Client.open(server.port)
+    expect((await c.waitFor('status')).lanHttps.caReplaced).toBe(true)
+    c.send({ type: 'settings.update', requestId: 'n0', patch: { dismissCaNotice: true, channel: 'PTU' } as SettingsPatch })
+    expect((await c.waitFor('ack')).ok).toBe(false)
+    c.send({ type: 'settings.update', requestId: 'n1', patch: { dismissCaNotice: true } })
+    expect((await c.waitFor('ack', 2)).ok).toBe(true)
+    expect(acknowledgeReplaced).toHaveBeenCalledTimes(1)
+    expect(onSettings).not.toHaveBeenCalled()
+    await until(() => c.of('status').some((m) => !m.lanHttps.caReplaced))
+  })
+
+  it('certificates the HTTPS server refuses fall back to HTTP instead of closing the server', async () => {
+    const real = await open()()
+    const broken: Tls = { ...real, caReplaced: false, acknowledgeReplaced: async () => {}, caExpiresSoon: () => false, credentials: () => ({ key: 'not a key', cert: 'not a cert' }), refresh: async () => false }
+    await server.close()
+    server = await start({ openTls: async () => broken })
+    expect((await status(server.port)).lanHttps).toMatchObject({ state: 'unavailable', reason: TLS_FAILED })
+    expect((await rawGet('127.0.0.1', server.port, '/assets/app.js')).status).toBe(200)
+    await server.restart()
+    expect((await rawGet('127.0.0.1', server.port, '/assets/app.js')).status).toBe(200)
+  })
+
+  it('pushes a new status when the advertised address changes', async () => {
+    let interfaces: InterfaceMap = networkInterfaces()
+    const one = (address: string): InterfaceMap => ({ Ethernet: [{ address, family: 'IPv4', internal: false, netmask: '', mac: '', cidr: null }] as unknown as InterfaceMap[string] })
+    interfaces = one('192.168.77.5')
+    await server.close()
+    server = await start({
+      networkInterfaces: () => interfaces,
+      openTls: async () => openTls({ dir: tlsDir, safeStorage: fakeSafeStorage(), interfaces: () => interfaces })
+    })
+    const c = await Client.open(server.port)
+    expect((await c.waitFor('status')).lanUrl).toBe(`https://192.168.77.5:${server.port}/?token=${encodeURIComponent(TOKEN)}`)
+    interfaces = one('192.168.77.6')
+    await until(() => c.of('status').some((m) => m.lanHttps.setupUrl === `http://192.168.77.6:${server.port}/setup`))
+    expect(c.of('status').at(-1)!.lanUrl).toBe(`https://192.168.77.6:${server.port}/?token=${encodeURIComponent(TOKEN)}`)
+  })
+
   describe.skipIf(!lanIp())('from a LAN device', () => {
     const ip = lanIp()!
+
+    it('HTTPS upgrades a pairing cookie set before HTTPS: a cookie-only request gets it back with Secure', async () => {
+      const ca = caPem()
+      const r = await httpsGet(ip, server.port, '/assets/app.js', { ca, headers: { Cookie: `bca_token=${TOKEN}` } })
+      expect(r.status).toBe(200)
+      const cookie = String(r.headers['set-cookie']?.[0])
+      expect(cookie).toContain(`bca_token=${TOKEN}`)
+      expect(cookie).toMatch(/; Secure/)
+      // loopback never gets a cookie: it needs none
+      expect((await httpsGet('127.0.0.1', server.port, '/assets/app.js', { ca })).headers['set-cookie']).toBeUndefined()
+    })
 
     it('plain HTTP: /ca.crt and /setup are served without pairing, everything else is 308 to HTTPS with the token kept', async () => {
       const ca = await rawGet(ip, server.port, '/ca.crt')

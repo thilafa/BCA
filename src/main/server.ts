@@ -17,7 +17,7 @@ import { KEYS_LOCAL_ONLY, NOTHING_TO_UNDO, WORKSPACE_LOCAL_ONLY, type ClientMsg,
 import { parseClientCommand } from './clientCommand'
 import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
-import { setupPage } from './setupPage'
+import { CA_FILE_NAME, setupPage } from './setupPage'
 import type { Settings } from './settings'
 import { TLS_FAILED, TlsUnavailableError, type Tls } from './tls'
 
@@ -70,6 +70,8 @@ export interface ServerOptions {
   openTls?: () => Promise<Tls>
   /** how often the LAN addresses and the server certificate's expiry are checked; default 60 s */
   tlsCheckMs?: number
+  /** this PC's network interfaces; default os.networkInterfaces (tests change the addresses) */
+  networkInterfaces?: () => InterfaceMap
   /** Overrides settings().lan.port (tests use 0 for an ephemeral port). */
   port?: number
   /** Extra browser origins allowed to connect (e.g. the Vite dev server), beyond the server's own. */
@@ -95,7 +97,7 @@ const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update',
 const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
 const NO_UPDATE_READY = 'NO UPDATE IS READY'
 const READ_UNAVAILABLE = 'contract reading is not available'
-const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'rotateToken', 'capture', 'reader', 'setKey', 'clearKey']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'rotateToken', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 const COOKIE_NAME = 'bca_token'
 const ACK_CACHE_SIZE = 1000
@@ -164,6 +166,10 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
   for (const k of Object.keys(patch)) if (!SETTINGS_KEYS.includes(k)) return { error: `unknown setting: ${k}` }
   const out: SettingsPatch = {}
   if (('setKey' in patch || 'clearKey' in patch) && Object.keys(patch).length > 1) return { error: 'setKey and clearKey must be sent alone' }
+  if ('dismissCaNotice' in patch) {
+    if (patch.dismissCaNotice !== true || Object.keys(patch).length > 1) return { error: 'dismissCaNotice must be true and sent alone' }
+    return { patch: { dismissCaNotice: true } }
+  }
   if ('logPath' in patch) {
     if (patch.logPath !== null && typeof patch.logPath !== 'string') return { error: 'logPath must be a string or null' }
     out.logPath = patch.logPath
@@ -238,9 +244,9 @@ export function pickLanAddress(interfaces: InterfaceMap): string | null {
   return best?.address ?? null
 }
 
-function localIPv4Addresses(): string[] {
+function localIPv4Addresses(interfaces: InterfaceMap): string[] {
   const out: string[] = []
-  for (const addrs of Object.values(os.networkInterfaces())) {
+  for (const addrs of Object.values(interfaces)) {
     for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) out.push(a.address)
   }
   return out
@@ -274,6 +280,7 @@ function clientCommands(msg: ClientMsg): { commands: Command[] } | { error: stri
 
 export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const { store, ref } = opts
+  const interfaces = opts.networkInterfaces ?? os.networkInterfaces
   const clients = new Set<WebSocket>()
   const acks = new Map<string, Ack>() // LRU: hits refresh recency
   const pending = new Map<string, Promise<Ack>>()
@@ -299,7 +306,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     if (!host) return false
     const own = [`127.0.0.1:${boundPort}`, `localhost:${boundPort}`, `[::1]:${boundPort}`]
     if (opts.settings().lan.enabled) {
-      for (const ip of localIPv4Addresses()) own.push(`${ip}:${boundPort}`)
+      for (const ip of localIPv4Addresses(interfaces())) own.push(`${ip}:${boundPort}`)
     }
     if (!own.includes(host.toLowerCase())) return false
     const origin = req.headers.origin
@@ -335,7 +342,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     locations: ref.locations,
     bodies: ref.bodies
   })
-  const lanIp = (): string | null => (opts.settings().lan.enabled ? pickLanAddress(os.networkInterfaces()) : null)
+  const lanIp = (): string | null => (opts.settings().lan.enabled ? pickLanAddress(interfaces()) : null)
   const lanUrl = (): string | null => {
     const ip = lanIp()
     return ip ? `${tlsInUse ? 'https' : 'http'}://${ip}:${boundPort}/?token=${encodeURIComponent(opts.settings().lan.token)}` : null
@@ -356,7 +363,11 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   }
   const qrFor = cachedQr()
   const setupQrFor = cachedQr()
+  /** what the last status said about the addresses and the CA's expiry, to tell when a new status is due */
+  const advertised = (): string => JSON.stringify([lanUrl(), setupUrl(), tlsInUse?.caExpiresSoon() ?? false])
+  let lastAdvertised = ''
   const statusMsg = async (): Promise<ServerMsg> => {
+    lastAdvertised = advertised()
     const url = lanUrl()
     const setup = setupUrl()
     return {
@@ -365,7 +376,15 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       lanUrl: url,
       lanQr: await qrFor(url).catch(() => null),
       lanError: opts.getLanError?.() ?? null,
-      lanHttps: { ...httpsState, setupUrl: setup, setupQr: await setupQrFor(setup).catch(() => null) },
+      lanHttps: {
+        ...httpsState,
+        setupUrl: setup,
+        setupQr: await setupQrFor(setup).catch(() => null),
+        caName: tlsInUse?.caName ?? null,
+        caFingerprint: tlsInUse?.caFingerprint ?? null,
+        caReplaced: tlsInUse?.caReplaced ?? false,
+        caExpiresSoon: tlsInUse?.caExpiresSoon() ?? false
+      },
       installs: opts.getInstalls?.() ?? [],
       hotkeyError: opts.getHotkeyError?.() ?? null,
       keys: opts.getKeyStatus?.() ?? { claude: 'none', openai: 'none' },
@@ -402,6 +421,11 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         case 'settings.update': {
           const checked = checkPatch(msg.patch)
           if ('error' in checked) return { type: 'ack', requestId, ok: false, error: checked.error }
+          if (checked.patch.dismissCaNotice) {
+            await tlsInUse?.acknowledgeReplaced()
+            void statusMsg().then(broadcast, () => {})
+            return { type: 'ack', requestId, ok: true }
+          }
           await opts.onSettings(checked.patch)
           return { type: 'ack', requestId, ok: true }
         }
@@ -593,10 +617,13 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       return
     }
     const cert = url.pathname === '/ca.crt'
-    // PEM: Android's and iOS's certificate installers take it as readily as DER, and it is readable text
-    const body = cert ? ca.caPem : setupPage(req.headers.host!, ca.caName)
+    // PEM: Android's and iOS's certificate installers take it as readily as DER, and it is readable text.
+    // `?download` is the same file as a plain download: Android 11+ and Fire OS hand the certificate type to their
+    // installer, which refuses CA certificates from a browser and may not keep the file
+    const certType = url.searchParams.has('download') ? 'application/octet-stream' : 'application/x-x509-ca-cert'
+    const body = cert ? ca.caPem : setupPage(req.headers.host!, ca.caName, ca.caFingerprint)
     const headers: http.OutgoingHttpHeaders = cert
-      ? { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="bca-local-ca.crt"' }
+      ? { 'Content-Type': certType, 'Content-Disposition': `attachment; filename="${CA_FILE_NAME}"` }
       : { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Referrer-Policy': 'no-referrer' }
     res.writeHead(200, { ...headers, 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' })
     res.end(req.method === 'HEAD' ? undefined : body)
@@ -625,9 +652,11 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       res.writeHead(401, { 'Content-Type': 'text/plain' }).end('Unauthorized')
       return
     }
-    if (how === 'query') {
-      const secure = isSecure(req) ? '; Secure' : ''
-      res.setHeader('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(opts.settings().lan.token)}; HttpOnly; SameSite=Strict; Path=/${secure}`)
+    // over HTTPS a cookie-paired device gets the cookie again with Secure: that replaces a cookie set before HTTPS,
+    // which the browser would otherwise keep sending over plain HTTP
+    const secure = isSecure(req)
+    if (how === 'query' || (how === 'cookie' && secure)) {
+      res.setHeader('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(opts.settings().lan.token)}; HttpOnly; SameSite=Strict; Path=/${secure ? '; Secure' : ''}`)
     }
     if (url.pathname === '/notices') serveNotices(req, res)
     else serveStatic(req, url, res)
@@ -695,14 +724,23 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     } catch {
       // keep serving the current certificate; the next check tries again
     }
+    // the advertised addresses change with the network: clients get them without waiting for another status
+    if (secureServer === server && advertised() !== lastAdvertised) void statusMsg().then(broadcast, () => {})
   }
 
   async function listen(bind?: { host: string; port: number }): Promise<void> {
     const { lan } = opts.settings()
     const { host, port } = bind ?? { host: lan.enabled ? '0.0.0.0' : '127.0.0.1', port: opts.port ?? lan.port }
-    const ca = await tlsForListen()
+    let ca = await tlsForListen()
     const plain = http.createServer(onRequest)
-    const secure = ca ? https.createServer(ca.credentials(), onRequest) : null
+    let secure: https.Server | null = null
+    try {
+      if (ca) secure = https.createServer(ca.credentials(), onRequest)
+    } catch {
+      // certificates Node refuses: the LAN stays on HTTP, never closed
+      ca = null
+      httpsState = { state: 'unavailable', reason: TLS_FAILED }
+    }
     const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD })
     for (const server of secure ? [plain, secure] : [plain]) {
       server.on('clientError', (_err, socket) => {

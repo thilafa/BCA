@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS } from '@core/plan/travel'
-import type { PublicSettings } from '@shared/protocol'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, type PublicSettings } from '@shared/protocol'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
@@ -35,7 +35,7 @@ const status = (over: Partial<StatusMsg> = {}): StatusMsg => ({
   lanUrl: null,
   lanQr: null,
   lanError: null,
-  lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null },
+  lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false },
   hotkeyError: null,
   keys: { claude: 'none', openai: 'none' },
   keysUnreadable: { claude: false, openai: false },
@@ -145,22 +145,47 @@ describe('SettingsScreen', () => {
     const setupUrl = 'http://192.168.1.20:4787/setup'
     mockBca({
       settings: settings({ lanEnabled: true }),
-      status: status({ lanUrl: LAN_URL.replace('http:', 'https:'), lanHttps: { state: 'on', reason: null, setupUrl, setupQr: 'data:image/png;base64,SETUP' } })
+      status: status({ lanUrl: LAN_URL.replace('http:', 'https:'), lanHttps: { state: 'on', reason: null, setupUrl, setupQr: 'data:image/png;base64,SETUP', caName: 'BCA Local CA (1A2B3C4D)', caFingerprint: 'AB:12:CD:34:EF:56:78:90', caReplaced: false, caExpiresSoon: false } })
     })
     render(<SettingsScreen />)
     const lan = section('TABLET / LAN')
     const setup = within(lan).getByRole('region', { name: 'TABLET SETUP' })
     expect(setup).toHaveTextContent('INSTALL ON EACH TABLET ONCE')
+    expect(setup).toHaveTextContent('BCA Local CA (1A2B3C4D)')
+    expect(setup).toHaveTextContent('AB:12:CD:34:EF:56:78:90')
+    expect(setup).toHaveTextContent('COMPARE')
+    expect(within(setup).queryByText(CA_REPLACED_NOTICE)).toBeNull()
     expect(setup).toHaveTextContent(setupUrl)
     expect(within(setup).getByRole('img', { name: 'Tablet setup QR code' })).toHaveAttribute('src', 'data:image/png;base64,SETUP')
     expect(within(lan).getByRole('button', { name: 'LAN HTTPS' })).toHaveAttribute('aria-pressed', 'true')
     expect(lan).not.toHaveTextContent('HTTPS UNAVAILABLE')
   })
 
+  it('a replaced CA shows an amber notice until GOT IT dismisses it', async () => {
+    const setupUrl = 'http://192.168.1.20:4787/setup'
+    const api = mockBca({
+      settings: settings({ lanEnabled: true }),
+      status: status({ lanUrl: LAN_URL, lanHttps: { ...{ state: 'on', reason: null, setupUrl, setupQr: 'data:image/png;base64,SETUP', caName: 'BCA Local CA (1A2B3C4D)', caFingerprint: 'AB:12:CD:34:EF:56:78:90', caReplaced: false, caExpiresSoon: false }, caReplaced: true } })
+    })
+    render(<SettingsScreen />)
+    const setup = within(section('TABLET / LAN')).getByRole('region', { name: 'TABLET SETUP' })
+    expect(within(setup).getByText(CA_REPLACED_NOTICE)).toHaveClass('amber')
+    fireEvent.click(within(setup).getByRole('button', { name: 'GOT IT' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ dismissCaNotice: true })
+    await screen.findByRole('button', { name: 'GOT IT' })
+  })
+
+  it('warns when the tablet certificate expires soon', () => {
+    const setupUrl = 'http://192.168.1.20:4787/setup'
+    mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, lanHttps: { ...{ state: 'on', reason: null, setupUrl, setupQr: 'data:image/png;base64,SETUP', caName: 'BCA Local CA (1A2B3C4D)', caFingerprint: 'AB:12:CD:34:EF:56:78:90', caReplaced: false, caExpiresSoon: false }, caExpiresSoon: true } }) })
+    render(<SettingsScreen />)
+    expect(within(section('TABLET / LAN')).getByText(CA_EXPIRES_SOON_NOTICE)).toHaveClass('amber')
+  })
+
   it('says plainly when HTTPS is unavailable and tablets use HTTP', () => {
     mockBca({
       settings: settings({ lanEnabled: true }),
-      status: status({ lanUrl: LAN_URL, lanHttps: { state: 'unavailable', reason: 'THIS PC CANNOT ENCRYPT THE CERTIFICATE KEY (OS ENCRYPTION IS UNAVAILABLE)', setupUrl: null, setupQr: null } })
+      status: status({ lanUrl: LAN_URL, lanHttps: { state: 'unavailable', reason: 'THIS PC CANNOT ENCRYPT THE CERTIFICATE KEY (OS ENCRYPTION IS UNAVAILABLE)', setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false } })
     })
     render(<SettingsScreen />)
     const lan = section('TABLET / LAN')

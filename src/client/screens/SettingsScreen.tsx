@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Location, Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
-import { WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
@@ -290,8 +290,21 @@ function LanSection({ enabled, httpsOn, status }: { enabled: boolean; httpsOn: b
         <section className="lan-pairing" aria-label="TABLET SETUP">
           <h3 className="label">TABLET SETUP</h3>
           <p className="label">INSTALL ON EACH TABLET ONCE · SCAN, DOWNLOAD THE CERTIFICATE, FOLLOW THE STEPS</p>
+          {httpsStatus.caReplaced && (
+            <>
+              <p className="label amber">{CA_REPLACED_NOTICE}</p>
+              <button type="button" className="touch-target" disabled={busy} onClick={() => void run(() => updateSettings({ dismissCaNotice: true }))}>
+                GOT IT
+              </button>
+            </>
+          )}
+          {httpsStatus.caExpiresSoon && <p className="label amber">{CA_EXPIRES_SOON_NOTICE}</p>}
           {httpsStatus.setupQr && <img src={httpsStatus.setupQr} alt="Tablet setup QR code" width={200} height={200} />}
           <p className="mono">{httpsStatus.setupUrl}</p>
+          <p className="mono">
+            {httpsStatus.caName} · SHA-256 {httpsStatus.caFingerprint}
+          </p>
+          <p className="label">COMPARE THIS NAME AND FINGERPRINT WITH THE CERTIFICATE ON EACH TABLET</p>
         </section>
       )}
       <InlineError text={error ?? status?.lanError} />
