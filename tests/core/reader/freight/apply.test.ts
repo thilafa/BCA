@@ -175,9 +175,9 @@ describe('planFreight', () => {
     expect(out.commands.at(-1)).toEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 280 })
   })
 
-  it('two contracts (28) with sure sizes: both in one batch', () => {
+  it('two contracts with sure sizes and clean headers: both in one batch', () => {
     const state = stateOf([contract('D', DUDLEY, [objective({ id: 'D:0', scuTotal: 176, pickup: 'endgame' })]), contract('P', PATCH, [objective({ id: 'P:0', scuTotal: 264, pickup: 'endgame' })])], at('endgame'))
-    const out = plan(read([{ title: READ_DUDLEY!, tiles: [[5, 32], [1, 16]] }, { title: READ_PATCH!, tiles: [[1, 8], [8, 32]] }]), state)
+    const out = plan(read([{ title: DUDLEY.toUpperCase(), tiles: [[5, 32], [1, 16]] }, { title: PATCH.toUpperCase(), tiles: [[1, 8], [8, 32]] }]), state)
     expect(out.clean).toBe(true)
     expect(out.rows.map((r) => [r.contractId, r.scu])).toEqual([
       ['D', 176],
@@ -185,6 +185,15 @@ describe('planFreight', () => {
     ])
     expect(out.commands.filter((c) => c.type === 'cargo.pickedUp')).toHaveLength(2)
     expect(loadedText(out)).toBe(`176 SCU · ${DUDLEY} · 264 SCU · ${PATCH}`)
+  })
+
+  it('28 as read: the Dudley header carries an OCR fragment (NATI) no title has, so it is reviewed', () => {
+    const state = stateOf([contract('D', DUDLEY, [objective({ id: 'D:0', scuTotal: 176, pickup: 'endgame' })]), contract('P', PATCH, [objective({ id: 'P:0', scuTotal: 264, pickup: 'endgame' })])], at('endgame'))
+    const out = plan(read([{ title: READ_DUDLEY!, tiles: [[5, 32], [1, 16]] }, { title: READ_PATCH!, tiles: [[1, 8], [8, 32]] }]), state)
+    expect(out.rows.map((r) => r.contractId)).toEqual(['D', 'P'])
+    expect(out.rows[0]!.notes).toContain('THE TERMINAL TITLE HAS WORDS THIS CONTRACT LACKS: NATI')
+    expect(out.rows[1]!.blocks).not.toContain('title-uncertain')
+    expect(out.clean).toBe(false)
   })
 
   it.each([
@@ -199,6 +208,38 @@ describe('planFreight', () => {
     const out = plan(read([...groups], panels), stateOf([g], at('nyx')))
     expect(out.clean).toBe(false)
     expect(out.blocks).toContain(block)
+  })
+
+  it('a matched header with words the contract lacks (not known places) is not clean, with a note', () => {
+    const header = `${READ_GASLIGHT} ZORBLAX QWERTY`
+    const state = stateOf([gaslight()], at('nyx'))
+    expect(matchFreightHeader(header, state, PLACES)).toEqual(['G'])
+    const out = plan(read([{ ...GAS_TILES, title: header }]), state)
+    expect(out.rows[0]!.contractId).toBe('G')
+    expect(out.blocks).toContain('title-uncertain')
+    expect(out.rows[0]!.notes).toContain('THE TERMINAL TITLE HAS WORDS THIS CONTRACT LACKS: ZORBLAX QWERTY')
+    expect(out.clean).toBe(false)
+    // the owner's own shot header has none: clean
+    expect(plan(read([GAS_TILES]), state).blocks).not.toContain('title-uncertain')
+  })
+
+  it('a header whose rank was not read is not clean when BCA has that route at two ranks', () => {
+    const noRank = 'LECATIONNAME, GASLIGHT> STARLIGHT SERVICE STATION'
+    const junior = gaslight({ id: 'GJ', title: GASLIGHT.replace('Senior', 'Junior'), objectives: [objective({ id: 'GJ:0', scuTotal: 280, pickup: 'nyx' })] })
+    const two = plan(read([{ ...GAS_TILES, title: noRank }]), stateOf([gaslight(), junior], at('nyx')))
+    expect(two.rows[0]!.candidates).toEqual(['G', 'GJ'])
+    expect(two.blocks).toContain('ambiguous')
+    expect(two.clean).toBe(false)
+    // with the rank read, the Senior one alone
+    expect(plan(read([GAS_TILES]), stateOf([gaslight(), junior], at('nyx'))).rows[0]!.contractId).toBe('G')
+    // one contract on that route: the rank does not matter
+    expect(plan(read([{ ...GAS_TILES, title: noRank }]), stateOf([gaslight()], at('nyx'))).clean).toBe(true)
+  })
+
+  it('a read judged before the place list arrived is never clean', () => {
+    const out = planFreight(read([GAS_TILES]), stateOf([gaslight()], at('nyx')), null, [])
+    expect(out.blocks).toContain('no-places')
+    expect(out.clean).toBe(false)
   })
 
   it('two headers that map to one contract are not clean, with a note (I3)', () => {

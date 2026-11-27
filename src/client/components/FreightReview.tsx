@@ -124,6 +124,7 @@ export function FreightReview({ read, onClose }: FreightReviewProps): React.JSX.
             {m}
           </p>
         ))}
+        {freight.blocks.includes('no-places') && <p className="amber">THE PLACE LIST HAD NOT ARRIVED — CHECK THE CONTRACTS</p>}
         {freight.rows.map((row) => {
           const share = freight.totals.shares.find((s) => s.key === row.key)!
           const groups = share.groups.map((g) => read.freight!.groups[g]!)

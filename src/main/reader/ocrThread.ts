@@ -2,6 +2,7 @@
 // the LAN server, the log tail and the window keep answering while the models work.
 import { Worker, type WorkerOptions } from 'node:worker_threads'
 import type { BoxTemplate } from '../../core/reader/freight/boxSize'
+import { READ_TIMED_OUT } from '../../shared/protocol'
 import type { FreightScan } from './freightScan'
 import { OcrModelsNotLoaded, type Bitmap, type LineRecognizer } from './paddle'
 import type { OcrLine } from './paddleParse'
@@ -67,8 +68,28 @@ export interface OcrThreadDeps {
 /** A read normally takes well under a second; a stuck one must not keep the app from quitting. */
 export const CLOSE_WAIT_MS = 3000
 
+/**
+ * How long each kind of request may take before the worker is taken as stalled: it is then stopped and restarted,
+ * and the request fails with OcrTimeout, so a SCAN never hangs (fix round 2). A crop's read takes 1-3 s, the strip
+ * check under 1 s, a freight read (three OCR passes) about 5 s on the owner's PC.
+ */
+export const READ_DEADLINE_MS = 20_000
+export const STRIP_DEADLINE_MS = 5_000
+export const FREIGHT_DEADLINE_MS = 20_000
+
+/** The OCR worker did not answer in time; its message is the banner text. */
+export class OcrTimeout extends Error {
+  override name = 'OcrTimeout'
+  constructor() {
+    super(READ_TIMED_OUT)
+  }
+}
+
 export interface OcrThread {
+  /** a crop's lines, within READ_DEADLINE_MS */
   recognize: LineRecognizer
+  /** a small strip's lines (the freight check), within STRIP_DEADLINE_MS */
+  recognizeStrip: LineRecognizer
   /** OCR, the screen type and, for the freight terminal, the whole freight read, in the worker (fix round 1, I9) */
   scanFreight(image: Bitmap, templates: readonly BoxTemplate[]): Promise<FreightScan>
   /** stops the worker; `abandonedReads` counts the reads still running when the wait ran out */
@@ -88,6 +109,12 @@ export function createOcrThread(deps: OcrThreadDeps): OcrThread {
   let worker: WorkerLike | null = null
   let closed = false
   let nextId = 1
+
+  const lines = async (reply: Promise<OcrReply>): Promise<OcrLine[]> => {
+    const r = await reply
+    if (!('lines' in r)) throw new Error('the OCR worker answered a read with something else')
+    return r.lines
+  }
 
   const fail = (w: WorkerLike, error: Error): void => {
     if (worker !== w) return
@@ -114,14 +141,28 @@ export function createOcrThread(deps: OcrThreadDeps): OcrThread {
     return w
   }
 
-  const ask = (request: Omit<OcrRequest, 'id'>): Promise<OcrReply> => {
+  /** One request, answered within `deadlineMs`; else its worker is stalled: it is stopped (its other requests fail too). */
+  const ask = (request: Omit<OcrRequest, 'id'>, deadlineMs: number): Promise<OcrReply> => {
     if (closed) return Promise.reject(new Error('the OCR worker was closed'))
     const read = new Promise<OcrReply>((resolve, reject) => {
-      worker ??= start()
+      const w = (worker ??= start())
       const id = nextId++
-      pending.set(id, { resolve, reject })
-      worker.ref()
-      worker.postMessage({ id, ...request })
+      const timer = setTimeout(() => {
+        if (pending.has(id)) fail(w, new OcrTimeout())
+      }, deadlineMs)
+      const done = (): void => clearTimeout(timer)
+      pending.set(id, {
+        resolve: (reply) => {
+          done()
+          resolve(reply)
+        },
+        reject: (e) => {
+          done()
+          reject(e)
+        }
+      })
+      w.ref()
+      w.postMessage({ id, ...request })
     })
     const settled = read.catch(() => undefined).finally(() => inFlight.delete(settled))
     inFlight.add(settled)
@@ -129,13 +170,10 @@ export function createOcrThread(deps: OcrThreadDeps): OcrThread {
   }
 
   return {
-    recognize: async (image) => {
-      const reply = await ask({ image })
-      if (!('lines' in reply)) throw new Error('the OCR worker answered a read with something else')
-      return reply.lines
-    },
+    recognize: (image) => lines(ask({ image }, READ_DEADLINE_MS)),
+    recognizeStrip: (image) => lines(ask({ image }, STRIP_DEADLINE_MS)),
     scanFreight: async (image, templates) => {
-      const reply = await ask({ image, freight: { templates: [...templates] } })
+      const reply = await ask({ image, freight: { templates: [...templates] } }, FREIGHT_DEADLINE_MS)
       if (!('freight' in reply)) throw new Error('the OCR worker answered a freight scan with something else')
       return reply.freight
     },

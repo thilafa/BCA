@@ -7,7 +7,9 @@ import type { BoxTemplate } from '../../core/reader/freight/boxSize'
 import { classifyScreen } from '../../core/reader/freight/parse'
 import type { ThumbFeatures } from '../../core/reader/freight/thumb'
 import type { ReadResult } from '../../core/reader/types'
-import { CAPTURE_NO_CROP, type ReaderProvider } from '../../shared/protocol'
+import { CAPTURE_NO_CROP, READ_TIMED_OUT, type ReaderProvider } from '../../shared/protocol'
+import { scaleRegion } from '../../core/reader/freight/thumb'
+import { OcrTimeout } from './ocrThread'
 import type { FreightScan } from './freightScan'
 import { failedRead } from './orchestrator'
 import type { Bitmap, LineRecognizer } from './paddle'
@@ -19,14 +21,20 @@ export interface ScanShot {
   freight: Uint8Array | null
 }
 
-/** the share of the freight crop's height the first, cheap look reads: the title and the panel labels */
+/**
+ * the share of the freight crop's height the first, cheap look reads: the title and the panel labels. Checked on
+ * the owner's five shots with three crops each (as shot, tight on the screen, cut at the top): all fifteen read
+ * as the terminal, by the title or the panel labels.
+ */
 export const STRIP_SHARE = 0.18
+/** the strip is read at most this wide: the title and the labels are large, and a smaller image reads faster */
+export const STRIP_MAX_WIDTH = 800
 
 export interface ScanDeps {
   readContract(png: Uint8Array): Promise<ReadResult>
   decode(png: Uint8Array): Bitmap
-  /** plain OCR (the strip check) */
-  recognize: LineRecognizer
+  /** OCR of the small strip (the freight check), with its short deadline */
+  recognizeStrip: LineRecognizer
   /** OCR, the screen type and the freight read, in the OCR worker */
   scanFreight(img: Bitmap, templates: readonly BoxTemplate[]): Promise<FreightScan>
   /** hands the lines a worker scan read of a contract screen to the contract read's OCR, so it is not read twice */
@@ -115,7 +123,10 @@ export async function scanScreen(shot: ScanShot, deps: ScanDeps): Promise<ReadRe
     try {
       if (shot.freight) {
         const img = deps.decode(shot.freight)
-        if (classifyScreen(await deps.recognize(topStrip(img))) === 'freight') {
+        const strip = topStrip(img)
+        const k = Math.min(1, STRIP_MAX_WIDTH / strip.width)
+        const look = k < 1 ? scaleRegion(strip, { x: 0, y: 0, w: strip.width, h: strip.height }, k) : strip
+        if (classifyScreen(await deps.recognizeStrip(look)) === 'freight') {
           const out = await freightOf(img, deps, started, now)
           if ('read' in out) return out.read
         }
@@ -127,6 +138,8 @@ export async function scanScreen(shot: ScanShot, deps: ScanDeps): Promise<ReadRe
       }
     } catch (e) {
       deps.onFreightError?.(e)
+      // a stalled worker was restarted: with no contract crop to read instead, the owner scans again
+      if (e instanceof OcrTimeout && !shot.contract) return failedRead(READ_TIMED_OUT, deps)
     }
   }
   if (!shot.contract) return failedRead(CAPTURE_NO_CROP, deps)

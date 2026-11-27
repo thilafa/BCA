@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { Worker, type WorkerOptions } from 'node:worker_threads'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReaderFailed } from '../../../src/main/reader/engine'
-import { createOcrThread, type OcrReply, type OcrRequest, type WorkerLike } from '../../../src/main/reader/ocrThread'
+import { createOcrThread, FREIGHT_DEADLINE_MS, OcrTimeout, READ_DEADLINE_MS, STRIP_DEADLINE_MS, type OcrReply, type OcrRequest, type WorkerLike } from '../../../src/main/reader/ocrThread'
 import { createPaddleReader, OCR_FILES, OcrModelsNotLoaded, type Bitmap } from '../../../src/main/reader/paddle'
 import type { OcrLine } from '../../../src/main/reader/paddleParse'
 import { buildOcrWorker } from './buildOcrWorker'
@@ -71,6 +71,42 @@ describe('createOcrThread', () => {
     const read = ocr.recognize(IMAGE)
     w.reply({ id: w.posted[1]!.id, lines: [LINE] })
     expect(await read).toEqual([LINE])
+  })
+
+  describe('deadlines (a stalled worker never hangs a SCAN)', () => {
+    afterEach(() => vi.useRealTimers())
+
+    it.each([
+      ['a read', READ_DEADLINE_MS, (ocr: ReturnType<typeof thread>) => ocr.recognize(IMAGE)],
+      ['a strip check', STRIP_DEADLINE_MS, (ocr: ReturnType<typeof thread>) => ocr.recognizeStrip(IMAGE)],
+      ['a freight read', FREIGHT_DEADLINE_MS, (ocr: ReturnType<typeof thread>) => ocr.scanFreight(IMAGE, [])]
+    ])('%s that gets no answer is rejected after its deadline, and the worker is restarted', async (_, deadline, request) => {
+      vi.useFakeTimers()
+      const ocr = thread()
+      const stalled = request(ocr).catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(deadline - 1)
+      expect(workers[0]!.terminated).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      const error = await stalled
+      expect(error).toBeInstanceOf(OcrTimeout)
+      expect((error as Error).message).toBe('READ TIMED OUT — TRY AGAIN')
+      expect(workers[0]!.terminated).toBe(true)
+      // the next request gets a new worker and its answer
+      const next = ocr.recognize(IMAGE)
+      expect(spawn).toHaveBeenCalledTimes(2)
+      workers[1]!.reply({ id: workers[1]!.posted[0]!.id, lines: [LINE] })
+      expect(await next).toEqual([LINE])
+    })
+
+    it('an answer in time clears the deadline', async () => {
+      vi.useFakeTimers()
+      const ocr = thread()
+      const read = ocr.recognizeStrip(IMAGE)
+      workers[0]!.reply({ id: workers[0]!.posted[0]!.id, lines: [LINE] })
+      expect(await read).toEqual([LINE])
+      await vi.advanceTimersByTimeAsync(STRIP_DEADLINE_MS * 2)
+      expect(workers[0]!.terminated).toBe(false)
+    })
   })
 
   it('answers each request with its own reply', async () => {

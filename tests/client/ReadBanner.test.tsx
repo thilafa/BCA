@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ReadBanner } from '../../src/client/components/ReadBanner'
 import { read } from './readFixtures'
-import { CAPTURE_NO_CROP } from '@shared/protocol'
+import { CAPTURE_NO_CROP, READ_TIMED_OUT } from '@shared/protocol'
 
 const empty = { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }
 
@@ -49,6 +49,15 @@ describe('ReadBanner', () => {
     expect(banner).toHaveTextContent('claude: ReaderTimeout; NOTHING RECOGNIZED — CHECK THE CROP')
     expect(screen.queryByRole('button', { name: 'REVIEW' })).toBeNull()
     expect(screen.getByRole('button', { name: 'DISMISS' })).toBeInTheDocument()
+  })
+
+  it('a read that timed out is a plain amber banner asking to try again, not READ FAILED', () => {
+    render(<ReadBanner read={read({ engine: 'paddle', fields: empty, error: READ_TIMED_OUT })} matchedTitle={null} onReview={() => {}} onDismiss={() => {}} />)
+    const banner = screen.getByRole('status', { name: 'Read timed out' })
+    expect(banner).toHaveTextContent(READ_TIMED_OUT)
+    expect(banner).toHaveClass('amber')
+    expect(banner).not.toHaveTextContent('READ FAILED')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('says how many contracts it may belong to when the match is ambiguous', () => {

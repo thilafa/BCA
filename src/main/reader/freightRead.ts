@@ -37,6 +37,7 @@ export async function readFreightScreen(
     contractor: g.contractor,
     title: g.title,
     titleUncertain: g.title === null || g.titleConfidence < TITLE_CONFIDENCE,
+    continues: g.continues,
     tiles: g.tiles.map((t) => {
       const index = features.length
       const f = text.pitch === null ? null : thumbFeatures(img, thumbnailRegion(t.badge, text.pitch, img), text.pitch, text.slope)

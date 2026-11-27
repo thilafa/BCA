@@ -340,6 +340,17 @@ describe('read.request', () => {
     expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q7', ok: false, error: 'READ FAILED' })
   })
 
+  it('a read that fails (a stalled OCR worker) frees the single-flight read: the next SCAN reads anew', async () => {
+    onRead.mockRejectedValueOnce(new Error('OcrTimeout'))
+    const a = await Client.open(reading.port)
+    await a.waitFor('snapshot')
+    a.send({ type: 'read.request', requestId: 'q8' })
+    expect((await a.waitFor('ack')).ok).toBe(false)
+    a.send({ type: 'read.request', requestId: 'q9' })
+    expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'q9', ok: true })
+    expect(onRead).toHaveBeenCalledTimes(2)
+  })
+
   it('without a reader the request is refused', async () => {
     const c = await Client.open(server.port)
     await c.waitFor('snapshot')

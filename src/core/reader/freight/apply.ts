@@ -6,7 +6,7 @@ import type { PlanStop, PlanView } from '../../plan/buildPlan'
 import { confirmLegCommands } from '../../plan/stopCommands'
 import type { ReadResult } from '../types'
 import { combineFreight, type FreightAlternative, type FreightEdits, type FreightTotals } from './combine'
-import { matchFreightHeader, placeVocabulary } from './match'
+import { extraWords, matchFreightHeader, placeVocabulary } from './match'
 
 /** The review's choice for a header whose contract is not in BCA: its tiles are not recorded. */
 export const SKIP_CONTRACT = '__skip__'
@@ -56,6 +56,10 @@ export type FreightBlock =
   | 'missed-header'
   /** a tile's box is larger than the contract allows */
   | 'box-too-large'
+  /** the header has words the matched contract's title lacks (an unlisted place, or OCR junk) */
+  | 'title-uncertain'
+  /** the reference places had not arrived: titles cannot be matched by place */
+  | 'no-places'
 
 /** Blocks that stop even the owner's CONFIRM for that row (the reducer would refuse it, or there is nothing). */
 const STOPS_CONFIRM: readonly FreightBlock[] = ['unmatched', 'ambiguous', 'no-leg', 'leg-ambiguous', 'over', 'nothing']
@@ -220,6 +224,12 @@ export function planFreight(read: ReadResult, state: AppState, plan: PlanView | 
         blocks.push('duplicate')
         notes.push(`${headers} HEADERS ON THE TERMINAL MATCH THIS CONTRACT`)
       }
+      const contractTitle = state.contracts[share.contractId]?.title ?? ''
+      const extra = [...new Set(groups.flatMap((g) => (g.title === null ? [] : extraWords(g.title, contractTitle))))]
+      if (extra.length > 0) {
+        blocks.push('title-uncertain')
+        notes.push(`THE TERMINAL TITLE HAS WORDS THIS CONTRACT LACKS: ${extra.join(' ')}`)
+      }
       const maxBox = state.contracts[share.contractId]?.maxBoxSize ?? null
       if (maxBox !== null && groups.some((g) => g.tiles.some((t) => (sizeOf(t.index, t.size) ?? 0) > maxBox))) {
         blocks.push('box-too-large')
@@ -266,6 +276,7 @@ export function planFreight(read: ReadResult, state: AppState, plan: PlanView | 
 
   const blocks = new Set<FreightBlock>(rows.flatMap((r) => r.blocks))
   if (read.error) blocks.add('warning')
+  if (places.length === 0) blocks.add('no-places')
   if (totals.mismatches.length > 0) blocks.add('mismatch')
   if (rows.every((r) => r.skipped)) blocks.add('nothing')
   const clean = blocks.size === 0 && commands.length > 0 && !rows.some((r) => r.skipped)

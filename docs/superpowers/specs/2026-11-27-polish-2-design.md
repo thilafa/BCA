@@ -121,13 +121,18 @@ certain. Anything else goes to the review, prefilled with the best guess and mar
   `capture.freightCrop` (fractions of the frame, like `crop`), set from Settings › CAPTURE › CALIBRATE FREIGHT
   TERMINAL. One frame is captured per SCAN and both crops are cut from it.
 - A contract SCAN must not get slower:
-  - with a freight crop, only its top 18 % (the title and the panel labels) is OCR'd first, a small strip; the
-    terminal there makes the SCAN a freight read of the freight crop;
+  - with a freight crop, only its top 18 % (the title and the panel labels), at most 800 px wide, is OCR'd first;
+    the terminal there makes the SCAN a freight read of the freight crop. Checked on the five owner shots with three
+    crops each (as shot, tight on the screen, cut at the top): all fifteen read as the terminal, in 0.15–0.6 s;
   - without one, only the OCR reader looks for the terminal, in the OCR pass the contract read makes anyway (its
     lines then serve the contract read). With an AI reader and no freight crop, no freight read is attempted;
   - without OCR models nothing changes.
 - The freight read (the panel pass, the stretch, the thumbnails) runs in the OCR worker thread, never on the main
   process. Measured on the owner's shots: about 4.5–5.5 s per freight read including its three OCR passes.
+- Every OCR worker request has a deadline: 20 s for a crop's read and for a freight read, 5 s for the strip check.
+  A worker that misses it is stopped and restarted and the request fails, so a SCAN never hangs. A freight read
+  that times out falls back to the contract read when there is a contract crop; otherwise the SCAN shows a plain
+  amber `READ TIMED OUT — TRY AGAIN`.
 
 ### 4.2 Text extraction
 - The first OCR pass finds the panels: the `(WAREHOUSE)` label's left edge splits elevator from warehouse.
@@ -149,6 +154,9 @@ certain. Anything else goes to the review, prefilled with the best guess and mar
   both show one. The game's location placeholder (`LOCATIONNAME`, …) equals the Nyx Gateway. One contract is the
   match, several are for the owner to pick from, and none means the contract is **NOT IN BCA** (a similar contract
   never takes its cargo).
+- A matched header with words its contract's title lacks (an unlisted stop, or OCR junk such as `NATI`) is shown
+  with those words and is not clean. A header whose rank was not read matches every rank of its route, so with two
+  of them in BCA it is the owner's pick. A read judged before the reference place list arrived is not clean.
 
 ### 4.3 Box size (geometry, then learned templates)
 - Each tile's thumbnail is searched below and left of its badge, within one tile pitch (the badge spacing in the

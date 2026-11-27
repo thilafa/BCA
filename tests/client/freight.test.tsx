@@ -180,6 +180,29 @@ describe('freight reads in the app', () => {
     await waitFor(() => expect(api.sendBatch).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ type: 'leg.setScu', scu: 264 })]), 'F4'))
   })
 
+  it('a row of tiles under no header is prefilled with the contract above and noted, never applied on its own (I10)', async () => {
+    const r = freight([{ title: HEADER, tiles: [[1, 24], [8, 32]] }, { title: null, tiles: [[2, 4]] }], 'F6')
+    r.freight!.groups[1]!.continues = true
+    const big = { ...world, contracts: { ...world.contracts, G: { ...world.contracts.G, objectives: [objective({ id: 'G:0', scuTotal: 300, pickup: 'tressler' })] } } }
+    const api = mount({ read: r }, true, big)
+    render(<App />)
+    const dialog = await review()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+    expect(within(dialog).getAllByRole('region')).toHaveLength(1)
+    expect(within(dialog).getByRole('region', { name: TITLE })).toBeInTheDocument()
+    expect(within(dialog).getByText('TILES UNDER NO HEADER — WRAPPED, OR A HEADER WAS MISSED? CHECK THEIR CONTRACT')).toBeInTheDocument()
+    expect(within(dialog).getByTestId('freight-amount')).toHaveTextContent('288 SCU')
+  })
+
+  it('a read that arrives before the place list is never applied on its own', async () => {
+    const api = mount({ read: CLEAN, locations: [] })
+    render(<App />)
+    expect(await screen.findByRole('status', { name: 'Freight read' })).toBeInTheDocument()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+    const dialog = await review()
+    expect(within(dialog).getByText('THE PLACE LIST HAD NOT ARRIVED — CHECK THE CONTRACTS')).toBeInTheDocument()
+  })
+
   it('says which contracts CONFIRM will not record', async () => {
     mount({ read: freight([{ title: HEADER, tiles: [[1, 24], [8, 32]] }, { title: 'UNREADABLE', tiles: [[1, 1]] }], 'F5') })
     render(<App />)

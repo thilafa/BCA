@@ -80,6 +80,9 @@ export interface ReaderSettings {
 /** Reader settings as clients see them: only whether a Claude workspace id is set, like the keys. */
 export type PublicReaderSettings = Omit<ReaderSettings, 'claudeWorkspaceId'> & { claudeWorkspaceIdSet: boolean }
 
+/** A SCAN whose OCR worker did not answer in time (it is restarted); shown amber, the owner scans again. */
+export const READ_TIMED_OUT = 'READ TIMED OUT — TRY AGAIN'
+
 /** Capture errors shown to the user. */
 export const CAPTURE_WINDOW_NOT_FOUND = 'STAR CITIZEN WINDOW NOT FOUND'
 export const CAPTURE_BLACK_FRAME = 'SET THE GAME TO BORDERLESS WINDOWED'

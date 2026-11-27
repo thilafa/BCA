@@ -4,9 +4,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Bitmap, TextLine } from '@core/reader/freight/types'
 import type { ReadResult } from '@core/reader/types'
-import { CAPTURE_NO_CROP, type ReaderProvider } from '@shared/protocol'
+import { CAPTURE_NO_CROP, READ_TIMED_OUT, type ReaderProvider } from '@shared/protocol'
 import type { FreightScan } from '../../../src/main/reader/freightScan'
-import { rememberLastOcr, scanScreen, STRIP_SHARE, topStrip, type ScanDeps } from '../../../src/main/reader/scan'
+import { rememberLastOcr, scanScreen, STRIP_MAX_WIDTH, STRIP_SHARE, topStrip, type ScanDeps } from '../../../src/main/reader/scan'
+import { OcrTimeout } from '../../../src/main/reader/ocrThread'
 import { panelRegions } from '@core/reader/freight/parse'
 import { scanForFreight } from '../../../src/main/reader/freightScan'
 import { drawTiles } from '../../core/reader/freight/synthetic'
@@ -35,7 +36,7 @@ function deps(over: Partial<ScanDeps> = {}, provider: ReaderProvider = 'ocr') {
   const d = {
     readContract: vi.fn(async () => CONTRACT),
     decode: vi.fn(() => IMAGE),
-    recognize: vi.fn(async (): Promise<TextLine[]> => [at('FREIGHT MANAGER', 2, 2, 40, 8)]),
+    recognizeStrip: vi.fn(async (): Promise<TextLine[]> => [at('FREIGHT MANAGER', 2, 2, 40, 8)]),
     scanFreight: vi.fn(async (): Promise<FreightScan> => FREIGHT_SCAN),
     prime: vi.fn(),
     ocrAvailable: () => true,
@@ -54,7 +55,7 @@ describe('scanScreen with a freight crop', () => {
     const d = deps()
     const result = await scanScreen({ contract: PNG, freight: FREIGHT_PNG }, d)
     expect(d.decode).toHaveBeenCalledWith(FREIGHT_PNG)
-    const strip = vi.mocked(d.recognize).mock.calls[0]![0] as Bitmap
+    const strip = vi.mocked(d.recognizeStrip).mock.calls[0]![0] as Bitmap
     expect(strip.width).toBe(100)
     expect(strip.height).toBe(Math.ceil(100 * STRIP_SHARE))
     expect(d.scanFreight).toHaveBeenCalledWith(IMAGE, [])
@@ -64,10 +65,10 @@ describe('scanScreen with a freight crop', () => {
   })
 
   it('a strip without the terminal goes straight to the contract read: no full freight pass', async () => {
-    const d = deps({ recognize: vi.fn(async () => [at('Reward 1,000', 2, 2, 40, 8)]) }, 'claude')
+    const d = deps({ recognizeStrip: vi.fn(async () => [at('Reward 1,000', 2, 2, 40, 8)]) }, 'claude')
     expect(await scanScreen({ contract: PNG, freight: FREIGHT_PNG }, d)).toBe(CONTRACT)
     expect(d.scanFreight).not.toHaveBeenCalled()
-    expect(d.recognize).toHaveBeenCalledOnce()
+    expect(d.recognizeStrip).toHaveBeenCalledOnce()
   })
 
   it('a freight read that fails is reported and the contract is read', async () => {
@@ -77,8 +78,36 @@ describe('scanScreen with a freight crop', () => {
     expect(onFreightError).toHaveBeenCalledOnce()
   })
 
+  it("a wide crop's strip is read at most STRIP_MAX_WIDTH wide (the title is large): a cheap look", async () => {
+    const wide: Bitmap = { width: 2560, height: 1000, data: new Uint8Array(2560 * 1000 * 4) }
+    const d = deps({ decode: vi.fn(() => wide) })
+    await scanScreen({ contract: PNG, freight: FREIGHT_PNG }, d)
+    const strip = vi.mocked(d.recognizeStrip).mock.calls[0]![0] as Bitmap
+    expect(strip.width).toBe(STRIP_MAX_WIDTH)
+    expect(strip.height).toBe(Math.round(Math.ceil(1000 * STRIP_SHARE) * (STRIP_MAX_WIDTH / 2560)))
+  })
+
+  it('a freight read that times out falls back to the contract read', async () => {
+    const onFreightError = vi.fn()
+    const d = deps({ onFreightError, scanFreight: vi.fn(async () => Promise.reject(new OcrTimeout())) })
+    expect(await scanScreen({ contract: PNG, freight: FREIGHT_PNG }, d)).toBe(CONTRACT)
+  })
+
+  it('a strip check that times out falls back to the contract read', async () => {
+    const d = deps({ recognizeStrip: vi.fn(async () => Promise.reject(new OcrTimeout())) })
+    expect(await scanScreen({ contract: PNG, freight: FREIGHT_PNG }, d)).toBe(CONTRACT)
+    expect(d.scanFreight).not.toHaveBeenCalled()
+  })
+
+  it('a timeout with no contract crop to fall back on says READ TIMED OUT — TRY AGAIN', async () => {
+    const d = deps({ scanFreight: vi.fn(async () => Promise.reject(new OcrTimeout())) })
+    const result = await scanScreen({ contract: null, freight: FREIGHT_PNG }, d)
+    expect(result.error).toBe(READ_TIMED_OUT)
+    expect(d.readContract).not.toHaveBeenCalled()
+  })
+
   it('without a contract crop, a screen that is not the terminal is not read', async () => {
-    const d = deps({ recognize: vi.fn(async () => []) })
+    const d = deps({ recognizeStrip: vi.fn(async () => []) })
     const result = await scanScreen({ contract: null, freight: FREIGHT_PNG }, d)
     expect(result.error).toBe(CAPTURE_NO_CROP)
     expect(d.readContract).not.toHaveBeenCalled()
@@ -86,12 +115,17 @@ describe('scanScreen with a freight crop', () => {
 })
 
 describe('scanScreen without a freight crop', () => {
+  it('with OCR as the reader, a freight read that times out goes on as the contract read', async () => {
+    const d = deps({ scanFreight: vi.fn(async () => Promise.reject(new OcrTimeout())) })
+    expect(await scanScreen({ contract: PNG, freight: null }, d)).toBe(CONTRACT)
+  })
+
   it('with OCR as the reader, its own OCR pass finds the terminal, and a contract keeps those lines for its read', async () => {
     const d = deps({ scanFreight: vi.fn(async (): Promise<FreightScan> => ({ kind: 'contract', lines: [at('Reward', 0, 0, 5, 5)] })) })
     expect(await scanScreen({ contract: PNG, freight: null }, d)).toBe(CONTRACT)
     expect(d.scanFreight).toHaveBeenCalledWith(IMAGE, [])
     expect(d.prime).toHaveBeenCalledWith(IMAGE, [at('Reward', 0, 0, 5, 5)])
-    expect(d.recognize).not.toHaveBeenCalled()
+    expect(d.recognizeStrip).not.toHaveBeenCalled()
     expect(d.readContract).toHaveBeenCalledWith(PNG)
   })
 
@@ -105,7 +139,7 @@ describe('scanScreen without a freight crop', () => {
     const d = deps({}, 'claude')
     expect(await scanScreen({ contract: PNG, freight: null }, d)).toBe(CONTRACT)
     expect(d.decode).not.toHaveBeenCalled()
-    expect(d.recognize).not.toHaveBeenCalled()
+    expect(d.recognizeStrip).not.toHaveBeenCalled()
     expect(d.scanFreight).not.toHaveBeenCalled()
   })
 

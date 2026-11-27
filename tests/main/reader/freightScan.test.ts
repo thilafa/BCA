@@ -15,6 +15,29 @@ describe('scanForFreight', () => {
     expect(recognize).toHaveBeenCalledOnce()
   })
 
+  it('keeps a row under no header apart, marked continuing (I10: the review prefills and notes it)', async () => {
+    const img: Bitmap = { width: 1200, height: 800, data: new Uint8Array(1200 * 800 * 4).fill(40) }
+    const at = (text: string, x: number, y: number, w: number, h: number): OcrLine => ({ text, confidence: 0.95, box: { x, y, w, h } })
+    const lines = [
+      at('FREIGHT MANAGER', 20, 10, 300, 40),
+      at('(WAREHOUSE)', 560, 60, 140, 24),
+      at('ENDGAME, GASLIGHT > RUIN STATION', 600, 150, 400, 22),
+      at('X2', 740, 200, 20, 14),
+      at('X4', 900, 200, 20, 14),
+      at('X1', 740, 400, 20, 14)
+    ]
+    // the panel's second read: the same lines at twice the size, relative to the panel
+    const recognize = vi.fn(async (seen: Bitmap) =>
+      seen === img ? lines : lines.filter((l) => l.box.x >= 548).map((l) => at(l.text, (l.box.x - 548) * 2, (l.box.y - 60) * 2, l.box.w * 2, l.box.h * 2))
+    )
+    const out = await scanForFreight(img, recognize, [])
+    if (out.kind !== 'freight') throw new Error('not read as freight')
+    expect(out.read.groups.map((g) => [g.title, g.continues, g.tiles.map((t) => t.count)])).toEqual([
+      ['ENDGAME, GASLIGHT > RUIN STATION', false, [2, 4]],
+      [null, true, [1]]
+    ])
+  })
+
   it('the terminal comes back as a freight read with the tile features', async () => {
     const recognize = vi.fn(async (img: Bitmap) => (img === IMAGE ? [line('FREIGHT MANAGER'), line('(WAREHOUSE)', 20, 4)] : []))
     const out = await scanForFreight(IMAGE, recognize, [])

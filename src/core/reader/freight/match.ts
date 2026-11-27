@@ -93,6 +93,16 @@ export function headerIsTitle(header: string, title: string, vocabulary: Set<str
 }
 
 /**
+ * The header's words (3+ letters, not the rep tag or size tag) that are no word of the contract's title: words
+ * headerIsTitle lets pass because they name no known place, such as an unlisted stop or OCR junk. A matched header
+ * with any is shown for the owner to check, never applied on its own. Upper case, in reading order.
+ */
+export function extraWords(header: string, title: string): string[] {
+  const own = titleWords(title)
+  return titleWords(header).filter((w) => w.length >= 3 && w !== 'rep' && !own.some((o) => sameWord(w, o)) && rankOf([w]) === null).map((w) => w.toUpperCase())
+}
+
+/**
  * The active contracts a header may be (see headerIsTitle): one is the match, several are for the owner to pick
  * from, none means the contract is not in BCA. `places` are the reference location names.
  */

@@ -176,7 +176,7 @@ async function main(): Promise<void> {
         readContract: (png) => readContract(png, readDeps),
         decode: lastOcr.decode,
         // the strip check and the freight read run in the OCR worker; a contract screen's lines serve its OCR read
-        recognize: ocr.recognize,
+        recognizeStrip: ocr.recognizeStrip,
         scanFreight: ocr.scanFreight,
         prime: lastOcr.prime,
         ocrAvailable: () => Object.values(OCR_FILES).every((f) => existsSync(join(ocrModelDir, f))),
