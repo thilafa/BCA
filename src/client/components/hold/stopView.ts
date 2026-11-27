@@ -78,37 +78,7 @@ export function achievableScu(boxes: { size: number }[]): number[] {
   return [...sums].sort((a, b) => a - b)
 }
 
-/**
- * Whole boxes whose SCU adds up to exactly `scu`, preferring boxes earlier in the given order (a box
- * is taken whenever the boxes after it can still make up the rest). When no combination is exact,
- * the boxes walked in order up to at most `scu`, skipping one that would overshoot.
- */
-export function boxesForScu(boxes: { id: string; size: number }[], scu: number): string[] {
-  // reach[i]: the sums boxes i.. can make
-  const reach: Set<number>[] = [new Set([0])]
-  for (let i = boxes.length - 1; i >= 0; i--) {
-    const after = reach[0]!
-    reach.unshift(new Set([...after, ...[...after].map((s) => s + boxes[i]!.size)]))
-  }
-  const out: string[] = []
-  if (reach[0]!.has(scu)) {
-    let left = scu
-    boxes.forEach((b, i) => {
-      if (b.size <= left && reach[i + 1]!.has(left - b.size)) {
-        out.push(b.id)
-        left -= b.size
-      }
-    })
-    return out
-  }
-  let sum = 0
-  for (const b of boxes) {
-    if (sum + b.size > scu) continue
-    out.push(b.id)
-    sum += b.size
-  }
-  return out
-}
+export { boxesForScu } from '@core/plan/stopCommands'
 
 export interface HoldIssue {
   boxId: string
