@@ -4,6 +4,7 @@ import type { Location } from '@core/data/reference'
 import type { AppState } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import { defaultSystem } from '../route/routeModel'
+import { BodySection } from './BodySection'
 import { LazyMapCanvas } from './LazyMapCanvas'
 import { LocationTooltip } from './LocationTooltip'
 import type { MapCommands } from './MapCanvas'
@@ -90,6 +91,16 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   const bodyName = view.mode === 'focus' ? (bodies.find((b) => b.id === view.bodyId)?.name ?? null) : null
 
+  const focusOn = (id: string): void => {
+    const body = bodies.find((b) => b.id === id)
+    if (body) sync.setView({ mode: 'focus', system: body.system, bodyId: id })
+  }
+  // MC-R15: a station's tooltip and a stop's card lead to the body the place belongs to
+  const bodySection = (id: string | null | undefined): React.ReactNode => {
+    const body = id ? model.bodies.find((b) => b.id === id) : undefined
+    return body ? <BodySection body={body} onFocus={() => focusOn(body.id)} /> : null
+  }
+
   const stop = selectedStop === null ? undefined : plan.stops[selectedStop - 1]
   const card =
     selectedStop !== null && stop ? (
@@ -101,13 +112,18 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
         onOpenContract={onOpenContract}
         onScuHere={selectedStop === scuHereStop ? onScuHere : undefined}
         onClose={sync.clearSelection}
+        body={bodySection(model.markers.find((m) => m.stopNumbers.includes(selectedStop))?.body)}
       />
     ) : null
 
   const placeTooltip = (m: MapMarker): React.ReactNode => {
     const loc = locationById.get(m.locationId)
     if (!loc) return null
-    return <LocationTooltip name={loc.name} maxBox={loc.maxContainerSize} hasElevator={state.elevatorOverrides[loc.id] ?? loc.hasElevator} approx={m.approx} />
+    return (
+      <LocationTooltip name={loc.name} maxBox={loc.maxContainerSize} hasElevator={state.elevatorOverrides[loc.id] ?? loc.hasElevator} approx={m.approx}>
+        {bodySection(m.body)}
+      </LocationTooltip>
+    )
   }
 
   return (
@@ -118,10 +134,7 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
         view={view}
         selectedStop={selectedStop}
         onSelectStop={sync.selectFromMap}
-        onFocus={(id) => {
-          const body = bodies.find((b) => b.id === id)
-          if (body) sync.setView({ mode: 'focus', system: body.system, bodyId: id })
-        }}
+        onFocus={focusOn}
         onOpenSystem={(system) => sync.setView({ mode: 'system', system })}
         onContextLost={onContextLost}
         card={card}

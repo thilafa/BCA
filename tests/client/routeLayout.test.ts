@@ -24,7 +24,8 @@ function media(query: string): string {
 
 /** the declarations of `selector { … }` in a block of rules, as a property map */
 function rule(block: string, selector: string): Record<string, string> {
-  const re = new RegExp(`(?:^|[}\\s,])${selector.replace(/[.*+?^${}()|[\]\\>]/g, '\\$&')}\\s*\\{([^}]*)\\}`)
+  // the selector starts a rule (a descendant selector ending in it does not count)
+  const re = new RegExp(`(?:^|[},]|\\n)\\s*${selector.replace(/[.*+?^${}()|[\]\\>]/g, '\\$&')}\\s*\\{([^}]*)\\}`)
   const body = re.exec(block)?.[1] ?? ''
   const out: Record<string, string> = {}
   for (const decl of body.replace(/\/\*[\s\S]*?\*\//g, '').split(';')) {
@@ -86,6 +87,15 @@ describe('compact stop cards on short viewports: three or more in view, touch ta
   it('on a narrow list column the name takes the whole first row; ▲/▼ and the chips share the second, the counts the third', () => {
     const narrowShort = media('(max-height: 820px) and (max-width: 1100px)')
     expect(rule(narrowShort, '.stop-card')['grid-template-areas']).toMatch(/"handle num title title"\s*"handle num move contracts"\s*"handle num meta meta"/)
+  })
+
+  it('keep several contracts on one row: the first chip and a +N chip that opens the chooser (all chips, wrapped)', () => {
+    expect(rule(css, '.stop-more').display).toBe('none')
+    expect(rule(short, '.stop-more').display).toBe('inline-block')
+    expect(rule(short, '.stop-contracts > .chip:not(:first-child):not(.stop-more)').display).toBe('none')
+    expect(rule(short, '.stop-contracts.open > .chip:not(:first-child)').display).toBe('inline-block')
+    expect(rule(short, '.stop-contracts')['flex-wrap']).toBe('nowrap')
+    expect(rule(short, '.stop-contracts.open')['flex-wrap']).toBe('wrap')
   })
 
   it('ellipsize a long stop name instead of wrapping the title row', () => {

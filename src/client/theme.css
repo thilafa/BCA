@@ -1544,6 +1544,25 @@ button.primary {
   padding-left: 12px;
 }
 
+/* MC-R15: a station's tooltip or a stop's card leads to its body (name, FOCUS, surface places) */
+.map-body-section {
+  display: grid;
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--hairline);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.map-body-section .map-focus-head {
+  padding-left: 0;
+}
+
+.map-body-section .map-focus-places {
+  padding: 4px 0 0;
+  border-top: 0;
+}
+
 /* the body card: its surface places (MC-R1/MC-R14), stops first; a long list scrolls inside the card */
 .map-focus-places {
   display: grid;
@@ -2215,6 +2234,11 @@ p.red {
   gap: 8px;
 }
 
+/* the +N contract chip belongs to the compact stop card (short viewports) */
+.stop-more {
+  display: none;
+}
+
 /* one line per contract chip, even when the title is long */
 .chip.ellipsis {
   display: inline-block;
@@ -2586,8 +2610,25 @@ p.red {
   .stop-contracts {
     grid-area: contracts;
     justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 4px;
     min-width: 0;
-    max-width: 112px;
+    max-width: 120px;
+  }
+  /* several contracts: the first chip and +N on one row; +N opens them all (wrapped) */
+  .stop-contracts > .chip:not(:first-child):not(.stop-more) {
+    display: none;
+  }
+  .stop-more {
+    display: inline-block;
+    flex: none;
+    padding: 0 8px;
+  }
+  .stop-contracts.open {
+    flex-wrap: wrap;
+  }
+  .stop-contracts.open > .chip:not(:first-child) {
+    display: inline-block;
   }
   .stop-move {
     grid-area: move;

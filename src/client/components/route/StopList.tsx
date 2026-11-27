@@ -27,6 +27,8 @@ export interface StopListProps {
 export function StopList({ stops, capacity, locationById, nextIndex, onReorder, onToggleElevator, contractTitle, onOpenContract, selectedIndex = null, onSelect, unplaced = [] }: StopListProps): React.JSX.Element {
   const listRef = useRef<HTMLOListElement>(null)
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null)
+  // the stop whose contract chips are all shown (the compact card shows the first and +N)
+  const [chooser, setChooser] = useState<string | null>(null)
   // a stop selected on the map comes into view in the list
   useEffect(() => {
     if (selectedIndex !== null) cards()[selectedIndex]?.scrollIntoView?.({ block: 'nearest' })
@@ -107,7 +109,10 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
             <span className="stop-number mono">{i + 1}</span>
             <div className="stop-body">
               <div className="stop-title">
-                <span className="stop-name">{name}</span>
+                {/* the compact card ellipsizes the name: the full text stays at hand */}
+                <span className="stop-name" title={name}>
+                  {name}
+                </span>
                 <ElevatorBadge has={s.hasElevator} onToggle={() => onToggleElevator(s.locationId, s.hasElevator)} />
               </div>
               <div className="stop-meta mono">
@@ -123,18 +128,36 @@ export function StopList({ stops, capacity, locationById, nextIndex, onReorder, 
                 {s.mayNotFit && <span className="chip amber">MAY NOT FIT</span>}
                 {unplaced.includes(i + 1) && <span className="stop-note">NO MAP POSITION</span>}
               </div>
-              {onOpenContract && (
-                <div className="stop-contracts">
-                  {[...new Set([...s.picks, ...s.drops].map((l) => l.contractId))].map((id) => {
-                    const title = contractTitle?.(id) ?? id
-                    return (
-                      <button key={id} type="button" className="chip ellipsis touch-target mono" title={title} aria-label={`Open contract ${title}`} onClick={() => onOpenContract(id)}>
-                        {title}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
+              {onOpenContract &&
+                (() => {
+                  const ids = [...new Set([...s.picks, ...s.drops].map((l) => l.contractId))]
+                  const key = `${i}-${s.locationId}`
+                  const open = chooser === key
+                  return (
+                    <div className={`stop-contracts${open ? ' open' : ''}`}>
+                      {ids.map((id) => {
+                        const title = contractTitle?.(id) ?? id
+                        return (
+                          <button key={id} type="button" className="chip ellipsis touch-target mono" title={title} aria-label={`Open contract ${title}`} onClick={() => onOpenContract(id)}>
+                            {title}
+                          </button>
+                        )
+                      })}
+                      {/* the compact card keeps one row: the first chip and +N, which shows them all */}
+                      {ids.length > 1 && (
+                        <button
+                          type="button"
+                          className="chip stop-more touch-target mono"
+                          aria-label={`Show ${ids.length - 1} more contracts`}
+                          aria-expanded={open}
+                          onClick={() => setChooser(open ? null : key)}
+                        >
+                          {open ? '−' : `+${ids.length - 1}`}
+                        </button>
+                      )}
+                    </div>
+                  )
+                })()}
             </div>
             <div className="stop-move">
               <button type="button" className="touch-target" aria-label={`Move stop ${i + 1} up`} disabled={i === 0} onClick={() => onReorder(i, i - 1)}>

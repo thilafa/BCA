@@ -206,3 +206,65 @@ describe('SystemChart', () => {
     expect(screen.queryByTestId('chart-gate')).toBeNull()
   })
 })
+
+describe('StopList: compact-friendly names and contract chips', () => {
+  const three = planView({
+    stops: [
+      {
+        ...planView().stops[0]!,
+        picks: [line({ contractId: 'C1' }), line({ contractId: 'C2' }), line({ contractId: 'C3' })]
+      }
+    ],
+    stopCount: 1
+  })
+  const list = (onOpenContract = vi.fn()) =>
+    render(
+      <StopList
+        stops={three.stops}
+        capacity={696}
+        locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
+        nextIndex={0}
+        onReorder={() => {}}
+        onToggleElevator={() => {}}
+        contractTitle={(id) => `TITLE ${id}`}
+        onOpenContract={onOpenContract}
+      />
+    )
+
+  it('gives every stop name its full text as a title (the compact card ellipsizes it)', () => {
+    list()
+    expect(screen.getByText('Port Tressler')).toHaveAttribute('title', 'Port Tressler')
+  })
+
+  it('a stop with several contracts has a +N chip that opens the full chooser; one contract has none', () => {
+    const onOpenContract = vi.fn()
+    list(onOpenContract)
+    const more = screen.getByRole('button', { name: 'Show 2 more contracts' })
+    expect(more).toHaveTextContent('+2')
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    expect(more).toHaveClass('touch-target')
+    const chips = more.closest('.stop-contracts')!
+    expect(chips).not.toHaveClass('open')
+    fireEvent.click(more)
+    expect(chips).toHaveClass('open')
+    expect(more).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Open contract TITLE C3' }))
+    expect(onOpenContract).toHaveBeenCalledWith('C3')
+  })
+
+  it('one contract: no +N chip', () => {
+    render(
+      <StopList
+        stops={planView().stops}
+        capacity={696}
+        locationById={new Map(LOCATIONS.map((l) => [l.id, l]))}
+        nextIndex={0}
+        onReorder={() => {}}
+        onToggleElevator={() => {}}
+        contractTitle={(id) => id}
+        onOpenContract={() => {}}
+      />
+    )
+    expect(screen.queryByRole('button', { name: /more contracts/ })).toBeNull()
+  })
+})

@@ -3,10 +3,10 @@
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BufferGeometry, Group, LineLoop } from 'three'
-import { ElevatorBadge } from '../../ElevatorBadge'
 import { noRaycast } from '../../hold/holdGeometry'
 import { useHtmlTarget } from '../../hold/htmlTarget'
 import { inflatedRadius, orbitRing, type V3 } from '../mapGeometry'
+import { bodyPlaces } from '../BodySection'
 import type { MapBody, MapView } from '../mapModel'
 import { FocusGate, isClick, nearestOnScreen } from '../mapPointer'
 import {
@@ -177,28 +177,7 @@ export function FocusChip({ body, onFocus, onHold, besideCard = false }: { body:
   return (
     <MapHtml position={body.world} zIndexRange={[40, 30]}>
       <span className="map-focus-chip" ref={chip} onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)}>
-        <span className="map-focus-head">
-          <span className="map-focus-name">{body.name}</span>
-          {body.approx && <span className="map-focus-est amber">≈ POSITION ESTIMATED</span>}
-          <button type="button" className="map-focus" onClick={onFocus}>
-            FOCUS
-          </button>
-        </span>
-        {body.outposts.length > 0 && (
-          <ul className="map-focus-places" aria-label={`${body.name} surface places`}>
-            {body.outposts.map((o) => (
-              <li key={o.locationId} className={`map-focus-place${o.stopNumbers.length > 0 ? ' stop' : ''}`}>
-                {o.stopNumbers.length > 0 && (
-                  <span className="map-badge" style={{ background: o.color ?? STEEL }}>
-                    {o.stopNumbers.join('·')}
-                  </span>
-                )}
-                <span className="map-focus-place-name">{o.name}</span>
-                <ElevatorBadge has={o.hasElevator} />
-              </li>
-            ))}
-          </ul>
-        )}
+        {bodyPlaces(body, onFocus)}
       </span>
     </MapHtml>
   )

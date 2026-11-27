@@ -6,6 +6,9 @@ import { LOCATION_PALETTE } from '../locationColors'
 
 export type V3 = [number, number, number]
 
+/** neutral steel: a place outside the run */
+export const STEEL = '#6b7479'
+
 export type MapView = { mode: 'system'; system: SystemId } | { mode: 'focus'; system: SystemId; bodyId: string } | { mode: 'all' }
 
 export interface MapMarker {
@@ -22,6 +25,8 @@ export interface MapMarker {
   approx: boolean
   /** collapsed marker: the outposts it stands for that have stops */
   members?: string[]
+  /** the planet or moon the place belongs to (orbital station or collapsed place, MC-R14), for its body section (MC-R15) */
+  body?: string | null
 }
 
 export interface MapOutpost {
@@ -262,7 +267,8 @@ export function buildMapModel(
       kind: p.loc.isGateway ? 'gateway' : 'station',
       stopNumbers: numbers,
       color: colorHex(colors[p.loc.id]),
-      approx: p.body?.approx ?? false
+      approx: p.body?.approx ?? false,
+      body: p.body?.id ?? null
     })
   }
   for (const [bodyId, members] of collapsed) {
@@ -277,7 +283,8 @@ export function buildMapModel(
       stopNumbers: members.flatMap((m) => stopNumbers.get(m.loc.id) ?? []).sort((a, b) => a - b),
       color: colored ? colorHex(colors[colored.loc.id]) : null,
       approx: body.approx,
-      members: members.map((m) => m.loc.id)
+      members: members.map((m) => m.loc.id),
+      body: bodyId
     })
   }
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ElevatorBadge } from '../ElevatorBadge'
 import type { CardLine, WaypointCardModel } from './mapModel'
 
@@ -10,6 +10,8 @@ export interface WaypointCardProps {
   /** SCU HERE? for the stop's unknown pickups; given only where the Hold screen can ask (the next stop) */
   onScuHere?: () => void
   onClose: () => void
+  /** the body the stop's place belongs to (MC-R15: its FOCUS and places) */
+  body?: ReactNode
 }
 
 /** `64 SCU COPPER`, or for an estimate `? SCU COPPER (EST 64)` */
@@ -29,7 +31,7 @@ function Line({ kind, line }: { kind: 'DROP' | 'PICK'; line: CardLine }): React.
  * none), its DROP and PICK lines in destination colors (estimates amber), the leg, OPEN CONTRACTS and,
  * for unknown pickups, SCU HERE?.
  */
-export function WaypointCard({ card, contracts, onOpenContract, onScuHere, onClose }: WaypointCardProps): React.JSX.Element {
+export function WaypointCard({ card, contracts, onOpenContract, onScuHere, onClose, body }: WaypointCardProps): React.JSX.Element {
   const [choosing, setChoosing] = useState(false)
   const openContracts = (): void => {
     if (contracts.length === 1) onOpenContract(contracts[0]!.id)
@@ -79,6 +81,7 @@ export function WaypointCard({ card, contracts, onOpenContract, onScuHere, onClo
           ))}
         </div>
       )}
+      {body}
     </section>
   )
 }

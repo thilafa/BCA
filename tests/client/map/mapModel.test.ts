@@ -232,6 +232,13 @@ describe('MC-R14 on the real reference data (data/reference)', () => {
     }
   })
 
+  it('every marker names its body (MC-R15): an orbital station, a collapsed place; a free station has none', () => {
+    const m = build([id('Lorville')], { mode: 'system', system: 'stanton' })
+    expect(m.markers.find((x) => x.name === 'Baijini Point')!.body).toBe('stanton-arccorp')
+    expect(m.markers.find((x) => x.locationId === 'body:stanton-hurston')!.body).toBe('stanton-hurston')
+    expect(m.markers.find((x) => x.name.startsWith('ARC-L1'))!.body).toBeNull()
+  })
+
   it('a stop at Lorville is drawn in the Hurston focus (the list pick keeps the focus)', () => {
     const m = build([id('Lorville')], focusOn('stanton-hurston'))
     expect(m.markers.find((x) => x.stopNumbers.includes(1))?.locationId).toBe('body:stanton-hurston')

@@ -11,7 +11,7 @@ export const FOV = 45
 /** the default look: from above the ecliptic, about 40 degrees up, north (game +y) away from the viewer */
 export const VIEW_DIR: V3 = [0, 0.85, 1]
 export const ROUTE = '#d946ef'
-export const STEEL = '#6b7479'
+export { STEEL } from '../mapModel'
 export const BONE = '#dce0d8'
 export const GRID = '#2a3236'
 export const ORBIT = '#3d474c'

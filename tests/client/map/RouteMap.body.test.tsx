@@ -1,0 +1,88 @@
+import { act, fireEvent, render, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Body } from '@core/data/bodies'
+import { normalizeLocations } from '@core/data/reference'
+import { emptyState } from '@core/model/types'
+import type { PlanStop } from '@core/plan/buildPlan'
+import type { MapCanvasProps } from '../../../src/client/components/map/MapCanvas'
+import { RouteMap, useRouteMap } from '../../../src/client/components/map/RouteMap'
+import bodiesJson from '../../../data/reference/bodies.json?raw'
+import locationsJson from '../../../data/reference/locations.json?raw'
+import { planView } from '../bcaFixtures'
+
+// the canvas needs WebGL: a stand-in records what the map gives it
+const map = vi.hoisted(() => ({ props: null as null | MapCanvasProps }))
+vi.mock('../../../src/client/components/map/LazyMapCanvas', () => ({
+  LazyMapCanvas: (props: MapCanvasProps) => {
+    map.props = props
+    return <div data-testid="map" />
+  }
+}))
+
+// MC-R15: a station (or a stop at a place of a body) leads to its body: the real reference data
+const locations = normalizeLocations((JSON.parse(locationsJson) as { locations: unknown }).locations)
+const bodies = (JSON.parse(bodiesJson) as { bodies: Body[] }).bodies
+const idOf = (name: string): string => locations.find((l) => l.name === name)!.id
+const stopAt = (locationId: string): PlanStop => ({
+  locationId,
+  picks: [],
+  drops: [],
+  loadAfter: 0,
+  loadRange: { min: 0, max: 0 },
+  mayNotFit: false,
+  loadPct: 0,
+  hasElevator: true,
+  legGm: 1,
+  flags: []
+})
+const plan = planView({ stops: [stopAt(idOf('Area18'))], stopCount: 1 })
+const state = emptyState()
+
+function Host(): React.JSX.Element {
+  const sync = useRouteMap(plan, state, locations, bodies)
+  return <RouteMap sync={sync} plan={plan} state={state} locations={locations} bodies={bodies} onOpenContract={() => {}} scuHereStop={null} onScuHere={() => {}} onContextLost={() => {}} />
+}
+
+beforeEach(() => {
+  map.props = null
+})
+
+/** the body section of a tooltip or card: <BODY> with FOCUS, then its surface places */
+function expectArcCorp(el: HTMLElement): HTMLElement {
+  const section = within(el).getByRole('group', { name: /arccorp/i })
+  expect(within(section).getByText(/^arccorp$/i)).toBeInTheDocument()
+  expect(within(section).getByRole('button', { name: 'FOCUS' })).toBeInTheDocument()
+  const places = within(section).getAllByRole('listitem').map((li) => li.textContent)
+  expect(places).toEqual(expect.arrayContaining([expect.stringMatching(/area18/i), expect.stringMatching(/riker memorial spaceport/i)]))
+  return section
+}
+
+describe('MC-R15: a station leads to its body', () => {
+  it("ArcCorp: Baijini Point's tooltip carries ARCCORP with FOCUS and its places (Area18, Riker Memorial Spaceport); FOCUS focuses ArcCorp", () => {
+    render(<Host />)
+    expect(map.props!.view).toEqual({ mode: 'system', system: 'stanton' })
+    const baijini = map.props!.model.markers.find((m) => m.name === 'Baijini Point')!
+    const tip = render(<>{map.props!.placeTooltip!(baijini)}</>)
+    expect(tip.container).toHaveTextContent(/BAIJINI POINT · NO STOP/)
+    const section = expectArcCorp(tip.container)
+    // the stop at Area18 has its badge in the list
+    expect(within(section).getByText('1')).toHaveClass('map-badge')
+    act(() => fireEvent.click(within(section).getByRole('button', { name: 'FOCUS' })))
+    expect(map.props!.view).toEqual({ mode: 'focus', system: 'stanton', bodyId: 'stanton-arccorp' })
+  })
+
+  it("a stop's waypoint card at a place of a body carries the same body section", () => {
+    render(<Host />)
+    act(() => map.props!.onSelectStop!(1))
+    const card = render(<>{map.props!.card}</>)
+    expectArcCorp(card.container)
+  })
+
+  it('a place without a body has no body section', () => {
+    render(<Host />)
+    const free = map.props!.model.markers.find((m) => m.name === 'Checkmate Station' || m.name.startsWith('ARC-L1'))!
+    const tip = render(<>{map.props!.placeTooltip!(free)}</>)
+    expect(within(tip.container).queryByRole('button', { name: 'FOCUS' })).toBeNull()
+    expect(within(tip.container).queryAllByRole('group')).toEqual([])
+  })
+})
