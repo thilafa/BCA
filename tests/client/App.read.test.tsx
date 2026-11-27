@@ -19,6 +19,7 @@ const SETTINGS = {
   channel: 'LIVE',
   costs: { ...DEFAULT_COSTS },
   lanEnabled: false,
+  lanHttps: true,
   capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null }
 }

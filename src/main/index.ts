@@ -1,3 +1,4 @@
+import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
@@ -19,6 +20,7 @@ import { loadNotices } from './notices'
 import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
 import { openSettings, saveSettings } from './settings'
 import { createSettingsController } from './settingsController'
+import { openTls } from './tls'
 import { openPersistentStore } from './stateStore'
 import { createUpdater } from './updater'
 
@@ -204,6 +206,8 @@ async function main(): Promise<void> {
     getKeyStatus: () => keyStatus(secrets),
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
+    // the CA lives in userData/tls (its key encrypted by the OS); opened the first time LAN HTTPS is needed
+    openTls: () => openTls({ dir: userData, safeStorage, interfaces: networkInterfaces }),
     getNotices: () => ({
       stateError: persistent.health.saveError,
       warnings: [persistent.health.warning, opened.error, secrets.warning].filter((w): w is string => w !== null)

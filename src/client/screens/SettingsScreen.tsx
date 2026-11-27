@@ -221,7 +221,7 @@ function CostsSection({ costs }: { costs: CostSettings }): React.JSX.Element {
 /** Turning LAN on or off (or a new pairing code) restarts the server, which drops this connection before the ack arrives. */
 const isExpectedReconnect = (message: string): boolean => message === 'disconnected'
 
-function LanSection({ enabled, status }: { enabled: boolean; status: StatusMsg | null }): React.JSX.Element {
+function LanSection({ enabled, httpsOn, status }: { enabled: boolean; httpsOn: boolean; status: StatusMsg | null }): React.JSX.Element {
   const { updateSettings } = useBca()
   const { error, busy, run } = useAction(isExpectedReconnect)
   const [shown, setShown] = useState(false)
@@ -230,6 +230,7 @@ function LanSection({ enabled, status }: { enabled: boolean; status: StatusMsg |
   }, [enabled])
   const url = status?.lanUrl ?? null
   const qr = status?.lanQr ?? null
+  const httpsStatus = status?.lanHttps ?? null
 
   return (
     <section className="panel settings-section" aria-label="TABLET / LAN">
@@ -265,6 +266,33 @@ function LanSection({ enabled, status }: { enabled: boolean; status: StatusMsg |
             </div>
           )}
         </>
+      )}
+      {enabled && (
+        <button
+          type="button"
+          className={`touch-target ${httpsOn ? 'primary' : ''}`}
+          aria-label="LAN HTTPS"
+          aria-pressed={httpsOn}
+          disabled={busy}
+          onClick={() => void run(() => updateSettings({ lanHttps: !httpsOn }))}
+        >
+          HTTPS · {httpsOn ? 'ON' : 'OFF'}
+        </button>
+      )}
+      {enabled && httpsStatus?.state === 'unavailable' && (
+        <>
+          <p className="label amber">HTTPS UNAVAILABLE — TABLETS USE HTTP</p>
+          {httpsStatus.reason && <p className="label">{httpsStatus.reason}</p>}
+        </>
+      )}
+      {enabled && httpsStatus?.state === 'on' && httpsStatus.setupUrl && (
+        // the setup page carries no token: it is shown without SHOW
+        <section className="lan-pairing" aria-label="TABLET SETUP">
+          <h3 className="label">TABLET SETUP</h3>
+          <p className="label">INSTALL ON EACH TABLET ONCE · SCAN, DOWNLOAD THE CERTIFICATE, FOLLOW THE STEPS</p>
+          {httpsStatus.setupQr && <img src={httpsStatus.setupQr} alt="Tablet setup QR code" width={200} height={200} />}
+          <p className="mono">{httpsStatus.setupUrl}</p>
+        </section>
       )}
       <InlineError text={error ?? status?.lanError} />
     </section>
@@ -450,7 +478,7 @@ export function SettingsScreen({ onCalibrate }: { onCalibrate?: () => void } = {
     <div className="settings">
       <div className="settings-col">
         <LogSection settings={settings} status={status} />
-        <LanSection enabled={settings.lanEnabled} status={status} />
+        <LanSection enabled={settings.lanEnabled} httpsOn={settings.lanHttps} status={status} />
         <AboutSection appVersion={status?.appVersion ?? null} update={status?.update ?? null} />
       </div>
       <div className="settings-col">

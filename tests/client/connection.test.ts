@@ -194,7 +194,7 @@ describe('BcaConnection', () => {
     c.subscribe(cb)
     c.connect()
     MockSocket.all[0].open()
-    MockSocket.all[0].receive({ type: 'status', log: { connected: true, path: 'p' }, lanUrl: null, lanQr: null, lanError: null, installs: [], hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [], update: { state: 'none', version: null, error: null }, appVersion: '0.1.0' })
+    MockSocket.all[0].receive({ type: 'status', log: { connected: true, path: 'p' }, lanUrl: null, lanQr: null, lanError: null, lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null }, installs: [], hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [], update: { state: 'none', version: null, error: null }, appVersion: '0.1.0' })
     expect(cb).toHaveBeenCalled()
     expect(c.getSnapshot().status?.log.connected).toBe(true)
   })

@@ -14,6 +14,7 @@ const settings = (crop: PublicSettings['capture']['crop'] = null): PublicSetting
   channel: 'LIVE',
   costs: { ...DEFAULT_COSTS },
   lanEnabled: false,
+  lanHttps: true,
   capture: { displayId: null, crop, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
   reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null }
 })

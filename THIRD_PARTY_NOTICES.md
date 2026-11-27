@@ -2,6 +2,13 @@
 
 The npm packages that ship inside the installer, with their license texts, are listed in the generated "Bundled open-source packages" section that BCA shows under About > THIRD-PARTY NOTICES (it is produced when BCA is built).
 
+## Certificate libraries (LAN HTTPS)
+
+The local certificate authority for tablets (`src/main/tls.ts`) uses `@peculiar/x509`, `@peculiar/asn1-x509` and
+`@peculiar/asn1-schema` (MIT, Peculiar Ventures), with their runtime dependencies `@peculiar/asn1-*` and
+`@peculiar/utils` (MIT), `asn1js` (BSD-3-Clause), `tsyringe` (MIT) and `tslib` (0BSD). They ship as npm packages, so
+their license texts are in the generated list described above.
+
 ## SuperCargo
 
 BCA adapts portions of SuperCargo, used under the MIT License.

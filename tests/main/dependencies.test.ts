@@ -33,7 +33,7 @@ describe('package.json dependencies', () => {
   afterAll(() => bundle?.remove())
 
   it('found the packages the main process loads', () => {
-    expect(required).toEqual(expect.arrayContaining(['onnxruntime-node', 'ws']))
+    expect(required).toEqual(expect.arrayContaining(['onnxruntime-node', 'ws', '@peculiar/x509', '@peculiar/asn1-x509', '@peculiar/asn1-schema']))
   })
 
   it('are exactly the packages the main-process bundle loads at runtime', () => {

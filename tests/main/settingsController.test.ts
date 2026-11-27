@@ -108,6 +108,22 @@ describe('settings controller', () => {
     expect(deps.broadcastStatus).toHaveBeenCalledTimes(1)
   })
 
+  it('LAN HTTPS is on by default; turning it off saves and rebinds the server, a failed rebind reverts it', async () => {
+    const restartServer = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('listen EADDRINUSE')).mockResolvedValue(undefined)
+    const { deps, initial, controller } = setup({ restartServer })
+    expect(initial.lan.https).toBe(true)
+    await expect(controller.apply({ lanHttps: false })).rejects.toThrow('listen EADDRINUSE')
+    expect(controller.settings.lan.https).toBe(true)
+    expect(controller.lanError).toBe('LAN HTTPS disable failed: listen EADDRINUSE')
+    expect(deps.save.mock.calls.map(([s]) => s.lan.https)).toEqual([false, true])
+    await controller.apply({ lanHttps: false })
+    expect(controller.settings.lan.https).toBe(false)
+    expect(controller.lanError).toBeNull()
+    expect(deps.restartServer).toHaveBeenCalledTimes(2)
+    await controller.apply({ lanHttps: false })
+    expect(deps.restartServer).toHaveBeenCalledTimes(2)
+  })
+
   it('applies a capture patch: saves, then tells the hotkey owner about the merged settings', async () => {
     const { deps, controller } = setup()
     await controller.apply({ capture: { hotkey: 'F8', crop: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 } } })

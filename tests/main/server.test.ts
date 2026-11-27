@@ -1,7 +1,9 @@
 import * as http from 'node:http'
+import * as https from 'node:https'
 import * as net from 'node:net'
+import * as tls from 'node:tls'
 import { networkInterfaces } from 'node:os'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
@@ -14,7 +16,8 @@ import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import type { ClientMsg, ServerMsg, SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
-import { isAuthorized, pickLanAddress, READ_ALREADY_APPLIED, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
+import { HTTPS_NOT_SET_UP, isAuthorized, pickLanAddress, READ_ALREADY_APPLIED, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
+import { createCa, openTls, TLS_FAILED, TLS_NO_ENCRYPTION, TlsUnavailableError, type Tls } from '../../src/main/tls'
 
 const ref = loadReferenceData(resolve(__dirname, '../../data/reference'))
 const TOKEN = 'tok-secret-123'
@@ -296,7 +299,8 @@ describe('server websocket', () => {
     expect(snap.bodies.length).toBeGreaterThan(0)
     expect(snap.settings.lanEnabled).toBe(false)
     expect(c.of('status')[0]).toEqual({
-      type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null, installs: [],
+      type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null,
+      lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null }, installs: [],
       hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [],
       update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown'
     })
@@ -790,6 +794,7 @@ describe('hardening', () => {
       { costs: [] },
       { costs: null },
       { lanEnabled: 'yes' },
+      { lanHttps: 'no' },
       { rotateToken: false },
       { rotateToken: 'yes' },
       { capture: 'x' },
@@ -817,7 +822,7 @@ describe('hardening', () => {
     await c.waitFor('ack', bads.length)
     expect(c.of('ack').every((a) => !a.ok)).toBe(true)
     expect(onSettings).not.toHaveBeenCalled()
-    const good = { logPath: null, channel: 'PTU', costs: { a: 1 } as never, lanEnabled: true, rotateToken: true as const }
+    const good = { logPath: null, channel: 'PTU', costs: { a: 1 } as never, lanEnabled: true, lanHttps: false, rotateToken: true as const }
     c.send({ type: 'settings.update', requestId: 'good', patch: good })
     await c.waitFor('ack', bads.length + 1)
     expect(onSettings).toHaveBeenCalledWith(good)
@@ -1074,5 +1079,239 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
       sock.destroy()
       expect((await rawGet(ip, server.port, `/?token=${TOKEN}`)).status).toBe(200)
     }
+  })
+})
+
+/** reversible, never the plain text (see tests/main/tls.test.ts) */
+const fakeSafeStorage = (available = true) => ({
+  isEncryptionAvailable: () => available,
+  encryptString: (plain: string) => Buffer.from(Buffer.from(plain, 'utf8').map((b) => b ^ 0x5a)),
+  decryptString: (enc: Buffer) => Buffer.from(enc.map((b) => b ^ 0x5a)).toString('utf8')
+})
+
+function httpsGet(
+  host: string, port: number, path: string, o: { ca: string; headers?: Record<string, string> }
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    // the certificate is checked against the address connected to, also when a test sends another Host
+    const checkServerIdentity = (_name: string, cert: tls.PeerCertificate) => tls.checkServerIdentity(host, cert)
+    https.get({ host, port, path, headers: o.headers, ca: o.ca, checkServerIdentity, agent: false }, (res) => {
+      let body = ''
+      res.on('data', (d) => (body += d))
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }))
+    }).on('error', reject)
+  })
+}
+
+/** A TLS handshake trusting only `ca`; resolves with the server certificate's SANs, rejects when it is not trusted. */
+function handshake(port: number, ca: string, o: { host?: string; servername?: string } = {}): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const sock = tls.connect({ host: o.host ?? '127.0.0.1', port, ca, servername: o.servername }, () => {
+      const san = sock.getPeerCertificate().subjectaltname ?? ''
+      sock.destroy()
+      resolve(san)
+    })
+    sock.on('error', reject)
+  })
+}
+
+describe('LAN HTTPS', () => {
+  let tlsDir: string
+  let extraIps: string[]
+  let opened: Tls[]
+  const withExtra = (): InterfaceMap => ({
+    ...networkInterfaces(),
+    extra: extraIps.map((address) => ({ address, family: 'IPv4', internal: false, netmask: '', mac: '', cidr: null })) as unknown as InterfaceMap[string]
+  })
+  const open = (safeStorage = fakeSafeStorage()) => async (): Promise<Tls> => {
+    const t = await openTls({ dir: tlsDir, safeStorage, interfaces: withExtra })
+    opened.push(t)
+    return t
+  }
+  const start = (o: Partial<Parameters<typeof startServer>[0]> = {}) =>
+    startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, openTls: open(), tlsCheckMs: 30, ...o })
+  const caPem = (): string => readFileSync(join(tlsDir, 'tls', 'ca.crt'), 'utf8')
+  const status = async (port: number): Promise<Extract<ServerMsg, { type: 'status' }>> => (await Client.open(port)).waitFor('status')
+
+  beforeEach(async () => {
+    tlsDir = mkdtempSync(join(tmpdir(), 'bca-server-tls-'))
+    extraIps = []
+    opened = []
+    await server.close()
+    settings = { ...settings, lan: { ...settings.lan, enabled: true, https: true } }
+    server = await start()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    rmSync(tlsDir, { recursive: true, force: true })
+  })
+
+  it('answers TLS and plain HTTP on the same port; the certificate verifies against the CA for localhost and 127.0.0.1', async () => {
+    const ca = caPem()
+    expect(await handshake(server.port, ca, { servername: 'localhost' })).toContain('DNS:localhost')
+    expect(await handshake(server.port, ca)).toContain('IP Address:127.0.0.1')
+    const secure = await httpsGet('127.0.0.1', server.port, '/assets/app.js', { ca })
+    expect([secure.status, secure.body]).toEqual([200, 'console.log(1)'])
+    // the PC's own window stays on plain HTTP: loopback is never redirected
+    const plain = await rawGet('127.0.0.1', server.port, '/assets/app.js')
+    expect([plain.status, plain.body]).toEqual([200, 'console.log(1)'])
+    await (await Client.open(server.port)).waitFor('snapshot')
+  })
+
+  it('a CA with a different id is not trusted', async () => {
+    const other = await createCa()
+    await expect(handshake(server.port, other.certPem, { servername: 'localhost' })).rejects.toThrow()
+  })
+
+  it('status says on, with an https pairing URL and the plain-HTTP setup page; the snapshot carries the setting', async () => {
+    const c = await Client.open(server.port)
+    expect((await c.waitFor('snapshot')).settings.lanHttps).toBe(true)
+    const st = await c.waitFor('status')
+    expect(st.lanHttps.state).toBe('on')
+    expect(st.lanHttps.reason).toBeNull()
+    const ip = lanIp()
+    if (ip) {
+      expect(st.lanUrl).toBe(`https://${ip}:${server.port}/?token=${encodeURIComponent(TOKEN)}`)
+      expect(st.lanHttps.setupUrl).toBe(`http://${ip}:${server.port}/setup`)
+      expect(st.lanHttps.setupQr!.startsWith('data:image/png;base64,')).toBe(true)
+      expect(await server.qrDataUrl()).toBe(st.lanQr)
+    } else {
+      expect(st.lanHttps.setupUrl).toBeNull()
+    }
+  })
+
+  it('re-issues the certificate when an address appears, without a restart or a dropped connection', async () => {
+    const ca = caPem()
+    expect(await handshake(server.port, ca)).not.toContain('10.123.45.67')
+    const c = await Client.open(server.port)
+    await c.waitFor('snapshot')
+    extraIps = ['10.123.45.67']
+    let san = ''
+    const end = Date.now() + 3000
+    while (!san.includes('10.123.45.67') && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 20))
+      san = await handshake(server.port, ca)
+    }
+    expect(san).toContain('IP Address:10.123.45.67')
+    expect(c.ws.readyState).toBe(WebSocket.OPEN)
+  })
+
+  it('falls back to HTTP with a visible reason when HTTPS cannot start, never closing the LAN', async () => {
+    const someCa = (await createCa()).certPem
+    for (const [failure, reason] of [
+      [new TlsUnavailableError(TLS_NO_ENCRYPTION), TLS_NO_ENCRYPTION],
+      [new Error('EPERM: C:\\Users\\someone\\AppData\\Roaming\\BCA\\tls'), TLS_FAILED]
+    ] as const) {
+      await server.close()
+      server = await start({ openTls: async () => Promise.reject(failure) })
+      const st = await status(server.port)
+      expect(st.lanHttps).toEqual({ state: 'unavailable', reason, setupUrl: null, setupQr: null })
+      if (st.lanUrl) expect(st.lanUrl.startsWith('http://')).toBe(true)
+      expect((await rawGet('127.0.0.1', server.port, '/assets/app.js')).status).toBe(200)
+      expect((await rawGet('127.0.0.1', server.port, '/ca.crt')).status).toBe(404)
+      await expect(handshake(server.port, someCa, { servername: 'localhost' })).rejects.toThrow()
+    }
+    await server.close()
+    server = await start({ openTls: undefined })
+    expect((await status(server.port)).lanHttps).toEqual({ state: 'unavailable', reason: HTTPS_NOT_SET_UP, setupUrl: null, setupQr: null })
+  })
+
+  it('without OS encryption: unavailable, and no key file is written', async () => {
+    await server.close()
+    rmSync(join(tlsDir, 'tls'), { recursive: true, force: true })
+    server = await start({ openTls: open(fakeSafeStorage(false)) })
+    expect((await status(server.port)).lanHttps).toMatchObject({ state: 'unavailable', reason: TLS_NO_ENCRYPTION })
+    expect(existsSync(join(tlsDir, 'tls', 'ca.key.enc'))).toBe(false)
+  })
+
+  it('turned off (or LAN off): plain HTTP only, as before', async () => {
+    for (const lan of [{ enabled: true, https: false }, { enabled: false, https: true }]) {
+      await server.close()
+      settings = { ...settings, lan: { ...settings.lan, ...lan } }
+      const openSpy = vi.fn(open())
+      server = await start({ openTls: openSpy })
+      expect((await status(server.port)).lanHttps).toEqual({ state: 'off', reason: null, setupUrl: null, setupQr: null })
+      expect(openSpy).not.toHaveBeenCalled()
+      expect((await rawGet('127.0.0.1', server.port, '/assets/app.js')).status).toBe(200)
+    }
+  })
+
+  it('never puts a private key in a response, the status message or the console', async () => {
+    const spies = (['log', 'error', 'warn', 'info', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}))
+    const caKey = fakeSafeStorage().decryptString(Buffer.from(readFileSync(join(tlsDir, 'tls', 'ca.key.enc'), 'utf8'), 'base64'))
+    const keyLines = [caKey, opened[0]!.credentials().key].map((k) => k.split('\n')[1]!)
+    const bodies = [
+      (await rawGet('127.0.0.1', server.port, '/ca.crt')).body,
+      (await rawGet('127.0.0.1', server.port, '/setup')).body,
+      (await httpsGet('127.0.0.1', server.port, '/ca.crt', { ca: caPem() })).body,
+      JSON.stringify(await status(server.port))
+    ]
+    const printed = spies.flatMap((sp) => sp.mock.calls.flat().map(String))
+    for (const text of [...bodies, ...printed]) {
+      expect(text).not.toContain('PRIVATE KEY')
+      for (const line of keyLines) expect(text).not.toContain(line)
+    }
+  })
+
+  describe.skipIf(!lanIp())('from a LAN device', () => {
+    const ip = lanIp()!
+
+    it('plain HTTP: /ca.crt and /setup are served without pairing, everything else is 308 to HTTPS with the token kept', async () => {
+      const ca = await rawGet(ip, server.port, '/ca.crt')
+      expect(ca.status).toBe(200)
+      expect(ca.headers['content-type']).toBe('application/x-x509-ca-cert')
+      expect(ca.body).toBe(caPem())
+      const setup = await rawGet(ip, server.port, '/setup')
+      expect(setup.status).toBe(200)
+      expect(setup.headers['content-type']).toBe('text/html; charset=utf-8')
+      expect(setup.body).toContain('href="/ca.crt"')
+      expect(setup.body).toContain(`href="https://${ip}:${server.port}/"`)
+      expect(setup.body).not.toContain(TOKEN)
+      expect(setup.headers['set-cookie']).toBeUndefined()
+      for (const path of ['/', `/?token=${TOKEN}`, '/assets/app.js?x=1', '/notices']) {
+        const r = await rawGet(ip, server.port, path)
+        expect(r.status).toBe(308)
+        expect(r.headers.location).toBe(`https://${ip}:${server.port}${path}`)
+        expect(r.headers['set-cookie']).toBeUndefined()
+      }
+      for (const r of [ca, setup, await rawGet(ip, server.port, '/')]) expect(r.headers['strict-transport-security']).toBeUndefined()
+      // the DNS-rebinding guard holds on the open routes too
+      expect((await rawGet(ip, server.port, '/ca.crt', { Host: 'evil.example' })).status).toBe(403)
+      expect((await rawGet(ip, server.port, '/setup', { Host: 'evil.example' })).status).toBe(403)
+    })
+
+    it('plain HTTP WebSockets from the LAN are refused', async () => {
+      const c = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+      await until(() => c.closeCode !== null)
+      expect(c.closeCode).toBe(4403)
+      expect(c.messages).toHaveLength(0)
+    })
+
+    it('HTTPS: pairing works as before, the cookie is Secure, and WebSockets run over wss', async () => {
+      const ca = caPem()
+      expect(await handshake(server.port, ca, { host: ip })).toContain(`IP Address:${ip}`)
+      expect((await httpsGet(ip, server.port, '/', { ca })).status).toBe(401)
+      const first = await httpsGet(ip, server.port, `/?token=${TOKEN}`, { ca })
+      expect(first.status).toBe(200)
+      const cookie = String(first.headers['set-cookie']?.[0])
+      expect(cookie).toContain(`bca_token=${TOKEN}`)
+      expect(cookie).toMatch(/; Secure/)
+      expect(cookie).toMatch(/HttpOnly/)
+      expect(cookie).toMatch(/SameSite=Strict/)
+      const paired = { Cookie: `bca_token=${TOKEN}` }
+      expect((await httpsGet(ip, server.port, '/assets/app.js', { ca, headers: paired })).status).toBe(200)
+      expect((await httpsGet(ip, server.port, '/', { ca, headers: { ...paired, Host: 'evil.example' } })).status).toBe(403)
+      expect((await httpsGet(ip, server.port, '/', { ca, headers: { ...paired, Origin: `http://${ip}:${server.port}` } })).status).toBe(403)
+      expect((await httpsGet(ip, server.port, '/', { ca, headers: { ...paired, Origin: `https://${ip}:${server.port}` } })).status).toBe(200)
+      const ws = new WebSocket(`wss://${ip}:${server.port}/ws?token=${TOKEN}`, { ca })
+      const first_ = await new Promise<string>((res, rej) => {
+        ws.once('message', (d) => res((JSON.parse(d.toString()) as ServerMsg).type))
+        ws.once('error', rej)
+      })
+      ws.terminate()
+      expect(first_).toBe('snapshot')
+      const noToken = new WebSocket(`wss://${ip}:${server.port}/ws`, { ca })
+      expect(await new Promise<number>((res) => noToken.once('close', (code) => res(code)))).toBe(4401)
+    })
   })
 })

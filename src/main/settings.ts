@@ -8,7 +8,8 @@ export interface Settings {
   logPath: string | null
   channel: string
   costs: CostSettings
-  lan: { enabled: boolean; port: number; token: string }
+  /** `https`: tablets connect over HTTPS through BCA's local certificate authority (src/main/tls.ts) */
+  lan: { enabled: boolean; port: number; token: string; https: boolean }
   capture: CaptureSettings
   reader: ReaderSettings
   /** auto-update from GitHub Releases; edit settings.json to turn it off */
@@ -24,7 +25,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   logPath: null,
   channel: 'LIVE',
   costs: Object.freeze({ ...DEFAULT_COSTS }),
-  lan: Object.freeze({ enabled: false, port: 4787, token: '' }),
+  lan: Object.freeze({ enabled: false, port: 4787, token: '', https: true }),
   capture: DEFAULT_CAPTURE,
   reader: DEFAULT_READER,
   updates: Object.freeze({ enabled: true })

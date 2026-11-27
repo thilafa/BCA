@@ -26,14 +26,15 @@ export interface SettingsController {
 }
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
-const withLan = (s: Settings, enabled: boolean): Settings => ({ ...s, lan: { ...s.lan, enabled } })
+const withLan = (s: Settings, change: Partial<Pick<Settings['lan'], 'enabled' | 'https'>>): Settings => ({ ...s, lan: { ...s.lan, ...change } })
 
 export function createSettingsController(initial: Settings, deps: SettingsControllerDeps): SettingsController {
   let settings = initial
   let lanError: string | null = null
 
-  const setLanEnabled = async (enabled: boolean): Promise<void> => {
-    const next = withLan(settings, enabled)
+  /** Saves a LAN on/off or HTTPS on/off change and rebinds the server for it; on failure the change is undone. */
+  const setLan = async (field: 'enabled' | 'https', on: boolean): Promise<void> => {
+    const next = withLan(settings, { [field]: on })
     await deps.save(next)
     settings = next
     try {
@@ -41,8 +42,8 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
       lanError = null
     } catch (e) {
       // the server is back on its previous address; make the settings say so again
-      settings = withLan(settings, !enabled)
-      lanError = `LAN ${enabled ? 'enable' : 'disable'} failed: ${errorText(e)}`
+      settings = withLan(settings, { [field]: !on })
+      lanError = `${field === 'enabled' ? 'LAN' : 'LAN HTTPS'} ${on ? 'enable' : 'disable'} failed: ${errorText(e)}`
       await deps.save(settings).catch(() => {})
       throw e
     }
@@ -88,7 +89,8 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
         }
         if (patch.setKey) await deps.setKey(patch.setKey.provider, patch.setKey.key)
         if (patch.clearKey) await deps.clearKey(patch.clearKey)
-        if (patch.lanEnabled !== undefined && patch.lanEnabled !== settings.lan.enabled) await setLanEnabled(patch.lanEnabled)
+        if (patch.lanEnabled !== undefined && patch.lanEnabled !== settings.lan.enabled) await setLan('enabled', patch.lanEnabled)
+        if (patch.lanHttps !== undefined && patch.lanHttps !== settings.lan.https) await setLan('https', patch.lanHttps)
         if (patch.rotateToken) await rotateToken()
       } finally {
         deps.broadcastStatus()

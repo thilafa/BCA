@@ -63,6 +63,8 @@ export interface PublicSettings {
   channel: string
   costs: CostSettings
   lanEnabled: boolean
+  /** tablets connect over HTTPS through BCA's local certificate authority (when it can run) */
+  lanHttps: boolean
   capture: CaptureSettings
   reader: PublicReaderSettings
 }
@@ -75,8 +77,22 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   setKey?: { provider: KeyProvider; key: string }
   clearKey?: KeyProvider
   lanEnabled?: boolean
+  lanHttps?: boolean
   /** replaces the LAN pairing token; every paired device has to pair again */
   rotateToken?: true
+}
+
+/**
+ * LAN HTTPS: `off` while LAN or the HTTPS setting is off; `unavailable` (tablets use HTTP) with `reason` in plain
+ * words when it could not start.
+ */
+export interface LanHttpsStatus {
+  state: 'on' | 'off' | 'unavailable'
+  reason: string | null
+  /** the plain-HTTP page that installs the CA on a tablet (no token); null unless on with a LAN address */
+  setupUrl: string | null
+  /** QR code of setupUrl as a data URL */
+  setupQr: string | null
 }
 
 /** Auto-update progress; `disabled` in development and when the user turned updates off. */
@@ -137,6 +153,7 @@ export type ServerMsg =
       lanQr: string | null
       /** why the last LAN on/off change failed; null once a change succeeds */
       lanError: string | null
+      lanHttps: LanHttpsStatus
       installs: InstallInfo[]
       /** why the capture hotkey is not registered; null while it is */
       hotkeyError: string | null

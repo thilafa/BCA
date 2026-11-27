@@ -23,6 +23,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   channel: 'LIVE',
   costs: { ...DEFAULT_COSTS },
   lanEnabled: false,
+  lanHttps: true,
   capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
   reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
   ...over
@@ -34,6 +35,7 @@ const status = (over: Partial<StatusMsg> = {}): StatusMsg => ({
   lanUrl: null,
   lanQr: null,
   lanError: null,
+  lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null },
   hotkeyError: null,
   keys: { claude: 'none', openai: 'none' },
   keysUnreadable: { claude: false, openai: false },
@@ -137,6 +139,47 @@ describe('SettingsScreen', () => {
     mockBca({ status: status({ lanError: 'LAN enable failed: listen EADDRINUSE' }) })
     render(<SettingsScreen />)
     expect(within(section('TABLET / LAN')).getByRole('alert')).toHaveTextContent('listen EADDRINUSE')
+  })
+
+  it('with HTTPS on, shows the tablet setup QR and URL (no token) without SHOW', () => {
+    const setupUrl = 'http://192.168.1.20:4787/setup'
+    mockBca({
+      settings: settings({ lanEnabled: true }),
+      status: status({ lanUrl: LAN_URL.replace('http:', 'https:'), lanHttps: { state: 'on', reason: null, setupUrl, setupQr: 'data:image/png;base64,SETUP' } })
+    })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    const setup = within(lan).getByRole('region', { name: 'TABLET SETUP' })
+    expect(setup).toHaveTextContent('INSTALL ON EACH TABLET ONCE')
+    expect(setup).toHaveTextContent(setupUrl)
+    expect(within(setup).getByRole('img', { name: 'Tablet setup QR code' })).toHaveAttribute('src', 'data:image/png;base64,SETUP')
+    expect(within(lan).getByRole('button', { name: 'LAN HTTPS' })).toHaveAttribute('aria-pressed', 'true')
+    expect(lan).not.toHaveTextContent('HTTPS UNAVAILABLE')
+  })
+
+  it('says plainly when HTTPS is unavailable and tablets use HTTP', () => {
+    mockBca({
+      settings: settings({ lanEnabled: true }),
+      status: status({ lanUrl: LAN_URL, lanHttps: { state: 'unavailable', reason: 'THIS PC CANNOT ENCRYPT THE CERTIFICATE KEY (OS ENCRYPTION IS UNAVAILABLE)', setupUrl: null, setupQr: null } })
+    })
+    render(<SettingsScreen />)
+    const lan = section('TABLET / LAN')
+    const note = within(lan).getByText('HTTPS UNAVAILABLE — TABLETS USE HTTP')
+    expect(note).toHaveClass('amber')
+    expect(lan).toHaveTextContent('THIS PC CANNOT ENCRYPT THE CERTIFICATE KEY')
+    expect(within(lan).queryByRole('region', { name: 'TABLET SETUP' })).toBeNull()
+  })
+
+  it('the HTTPS toggle sends settings.update { lanHttps } and is hidden while LAN is off', async () => {
+    const api = mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
+    const { unmount } = render(<SettingsScreen />)
+    fireEvent.click(within(section('TABLET / LAN')).getByRole('button', { name: 'LAN HTTPS' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ lanHttps: false })
+    await screen.findByRole('button', { name: 'LAN HTTPS' })
+    unmount()
+    mockBca()
+    render(<SettingsScreen />)
+    expect(within(section('TABLET / LAN')).queryByRole('button', { name: 'LAN HTTPS' })).toBeNull()
   })
 
   it('does not treat the expected reconnect after a LAN toggle as an error', async () => {
