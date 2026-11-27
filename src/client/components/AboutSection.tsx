@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { UpdateStatus } from '@shared/protocol'
 import { updateStateWords } from './UpdateChip'
 
@@ -6,9 +7,17 @@ export const UNOFFICIAL_NOTICE = 'BCA is an unofficial Star Citizen community to
 
 type Notices = { state: 'loading' } | { state: 'error' } | { state: 'ready'; text: string }
 
-/** The third-party notices in a scrollable panel; fetched from the server (which holds the files) when it opens. */
-function NoticesPanel({ onClose }: { onClose: () => void }): React.JSX.Element {
+/**
+ * The third-party notices in a modal; fetched from the server (which holds the files) when it opens. It is rendered
+ * into <body>: inside the ABOUT section (a clipped, isolated panel) it would be cut to the section and painted under
+ * the page. Only its body scrolls; CLOSE, Escape and a click on the backdrop close it.
+ */
+function NoticesModal({ onClose }: { onClose: () => void }): React.JSX.Element {
   const [notices, setNotices] = useState<Notices>({ state: 'loading' })
+  const titleId = useId()
+  const closeRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => closeRef.current?.focus(), [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -29,20 +38,30 @@ function NoticesPanel({ onClose }: { onClose: () => void }): React.JSX.Element {
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  return (
-    <div className="notices-backdrop">
-      <div className="panel notices-panel" role="dialog" aria-modal="true" aria-label="THIRD-PARTY NOTICES">
+  return createPortal(
+    <div
+      className="notices-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <div className="notices-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="notices-head">
-          <h2 className="label">THIRD-PARTY NOTICES</h2>
-          <button type="button" className="touch-target primary" onClick={onClose}>
+          <h2 id={titleId} className="label">
+            THIRD-PARTY NOTICES
+          </h2>
+          <button ref={closeRef} type="button" className="touch-target primary notices-close" onClick={onClose}>
             CLOSE
           </button>
         </div>
-        {notices.state === 'loading' && <p className="label">LOADING NOTICES…</p>}
-        {notices.state === 'error' && <p className="label red-text">NOTICES UNAVAILABLE</p>}
-        {notices.state === 'ready' && <pre className="notices-text mono">{notices.text}</pre>}
+        <div className="notices-body">
+          {notices.state === 'loading' && <p className="label">LOADING NOTICES…</p>}
+          {notices.state === 'error' && <p className="label red-text">NOTICES UNAVAILABLE</p>}
+          {notices.state === 'ready' && <pre className="notices-text mono">{notices.text}</pre>}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
 
@@ -61,7 +80,7 @@ export function AboutSection({ appVersion, update }: { appVersion: string | null
       <button type="button" className="touch-target primary" onClick={() => setOpen(true)}>
         THIRD-PARTY NOTICES
       </button>
-      {open && <NoticesPanel onClose={() => setOpen(false)} />}
+      {open && <NoticesModal onClose={() => setOpen(false)} />}
     </section>
   )
 }
