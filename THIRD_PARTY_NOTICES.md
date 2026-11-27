@@ -83,9 +83,10 @@ The ship hologram in the hold view draws the selected ship's "holoLite" 3D model
 `storage.fltyrd.net`, over https only), when a client opens the hold of a ship BCA has a calibration for. The
 PC sends the User-Agent `BCA (open-source Star Citizen hauling assistant; github.com/thilafa/BCA)`, makes one request
 at a time, caches the file in its own user-data folder and serves it to the owner's own tablets. No model is stored in
-this repository or bundled in the installer: BCA does not redistribute them. The hold legend credits
-"Ship model: FleetYards.net" whenever a model is shown. `data/reference/holo-calibration.json` holds only BCA's own grid
-positions (metres) inside each model, never model data.
+this repository or bundled in the installer: BCA does not redistribute them. This notice is where BCA credits
+FleetYards.net as the source of the ship hologram models; the hold view itself shows no credit line.
+`data/reference/holo-calibration.json` holds only BCA's own grid positions (metres) inside each model, never model
+data.
 
 ## Draco decoder (three.js)
 

@@ -7,6 +7,7 @@ import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
 import { Stepper } from '../components/Stepper'
 import { AboutSection } from '../components/AboutSection'
+import { comboOf } from '../components/hotkeyCombo'
 import { useHoloCalibration } from '../components/hold/holoClient'
 import { messageOf } from '../components/manifest/manifestModel'
 
@@ -533,11 +534,112 @@ function SavedTextRow({
   )
 }
 
-function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSettings; status: StatusMsg | null; onCalibrate?: () => void }): React.JSX.Element {
-  // where this PC's screen crops go, which model reads them and the global hotkey: changed on this PC only
+export const RECORD_PROMPT = 'PRESS KEYS… (ESC TO CANCEL)'
+
+/**
+ * The capture hotkey, recorded: a click or focus listens (the prompt in cyan), the next key with a modifier (or an
+ * F-key alone) is shown as its accelerator, a modifier alone keeps listening, Esc restores the last value and
+ * Backspace or Delete empties the field. A refused combination says why in amber. SAVE sends it, as before.
+ */
+function HotkeyRow({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (v: string) => Promise<void> }): React.JSX.Element {
+  const [draft, setDraft] = useState(value)
+  const [recording, setRecording] = useState(false)
+  const [why, setWhy] = useState<string | null>(null)
+  // the value to restore on Esc: what the field showed when recording started
+  const before = useRef(value)
+  useEffect(() => setDraft(value), [value])
+  const start = (): void => {
+    if (disabled || recording) return
+    before.current = draft
+    setWhy(null)
+    setRecording(true)
+  }
+  const stop = (restore: boolean): void => {
+    if (restore) setDraft(before.current)
+    setWhy(null)
+    setRecording(false)
+  }
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (!recording) return
+    // Tab and Shift+Tab move focus on as usual: recording stops, nothing recorded
+    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return stop(true)
+    e.preventDefault()
+    const combo = comboOf(e)
+    if (combo.kind === 'wait') return
+    if (combo.kind === 'cancel') return stop(true)
+    if (combo.kind === 'invalid') return setWhy(combo.reason)
+    setDraft(combo.kind === 'clear' ? '' : combo.accelerator)
+    stop(false)
+  }
+  return (
+    <>
+      <div className="settings-row">
+        <input
+          className={`field-input mono hotkey-field${recording ? ' recording' : ''}`}
+          type="text"
+          readOnly
+          aria-label="Capture hotkey"
+          disabled={disabled}
+          placeholder={recording ? RECORD_PROMPT : undefined}
+          value={recording ? '' : draft}
+          onClick={start}
+          onFocus={start}
+          onBlur={() => recording && stop(true)}
+          onKeyDown={onKeyDown}
+        />
+        <button type="button" className="touch-target" aria-label="SAVE Capture hotkey" disabled={disabled || recording || draft === '' || draft === value} onClick={() => void onSave(draft)}>
+          SAVE
+        </button>
+      </div>
+      {why && <p className="label amber">{why}</p>}
+    </>
+  )
+}
+
+/** The screen capture: the global hotkey, keeping the crops, and the crop calibration; changed on this PC only. */
+function CaptureSection({ settings, status, onCalibrate }: { settings: PublicSettings; status: StatusMsg | null; onCalibrate?: () => void }): React.JSX.Element {
   const { updateSettings, local } = useBca()
   const { error, busy, run } = useAction()
-  const { reader, capture } = settings
+  const { capture } = settings
+  const patch = (p: SettingsPatch): Promise<void> => run(() => updateSettings(p))
+  return (
+    <section className="panel settings-section" aria-label="CAPTURE">
+      <h2 className="label">CAPTURE</h2>
+      <h3 className="label">CAPTURE HOTKEY</h3>
+      <HotkeyRow value={capture.hotkey} disabled={!local} onSave={(v) => patch({ capture: { hotkey: v } })} />
+      {status?.hotkeyError && <p className="label amber">{status.hotkeyError}</p>}
+      <button
+        type="button"
+        className="touch-target"
+        aria-pressed={capture.storeCaptures}
+        disabled={!local || busy}
+        onClick={() => void patch({ capture: { storeCaptures: !capture.storeCaptures } })}
+      >
+        STORE CAPTURES · {capture.storeCaptures ? 'ON' : 'OFF'}
+      </button>
+      <button
+        type="button"
+        className="touch-target"
+        aria-pressed={capture.autoAddClean}
+        disabled={!local || busy}
+        onClick={() => void patch({ capture: { autoAddClean: !capture.autoAddClean } })}
+      >
+        AUTO-ADD CLEAN SCANS · {capture.autoAddClean ? 'ON' : 'OFF'}
+      </button>
+      <button type="button" className="touch-target primary" onClick={() => onCalibrate?.()}>
+        CALIBRATE
+      </button>
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
+      <InlineError text={error} />
+    </section>
+  )
+}
+
+function ReaderSection({ settings, status }: { settings: PublicSettings; status: StatusMsg | null }): React.JSX.Element {
+  // which model reads this PC's screen crops, and its keys: changed on this PC only
+  const { updateSettings, local } = useBca()
+  const { error, busy, run } = useAction()
+  const { reader } = settings
   const keys = status?.keys ?? { claude: 'none', openai: 'none' }
   const unreadable = status?.keysUnreadable ?? { claude: false, openai: false }
   const patch = (p: SettingsPatch): Promise<void> => run(() => updateSettings(p))
@@ -568,22 +670,6 @@ function ReaderSection({ settings, status, onCalibrate }: { settings: PublicSett
       <KeyRow provider="claude" label="CLAUDE" source={keys.claude} unreadable={unreadable.claude} />
       <KeyRow provider="openai" label="OPENAI" source={keys.openai} unreadable={unreadable.openai} />
       <p className="label">KEYS ARE ENCRYPTED ON THIS PC AND NEVER SHOWN AGAIN · OCR NEEDS NO KEY</p>
-      <h3 className="label">CAPTURE HOTKEY</h3>
-      <SavedTextRow label="Capture hotkey" value={capture.hotkey} disabled={!local} onSave={(v) => patch({ capture: { hotkey: v } })} />
-      {status?.hotkeyError && <p className="label amber">{status.hotkeyError}</p>}
-      <button
-        type="button"
-        className="touch-target"
-        aria-pressed={capture.storeCaptures}
-        disabled={!local || busy}
-        onClick={() => void patch({ capture: { storeCaptures: !capture.storeCaptures } })}
-      >
-        STORE CAPTURES · {capture.storeCaptures ? 'ON' : 'OFF'}
-      </button>
-      <button type="button" className="touch-target primary" onClick={() => onCalibrate?.()}>
-        CALIBRATE
-      </button>
-      {!local && <p className="label">{CHANGE_ON_PC}</p>}
       <InlineError text={error} />
     </section>
   )
@@ -617,10 +703,11 @@ export function SettingsScreen({ onCalibrate, onCalibrateHologram, focusShip = 0
       </div>
       <div className="settings-col">
         <ShipSection ships={ships} shipName={state.shipName} focus={focusShip} onCalibrateHologram={onCalibrateHologram} />
+        <CaptureSection settings={settings} status={status} onCalibrate={onCalibrate} />
       </div>
       <div className="settings-col">
         <CostsSection costs={settings.costs} />
-        <ReaderSection settings={settings} status={status} onCalibrate={onCalibrate} />
+        <ReaderSection settings={settings} status={status} />
       </div>
     </div>
   )

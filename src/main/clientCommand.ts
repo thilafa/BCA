@@ -2,6 +2,7 @@ import type { Command, EditableField, ManualContract, ManualObjective } from '..
 import type { BoxPlacement } from '../core/hold/types'
 import { pickupsProblem } from '../core/model/legs'
 import type { PickupLeg } from '../core/model/types'
+import { isLocationPlaceholder } from '../core/reader/normalize'
 
 /**
  * Validates a command sent by a client (the window or a LAN tablet) and rebuilds it from its known
@@ -25,6 +26,11 @@ const isObject = (v: unknown): v is Fields => typeof v === 'object' && v !== nul
 function str(o: Fields, key: string): string {
   if (typeof o[key] !== 'string') throw new Error(`${key} must be a string`)
   return o[key]
+}
+/** A pickup's read text is kept only when it is the game's location placeholder the place stands in for; any other text is dropped. */
+function placeholderText<K extends 'rawLocation' | 'rawText'>(o: Fields, key: K): { [k in K]?: string } {
+  const text = o[key]
+  return typeof text === 'string' && isLocationPlaceholder(text) ? ({ [key]: text } as { [k in K]?: string }) : {}
 }
 function strOrNull(o: Fields, key: string): string | null {
   return o[key] === null || o[key] === undefined ? null : str(o, key)
@@ -139,7 +145,7 @@ function build(raw: unknown): Command {
       if (!EDITABLE_FIELDS.includes(field)) throw new Error(`field ${field} cannot be edited`)
       if (!('value' in raw)) throw new Error('value is required')
       if (raw.objectiveId !== null && typeof raw.objectiveId !== 'string') throw new Error('objectiveId must be a string or null')
-      return { type: raw.type, origin, contractId: str(raw, 'contractId'), objectiveId: raw.objectiveId, field, value: raw.value }
+      return { type: raw.type, origin, contractId: str(raw, 'contractId'), objectiveId: raw.objectiveId, field, value: raw.value, ...placeholderText(raw, 'rawText') }
     }
     case 'cargo.pickedUp': {
       const legId = raw.legId === undefined ? {} : { legId: str(raw, 'legId') }
@@ -176,9 +182,9 @@ function build(raw: unknown): Command {
     case 'leg.setScu':
       return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), legId: str(raw, 'legId'), scu: numOrNull(raw, 'scu') }
     case 'leg.setLocation':
-      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), legId: str(raw, 'legId'), location: strOrNull(raw, 'location') }
+      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), legId: str(raw, 'legId'), location: strOrNull(raw, 'location'), ...placeholderText(raw, 'rawLocation') }
     case 'leg.add':
-      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), location: strOrNull(raw, 'location') }
+      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), location: strOrNull(raw, 'location'), ...placeholderText(raw, 'rawLocation') }
     case 'leg.remove':
       return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), legId: str(raw, 'legId') }
     case 'box.setOffGrid':

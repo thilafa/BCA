@@ -11,6 +11,8 @@ export interface ProposedLeg {
   scu: number | null
   /** the reader was unsure of the place or the amount */
   uncertain: boolean
+  /** the place stands in for the game's location placeholder (rawLocation) */
+  assumed?: boolean
 }
 
 export interface ProposedLegRow {
@@ -96,7 +98,7 @@ function planWith(
       current = null
       legId = objective ? nextUserLegId(objective.id, ids) : ''
       ids.push(legId)
-      if (objective) commands.push({ type: 'leg.add', origin: 'user', objectiveId: objective.id, location: p.location })
+      if (objective) commands.push({ type: 'leg.add', origin: 'user', objectiveId: objective.id, location: p.location, ...(p.assumed && p.rawLocation !== null ? { rawLocation: p.rawLocation } : {}) })
     }
     const fill = current === null && p.scu !== null
     const over = fill && scuTotal !== null && known + p.scu! > scuTotal ? overTotalMessage(p.scu!, scuTotal) : null

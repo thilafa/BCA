@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import css from '../../src/client/theme.css?raw'
+import notices from '../../THIRD_PARTY_NOTICES.md?raw'
 import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
 import type { Command } from '@core/model/commands'
@@ -303,8 +304,8 @@ describe('HoldScreen', () => {
     const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, boxes: hold.boxes.map((b) => ({ ...b, destId: 'seraphim' })), hold: ship, initial: arrival, steps } }) }, { aboard: { 'C1:0': 48 } })
     render(<HoldScreen />)
     expect(lastCanvas().placements).toEqual(arrival.placements)
-    // the unload badge is the group letter (this stop, the route's first drop: A) plus the pull order, as in the UNLOAD rows
-    expect(lastCanvas().highlight).toEqual({ 'C1:0#0': 'A1', 'C1:0#1': 'A2', 'C1:0#2': 'A3' })
+    // the unload badge is the pull order alone (1, 2, 3, as numbered in the UNLOAD rows): no group letter in 3D
+    expect(lastCanvas().highlight).toEqual({ 'C1:0#0': '1', 'C1:0#1': '2', 'C1:0#2': '3' })
     expect(lastCanvas().dimOthers).toBe(true)
     expect(lastCanvas().view).toBe('iso')
     fireEvent.click(screen.getByRole('button', { name: 'TOP' }))
@@ -322,18 +323,18 @@ describe('HoldScreen', () => {
     expect(lastCanvas().placements).toEqual([])
   })
 
-  it('3D: AFTER LOADING badges each load with its group letter', () => {
+  it('3D: AFTER LOADING highlights each load without a badge: its destination colour says where it goes', () => {
     const { stops, hold } = twoDropOffs()
     mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship } }) }, { contracts: { C1: contract(), C2: c2Contract } })
     render(<HoldScreen />)
     fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
     expect(lastCanvas().highlight).toEqual({
-      'C1:0#0': 'A', 'C1:0#1': 'A', 'C1:0#2': 'A', 'C1:0#3': 'A',
-      'C2:0#0': 'B', 'C2:0#1': 'B', 'C2:0#2': 'B'
+      'C1:0#0': '', 'C1:0#1': '', 'C1:0#2': '', 'C1:0#3': '',
+      'C2:0#0': '', 'C2:0#1': '', 'C2:0#2': ''
     })
   })
 
-  it('legend: 1 SQUARE = 1 SCU and a color key per destination on view, this stop first', () => {
+  it('legend: 1 SQUARE = 1 SCU in the corner; a chip per destination on view, this stop first and NEXT', () => {
     const { stops, hold } = dropThree()
     const boxes = hold.boxes.map((b, i) => ({ ...b, destId: i === 0 ? 'tressler' : 'seraphim' }))
     const initial = { placements: [box16('C1:0#0', 0), box16('C1:0#1', 4), box16('C1:0#2', 8)], offGrid: [], moveBack: [], unplaced: [], concessions: [] }
@@ -341,11 +342,12 @@ describe('HoldScreen', () => {
     render(<HoldScreen />)
     const legend = screen.getByRole('complementary', { name: 'Hold legend' })
     expect(legend).toHaveTextContent('1 SQUARE = 1 SCU')
-    const keys = within(legend).getAllByRole('listitem')
-    // letter, color, destination: Seraphim is the route's first drop; Port Tressler is never dropped at, so it follows
-    expect(keys.map((k) => k.textContent)).toEqual(['ASeraphim Station (THIS STOP)', 'BPort Tressler'])
-    expect(keys[1]!.querySelector('.hold-legend-letter')).toHaveTextContent(/^B$/)
-    const swatch = keys[1]!.querySelector('.hold-legend-swatch') as HTMLElement
+    const keys = within(screen.getByRole('navigation', { name: 'Destinations' })).getAllByRole('button')
+    // letter, destination, boxes: Seraphim is the route's first drop (unloaded here: NEXT); Port Tressler is never
+    // dropped at, so it follows
+    expect(keys.map((k) => k.textContent)).toEqual(['ASeraphim Station2NEXT', 'BPort Tressler1'])
+    expect(keys[1]!.querySelector('.hold-chip-letter')).toHaveTextContent(/^B$/)
+    const swatch = keys[1]!.querySelector('.hold-chip-swatch') as HTMLElement
     expect(swatch.style.background).toBe(locationColorVar('tressler'))
   })
 
@@ -616,20 +618,23 @@ describe('ship hologram (Polish 2 §3)', () => {
     expect(lastCanvas().hologram ?? null).toBeNull()
   })
 
-  it('credits FleetYards in the hold legend while the hologram is shown', async () => {
+  it('never credits FleetYards in the hold view (THIRD-PARTY NOTICES does), even with the hologram shown', async () => {
     withShip()
     render(<HoldScreen />)
     await screen.findByRole('button', { name: 'HOLOGRAM · ON' })
-    expect(screen.queryByText(/Ship model:/)).toBeNull()
     act(() => lastCanvas().onHologram?.('ready'))
-    const link = screen.getByRole('link', { name: 'FleetYards.net' })
-    expect(link).toHaveAttribute('href', 'https://fleetyards.net')
-    expect(link.closest('p')).toHaveTextContent('Ship model: FleetYards.net')
-  })
-
-  it('the credit link can be clicked: the legend lets pointers through, the credit takes them', () => {
+    expect(screen.queryByText(/Ship model:/)).toBeNull()
+    expect(screen.queryByRole('link', { name: /FleetYards/ })).toBeNull()
+    // the corner key keeps the scale alone, and lets pointers through to the canvas
+    expect(screen.getByRole('complementary', { name: 'Hold legend' })).toHaveTextContent(/^1 SQUARE = 1 SCU$/)
     const rule = (selector: string): string => new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
     expect(rule('.hold-legend')).toMatch(/pointer-events:\s*none/)
-    expect(rule('.hold-legend-credit')).toMatch(/pointer-events:\s*auto/)
+  })
+
+  it('THIRD-PARTY NOTICES credits FleetYards.net for the hologram models, fetched at runtime and not redistributed', () => {
+    expect(notices).toMatch(/## FleetYards\.net \(ship hologram models\)/)
+    expect(notices).toMatch(/fetched at runtime/)
+    expect(notices).toMatch(/does not redistribute/)
+    expect(notices).not.toMatch(/hold legend credits/)
   })
 })

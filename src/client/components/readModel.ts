@@ -1,6 +1,6 @@
-import type { AppState } from '@core/model/types'
+import type { AppState, Contract } from '@core/model/types'
 import type { ReadResult } from '@core/reader/types'
-import type { FixEdits, FixObjective } from './manifest/manifestModel'
+import { draftObjectiveId, fixValuesOf, type FixEdits, type FixObjective, type FixValues } from './manifest/manifestModel'
 import type { ProposedLeg } from './readLegs'
 
 export const ENGINE_LABELS: Record<ReadResult['engine'], string> = { claude: 'CLAUDE', openai: 'OPENAI', paddle: 'OCR' }
@@ -30,6 +30,8 @@ export interface ReadDraft {
   legs: Record<string, ProposedLeg[]>
   /** the title read from the screen; names a new contract */
   title: string | null
+  /** "<objectiveId>.<pickup|destination>" whose place stands in for the game's location placeholder */
+  assumed: Set<string>
 }
 
 const FIELD_OF: Record<string, FixField> = { commodity: 'commodity', scuTotal: 'scuTotal', pickup: 'pickup', destination: 'destination' }
@@ -45,6 +47,7 @@ export function draftFromRead(read: ReadResult, targets: (string | null)[]): Rea
   if (fields.reward !== null) edits.reward = String(fields.reward)
   if (fields.maxBoxSize !== null) edits.maxBoxSize = fields.maxBoxSize
   const uncertain = new Set<string>()
+  const assumed = new Set<string>()
   if (fields.uncertain.includes('reward')) uncertain.add('reward')
   if (fields.uncertain.includes('maxBoxSize')) uncertain.add('maxBoxSize')
   const raw: ReadDraft['raw'] = {}
@@ -63,7 +66,8 @@ export function draftFromRead(read: ReadResult, targets: (string | null)[]): Rea
         location: p.locationId,
         rawLocation: p.rawLocation,
         scu: p.scu,
-        uncertain: fields.uncertain.includes(`objectives.${i}.pickups.${j}.location`) || fields.uncertain.includes(`objectives.${i}.pickups.${j}.scu`)
+        uncertain: fields.uncertain.includes(`objectives.${i}.pickups.${j}.location`) || fields.uncertain.includes(`objectives.${i}.pickups.${j}.scu`),
+        ...(p.assumed && { assumed: true })
       }
       const same = next.location === null ? undefined : proposals.find((q) => q.location === next.location)
       if (!same) proposals.push(next)
@@ -79,8 +83,10 @@ export function draftFromRead(read: ReadResult, targets: (string | null)[]): Rea
     } else {
       const only = proposals.length === 1 ? proposals[0]!.location : o.pickupId
       if (only !== null) e.pickup = only
+      if (proposals.length === 1 && proposals[0]!.assumed) assumed.add(`${id}.pickup`)
     }
     if (o.destinationId !== null) e.destination = o.destinationId
+    if (o.destinationAssumed) assumed.add(`${id}.destination`)
     edits.objectives[id] = e
     raw[id] = { pickup: o.rawPickup, destination: o.rawDestination }
     for (const path of fields.uncertain) {
@@ -91,8 +97,23 @@ export function draftFromRead(read: ReadResult, targets: (string | null)[]): Rea
     // the one listed pickup is the pickup field
     if (listed.length === 1 && fields.uncertain.includes(`objectives.${i}.pickups.0.location`)) uncertain.add(`${id}.pickup`)
   })
-  return { edits, uncertain, raw, legs, title: fields.title }
+  return { edits, uncertain, raw, legs, title: fields.title, assumed }
 }
+
+/**
+ * What Quick Fix starts from: the contract's values (or a blank new contract) and the objective ids it edits. A
+ * new contract drafts one objective per objective read (`readCount`); `isNew` false with no contract edits none.
+ */
+export function fixFrame(contract: Contract | null, isNew: boolean, newId: string, readCount: number): { base: FixValues; objectiveIds: string[] } {
+  const base = fixValuesOf(contract, draftObjectiveId(newId))
+  const objectiveIds = contract ? Object.keys(base.objectives) : isNew ? newObjectiveIds(newId, readCount) : []
+  if (isNew) for (const id of objectiveIds) base.objectives[id] ??= { ...base.objectives[draftObjectiveId(newId)]! }
+  return { base, objectiveIds }
+}
+
+/** The objective ids a read's objectives go to, by read index (see draftFromRead); a contract the log gave no objectives drafts one, which the read's first fills. */
+export const readTargets = (read: ReadResult, contract: Contract | null, objectiveIds: string[]): (string | null)[] =>
+  !contract ? objectiveIds : contract.objectives.length === 0 ? [objectiveIds[0]!] : pairObjectives(read, contract)
 
 /** Pairs each read objective with an objective of the matched contract: same commodity, destination and SCU first, then in order. */
 export function pairObjectives(read: ReadResult, contract: AppState['contracts'][string]): (string | null)[] {

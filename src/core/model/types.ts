@@ -99,6 +99,10 @@ export interface Contract {
   /** keyed by the same path format as Conflict.path */
   provenance: Record<string, Provenance>
   conflicts: Conflict[]
+  /** the id this contract had before the log's accepted event bound it (a contract a scan added first) */
+  boundFrom?: string
+  /** remarks for the owner, e.g. that it may duplicate a scanned contract */
+  notes?: string[]
 }
 
 export interface AppState {

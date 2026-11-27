@@ -28,7 +28,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   lanEnabled: false,
   lanHttps: true,
   lanPort: 4787,
-  capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
+  capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true },
   reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask',
   ...over
@@ -418,6 +418,23 @@ describe('SettingsScreen', () => {
 
 describe('SCREEN READING section', () => {
   const reading = (): HTMLElement => section('SCREEN READING')
+  const capture = (): HTMLElement => section('CAPTURE')
+
+  it('keeps only the AI reading; the capture items have their own CAPTURE section, right below SHIP (Polish 3)', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    expect(within(reading()).queryByLabelText('Capture hotkey')).toBeNull()
+    expect(within(reading()).queryByRole('button', { name: /STORE CAPTURES/ })).toBeNull()
+    expect(within(reading()).queryByRole('button', { name: 'CALIBRATE' })).toBeNull()
+    expect(within(reading()).getByRole('group', { name: 'Reader provider' })).toBeInTheDocument()
+    expect(within(reading()).getByLabelText('CLAUDE API key')).toBeInTheDocument()
+    expect(reading()).toHaveTextContent('KEYS ARE ENCRYPTED ON THIS PC')
+    expect(within(capture()).getByRole('heading', { name: 'CAPTURE' })).toBeInTheDocument()
+    expect(within(capture()).getByLabelText('Capture hotkey')).toBeInTheDocument()
+    expect(within(capture()).getByRole('button', { name: /STORE CAPTURES/ })).toBeInTheDocument()
+    expect(within(capture()).getByRole('button', { name: 'CALIBRATE' })).toBeInTheDocument()
+    expect(section('SHIP').nextElementSibling).toBe(capture())
+  })
 
   it('the provider control shows the saved provider and sends a reader patch', async () => {
     const api = mockBca()
@@ -517,17 +534,37 @@ describe('SCREEN READING section', () => {
     expect(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE KEY' })).toBeDisabled()
   })
 
-  it('saves the capture hotkey and toggles storeCaptures', async () => {
+  it('saves the recorded capture hotkey and toggles storeCaptures', async () => {
     const api = mockBca()
     render(<SettingsScreen />)
-    fireEvent.change(within(reading()).getByRole('textbox', { name: 'Capture hotkey' }), { target: { value: 'F8' } })
-    fireEvent.click(within(reading()).getByRole('button', { name: 'SAVE Capture hotkey' }))
+    const field = within(capture()).getByRole('textbox', { name: 'Capture hotkey' })
+    fireEvent.click(field)
+    fireEvent.keyDown(field, { code: 'F8', key: 'F8' })
+    fireEvent.click(within(capture()).getByRole('button', { name: 'SAVE Capture hotkey' }))
     expect(api.updateSettings).toHaveBeenCalledWith({ capture: { hotkey: 'F8' } })
-    const store = within(reading()).getByRole('button', { name: 'STORE CAPTURES · ON' })
+    const store = within(capture()).getByRole('button', { name: 'STORE CAPTURES · ON' })
     await waitFor(() => expect(store).toBeEnabled()) // one request at a time
     fireEvent.click(store)
     expect(api.updateSettings).toHaveBeenCalledWith({ capture: { storeCaptures: false } })
     await waitFor(() => expect(store).toBeEnabled())
+  })
+
+  it('toggles AUTO-ADD CLEAN SCANS on this PC; a tablet sees it disabled', async () => {
+    const api = mockBca()
+    const { unmount } = render(<SettingsScreen />)
+    const toggle = screen.getByRole('button', { name: 'AUTO-ADD CLEAN SCANS · ON' })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    fireEvent.click(toggle)
+    expect(api.updateSettings).toHaveBeenCalledWith({ capture: { autoAddClean: false } })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    unmount()
+
+    const lan = mockBca({ local: false })
+    render(<SettingsScreen />)
+    const disabled = screen.getByRole('button', { name: 'AUTO-ADD CLEAN SCANS · ON' })
+    expect(disabled).toBeDisabled()
+    fireEvent.click(disabled)
+    expect(lan.updateSettings).not.toHaveBeenCalled()
   })
 
   it('an unreadable stored key shows an amber notice and can be cleared or set again', async () => {
@@ -571,13 +608,122 @@ describe('SCREEN READING section', () => {
     mockBca()
     const onCalibrate = vi.fn()
     render(<SettingsScreen onCalibrate={onCalibrate} />)
-    fireEvent.click(within(reading()).getByRole('button', { name: 'CALIBRATE' }))
+    fireEvent.click(within(capture()).getByRole('button', { name: 'CALIBRATE' }))
     expect(onCalibrate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('CAPTURE HOTKEY records the next key combination (Polish 3)', () => {
+  const capture = (): HTMLElement => section('CAPTURE')
+  const field = (): HTMLElement => within(capture()).getByRole('textbox', { name: 'Capture hotkey' })
+  const save = (): HTMLElement => within(capture()).getByRole('button', { name: 'SAVE Capture hotkey' })
+  const PROMPT = 'PRESS KEYS… (ESC TO CANCEL)'
+
+  it('a click asks for keys in cyan; Ctrl+Shift+C is recorded as Ctrl+Shift+C and saved by SAVE', () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    expect(field()).toHaveValue('Ctrl+Shift+F9')
+    expect(field()).toHaveAttribute('readonly')
+    fireEvent.click(field())
+    expect(field()).toHaveValue('')
+    expect(field()).toHaveAttribute('placeholder', PROMPT)
+    expect(field()).toHaveClass('recording')
+    fireEvent.keyDown(field(), { code: 'KeyC', key: 'C', ctrlKey: true, shiftKey: true })
+    expect(field()).toHaveValue('Ctrl+Shift+C')
+    expect(field()).not.toHaveClass('recording')
+    fireEvent.click(save())
+    expect(api.updateSettings).toHaveBeenCalledWith({ capture: { hotkey: 'Ctrl+Shift+C' } })
+  })
+
+  it('focusing the field (the keyboard) starts recording too', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    fireEvent.focus(field())
+    expect(field()).toHaveAttribute('placeholder', PROMPT)
+  })
+
+  it('a modifier alone keeps waiting', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    fireEvent.click(field())
+    fireEvent.keyDown(field(), { code: 'ControlLeft', key: 'Control', ctrlKey: true })
+    fireEvent.keyDown(field(), { code: 'ShiftLeft', key: 'Shift', ctrlKey: true, shiftKey: true })
+    expect(field()).toHaveClass('recording')
+    expect(field()).toHaveValue('')
+  })
+
+  it('Esc cancels and restores the previous value', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    fireEvent.click(field())
+    fireEvent.keyDown(field(), { code: 'Escape', key: 'Escape' })
+    expect(field()).toHaveValue('Ctrl+Shift+F9')
+    expect(field()).not.toHaveClass('recording')
+    expect(save()).toBeDisabled()
+  })
+
+  it('a bare letter is refused in amber and not accepted; recording goes on', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    fireEvent.click(field())
+    fireEvent.keyDown(field(), { code: 'KeyC', key: 'c' })
+    const why = within(capture()).getByText('ADD CTRL, ALT OR SHIFT · ONLY AN F-KEY WORKS ALONE')
+    expect(why).toHaveClass('amber')
+    expect(field()).toHaveClass('recording')
+    expect(save()).toBeDisabled()
+    // the next good combination clears the reason
+    fireEvent.keyDown(field(), { code: 'KeyC', key: 'c', altKey: true })
+    expect(field()).toHaveValue('Alt+C')
+    expect(within(capture()).queryByText(/ONLY AN F-KEY/)).toBeNull()
+  })
+
+  it('Tab and Shift+Tab move on as usual: recording stops, the value stays, nothing is recorded', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    for (const shiftKey of [false, true]) {
+      fireEvent.focus(field())
+      expect(field()).toHaveClass('recording')
+      // fireEvent returns false when the default (moving focus) was prevented
+      expect(fireEvent.keyDown(field(), { code: 'Tab', key: 'Tab', shiftKey })).toBe(true)
+      expect(field()).not.toHaveClass('recording')
+      expect(field()).toHaveValue('Ctrl+Shift+F9')
+      expect(within(capture()).queryByText(/ONLY AN F-KEY/)).toBeNull()
+    }
+  })
+
+  it('an F-key alone is accepted', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    fireEvent.click(field())
+    fireEvent.keyDown(field(), { code: 'F5', key: 'F5' })
+    expect(field()).toHaveValue('F5')
+    expect(save()).toBeEnabled()
+  })
+
+  it('Backspace clears the field (nothing to save until a new one is recorded)', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    fireEvent.click(field())
+    fireEvent.keyDown(field(), { code: 'Backspace', key: 'Backspace' })
+    expect(field()).toHaveValue('')
+    expect(save()).toBeDisabled()
+  })
+
+  it('on a tablet the field is disabled, records nothing, and says CHANGE ON THE PC', () => {
+    mockBca({ local: false })
+    render(<SettingsScreen />)
+    expect(field()).toBeDisabled()
+    fireEvent.click(field())
+    fireEvent.keyDown(field(), { code: 'F5', key: 'F5' })
+    expect(field()).toHaveValue('Ctrl+Shift+F9')
+    expect(field()).not.toHaveClass('recording')
+    expect(within(capture()).getByText(CHANGE_ON_PC)).toBeInTheDocument()
   })
 })
 
 describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
   const reading = (): HTMLElement => section('SCREEN READING')
+  const capture = (): HTMLElement => section('CAPTURE')
 
   it('on a tablet the log, reader and capture settings are shown read-only with CHANGE ON THE PC', () => {
     const api = mockBca({ local: false, settings: settings({ logPath: 'C:\SC\LIVE\Game.log' }) })
@@ -590,15 +736,18 @@ describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
     expect(within(log).getByText(CHANGE_ON_PC)).toBeInTheDocument()
 
     for (const b of within(within(reading()).getByRole('group', { name: 'Reader provider' })).getAllByRole('button')) expect(b).toBeDisabled()
-    for (const label of ['Claude model', 'OpenAI model', 'Capture hotkey']) {
+    for (const label of ['Claude model', 'OpenAI model']) {
       expect(within(reading()).getByLabelText(label)).toBeDisabled()
       expect(within(reading()).getByRole('button', { name: `SAVE ${label}` })).toBeDisabled()
     }
-    expect(within(reading()).getByLabelText('Capture hotkey')).toHaveValue('Ctrl+Shift+F9') // still shown
-    expect(within(reading()).getByRole('button', { name: /STORE CAPTURES/ })).toBeDisabled()
-    // CALIBRATE still opens the calibration screen, which tells a tablet to calibrate on the PC
     expect(within(reading()).getAllByText(CHANGE_ON_PC).length).toBeGreaterThan(0)
-    fireEvent.click(within(reading()).getByRole('button', { name: /STORE CAPTURES/ }))
+    expect(within(capture()).getByLabelText('Capture hotkey')).toBeDisabled()
+    expect(within(capture()).getByRole('button', { name: 'SAVE Capture hotkey' })).toBeDisabled()
+    expect(within(capture()).getByLabelText('Capture hotkey')).toHaveValue('Ctrl+Shift+F9') // still shown
+    expect(within(capture()).getByRole('button', { name: /STORE CAPTURES/ })).toBeDisabled()
+    // CALIBRATE still opens the calibration screen, which tells a tablet to calibrate on the PC
+    expect(within(capture()).getAllByText(CHANGE_ON_PC).length).toBeGreaterThan(0)
+    fireEvent.click(within(capture()).getByRole('button', { name: /STORE CAPTURES/ }))
     expect(api.updateSettings).not.toHaveBeenCalled()
   })
 

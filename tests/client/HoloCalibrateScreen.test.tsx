@@ -63,8 +63,9 @@ describe('CALIBRATE HOLOGRAM', () => {
     expect(lastCanvas().hologram).toEqual(entry)
     expect(lastCanvas().selectedBay).toBe('a')
     expect(screen.getByText(/NOT VERIFIED/)).toBeInTheDocument()
-    // the model is shown, so its source is credited
-    expect(screen.getByRole('link', { name: 'FleetYards.net' })).toHaveAttribute('href', 'https://fleetyards.net')
+    // FleetYards is credited in THIRD-PARTY NOTICES only, never in the tool
+    expect(screen.queryByRole('link', { name: /FleetYards/ })).toBeNull()
+    expect(screen.queryByText(/Ship model:/)).toBeNull()
   })
 
   it('nudges the selected grid by a cell or a quarter metre, turns it, and moves and scales the model', async () => {
