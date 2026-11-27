@@ -1525,13 +1525,55 @@ button.primary {
 .map-focus-chip {
   pointer-events: auto;
   display: inline-flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
   transform: translate(24px, -50%);
-  padding: 0 0 0 12px;
   background: color-mix(in srgb, var(--panel) 94%, transparent);
   border: 1px solid var(--hairline);
   white-space: nowrap;
+}
+
+/* beside its own stop's card, the chip takes the card's other side */
+.map-focus-chip[data-side='left'] {
+  transform: translate(calc(-100% - 24px), -50%);
+}
+
+.map-focus-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 12px;
+}
+
+/* the body card: its surface places (MC-R1/MC-R14), stops first; a long list scrolls inside the card */
+.map-focus-places {
+  display: grid;
+  gap: 4px;
+  max-height: 232px;
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--hairline);
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.map-focus-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--text-2);
+  font-family: var(--font-label);
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.map-focus-place.stop {
+  color: var(--text);
+  font-weight: 700;
 }
 
 .map-focus-name {
@@ -2413,4 +2455,179 @@ p.red {
   min-width: var(--touch);
   font-size: 26px;
   line-height: 1;
+}
+
+/*
+ * MC-R13: the Route screen on short viewports (Fire HD 10 with Silk bars, ~1280×690; small tablets,
+ * 960×600). Kept last so it wins over the base rules above; every touch target keeps its 56 px.
+ */
+@media (max-height: 760px) {
+  .screen {
+    padding: 8px 12px;
+  }
+  .top-band {
+    min-height: 56px;
+  }
+  .route-screen {
+    gap: 8px;
+  }
+  .route-fixed > .banner {
+    max-height: 12vh;
+  }
+  /* the NEXT STOP header on one row */
+  .route-header {
+    flex-wrap: nowrap;
+    gap: 12px;
+    padding: 4px 12px;
+  }
+  .next-stop {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    gap: 10px;
+  }
+  /* short of room, the PICK/DROP chips give way first: the stop's name stays readable */
+  .next-stop .chip-row {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .next-name {
+    flex: none;
+    max-width: 60%;
+    font-size: 28px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .route-totals {
+    flex: none;
+    gap: 14px;
+  }
+  .total-value {
+    font-size: 20px;
+  }
+  .total-label {
+    font-size: 11px;
+  }
+  .stop-done {
+    flex: none;
+    min-width: 128px;
+    font-size: 18px;
+  }
+  .order-toggle {
+    flex: none;
+  }
+  /* map and list */
+  .route-body {
+    gap: 10px;
+  }
+  .route-chart {
+    padding: 6px;
+  }
+  /* a 320 px floor overflows a short map pane: the canvas is measured taller than shown and the controls no longer line up */
+  .map-canvas {
+    min-height: 0;
+  }
+  .route-side {
+    gap: 8px;
+  }
+  .stop-scroll {
+    min-height: 0;
+  }
+  /* the hold timeline as one slim strip: the percent on its bar (the section keeps its aria-label, each bar its title) */
+  .hold-timeline {
+    padding: 0;
+  }
+  .hold-timeline > h2 {
+    display: none;
+  }
+  .hold-bars {
+    margin: 0;
+    gap: 4px;
+    grid-auto-columns: 30px;
+  }
+  .hold-bar {
+    position: relative;
+    gap: 0;
+  }
+  .hold-track {
+    height: 28px;
+  }
+  .hold-pct {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    text-shadow: 0 0 3px var(--bg), 0 1px 2px var(--bg);
+    pointer-events: none;
+  }
+  .hold-index {
+    display: none;
+  }
+}
+
+/* narrow tablets: no horizontal page scroll from 900 px up */
+@media (max-width: 1100px) {
+  .top-band {
+    gap: 10px;
+    padding: 0 10px;
+  }
+  .wordmark {
+    font-size: 22px;
+    letter-spacing: 0.2em;
+  }
+  .tabs {
+    min-width: 0;
+  }
+  .tab {
+    padding: 0 12px;
+  }
+  .chips {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 6px;
+  }
+  .chip-ship {
+    display: block;
+    min-width: 0;
+    max-width: 18ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 34px;
+  }
+  .route-body {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
+  }
+  /* the ROUTE method label: room for the next stop's name */
+  .route-totals .total:nth-child(3) {
+    display: none;
+  }
+  /* the legend's exact copy, ellipsized */
+  .map-legend {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .map-crumb-path {
+    font-size: 15px;
+  }
+  .map-card {
+    width: 280px;
+  }
+}
+
+/* below 900 px: the map above, the list below (no side-by-side squeeze) */
+@media (max-width: 899px) {
+  .route-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 3fr) minmax(0, 2fr);
+  }
 }

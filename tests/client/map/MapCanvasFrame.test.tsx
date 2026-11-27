@@ -46,4 +46,14 @@ describe('MapCanvas frame', () => {
     expect(first).not.toHaveBeenCalled()
     expect(second).toHaveBeenCalledTimes(1)
   })
+
+  it("stops listening when the map unmounts: R3F's own teardown loses the context, and that is no loss", () => {
+    const onContextLost = vi.fn()
+    const { container, unmount } = render(<MapCanvas model={empty} view={{ mode: 'system', system: 'pyro' }} onContextLost={onContextLost} />)
+    const canvas = container.querySelector('canvas')!
+    unmount()
+    // what gl.forceContextLoss() does on the detached canvas
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }))
+    expect(onContextLost).not.toHaveBeenCalled()
+  })
 })

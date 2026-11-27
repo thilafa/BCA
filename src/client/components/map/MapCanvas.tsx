@@ -1,5 +1,5 @@
 import { Canvas } from '@react-three/fiber'
-import { useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import type { SystemId } from '@core/data/reference'
 import { SphereGeometry } from 'three'
 import { HtmlTarget } from '../hold/htmlTarget'
@@ -88,7 +88,10 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
     const issue = (c: ViewCommand): void => setCommand({ command: c, viewKey: latestViewKey.current })
     return { fitRoute: () => issue({ kind: 'route' }), resetView: () => issue({ kind: 'reset' }), frameStop: (stop) => issue({ kind: 'stop', stop }) }
   }, [])
-  const focus = useBodyFocus(bodies, viewKey, onFocus)
+  // a stop card open on a body's collapsed marker: that body's chip goes on the card's other side
+  const cardMarker = card && selectedStop !== null ? model.markers.find((m) => m.stopNumbers.includes(selectedStop)) : undefined
+  const cardBody = cardMarker?.locationId.startsWith('body:') ? cardMarker.locationId.slice('body:'.length) : null
+  const focus = useBodyFocus(bodies, viewKey, onFocus, cardBody)
   const { min, max } = useMemo(() => worldBounds(model.bounds, unit), [model.bounds, unit])
   const radius = Math.max(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, 1)
   // the grid reaches the farthest corner of the bounds from the view's centre (the star, or the focused body)
@@ -135,6 +138,19 @@ export default function MapCanvas(props: MapCanvasProps): React.JSX.Element {
   // the canvas is created once: the latest callback is read when the context is lost
   const lost = useRef(props.onContextLost)
   lost.current = props.onContextLost
+  // listened to while the map is mounted: R3F's own teardown force-loses the context of the canvas it
+  // leaves (unmountComponentAtNode), which is no loss to report; a late event is ignored too
+  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null)
+  const alive = useRef(false)
+  useEffect(() => {
+    if (!canvas) return
+    alive.current = true
+    const stop = onContextLost(canvas, () => alive.current && lost.current?.())
+    return () => {
+      alive.current = false
+      stop()
+    }
+  }, [canvas])
   // the HTML labels' one element: set before the canvas renders its scene, never moved
   const wrapper = useRef<HTMLDivElement>(null)
   return (
@@ -143,7 +159,7 @@ export default function MapCanvas(props: MapCanvasProps): React.JSX.Element {
       <Canvas
         dpr={[1, 2]}
         gl={{ antialias: true }}
-        onCreated={({ gl }) => void onContextLost(gl.domElement, () => lost.current?.())}
+        onCreated={({ gl }) => setCanvas(gl.domElement)}
         camera={{ fov: FOV, position: [0, 80, 100], near: 0.01, far: 1000 }}
         frameloop="demand"
       >

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Body } from '@core/data/bodies'
+import { normalizeLocations } from '@core/data/reference'
+import bodiesJson from '../../../data/reference/bodies.json?raw'
+import locationsJson from '../../../data/reference/locations.json?raw'
 import type { Location } from '@core/data/reference'
 import { emptyState } from '@core/model/types'
 import type { PlanStop } from '@core/plan/buildPlan'
@@ -93,8 +96,8 @@ describe('buildMapModel placement', () => {
     // the body card lists the outposts and their stops
     const card = m.bodies.find((b) => b.id === 'pyro-bloom')!
     expect(card.outposts).toEqual([
-      { locationId: 'bloom-port', name: 'Bloom Port', stopNumbers: [1] },
-      { locationId: 'bloom-camp', name: 'Bloom Camp', stopNumbers: [3] }
+      { locationId: 'bloom-port', name: 'Bloom Port', stopNumbers: [1], hasElevator: true, color: LOCATION_PALETTE[2] },
+      { locationId: 'bloom-camp', name: 'Bloom Camp', stopNumbers: [3], hasElevator: true, color: null }
     ])
   })
 
@@ -132,6 +135,106 @@ describe('buildMapModel placement', () => {
     const m = buildMapModel(planOf([stop('bloom-camp')]), LOCATIONS, approx, { mode: 'system', system: 'pyro' }, COLORS)
     expect(m.bodies.find((b) => b.id === 'pyro-bloom')!.approx).toBe(true)
     expect(m.markers.find((x) => x.kind === 'outpost')!.approx).toBe(true)
+  })
+})
+
+describe('the body card: surface outposts (I4)', () => {
+  it('lists every surface outpost, stops first in plan order, with its elevator (override applied) and color', () => {
+    const extra = [...LOCATIONS, loc('bloom-aaa', 'pyro', 10_000_000 * KM - 1000 * KM, 0, { name: 'Aaa Camp', body: 'Bloom', hasElevator: false })]
+    const plan = planOf([stop('bloom-camp'), stop('free-station'), stop('bloom-port')])
+    const m = buildMapModel(plan, extra, BODIES, { mode: 'system', system: 'pyro' }, COLORS, { 'bloom-aaa': true, 'bloom-port': false })
+    expect(m.bodies.find((b) => b.id === 'pyro-bloom')!.outposts).toEqual([
+      { locationId: 'bloom-camp', name: 'Bloom Camp', stopNumbers: [1], hasElevator: true, color: null },
+      { locationId: 'bloom-port', name: 'Bloom Port', stopNumbers: [3], hasElevator: false, color: LOCATION_PALETTE[2] },
+      { locationId: 'bloom-aaa', name: 'Aaa Camp', stopNumbers: [], hasElevator: true, color: null }
+    ])
+  })
+})
+
+describe('MC-R14: a place without a body belongs to the nearest planet or moon', () => {
+  const INFERRED: Location[] = [
+    ...LOCATIONS,
+    // 1.02 r of Bloom: surface
+    loc('bloom-city', 'pyro', 10_000_000 * KM + 1020 * KM, 0, { name: 'Bloom City' }),
+    // 2.5 r of Bloom (within 3 r): an orbital station of Bloom, though beyond the 2 r + 100 km data-error band
+    loc('bloom-high', 'pyro', 10_000_000 * KM - 2500 * KM, 0, { name: 'Bloom High' }),
+    // Moon A (r 100 km): radius + 2,000 km beats 3 r; 1,500 km off is an orbital station of the moon
+    loc('moon-dock', 'pyro', 10_000_000 * KM + 5_000 * KM, 1500 * KM, { name: 'Moon Dock' }),
+    // beyond max(3 r, r + 2,000 km) of everything: a free station
+    loc('bloom-far', 'pyro', 10_000_000 * KM, 3200 * KM, { name: 'Bloom Far' })
+  ]
+  const focus = { mode: 'focus', system: 'pyro', bodyId: 'pyro-bloom' } as const
+
+  it('within 1.05 r it is a surface place: collapsed onto the body, labeled <BODY> · <NAME>, listed in the body card', () => {
+    const m = buildMapModel(planOf([stop('bloom-city')]), INFERRED, BODIES, { mode: 'system', system: 'pyro' }, COLORS)
+    const marker = m.markers.find((x) => x.locationId === 'body:pyro-bloom')!
+    expect(marker.name).toBe('Bloom · Bloom City')
+    expect(marker.pos).toEqual([10_000_000 * KM, 0, 0])
+    expect(m.markers.map((x) => x.locationId)).not.toContain('bloom-city')
+    expect(m.bodies.find((b) => b.id === 'pyro-bloom')!.outposts.map((o) => o.locationId)).toContain('bloom-city')
+  })
+
+  it('farther, within max(3 r, r + 2,000 km), it is an orbital station of the body: own position, shown in its focus', () => {
+    const m = buildMapModel(planOf([stop('bloom-high'), stop('moon-dock')]), INFERRED, BODIES, focus, COLORS)
+    const high = m.markers.find((x) => x.locationId === 'bloom-high')!
+    expect(high.kind).toBe('station')
+    expect(high.pos).toEqual([-2500 * KM, 0, 0])
+    expect(m.markers.find((x) => x.locationId === 'moon-dock')!.pos).toEqual([5_000 * KM, 1500 * KM, 0])
+    expect(m.markers.map((x) => x.locationId)).not.toContain('bloom-far')
+    expect(m.routeSegments.map((s) => [s.stopFrom, s.stopTo])).toEqual([[1, 2]])
+  })
+
+  it('beyond that it stays a free station, in the system view only', () => {
+    const sys = buildMapModel(planOf([stop('bloom-far')]), INFERRED, BODIES, { mode: 'system', system: 'pyro' }, COLORS)
+    expect(sys.markers.find((x) => x.locationId === 'bloom-far')!.pos).toEqual([10_000_000 * KM, 3200 * KM, 0])
+    const f = buildMapModel(planOf([stop('bloom-far')]), INFERRED, BODIES, focus, COLORS)
+    expect(f.markers.map((x) => x.locationId)).not.toContain('bloom-far')
+  })
+
+  it('a gateway is never assigned to a body', () => {
+    const gw = [...LOCATIONS, loc('bloom-gw', 'pyro', 10_000_000 * KM + 1010 * KM, 0, { name: 'Nyx Gateway (Pyro)', isGateway: true })]
+    const m = buildMapModel(planOf([]), gw, BODIES, { mode: 'system', system: 'pyro' }, COLORS)
+    expect(m.markers.find((x) => x.locationId === 'bloom-gw')!.kind).toBe('gateway')
+  })
+})
+
+describe('MC-R14 on the real reference data (data/reference)', () => {
+  // what the server loads (core/data/load), from the committed files
+  const ref = { locations: normalizeLocations((JSON.parse(locationsJson) as { locations: unknown }).locations), bodies: (JSON.parse(bodiesJson) as { bodies: Body[] }).bodies }
+  const build = (stops: string[], view: Parameters<typeof buildMapModel>[3]) => buildMapModel(planOf(stops.map((id) => stop(id))), ref.locations, ref.bodies, view, {})
+  const id = (name: string): string => ref.locations.find((l) => l.name === name)!.id
+  const focusOn = (bodyId: string) => ({ mode: 'focus', system: 'stanton', bodyId }) as const
+
+  it('Lorville collapses onto Hurston as HURSTON · LORVILLE', () => {
+    const m = build([id('Lorville')], { mode: 'system', system: 'stanton' })
+    const marker = m.markers.find((x) => x.locationId === 'body:stanton-hurston')!
+    expect(marker.name.toUpperCase()).toBe('HURSTON · LORVILLE')
+    expect(m.markers.map((x) => x.locationId)).not.toContain(id('Lorville'))
+  })
+
+  it('Everus Harbor is an orbital station of Hurston: its own marker in the Hurston focus', () => {
+    const m = build([], focusOn('stanton-hurston'))
+    expect(m.markers.map((x) => x.name)).toContain('Everus Harbor')
+    expect(m.bodies.find((b) => b.id === 'stanton-hurston')!.outposts.map((o) => o.name)).toEqual(expect.arrayContaining(['Lorville', 'Teasa Spaceport']))
+  })
+
+  it('the focus on Hurston, ArcCorp, microTech and Crusader shows their stations and cities', () => {
+    const cases: [string, string[], string[]][] = [
+      ['stanton-hurston', ['Everus Harbor'], ['Lorville']],
+      ['stanton-arccorp', ['Baijini Point'], ['Area18', 'Riker Memorial Spaceport']],
+      ['stanton-microtech', ['Port Tressler'], ['New Babbage', 'NB Int. Spaceport']],
+      ['stanton-crusader', ['Seraphim Station'], ['Orison', 'August Dunlow Spaceport']]
+    ]
+    for (const [bodyId, stations, cities] of cases) {
+      const m = build([], focusOn(bodyId))
+      expect(m.markers.map((x) => x.name)).toEqual(expect.arrayContaining(stations))
+      expect(m.bodies.find((b) => b.id === bodyId)!.outposts.map((o) => o.name)).toEqual(expect.arrayContaining(cities))
+    }
+  })
+
+  it('a stop at Lorville is drawn in the Hurston focus (the list pick keeps the focus)', () => {
+    const m = build([id('Lorville')], focusOn('stanton-hurston'))
+    expect(m.markers.find((x) => x.stopNumbers.includes(1))?.locationId).toBe('body:stanton-hurston')
   })
 })
 

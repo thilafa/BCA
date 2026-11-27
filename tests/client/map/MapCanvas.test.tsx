@@ -228,9 +228,25 @@ describe('MapScene', () => {
       expect(onOpenSystem).not.toHaveBeenCalled()
     })
 
+    it('the whole summary tag is a click target too (a tap on it opens the system), under the tag, never in front of a body', async () => {
+      const onOpenSystem = vi.fn()
+      drei.html = []
+      const r = await render({ model: three, view: { mode: 'all' }, onOpenSystem })
+      const tag = r.scene.findByProps({ name: 'cluster-tag:stanton' })
+      const tagHtml = drei.html.find((h) => (h.children as { props: { children: unknown } }).props.children === 'STANTON · 2 STOPS · 64 SCU DROP')!
+      expect((tag.instance as unknown as { position: Vector3 }).position.toArray()).toEqual(tagHtml.position)
+      const hit = (data: Record<string, unknown>) => r.fireEvent(tag, 'click', { delta: 0, stopPropagation: () => {}, intersections: [], ...data })
+      await hit({})
+      await hit({ delta: 40 })
+      await hit({ intersections: [{ object: { userData: { bodyId: 'stanton-hurston' } } }] })
+      expect(onOpenSystem.mock.calls).toEqual([['stanton']])
+      expect((tag.instance as unknown as { material: { visible: boolean } }).material.visible).toBe(false)
+    })
+
     it('has no cluster targets outside ALL view', async () => {
       const r = await render()
       expect(r.scene.findAllByProps({ name: 'cluster:pyro' })).toHaveLength(0)
+      expect(r.scene.findAllByProps({ name: 'cluster-tag:pyro' })).toHaveLength(0)
     })
   })
 
@@ -444,10 +460,95 @@ describe('MapScene', () => {
       }
     })
 
+    describe('the body card (I4) and a body carrying a stop (MC-R14)', () => {
+      /** every element in a recorded Html tree that matches */
+      const elementsIn = (node: unknown, match: (el: { type: unknown; props: Record<string, unknown> }) => boolean): { type: unknown; props: Record<string, unknown> }[] => {
+        if (!node || typeof node !== 'object') return []
+        if (Array.isArray(node)) return node.flatMap((n) => elementsIn(n, match))
+        const el = node as { type: unknown; props: Record<string, unknown> }
+        return [...(el.props && match(el) ? [el] : []), ...elementsIn(el.props?.children, match)]
+      }
+      const surface: MapModel = {
+        ...model,
+        bodies: model.bodies.map((b) =>
+          b.id === 'pyro-v'
+            ? {
+                ...b,
+                outposts: [
+                  { locationId: 'ashland', name: 'Ashland', stopNumbers: [4], hasElevator: true, color: '#5e8aa7' },
+                  { locationId: 'kabir', name: "Kabir's Post", stopNumbers: [], hasElevator: false, color: null }
+                ]
+              }
+            : b
+        ),
+        markers: [
+          ...model.markers,
+          { locationId: 'body:pyro-v', name: 'Pyro V · Ashland', pos: [40 * GM, 0, 0], kind: 'outpost', stopNumbers: [4], color: '#5e8aa7', approx: false, members: ['ashland'] }
+        ]
+      }
+      const chipHtml = (): Record<string, unknown> | undefined => drei.html.filter((h) => elementsIn(h.children, (el) => el.props.className === 'map-focus-chip').length > 0).at(-1)
+
+      it("a body's chip lists its surface places: the stop badge, the name and the elevator icon, with FOCUS", async () => {
+        const onFocus = vi.fn()
+        drei.html = []
+        const r = await render({ model: surface, onFocus })
+        await fire(r, 'body:pyro-v', 'click', { nativeEvent: { pointerType: 'mouse', timeStamp: 1 } })
+        const chip = chipHtml()!
+        const items = elementsIn(chip.children, (el) => el.type === 'li')
+        expect(items.map((li) => textOf(li))).toEqual([expect.stringContaining('Ashland'), expect.stringContaining("Kabir's Post")])
+        const badges = items.map((li) => elementsIn(li, (el) => typeof el.props.className === 'string' && (el.props.className as string).includes('map-badge')))
+        expect(badges[0]!.map((b) => b.props.children)).toEqual(['4'])
+        expect((badges[0]![0]!.props.style as { background: string }).background).toBe('#5e8aa7')
+        expect(badges[1]).toEqual([])
+        // the elevator is the boxes icon component, given each place's own answer
+        const elevators = items.map((li) => elementsIn(li, (el) => (el.type as { name?: string }).name === 'ElevatorBadge').map((e) => e.props.has))
+        expect(elevators).toEqual([[true], [false]])
+        const button = findButton(chip.children)!
+        expect(String(button.props.children)).toContain('FOCUS')
+        button.props.onClick()
+        expect(onFocus.mock.calls).toEqual([['pyro-v']])
+      })
+
+      it('a body without surface places has no list', async () => {
+        drei.html = []
+        const r = await render({ model: surface })
+        await fire(r, 'body:pyro-vuur', 'click', { nativeEvent: { pointerType: 'mouse', timeStamp: 1 } })
+        expect(elementsIn(chipHtml()!.children, (el) => el.type === 'ul')).toEqual([])
+      })
+
+      it("tapping a body whose collapsed places hold a stop: the stop is selected and the FOCUS chip still opens; another stop in front still wins alone", async () => {
+        const onSelectStop = vi.fn()
+        drei.html = []
+        const r = await render({ model: surface, onSelectStop })
+        const hits = r.scene.findByProps({ name: 'marker-hits' })
+        const pick = r.scene.findByProps({ name: 'body:pyro-v' })
+        // the body's own collapsed marker (index 4) under the finger
+        const own = [{ object: pick.instance }, { object: hits.instance, instanceId: 4 }]
+        await fire(r, 'body:pyro-v', 'click', { intersections: own, nativeEvent: { pointerType: 'touch', timeStamp: 1 } })
+        await fire(r, 'marker-hits', 'click', { instanceId: 4, intersections: own, nativeEvent: { pointerType: 'touch' } })
+        expect(onSelectStop.mock.calls).toEqual([[4]])
+        expect(chipHtml()).toBeDefined()
+        // a mouse hover there opens it too
+        drei.html = []
+        const h = await render({ model: surface })
+        const hOwn = [{ object: h.scene.findByProps({ name: 'body:pyro-v' }).instance }, { object: h.scene.findByProps({ name: 'marker-hits' }).instance, instanceId: 4 }]
+        await fire(h, 'body:pyro-v', 'pointerOver', { intersections: hOwn, nativeEvent: { pointerType: 'mouse' } })
+        expect(chipHtml()).toBeDefined()
+        // Orbituary's stop marker (index 2) in front: no chip
+        drei.html = []
+        const o = await render({ model: surface })
+        const front = [{ object: o.scene.findByProps({ name: 'body:pyro-v' }).instance }, { object: o.scene.findByProps({ name: 'marker-hits' }).instance, instanceId: 2 }]
+        await fire(o, 'body:pyro-v', 'click', { intersections: front, nativeEvent: { pointerType: 'mouse', timeStamp: 1 } })
+        expect(chipHtml()).toBeUndefined()
+      })
+    })
+
     describe('view commands (the ref handle)', () => {
       const camera = { current: null as PerspectiveCamera | null }
+      const resize = { current: null as null | ((width: number, height: number) => void) }
       function Probe(): null {
         camera.current = useThree((s) => s.camera) as PerspectiveCamera
+        resize.current = useThree((s) => s.setSize)
         return null
       }
       const mount = (props: Partial<Parameters<typeof MapScene>[0]> = {}) => {
@@ -495,6 +596,21 @@ describe('MapScene', () => {
         await act(async () => ref.current!.resetView())
         expect(camera.current!.position.distanceTo(start)).toBeCloseTo(0, 6)
         expect(fit.distanceTo(start)).toBeGreaterThan(0)
+      })
+
+      it('a resize (a banner, full screen, the browser bars) keeps the camera where the owner left it; a new view frames again', async () => {
+        const { ref, element, renderer } = mount()
+        const r = await renderer
+        const start = camera.current!.position.clone()
+        await act(async () => ref.current!.frameStop(2))
+        const framed = camera.current!.position.clone()
+        expect(framed.distanceTo(start)).toBeGreaterThan(1)
+        await act(async () => resize.current!(1280, 520))
+        await act(async () => resize.current!(1280, 690))
+        expect(camera.current!.position.distanceTo(framed)).toBeCloseTo(0, 6)
+        // still a real view change frames the new view
+        await r.update(element({ view: { mode: 'system', system: 'stanton' } }))
+        expect(camera.current!.position.distanceTo(framed)).toBeGreaterThan(1)
       })
 
       it('frames a stop the view does not show yet once the new view shows it (list → map from a focus)', async () => {

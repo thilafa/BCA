@@ -27,7 +27,12 @@ export interface MapMarker {
 export interface MapOutpost {
   locationId: string
   name: string
+  /** 1-based plan positions of the stops here, in plan order (empty: not a stop) */
   stopNumbers: number[]
+  /** an elevator is on site (the owner's override applied): the boxes icon */
+  hasElevator: boolean
+  /** palette hex of the location's server-assigned color; null = outside the run */
+  color: string | null
 }
 
 export interface MapBody {
@@ -39,7 +44,7 @@ export interface MapBody {
   /** the parent body's id (moon -> planet); null for a planet, the star or a jump point */
   parent: string | null
   approx: boolean
-  /** surface outposts collapsed onto this body (MC-R1/MC-R4), for the body card */
+  /** surface places collapsed onto this body (MC-R1/MC-R4/MC-R14), stops first in plan order, for the body card */
   outposts: MapOutpost[]
 }
 
@@ -82,6 +87,9 @@ const CLUSTER_GAP = 3 * CLUSTER_SIZE
 const SURFACE_RATIO = 1.05
 /** UEX places some outposts far off their body (MC-R4): beyond 2 x radius + this they are drawn at the body */
 const DATA_ERROR_SLACK_M = 100_000
+/** MC-R14: a place UEX gives no body belongs to a planet or moon within max(3 x radius, radius + this) of its centre */
+const INFER_RADII = 3
+const INFER_SLACK_M = 2_000_000
 
 const dist = (a: V3, b: V3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 const lc = (s: string): string => s.toLowerCase()
@@ -96,17 +104,38 @@ interface Placed {
   surface: boolean
 }
 
+const isPlanetOrMoon = (b: Body): boolean => b.kind === 'planet' || b.kind === 'moon'
+
+/** MC-R14: the nearest planet or moon of the system within max(3 r, r + 2,000 km) of `p`, else null */
+function nearestBody(system: SystemId, p: V3, bodies: Body[]): Body | null {
+  let best: Body | null = null
+  let bestD = Infinity
+  for (const b of bodies) {
+    if (b.system !== system || !isPlanetOrMoon(b)) continue
+    const d = dist(p, [b.x, b.y, b.z])
+    if (d <= Math.max(INFER_RADII * b.radius, b.radius + INFER_SLACK_M) && d < bestD) {
+      best = b
+      bestD = d
+    }
+  }
+  return best
+}
+
 function place(l: Location, bodies: Body[]): Placed | null {
   if (!l.system) return null
   const bodyName = l.body
   const body =
-    l.isGateway || !bodyName
-      ? null
-      : (bodies.find((b) => b.system === l.system && (b.kind === 'planet' || b.kind === 'moon') && lc(b.name) === lc(bodyName)) ?? null)
+    l.isGateway || !bodyName ? null : (bodies.find((b) => b.system === l.system && isPlanetOrMoon(b) && lc(b.name) === lc(bodyName)) ?? null)
   // MC-R7: no coordinates but a known body: drawn at the body, like a surface outpost
   if (!l.pos) return body ? { loc: l, system: l.system, pos: [body.x, body.y, body.z], body, surface: true } : null
   const own: V3 = [l.pos.x, l.pos.y, l.pos.z]
-  if (!body) return { loc: l, system: l.system, pos: own, body: null, surface: false }
+  if (!body) {
+    // most cities and orbital stations come without a body (MC-R14): the nearest planet or moon takes them
+    const near = l.isGateway || bodyName ? null : nearestBody(l.system, own, bodies)
+    if (!near) return { loc: l, system: l.system, pos: own, body: null, surface: false }
+    const surface = dist(own, [near.x, near.y, near.z]) <= SURFACE_RATIO * near.radius
+    return { loc: l, system: l.system, pos: surface ? [near.x, near.y, near.z] : own, body: near, surface }
+  }
   const d = dist(own, [body.x, body.y, body.z])
   const surface = d <= SURFACE_RATIO * body.radius || d > 2 * body.radius + DATA_ERROR_SLACK_M
   return { loc: l, system: l.system, pos: surface ? [body.x, body.y, body.z] : own, body, surface }
@@ -126,7 +155,18 @@ export function systemSummary(plan: PlanView, system: SystemId, locations: Locat
   return `${name} · ${here.length} ${here.length === 1 ? 'STOP' : 'STOPS'} · ${scu} SCU DROP`
 }
 
-export function buildMapModel(plan: PlanView, locations: Location[], bodies: Body[], view: MapView, colors: Record<string, number> = {}): MapModel {
+/**
+ * The map of a plan in one view. `colors` are the server-assigned location colors
+ * (AppState.locationColors); `elevators` the owner's elevator overrides (AppState.elevatorOverrides).
+ */
+export function buildMapModel(
+  plan: PlanView,
+  locations: Location[],
+  bodies: Body[],
+  view: MapView,
+  colors: Record<string, number> = {},
+  elevators: Record<string, boolean> = {}
+): MapModel {
   const placedById = new Map<string, Placed>()
   for (const l of locations) {
     const p = place(l, bodies)
@@ -174,9 +214,18 @@ export function buildMapModel(plan: PlanView, locations: Location[], bodies: Bod
   for (const p of placedById.values()) {
     if (!p.surface || !p.body) continue
     const list = outpostsOf.get(p.body.id) ?? []
-    list.push({ locationId: p.loc.id, name: p.loc.name, stopNumbers: stopNumbers.get(p.loc.id) ?? [] })
+    list.push({
+      locationId: p.loc.id,
+      name: p.loc.name,
+      stopNumbers: stopNumbers.get(p.loc.id) ?? [],
+      hasElevator: elevators[p.loc.id] ?? p.loc.hasElevator,
+      color: colorHex(colors[p.loc.id])
+    })
     outpostsOf.set(p.body.id, list)
   }
+  // the card lists the stops first, in plan order; the other places keep the data's order
+  const firstStop = (o: MapOutpost): number => o.stopNumbers[0] ?? Infinity
+  for (const list of outpostsOf.values()) list.sort((a, b) => firstStop(a) - firstStop(b) || 0)
   // a jump point whose gateway is a marker is not drawn twice (the gateway is the marker)
   const covered = (b: Body): boolean => {
     if (b.kind !== 'jumppoint') return false

@@ -95,9 +95,10 @@ function boxOf(points: V3[]): { lo: V3; hi: V3 } {
 }
 
 /**
- * Frames the view when it changes (system, focus body, ALL) or the canvas resizes, and on a view
- * command; the controls take over after. Every frame, near/far follow the camera distance so the depth
- * buffer keeps its precision from a whole system down to a single moon.
+ * Frames the view when it changes (system, focus body, ALL), on its first real size, and on a view
+ * command; the controls take over after. A later resize (a banner, full screen, the browser bars)
+ * keeps the camera where the owner left it: R3F only updates the aspect. Every frame, near/far follow
+ * the camera distance so the depth buffer keeps its precision from a whole system down to a single moon.
  */
 export function CameraRig({ viewKey, min, max, radius, markers, route, command, onCommandDone }: CameraRigProps): null {
   const camera = useThree((s) => s.camera) as PerspectiveCamera
@@ -121,10 +122,11 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
     camera.position.set(...frame.position)
     aim(frame.target)
   }
+  const sized = size.width > 0 && size.height > 0
   useEffect(() => {
-    frameBox(latest.current.min, latest.current.max)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on view / size / controls arrival
-  }, [camera, viewKey, ready, size.width, size.height])
+    if (sized) frameBox(latest.current.min, latest.current.max)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on view / first real size / controls arrival
+  }, [camera, viewKey, ready, sized])
   // after the view's own framing (same commit): a command given with a view change applies to the new view
   useEffect(() => {
     if (!command) return

@@ -55,9 +55,17 @@ export interface WorldMarker {
   approx: boolean
 }
 
-/** the pointer is over a stop marker's pick square (Markers marks its stop instances): a body's pick sphere in front of it yields */
-export const stopUnder = (e: ThreeEvent<MouseEvent | PointerEvent>): boolean =>
-  (e.intersections ?? []).some((i) => i.instanceId !== undefined && (i.object.userData?.stopInstances as boolean[] | undefined)?.[i.instanceId] === true)
+/**
+ * The pointer is over a stop marker's pick square (Markers marks its stop instances and their ids): a
+ * body's pick sphere in front of it yields. `except` is a marker id that does not count (a body's own
+ * collapsed marker: its stop is selected and the body's chip opens too).
+ */
+export const stopUnder = (e: ThreeEvent<MouseEvent | PointerEvent>, except?: string): boolean =>
+  (e.intersections ?? []).some((i) => {
+    if (i.instanceId === undefined) return false
+    const data = i.object.userData as { stopInstances?: boolean[]; markerIds?: string[] } | undefined
+    return data?.stopInstances?.[i.instanceId] === true && (except === undefined || data.markerIds?.[i.instanceId] !== except)
+  })
 
 /** the bits of drei's OrbitControls the scene drives */
 export interface OrbitHandle {

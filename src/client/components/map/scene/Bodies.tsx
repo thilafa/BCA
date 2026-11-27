@@ -1,9 +1,11 @@
 // The star, planets and moons of the 3D route map: matte spheres, orbit rings, pick spheres, and the
 // focus path (double click, touch double tap, or the FOCUS chip).
-import { useThree, type ThreeEvent } from '@react-three/fiber'
-import { useEffect, useRef, useState } from 'react'
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BufferGeometry, Group, LineLoop } from 'three'
+import { ElevatorBadge } from '../../ElevatorBadge'
 import { noRaycast } from '../../hold/holdGeometry'
+import { useHtmlTarget } from '../../hold/htmlTarget'
 import { inflatedRadius, orbitRing, type V3 } from '../mapGeometry'
 import type { MapBody, MapView } from '../mapModel'
 import { FocusGate, isClick, nearestOnScreen } from '../mapPointer'
@@ -154,16 +156,49 @@ export function BodyView({ body, mode, geometries, events }: { body: WorldBody; 
   )
 }
 
-/** A planet's or moon's name with a FOCUS button: the focus path that works on any device. */
-export function FocusChip({ body, onFocus, onHold }: { body: WorldBody; onFocus: () => void; onHold: (held: boolean) => void }): React.JSX.Element {
+/**
+ * A planet's or moon's card: its name with a FOCUS button (the focus path that works on any device), and
+ * the surface places collapsed onto it (MC-R1/MC-R14), stops first with their badge, each with the
+ * elevator icon when it has one. Beside the card of its own stop (`besideCard`) it takes the other side.
+ */
+export function FocusChip({ body, onFocus, onHold, besideCard = false }: { body: WorldBody; onFocus: () => void; onHold: (held: boolean) => void; besideCard?: boolean }): React.JSX.Element {
+  const htmlTarget = useHtmlTarget()
+  const chip = useRef<HTMLSpanElement>(null)
+  // the stop card's side is set on every frame (Markers): the chip follows it
+  const side = (): void => {
+    const el = chip.current
+    if (!el) return
+    const cardSide = besideCard ? htmlTarget?.current?.querySelector<HTMLElement>('.map-card-anchor')?.dataset.side : undefined
+    const next = besideCard && cardSide !== 'left' ? 'left' : 'right'
+    if (el.dataset.side !== next) el.dataset.side = next
+  }
+  useLayoutEffect(side)
+  useFrame(side)
   return (
     <MapHtml position={body.world} zIndexRange={[40, 30]}>
-      <span className="map-focus-chip" onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)}>
-        <span className="map-focus-name">{body.name}</span>
-        {body.approx && <span className="map-focus-est amber">≈ POSITION ESTIMATED</span>}
-        <button type="button" className="map-focus" onClick={onFocus}>
-          FOCUS
-        </button>
+      <span className="map-focus-chip" ref={chip} onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)}>
+        <span className="map-focus-head">
+          <span className="map-focus-name">{body.name}</span>
+          {body.approx && <span className="map-focus-est amber">≈ POSITION ESTIMATED</span>}
+          <button type="button" className="map-focus" onClick={onFocus}>
+            FOCUS
+          </button>
+        </span>
+        {body.outposts.length > 0 && (
+          <ul className="map-focus-places" aria-label={`${body.name} surface places`}>
+            {body.outposts.map((o) => (
+              <li key={o.locationId} className={`map-focus-place${o.stopNumbers.length > 0 ? ' stop' : ''}`}>
+                {o.stopNumbers.length > 0 && (
+                  <span className="map-badge" style={{ background: o.color ?? STEEL }}>
+                    {o.stopNumbers.join('·')}
+                  </span>
+                )}
+                <span className="map-focus-place-name">{o.name}</span>
+                <ElevatorBadge has={o.hasElevator} />
+              </li>
+            ))}
+          </ul>
+        )}
       </span>
     </MapHtml>
   )
@@ -173,7 +208,13 @@ export function FocusChip({ body, onFocus, onHold }: { body: WorldBody; onFocus:
  * Focus by double click, touch double tap, or the FOCUS chip of a hovered or tapped body: the pick
  * spheres' events, and the body whose chip is open.
  */
-export function useBodyFocus(bodies: WorldBody[], viewKey: string, onFocus: ((bodyId: string) => void) | undefined): { events: BodyEvents; chip: React.JSX.Element | null } {
+export function useBodyFocus(
+  bodies: WorldBody[],
+  viewKey: string,
+  onFocus: ((bodyId: string) => void) | undefined,
+  /** the body whose collapsed marker carries the open stop card, if any */
+  cardBody: string | null = null
+): { events: BodyEvents; chip: React.JSX.Element | null } {
   const toScreen = useScreenPx()
   const gate = useRef<FocusGate | null>(null)
   gate.current ??= new FocusGate(() => {})
@@ -202,8 +243,9 @@ export function useBodyFocus(bodies: WorldBody[], viewKey: string, onFocus: ((bo
       const touch = n.pointerType === 'touch'
       if (!isClick(e.delta, n.pointerType)) return
       const b = bodyAt(e, own)
-      // a stop marker in front of or on the body takes the click (it selects the stop): no chip
-      if (!stopUnder(e)) {
+      // a stop marker in front of or on the body takes the click (it selects the stop): no chip; the
+      // body's own collapsed marker selects its stop and the chip opens too
+      if (!stopUnder(e, `body:${b.id}`)) {
         holdChip(true)
         setChip(b.id)
       }
@@ -216,9 +258,10 @@ export function useBodyFocus(bodies: WorldBody[], viewKey: string, onFocus: ((bo
     hover: (e, own, over) => {
       // a mouse hover opens the chip; a finger opens it by tapping
       if (native(e).pointerType !== 'mouse') return
-      if (over && !stopUnder(e)) {
+      const b = bodyAt(e, own)
+      if (over && !stopUnder(e, `body:${b.id}`)) {
         holdChip(true)
-        setChip(bodyAt(e, own).id)
+        setChip(b.id)
       } else holdChip(false)
     },
     missed: (own) => setChip((c) => (c === own.id ? null : c))
@@ -227,6 +270,7 @@ export function useBodyFocus(bodies: WorldBody[], viewKey: string, onFocus: ((bo
   const chipView = chipBody ? (
     <FocusChip
       body={chipBody}
+      besideCard={chipBody.id === cardBody}
       onHold={holdChip}
       onFocus={() => {
         setChip(null)

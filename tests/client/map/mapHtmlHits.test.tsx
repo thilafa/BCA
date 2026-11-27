@@ -130,3 +130,68 @@ describe('touch targets: a chip that is a button is 56 px', () => {
     }
   })
 })
+
+describe("a body's chip beside its own stop's card (MC-R14)", () => {
+  it('opens on the side the card leaves free, and its list of places takes the pointer', async () => {
+    const surface: MapModel = {
+      ...model,
+      bodies: model.bodies.map((b) =>
+        b.id === 'pyro-v' ? { ...b, outposts: [{ locationId: 'ashland', name: 'Ashland', stopNumbers: [2], hasElevator: true, color: '#5e8aa7' }] } : b
+      ),
+      markers: [
+        ...model.markers,
+        { locationId: 'body:pyro-v', name: 'Pyro V · Ashland', pos: [40 * GM, 0, 0], kind: 'outpost', stopNumbers: [2], color: '#5e8aa7', approx: false, members: ['ashland'] }
+      ]
+    }
+    const wrapper = document.createElement('div')
+    wrapper.className = 'map-canvas'
+    document.body.appendChild(wrapper)
+    const r = await ReactThreeTestRenderer.create(
+      <MapScene model={surface} view={view} htmlTarget={{ current: wrapper }} selectedStop={2} card={<div className="probe-card">CARD</div>} />
+    )
+    mounted = r
+    const settle = async (): Promise<void> => {
+      await ReactThreeTestRenderer.act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      await r.advanceFrames(2, 16)
+    }
+    await settle()
+    const pick = r.scene.findByProps({ name: 'body:pyro-v' })
+    const hits = r.scene.findByProps({ name: 'marker-hits' })
+    await r.fireEvent(pick, 'click', {
+      delta: 0,
+      intersections: [{ object: pick.instance }, { object: hits.instance, instanceId: 2 }],
+      nativeEvent: { pointerType: 'mouse', timeStamp: 1 },
+      stopPropagation: () => {}
+    })
+    await settle()
+    const card = wrapper.querySelector<HTMLElement>('.map-card-anchor')!
+    const chip = wrapper.querySelector<HTMLElement>('.map-focus-chip')!
+    expect(card.dataset.side).toBe('right')
+    expect(chip.dataset.side).toBe('left')
+    expect(takesPointer(wrapper.querySelector('.map-focus-places li')!, wrapper)).toBe(true)
+  })
+})
+
+describe('the ALL view cluster tag (M)', () => {
+  it('lets the pointer through to its hit rectangle, which spans the whole tag and at least 56 px of height', async () => {
+    const all: MapModel = { ...model, markers: [], bodies: [], clusters: [{ system: 'pyro', offset: [0, 0, 0], summary: 'PYRO · 2 STOPS · 64 SCU DROP' }], lanes: [] }
+    const wrapper = document.createElement('div')
+    wrapper.className = 'map-canvas'
+    document.body.appendChild(wrapper)
+    const r = await ReactThreeTestRenderer.create(<MapScene model={all} view={{ mode: 'all' }} htmlTarget={{ current: wrapper }} />)
+    mounted = r
+    await ReactThreeTestRenderer.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    const tag = wrapper.querySelector<HTMLElement>('.map-cluster-tag')!
+    expect(takesPointer(tag, wrapper)).toBe(false)
+    // jsdom lays nothing out: the tag's box as a browser would measure it
+    Object.defineProperty(tag, 'offsetWidth', { configurable: true, value: 280 })
+    Object.defineProperty(tag, 'offsetHeight', { configurable: true, value: 28 })
+    await r.advanceFrames(1, 16)
+    const scale = (r.scene.findByProps({ name: 'cluster-tag:pyro' }).instance as unknown as { scale: { x: number; y: number } }).scale
+    expect(scale.x / scale.y).toBeCloseTo(280 / 56, 6)
+  })
+})

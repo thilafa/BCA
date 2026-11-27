@@ -71,7 +71,7 @@ export function Markers({ markers, viewKey, selectedStop, onSelectStop, card, to
   useEffect(() => () => void (tipTimer.current && clearTimeout(tipTimer.current)), [])
   // an overlay that just mounted is positioned on the next frame
   useEffect(() => invalidate(), [tip, card, selectedStop, invalidate])
-  const stopInstances = useMemo(() => markers.map((m) => m.stop), [markers])
+  const hitData = useMemo(() => ({ stopInstances: markers.map((m) => m.stop), markerIds: markers.map((m) => m.id) }), [markers])
   const visual = useRef<InstancedMesh>(null)
   const hits = useRef<InstancedMesh>(null)
   const square = useGeometry(chamferedSquare, [])
@@ -183,7 +183,7 @@ export function Markers({ markers, viewKey, selectedStop, onSelectStop, card, to
         ref={hits}
         args={[square, undefined, markers.length]}
         name="marker-hits"
-        userData={{ stopInstances }}
+        userData={hitData}
         onClick={onClick}
         onPointerMove={onHover}
         // a hover tooltip lingers, then closes; a tapped one stays (a finger leaving is no hover ending)
