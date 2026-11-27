@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import type { PlanStop, PlanView } from '@core/plan/buildPlan'
 import { UNIT_M, latLongSegments, orbitRing, polarGridSegments, gridRings, toWorld } from '../../src/client/components/map/mapGeometry'
+import { buildTargetTree, resolveSplits } from '../../src/client/components/map/mapLevels'
 import { buildMapModel, type MapModel, type MapView } from '../../src/client/components/map/mapModel'
 
 const BUDGET_MS = 25
@@ -69,5 +70,45 @@ describe('3D route map mount work', () => {
     const ms = medianMs(work)
     console.log(`map mount work: first call ${cold.toFixed(2)} ms, median ${ms.toFixed(2)} ms for three views`)
     expect(ms).toBeLessThan(BUDGET_MS)
+  })
+
+  it(`Polish 1 mount: model, polar grid and zoom-level groups of the three views in < ${BUDGET_MS} ms; unit geometry once per app`, () => {
+    // the unit lat/long lines, estimate ring and orbit ring are built once for the app's life (kit.sharedGeometry)
+    const t0 = performance.now()
+    const shared = latLongSegments().length + orbitRing([0, 0, 0], 1.2, 64).length + orbitRing([0, 0, 0], 1).length
+    const once = performance.now() - t0
+    expect(shared).toBeGreaterThan(0)
+    const work = (): number =>
+      VIEWS.reduce((n, v) => {
+        const unit = UNIT_M[v.mode]
+        const model = buildMapModel(plan, data.locations, bodies, v)
+        const world = model.bodies.map((b) => ({ id: b.id, kind: b.kind, parent: b.parent, world: toWorld(b.pos, unit), r: b.radius / unit }))
+        const extent = Math.max(1, ...world.map((b) => Math.hypot(b.world[0], b.world[2])))
+        const grid = polarGridSegments(gridRings(extent).radii).length
+        const tree = buildTargetTree(world, model.markers.map((m) => ({ id: m.locationId, world: toWorld(m.pos, unit), body: m.body, stop: m.stopNumbers.length > 0 })))
+        const splits = resolveSplits(tree, () => extent / 800, new Map())
+        return n + grid + splits.size
+      }, 0)
+    const t1 = performance.now()
+    expect(work()).toBeGreaterThan(0)
+    const cold = performance.now() - t1
+    const ms = medianMs(work)
+    console.log(`Polish 1 map mount work: unit geometry ${once.toFixed(2)} ms once, first mount ${cold.toFixed(2)} ms, median ${ms.toFixed(2)} ms for three views`)
+    expect(ms).toBeLessThan(BUDGET_MS)
+  })
+
+  it('the zoom levels of a whole system resolve per frame in well under a millisecond', () => {
+    const unit = UNIT_M.system
+    const model = buildMapModel(plan, data.locations, bodies, VIEWS[0]!)
+    const tree = buildTargetTree(
+      model.bodies.map((b) => ({ id: b.id, kind: b.kind, parent: b.parent, world: toWorld(b.pos, unit), r: b.radius / unit })),
+      model.markers.map((m) => ({ id: m.locationId, world: toWorld(m.pos, unit), body: m.body, stop: m.stopNumbers.length > 0 }))
+    )
+    let splits = resolveSplits(tree, () => 0.05, new Map())
+    const ms = medianMs(() => {
+      for (let i = 0; i < 100; i++) splits = resolveSplits(tree, () => 0.05 + i * 1e-4, splits)
+    })
+    console.log(`zoom levels: ${(ms / 100).toFixed(4)} ms per frame (${tree.systems.length} systems, ${tree.bodies.length} bodies)`)
+    expect(ms / 100).toBeLessThan(1)
   })
 })

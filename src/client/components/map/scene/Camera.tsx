@@ -4,7 +4,7 @@ import { OrbitControls } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { MOUSE, TOUCH, Vector3, type PerspectiveCamera } from 'three'
-import { clampToBox, mapCameraFrame, type V3 } from '../mapGeometry'
+import { clampToBox, flyPose, mapCameraFrame, type Pose, type V3 } from '../mapGeometry'
 import type { MapView } from '../mapModel'
 import { FOV, VIEW_DIR, scratch, type OrbitHandle, type WorldMarker } from './kit'
 
@@ -79,7 +79,22 @@ export interface CameraRigProps {
   command: IssuedCommand | null
   /** the command is done with (applied, or the view changed without showing its stop) */
   onCommandDone: () => void
+  /** metres per world unit of the view */
+  unit?: number
+  /** a FOCUS on its way: the next focus view on that body flies in from this pose */
+  flight?: Flight | null
+  /** the flight was taken (or the view went elsewhere) */
+  onFlightDone?: () => void
 }
+
+/** where the camera was when FOCUS was pressed, in metres relative to the body's centre (world axes) */
+export interface Flight {
+  bodyId: string
+  from: Pose
+}
+
+/** how long (ms) the FOCUS flight takes: a quick shortcut, not a show */
+export const FLY_MS = 450
 
 /** the box around some points */
 function boxOf(points: V3[]): { lo: V3; hi: V3 } {
@@ -100,7 +115,7 @@ function boxOf(points: V3[]): { lo: V3; hi: V3 } {
  * keeps the camera where the owner left it: R3F only updates the aspect. Every frame, near/far follow
  * the camera distance so the depth buffer keeps its precision from a whole system down to a single moon.
  */
-export function CameraRig({ viewKey, min, max, radius, markers, route, command, onCommandDone }: CameraRigProps): null {
+export function CameraRig({ viewKey, min, max, radius, markers, route, command, onCommandDone, unit = 1, flight = null, onFlightDone }: CameraRigProps): null {
   const camera = useThree((s) => s.camera) as PerspectiveCamera
   const controls = useThree((s) => s.controls) as OrbitHandle | null
   const size = useThree((s) => s.size)
@@ -110,6 +125,12 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
   // where the camera looks when there are no controls (yet)
   const lookAt = useRef(new Vector3())
   const ready = controls !== null
+  // a FOCUS flight under way: the controls wait for it
+  const flying = useRef<{ from: Pose; to: Pose; t0: number } | null>(null)
+  const land = (): void => {
+    flying.current = null
+    if (controls) controls.enabled = true
+  }
   const aim = (t: V3): void => {
     lookAt.current.set(...t)
     if (controls) {
@@ -117,19 +138,38 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
       controls.update()
     } else camera.lookAt(...t)
   }
+  const pose = (p: Pose): void => {
+    camera.position.set(...p.position)
+    lookAt.current.set(...p.target)
+    controls?.target.set(...p.target)
+    camera.lookAt(...p.target)
+  }
   const frameBox = (lo: V3, hi: V3): void => {
+    land()
     const frame = mapCameraFrame(VIEW_DIR, lo, hi, FOV, latest.current.aspect)
     camera.position.set(...frame.position)
     aim(frame.target)
   }
   const sized = size.width > 0 && size.height > 0
   useEffect(() => {
-    if (sized) frameBox(latest.current.min, latest.current.max)
+    if (!sized) return
+    const f = flight
+    if (f && viewKey.startsWith('focus:') && viewKey.endsWith(`:${f.bodyId}`)) {
+      // FOCUS: fly from where the camera was (relative to the body, in metres) into the body's frame
+      const frame = mapCameraFrame(VIEW_DIR, latest.current.min, latest.current.max, FOV, latest.current.aspect)
+      const from: Pose = { position: f.from.position.map((v) => v / unit) as V3, target: f.from.target.map((v) => v / unit) as V3 }
+      flying.current = { from, to: { position: frame.position, target: frame.target }, t0: performance.now() }
+      if (controls) controls.enabled = false
+      pose(from)
+      invalidate()
+    } else frameBox(latest.current.min, latest.current.max)
+    if (f) onFlightDone?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on view / first real size / controls arrival
   }, [camera, viewKey, ready, sized])
   // after the view's own framing (same commit): a command given with a view change applies to the new view
   useEffect(() => {
     if (!command) return
+    land()
     const c = command.command
     if (c.kind === 'reset') frameBox(min, max)
     else if (c.kind === 'route') {
@@ -151,6 +191,18 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a command applies once, to the view's places
   }, [command, markers, viewKey])
   useFrame(() => {
+    const f = flying.current
+    if (f) {
+      const t = (performance.now() - f.t0) / FLY_MS
+      if (t >= 1) {
+        land()
+        camera.position.set(...f.to.position)
+        aim(f.to.target)
+      } else {
+        pose(flyPose(f.from, f.to, t))
+        invalidate()
+      }
+    }
     const d = camera.position.distanceTo(controls?.target ?? lookAt.current)
     const near = Math.max(d / 2000, radius * 1e-7)
     const far = d + radius * 6

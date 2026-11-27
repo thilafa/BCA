@@ -53,21 +53,6 @@ const model: MapModel = {
 }
 const view: MapView = { mode: 'system', system: 'pyro' }
 
-/** the first <button> in a recorded Html's element tree */
-function findButton(node: unknown): { props: { onClick: () => void; children: unknown } } | null {
-  if (!node || typeof node !== 'object') return null
-  if (Array.isArray(node)) {
-    for (const n of node) {
-      const b = findButton(n)
-      if (b) return b
-    }
-    return null
-  }
-  const el = node as { type?: unknown; props?: { children?: unknown } }
-  if (el.type === 'button') return el as { props: { onClick: () => void; children: unknown } }
-  return findButton(el.props?.children)
-}
-
 const instanceScale = (mesh: InstancedMesh, i: number): number => {
   const m = new Matrix4()
   mesh.getMatrixAt(i, m)
@@ -321,18 +306,6 @@ describe('MapScene', () => {
       expect(onFocus).toHaveBeenCalledTimes(1)
     })
 
-    it('opens a FOCUS button on the tapped body: the reliable path on any device', async () => {
-      const onFocus = vi.fn()
-      const r = await render({ onFocus })
-      drei.html = []
-      await r.fireEvent(r.scene.findByProps({ name: 'body:pyro-v' }), 'click', { delta: 0, nativeEvent: { pointerType: 'mouse', timeStamp: 1 }, stopPropagation: () => {} })
-      const button = drei.html.map((h) => findButton((h as { children?: unknown }).children)).find((b) => b !== null)
-      expect(button).toBeTruthy()
-      expect(String(button!.props.children)).toContain('FOCUS')
-      button!.props.onClick()
-      expect(onFocus.mock.calls).toEqual([['pyro-v']])
-    })
-
     it('draws markers and the route above the bodies (no depth test, later render order)', async () => {
       drei.lines = []
       const r = await render()
@@ -378,12 +351,20 @@ describe('MapScene', () => {
       expect(htmlWith('CARD-X')).toBeUndefined()
     })
 
-    it('shows the tooltip of a place without a stop on mouse hover, and on a tap; never for a stop', async () => {
+    it('shows the tooltip of a place without a stop after a 150 ms mouse hover, and at once on a tap; never for a stop', async () => {
       const placeTooltip = vi.fn((m: { name: string }) => <span>{`TIP ${m.name}`}</span>)
       drei.html = []
-      const r = await render({ placeTooltip })
-      await fire(r, 'marker-hits', 'pointerMove', { instanceId: 1, nativeEvent: { pointerType: 'mouse' } })
-      expect(htmlWith('TIP Checkmate')?.position).toEqual([-20, 0, 0])
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        const r = await render({ placeTooltip })
+        await fire(r, 'marker-hits', 'pointerMove', { instanceId: 1, nativeEvent: { pointerType: 'mouse' } })
+        await ReactThreeTestRenderer.act(async () => void vi.advanceTimersByTime(100))
+        expect(htmlWith('TIP Checkmate')).toBeUndefined()
+        await ReactThreeTestRenderer.act(async () => void vi.advanceTimersByTime(60))
+        expect(htmlWith('TIP Checkmate')?.position).toEqual([-20, 0, 0])
+      } finally {
+        vi.useRealTimers()
+      }
       drei.html = []
       const t = await render({ placeTooltip })
       await fire(t, 'marker-hits', 'click', { instanceId: 3, nativeEvent: { pointerType: 'touch' } })
@@ -396,49 +377,38 @@ describe('MapScene', () => {
       expect(placeTooltip.mock.calls.map(([m]) => m.name)).not.toContain('Orbituary')
     })
 
-    it("a stop marker in front of a body's pick sphere wins: the click selects the stop and opens no FOCUS chip", async () => {
+    /** recorded zoom-level cards (a planet system's, a body's, a place tooltip) */
+    const targetCards = (): Record<string, unknown>[] => drei.html.filter((h) => (h.children as { props?: { className?: string } } | undefined)?.props?.className === 'map-target-anchor')
+
+    it("a stop marker in front of a body's pick sphere wins: the click selects the stop and opens no card", async () => {
       const onSelectStop = vi.fn()
       drei.html = []
       const r = await render({ onSelectStop })
       const hits = r.scene.findByProps({ name: 'marker-hits' })
       const pick = r.scene.findByProps({ name: 'body:pyro-v' })
       const intersections = [{ object: pick.instance }, { object: hits.instance, instanceId: 2 }]
+      // whichever pick object the click reaches first, the stop under the pointer is meant
       await fire(r, 'body:pyro-v', 'click', { intersections, nativeEvent: { pointerType: 'mouse', timeStamp: 1 } })
-      await fire(r, 'body:pyro-v', 'pointerOver', { intersections, nativeEvent: { pointerType: 'mouse' } })
-      await fire(r, 'marker-hits', 'click', { instanceId: 2, intersections, nativeEvent: { pointerType: 'mouse' } })
-      expect(drei.html.map((h) => findButton((h as { children?: unknown }).children)).filter((b) => b !== null)).toEqual([])
       expect(onSelectStop.mock.calls).toEqual([[2]])
+      expect(targetCards()).toEqual([])
     })
 
-    it('a station overlapping a body wins the tap (its tooltip only); the FOCUS chip opens only on the body with no marker under the pointer', async () => {
+    it("a station overlapping a body wins the tap (its tooltip only); the body's card opens only with no marker under the pointer", async () => {
       const placeTooltip = (m: { name: string }) => <span>{`TIP ${m.name}`}</span>
-      const chips = (): number => drei.html.filter((h) => findButton((h as { children?: unknown }).children) !== null).length
       drei.html = []
       const r = await render({ placeTooltip })
-      const hits = r.scene.findByProps({ name: 'marker-hits' })
       const pick = r.scene.findByProps({ name: 'body:pyro-v' })
+      const hits = r.scene.findByProps({ name: 'marker-hits' })
       // Checkmate (no stop, index 1) under the finger, its pick square over the planet's pick sphere
       const over = [{ object: pick.instance }, { object: hits.instance, instanceId: 1 }]
       await fire(r, 'body:pyro-v', 'click', { intersections: over, nativeEvent: { pointerType: 'touch', timeStamp: 1 } })
-      await fire(r, 'marker-hits', 'click', { instanceId: 1, intersections: over, nativeEvent: { pointerType: 'touch' } })
       expect(htmlWith('TIP Checkmate')).toBeDefined()
-      expect(chips()).toBe(0)
-      // a mouse hover there: the tooltip, no chip
-      await fire(r, 'body:pyro-v', 'pointerOver', { intersections: over, nativeEvent: { pointerType: 'mouse' } })
-      expect(chips()).toBe(0)
-      // the body alone: the chip
+      expect(targetCards().every((h) => textOf(h.children).includes('TIP Checkmate'))).toBe(true)
+      // the body alone: the planet system's card
+      drei.html = []
       await fire(r, 'body:pyro-v', 'click', { intersections: [{ object: pick.instance }], nativeEvent: { pointerType: 'mouse', timeStamp: 2 } })
-      expect(chips()).toBe(1)
-    })
-
-    it('says ≈ POSITION ESTIMATED in the chip of an estimated body', async () => {
-      drei.html = []
-      const r = await render()
-      await fire(r, 'body:pyro-vuur', 'click', { nativeEvent: { pointerType: 'mouse', timeStamp: 1 } })
-      expect(htmlWith('POSITION ESTIMATED')).toBeDefined()
-      drei.html = []
-      await fire(r, 'body:pyro-v', 'click', { nativeEvent: { pointerType: 'mouse', timeStamp: 2 } })
-      expect(htmlWith('POSITION ESTIMATED')).toBeUndefined()
+      expect(targetCards().length).toBeGreaterThan(0)
+      expect(htmlWith('TIP Checkmate')).toBeUndefined()
     })
 
     it('keeps a tapped tooltip through a new snapshot of the same view (new marker objects), and closes it on another view', async () => {
@@ -456,108 +426,84 @@ describe('MapScene', () => {
       expect(htmlWith('TIP Checkmate')).toBeUndefined()
     })
 
-    it('a finger leaving the pick square does not start the hover linger: a tapped tooltip stays', async () => {
+    it('a tapped card stays when the pointer leaves (finger or mouse); a tap on nothing closes it', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         const placeTooltip = (m: { name: string }) => <span>{`TIP ${m.name}`}</span>
         const r = await render({ placeTooltip })
+        const shown = async (): Promise<boolean> => {
+          drei.html = []
+          await r.update(<MapScene model={model} view={view} placeTooltip={placeTooltip} />)
+          return htmlWith('TIP Checkmate') !== undefined
+        }
         await fire(r, 'marker-hits', 'click', { instanceId: 1, nativeEvent: { pointerType: 'touch' } })
         await fire(r, 'marker-hits', 'pointerOut', { nativeEvent: { pointerType: 'touch' } })
-        await ReactThreeTestRenderer.act(async () => void vi.advanceTimersByTime(5000))
-        drei.html = []
-        await r.update(<MapScene model={model} view={view} placeTooltip={placeTooltip} />)
-        expect(htmlWith('TIP Checkmate')).toBeDefined()
-        // a mouse leaving does start it
         await fire(r, 'marker-hits', 'pointerOut', { nativeEvent: { pointerType: 'mouse' } })
         await ReactThreeTestRenderer.act(async () => void vi.advanceTimersByTime(5000))
-        drei.html = []
-        await r.update(<MapScene model={model} view={view} placeTooltip={placeTooltip} />)
-        expect(htmlWith('TIP Checkmate')).toBeUndefined()
+        expect(await shown()).toBe(true)
+        await fire(r, 'marker-hits', 'pointerMissed', {})
+        expect(await shown()).toBe(false)
       } finally {
         vi.useRealTimers()
       }
     })
 
-    describe('the body card (I4) and a body carrying a stop (MC-R14)', () => {
-      /** every element in a recorded Html tree that matches */
-      const elementsIn = (node: unknown, match: (el: { type: unknown; props: Record<string, unknown> }) => boolean): { type: unknown; props: Record<string, unknown> }[] => {
-        if (!node || typeof node !== 'object') return []
-        if (Array.isArray(node)) return node.flatMap((n) => elementsIn(n, match))
-        const el = node as { type: unknown; props: Record<string, unknown> }
-        return [...(el.props && match(el) ? [el] : []), ...elementsIn(el.props?.children, match)]
-      }
-      const surface: MapModel = {
-        ...model,
-        bodies: model.bodies.map((b) =>
-          b.id === 'pyro-v'
-            ? {
-                ...b,
-                outposts: [
-                  { locationId: 'ashland', name: 'Ashland', stopNumbers: [4], hasElevator: true, color: '#5e8aa7' },
-                  { locationId: 'kabir', name: "Kabir's Post", stopNumbers: [], hasElevator: false, color: null }
-                ]
-              }
-            : b
-        ),
-        markers: [
-          ...model.markers,
-          { locationId: 'body:pyro-v', name: 'Pyro V · Ashland', pos: [40 * GM, 0, 0], kind: 'outpost', stopNumbers: [4], color: '#5e8aa7', approx: false, members: ['ashland'] }
-        ]
-      }
-      const chipHtml = (): Record<string, unknown> | undefined => drei.html.filter((h) => elementsIn(h.children, (el) => el.props.className === 'map-focus-chip').length > 0).at(-1)
-
-      it("a body's chip lists its surface places: the stop badge, the name and the elevator icon, with FOCUS", async () => {
-        const onFocus = vi.fn()
+    describe('hover intent (the flicker and FOCUS fixes)', () => {
+      // Vuur 30 Gm off its planet: the system splits, each body is a target of its own
+      const apart: MapModel = { ...model, bodies: model.bodies.map((b) => (b.id === 'pyro-vuur' ? { ...b, pos: [10 * GM, 30 * GM, 0] as [number, number, number] } : b)) }
+      type Anchor = { onPointerEnter: () => void; onPointerLeave: (e: { pointerType: string }) => void; children: { props?: { card?: { name: string } } } }
+      const anchorOf = (h: Record<string, unknown> | undefined): Anchor | undefined => (h?.children as { props: Anchor } | undefined)?.props
+      /** the open card's body name, read from a fresh render */
+      const openCard = async (r: Awaited<ReturnType<typeof render>>): Promise<string | null> => {
         drei.html = []
-        const r = await render({ model: surface, onFocus })
-        await fire(r, 'body:pyro-v', 'click', { nativeEvent: { pointerType: 'mouse', timeStamp: 1 } })
-        const chip = chipHtml()!
-        const items = elementsIn(chip.children, (el) => el.type === 'li')
-        expect(items.map((li) => textOf(li))).toEqual([expect.stringContaining('Ashland'), expect.stringContaining("Kabir's Post")])
-        const badges = items.map((li) => elementsIn(li, (el) => typeof el.props.className === 'string' && (el.props.className as string).includes('map-badge')))
-        expect(badges[0]!.map((b) => b.props.children)).toEqual(['4'])
-        expect((badges[0]![0]!.props.style as { background: string }).background).toBe('#5e8aa7')
-        expect(badges[1]).toEqual([])
-        // the elevator is the boxes icon component, given each place's own answer
-        const elevators = items.map((li) => elementsIn(li, (el) => (el.type as { name?: string }).name === 'ElevatorBadge').map((e) => e.props.has))
-        expect(elevators).toEqual([[true], [false]])
-        const button = findButton(chip.children)!
-        expect(String(button.props.children)).toContain('FOCUS')
-        button.props.onClick()
-        expect(onFocus.mock.calls).toEqual([['pyro-v']])
+        await r.update(<MapScene model={apart} view={view} />)
+        return anchorOf(targetCards().at(-1))?.children.props?.card?.name ?? null
+      }
+      const wait = (ms: number) => ReactThreeTestRenderer.act(async () => void vi.advanceTimersByTime(ms))
+      const move = (r: Awaited<ReturnType<typeof render>>, id: string) => fire(r, `body:${id}`, 'pointerMove', { nativeEvent: { pointerType: 'mouse' } })
+
+      it('a mouse resting 150 ms on a body opens its card; moving back and forth between two bodies opens nothing', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+          const r = await render({ model: apart })
+          for (let i = 0; i < 20; i++) {
+            await move(r, i % 2 === 0 ? 'pyro-v' : 'pyro-vuur')
+            await wait(40)
+          }
+          expect(await openCard(r)).toBeNull()
+          // the last move was onto Vuur 40 ms ago: resting there opens its card at 150 ms
+          await wait(100)
+          expect(await openCard(r)).toBeNull()
+          await wait(20)
+          expect(await openCard(r)).toBe('Vuur')
+        } finally {
+          vi.useRealTimers()
+        }
       })
 
-      it('a body without surface places has no list', async () => {
-        drei.html = []
-        const r = await render({ model: surface })
-        await fire(r, 'body:pyro-vuur', 'click', { nativeEvent: { pointerType: 'mouse', timeStamp: 1 } })
-        expect(elementsIn(chipHtml()!.children, (el) => el.type === 'ul')).toEqual([])
-      })
-
-      it("tapping a body whose collapsed places hold a stop: the stop is selected and the FOCUS chip still opens; another stop in front still wins alone", async () => {
-        const onSelectStop = vi.fn()
-        drei.html = []
-        const r = await render({ model: surface, onSelectStop })
-        const hits = r.scene.findByProps({ name: 'marker-hits' })
-        const pick = r.scene.findByProps({ name: 'body:pyro-v' })
-        // the body's own collapsed marker (index 4) under the finger
-        const own = [{ object: pick.instance }, { object: hits.instance, instanceId: 4 }]
-        await fire(r, 'body:pyro-v', 'click', { intersections: own, nativeEvent: { pointerType: 'touch', timeStamp: 1 } })
-        await fire(r, 'marker-hits', 'click', { instanceId: 4, intersections: own, nativeEvent: { pointerType: 'touch' } })
-        expect(onSelectStop.mock.calls).toEqual([[4]])
-        expect(chipHtml()).toBeDefined()
-        // a mouse hover there opens it too
-        drei.html = []
-        const h = await render({ model: surface })
-        const hOwn = [{ object: h.scene.findByProps({ name: 'body:pyro-v' }).instance }, { object: h.scene.findByProps({ name: 'marker-hits' }).instance, instanceId: 4 }]
-        await fire(h, 'body:pyro-v', 'pointerOver', { intersections: hOwn, nativeEvent: { pointerType: 'mouse' } })
-        expect(chipHtml()).toBeDefined()
-        // Orbituary's stop marker (index 2) in front: no chip
-        drei.html = []
-        const o = await render({ model: surface })
-        const front = [{ object: o.scene.findByProps({ name: 'body:pyro-v' }).instance }, { object: o.scene.findByProps({ name: 'marker-hits' }).instance, instanceId: 2 }]
-        await fire(o, 'body:pyro-v', 'click', { intersections: front, nativeEvent: { pointerType: 'mouse', timeStamp: 1 } })
-        expect(chipHtml()).toBeUndefined()
+      it('the card stays while the pointer crosses another body and travels into it; it closes after the pointer leaves it', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+          const r = await render({ model: apart })
+          await move(r, 'pyro-v')
+          await wait(160)
+          expect(await openCard(r)).toBe('Pyro V')
+          // on the way to the card: over Vuur for 60 ms, then off every target
+          await move(r, 'pyro-vuur')
+          await wait(60)
+          await fire(r, 'body:pyro-vuur', 'pointerOut', { nativeEvent: { pointerType: 'mouse' } })
+          await wait(400)
+          expect(await openCard(r)).toBe('Pyro V')
+          const anchor = anchorOf(targetCards().at(-1))!
+          await ReactThreeTestRenderer.act(async () => anchor.onPointerEnter())
+          await wait(5000)
+          expect(await openCard(r)).toBe('Pyro V')
+          await ReactThreeTestRenderer.act(async () => anchor.onPointerLeave({ pointerType: 'mouse' }))
+          await wait(1300)
+          expect(await openCard(r)).toBeNull()
+        } finally {
+          vi.useRealTimers()
+        }
       })
     })
 

@@ -1449,7 +1449,7 @@ button.primary {
 
 /*
  * drei Html's wrapper divs (MapHtml) never take the pointer, so a click or wheel on a badge or label
- * reaches the canvas under it; only a card, a tooltip and the FOCUS chip opt back in
+ * reaches the canvas under it; only the cards (a stop's, a zoom level's, a tooltip) opt back in
  */
 .map-html {
   pointer-events: none;
@@ -1472,6 +1472,14 @@ button.primary {
   place-items: center;
   color: var(--text-2);
   letter-spacing: 0.16em;
+}
+
+/* over a canvas whose shaders are still compiling */
+.map-loading-over {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  background: var(--bg);
 }
 
 .map-badge {
@@ -1522,19 +1530,65 @@ button.primary {
   pointer-events: none;
 }
 
-.map-focus-chip {
+/*
+ * a zoom-level card (a planet system, a body, a place without a stop), beside its target: data-side and
+ * --dy are set every frame (overlayPlacement); beside its own stop's card it takes the other side
+ */
+.map-target-anchor {
   pointer-events: auto;
+  transform: translate(24px, calc(-50% + var(--dy, 0px)));
+}
+
+.map-target-anchor[data-side='left'] {
+  transform: translate(calc(-100% - 24px), calc(-50% + var(--dy, 0px)));
+}
+
+.map-target-card {
   display: inline-flex;
   flex-direction: column;
-  transform: translate(24px, -50%);
+  max-height: 420px;
   background: color-mix(in srgb, var(--panel) 94%, transparent);
   border: 1px solid var(--hairline);
   white-space: nowrap;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
-/* beside its own stop's card, the chip takes the card's other side */
-.map-focus-chip[data-side='left'] {
-  transform: translate(calc(-100% - 24px), -50%);
+.map-target-body + .map-target-body {
+  border-top: 1px solid var(--hairline);
+}
+
+.map-target-stops {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0 12px 8px;
+  list-style: none;
+}
+
+/* a stop in a zoom-level card opens the stop's own card: a 56 px touch target */
+.map-target-stop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0 8px 0 0;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  font-family: var(--font-label);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.map-target-stop-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .map-focus-head {

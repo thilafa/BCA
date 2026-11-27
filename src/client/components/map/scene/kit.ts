@@ -1,6 +1,6 @@
 // Shared pieces of the 3D route map scene: constants, constant-pixel scaling, screen projection,
 // and line geometries.
-import { useThree, useFrame, type ThreeEvent } from '@react-three/fiber'
+import { useThree, useFrame } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { BufferGeometry, Float32BufferAttribute, Vector3, type Camera, type PerspectiveCamera } from 'three'
 import { worldPerPixel, type V3 } from '../mapGeometry'
@@ -25,8 +25,6 @@ export const EXIT_PX = 16
 export const BODY_PICK_PX = 28
 /** when pick areas overlap, a planet wins over a moon closer than this (px) to the pointer */
 export const PLANET_BONUS_PX = 12
-/** a FOCUS chip opened by hovering closes this long (ms) after the pointer leaves body and chip */
-export const CHIP_LINGER_MS = 1200
 /** labels closer than this (px) to a higher-priority one are hidden */
 export const LABEL_MIN_PX = 56
 /** drawn after the bodies, without depth test: places, the route and the exits are never hidden by an inflated planet */
@@ -53,25 +51,15 @@ export interface WorldMarker {
   stop: boolean
   stopNumbers: number[]
   approx: boolean
+  /** the planet or moon the place belongs to (MC-R14), for its zoom-level groups */
+  body?: string | null
 }
-
-/**
- * The pointer is over a marker's pick square (Markers marks its instances' ids): a body's pick sphere
- * in front of it yields, the marker wins the tap (a stop is selected, a station shows its tooltip).
- * `except` is a marker id that does not count (a body's own collapsed marker: its stop is selected and
- * the body's chip opens too).
- */
-export const markerUnder = (e: ThreeEvent<MouseEvent | PointerEvent>, except?: string): boolean =>
-  (e.intersections ?? []).some((i) => {
-    if (i.instanceId === undefined) return false
-    const id = (i.object.userData as { markerIds?: string[] } | undefined)?.markerIds?.[i.instanceId]
-    return id !== undefined && id !== except
-  })
 
 /** the bits of drei's OrbitControls the scene drives */
 export interface OrbitHandle {
   target: Vector3
   update: () => void
+  enabled: boolean
 }
 
 /**
@@ -116,6 +104,19 @@ export function useScreenPx(): ScreenPx {
 
 export const lineGeometry = (positions: Float32Array | number[]): BufferGeometry =>
   new BufferGeometry().setAttribute('position', new Float32BufferAttribute(positions, 3))
+
+const shared = new Map<string, BufferGeometry>()
+
+/**
+ * A unit-sized geometry every map scene shares (a sphere, the lat/long lines, a ring), built once for
+ * the app's life and scaled where it is used: a remount or another view builds nothing. It is never
+ * disposed; a new WebGL context uploads it again.
+ */
+export function sharedGeometry(key: string, make: () => BufferGeometry): BufferGeometry {
+  let g = shared.get(key)
+  if (!g) shared.set(key, (g = make()))
+  return g
+}
 
 /** a geometry made from `make`, disposed when it is replaced or the component leaves */
 export function useGeometry(make: () => BufferGeometry, deps: unknown[]): BufferGeometry {

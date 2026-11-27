@@ -1,0 +1,279 @@
+// The zoom-level targets and cards of the 3D route map in the real DOM drei Html builds: which card a
+// click, tap or hover opens at each level, the hover intent, clicks inside a card, and the FOCUS flight.
+import { useThree } from '@react-three/fiber'
+import ReactThreeTestRenderer from '@react-three/test-renderer'
+import { fireEvent } from '@testing-library/react'
+import type { PerspectiveCamera } from 'three'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import css from '../../../src/client/theme.css?raw'
+import type { MapModel, MapView } from '../../../src/client/components/map/mapModel'
+import { MapScene } from '../../../src/client/components/map/MapCanvas'
+import { FLY_MS } from '../../../src/client/components/map/scene/Camera'
+
+// the test renderer's CJS build require()s three, which logs a one-off deprecation warning
+vi.hoisted(() => {
+  ;(globalThis as unknown as { process: { noDeprecation: boolean } }).process.noDeprecation = true
+})
+
+// the real drei Html (its DOM is what is under test); only the WebGL-bound parts are stand-ins
+vi.mock('@react-three/drei', async (orig) => ({ ...(await orig<object>()), Line: () => null, OrbitControls: () => null }))
+
+const GM = 1e9
+const MM = 1e6
+const ASHLAND = { locationId: 'ashland', name: 'Ashland', stopNumbers: [2], hasElevator: true, color: '#5e8aa7' }
+
+/** a whole system: Pyro V's system (a station, its moon Vuur with an outpost stop) is a speck on screen */
+const SYSTEM: MapModel = {
+  bodies: [
+    { id: 'pyro-star', name: 'Pyro', pos: [0, 0, 0], radius: 0.6e6, kind: 'star', approx: false, outposts: [], parent: null },
+    { id: 'pyro-v', name: 'Pyro V', pos: [40 * GM, 0, 0], radius: 7.8e6, kind: 'planet', approx: false, outposts: [], parent: null },
+    { id: 'pyro-vuur', name: 'Vuur', pos: [40.3 * GM, 0, 0], radius: 0.45e6, kind: 'moon', approx: true, outposts: [ASHLAND], parent: 'pyro-v' }
+  ],
+  markers: [
+    { locationId: 'hub', name: 'Hub', pos: [40.02 * GM, 0, 0], kind: 'station', stopNumbers: [1], color: '#a76b5e', approx: false, body: 'pyro-v', hasElevator: true },
+    { locationId: 'body:pyro-vuur', name: 'Vuur · Ashland', pos: [40.3 * GM, 0, 0], kind: 'outpost', stopNumbers: [2], color: '#5e8aa7', approx: true, members: ['ashland'], body: 'pyro-vuur' },
+    { locationId: 'checkmate', name: 'Checkmate', pos: [-20 * GM, 0, 0], kind: 'station', stopNumbers: [], color: null, approx: false, body: null, hasElevator: false }
+  ],
+  routeSegments: [],
+  exits: [],
+  unplaced: [],
+  bounds: { min: [-20 * GM, 0, 0], max: [40.3 * GM, 0, 0] }
+}
+const SYSTEM_VIEW: MapView = { mode: 'system', system: 'pyro' }
+
+/** Pyro V focused (true scale, Mm): Vuur 300 Mm out splits the system; the station `hubAt` Mm off the planet */
+const focusModel = (hubAt: number): MapModel => ({
+  bodies: [
+    { id: 'pyro-v', name: 'Pyro V', pos: [0, 0, 0], radius: 7.8 * MM, kind: 'planet', approx: false, outposts: [], parent: null },
+    { id: 'pyro-vuur', name: 'Vuur', pos: [300 * MM, 0, 0], radius: 0.45 * MM, kind: 'moon', approx: true, outposts: [ASHLAND], parent: 'pyro-v' }
+  ],
+  markers: [
+    { locationId: 'hub', name: 'Hub', pos: [hubAt * MM, 0, 0], kind: 'station', stopNumbers: [1], color: '#a76b5e', approx: false, body: 'pyro-v', hasElevator: true },
+    { locationId: 'quiet', name: 'Quiet Post', pos: [-hubAt * MM, 0, 0], kind: 'station', stopNumbers: [], color: null, approx: false, body: 'pyro-v', hasElevator: false },
+    { locationId: 'body:pyro-vuur', name: 'Vuur · Ashland', pos: [300 * MM, 0, 0], kind: 'outpost', stopNumbers: [2], color: '#5e8aa7', approx: true, members: ['ashland'], body: 'pyro-vuur' }
+  ],
+  routeSegments: [],
+  exits: [],
+  unplaced: [],
+  bounds: { min: [-300 * MM, -8 * MM, -8 * MM], max: [300 * MM, 8 * MM, 8 * MM] }
+})
+const FOCUS_VIEW: MapView = { mode: 'focus', system: 'pyro', bodyId: 'pyro-v' }
+
+beforeAll(() => {
+  const style = document.createElement('style')
+  style.textContent = css
+  document.head.appendChild(style)
+})
+
+let mounted: { unmount: () => Promise<void> } | null = null
+afterEach(async () => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  await mounted?.unmount()
+  mounted = null
+  document.querySelectorAll('.map-canvas').forEach((e) => e.remove())
+})
+
+type Props = Partial<Parameters<typeof MapScene>[0]>
+
+async function mount(props: Props) {
+  const wrapper = document.createElement('div')
+  wrapper.className = 'map-canvas'
+  document.body.appendChild(wrapper)
+  const onFocus = vi.fn()
+  const onSelectStop = vi.fn()
+  const all = { model: SYSTEM, view: SYSTEM_VIEW, onFocus, onSelectStop, htmlTarget: { current: wrapper }, ...props }
+  const element = (p: Props = {}) => (
+    <>
+      <MapScene {...all} {...p} />
+      <Probe />
+    </>
+  )
+  const r = await ReactThreeTestRenderer.create(element())
+  mounted = r
+  // drei Html renders into its own DOM roots: let them commit, then a frame places them
+  const settle = async (): Promise<void> => {
+    await ReactThreeTestRenderer.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await r.advanceFrames(1, 16)
+  }
+  await settle()
+  const fire = async (name: string, event: string, data: Record<string, unknown>): Promise<void> => {
+    await r.fireEvent(r.scene.findByProps({ name }), event, { delta: 0, stopPropagation: () => {}, ...data })
+    await settle()
+  }
+  const hits = r.scene.findByProps({ name: 'marker-hits' })
+  const marker = (instanceId: number, event: string, pointerType: string) => fire('marker-hits', event, { instanceId, intersections: [{ object: hits.instance, instanceId }], nativeEvent: { pointerType, timeStamp: 1 } })
+  const body = (id: string, event: string, pointerType: string) => fire(`body:${id}`, event, { nativeEvent: { pointerType, timeStamp: 1 } })
+  const card = (): HTMLElement | null => wrapper.querySelector<HTMLElement>('.map-target-card')
+  return { r, wrapper, onFocus, onSelectStop, settle, fire, marker, body, card, rerender: (p: Props) => r.update(element(p)) }
+}
+
+/** the scene's camera */
+const camera = { current: null as PerspectiveCamera | null }
+function Probe(): null {
+  camera.current = useThree((s) => s.camera) as PerspectiveCamera
+  return null
+}
+
+const rowNames = (card: HTMLElement): string[] => [...card.querySelectorAll('.map-focus-name')].map((e) => e.textContent!)
+const button = (card: HTMLElement, text: string): HTMLButtonElement => [...card.querySelectorAll('button')].find((b) => b.textContent!.includes(text) || b.getAttribute('aria-label') === text)!
+
+describe('zoomed out: one target per planet system', () => {
+  it('the planet, its moon and its station all open the system card: every body with FOCUS, each with its stops', async () => {
+    const m = await mount({})
+    for (const open of [() => m.body('pyro-vuur', 'click', 'mouse'), () => m.marker(0, 'click', 'mouse'), () => m.body('pyro-v', 'click', 'touch')]) {
+      await m.fire('marker-hits', 'pointerMissed', {})
+      expect(m.card()).toBeNull()
+      await open()
+      const card = m.card()!
+      expect(card.getAttribute('aria-label')).toBe('PYRO V SYSTEM')
+      expect(rowNames(card)).toEqual(['Pyro V', 'Vuur'])
+      expect([...card.querySelectorAll('.map-focus')].map((b) => b.getAttribute('aria-label'))).toEqual(['FOCUS PYRO V', 'FOCUS VUUR'])
+      expect([...card.querySelectorAll('.map-target-stop')].map((b) => b.textContent)).toEqual(['1Hub', '2Ashland'])
+    }
+    // a station of the planet is no stop to select from afar: its system card opened instead
+    expect(m.onSelectStop).not.toHaveBeenCalled()
+  })
+
+  it('marks only the estimated body ≈ POSITION ESTIMATED; a place of no body keeps its own tooltip', async () => {
+    const m = await mount({ placeTooltip: (p) => <span className="probe-tip">TIP {p.name}</span> })
+    await m.body('pyro-v', 'click', 'mouse')
+    const rows = [...m.card()!.querySelectorAll('.map-target-body')]
+    expect(rows.map((r) => r.querySelector('.map-focus-est') !== null)).toEqual([false, true])
+    await m.marker(2, 'click', 'touch')
+    expect(m.card()).toBeNull()
+    expect(m.wrapper.querySelector('.probe-tip')?.textContent).toBe('TIP Checkmate')
+  })
+
+  it('FOCUS in the open card focuses that body; clicks inside the card never close it', async () => {
+    const m = await mount({})
+    await m.body('pyro-v', 'click', 'mouse')
+    const card = m.card()!
+    fireEvent.pointerDown(card)
+    fireEvent.click(card)
+    fireEvent.click(button(card, 'FOCUS VUUR'))
+    await m.settle()
+    expect(m.onFocus.mock.calls).toEqual([['pyro-vuur']])
+    expect(m.card()).not.toBeNull()
+  })
+
+  it("a stop in the card opens that stop's own card (the zoom-level card closes)", async () => {
+    const m = await mount({})
+    await m.body('pyro-vuur', 'click', 'touch')
+    fireEvent.click(button(m.card()!, 'Ashland'))
+    await m.settle()
+    expect(m.onSelectStop.mock.calls).toEqual([[2]])
+    expect(m.card()).toBeNull()
+  })
+
+  it('every button in the card is a 56 px touch target', async () => {
+    const m = await mount({})
+    await m.body('pyro-v', 'click', 'touch')
+    // the touch-target height (jsdom leaves the custom property unresolved: compared as written)
+    const probe = document.createElement('button')
+    probe.className = 'touch-target'
+    document.body.appendChild(probe)
+    const touch = getComputedStyle(probe).minHeight
+    probe.remove()
+    expect(touch).toBe('var(--touch)')
+    const buttons = [...m.card()!.querySelectorAll('button')]
+    expect(buttons.length).toBe(4)
+    for (const b of buttons) expect(getComputedStyle(b).minHeight).toBe(touch)
+  })
+})
+
+describe('the level follows the camera (never a mode switch)', () => {
+  it('flying toward a planet splits its system into bodies on its own, and flying out joins them again', async () => {
+    const m = await mount({})
+    const label = async (): Promise<string | null> => {
+      await m.body('pyro-vuur', 'click', 'mouse')
+      return m.card()?.getAttribute('aria-label') ?? null
+    }
+    expect(await label()).toBe('PYRO V SYSTEM')
+    // the same system view, the camera now 0.7 Gm from Pyro V's system
+    camera.current!.position.set(40.15, 0.5, 0.5)
+    camera.current!.lookAt(40.15, 0, 0)
+    await m.r.advanceFrames(1, 16)
+    expect(await label()).toBe('VUUR')
+    camera.current!.position.set(40, 40, 50)
+    camera.current!.lookAt(40, 0, 0)
+    await m.r.advanceFrames(1, 16)
+    expect(await label()).toBe('PYRO V SYSTEM')
+  })
+})
+
+describe('nearer: one target per body; close: each place', () => {
+  it("a body's card lists its stations and outposts, stops first, with FOCUS", async () => {
+    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    await m.marker(0, 'click', 'mouse')
+    expect(m.onSelectStop).not.toHaveBeenCalled()
+    const card = m.card()!
+    expect(card.getAttribute('aria-label')).toBe('PYRO V')
+    expect([...card.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['1Hub', 'Quiet Post'])
+    // the elevator is the boxes icon, shown only where there is one
+    expect([...card.querySelectorAll('li')].map((li) => li.querySelector('svg') !== null)).toEqual([true, false])
+    await m.body('pyro-vuur', 'click', 'mouse')
+    expect(m.card()!.getAttribute('aria-label')).toBe('VUUR')
+    expect([...m.card()!.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['2Ashland'])
+    fireEvent.click(button(m.card()!, 'FOCUS VUUR'))
+    expect(m.onFocus.mock.calls).toEqual([['pyro-vuur']])
+  })
+
+  it('close to a body its places are targets: a stop is selected, the body around them still opens its card', async () => {
+    const m = await mount({ model: focusModel(200), view: FOCUS_VIEW })
+    await m.marker(0, 'click', 'mouse')
+    expect(m.onSelectStop.mock.calls).toEqual([[1]])
+    expect(m.card()).toBeNull()
+    await m.body('pyro-v', 'click', 'mouse')
+    expect(m.card()!.getAttribute('aria-label')).toBe('PYRO V')
+  })
+})
+
+describe('touch', () => {
+  it('a finger has no hover: a tap opens the card at once, a tap on nothing closes it', async () => {
+    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    await m.body('pyro-vuur', 'pointerMove', 'touch')
+    expect(m.card()).toBeNull()
+    await m.body('pyro-vuur', 'click', 'touch')
+    expect(m.card()!.getAttribute('aria-label')).toBe('VUUR')
+    await m.body('pyro-v', 'click', 'touch')
+    expect(m.card()!.getAttribute('aria-label')).toBe('PYRO V')
+    await m.fire('marker-hits', 'pointerMissed', {})
+    expect(m.card()).toBeNull()
+  })
+})
+
+describe('FOCUS flies to the body', () => {
+  it('the focus view starts from where the camera was and lands on its frame in FLY_MS', async () => {
+    let now = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    // where the focus view frames Pyro V without a flight
+    await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    const end = camera.current!.position.clone()
+    await mounted!.unmount()
+    mounted = null
+
+    const m = await mount({})
+    const before = camera.current!.position.clone()
+    await m.body('pyro-v', 'click', 'mouse')
+    fireEvent.click(button(m.card()!, 'FOCUS PYRO V'))
+    expect(m.onFocus.mock.calls).toEqual([['pyro-v']])
+    // the screen switches to the focus view (Mm, Pyro V at the origin)
+    await m.rerender({ model: focusModel(15), view: FOCUS_VIEW })
+    const start = camera.current!.position.clone()
+    // the same place relative to Pyro V (40 Gm out, now in Mm)
+    expect(start.x).toBeCloseTo((before.x - 40) * 1000, 3)
+    expect(start.y).toBeCloseTo(before.y * 1000, 3)
+    now += FLY_MS / 2
+    await m.r.advanceFrames(1, 16)
+    const mid = camera.current!.position.length()
+    expect(mid).toBeLessThan(start.length())
+    expect(mid).toBeGreaterThan(end.length())
+    now += FLY_MS
+    await m.r.advanceFrames(1, 16)
+    const landed = camera.current!.position
+    for (const k of ['x', 'y', 'z'] as const) expect(landed[k]).toBeCloseTo(end[k], 6)
+  })
+})

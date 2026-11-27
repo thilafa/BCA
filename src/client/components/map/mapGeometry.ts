@@ -134,3 +134,32 @@ export function mapCameraFrame(dir: V3, min: V3, max: V3, fovDeg: number, aspect
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) corners.push([center[0] + sx * half[0], center[1] + sy * half[1], center[2] + sz * half[2]])
   return fitCamera(dir, { center, radius: Math.hypot(...half), corners }, fovDeg, aspect)
 }
+
+/** a camera pose: where it is and where it looks */
+export interface Pose {
+  position: V3
+  target: V3
+}
+
+const easeInOut = (t: number): number => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
+const lerp = (a: number, b: number, k: number): number => a + (b - a) * k
+
+/**
+ * The camera of a flight from `from` to `to` at time `t` (0..1, eased in and out): the look point
+ * slides, the view direction turns, and the distance changes evenly in scale (a flight from a whole
+ * system down to one planet spends as long at each order of magnitude).
+ */
+export function flyPose(from: Pose, to: Pose, t: number): Pose {
+  if (t <= 0) return from
+  const k = easeInOut(Math.min(1, t))
+  const target = [0, 1, 2].map((i) => lerp(from.target[i]!, to.target[i]!, k)) as V3
+  const offFrom = [0, 1, 2].map((i) => from.position[i]! - from.target[i]!) as V3
+  const offTo = [0, 1, 2].map((i) => to.position[i]! - to.target[i]!) as V3
+  const dFrom = Math.max(Math.hypot(...offFrom), 1e-12)
+  const dTo = Math.max(Math.hypot(...offTo), 1e-12)
+  const dir = [0, 1, 2].map((i) => lerp(offFrom[i]! / dFrom, offTo[i]! / dTo, k)) as V3
+  const len = Math.hypot(...dir)
+  const unit = len > 1e-9 ? (dir.map((v) => v / len) as V3) : (offTo.map((v) => v / dTo) as V3)
+  const d = Math.exp(lerp(Math.log(dFrom), Math.log(dTo), k))
+  return { position: [0, 1, 2].map((i) => target[i]! + unit[i]! * d) as V3, target }
+}

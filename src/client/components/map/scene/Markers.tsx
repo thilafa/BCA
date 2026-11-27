@@ -1,24 +1,14 @@
 // The places of the 3D route map: instanced chamfered squares at a constant pixel size, their drop
-// lines to the ecliptic, the invisible finger-sized pick squares, and each stop's numbered badge.
+// lines to the ecliptic, the invisible finger-sized pick squares, each stop's numbered badge and the
+// selected stop's card. What a pick square's pointer events mean is decided by the scene (Targets).
 import { useThree, type ThreeEvent } from '@react-three/fiber'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Color, Object3D, Shape, ShapeGeometry, type InstancedMesh } from 'three'
 import { noRaycast } from '../../hold/holdGeometry'
-import { isClick, nearestOnScreen, overlayPlacement } from '../mapPointer'
-import {
-  ABOVE_BODIES,
-  CHIP_LINGER_MS,
-  HIT_PX,
-  PLACE_PX,
-  STEEL,
-  STOP_PX,
-  lineGeometry,
-  useGeometry,
-  useScreenPx,
-  useScreenScale,
-  type WorldMarker
-} from './kit'
+import { overlayPlacement } from '../mapPointer'
+import { ABOVE_BODIES, HIT_PX, PLACE_PX, STEEL, STOP_PX, lineGeometry, sharedGeometry, useGeometry, useScreenPx, useScreenScale, type WorldMarker } from './kit'
 import { MapHtml } from './MapHtml'
+import type { TargetEvents } from './Targets'
 
 /** a square with its corners cut, centred, 1 unit across, facing +z */
 function chamferedSquare(): ShapeGeometry {
@@ -33,48 +23,32 @@ function chamferedSquare(): ShapeGeometry {
 
 export interface MarkersProps {
   markers: WorldMarker[]
-  /** the view (a new one closes the tooltip; a new snapshot of the same view does not) */
-  viewKey: string
   selectedStop: number | null
-  onSelectStop?: (n: number) => void
   /** the selected stop's card, anchored at its marker */
   card?: ReactNode
-  /** the tooltip of a place without a stop (by marker index): on mouse hover, or tapped */
-  tooltip?: (index: number) => ReactNode
+  /** what the pick squares report: the scene decides which target the pointer means */
+  events: TargetEvents
 }
 
-/** the gap (px) between a marker and its card or tooltip, beside it */
+/** the gap (px) between a marker and its card, beside it */
 const CARD_GAP = 28
-const TIP_GAP = 18
 
 /**
  * Every place as one instanced chamfered square facing the camera at a constant pixel size, a drop
  * line to the ecliptic, and the numbered badge of each stop. An invisible, larger instanced square
- * under each takes the clicks (a finger-sized target). The selected stop's card and a place's tooltip
- * are DOM, anchored at the marker and kept inside the canvas (flipped to the left, shifted vertically).
+ * under each takes the pointer (a finger-sized target). The selected stop's card is DOM, anchored at
+ * the marker and kept inside the canvas (flipped to the left, shifted vertically).
  */
-export function Markers({ markers, viewKey, selectedStop, onSelectStop, card, tooltip }: MarkersProps): React.JSX.Element {
+export function Markers({ markers, selectedStop, card, events }: MarkersProps): React.JSX.Element {
   const camera = useThree((s) => s.camera)
   const size = useThree((s) => s.size)
   const invalidate = useThree((s) => s.invalidate)
-  // ---- the place tooltip, by location id: a mouse hover lingers like the FOCUS chip; a tap keeps it
-  // until a click elsewhere
-  // (it belongs to the view it opened in: another view closes it, a new snapshot of the same view does not)
-  const [tipOf, setTipOf] = useState<{ id: string; viewKey: string } | null>(null)
-  const tip = tipOf?.viewKey === viewKey ? tipOf.id : null
-  const setTip = (id: string | null): void => setTipOf(id === null ? null : { id, viewKey })
-  const tipTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const holdTip = (held: boolean): void => {
-    if (tipTimer.current) clearTimeout(tipTimer.current)
-    tipTimer.current = held ? null : setTimeout(() => setTipOf(null), CHIP_LINGER_MS)
-  }
-  useEffect(() => () => void (tipTimer.current && clearTimeout(tipTimer.current)), [])
   // an overlay that just mounted is positioned on the next frame
-  useEffect(() => invalidate(), [tip, card, selectedStop, invalidate])
+  useEffect(() => invalidate(), [card, selectedStop, invalidate])
   const hitData = useMemo(() => ({ stopInstances: markers.map((m) => m.stop), markerIds: markers.map((m) => m.id) }), [markers])
   const visual = useRef<InstancedMesh>(null)
   const hits = useRef<InstancedMesh>(null)
-  const square = useGeometry(chamferedSquare, [])
+  const square = sharedGeometry('chamfered-square', chamferedSquare)
   const drops = useGeometry(() => lineGeometry(markers.flatMap((m) => [...m.world, m.world[0], 0, m.world[2]])), [markers])
   const dummy = useMemo(() => new Object3D(), [])
   useLayoutEffect(() => {
@@ -86,17 +60,7 @@ export function Markers({ markers, viewKey, selectedStop, onSelectStop, card, to
   }, [markers])
   const toScreen = useScreenPx()
   const cardAt = card && selectedStop !== null ? markers.find((m) => m.stopNumbers.includes(selectedStop)) : undefined
-  const tipIndex = tip !== null && tooltip ? markers.findIndex((m) => m.id === tip && !m.stop) : -1
-  const tipAt = tipIndex >= 0 ? markers[tipIndex] : undefined
   const cardEl = useRef<HTMLDivElement | null>(null)
-  const tipEl = useRef<HTMLDivElement | null>(null)
-  /** an overlay beside its marker, inside the canvas: to the right, or flipped left; shifted up or down */
-  const place = (el: HTMLElement | null, m: WorldMarker | undefined, gap: number): void => {
-    if (!el || !m) return
-    const { side, dy } = overlayPlacement(toScreen(m.world, camera), { w: el.offsetWidth, h: el.offsetHeight }, size, gap)
-    el.dataset.side = side
-    el.style.setProperty('--dy', `${dy}px`)
-  }
   useScreenScale((perPx) => {
     const v = visual.current
     const h = hits.current
@@ -118,50 +82,22 @@ export function Markers({ markers, viewKey, selectedStop, onSelectStop, card, to
       // the pick test reads the bounding sphere, which the moved instances made stale
       h.computeBoundingSphere()
     }
-    place(cardEl.current, cardAt, CARD_GAP)
-    place(tipEl.current, tipAt, TIP_GAP)
+    const el = cardEl.current
+    if (el && cardAt) {
+      const { side, dy } = overlayPlacement(toScreen(cardAt.world, camera), { w: el.offsetWidth, h: el.offsetHeight }, size, CARD_GAP)
+      el.dataset.side = side
+      el.style.setProperty('--dy', `${dy}px`)
+    }
   })
-  /** an overlay's element arrived (its own React root renders later than the scene): place it on a frame */
-  const anchors = useMemo(() => {
-    const anchor = (into: React.RefObject<HTMLDivElement | null>) => (el: HTMLDivElement | null) => {
-      into.current = el
+  /** the card's element arrived (its own React root renders later than the scene): place it on a frame */
+  const anchor = useMemo(
+    () => (el: HTMLDivElement | null) => {
+      cardEl.current = el
       if (el) invalidate()
-    }
-    return { card: anchor(cardEl), tip: anchor(tipEl) }
-  }, [invalidate])
-  /** the marker the pointer means among those whose pick square it is over (nearest on screen), stops only or any */
-  const markerAt = (e: ThreeEvent<MouseEvent | PointerEvent>, stopsOnly: boolean): number | null => {
-    const ids = new Set<number>()
-    for (const i of e.intersections ?? []) if (i.object === hits.current && i.instanceId !== undefined) ids.add(i.instanceId)
-    if (ids.size === 0 && e.instanceId !== undefined) ids.add(e.instanceId)
-    const cands = [...ids].filter((i) => markers[i] !== undefined && (!stopsOnly || markers[i]!.stop))
-    if (cands.length < 2 || !e.pointer) return cands[0] ?? null
-    return nearestOnScreen(cands.map((i) => ({ item: i, screen: toScreen(markers[i]!.world, e.camera) })), toScreen.pointer(e.pointer))
-  }
-  const pointerType = (e: ThreeEvent<MouseEvent | PointerEvent>): string | undefined => (e.nativeEvent as PointerEvent | undefined)?.pointerType
-  const onClick = (e: ThreeEvent<MouseEvent>): void => {
-    if (!isClick(e.delta, pointerType(e))) return
-    // every stop whose pick square is under the pointer; the one nearest it on screen wins
-    const stop = markerAt(e, true)
-    if (stop !== null) {
-      e.stopPropagation()
-      setTip(null)
-      onSelectStop?.(markers[stop]!.stopNumbers[0]!)
-      return
-    }
-    // a place without a stop: its tooltip (a finger has no hover)
-    const spot = markerAt(e, false)
-    if (spot === null || !tooltip) return
-    holdTip(true)
-    setTip(markers[spot]!.id)
-  }
-  const onHover = (e: ThreeEvent<PointerEvent>): void => {
-    if (pointerType(e) !== 'mouse' || !tooltip) return
-    const i = markerAt(e, false)
-    if (i === null || markers[i]!.stop) return holdTip(false)
-    holdTip(true)
-    if (markers[i]!.id !== tip) setTip(markers[i]!.id)
-  }
+    },
+    [invalidate]
+  )
+  const own = (e: ThreeEvent<MouseEvent | PointerEvent>) => (e.instanceId === undefined ? null : { marker: e.instanceId })
   return (
     <group name="marker-layer">
       <lineSegments geometry={drops} name="drop-lines" raycast={noRaycast}>
@@ -184,11 +120,10 @@ export function Markers({ markers, viewKey, selectedStop, onSelectStop, card, to
         args={[square, undefined, markers.length]}
         name="marker-hits"
         userData={hitData}
-        onClick={onClick}
-        onPointerMove={onHover}
-        // a hover tooltip lingers, then closes; a tapped one stays (a finger leaving is no hover ending)
-        onPointerOut={(e: ThreeEvent<PointerEvent>) => pointerType(e) === 'mouse' && holdTip(false)}
-        onPointerMissed={() => setTip(null)}
+        onClick={(e: ThreeEvent<MouseEvent>) => events.click(e, own(e))}
+        onPointerMove={(e: ThreeEvent<PointerEvent>) => events.move(e, own(e))}
+        onPointerOut={(e: ThreeEvent<PointerEvent>) => events.out(e)}
+        onPointerMissed={(e: MouseEvent) => events.missed(e)}
         frustumCulled={false}
       >
         <meshBasicMaterial visible={false} />
@@ -205,15 +140,8 @@ export function Markers({ markers, viewKey, selectedStop, onSelectStop, card, to
         ))}
       {cardAt && (
         <MapHtml key={`card:${cardAt.id}`} position={cardAt.world} zIndexRange={[60, 50]}>
-          <div className="map-card-anchor" ref={anchors.card}>
+          <div className="map-card-anchor" ref={anchor}>
             {card}
-          </div>
-        </MapHtml>
-      )}
-      {tipAt && (
-        <MapHtml key={`tip:${tipAt.id}`} position={tipAt.world} zIndexRange={[45, 41]}>
-          <div className="map-tip-anchor" ref={anchors.tip} onPointerEnter={() => holdTip(true)} onPointerLeave={(e) => e.pointerType === 'mouse' && holdTip(false)}>
-            {tooltip!(tipIndex)}
           </div>
         </MapHtml>
       )}
