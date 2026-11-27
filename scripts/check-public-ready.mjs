@@ -23,13 +23,28 @@ const IMAGE_EXT = /\.(png|jpe?g|webp)$/i
 // owner screenshots must never be committed: only these images are allowed
 const IMAGE_ALLOWLIST = [/^tests\/fixtures\/ocr\/contract-sample\.png$/, /^docs\/design\/mockups\//, /^src\/client\/public\/icon-\d+\.png$/]
 
+// a private key's base64 body is far longer than one 64-char PEM line; a bare header (as tests name it) has none
+const PEM_BODY_MIN = 64
 // Real Anthropic keys are 100+ chars; the 20-31 char fakes in tests stay below the 40-char floor
 const TEXT_RULES = [
   { rule: 'anthropic-key', re: /sk-ant-[A-Za-z0-9_-]{40,}/g },
   { rule: 'openai-key', re: /\bsk-(?!ant-)(?:proj-)?[A-Za-z0-9_-]{40,}/g },
   { rule: 'aws-key', re: /\bAKIA[0-9A-Z]{16}\b/g },
-  { rule: 'private-key', re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/g }
+  // a whole key block: the header, a body and the matching footer, with real or JSON-escaped (\n) line breaks.
+  // The header alone, as tests and docs name it, is not a key: the body must hold 64+ base64 chars
+  { rule: 'private-key', re: /-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?)-----((?:[A-Za-z0-9+/=\s,:-]|\\[rn])*?)-----END \1-----/g, accept: (m) => isKeyBody(m[2]) }
 ]
+
+/** A PEM body: optional RFC 1421 header lines (Proc-Type, DEK-Info), then base64 only, at least PEM_BODY_MIN chars. */
+function isKeyBody(body) {
+  const base64 = body
+    .replace(/\\[rn]/g, '\n')
+    .split(/\r?\n/)
+    .filter((line) => !/^[A-Za-z-]+: /.test(line.trim()))
+    .join('')
+    .replace(/\s/g, '')
+  return base64.length >= PEM_BODY_MIN && /^[A-Za-z0-9+/]+=*$/.test(base64)
+}
 
 const mask = (s) => `${s.slice(0, 4)}...(${s.length} chars)`
 
@@ -54,8 +69,8 @@ export function checkPath(path) {
 
 export function scanText(path, text, forbidden = []) {
   const found = []
-  for (const { rule, re } of TEXT_RULES) {
-    for (const m of text.matchAll(re)) found.push({ rule, preview: mask(m[0]) })
+  for (const { rule, re, accept } of TEXT_RULES) {
+    for (const m of text.matchAll(re)) if (!accept || accept(m)) found.push({ rule, preview: mask(m[0]) })
   }
   if (!path.startsWith(LOG_FIXTURE_DIR)) {
     const lines = text.match(GAME_LOG_LINE)?.length ?? 0

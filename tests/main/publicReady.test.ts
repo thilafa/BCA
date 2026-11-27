@@ -11,6 +11,10 @@ const SCRIPT = resolve(ROOT, 'scripts/check-public-ready.mjs')
 const realAnthropic = 'sk-ant-' + 'api03-' + 'x'.repeat(95)
 const logLine = (i: number) => `<2026-05-14T14:05:${String(i).padStart(2, '0')}.949Z> [Notice] <Something> line ${i}`
 const rules = (path: string, text: string, forbidden: string[] = []) => scanText(path, text, forbidden).map((f) => f.rule)
+// a synthetic (not a real) key body: three 64-char PEM lines and a short last one
+const KEY_BODY = ['MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7', 'A1b2C3d4E5f6G7h8'].join('').padEnd(64, 'x')
+const pem = (label: string, headers = '') =>
+  ['-----BEGIN ' + label + '-----', headers + KEY_BODY, KEY_BODY.replace(/x/g, 'y'), KEY_BODY.replace(/x/g, 'z'), 'AbCd==', '-----END ' + label + '-----'].join('\n')
 
 describe('scanText', () => {
   it('flags a real-length Anthropic key and masks it', () => {
@@ -31,10 +35,24 @@ describe('scanText', () => {
     expect(rules('a.ts', 'AKIA-short')).toEqual([])
   })
 
-  it('flags private key blocks', () => {
-    expect(rules('k.txt', '-----BEGIN ' + 'RSA PRIVATE KEY-----\nabc')).toEqual(['private-key'])
-    expect(rules('k.txt', '-----BEGIN ' + 'PRIVATE KEY-----')).toEqual(['private-key'])
-    expect(rules('k.txt', '-----BEGIN ' + 'CERTIFICATE-----')).toEqual([])
+  it('flags private key blocks: a header, a key body and the matching footer', () => {
+    expect(rules('k.pem', pem('PRIVATE KEY'))).toEqual(['private-key'])
+    expect(rules('k.pem', pem('RSA PRIVATE KEY'))).toEqual(['private-key'])
+    expect(rules('k.pem', pem('EC PRIVATE KEY').replace(/\n/g, '\r\n'))).toEqual(['private-key'])
+    // an RFC 1421 encrypted key carries header lines before its body
+    expect(rules('k.pem', pem('RSA PRIVATE KEY', 'Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123456789ABCDEF\n\n'))).toEqual(['private-key'])
+    // a key pasted into JSON (a service-account file) has escaped line breaks
+    expect(rules('sa.json', `{"private_key": "${pem('PRIVATE KEY').replace(/\n/g, '\\n')}"}`)).toEqual(['private-key'])
+    const found = scanText('k.pem', pem('PRIVATE KEY'))
+    expect(found[0].preview).not.toContain(KEY_BODY.slice(0, 16))
+  })
+
+  it('does not flag a bare header, a short body or an unmatched footer (tests and docs name the header)', () => {
+    expect(rules('t.ts', "expect(pem).toMatch(/^-----BEGIN " + "PRIVATE KEY-----/)")).toEqual([])
+    expect(rules('k.txt', '-----BEGIN ' + 'PRIVATE KEY-----')).toEqual([])
+    expect(rules('k.txt', '-----BEGIN ' + 'RSA PRIVATE KEY-----\nabc\n-----END ' + 'RSA PRIVATE KEY-----')).toEqual([])
+    expect(rules('k.txt', pem('RSA PRIVATE KEY').replace('END RSA', 'END EC'))).toEqual([])
+    expect(rules('k.txt', pem('CERTIFICATE'))).toEqual([])
   })
 
   it('counts Warn and Error prefixed lines as log-shaped', () => {
