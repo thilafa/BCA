@@ -1684,6 +1684,20 @@ button.primary {
   gap: 8px;
 }
 
+/* the capture hotkey is recorded, not typed: the field listens with its prompt in cyan */
+.hotkey-field {
+  cursor: pointer;
+}
+
+.hotkey-field.recording {
+  border-color: var(--cyan);
+}
+
+.hotkey-field.recording::placeholder {
+  color: var(--cyan);
+  opacity: 1;
+}
+
 .cost-row {
   display: flex;
   justify-content: space-between;

@@ -534,10 +534,12 @@ describe('SCREEN READING section', () => {
     expect(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE KEY' })).toBeDisabled()
   })
 
-  it('saves the capture hotkey and toggles storeCaptures', async () => {
+  it('saves the recorded capture hotkey and toggles storeCaptures', async () => {
     const api = mockBca()
     render(<SettingsScreen />)
-    fireEvent.change(within(capture()).getByRole('textbox', { name: 'Capture hotkey' }), { target: { value: 'F8' } })
+    const field = within(capture()).getByRole('textbox', { name: 'Capture hotkey' })
+    fireEvent.click(field)
+    fireEvent.keyDown(field, { code: 'F8', key: 'F8' })
     fireEvent.click(within(capture()).getByRole('button', { name: 'SAVE Capture hotkey' }))
     expect(api.updateSettings).toHaveBeenCalledWith({ capture: { hotkey: 'F8' } })
     const store = within(capture()).getByRole('button', { name: 'STORE CAPTURES · ON' })
@@ -590,6 +592,100 @@ describe('SCREEN READING section', () => {
     render(<SettingsScreen onCalibrate={onCalibrate} />)
     fireEvent.click(within(capture()).getByRole('button', { name: 'CALIBRATE' }))
     expect(onCalibrate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('CAPTURE HOTKEY records the next key combination (Polish 3)', () => {
+  const capture = (): HTMLElement => section('CAPTURE')
+  const field = (): HTMLElement => within(capture()).getByRole('textbox', { name: 'Capture hotkey' })
+  const save = (): HTMLElement => within(capture()).getByRole('button', { name: 'SAVE Capture hotkey' })
+  const PROMPT = 'PRESS KEYS… (ESC TO CANCEL)'
+
+  it('a click asks for keys in cyan; Ctrl+Shift+C is recorded as Ctrl+Shift+C and saved by SAVE', () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    expect(field()).toHaveValue('Ctrl+Shift+F9')
+    expect(field()).toHaveAttribute('readonly')
+    fireEvent.click(field())
+    expect(field()).toHaveValue('')
+    expect(field()).toHaveAttribute('placeholder', PROMPT)
+    expect(field()).toHaveClass('recording')
+    fireEvent.keyDown(field(), { code: 'KeyC', key: 'C', ctrlKey: true, shiftKey: true })
+    expect(field()).toHaveValue('Ctrl+Shift+C')
+    expect(field()).not.toHaveClass('recording')
+    fireEvent.click(save())
+    expect(api.updateSettings).toHaveBeenCalledWith({ capture: { hotkey: 'Ctrl+Shift+C' } })
+  })
+
+  it('focusing the field (the keyboard) starts recording too', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    fireEvent.focus(field())
+    expect(field()).toHaveAttribute('placeholder', PROMPT)
+  })
+
+  it('a modifier alone keeps waiting', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    fireEvent.click(field())
+    fireEvent.keyDown(field(), { code: 'ControlLeft', key: 'Control', ctrlKey: true })
+    fireEvent.keyDown(field(), { code: 'ShiftLeft', key: 'Shift', ctrlKey: true, shiftKey: true })
+    expect(field()).toHaveClass('recording')
+    expect(field()).toHaveValue('')
+  })
+
+  it('Esc cancels and restores the previous value', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    fireEvent.click(field())
+    fireEvent.keyDown(field(), { code: 'Escape', key: 'Escape' })
+    expect(field()).toHaveValue('Ctrl+Shift+F9')
+    expect(field()).not.toHaveClass('recording')
+    expect(save()).toBeDisabled()
+  })
+
+  it('a bare letter is refused in amber and not accepted; recording goes on', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    fireEvent.click(field())
+    fireEvent.keyDown(field(), { code: 'KeyC', key: 'c' })
+    const why = within(capture()).getByText('ADD CTRL, ALT OR SHIFT · ONLY AN F-KEY WORKS ALONE')
+    expect(why).toHaveClass('amber')
+    expect(field()).toHaveClass('recording')
+    expect(save()).toBeDisabled()
+    // the next good combination clears the reason
+    fireEvent.keyDown(field(), { code: 'KeyC', key: 'c', altKey: true })
+    expect(field()).toHaveValue('Alt+C')
+    expect(within(capture()).queryByText(/ONLY AN F-KEY/)).toBeNull()
+  })
+
+  it('an F-key alone is accepted', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    fireEvent.click(field())
+    fireEvent.keyDown(field(), { code: 'F5', key: 'F5' })
+    expect(field()).toHaveValue('F5')
+    expect(save()).toBeEnabled()
+  })
+
+  it('Backspace clears the field (nothing to save until a new one is recorded)', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    fireEvent.click(field())
+    fireEvent.keyDown(field(), { code: 'Backspace', key: 'Backspace' })
+    expect(field()).toHaveValue('')
+    expect(save()).toBeDisabled()
+  })
+
+  it('on a tablet the field is disabled, records nothing, and says CHANGE ON THE PC', () => {
+    mockBca({ local: false })
+    render(<SettingsScreen />)
+    expect(field()).toBeDisabled()
+    fireEvent.click(field())
+    fireEvent.keyDown(field(), { code: 'F5', key: 'F5' })
+    expect(field()).toHaveValue('Ctrl+Shift+F9')
+    expect(field()).not.toHaveClass('recording')
+    expect(within(capture()).getByText(CHANGE_ON_PC)).toBeInTheDocument()
   })
 })
 

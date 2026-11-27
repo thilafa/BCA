@@ -7,6 +7,7 @@ import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
 import { Stepper } from '../components/Stepper'
 import { AboutSection } from '../components/AboutSection'
+import { comboOf } from '../components/hotkeyCombo'
 import { useHoloCalibration } from '../components/hold/holoClient'
 import { messageOf } from '../components/manifest/manifestModel'
 
@@ -533,6 +534,66 @@ function SavedTextRow({
   )
 }
 
+export const RECORD_PROMPT = 'PRESS KEYS… (ESC TO CANCEL)'
+
+/**
+ * The capture hotkey, recorded: a click or focus listens (the prompt in cyan), the next key with a modifier (or an
+ * F-key alone) is shown as its accelerator, a modifier alone keeps listening, Esc restores the last value and
+ * Backspace or Delete empties the field. A refused combination says why in amber. SAVE sends it, as before.
+ */
+function HotkeyRow({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (v: string) => Promise<void> }): React.JSX.Element {
+  const [draft, setDraft] = useState(value)
+  const [recording, setRecording] = useState(false)
+  const [why, setWhy] = useState<string | null>(null)
+  // the value to restore on Esc: what the field showed when recording started
+  const before = useRef(value)
+  useEffect(() => setDraft(value), [value])
+  const start = (): void => {
+    if (disabled || recording) return
+    before.current = draft
+    setWhy(null)
+    setRecording(true)
+  }
+  const stop = (restore: boolean): void => {
+    if (restore) setDraft(before.current)
+    setWhy(null)
+    setRecording(false)
+  }
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (!recording) return
+    e.preventDefault()
+    const combo = comboOf(e)
+    if (combo.kind === 'wait') return
+    if (combo.kind === 'cancel') return stop(true)
+    if (combo.kind === 'invalid') return setWhy(combo.reason)
+    setDraft(combo.kind === 'clear' ? '' : combo.accelerator)
+    stop(false)
+  }
+  return (
+    <>
+      <div className="settings-row">
+        <input
+          className={`field-input mono hotkey-field${recording ? ' recording' : ''}`}
+          type="text"
+          readOnly
+          aria-label="Capture hotkey"
+          disabled={disabled}
+          placeholder={recording ? RECORD_PROMPT : undefined}
+          value={recording ? '' : draft}
+          onClick={start}
+          onFocus={start}
+          onBlur={() => recording && stop(true)}
+          onKeyDown={onKeyDown}
+        />
+        <button type="button" className="touch-target" aria-label="SAVE Capture hotkey" disabled={disabled || recording || draft === '' || draft === value} onClick={() => void onSave(draft)}>
+          SAVE
+        </button>
+      </div>
+      {why && <p className="label amber">{why}</p>}
+    </>
+  )
+}
+
 /** The screen capture: the global hotkey, keeping the crops, and the crop calibration; changed on this PC only. */
 function CaptureSection({ settings, status, onCalibrate }: { settings: PublicSettings; status: StatusMsg | null; onCalibrate?: () => void }): React.JSX.Element {
   const { updateSettings, local } = useBca()
@@ -543,7 +604,7 @@ function CaptureSection({ settings, status, onCalibrate }: { settings: PublicSet
     <section className="panel settings-section" aria-label="CAPTURE">
       <h2 className="label">CAPTURE</h2>
       <h3 className="label">CAPTURE HOTKEY</h3>
-      <SavedTextRow label="Capture hotkey" value={capture.hotkey} disabled={!local} onSave={(v) => patch({ capture: { hotkey: v } })} />
+      <HotkeyRow value={capture.hotkey} disabled={!local} onSave={(v) => patch({ capture: { hotkey: v } })} />
       {status?.hotkeyError && <p className="label amber">{status.hotkeyError}</p>}
       <button
         type="button"
