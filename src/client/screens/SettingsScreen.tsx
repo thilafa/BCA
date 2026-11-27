@@ -608,10 +608,15 @@ function CaptureSection({
   onCalibrate?: () => void
   onCalibrateFreight?: () => void
 }): React.JSX.Element {
-  const { updateSettings, local } = useBca()
+  const { updateSettings, forgetFreight, local } = useBca()
   const { error, busy, run } = useAction()
   const { capture } = settings
   const patch = (p: SettingsPatch): Promise<void> => run(() => updateSettings(p))
+  // the box sizes taught in freight reviews (Polish 2 §4.3); forgetting them is this PC's
+  const taught = Object.entries(status?.taughtSizes ?? {})
+    .map(([size, n]) => [Number(size), n] as const)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => a[0] - b[0])
   return (
     <section className="panel settings-section" aria-label="CAPTURE">
       <h2 className="label">CAPTURE</h2>
@@ -642,6 +647,26 @@ function CaptureSection({
       <button type="button" className="touch-target" onClick={() => onCalibrateFreight?.()}>
         CALIBRATE FREIGHT TERMINAL · {capture.freightCrop ? 'SET' : 'NOT SET'}
       </button>
+      <div role="group" aria-label="TAUGHT BOX SIZES" className="taught-sizes">
+        <h3 className="label">TAUGHT BOX SIZES</h3>
+        {taught.length === 0 ? (
+          <p className="label">NONE TAUGHT YET</p>
+        ) : (
+          taught.map(([size, n]) => (
+            <p key={size} className="taught-size">
+              <span className="mono">
+                {size} SCU · {n}
+              </span>
+              <button type="button" className="touch-target" disabled={!local || busy} onClick={() => void run(() => forgetFreight(size))}>
+                FORGET {size} SCU
+              </button>
+            </p>
+          ))
+        )}
+        <button type="button" className="touch-target" disabled={!local || busy || taught.length === 0} onClick={() => void run(() => forgetFreight(null))}>
+          FORGET ALL
+        </button>
+      </div>
       {!local && <p className="label">{CHANGE_ON_PC}</p>}
       <InlineError text={error} />
     </section>

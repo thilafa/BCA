@@ -173,6 +173,11 @@ export class BcaConnection {
     await this.ackOrThrow({ type: 'freight.teach', readId, tile, size })
   }
 
+  /** Forgets the taught box sizes of one size, or all (null); this PC only. */
+  async forgetFreight(size: number | null): Promise<void> {
+    await this.ackOrThrow({ type: 'freight.forget', size })
+  }
+
   /** Restarts BCA into the downloaded update (this PC only); resolves with the ack, which refuses when none is ready. */
   installUpdate(): Promise<AckResult> {
     return this.ack({ type: 'update.install' })

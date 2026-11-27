@@ -30,7 +30,11 @@ export async function freightLines(img: Bitmap, first: OcrLine[], recognize: Lin
   const dim: Rect[] = []
   for (const region of panelRegions(first, img)) {
     const scale = Math.min(MAX_SCALE, MAX_SIDE / Math.max(region.w, region.h))
-    if (scale < MIN_SCALE) continue
+    if (scale < MIN_SCALE) {
+      // too large to enlarge: no second read, but a dim panel is still marked (its boxes are measured less well)
+      if (greyLevels(img, region).hi < DIM_LEVEL) dim.push(region)
+      continue
+    }
     const larger = scaleRegion(img, region, scale)
     // a dim (inactive) panel's badges are faint: its levels are stretched (a bright panel's text reads better as it is)
     const levels = greyLevels(larger)

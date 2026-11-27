@@ -81,6 +81,9 @@ describe('parseFreightLines on the owner shots', () => {
     ])
     expect(t.groups[0]!.title).toMatch(/DUDLEY & DAUGHTERS/)
     expect(t.groups[1]!.title).toMatch(/ENDGAME/)
+    // the contractor line is taken out of the title, also on a tilted, tightly spaced header
+    expect(t.groups.map((g) => g.contractor)).toEqual(['RED WIND LINEHAUL', 'RED WIND LINEHAUL'])
+    expect(t.groups.every((g) => !/LINEHAUL/.test(g.title ?? ''))).toBe(true)
   })
 
   it('29: all four selected, the warehouse 440/5000; the Dudley X1 lost its digit (count unknown)', () => {
@@ -93,7 +96,7 @@ describe('parseFreightLines on the owner shots', () => {
       { panel: 'warehouse', counts: [1, 8] }
     ])
     expect(t.groups[0]!.tiles[1]!.countUncertain).toBe(true)
-    expect(t.groups[1]!.title).toMatch(/PATCH CITY/)
+    expect(t.groups[1]!.title).toMatch(/ENDGAME, aTCh CITy/)
   })
 
   it('measures the tile pitch and the rows tilt on every shot', () => {
@@ -130,7 +133,7 @@ describe('parseFreightLines rules', () => {
     expect(t.splitX).toBeCloseTo(548)
   })
 
-  it('starts a group at header text and continues it on a wrapped row', () => {
+  it('starts a group at header text; a row under no header is its own group, flagged as continuing (never merged)', () => {
     const t = parseFreightLines(
       terminal(
         line('RED WIND LINEHAUL -', 580, 160, 150, 16),
@@ -144,9 +147,10 @@ describe('parseFreightLines rules', () => {
       ),
       1200
     )
-    expect(t.groups.map((g) => ({ contractor: g.contractor, title: g.title, counts: g.tiles.map((x) => x.count) }))).toEqual([
-      { contractor: 'RED WIND LINEHAUL', title: 'ENDGAME, GASLIGHT > RUIN STATION | SENIOR - L', counts: [2, 4, 1] },
-      { contractor: 'COVALEX SHIPPING', title: 'ENDGAME, RUIN STATION > EVERUS HARBOR', counts: [3] }
+    expect(t.groups.map((g) => ({ contractor: g.contractor, title: g.title, continues: g.continues, counts: g.tiles.map((x) => x.count) }))).toEqual([
+      { contractor: 'RED WIND LINEHAUL', title: 'ENDGAME, GASLIGHT > RUIN STATION | SENIOR - L', continues: false, counts: [2, 4] },
+      { contractor: null, title: null, continues: true, counts: [1] },
+      { contractor: 'COVALEX SHIPPING', title: 'ENDGAME, RUIN STATION > EVERUS HARBOR', continues: false, counts: [3] }
     ])
     expect(t.pitch).toBe(160)
   })

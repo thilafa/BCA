@@ -5,8 +5,13 @@ import type { AppState } from '../../model/types'
 import type { PlanStop, PlanView } from '../../plan/buildPlan'
 import { confirmLegCommands } from '../../plan/stopCommands'
 import type { ReadResult } from '../types'
-import { combineFreight, type FreightEdits, type FreightTotals } from './combine'
-import { matchFreightHeader } from './match'
+import { combineFreight, type FreightAlternative, type FreightEdits, type FreightTotals } from './combine'
+import { matchFreightHeader, placeVocabulary } from './match'
+
+/** The review's choice for a header whose contract is not in BCA: its tiles are not recorded. */
+export const SKIP_CONTRACT = '__skip__'
+/** how long the current location (START or the log's) counts as where the player is */
+export const LOCATION_FRESH_MS = 30 * 60_000
 
 /** A pickup leg a freight read can fill. */
 export interface LegChoice {
@@ -43,6 +48,14 @@ export type FreightBlock =
   | 'nothing'
   /** the read was applied before */
   | 'already-applied'
+  /** the leg's pickup is not where the player is (or the location is unknown or stale) */
+  | 'not-here'
+  /** two or more headers on the terminal match this contract */
+  | 'duplicate'
+  /** a row of tiles under no header: wrapped tiles, or a header OCR missed */
+  | 'missed-header'
+  /** a tile's box is larger than the contract allows */
+  | 'box-too-large'
 
 /** Blocks that stop even the owner's CONFIRM for that row (the reducer would refuse it, or there is nothing). */
 const STOPS_CONFIRM: readonly FreightBlock[] = ['unmatched', 'ambiguous', 'no-leg', 'leg-ambiguous', 'over', 'nothing']
@@ -62,6 +75,14 @@ export interface FreightRow {
   /** the leg's amount before (WAS), when known */
   was: number | null
   blocks: FreightBlock[]
+  /** the terminal's totals the owner may take instead of the tile sum (on a mismatch) */
+  alternatives: FreightAlternative[]
+  /** the owner chose NOT IN BCA / SKIP for its header: nothing is recorded for it */
+  skipped: boolean
+  /** remarks for the review */
+  notes: string[]
+  /** CONFIRM records this row (it is in `commands`) */
+  recorded: boolean
 }
 
 export interface FreightPlan {
@@ -76,10 +97,12 @@ export interface FreightPlan {
 
 /** The owner's choices in the review. */
 export interface FreightChoices extends FreightEdits {
-  /** contract per group index */
+  /** contract per group index (SKIP_CONTRACT: not in BCA, not recorded) */
   contracts?: Readonly<Record<number, string>>
   /** leg id per contract id */
   legs?: Readonly<Record<string, string>>
+  /** the amount per row key, when the owner takes a terminal total instead of the tile sum */
+  amounts?: Readonly<Record<string, number>>
 }
 
 /** The contract's legs that still have cargo to collect: nothing collected there yet, and the objective not all moved. */
@@ -97,19 +120,23 @@ export function pendingLegs(state: AppState, contractId: string): LegChoice[] {
 
 /**
  * The leg a contract's freight goes to: its only pending leg; else the one at the current location (START or the
- * log's location), else at the plan's next stop. Several there, or none anywhere, ask the owner.
+ * log's location); the plan's next stop only when the location is not known. Several there, or none, ask the owner.
+ * planFreight never applies a leg on its own unless it is where the player is.
  */
 export function pickLeg(state: AppState, plan: Pick<PlanView, 'nextStop'> | null, contractId: string): LegPick {
   const legs = pendingLegs(state, contractId)
   if (legs.length === 0) return { ok: false, reason: 'no-leg', options: [] }
   if (legs.length === 1) return { ok: true, leg: legs[0]! }
-  for (const here of [state.currentLocation, plan?.nextStop?.locationId ?? null]) {
-    if (here === null) continue
-    const at = legs.filter((l) => l.location === here)
-    if (at.length === 1) return { ok: true, leg: at[0]! }
-    if (at.length > 1) return { ok: false, reason: 'leg-ambiguous', options: at }
-  }
-  return { ok: false, reason: 'leg-ambiguous', options: legs }
+  const here = state.currentLocation ?? plan?.nextStop?.locationId ?? null
+  const at = here === null ? [] : legs.filter((l) => l.location === here)
+  if (at.length === 1) return { ok: true, leg: at[0]! }
+  return { ok: false, reason: 'leg-ambiguous', options: at.length > 1 ? at : legs }
+}
+
+/** The player is at `location`: it is the current location, set (START or the log) within LOCATION_FRESH_MS of the read. */
+function isHere(state: AppState, location: string | null, readAt: string): boolean {
+  if (location === null || state.currentLocation !== location || !state.currentLocationSet) return false
+  return Date.parse(readAt) - Date.parse(state.currentLocationSet.at) <= LOCATION_FRESH_MS
 }
 
 /** The most a leg can take: the objective total less the other legs' known amounts and what has moved. */
@@ -142,29 +169,41 @@ function stopOf(plan: PlanView | null, leg: LegChoice): { stop: PlanStop; index:
 
 /**
  * The freight read as rows (one per contract on the terminal), the batch CONFIRM sends and whether the read is
- * clean. Clean: no warning, every header one contract, every count and size sure with no failed check, one leg
- * per contract, an amount the leg takes as it is (not a different known amount, not over the objective, not 0),
- * and not applied before.
+ * clean. Clean (fix round 1): no warning and no failed check; every header exactly one contract, met once, under a
+ * header of its own; every count and size sure; one leg per contract, at the place the player is now; an amount the
+ * leg takes as it is (not a different known amount, not over the objective, not 0); no box larger than the
+ * contract allows. Anything else is reviewed, prefilled with the best guess. `places`: the reference location
+ * names (title matching).
  */
-export function planFreight(read: ReadResult, state: AppState, plan: PlanView | null, choices: FreightChoices = {}): FreightPlan {
+export function planFreight(read: ReadResult, state: AppState, plan: PlanView | null, places: readonly string[], choices: FreightChoices = {}): FreightPlan {
   const freight = read.freight!
-  const candidatesOf = freight.groups.map((g) => matchFreightHeader(g.title, state))
+  const vocabulary = placeVocabulary(places)
+  const candidatesOf = freight.groups.map((g) => matchFreightHeader(g.title, state, places, vocabulary))
+  const skippedGroup = (gi: number): boolean => choices.contracts?.[gi] === SKIP_CONTRACT
   const contractOf = (gi: number): string | null => {
     const chosen = choices.contracts?.[gi]
+    if (chosen === SKIP_CONTRACT) return null
     if (chosen !== undefined && state.contracts[chosen]?.status === 'active') return chosen
+    // tiles under no header: prefilled as the contract of the row above them
+    if (freight.groups[gi]!.continues && gi > 0) return contractOf(gi - 1)
     const c = candidatesOf[gi]!
     return c.length === 1 ? c[0]! : null
   }
   const totals = combineFreight(freight, contractOf, choices)
+  const sizeOf = (index: number, size: number | null): number | null => choices.sizes?.[index] ?? size
   const commands: Command[] = []
   const rows = totals.shares.map((share): FreightRow => {
     const blocks: FreightBlock[] = []
+    const notes: string[] = []
+    const groups = share.groups.map((gi) => freight.groups[gi]!)
+    const skipped = share.contractId === null && share.groups.every(skippedGroup)
     const candidates = [...new Set(share.groups.flatMap((gi) => candidatesOf[gi]!))]
-    const group = freight.groups[share.groups[0]!]!
+    const scu = choices.amounts?.[share.key] ?? share.scu
     let leg: LegChoice | null = null
     let legOptions: LegChoice[] = []
     let was: number | null = null
-    if (share.contractId === null) blocks.push(candidates.length > 1 ? 'ambiguous' : 'unmatched')
+    if (skipped) notes.push('NOT IN BCA — NOT RECORDED')
+    else if (share.contractId === null) blocks.push(candidates.length > 1 ? 'ambiguous' : 'unmatched')
     else {
       const chosen = choices.legs?.[share.contractId]
       const pending = pendingLegs(state, share.contractId)
@@ -172,32 +211,65 @@ export function planFreight(read: ReadResult, state: AppState, plan: PlanView | 
       leg = pending.find((l) => l.legId === chosen) ?? (pick.ok ? pick.leg : null)
       if (!pick.ok) legOptions = pick.options.length > 0 ? pick.options : pending
       if (!leg) blocks.push(pick.ok ? 'no-leg' : pick.reason)
+      else if (!isHere(state, leg.location, read.at)) {
+        blocks.push('not-here')
+        notes.push('THIS PICKUP IS NOT WHERE YOU ARE NOW — CHECK IT')
+      }
+      const headers = groups.filter((g) => !g.continues).length
+      if (headers > 1) {
+        blocks.push('duplicate')
+        notes.push(`${headers} HEADERS ON THE TERMINAL MATCH THIS CONTRACT`)
+      }
+      const maxBox = state.contracts[share.contractId]?.maxBoxSize ?? null
+      if (maxBox !== null && groups.some((g) => g.tiles.some((t) => (sizeOf(t.index, t.size) ?? 0) > maxBox))) {
+        blocks.push('box-too-large')
+        notes.push(`A BOX IS LARGER THAN THE CONTRACT ALLOWS (${maxBox} SCU)`)
+      }
     }
-    if (share.uncertain || share.scu === null) blocks.push('uncertain')
-    if (leg && share.scu !== null) {
+    if (!skipped && groups.some((g) => g.continues)) {
+      blocks.push('missed-header')
+      notes.push('TILES UNDER NO HEADER — WRAPPED, OR A HEADER WAS MISSED? CHECK THEIR CONTRACT')
+    }
+    if (!skipped && (share.uncertain || scu === null)) blocks.push('uncertain')
+    if (leg && scu !== null) {
       const limit = legMax(state, leg)
       was = limit.was
-      if (share.scu === 0) blocks.push('nothing')
-      else if (share.scu > limit.max) blocks.push('over')
-      if (limit.was !== null && limit.was !== share.scu) blocks.push('contradicts')
+      if (scu === 0) blocks.push('nothing')
+      else if (scu > limit.max) blocks.push('over')
+      if (limit.was !== null && limit.was !== scu) blocks.push('contradicts')
     }
-    if (leg && share.scu !== null && !blocks.some((b) => STOPS_CONFIRM.includes(b))) {
+    const recorded = leg !== null && scu !== null && !blocks.some((b) => STOPS_CONFIRM.includes(b))
+    if (leg && scu !== null && recorded) {
       const { stop, index } = stopOf(plan, leg)
       const step = index === null ? undefined : plan?.hold.steps[index]
       const hold = plan?.hold ?? { boxes: [], current: [], initial: { placements: [], offGrid: [], unplaced: [] }, hold: null }
-      commands.push(...confirmLegCommands(step, leg, share.scu, { state, hold: hold as PlanView['hold'], stop }))
+      commands.push(...confirmLegCommands(step, leg, scu, { state, hold: hold as PlanView['hold'], stop }))
     }
-    const title = share.contractId ? (state.contracts[share.contractId]?.title ?? null) : group.title
-    return { key: share.key, contractId: share.contractId, title, candidates, leg, legOptions, scu: share.scu, uncertain: share.uncertain, was, blocks }
+    const title = share.contractId ? (state.contracts[share.contractId]?.title ?? null) : (groups.find((g) => g.title !== null)?.title ?? null)
+    return {
+      key: share.key,
+      contractId: share.contractId,
+      title,
+      candidates,
+      leg,
+      legOptions,
+      scu,
+      uncertain: share.uncertain,
+      was,
+      blocks,
+      alternatives: share.alternatives,
+      skipped,
+      notes,
+      recorded
+    }
   })
 
   const blocks = new Set<FreightBlock>(rows.flatMap((r) => r.blocks))
   if (read.error) blocks.add('warning')
   if (totals.mismatches.length > 0) blocks.add('mismatch')
-  if (rows.length === 0) blocks.add('nothing')
-  const ids = rows.flatMap((r) => (r.contractId ? [r.contractId] : []))
-  if (new Set(ids).size !== ids.length) blocks.add('ambiguous')
-  return { rows, totals, commands, clean: blocks.size === 0 && commands.length > 0, blocks: [...blocks] }
+  if (rows.every((r) => r.skipped)) blocks.add('nothing')
+  const clean = blocks.size === 0 && commands.length > 0 && !rows.some((r) => r.skipped)
+  return { rows, totals, commands, clean, blocks: [...blocks] }
 }
 
 /** The clean-read notice: "<n> SCU · <contract>" per contract. */

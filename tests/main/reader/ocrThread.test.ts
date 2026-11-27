@@ -59,6 +59,20 @@ describe('createOcrThread', () => {
     expect(spawn).toHaveBeenCalledTimes(1)
   })
 
+  it('runs a freight scan in the same worker: the image and the templates go there, the scan comes back', async () => {
+    const ocr = thread()
+    const templates = [{ size: 32, width: 0.77, height: 0.16, look: [0] }]
+    const scan = ocr.scanFreight(IMAGE, templates)
+    const w = workers[0]!
+    expect(w.posted[0]).toMatchObject({ image: IMAGE, freight: { templates } })
+    w.reply({ id: w.posted[0]!.id, freight: { kind: 'contract', lines: [LINE] } })
+    expect(await scan).toEqual({ kind: 'contract', lines: [LINE] })
+    // a plain read is still lines
+    const read = ocr.recognize(IMAGE)
+    w.reply({ id: w.posted[1]!.id, lines: [LINE] })
+    expect(await read).toEqual([LINE])
+  })
+
   it('answers each request with its own reply', async () => {
     const ocr = thread()
     const a = ocr.recognize(IMAGE)

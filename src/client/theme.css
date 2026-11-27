@@ -3215,6 +3215,19 @@ p.red {
   gap: 8px;
 }
 
+.freight-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.taught-size {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .est-badge.plain {
   border-color: var(--text-2);
 }

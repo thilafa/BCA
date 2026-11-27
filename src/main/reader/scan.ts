@@ -1,11 +1,14 @@
-// One SCAN (Polish 2 §4.1): the freight region is OCR'd locally first; a FREIGHT MANAGER terminal is read as
-// freight, anything else as a contract (the configured engine on the contract crop, as before).
+// One SCAN (Polish 2 §4.1, fix round 1 M3/I9). With a freight crop, a cheap OCR of its top strip (where the
+// terminal's title and panel labels are) decides whether the terminal is on screen. Without one, only a contract
+// read that runs OCR anyway (the OCR reader) looks for it, in that same pass. The freight read itself (the larger
+// panel pass and the thumbnails) runs in the OCR worker. Anything else is the contract read, as before.
 import { randomUUID } from 'node:crypto'
+import type { BoxTemplate } from '../../core/reader/freight/boxSize'
 import { classifyScreen } from '../../core/reader/freight/parse'
+import type { ThumbFeatures } from '../../core/reader/freight/thumb'
 import type { ReadResult } from '../../core/reader/types'
 import { CAPTURE_NO_CROP, type ReaderProvider } from '../../shared/protocol'
-import type { FreightTemplateStore } from './freightTemplates'
-import { readFreightScreen } from './freightRead'
+import type { FreightScan } from './freightScan'
 import { failedRead } from './orchestrator'
 import type { Bitmap, LineRecognizer } from './paddle'
 import type { OcrLine } from './paddleParse'
@@ -16,13 +19,21 @@ export interface ScanShot {
   freight: Uint8Array | null
 }
 
+/** the share of the freight crop's height the first, cheap look reads: the title and the panel labels */
+export const STRIP_SHARE = 0.18
+
 export interface ScanDeps {
   readContract(png: Uint8Array): Promise<ReadResult>
   decode(png: Uint8Array): Bitmap
+  /** plain OCR (the strip check) */
   recognize: LineRecognizer
+  /** OCR, the screen type and the freight read, in the OCR worker */
+  scanFreight(img: Bitmap, templates: readonly BoxTemplate[]): Promise<FreightScan>
+  /** hands the lines a worker scan read of a contract screen to the contract read's OCR, so it is not read twice */
+  prime?(img: Bitmap, lines: OcrLine[]): void
   /** the OCR models are installed: without them there is no freight read */
   ocrAvailable(): boolean
-  templates: Pick<FreightTemplateStore, 'list' | 'remember'>
+  templates: { list(): BoxTemplate[]; remember(readId: string, features: (ThumbFeatures | null)[]): void }
   provider: () => ReaderProvider
   /** told when the freight read failed and the scan went on as a contract read */
   onFreightError?: (e: unknown) => void
@@ -31,11 +42,20 @@ export interface ScanDeps {
   clock?: () => Date
 }
 
+/** The top `share` of an image's rows, as a new bitmap. */
+export function topStrip(img: Bitmap, share = STRIP_SHARE): Bitmap {
+  const height = Math.max(1, Math.min(img.height, Math.ceil(img.height * share)))
+  return { width: img.width, height, data: img.data.slice(0, img.width * height * 4) }
+}
+
 /**
- * decode and recognize that remember their last image: the freight probe and the contract read's OCR fallback
- * read the same crop once when there is no freight crop.
+ * decode and recognize that remember their last image, and `prime` that hands them lines read elsewhere: the
+ * worker's scan of a contract screen and the contract read's OCR then read the crop once.
  */
-export function rememberLastOcr(decode: (png: Uint8Array) => Bitmap, recognize: LineRecognizer): { decode: (png: Uint8Array) => Bitmap; recognize: LineRecognizer } {
+export function rememberLastOcr(
+  decode: (png: Uint8Array) => Bitmap,
+  recognize: LineRecognizer
+): { decode: (png: Uint8Array) => Bitmap; recognize: LineRecognizer; prime(img: Bitmap, lines: OcrLine[]): void } {
   let lastPng: Uint8Array | null = null
   let lastBitmap: Bitmap | null = null
   let lastLines: { img: Bitmap; lines: Promise<OcrLine[]> } | null = null
@@ -57,37 +77,53 @@ export function rememberLastOcr(decode: (png: Uint8Array) => Bitmap, recognize: 
         })
       }
       return lastLines.lines
+    },
+    prime(img, lines) {
+      lastLines = { img, lines: Promise.resolve(lines) }
     }
   }
 }
 
+/** The worker's scan of one crop: the freight read, or the contract screen's OCR lines. */
+async function freightOf(img: Bitmap, deps: ScanDeps, started: number, now: () => number): Promise<{ read: ReadResult } | { lines: OcrLine[] }> {
+  const scan = await deps.scanFreight(img, deps.templates.list())
+  if (scan.kind !== 'freight') return { lines: scan.lines }
+  const id = (deps.newId ?? randomUUID)()
+  deps.templates.remember(id, scan.features)
+  const read: ReadResult = {
+    id,
+    at: (deps.clock?.() ?? new Date()).toISOString(),
+    engine: 'paddle',
+    model: null,
+    ms: Math.round(now() - started),
+    fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] },
+    matchedContractId: null,
+    freight: scan.read
+  }
+  return { read }
+}
+
 /**
- * Reads one SCAN: the freight crop (else the contract crop) through local OCR; a freight terminal gives a freight
- * read (engine OCR, empty contract fields, `freight` set) and its tiles' features are kept for teaching. Anything
- * else, or a freight read that fails, is the contract read of the contract crop.
+ * Reads one SCAN. A freight crop's top strip read as the terminal makes it a freight read of that crop; without
+ * a freight crop, the OCR reader's own pass over the contract crop can find the terminal (its lines then serve
+ * the contract read). Anything else, or a freight read that fails, is the contract read of the contract crop.
  */
 export async function scanScreen(shot: ScanShot, deps: ScanDeps): Promise<ReadResult> {
   const now = deps.now ?? (() => performance.now())
   const started = now()
-  const probe = shot.freight ?? shot.contract
-  if (probe && deps.ocrAvailable()) {
+  if (deps.ocrAvailable()) {
     try {
-      const img = deps.decode(probe)
-      const first = await deps.recognize(img)
-      if (classifyScreen(first) === 'freight') {
-        const { read, features } = await readFreightScreen(img, first, deps.recognize, deps.templates.list())
-        const id = (deps.newId ?? randomUUID)()
-        deps.templates.remember(id, features)
-        return {
-          id,
-          at: (deps.clock?.() ?? new Date()).toISOString(),
-          engine: 'paddle',
-          model: null,
-          ms: Math.round(now() - started),
-          fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] },
-          matchedContractId: null,
-          freight: read
+      if (shot.freight) {
+        const img = deps.decode(shot.freight)
+        if (classifyScreen(await deps.recognize(topStrip(img))) === 'freight') {
+          const out = await freightOf(img, deps, started, now)
+          if ('read' in out) return out.read
         }
+      } else if (shot.contract && deps.provider() === 'ocr') {
+        const img = deps.decode(shot.contract)
+        const out = await freightOf(img, deps, started, now)
+        if ('read' in out) return out.read
+        deps.prime?.(img, out.lines)
       }
     } catch (e) {
       deps.onFreightError?.(e)

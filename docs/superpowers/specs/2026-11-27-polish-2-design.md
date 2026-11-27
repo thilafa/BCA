@@ -110,79 +110,109 @@ are combined, because with several contracts at one pickup the elevator total al
   440 with all four of a 440 SCU warehouse selected), and the elevator `CAPACITY` used is the elevator's items
   plus that selection (the elevator showed 440/896 while empty with 440 SCU selected, 263/896 holding 263 SCU).
 
+**Principle (fix round 1).** Be conservative: a freight read is applied on its own only when every piece is
+certain. Anything else goes to the review, prefilled with the best guess and marked amber.
+
 ### 4.1 Screen type and crop
-- A read classifies its screen from the OCR text: any line reading `FREIGHT MANAGER`, `(WAREHOUSE)` or
-  `(ELEVATOR)` (lenient to OCR slips) makes it `freight`; anything else is `contract`. Freight reads have their
-  own parser and are always local OCR: no AI call is made for them.
+- A read classifies its screen from the OCR text: a line reading `FREIGHT MANAGER`, or a bracketed `(WAREHOUSE)` /
+  `(ELEVATOR)` alone on its line (lenient to OCR slips), makes it `freight`; anything else is `contract`. Freight
+  reads have their own parser and are always local OCR: no AI call is made for them.
 - The terminal is not where the mobiGlas contract panel is, so freight reads get **a second calibration**:
-  `capture.freightCrop` (fractions of the frame, like `crop`), set from CALIBRATE › FREIGHT TERMINAL in Settings.
-  One frame is captured per SCAN and both crops are cut from it.
-- Every SCAN first OCRs the freight region locally (the freight crop, else the contract crop). A freight screen
-  is read as freight. Otherwise the contract read runs as before on the contract crop; OCR of the same crop is
-  not repeated (the recognizer remembers the last image). Without OCR models nothing changes.
+  `capture.freightCrop` (fractions of the frame, like `crop`), set from Settings › CAPTURE › CALIBRATE FREIGHT
+  TERMINAL. One frame is captured per SCAN and both crops are cut from it.
+- A contract SCAN must not get slower:
+  - with a freight crop, only its top 18 % (the title and the panel labels) is OCR'd first, a small strip; the
+    terminal there makes the SCAN a freight read of the freight crop;
+  - without one, only the OCR reader looks for the terminal, in the OCR pass the contract read makes anyway (its
+    lines then serve the contract read). With an AI reader and no freight crop, no freight read is attempted;
+  - without OCR models nothing changes.
+- The freight read (the panel pass, the stretch, the thumbnails) runs in the OCR worker thread, never on the main
+  process. Measured on the owner's shots: about 4.5–5.5 s per freight read including its three OCR passes.
 
 ### 4.2 Text extraction
 - The first OCR pass finds the panels: the `(WAREHOUSE)` label's left edge splits elevator from warehouse.
 - Each panel below its label is OCR'd again at up to 2× scale: tilted two-line titles and the small badges are
-  missed at the capture's own scale. Lines of the second pass replace the first pass's lines in that region.
-- Per panel: `SELECTED` and `CAPACITY used/total` (the number after the label, or right of it on its row).
-- Badges: `X<n>` with OCR look-alikes (`XB` → 8, `XI` → 1, `X 5` → 5), grouped in rows; a row's tiles are its
-  badges left to right.
-- Headers: the text lines of a panel between the previous tile row (or the panel's top) and a badge row. The first
-  line without `>` or `,` is the contractor and is dropped; the rest, in reading order, is the title. A badge row
-  with no header text above it continues the previous contract (tiles wrap).
-- A header is matched to the active contracts by title tokens: titleKey normalization, each read token compared
-  with a small edit distance, the rank suffix and the rep tag ignored, and the game's location placeholder
-  (`LOCATIONNAME`, …) equal to the Nyx Gateway, as for contract reads. The best contract wins when it covers most
-  of its title tokens and clearly beats the next one; otherwise the header is ambiguous or unmatched.
+  missed at the capture's own scale. A dim (inactive) panel's levels are stretched first. Lines of the second pass
+  replace the first pass's lines in that region.
+- Per panel: `SELECTED` and `CAPACITY used/total` (the number after the label, or right of it on its row). An
+  unread number is unknown, never 0.
+- Badges: `X<n>` with OCR look-alikes (`XB` → 8, `XI` → 1, `X 5` → 5), grouped in rows along the measured tilt; a
+  row's tiles are its badges left to right. An `X` that lost its digit is a tile of unknown count.
+- Headers: the text lines of a panel between the previous tile row (or the panel's controls) and a badge row. The
+  top line at the header's left edge, without `>` or `,`, is the contractor and is dropped; the rest is the title.
+- A badge row with no header text above it is **never merged** into the previous contract: it is its own group,
+  flagged as continuing (wrapped tiles, or a header OCR missed). The review prefills it with the contract above it.
+- **Title matching works both ways.** Place words are the words of the reference location names. Every place word
+  of the contract's title must be in the header, and every place word read in the header must be in the contract's
+  title; OCR junk that names no place is ignored. Words may be misread a little (similar spelling, glued, cut, or
+  with letters dropped). Only the rank and the reputation suffix are not place words; the rank must match when
+  both show one. The game's location placeholder (`LOCATIONNAME`, …) equals the Nyx Gateway. One contract is the
+  match, several are for the owner to pick from, and none means the contract is **NOT IN BCA** (a similar contract
+  never takes its cargo).
 
 ### 4.3 Box size (geometry, then learned templates)
 - Each tile's thumbnail is searched below and left of its badge, within one tile pitch (the badge spacing in the
-  row, else the read's median, else a multiple of the badge height). The box is the longest run of rows and
-  columns brighter than the tile's background; thin tile borders (a selected tile) are dropped.
-- **Geometry.** The game frames each box by its size, so a thumbnail's proportions follow the box's
-  `l × h` in BOX_DIMS, scaled by its diagonal. Features: the aspect, width and height as fractions of the tile
-  pitch, and the detail (mean edge strength). From the owner's shots: 32 SCU is a long thin bar (aspect ≈ 4.3),
-  24 a shorter thicker bar (≈ 3), 4 a small flat block, 2 and 16 a 2:1 bar of the same proportions, 1 and 8 a
-  near-square block. The nearest prototype is the guess; pairs whose shapes coincide (1/8, 2/16) are told apart
-  only by detail, and stay uncertain when that is not clear.
-- **Learned templates.** In the freight review, tapping a tile sets its size. The main process then stores that
-  tile's feature vector (geometry plus a 12 × 6 grey thumbnail, normalized) in `userData/freight-templates.json`,
-  keyed by size, at most 12 per size (oldest dropped).
-- **Classification.** With templates, the nearest template decides, when it is close enough and clearly nearer
-  than the best template of any other size; otherwise the geometry guess. Low confidence marks the tile
-  uncertain (amber). Pure, deterministic, dependency-free code in `src/core/reader/freight/`, unit-tested on
-  synthetic thumbnails.
+  row, else a multiple of the badge height). The box is the heaviest run of rows and columns brighter than the
+  tile's background; thin tile borders (a selected tile) are dropped. Its height is corrected for the row's tilt.
+- **Geometry.** The game frames each box by its size, so a thumbnail's proportions follow the box's `l × h` in
+  BOX_DIMS. Features: the width and height as fractions of the tile pitch, and a 12 × 6 normalized grey picture.
+  From the owner's shots: 32 SCU is a long thin bar, 24 a shorter thicker bar at the same width, 4 a small flat
+  block, 2 and 16 a 2:1 bar (16 taller), 1 and 8 a near-square block (8 larger). The nearest prototype is the
+  guess. (The spec's earlier "detail" feature is dropped: it did not separate the pairs.)
+- **Paired sizes stay amber.** 1/8 and 2/16 have the same shape; a geometry call for one of them is never
+  confident until a taught template of that same size agrees.
+- **Learned templates.** In the freight review, tapping a tile sets its size. Only when the review is CONFIRMED
+  is that tile's feature vector stored in `userData/freight-templates.json`, keyed by size, at most 12 per size
+  (oldest dropped); CANCEL stores nothing. Teaching from a tablet is allowed. Settings › CAPTURE › TAUGHT BOX SIZES
+  lists the count per size with FORGET per size and FORGET ALL (this PC only).
+- **Classification.** The nearest template within reach of another size than the geometry guess makes the tile
+  amber (with the template's size as the guess). One of the same size, clearly nearer than any other size's,
+  makes it confident. Otherwise the geometry decides, confident only when close, clearly nearer than the next size,
+  and not a paired size. A tile in a dim panel is never confident. Pure, deterministic, dependency-free code in
+  `src/core/reader/freight/`, unit-tested on synthetic thumbnails.
 
 ### 4.4 Combining the two
 - Per contract: `SCU = Σ count × size` over its tiles in both panels.
-- The cross-checks, each failing turns the read amber (`mismatch`):
-  - the elevator's items: elevator `used` minus the warehouse `used` (the selection) is what is on the elevator.
-    When all elevator tiles belong to one contract, that number is checked against their sum; **on a mismatch the
-    elevator number wins** for that contract's elevator part;
-  - the warehouse selection: with tiles selected, warehouse `used` is the SCU of the selection. When every
-    warehouse tile is selected (`SELECTED` = the warehouse tile count), it must equal the warehouse tiles' sum;
-    with a partial selection it can only be checked by the owner.
-- With several contracts the per-tile sizes give each contract's share; the totals are only checks.
-- With one contract on screen and uncertain sizes, the elevator number is used for its elevator part (it is read,
-  not guessed); uncertain warehouse tiles keep the read amber.
+- **The terminal's totals are checks, never substitutes.** They never fill in an unknown size or count, and a
+  total that matches never makes an unsure tile sure (two errors can cancel out across contracts). A tile with an
+  unsure size or a missing count makes its contract uncertain, whatever the totals say.
+- The checks, each failing is a `mismatch` that turns the contracts it covers amber:
+  - the elevator: its `used` less the warehouse `used` (the selection) is what the elevator holds. Unknown when
+    either is unread; a negative result is a mismatch ("THE ELEVATOR RULE DOES NOT HOLD"), never clamped to 0.
+    Elevator tiles adding up to something else, or cargo on it with no tiles read, are a mismatch;
+  - the warehouse selection: with every warehouse tile selected (`SELECTED` = the warehouse tile count), the
+    warehouse `used` must equal their sum; a partial or unread selection is not checked.
+- On a mismatch the review shows both numbers: the tile sum (prefilled) and, for a single contract, the terminal's
+  total for it (USE ELEVATOR / USE WAREHOUSE SELECTION). The owner picks.
 
 ### 4.5 Applying
 - Each matched contract's amount goes to its pickup leg here, with the semantics of SCU HERE? CONFIRM
   (`confirmLegCommands`: the pickup of that amount at that leg and `leg.setScu`; it completes the stop when that
   leg was its last work).
 - **Leg selection.** The contract's legs that still have cargo to collect (nothing collected yet). One such leg is
-  used. With several, the one at the current location (START / log location), else at the plan's next stop. Two
-  legs there (two objectives at one place), or none, ask the owner.
-- **Clean** reads auto-apply under AUTO-ADD CLEAN SCANS: no read warning, every header matched to exactly one
-  contract, every tile size confident, no mismatch, one unambiguous leg per contract, a leg amount the read only
-  confirms or fills (a different known amount, or more than the objective allows, is not clean), and the read not
-  applied before. They show `LOADED · <n> SCU · <contract>` with OPEN and UNDO (the read's own undo, as for an
-  auto-added contract; after UNDO the read comes back to review).
-- Anything else shows a `FREIGHT READ` banner whose REVIEW opens the freight review: per header the matched
-  contract (a picker when ambiguous), the leg (a picker when ambiguous), the tiles with their sizes (amber when
-  uncertain; tap to set and teach) and the amount, then CONFIRM — the STOP DONE-style confirmation with the
-  amounts prefilled. The route's STOP DONE / ADJUST SCU panel lives on another branch and is not changed here.
+  prefilled. With several, the one at the current location; the plan's next stop only when the location is not
+  known. Two there, or none there, ask the owner.
+- **Clean** reads auto-apply under AUTO-ADD CLEAN SCANS. Clean means all of:
+  - no read warning and no failed check;
+  - every header matched to exactly one contract, met once (two headers on one contract, also elevator plus
+    warehouse, are reviewed with a note), and no continuing row under no header;
+  - every count and size sure;
+  - one leg per contract, **at the current location** (START or the log's, set within 30 minutes of the read);
+  - an amount the leg takes as it is (a different known amount, more than the objective allows, or 0 is not
+    clean), and no box larger than the contract's largest;
+  - the read not applied before.
+
+  Clean reads show `LOADED · <n> SCU · <contract>` with OPEN and UNDO (the read's own undo; after UNDO the read
+  comes back to review).
+- Anything else shows a `FREIGHT READ` banner whose REVIEW opens the freight review:
+  - per header, the contract, which can always be changed (CONTRACT · CHANGE), including NOT IN BCA / SKIP;
+  - the leg (a picker when ambiguous);
+  - the tiles with their counts and sizes (amber when unsure; tap to set);
+  - the amount, with the terminal's total offered on a mismatch;
+  - the notes, and which contracts CONFIRM will not record;
+  - then CONFIRM, the STOP DONE-style confirmation with the amounts prefilled. It teaches the sizes the owner set.
+- The terminal shows what is still there, not what was loaded: a SCAN after part of a pickup was already moved
+  records only the rest. (Not flagged; the owner scans before loading.)
 
 ### 4.6 Privacy
 The terminal shows no player names. Fixtures are OCR-derived text (`tests/fixtures/ocr/owner-freight-*.lines.json`)

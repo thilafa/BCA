@@ -175,6 +175,8 @@ export type ClientMsg =
   | { type: 'read.request'; requestId: string }
   /** teaches the box size of tile `tile` (FreightTileRead.index) of freight read `readId` (Polish 2 §4.3) */
   | { type: 'freight.teach'; requestId: string; readId: string; tile: number; size: number }
+  /** forgets the taught box sizes of one size, or all (null); this PC only */
+  | { type: 'freight.forget'; requestId: string; size: number | null }
   /** restarts BCA into the downloaded update; only when update.state is 'ready', and only from this PC (it closes the app) */
   | { type: 'update.install'; requestId: string }
 
@@ -245,6 +247,8 @@ export type ServerMsg =
       update: UpdateStatus
       /** the running BCA version (x.y.z) */
       appVersion: string
+      /** taught freight box sizes: how many templates per size (Settings › CAPTURE › TAUGHT BOX SIZES); absent = none */
+      taughtSizes?: Record<number, number>
       /** quantum travel time: the default and each ship's fit from the owner's jumps (Polish 3); null: unavailable */
       qt?: QtView | null
     }

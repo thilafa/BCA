@@ -34,9 +34,15 @@ export interface BoxTemplate {
   size: number
   width: number
   height: number
-  detail: number
   look: number[]
 }
+
+/**
+ * Sizes whose boxes have another size's shape (BOX_DIMS: 1 and 8 are cubes, 2 and 16 are 1:1:2 bars), told apart
+ * on screen only by how large the game draws them: geometry alone never calls them confidently, a taught template
+ * of the same size has to agree.
+ */
+export const PAIRED_SIZES: readonly number[] = [1, 8, 2, 16]
 
 export interface BoxGuess {
   size: number
@@ -47,11 +53,10 @@ export interface BoxGuess {
   margin: number
 }
 
-export const templateOf = (size: number, f: Pick<ThumbFeatures, 'width' | 'height' | 'detail' | 'look'>): BoxTemplate => ({
+export const templateOf = (size: number, f: Pick<ThumbFeatures, 'width' | 'height' | 'look'>): BoxTemplate => ({
   size,
   width: f.width,
   height: f.height,
-  detail: f.detail,
   look: [...f.look]
 })
 
@@ -87,16 +92,21 @@ function nearest<T>(items: readonly T[], sizeOf: (t: T) => number, distance: (t:
 const confidentOf = (r: { distance: number; margin: number }): boolean => r.distance <= MAX_DISTANCE && r.margin >= MIN_MARGIN
 
 /**
- * The box size of a thumbnail: with templates, the nearest template's size when it is confident (close and clearly
- * nearer than any other size's template); otherwise the nearest geometry prototype, confident on the same terms.
- * Sizes not in `allowed` (e.g. above the contract's largest box) are never guessed.
+ * The box size of a thumbnail. The geometry guess is the nearest prototype. The nearest taught template (within
+ * reach) of another size makes the read amber, with the template's size as the guess; one of the same size that is
+ * clearly nearer than any other size's template makes it confident. Without an agreeing template the geometry is
+ * confident only when close and clearly nearer than the next size, and never for a paired size (PAIRED_SIZES).
+ * Sizes not in `allowed` are never guessed.
  */
 export function classifyBox(f: ThumbFeatures, templates: readonly BoxTemplate[], allowed: readonly number[] = FREIGHT_BOX_SIZES): BoxGuess | null {
   const sizes = FREIGHT_BOX_SIZES.filter((s) => allowed.includes(s))
-  const taught = templates.filter((t) => usable(t) && sizes.includes(t.size as (typeof sizes)[number]))
-  const byTemplate = nearest(taught, (t) => t.size, (t) => Math.hypot(geometryDistance(f, t), lookDistance(f.look, t.look)))
-  if (byTemplate && confidentOf(byTemplate)) return { ...byTemplate, confident: true, source: 'template' }
   const byShape = nearest(sizes, (s) => s, (s) => geometryDistance(f, SIZE_PROTOTYPES[s]!))
   if (!byShape) return null
-  return { ...byShape, confident: confidentOf(byShape), source: 'geometry' }
+  const taught = templates.filter((t) => usable(t) && sizes.includes(t.size as (typeof sizes)[number]))
+  const byTemplate = nearest(taught, (t) => t.size, (t) => Math.hypot(geometryDistance(f, t), lookDistance(f.look, t.look)))
+  if (byTemplate && byTemplate.distance <= MAX_DISTANCE) {
+    if (byTemplate.size !== byShape.size) return { ...byTemplate, confident: false, source: 'template' }
+    if (confidentOf(byTemplate)) return { ...byTemplate, confident: true, source: 'template' }
+  }
+  return { ...byShape, confident: confidentOf(byShape) && !PAIRED_SIZES.includes(byShape.size), source: 'geometry' }
 }

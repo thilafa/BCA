@@ -534,6 +534,28 @@ describe('SCREEN READING section', () => {
     expect(within(reading()).getByRole('button', { name: 'CLEAR CLAUDE KEY' })).toBeDisabled()
   })
 
+  it('lists the taught box sizes with FORGET per size and FORGET ALL, on this PC only', async () => {
+    const api = mockBca({ status: status({ taughtSizes: { 16: 2, 32: 1 } }) })
+    const { unmount } = render(<SettingsScreen />)
+    const taught = within(capture()).getByRole('group', { name: 'TAUGHT BOX SIZES' })
+    expect(taught).toHaveTextContent('16 SCU · 2')
+    expect(taught).toHaveTextContent('32 SCU · 1')
+    fireEvent.click(within(taught).getByRole('button', { name: 'FORGET 16 SCU' }))
+    await waitFor(() => expect(api.forgetFreight).toHaveBeenCalledWith(16))
+    fireEvent.click(within(taught).getByRole('button', { name: 'FORGET ALL' }))
+    await waitFor(() => expect(api.forgetFreight).toHaveBeenCalledWith(null))
+    unmount()
+    mockBca({ local: false, status: status({ taughtSizes: { 16: 2 } }) })
+    render(<SettingsScreen />)
+    expect(within(within(capture()).getByRole('group', { name: 'TAUGHT BOX SIZES' })).getByRole('button', { name: 'FORGET ALL' })).toBeDisabled()
+  })
+
+  it('says when no box size is taught', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    expect(within(capture()).getByRole('group', { name: 'TAUGHT BOX SIZES' })).toHaveTextContent('NONE TAUGHT YET')
+  })
+
   it('saves the recorded capture hotkey and toggles storeCaptures', async () => {
     const api = mockBca()
     render(<SettingsScreen />)

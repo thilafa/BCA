@@ -21,6 +21,10 @@ export interface FreightTemplateStore {
   remember(readId: string, features: (ThumbFeatures | null)[]): void
   /** stores tile `tile` of read `readId` as a template of `size`; resolves to an error text, or null when stored */
   teach(readId: string, tile: number, size: number): Promise<string | null>
+  /** how many templates each size has */
+  counts(): Record<number, number>
+  /** drops the templates of one size, or all (null) */
+  forget(size: number | null): Promise<void>
 }
 
 const isTemplate = (t: unknown): t is BoxTemplate => {
@@ -28,7 +32,7 @@ const isTemplate = (t: unknown): t is BoxTemplate => {
   const v = t as Record<string, unknown>
   return (
     (FREIGHT_BOX_SIZES as readonly unknown[]).includes(v['size']) &&
-    ['width', 'height', 'detail'].every((k) => typeof v[k] === 'number' && Number.isFinite(v[k])) &&
+    ['width', 'height'].every((k) => typeof v[k] === 'number' && Number.isFinite(v[k])) &&
     Array.isArray(v['look']) &&
     (v['look'] as unknown[]).every((n) => typeof n === 'number' && Number.isFinite(n))
   )
@@ -47,6 +51,8 @@ function readTemplates(file: string): BoxTemplate[] {
 export function createFreightTemplateStore(file: string): FreightTemplateStore {
   let templates = readTemplates(file)
   const recent = new Map<string, (ThumbFeatures | null)[]>()
+  // writes go through writeFileAtomic's per-file chain, in call order, each with the list as it is then
+  const write = (): Promise<void> => writeFileAtomic(file, JSON.stringify({ version: 1, templates }, null, 1))
   return {
     list: () => templates,
     remember(readId, features) {
@@ -62,8 +68,17 @@ export function createFreightTemplateStore(file: string): FreightTemplateStore {
       const same = templates.filter((t) => t.size === size)
       const kept = same.length >= MAX_PER_SIZE ? same.slice(same.length - MAX_PER_SIZE + 1) : same
       templates = [...templates.filter((t) => t.size !== size), ...kept, templateOf(size, f)]
-      await writeFileAtomic(file, JSON.stringify({ version: 1, templates }, null, 1))
+      await write()
       return null
+    },
+    counts() {
+      const out: Record<number, number> = {}
+      for (const t of templates) out[t.size] = (out[t.size] ?? 0) + 1
+      return out
+    },
+    async forget(size) {
+      templates = size === null ? [] : templates.filter((t) => t.size !== size)
+      await write()
     }
   }
 }

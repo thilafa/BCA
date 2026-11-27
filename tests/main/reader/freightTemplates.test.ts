@@ -43,14 +43,16 @@ describe('createFreightTemplateStore', () => {
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ version: 1 })
   })
 
-  it('the taught templates then decide a box the geometry could not', async () => {
+  it('the taught templates then make the geometry call sure, or name the other size (amber)', async () => {
     const store = createFreightTemplateStore(file)
     expect(classifyBox(tile('checks'), store.list())?.confident).toBe(false)
     store.remember('r1', [tile('bands'), tile('checks')])
     await store.teach('r1', 0, 2)
     await store.teach('r1', 1, 16)
-    expect(classifyBox(tile('checks'), store.list())).toMatchObject({ size: 16, confident: true, source: 'template' })
-    expect(classifyBox(tile('bands'), store.list())).toMatchObject({ size: 2, confident: true, source: 'template' })
+    const geo = classifyBox(tile('checks'), [])!.size
+    const [agree, other, otherSize] = geo === 16 ? (['checks', 'bands', 2] as const) : (['bands', 'checks', 16] as const)
+    expect(classifyBox(tile(agree), store.list())).toMatchObject({ size: geo, confident: true, source: 'template' })
+    expect(classifyBox(tile(other), store.list())).toMatchObject({ size: otherSize, confident: false, source: 'template' })
   })
 
   it('refuses an unknown read, a tile without a box and a size that is not one', async () => {
@@ -71,10 +73,25 @@ describe('createFreightTemplateStore', () => {
     expect(await store.teach('r', 0, 4)).toBe(TEACH_UNKNOWN_READ)
   })
 
+  it('counts the taught sizes and forgets one size or all, in the file too', async () => {
+    const store = createFreightTemplateStore(file)
+    store.remember('r', [tile('bands'), tile('checks')])
+    await store.teach('r', 0, 2)
+    await store.teach('r', 1, 16)
+    await store.teach('r', 1, 16)
+    expect(store.counts()).toEqual({ 2: 1, 16: 2 })
+    await store.forget(16)
+    expect(store.counts()).toEqual({ 2: 1 })
+    expect(createFreightTemplateStore(file).counts()).toEqual({ 2: 1 })
+    await store.forget(null)
+    expect(store.list()).toEqual([])
+    expect(createFreightTemplateStore(file).list()).toEqual([])
+  })
+
   it('starts empty from a missing or broken file, and drops malformed entries', () => {
     expect(createFreightTemplateStore(join(dir, 'none.json')).list()).toEqual([])
     const broken = join(dir, 'broken.json')
-    writeFileSync(broken, JSON.stringify({ templates: [{ size: 3 }, { size: 8, width: 1, height: 1, detail: 0, look: [0] }] }))
-    expect(createFreightTemplateStore(broken).list()).toEqual([{ size: 8, width: 1, height: 1, detail: 0, look: [0] }])
+    writeFileSync(broken, JSON.stringify({ templates: [{ size: 3 }, { size: 8, width: 1, height: 1, look: [0] }] }))
+    expect(createFreightTemplateStore(broken).list()).toEqual([{ size: 8, width: 1, height: 1, look: [0] }])
   })
 })

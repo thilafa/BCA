@@ -168,36 +168,58 @@ function slopeOf(badges: Badge[]): number {
 const REP_TAG = /\s*[[(]?\s*[\d,.]+\s*[-–—]\s*[\d,.]+\s*(?:rep)?\s*[\])jJ]?\s*$/i
 
 /**
- * A header's lines, as rows along the slope: the contractor (the top row, at the header's left, without ">" or
- * ","), then the title in reading order.
+ * A header's lines: the contractor (the top line at the header's left edge, without ">" or ","), then the title as
+ * rows along the slope, in reading order.
  */
-function header(lines: TextLine[], slope: number): { contractor: string | null; title: string | null; confidence: number } {
-  if (lines.length === 0) return { contractor: null, title: null, confidence: 0 }
+function header(input: TextLine[], slope: number): { contractor: string | null; title: string | null; confidence: number } {
+  if (input.length === 0) return { contractor: null, title: null, confidence: 0 }
+  const left = Math.min(...input.map((l) => l.box.x))
+  const leftColumn = input.filter((l) => l.box.x - left < 1.5 * l.box.h).sort((a, b) => a.box.y - b.box.y)
   const level = (l: TextLine): number => l.box.y + l.box.h / 2 - slope * l.box.x
+  // the top line with the pieces the detector split it into, left to right
+  const contractorLine = [leftColumn[0]!]
+  for (;;) {
+    const last = contractorLine[contractorLine.length - 1]!
+    const next = input.find(
+      (l) => !contractorLine.includes(l) && l.box.x > last.box.x && l.box.x - (last.box.x + last.box.w) < 1.5 * last.box.h && Math.abs(level(l) - level(last)) < 0.35 * Math.min(l.box.h, last.box.h)
+    )
+    if (!next) break
+    contractorLine.push(next)
+  }
+  const contractorText = contractorLine.map((l) => l.text.trim()).join(' ')
+  const isContractor = input.length > contractorLine.length && !/[>,]/.test(contractorText)
+  const lines = isContractor ? input.filter((l) => !contractorLine.includes(l)) : input
   const rows: TextLine[][] = []
   for (const l of [...lines].sort((a, b) => level(a) - level(b))) {
     const row = rows[rows.length - 1]
     const last = row?.[row.length - 1]
-    if (row && last && Math.abs(level(l) - level(last)) < 0.5 * Math.min(l.box.h, last.box.h)) row.push(l)
+    // header lines sit close together: only pieces well within one line height are one row
+    if (row && last && Math.abs(level(l) - level(last)) < 0.35 * Math.min(l.box.h, last.box.h)) row.push(l)
     else rows.push([l])
   }
-  const texts = rows.map((row) =>
-    row
-      .sort((a, b) => a.box.x - b.box.x)
-      .map((l) => l.text.trim())
-      .join(' ')
-  )
-  let contractor: string | null = null
-  if (texts.length > 1 && !/[>,]/.test(texts[0]!)) contractor = texts.shift()!.replace(/[\s\-–]+$/, '').trim()
-  const title = texts.join(' ').replace(/\s{2,}/g, ' ').replace(REP_TAG, '').trim()
-  return { contractor, title: title === '' ? null : title, confidence: Math.min(...lines.map((l) => l.confidence)) }
+  const title = rows
+    .map((row) =>
+      row
+        .sort((a, b) => a.box.x - b.box.x)
+        .map((l) => l.text.trim())
+        .join(' ')
+    )
+    .join(' ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(REP_TAG, '')
+    .trim()
+  return {
+    contractor: isContractor ? contractorText.replace(/[\s\-–]+$/, '').trim() : null,
+    title: title === '' ? null : title,
+    confidence: Math.min(...input.map((l) => l.confidence))
+  }
 }
 
 /**
  * The terminal's text: the panels' SELECTED and CAPACITY, and per contract header its tiles' count badges. The
- * "(WAREHOUSE)" label's left edge splits the panels. A badge row with header text above it (below the previous
- * row's thumbnails) starts a group; a row without continues the previous one (tiles wrap). An X whose digit was
- * lost, in a row with real badges, is a tile of unknown count.
+ * "(WAREHOUSE)" label's left edge splits the panels. Each badge row is a group: with header text above it (below
+ * the previous row's thumbnails) a contract's; without, a `continues` group (wrapped tiles, or a missed header).
+ * An X whose digit was lost, in a row with real badges, is a tile of unknown count.
  */
 export function parseFreightLines(input: readonly TextLine[], frameWidth: number): FreightText {
   const lines = input.filter((l) => l.text.trim() !== '')
@@ -245,14 +267,13 @@ export function parseFreightLines(input: readonly TextLine[], frameWidth: number
     const rowTop = Math.min(...row.map((b) => level(b.badge) - b.badge.h / 2))
     const above = texts.filter((l) => panelOf(l.box) === panel && l.box.y + l.box.h / 2 > top[panel] && level(l.box) > floor[panel] && level(l.box) < rowTop)
     const tiles = row.map(({ count, countUncertain, badge }): TileText => ({ count, countUncertain, badge }))
-    const previous = lastOf[panel]
-    if (above.length === 0 && previous) previous.tiles.push(...tiles)
-    else {
-      const h = header(above, slope)
-      const group: GroupText = { panel, contractor: h.contractor, title: h.title, titleConfidence: h.confidence, tiles }
-      groups.push(group)
-      lastOf[panel] = group
-    }
+    // a row under no header may wrap the previous contract's tiles, or its own header was missed: it is never
+    // merged, only flagged (the review prefills the contract above it)
+    const continues = above.length === 0 && lastOf[panel] !== undefined
+    const h = header(above, slope)
+    const group: GroupText = { panel, contractor: h.contractor, title: h.title, titleConfidence: h.confidence, continues, tiles }
+    groups.push(group)
+    lastOf[panel] = group
     floor[panel] = Math.max(...row.map((b) => level(b.badge) + b.badge.h / 2)) + THUMB_DEPTH * tilePitch
   }
   return { elevator, warehouse, groups, pitch: pitch ?? (badges.length > 0 ? tilePitch : null), slope, splitX }

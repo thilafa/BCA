@@ -175,7 +175,10 @@ async function main(): Promise<void> {
       const result = await scanScreen(shot, {
         readContract: (png) => readContract(png, readDeps),
         decode: lastOcr.decode,
-        recognize: lastOcr.recognize,
+        // the strip check and the freight read run in the OCR worker; a contract screen's lines serve its OCR read
+        recognize: ocr.recognize,
+        scanFreight: ocr.scanFreight,
+        prime: lastOcr.prime,
         ocrAvailable: () => Object.values(OCR_FILES).every((f) => existsSync(join(ocrModelDir, f))),
         templates: freightTemplates,
         provider: readDeps.provider,
@@ -234,6 +237,8 @@ async function main(): Promise<void> {
     onCapturePreview: () => capturePreview(controller.settings.capture),
     onRead: performRead,
     onFreightTeach: (readId, tile, size) => freightTemplates.teach(readId, tile, size),
+    onFreightForget: (size) => freightTemplates.forget(size),
+    getTaughtSizes: () => freightTemplates.counts(),
     getHotkeyError: () => hotkey.error,
     getUpdateStatus: () => updater.status,
     onUpdateInstall: () => updater.install(),

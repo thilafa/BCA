@@ -51,13 +51,21 @@ describe('thumbFeatures', () => {
 })
 
 describe('classifyBox by geometry', () => {
-  it.each(FREIGHT_BOX_SIZES.map((s) => [s]))('tells a %i SCU box by its proportions, confidently', (size) => {
+  it.each([[4], [24], [32]])('tells a %i SCU box by its proportions, confidently', (size) => {
     const guess = classifyBox(featuresOf({ size }), [])
     expect(guess).toMatchObject({ size, confident: true, source: 'geometry' })
   })
 
+  it.each([[1], [2], [8], [16]])('guesses a %i SCU box but stays amber: its shape matches another size (1/8, 2/16)', (size) => {
+    expect(classifyBox(featuresOf({ size }), [])).toMatchObject({ size, confident: false, source: 'geometry' })
+  })
+
   it('holds at another scale and tilt', () => {
     for (const size of FREIGHT_BOX_SIZES) expect(classifyBox(featuresOf({ size, slope: 0.06 }, 200), [])?.size).toBe(size)
+  })
+
+  it('has no detail feature (the spec drops it)', () => {
+    expect(featuresOf({ size: 8 })).not.toHaveProperty('detail')
   })
 
   it('separates the two sizes of the owner sample: 24 thicker, 32 thinner, at the same width', () => {
@@ -88,8 +96,12 @@ describe('classifyBox with taught templates', () => {
 
   it('uses the nearest template once the owner taught both sizes', () => {
     const taught: BoxTemplate[] = [templateOf(2, bands()), templateOf(16, checks())]
-    expect(classifyBox(bands(), taught)).toMatchObject({ size: 2, confident: true, source: 'template' })
-    expect(classifyBox(checks(), taught)).toMatchObject({ size: 16, confident: true, source: 'template' })
+    // geometry calls both 16 (or 2): the template of the other size makes that one amber, the agreeing one sure
+    const geo = classifyBox(bands(), [])!.size
+    const agree = geo === 2 ? bands() : checks()
+    const other = geo === 2 ? checks() : bands()
+    expect(classifyBox(agree, taught)).toMatchObject({ size: geo, confident: true, source: 'template' })
+    expect(classifyBox(other, taught)).toMatchObject({ size: geo === 2 ? 16 : 2, confident: false, source: 'template' })
   })
 
   it('falls back to the geometry when no template is close', () => {
@@ -97,11 +109,16 @@ describe('classifyBox with taught templates', () => {
     expect(classifyBox(featuresOf({ size: 32 }), taught)).toMatchObject({ size: 32, source: 'geometry' })
   })
 
-  it('a template overrules the geometry for the box it was taught on', () => {
-    // geometry says 24 for this shape; the owner taught it as 32
+  it('a template of the same size as the geometry makes a paired size confident', () => {
+    const f = featuresOf({ size: 16, texture: 'checks' })
+    expect(classifyBox(f, [])?.confident).toBe(false)
+    expect(classifyBox(f, [templateOf(16, f)])).toMatchObject({ size: 16, confident: true, source: 'template' })
+  })
+
+  it('a nearest template of another size than the geometry is amber (the template size as the guess)', () => {
     const f = featuresOf({ size: 24 })
-    expect(classifyBox(f, [])?.size).toBe(24)
-    expect(classifyBox(f, [templateOf(32, f)])).toMatchObject({ size: 32, source: 'template', confident: true })
+    expect(classifyBox(f, [])).toMatchObject({ size: 24, confident: true })
+    expect(classifyBox(f, [templateOf(32, f)])).toMatchObject({ size: 32, confident: false, source: 'template' })
   })
 
   it('skips a stored template of another picture size', () => {
@@ -116,7 +133,7 @@ describe('withMissedTiles', () => {
     const text: FreightText = {
       elevator: { selected: null, used: null, total: null },
       warehouse: { selected: null, used: null, total: null },
-      groups: [{ panel: 'warehouse', contractor: null, title: 'T', titleConfidence: 1, tiles: [badges[0]!, badges[1]!].map((badge, i) => ({ count: i + 1, countUncertain: false, badge })) }],
+      groups: [{ panel: 'warehouse', contractor: null, title: 'T', titleConfidence: 1, continues: false, tiles: [badges[0]!, badges[1]!].map((badge, i) => ({ count: i + 1, countUncertain: false, badge })) }],
       pitch: PITCH,
       slope: 0,
       splitX: 0
@@ -131,7 +148,7 @@ describe('withMissedTiles', () => {
     const text: FreightText = {
       elevator: { selected: null, used: null, total: null },
       warehouse: { selected: null, used: null, total: null },
-      groups: [{ panel: 'elevator', contractor: null, title: 'T', titleConfidence: 1, tiles: [badges[0]!, badges[2]!].map((badge) => ({ count: 1, countUncertain: false, badge })) }],
+      groups: [{ panel: 'elevator', contractor: null, title: 'T', titleConfidence: 1, continues: false, tiles: [badges[0]!, badges[2]!].map((badge) => ({ count: 1, countUncertain: false, badge })) }],
       pitch: PITCH,
       slope: 0,
       splitX: img.width

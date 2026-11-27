@@ -60,6 +60,7 @@ function Shell(): React.JSX.Element {
   }
   const read = bca.read
   const locationMap = useMemo(() => new Map(bca.locations.map((l) => [l.id, l])), [bca.locations])
+  const placeNames = useMemo(() => bca.locations.map((l) => l.name), [bca.locations])
   const autoAdd = bca.settings?.capture.autoAddClean === true
   /** reads this client has judged once: a read is auto-applied at most once, whatever snapshots follow */
   const judged = useRef(new Set<string>())
@@ -75,7 +76,7 @@ function Shell(): React.JSX.Element {
     if (!autoAdd) return
     // a clean freight terminal read records its pickups as SCU HERE? CONFIRM would (Polish 2 §4.5)
     if (read.freight) {
-      const freight = planFreight(read, bca.state, bca.plan, {})
+      const freight = planFreight(read, bca.state, bca.plan, placeNames)
       if (!freight.clean) return
       setAutoApplying(read.id)
       sendBatch(freight.commands, read.id)
@@ -101,7 +102,7 @@ function Shell(): React.JSX.Element {
         () => undefined
       )
       .finally(() => setAutoApplying((id) => (id === read.id ? null : id)))
-  }, [read, bca.state, bca.plan, autoAdd, locationMap, sendBatch])
+  }, [read, bca.state, bca.plan, autoAdd, locationMap, placeNames, sendBatch])
   // matched against the contracts as they are now: the log may have created or ended one since the read
   const candidates = read && bca.state && !read.freight ? matchReadCandidates(read.fields, bca.state) : []
   const matchedTitle = candidates.length === 1 ? (bca.state?.contracts[candidates[0]!]?.title ?? null) : null

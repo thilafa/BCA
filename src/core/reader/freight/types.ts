@@ -51,6 +51,8 @@ export interface GroupText {
   /** the title text as read (its lines joined); null when no header text was found above the tiles */
   title: string | null
   titleConfidence: number
+  /** a badge row with no header text above it: it may wrap the previous contract's tiles, or its header was missed */
+  continues: boolean
   tiles: TileText[]
 }
 
@@ -92,6 +94,8 @@ export interface FreightGroupRead {
   title: string | null
   /** the title was read with low confidence */
   titleUncertain: boolean
+  /** a row of tiles under no header: prefilled as the previous header's contract, never applied on its own */
+  continues?: boolean
   tiles: FreightTileRead[]
 }
 
