@@ -1,4 +1,5 @@
 import type { Location } from '@core/data/reference'
+import { PLACEHOLDER_ASSUMED_NOTE } from '@core/reader/normalize'
 import type { ProposedLegRow } from './readLegs'
 
 const TAGS: Record<ProposedLegRow['kind'], string> = { known: 'ON THE CONTRACT', fills: 'FILLS A PICKUP', new: 'NEW PICKUP', unrecognized: 'NOT MATCHED', skipped: 'SKIPPED' }
@@ -21,6 +22,7 @@ export function PickupProposals({ rows, locations, onToggle }: { rows: ProposedL
             <span className="mono">{r.scu === null ? '— SCU' : `${r.scu} SCU`}</span>
             {r.disagrees && <span className="was amber mono">SCREEN READ {r.proposed.scu}</span>}
             {r.was !== null && <span className="was amber mono">WAS {r.was}</span>}
+            {r.proposed.assumed && r.kind !== 'skipped' && <span className="was amber mono">{PLACEHOLDER_ASSUMED_NOTE}</span>}
             {toggle && (
               <button type="button" className="touch-target" aria-label={`${toggle} ${name ?? r.proposed.rawLocation}`} onClick={() => onToggle(j)}>
                 {toggle}

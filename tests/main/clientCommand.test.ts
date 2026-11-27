@@ -83,6 +83,10 @@ describe('parseClientCommand', () => {
     expect(ok({ type: 'leg.setScu', objectiveId: 'o', legId: 'o~p1', scu: null })).toMatchObject({ scu: null })
     expect(ok({ type: 'leg.setLocation', objectiveId: 'o', legId: 'o~p1', location: 'a', rawLocation: 'A' })).toEqual({ type: 'leg.setLocation', origin: 'user', objectiveId: 'o', legId: 'o~p1', location: 'a' })
     expect(ok({ type: 'leg.add', objectiveId: 'o', location: null })).toEqual({ type: 'leg.add', origin: 'user', objectiveId: 'o', location: null })
+    // the only read text a client may send with a pickup: the game's location placeholder it stands for
+    expect(ok({ type: 'leg.add', objectiveId: 'o', location: 'a', rawLocation: 'location.' })).toEqual({ type: 'leg.add', origin: 'user', objectiveId: 'o', location: 'a', rawLocation: 'location.' })
+    expect(ok({ type: 'leg.setLocation', objectiveId: 'o', legId: 'o~p1', location: 'a', rawLocation: 'LocationAddress' })).toMatchObject({ rawLocation: 'LocationAddress' })
+    expect(ok({ type: 'leg.add', objectiveId: 'o', location: 'a', rawLocation: 'Location Seven' })).toEqual({ type: 'leg.add', origin: 'user', objectiveId: 'o', location: 'a' })
     expect(ok({ type: 'leg.remove', objectiveId: 'o', legId: 'o~u0' })).toEqual({ type: 'leg.remove', origin: 'user', objectiveId: 'o', legId: 'o~u0' })
     expect(ok({ type: 'box.setOffGrid', boxIds: ['o#0'], offGrid: true })).toEqual({ type: 'box.setOffGrid', origin: 'user', boxIds: ['o#0'], offGrid: true })
     expect(ok({ type: 'cargo.pickedUp', objectiveId: 'o', scu: 4, legId: 'o~p1' })).toEqual({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'o', scu: 4, legId: 'o~p1' })

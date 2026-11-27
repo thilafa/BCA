@@ -92,6 +92,30 @@ describe('planAutoApply', () => {
     expect(plan(read({ fields: two }), stateWith(contract()))).toEqual({ ok: false, reason: 'pickup-warning' })
   })
 
+  it("a place standing in for the game's location placeholder does not keep a clean read from being added", () => {
+    const r = read({
+      ...NEW_READ,
+      fields: fields({
+        ...NEW_READ.fields,
+        objectives: [
+          objective({
+            ...NEW_READ.fields.objectives[0],
+            pickupId: null,
+            rawPickup: null,
+            pickups: [
+              { locationId: 'seraphim', rawLocation: 'location', scu: null, assumed: 'game-placeholder' },
+              { locationId: 'tressler', rawLocation: 'Port Tressler', scu: null }
+            ]
+          })
+        ]
+      })
+    })
+    const p = plan(r, stateWith(contract()))
+    expect(p).toMatchObject({ ok: true, kind: 'added' })
+    // the note stays on the contract: its leg keeps the placeholder text
+    expect(p.ok && p.commands[0]).toMatchObject({ contract: { objectives: [{ pickups: [{ location: 'seraphim', rawLocation: 'location' }, { location: 'tressler' }] }] } })
+  })
+
   it('a read that only confirms the contract, or was applied already, is not applied again', () => {
     expect(plan(read(), stateWith(contract()))).toEqual({ ok: false, reason: 'nothing-to-apply' })
     expect(plan(NEW_READ, stateWith(contract({ id: 'read-R1', title: 'CX-9999' })))).toEqual({ ok: false, reason: 'already-applied' })

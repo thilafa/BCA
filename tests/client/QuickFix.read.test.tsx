@@ -380,6 +380,43 @@ describe('QuickFix from a read with a pickup list', () => {
     })
   })
 
+  it("a pickup that stands in for the game's location placeholder is noted, and keeps the placeholder text it was read as", async () => {
+    const api = mockBca({}, withLegs(60, leg(0, 'tressler', 20)))
+    const assumed = { locationId: 'everus', rawLocation: 'location', scu: null, assumed: 'game-placeholder' as const }
+    render(<QuickFix contractId="C1" read={listRead(60, pk('tressler'), assumed)} onClose={() => {}} />)
+    const rows = screen.getByRole('list', { name: 'Pickups from screen' }).querySelectorAll('li')
+    expect(rows[1]!.textContent).toContain('≈ NYX GATEWAY (GAME TEXT PLACEHOLDER)')
+    expect(rows[0]!.textContent).not.toContain('PLACEHOLDER')
+    expect(await batchOf(api)).toEqual([{ type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'everus', rawLocation: 'location' }])
+  })
+
+  it('a new contract whose destination and single pickup stand in for the placeholder notes both and keeps the placeholder text', async () => {
+    const api = mockBca()
+    const r = read({
+      matchedContractId: null,
+      fields: fields({
+        title: 'CX-7000',
+        objectives: [
+          objective({
+            pickupId: 'everus',
+            rawPickup: 'Locationname',
+            pickups: [{ locationId: 'everus', rawLocation: 'Locationname', scu: null, assumed: 'game-placeholder' }],
+            destinationId: 'seraphim',
+            rawDestination: 'LocationAddress',
+            destinationAssumed: 'game-placeholder'
+          })
+        ]
+      })
+    })
+    render(<QuickFix contractId="new" newContractId="read-R1" read={r} onClose={() => {}} />)
+    expect(screen.getAllByText('≈ NYX GATEWAY (GAME TEXT PLACEHOLDER)')).toHaveLength(2)
+    const [cmd] = await batchOf(api)
+    expect(cmd).toMatchObject({
+      type: 'contract.manual',
+      contract: { objectives: [{ destination: 'seraphim', rawDestination: 'LocationAddress', pickups: [{ location: 'everus', rawLocation: 'Locationname' }] }] }
+    })
+  })
+
   it('one read pickup still goes through the single pickup field, as before', async () => {
     const api = mockBca()
     const cmds = await (async () => {

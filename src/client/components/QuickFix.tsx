@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Command } from '@core/model/commands'
 import { soleLeg } from '@core/model/legs'
 import { BOX_SIZES, type Objective } from '@core/model/types'
+import { PLACEHOLDER_ASSUMED_NOTE } from '@core/reader/normalize'
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
 import { ConflictList } from './manifest/ConflictList'
@@ -102,12 +103,32 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     const field = key.slice(cut + 1) as keyof FixObjective
     return now.objectives[key.slice(0, cut)]?.[field] === prefilled.objectives[key.slice(0, cut)]?.[field]
   }
+  /** the place stands in for the game's location placeholder and the owner has not changed it */
+  const assumedNote = (key: string): React.JSX.Element | null => {
+    if (!draft?.assumed.has(key)) return null
+    const cut = key.lastIndexOf('.')
+    const field = key.slice(cut + 1) as keyof FixObjective
+    if (now.objectives[key.slice(0, cut)]?.[field] !== prefilled.objectives[key.slice(0, cut)]?.[field]) return null
+    return <span className="was amber mono">{PLACEHOLDER_ASSUMED_NOTE}</span>
+  }
   /** amber: the reader was unsure, or its value disagrees with the contract */
   const check = (key: string): boolean => unsure(key) || disagrees(key)
   const editObjective = (id: string, patch: Partial<FixObjective>): void =>
     setEdits((e) => ({ ...e, objectives: { ...e.objectives, [id]: { ...e.objectives[id], ...patch } } }))
 
-  const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits, locations: locationById, title: draft?.title ?? null, legs: draft?.legs, skipped, collected: state?.collected })
+  const commands = buildFixCommands({
+    contract,
+    newId,
+    acceptedAt,
+    now,
+    edits,
+    locations: locationById,
+    title: draft?.title ?? null,
+    legs: draft?.legs,
+    skipped,
+    collected: state?.collected,
+    raw: draft?.raw
+  })
   const commandKey = JSON.stringify(commands)
   const problems = fixProblems(contract, edits)
   const invalid = Object.keys(problems.commodity).length > 0 || problems.reward !== null
@@ -221,6 +242,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
                   locations={locations}
                   onChange={(v) => editObjective(id, { destination: v })}
                 />
+                {assumedNote(`${id}.destination`)}
               </div>
               <div className="fix-row">
                 <span className="label">PICKUP</span>
@@ -249,6 +271,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
                     onChange={(v) => editObjective(id, { pickup: v })}
                   />
                 )}
+                {!proposed && assumedNote(`${id}.pickup`)}
               </div>
               <div className="fix-row">
                 <span className="label">TOTAL SCU (CONTRACT)</span>

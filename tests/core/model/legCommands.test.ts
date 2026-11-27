@@ -177,6 +177,12 @@ describe('leg.add / leg.remove', () => {
     }
   })
 
+  it("a pickup added from a read keeps the game's placeholder text it stands for", () => {
+    const nyx = locId('Nyx Gateway (Pyro)')
+    const s = run(threePickups(), { type: 'leg.add', origin: 'user', objectiveId: 'm:0', location: nyx, rawLocation: 'location' })
+    expect(legsOf(s)[3]).toEqual({ id: 'm:0~u0', location: nyx, rawLocation: 'location', scu: null, source: 'user' })
+  })
+
   it('adds unknown user legs with fresh ids', () => {
     let s = run(threePickups(), { type: 'leg.add', origin: 'user', objectiveId: 'm:0', location: ruin })
     s = run(s, { type: 'leg.add', origin: 'user', objectiveId: 'm:0', location: null })

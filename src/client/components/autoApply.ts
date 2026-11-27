@@ -91,7 +91,7 @@ export function planAutoApply(read: ReadResult, state: AppState, locations: Map<
 
   const problems = fixProblems(contract, draft.edits)
   if (Object.keys(problems.commodity).length > 0 || problems.reward !== null) return blocked('invalid')
-  const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits: draft.edits, locations, title: draft.title, legs: draft.legs, skipped, collected: state.collected })
+  const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits: draft.edits, locations, title: draft.title, legs: draft.legs, skipped, collected: state.collected, raw: draft.raw })
   if (commands.length === 0) return blocked('nothing-to-apply')
   const added = commands[0]!.type === 'contract.manual' ? commands[0]!.contract : null
   if (contract) return { ok: true, kind: 'updated', contractId: contract.id, title: contract.title, commands }

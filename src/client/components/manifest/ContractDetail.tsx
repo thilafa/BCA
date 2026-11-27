@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Command } from '@core/model/commands'
 import type { Objective } from '@core/model/types'
+import { isLocationPlaceholder, PLACEHOLDER_ASSUMED_NOTE, PLACEHOLDER_LOCATION } from '@core/reader/normalize'
 import { useBca } from '../../BcaProvider'
 import type { Track } from '../QuickFix'
 import { ImpactPreview, type PreviewState } from './ImpactPreview'
@@ -35,6 +36,10 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
   /** REMOVE CONTRACT asks inline before it sends */
   const [confirmRemove, setConfirmRemove] = useState(false)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
+  const standIn = useMemo(() => locations.find((l) => l.name === PLACEHOLDER_LOCATION)?.id ?? null, [locations])
+  /** the place stands in for the game's location placeholder it was read as: a small amber note */
+  const assumedNote = (location: string | null, raw: string | null): React.JSX.Element | null =>
+    location !== null && location === standIn && isLocationPlaceholder(raw) ? <small className="was amber mono">{PLACEHOLDER_ASSUMED_NOTE}</small> : null
 
   const commands: Command[] = contract && state ? detailCommands(contract, state, drafts) : []
   const commandKey = JSON.stringify(commands)
@@ -142,6 +147,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
                     <button type="button" className={`cell-btn touch-target ${l.location === null ? 'amber' : ''}`} aria-label={`${tag} location`} aria-expanded={picking === key} onClick={() => setPicking(picking === key ? null : key)}>
                       {nameOf(l.location) ?? (l.rawLocation ? `'${l.rawLocation}'` : 'NO LOCATION')}
                     </button>
+                    {assumedNote(l.location, l.rawLocation)}
                   </td>
                   <td>
                     <div className="scu-line">
@@ -257,6 +263,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
                 <tr key={o.id}>
                   <td style={o.destination ? { color: locationColorVar(o.destination) } : undefined} className={o.destination ? '' : 'amber'}>
                     {nameOf(o.destination) ?? o.rawDestination ?? 'NO DESTINATION'}
+                    {assumedNote(o.destination, o.rawDestination)}
                   </td>
                   <td className="mono">{o.scuTotal}</td>
                   <td className="mono">{state.delivered[o.id] ?? 0}</td>

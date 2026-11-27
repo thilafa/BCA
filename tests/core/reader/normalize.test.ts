@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
-import type { Ship } from '@core/data/reference'
+import type { Location, ReferenceData, Ship } from '@core/data/reference'
 import { emptyState, type AppState, type Contract, type PickupLeg } from '@core/model/types'
 import { matchReadCandidates, matchReadToContract, normalizeRead, readNotes } from '@core/reader/normalize'
 import type { RawRead, ReadFields } from '@core/reader/types'
@@ -509,6 +509,50 @@ describe('places the game did not name, and names shared by several locations', 
     expect(f.uncertain).toEqual([])
     expect(readNotes(f)).toEqual(['GAME DID NOT NAME THE DESTINATION'])
     expect(readNotes(normalizeRead(read('Ruin Station', ['Everus Harbor']), ref, ship))).toEqual([])
+  })
+
+  it("the game's location placeholder in a Pyro contract is the Nyx Gateway (Pyro), marked as assumed, not amber", () => {
+    const f = normalizeRead(read('Starlight Service Station at the L1 Lagrange of Pyro III', ['location.', 'Gaslight']), ref, ship)
+    expect(f.objectives[0]!.pickups).toEqual([
+      { locationId: idOf('Nyx Gateway (Pyro)'), rawLocation: 'location.', scu: null, assumed: 'game-placeholder' },
+      { locationId: idOf('Gaslight'), rawLocation: 'Gaslight', scu: null }
+    ])
+    expect(f.objectives[0]!.destinationId).toBe(idOf('Starlight Service Station'))
+    expect(f.objectives[0]!.destinationAssumed).toBeUndefined()
+    expect(f.uncertain).toEqual([])
+    expect(readNotes(f)).toEqual([])
+  })
+
+  it.each(['Location', 'Locationname', 'location name', 'LocationAddress', 'Location Address.'])('%j is the placeholder, as a pickup or a destination', (placeholder) => {
+    const asPickup = normalizeRead(read('Ruin Station', [placeholder, 'Gaslight']), ref, ship)
+    expect(asPickup.objectives[0]!.pickups![0]).toMatchObject({ locationId: idOf('Nyx Gateway (Pyro)'), assumed: 'game-placeholder' })
+    const asDestination = normalizeRead(read(placeholder, ['Gaslight']), ref, ship)
+    expect(asDestination.objectives[0]).toMatchObject({ destinationId: idOf('Nyx Gateway (Pyro)'), rawDestination: placeholder, destinationAssumed: 'game-placeholder' })
+    expect(asDestination.uncertain).toEqual([])
+  })
+
+  it('a placeholder with no other place to tell the system is the Nyx Gateway (Pyro) too', () => {
+    const f = normalizeRead(read('Locationname', ['location']), ref, ship)
+    expect(f.objectives[0]).toMatchObject({ destinationId: idOf('Nyx Gateway (Pyro)'), destinationAssumed: 'game-placeholder' })
+    expect(f.objectives[0]!.pickups![0]).toMatchObject({ locationId: idOf('Nyx Gateway (Pyro)'), assumed: 'game-placeholder' })
+    expect(f.uncertain).toEqual([])
+  })
+
+  it('a placeholder in a contract whose other places are all in Stanton stays null and amber', () => {
+    const f = normalizeRead(read('Everus Harbor', ['location', 'Port Tressler']), ref, ship)
+    expect(f.objectives[0]!.pickups![0]).toEqual({ locationId: null, rawLocation: 'location', scu: null })
+    expect(f.uncertain).toEqual(['objectives.0.pickups.0.location'])
+  })
+
+  it('a real place whose name merely contains "location" is matched as itself', () => {
+    const pyro = ref.locations.find((l) => l.name === 'Gaslight')!
+    const named: Location = { ...pyro, id: 'location-seven', name: 'Location Seven Outpost', aliases: [] }
+    const withNamed: ReferenceData = { ...ref, locations: [...ref.locations, named], locationById: new Map([...ref.locationById, [named.id, named]]) }
+    const f = normalizeRead(read('Ruin Station', ['Location Seven Outpost', 'Gaslight']), withNamed, ship)
+    expect(f.objectives[0]!.pickups![0]).toEqual({ locationId: 'location-seven', rawLocation: 'Location Seven Outpost', scu: null })
+    // and a place nothing knows that has the word in it is not the placeholder
+    const unknown = normalizeRead(read('Ruin Station', ['Location Nine', 'Gaslight']), ref, ship)
+    expect(unknown.objectives[0]!.pickups![0]).toEqual({ locationId: null, rawLocation: 'Location Nine', scu: null })
   })
 
   it("an ambiguous name takes the system of the contract's other matched places, as a guess (amber)", () => {

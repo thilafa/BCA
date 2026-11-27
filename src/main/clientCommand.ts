@@ -2,6 +2,7 @@ import type { Command, EditableField, ManualContract, ManualObjective } from '..
 import type { BoxPlacement } from '../core/hold/types'
 import { pickupsProblem } from '../core/model/legs'
 import type { PickupLeg } from '../core/model/types'
+import { isLocationPlaceholder } from '../core/reader/normalize'
 
 /**
  * Validates a command sent by a client (the window or a LAN tablet) and rebuilds it from its known
@@ -25,6 +26,11 @@ const isObject = (v: unknown): v is Fields => typeof v === 'object' && v !== nul
 function str(o: Fields, key: string): string {
   if (typeof o[key] !== 'string') throw new Error(`${key} must be a string`)
   return o[key]
+}
+/** A pickup's read text is kept only when it is the game's location placeholder the place stands in for; any other text is dropped. */
+function placeholderText(o: Fields): { rawLocation?: string } {
+  const text = o.rawLocation
+  return typeof text === 'string' && isLocationPlaceholder(text) ? { rawLocation: text } : {}
 }
 function strOrNull(o: Fields, key: string): string | null {
   return o[key] === null || o[key] === undefined ? null : str(o, key)
@@ -176,9 +182,9 @@ function build(raw: unknown): Command {
     case 'leg.setScu':
       return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), legId: str(raw, 'legId'), scu: numOrNull(raw, 'scu') }
     case 'leg.setLocation':
-      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), legId: str(raw, 'legId'), location: strOrNull(raw, 'location') }
+      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), legId: str(raw, 'legId'), location: strOrNull(raw, 'location'), ...placeholderText(raw) }
     case 'leg.add':
-      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), location: strOrNull(raw, 'location') }
+      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), location: strOrNull(raw, 'location'), ...placeholderText(raw) }
     case 'leg.remove':
       return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), legId: str(raw, 'legId') }
     case 'box.setOffGrid':

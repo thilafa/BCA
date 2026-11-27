@@ -3,6 +3,7 @@ import type { Command, EditableField, ManualContract } from '@core/model/command
 import { legAmounts, legsToCollect, objectivePickup, singleLeg, type LegAmount } from '@core/model/legs'
 import type { AppState, Contract, Objective, PickupLeg } from '@core/model/types'
 import type { CargoLine, PlanView } from '@core/plan/buildPlan'
+import { isLocationPlaceholder } from '@core/reader/normalize'
 import { locationColorVar } from '../locationColors'
 import { planLegs, skippedOf, type ProposedLeg } from '../readLegs'
 
@@ -450,12 +451,15 @@ export interface BuildFixArgs {
   skipped?: ReadonlySet<string>
   /** state.collected: decides what adding pickups does to a single pickup's amount (see planLegs) */
   collected?: Readonly<Record<string, number>>
+  /** the read's own text per objective: a new contract keeps the game's location placeholder a place stands in for */
+  raw?: Readonly<Record<string, { pickup: string | null; destination: string | null }>>
 }
 
 /** The commands that apply the user's edits; empty when nothing changed or a new contract is incomplete. */
-export function buildFixCommands({ contract, newId, acceptedAt, now, edits, locations, title, legs = {}, skipped = new Set(), collected = {} }: BuildFixArgs): Command[] {
+export function buildFixCommands({ contract, newId, acceptedAt, now, edits, locations, title, legs = {}, skipped = new Set(), collected = {}, raw = {} }: BuildFixArgs): Command[] {
   if (!contract) {
     const name = (id: string | null): string | null => (id ? (locations.get(id)?.name ?? id) : null)
+    const placeholder = (text: string | null | undefined): string | null => (text != null && isLocationPlaceholder(text) ? text : null)
     // an objective left entirely blank is not part of the draft; a started one has to be complete
     const started = Object.entries(now.objectives).filter(([, o]) => o.commodity.trim() || o.scuTotal || o.destination || o.pickup)
     if (started.length === 0 || started.some(([, o]) => !o.commodity.trim() || !o.scuTotal || !o.destination)) return []
@@ -464,9 +468,9 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
       commodity: o.commodity.trim(),
       rawCommodity: o.commodity.trim(),
       scuTotal: o.scuTotal!,
-      pickups: proposedPickups(id, o.scuTotal!, legs[id], skippedOf(skipped, id)) ?? [singleLeg(id, o.pickup, name(o.pickup), o.scuTotal!)],
+      pickups: proposedPickups(id, o.scuTotal!, legs[id], skippedOf(skipped, id)) ?? [singleLeg(id, o.pickup, placeholder(raw[id]?.pickup) ?? name(o.pickup), o.scuTotal!)],
       destination: o.destination,
-      rawDestination: name(o.destination)
+      rawDestination: placeholder(raw[id]?.destination) ?? name(o.destination)
     }))
     const first = objectives[0]!
     const draft: ManualContract = {

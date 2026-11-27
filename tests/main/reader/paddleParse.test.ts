@@ -252,6 +252,35 @@ describe('parseOcrLines', () => {
     expect(fields.uncertain).toEqual(['objectives.0.scuTotal'])
   })
 
+  it("reads the game's location placeholder as the Nyx Gateway (Pyro), an assumed substitution that is not amber", () => {
+    // synthetic lines in the owner's layout, with the placeholders the game shows ("Locationname", "location.")
+    const lines = JSON.parse(readFileSync(resolve(__dirname, '../../fixtures/ocr/synthetic-location-placeholder.lines.json'), 'utf8')) as OcrLine[]
+    const raw = parseOcrLines(lines)
+    expect(raw.title).toBe('Locationname, Gaslight > Starlight Service Station | Senior - L')
+    expect(raw.objectives).toEqual([
+      {
+        commodity: 'Carbon',
+        scu: '0/543',
+        pickup: null,
+        pickups: [
+          { location: 'location', scu: null },
+          { location: 'Gaslight', scu: null }
+        ],
+        destination: 'Starlight Service Station at the L1 Lagrange of Pyro III'
+      }
+    ])
+
+    const fields = normalizeRead(raw, ref, null)
+    expect(fields.title).toBe('Locationname, Gaslight > Starlight Service Station | Senior - L')
+    expect(fields.objectives[0]).toMatchObject({ commodity: 'Carbon', scuTotal: 543, destinationId: idOf('Starlight Service Station') })
+    expect(fields.objectives[0]!.pickups).toEqual([
+      { locationId: idOf('Nyx Gateway (Pyro)'), rawLocation: 'location', scu: null, assumed: 'game-placeholder' },
+      { locationId: idOf('Gaslight'), rawLocation: 'Gaslight', scu: null }
+    ])
+    expect(fields.uncertain).toEqual([])
+    expect(readNotes(fields)).toEqual([])
+  })
+
   it('a lone vertical bar is a panel divider: dropped, and never joined with the line after it', () => {
     const raw = parseOcrLines([
       line('Reward 1,000', 20),

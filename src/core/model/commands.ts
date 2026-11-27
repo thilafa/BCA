@@ -68,7 +68,8 @@ export type Command =
   | { type: 'ship.select'; origin: 'user'; name: string | null }
   | { type: 'parse.warning'; origin: 'log'; line: string; at: string }
   | { type: 'leg.setScu'; origin: Origin; objectiveId: string; legId: string; scu: number | null }
-  | { type: 'leg.add'; origin: 'user'; objectiveId: string; location: string | null }
+  /** `rawLocation`: the read text the place stands in for (the game's location placeholder) */
+  | { type: 'leg.add'; origin: 'user'; objectiveId: string; location: string | null; rawLocation?: string | null }
   | { type: 'leg.remove'; origin: 'user'; objectiveId: string; legId: string }
   | { type: 'leg.setLocation'; origin: Origin; objectiveId: string; legId: string; location: string | null; rawLocation?: string | null }
   | { type: 'box.setOffGrid'; origin: 'user'; boxIds: string[]; offGrid: boolean }
@@ -670,7 +671,7 @@ function addLeg(state: AppState, cmd: Extract<Command, { type: 'leg.add' }>, ref
   if (!found) return fail(`unknown objective ${cmd.objectiveId}`)
   if (cmd.location !== null && !ref.locationById.has(cmd.location)) return fail('location must be a known location id')
   const { contract: c, objective } = found
-  const leg: PickupLeg = { id: nextUserLegId(objective.id, objective.pickups.map((l) => l.id)), location: cmd.location, rawLocation: null, scu: null, source: 'user' }
+  const leg: PickupLeg = { id: nextUserLegId(objective.id, objective.pickups.map((l) => l.id)), location: cmd.location, rawLocation: cmd.rawLocation ?? null, scu: null, source: 'user' }
   const provenance = leg.location === null ? c.provenance : { ...c.provenance, [legPath(objective.id, leg.id, 'location')]: { origin: 'user' as const, at: now } }
   const objectives = c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: [...legsAfterAdd(c, objective, state.collected, 'user'), leg] } : o))
   return ok(withContract(state, { ...c, objectives, provenance }))
