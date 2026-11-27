@@ -10,6 +10,9 @@ files:
   # onnxruntime-node ships native binaries for every platform; the installer needs only win32/x64
   - '!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}/**'
   - '!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**'
+  # OCR runs on the CPU: DirectML.dll and dxcompiler.dll (the DirectML execution provider) are never loaded;
+  # the packaged worker reads the sample contract without them
+  - '!node_modules/onnxruntime-node/bin/napi-v*/win32/x64/{DirectML.dll,dxcompiler.dll}'
 # bundled files the main process finds through resourcePath() (src/main/resources.ts)
 extraResources:
   - from: data/reference

@@ -1,6 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { OCR_FILES } from '../../src/main/reader/paddle'
 
 const ROOT = resolve(__dirname, '../..')
 const read = (p: string): Buffer => readFileSync(resolve(ROOT, p))
@@ -25,6 +28,8 @@ describe('electron-builder.yml', () => {
     expect(pkg.scripts['dist']).toBe('electron-vite build && electron-builder --win --publish never')
     expect(pkg.scripts['dist:dir']).toMatch(/--dir/)
     expect(pkg.scripts['dist:dir']).toMatch(/--publish never/)
+    // resourcePath('app.asar', ...) finds the built app inside app.asar
+    expect(config).not.toMatch(/^asar:/m)
   })
 
   it('ships the reference data (bodies included) and the OCR models next to app.asar', () => {
@@ -34,10 +39,18 @@ describe('electron-builder.yml', () => {
       expect(existsSync(resolve(ROOT, 'data/reference', f)), f).toBe(true)
   })
 
+  it('checks for the OCR models before building', () => {
+    const pkg = JSON.parse(read('package.json').toString('utf8')) as { scripts: Record<string, string> }
+    expect(pkg.scripts['predist']).toBe('node scripts/check-ocr-models.mjs')
+    expect(pkg.scripts['predist:dir']).toBe('node scripts/check-ocr-models.mjs')
+  })
+
   it('unpacks the onnxruntime native files and leaves out every platform but win32/x64', () => {
     expect(config).toMatch(/^asarUnpack:\n {2}- node_modules\/onnxruntime-node\/bin\/\*\*$/m)
     expect(config).toContain("- '!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}/**'")
     expect(config).toContain("- '!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**'")
+    // CPU inference only: the DirectML execution provider's DLLs are not needed (packaged OCR smoke, Task 1 report)
+    expect(config).toContain("- '!node_modules/onnxruntime-node/bin/napi-v*/win32/x64/{DirectML.dll,dxcompiler.dll}'")
   })
 })
 
@@ -67,6 +80,30 @@ describe('app icon', () => {
       const png = read(`src/client/public/icon-${size}.png`)
       expect(png.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(true)
       expect(pngSize(png)).toEqual([size, size])
+    }
+  })
+})
+
+describe('scripts/check-ocr-models.mjs', () => {
+  const check = (dir: string) => spawnSync(process.execPath, [resolve(ROOT, 'scripts/check-ocr-models.mjs'), dir], { encoding: 'utf8' })
+
+  it('fails with a pointer to the fetch script when a model file is missing, and passes when all are there', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bca-ocr-check-'))
+    try {
+      const missing = check(dir)
+      expect(missing.status).toBe(1)
+      expect(missing.stderr).toContain('scripts/fetch-ocr-models.mjs')
+      for (const f of Object.values(OCR_FILES)) expect(missing.stderr).toContain(f)
+      const files = Object.values(OCR_FILES)
+      for (const f of files.slice(1)) writeFileSync(join(dir, f), 'x')
+      const one = check(dir)
+      expect(one.status).toBe(1)
+      expect(one.stderr).toContain(files[0])
+      writeFileSync(join(dir, files[0]!), 'x')
+      const ok = check(dir)
+      expect([ok.status, ok.stderr]).toEqual([0, ''])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })

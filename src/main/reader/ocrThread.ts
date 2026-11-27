@@ -56,17 +56,24 @@ export interface OcrThreadDeps {
   /** folder holding the model files, opened in the worker */
   modelDir: string
   spawn?(file: string, options: WorkerOptions): WorkerLike
+  /** how long close() waits for the reads in progress; default CLOSE_WAIT_MS */
+  closeWaitMs?: number
 }
+
+/** A read normally takes well under a second; a stuck one must not keep the app from quitting. */
+export const CLOSE_WAIT_MS = 3000
 
 export interface OcrThread {
   recognize: LineRecognizer
-  close(): Promise<void>
+  /** stops the worker; `abandonedReads` counts the reads still running when the wait ran out */
+  close(): Promise<{ abandonedReads: number }>
 }
 
 /**
  * A recognizer backed by one worker thread, started on first use and kept with its loaded models. A worker
  * that crashes or stops fails its pending reads; the next read starts a new one. close() lets the reads in
- * progress finish first: stopping a worker while onnxruntime works in it takes the whole process down.
+ * progress finish first (up to closeWaitMs): stopping a worker while onnxruntime works in it takes the whole
+ * process down, so the app closes it only after its state is saved.
  */
 export function createOcrThread(deps: OcrThreadDeps): OcrThread {
   const spawn = deps.spawn ?? ((file: string, options: WorkerOptions): WorkerLike => new Worker(file, options))
@@ -117,10 +124,17 @@ export function createOcrThread(deps: OcrThreadDeps): OcrThread {
     },
     async close() {
       closed = true
-      await Promise.all(inFlight)
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const waitOver = new Promise<void>((resolve) => (timer = setTimeout(resolve, deps.closeWaitMs ?? CLOSE_WAIT_MS)))
+      await Promise.race([Promise.all(inFlight), waitOver])
+      clearTimeout(timer)
+      const abandonedReads = inFlight.size
       const w = worker
       worker = null
+      for (const p of pending.values()) p.reject(new Error('the OCR worker was closed'))
+      pending.clear()
       await w?.terminate()
+      return { abandonedReads }
     }
   }
 }

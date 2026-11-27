@@ -112,10 +112,49 @@ describe('createOcrThread', () => {
     expect(workers[0]!.terminated).toBe(false)
     workers[0]!.reply({ id: workers[0]!.posted[0]!.id, lines: [LINE] })
     expect(await read).toEqual([LINE])
-    await closing
+    expect(await closing).toEqual({ abandonedReads: 0 })
     expect(workers[0]!.terminated).toBe(true)
     await expect(ocr.recognize(IMAGE)).rejects.toThrow('the OCR worker was closed')
     expect(spawn).toHaveBeenCalledTimes(1)
+  })
+
+  it('close waits at most closeWaitMs for a read in progress, then stops the worker anyway and says so', async () => {
+    vi.useFakeTimers()
+    try {
+      const ocr = createOcrThread({ workerFile: 'ocrWorker.js', modelDir: 'models', spawn, closeWaitMs: 3000 })
+      const read = ocr.recognize(IMAGE).catch((e: unknown) => e)
+      let outcome: unknown = null
+      const closing = ocr.close().then((o) => (outcome = o))
+      await vi.advanceTimersByTimeAsync(2999)
+      expect(outcome).toBeNull()
+      expect(workers[0]!.terminated).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await closing
+      expect(outcome).toEqual({ abandonedReads: 1 })
+      expect(workers[0]!.terminated).toBe(true)
+      expect(await read).toBeInstanceOf(Error)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('close reports no abandoned reads when none was running, and waits 3 s by default', async () => {
+    vi.useFakeTimers()
+    try {
+      const ocr = thread()
+      const read = ocr.recognize(IMAGE).catch((e: unknown) => e)
+      let outcome: unknown = null
+      const closing = ocr.close().then((o) => (outcome = o))
+      await vi.advanceTimersByTimeAsync(2999)
+      expect(outcome).toBeNull()
+      await vi.advanceTimersByTimeAsync(1)
+      await closing
+      expect(outcome).toEqual({ abandonedReads: 1 })
+      await read
+      expect(await thread().close()).toEqual({ abandonedReads: 0 })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -129,7 +168,7 @@ describe('the OCR worker', () => {
   let worker: Awaited<ReturnType<typeof buildOcrWorker>>
   let dir: string
   let threads: Worker[]
-  let close: (() => Promise<void>)[]
+  let close: (() => Promise<unknown>)[]
   beforeAll(async () => (worker = await buildOcrWorker()), 60_000)
   afterAll(() => worker?.remove())
   beforeEach(() => {

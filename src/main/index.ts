@@ -221,8 +221,12 @@ async function main(): Promise<void> {
       .catch(logError('closing the server failed'))
       .then(() => persistent.flush())
       .catch(logError('saving state failed'))
-      // a read in progress finishes first: stopping the worker mid-inference would crash the process
+      // a read in progress may finish first (a few seconds at most): stopping the worker mid-inference can crash
+      // the process, which is harmless now that the state is saved
       .then(() => ocr.close())
+      .then(({ abandonedReads }) => {
+        if (abandonedReads > 0) console.error(`BCA: quitting with ${abandonedReads} OCR read(s) still running`)
+      })
       .catch(logError('stopping the OCR worker failed'))
       .finally(() => app.quit())
   })
