@@ -6,16 +6,18 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { MOUSE, TOUCH, Vector3, type PerspectiveCamera } from 'three'
 import { clampToBox, clipPlanes, flyPose, mapCameraFrame, worldPerPixel, type Pose, type V3 } from '../mapGeometry'
-import { minZoomDistance, pickZoomSubject, steadyMinDistance, type ZoomCandidate, type ZoomScale, type ZoomSubject } from '../mapZoom'
-import { FOV, VIEW_DIR, scratch, useScreenPx, type OrbitHandle, type WorldMarker } from './kit'
+import type { Px } from '../mapPointer'
+import { clearOf, leastZoomDistance, nextOrigin, pinchAnchor, steadyMinDistance, type ZoomScale, type ZoomSubject, type ZoomView } from '../mapZoom'
+import { FOV, ORIGIN, VIEW_DIR, scratch, useScreenPx, type OrbitHandle, type WorldMarker } from './kit'
 
 /**
  * OrbitControls as the map wants them: mouse left pans, right rotates, the wheel zooms to the cursor;
  * one finger pans, two rotate and pinch. The target stays within the bounds and a margin around them.
  *
- * §11: the zoom goes on into a planet's neighbourhood. The least distance follows what is under or
- * nearest the cursor (mapZoom), worked out as a zoom starts and on every frame. A larger one never
- * pushes the camera back: the zoom just stops where it is.
+ * §11: the zoom goes on into a planet's neighbourhood and on to its stations. The least distance follows
+ * what is under or nearest the cursor, or a pinch's midpoint (mapZoom), and never lets the camera into a
+ * planet or moon. It is worked out as a zoom starts, after every move and on every frame. A larger one
+ * never pushes the camera back: the zoom just stops where it is.
  */
 export function MapControls({ min, max, radius, subjects, scale }: { min: V3; max: V3; radius: number; subjects: ZoomSubject[]; scale: ZoomScale }): React.JSX.Element {
   const camera = useThree((s) => s.camera) as PerspectiveCamera
@@ -36,20 +38,46 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
     camera.position.add(scratch.set(x - t.x, y - t.y, z - t.z))
     t.set(x, y, z)
   }
-  /** the least distance for a zoom at the cursor (the last pointer; the middle of the view before any) */
+  // ---- the fingers down on the canvas (a pinch zooms toward their midpoint, as three's dolly does)
+  const canvas = useThree((s) => s.gl.domElement) as HTMLElement | undefined
+  const fingers = useRef(new Map<number, Px>())
+  useEffect(() => {
+    if (!canvas || typeof canvas.addEventListener !== 'function') return
+    const at = (e: PointerEvent): Px => {
+      const r = canvas.getBoundingClientRect()
+      return [e.clientX - r.left, e.clientY - r.top]
+    }
+    const put = (e: PointerEvent): void => void (e.pointerType === 'touch' && fingers.current.set(e.pointerId, at(e)))
+    const move = (e: PointerEvent): void => void (fingers.current.has(e.pointerId) && fingers.current.set(e.pointerId, at(e)))
+    const lift = (e: PointerEvent): void => void fingers.current.delete(e.pointerId)
+    const ends = ['pointerup', 'pointercancel', 'pointerleave'] as const
+    // capture: before OrbitControls' own listeners, so a pinch's first step already knows both fingers
+    canvas.addEventListener('pointerdown', put, true)
+    canvas.addEventListener('pointermove', move, true)
+    for (const type of ends) canvas.addEventListener(type, lift, true)
+    return () => {
+      canvas.removeEventListener('pointerdown', put, true)
+      canvas.removeEventListener('pointermove', move, true)
+      for (const type of ends) canvas.removeEventListener(type, lift, true)
+    }
+  }, [canvas])
+  /** the least distance for a zoom at the cursor, or the pinch's midpoint (the middle of the view before any pointer) */
   const holdLeast = (): void => {
     const c = controls.current
     if (!c) return
-    const cands: ZoomCandidate[] = []
-    for (const s of subjects) {
-      const depth = camera.position.distanceTo(scratch.set(...s.world))
-      const ndc = scratch.project(camera)
-      if (ndc.z < -1 || ndc.z > 1) continue
-      cands.push({ subject: s, screen: toScreen(s.world, camera), screenR: s.r / worldPerPixel(depth, camera.fov ?? FOV, height), depth })
-    }
-    const subject = pickZoomSubject(cands, toScreen.pointer(get().pointer))
     const t = c.target
-    c.minDistance = steadyMinDistance(minZoomDistance(subject, [t.x, t.y, t.z], scale), camera.position.distanceTo(t))
+    const view: ZoomView = {
+      camera: [camera.position.x, camera.position.y, camera.position.z],
+      target: [t.x, t.y, t.z],
+      project: (p) => {
+        const depth = camera.position.distanceTo(scratch.set(...p))
+        const z = scratch.project(camera).z
+        return { screen: toScreen(p, camera), depth, inFront: z >= -1 && z <= 1 }
+      },
+      perPx: (depth) => worldPerPixel(depth, camera.fov ?? FOV, height)
+    }
+    const at = pinchAnchor([...fingers.current.values()], toScreen.pointer(get().pointer))
+    c.minDistance = leastZoomDistance(subjects, view, at, scale)
   }
   useFrame(holdLeast)
   return (
@@ -85,6 +113,8 @@ export interface MapCommands {
    * once the next view shows it (the screen changes view and frames in one go)
    */
   frameStop(stop: number): void
+  /** §11: fly to a place of the view (by location id), into its neighbourhood; a surface place at its body */
+  zoomToPlace(locationId: string): void
 }
 
 /** `zoom`: a short flight to look at `world` from `distance` (or nearer, if the camera already is), the view unchanged (§11) */
@@ -114,6 +144,12 @@ export interface CameraRigProps {
   flight?: Flight | null
   /** the flight was taken (or the view went elsewhere) */
   onFlightDone?: () => void
+  /** the planets and moons a card row's zoom must land clear of */
+  bodies?: ZoomSubject[]
+  /** the floating origin the drawn positions are relative to (mapZoom) */
+  origin?: V3
+  /** the camera's target went far from the origin: the scene redraws relative to this one */
+  onRebase?: (origin: V3) => void
 }
 
 /**
@@ -158,12 +194,19 @@ function boxOf(points: V3[]): { lo: V3; hi: V3 } {
  * keeps the camera where the owner left it: R3F only updates the aspect. Every frame, near/far follow
  * the camera distance so the depth buffer keeps its precision from a whole system down to a single moon.
  */
-export function CameraRig({ viewKey, min, max, radius, markers, route, command, onCommandDone, unit = 1, flight = null, onFlightDone }: CameraRigProps): null {
+export function CameraRig({ viewKey, min, max, radius, markers, route, command, onCommandDone, unit = 1, flight = null, onFlightDone, bodies = [], origin = ORIGIN, onRebase }: CameraRigProps): null {
   const camera = useThree((s) => s.camera) as PerspectiveCamera
   const controls = useThree((s) => s.controls) as OrbitHandle | null
   const size = useThree((s) => s.size)
   const invalidate = useThree((s) => s.invalidate)
   const latest = useRef({ min, max, aspect: 1 })
+  // the origin last asked for (the scene's arrives a render later); a new one from the scene (a new view) is taken
+  const rebased = useRef(origin)
+  const given = useRef(origin)
+  if (given.current !== origin) {
+    given.current = origin
+    rebased.current = origin
+  }
   latest.current = { min, max, aspect: size.width / Math.max(1, size.height) }
   // where the camera looks when there are no controls (yet)
   const lookAt = useRef(new Vector3())
@@ -232,7 +275,8 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
       const off = [0, 1, 2].map((k) => from.position[k]! - from.target[k]!) as V3
       const len = Math.hypot(...off)
       const dir: V3 = len > 0 ? (off.map((v) => v / len) as V3) : [0, 0, 1]
-      const d = Math.min(len > 0 ? len : c.distance, c.distance)
+      // never landing inside a planet or moon on the way (a station close above its planet)
+      const d = clearOf(c.world, dir, Math.min(len > 0 ? len : c.distance, c.distance), bodies)
       flying.current = { from, to: { position: [0, 1, 2].map((k) => c.world[k]! + dir[k]! * d) as V3, target: c.world }, t0: performance.now() }
       if (controls) controls.enabled = false
     } else {
@@ -262,7 +306,18 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
         invalidate()
       }
     }
-    const { near, far } = clipPlanes(camera.position.distanceTo(controls?.target ?? lookAt.current), radius)
+    const look = controls?.target ?? lookAt.current
+    const d = camera.position.distanceTo(look)
+    // the farthest corner of the view's bounds: the far plane goes no further than the view needs
+    let reach = 0
+    for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) reach = Math.max(reach, camera.position.distanceTo(scratch.set(x, y, z)))
+    const { near, far } = clipPlanes(d, radius, reach)
+    // the drawn positions stay relative to an origin near the target (mapZoom: no float32 jitter at any depth)
+    const next = nextOrigin(rebased.current, [look.x, look.y, look.z], d)
+    if (next !== rebased.current) {
+      rebased.current = next
+      onRebase?.(next)
+    }
     if (camera.near !== near || camera.far !== far) {
       camera.near = near
       camera.far = far

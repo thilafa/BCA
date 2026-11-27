@@ -138,11 +138,20 @@ export function mapCameraFrame(dir: V3, min: V3, max: V3, fovDeg: number, aspect
 /**
  * The camera's clipping planes at `distance` from its target in a view of `radius` (world units): they
  * follow the distance, so the depth buffer keeps its precision from a whole system down to a planet's
- * neighbourhood (mapZoom), and the far plane always reaches past the whole view.
+ * neighbourhood (mapZoom). The far plane reaches past the whole view: `reach` is the camera's distance to
+ * the farthest corner of the view's bounds, with a margin for the grid's outer ring; never beyond the old
+ * `distance + 6 radius`. A tighter far plane keeps more depth precision for the far bodies.
  */
-export function clipPlanes(distance: number, radius: number): { near: number; far: number } {
-  return { near: Math.max(distance / 2000, radius * 1e-7), far: distance + radius * 6 }
+export function clipPlanes(distance: number, radius: number, reach = distance + radius * 6): { near: number; far: number } {
+  return { near: Math.max(distance / 2000, radius * 1e-7), far: Math.min(distance + radius * 6, reach * 1.1 + radius * 0.5) }
 }
+
+/**
+ * The system's orbit rings and polar grid (128 segments, in world positions) show while the camera is at
+ * least a tenth of the ring's radius from it: nearer, the straight segments stray visibly from the true
+ * circle (and float32 shows), so the system-scale lines give way as the zoom flies into a planet system.
+ */
+export const systemLineVisible = (distanceToLine: number, ringRadius: number): boolean => distanceToLine >= 0.1 * ringRadius
 
 /** A label's projected point (NDC) is shown: within the view and a margin, between the near and far planes (not behind the camera). */
 export const labelOnScreen = (v: { x: number; y: number; z: number }): boolean => v.z >= -1 && v.z <= 1 && Math.abs(v.x) <= 1.2 && Math.abs(v.y) <= 1.2

@@ -191,12 +191,16 @@ A place without a stop shows only its name, plus the small elevator icon when it
     actions only.
   - Small SVG icons (planet dot, moon dot, station glyph, gateway ring) mark each kind in the cards and the map
     legend.
-- **Continuous zoom into a planet system.** The wheel and pinch zoom to the cursor all the way into a planet's
-  neighbourhood. The least distance depends on what is under or nearest the cursor (or the orbit target):
-  - a few radii from a planet or moon;
+- **Continuous zoom into a planet system.** The wheel zooms to the cursor, and a pinch to the midpoint between
+  the fingers, all the way into a planet's neighbourhood and on to its stations. The least distance depends on
+  what is under or nearest the cursor:
+  - a few radii from a planet or moon (a surface stop counts as its planet);
   - a short distance from a station;
-  - never so close that the system view's float precision shows.
+  - the camera never enters a planet or moon.
   - A new least distance never pushes the camera back, so the zoom stays smooth.
+  - The places, their drop lines and the route are drawn relative to a floating origin near the camera's target,
+    so float precision never shows. The system's orbit rings and grid give way when the camera is close.
+  - A planet is never drawn smaller than a stop's badge, so it reads as a sand sphere at every zoom.
   - The zoom levels (§6) then split into moons and stations on their own. FOCUS stays as the fast shortcut.
   - The clipping planes and label culling hold over the whole range.
 - **Card rows.** Every row of the system and body cards is one full-width button of equal height (56 px). It

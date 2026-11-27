@@ -98,7 +98,14 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
   // MC-R15: a station's tooltip and a stop's card lead to the body the place belongs to
   const bodySection = (id: string | null | undefined): React.ReactNode => {
     const body = id ? model.bodies.find((b) => b.id === id) : undefined
-    return body ? <BodySection body={body} onFocus={() => focusOn(body.id)} /> : null
+    return body ? (
+      <BodySection
+        body={body}
+        onFocus={() => focusOn(body.id)}
+        onZoomTo={(locationId) => sync.commands.current?.zoomToPlace(locationId)}
+        onSelectStop={sync.selectFromMap}
+      />
+    ) : null
   }
 
   const stop = selectedStop === null ? undefined : plan.stops[selectedStop - 1]

@@ -20,7 +20,11 @@ const model: MapModel = {
     { id: 'pyro-v', name: 'Pyro V', pos: [40 * GM, 0, 0], radius: 7.8e6, kind: 'planet', approx: true, outposts: [], parent: null },
     { id: 'pyro-vuur', name: 'Vuur', pos: [40.3 * GM, 0, 0], radius: 0.45e6, kind: 'moon', approx: false, outposts: [], parent: 'pyro-v' }
   ],
-  markers: [{ locationId: 'ruin', name: 'Ruin Station', pos: [10 * GM, 5 * GM, 0], kind: 'station', stopNumbers: [1], color: '#a76b5e', approx: false, body: null }],
+  markers: [
+    { locationId: 'ruin', name: 'Ruin Station', pos: [10 * GM, 5 * GM, 0], kind: 'station', stopNumbers: [1], color: '#a76b5e', approx: false, body: null },
+    { locationId: 'gate', name: 'Pyro Gateway (Nyx)', pos: [50 * GM, 0, 0], kind: 'gateway', stopNumbers: [], color: null, approx: false, body: null },
+    { locationId: 'body:pyro-vuur', name: 'Vuur · Camp', pos: [40.3 * GM, 0, 0], kind: 'outpost', stopNumbers: [2], color: '#5e8aa7', approx: false, body: 'pyro-vuur', members: ['camp'] }
+  ],
   routeSegments: [],
   exits: [],
   unplaced: [],
@@ -43,7 +47,7 @@ describe('shared map geometry (M3)', () => {
   it('is never disposed when the scene unmounts or the view changes; per-scene geometry is', async () => {
     const r = await ReactThreeTestRenderer.create(<MapScene model={model} view={view} />)
     const all = geometries(r.scene.instance as unknown as { children: unknown[] })
-    const shared = ['sphere:pyro-v', 'lat-long', 'approx-outline', 'body:pyro-v', 'orbit:pyro-v', 'markers:station', 'marker-hits'].map((n) => {
+    const shared = ['sphere:pyro-v', 'lat-long', 'approx-outline', 'body:pyro-v', 'orbit:pyro-v', 'markers:station', 'markers:gateway', 'markers:gateway-glow', 'markers:pin', 'marker-hits'].map((n) => {
       expect(all.has(n), n).toBe(true)
       return all.get(n)!
     })
@@ -61,7 +65,7 @@ describe('shared map geometry (M3)', () => {
     // R3F 9.8 disposes the unmounted object and its child instances (the materials), never a prop geometry: no
     // dispose={null} is needed to keep the shared geometry, and one would leak these materials
     const r = await ReactThreeTestRenderer.create(<MapScene model={model} view={view} />)
-    const names = ['sphere:pyro-v', 'lat-long', 'approx-outline', 'body:pyro-v', 'orbit:pyro-v', 'markers:station', 'marker-hits']
+    const names = ['sphere:pyro-v', 'lat-long', 'approx-outline', 'body:pyro-v', 'orbit:pyro-v', 'markers:station', 'markers:gateway', 'markers:gateway-glow', 'markers:pin', 'marker-hits']
     const materials = names.flatMap((name) => r.scene.findAllByProps({ name }).map((n) => (n.instance as unknown as { material: { addEventListener: (t: string, f: () => void) => void } }).material))
     expect(materials.length).toBeGreaterThanOrEqual(names.length)
     let disposed = 0

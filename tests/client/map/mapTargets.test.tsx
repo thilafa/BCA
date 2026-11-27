@@ -3,7 +3,7 @@
 import { useThree } from '@react-three/fiber'
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { fireEvent } from '@testing-library/react'
-import { Vector3, type PerspectiveCamera } from 'three'
+import { Matrix4, Vector3, type InstancedMesh, type PerspectiveCamera } from 'three'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import css from '../../../src/client/theme.css?raw'
 import type { MapModel, MapView } from '../../../src/client/components/map/mapModel'
@@ -328,6 +328,59 @@ describe('§11 card rows: each row is one full-width button', () => {
     now += FLY_MS * 1.5
     await m.r.advanceFrames(2, 16)
     expect(lookingAt([15, 0, 0]).off).toBeLessThan(1e-6)
+  })
+})
+
+describe('fix round 1: deep zoom without float jitter, surface places zoom to their body', () => {
+  const lookingAt = (p: [number, number, number]): { off: number; d: number } => {
+    const cam = camera.current!
+    cam.updateMatrixWorld()
+    const v = new Vector3(...p).project(cam)
+    return { off: Math.hypot(v.x, v.y), d: cam.position.distanceTo(new Vector3(...p)) }
+  }
+
+  it("a surface place's row zooms to its moon, outside it", async () => {
+    let now = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    await m.body('pyro-vuur', 'click', 'mouse')
+    fireEvent.click(button(m.card()!, 'Ashland'))
+    await m.settle()
+    now += FLY_MS * 1.5
+    await m.r.advanceFrames(2, 16)
+    // Vuur (0.45 Mm) from 4 × 2.5 radii
+    const vuur = lookingAt([300, 0, 0])
+    expect(vuur.off).toBeLessThan(1e-6)
+    expect(vuur.d).toBeCloseTo(4 * 2.5 * 0.45, 6)
+  })
+
+  it('a zoom deep into the system view moves the floating origin to the target: the places and the route are drawn relative to it, where they are', async () => {
+    let now = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const m = await mount({})
+    const layer = () => m.r.scene.findByProps({ name: 'origin-layer' }).instance as unknown as { position: Vector3 }
+    expect(layer().position.toArray()).toEqual([0, 0, 0])
+    await m.body('pyro-v', 'click', 'mouse')
+    // Hub, 40.02 Gm out: zoomed to from 200 km (4 × 50 km), 40 Gm from the origin
+    fireEvent.click(button(m.card()!, 'Hub'))
+    await m.settle()
+    now += FLY_MS * 1.5
+    await m.r.advanceFrames(3, 16)
+    // the scene redraws relative to the new origin (a render later), then a frame places it
+    await m.settle()
+    expect(lookingAt([40.02, 0, 0]).d).toBeCloseTo(2e-4, 9)
+    expect(layer().position.toArray()).toEqual([40.02, 0, 0])
+    // the Hub's pick square: at the origin, its float32 offset zero
+    const hits = m.r.scene.findByProps({ name: 'marker-hits' }).instance as unknown as InstancedMesh
+    const local = new Matrix4()
+    hits.getMatrixAt(0, local)
+    expect(new Vector3().setFromMatrixPosition(local).toArray()).toEqual([0, 0, 0])
+    ;(m.r.scene.findByProps({ name: 'origin-layer' }).instance as unknown as { updateMatrixWorld: (f: boolean) => void }).updateMatrixWorld(true)
+    const world = new Vector3().setFromMatrixPosition(local.premultiply(hits.matrixWorld))
+    expect(world.distanceTo(new Vector3(40.02, 0, 0))).toBeLessThan(1e-12)
+    // the drop lines too, and the route's group
+    const drops = m.r.scene.findByProps({ name: 'drop-lines' }).instance as unknown as { geometry: { getAttribute: (a: string) => { array: ArrayLike<number> } } }
+    expect(Array.from(drops.geometry.getAttribute('position').array).slice(0, 6)).toEqual([0, 0, 0, 0, 0, 0])
   })
 })
 

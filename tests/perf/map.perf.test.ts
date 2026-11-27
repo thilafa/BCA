@@ -2,7 +2,7 @@
 // the scene model of each view and the line geometry the scene builds. Runs in the sequential
 // `perf` vitest project, on the committed reference data.
 import { resolve } from 'node:path'
-import { InstancedMesh, Object3D, Quaternion, Vector3 } from 'three'
+import { InstancedMesh, Object3D, PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import type { PlanStop, PlanView } from '@core/plan/buildPlan'
@@ -10,6 +10,7 @@ import { UNIT_M, latLongSegments, orbitRing, polarGridSegments, gridRings, toWor
 import { buildTargetTree, resolveSplits } from '../../src/client/components/map/mapLevels'
 import { buildMapModel, type MapModel, type MapView } from '../../src/client/components/map/mapModel'
 import { gatewayGlowGeometry, gatewayRingGeometry, stationGeometry } from '../../src/client/components/map/scene/models'
+import { leastZoomDistance, zoomScale, zoomSubjectsOf, type ZoomView } from '../../src/client/components/map/mapZoom'
 
 const BUDGET_MS = 25
 const data = loadReferenceData(resolve(__dirname, '../../data/reference'))
@@ -133,6 +134,38 @@ describe('3D route map mount work', () => {
     })
     console.log(`§11 kind models: ${triangles} triangles built in ${once.toFixed(2)} ms once; ${(ms / 100).toFixed(4)} ms per frame for ${worlds.length} places`)
     expect(worlds.length).toBeGreaterThan(30)
+    expect(ms / 100).toBeLessThan(1)
+  })
+
+  it("§11 the zoom's least distance (every subject projected, picked, guarded) costs well under a millisecond per frame", () => {
+    const unit = UNIT_M.system
+    const model = buildMapModel(plan, data.locations, bodies, VIEWS[0]!)
+    const subjects = zoomSubjectsOf(
+      model.bodies.map((b) => ({ id: b.id, kind: b.kind, world: toWorld(b.pos, unit), r: b.radius / unit })),
+      model.markers.map((m) => ({ id: m.locationId, kind: m.kind, world: toWorld(m.pos, unit) }))
+    )
+    const arc = subjects.find((s) => s.id === 'stanton-arccorp')!
+    const cam = new PerspectiveCamera(45, 1.5, 1e-6, 1e3)
+    cam.position.set(arc.world[0], arc.world[1] + 0.003, arc.world[2] + 0.003)
+    cam.lookAt(...arc.world)
+    cam.updateMatrixWorld()
+    const v = new Vector3()
+    const view: ZoomView = {
+      camera: [cam.position.x, cam.position.y, cam.position.z],
+      target: arc.world,
+      project: (p) => {
+        const depth = cam.position.distanceTo(v.set(...p))
+        const n = v.project(cam)
+        return { screen: [((n.x + 1) / 2) * 1200, ((1 - n.y) / 2) * 800], depth, inFront: n.z >= -1 && n.z <= 1 }
+      },
+      perPx: (depth) => (depth * 0.83) / 800
+    }
+    let least = 0
+    const ms = medianMs(() => {
+      for (let i = 0; i < 100; i++) least = leastZoomDistance(subjects, view, [600, 400], zoomScale(unit, 70))
+    })
+    console.log(`§11 least zoom distance: ${(ms / 100).toFixed(4)} ms per frame for ${subjects.length} subjects`)
+    expect(least).toBeGreaterThan(0)
     expect(ms / 100).toBeLessThan(1)
   })
 

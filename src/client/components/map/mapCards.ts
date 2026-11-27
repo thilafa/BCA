@@ -14,6 +14,8 @@ export interface CardPlace {
   color: string | null
   /** an elevator is on site; null = unknown here */
   hasElevator: boolean | null
+  /** a station placed by its body's estimated position (≈ on its row, as in its tooltip); a surface place says so on its body's row */
+  approx: boolean
 }
 
 export interface BodyCardModel {
@@ -40,14 +42,23 @@ export function bodyCard(model: MapModel, bodyId: string): BodyCardModel | null 
   if (!body) return null
   const stations: CardPlace[] = model.markers
     .filter((m) => m.body === bodyId && m.kind !== 'outpost')
-    .map((m) => ({ locationId: m.locationId, name: m.name, kind: markerKind(m.kind), stopNumbers: m.stopNumbers, color: m.color, hasElevator: m.hasElevator ?? null }))
+    .map((m) => ({
+      locationId: m.locationId,
+      name: m.name,
+      kind: markerKind(m.kind),
+      stopNumbers: m.stopNumbers,
+      color: m.color,
+      hasElevator: m.hasElevator ?? null,
+      approx: m.approx
+    }))
   const outposts: CardPlace[] = body.outposts.map((o) => ({
     locationId: o.locationId,
     name: o.name,
     kind: 'surface',
     stopNumbers: o.stopNumbers,
     color: o.color,
-    hasElevator: o.hasElevator
+    hasElevator: o.hasElevator,
+    approx: false
   }))
   // a stable sort: the stops by their first visit, the other places keep their order
   const places = [...stations, ...outposts].sort((a, b) => firstStop(a) - firstStop(b) || 0)

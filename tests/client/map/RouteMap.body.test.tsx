@@ -83,6 +83,23 @@ describe('MC-R15: a station leads to its body', () => {
     expectArcCorp(card.container)
   })
 
+  it('fix round 1: the surface places are rows too: one zooms the map there, a stop also selects it', () => {
+    render(<Host />)
+    const zoomed: string[] = []
+    const commands = map.props!.ref as { current: unknown }
+    commands.current = { fitRoute: () => {}, resetView: () => {}, frameStop: () => {}, zoomToPlace: (id: string) => void zoomed.push(id) }
+    const baijini = map.props!.model.markers.find((m) => m.name === 'Baijini Point')!
+    const tip = render(<>{map.props!.placeTooltip!(baijini)}</>)
+    const section = expectArcCorp(tip.container)
+    const rows = within(section).getAllByRole('listitem').map((li) => li.querySelector('button.map-row')!)
+    expect(rows.every((b) => b !== null)).toBe(true)
+    act(() => fireEvent.click(within(section).getByRole('button', { name: 'ZOOM TO RIKER MEMORIAL SPACEPORT' })))
+    expect(zoomed).toEqual([idOf('Riker Memorial Spaceport')])
+    act(() => fireEvent.click(within(section).getByRole('button', { name: /^STOP 1 AREA18$/ })))
+    expect(zoomed).toEqual([idOf('Riker Memorial Spaceport'), idOf('Area18')])
+    expect(map.props!.selectedStop).toBe(1)
+  })
+
   it('a place without a body has no body section', () => {
     render(<Host />)
     const free = map.props!.model.markers.find((m) => m.name === 'Checkmate Station' || m.name.startsWith('ARC-L1'))!

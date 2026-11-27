@@ -8,7 +8,9 @@ import { Color, Object3D, Quaternion, Vector3, type BufferGeometry, type Instanc
 import { noRaycast } from '../../hold/holdGeometry'
 import { KIND_COLOR, markerLook, type MarkerModel } from '../mapKinds'
 import { overlayPlacement } from '../mapPointer'
-import { ABOVE_BODIES, HIT_PX, STEEL, lineGeometry, sharedGeometry, useGeometry, useScreenPx, useScreenScale, type WorldMarker } from './kit'
+import { localOf } from '../mapZoom'
+import type { V3 } from '../mapGeometry'
+import { ABOVE_BODIES, HIT_PX, ORIGIN, STEEL, lineGeometry, sharedGeometry, useGeometry, useScreenPx, useScreenScale, type WorldMarker } from './kit'
 import { MapHtml } from './MapHtml'
 import { chamferedSquare, gatewayGlowGeometry, gatewayRingGeometry, stationGeometry } from './models'
 import type { TargetEvents } from './Targets'
@@ -20,6 +22,8 @@ export interface MarkersProps {
   card?: ReactNode
   /** what the pick squares report: the scene decides which target the pointer means */
   events: TargetEvents
+  /** the floating origin the instanced places and drop lines are drawn relative to (mapZoom) */
+  origin?: V3
 }
 
 /** the gap (px) between a marker and its card, beside it */
@@ -68,7 +72,7 @@ function ModelMesh({ model, count, meshRef }: { model: MarkerModel; count: numbe
  * (a finger-sized target). The selected stop's card is DOM, anchored at the marker and kept inside the
  * canvas (flipped to the left, shifted vertically).
  */
-export function Markers({ markers, selectedStop, card, events }: MarkersProps): React.JSX.Element {
+export function Markers({ markers, selectedStop, card, events, origin = ORIGIN }: MarkersProps): React.JSX.Element {
   const camera = useThree((s) => s.camera)
   const size = useThree((s) => s.size)
   const invalidate = useThree((s) => s.invalidate)
@@ -94,7 +98,7 @@ export function Markers({ markers, selectedStop, card, events }: MarkersProps): 
   const glow = useRef<InstancedMesh>(null)
   const hits = useRef<InstancedMesh>(null)
   const square = sharedGeometry('chamfered-square', chamferedSquare)
-  const drops = useGeometry(() => lineGeometry(markers.flatMap((m) => [...m.world, m.world[0], 0, m.world[2]])), [markers])
+  const drops = useGeometry(() => lineGeometry(markers.flatMap((m) => [...localOf(m.world, origin), ...localOf([m.world[0], 0, m.world[2]], origin)])), [markers, origin])
   const dummy = useMemo(() => new Object3D(), [])
   useLayoutEffect(() => {
     const color = new Color()
@@ -114,7 +118,7 @@ export function Markers({ markers, selectedStop, card, events }: MarkersProps): 
       const g = model === 'gateway' ? glow.current : null
       byModel[model].forEach((i, j) => {
         const m = markers[i]!
-        dummy.position.set(...m.world)
+        dummy.position.set(...localOf(m.world, origin))
         dummy.quaternion.copy(camera.quaternion).multiply(TILT[model])
         dummy.scale.setScalar(looks[i]!.px * perPx(m.world))
         dummy.updateMatrix()
@@ -128,7 +132,7 @@ export function Markers({ markers, selectedStop, card, events }: MarkersProps): 
     if (h) {
       for (let i = 0; i < markers.length; i++) {
         const m = markers[i]!
-        dummy.position.set(...m.world)
+        dummy.position.set(...localOf(m.world, origin))
         dummy.quaternion.copy(camera.quaternion)
         dummy.scale.setScalar(HIT_PX * perPx(m.world))
         dummy.updateMatrix()
@@ -156,39 +160,42 @@ export function Markers({ markers, selectedStop, card, events }: MarkersProps): 
   const own = (e: ThreeEvent<MouseEvent | PointerEvent>) => (e.instanceId === undefined ? null : { marker: e.instanceId })
   return (
     <group name="marker-layer">
-      <lineSegments geometry={drops} name="drop-lines" raycast={noRaycast}>
-        <lineBasicMaterial color={STEEL} transparent opacity={0.6} depthWrite={false} />
-      </lineSegments>
-      {MODELS.map((model) =>
-        byModel[model].length > 0 ? <ModelMesh key={`${model}${byModel[model].length}`} model={model} count={byModel[model].length} meshRef={meshRefs[model]} /> : null
-      )}
-      {byModel.gateway.length > 0 && (
+      {/* drawn relative to the floating origin: precise however deep the zoom (mapZoom) */}
+      <group name="origin-layer" position={origin}>
+        <lineSegments geometry={drops} name="drop-lines" raycast={noRaycast}>
+          <lineBasicMaterial color={STEEL} transparent opacity={0.6} depthWrite={false} />
+        </lineSegments>
+        {MODELS.map((model) =>
+          byModel[model].length > 0 ? <ModelMesh key={`${model}${byModel[model].length}`} model={model} count={byModel[model].length} meshRef={meshRefs[model]} /> : null
+        )}
+        {byModel.gateway.length > 0 && (
+          <instancedMesh
+            key={`glow${byModel.gateway.length}`}
+            ref={glow}
+            args={[sharedGeometry('gateway-glow', gatewayGlowGeometry), undefined, byModel.gateway.length]}
+            name="markers:gateway-glow"
+            raycast={noRaycast}
+            frustumCulled={false}
+            renderOrder={ABOVE_BODIES + 1}
+          >
+            <meshBasicMaterial color={KIND_COLOR.gateway} transparent opacity={GLOW_OPACITY} depthTest={false} depthWrite={false} />
+          </instancedMesh>
+        )}
         <instancedMesh
-          key={`glow${byModel.gateway.length}`}
-          ref={glow}
-          args={[sharedGeometry('gateway-glow', gatewayGlowGeometry), undefined, byModel.gateway.length]}
-          name="markers:gateway-glow"
-          raycast={noRaycast}
+          key={`h${markers.length}`}
+          ref={hits}
+          args={[square, undefined, markers.length]}
+          name="marker-hits"
+          userData={hitData}
+          onClick={(e: ThreeEvent<MouseEvent>) => events.click(e, own(e))}
+          onPointerMove={(e: ThreeEvent<PointerEvent>) => events.move(e, own(e))}
+          onPointerOut={(e: ThreeEvent<PointerEvent>) => events.out(e)}
+          onPointerMissed={(e: MouseEvent) => events.missed(e)}
           frustumCulled={false}
-          renderOrder={ABOVE_BODIES + 1}
         >
-          <meshBasicMaterial color={KIND_COLOR.gateway} transparent opacity={GLOW_OPACITY} depthTest={false} depthWrite={false} />
+          <meshBasicMaterial visible={false} />
         </instancedMesh>
-      )}
-      <instancedMesh
-        key={`h${markers.length}`}
-        ref={hits}
-        args={[square, undefined, markers.length]}
-        name="marker-hits"
-        userData={hitData}
-        onClick={(e: ThreeEvent<MouseEvent>) => events.click(e, own(e))}
-        onPointerMove={(e: ThreeEvent<PointerEvent>) => events.move(e, own(e))}
-        onPointerOut={(e: ThreeEvent<PointerEvent>) => events.out(e)}
-        onPointerMissed={(e: MouseEvent) => events.missed(e)}
-        frustumCulled={false}
-      >
-        <meshBasicMaterial visible={false} />
-      </instancedMesh>
+      </group>
       {markers
         .filter((m) => m.stop)
         .map((m) => (

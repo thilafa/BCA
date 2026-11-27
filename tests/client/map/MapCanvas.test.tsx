@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MapModel, MapView } from '../../../src/client/components/map/mapModel'
 import { MapScene, type MapCommands } from '../../../src/client/components/map/MapCanvas'
 import { noRaycast } from '../../../src/client/components/hold/holdGeometry'
+import { LAT_LONG_MIN_PX, PLANET_MIN_PX, latLongShown } from '../../../src/client/components/map/scene/Bodies'
 
 // the test renderer's CJS build require()s three, which logs a one-off deprecation warning
 vi.hoisted(() => {
@@ -340,8 +341,8 @@ describe('MapScene', () => {
         expect(pickScale(r, id)).toBeGreaterThan(visualScale(r, id))
         expect(r.scene.findByProps({ name: `sphere:${id}` }).props.raycast).toBe(noRaycast)
       }
-      // 28 px vs the planet's 7 px minimum
-      expect(pickScale(r, 'pyro-v') / visualScale(r, 'pyro-v')).toBeCloseTo(4, 6)
+      // 28 px vs the planet's 15 px minimum (§11 fix round 1)
+      expect(pickScale(r, 'pyro-v') / visualScale(r, 'pyro-v')).toBeCloseTo(28 / PLANET_MIN_PX, 6)
     })
 
     it('focuses on a touch double tap (same body, 350 ms, 30 px), and a following dblclick does not focus again', async () => {
@@ -374,13 +375,24 @@ describe('MapScene', () => {
       expect(route.renderOrder as number).toBeGreaterThan(0)
     })
 
-    it('caps an inflated planet at 40 % of the way to its nearest place, and leaves moons true to scale in system view', async () => {
+    it('§11: a planet keeps its least size on screen however close its stations are (they are drawn over it); moons stay true to scale in system view', async () => {
+      // the hub is 0.2 Gm off Pyro V (true radius 0.0078 Gm): before, the planet was capped at 0.08 Gm, a speck
       const hub = { locationId: 'hub', name: 'Hub', pos: [40.2 * GM, 0, 0] as [number, number, number], kind: 'station' as const, stopNumbers: [], color: null, approx: false }
       const r = await render({ model: { ...model, markers: [...model.markers, hub] } })
-      // the hub is 0.2 Gm off Pyro V (true radius 0.0078 Gm)
-      expect(visualScale(r, 'pyro-v')).toBeLessThanOrEqual(0.08 + 1e-9)
-      expect(visualScale(r, 'pyro-v')).toBeGreaterThanOrEqual(0.0078)
+      // the drawn sphere against its 28 px pick sphere: 15 px on screen
+      expect(visualScale(r, 'pyro-v') / pickScale(r, 'pyro-v')).toBeCloseTo(PLANET_MIN_PX / 28, 6)
+      expect(PLANET_MIN_PX * 2).toBeGreaterThan(26)
       expect(visualScale(r, 'pyro-vuur')).toBeCloseTo(0.00045, 12)
+    })
+
+    it('§11: a small sphere is a plain sand disc (its lat/long lines would read as a glyph); a large one shows them', () => {
+      expect(latLongShown(PLANET_MIN_PX)).toBe(false)
+      expect(latLongShown(LAT_LONG_MIN_PX)).toBe(true)
+    })
+
+    it('§11: a small planet on screen hides its lat/long lines', async () => {
+      const r = await render()
+      expect((r.scene.findByProps({ name: 'sphere:pyro-v' }).parent!.findByProps({ name: 'lat-long' }).instance as unknown as { visible: boolean }).visible).toBe(false)
     })
   })
 

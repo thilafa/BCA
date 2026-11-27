@@ -12,7 +12,7 @@ import { bcaApi, line, LOCATIONS, planView } from '../bcaFixtures'
 
 vi.mock('../../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 // the canvas needs WebGL: a stand-in records what the screen gives it and plays the map's clicks
-const map = vi.hoisted(() => ({ props: null as null | MapCanvasProps, framed: [] as number[], fits: 0, resets: 0 }))
+const map = vi.hoisted(() => ({ props: null as null | MapCanvasProps, framed: [] as number[], fits: 0, resets: 0, zoomed: [] as string[] }))
 vi.mock('../../../src/client/components/map/LazyMapCanvas', async () => {
   const { useImperativeHandle } = await import('react')
   return {
@@ -21,7 +21,8 @@ vi.mock('../../../src/client/components/map/LazyMapCanvas', async () => {
       useImperativeHandle(props.ref, (): MapCommands => ({
         fitRoute: () => void map.fits++,
         resetView: () => void map.resets++,
-        frameStop: (n) => void map.framed.push(n)
+        frameStop: (n) => void map.framed.push(n),
+        zoomToPlace: (id) => void map.zoomed.push(id)
       }))
       return (
         <div data-testid="map">

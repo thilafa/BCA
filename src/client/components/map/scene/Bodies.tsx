@@ -3,9 +3,9 @@
 // pick sphere's pointer events mean (a zoom-level card, focus) is decided by the scene (Targets).
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useRef } from 'react'
-import type { BufferGeometry, Group, LineLoop } from 'three'
+import type { BufferGeometry, Group, LineLoop, LineSegments } from 'three'
 import { noRaycast } from '../../hold/holdGeometry'
-import { inflatedRadius, orbitRing, type V3 } from '../mapGeometry'
+import { inflatedRadius, orbitRing, systemLineVisible, type V3 } from '../mapGeometry'
 import { bodyColor } from '../mapKinds'
 import type { MapBody, MapView } from '../mapModel'
 import { BODY_PICK_PX, BONE, ORBIT, STAR, lineGeometry, sharedGeometry, useScreenScale, type WorldBody } from './kit'
@@ -16,16 +16,39 @@ import type { TargetEvents } from './Targets'
  * stay true to scale there (inflated, they would bury their planet's stations) and are reached through
  * their pick sphere. Focus is true scale, moons kept just visible.
  */
-const minBodyPx = (kind: MapBody['kind'], mode: MapView['mode']): number =>
-  mode === 'focus' ? (kind === 'moon' ? 3 : 0) : kind === 'star' ? 10 : kind === 'planet' ? 7 : kind === 'moon' ? 0 : 4
+export const minBodyPx = (kind: MapBody['kind'], mode: MapView['mode']): number =>
+  mode === 'focus' ? (kind === 'moon' ? 3 : 0) : kind === 'star' ? 10 : kind === 'planet' ? PLANET_MIN_PX : kind === 'moon' ? 0 : 4
+
+/**
+ * §11: a planet is never smaller on screen than this radius (px), whatever is near it: a sand disc wider
+ * than a stop's badge (26 px) and a station's model, which are drawn over it, so it reads as a planet at
+ * every zoom
+ */
+export const PLANET_MIN_PX = 15
+
+/** the lat/long lines show on a sphere this large on screen (radius, px); on a smaller one they read as a glyph's spokes */
+export const LAT_LONG_MIN_PX = 40
+
+/** The lat/long lines of a body drawn `radiusPx` on screen show (a large sphere), or not (a small disc). */
+export const latLongShown = (radiusPx: number): boolean => radiusPx >= LAT_LONG_MIN_PX
 
 /** one unit circle on the ecliptic shared by every orbit ring (placed and scaled per ring) */
 const unitRing = (): BufferGeometry => sharedGeometry('orbit-ring', () => lineGeometry(orbitRing([0, 0, 0], 1)))
 
-/** A faint ring: a planet around its star, a moon around its planet. */
+/**
+ * A faint ring: a planet around its star, a moon around its planet. It gives way while the camera is close
+ * to it (§11: a zoom into a planet system; its straight segments would stray from the true orbit).
+ */
 function OrbitRing({ name, center, radius }: { name: string; center: V3; radius: number }): React.JSX.Element {
+  const ring = useRef<LineLoop>(null)
+  const camera = useThree((s) => s.camera)
+  useScreenScale(() => {
+    const p = camera.position
+    const gap = Math.hypot(Math.hypot(p.x - center[0], p.z - center[2]) - radius, p.y - center[1])
+    if (ring.current) ring.current.visible = systemLineVisible(gap, radius)
+  })
   return (
-    <lineLoop geometry={unitRing()} name={name} raycast={noRaycast} position={center} scale={radius}>
+    <lineLoop ref={ring} geometry={unitRing()} name={name} raycast={noRaycast} position={center} scale={radius}>
       <lineBasicMaterial color={ORBIT} transparent opacity={0.55} depthWrite={false} />
     </lineLoop>
   )
@@ -69,12 +92,14 @@ export function BodyView({ body, mode, geometries, events }: { body: WorldBody; 
   const drawn = useRef<Group>(null)
   const pick = useRef<Group>(null)
   const outline = useRef<Group>(null)
+  const latLong = useRef<LineSegments>(null)
   const camera = useThree((s) => s.camera)
   const minPx = minBodyPx(body.kind, mode)
   useScreenScale((perPx) => {
     const k = perPx(body.world)
     const r = Math.max(inflatedRadius(body.r, minPx * k, body.cap), 1e-9)
     drawn.current?.scale.setScalar(r)
+    if (latLong.current) latLong.current.visible = latLongShown(r / k)
     pick.current?.scale.setScalar(Math.max(r, BODY_PICK_PX * k))
     outline.current?.quaternion.copy(camera.quaternion)
   })
@@ -94,7 +119,7 @@ export function BodyView({ body, mode, geometries, events }: { body: WorldBody; 
         </mesh>
         {!star && (
           // a hair off the sphere: its 32 x 16 facets sag about 0.5 % between vertices
-          <lineSegments geometry={geometries.latLong} name="lat-long" raycast={noRaycast} scale={1.01}>
+          <lineSegments ref={latLong} geometry={geometries.latLong} name="lat-long" raycast={noRaycast} scale={1.01}>
             <lineBasicMaterial color={BONE} transparent opacity={0.18} depthWrite={false} />
           </lineSegments>
         )}

@@ -1,24 +1,36 @@
 // Polish 1 §11: continuous zoom into a planet system (pure camera math). The wheel or pinch zooms to the
 // cursor down to a least distance set by what is under or nearest the cursor, so the zoom levels split
-// into moons and stations without FOCUS; the clipping planes and label culling hold over the range.
+// into moons and stations without FOCUS; a floating origin keeps the drawn positions precise at any depth;
+// the clipping planes and label culling hold over the range.
+import { PerspectiveCamera, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import type { Body } from '@core/data/bodies'
 import { normalizeLocations } from '@core/data/reference'
-import { UNIT_M, clipPlanes, labelOnScreen, toWorld, worldBounds, worldPerPixel, type V3 } from '../../../src/client/components/map/mapGeometry'
+import type { PlanStop, PlanView } from '@core/plan/buildPlan'
+import { UNIT_M, clipPlanes, labelOnScreen, systemLineVisible, toWorld, worldBounds, worldPerPixel, type V3 } from '../../../src/client/components/map/mapGeometry'
 import { buildTargetTree, resolveSplits, type Splits } from '../../../src/client/components/map/mapLevels'
 import { buildMapModel } from '../../../src/client/components/map/mapModel'
 import {
   BODY_MIN_RADII,
-  FLOAT_FLOOR,
+  CLEAR_RADII,
   PLACE_MIN_M,
+  REBASE_RATIO,
   ZOOM_TO_FACTOR,
+  bodyGuard,
+  clearOf,
+  leastZoomDistance,
+  localOf,
   minZoomDistance,
+  nextOrigin,
   pickZoomSubject,
+  pinchAnchor,
   steadyMinDistance,
   zoomScale,
+  zoomSubjectsOf,
   zoomToDistance,
   type ZoomCandidate,
-  type ZoomSubject
+  type ZoomSubject,
+  type ZoomView
 } from '../../../src/client/components/map/mapZoom'
 import bodiesJson from '../../../data/reference/bodies.json?raw'
 import locationsJson from '../../../data/reference/locations.json?raw'
@@ -32,36 +44,27 @@ const moon: ZoomSubject = { id: 'wala', world: [28.02, 0, 0], r: 0.000283 }
 const station: ZoomSubject = { id: 'baijini', world: [28.0009, 0, 0], r: 0 }
 
 describe('minZoomDistance: how close the wheel or pinch may go', () => {
-  it('stops a few radii from a planet or moon, so the camera never enters it', () => {
-    const near: ZoomSubject = { id: 'p', world: [0.1, 0, 0], r: 0.002 }
-    expect(minZoomDistance(near, near.world, SYS)).toBeCloseTo(BODY_MIN_RADII * 0.002, 12)
-    expect(BODY_MIN_RADII).toBeGreaterThan(1.5)
+  it('stops a few radii from a planet or moon, wherever it is in the system (no float floor)', () => {
+    expect(minZoomDistance(planet, SYS)).toBeCloseTo(BODY_MIN_RADII * 0.0008, 12)
+    expect(BODY_MIN_RADII).toBeGreaterThanOrEqual(2)
+    expect(BODY_MIN_RADII).toBeLessThanOrEqual(3)
   })
 
-  it('stops a short distance from a station', () => {
-    const s: ZoomSubject = { id: 's', world: [0.01, 0, 0], r: 0 }
-    expect(minZoomDistance(s, s.world, MM)).toBeCloseTo(PLACE_MIN_M / 1e6, 12)
+  it('stops a short distance from a station, in Gm or Mm alike', () => {
+    expect(minZoomDistance(station, SYS)).toBeCloseTo(PLACE_MIN_M / GM, 15)
+    expect(minZoomDistance(station, MM)).toBeCloseTo(PLACE_MIN_M / 1e6, 12)
   })
 
-  it("never so close that the view's float precision shows: at least FLOAT_FLOOR of the distance from the view's centre", () => {
-    // ArcCorp 28 Gm out: the floor (2.8 Mm) is above 2.5 radii (2 Mm)
-    expect(minZoomDistance(planet, planet.world, SYS)).toBeCloseTo(28 * FLOAT_FLOOR, 12)
-    expect(minZoomDistance(station, station.world, SYS)).toBeCloseTo(28.0009 * FLOAT_FLOOR, 12)
-    // the floor keeps float32 rounding of the world positions under a pixel on an 800 px view
-    const halfUlp = 28 * 2 ** -24
-    expect(halfUlp / worldPerPixel(minZoomDistance(planet, planet.world, SYS), 45, 800)).toBeLessThan(1)
+  it('with nothing near, a small least distance, never zero', () => {
+    expect(minZoomDistance(null, SYS)).toBeGreaterThan(0)
+    expect(minZoomDistance(null, SYS)).toBeLessThan(PLACE_MIN_M / GM)
   })
 
-  it('with nothing near, the floor alone, and never zero', () => {
-    expect(minZoomDistance(null, [0, 0, 0], SYS)).toBeGreaterThan(0)
-    expect(minZoomDistance(null, [40, 0, 0], SYS)).toBeCloseTo(40 * FLOAT_FLOOR, 12)
-  })
-
-  it('in ALL (schematic, no true distances) a place keeps the old least distance, a thousandth of the view', () => {
+  it('in ALL (schematic, no true distances) a place keeps a thousandth of the view; a planet its few radii', () => {
     const all = zoomScale(null, 30)
-    expect(minZoomDistance(station, [0.5, 0, 0], all)).toBeCloseTo(0.03, 12)
-    expect(minZoomDistance(null, [0, 0, 0], all)).toBeGreaterThan(0)
-    expect(minZoomDistance(null, [0, 0, 0], all)).toBeLessThan(0.03)
+    expect(minZoomDistance(station, all)).toBeCloseTo(0.03, 12)
+    expect(minZoomDistance({ ...planet, r: 0.05 }, all)).toBeCloseTo(BODY_MIN_RADII * 0.05, 12)
+    expect(minZoomDistance(null, all)).toBeLessThan(0.03)
   })
 
   it('a new least distance never pushes the camera back: the zoom stops where it is instead (no jump)', () => {
@@ -70,7 +73,7 @@ describe('minZoomDistance: how close the wheel or pinch may go', () => {
   })
 
   it('a card row zooms to a place from ZOOM_TO_FACTOR times its least distance', () => {
-    expect(zoomToDistance(planet, SYS)).toBeCloseTo(ZOOM_TO_FACTOR * minZoomDistance(planet, planet.world, SYS), 12)
+    expect(zoomToDistance(planet, SYS)).toBeCloseTo(ZOOM_TO_FACTOR * minZoomDistance(planet, SYS), 12)
   })
 })
 
@@ -88,74 +91,238 @@ describe('pickZoomSubject: what the cursor zooms toward', () => {
     expect(pickZoomSubject([cand(planet, [400, 300], 80, 10), cand(station, [460, 300], 0, 10.1)], [450, 300])?.id).toBe('arccorp')
   })
 
+  it('I1: a place at or inside the planet under the cursor (a surface stop) never wins over the planet', () => {
+    const atCentre: ZoomSubject = { id: 'body:arccorp', world: [28, 0, 0], r: 0 }
+    const onSurface: ZoomSubject = { id: 'area18', world: [28.0008, 0, 0], r: 0 }
+    for (const s of [atCentre, onSurface]) expect(pickZoomSubject([cand(planet, [400, 300], 80, 10), cand(s, [400, 300], 0, 9.5)], [400, 300])?.id).toBe('arccorp')
+  })
+
   it('over empty space, the nearest on screen (a body by its edge)', () => {
     const cands = [cand(planet, [400, 300], 50, 10), cand(station, [600, 300], 0, 10)]
     expect(pickZoomSubject(cands, [500, 300])?.id).toBe('arccorp')
     expect(pickZoomSubject(cands, [560, 300])?.id).toBe('baijini')
     expect(pickZoomSubject([], [500, 300])).toBeNull()
   })
+
+  it("I1: a surface stop's marker (at its body's centre) is no subject of its own: the body is", () => {
+    const subjects = zoomSubjectsOf(
+      [{ id: 'arccorp', kind: 'planet', world: [28, 0, 0], r: 0.0008 }],
+      [
+        { id: 'body:arccorp', kind: 'outpost', world: [28, 0, 0] },
+        { id: 'baijini', kind: 'station', world: [28.0009, 0, 0] }
+      ]
+    )
+    expect(subjects.map((s) => [s.id, s.r])).toEqual([
+      ['arccorp', 0.0008],
+      ['baijini', 0]
+    ])
+  })
 })
 
-describe('zooming toward a planet reaches its moons and stations without FOCUS (Stanton, real data)', () => {
-  const locations = normalizeLocations((JSON.parse(locationsJson) as { locations: unknown }).locations)
-  const referenceBodies = (JSON.parse(bodiesJson) as { bodies: Body[] }).bodies
-  const model = buildMapModel({ stops: [], stopCount: 0 } as never, locations, referenceBodies, { mode: 'system', system: 'stanton' })
+describe('the camera never enters a planet or moon', () => {
+  const body: ZoomSubject = { id: 'b', world: [0, 0, 0], r: 1 }
+  it('bodyGuard: a zoom along the camera ray stops at the clearance sphere of a body on the way', () => {
+    // the camera 10 out on +x looks at a target 5 behind the body
+    expect(bodyGuard([-5, 0, 0], [1, 0, 0], 15, [body])).toBeCloseTo(5 + CLEAR_RADII, 12)
+    // a body off the ray, or one already passed, does not count
+    expect(bodyGuard([-5, 0, 0], [0, 1, 0], 15, [body])).toBe(0)
+    expect(bodyGuard([-5, 0, 0], [1, 0, 0], 3, [body])).toBe(0)
+    // a camera resting on the sphere, a rounding error inside it, still stops there
+    expect(bodyGuard([-5, 0, 0], [1, 0, 0], (5 + CLEAR_RADII) * (1 - 1e-12), [body])).toBeCloseTo(5 + CLEAR_RADII, 12)
+  })
+
+  it("clearOf: a flight's landing inside a body moves out to its clearance", () => {
+    expect(clearOf([0.5, 0, 0], [1, 0, 0], 0.2, [body])).toBeCloseTo(CLEAR_RADII - 0.5, 12)
+    expect(clearOf([0.5, 0, 0], [1, 0, 0], 3, [body])).toBe(3)
+  })
+})
+
+// ---- the real Stanton system, zoomed with the wheel (each tick 0.95 of the distance) toward one point
+const locations = normalizeLocations((JSON.parse(locationsJson) as { locations: unknown }).locations)
+const referenceBodies = (JSON.parse(bodiesJson) as { bodies: Body[] }).bodies
+const idOf = (name: string): string => locations.find((l) => l.name === name)!.id
+const stopAt = (locationId: string): PlanStop => ({
+  locationId,
+  picks: [],
+  drops: [],
+  loadAfter: 0,
+  loadRange: { min: 0, max: 0 },
+  mayNotFit: false,
+  loadPct: 0,
+  hasElevator: true,
+  legGm: 1,
+  flags: []
+})
+const VIEW_W = 1000
+const VIEW_H = 800
+const UP: V3 = [0, 0.85 / Math.hypot(0.85, 1), 1 / Math.hypot(0.85, 1)]
+
+function stanton(stopNames: string[]) {
+  const plan = { stops: stopNames.map((n) => stopAt(idOf(n))), stopCount: stopNames.length } as unknown as PlanView
+  const model = buildMapModel(plan, locations, referenceBodies, { mode: 'system', system: 'stanton' })
   const bodies = model.bodies.map((b) => ({ id: b.id, kind: b.kind, parent: b.parent, world: toWorld(b.pos, GM), r: b.radius / GM }))
-  const tree = buildTargetTree(bodies, model.markers.map((m) => ({ id: m.locationId, world: toWorld(m.pos, GM), body: m.body, stop: false })))
+  const markers = model.markers.map((m) => ({ id: m.locationId, kind: m.kind, name: m.name, world: toWorld(m.pos, GM), body: m.body, stop: m.stopNumbers.length > 0 }))
+  const tree = buildTargetTree(bodies, markers)
   const { min, max } = worldBounds(model.bounds, GM)
   const radius = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2
-  const VIEW_PX = 800
+  return { bodies, markers, tree, radius, subjects: zoomSubjectsOf(bodies, markers) }
+}
 
-  /** wheel ticks toward `body` from the whole system (each tick 0.95 of the distance), the least distance from the cursor's subject */
-  function zoomToward(bodyId: string, least: (d: number) => number): { d: number[]; splits: Splits } {
-    const b = bodies.find((x) => x.id === bodyId)!
-    const subject: ZoomSubject = { id: b.id, world: b.world, r: b.r }
-    const dir: V3 = [0, 0.85 / Math.hypot(0.85, 1), 1 / Math.hypot(0.85, 1)]
-    let d = radius * 2
-    const ds = [d]
-    let splits: Splits = new Map()
-    for (let tick = 0; tick < 400; tick++) {
-      d = Math.max(d * 0.95, steadyMinDistance(least(minZoomDistance(subject, b.world, SYS)), d))
-      ds.push(d)
-      const camera: V3 = [b.world[0] + dir[0] * d, b.world[1] + dir[1] * d, b.world[2] + dir[2] * d]
-      splits = resolveSplits(tree, (p) => worldPerPixel(Math.hypot(p[0] - camera[0], p[1] - camera[1], p[2] - camera[2]), 45, VIEW_PX), splits)
-    }
-    return { d: ds, splits }
+/** the view of a camera at `camera` looking at `target`, as MapControls builds it */
+function viewOf(camera: V3, target: V3): ZoomView {
+  const d = Math.hypot(camera[0] - target[0], camera[1] - target[1], camera[2] - target[2])
+  const cam = new PerspectiveCamera(45, VIEW_W / VIEW_H, d / 2000, 1e4)
+  cam.position.set(...camera)
+  cam.lookAt(...target)
+  cam.updateMatrixWorld()
+  return {
+    camera,
+    target,
+    project: (p) => {
+      const v = new Vector3(...p).project(cam)
+      return { screen: [((v.x + 1) / 2) * VIEW_W, ((1 - v.y) / 2) * VIEW_H], depth: cam.position.distanceTo(new Vector3(...p)), inFront: v.z >= -1 && v.z <= 1 }
+    },
+    perPx: (depth) => worldPerPixel(depth, 45, VIEW_H)
   }
+}
 
-  for (const id of ['stanton-arccorp', 'stanton-microtech', 'stanton-crusader', 'stanton-yela']) {
-    it(`${id}: the scroll alone splits its system into bodies, then the body into its stations`, () => {
-      const { d, splits } = zoomToward(id, (m) => m)
-      const root = tree.rootOf.get(id)!
-      expect(splits.get(`s:${root}`)).toBe(true)
-      expect(splits.get(`b:${id}`)).toBe(true)
-      // smooth: every tick moves in by at most 5 %, never out
-      for (let i = 1; i < d.length; i++) expect(d[i]! / d[i - 1]!).toBeGreaterThanOrEqual(0.95 - 1e-12)
-      for (let i = 1; i < d.length; i++) expect(d[i]!).toBeLessThanOrEqual(d[i - 1]!)
+/** wheel ticks with the cursor on `at` (the target too), from the whole system; the camera's least distance to each body on the way */
+function zoomToward(world: ReturnType<typeof stanton>, at: V3, ticks = 400) {
+  let d = world.radius * 2
+  const ds = [d]
+  let splits: Splits = new Map()
+  let closest = Infinity
+  let closestBody = ''
+  for (let tick = 0; tick < ticks; tick++) {
+    const view = viewOf([at[0] + UP[0] * d, at[1] + UP[1] * d, at[2] + UP[2] * d], at)
+    const least = leastZoomDistance(world.subjects, view, view.project(at).screen, SYS)
+    d = Math.max(d * 0.95, least)
+    ds.push(d)
+    const camera: V3 = [at[0] + UP[0] * d, at[1] + UP[1] * d, at[2] + UP[2] * d]
+    for (const b of world.bodies) {
+      if (b.r <= 0) continue
+      const gap = Math.hypot(camera[0] - b.world[0], camera[1] - b.world[1], camera[2] - b.world[2]) / b.r
+      if (gap < closest) [closest, closestBody] = [gap, b.id]
+    }
+    splits = resolveSplits(world.tree, (p) => worldPerPixel(Math.hypot(p[0] - camera[0], p[1] - camera[1], p[2] - camera[2]), 45, VIEW_H), splits)
+  }
+  return { d: ds, final: d, splits, closest, closestBody }
+}
+
+const centreOf = (world: ReturnType<typeof stanton>, id: string): { world: V3; r: number } => world.bodies.find((b) => b.id === id)!
+
+describe('zooming toward a planet reaches its neighbourhood and its stations without FOCUS (Stanton, real data)', () => {
+  it('ArcCorp (an Area18 stop on it): the scroll alone comes to 2–3 radii and splits it into its stations', () => {
+    const world = stanton(['Area18', 'Baijini Point'])
+    const arc = centreOf(world, 'stanton-arccorp')
+    const z = zoomToward(world, arc.world)
+    expect(z.final / arc.r).toBeGreaterThanOrEqual(2)
+    expect(z.final / arc.r).toBeLessThanOrEqual(3)
+    expect(z.splits.get('s:stanton-arccorp')).toBe(true)
+    expect(z.splits.get('b:stanton-arccorp')).toBe(true)
+    // smooth: every tick moves in by at most 5 %, never out
+    for (let i = 1; i < z.d.length; i++) {
+      expect(z.d[i]! / z.d[i - 1]!).toBeGreaterThanOrEqual(0.95 - 1e-12)
+      expect(z.d[i]!).toBeLessThanOrEqual(z.d[i - 1]!)
+    }
+  })
+
+  for (const [id, stop] of [
+    ['stanton-crusader', 'Orison'],
+    ['stanton-hurston', 'Lorville'],
+    ['stanton-microtech', 'New Babbage']
+  ] as const) {
+    it(`I1: ${id} with a ${stop} stop: the zoom stops a few radii out and never enters the planet`, () => {
+      const world = stanton([stop])
+      const b = centreOf(world, id)
+      const z = zoomToward(world, b.world)
+      expect(z.final / b.r).toBeCloseTo(BODY_MIN_RADII, 6)
+      expect(z.closest).toBeGreaterThanOrEqual(CLEAR_RADII)
+      expect(z.splits.get(`b:${id}`)).toBe(true)
     })
   }
 
-  it("before §11 the system view's fixed least distance (radius / 1000) stopped short of ArcCorp's stations", () => {
-    const { splits } = zoomToward('stanton-arccorp', () => radius / 1000)
-    expect(splits.get('b:stanton-arccorp')).toBe(false)
-  })
-
-  it('the clipping planes hold over the whole range: near well inside the least distance, far past the whole system', () => {
-    for (const d of [radius * 8, radius, 1, 0.01, minZoomDistance(null, [28, 0, 0], SYS)]) {
-      const { near, far } = clipPlanes(d, radius)
-      expect(near).toBeGreaterThan(0)
-      expect(near).toBeLessThan(d / 100)
-      expect(far).toBeGreaterThan(d + 2 * radius)
-    }
+  it('on to a station: toward Baijini Point the zoom goes on past the planet level and stays out of ArcCorp', () => {
+    const world = stanton(['Baijini Point'])
+    const arc = centreOf(world, 'stanton-arccorp')
+    const baijini = world.markers.find((m) => m.name === 'Baijini Point')!
+    const z = zoomToward(world, baijini.world)
+    expect(z.final).toBeLessThan(BODY_MIN_RADII * arc.r)
+    expect(z.closest).toBeGreaterThanOrEqual(CLEAR_RADII - 1e-9)
+    expect(z.splits.get('b:stanton-arccorp')).toBe(true)
   })
 })
 
-describe('labelOnScreen: label culling over the whole zoom range', () => {
-  it('keeps a label within the view (and a margin), drops one behind the camera or nearer than the near plane', () => {
+describe('the floating origin: precise positions at any depth, and no jump at a rebase', () => {
+  const px = (d: number): number => worldPerPixel(d, 45, VIEW_H)
+  /** where the GPU draws a world point (float32 position relative to the origin, put back by the float64 origin) */
+  const drawn = (p: V3, origin: V3): V3 => localOf(p, origin).map((v, k) => Math.fround(v) + origin[k]!) as V3
+  const gap = (a: V3, b: V3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+  const baijini: V3 = [28.31, 0.0004, -9.07]
+
+  it('stays where it is until the target is REBASE_RATIO camera distances off, then moves to the target', () => {
+    const o: V3 = [0, 0, 0]
+    expect(nextOrigin(o, [28, 0, 0], 1)).toBe(o)
+    expect(nextOrigin(o, [28, 0, 0], 28 / REBASE_RATIO + 1e-9)).toBe(o)
+    expect(nextOrigin(o, [28, 0, 0], 28 / REBASE_RATIO - 1e-9)).toEqual([28, 0, 0])
+  })
+
+  it('without it a station 50 km away would be drawn many pixels off; with it, well under a pixel', () => {
+    const d = PLACE_MIN_M / GM
+    expect(gap(drawn(baijini, [0, 0, 0]), baijini) / px(d)).toBeGreaterThan(5)
+    const origin = nextOrigin([0, 0, 0], baijini, d)
+    expect(gap(drawn(baijini, origin), baijini) / px(d)).toBeLessThan(0.01)
+  })
+
+  it('a rebase moves no drawn position by a visible amount: the worst case, just before the move', () => {
+    for (const d of [2 * 0.0008, PLACE_MIN_M / GM, 0.05]) {
+      // the old origin as far off as the rule allows, then the target
+      const old: V3 = [baijini[0] - REBASE_RATIO * d * 0.999, baijini[1], baijini[2]]
+      expect(nextOrigin(old, baijini, d)).toBe(old)
+      const fresh = nextOrigin(old, baijini, d * 0.99)
+      expect(fresh).toEqual(baijini)
+      for (const p of [baijini, [baijini[0] + d, baijini[1], baijini[2] + d] as V3]) expect(gap(drawn(p, old), drawn(p, fresh)) / px(d)).toBeLessThan(0.1)
+    }
+  })
+
+  it('local positions put back by the origin are the world positions (float64), with no -0', () => {
+    expect(localOf([28, 0, -9], [28, 0, -9])).toEqual([0, 0, 0])
+    expect(Object.is(localOf([0, -0, 0], [0, 0, 0])[1], -0)).toBe(false)
+  })
+})
+
+describe('pinch: the zoom goes toward the midpoint between the fingers', () => {
+  it('is the two fingers’ midpoint while two are down, else the last pointer', () => {
+    expect(pinchAnchor([[100, 200], [300, 400]], [0, 0])).toEqual([200, 300])
+    expect(pinchAnchor([[100, 200]], [5, 6])).toEqual([5, 6])
+    expect(pinchAnchor([], [5, 6])).toEqual([5, 6])
+  })
+})
+
+describe('clipping planes, system lines and labels over the whole zoom range', () => {
+  const R = 70
+  it('near stays well inside the closest zoom; far reaches the farthest corner of the view and no further than before', () => {
+    for (const d of [R * 8, R, 1, 0.002, PLACE_MIN_M / GM]) {
+      const reach = d + 2 * R
+      const { near, far } = clipPlanes(d, R, reach)
+      expect(near).toBeGreaterThan(0)
+      expect(near).toBeLessThan(d / 5)
+      expect(far).toBeGreaterThanOrEqual(reach)
+      expect(far).toBeLessThanOrEqual(d + R * 6)
+    }
+    // the fitted far plane is tighter than the old d + 6R when the view's bounds are nearer
+    expect(clipPlanes(0.002, R, 60).far).toBeLessThan(0.002 + R * 6)
+  })
+
+  it('an orbit ring or the grid shows while the camera is at least a tenth of its radius from it (its 128 segments look round)', () => {
+    expect(systemLineVisible(3, 28)).toBe(true)
+    expect(systemLineVisible(2, 28)).toBe(false)
+  })
+
+  it('labelOnScreen keeps a label within the view (and a margin), drops one behind the camera or nearer than the near plane', () => {
     expect(labelOnScreen({ x: 0.5, y: -0.5, z: 0.99 })).toBe(true)
     expect(labelOnScreen({ x: 1.1, y: 0, z: 0.5 })).toBe(true)
     expect(labelOnScreen({ x: 1.3, y: 0, z: 0.5 })).toBe(false)
-    // behind the camera (projected past the far plane) or in front of the near plane
     expect(labelOnScreen({ x: 0, y: 0, z: 1.2 })).toBe(false)
     expect(labelOnScreen({ x: 0, y: 0, z: -1.01 })).toBe(false)
   })

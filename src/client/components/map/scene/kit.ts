@@ -30,6 +30,9 @@ export const ABOVE_BODIES = 2
 
 export const fmt = (n: number): string => String(Number(n.toPrecision(3)))
 
+/** the scene's own origin: a view's floating origin starts here (mapZoom) */
+export const ORIGIN: V3 = [0, 0, 0]
+
 export const scratch = new Vector3()
 
 /** a body placed in the scene's world units */

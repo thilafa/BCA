@@ -6,11 +6,11 @@ import { HtmlTarget } from '../hold/htmlTarget'
 import { MapLoading } from './MapLoading'
 import { GRID_UNIT, UNIT_M, inflateCap, latLongSegments, orbitRing, toWorld, worldBounds, type V3 } from './mapGeometry'
 import { markerLook } from './mapKinds'
-import { zoomScale, zoomToDistance, type ZoomSubject } from './mapZoom'
+import { zoomScale, zoomSubjectsOf, zoomToDistance, type ZoomSubject } from './mapZoom'
 import type { MapMarker, MapModel, MapView } from './mapModel'
 import { BodyView, OrbitRings, type BodyGeometries } from './scene/Bodies'
 import { CameraRig, MapControls, type Flight, type IssuedCommand, type MapCommands, type ViewCommand } from './scene/Camera'
-import { FOV, lineGeometry, sharedGeometry, type OrbitHandle, type WorldBody, type WorldMarker } from './scene/kit'
+import { FOV, ORIGIN, lineGeometry, sharedGeometry, type OrbitHandle, type WorldBody, type WorldMarker } from './scene/kit'
 import { Labels, PolarGrid, type LabelItem } from './scene/Labels'
 import { Markers } from './scene/Markers'
 import { ExitArrow, Lanes, RouteLine } from './scene/RouteLines'
@@ -82,8 +82,10 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
     return model.bodies.map((b) => {
       const world = toWorld(b.pos, unit)
       const r = b.radius / unit
-      // inflation never swallows the stations around a body (focus is true scale: nothing to cap)
-      return { ...b, world, r, cap: view.mode === 'focus' ? Infinity : inflateCap(world, r, places) }
+      // inflation never swallows the stations around a moon (focus is true scale: nothing to cap); a planet
+      // keeps its least size whatever is near (§11: it reads as a sand sphere at every zoom; the places are
+      // drawn over it)
+      return { ...b, world, r, cap: view.mode === 'focus' || b.kind === 'planet' ? Infinity : inflateCap(world, r, places) }
     })
   }, [model.bodies, markers, unit, view.mode])
   const stars = bodies.filter((b) => b.kind === 'star')
@@ -98,7 +100,12 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
   latestViewKey.current = viewKey
   useImperativeHandle(ref, (): MapCommands => {
     const issue = (c: ViewCommand): void => setCommand({ command: c, viewKey: latestViewKey.current })
-    return { fitRoute: () => issue({ kind: 'route' }), resetView: () => issue({ kind: 'reset' }), frameStop: (stop) => issue({ kind: 'stop', stop }) }
+    return {
+      fitRoute: () => issue({ kind: 'route' }),
+      resetView: () => issue({ kind: 'reset' }),
+      frameStop: (stop) => issue({ kind: 'stop', stop }),
+      zoomToPlace: (locationId) => zoomToPlace.current(locationId)
+    }
   }, [])
   // ---- FOCUS: the camera flies from where it is into the body's focus view
   const [flight, setFlight] = useState<Flight | null>(null)
@@ -119,8 +126,19 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
     }
     onFocus?.(bodyId)
   }
-  // ---- §11: a card row zooms to its place (a short flight; the view and its units stay)
-  const zoomTo = (subject: ZoomSubject): void => setCommand({ command: { kind: 'zoom', world: subject.world, distance: zoomToDistance(subject, scale) }, viewKey })
+  // ---- §11: a card row zooms to its place (a short flight; the view and its units stay): a station or
+  // gateway at its marker, a surface place at its planet or moon
+  const zoomToPlace = useRef<(locationId: string) => void>(() => {})
+  zoomToPlace.current = (locationId) => {
+    const m = markers.find((x) => x.id === locationId && x.kind !== 'outpost')
+    const host = m ? undefined : model.bodies.find((b) => b.outposts.some((o) => o.locationId === locationId))
+    const b = host && bodies.find((x) => x.id === host.id)
+    const subject: ZoomSubject | null = m ? { id: m.id, world: m.world, r: 0 } : b ? { id: b.id, world: b.world, r: b.r } : null
+    if (subject) setCommand({ command: { kind: 'zoom', world: subject.world, distance: zoomToDistance(subject, scale) }, viewKey: latestViewKey.current })
+  }
+  // ---- the floating origin of the drawn positions (mapZoom): a new view starts at its own origin
+  const [rebased, setRebased] = useState<{ viewKey: string; origin: V3 }>({ viewKey, origin: ORIGIN })
+  const origin = rebased.viewKey === viewKey ? rebased.origin : ORIGIN
   // the selected stop's card: a card of the same place goes on its other side
   const cardMarker = card && selectedStop !== null ? markers.find((m) => m.stopNumbers.includes(selectedStop)) : undefined
   const targets = useMapTargets({
@@ -130,7 +148,7 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
     viewKey,
     onSelectStop,
     onFocus: focusBody,
-    onZoom: zoomTo,
+    onZoomTo: (locationId) => zoomToPlace.current(locationId),
     placeTooltip: placeTooltip && ((i) => placeTooltip(model.markers[i]!)),
     stopCardAt: cardMarker?.world ?? null,
     selectedStop,
@@ -138,7 +156,7 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
   })
   const { min, max } = useMemo(() => worldBounds(model.bounds, unit), [model.bounds, unit])
   const radius = Math.max(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, 1)
-  // §11: the view's least zoom distances (the schematic ALL view keeps its old one)
+  // §11: the view's least zoom distances (in the schematic ALL view a place keeps its old one)
   const scale = useMemo(() => zoomScale(view.mode === 'all' ? null : unit, radius), [view.mode, unit, radius])
   // the grid reaches the farthest corner of the bounds from the view's centre (the star, or the focused body)
   const extent = Math.max(...[min[0], max[0]].flatMap((x) => [min[2], max[2]].map((z) => Math.hypot(x, z))), 1)
@@ -155,11 +173,9 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
       .map((b) => ({ id: `b:${b.id}`, text: b.name, world: b.world, priority: b.kind === 'star' || b.kind === 'planet' ? 3 : b.kind === 'jumppoint' ? 1 : 0 }))
   ]
   const route = useMemo(() => model.routeSegments.flatMap((s) => [toWorld(s.from, unit), toWorld(s.to, unit)]), [model.routeSegments, unit])
-  // §11: what a wheel or pinch zoom closes in on: every body (its true radius) and every place
-  const zoomSubjects = useMemo<ZoomSubject[]>(
-    () => [...bodies.filter((b) => b.r > 0).map((b) => ({ id: b.id, world: b.world, r: b.r })), ...markers.map((m) => ({ id: m.id, world: m.world, r: 0 }))],
-    [bodies, markers]
-  )
+  // §11: what a wheel or pinch zoom closes in on: every body (its true radius), every station and gateway
+  const zoomSubjects = useMemo(() => zoomSubjectsOf(bodies, markers), [bodies, markers])
+  const guards = useMemo(() => zoomSubjects.filter((s) => s.r > 0), [zoomSubjects])
 
   return (
     <HtmlTarget.Provider value={htmlTarget}>
@@ -176,6 +192,9 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
         unit={unit}
         flight={flight}
         onFlightDone={() => setFlight(null)}
+        bodies={guards}
+        origin={origin}
+        onRebase={(o) => setRebased({ viewKey, origin: o })}
       />
       <ambientLight intensity={0.9} />
       <directionalLight position={[0.5, 1, 0.3]} intensity={1.4} />
@@ -184,8 +203,8 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
       {bodies.map((b) => (
         <BodyView key={b.id} body={b} mode={view.mode} geometries={geometries} events={targets.events} />
       ))}
-      <RouteLine points={route} />
-      <Markers markers={markers} selectedStop={selectedStop} card={card} events={targets.events} />
+      <RouteLine points={route} origin={origin} />
+      <Markers markers={markers} selectedStop={selectedStop} card={card} events={targets.events} origin={origin} />
       {exits.map((x) => (
         <ExitArrow key={x.id} id={x.id} world={x.world} star={nearestStar(x.world) ?? [0, 0, 0]} />
       ))}

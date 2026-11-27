@@ -2,8 +2,8 @@ import type { ReactNode } from 'react'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { KindIcon, TargetIcon } from './KindIcon'
 import type { BodyCardModel, CardPlace, SystemCardModel } from './mapCards'
-import { KIND_LABEL, bodyKind, type MapKind } from './mapKinds'
-import { STEEL, type MapBody } from './mapModel'
+import { KIND_COLOR, KIND_LABEL, bodyKind, type MapKind } from './mapKinds'
+import type { MapBody } from './mapModel'
 
 export interface MapRowProps {
   kind: MapKind
@@ -42,16 +42,18 @@ export function MapRow({ kind, name, label, onClick, badge, approx = false, hasE
   )
 }
 
-const stopBadge = (place: Pick<CardPlace, 'stopNumbers' | 'color'>): ReactNode =>
+/** a stop's badge in its location colour; with none, its kind colour, as on the map (markerLook) */
+const stopBadge = (place: Pick<CardPlace, 'stopNumbers' | 'color' | 'kind'>): ReactNode =>
   place.stopNumbers.length > 0 ? (
-    <span className="map-badge" style={{ background: place.color ?? STEEL }}>
+    <span className="map-badge" style={{ background: place.color ?? KIND_COLOR[place.kind] }}>
       {place.stopNumbers.join('·')}
     </span>
   ) : null
 
-/** a planet's or moon's row: the whole row focuses it */
-export function BodyRow({ body, onFocus }: { body: Pick<MapBody, 'id' | 'name' | 'kind' | 'approx'>; onFocus: (bodyId: string) => void }): React.JSX.Element {
-  return <MapRow kind={bodyKind(body.kind) ?? 'planet'} name={body.name} label={`FOCUS ${body.name.toUpperCase()}`} approx={body.approx} onClick={() => onFocus(body.id)} />
+/** a planet's or moon's row: the whole row focuses it (the star and a jump point have none) */
+export function BodyRow({ body, onFocus }: { body: Pick<MapBody, 'id' | 'name' | 'kind' | 'approx'>; onFocus: (bodyId: string) => void }): React.JSX.Element | null {
+  const kind = bodyKind(body.kind)
+  return kind && <MapRow kind={kind} name={body.name} label={`FOCUS ${body.name.toUpperCase()}`} approx={body.approx} onClick={() => onFocus(body.id)} />
 }
 
 export interface TargetCardActions {
@@ -62,7 +64,7 @@ export interface TargetCardActions {
 }
 
 /** a place's row: a stop opens its own card and the camera zooms there; another place is zoomed to */
-function PlaceRow({ place, onSelectStop, onZoomTo, elevator }: { place: CardPlace; elevator: boolean } & Omit<TargetCardActions, 'onFocus'>): React.JSX.Element {
+export function PlaceRow({ place, onSelectStop, onZoomTo, elevator }: { place: CardPlace; elevator: boolean } & Omit<TargetCardActions, 'onFocus'>): React.JSX.Element {
   const stop = place.stopNumbers.length > 0
   return (
     <MapRow
@@ -70,6 +72,7 @@ function PlaceRow({ place, onSelectStop, onZoomTo, elevator }: { place: CardPlac
       name={place.name}
       label={stop ? `STOP ${place.stopNumbers.join(' · ')} ${place.name.toUpperCase()}` : `ZOOM TO ${place.name.toUpperCase()}`}
       badge={stopBadge(place)}
+      approx={place.approx}
       stop={stop}
       hasElevator={elevator ? place.hasElevator : null}
       onClick={() => {
