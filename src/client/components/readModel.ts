@@ -66,8 +66,12 @@ export function draftFromRead(read: ReadResult, targets: (string | null)[]): Rea
         uncertain: fields.uncertain.includes(`objectives.${i}.pickups.${j}.location`) || fields.uncertain.includes(`objectives.${i}.pickups.${j}.scu`)
       }
       const same = next.location === null ? undefined : proposals.find((q) => q.location === next.location)
-      if (same) same.scu ??= next.scu
-      else proposals.push(next)
+      if (!same) proposals.push(next)
+      else if (same.scu === null && next.scu !== null) {
+        // the borrowed amount keeps the reader's doubt about it
+        same.scu = next.scu
+        same.uncertain ||= next.uncertain
+      }
     })
     // several pickups are proposed as legs; one (or none) stays the objective's pickup field
     if (proposals.length >= 2) {
