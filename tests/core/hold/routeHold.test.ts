@@ -4,6 +4,7 @@ import { loadReferenceData } from '@core/data/load'
 import type { Location, ReferenceData, Ship } from '@core/data/reference'
 import type { Bay, BoxPlacement, HoldView } from '@core/hold/types'
 import { applyCommand, type Command } from '@core/model/commands'
+import { Store } from '@core/model/store'
 import { emptyState } from '@core/model/types'
 import type { AppState, Contract, Objective } from '@core/model/types'
 import { buildPlan } from '@core/plan/buildPlan'
@@ -327,5 +328,59 @@ describe('buildHoldView', () => {
     expect(hold.boxes).toEqual([])
     expect(hold.current).toEqual([])
     expect(hold.warnings).toEqual([])
+  })
+})
+
+describe('moving a box in AFTER LOADING (Polish 1 §9): a pin on the box still waiting', () => {
+  const move = (placement: BoxPlacement): Command => ({ type: 'box.move', origin: 'user', placement })
+  /** the first floor spot of the box's bay clear of every other box after the stop, other than its own */
+  function freeSpot(hold: HoldView, at: BoxPlacement, after: BoxPlacement[]): BoxPlacement {
+    const bay = hold.hold!.bays.find((b) => b.id === at.bayId)!
+    const others = after.filter((p) => p.boxId !== at.boxId && p.bayId === at.bayId)
+    const clash = (p: BoxPlacement): boolean =>
+      others.some((o) => p.x < o.x + o.w && o.x < p.x + p.w && p.y < o.y + o.h && o.y < p.y + p.h && p.z < o.z + o.l && o.z < p.z + p.l)
+    for (let z = bay.l - at.l; z >= 0; z--)
+      for (let x = bay.w - at.w; x >= 0; x--) {
+        const p = { ...at, x, y: 0, z }
+        if ((x !== at.x || z !== at.z || at.y !== 0) && !clash(p)) return p
+      }
+    throw new Error('no free spot')
+  }
+
+  it('the moved box keeps its new spot at every stop it stays aboard; the other loads keep theirs; UNDO reverts the batch', () => {
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'C', 32)]), contract('c2', [obj('o2', 'A', 'B', 32)])])
+    const store = new Store(state, ref, DEFAULT_COSTS, () => '2026-11-26T11:00:00Z')
+    const before = store.plan.hold
+    expect(store.plan.stops.map((s) => s.locationId)).toEqual(['A', 'B', 'C'])
+    const [atA] = before.steps
+    const loads = new Set(atA!.load)
+    const moved = atA!.placements.find((p) => p.boxId.startsWith('o1~'))!
+    const target = freeSpot(before, moved, atA!.placements)
+    const kept = atA!.placements.filter((p) => loads.has(p.boxId) && p.boxId !== moved.boxId)
+    expect(store.dispatchAll([...kept, target].map(move)).ok).toBe(true)
+
+    const after = store.plan.hold
+    const spotOf = (step: number, id: string) => after.steps[step]!.placements.find((p) => p.boxId === id)
+    // at A, where it is loaded, and at B, which it passes aboard
+    expect(spotOf(0, moved.boxId)).toEqual(target)
+    expect(spotOf(1, moved.boxId)).toEqual(target)
+    for (const p of kept) expect(spotOf(0, p.boxId)).toEqual(p)
+
+    expect(store.undo()).toBe(true)
+    expect(store.state.boxPins).toEqual({})
+    expect(store.plan.hold.steps[0]!.placements.find((p) => p.boxId === moved.boxId)).toEqual(moved)
+  })
+
+  it('a load may take the spot of a confirmed box delivered at the same stop: the reducer accepts the pin, the planner honors it after the delivery', () => {
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 32)]), contract('c2', [obj('o2', 'B', 'C', 32)])], {
+      aboard: { o1: 32 },
+      boxPlacements: { 'o1#0': bigBox('o1#0', 0) }
+    })
+    expect(holdOf(state).stops).toEqual(['B', 'C'])
+    const pinned = run(state, move(bigBox('o2~p0#0', 0)))
+    expect(pinned.boxPins['o2~p0#0']).toEqual(bigBox('o2~p0#0', 0))
+    const { hold } = holdOf(pinned)
+    expect(hold.initial.placements.find((p) => p.boxId === 'o1#0')).toEqual(bigBox('o1#0', 0))
+    expect(hold.steps[0]!.placements.find((p) => p.boxId === 'o2~p0#0')).toEqual(bigBox('o2~p0#0', 0))
   })
 })

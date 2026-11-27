@@ -440,12 +440,16 @@ function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: Refere
  * A drag: a box aboard (confirmed or not) is confirmed at the new spot — the owner moved a real box —
  * when it rests on the floor or on boxes at least its size and leaves no box above it unsupported;
  * an off-grid box moved onto a bay this way is back on the grid (its toggle goes). A box still
- * waiting gets a pin, the planner's target for loading it (the planner checks it).
+ * waiting gets a pin, the planner's target for loading it. A pin may overlap a confirmed box: that
+ * box may leave before this one loads (a load taking the spot of a box delivered at the same stop),
+ * and the planner checks every pin against who is aboard when.
  */
 function moveBox(state: AppState, p: BoxPlacement, ref: ReferenceData): ApplyResult {
-  const invalid = placementProblem(state, p, ref, Object.values(state.boxPlacements))
+  const invalid = placementProblem(state, p, ref)
   if (invalid) return fail(invalid)
   if (placementProblem(state, p, ref, [], { aboard: true }) === null) {
+    const clash = placementProblem(state, p, ref, Object.values(state.boxPlacements))
+    if (clash) return fail(clash)
     const placed = { ...state.boxPlacements, [p.boxId]: p }
     const unsupported = supportProblem(state, p, ref, Object.values(placed)) ?? strandedProblem(state, Object.values(state.boxPlacements), Object.values(placed), ref)
     if (unsupported) return fail(unsupported)

@@ -228,11 +228,17 @@ describe('hold placements', () => {
     expect(run(idle, move(place('c1:0~p0#0'))).boxPins['c1:0~p0#0']).toBeDefined()
   })
 
-  it('box.move rejects overlap with confirmed boxes and out-of-bay coordinates, but allows moving onto its own spot', () => {
-    const s = run(setup(), placed([place('c1:0#0')]))
-    expect(fails(s, move(place('c1:0~p0#0', 1, 0, 0)))).toBe(true)
-    expect(fails(s, move(place('c1:0~p0#0', 0, 0, bay.l)))).toBe(true)
+  it('box.move of a box aboard rejects overlap with confirmed boxes and out-of-bay coordinates, but allows moving onto its own spot', () => {
+    const s = run(full(), placed([place('c1:0#0')]))
+    expect(fails(s, move(place('c1:0#1', 1, 0, 0)))).toBe(true)
+    expect(fails(s, move(place('c1:0#1', 0, 0, bay.l)))).toBe(true)
     expect(fails(s, move(place('c1:0#0', 1, 0, 0)))).toBe(false)
+  })
+
+  it('a pin may overlap a confirmed box (that box may leave before it loads: the planner checks it against the route), never leave its bay', () => {
+    const s = run(setup(), placed([place('c1:0#0')]))
+    expect(run(s, move(place('c1:0~p0#0', 1, 0, 0))).boxPins['c1:0~p0#0']).toEqual(place('c1:0~p0#0', 1, 0, 0))
+    expect(fails(s, move(place('c1:0~p0#0', 0, 0, bay.l)))).toBe(true)
   })
 
   it('releasing a carrier unconfirms the box resting on it, and so does ending its contract', () => {

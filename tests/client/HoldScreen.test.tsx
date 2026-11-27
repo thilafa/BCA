@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
 import type { Command } from '@core/model/commands'
@@ -453,6 +453,69 @@ describe('HoldScreen', () => {
     render(<HoldScreen />)
     fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
     expect(lastCanvas().placements).toEqual(left)
+  })
+
+  describe('moving boxes (Polish 1 §9)', () => {
+    const fine = (yes: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(any-pointer: fine)' ? yes : false }))
+    afterEach(() => vi.unstubAllGlobals())
+
+    /** the next stop loads C1 for Seraphim and C2 for Everus; K:0#1 is aboard and confirmed, K:0#0 aboard without a confirmed spot */
+    function atPickup() {
+      const { stops, hold } = twoDropOffs()
+      const after = [box16('C2:0#0', 0), box16('C2:0#1', 4), box16('C2:0#2', 8), box16('C1:0#0', 12), { ...box16('K:0#0', 0), bayId: 'other' }, { ...box16('K:0#1', 4), bayId: 'other' }]
+      const steps = [{ ...hold.steps[0]!, placements: after }, ...hold.steps.slice(1)]
+      return { stops, hold: { ...hold, hold: ship, current: [{ ...box16('K:0#1', 4), bayId: 'other' }], steps } }
+    }
+
+    it('AFTER LOADING: only this stop\'s loads move, and a move pins them all in one batch: the moved box at its new spot, the others where they are shown', async () => {
+      const { stops, hold } = atPickup()
+      const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold }) }, { contracts: { C1: contract(), C2: c2Contract } })
+      render(<HoldScreen />)
+      fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+      const c = lastCanvas()
+      expect(c.onMoveBox).toBeDefined()
+      expect([...c.movable!].sort()).toEqual([...hold.steps[0]!.load].sort())
+      const moved = box16('C2:0#1', 12)
+      await act(async () => c.onMoveBox!(moved))
+      expect(api.send).not.toHaveBeenCalled()
+      const batch = commandsOf(api)
+      const loadsShown = hold.steps[0]!.placements.filter((p) => hold.steps[0]!.load.includes(p.boxId) && p.boxId !== 'C2:0#1')
+      expect(batch).toEqual([...loadsShown, moved].map((placement) => ({ type: 'box.move', origin: 'user', placement })))
+    })
+
+    it('AFTER LOADING: a box rests only on carriers confirmed aboard or loaded here that stay as long (stays: the stop each leaves at)', () => {
+      const { stops, hold } = atPickup()
+      mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold }) }, { contracts: { C1: contract(), C2: c2Contract } })
+      render(<HoldScreen />)
+      fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+      // C1 drops at stop index 1, C2 at index 2; K:0#1 never on this route; K:0#0, not confirmed, carries nothing
+      expect(lastCanvas().stays).toEqual({ 'C2:0#0': 2, 'C2:0#1': 2, 'C2:0#2': 2, 'C1:0#0': 1, 'K:0#1': Infinity })
+    })
+
+    it('BEFORE: every box moves on its own with box.move, as before; no stays rule', async () => {
+      const { stops, hold } = atPickup()
+      const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold }) }, { contracts: { C1: contract(), C2: c2Contract } })
+      render(<HoldScreen />)
+      expect(lastCanvas().movable).toBeUndefined()
+      expect(lastCanvas().stays).toBeUndefined()
+      await act(async () => lastCanvas().onMoveBox!(box16('K:0#1', 0)))
+      expect(api.send).toHaveBeenCalledWith({ type: 'box.move', origin: 'user', placement: box16('K:0#1', 0) })
+    })
+
+    it('the hold header says how to move a box: drag with a mouse, tap-tap on a touch screen; nothing in a preview', () => {
+      fine(true)
+      mockBca({ plan: planView({ hold: { ...holdViewOf(planView().stops), hold: ship } }) })
+      const { unmount } = render(<HoldScreen />)
+      expect(screen.getByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+      expect(screen.getByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+      expect(screen.queryByText(/DRAG A BOX|TAP A BOX/)).toBeNull()
+      unmount()
+      fine(false)
+      render(<HoldScreen />)
+      expect(screen.getByText('TAP A BOX, THEN ITS NEW SPOT')).toBeInTheDocument()
+    })
   })
 
   it('arrows browse later stops as a read-only PREVIEW', () => {

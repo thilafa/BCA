@@ -184,7 +184,25 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
       return r
     }, 'The server rejected the stop')
   }
+  // BEFORE: a box aboard is confirmed where the owner put it
   const moveBox = (placement: BoxPlacement): void => void run(() => send({ type: 'box.move', origin: 'user', placement }), 'The server rejected the move')
+  // AFTER LOADING: a load still waits, so a move is a pin (the planner's target, kept for its whole stay). One
+  // batch (one UNDO) pins every load of the stop: the moved box at its new spot, the others where they are shown,
+  // so moving one box never reshuffles the rest
+  const loadsHere = new Set(step?.load ?? [])
+  const moveLoad = (placement: BoxPlacement): void => {
+    const shown = (step?.placements ?? []).filter((p) => loadsHere.has(p.boxId) && p.boxId !== placement.boxId)
+    void run(() => sendBatch([...shown, placement].map((p) => ({ type: 'box.move', origin: 'user', placement: p }))), 'The server rejected the move')
+  }
+  // AFTER LOADING: the stop each box leaves at, for the boxes the planner lets carry a pin (confirmed aboard, or
+  // loaded here); a box rests only on carriers that stay at least as long
+  const leavesAt = new Map(plan.hold.steps.flatMap((s, i) => s.unload.map((u) => [u.boxId, i] as const)))
+  const confirmed = new Set(plan.hold.current.map((p) => p.boxId))
+  const stays: Record<string, number> = Object.fromEntries(
+    (step?.placements ?? []).filter((p) => confirmed.has(p.boxId) || loadsHere.has(p.boxId)).map((p) => [p.boxId, leavesAt.get(p.boxId) ?? Infinity])
+  )
+  // a touch-only screen (the tablet) moves by tap-tap, a mouse by dragging (as main.tsx tells them apart)
+  const touchOnly = typeof matchMedia === 'function' && !matchMedia('(any-pointer: fine)').matches
   const setAboard = (objectiveId: string, scu: number): void =>
     void run(() => send({ type: 'cargo.setAboard', origin: 'user', objectiveId, scu }), 'The server rejected the correction')
 
@@ -276,6 +294,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                 </button>
               </div>
             </div>
+            {!preview && plan.hold.hold && <p className="label hold-hint">{touchOnly ? 'TAP A BOX, THEN ITS NEW SPOT' : 'DRAG A BOX TO WHERE YOU PUT IT'}</p>}
             <div className="hold-viewport">
               {plan.hold.hold ? (
                 <>
@@ -288,9 +307,9 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     dimOthers
                     selected={selected}
                     view={view}
-                    // only on arrival: after loading, boxes delivered here are hidden and a drop
-                    // onto their spot could overlap a box still aboard before the stop
-                    onMoveBox={preview || phase !== 'before' ? undefined : moveBox}
+                    onMoveBox={preview ? undefined : phase === 'before' ? moveBox : moveLoad}
+                    movable={phase === 'after' ? (step?.load ?? []) : undefined}
+                    stays={phase === 'after' ? stays : undefined}
                   />
                   <HoldLegend entries={holdLegend([...placements, ...offGridShown], plan.hold.boxes, locationById, stop.locationId, letters)} />
                 </>

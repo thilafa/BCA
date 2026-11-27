@@ -268,3 +268,106 @@ describe('HoldScene', () => {
     })
   })
 })
+
+describe('moving boxes (Polish 1 §9)', () => {
+  type Renderer = Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>
+  // world point on the bay's plane; the unanchored lone bay sits at the origin, so bay-local = point + (2, 2, 4)
+  const hits = (x: number, z: number) => [{ object: { userData: { bayId: 'b1' } }, point: new Vector3(x, 0, z) }]
+  const mouse = (x = 0, z = 0) => ({ stopPropagation: () => {}, pointerType: 'mouse', clientX: 0, clientY: 0, intersections: hits(x, z) })
+  const finger = (cx: number, x = 0, z = 0) => ({ stopPropagation: () => {}, pointerType: 'touch', clientX: cx, clientY: 0, intersections: hits(x, z) })
+  const ghostColor = (r: Renderer): string =>
+    (r.scene.findByProps({ name: 'ghost' }).instance as unknown as { material: { color: { getHexString: () => string } } }).material.color.getHexString()
+  const release = () =>
+    ReactThreeTestRenderer.act(async () => {
+      window.dispatchEvent(new Event('pointerup'))
+    })
+  /** a tap: down and up at the same screen point */
+  const tap = async (r: Renderer, name: string, x = 0, z = 0) => {
+    const el = r.scene.findByProps({ name })
+    await r.fireEvent(el, 'pointerDown', finger(100, x, z))
+    await r.fireEvent(el, 'pointerUp', finger(102, x, z))
+  }
+  // a bay one cell high: nothing stacks
+  const low: ShipHold = { ...hold, bays: [{ ...bay, h: 1 }] }
+
+  it('only the boxes listed in movable can be picked up', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} movable={['b']} />)
+    expect(r.scene.findByProps({ name: 'box:a' }).props.onPointerDown).toBeUndefined()
+    await r.fireEvent(r.scene.findByProps({ name: 'box:b' }), 'pointerDown', mouse())
+    expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
+  })
+
+  it('mouse: a legal spot shows a cyan ghost; an illegal one a red ghost, and releasing there leaves the box where it was', async () => {
+    const moved: BoxPlacement[] = []
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={low} onMoveBox={(p) => moved.push(p)} />)
+    await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', mouse())
+    await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', mouse(-1, 1))
+    expect(ghostColor(r)).toBe('4fd1d9')
+    // onto box b: no room above it
+    await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', mouse(1, -3))
+    expect(ghostColor(r)).toBe('e5484d')
+    await release()
+    expect(moved).toEqual([])
+    expect(r.scene.findAllByProps({ name: 'box:a' })).toHaveLength(1)
+    expect(r.scene.findAllByProps({ name: 'ghost' })).toHaveLength(0)
+  })
+
+  it('with stays, a box rests only on carriers that stay aboard at least as long as it does', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} stays={{ a: 2, b: 1 }} />)
+    await r.fireEvent(r.scene.findByProps({ name: 'box:a' }), 'pointerDown', mouse())
+    await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', mouse(1, -3))
+    // b leaves first: it cannot carry a
+    expect(ghostColor(r)).toBe('e5484d')
+    const ok = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} stays={{ a: 1, b: 2 }} />)
+    await ok.fireEvent(ok.scene.findByProps({ name: 'box:a' }), 'pointerDown', mouse())
+    await ok.fireEvent(ok.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', mouse(1, -3))
+    expect(ghostColor(ok)).toBe('4fd1d9')
+  })
+
+  describe('touch: tap a box, then its new spot', () => {
+    it('a tap selects the box (cyan outline, still in place, view controls untouched); a tap on a legal spot moves it there', async () => {
+      const moved: BoxPlacement[] = []
+      const dragging: boolean[] = []
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={(p) => moved.push(p)} onDragChange={(d) => dragging.push(d)} />)
+      await tap(r, 'box:a')
+      expect(r.scene.findAllByProps({ name: 'box:a' })).toHaveLength(1)
+      const outline = r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)
+      expect(outline).toEqual(['#4fd1d9'])
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
+      expect(dragging).toEqual([])
+      await tap(r, 'drag-plane:b1', -1, 1)
+      expect(moved).toHaveLength(1)
+      expect(moved[0]).toMatchObject({ boxId: 'a', bayId: 'b1', x: 0, z: 4 })
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+    })
+
+    it('a tap on an illegal spot shows the red ghost and keeps the box selected', async () => {
+      const moved: BoxPlacement[] = []
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={low} onMoveBox={(p) => moved.push(p)} />)
+      await tap(r, 'box:a')
+      await tap(r, 'drag-plane:b1', 1, -3)
+      expect(moved).toEqual([])
+      expect(ghostColor(r)).toBe('e5484d')
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
+    })
+
+    it('tapping the box again, or empty space, cancels', async () => {
+      for (const target of ['box:a', 'drag-catchall']) {
+        const moved: BoxPlacement[] = []
+        const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={(p) => moved.push(p)} />)
+        await tap(r, 'box:a')
+        await tap(r, target)
+        expect(moved, target).toEqual([])
+        expect(r.scene.findAllByProps({ name: 'drag-plane:b1' }), target).toHaveLength(0)
+      }
+    })
+
+    it('a finger that moves turns the view: it selects nothing', async () => {
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} />)
+      const box = r.scene.findByProps({ name: 'box:a' })
+      await r.fireEvent(box, 'pointerDown', finger(100))
+      await r.fireEvent(box, 'pointerUp', finger(160))
+      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+    })
+  })
+})
