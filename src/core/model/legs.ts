@@ -1,4 +1,4 @@
-import type { Objective, PickupLeg } from './types'
+import type { Contract, Objective, PickupLeg } from './types'
 
 export interface LegAmount {
   legId: string
@@ -8,6 +8,29 @@ export interface LegAmount {
 
 /** The provenance/conflict path of a leg field. */
 export const legPath = (objectiveId: string, legId: string, field: 'scu' | 'location'): string => `objectives.${objectiveId}.pickups.${legId}.${field}`
+
+/** A leg amount the owner entered or the reader saw: never replaced by a derived value. */
+export const legScuOwned = (c: Contract, objectiveId: string, legId: string): boolean => {
+  const origin = c.provenance[legPath(objectiveId, legId, 'scu')]?.origin
+  return origin === 'user' || origin === 'reader'
+}
+
+/** An objective's pickups once its total becomes `scuTotal`: a single leg carries the whole of it, unless its amount was entered. */
+export function legsAtTotal(c: Contract, objective: Objective, scuTotal: number): PickupLeg[] {
+  const only = soleLeg(objective)
+  return only?.source === 'single' && !legScuOwned(c, objective.id, only.id) ? [{ ...only, scu: scuTotal }] : objective.pickups
+}
+
+/**
+ * MP-R1: an objective's existing pickups once another is added. A single leg stops carrying the whole
+ * total: it takes `source` and its amount becomes unknown, unless it was entered (user/reader) or cargo
+ * was already collected there. Other legs are returned as they are. The reducer's `leg.add` and the
+ * read review both use it, so the review shows what APPLY does.
+ */
+export function legsAfterAdd(c: Contract, objective: Objective, collected: Readonly<Record<string, number>>, source: PickupLeg['source']): PickupLeg[] {
+  const keepsAmount = (l: PickupLeg): boolean => legScuOwned(c, objective.id, l.id) || (collected[l.id] ?? 0) > 0
+  return objective.pickups.map((l): PickupLeg => (l.source === 'single' ? { ...l, source, scu: keepsAmount(l) ? l.scu : null } : l))
+}
 
 /** The only pickup leg of an objective with one, as the log, the migration and a manual contract build it. */
 export const singleLeg = (objectiveId: string, location: string | null, rawLocation: string | null, scu: number): PickupLeg => ({

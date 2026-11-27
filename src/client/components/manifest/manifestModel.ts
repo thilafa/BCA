@@ -448,10 +448,12 @@ export interface BuildFixArgs {
   legs?: Record<string, ProposedLeg[]>
   /** proposals the owner skips, see skipKey */
   skipped?: ReadonlySet<string>
+  /** state.collected: decides what adding pickups does to a single pickup's amount (see planLegs) */
+  collected?: Readonly<Record<string, number>>
 }
 
 /** The commands that apply the user's edits; empty when nothing changed or a new contract is incomplete. */
-export function buildFixCommands({ contract, newId, acceptedAt, now, edits, locations, title, legs = {}, skipped = new Set() }: BuildFixArgs): Command[] {
+export function buildFixCommands({ contract, newId, acceptedAt, now, edits, locations, title, legs = {}, skipped = new Set(), collected = {} }: BuildFixArgs): Command[] {
   if (!contract) {
     const name = (id: string | null): string | null => (id ? (locations.get(id)?.name ?? id) : null)
     // an objective left entirely blank is not part of the draft; a started one has to be complete
@@ -518,7 +520,7 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
     }
     // a read's pickup list, after the objective's own edits (a new total counts)
     const proposals = legs[o.id]
-    if (proposals) out.push(...planLegs(o, now.objectives[o.id]?.scuTotal ?? o.scuTotal, proposals, skippedOf(skipped, o.id)).commands)
+    if (proposals) out.push(...planLegs({ contract, objective: o, collected }, now.objectives[o.id]?.scuTotal ?? o.scuTotal, proposals, skippedOf(skipped, o.id)).commands)
   }
   if (edits.maxBoxSize !== undefined && edits.maxBoxSize !== contract.maxBoxSize) out.push(edit(null, 'maxBoxSize', edits.maxBoxSize))
   if (edits.reward !== undefined && edits.reward !== '' && Number(edits.reward) !== contract.reward) out.push(edit(null, 'reward', Number(edits.reward)))

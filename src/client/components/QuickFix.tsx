@@ -114,7 +114,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   const editObjective = (id: string, patch: Partial<FixObjective>): void =>
     setEdits((e) => ({ ...e, objectives: { ...e.objectives, [id]: { ...e.objectives[id], ...patch } } }))
 
-  const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits, locations: locationById, title: draft?.title ?? null, legs: draft?.legs, skipped })
+  const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits, locations: locationById, title: draft?.title ?? null, legs: draft?.legs, skipped, collected: state?.collected })
   const commandKey = JSON.stringify(commands)
   const problems = fixProblems(contract, edits)
   const invalid = Object.keys(problems.commodity).length > 0 || problems.reward !== null
@@ -165,7 +165,8 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   /** what applying the read's pickup list does per objective (it has several pickups) */
   const legRows = (id: string, live: Objective | undefined) => {
     const proposals = draft?.legs[id]
-    return proposals ? planLegs(live ?? null, now.objectives[id]?.scuTotal ?? live?.scuTotal ?? null, proposals, skippedOf(skipped, id)).rows : null
+    const target = contract && live ? { contract, objective: live, collected: state?.collected ?? {} } : null
+    return proposals ? planLegs(target, now.objectives[id]?.scuTotal ?? live?.scuTotal ?? null, proposals, skippedOf(skipped, id)).rows : null
   }
   return (
     <aside className="drawer panel" role="dialog" aria-label={isNew ? 'New contract' : `Fix contract ${contract?.title ?? ''}`}>

@@ -280,11 +280,31 @@ describe('QuickFix from a read with a pickup list', () => {
     ])
   })
 
-  it('an amount over the remaining total is red with the command message, is not sent, and the rest still applies', async () => {
+  it('an amount over the remaining total is amber in plain words, is not sent, and the rest still applies', async () => {
     const api = mockBca({}, withLegs(60, leg(0, 'tressler', 50)))
     render(<QuickFix contractId="C1" read={listRead(60, pk('tressler'), pk('everus', 30))} onClose={() => {}} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('MORE THAN THE CONTRACT TOTAL (60 SCU)')
-    expect(screen.getByRole('alert')).toHaveClass('red-text')
+    expect(screen.getByRole('alert')).toHaveTextContent('30 SCU NOT SET — MORE THAN THE CONTRACT TOTAL (60 SCU)')
+    expect(screen.getByRole('alert')).toHaveClass('amber')
+    expect(await batchOf(api)).toEqual([{ type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'everus' }])
+  })
+
+  it('a single pickup getting others: the review shows what APPLY leaves (MP-R1), before APPLY', async () => {
+    const single: PickupLeg = { id: 'C1:0~p0', location: 'tressler', rawLocation: null, scu: 60, source: 'single' }
+    // nothing collected: the single pickup's 60 becomes unknown, and the screen amount fills it
+    let api = mockBca({}, withLegs(60, single))
+    const { unmount } = render(<QuickFix contractId="C1" read={listRead(60, pk('tressler'), pk('everus'))} onClose={() => {}} />)
+    const first = screen.getByRole('list', { name: 'Pickups from screen' }).querySelectorAll('li')[0]!
+    expect(first).toHaveClass('amber')
+    expect(first.textContent).toContain('— SCU')
+    expect(first.textContent).toContain('WAS 60')
+    expect(await batchOf(api)).toEqual([{ type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'everus' }])
+    unmount()
+    // cargo already collected there: it keeps 60, so the screen's 30 elsewhere cannot be set, and says so
+    api = mockBca({}, { ...withLegs(60, single), collected: { 'C1:0~p0': 8 }, aboard: { 'C1:0': 8 } })
+    render(<QuickFix contractId="C1" read={listRead(60, pk('tressler'), pk('everus', 30))} onClose={() => {}} />)
+    expect(screen.getByRole('list', { name: 'Pickups from screen' }).querySelectorAll('li')[0]!.textContent).toContain('60 SCU')
+    expect(screen.getByRole('alert')).toHaveTextContent('30 SCU NOT SET — MORE THAN THE CONTRACT TOTAL (60 SCU)')
+    expect(screen.getByRole('alert')).toHaveClass('amber')
     expect(await batchOf(api)).toEqual([{ type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'everus' }])
   })
 
