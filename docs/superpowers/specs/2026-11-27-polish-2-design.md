@@ -73,8 +73,24 @@ The controller checked them against 131 local logs:
   Galaxy;
 - the look is a translucent blue Fresnel hologram behind the cyan cargo grids, as in the spike.
 
-**Open:** how each ship's grids get their real positions inside the hull. See the owner question in the
-conversation.
+**Calibration (owner chose "I calibrate + tool"):**
+- **Data file.** Each ship has a calibration entry in `data/reference/holo-calibration.json`, keyed by BCA ship name:
+  - the FleetYards slug;
+  - the model's transform (scale, rotation, offset);
+  - a per-grid placement (`{gridId: {x, y, z, rotY}}`) in metres, in the model frame.
+
+  Only calibrated ships show the hologram. Every other ship shows today's hold view, unchanged.
+- **Who calibrates.** The controller calibrates the owner's ships by eye in a browser, using the tool below. Those
+  entries ship in the repo. The calibration holds positions only, never model data.
+- **The tool.** `CALIBRATE HOLOGRAM` is a loopback-only tool, reached from Settings → SHIP. It shows the hologram and
+  the main grids, and has:
+  - a selectable grid;
+  - nudge buttons (±1 cell / ±0.25 m on x/y/z, rotate 90°);
+  - SAVE, which writes a user override to userData that wins over the shipped file;
+  - EXPORT, which copies the JSON entry for the repo;
+  - RESET.
+- **Galaxy.** The RSI Galaxy has no grid data in BCA yet, so its hologram shows the hull only, with a
+  `NO CARGO GRID DATA FOR THIS SHIP YET` note. Authoring its grids is a later task.
 
 ## Constraints
 
