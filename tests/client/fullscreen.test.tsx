@@ -124,11 +124,14 @@ describe('web app manifest', () => {
   it('fetches the manifest with credentials so the LAN cookie gate lets it through', () => {
     expect(indexHtml).toMatch(/<link[^>]+rel="manifest"[^>]+crossorigin="use-credentials"/)
   })
-  it('declares a full-screen BCA app with an icon', () => {
+  it('declares a full-screen BCA app with the SVG icon and the 192/512 PNG icons of the app icon pipeline', () => {
     const m = JSON.parse(manifestJson)
     expect(m).toMatchObject({ name: 'BCA', short_name: 'BCA', display: 'fullscreen', background_color: '#0B0E10', theme_color: '#0B0E10' })
-    // TODO(Plan 4 Task 1): add 192/512 PNG icons from the app icon pipeline (MC-R8)
-    expect(m.icons.length).toBeGreaterThan(0)
+    expect(m.icons).toEqual([
+      { src: 'icon.svg', type: 'image/svg+xml', sizes: 'any', purpose: 'any' },
+      { src: 'icon-192.png', type: 'image/png', sizes: '192x192', purpose: 'any' },
+      { src: 'icon-512.png', type: 'image/png', sizes: '512x512', purpose: 'any' }
+    ])
     expect(iconSvg).toContain('<svg')
   })
 })

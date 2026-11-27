@@ -13,7 +13,12 @@ const alias = {
 export default defineConfig({
   main: {
     resolve: { alias },
-    build: { rollupOptions: { input: { index: resolve(__dirname, 'src/main/index.ts') } } }
+    // the OCR worker thread's entry is built next to the main entry (out/main/ocrWorker.js)
+    build: {
+      rollupOptions: {
+        input: { index: resolve(__dirname, 'src/main/index.ts'), ocrWorker: resolve(__dirname, 'src/main/reader/ocrWorker.ts') }
+      }
+    }
   },
   renderer: {
     root: resolve(__dirname, 'src/client'),

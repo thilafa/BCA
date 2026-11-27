@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReaderFailed, ReaderUnavailable } from '../../../src/main/reader/engine'
 import {
+  createModelRecognizer,
   createPaddleReader,
   ctcDecode,
   detectBoxes,
@@ -188,7 +189,7 @@ describe('createPaddleReader', () => {
     writeFileSync(join(dir, OCR_FILES.recConfig), DICT_YML)
   }
   const reader = (loadModel: (file: string) => Promise<OcrModel>) =>
-    createPaddleReader({ modelDir: dir, decode: () => bitmap(320, 96), loadModel })
+    createPaddleReader({ modelDir: dir, decode: () => bitmap(320, 96), recognize: createModelRecognizer(dir, loadModel) })
 
   it('is unavailable without the model files and says so when asked to read', async () => {
     const loadModel = vi.fn()
@@ -226,15 +227,43 @@ describe('createPaddleReader', () => {
     const r = reader(loadModel)
     const first = await r.read(new Uint8Array([1]), { locations: [], commodities: [] }).catch((e: unknown) => e)
     expect(first).toBeInstanceOf(ReaderFailed)
+    expect((first as Error).message).toBe('OCR MODELS COULD NOT BE LOADED')
     expect((first as Error).cause).toBe(bad)
     await expect(r.read(new Uint8Array([1]), { locations: [], commodities: [] })).rejects.toBeInstanceOf(ReaderFailed)
     expect(loadModel.mock.calls.length).toBeGreaterThan(2)
   })
 
+  it('a failed load is reported only once the other model has finished loading', async () => {
+    install()
+    let recLoaded = false
+    const loadModel = async (file: string): Promise<OcrModel> => {
+      if (file.endsWith(OCR_FILES.det)) throw new Error('bad det')
+      await new Promise((r) => setTimeout(r, 20))
+      recLoaded = true
+      return fakeRec([])
+    }
+    await expect(reader(loadModel).read(new Uint8Array([1]), { locations: [], commodities: [] })).rejects.toBeInstanceOf(ReaderFailed)
+    expect(recLoaded).toBe(true)
+  })
+
   it('an image that cannot be decoded is ReaderFailed', async () => {
     install()
-    const r = createPaddleReader({ modelDir: dir, decode: () => ({ width: 0, height: 0, data: new Uint8Array() }), loadModel: async () => fakeDet([]) })
+    const r = createPaddleReader({
+      modelDir: dir,
+      decode: () => ({ width: 0, height: 0, data: new Uint8Array() }),
+      recognize: createModelRecognizer(dir, async () => fakeDet([]))
+    })
     await expect(r.read(new Uint8Array([1]), { locations: [], commodities: [] })).rejects.toBeInstanceOf(ReaderFailed)
+  })
+
+  it('a recognition error is ReaderFailed with that error as its cause', async () => {
+    install()
+    const broken = new Error('session run failed')
+    const r = createPaddleReader({ modelDir: dir, decode: () => bitmap(320, 96), recognize: () => Promise.reject(broken) })
+    const e = await r.read(new Uint8Array([1]), { locations: [], commodities: [] }).catch((x: unknown) => x)
+    expect(e).toBeInstanceOf(ReaderFailed)
+    expect((e as Error).message).toBe('OCR COULD NOT READ THE IMAGE')
+    expect((e as Error).cause).toBe(broken)
   })
 })
 
@@ -245,7 +274,7 @@ const hasModels = Object.values(OCR_FILES).every((f) => existsSync(join(MODEL_DI
 describe.skipIf(!hasModels)('PaddleOCR with the real models', () => {
   it('reads the rendered sample contract', async () => {
     const png = readFileSync(resolve(__dirname, '../../fixtures/ocr/contract-sample.png'))
-    const r = createPaddleReader({ modelDir: MODEL_DIR, decode: decodePng })
+    const r = createPaddleReader({ modelDir: MODEL_DIR, decode: decodePng, recognize: createModelRecognizer(MODEL_DIR) })
     const raw = await r.read(png, { locations: [], commodities: [] })
     expect(raw.title).toBe('Covalex Shipping: Local Delivery')
     expect(raw.issuer).toBe('Covalex Independent Contractors')

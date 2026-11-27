@@ -1,0 +1,36 @@
+# Windows installer (npm run dist) and unpacked app (npm run dist:dir). Nothing is published from a local
+# build: both scripts pass --publish never; the publish block only tells electron-updater where releases live.
+appId: io.github.thilafa.bca
+productName: BCA
+directories:
+  output: dist
+files:
+  - out/**/*
+  - package.json
+  # onnxruntime-node ships native binaries for every platform; the installer needs only win32/x64
+  - '!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}/**'
+  - '!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**'
+# bundled files the main process finds through resourcePath() (src/main/resources.ts)
+extraResources:
+  - from: data/reference
+    to: data/reference
+  - from: resources/ocr
+    to: ocr
+    filter:
+      - '**/*'
+# native modules (and the DLLs next to them) cannot load from inside app.asar
+asarUnpack:
+  - node_modules/onnxruntime-node/bin/**
+win:
+  target:
+    - nsis
+  icon: build/icon.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: BCA-Setup-${version}.${ext}
+publish:
+  provider: github
+  owner: thilafa
+  repo: BCA

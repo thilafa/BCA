@@ -154,6 +154,7 @@ async function main() {
       }
     }
 
+    const ocrDir = join(root, 'resources', 'ocr')
     const results = []
     for (const run of runs) {
       const settings = () => ({ provider: run.engine === 'paddle' ? 'ocr' : run.engine, claudeModel: run.model ?? DEFAULT_CLAUDE_MODEL, openaiModel: run.model })
@@ -162,7 +163,7 @@ async function main() {
           ? claude.createClaudeReader({ secrets, settings, createClient: claudeClient })
           : run.engine === 'openai'
             ? openai.createOpenAIReader({ secrets, settings })
-            : paddle.createPaddleReader({ modelDir: join(root, 'resources', 'ocr'), decode: decodePng })
+            : paddle.createPaddleReader({ modelDir: ocrDir, decode: decodePng, recognize: paddle.createModelRecognizer(ocrDir) })
       const label = run.model === null ? run.engine : `${run.engine} / ${run.model}`
       if (!(await reader.available())) {
         console.warn(`${label} skipped: ${reader.unavailableReason?.() ?? 'OCR models are not installed (npm run fetch:ocr)'}`)

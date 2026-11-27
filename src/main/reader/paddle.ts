@@ -203,11 +203,18 @@ export async function recognizeLines(img: Bitmap, models: { det: OcrModel; rec: 
   return lines
 }
 
+/**
+ * The onnxruntime session options. Memory is kept down for a long-running app: the CPU memory arena (which
+ * keeps its peak allocation for the process lifetime) and memory patterns (planned per input shape; the
+ * recognizer's input width varies with every text line) are off. Errors-only logging: the exported graphs
+ * carry unused initializers that otherwise log a warning each.
+ */
+export const OCR_SESSION_OPTIONS = { logSeverityLevel: 3, enableCpuMemArena: false, enableMemPattern: false } as const
+
 /** onnxruntime-node, loaded on first use so the app starts (and tests run) without touching the native module. */
-async function onnxModel(file: string): Promise<OcrModel> {
+export async function onnxModel(file: string): Promise<OcrModel> {
   const ort = await import('onnxruntime-node')
-  // errors only: the exported graphs carry unused initializers that otherwise log a warning each
-  const session = await ort.InferenceSession.create(file, { logSeverityLevel: 3 })
+  const session = await ort.InferenceSession.create(file, OCR_SESSION_OPTIONS)
   const inputName = session.inputNames[0]!
   const outputName = session.outputNames[0]!
   return {
@@ -219,30 +226,55 @@ async function onnxModel(file: string): Promise<OcrModel> {
   }
 }
 
+/** Detection and recognition of every text line in a bitmap; the app runs it in a worker thread (ocrThread.ts). */
+export type LineRecognizer = (img: Bitmap) => Promise<OcrLine[]>
+
+/** The OCR models could not be loaded; `cause` is the original error. */
+export class OcrModelsNotLoaded extends Error {
+  override name = 'OcrModelsNotLoaded'
+}
+
+/**
+ * recognizeLines with the models of `modelDir`, loaded on first use and kept. A failed load is not kept: the
+ * next call tries again (e.g. after the models are fetched anew).
+ */
+export function createModelRecognizer(modelDir: string, loadModel: (file: string) => Promise<OcrModel> = onnxModel): LineRecognizer {
+  const path = (f: string): string => join(modelDir, f)
+  let loading: Promise<{ det: OcrModel; rec: OcrModel; dict: string[] }> | null = null
+  const models = (): Promise<{ det: OcrModel; rec: OcrModel; dict: string[] }> => {
+    loading ??= (async () => {
+      const dict = parseCharacterDict(readFileSync(path(OCR_FILES.recConfig), 'utf8'))
+      // both loads settle before a failure is reported: nothing is left running in onnxruntime
+      const [det, rec] = await Promise.allSettled([loadModel(path(OCR_FILES.det)), loadModel(path(OCR_FILES.rec))])
+      if (det.status === 'rejected') throw det.reason
+      if (rec.status === 'rejected') throw rec.reason
+      return { det: det.value, rec: rec.value, dict }
+    })()
+    loading.catch(() => (loading = null))
+    return loading
+  }
+  return async (img) => {
+    let loaded: Awaited<ReturnType<typeof models>>
+    try {
+      loaded = await models()
+    } catch (e) {
+      throw new OcrModelsNotLoaded('OCR MODELS COULD NOT BE LOADED', { cause: e })
+    }
+    return recognizeLines(img, loaded, loaded.dict)
+  }
+}
+
 export interface PaddleDeps {
   /** folder holding OCR_FILES */
   modelDir: string
   /** PNG to a BGRA bitmap; the app uses Electron's nativeImage */
   decode(png: Uint8Array): Bitmap
-  loadModel?(file: string): Promise<OcrModel>
+  /** the app passes its OCR worker thread's recognizer, tests createModelRecognizer with fake models */
+  recognize: LineRecognizer
 }
 
 export function createPaddleReader(deps: PaddleDeps): Reader {
-  const loadModel = deps.loadModel ?? onnxModel
-  const path = (f: string): string => join(deps.modelDir, f)
-  const installed = (): boolean => Object.values(OCR_FILES).every((f) => existsSync(path(f)))
-  let loading: Promise<{ det: OcrModel; rec: OcrModel; dict: string[] }> | null = null
-
-  const models = (): Promise<{ det: OcrModel; rec: OcrModel; dict: string[] }> => {
-    loading ??= (async () => {
-      const dict = parseCharacterDict(readFileSync(path(OCR_FILES.recConfig), 'utf8'))
-      const [det, rec] = await Promise.all([loadModel(path(OCR_FILES.det)), loadModel(path(OCR_FILES.rec))])
-      return { det, rec, dict }
-    })()
-    // a failed load is not kept: the next read tries again (e.g. after the models are fetched anew)
-    loading.catch(() => (loading = null))
-    return loading
-  }
+  const installed = (): boolean => Object.values(OCR_FILES).every((f) => existsSync(join(deps.modelDir, f)))
 
   return {
     id: 'paddle',
@@ -250,18 +282,13 @@ export function createPaddleReader(deps: PaddleDeps): Reader {
     async read(png): Promise<RawRead> {
       if (!installed()) throw new ReaderUnavailable('OCR MODELS ARE NOT INSTALLED')
       // the original error is kept as the cause for the main-process log: local paths and runtime messages only, no secrets
-      let loaded: Awaited<ReturnType<typeof models>>
-      try {
-        loaded = await models()
-      } catch (e) {
-        throw new ReaderFailed('OCR MODELS COULD NOT BE LOADED', { cause: e })
-      }
       let raw: RawRead
       try {
         const img = deps.decode(png)
         if (img.width === 0 || img.height === 0) throw new Error('empty image')
-        raw = parseOcrLines(await recognizeLines(img, loaded, loaded.dict))
+        raw = parseOcrLines(await deps.recognize(img))
       } catch (e) {
+        if (e instanceof OcrModelsNotLoaded) throw new ReaderFailed('OCR MODELS COULD NOT BE LOADED', { cause: e.cause })
         throw new ReaderFailed('OCR COULD NOT READ THE IMAGE', { cause: e })
       }
       const found = [raw.title, raw.issuer, raw.reward, raw.maxBoxSize].some((v) => v !== null) || raw.objectives.length > 0

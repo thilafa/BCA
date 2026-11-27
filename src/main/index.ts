@@ -10,8 +10,10 @@ import { fitForAi, type ImageCodec } from './reader/aiImage'
 import { createCaptureStore } from './reader/captureStore'
 import { createClaudeReader } from './reader/claude'
 import { createOpenAIReader } from './reader/openai'
+import { createOcrThread } from './reader/ocrThread'
 import { failedRead, readContract, type OrchestratorDeps } from './reader/orchestrator'
 import { createPaddleReader, type Bitmap } from './reader/paddle'
+import { resourcePath } from './resources'
 import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
 import { openSettings, saveSettings } from './settings'
 import { createSettingsController } from './settingsController'
@@ -27,17 +29,6 @@ const describe = (e: unknown): string => {
 }
 
 let mainWindow: BrowserWindow | null = null
-
-function referenceDir(): string {
-  // packaged builds ship data/reference as an extra resource next to app.asar
-  return app.isPackaged ? join(process.resourcesPath, 'data', 'reference') : join(app.getAppPath(), 'data', 'reference')
-}
-
-function ocrModelDir(): string {
-  // packaged builds ship the OCR models as an extra resource next to app.asar; in development
-  // `npm run fetch:ocr` puts them in resources/ocr
-  return app.isPackaged ? join(process.resourcesPath, 'ocr') : join(app.getAppPath(), 'resources', 'ocr')
-}
 
 /** PNG to raw pixels for the OCR engine (nativeImage bitmaps are BGRA on Windows). */
 function decodeBitmap(png: Uint8Array): Bitmap {
@@ -91,7 +82,7 @@ async function main(): Promise<void> {
   const opened = openSettings(settingsFile)
   if (opened.error) console.error(`BCA: ${opened.error}`)
   const initialSettings = opened.settings
-  const ref = loadReferenceData(referenceDir())
+  const ref = loadReferenceData(resourcePath('data', 'reference'))
   let server: ServerHandle | null = null
   const persistent = openPersistentStore({
     file: stateFile,
@@ -131,11 +122,13 @@ async function main(): Promise<void> {
   })
 
   const readerSettings = () => controller.settings.reader
+  const ocrModelDir = resourcePath('ocr')
+  const ocr = createOcrThread({ workerFile: resourcePath('app.asar', 'out', 'main', 'ocrWorker.js'), modelDir: ocrModelDir })
   const readDeps: OrchestratorDeps = {
     engines: {
       claude: createClaudeReader({ secrets, settings: readerSettings }),
       openai: createOpenAIReader({ secrets, settings: readerSettings }),
-      paddle: createPaddleReader({ modelDir: ocrModelDir(), decode: decodeBitmap })
+      paddle: createPaddleReader({ modelDir: ocrModelDir, decode: decodeBitmap, recognize: ocr.recognize })
     },
     provider: () => controller.settings.reader.provider,
     ref,
@@ -175,7 +168,7 @@ async function main(): Promise<void> {
     store,
     ref,
     settings: () => controller.settings,
-    staticDir: join(__dirname, '../renderer'),
+    staticDir: resourcePath('app.asar', 'out', 'renderer'),
     onSettings: (patch) => controller.apply(patch),
     onResync: () => pipeline?.resync(),
     getLogStatus: () => pipeline?.status ?? { connected: false, path: null },
@@ -228,6 +221,9 @@ async function main(): Promise<void> {
       .catch(logError('closing the server failed'))
       .then(() => persistent.flush())
       .catch(logError('saving state failed'))
+      // a read in progress finishes first: stopping the worker mid-inference would crash the process
+      .then(() => ocr.close())
+      .catch(logError('stopping the OCR worker failed'))
       .finally(() => app.quit())
   })
 }
