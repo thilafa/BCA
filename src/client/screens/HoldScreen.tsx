@@ -8,7 +8,6 @@ import { DestinationChips } from '../components/hold/DestinationChips'
 import { dropLetters, groupByContract, groupByDestination, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
 import { useHologramToggle, useHoloCalibration } from '../components/hold/holoClient'
-import type { HoloStatus } from '../components/hold/holoHull'
 import { HoldIssues } from '../components/hold/HoldIssues'
 import { HoldLegend } from '../components/hold/HoldLegend'
 import {
@@ -81,10 +80,9 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const [ask, setAsk] = useState<{ text: string; n: number; place: string | null } | null>(
     notice ? { text: notice, n: 1, place: plan?.stops[0]?.locationId ?? null } : null
   )
-  // the ship hologram: the calibration the PC serves, this client's ON/OFF, and how the canvas is doing with it
+  // the ship hologram: the calibration the PC serves and this client's ON/OFF
   const { calibration: holoCalibration } = useHoloCalibration()
   const [hologramOn, setHologramOn] = useHologramToggle()
-  const [holoStatus, setHoloStatus] = useState<HoloStatus>('off')
 
   // unticks belong to the next stop: forget those whose box it no longer lists (ids are positional
   // and change once cargo moves, so a stale id could name another box)
@@ -363,7 +361,6 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     movable={phase === 'after' ? (step?.load ?? []) : undefined}
                     stays={phase === 'after' ? stays : undefined}
                     hologram={hologramOn ? holoEntry : null}
-                    onHologram={setHoloStatus}
                   />
                   <DestinationChips
                     entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, new Set(shownBoxes.map((p) => p.boxId))))}
@@ -371,7 +368,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     onHover={(destId, on, pointerType) => (on ? focus.hoverOn({ kind: 'dest', destId }, pointerType) : focus.hoverOff({ kind: 'dest', destId }))}
                     onToggle={(destId) => focus.togglePin({ kind: 'dest', destId })}
                   />
-                  <HoldLegend credit={hologramOn && holoEntry !== null && holoStatus === 'ready'} />
+                  <HoldLegend />
                 </>
               ) : (
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>

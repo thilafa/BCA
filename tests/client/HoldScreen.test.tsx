@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import css from '../../src/client/theme.css?raw'
+import notices from '../../THIRD_PARTY_NOTICES.md?raw'
 import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
 import type { Command } from '@core/model/commands'
@@ -617,20 +618,23 @@ describe('ship hologram (Polish 2 §3)', () => {
     expect(lastCanvas().hologram ?? null).toBeNull()
   })
 
-  it('credits FleetYards in the hold legend while the hologram is shown', async () => {
+  it('never credits FleetYards in the hold view (THIRD-PARTY NOTICES does), even with the hologram shown', async () => {
     withShip()
     render(<HoldScreen />)
     await screen.findByRole('button', { name: 'HOLOGRAM · ON' })
-    expect(screen.queryByText(/Ship model:/)).toBeNull()
     act(() => lastCanvas().onHologram?.('ready'))
-    const link = screen.getByRole('link', { name: 'FleetYards.net' })
-    expect(link).toHaveAttribute('href', 'https://fleetyards.net')
-    expect(link.closest('p')).toHaveTextContent('Ship model: FleetYards.net')
-  })
-
-  it('the credit link can be clicked: the legend lets pointers through, the credit takes them', () => {
+    expect(screen.queryByText(/Ship model:/)).toBeNull()
+    expect(screen.queryByRole('link', { name: /FleetYards/ })).toBeNull()
+    // the corner key keeps the scale alone, and lets pointers through to the canvas
+    expect(screen.getByRole('complementary', { name: 'Hold legend' })).toHaveTextContent(/^1 SQUARE = 1 SCU$/)
     const rule = (selector: string): string => new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
     expect(rule('.hold-legend')).toMatch(/pointer-events:\s*none/)
-    expect(rule('.hold-legend-credit')).toMatch(/pointer-events:\s*auto/)
+  })
+
+  it('THIRD-PARTY NOTICES credits FleetYards.net for the hologram models, fetched at runtime and not redistributed', () => {
+    expect(notices).toMatch(/## FleetYards\.net \(ship hologram models\)/)
+    expect(notices).toMatch(/fetched at runtime/)
+    expect(notices).toMatch(/does not redistribute/)
+    expect(notices).not.toMatch(/hold legend credits/)
   })
 })

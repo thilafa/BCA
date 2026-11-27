@@ -66,7 +66,9 @@ The controller checked them against 131 local logs:
 ## 3. Ship hologram in the Hold view
 
 **Approved by the owner:**
-- the FleetYards holoLite GLBs are used, credited, and fetched on demand;
+- the FleetYards holoLite GLBs are used and fetched on demand; FleetYards.net is credited in THIRD-PARTY NOTICES
+  only (the models are fetched at runtime and not redistributed), with no credit line in the hold view or the
+  calibration tool (owner decision, Polish 3);
 - they are cached in userData, the PC serves them to tablets, and they are never bundled;
 - only the main hold grids are shown (the grids the planner loads, `autoLoad !== false`);
 - the owner's ships come first: the Drake Ironclad and Ironclad Assault, the Crusader C2 Hercules and the RSI
