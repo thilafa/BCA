@@ -40,6 +40,13 @@ describe('electron-builder.yml', () => {
       expect(existsSync(resolve(ROOT, 'data/reference', f)), f).toBe(true)
   })
 
+  it('ships the notices and the license for About, and the build emits the bundled-package list', () => {
+    expect(config).toMatch(/- from: THIRD_PARTY_NOTICES\.md\n {4}to: THIRD_PARTY_NOTICES\.md/)
+    expect(config).toMatch(/- from: LICENSE\n {4}to: LICENSE/)
+    for (const f of ['THIRD_PARTY_NOTICES.md', 'LICENSE']) expect(existsSync(resolve(ROOT, f)), f).toBe(true)
+    expect(read('electron.vite.config.ts').toString('utf8')).toContain('bundledLicensesPlugin(__dirname)')
+  })
+
   it('checks for the OCR models before building', () => {
     const pkg = JSON.parse(read('package.json').toString('utf8')) as { scripts: Record<string, string> }
     expect(pkg.scripts['predist']).toBe('node scripts/check-ocr-models.mjs')

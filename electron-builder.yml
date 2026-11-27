@@ -17,6 +17,11 @@ files:
 extraResources:
   - from: data/reference
     to: data/reference
+  # shown by About > THIRD-PARTY NOTICES (src/main/notices.ts)
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+  - from: LICENSE
+    to: LICENSE
   - from: resources/ocr
     to: ocr
     filter:

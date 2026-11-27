@@ -298,8 +298,18 @@ describe('server websocket', () => {
     expect(c.of('status')[0]).toEqual({
       type: 'status', log: { connected: false, path: null }, lanUrl: null, lanQr: null, lanError: null, installs: [],
       hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [],
-      update: { state: 'disabled', version: null, error: null }
+      update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown'
     })
+  })
+
+  it('status carries the app version the server was given', async () => {
+    const versioned = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, appVersion: '1.2.3' })
+    try {
+      const c = await Client.open(versioned.port)
+      expect((await c.waitFor('status')).appVersion).toBe('1.2.3')
+    } finally {
+      await versioned.close()
+    }
   })
 
   it('snapshot never contains the token', async () => {
@@ -601,6 +611,51 @@ describe('server http', () => {
   })
 })
 
+describe('GET /notices', () => {
+  const withNotices = async (readNotices?: () => Promise<string>): Promise<ServerHandle> =>
+    startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, readNotices })
+
+  it('serves the notices text as uncached text/plain, not the client page', async () => {
+    const s = await withNotices(async () => 'NOTICES - LICENSE - PACKAGES')
+    try {
+      const r = await rawGet('127.0.0.1', s.port, '/notices')
+      expect(r.status).toBe(200)
+      expect(r.headers['content-type']).toBe('text/plain; charset=utf-8')
+      expect(r.headers['cache-control']).toBe('no-cache')
+      expect(r.headers['x-content-type-options']).toBe('nosniff')
+      expect(r.body).toBe('NOTICES - LICENSE - PACKAGES')
+    } finally {
+      await s.close()
+    }
+  })
+
+  it('answers HEAD without a body, refuses other methods and a failing reader without leaking its text', async () => {
+    const s = await withNotices(async () => 'text')
+    const bad = await withNotices(async () => Promise.reject(new Error('C:\secret\path')))
+    try {
+      const head = await new Promise<http.IncomingMessage>((res, rej) => http.request({ host: '127.0.0.1', port: s.port, path: '/notices', method: 'HEAD' }, res).on('error', rej).end())
+      expect(head.statusCode).toBe(200)
+      const post = await new Promise<http.IncomingMessage>((res, rej) => http.request({ host: '127.0.0.1', port: s.port, path: '/notices', method: 'POST' }, res).on('error', rej).end())
+      expect(post.statusCode).toBe(405)
+      const failed = await rawGet('127.0.0.1', bad.port, '/notices')
+      expect(failed.status).toBe(500)
+      expect(failed.body).not.toContain('secret')
+    } finally {
+      await s.close()
+      await bad.close()
+    }
+  })
+
+  it('is 404 when the server was given no notices source', async () => {
+    const s = await withNotices()
+    try {
+      expect((await rawGet('127.0.0.1', s.port, '/notices')).status).toBe(404)
+    } finally {
+      await s.close()
+    }
+  })
+})
+
 describe('lifecycle and LAN', () => {
   it('lanUrl and qrDataUrl are null while LAN is off', async () => {
     expect(server.lanUrl()).toBeNull()
@@ -862,6 +917,18 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect((await rawGet(ip, server.port, '/manifest.webmanifest')).status).toBe(401)
     expect((await rawGet(ip, server.port, '/manifest.webmanifest', { Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
     expect((await rawGet(ip, server.port, '/', { Host: 'evil.example', Cookie: `bca_token=${TOKEN}` })).status).toBe(403)
+  })
+
+  it('GET /notices follows the same pairing rules: 401 without a token, 200 with the token or the cookie', async () => {
+    await server.close()
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, readNotices: async () => 'notices text' })
+    expect((await rawGet(ip, server.port, '/notices')).status).toBe(401)
+    expect((await rawGet(ip, server.port, '/notices?token=wrong')).status).toBe(401)
+    expect((await rawGet(ip, server.port, '/notices', { Cookie: 'bca_token=nope' })).status).toBe(401)
+    const ok = await rawGet(ip, server.port, `/notices?token=${TOKEN}`)
+    expect(ok.status).toBe(200)
+    expect(ok.body).toBe('notices text')
+    expect((await rawGet(ip, server.port, '/notices', { Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
   })
 
   it('accepts every local IPv4 as Host, not just the advertised one', async () => {

@@ -38,6 +38,7 @@ const status = (over: Partial<StatusMsg> = {}): StatusMsg => ({
   keys: { claude: 'none', openai: 'none' },
   keysUnreadable: { claude: false, openai: false },
   update: { state: 'disabled', version: null, error: null },
+  appVersion: '0.1.0',
   stateError: null,
   warnings: [],
   installs: [
@@ -145,6 +146,13 @@ describe('SettingsScreen', () => {
     await vi.waitFor(() => expect(api.updateSettings).toHaveBeenCalled())
     await screen.findByRole('button', { name: 'LAN ACCESS' })
     expect(within(section('TABLET / LAN')).queryByRole('alert')).toBeNull()
+  })
+
+  it('shows the ABOUT section with the version from the status message', () => {
+    mockBca({ status: status({ appVersion: '4.5.6', update: { state: 'ready', version: '4.6.0', error: null } }) })
+    render(<SettingsScreen />)
+    expect(section('ABOUT')).toHaveTextContent('VERSION 4.5.6')
+    expect(section('ABOUT')).toHaveTextContent('UPDATE READY')
   })
 
   it('RESET DEFAULTS sends DEFAULT_COSTS', async () => {

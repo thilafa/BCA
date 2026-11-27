@@ -149,4 +149,6 @@ export type ServerMsg =
       /** startup problems the user should see (state reset, settings file unreadable) */
       warnings: string[]
       update: UpdateStatus
+      /** the running BCA version (x.y.z) */
+      appVersion: string
     }

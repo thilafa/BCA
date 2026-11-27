@@ -6,6 +6,7 @@ import { useBca } from '../BcaProvider'
 import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
 import { Stepper } from '../components/Stepper'
+import { AboutSection } from '../components/AboutSection'
 import { LocationPicker } from '../components/manifest/LocationPicker'
 import { messageOf } from '../components/manifest/manifestModel'
 
@@ -450,6 +451,7 @@ export function SettingsScreen({ onCalibrate }: { onCalibrate?: () => void } = {
       <div className="settings-col">
         <LogSection settings={settings} status={status} />
         <LanSection enabled={settings.lanEnabled} status={status} />
+        <AboutSection appVersion={status?.appVersion ?? null} update={status?.update ?? null} />
       </div>
       <div className="settings-col">
         <ShipSection ships={ships} shipName={state.shipName} />

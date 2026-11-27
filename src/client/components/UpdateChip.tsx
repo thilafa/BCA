@@ -2,7 +2,7 @@ import type { UpdateStatus } from '@shared/protocol'
 import { useLabelPopover } from './LabelPopover'
 
 /** The chip text and its popover for the states worth showing; null for disabled, checking and up to date. */
-function describeUpdate(u: UpdateStatus): { text: string; label: string; tone: 'ok' | 'amber' | 'plain' } | null {
+export function describeUpdate(u: UpdateStatus): { text: string; label: string; tone: 'ok' | 'amber' | 'plain' } | null {
   const version = u.version ? ` ${u.version}` : ''
   switch (u.state) {
     case 'downloading':
@@ -14,6 +14,13 @@ function describeUpdate(u: UpdateStatus): { text: string; label: string; tone: '
     default:
       return null
   }
+}
+
+/** The state in words for a settings line: the chip's own text where it has one, else plain words for the quiet states. */
+export function updateStateWords(u: UpdateStatus): string {
+  const chip = describeUpdate(u)
+  if (chip) return chip.text
+  return u.state === 'disabled' ? 'NO UPDATE CHANNEL' : u.state === 'checking' ? 'CHECKING FOR UPDATES' : 'UP TO DATE'
 }
 
 /** The auto-update status as a top-band chip with a label popover (hover, or tap). */

@@ -15,6 +15,7 @@ import { createOcrThread } from './reader/ocrThread'
 import { failedRead, readContract, type OrchestratorDeps } from './reader/orchestrator'
 import { createPaddleReader, type Bitmap } from './reader/paddle'
 import { resourcePath } from './resources'
+import { loadNotices } from './notices'
 import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
 import { openSettings, saveSettings } from './settings'
 import { createSettingsController } from './settingsController'
@@ -192,6 +193,14 @@ async function main(): Promise<void> {
     getHotkeyError: () => hotkey.error,
     getUpdateStatus: () => updater.status,
     onUpdateInstall: () => updater.install(),
+    appVersion: app.getVersion(),
+    readNotices: () =>
+      loadNotices({
+        notices: resourcePath('THIRD_PARTY_NOTICES.md'),
+        license: resourcePath('LICENSE'),
+        // emitted by the renderer build (scripts/bundledLicenses.ts)
+        list: resourcePath('app.asar', 'out', 'renderer', 'notices', 'bundled-licenses.txt')
+      }),
     getKeyStatus: () => keyStatus(secrets),
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,

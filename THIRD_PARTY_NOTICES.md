@@ -1,5 +1,7 @@
 # Third-Party Notices
 
+The npm packages that ship inside the installer, with their license texts, are listed in the generated "Bundled open-source packages" section that BCA shows under About > THIRD-PARTY NOTICES (it is produced when BCA is built).
+
 ## SuperCargo
 
 BCA adapts portions of SuperCargo, used under the MIT License.

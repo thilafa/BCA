@@ -16,6 +16,7 @@
   },
   "include": [
     "electron.vite.config.ts",
+    "scripts/bundledLicenses.ts",
     "vitest.config.mts",
     "src/main/**/*",
     "src/core/**/*",

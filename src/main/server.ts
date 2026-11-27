@@ -56,6 +56,10 @@ export interface ServerOptions {
   getUpdateStatus?: () => UpdateStatus
   /** saves state, quits and installs the downloaded update; resolves false when none is ready; absent = false */
   onUpdateInstall?: () => boolean | Promise<boolean>
+  /** the running BCA version for the status message and the About section */
+  appVersion?: string
+  /** the text GET /notices serves (third-party notices, license, bundled packages); absent = the route is 404 */
+  readNotices?: () => Promise<string>
   getNotices?: () => { stateError: string | null; warnings: string[] }
   /** Overrides settings().lan.port (tests use 0 for an ephemeral port). */
   port?: number
@@ -323,6 +327,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       keys: opts.getKeyStatus?.() ?? { claude: 'none', openai: 'none' },
       keysUnreadable: opts.getKeysUnreadable?.() ?? { claude: false, openai: false },
       update: opts.getUpdateStatus?.() ?? { state: 'disabled', version: null, error: null },
+      appVersion: opts.appVersion ?? 'unknown',
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
   }
@@ -477,6 +482,26 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     handle(ws, msg as ClientMsg).catch(() => {})
   }
 
+  /** GET /notices: the notices text, read fresh on every request (it changes with the app version). */
+  function serveNotices(req: http.IncomingMessage, res: http.ServerResponse): void {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' }).end()
+      return
+    }
+    if (!opts.readNotices) {
+      res.writeHead(404).end()
+      return
+    }
+    const headers = { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }
+    opts.readNotices().then(
+      (text) => {
+        res.writeHead(200, { ...headers, 'Content-Length': Buffer.byteLength(text) })
+        res.end(req.method === 'HEAD' ? undefined : text)
+      },
+      () => res.writeHead(500, { 'Content-Type': 'text/plain' }).end('NOTICES UNAVAILABLE')
+    )
+  }
+
   function serveStatic(req: http.IncomingMessage, url: URL, res: http.ServerResponse): void {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD' }).end()
@@ -538,7 +563,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (how === 'query') {
         res.setHeader('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(opts.settings().lan.token)}; HttpOnly; SameSite=Strict; Path=/`)
       }
-      serveStatic(req, url, res)
+      if (url.pathname === '/notices') serveNotices(req, res)
+      else serveStatic(req, url, res)
     })
     server.on('clientError', (_err, socket) => {
       if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
