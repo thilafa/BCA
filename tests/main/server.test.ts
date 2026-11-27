@@ -843,6 +843,8 @@ describe('hardening', () => {
       { setKey: { provider: 'claude', key: 'k' }, channel: 'PTU' },
       { clearKey: 'claude', reader: { provider: 'ocr' } },
       { setKey: { provider: 'claude', key: 'k' }, clearKey: 'openai' },
+      { logConfirm: 'yes' },
+      { logConfirm: true },
       'nope',
       null
     ]
@@ -852,7 +854,7 @@ describe('hardening', () => {
     await c.waitFor('ack', bads.length)
     expect(c.of('ack').every((a) => !a.ok)).toBe(true)
     expect(onSettings).not.toHaveBeenCalled()
-    const good = { logPath: null, channel: 'PTU', costs: { a: 1 } as never, lanEnabled: true, lanHttps: false, rotateToken: true as const }
+    const good = { logPath: null, channel: 'PTU', costs: { a: 1 } as never, lanEnabled: true, lanHttps: false, rotateToken: true as const, logConfirm: 'automatic' as const }
     c.send({ type: 'settings.update', requestId: 'good', patch: good })
     await c.waitFor('ack', bads.length + 1)
     expect(onSettings).toHaveBeenCalledWith(good)
@@ -1122,6 +1124,9 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect(onSettings).not.toHaveBeenCalled()
     lan.send({ type: 'settings.update', requestId: 'lk3', patch: { costs: { stopCostGm: 1 } as never } }) // other settings still work from the LAN
     expect((await lan.waitFor('ack', 3)).ok).toBe(true)
+    // so does the game log confirmation mode: it is a play preference, not this PC's
+    lan.send({ type: 'settings.update', requestId: 'lk3b', patch: { logConfirm: 'automatic' } })
+    expect((await lan.waitFor('ack', 4)).ok).toBe(true)
     const local = await Client.open(server.port)
     await local.waitFor('snapshot')
     local.send({ type: 'settings.update', requestId: 'lk4', patch: { clearKey: 'claude' } })

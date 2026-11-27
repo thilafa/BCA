@@ -1,5 +1,5 @@
 import * as crypto from 'node:crypto'
-import type { CaptureSettings, ReaderSettings } from '../shared/protocol'
+import { LOG_CONFIRM_MODES, type CaptureSettings, type LogConfirmMode, type ReaderSettings } from '../shared/protocol'
 import { isValidAccelerator, isValidCrop } from './capture/cropMath'
 import { DEFAULT_COSTS, type CostSettings } from '../core/plan/travel'
 import { isObject, quarantine, readIfExists, UnreadableFileError, writeFileAtomic, writeFileAtomicSync } from './persistence'
@@ -17,7 +17,11 @@ export interface Settings {
   reader: ReaderSettings
   /** auto-update from GitHub Releases; edit settings.json to turn it off */
   updates: { enabled: boolean }
+  /** CONFIRM STOPS FROM THE GAME LOG: ASK (the stop card asks) or AUTOMATIC */
+  logConfirm: LogConfirmMode
 }
+
+export const isLogConfirmMode = (v: unknown): v is LogConfirmMode => typeof v === 'string' && (LOG_CONFIRM_MODES as readonly string[]).includes(v)
 
 export const DEFAULT_CAPTURE: Readonly<CaptureSettings> = Object.freeze({ displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true })
 
@@ -31,7 +35,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   lan: Object.freeze({ enabled: false, port: 4787, token: '', code: '', https: true }),
   capture: DEFAULT_CAPTURE,
   reader: DEFAULT_READER,
-  updates: Object.freeze({ enabled: true })
+  updates: Object.freeze({ enabled: true }),
+  logConfirm: 'ask'
 })
 
 export const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
@@ -48,7 +53,8 @@ export function createDefaultSettings(): Settings {
     lan: { ...DEFAULT_SETTINGS.lan, token: generateToken(), code: generateCode() },
     capture: { ...DEFAULT_CAPTURE },
     reader: { ...DEFAULT_READER },
-    updates: { ...DEFAULT_SETTINGS.updates }
+    updates: { ...DEFAULT_SETTINGS.updates },
+    logConfirm: DEFAULT_SETTINGS.logConfirm
   }
 }
 
@@ -155,7 +161,8 @@ function merge(raw: unknown): Settings {
     lan,
     capture: mergeCapture(base.capture, raw.capture),
     reader: mergeReader(base.reader, raw.reader),
-    updates: mergeKnown(base.updates, raw.updates)
+    updates: mergeKnown(base.updates, raw.updates),
+    logConfirm: isLogConfirmMode(raw.logConfirm) ? raw.logConfirm : base.logConfirm
   }
 }
 

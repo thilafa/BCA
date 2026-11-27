@@ -1,4 +1,5 @@
 import { EPOCH, parseTimestamp } from '../core/log/parser'
+import { autoConfirmBatch } from '../core/log/stopConfirm'
 import { linesToCommands, logContextFor, type LogContext } from '../core/log/toCommands'
 import type { Store } from '../core/model/store'
 import type { LogStatus } from '../shared/protocol'
@@ -7,11 +8,13 @@ import { LogWatcher } from './logWatcher'
 export const LOG_NOT_FOUND = 'Game.log not found'
 
 export interface LogPipelineOptions {
-  store: Pick<Store, 'dispatchSettled' | 'state'>
+  store: Pick<Store, 'dispatchSettled' | 'dispatchAll' | 'state' | 'plan'>
   /** null when no log could be resolved; the pipeline then only reports LOG_NOT_FOUND */
   path: string | null
   createWatcher?: (path: string) => LogWatcher
   onStatus?: (status: LogStatus) => void
+  /** CONFIRM STOPS FROM THE GAME LOG is AUTOMATIC: a live completion applies its CONFIRM batch on its own */
+  autoConfirm?: () => boolean
 }
 
 export interface LogPipeline {
@@ -46,13 +49,37 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     }
   }
 
+  /**
+   * AUTOMATIC: the completions this live line recorded apply their GAME LOG CONFIRM batch, one line at a time
+   * (each batch changes the plan), as user entries UNDO reverts like STOP DONE. Only live lines: completions
+   * the startup pass or a resync reads, and lines the owner reverted, wait for the owner's tap.
+   */
+  const autoConfirm = (before: Readonly<Record<string, unknown>> | undefined): void => {
+    if (!opts.autoConfirm?.()) return
+    const fresh = new Set(Object.keys(store.state.logCompletions ?? {}).filter((key) => !before?.[key]))
+    while (fresh.size > 0) {
+      const batch = autoConfirmBatch(store.state, store.plan, fresh)
+      if (!batch) return
+      // a refused batch stays a line for the owner; either way its completions are not tried again
+      store.dispatchAll(batch)
+      for (const cmd of batch) if (cmd.type === 'log.completionHandled') fresh.delete(cmd.key)
+    }
+  }
+
   // Log commands may legitimately fail (e.g. an end for a contract this log never accepted); those are
   // skipped. A dispatch that throws (e.g. a state that cannot be planned) only costs this line.
   watcher.on('line', (line) => {
+    const before = store.state.logCompletions
     try {
       store.dispatchSettled(linesToCommands([line], ctx))
     } catch {
       warn(line)
+      return
+    }
+    try {
+      autoConfirm(before)
+    } catch {
+      // the completion stays a line for the owner
     }
   })
   watcher.on('status', (s) => {

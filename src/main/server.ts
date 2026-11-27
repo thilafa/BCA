@@ -13,7 +13,7 @@ import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
 import type { ReadResult } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
@@ -107,7 +107,7 @@ const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update',
 const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
 const NO_UPDATE_READY = 'NO UPDATE IS READY'
 const READ_UNAVAILABLE = 'contract reading is not available'
-const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'logConfirm']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 /** lanError while LAN is on and its port could not be bound (in use, or reserved by Windows) */
 export const portInUse = (port: number): string => `PORT ${port} IS IN USE — CHOOSE ANOTHER`
@@ -276,6 +276,10 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
     if (patch.rotateCode !== true) return { error: 'rotateCode must be true' }
     out.rotateCode = true
   }
+  if ('logConfirm' in patch) {
+    if (!(LOG_CONFIRM_MODES as readonly unknown[]).includes(patch.logConfirm)) return { error: 'logConfirm must be ask or automatic' }
+    out.logConfirm = patch.logConfirm as SettingsPatch['logConfirm']
+  }
   return { patch: out }
 }
 
@@ -323,7 +327,8 @@ const toPublic = (s: Settings): PublicSettings => ({
   lanPort: s.lan.port,
   capture: s.capture,
   // the workspace id stays on this PC; clients only learn whether one is set
-  reader: { provider: s.reader.provider, claudeModel: s.reader.claudeModel, claudeWorkspaceIdSet: s.reader.claudeWorkspaceId !== null, openaiModel: s.reader.openaiModel }
+  reader: { provider: s.reader.provider, claudeModel: s.reader.claudeModel, claudeWorkspaceIdSet: s.reader.claudeWorkspaceId !== null, openaiModel: s.reader.openaiModel },
+  logConfirm: s.logConfirm
 })
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))

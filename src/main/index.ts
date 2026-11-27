@@ -170,7 +170,7 @@ async function main(): Promise<void> {
     pipeline?.stop()
     const { logPath, channel } = controller.settings
     const path = logPath ?? installs.find((i) => i.channel === channel)?.logPath ?? null
-    pipeline = startLogPipeline({ store, path, onStatus: () => server?.broadcastStatus() })
+    pipeline = startLogPipeline({ store, path, onStatus: () => server?.broadcastStatus(), autoConfirm: () => controller.settings.logConfirm === 'automatic' })
   }
 
   // GitHub Releases updates: they download by themselves and install when BCA quits; only the owner's

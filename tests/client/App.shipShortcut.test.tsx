@@ -19,7 +19,8 @@ const SETTINGS = {
   lanHttps: true,
   lanPort: 4787,
   capture: { displayId: null, crop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true },
-  reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null }
+  reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
+  logConfirm: 'ask' as const
 }
 const SHIPS = [{ name: 'Drake Caterpillar', scu: 576, containerSizes: [1, 2, 4, 8, 16, 24, 32] }]
 

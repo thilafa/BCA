@@ -89,9 +89,15 @@ export interface PublicSettings {
   lanPort: number
   capture: CaptureSettings
   reader: PublicReaderSettings
+  /** CONFIRM STOPS FROM THE GAME LOG: ask on the stop card, or apply the same batch on its own */
+  logConfirm: LogConfirmMode
 }
 
-export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' | 'costs'>> & {
+/** how a game-log completion confirms its stop part (Polish 2 §1); 'ask' by default */
+export type LogConfirmMode = 'ask' | 'automatic'
+export const LOG_CONFIRM_MODES: readonly LogConfirmMode[] = ['ask', 'automatic']
+
+export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' | 'costs' | 'logConfirm'>> & {
   /** fields to change; the merged result is validated as a whole */
   capture?: Partial<CaptureSettings>
   reader?: Partial<ReaderSettings>
