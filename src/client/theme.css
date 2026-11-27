@@ -3014,6 +3014,26 @@ p.red {
   letter-spacing: 0.12em;
 }
 
+/* the freight review's tiles: count × size buttons, a size row opening under the tapped one */
+.freight-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0;
+}
+
+.freight-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.freight-tile [role='group'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .est-badge.plain {
   border-color: var(--text-2);
 }

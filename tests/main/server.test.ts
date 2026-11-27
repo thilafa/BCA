@@ -216,6 +216,35 @@ describe('capture.preview', () => {
   })
 })
 
+describe('freight.teach', () => {
+  let teaching: ServerHandle
+  let onFreightTeach: Mock<(readId: string, tile: number, size: number) => Promise<string | null>>
+  beforeEach(async () => {
+    onFreightTeach = vi.fn(async () => null)
+    teaching = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onFreightTeach })
+  })
+  afterEach(() => teaching.close())
+
+  it('stores the taught size and acks; a refusal is the ack error', async () => {
+    const c = await Client.open(teaching.port)
+    await c.waitFor('snapshot')
+    c.send({ type: 'freight.teach', requestId: 't1', readId: 'r1', tile: 2, size: 16 })
+    expect(await c.waitFor('ack')).toEqual({ type: 'ack', requestId: 't1', ok: true })
+    expect(onFreightTeach).toHaveBeenCalledWith('r1', 2, 16)
+    onFreightTeach.mockResolvedValue('NO BOX WAS FOUND IN THAT TILE')
+    c.send({ type: 'freight.teach', requestId: 't2', readId: 'r1', tile: 3, size: 16 })
+    expect(await c.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 't2', ok: false, error: 'NO BOX WAS FOUND IN THAT TILE' })
+  })
+
+  it('refuses a malformed request without storing anything', async () => {
+    const c = await Client.open(teaching.port)
+    await c.waitFor('snapshot')
+    c.send({ type: 'freight.teach', requestId: 't3', readId: '', tile: -1, size: 1.5 } as never)
+    expect(await c.waitFor('ack')).toMatchObject({ requestId: 't3', ok: false })
+    expect(onFreightTeach).not.toHaveBeenCalled()
+  })
+})
+
 describe('read.request', () => {
   const readResult = (over: Partial<ReadResult> = {}): ReadResult => ({
     id: 'r1',

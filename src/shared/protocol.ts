@@ -52,6 +52,8 @@ export interface CaptureSettings {
   displayId: string | null
   /** contract panel region; null = not calibrated yet, and reads fail with CAPTURE_NO_CROP */
   crop: CaptureCrop | null
+  /** FREIGHT MANAGER terminal region (Polish 2 §4.1); null = freight reads use the contract crop */
+  freightCrop: CaptureCrop | null
   /** Electron accelerator for the capture hotkey */
   hotkey: string
   storeCaptures: boolean
@@ -170,6 +172,8 @@ export type ClientMsg =
   | { type: 'capture.preview'; requestId: string }
   /** captures the game screen on this PC and reads the contract; any authorized client may ask (the tablet's SCAN) */
   | { type: 'read.request'; requestId: string }
+  /** teaches the box size of tile `tile` (FreightTileRead.index) of freight read `readId` (Polish 2 §4.3) */
+  | { type: 'freight.teach'; requestId: string; readId: string; tile: number; size: number }
   /** restarts BCA into the downloaded update; only when update.state is 'ready', and only from this PC (it closes the app) */
   | { type: 'update.install'; requestId: string }
 

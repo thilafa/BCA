@@ -1,3 +1,5 @@
+import type { FreightRead } from './freight/types'
+
 /** One place an objective's cargo is collected, as text: its amount is usually not shown (null). */
 export interface RawPickup {
   location: string | null
@@ -80,6 +82,8 @@ export interface ReadResult {
   /** the match when the screen was read (kept with stored captures); clients re-match against the current state */
   matchedContractId: string | null
   error?: string
+  /** a FREIGHT MANAGER terminal read (Polish 2 §4): `fields` are then empty and this is the read */
+  freight?: FreightRead
 }
 
 /** A reader engine; implementations live in the main process. `png` is a Uint8Array (a Node Buffer fits) because src/core has no Node types. */

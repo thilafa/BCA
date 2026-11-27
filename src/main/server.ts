@@ -53,6 +53,8 @@ export interface ServerOptions {
   onCapturePreview?: () => Promise<{ dataUrl: string } | { error: string }>
   /** captures the contract and reads it; absent = reading unavailable */
   onRead?: () => Promise<ReadOutcome>
+  /** stores a freight read's tile as a template of `size` (Polish 2 §4.3); resolves to an error text or null */
+  onFreightTeach?: (readId: string, tile: number, size: number) => Promise<string | null>
   /** why the capture hotkey is not registered, if it is not */
   getHotkeyError?: () => string | null
   /** where each provider's key comes from (never the key); absent = none */
@@ -105,7 +107,7 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'update.install']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'update.install']
 const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
 const NO_UPDATE_READY = 'NO UPDATE IS READY'
 const READ_UNAVAILABLE = 'contract reading is not available'
@@ -669,6 +671,16 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (!opts.onRead) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
       const outcome = await requestRead()
       return send(ws, outcome.error === undefined ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: outcome.error })
+    }
+    if (msg.type === 'freight.teach') {
+      // allowed from LAN devices too (the review is often on the tablet): it only stores the tile's features
+      const { readId, tile, size } = msg
+      if (typeof readId !== 'string' || readId === '' || !Number.isInteger(tile) || tile < 0 || !Number.isInteger(size)) {
+        return send(ws, { type: 'ack', requestId, ok: false, error: 'freight.teach needs readId, tile and size' })
+      }
+      if (!opts.onFreightTeach) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
+      const error = await opts.onFreightTeach(readId, tile, size).catch(() => 'THE SIZE COULD NOT BE SAVED')
+      return send(ws, error === null ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error })
     }
     if (msg.type === 'update.install') {
       // restarts the app on this PC, so a tablet may not; no ack caching: a repeat re-checks that an update is ready

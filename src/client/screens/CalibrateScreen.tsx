@@ -8,13 +8,25 @@ export const LAN_CALIBRATE = 'CALIBRATE ON THE PC RUNNING BCA'
 
 const pct = (n: number): string => `${(n * 100).toFixed(2)}%`
 
-/** Marks where the contract panel is on a full-frame capture; SAVE stores it as fractions so it holds at any resolution. */
-export function CalibrateScreen({ onBack }: { onBack: () => void }): React.JSX.Element {
+/** What a calibration marks: the mobiGlas contract panel, or the FREIGHT MANAGER terminal (Polish 2 §4.1). */
+export type CalibrateTarget = 'contract' | 'freight'
+
+const TARGETS: Record<CalibrateTarget, { key: 'crop' | 'freightCrop'; heading: string }> = {
+  contract: { key: 'crop', heading: 'CALIBRATE · DRAG A BOX AROUND THE CONTRACT PANEL' },
+  freight: { key: 'freightCrop', heading: 'CALIBRATE FREIGHT TERMINAL · DRAG A BOX AROUND THE FREIGHT MANAGER SCREEN' }
+}
+
+/**
+ * Marks where the contract panel (or the freight terminal) is on a full-frame capture; SAVE stores it as fractions
+ * so it holds at any resolution.
+ */
+export function CalibrateScreen({ onBack, target = 'contract' }: { onBack: () => void; target?: CalibrateTarget }): React.JSX.Element {
   const { local, settings, capturePreview, updateSettings } = useBca()
+  const { key, heading } = TARGETS[target]
   const [frame, setFrame] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [crop, setCrop] = useState<CaptureCrop | null>(settings?.capture.crop ?? null)
+  const [crop, setCrop] = useState<CaptureCrop | null>(settings?.capture[key] ?? null)
   const [saving, setSaving] = useState(false)
   const stage = useRef<HTMLDivElement>(null)
   const anchor = useRef<{ x: number; y: number } | null>(null)
@@ -49,7 +61,7 @@ export function CalibrateScreen({ onBack }: { onBack: () => void }): React.JSX.E
     setSaving(true)
     setError(null)
     try {
-      await updateSettings({ capture: { crop: value } })
+      await updateSettings({ capture: { [key]: value } })
       onBack()
     } catch (e) {
       setError(messageOf(e))
@@ -60,7 +72,7 @@ export function CalibrateScreen({ onBack }: { onBack: () => void }): React.JSX.E
 
   return (
     <section className="panel calibrate" aria-label="CALIBRATE">
-      <h2 className="label">CALIBRATE · DRAG A BOX AROUND THE CONTRACT PANEL</h2>
+      <h2 className="label">{heading}</h2>
       {!local ? (
         <p className="amber" role="status">
           {LAN_CALIBRATE}
