@@ -1,7 +1,9 @@
-// Renders the app icon — src/client/public/icon.svg, the stencil "BCA" wordmark on the gunmetal background —
-// into build/icon.ico (256, 128, 64, 48, 32 and 16 px; the installer and the window) and the web manifest's PNG
-// icons (src/client/public/icon-192.png, icon-512.png). Electron rasterizes the SVG in a hidden window, so the
-// script needs no image library. The outputs are committed; run it again after changing the SVG.
+// Renders the app icon — a cargo crate in HUD corner brackets on a chamfered gunmetal plate — into build/icon.ico
+// (256, 128, 64, 48, 32 and 16 px; the installer and the window) and the web manifest's PNG icons
+// (src/client/public/icon-192.png, icon-512.png). The master artwork is src/client/public/icon.svg; at 16 and 32 px
+// its strokes would blur, so those two sizes come from hand-hinted redraws of the same composition, 1 unit = 1 px:
+// build/icon-16.svg is pixel art, build/icon-32.svg snaps the brackets and vertical edges to the pixel grid. Electron rasterizes the SVGs in a hidden window, so the script
+// needs no image library. The outputs are committed; run it again after changing any of the SVGs.
 //
 // Usage: npm run gen:icon   (electron scripts/gen-icon.mjs)
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -10,13 +12,16 @@ import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow } from 'electron'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const SVG = readFileSync(join(ROOT, 'src/client/public/icon.svg'), 'utf8')
+const MASTER = 'src/client/public/icon.svg'
+/** Sizes drawn from their own hinted SVG instead of the master. */
+const HINTED = { 16: 'build/icon-16.svg', 32: 'build/icon-32.svg' }
 const ICO_SIZES = [256, 128, 64, 48, 32, 16]
 const MANIFEST_SIZES = [192, 512]
 
-/** The SVG drawn at `size` px: PNG bytes and RGBA pixels, rows top to bottom. */
+/** The icon drawn at `size` px: PNG bytes and RGBA pixels, rows top to bottom. */
 async function render(win, size) {
-  const svg = SVG.replace('<svg ', `<svg width="${size}" height="${size}" `)
+  const source = readFileSync(join(ROOT, HINTED[size] ?? MASTER), 'utf8')
+  const svg = source.replace('<svg ', `<svg width="${size}" height="${size}" `)
   const src = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
   const { png, rgba } = await win.webContents.executeJavaScript(`(async () => {
     const img = new Image()

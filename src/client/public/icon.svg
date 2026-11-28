@@ -1,9 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#0B0E10"/>
-  <g fill="none" stroke="#E6EDF3" stroke-width="22" stroke-linejoin="miter">
-    <path d="M56 176v160M56 176h44q28 0 28 28t-28 28H56m44 0q32 0 32 32t-32 32H56"/>
-    <path d="M232 176h60M232 176v160h60"/>
-    <path d="M356 336l40-160 40 160M372 280h48"/>
+  <!-- BCA app icon: a cargo crate in HUD sights. Master artwork, drawn for every size from 48 px up; the 16 and
+       32 px icons are hand-hinted redraws in build/icon-16.svg and build/icon-32.svg (scripts/gen-icon.mjs). -->
+  <!-- chamfered plate, full bleed and solid so the icon holds on light and dark taskbars -->
+  <path d="M48 0H464L512 48V464L464 512H48L0 464V48Z" fill="#0B0E10"/>
+  <!-- HUD corner brackets -->
+  <g fill="none" stroke="#4FD1D9" stroke-width="22">
+    <path d="M56 140V56H140"/>
+    <path d="M372 56H456V140"/>
+    <path d="M456 372V456H372"/>
+    <path d="M140 456H56V372"/>
   </g>
-  <rect x="24" y="248" width="464" height="14" fill="#0B0E10"/>
+  <!-- isometric crate (faces rise 66 per 120 across), raised 6 above centre to offset the heavier lower faces;
+       the strap runs across the lid between the midpoints of two opposite lid edges, under the outline -->
+  <path d="M196 147L316 213" stroke="#4FD1D9" stroke-width="20"/>
+  <g fill="none" stroke="#E6EDF3" stroke-width="24" stroke-linejoin="round">
+    <path d="M256 114L376 180V320L256 386L136 320V180Z"/>
+    <path d="M136 180L256 246L376 180"/>
+    <path d="M256 246V386"/>
+  </g>
+  <!-- tag on the right face: vertical sides, top and bottom on the face's slope -->
+  <path d="M296 304L336 282V302L296 324Z" fill="#F2A53A"/>
 </svg>
