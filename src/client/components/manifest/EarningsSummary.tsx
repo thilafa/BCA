@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { EARN_SCOPES, earningsFor, type EarnClock, type EarnScope } from '@core/model/earnings'
 import type { AppState, RunSummary } from '@core/model/types'
 import { qtText, type QtResolved } from '@core/plan/qt'
@@ -98,6 +98,15 @@ export function EarningsSummary({ state, index, undoableArchive, clock, qt, onAr
   const [asking, setAsking] = useState(false)
   const [archived, setArchived] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // the toggle is a new button in each state: a keyboard toggle (a click with no pointer, from the focused toggle)
+  // gives the focus to the new one
+  const toggleRef = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (!refocus.current) return
+    refocus.current = false
+    toggleRef.current?.focus()
+  }, [collapsed])
   // the collapsed line is always THIS RUN, whatever scope the expanded view shows
   const shown: EarnScope = collapsed ? 'run' : scope
   const e = earningsFor(state, shown, clock, qt, index)
@@ -140,6 +149,7 @@ export function EarningsSummary({ state, index, undoableArchive, clock, qt, onAr
   const toggle = (
     <Tip help="earn.toggle" button>
       <button
+        ref={toggleRef}
         type="button"
         className="touch-target earn-toggle"
         aria-label={collapsed ? 'EXPAND EARNINGS' : 'COLLAPSE EARNINGS'}
@@ -147,6 +157,7 @@ export function EarningsSummary({ state, index, undoableArchive, clock, qt, onAr
         onClick={(ev) => {
           // the collapsed line's own click expands it: this click is the toggle's alone
           ev.stopPropagation()
+          refocus.current = ev.detail === 0 && document.activeElement === ev.currentTarget
           collapse(!collapsed)
         }}
       >
@@ -193,16 +204,19 @@ export function EarningsSummary({ state, index, undoableArchive, clock, qt, onAr
   )
 
   if (collapsed) {
-    const scopeText = between === null ? 'THIS RUN' : `THIS RUN · ${between}`
     return (
       <section className="earn-summary panel collapsed" aria-label="EARNINGS">
         {/* the whole line expands the panel; the toggle is its keyboard and screen-reader way */}
         <div className="earn-bar" onClick={() => collapse(false)}>
-          {/* the part that gives way when the panel is narrow; the toggle stays outside it, never clipped */}
-          <div className="earn-bar-line">
-            <span className="label earn-bar-scope" title={scopeText}>
-              {scopeText}
+          <span className="label earn-bar-run">THIS RUN</span>
+          {/* between runs: the one text that ellipsizes */}
+          {between !== null && (
+            <span className="label earn-bar-between" title={`THIS RUN · ${between}`}>
+              {` · ${between}`}
             </span>
+          )}
+          {/* the stats: one row, and a stat that does not fit drops whole (FLOWN, then TIME); the toggle stays outside */}
+          <div className="earn-bar-line">
             <Stat label="EARNED">{earned}</Stat>
             <Stat label="TIME">{durationText(e.ms)}</Stat>
             <Stat label="FLOWN">

@@ -4192,7 +4192,7 @@ p.red {
   container-type: inline-size;
 }
 
-/* the whole line expands the panel: the clipped line, then the toggle, which is never clipped */
+/* the whole line expands the panel: THIS RUN, the between-runs text, the stats, then the toggle, never clipped */
 .earn-bar {
   display: flex;
   align-items: center;
@@ -4202,29 +4202,44 @@ p.red {
   cursor: pointer;
 }
 
-/* THIS RUN and the stats: when the panel is too narrow, the scope text ellipsizes first, then the stats are clipped */
-.earn-bar-line {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  overflow: hidden;
+/* THIS RUN keeps its words */
+.earn-bar-run {
+  flex: none;
 }
 
-/* THIS RUN (· LAST RUN · <date> between runs): the one part that may shorten, so the line never wraps */
-.earn-bar-scope {
-  flex: 0 1 auto;
+/* between runs (· LAST RUN · <date>, · NO RUN YET): only the room the stats leave (basis 0), up to its own width */
+.earn-bar-between {
+  flex: 1 1 0;
   min-width: 0;
-  margin-right: 20px;
+  max-width: max-content;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+/*
+ * the stats on one 56 px row. When the panel is too narrow the row shrinks and wraps: a stat that does not fit moves
+ * whole to the second row, out of sight (FLOWN first, then TIME), so no number is ever cut in half
+ */
+.earn-bar-line {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: var(--touch);
+  margin-left: 20px;
+  overflow: hidden;
+}
+
+/* a stat fills the row's 56 px; its label and value share a baseline, centred (one wrapping line, never wrapped) */
 .earn-stat {
   flex: none;
+  height: var(--touch);
   display: flex;
+  flex-wrap: wrap;
+  align-content: center;
   align-items: baseline;
-  gap: 8px;
+  column-gap: 8px;
   padding: 0 20px;
   border-left: 1px solid var(--hairline);
 }
@@ -4260,11 +4275,41 @@ p.red {
 
 /*
  * a panel up to 800 px wide (the tablet in portrait at about 768, a PC window from 900 to about 1250 px beside the
- * 380 px side column): no aUEC or Gm unit, so the stats keep their room. The line needs about 715 px without the
- * units and about 780 px with them; the Fire HD 10 in landscape (a panel of about 850 px) keeps them.
+ * 380 px side column): no aUEC or Gm unit, so the stats keep their room. The Fire HD 10 in landscape (a panel of
+ * about 850 px) keeps them.
  */
 @container (max-width: 800px) {
   .earn-bar .unit {
     display: none;
+  }
+}
+
+/*
+ * a panel up to 760 px (a PC window up to about 1180 px; the tablet in portrait keeps the one-line stats): each stat
+ * stacks its small label over its value. Measured with 12,240,500 / 12 H 23 MIN / 1340.2: one-line stats need a
+ * 719 px panel without the units (779 px with them), stacked ones 477 px; under that FLOWN drops whole, then TIME
+ */
+@container (max-width: 760px) {
+  .earn-bar {
+    padding-left: 12px;
+  }
+  .earn-bar-line {
+    margin-left: 12px;
+  }
+  .earn-stat {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 0 12px;
+  }
+  .earn-stat .label {
+    font-size: 11px;
+    line-height: 1.1;
+  }
+  .earn-stat-value {
+    font-size: 16px;
+    line-height: 1.2;
   }
 }

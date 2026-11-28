@@ -1,5 +1,6 @@
 // Polish 6: the Manifest's EARNINGS collapses to one THIS RUN line (remembered per device), and its labels and
 // controls explain themselves.
+import css from '../../src/client/theme.css?raw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { emptyState, type AppState, type RunSummary } from '@core/model/types'
@@ -39,6 +40,35 @@ const renderSummary = (over: Partial<EarningsSummaryProps> = {}): ReturnType<typ
       {...over}
     />
   )
+
+const noComments = css.replace(/\/\*[\s\S]*?\*\//g, '')
+/** the body of the at-rule block that starts with `head` (brace-matched); '' when there is none */
+function atBlock(head: string): string {
+  const start = noComments.indexOf(`${head} {`)
+  if (start < 0) return ''
+  const open = noComments.indexOf('{', start)
+  let depth = 0
+  for (let i = open; i < noComments.length; i++) {
+    if (noComments[i] === '{') depth++
+    else if (noComments[i] === '}' && --depth === 0) return noComments.slice(open + 1, i)
+  }
+  return ''
+}
+/** the CSS outside every @media / @container block */
+const topLevel = noComments.replace(/@(?:media|container)[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '')
+/** the declarations of every rule in `source` whose selector list includes exactly `selector`, merged in order */
+function decls(selector: string, source = topLevel): Record<string, string> {
+  const out: Record<string, string> = {}
+  const re = /([^{}]+)\{([^}]*)\}/g
+  for (let m = re.exec(source); m; m = re.exec(source)) {
+    if (!m[1]!.split(',').some((x) => x.trim() === selector)) continue
+    for (const decl of m[2]!.split(';')) {
+      const [prop, ...value] = decl.split(':')
+      if (prop && value.length > 0) out[prop.trim()] = value.join(':').trim()
+    }
+  }
+  return out
+}
 
 const summary = (): HTMLElement => screen.getByRole('region', { name: 'EARNINGS' })
 const bar = (): HTMLElement => summary().querySelector('.earn-bar') as HTMLElement
@@ -100,11 +130,50 @@ describe('EARNINGS collapse', () => {
     renderSummary()
     const line = bar().querySelector('.earn-bar-line') as HTMLElement
     expect(line).not.toBeNull()
-    expect(line).toHaveTextContent('THIS RUN')
     expect(line.querySelectorAll('.earn-stat')).toHaveLength(3)
     const toggle = screen.getByRole('button', { name: 'EXPAND EARNINGS' })
     expect(line.contains(toggle)).toBe(false)
     expect(toggle.closest('.tip-anchor')?.parentElement).toBe(bar())
+  })
+
+  it('I2: THIS RUN, then the stats line, which drops a stat whole (FLOWN first, then TIME) rather than cut a number', () => {
+    renderSummary({ state: { ...emptyState(), run: null }, index: [OLD] })
+    const run = bar().querySelector('.earn-bar-run') as HTMLElement
+    expect(run).toHaveTextContent(/^THIS RUN$/)
+    expect(run.parentElement).toBe(bar())
+    // the between-runs text is the part that ellipsizes, and carries the whole line as its title
+    const between = bar().querySelector('.earn-bar-between') as HTMLElement
+    expect(between.parentElement).toBe(bar())
+    expect(between.textContent).toMatch(/^ · LAST RUN · /)
+    expect(between).toHaveAttribute('title', `THIS RUN${between.textContent!.replace(' ', ' ')}`)
+    const line = bar().querySelector('.earn-bar-line') as HTMLElement
+    expect(run.compareDocumentPosition(between) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(between.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // DOM order is drop order from the end: a stat that does not fit wraps to the hidden second row
+    expect([...line.querySelectorAll('.earn-stat > .label')].map((l) => l.textContent)).toEqual(['EARNED', 'TIME', 'FLOWN'])
+  })
+
+  it('I2: the line rules: one 56 px row that wraps what does not fit out of sight; THIS RUN never shrinks', () => {
+    expect(decls('.earn-bar-line')).toMatchObject({
+      display: 'flex',
+      'flex-wrap': 'wrap',
+      'align-content': 'flex-start',
+      height: 'var(--touch)',
+      overflow: 'hidden',
+      'min-width': '0',
+      flex: '0 1 auto'
+    })
+    expect(decls('.earn-stat')).toMatchObject({ flex: 'none', height: 'var(--touch)' })
+    expect(decls('.earn-bar-run').flex).toBe('none')
+    // the between text takes only the room left (basis 0) and never more than its own width
+    expect(decls('.earn-bar-between')).toMatchObject({ flex: '1 1 0', 'min-width': '0', 'max-width': 'max-content', overflow: 'hidden', 'text-overflow': 'ellipsis' })
+    // a panel up to 760 px: each stat stacks its label over its value
+    const compact = atBlock('@container (max-width: 760px)')
+    expect(decls('.earn-stat', compact)).toMatchObject({ 'flex-direction': 'column', padding: '0 12px' })
+    expect(parseFloat(decls('.earn-stat .label', compact)['font-size']!)).toBeLessThanOrEqual(12)
+    expect(parseFloat(decls('.earn-stat-value', compact)['font-size']!)).toBeGreaterThanOrEqual(16)
+    // no aUEC / Gm unit up to 800 px, so the stacked layout never shows one
+    expect(decls('.earn-bar .unit', atBlock('@container (max-width: 800px)')).display).toBe('none')
   })
 
   it('the collapsed line always shows THIS RUN', () => {
@@ -144,6 +213,22 @@ describe('EARNINGS collapse', () => {
     expect(screen.getByText('RUN ARCHIVED')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'UNDO' }))
     expect(onUndo).toHaveBeenCalledTimes(1)
+  })
+
+  it('T3: a keyboard toggle keeps the focus on the toggle, collapsed and expanded', () => {
+    renderSummary()
+    const expand = screen.getByRole('button', { name: 'EXPAND EARNINGS' })
+    act(() => expand.focus())
+    fireEvent.click(expand)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'COLLAPSE EARNINGS' }))
+    fireEvent.click(document.activeElement!)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'EXPAND EARNINGS' }))
+  })
+
+  it('T3: a click on the line elsewhere does not move the focus to the toggle', () => {
+    renderSummary()
+    fireEvent.click(bar().querySelector('.earn-stat') as HTMLElement)
+    expect(screen.getByRole('button', { name: 'COLLAPSE EARNINGS' })).not.toBe(document.activeElement)
   })
 
   it('works when localStorage throws', () => {
