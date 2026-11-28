@@ -63,7 +63,9 @@ describe('short viewports (max-height: 820px: the Fire HD 10 in full screen and 
     expect(rule(short, '.route-header')['flex-wrap']).toBe('nowrap')
     expect(rule(short, '.next-stop')).toMatchObject({ 'flex-wrap': 'nowrap', 'min-width': '0' })
     expect(rule(short, '.next-name')).toMatchObject({ 'white-space': 'nowrap', overflow: 'hidden', 'text-overflow': 'ellipsis', 'min-width': '0' })
-    for (const sel of ['.route-totals', '.stop-done', '.order-toggle']) expect(rule(short, sel).flex, sel).toBe('none')
+    for (const sel of ['.route-totals', '.order-toggle']) expect(rule(short, sel).flex, sel).toBe('none')
+    // STOP DONE is the row's item through its help tip's anchor (Polish 6), which never shrinks at any size
+    expect(merged('.tip-anchor:has(> .stop-done)').flex).toBe('none')
     expect(rule(short, '.next-name').flex).toBe('none')
   })
 

@@ -78,6 +78,9 @@ describe('Settings help tips', () => {
     render(<SettingsScreen onCalibrateHologram={() => {}} />)
     const button = await screen.findByRole('button', { name: 'CALIBRATE HOLOGRAM' })
     vi.useFakeTimers()
+    // a keyboard focus
+    const matches = button.matches.bind(button)
+    vi.spyOn(button, 'matches').mockImplementation((s: string) => s === ':focus-visible' || matches(s))
     fireEvent.focus(button)
     expect(within(screen.getByRole('tooltip')).getByText(HELP['ship.calibrateHologram'].body)).toBeInTheDocument()
   })

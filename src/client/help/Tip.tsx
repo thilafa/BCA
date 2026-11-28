@@ -5,7 +5,7 @@ import { HELP, type HelpId } from './helpText'
 
 const OPEN_DELAY_MS = 300
 const CLOSE_DELAY_MS = 100
-/** a focus this soon after a pointerdown on the anchor came from that pointer, not the keyboard */
+/** where :focus-visible is unknown: a focus this soon after a pointerdown on the anchor came from that pointer */
 const POINTER_FOCUS_MS = 500
 
 /** closes the tip that is open now, so only one is open across the app */
@@ -22,9 +22,11 @@ interface Placement {
 /**
  * A help tip for one anchor: a label (dotted underline) or, with `button`, a button.
  * Mouse: opens 300 ms after entering, closes 100 ms after leaving (moving onto the tip keeps it open).
- * Keyboard: opens at once on a keyboard focus; blur or Esc closes it.
- * Touch: a tap on a label toggles it; a button shows no tip, so its tap acts as before.
+ * Keyboard: opens at once on a keyboard focus (:focus-visible, so not the focus a browser gives back when the window
+ * or tab returns); blur, Esc, or Enter / Space on a button (which then acts) closes it.
+ * Touch: a tap on a label toggles it; a button shows no tip, so its tap acts as before, and never on focus.
  * The wrapping span takes the events, so a disabled button inside still explains itself.
+ * An open tip follows its anchor: each frame it checks the anchor's box and places itself again when it moved.
  */
 export function Tip({
   help,
@@ -45,6 +47,8 @@ export function Tip({
   const lastPointer = useRef<{ type: string; at: number } | null>(null)
   const [open, setOpen] = useState(false)
   const [place, setPlace] = useState<Placement | null>(null)
+  /** the anchor's and the tip's boxes the tip was last placed for */
+  const placedFor = useRef<{ a: DOMRect; p: DOMRect } | null>(null)
 
   const clearTimer = useCallback((): void => {
     if (timer.current) clearTimeout(timer.current)
@@ -85,19 +89,56 @@ export function Tip({
     }
   }, [open, close])
 
-  useLayoutEffect(() => {
-    if (!open || !anchor.current || !pop.current) return setPlace(null)
+  const reposition = useCallback((): void => {
+    if (!anchor.current || !pop.current) return
     const a = anchor.current.getBoundingClientRect()
     const p = pop.current.getBoundingClientRect()
+    placedFor.current = { a, p }
     const { top, left, above } = placePopover(a, p, { width: window.innerWidth, height: window.innerHeight }, 'left')
     const arrow = Math.max(12, Math.min(a.left + Math.min(a.width / 2, 22) - left, p.width - 12))
-    setPlace({ top, left, above, arrow })
-  }, [open])
+    setPlace((was) =>
+      was && was.top === top && was.left === left && was.above === above && was.arrow === arrow ? was : { top, left, above, arrow }
+    )
+  }, [])
+
+  useLayoutEffect(() => {
+    if (open) return reposition()
+    placedFor.current = null
+    setPlace(null)
+  }, [open, reposition])
+
+  // the anchor can still move while the tip is open (a scroll that is not over yet, a layout change): the first frame
+  // places the tip again, and every later frame does when the anchor's or the tip's box changed
+  useEffect(() => {
+    if (!open) return
+    const moved = (was: DOMRect, now: DOMRect): boolean =>
+      was.top !== now.top || was.left !== now.left || was.width !== now.width || was.height !== now.height
+    let first = true
+    const check = (): void => {
+      const was = placedFor.current
+      if (anchor.current && pop.current) {
+        if (first || !was || moved(was.a, anchor.current.getBoundingClientRect()) || moved(was.p, pop.current.getBoundingClientRect())) reposition()
+        first = false
+      }
+      frame = requestAnimationFrame(check)
+    }
+    let frame = requestAnimationFrame(check)
+    return () => cancelAnimationFrame(frame)
+  }, [open, reposition])
 
   // the tip is a React child of the anchor (through the portal), so its events bubble here too
   const inTip = (e: React.SyntheticEvent): boolean => !!pop.current?.contains(e.target as Node)
   // a disabled button does nothing when tapped, so on touch it behaves like a label and explains itself
   const actsAsButton = (): boolean => button && !anchor.current?.querySelector(':disabled')
+  // a keyboard focus, not one a pointer caused or the browser gave back when the window or tab came back
+  const keyboardFocus = (target: Element): boolean => {
+    try {
+      return target.matches(':focus-visible')
+    } catch {
+      const p = lastPointer.current
+      return !(p && Date.now() - p.at < POINTER_FOCUS_MS)
+    }
+  }
 
   const handlers = {
     onPointerEnter: (e: React.PointerEvent): void => {
@@ -123,10 +164,15 @@ export function Tip({
     },
     onFocus: (e: React.FocusEvent): void => {
       if (inTip(e)) return
-      const p = lastPointer.current
-      if (p && Date.now() - p.at < POINTER_FOCUS_MS) return
+      // a button a finger tapped shows no tip, not even when the tablet's browser gives it the focus back
+      if (button && lastPointer.current?.type === 'touch') return
+      if (!keyboardFocus(e.target as Element)) return
       clearTimer()
       setOpen(true)
+    },
+    onKeyDown: (e: React.KeyboardEvent): void => {
+      // Enter or Space acts on the button (not prevented): its tip goes, as a click's does
+      if (button && (e.key === 'Enter' || e.key === ' ')) close()
     },
     onBlur: (e: React.FocusEvent): void => {
       if (anchor.current?.contains(e.relatedTarget as Node | null)) return

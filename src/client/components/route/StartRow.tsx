@@ -42,7 +42,7 @@ export function StartRow({ current, locations, onChange, set = null, open: openP
   const pick = async (id: string): Promise<void> => {
     if (await onChange(id)) setOpen(false)
   }
-  // the whole line, for its title when it ellipsizes
+  // the whole line, for the place's title when the line ellipsizes (not the line's own: START in it has a help tip)
   const sourceText =
     source?.origin === 'user'
       ? ' · SET BY YOU'
@@ -53,11 +53,20 @@ export function StartRow({ current, locations, onChange, set = null, open: openP
   return (
     <section className="start-row" aria-label="START" ref={section}>
       <div className="start-row-line">
-        <span className="label" title={lineText}>
+        <span className="label">
           <Tip help="route.start">
             <span>START</span>
           </Tip>{' '}
-          · {place !== null ? <span className="start-place">{place}</span> : <span className="amber">NOT SET</span>}
+          ·{' '}
+          {place !== null ? (
+            <span className="start-place" title={lineText}>
+              {place}
+            </span>
+          ) : (
+            <span className="amber" title={lineText}>
+              NOT SET
+            </span>
+          )}
           {source?.origin === 'user' && <span className="start-source"> · SET BY YOU</span>}
           {source?.origin === 'log' && set && (
             <span className="start-source" title={`GAME LOG · ${logClock(set.at)}`}>

@@ -1055,6 +1055,7 @@ button.primary {
   white-space: nowrap;
 }
 
+/* 4 px of padding (given back by the margin) keep MAX BOX's tip underline inside the clip, at the same row height */
 .ship-meta {
   font-size: 14px;
   font-weight: 400;
@@ -1063,6 +1064,8 @@ button.primary {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  padding-bottom: 4px;
+  margin-bottom: -4px;
 }
 
 .ship-scu {
@@ -1416,11 +1419,14 @@ button.primary {
   gap: 10px;
 }
 
+/* the line ellipsizes; 4 px of padding (given back by the margin) keep START's tip underline inside its clip */
 .start-row-line .label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  padding-bottom: 4px;
+  margin-bottom: -4px;
 }
 
 .start-row-line > button {
@@ -3594,7 +3600,6 @@ p.red {
     font-size: 11px;
   }
   .stop-done {
-    flex: none;
     min-width: 128px;
     font-size: 18px;
   }

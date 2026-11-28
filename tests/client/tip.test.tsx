@@ -8,6 +8,11 @@ const mouse = { pointerType: 'mouse' }
 const touch = { pointerType: 'touch' }
 const wait = (ms: number): void => act(() => void vi.advanceTimersByTime(ms))
 const tip = (): HTMLElement | null => screen.queryByRole('tooltip')
+/** the element says it is :focus-visible (a keyboard focus) or not; jsdom's own answer depends on earlier tests' events */
+const focusVisible = (el: HTMLElement, visible = true): void => {
+  const matches = el.matches.bind(el)
+  vi.spyOn(el, 'matches').mockImplementation((s: string) => (s === ':focus-visible' ? visible : matches(s)))
+}
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
@@ -42,6 +47,7 @@ describe('Tip', () => {
       </Tip>
     )
     const button = screen.getByRole('button', { name: 'RESYNC LOG' })
+    focusVisible(button)
     fireEvent.focus(button)
     expect(tip()).not.toBeNull()
     fireEvent.keyDown(button, { key: 'Escape' })
@@ -51,6 +57,106 @@ describe('Tip', () => {
     expect(tip()).not.toBeNull()
     fireEvent.blur(button)
     expect(tip()).toBeNull()
+  })
+
+  it('I1: a focus that is not :focus-visible (the browser restoring focus, a mouse) opens no tip', () => {
+    render(
+      <Tip help="log.resync" button>
+        <button type="button">RESYNC LOG</button>
+      </Tip>
+    )
+    const button = screen.getByRole('button', { name: 'RESYNC LOG' })
+    focusVisible(button, false)
+    // long after any pointer: the old 500 ms rule took this for the keyboard
+    wait(5000)
+    fireEvent.focus(button)
+    expect(tip()).toBeNull()
+    fireEvent.blur(button)
+    focusVisible(button, true)
+    fireEvent.focus(button)
+    expect(tip()).not.toBeNull()
+  })
+
+  it('I1: without :focus-visible support, a focus long after a pointerdown still counts as the keyboard', () => {
+    render(
+      <Tip help="log.resync" button>
+        <button type="button">RESYNC LOG</button>
+      </Tip>
+    )
+    const button = screen.getByRole('button', { name: 'RESYNC LOG' })
+    const matches = button.matches.bind(button)
+    vi.spyOn(button, 'matches').mockImplementation((s: string) => {
+      if (s === ':focus-visible') throw new SyntaxError('unknown pseudo-class')
+      return matches(s)
+    })
+    fireEvent.pointerDown(button, mouse)
+    fireEvent.focus(button)
+    expect(tip()).toBeNull()
+    fireEvent.blur(button)
+    wait(1000)
+    fireEvent.focus(button)
+    expect(tip()).not.toBeNull()
+  })
+
+  it('I1: a button last touched by a finger never opens its tip on focus (the tablet getting focus back)', () => {
+    render(
+      <Tip help="route.stopDone" button>
+        <button type="button">STOP DONE</button>
+      </Tip>
+    )
+    const button = screen.getByRole('button', { name: 'STOP DONE' })
+    fireEvent.pointerDown(button, touch)
+    fireEvent.pointerUp(button, touch)
+    fireEvent.click(button)
+    wait(5000)
+    // the browser re-focuses the active element, and says it is :focus-visible
+    focusVisible(button)
+    fireEvent.focus(button)
+    expect(tip()).toBeNull()
+  })
+
+  it('M3: Enter or Space on a focused button closes its tip and still reaches the button', () => {
+    const onKeyDown = vi.fn()
+    render(
+      <Tip help="log.resync" button>
+        <button type="button" onKeyDown={onKeyDown}>
+          RESYNC LOG
+        </button>
+      </Tip>
+    )
+    const button = screen.getByRole('button', { name: 'RESYNC LOG' })
+    focusVisible(button)
+    for (const key of ['Enter', ' ']) {
+      fireEvent.focus(button)
+      expect(tip()).not.toBeNull()
+      // not prevented: the browser still turns the key into the button's click
+      expect(fireEvent.keyDown(button, { key })).toBe(true)
+      expect(tip()).toBeNull()
+      fireEvent.blur(button)
+    }
+    expect(onKeyDown).toHaveBeenCalledTimes(2)
+  })
+
+  it('an open tip follows its anchor when the anchor moves', () => {
+    render(
+      <Tip help="earn.scope.today">
+        <span>TODAY</span>
+      </Tip>
+    )
+    const label = screen.getByText('TODAY')
+    const anchor = label.parentElement!
+    let at = rect(100, 400, 60, 17)
+    vi.spyOn(anchor, 'getBoundingClientRect').mockImplementation(() => at)
+    fireEvent.pointerEnter(label, mouse)
+    wait(300)
+    const t = screen.getByRole('tooltip')
+    const placed = (): number => parseFloat(t.style.top)
+    expect(placed()).toBe(400 + 17 + 6)
+    // a scroll that fired no scroll event on the document moves the anchor under the open tip
+    at = rect(100, 200, 60, 17)
+    wait(20)
+    expect(placed()).toBe(200 + 17 + 6)
+    expect(tip()).toBe(t)
   })
 
   it('a mouse click on a button opens no tip and closes an open one', () => {
@@ -83,6 +189,7 @@ describe('Tip', () => {
     )
     const button = screen.getByRole('button', { name: 'RESYNC LOG' })
     expect(button).not.toHaveAttribute('aria-describedby')
+    focusVisible(button)
     fireEvent.focus(button)
     const t = screen.getByRole('tooltip')
     expect(t.id).not.toBe('')
