@@ -359,13 +359,11 @@ export function suggestLocations(raw: string, locations: Location[], limit = 3):
     .map((x) => x.l)
 }
 
-/** Case-insensitive filter on name or id; an empty query lists the first `limit` by name. */
-export const LOCATION_LIST_LIMIT = 8
-export function filterLocations(query: string, locations: Location[], limit = LOCATION_LIST_LIMIT): Location[] {
+/** Case-insensitive filter on name or id, sorted by name; an empty query lists every location. */
+export function filterLocations(query: string, locations: Location[]): Location[] {
   const q = query.trim().toLowerCase()
   const sorted = [...locations].sort((a, b) => a.name.localeCompare(b.name))
-  const hits = q ? sorted.filter((l) => l.name.toLowerCase().includes(q) || l.id.toLowerCase().includes(q)) : sorted
-  return hits.slice(0, limit)
+  return q ? sorted.filter((l) => l.name.toLowerCase().includes(q) || l.id.toLowerCase().includes(q)) : sorted
 }
 
 export const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))

@@ -11,15 +11,14 @@ import { PathText } from '../components/PathText'
 import { comboOf } from '../components/hotkeyCombo'
 import { useHoloCalibration } from '../components/hold/holoClient'
 import { messageOf } from '../components/manifest/manifestModel'
+import { useIncrementalList } from '../components/useIncrementalList'
 import { Tip } from '../help/Tip'
 import type { HelpId } from '../help/helpText'
 
-export const SHIP_LIST_LIMIT = 12
-
-/** Ships whose name contains every word of the query (case-insensitive); the first SHIP_LIST_LIMIT. */
+/** Ships whose name contains every word of the query (case-insensitive). */
 export function filterShips(query: string, ships: Ship[]): Ship[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  return ships.filter((s) => words.every((w) => s.name.toLowerCase().includes(w))).slice(0, SHIP_LIST_LIMIT)
+  return ships.filter((s) => words.every((w) => s.name.toLowerCase().includes(w)))
 }
 
 /**
@@ -187,6 +186,7 @@ function ShipSection({ ships, shipName, focus, onCalibrateHologram }: { ships: S
   const calibrated = local && shipName !== null && calibration?.ships[shipName] !== undefined
   const { error, busy, run } = useAction()
   const [query, setQuery] = useState('')
+  const { visible, listRef, sentinel } = useIncrementalList(filterShips(query, ships), { resetKey: query })
   const selected = ships.find((s) => s.name === shipName) ?? null
   const sectionRef = useRef<HTMLElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -224,9 +224,8 @@ function ShipSection({ ships, shipName, focus, onCalibrateHologram }: { ships: S
         {...selectOnFocusProps}
         onChange={(e) => setQuery(e.target.value)}
       />
-      {query.trim() === '' && <p className="label">TYPE TO SEARCH · SHOWING FIRST {SHIP_LIST_LIMIT}</p>}
-      <ul className="picker-list">
-        {filterShips(query, ships).map((s) => (
+      <ul className="picker-list" ref={listRef}>
+        {visible.map((s) => (
           <li key={s.name}>
             <button
               type="button"
@@ -239,6 +238,7 @@ function ShipSection({ ships, shipName, focus, onCalibrateHologram }: { ships: S
             </button>
           </li>
         ))}
+        {sentinel}
       </ul>
       <InlineError text={error} />
     </section>

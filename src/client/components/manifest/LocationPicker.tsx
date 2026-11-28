@@ -2,7 +2,8 @@ import { useState } from 'react'
 import type { Location } from '@core/data/reference'
 import { LocationCard } from '../LocationCard'
 import { selectOnFocusProps } from '../selectOnFocus'
-import { LOCATION_LIST_LIMIT, filterLocations, suggestLocations } from './manifestModel'
+import { useIncrementalList } from '../useIncrementalList'
+import { filterLocations, suggestLocations } from './manifestModel'
 
 export interface LocationPickerProps {
   /** "Destination" or "Pickup": names the controls */
@@ -24,6 +25,7 @@ export interface LocationPickerProps {
 export function LocationPicker({ label, value, raw, rawSource = 'log', was = null, locations, onChange, uncertain = false }: LocationPickerProps): React.JSX.Element {
   const [query, setQuery] = useState('')
   const selected = locations.find((l) => l.id === value) ?? null
+  const { visible, listRef, sentinel } = useIncrementalList(filterLocations(query, locations), { resetKey: query })
   const suggestions = raw ? suggestLocations(raw, locations).filter((l) => l.id !== value) : []
 
   return (
@@ -59,9 +61,8 @@ export function LocationPicker({ label, value, raw, rawSource = 'log', was = nul
         {...selectOnFocusProps}
         onChange={(e) => setQuery(e.target.value)}
       />
-      {query.trim() === '' && <p className="label">TYPE TO SEARCH · SHOWING FIRST {LOCATION_LIST_LIMIT}</p>}
-      <ul className="picker-list">
-        {filterLocations(query, locations).map((l) => (
+      <ul className="picker-list" ref={listRef}>
+        {visible.map((l) => (
           <li key={l.id}>
             <button
               type="button"
@@ -74,6 +75,7 @@ export function LocationPicker({ label, value, raw, rawSource = 'log', was = nul
             </button>
           </li>
         ))}
+        {sentinel}
       </ul>
     </div>
   )
