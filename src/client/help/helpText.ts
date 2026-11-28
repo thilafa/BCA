@@ -1,0 +1,329 @@
+/** One help tip: a title (uppercase), a body of one or two sentences, and an optional meta line. */
+export interface HelpEntry {
+  title: string
+  body: string
+  meta?: string
+}
+
+const entries = {
+  // ---- Settings › LOG
+  'log.section': {
+    title: 'LOG',
+    body:
+      "Where BCA reads Star Citizen's Game.log. It feeds your contracts, stop confirmations, your start location and " +
+      'quantum travel times. BCA only reads it.'
+  },
+  'log.installs': {
+    title: 'DETECTED INSTALLS',
+    body: 'Star Citizen installs found on this PC (LIVE, PTU…). Pick one to read its Game.log.',
+    meta: 'THIS PC ONLY'
+  },
+  'log.manualPath': {
+    title: 'MANUAL PATH',
+    body: 'Read a Game.log from another folder. A manual path is used until you pick a detected install again.',
+    meta: 'THIS PC ONLY'
+  },
+  'log.resync': {
+    title: 'RESYNC LOG',
+    body:
+      'Reads the whole Game.log again to catch anything missed, then keeps following new lines. Safe to press at any ' +
+      'time.'
+  },
+  'log.confirm': {
+    title: 'CONFIRM STOPS FROM THE LOG',
+    body:
+      'When the log reports a pickup or drop-off as done. ASK: the stop card waits for your CONFIRM. AUTOMATIC: BCA ' +
+      'marks it done by itself, and UNDO reverts it.',
+    meta: 'DEFAULT ASK'
+  },
+
+  // ---- Settings › TABLET / LAN
+  'lan.section': {
+    title: 'TABLET / LAN',
+    body: 'Lets a tablet or phone on your home network open BCA as a second screen.'
+  },
+  'lan.access': {
+    title: 'LAN ACCESS',
+    body:
+      'Turns network access on or off. When off, only this PC can connect. The first time, Windows may ask to let BCA ' +
+      'through the firewall.'
+  },
+  'lan.rotateCode': {
+    title: 'ROTATE CODE',
+    body: 'Makes a new 6-digit pairing code. Devices already paired stay connected.'
+  },
+  'lan.unpairAll': {
+    title: 'UNPAIR ALL DEVICES',
+    body: 'Disconnects every paired device and changes the code. Each one must pair again.'
+  },
+  'lan.https': {
+    title: 'HTTPS',
+    body:
+      "Encrypts the connection to tablets. Each tablet installs BCA's certificate once, from TABLET SETUP. If anything " +
+      'fails, tablets fall back to plain HTTP.',
+    meta: 'THIS PC ONLY'
+  },
+  'lan.port': {
+    title: 'PORT',
+    body: 'The network port tablets connect to. Change it only if another program already uses it.',
+    meta: 'DEFAULT 4787 · THIS PC ONLY'
+  },
+
+  // ---- Settings › SHIP
+  'ship.section': {
+    title: 'SHIP',
+    body: 'The ship you haul with. Its cargo grids decide how much fits, the largest box it takes, and the hold plan.'
+  },
+  'ship.maxBox': {
+    title: 'MAX BOX',
+    body: "The largest container this ship's grids accept. Contracts are split into boxes no bigger than this."
+  },
+  'ship.calibrateHologram': {
+    title: 'CALIBRATE HOLOGRAM',
+    body:
+      "Lines up this ship's cargo grids inside its 3D hologram, so the Hold view draws boxes in the right place in the " +
+      'hull. Needed only if the grids look out of place.',
+    meta: 'THIS PC ONLY · DOES NOT CHANGE THE HOLD PLAN'
+  },
+
+  // ---- Settings › CAPTURE
+  'capture.section': {
+    title: 'CAPTURE',
+    body:
+      'Reads contracts from the game screen. On a contract (or the Freight terminal), press the hotkey or SCAN. BCA ' +
+      'takes a picture of the calibrated area and reads it.'
+  },
+  'capture.hotkey': {
+    title: 'CAPTURE HOTKEY',
+    body: 'A global key that scans the game screen while you play. It needs Ctrl, Alt or Shift, unless it is an F-key.',
+    meta: 'THIS PC ONLY'
+  },
+  'capture.store': {
+    title: 'STORE CAPTURES',
+    body:
+      'Keeps a copy of each scanned image on this PC, so a bad read can be checked later. When off, only the text ' +
+      'that was read is kept.',
+    meta: 'THIS PC ONLY'
+  },
+  'capture.autoAdd': {
+    title: 'AUTO-ADD CLEAN SCANS',
+    body:
+      'A scan with nothing uncertain goes straight into the Manifest, with UNDO. When off, every scan opens the review ' +
+      'first. Uncertain scans always open the review.',
+    meta: 'THIS PC ONLY'
+  },
+  'capture.calibrate': {
+    title: 'CALIBRATE',
+    body:
+      'Marks where the contract details sit on your screen. Do it again after you change resolution or UI scale. ' +
+      'Scans read only that area.',
+    meta: 'NEEDED BEFORE THE FIRST SCAN'
+  },
+  'capture.calibrateFreight': {
+    title: 'CALIBRATE FREIGHT TERMINAL',
+    body:
+      "Marks where the Freight terminal's box list sits on screen, so a scan there reads the boxes waiting at a pickup " +
+      'and their sizes.'
+  },
+  'capture.taught': {
+    title: 'TAUGHT BOX SIZES',
+    body:
+      'Box sizes you confirmed in Freight terminal reviews. BCA uses them to recognise boxes on later scans. FORGET a ' +
+      'size that keeps being misread, then teach it again.'
+  },
+
+  // ---- Settings › ROUTE COSTS
+  'costs.section': {
+    title: 'ROUTE COSTS',
+    body:
+      'How the route planner weighs stops. Each value counts as extra Gm flown, so a higher value makes the planner ' +
+      'avoid that kind of stop even if the route gets longer.'
+  },
+  'costs.stopCost': {
+    title: 'STOP COST',
+    body:
+      'Added for every stop, as if you flew this many extra Gm. Raise it for routes with fewer stops. Lower it to let ' +
+      'the planner add a stop to save distance.',
+    meta: 'DEFAULT 20 · CHANGES THE ROUTE ORDER'
+  },
+  'costs.cityExtra': {
+    title: 'CITY EXTRA',
+    body:
+      'Added on top for a stop in a landing-zone city, which costs more time on foot and in elevators. Raise it to ' +
+      'visit cities less.',
+    meta: 'DEFAULT 15 · CHANGES THE ROUTE ORDER'
+  },
+  'costs.noElevator': {
+    title: 'NO-ELEVATOR EXTRA',
+    body:
+      'Added on top for a place without an external freight elevator, where cargo is moved by hand. Raise it to avoid ' +
+      'them.',
+    meta: 'DEFAULT 10 · CHANGES THE ROUTE ORDER'
+  },
+  'costs.gateHop': {
+    title: 'GATE HOP',
+    body:
+      'The cost of a jump between systems through a gateway. Raise it to finish one system before crossing to the ' +
+      'next.',
+    meta: 'DEFAULT 50 · CHANGES THE ROUTE ORDER'
+  },
+  'costs.nearFull': {
+    title: 'NEAR FULL',
+    body:
+      "The Route's hold timeline marks a stop NEAR FULL when the hold is at least this full after it. It is a warning " +
+      'only and does not change the route.',
+    meta: 'DEFAULT 90%'
+  },
+  'costs.nearEmpty': {
+    title: 'NEAR EMPTY',
+    body:
+      'The hold timeline marks a stop NEAR EMPTY when the hold is this full or less after it, and also when it is ' +
+      'completely empty, except after the last stop. It is a warning only and does not change the route.',
+    meta: 'DEFAULT 30%'
+  },
+  'costs.reset': {
+    title: 'RESET DEFAULTS',
+    body: "Puts every route cost and both hold warnings back to BCA's defaults."
+  },
+
+  // ---- Settings › SCREEN READING
+  'reader.section': {
+    title: 'SCREEN READING',
+    body:
+      'Who reads a scanned image. CLAUDE or OPENAI: an AI model, which is more forgiving and needs your API key (each ' +
+      'read costs a little). OCR ONLY: read on this PC, free, no key.',
+    meta: 'THIS PC ONLY'
+  },
+  'reader.claudeModel': {
+    title: 'CLAUDE MODEL',
+    body: 'The Claude model ID used for reads. Keep the default unless you know you want another.'
+  },
+  'reader.workspace': {
+    title: 'CLAUDE WORKSPACE ID',
+    body: 'Needed only for an organisation API key that is not tied to one workspace. Most personal keys leave this empty.'
+  },
+  'reader.openaiModel': {
+    title: 'OPENAI MODEL',
+    body: 'The OpenAI model ID used for reads, when OPENAI is chosen.'
+  },
+  'reader.key': {
+    title: 'API KEY',
+    body:
+      'Your key for this provider. It is stored encrypted on this PC, never shown again and never sent to tablets. A ' +
+      'key in the environment (ANTHROPIC_API_KEY / OPENAI_API_KEY) also works.'
+  },
+
+  // ---- Manifest › EARNINGS
+  'earn.scope.run': {
+    title: 'THIS RUN',
+    body: 'Since your last ARCHIVE RUN.'
+  },
+  'earn.scope.opened': {
+    title: 'SINCE BCA OPENED',
+    body: 'Since BCA was last started on this PC.'
+  },
+  'earn.scope.today': {
+    title: 'TODAY',
+    body: 'Since midnight, local time.'
+  },
+  'earn.scope.all': {
+    title: 'ALL TIME',
+    body: 'Every archived run plus the current one.'
+  },
+  'earn.history': {
+    title: 'HISTORY',
+    body: 'Your archived runs and what each one earned.'
+  },
+  'earn.archive': {
+    title: 'ARCHIVE RUN',
+    body:
+      'Closes this run. Finished, failed and abandoned contracts move to HISTORY, and active ones stay. The next run ' +
+      'starts its count from zero.'
+  },
+  'earn.earned': {
+    title: 'EARNED',
+    body:
+      'Rewards of the contracts completed in this view. Green: the game log shows the payment. Amber ≈: counted from ' +
+      'the contract, and the payment has not been seen yet.'
+  },
+  'earn.toEarn': {
+    title: 'STILL TO EARN',
+    body: 'Rewards of the contracts still open. Contracts without a known reward are counted under it.'
+  },
+  'earn.delivered': {
+    title: 'DELIVERED',
+    body: 'Cargo dropped off in this view, in SCU and boxes.'
+  },
+  'earn.time': {
+    title: 'TIME',
+    body:
+      'Time spent in runs within this view. A run starts when a contract becomes active and ends at ARCHIVE RUN; ' +
+      'time between runs does not count. Below it: EARNED per hour of that time.'
+  },
+  'earn.flown': {
+    title: 'FLOWN',
+    body: 'Distance between the stops you completed, the estimated quantum travel time, and the number of stops.'
+  },
+  'earn.toggle': {
+    title: 'EARNINGS',
+    body: 'Shows or hides the details. When collapsed, the line shows only this run.'
+  },
+
+  // ---- Other screens
+  'top.scan': {
+    title: 'SCAN',
+    body: 'Reads the contract (or Freight terminal) on the game screen now. It does the same as the capture hotkey.'
+  },
+  'route.stopDone': {
+    title: 'STOP DONE',
+    body:
+      'Opens the panel to finish the next stop. CONFIRM STOP records the pickups and drop-offs as planned. ADJUST SCU ' +
+      'lets you enter the amounts that really moved.'
+  },
+  'route.autoOrder': {
+    title: 'AUTO-ORDER',
+    body: 'BCA picks the cheapest stop order, using ROUTE COSTS.'
+  },
+  'route.manual': {
+    title: 'MANUAL',
+    body: 'Keeps the current stop order and lets you rearrange it by dragging the stops. BCA stops re-optimising until you press AUTO-ORDER.'
+  },
+  'route.method': {
+    title: 'EXACT / HEURISTIC',
+    body:
+      'EXACT: the best order was proven. HEURISTIC: there were too many stops to check every order, so a very good ' +
+      'one was found.'
+  },
+  'route.start': {
+    title: 'START',
+    body:
+      "Where the route begins. It is read from the game log when you plot a quantum route or open a station's " +
+      'inventory. Set it by hand if it is wrong.'
+  },
+  'hold.before': {
+    title: 'BEFORE',
+    body: 'The hold as you arrive at this stop. Numbered boxes come off, in that order.'
+  },
+  'hold.after': {
+    title: 'AFTER LOADING',
+    body: "The hold after this stop's loads. Drag a box (or tap it, then tap a spot) to place it yourself."
+  },
+  'manifest.contracts': {
+    title: 'CONTRACTS',
+    body: 'One card per contract, with its drop-offs and pickups.'
+  },
+  'manifest.pickups': {
+    title: 'PICKUPS',
+    body: 'What to collect, grouped by place.'
+  },
+  'manifest.dropoffs': {
+    title: 'DROP-OFFS',
+    body: 'What to deliver, grouped by place.'
+  }
+} satisfies Record<string, HelpEntry>
+
+/** A key of the help catalog. */
+export type HelpId = keyof typeof entries
+
+/** Every help tip in the app, by id. */
+export const HELP: Record<HelpId, HelpEntry> = entries

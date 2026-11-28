@@ -102,8 +102,28 @@ describe('P2: no text cut mid-word or pushing its container wide', () => {
 
   it('the START row line carries its full text as a title and keeps its button whole', () => {
     render(<StartRow current="tressler" locations={LOCATIONS} onChange={async () => true} set={{ origin: 'user', at: '2026-11-26T10:00:00.000Z' }} />)
-    expect(within(screen.getByRole('region', { name: 'START' })).getByTitle('START · Port Tressler · SET BY YOU')).toHaveClass('label')
+    const row = within(screen.getByRole('region', { name: 'START' }))
+    // on the place, not on the line: the START tip's anchor sits in the line, and a native title there showed too
+    expect(row.getByTitle('START · Port Tressler · SET BY YOU')).toHaveClass('start-place')
+    expect(row.getByText('START').closest('[title]')).toBeNull()
     expect(decls('.start-row-line > button').flex).toBe('none')
+  })
+
+  it('M2: the clipped START line and MAX BOX line leave room under the text for a tip underline, at the same size', () => {
+    // .has-tip draws its dotted underline 4 px under the baseline: about 5 px with its thickness, past a 14 px
+    // label's descent (about 3 px), so an overflow: hidden line clipped it. 4 px more of padding box, given back
+    // by the margin, keeps the line's box and the row's height as they were.
+    for (const sel of ['.start-row-line .label', '.ship-meta']) {
+      expect(decls(sel).overflow, sel).toBe('hidden')
+      expect(decls(sel)['padding-bottom'], sel).toBe('4px')
+      expect(decls(sel)['margin-bottom'], sel).toBe('-4px')
+    }
+    expect(decls('.has-tip')['text-underline-offset']).toBe('4px')
+  })
+
+  it('NOT SET carries the line as its title too', () => {
+    render(<StartRow current={null} locations={LOCATIONS} onChange={async () => true} />)
+    expect(within(screen.getByRole('region', { name: 'START' })).getByTitle('START · NOT SET')).toHaveTextContent('NOT SET')
   })
 
   it('the NEXT STOP name, FROM line and chips carry their full text as a title', () => {
@@ -239,7 +259,9 @@ describe('fix round 1: the tablet (800×1280)', () => {
   })
 
   it('Route: the totals and STOP DONE, AUTO-ORDER and MANUAL share the row under the stop', () => {
-    expect(decls('.stop-done', portrait)).toMatchObject({ 'margin-left': 'auto', 'min-width': '128px' })
+    expect(decls('.stop-done', portrait)).toMatchObject({ 'min-width': '128px' })
+    // the help tip's anchor wraps STOP DONE, so the push to the right sits on the anchor
+    expect(decls('.tip-anchor:has(> .stop-done)', portrait)).toMatchObject({ 'margin-left': 'auto' })
     expect(decls('.total-value', portrait)['font-size']).toBe('20px')
     expect(decls('.route-header', atBlock('@media (max-width: 899px) and (min-height: 821px)'))).toMatchObject({ gap: '10px 16px', padding: '10px 16px' })
   })

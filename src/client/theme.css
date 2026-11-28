@@ -1055,6 +1055,7 @@ button.primary {
   white-space: nowrap;
 }
 
+/* 4 px of padding (given back by the margin) keep MAX BOX's tip underline inside the clip, at the same row height */
 .ship-meta {
   font-size: 14px;
   font-weight: 400;
@@ -1063,6 +1064,8 @@ button.primary {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  padding-bottom: 4px;
+  margin-bottom: -4px;
 }
 
 .ship-scu {
@@ -1416,11 +1419,14 @@ button.primary {
   gap: 10px;
 }
 
+/* the line ellipsizes; 4 px of padding (given back by the margin) keep START's tip underline inside its clip */
 .start-row-line .label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  padding-bottom: 4px;
+  margin-bottom: -4px;
 }
 
 .start-row-line > button {
@@ -3594,7 +3600,6 @@ p.red {
     font-size: 11px;
   }
   .stop-done {
-    flex: none;
     min-width: 128px;
     font-size: 18px;
   }
@@ -3737,8 +3742,11 @@ p.red {
   }
   .stop-done {
     min-width: 128px;
-    margin-left: auto;
     font-size: 18px;
+  }
+  /* the anchor around STOP DONE takes the push to the right */
+  .tip-anchor:has(> .stop-done) {
+    margin-left: auto;
   }
   /*
    * The Manifest in one column: HOLD LOAD and ROUTE AHEAD side by side on top, then the earnings (periods and
@@ -4067,4 +4075,241 @@ p.red {
 
 .earn-between {
   color: var(--text-2);
+}
+
+/* ---- Polish 6: help tips ---- */
+/* the anchor wraps one label or button and takes its pointer events, so a disabled button still shows its tip */
+.tip-anchor {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.tip-anchor.block {
+  display: flex;
+  flex-direction: column;
+}
+
+/* the button fills the anchor's line box: no baseline strut makes the anchor taller than the 56 px control */
+.tip-anchor > button {
+  vertical-align: top;
+}
+
+/* STOP DONE keeps its place and size when the anchor wraps it */
+.tip-anchor:has(> .stop-done) {
+  flex: none;
+}
+
+.tip-anchor > :disabled {
+  pointer-events: none;
+}
+
+.has-tip {
+  text-decoration: underline dotted var(--text-2);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  cursor: help;
+}
+
+.has-tip[data-open] {
+  text-decoration-color: var(--cyan);
+}
+
+.tip {
+  position: fixed; /* in a portal on body: no panel's clip-path or overflow clips it; placed by Tip */
+  z-index: 200;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 10px 12px 11px;
+  border: 1px solid var(--cyan);
+  background: #0f1416;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.55);
+  font-family: var(--font-label);
+  text-align: left;
+  white-space: normal;
+}
+
+.tip::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: calc(var(--tip-arrow, 22px) - 5px);
+  width: 10px;
+  height: 10px;
+  border-top: 1px solid var(--cyan);
+  border-left: 1px solid var(--cyan);
+  background: #0f1416;
+  transform: rotate(45deg);
+}
+
+.tip[data-above]::before {
+  top: auto;
+  bottom: -6px;
+  transform: rotate(225deg);
+}
+
+.tip-title {
+  margin: 0 0 4px;
+  color: var(--cyan);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.tip-body {
+  margin: 0;
+  color: var(--text);
+  font-family: system-ui, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.tip-meta {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* ---- Polish 6: EARNINGS collapsed to one THIS RUN line ---- */
+/* the panel's 1 px border around a 56 px line: one line of 58 px */
+.earn-summary.collapsed {
+  padding: 1px;
+}
+
+/* the banners (the ARCHIVE question, RUN ARCHIVED · UNDO, errors) keep clear of the panel's edges */
+.earn-summary.collapsed > .banner {
+  margin: 0 20px 16px;
+}
+
+/* the panel's own width decides how the collapsed line shortens (the Manifest's column, not the window) */
+.earn-summary {
+  container-type: inline-size;
+}
+
+/* the whole line expands the panel: THIS RUN, the between-runs text, the stats, then the toggle, never clipped */
+.earn-bar {
+  display: flex;
+  align-items: center;
+  height: var(--touch);
+  padding-left: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* THIS RUN keeps its words */
+.earn-bar-run {
+  flex: none;
+}
+
+/* between runs (· LAST RUN · <date>, · NO RUN YET): only the room the stats leave (basis 0), up to its own width */
+.earn-bar-between {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/*
+ * the stats on one 56 px row. When the panel is too narrow the row shrinks and wraps: a stat that does not fit moves
+ * whole to the second row, out of sight (FLOWN first, then TIME), so no number is ever cut in half
+ */
+.earn-bar-line {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: var(--touch);
+  margin-left: 20px;
+  overflow: hidden;
+}
+
+/* a stat fills the row's 56 px; its label and value share a baseline, centred (one wrapping line, never wrapped) */
+.earn-stat {
+  flex: none;
+  height: var(--touch);
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+  column-gap: 8px;
+  padding: 0 20px;
+  border-left: 1px solid var(--hairline);
+}
+
+.earn-stat .label {
+  font-size: 13px;
+}
+
+.earn-stat-value {
+  font-size: 18px;
+}
+
+/* the ▴ / ▾ toggle: a square touch target */
+.earn-summary .earn-toggle {
+  width: var(--touch);
+  padding: 0;
+  font-size: 18px;
+  letter-spacing: 0;
+}
+
+/* at the line's right end, with its own edge on the left only (the panel's border draws the rest) */
+.earn-bar > .tip-anchor {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.earn-bar .earn-toggle {
+  height: var(--touch);
+  border-width: 0 0 0 1px;
+  background: transparent;
+}
+
+/*
+ * a panel up to 800 px wide (the tablet in portrait at about 768, a PC window from 900 to about 1250 px beside the
+ * 380 px side column): no aUEC or Gm unit, so the stats keep their room. The Fire HD 10 in landscape (a panel of
+ * about 850 px) keeps them.
+ */
+@container (max-width: 800px) {
+  .earn-bar .unit {
+    display: none;
+  }
+}
+
+/*
+ * a panel up to 760 px (a PC window up to about 1180 px; the tablet in portrait keeps the one-line stats): each stat
+ * stacks its small label over its value. Measured with 12,240,500 / 12 H 23 MIN / 1340.2: one-line stats need a
+ * 719 px panel without the units (779 px with them), stacked ones 477 px; under that FLOWN drops whole, then TIME
+ */
+@container (max-width: 760px) {
+  .earn-bar {
+    padding-left: 12px;
+  }
+  .earn-bar-line {
+    margin-left: 12px;
+  }
+  .earn-stat {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 0 12px;
+  }
+  .earn-stat .label {
+    font-size: 11px;
+    line-height: 1.1;
+  }
+  .earn-stat-value {
+    font-size: 16px;
+    line-height: 1.2;
+  }
 }

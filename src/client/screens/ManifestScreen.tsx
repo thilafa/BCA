@@ -4,6 +4,7 @@ import { finishedContracts } from '@core/model/earnings'
 import { qtFor } from '@core/plan/qt'
 import { NOTHING_TO_UNDO } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
+import { Tip } from '../help/Tip'
 import { QuickFix } from '../components/QuickFix'
 import { ManifestTable } from '../components/manifest/ManifestTable'
 import { ContractsView } from '../components/manifest/ContractsView'
@@ -161,9 +162,11 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
         {historyOpen && <HistoryPanel index={historyIndex} fetchRun={historyRun} locationById={locationById} onClose={() => setHistoryOpen(false)} />}
         <div className="segmented view-selector" role="group" aria-label="MANIFEST VIEW">
           {MANIFEST_VIEWS.map((v) => (
-            <button key={v.view} type="button" className="touch-target" aria-pressed={view === v.view} onClick={() => chooseView(v.view)}>
-              {v.label}
-            </button>
+            <Tip key={v.view} help={v.help} button>
+              <button type="button" className="touch-target" aria-pressed={view === v.view} onClick={() => chooseView(v.view)}>
+                {v.label}
+              </button>
+            </Tip>
           ))}
         </div>
         {plan.capacity === null && (

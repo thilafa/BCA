@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { placePopover } from './popoverPlacement'
 
 export interface LabelPopover {
   /** attach to the element the popover is anchored to (its outside-tap boundary) */
@@ -34,10 +35,7 @@ export function useLabelPopover(label: string): LabelPopover {
     if (!open || !root.current || !pop.current) return setPos(null)
     const a = root.current.getBoundingClientRect()
     const p = pop.current.getBoundingClientRect()
-    const margin = 8
-    const left = Math.max(margin, Math.min(a.right - p.width, window.innerWidth - p.width - margin))
-    const below = a.bottom + 6
-    const top = Math.max(margin, below + p.height > window.innerHeight - margin ? a.top - 6 - p.height : below)
+    const { top, left } = placePopover(a, p, { width: window.innerWidth, height: window.innerHeight }, 'right')
     // measured at top/left 0, the popover sits at its containing block's origin: the viewport, or a
     // transformed ancestor (a map card or tooltip follows its place with a transform)
     setPos({ top: top - p.top, left: left - p.left })

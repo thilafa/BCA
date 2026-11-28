@@ -2,6 +2,7 @@ import type { Location } from '@core/data/reference'
 import type { LogHint, LogNote } from '@core/log/stopConfirm'
 import type { PlanView } from '@core/plan/buildPlan'
 import { qtText, type QtEstimate } from '@core/plan/qt'
+import { Tip } from '../../help/Tip'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
 import { LogHintLines } from './LogHintLines'
@@ -101,7 +102,10 @@ function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDo
           <span className="total-label label">DISTANCE</span>
         </span>
         <span className="total">
-          <span className="total-value">{METHOD_LABEL[plan.method]}</span> <span className="total-label label">ROUTE</span>
+          <Tip help="route.method">
+            <span className="total-value">{METHOD_LABEL[plan.method]}</span>
+          </Tip>{' '}
+          <span className="total-label label">ROUTE</span>
         </span>
         {qtTotal && (
           <span className="total qt-total" title={qtTotal.learned ? 'Estimated from your own jumps with this ship' : 'Default estimate: no jumps learned for this ship yet'}>
@@ -112,16 +116,22 @@ function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDo
           </span>
         )}
       </div>
-      <button type="button" className="primary touch-target stop-done" disabled={!next || busy} onClick={onStopDone}>
-        STOP DONE
-      </button>
+      <Tip help="route.stopDone" button>
+        <button type="button" className="primary touch-target stop-done" disabled={!next || busy} onClick={onStopDone}>
+          STOP DONE
+        </button>
+      </Tip>
       <div className="segmented order-toggle" role="group" aria-label="Order mode">
-        <button type="button" className={`touch-target ${manual ? '' : 'on'}`} aria-pressed={!manual} onClick={onAuto}>
-          AUTO-ORDER
-        </button>
-        <button type="button" className={`touch-target ${manual ? 'on' : ''}`} aria-pressed={manual} onClick={onManual} disabled={plan.stops.length === 0}>
-          MANUAL
-        </button>
+        <Tip help="route.autoOrder" button>
+          <button type="button" className={`touch-target ${manual ? '' : 'on'}`} aria-pressed={!manual} onClick={onAuto}>
+            AUTO-ORDER
+          </button>
+        </Tip>
+        <Tip help="route.manual" button>
+          <button type="button" className={`touch-target ${manual ? 'on' : ''}`} aria-pressed={manual} onClick={onManual} disabled={plan.stops.length === 0}>
+            MANUAL
+          </button>
+        </Tip>
       </div>
       {next && onConfirmHint && <LogHintLines hints={logHints} busy={busy} onConfirm={onConfirmHint} />}
       {logNotes.length > 0 && (

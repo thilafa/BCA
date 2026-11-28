@@ -25,6 +25,7 @@ import {
 import { sameFocus, useHoldFocus, type Focus } from '../components/hold/holdFocus'
 import { LazyHoldCanvas } from '../components/hold/LazyHoldCanvas'
 import { PartialTurnIn } from '../components/hold/PartialTurnIn'
+import { Tip } from '../help/Tip'
 import { ScuHereCard } from '../components/hold/ScuHereCard'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
 import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, type RowTarget } from '../components/hold/StopChecklist'
@@ -330,12 +331,16 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                 ))}
               </div>
               <div className="segmented" role="group" aria-label="Hold phase">
-                <button type="button" className={`touch-target ${phase === 'before' ? 'on' : ''}`} aria-pressed={phase === 'before'} onClick={() => setPhase('before')}>
-                  BEFORE
-                </button>
-                <button type="button" className={`touch-target ${phase === 'after' ? 'on' : ''}`} aria-pressed={phase === 'after'} onClick={() => setPhase('after')}>
-                  AFTER LOADING
-                </button>
+                <Tip help="hold.before" button>
+                  <button type="button" className={`touch-target ${phase === 'before' ? 'on' : ''}`} aria-pressed={phase === 'before'} onClick={() => setPhase('before')}>
+                    BEFORE
+                  </button>
+                </Tip>
+                <Tip help="hold.after" button>
+                  <button type="button" className={`touch-target ${phase === 'after' ? 'on' : ''}`} aria-pressed={phase === 'after'} onClick={() => setPhase('after')}>
+                    AFTER LOADING
+                  </button>
+                </Tip>
               </div>
               {holoEntry && (
                 <button type="button" className={`touch-target ${hologramOn ? 'on' : ''}`} aria-pressed={hologramOn} onClick={() => setHologramOn(!hologramOn)}>

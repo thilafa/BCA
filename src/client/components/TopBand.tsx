@@ -1,4 +1,5 @@
 import type { LogStatus, UpdateStatus } from '@shared/protocol'
+import { Tip } from '../help/Tip'
 import { FullscreenButton } from './FullscreenButton'
 import { UpdateChip } from './UpdateChip'
 
@@ -56,9 +57,11 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
           </button>
         ))}
       </nav>
-      <button type="button" className="scan-btn touch-target primary" disabled={scanning || !connected} onClick={() => onScan?.()}>
-        {scanning ? 'READING…' : 'SCAN'}
-      </button>
+      <Tip help="top.scan" button>
+        <button type="button" className="scan-btn touch-target primary" disabled={scanning || !connected} onClick={() => onScan?.()}>
+          {scanning ? 'READING…' : 'SCAN'}
+        </button>
+      </Tip>
       <FullscreenButton />
       <div className="chips" role="group" aria-label="Status">
         {!connected && (

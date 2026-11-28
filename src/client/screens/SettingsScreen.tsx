@@ -11,20 +11,21 @@ import { PathText } from '../components/PathText'
 import { comboOf } from '../components/hotkeyCombo'
 import { useHoloCalibration } from '../components/hold/holoClient'
 import { messageOf } from '../components/manifest/manifestModel'
+import { useIncrementalList } from '../components/useIncrementalList'
+import { Tip } from '../help/Tip'
+import type { HelpId } from '../help/helpText'
 
-export const SHIP_LIST_LIMIT = 12
-
-/** Ships whose name contains every word of the query (case-insensitive); the first SHIP_LIST_LIMIT. */
+/** Ships whose name contains every word of the query (case-insensitive). */
 export function filterShips(query: string, ships: Ship[]): Ship[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  return ships.filter((s) => words.every((w) => s.name.toLowerCase().includes(w))).slice(0, SHIP_LIST_LIMIT)
+  return ships.filter((s) => words.every((w) => s.name.toLowerCase().includes(w)))
 }
 
 /**
  * One ship as the picker lists it, on two lines: the name with the row's full width, then capacity · largest
  * container (MAX BOX). The settings columns are narrow: side columns next to the name cut it to a few letters.
  */
-function ShipLine({ ship }: { ship: Ship }): React.JSX.Element {
+function ShipLine({ ship, tips = false }: { ship: Ship; tips?: boolean }): React.JSX.Element {
   const maxBox = ship.containerSizes.length ? Math.max(...ship.containerSizes) : null
   return (
     <span className="ship-line">
@@ -34,7 +35,13 @@ function ShipLine({ ship }: { ship: Ship }): React.JSX.Element {
       <span className="ship-meta">
         <span className="ship-scu mono">{ship.scu} SCU</span>
         {' · '}
-        <span className={`ship-maxbox${maxBox === null ? ' amber' : ''}`}>{maxBox === null ? 'NO SIZE DATA' : `MAX BOX ${maxBox}`}</span>
+        {tips ? (
+          <Tip help="ship.maxBox">
+            <span className={`ship-maxbox${maxBox === null ? ' amber' : ''}`}>{maxBox === null ? 'NO SIZE DATA' : `MAX BOX ${maxBox}`}</span>
+          </Tip>
+        ) : (
+          <span className={`ship-maxbox${maxBox === null ? ' amber' : ''}`}>{maxBox === null ? 'NO SIZE DATA' : `MAX BOX ${maxBox}`}</span>
+        )}
       </span>
     </span>
   )
@@ -85,7 +92,11 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
 
   return (
     <section className="panel settings-section" aria-label="LOG">
-      <h2 className="label">LOG</h2>
+      <h2 className="label">
+        <Tip help="log.section">
+          <span>LOG</span>
+        </Tip>
+      </h2>
       <p role="status" className={`log-status${log?.connected ? '' : ' red-text'}`}>
         <span className="log-state">{log?.connected ? 'CONNECTED' : 'NOT CONNECTED'}</span>
         {log?.path && (
@@ -96,7 +107,11 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
         )}
         {log?.error && <span> · {log.error}</span>}
       </p>
-      <h3 className="label">DETECTED INSTALLS</h3>
+      <h3 className="label">
+        <Tip help="log.installs">
+          <span>DETECTED INSTALLS</span>
+        </Tip>
+      </h3>
       {installs.length === 0 ? (
         <p className="label amber">NO INSTALLS DETECTED</p>
       ) : (
@@ -118,7 +133,11 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
           ))}
         </ul>
       )}
-      <h3 className="label">MANUAL PATH{settings.logPath !== null && ' · IN USE'}</h3>
+      <h3 className="label">
+        <Tip help="log.manualPath">
+          <span>MANUAL PATH{settings.logPath !== null && ' · IN USE'}</span>
+        </Tip>
+      </h3>
       <div className="settings-row">
         <input
           className="field-input mono"
@@ -136,11 +155,17 @@ function LogSection({ settings, status }: { settings: PublicSettings; status: St
       </div>
       {/* which file this PC opens is decided on this PC */}
       {!local && <p className="label">{CHANGE_ON_PC}</p>}
-      <button type="button" className="touch-target primary" disabled={busy} onClick={() => void run(resync)}>
-        RESYNC LOG
-      </button>
+      <Tip help="log.resync" button block>
+        <button type="button" className="touch-target primary" disabled={busy} onClick={() => void run(resync)}>
+          RESYNC LOG
+        </button>
+      </Tip>
       {/* a play preference, not this PC's: a tablet may change it too */}
-      <h3 className="label">CONFIRM STOPS FROM THE GAME LOG</h3>
+      <h3 className="label">
+        <Tip help="log.confirm">
+          <span>CONFIRM STOPS FROM THE GAME LOG</span>
+        </Tip>
+      </h3>
       <div className="segmented" role="group" aria-label="Confirm stops from the game log">
         {LOG_CONFIRM_LABELS.map((m) => (
           <button key={m.id} type="button" className="touch-target" aria-pressed={settings.logConfirm === m.id} disabled={busy} onClick={() => void update({ logConfirm: m.id })}>
@@ -161,6 +186,7 @@ function ShipSection({ ships, shipName, focus, onCalibrateHologram }: { ships: S
   const calibrated = local && shipName !== null && calibration?.ships[shipName] !== undefined
   const { error, busy, run } = useAction()
   const [query, setQuery] = useState('')
+  const { visible, listRef, sentinel } = useIncrementalList(filterShips(query, ships), { resetKey: query })
   const selected = ships.find((s) => s.name === shipName) ?? null
   const sectionRef = useRef<HTMLElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -173,14 +199,20 @@ function ShipSection({ ships, shipName, focus, onCalibrateHologram }: { ships: S
 
   return (
     <section className="panel settings-section" aria-label="SHIP" ref={sectionRef}>
-      <h2 className="label">SHIP</h2>
+      <h2 className="label">
+        <Tip help="ship.section">
+          <span>SHIP</span>
+        </Tip>
+      </h2>
       <div className={`picker-value ${selected ? 'matched' : 'amber'}`}>
-        {selected ? <ShipLine ship={selected} /> : <span>NO SHIP SELECTED</span>}
+        {selected ? <ShipLine ship={selected} tips /> : <span>NO SHIP SELECTED</span>}
       </div>
       {calibrated && (
-        <button type="button" className="touch-target" onClick={() => onCalibrateHologram?.()}>
-          CALIBRATE HOLOGRAM
-        </button>
+        <Tip help="ship.calibrateHologram" button block>
+          <button type="button" className="touch-target" onClick={() => onCalibrateHologram?.()}>
+            CALIBRATE HOLOGRAM
+          </button>
+        </Tip>
       )}
       <input
         ref={searchRef}
@@ -192,9 +224,8 @@ function ShipSection({ ships, shipName, focus, onCalibrateHologram }: { ships: S
         {...selectOnFocusProps}
         onChange={(e) => setQuery(e.target.value)}
       />
-      {query.trim() === '' && <p className="label">TYPE TO SEARCH · SHOWING FIRST {SHIP_LIST_LIMIT}</p>}
-      <ul className="picker-list">
-        {filterShips(query, ships).map((s) => (
+      <ul className="picker-list" ref={listRef}>
+        {visible.map((s) => (
           <li key={s.name}>
             <button
               type="button"
@@ -207,21 +238,22 @@ function ShipSection({ ships, shipName, focus, onCalibrateHologram }: { ships: S
             </button>
           </li>
         ))}
+        {sentinel}
       </ul>
       <InlineError text={error} />
     </section>
   )
 }
 
-const GM_COSTS: { key: keyof CostSettings; label: string }[] = [
-  { key: 'stopCostGm', label: 'Stop cost (Gm)' },
-  { key: 'cityExtraGm', label: 'City extra (Gm)' },
-  { key: 'noElevatorExtraGm', label: 'No-elevator extra (Gm)' },
-  { key: 'gateHopGm', label: 'Gate hop (Gm)' }
+const GM_COSTS: { key: keyof CostSettings; label: string; help: HelpId }[] = [
+  { key: 'stopCostGm', label: 'Stop cost (Gm)', help: 'costs.stopCost' },
+  { key: 'cityExtraGm', label: 'City extra (Gm)', help: 'costs.cityExtra' },
+  { key: 'noElevatorExtraGm', label: 'No-elevator extra (Gm)', help: 'costs.noElevator' },
+  { key: 'gateHopGm', label: 'Gate hop (Gm)', help: 'costs.gateHop' }
 ]
-const PCT_COSTS: { key: keyof CostSettings; label: string }[] = [
-  { key: 'nearFullPct', label: 'Near-full %' },
-  { key: 'nearEmptyPct', label: 'Near-empty %' }
+const PCT_COSTS: { key: keyof CostSettings; label: string; help: HelpId }[] = [
+  { key: 'nearFullPct', label: 'Near-full %', help: 'costs.nearFull' },
+  { key: 'nearEmptyPct', label: 'Near-empty %', help: 'costs.nearEmpty' }
 ]
 
 function CostsSection({ costs }: { costs: CostSettings }): React.JSX.Element {
@@ -231,16 +263,28 @@ function CostsSection({ costs }: { costs: CostSettings }): React.JSX.Element {
 
   return (
     <section className="panel settings-section" aria-label="ROUTE COSTS">
-      <h2 className="label">ROUTE COSTS</h2>
-      {GM_COSTS.map(({ key, label }) => (
+      <h2 className="label">
+        <Tip help="costs.section">
+          <span>ROUTE COSTS</span>
+        </Tip>
+      </h2>
+      {GM_COSTS.map(({ key, label, help }) => (
         <div key={key} className="cost-row">
-          <span className="label">{label}</span>
+          <span className="label">
+            <Tip help={help}>
+              <span>{label}</span>
+            </Tip>
+          </span>
           <Stepper label={label} value={costs[key]} min={0} max={1000} step={5} amberWhenEdited onCommit={(v) => void commit({ ...costs, [key]: v })} />
         </div>
       ))}
-      {PCT_COSTS.map(({ key, label }) => (
+      {PCT_COSTS.map(({ key, label, help }) => (
         <div key={key} className="cost-row">
-          <span className="label">{label}</span>
+          <span className="label">
+            <Tip help={help}>
+              <span>{label}</span>
+            </Tip>
+          </span>
           <Stepper
             label={label}
             value={Math.round(costs[key] * 100)}
@@ -252,9 +296,11 @@ function CostsSection({ costs }: { costs: CostSettings }): React.JSX.Element {
           />
         </div>
       ))}
-      <button type="button" className="touch-target" disabled={busy} onClick={() => void commit({ ...DEFAULT_COSTS })}>
-        RESET DEFAULTS
-      </button>
+      <Tip help="costs.reset" button block>
+        <button type="button" className="touch-target" disabled={busy} onClick={() => void commit({ ...DEFAULT_COSTS })}>
+          RESET DEFAULTS
+        </button>
+      </Tip>
       <InlineError text={error} />
     </section>
   )
@@ -292,7 +338,11 @@ function PortRow({ port }: { port: number }): React.JSX.Element {
   const valid = value >= 1 && value <= 65535
   return (
     <>
-      <h3 className="label">PORT</h3>
+      <h3 className="label">
+        <Tip help="lan.port">
+          <span>PORT</span>
+        </Tip>
+      </h3>
       <div className="settings-row">
         <input className="field-input mono" type="text" inputMode="numeric" aria-label="LAN port" disabled={!local} value={text} {...selectOnFocusProps} onChange={(e) => setText(e.target.value)} />
         <button type="button" className="touch-target" aria-label="SET LAN PORT" disabled={!local || busy || !valid || value === port} onClick={() => void run(() => updateSettings({ lanPort: value }))}>
@@ -320,17 +370,23 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
 
   return (
     <section className="panel settings-section" aria-label="TABLET / LAN">
-      <h2 className="label">TABLET / LAN</h2>
-      <button
-        type="button"
-        className={`touch-target ${enabled ? 'primary' : ''}`}
-        aria-label="LAN ACCESS"
-        aria-pressed={enabled}
-        disabled={busy}
-        onClick={() => void run(() => updateSettings({ lanEnabled: !enabled }))}
-      >
-        LAN ACCESS · {enabled ? 'ON' : 'OFF'}
-      </button>
+      <h2 className="label">
+        <Tip help="lan.section">
+          <span>TABLET / LAN</span>
+        </Tip>
+      </h2>
+      <Tip help="lan.access" button block>
+        <button
+          type="button"
+          className={`touch-target ${enabled ? 'primary' : ''}`}
+          aria-label="LAN ACCESS"
+          aria-pressed={enabled}
+          disabled={busy}
+          onClick={() => void run(() => updateSettings({ lanEnabled: !enabled }))}
+        >
+          LAN ACCESS · {enabled ? 'ON' : 'OFF'}
+        </button>
+      </Tip>
       {!enabled ? (
         <p className="label">OFF · ONLY THIS PC CAN CONNECT</p>
       ) : url === null ? (
@@ -360,28 +416,34 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
             </>
           )}
           {local && status?.codeRotation && <CodeRotationNotice rotation={status.codeRotation} />}
-          <button type="button" className="touch-target" disabled={!local || busy} onClick={() => void run(() => updateSettings({ rotateCode: true }))}>
-            ROTATE CODE
-          </button>
+          <Tip help="lan.rotateCode" button block>
+            <button type="button" className="touch-target" disabled={!local || busy} onClick={() => void run(() => updateSettings({ rotateCode: true }))}>
+              ROTATE CODE
+            </button>
+          </Tip>
           {!local && <p className="label">{CHANGE_ON_PC}</p>}
-          <button type="button" className="touch-target" disabled={!local || busy} onClick={() => void run(() => updateSettings({ rotateToken: true }))}>
-            UNPAIR ALL DEVICES
-          </button>
+          <Tip help="lan.unpairAll" button block>
+            <button type="button" className="touch-target" disabled={!local || busy} onClick={() => void run(() => updateSettings({ rotateToken: true }))}>
+              UNPAIR ALL DEVICES
+            </button>
+          </Tip>
           <p className="label">DISCONNECTS EVERY PAIRED DEVICE AND CHANGES THE CODE</p>
           {!local && <p className="label">{CHANGE_ON_PC}</p>}
         </>
       )}
       {enabled && (
-        <button
-          type="button"
-          className={`touch-target ${httpsOn ? 'primary' : ''}`}
-          aria-label="LAN HTTPS"
-          aria-pressed={httpsOn}
-          disabled={!local || busy}
-          onClick={() => void run(() => updateSettings({ lanHttps: !httpsOn }))}
-        >
-          HTTPS · {httpsOn ? 'ON' : 'OFF'}
-        </button>
+        <Tip help="lan.https" button block>
+          <button
+            type="button"
+            className={`touch-target ${httpsOn ? 'primary' : ''}`}
+            aria-label="LAN HTTPS"
+            aria-pressed={httpsOn}
+            disabled={!local || busy}
+            onClick={() => void run(() => updateSettings({ lanHttps: !httpsOn }))}
+          >
+            HTTPS · {httpsOn ? 'ON' : 'OFF'}
+          </button>
+        </Tip>
       )}
       {enabled && !local && <p className="label">{LAN_HTTPS_LOCAL_ONLY}</p>}
       {enabled && httpsStatus?.state === 'unavailable' && (
@@ -438,7 +500,11 @@ function KeyRow({ provider, label, source, unreadable }: { provider: KeyProvider
   return (
     <div className="key-row">
       <div className="settings-row">
-        <span className="label">{label} API KEY</span>
+        <span className="label">
+          <Tip help="reader.key">
+            <span>{label} API KEY</span>
+          </Tip>
+        </span>
         <span className={`label ${source === 'none' ? 'amber' : ''}`}>{KEY_SOURCE_TEXT[source]}</span>
       </div>
       {unreadable && <p className="label amber">KEY CAN'T BE READ ON THIS PC — SET IT AGAIN</p>}
@@ -490,7 +556,11 @@ function WorkspaceRow({ isSet }: { isSet: boolean }): React.JSX.Element {
   return (
     <div className="key-row">
       <div className="settings-row">
-        <span className="label">CLAUDE WORKSPACE ID · ONLY FOR KEYS NOT SCOPED TO A WORKSPACE</span>
+        <span className="label">
+          <Tip help="reader.workspace">
+            <span>CLAUDE WORKSPACE ID · ONLY FOR KEYS NOT SCOPED TO A WORKSPACE</span>
+          </Tip>
+        </span>
         <span className="label">{isSet ? 'WORKSPACE ID SET' : 'NO WORKSPACE ID'}</span>
       </div>
       <div className="settings-row">
@@ -626,36 +696,56 @@ function CaptureSection({
     .sort((a, b) => a[0] - b[0])
   return (
     <section className="panel settings-section" aria-label="CAPTURE">
-      <h2 className="label">CAPTURE</h2>
-      <h3 className="label">CAPTURE HOTKEY</h3>
+      <h2 className="label">
+        <Tip help="capture.section">
+          <span>CAPTURE</span>
+        </Tip>
+      </h2>
+      <h3 className="label">
+        <Tip help="capture.hotkey">
+          <span>CAPTURE HOTKEY</span>
+        </Tip>
+      </h3>
       <HotkeyRow value={capture.hotkey} disabled={!local} onSave={(v) => patch({ capture: { hotkey: v } })} />
       {status?.hotkeyError && <p className="label amber">{status.hotkeyError}</p>}
-      <button
-        type="button"
-        className="touch-target"
-        aria-pressed={capture.storeCaptures}
-        disabled={!local || busy}
-        onClick={() => void patch({ capture: { storeCaptures: !capture.storeCaptures } })}
-      >
-        STORE CAPTURES · {capture.storeCaptures ? 'ON' : 'OFF'}
-      </button>
-      <button
-        type="button"
-        className="touch-target"
-        aria-pressed={capture.autoAddClean}
-        disabled={!local || busy}
-        onClick={() => void patch({ capture: { autoAddClean: !capture.autoAddClean } })}
-      >
-        AUTO-ADD CLEAN SCANS · {capture.autoAddClean ? 'ON' : 'OFF'}
-      </button>
-      <button type="button" className="touch-target primary" onClick={() => onCalibrate?.()}>
-        CALIBRATE
-      </button>
-      <button type="button" className="touch-target" onClick={() => onCalibrateFreight?.()}>
-        CALIBRATE FREIGHT TERMINAL · {capture.freightCrop ? 'SET' : 'NOT SET'}
-      </button>
+      <Tip help="capture.store" button block>
+        <button
+          type="button"
+          className="touch-target"
+          aria-pressed={capture.storeCaptures}
+          disabled={!local || busy}
+          onClick={() => void patch({ capture: { storeCaptures: !capture.storeCaptures } })}
+        >
+          STORE CAPTURES · {capture.storeCaptures ? 'ON' : 'OFF'}
+        </button>
+      </Tip>
+      <Tip help="capture.autoAdd" button block>
+        <button
+          type="button"
+          className="touch-target"
+          aria-pressed={capture.autoAddClean}
+          disabled={!local || busy}
+          onClick={() => void patch({ capture: { autoAddClean: !capture.autoAddClean } })}
+        >
+          AUTO-ADD CLEAN SCANS · {capture.autoAddClean ? 'ON' : 'OFF'}
+        </button>
+      </Tip>
+      <Tip help="capture.calibrate" button block>
+        <button type="button" className="touch-target primary" onClick={() => onCalibrate?.()}>
+          CALIBRATE
+        </button>
+      </Tip>
+      <Tip help="capture.calibrateFreight" button block>
+        <button type="button" className="touch-target" onClick={() => onCalibrateFreight?.()}>
+          CALIBRATE FREIGHT TERMINAL · {capture.freightCrop ? 'SET' : 'NOT SET'}
+        </button>
+      </Tip>
       <div role="group" aria-label="TAUGHT BOX SIZES" className="taught-sizes">
-        <h3 className="label">TAUGHT BOX SIZES</h3>
+        <h3 className="label">
+        <Tip help="capture.taught">
+          <span>TAUGHT BOX SIZES</span>
+        </Tip>
+      </h3>
         {taught.length === 0 ? (
           <p className="label">NONE TAUGHT YET</p>
         ) : (
@@ -691,7 +781,11 @@ function ReaderSection({ settings, status }: { settings: PublicSettings; status:
 
   return (
     <section className="panel settings-section" aria-label="SCREEN READING">
-      <h2 className="label">SCREEN READING</h2>
+      <h2 className="label">
+        <Tip help="reader.section">
+          <span>SCREEN READING</span>
+        </Tip>
+      </h2>
       <div className="segmented" role="group" aria-label="Reader provider">
         {PROVIDER_LABELS.map((p) => (
           <button
@@ -707,10 +801,18 @@ function ReaderSection({ settings, status }: { settings: PublicSettings; status:
         ))}
       </div>
       {!local && <p className="label">{CHANGE_ON_PC}</p>}
-      <h3 className="label">CLAUDE MODEL</h3>
+      <h3 className="label">
+        <Tip help="reader.claudeModel">
+          <span>CLAUDE MODEL</span>
+        </Tip>
+      </h3>
       <SavedTextRow label="Claude model" value={reader.claudeModel} disabled={!local} onSave={(v) => patch({ reader: { claudeModel: v } })} />
       <WorkspaceRow isSet={reader.claudeWorkspaceIdSet} />
-      <h3 className="label">OPENAI MODEL</h3>
+      <h3 className="label">
+        <Tip help="reader.openaiModel">
+          <span>OPENAI MODEL</span>
+        </Tip>
+      </h3>
       <SavedTextRow label="OpenAI model" value={reader.openaiModel ?? ''} placeholder="not set" disabled={!local} onSave={(v) => patch({ reader: { openaiModel: v } })} />
       <KeyRow provider="claude" label="CLAUDE" source={keys.claude} unreadable={unreadable.claude} />
       <KeyRow provider="openai" label="OPENAI" source={keys.openai} unreadable={unreadable.openai} />
