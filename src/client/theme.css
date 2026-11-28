@@ -4068,3 +4068,87 @@ p.red {
 .earn-between {
   color: var(--text-2);
 }
+
+/* ---- Polish 6: help tips ---- */
+/* the anchor wraps one label or button and takes its pointer events, so a disabled button still shows its tip */
+.tip-anchor {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.tip-anchor > :disabled {
+  pointer-events: none;
+}
+
+.has-tip {
+  text-decoration: underline dotted var(--text-2);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  cursor: help;
+}
+
+.has-tip[data-open] {
+  text-decoration-color: var(--cyan);
+}
+
+.tip {
+  position: fixed; /* in a portal on body: no panel's clip-path or overflow clips it; placed by Tip */
+  z-index: 200;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 10px 12px 11px;
+  border: 1px solid var(--cyan);
+  background: #0f1416;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.55);
+  font-family: var(--font-label);
+  text-align: left;
+  white-space: normal;
+}
+
+.tip::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: calc(var(--tip-arrow, 22px) - 5px);
+  width: 10px;
+  height: 10px;
+  border-top: 1px solid var(--cyan);
+  border-left: 1px solid var(--cyan);
+  background: #0f1416;
+  transform: rotate(45deg);
+}
+
+.tip[data-above]::before {
+  top: auto;
+  bottom: -6px;
+  transform: rotate(225deg);
+}
+
+.tip-title {
+  margin: 0 0 4px;
+  color: var(--cyan);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.tip-body {
+  margin: 0;
+  color: var(--text);
+  font-family: system-ui, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.tip-meta {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
