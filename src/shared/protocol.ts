@@ -182,6 +182,8 @@ export type ClientMsg =
   | { type: 'freight.forget'; requestId: string; size: number | null }
   /** restarts BCA into the downloaded update; only when update.state is 'ready', and only from this PC (it closes the app) */
   | { type: 'update.install'; requestId: string }
+  /** checks for an update now (Settings › About); only from this PC, and not while checking, downloading or ready */
+  | { type: 'update.check'; requestId: string }
   /** one archived run in full, for the HISTORY panel (Polish 4); read-only, any paired client */
   | { type: 'history.run'; requestId: string; id: string }
 

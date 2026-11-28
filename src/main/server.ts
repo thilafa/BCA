@@ -71,6 +71,8 @@ export interface ServerOptions {
   getUpdateStatus?: () => UpdateStatus
   /** saves state, quits and installs the downloaded update; resolves false when none is ready; absent = false */
   onUpdateInstall?: () => boolean | Promise<boolean>
+  /** checks for an update now; false when it did not start (getUpdateStatus says why); absent = false */
+  onUpdateCheck?: () => boolean
   /** the running BCA version for the status message and the About section */
   appVersion?: string
   /** quantum travel time estimates for the status (qtLearning.ts); absent = none */
@@ -117,11 +119,27 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'history.run']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run']
 /** the ack error for freight.forget from a LAN device */
 export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
 const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
 const NO_UPDATE_READY = 'NO UPDATE IS READY'
+const UPDATE_CHECK_LOCAL_ONLY = 'UPDATES CAN ONLY BE CHECKED ON THIS PC'
+/** why update.check did not start, by update state; the updater's own messages never reach a client */
+function updateCheckRefusal(state: UpdateStatus['state']): string {
+  switch (state) {
+    case 'disabled':
+      return 'UPDATES ARE OFF'
+    case 'checking':
+      return 'ALREADY CHECKING'
+    case 'downloading':
+      return 'AN UPDATE IS ALREADY DOWNLOADING'
+    case 'ready':
+      return 'UPDATE ALREADY DOWNLOADED — RESTART TO APPLY'
+    default:
+      return 'CANNOT CHECK FOR UPDATES YET'
+  }
+}
 const READ_UNAVAILABLE = 'contract reading is not available'
 const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'logConfirm']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
@@ -726,6 +744,14 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       // restarts the app on this PC, so a tablet may not; no ack caching: a repeat re-checks that an update is ready
       if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: UPDATE_LOCAL_ONLY })
       return send(ws, (await opts.onUpdateInstall?.()) ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NO_UPDATE_READY })
+    }
+    if (msg.type === 'update.check') {
+      // the update downloads to this PC and its RESTART is this PC's alone: a tablet may not start it either;
+      // no ack caching, like update.install: a repeat asks the updater again
+      if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: UPDATE_CHECK_LOCAL_ONLY })
+      if (opts.onUpdateCheck?.()) return send(ws, { type: 'ack', requestId, ok: true })
+      const state = opts.getUpdateStatus?.().state ?? 'disabled'
+      return send(ws, { type: 'ack', requestId, ok: false, error: updateCheckRefusal(state) })
     }
     if (msg.type === 'settings.update' && isPlainObject(msg.patch) && !localSockets.has(ws)) {
       const error = localOnlyError(msg.patch)
