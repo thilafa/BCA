@@ -273,8 +273,8 @@ suggestion: the builder may rename them consistently.
   - Meta: [DEFAULT 90%]
 - `costs.nearEmpty` (Near-empty %)
   - Title: NEAR EMPTY
-  - Body: The hold timeline marks a stop NEAR EMPTY when the hold is this empty or emptier after it (but not empty,
-    unless it is the last stop). It is a warning only and does not change the route.
+  - Body: The hold timeline marks a stop NEAR EMPTY when the hold is this full or less after it, and also when it is
+    completely empty, except after the last stop. It is a warning only and does not change the route.
   - Meta: [DEFAULT 30%]
 - `costs.reset` (RESET DEFAULTS)
   - Title: RESET DEFAULTS
@@ -335,8 +335,8 @@ suggestion: the builder may rename them consistently.
   - Body: Cargo dropped off in this view, in SCU and boxes.
 - `earn.time` (TIME)
   - Title: TIME
-  - Body: How long this view covers, and the earnings per hour.
-  - The builder words the time precisely from `src/core/model/earnings.ts`.
+  - Body: Time spent in runs within this view. A run starts when a contract becomes active and ends at ARCHIVE RUN;
+    time between runs does not count. Below it: EARNED per hour of that time.
 - `earn.flown` (FLOWN)
   - Title: FLOWN
   - Body: Distance between the stops you completed, the estimated quantum travel time, and the number of stops.
@@ -351,14 +351,15 @@ suggestion: the builder may rename them consistently.
   - Body: Reads the contract (or Freight terminal) on the game screen now. It does the same as the capture hotkey.
 - `route.stopDone` (STOP DONE)
   - Title: STOP DONE
-  - Body: Marks the next stop finished, with everything picked up and dropped off as planned. Use ADJUST SCU when
-    the amounts were different.
+  - Body: Opens the panel to finish the next stop. CONFIRM STOP records the pickups and drop-offs as planned. ADJUST
+    SCU lets you enter the amounts that really moved.
 - `route.autoOrder` (AUTO-ORDER)
   - Title: AUTO-ORDER
   - Body: BCA picks the cheapest stop order, using ROUTE COSTS.
 - `route.manual` (MANUAL)
   - Title: MANUAL
-  - Body: You set the stop order yourself, and BCA keeps it.
+  - Body: Keeps the current stop order and lets you rearrange it by dragging the stops. BCA stops re-optimising until
+    you press AUTO-ORDER.
 - `route.method` (the EXACT / HEURISTIC chip)
   - Title: EXACT / HEURISTIC
   - Body: EXACT: the best order was proven. HEURISTIC: there were too many stops to check every order, so a very
@@ -376,7 +377,7 @@ suggestion: the builder may rename them consistently.
 - Manifest view tabs:
   - `manifest.contracts` (CONTRACTS)
     - Title: CONTRACTS
-    - Body: One row per contract.
+    - Body: One card per contract, with its drop-offs and pickups.
   - `manifest.pickups` (PICKUPS)
     - Title: PICKUPS
     - Body: What to collect, grouped by place.
@@ -424,3 +425,8 @@ The builder confirms each of these against the code (e.g. `HoldScreen`, `RouteHe
 - The Near-full and Near-empty tips say plainly that they are display warnings, not costs. They are not moved out of
   ROUTE COSTS in this pass.
 - The tip set on other screens is kept to the list in §5. No tip on every Hold or Map control.
+- The builder corrected five §5 texts against the code, and §5 now carries the shipped wording (`helpText.ts`):
+  `route.stopDone` (STOP DONE opens the panel; CONFIRM STOP and ADJUST SCU finish the stop), `route.manual`
+  (stops are rearranged by dragging until AUTO-ORDER), `manifest.contracts` (cards, not rows), `costs.nearEmpty`
+  (an empty hold counts too, except after the last stop) and `earn.time` (time in runs only, from active contract
+  to ARCHIVE RUN).
