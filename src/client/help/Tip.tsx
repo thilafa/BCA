@@ -29,11 +29,14 @@ interface Placement {
 export function Tip({
   help,
   children,
-  button = false
+  button = false,
+  block = false
 }: {
   help: HelpId
   children: React.ReactElement
   button?: boolean
+  /** the anchor fills its row (a full-width button in a column) instead of shrinking to its content */
+  block?: boolean
 }): React.JSX.Element {
   const id = useId()
   const anchor = useRef<HTMLSpanElement>(null)
@@ -144,7 +147,7 @@ export function Tip({
   return (
     <span
       ref={anchor}
-      className={button ? 'tip-anchor' : 'tip-anchor has-tip'}
+      className={`tip-anchor${button ? '' : ' has-tip'}${block ? ' block' : ''}`}
       data-help={help}
       data-open={open ? '' : undefined}
       {...handlers}

@@ -177,8 +177,8 @@ const entries = {
   'costs.nearEmpty': {
     title: 'NEAR EMPTY',
     body:
-      'The hold timeline marks a stop NEAR EMPTY when the hold is this empty or emptier after it (but not empty, ' +
-      'unless it is the last stop). It is a warning only and does not change the route.',
+      'The hold timeline marks a stop NEAR EMPTY when the hold is this full or less after it, and also when it is ' +
+      'completely empty, except after the last stop. It is a warning only and does not change the route.',
     meta: 'DEFAULT 30%'
   },
   'costs.reset': {

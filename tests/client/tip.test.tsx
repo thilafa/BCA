@@ -285,3 +285,14 @@ describe('placePopover', () => {
     }
   })
 })
+
+describe('Tip block', () => {
+  it('block makes the anchor fill its row', () => {
+    render(
+      <Tip help="log.resync" button block>
+        <button type="button">RESYNC LOG</button>
+      </Tip>
+    )
+    expect(screen.getByRole('button').parentElement).toHaveClass('tip-anchor', 'block')
+  })
+})
