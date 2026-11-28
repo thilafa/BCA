@@ -54,7 +54,8 @@ was started as administrator, and every later update would then ask for administ
 
 Installed copies check the repository's latest GitHub Release (`latest.yml`) with electron-updater, download
 the new installer in the background, and show "UPDATE READY - RESTART TO APPLY". The app never restarts by
-itself, so a run in progress is not interrupted; restart when you choose.
+itself, so a run in progress is not interrupted; restart when you choose. To check without waiting for the next
+scheduled check, use Settings › About › CHECK FOR UPDATES, which runs a check now, on the PC only.
 
 The repository is public (made public on 2026-11-26), which anonymous update checks need. If it were private,
 or the machine offline, the app would show "UPDATES UNAVAILABLE" and keep working.
