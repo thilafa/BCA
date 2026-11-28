@@ -277,8 +277,8 @@ const entries = {
   'route.stopDone': {
     title: 'STOP DONE',
     body:
-      'Marks the next stop finished, with everything picked up and dropped off as planned. Use ADJUST SCU when the ' +
-      'amounts were different.'
+      'Opens the panel to finish the next stop. CONFIRM STOP records the pickups and drop-offs as planned. ADJUST SCU ' +
+      'lets you enter the amounts that really moved.'
   },
   'route.autoOrder': {
     title: 'AUTO-ORDER',
@@ -286,7 +286,7 @@ const entries = {
   },
   'route.manual': {
     title: 'MANUAL',
-    body: 'You set the stop order yourself, and BCA keeps it.'
+    body: 'Keeps the current stop order and lets you rearrange it by dragging the stops. BCA stops re-optimising until you press AUTO-ORDER.'
   },
   'route.method': {
     title: 'EXACT / HEURISTIC',
@@ -310,7 +310,7 @@ const entries = {
   },
   'manifest.contracts': {
     title: 'CONTRACTS',
-    body: 'One row per contract.'
+    body: 'One card per contract, with its drop-offs and pickups.'
   },
   'manifest.pickups': {
     title: 'PICKUPS',

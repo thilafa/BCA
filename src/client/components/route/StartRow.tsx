@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Location } from '@core/data/reference'
+import { Tip } from '../../help/Tip'
 import { LocationPicker } from '../manifest/LocationPicker'
 import { logClock, startSource } from './routeModel'
 import { useNow } from './useNow'
@@ -53,7 +54,10 @@ export function StartRow({ current, locations, onChange, set = null, open: openP
     <section className="start-row" aria-label="START" ref={section}>
       <div className="start-row-line">
         <span className="label" title={lineText}>
-          START · {place !== null ? <span className="start-place">{place}</span> : <span className="amber">NOT SET</span>}
+          <Tip help="route.start">
+            <span>START</span>
+          </Tip>{' '}
+          · {place !== null ? <span className="start-place">{place}</span> : <span className="amber">NOT SET</span>}
           {source?.origin === 'user' && <span className="start-source"> · SET BY YOU</span>}
           {source?.origin === 'log' && set && (
             <span className="start-source" title={`GAME LOG · ${logClock(set.at)}`}>

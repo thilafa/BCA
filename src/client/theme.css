@@ -3737,8 +3737,11 @@ p.red {
   }
   .stop-done {
     min-width: 128px;
-    margin-left: auto;
     font-size: 18px;
+  }
+  /* the anchor around STOP DONE takes the push to the right */
+  .tip-anchor:has(> .stop-done) {
+    margin-left: auto;
   }
   /*
    * The Manifest in one column: HOLD LOAD and ROUTE AHEAD side by side on top, then the earnings (periods and
@@ -4079,6 +4082,16 @@ p.red {
 .tip-anchor.block {
   display: flex;
   flex-direction: column;
+}
+
+/* the button fills the anchor's line box: no baseline strut makes the anchor taller than the 56 px control */
+.tip-anchor > button {
+  vertical-align: top;
+}
+
+/* STOP DONE keeps its place and size when the anchor wraps it */
+.tip-anchor:has(> .stop-done) {
+  flex: none;
 }
 
 .tip-anchor > :disabled {

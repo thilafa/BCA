@@ -239,7 +239,9 @@ describe('fix round 1: the tablet (800×1280)', () => {
   })
 
   it('Route: the totals and STOP DONE, AUTO-ORDER and MANUAL share the row under the stop', () => {
-    expect(decls('.stop-done', portrait)).toMatchObject({ 'margin-left': 'auto', 'min-width': '128px' })
+    expect(decls('.stop-done', portrait)).toMatchObject({ 'min-width': '128px' })
+    // the help tip's anchor wraps STOP DONE, so the push to the right sits on the anchor
+    expect(decls('.tip-anchor:has(> .stop-done)', portrait)).toMatchObject({ 'margin-left': 'auto' })
     expect(decls('.total-value', portrait)['font-size']).toBe('20px')
     expect(decls('.route-header', atBlock('@media (max-width: 899px) and (min-height: 821px)'))).toMatchObject({ gap: '10px 16px', padding: '10px 16px' })
   })

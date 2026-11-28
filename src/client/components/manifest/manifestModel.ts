@@ -4,6 +4,7 @@ import { legAmounts, legsToCollect, objectivePickup, singleLeg, type LegAmount }
 import type { AppState, Contract, Objective, PickupLeg } from '@core/model/types'
 import type { CargoLine, PlanView } from '@core/plan/buildPlan'
 import { isLocationPlaceholder } from '@core/reader/normalize'
+import type { HelpId } from '../../help/helpText'
 import { locationColorVar } from '../locationColors'
 import { planLegs, skippedOf, type ProposedLeg } from '../readLegs'
 
@@ -87,10 +88,10 @@ export function groupByDestination(contracts: Contract[], plan: PlanView): Desti
 }
 
 export type ManifestView = 'contracts' | 'pickups' | 'dropoffs'
-export const MANIFEST_VIEWS: readonly { view: ManifestView; label: string }[] = [
-  { view: 'contracts', label: 'CONTRACTS' },
-  { view: 'pickups', label: 'PICKUPS' },
-  { view: 'dropoffs', label: 'DROP-OFFS' }
+export const MANIFEST_VIEWS: readonly { view: ManifestView; label: string; help: HelpId }[] = [
+  { view: 'contracts', label: 'CONTRACTS', help: 'manifest.contracts' },
+  { view: 'pickups', label: 'PICKUPS', help: 'manifest.pickups' },
+  { view: 'dropoffs', label: 'DROP-OFFS', help: 'manifest.dropoffs' }
 ]
 export const DEFAULT_MANIFEST_VIEW: ManifestView = 'contracts'
 
