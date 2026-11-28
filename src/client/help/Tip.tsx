@@ -93,6 +93,8 @@ export function Tip({
 
   // the tip is a React child of the anchor (through the portal), so its events bubble here too
   const inTip = (e: React.SyntheticEvent): boolean => !!pop.current?.contains(e.target as Node)
+  // a disabled button does nothing when tapped, so on touch it behaves like a label and explains itself
+  const actsAsButton = (): boolean => button && !anchor.current?.querySelector(':disabled')
 
   const handlers = {
     onPointerEnter: (e: React.PointerEvent): void => {
@@ -109,10 +111,10 @@ export function Tip({
       if (inTip(e)) return
       lastPointer.current = { type: e.pointerType, at: Date.now() }
       // a click on a button clicks it and closes its tip
-      if (button) close()
+      if (actsAsButton()) close()
     },
     onClick: (e: React.MouseEvent): void => {
-      if (inTip(e) || button || lastPointer.current?.type !== 'touch') return
+      if (inTip(e) || actsAsButton() || lastPointer.current?.type !== 'touch') return
       clearTimer()
       setOpen((o) => !o)
     },
@@ -132,6 +134,9 @@ export function Tip({
   const entry = HELP[help]
   const child = children as React.ReactElement<{ 'aria-describedby'?: string }>
   const describedBy = [child.props['aria-describedby'], open ? id : undefined].filter(Boolean).join(' ') || undefined
+  // the portal keeps the tip in the anchor's React tree: its clicks and keys must not reach the anchor's
+  // ancestors (a clickable bar, card or drag surface)
+  const stop = (e: React.SyntheticEvent): void => e.stopPropagation()
   const style = place
     ? ({ top: place.top, left: place.left, '--tip-arrow': `${place.arrow}px` } as React.CSSProperties)
     : { top: 0, left: 0, visibility: 'hidden' as const }
@@ -147,7 +152,18 @@ export function Tip({
       {cloneElement(child, { 'aria-describedby': describedBy })}
       {open &&
         createPortal(
-          <div ref={pop} role="tooltip" id={id} className="tip" data-above={place?.above ? '' : undefined} style={style}>
+          <div
+            ref={pop}
+            role="tooltip"
+            id={id}
+            className="tip"
+            data-above={place?.above ? '' : undefined}
+            style={style}
+            onPointerDown={stop}
+            onMouseDown={stop}
+            onClick={stop}
+            onKeyDown={stop}
+          >
             <p className="tip-title">{entry.title}</p>
             <p className="tip-body">{entry.body}</p>
             {entry.meta && <p className="tip-meta">{entry.meta}</p>}

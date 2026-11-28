@@ -149,6 +149,58 @@ describe('Tip', () => {
     expect(tip()).toBeNull()
   })
 
+  it('a touch tap on a disabled button anchor toggles its tip', () => {
+    const onClick = vi.fn()
+    render(
+      <Tip help="lan.port" button>
+        <button type="button" disabled onClick={onClick}>
+          PORT 4787
+        </button>
+      </Tip>
+    )
+    // the disabled button takes no pointer events (pointer-events: none), so the tap lands on the wrapper
+    const wrapper = screen.getByRole('button', { name: 'PORT 4787' }).parentElement!
+    const tap = (): void => {
+      fireEvent.pointerDown(wrapper, touch)
+      fireEvent.pointerUp(wrapper, touch)
+      fireEvent.click(wrapper)
+    }
+    tap()
+    expect(within(screen.getByRole('tooltip')).getByText('PORT')).toBeInTheDocument()
+    wait(1000)
+    expect(tip()).not.toBeNull()
+    tap()
+    expect(tip()).toBeNull()
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('a click inside an open tip does not reach the anchor or its ancestors', () => {
+    const onClick = vi.fn()
+    const onPointerDown = vi.fn()
+    const onMouseDown = vi.fn()
+    const onKeyDown = vi.fn()
+    render(
+      <div onClick={onClick} onPointerDown={onPointerDown} onMouseDown={onMouseDown} onKeyDown={onKeyDown}>
+        <Tip help="earn.toggle">
+          <span>EARNINGS</span>
+        </Tip>
+      </div>
+    )
+    const label = screen.getByText('EARNINGS')
+    fireEvent.pointerEnter(label, mouse)
+    wait(300)
+    const t = screen.getByRole('tooltip')
+    fireEvent.pointerDown(t, mouse)
+    fireEvent.mouseDown(t)
+    fireEvent.click(t)
+    fireEvent.keyDown(t, { key: 'a' })
+    expect(onClick).not.toHaveBeenCalled()
+    expect(onPointerDown).not.toHaveBeenCalled()
+    expect(onMouseDown).not.toHaveBeenCalled()
+    expect(onKeyDown).not.toHaveBeenCalled()
+    expect(tip()).not.toBeNull()
+  })
+
   it('only one tip is open at a time', () => {
     render(
       <>
