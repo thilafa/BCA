@@ -4,15 +4,17 @@
 import { OrbitControls } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
-import { MOUSE, TOUCH, Vector3, type PerspectiveCamera } from 'three'
+import { MOUSE, Quaternion, TOUCH, Vector3, type PerspectiveCamera } from 'three'
 import { clampToBox, clipPlanes, flyPose, lineFlightPose, mapCameraFrame, worldPerPixel, type Pose, type V3 } from '../mapGeometry'
+import { orbitPivot, pivotShift } from '../mapOrbit'
 import type { Px } from '../mapPointer'
-import { leastZoomDistance, nextOrigin, pinchAnchor, refuseMove, retargetOnPlane, steadyMinDistance, wheelZoom, zoomLanding, zoomSubjectAt, type ZoomScale, type ZoomSubject, type ZoomView } from '../mapZoom'
+import { leastZoomDistance, nextOrigin, pinchAnchor, refuseMove, retargetOnPlane, steadyMinDistance, wheelZoom, zoomLanding, zoomSubjectAt, zoomSubjectUnder, type ZoomScale, type ZoomSubject, type ZoomView } from '../mapZoom'
 import { FOV, ORIGIN, VIEW_DIR, scratch, useScreenPx, type OrbitHandle, type WorldMarker } from './kit'
 
 /**
- * OrbitControls as the map wants them: mouse left pans, right rotates, the wheel zooms to the cursor;
- * one finger pans, two rotate and pinch. The target stays within the bounds and a margin around them.
+ * OrbitControls as the map wants them: mouse left pans, right drag orbits about the point under the cursor
+ * where it started (mapOrbit), the wheel zooms to the cursor; one finger pans, two rotate (about the target)
+ * and pinch. The target stays within the bounds and a margin around them.
  *
  * §11: the zoom goes on into a planet's neighbourhood and on to its stations. The least distance follows
  * what is under or nearest the cursor, or a pinch's midpoint (mapZoom), and never lets the camera into a
@@ -25,6 +27,9 @@ import { FOV, ORIGIN, VIEW_DIR, scratch, useScreenPx, type OrbitHandle, type Wor
  * keeps three's own speed (it follows the fingers).
  */
 export const ZOOM_SPEED = 1.25
+
+/** the controls' turn of the camera since the last step (scratch) */
+const turn = new Quaternion()
 
 export function MapControls({ min, max, radius, subjects, scale }: { min: V3; max: V3; radius: number; subjects: ZoomSubject[]; scale: ZoomScale }): React.JSX.Element {
   const camera = useThree((s) => s.camera) as PerspectiveCamera
@@ -78,27 +83,46 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
   const fingers = useRef(new Map<number, Px>())
   const zoomWheelNow = useRef<(e: WheelEvent, at: Px) => void>(() => {})
   const cursor = useRef<Px | null>(null)
+  // ---- a mouse rotate drag orbits about the point under the cursor where it starts (mapOrbit): the pivot,
+  // and the camera's orientation at the last step (the controls' turn since is the change from it)
+  const orbit = useRef<{ pivot: V3; before: Quaternion } | null>(null)
+  const startOrbitNow = useRef<(at: Px) => void>(() => {})
   useEffect(() => {
     if (!canvas || typeof canvas.addEventListener !== 'function') return
     const at = (e: MouseEvent): Px => {
       const r = canvas.getBoundingClientRect()
       return [e.clientX - r.left, e.clientY - r.top]
     }
-    const put = (e: PointerEvent): void => void (e.pointerType === 'touch' && fingers.current.set(e.pointerId, at(e)))
+    // OrbitControls rotates on a right press, or a left press with ctrl, meta or shift (a right one with them pans)
+    const rotates = (e: PointerEvent): boolean => {
+      const mod = e.ctrlKey || e.metaKey || e.shiftKey
+      return (e.button === 2 && !mod) || (e.button === 0 && mod)
+    }
+    const put = (e: PointerEvent): void => {
+      if (e.pointerType === 'touch') fingers.current.set(e.pointerId, at(e))
+      else if (e.pointerType === 'mouse' && rotates(e)) startOrbitNow.current(at(e))
+      else orbit.current = null
+    }
     const move = (e: PointerEvent): void => {
       if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, at(e))
       else cursor.current = at(e)
     }
     const lift = (e: PointerEvent): void => void fingers.current.delete(e.pointerId)
     const ends = ['pointerup', 'pointercancel', 'pointerleave'] as const
-    // capture: before OrbitControls' own listeners, so a wheel step or a pinch already knows where it points
+    // a drag ends wherever the pointer is let go (the controls capture it on their own element)
+    const endOrbit = (): void => void (orbit.current = null)
+    // capture: before OrbitControls' own listeners, so a wheel step, a pinch or a rotate already knows where it points
     canvas.addEventListener('pointerdown', put, true)
     canvas.addEventListener('pointermove', move, true)
     for (const type of ends) canvas.addEventListener(type, lift, true)
+    window.addEventListener('pointerup', endOrbit, true)
+    window.addEventListener('pointercancel', endOrbit, true)
     return () => {
       canvas.removeEventListener('pointerdown', put, true)
       canvas.removeEventListener('pointermove', move, true)
       for (const type of ends) canvas.removeEventListener(type, lift, true)
+      window.removeEventListener('pointerup', endOrbit, true)
+      window.removeEventListener('pointercancel', endOrbit, true)
     }
   }, [canvas])
   // ---- the wheel is the map's alone (fix round 5): taken on the window in the capture phase, before any
@@ -131,21 +155,23 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
     const d = scratch.set((x / width) * 2 - 1, -(y / height) * 2 + 1, 1).unproject(camera).sub(camera.position).normalize()
     return [d.x, d.y, d.z]
   }
+  /** the camera and its target `t` as the zoom and orbit rules see them now */
+  const viewNow = (t: Vector3): ZoomView => ({
+    camera: [camera.position.x, camera.position.y, camera.position.z],
+    target: [t.x, t.y, t.z],
+    project: (p) => {
+      const depth = camera.position.distanceTo(scratch.set(...p))
+      const z = scratch.project(camera).z
+      return { screen: toScreen(p, camera), depth, inFront: z >= -1 && z <= 1 }
+    },
+    perPx: (depth) => worldPerPixel(depth, camera.fov ?? FOV, height),
+    rayAt
+  })
   const holdLeast = (aim = false): ZoomSubject | null => {
     const c = controls.current
     if (!c) return null
     const t = c.target
-    const view: ZoomView = {
-      camera: [camera.position.x, camera.position.y, camera.position.z],
-      target: [t.x, t.y, t.z],
-      project: (p) => {
-        const depth = camera.position.distanceTo(scratch.set(...p))
-        const z = scratch.project(camera).z
-        return { screen: toScreen(p, camera), depth, inFront: z >= -1 && z <= 1 }
-      },
-      perPx: (depth) => worldPerPixel(depth, camera.fov ?? FOV, height),
-      rayAt
-    }
+    const view = viewNow(t)
     const at = pinchAnchor([...fingers.current.values()], cursor.current ?? toScreen.pointer(get().pointer))
     const subject = zoomSubjectAt(subjects, view, at)
     const onPlane = aim && subject ? retargetOnPlane(view.camera, view.target, subject.world[1], 20, (c as unknown as { maxDistance: number }).maxDistance) : null
@@ -176,17 +202,7 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
     if (delta === 0) return
     const step = 0.95 ** (ZOOM_SPEED * Math.abs(delta) * 0.01)
     const t = c.target
-    const view: ZoomView = {
-      camera: [camera.position.x, camera.position.y, camera.position.z],
-      target: [t.x, t.y, t.z],
-      project: (p) => {
-        const depth = camera.position.distanceTo(scratch.set(...p))
-        const z = scratch.project(camera).z
-        return { screen: toScreen(p, camera), depth, inFront: z >= -1 && z <= 1 }
-      },
-      perPx: (depth) => worldPerPixel(depth, camera.fov ?? FOV, height),
-      rayAt
-    }
+    const view = viewNow(t)
     const next = wheelZoom(view.camera, view.target, rayAt(at), delta < 0 ? step : 1 / step, zoomSubjectAt(subjects, view, at), subjects, scale, c.maxDistance)
     camera.position.set(...next.camera)
     t.set(...next.target)
@@ -201,6 +217,24 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
     invalidate()
   }
   zoomWheelNow.current = zoomWheel
+  /** a rotate press at `at`: its pivot is what is under the cursor, else the map's plane, else the target */
+  startOrbitNow.current = (at) => {
+    const c = controls.current
+    // during a FOCUS or card-row flight the controls are off: no drag
+    if (!c || !c.enabled) return void (orbit.current = null)
+    const view = viewNow(c.target)
+    orbit.current = { pivot: orbitPivot(view.camera, rayAt(at), view.target, zoomSubjectUnder(subjects, view, at)), before: camera.quaternion.clone() }
+  }
+  /** the controls turned the camera about the target: camera and target move so the turn is about the pivot */
+  const turnAboutPivot = (): void => {
+    const o = orbit.current
+    const c = controls.current
+    if (!o || !c) return
+    const q = turn.copy(o.before).invert().premultiply(camera.quaternion)
+    const shift = pivotShift(o.pivot, [c.target.x, c.target.y, c.target.z], [q.x, q.y, q.z, q.w])
+    camera.position.add(scratch.set(...shift))
+    c.target.add(scratch.set(...shift))
+  }
   return (
     <OrbitControls
       ref={controls as never}
@@ -218,12 +252,19 @@ export function MapControls({ min, max, radius, subjects, scale }: { min: V3; ma
         interacting.current = true
         keepSafe()
       }}
-      onEnd={() => void (interacting.current = false)}
-      // after every move: a pan, a rotation or a zoom's new target never leaves the least distance above the camera's
+      onEnd={() => {
+        interacting.current = false
+        orbit.current = null
+      }}
+      // after every move: a rotation is turned about its pivot first; a pan, a rotation or a zoom's new target
+      // never leaves the least distance above the camera's
       onChange={() => {
+        turnAboutPivot()
         clampTarget()
         keepOut()
         holdLeast()
+        // the next step's turn is from the pose kept (keepOut may have put an older one back)
+        orbit.current?.before.copy(camera.quaternion)
       }}
     />
   )
