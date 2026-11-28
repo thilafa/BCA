@@ -1247,6 +1247,64 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect(await bare.waitFor('ack')).toMatchObject({ ok: false, error: 'NO UPDATE IS READY' })
   })
 
+  it('update.check starts a check from this PC only', async () => {
+    await server.close()
+    const onUpdateCheck = vi.fn(() => true)
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onUpdateCheck, getUpdateStatus: () => ({ state: 'none', version: null, error: null }) })
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('snapshot')
+    lan.send({ type: 'update.check', requestId: 'uc1' })
+    expect(await lan.waitFor('ack')).toEqual({ type: 'ack', requestId: 'uc1', ok: false, error: 'UPDATES CAN ONLY BE CHECKED ON THIS PC' })
+    expect(onUpdateCheck).not.toHaveBeenCalled()
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'update.check', requestId: 'uc2' })
+    expect(await local.waitFor('ack')).toEqual({ type: 'ack', requestId: 'uc2', ok: true })
+    expect(onUpdateCheck).toHaveBeenCalledTimes(1)
+    // not cached: the same requestId asks the updater again
+    local.send({ type: 'update.check', requestId: 'uc2' })
+    expect(await local.waitFor('ack', 2)).toMatchObject({ ok: true })
+    expect(onUpdateCheck).toHaveBeenCalledTimes(2)
+  })
+
+  it('a tablet cannot start update.check inside a batch or as a command either', async () => {
+    await server.close()
+    const onUpdateCheck = vi.fn(() => true)
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onUpdateCheck, getUpdateStatus: () => ({ state: 'none', version: null, error: null }) })
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('snapshot')
+    lan.send({ type: 'batch', requestId: 'ucb1', commands: [{ type: 'update.check' }] } as never) // not a Command: the type system already keeps it out
+    expect(await lan.waitFor('ack')).toMatchObject({ requestId: 'ucb1', ok: false })
+    lan.send({ type: 'command', requestId: 'ucb2', command: { type: 'update.check' } } as never)
+    expect(await lan.waitFor('ack', 2)).toMatchObject({ requestId: 'ucb2', ok: false })
+    expect(onUpdateCheck).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['disabled', 'UPDATES ARE OFF'],
+    ['checking', 'ALREADY CHECKING'],
+    ['downloading', 'AN UPDATE IS ALREADY DOWNLOADING'],
+    ['ready', 'UPDATE ALREADY DOWNLOADED — RESTART TO APPLY'],
+    ['none', 'CANNOT CHECK FOR UPDATES YET']
+  ] as const)('a refused update.check while %s says %s', async (state, error) => {
+    await server.close()
+    const onUpdateCheck = vi.fn(() => false)
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onUpdateCheck, getUpdateStatus: () => ({ state, version: null, error: null }) })
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'update.check', requestId: `uc-${state}` })
+    expect(await local.waitFor('ack')).toEqual({ type: 'ack', requestId: `uc-${state}`, ok: false, error })
+  })
+
+  it('update.check without an updater says updates are off', async () => {
+    await server.close()
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0 })
+    const bare = await Client.open(server.port)
+    await bare.waitFor('snapshot')
+    bare.send({ type: 'update.check', requestId: 'uc3' })
+    expect(await bare.waitFor('ack')).toMatchObject({ ok: false, error: 'UPDATES ARE OFF' })
+  })
+
   it('status carries the update status', async () => {
     await server.close()
     server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, getUpdateStatus: () => ({ state: 'ready', version: '1.2.0', error: null }) })

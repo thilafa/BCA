@@ -162,6 +162,81 @@ describe('state machine', () => {
   })
 })
 
+describe('checkNow', () => {
+  it('does nothing when not packaged, when updates are off, or before start()', () => {
+    for (const over of [{ isPackaged: false }, { enabled: false }]) {
+      const u = make(over)
+      u.start()
+      expect(u.checkNow()).toBe(false)
+    }
+    const notStarted = make()
+    expect(notStarted.checkNow()).toBe(false)
+    expect(fake.checkForUpdates).not.toHaveBeenCalled()
+  })
+
+  it('checks right away once started, and maps the check to a status', async () => {
+    const u = make()
+    u.start()
+    fake.checkForUpdates.mockImplementationOnce(async () => {
+      fake.emit('checking-for-update')
+      fake.emit('update-not-available', {})
+      return null
+    })
+    expect(u.checkNow()).toBe(true)
+    expect(fake.checkForUpdates).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(u.status.state).toBe('none')
+  })
+
+  it('refuses while checking, downloading or ready', () => {
+    const u = make()
+    u.start()
+    fake.emit('checking-for-update')
+    expect(u.checkNow()).toBe(false)
+    fake.emit('update-available', { version: '1.2.0' })
+    expect(u.checkNow()).toBe(false)
+    fake.emit('update-downloaded', { version: '1.2.0' })
+    expect(u.checkNow()).toBe(false)
+    expect(fake.checkForUpdates).not.toHaveBeenCalled()
+  })
+
+  it('does nothing after stop()', () => {
+    const u = make()
+    u.start()
+    u.stop()
+    expect(u.checkNow()).toBe(false)
+    expect(fake.checkForUpdates).not.toHaveBeenCalled()
+  })
+
+  it('may run again after unavailable', async () => {
+    const u = make()
+    u.start()
+    fake.emit('error', new Error('503'))
+    expect(u.status.state).toBe('unavailable')
+    expect(u.checkNow()).toBe(true)
+    expect(fake.checkForUpdates).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the schedule: the 30 s check and the 6 h interval still run at their times', async () => {
+    const u = make()
+    u.start()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(u.checkNow()).toBe(true) // the start timer is still pending
+    expect(fake.checkForUpdates).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(START_DELAY_MS - 10_000 - 1)
+    expect(fake.checkForUpdates).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fake.checkForUpdates).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS / 2)
+    expect(u.checkNow()).toBe(true)
+    expect(fake.checkForUpdates).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS / 2)
+    expect(fake.checkForUpdates).toHaveBeenCalledTimes(4)
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    expect(fake.checkForUpdates).toHaveBeenCalledTimes(5)
+  })
+})
+
 describe('no release published', () => {
   const noRelease: Error[] = [
     Object.assign(new Error('Cannot find latest.yml in the latest release artifacts'), { code: 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' }),

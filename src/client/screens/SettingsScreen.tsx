@@ -731,7 +731,7 @@ export interface SettingsScreenProps {
 }
 
 export function SettingsScreen({ onCalibrate, onCalibrateFreight, onCalibrateHologram, focusShip = 0 }: SettingsScreenProps = {}): React.JSX.Element {
-  const { state, settings, status, ships } = useBca()
+  const { state, settings, status, ships, local, checkForUpdate } = useBca()
 
   if (!state || !settings) {
     return (
@@ -746,7 +746,7 @@ export function SettingsScreen({ onCalibrate, onCalibrateFreight, onCalibrateHol
       <div className="settings-col">
         <LogSection settings={settings} status={status} />
         <LanSection enabled={settings.lanEnabled} httpsOn={settings.lanHttps} port={settings.lanPort} status={status} />
-        <AboutSection appVersion={status?.appVersion ?? null} update={status?.update ?? null} />
+        <AboutSection appVersion={status?.appVersion ?? null} update={status?.update ?? null} onCheckUpdate={local ? checkForUpdate : undefined} />
       </div>
       <div className="settings-col">
         <ShipSection ships={ships} shipName={state.shipName} focus={focusShip} onCalibrateHologram={onCalibrateHologram} />

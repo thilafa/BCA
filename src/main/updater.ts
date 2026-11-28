@@ -36,6 +36,12 @@ export interface Updater {
   start(): void
   stop(): void
   /**
+   * checks right now, as the 6 h schedule does, and leaves the schedule's timers as they are; returns whether it
+   * started. False while inactive (not packaged, or updates off), before start() (its listeners map the check's
+   * events) and after stop(), and while the state is 'checking', 'downloading' or 'ready'
+   */
+  checkNow(): boolean
+  /**
    * saves state, then quits and installs the downloaded update; only when state is 'ready' (resolves whether it did).
    * If BCA still runs 5 s later, the status error becomes UPDATE_RESTART_FAILED; a second install() tries again
    */
@@ -63,6 +69,8 @@ export function createUpdater(o: UpdaterOptions): Updater {
   let startTimer: ReturnType<typeof setTimeout> | null = null
   let interval: ReturnType<typeof setInterval> | null = null
   let installing = false
+  /** start() ran: the autoUpdater events are mapped to the status */
+  let started = false
   let restartTimer: ReturnType<typeof setTimeout> | null = null
 
   const set = (next: UpdateStatus): void => {
@@ -106,6 +114,7 @@ export function createUpdater(o: UpdaterOptions): Updater {
       autoUpdater.on('download-progress', () => set(status('downloading', current.version)))
       autoUpdater.on('update-downloaded', (info: { version?: string }) => set(status('ready', info?.version ?? current.version)))
       autoUpdater.on('error', fail)
+      started = true
       startTimer = setTimeout(() => {
         startTimer = null
         check()
@@ -117,6 +126,14 @@ export function createUpdater(o: UpdaterOptions): Updater {
       if (interval) clearInterval(interval)
       if (restartTimer) clearTimeout(restartTimer)
       startTimer = interval = restartTimer = null
+      // stopped: no check on demand either, until start() again
+      started = false
+    },
+    checkNow() {
+      if (!active || !started || current.state === 'checking' || current.state === 'downloading' || current.state === 'ready') return false
+      // the 30 s start timer and the 6 h interval keep their own times
+      check()
+      return true
     },
     async install() {
       if (current.state !== 'ready' || installing) return false

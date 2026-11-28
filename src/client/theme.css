@@ -65,7 +65,7 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled):not([aria-disabled='true']) {
   border-color: var(--cyan);
 }
 
@@ -82,7 +82,9 @@ textarea:focus-visible {
   outline-offset: 0;
 }
 
-button:disabled {
+/* aria-disabled: unavailable for a moment but still focusable, so a click that starts work keeps the focus */
+button:disabled,
+button[aria-disabled='true'] {
   color: var(--text-2);
   opacity: 0.45;
   cursor: default;
@@ -1916,6 +1918,20 @@ button.primary {
   flex: none;
   padding: 0 14px;
   white-space: nowrap;
+}
+
+/* ABOUT: the update status line with CHECK FOR UPDATES beside it; the button drops under it in a narrow column */
+.settings-row.about-update {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.about-update > p {
+  flex: 1 1 12ch;
+}
+
+.about-update > button {
+  min-height: var(--control-h);
 }
 
 /* a file path on one line, as written: its middle ellipsized, its last two segments whole (PathText) */

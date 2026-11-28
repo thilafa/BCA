@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { UpdateStatus } from '@shared/protocol'
+import { CHANGE_ON_PC, type UpdateStatus } from '@shared/protocol'
+import type { AckResult } from '../connection'
 import { updateStateWords } from './UpdateChip'
 
 export const UNOFFICIAL_NOTICE = 'BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or Roberts Space Industries.'
@@ -65,15 +66,118 @@ function NoticesModal({ onClose }: { onClose: () => void }): React.JSX.Element {
   )
 }
 
-/** SETTINGS > ABOUT: version, update state, license, the unofficial-tool notice and the third-party notices. */
-export function AboutSection({ appVersion, update }: { appVersion: string | null; update: UpdateStatus | null }): React.JSX.Element {
+export const UP_TO_DATE_AFTER_CHECK = 'BCA IS UP TO DATE'
+
+/** Why CHECK FOR UPDATES is unavailable on this PC when the update state is 'disabled' (not packaged, or turned off). */
+export const UPDATES_OFF_REASON = 'UPDATES ARE OFF IN THIS BUILD'
+
+/**
+ * Where a CHECK FOR UPDATES click is: sent (its ack not back), asked (acked, its 'checking' not seen yet), checking
+ * (seen), done (it ended in 'none': the status line says UP_TO_DATE_AFTER_CHECK until the state changes from 'none').
+ */
+type ManualCheck = 'sent' | 'asked' | 'checking' | 'done' | null
+
+/**
+ * The manual check's next step when a new update status arrives (each status message is a new object, also when the
+ * state repeats). After the ack, the first status that is not 'checking' ends the click: a check whose 'checking'
+ * was never seen must not label a later passive check.
+ */
+function nextManualCheck(phase: ManualCheck, state: UpdateStatus['state']): ManualCheck {
+  switch (phase) {
+    case 'sent':
+      return state === 'checking' ? 'checking' : 'sent'
+    case 'asked':
+      return state === 'checking' ? 'checking' : null
+    case 'checking':
+      return state === 'checking' ? 'checking' : state === 'none' ? 'done' : null
+    case 'done':
+      return state === 'none' ? 'done' : null
+    default:
+      return null
+  }
+}
+
+/** states that come and go while the button may hold focus: it stays focusable (aria-disabled), clicks do nothing */
+const CHECK_BUSY: ReadonlySet<UpdateStatus['state']> = new Set(['checking', 'downloading', 'ready'])
+
+/**
+ * SETTINGS > ABOUT: version, update state, CHECK FOR UPDATES, license, the unofficial-tool notice and the third-party
+ * notices. `onCheckUpdate` is absent on a tablet: only this PC checks (update.check is loopback-only).
+ */
+export function AboutSection({
+  appVersion,
+  update,
+  onCheckUpdate
+}: {
+  appVersion: string | null
+  update: UpdateStatus | null
+  onCheckUpdate?: () => Promise<AckResult>
+}): React.JSX.Element {
   const [open, setOpen] = useState(false)
+  const [manual, setManual] = useState<ManualCheck>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const state = update?.state ?? null
+
+  useEffect(() => {
+    if (update) setManual((phase) => nextManualCheck(phase, update.state))
+  }, [update])
+
+  // a refusal speaks of the state it was refused in: a new state retires it
+  useEffect(() => setError(null), [state])
+
+  // unavailable for as long as this view shows: a tablet, no update channel yet, updates off in this build
+  const unavailable = onCheckUpdate === undefined || update === null || update.state === 'disabled'
+  const busyNow = busy || (update !== null && CHECK_BUSY.has(update.state))
+
+  const check = async (): Promise<void> => {
+    if (!onCheckUpdate || unavailable || busyNow) return
+    setError(null)
+    setBusy(true)
+    setManual('sent')
+    try {
+      const r = await onCheckUpdate()
+      if (r.ok) {
+        setManual((phase) => (phase === 'sent' ? 'asked' : phase))
+      } else {
+        setManual(null)
+        setError(r.error ?? 'COULD NOT CHECK FOR UPDATES')
+      }
+    } catch (e) {
+      setManual(null)
+      setError(e instanceof Error ? e.message : 'COULD NOT CHECK FOR UPDATES')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const words = !update ? 'NO UPDATE CHANNEL' : manual === 'done' && update.state === 'none' ? UP_TO_DATE_AFTER_CHECK : updateStateWords(update)
   return (
     <section className="panel settings-section" aria-label="ABOUT">
       <h2 className="label">ABOUT</h2>
       <p>BCA — Beskar Cargo Assistant</p>
       <p className="label">VERSION {appVersion || '—'}</p>
-      <p className="label">{update ? updateStateWords(update) : 'NO UPDATE CHANNEL'}</p>
+      <div className="settings-row about-update">
+        <p className="label" data-testid="update-words" aria-live="polite">
+          {words}
+        </p>
+        <button
+          type="button"
+          className="touch-target"
+          disabled={unavailable}
+          aria-disabled={!unavailable && busyNow ? 'true' : undefined}
+          onClick={() => void check()}
+        >
+          CHECK FOR UPDATES
+        </button>
+      </div>
+      {!onCheckUpdate && <p className="label">{CHANGE_ON_PC}</p>}
+      {onCheckUpdate && update?.state === 'disabled' && <p className="label">{UPDATES_OFF_REASON}</p>}
+      {error && (
+        <div className="banner red" role="alert">
+          <span>{error}</span>
+        </div>
+      )}
       <p className="label">MIT LICENSE</p>
       <p className="label">github.com/thilafa/BCA</p>
       <p>{UNOFFICIAL_NOTICE}</p>

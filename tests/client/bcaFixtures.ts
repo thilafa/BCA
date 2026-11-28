@@ -182,6 +182,7 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     teachFreight: vi.fn().mockResolvedValue(undefined),
     forgetFreight: vi.fn().mockResolvedValue(undefined),
     installUpdate: vi.fn().mockResolvedValue({ ok: true }),
+    checkForUpdate: vi.fn().mockResolvedValue({ ok: true }),
     capturePreview: vi.fn().mockResolvedValue('data:image/png;base64,AAAA'),
     dismissRead: vi.fn(),
     restoreRead: vi.fn(),

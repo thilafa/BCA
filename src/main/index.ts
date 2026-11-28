@@ -246,6 +246,7 @@ async function main(): Promise<void> {
     getHotkeyError: () => hotkey.error,
     getUpdateStatus: () => updater.status,
     onUpdateInstall: () => updater.install(),
+    onUpdateCheck: () => updater.checkNow(),
     appVersion: app.getVersion(),
     getQt: () => (ref.qtDefaults ? qtStore.view(ref.qtDefaults) : null),
     readNotices: () =>
