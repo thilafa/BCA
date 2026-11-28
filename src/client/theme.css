@@ -65,7 +65,7 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled):not([aria-disabled='true']) {
   border-color: var(--cyan);
 }
 
@@ -82,7 +82,9 @@ textarea:focus-visible {
   outline-offset: 0;
 }
 
-button:disabled {
+/* aria-disabled: unavailable for a moment but still focusable, so a click that starts work keeps the focus */
+button:disabled,
+button[aria-disabled='true'] {
   color: var(--text-2);
   opacity: 0.45;
   cursor: default;

@@ -200,6 +200,14 @@ describe('checkNow', () => {
     expect(fake.checkForUpdates).not.toHaveBeenCalled()
   })
 
+  it('does nothing after stop()', () => {
+    const u = make()
+    u.start()
+    u.stop()
+    expect(u.checkNow()).toBe(false)
+    expect(fake.checkForUpdates).not.toHaveBeenCalled()
+  })
+
   it('may run again after unavailable', async () => {
     const u = make()
     u.start()

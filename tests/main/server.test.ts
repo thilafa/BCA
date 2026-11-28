@@ -1267,6 +1267,19 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect(onUpdateCheck).toHaveBeenCalledTimes(2)
   })
 
+  it('a tablet cannot start update.check inside a batch or as a command either', async () => {
+    await server.close()
+    const onUpdateCheck = vi.fn(() => true)
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onUpdateCheck, getUpdateStatus: () => ({ state: 'none', version: null, error: null }) })
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('snapshot')
+    lan.send({ type: 'batch', requestId: 'ucb1', commands: [{ type: 'update.check' }] } as never) // not a Command: the type system already keeps it out
+    expect(await lan.waitFor('ack')).toMatchObject({ requestId: 'ucb1', ok: false })
+    lan.send({ type: 'command', requestId: 'ucb2', command: { type: 'update.check' } } as never)
+    expect(await lan.waitFor('ack', 2)).toMatchObject({ requestId: 'ucb2', ok: false })
+    expect(onUpdateCheck).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['disabled', 'UPDATES ARE OFF'],
     ['checking', 'ALREADY CHECKING'],

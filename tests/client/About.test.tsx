@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { UpdateStatus } from '@shared/protocol'
 import { AboutSection } from '../../src/client/components/AboutSection'
 import css from '../../src/client/theme.css?raw'
@@ -104,9 +104,69 @@ describe('CHECK FOR UPDATES', () => {
     expect(rule('.about-update > button')['min-height']).toBe('var(--control-h)')
   })
 
-  it.each(['disabled', 'checking', 'downloading', 'ready'] as const)('is disabled while %s', (state) => {
-    render(<AboutSection appVersion="0.1.0" update={update(state, { version: '0.2.0' })} onCheckUpdate={vi.fn(async () => ({ ok: true }))} />)
+  it.each(['checking', 'downloading', 'ready'] as const)('is aria-disabled (still focusable) while %s, and a click does nothing', (state) => {
+    const onCheckUpdate = vi.fn(async () => ({ ok: true }))
+    render(<AboutSection appVersion="0.1.0" update={update(state, { version: '0.2.0' })} onCheckUpdate={onCheckUpdate} />)
+    expect(button()).not.toBeDisabled()
+    expect(button()).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(button())
+    expect(onCheckUpdate).not.toHaveBeenCalled()
+  })
+
+  it('is disabled when updates are off in this build, and says so beside it', () => {
+    const onCheckUpdate = vi.fn(async () => ({ ok: true }))
+    render(<AboutSection appVersion="0.1.0" update={update('disabled')} onCheckUpdate={onCheckUpdate} />)
     expect(button()).toBeDisabled()
+    expect(about()).toHaveTextContent('UPDATES ARE OFF IN THIS BUILD')
+  })
+
+  it('keeps the focus through a click and the check that follows', async () => {
+    let finish!: (r: { ok: boolean }) => void
+    const onCheckUpdate = vi.fn(() => new Promise<{ ok: boolean }>((r) => (finish = r)))
+    const { rerender } = render(<AboutSection appVersion="0.1.0" update={update('none')} onCheckUpdate={onCheckUpdate} />)
+    button().focus()
+    fireEvent.click(button())
+    expect(button()).toHaveFocus()
+    expect(button()).toHaveAttribute('aria-disabled', 'true')
+    expect(button()).not.toBeDisabled()
+    await act(async () => finish({ ok: true }))
+    rerender(<AboutSection appVersion="0.1.0" update={update('checking')} onCheckUpdate={onCheckUpdate} />)
+    expect(button()).toHaveFocus()
+    rerender(<AboutSection appVersion="0.1.0" update={update('none')} onCheckUpdate={onCheckUpdate} />)
+    expect(button()).toHaveFocus()
+    expect(button()).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('the status line is a polite live region', () => {
+    render(<AboutSection appVersion="0.1.0" update={update('none')} onCheckUpdate={vi.fn(async () => ({ ok: true }))} />)
+    expect(words()).toHaveAttribute('aria-live', 'polite')
+  })
+
+  it('CSS: aria-disabled looks like disabled and gets no hover', () => {
+    expect(css).toMatch(/button:disabled,\s*button\[aria-disabled='true'\]\s*\{/)
+    expect(css).toMatch(/button:hover:not\(:disabled\):not\(\[aria-disabled='true'\]\)/)
+  })
+
+  it('a check whose checking is never seen does not label a later passive check', async () => {
+    const onCheckUpdate = vi.fn(async () => ({ ok: true }))
+    const { rerender } = render(<AboutSection appVersion="0.1.0" update={update('none')} onCheckUpdate={onCheckUpdate} />)
+    fireEvent.click(button())
+    await waitFor(() => expect(button()).not.toHaveAttribute('aria-disabled'))
+    // the PC answers none again with no checking in between
+    rerender(<AboutSection appVersion="0.1.0" update={update('none')} onCheckUpdate={onCheckUpdate} />)
+    // later, the 6 h check runs and finds nothing
+    rerender(<AboutSection appVersion="0.1.0" update={update('checking')} onCheckUpdate={onCheckUpdate} />)
+    rerender(<AboutSection appVersion="0.1.0" update={update('none')} onCheckUpdate={onCheckUpdate} />)
+    expect(words()).toHaveTextContent(/^UP TO DATE$/)
+  })
+
+  it('a refusal banner goes when the update state changes', async () => {
+    const onCheckUpdate = vi.fn(async () => ({ ok: false, error: 'CANNOT CHECK FOR UPDATES YET' }))
+    const { rerender } = render(<AboutSection appVersion="0.1.0" update={update('none')} onCheckUpdate={onCheckUpdate} />)
+    fireEvent.click(button())
+    expect(await screen.findByRole('alert')).toHaveTextContent('CANNOT CHECK FOR UPDATES YET')
+    rerender(<AboutSection appVersion="0.1.0" update={update('checking')} onCheckUpdate={onCheckUpdate} />)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('is disabled with no update channel known yet', () => {

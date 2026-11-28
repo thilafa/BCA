@@ -38,7 +38,7 @@ export interface Updater {
   /**
    * checks right now, as the 6 h schedule does, and leaves the schedule's timers as they are; returns whether it
    * started. False while inactive (not packaged, or updates off), before start() (its listeners map the check's
-   * events), and while the state is 'checking', 'downloading' or 'ready'
+   * events) and after stop(), and while the state is 'checking', 'downloading' or 'ready'
    */
   checkNow(): boolean
   /**
@@ -126,6 +126,8 @@ export function createUpdater(o: UpdaterOptions): Updater {
       if (interval) clearInterval(interval)
       if (restartTimer) clearTimeout(restartTimer)
       startTimer = interval = restartTimer = null
+      // stopped: no check on demand either, until start() again
+      started = false
     },
     checkNow() {
       if (!active || !started || current.state === 'checking' || current.state === 'downloading' || current.state === 'ready') return false
