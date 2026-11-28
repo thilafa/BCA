@@ -24,6 +24,8 @@ const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> 
 beforeEach(() => {
   vi.mocked(useBca).mockReset()
   localStorage.clear()
+  // these tests drive the expanded EARNINGS (the setup's key, cleared above; earningsCollapse.test covers collapsed)
+  localStorage.setItem('bca.earnCollapsed', '0')
 })
 afterEach(() => vi.useRealTimers())
 

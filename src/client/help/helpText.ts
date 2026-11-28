@@ -256,7 +256,9 @@ const entries = {
   },
   'earn.time': {
     title: 'TIME',
-    body: 'How long this view covers, and the earnings per hour.'
+    body:
+      'Time spent in runs within this view. A run starts when a contract becomes active and ends at ARCHIVE RUN; ' +
+      'time between runs does not count. Below it: EARNED per hour of that time.'
   },
   'earn.flown': {
     title: 'FLOWN',

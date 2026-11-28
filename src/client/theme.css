@@ -4157,3 +4157,79 @@ p.red {
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
+
+/* ---- Polish 6: EARNINGS collapsed to one THIS RUN line ---- */
+/* the panel's 1 px border around a 56 px line: one line of 58 px */
+.earn-summary.collapsed {
+  padding: 1px;
+}
+
+/* the banners (the ARCHIVE question, RUN ARCHIVED · UNDO, errors) keep clear of the panel's edges */
+.earn-summary.collapsed > .banner {
+  margin: 0 20px 16px;
+}
+
+/* the whole line expands the panel */
+.earn-bar {
+  display: flex;
+  align-items: center;
+  height: var(--touch);
+  padding-left: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+/* THIS RUN (· LAST RUN · <date> between runs): the one part that may shorten, so the line never wraps */
+.earn-bar-scope {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.earn-stat {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 20px;
+  border-left: 1px solid var(--hairline);
+}
+
+.earn-stat .label {
+  font-size: 13px;
+}
+
+.earn-stat-value {
+  font-size: 18px;
+}
+
+/* the ▴ / ▾ toggle: a square touch target */
+.earn-summary .earn-toggle {
+  width: var(--touch);
+  padding: 0;
+  font-size: 18px;
+  letter-spacing: 0;
+}
+
+/* at the line's right end, with its own edge on the left only (the panel's border draws the rest) */
+.earn-bar > .tip-anchor {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.earn-bar .earn-toggle {
+  height: var(--touch);
+  border-width: 0 0 0 1px;
+  background: transparent;
+}
+
+/* the tablet in portrait (800 px): no aUEC or Gm unit, so the line stays on one line */
+@media (max-width: 899px) {
+  .earn-bar .unit {
+    display: none;
+  }
+}
