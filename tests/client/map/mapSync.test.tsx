@@ -99,7 +99,6 @@ describe('list ↔ map sync on the Route screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'MAP FOCUS MICROTECH' }))
     expect(map.props!.view).toEqual({ mode: 'system', system: 'stanton' })
     expect(map.bodies).toEqual(['microtech'])
-    expect(screen.queryByRole('button', { name: '◂ BACK TO SYSTEM' })).toBeNull()
     // pressed again: it just flies there again
     fireEvent.click(screen.getByRole('button', { name: 'MAP FOCUS MICROTECH' }))
     expect(map.bodies).toEqual(['microtech', 'microtech'])
@@ -212,17 +211,15 @@ describe('viewForStop', () => {
   it('keeps a view that shows the stop', () => {
     expect(at({ mode: 'system', system: 'stanton' }, 2)).toEqual({ mode: 'system', system: 'stanton' })
     expect(at({ mode: 'all' }, 2)).toEqual({ mode: 'all' })
-    expect(at({ mode: 'focus', system: 'stanton', bodyId: 'microtech' }, 1)).toEqual({ mode: 'focus', system: 'stanton', bodyId: 'microtech' })
   })
 
-  it("returns to the stop's system view from another body's focus or another system", () => {
-    expect(at({ mode: 'focus', system: 'stanton', bodyId: 'microtech' }, 2)).toEqual({ mode: 'system', system: 'stanton' })
+  it("returns to the stop's system view from another system", () => {
     expect(at({ mode: 'system', system: 'pyro' }, 2)).toEqual({ mode: 'system', system: 'stanton' })
   })
 
   it('leaves the view alone for a stop with no map position', () => {
     const unplaced = PLACED.map((l) => (l.id === 'seraphim' ? { ...l, pos: null, body: null } : l))
-    const view: MapView = { mode: 'focus', system: 'stanton', bodyId: 'microtech' }
+    const view: MapView = { mode: 'system', system: 'pyro' }
     expect(viewForStop(view, buildMapModel(plan, unplaced, BODIES, view), 2, plan, unplaced)).toBe(view)
   })
 })

@@ -96,7 +96,6 @@ export interface RouteMapProps {
 export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract, scuHereStop, onScuHere, onContextLost, qt = [] }: RouteMapProps): React.JSX.Element {
   const { view, model, selectedStop } = sync
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
-  const bodyName = view.mode === 'focus' ? (bodies.find((b) => b.id === view.bodyId)?.name ?? null) : null
 
   // FOCUS (a double click or tap, a FOCUS row): one fluid map, no separate view; the body's system view (picked
   // first when another view shows) flies to the body, framed with its moons and places
@@ -161,7 +160,6 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
       />
       <MapControlsBar
         view={view}
-        bodyName={bodyName}
         onView={sync.setView}
         onFitRoute={() => sync.commands.current?.fitRoute()}
         onResetView={() => sync.commands.current?.resetView()}

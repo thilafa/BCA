@@ -152,8 +152,8 @@ describe('LocationTooltip', () => {
 })
 
 describe('MapControlsBar', () => {
-  const setup = (view: Parameters<typeof MapControlsBar>[0]['view'], bodyName: string | null = null) => {
-    const props = { view, bodyName, onView: vi.fn(), onFitRoute: vi.fn(), onResetView: vi.fn() }
+  const setup = (view: Parameters<typeof MapControlsBar>[0]['view']) => {
+    const props = { view, onView: vi.fn(), onFitRoute: vi.fn(), onResetView: vi.fn() }
     render(<MapControlsBar {...props} />)
     return props
   }
@@ -174,18 +174,10 @@ describe('MapControlsBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'RESET VIEW' }))
     expect(props.onFitRoute).toHaveBeenCalledTimes(1)
     expect(props.onResetView).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('button', { name: '◂ BACK TO SYSTEM' })).toBeNull()
-  })
-
-  it('in focus shows the breadcrumb PYRO › PYRO V and ◂ BACK TO SYSTEM', () => {
-    const props = setup({ mode: 'focus', system: 'pyro', bodyId: 'pyro-v' }, 'Pyro V')
-    expect(screen.getByText('PYRO › PYRO V')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '◂ BACK TO SYSTEM' }))
-    expect(props.onView).toHaveBeenCalledWith({ mode: 'system', system: 'pyro' })
   })
 
   it('has only 56 px touch targets', () => {
-    setup({ mode: 'focus', system: 'pyro', bodyId: 'pyro-v' }, 'Pyro V')
+    setup({ mode: 'all' })
     for (const b of screen.getAllByRole('button')) expect(b).toHaveClass('touch-target')
   })
 })

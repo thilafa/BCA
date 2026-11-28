@@ -2406,20 +2406,6 @@ button.primary {
   padding: 0 16px;
 }
 
-.map-crumb {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-right: auto;
-}
-
-.map-crumb-path {
-  font-weight: 700;
-  font-size: 18px;
-  letter-spacing: 0.1em;
-  text-shadow: 0 1px 2px var(--bg);
-}
-
 .map-controls button.map-fit {
   border-color: var(--cyan);
   color: var(--cyan);
@@ -3697,9 +3683,6 @@ p.red {
   .map-legend {
     flex: 1 1 240px;
     min-width: 0;
-  }
-  .map-crumb-path {
-    font-size: 15px;
   }
   .map-card {
     width: 280px;

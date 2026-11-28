@@ -284,8 +284,8 @@ export interface MapCommands {
   /** §11: fly to a place of the view (by location id), into its neighbourhood; a surface place at its body */
   zoomToPlace(locationId: string): void
   /**
-   * fly to a planet or moon (by body id) in the system view, framed as the focus view frames it: the body,
-   * its moons and their places; a body the view does not show yet is framed once the next view shows it
+   * fly to a planet or moon (by body id) in the system view, framed with its moons and their places in
+   * view (mapGeometry.neighbourhoodFrame); a body the view does not show yet is framed once the next view shows it
    * (the screen changes to its system and frames in one go), never in ALL (schematic)
    */
   frameBody(bodyId: string): void
@@ -344,7 +344,7 @@ function boxOf(points: V3[]): { lo: V3; hi: V3 } {
 }
 
 /**
- * Frames the view when it changes (system, focus body, ALL), on its first real size, and on a view
+ * Frames the view when it changes (a system, ALL), on its first real size, and on a view
  * command; the controls take over after. A later resize (a banner, full screen, the browser bars)
  * keeps the camera where the owner left it: R3F only updates the aspect. Every frame, near/far follow
  * the camera distance so the depth buffer keeps its precision from a whole system down to a single moon.
@@ -423,7 +423,7 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
       // not here yet (or ALL, schematic): wait for the view the screen is switching to, then give up
       if (!box && command.viewKey === viewKey) return
       if (box) {
-        // FOCUS: fly from where the camera is to the body's neighbourhood, framed as its focus view frames it
+        // FOCUS: fly from where the camera is to the body's neighbourhood, its moons and places in view
         const look = controls?.target ?? lookAt.current
         const from: Pose = { position: [camera.position.x, camera.position.y, camera.position.z], target: [look.x, look.y, look.z] }
         const frame = neighbourhoodFrame(VIEW_DIR, box.lo, box.hi, FOV, latest.current.aspect, unit)

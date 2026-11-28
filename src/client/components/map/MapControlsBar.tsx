@@ -11,28 +11,16 @@ const KEY_KINDS: MapKind[] = ['planet', 'moon', 'station', 'gateway']
 
 export interface MapControlsBarProps {
   view: MapView
-  /** the focused body's name (focus view) */
-  bodyName: string | null
   onView: (view: MapView) => void
   onFitRoute: () => void
   onResetView: () => void
 }
 
-/** The 3D route map's controls: system tabs and ALL, the focus breadcrumb with BACK TO SYSTEM, FIT ROUTE, RESET VIEW, the kind key and the legend. */
-export function MapControlsBar({ view, bodyName, onView, onFitRoute, onResetView }: MapControlsBarProps): React.JSX.Element {
+/** The 3D route map's controls: system tabs and ALL, FIT ROUTE, RESET VIEW, the kind key and the legend. */
+export function MapControlsBar({ view, onView, onFitRoute, onResetView }: MapControlsBarProps): React.JSX.Element {
   return (
     <div className="map-controls">
       <div className="map-controls-top">
-        {view.mode === 'focus' && (
-          <nav className="map-crumb" aria-label="Map focus">
-            <span className="map-crumb-path">
-              {view.system.toUpperCase()} › {(bodyName ?? view.bodyId).toUpperCase()}
-            </span>
-            <button type="button" className="touch-target" onClick={() => onView({ mode: 'system', system: view.system })}>
-              ◂ BACK TO SYSTEM
-            </button>
-          </nav>
-        )}
         <div className="map-tabs segmented" role="group" aria-label="Map system">
           {SYSTEMS.map((s) => (
             <button key={s} type="button" className="touch-target" aria-pressed={view.mode !== 'all' && view.system === s} onClick={() => onView({ mode: 'system', system: s })}>

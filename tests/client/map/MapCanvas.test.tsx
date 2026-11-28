@@ -232,13 +232,11 @@ describe('MapScene', () => {
     expect(r.scene.findByProps({ name: 'body:pyro-v' }).parent!.findAllByProps({ name: 'approx-outline' })).toHaveLength(0)
   })
 
-  it('keeps a body visible in system view (minimum on-screen radius) and true to scale in focus view', async () => {
+  it('keeps a body visible in system view (minimum on-screen radius)', async () => {
     const scale = (r: Awaited<ReturnType<typeof render>>, id: string): number =>
       (r.scene.findByProps({ name: `sphere:${id}` }).parent!.instance as unknown as { scale: Vector3 }).scale.x
     // Pyro V is 7.8 Mm: 0.0078 Gm, far below a pixel across a whole system
     expect(scale(await render(), 'pyro-v')).toBeGreaterThan(0.0078 * 2)
-    const focus: MapModel = { ...model, bodies: [{ ...model.bodies[1]!, pos: [0, 0, 0] }], markers: [], routeSegments: [], exits: [], bounds: { min: [-7.8e6, -7.8e6, -7.8e6], max: [7.8e6, 7.8e6, 7.8e6] } }
-    expect(scale(await render({ model: focus, view: { mode: 'focus', system: 'pyro', bodyId: 'pyro-v' } }), 'pyro-v')).toBeCloseTo(7.8, 9)
   })
 
   it('rings the planets around the star and the moons around their planet', async () => {
@@ -933,10 +931,10 @@ describe('MapScene', () => {
         expect(camera.current!.position.distanceTo(framed)).toBeGreaterThan(1)
       })
 
-      it('frames a stop the view does not show yet once the new view shows it (list → map from a focus)', async () => {
-        const focusView: MapView = { mode: 'focus', system: 'pyro', bodyId: 'pyro-v' }
-        const focusModel: MapModel = { ...model, markers: [], routeSegments: [], exits: [], bounds: { min: [-1e7, -1e7, -1e7], max: [1e7, 1e7, 1e7] } }
-        const { ref, element, renderer } = mount({ model: focusModel, view: focusView })
+      it('frames a stop the view does not show yet once the new view shows it (list → map from another system)', async () => {
+        const otherView: MapView = { mode: 'system', system: 'stanton' }
+        const otherModel: MapModel = { ...model, bodies: [], markers: [], routeSegments: [], exits: [], bounds: { min: [-1e10, -1e10, -1e10], max: [1e10, 1e10, 1e10] } }
+        const { ref, element, renderer } = mount({ model: otherModel, view: otherView })
         const r = await renderer
         await act(async () => ref.current!.frameStop(2))
         await r.update(element({ model, view }))

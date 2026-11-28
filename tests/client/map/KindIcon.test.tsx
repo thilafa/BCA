@@ -58,7 +58,7 @@ describe('KindIcon', () => {
 
 describe('the map legend', () => {
   it('keys every kind with its icon and name', () => {
-    render(<MapControlsBar view={{ mode: 'system', system: 'stanton' }} bodyName={null} onView={() => {}} onFitRoute={() => {}} onResetView={() => {}} />)
+    render(<MapControlsBar view={{ mode: 'system', system: 'stanton' }} onView={() => {}} onFitRoute={() => {}} onResetView={() => {}} />)
     const key = screen.getByRole('list', { name: 'Map key' })
     const items = within(key).getAllByRole('listitem')
     expect(items.map((li) => li.textContent)).toEqual(['PLANET', 'MOON', 'STATION', 'GATEWAY'])

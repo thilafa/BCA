@@ -45,7 +45,7 @@ const stop = (locationId: string): PlanStop => ({
 const NAMES = ['Everus Harbor', 'Lorville', 'Baijini Point', 'Area18', 'Port Tressler', 'New Babbage', 'Seraphim Station', 'Orison', 'HDMS-Edmond', 'ArcCorp Mining Area 045', 'Everus Harbor', 'Port Tressler']
 const idOf = (name: string): string => data.locations.find((l) => l.name === name)!.id
 const plan = { stops: NAMES.map((n) => stop(idOf(n))), stopCount: NAMES.length } as unknown as PlanView
-const VIEWS: MapView[] = [{ mode: 'system', system: 'stanton' }, { mode: 'focus', system: 'stanton', bodyId: 'stanton-crusader' }, { mode: 'all' }]
+const VIEWS: MapView[] = [{ mode: 'system', system: 'stanton' }, { mode: 'all' }]
 
 /** the line data the scene builds on mount: lat/long lines, the polar grid, one orbit ring per body */
 function sceneLines(model: MapModel, view: MapView): number {
@@ -59,7 +59,7 @@ function sceneLines(model: MapModel, view: MapView): number {
 }
 
 describe('3D route map mount work', () => {
-  it(`builds the model and scene lines of system, focus and ALL views in < ${BUDGET_MS} ms (median of 7)`, () => {
+  it(`builds the model and scene lines of the system and ALL views in < ${BUDGET_MS} ms (median of 7)`, () => {
     const work = (): MapModel[] => VIEWS.map((v) => {
       const model = buildMapModel(plan, data.locations, bodies, v)
       sceneLines(model, v)
@@ -71,11 +71,11 @@ describe('3D route map mount work', () => {
     const cold = performance.now() - t0
     expect(models[0]!.markers.some((m) => m.stopNumbers.length > 0)).toBe(true)
     const ms = medianMs(work)
-    console.log(`map mount work: first call ${cold.toFixed(2)} ms, median ${ms.toFixed(2)} ms for three views`)
+    console.log(`map mount work: first call ${cold.toFixed(2)} ms, median ${ms.toFixed(2)} ms for both views`)
     expect(ms).toBeLessThan(BUDGET_MS)
   })
 
-  it(`Polish 1 mount: model, polar grid and zoom-level groups of the three views in < ${BUDGET_MS} ms; unit geometry once per app`, () => {
+  it(`Polish 1 mount: model, polar grid and zoom-level groups of both views in < ${BUDGET_MS} ms; unit geometry once per app`, () => {
     // the unit lat/long lines, estimate ring and orbit ring are built once for the app's life (kit.sharedGeometry)
     const t0 = performance.now()
     const shared = latLongSegments().length + orbitRing([0, 0, 0], 1.2, 64).length + orbitRing([0, 0, 0], 1).length
@@ -96,7 +96,7 @@ describe('3D route map mount work', () => {
     expect(work()).toBeGreaterThan(0)
     const cold = performance.now() - t1
     const ms = medianMs(work)
-    console.log(`Polish 1 map mount work: unit geometry ${once.toFixed(2)} ms once, first mount ${cold.toFixed(2)} ms, median ${ms.toFixed(2)} ms for three views`)
+    console.log(`Polish 1 map mount work: unit geometry ${once.toFixed(2)} ms once, first mount ${cold.toFixed(2)} ms, median ${ms.toFixed(2)} ms for both views`)
     expect(ms).toBeLessThan(BUDGET_MS)
   })
 

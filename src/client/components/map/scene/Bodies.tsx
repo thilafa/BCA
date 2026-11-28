@@ -7,17 +7,16 @@ import type { BufferGeometry, Group, LineLoop, LineSegments } from 'three'
 import { noRaycast } from '../../hold/holdGeometry'
 import { inflatedRadius, orbitRing, systemLineVisible, type V3 } from '../mapGeometry'
 import { bodyColor } from '../mapKinds'
-import type { MapBody, MapView } from '../mapModel'
+import type { MapBody } from '../mapModel'
 import { BODY_PICK_PX, BONE, ORBIT, STAR, lineGeometry, sharedGeometry, useScreenScale, type WorldBody } from './kit'
 import type { TargetEvents } from './Targets'
 
 /**
  * The least on-screen radius (px) of a body. System/ALL views draw the star and planets visibly; moons
  * stay true to scale there (inflated, they would bury their planet's stations) and are reached through
- * their pick sphere. Focus is true scale, moons kept just visible.
+ * their pick sphere.
  */
-export const minBodyPx = (kind: MapBody['kind'], mode: MapView['mode']): number =>
-  mode === 'focus' ? (kind === 'moon' ? 3 : 0) : kind === 'star' ? 10 : kind === 'planet' ? PLANET_MIN_PX : kind === 'moon' ? 0 : 4
+export const minBodyPx = (kind: MapBody['kind']): number => (kind === 'star' ? 10 : kind === 'planet' ? PLANET_MIN_PX : kind === 'moon' ? 0 : 4)
 
 /**
  * §11: a planet is never smaller on screen than this radius (px), whatever is near it: a sand disc wider
@@ -88,13 +87,13 @@ export interface BodyGeometries {
  * or moon also has an invisible pick sphere of at least BODY_PICK_PX on screen, which takes the clicks,
  * taps and hovers; the drawn sphere is never picked.
  */
-export function BodyView({ body, mode, geometries, events }: { body: WorldBody; mode: MapView['mode']; geometries: BodyGeometries; events: TargetEvents }): React.JSX.Element {
+export function BodyView({ body, geometries, events }: { body: WorldBody; geometries: BodyGeometries; events: TargetEvents }): React.JSX.Element {
   const drawn = useRef<Group>(null)
   const pick = useRef<Group>(null)
   const outline = useRef<Group>(null)
   const latLong = useRef<LineSegments>(null)
   const camera = useThree((s) => s.camera)
-  const minPx = minBodyPx(body.kind, mode)
+  const minPx = minBodyPx(body.kind)
   useScreenScale((perPx) => {
     const k = perPx(body.world)
     const r = Math.max(inflatedRadius(body.r, minPx * k, body.cap), 1e-9)
