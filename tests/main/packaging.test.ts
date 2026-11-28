@@ -176,6 +176,7 @@ describe('release workflow', () => {
   it('grants write access to the release job only and uses no other secret', () => {
     expect(workflow.match(/contents: write/g)).toHaveLength(1)
     expect(workflow).toMatch(/^ {4}permissions:\n {6}contents: write$/m)
-    expect(workflow.match(/secrets\.[A-Z_]+/g)).toEqual(['secrets.GITHUB_TOKEN'])
+    // the draft-release step and the publish step both use the Actions-provided token, and nothing else
+    expect([...new Set(workflow.match(/secrets\.[A-Z_]+/g))]).toEqual(['secrets.GITHUB_TOKEN'])
   })
 })
