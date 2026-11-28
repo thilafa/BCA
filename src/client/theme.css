@@ -1918,6 +1918,20 @@ button.primary {
   white-space: nowrap;
 }
 
+/* ABOUT: the update status line with CHECK FOR UPDATES beside it; the button drops under it in a narrow column */
+.settings-row.about-update {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.about-update > p {
+  flex: 1 1 12ch;
+}
+
+.about-update > button {
+  min-height: var(--control-h);
+}
+
 /* a file path on one line, as written: its middle ellipsized, its last two segments whole (PathText) */
 .path-text {
   display: inline-flex;

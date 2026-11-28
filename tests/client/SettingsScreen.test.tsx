@@ -793,6 +793,20 @@ describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
     expect(within(section('TABLET / LAN')).getByRole('alert')).toHaveTextContent('PORT 4787 IS IN USE — CHOOSE ANOTHER')
   })
 
+  it('ABOUT › CHECK FOR UPDATES sends update.check on this PC; a tablet sees it disabled with CHANGE ON THE PC', async () => {
+    const api = mockBca({ status: status({ update: { state: 'none', version: null, error: null } }) })
+    const { unmount } = render(<SettingsScreen />)
+    fireEvent.click(within(section('ABOUT')).getByRole('button', { name: 'CHECK FOR UPDATES' }))
+    await vi.waitFor(() => expect(api.checkForUpdate).toHaveBeenCalledTimes(1))
+    unmount()
+    const tablet = mockBca({ local: false, status: status({ update: { state: 'none', version: null, error: null } }) })
+    render(<SettingsScreen />)
+    const about = section('ABOUT')
+    expect(within(about).getByRole('button', { name: 'CHECK FOR UPDATES' })).toBeDisabled()
+    expect(within(about).getByText(CHANGE_ON_PC)).toBeInTheDocument()
+    expect(tablet.checkForUpdate).not.toHaveBeenCalled()
+  })
+
   it('on a tablet the LAN port is shown read-only', () => {
     mockBca({ local: false })
     render(<SettingsScreen />)

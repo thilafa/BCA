@@ -26,6 +26,8 @@ export interface BcaApi extends ConnectionSnapshot {
   forgetFreight(size: number | null): Promise<void>
   /** restarts BCA into the downloaded update; only the PC running BCA may */
   installUpdate(): Promise<AckResult>
+  /** checks for an update now (Settings › About); only the PC running BCA may */
+  checkForUpdate(): Promise<AckResult>
   capturePreview(): Promise<string>
   dismissRead(): void
   /** shows an undone read again on this client, to review it */
@@ -83,6 +85,7 @@ export function useBca(): BcaApi {
       teachFreight: (readId, tile, size) => conn.teachFreight(readId, tile, size),
       forgetFreight: (size) => conn.forgetFreight(size),
       installUpdate: () => conn.installUpdate(),
+      checkForUpdate: () => conn.checkForUpdate(),
       capturePreview: () => conn.capturePreview(),
       dismissRead: () => conn.dismissRead(),
       restoreRead: (read) => conn.restoreRead(read)
