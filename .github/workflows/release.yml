@@ -57,6 +57,20 @@ jobs:
       - name: Check packaged dependencies
         run: node scripts/check-packaged-deps.mjs
 
+      # electron-builder runs two GitHub publishers at once; when no release exists for the tag each creates its own
+      # draft (v0.2.0 got two, with the assets split between them), and both reuse an existing draft, so make one first
+      - name: Create draft release
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          count="$(gh api "repos/$GH_REPO/releases" --jq "[.[] | select(.tag_name == \"$GITHUB_REF_NAME\")] | length")"
+          if [ "$count" = "0" ]; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$version" --notes ""
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+
       # the installer, its blockmap and latest.yml are built from that same checked folder, then uploaded to a draft
       - name: Build installer and publish release
         run: npx electron-builder --win --prepackaged dist/win-unpacked --publish always

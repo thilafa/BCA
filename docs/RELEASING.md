@@ -26,9 +26,11 @@ Release of `thilafa/BCA`. A release is made by pushing a version tag; the workfl
 6. `npx electron-builder --win --dir --publish never`, which packages the unpacked app (`dist/win-unpacked`)
 7. `node scripts/check-packaged-deps.mjs`, which runs that `BCA.exe` as Node (no window) and fails unless it loads
    every runtime package from inside `app.asar` and creates the LAN certificate authority
-8. `npx electron-builder --win --prepackaged dist/win-unpacked --publish always`, which builds the installer from
-   that same checked folder, creates a DRAFT GitHub Release for the tag and uploads the installer, its blockmap
-   and `latest.yml`
+8. creates the DRAFT GitHub Release for the tag first, if none exists yet, so electron-builder's upload lands in one draft
+   instead of being split across two
+9. `npx electron-builder --win --prepackaged dist/win-unpacked --publish always`, which builds the installer from
+   that same checked folder, uploads the installer, its blockmap
+   and `latest.yml` to that draft
 
 It needs no secrets: it uses the `GITHUB_TOKEN` that Actions provides, and only the release job has
 `contents: write`. A failing test, typecheck or packaged-dependency check stops the run before anything is
