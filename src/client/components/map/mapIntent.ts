@@ -1,66 +1,61 @@
-// Pure hover intent of the 3D route map's cards: which target's card is open, given where the pointer
-// rests, taps, and the card itself. No React; the scene feeds it events and calls `tick` at `deadline`.
+// Pure pointer intent of the 3D route map's cards: which target's card is open, and which target's name
+// hint the mouse shows. No React; the scene feeds it events and calls `tick` at `deadline`.
 //
-// - A mouse resting on a target for HOVER_INTENT_MS opens its card; passing over others on the way
-//   opens nothing, so nearby bodies never flicker.
-// - The card stays while the pointer travels into it (CARD_LINGER_MS) and while it is inside it; a
-//   click inside a card never closes it (the card is not the canvas).
-// - A tap or click opens a card and pins it: hovering elsewhere leaves it, a tap elsewhere closes it.
+// - Hover never opens a card. A mouse resting on a target for HOVER_INTENT_MS shows only its name (the
+//   hint); passing over others on the way shows nothing, so nearby bodies never flicker.
+// - A click or tap opens a card and it stays: a click on the same target closes it, a click on another
+//   switches to it, a click on empty map or Esc closes it. Clicks inside a card stay in the card.
+// - The second click of a double click (or a tap of a double tap) never closes the card it just opened:
+//   the double click focuses the body instead.
+import { DOUBLE_TAP_MS } from './mapPointer'
 
 export const HOVER_INTENT_MS = 150
-/** a hover-opened card closes this long (ms) after the pointer leaves its target and the card */
-export const CARD_LINGER_MS = 1200
 
 export interface IntentState {
   /** the target key whose card is open */
   open: string | null
-  /** opened by a tap or click: only another tap changes it */
-  pinned: boolean
-  /** the target the mouse rests on, and when its card opens */
+  /** when (ms, the event's clock) the open card was opened: a repeat click this soon is a double click */
+  openedAt: number | null
+  /** the target key whose name hint shows */
+  hint: string | null
+  /** the target the mouse rests on, and when its hint shows */
   pending: { key: string; at: number } | null
-  /** when the open card closes (the pointer left it) */
-  closeAt: number | null
-  /** the pointer is inside the card */
-  inCard: boolean
 }
 
-export const IDLE: IntentState = { open: null, pinned: false, pending: null, closeAt: null, inCard: false }
+export const IDLE: IntentState = { open: null, openedAt: null, hint: null, pending: null }
 
-/** the mouse moved: over `key` (null: over no target) */
+/** the mouse moved: over `key` (null: over no target); only the hint follows it */
 export function hover(s: IntentState, key: string | null, now: number): IntentState {
-  if (s.pinned || s.inCard) return s
-  if (key === s.open) return s.pending === null && s.closeAt === null ? s : { ...s, pending: null, closeAt: null }
-  if (key === null) {
-    const closeAt = s.open === null ? null : (s.closeAt ?? now + CARD_LINGER_MS)
-    // nothing changes: the same state, so the scene does not re-render on every move (M4)
-    return s.pending === null && s.closeAt === closeAt ? s : { ...s, pending: null, closeAt }
-  }
-  if (s.pending?.key === key && s.closeAt === null) return s
-  return { ...s, pending: s.pending?.key === key ? s.pending : { key, at: now + HOVER_INTENT_MS }, closeAt: null }
+  if (key === s.hint) return s.pending === null ? s : { ...s, pending: null }
+  if (key === null) return { ...s, hint: null, pending: null }
+  // nothing changes: the same state, so the scene does not re-render on every move (M4)
+  if (s.pending?.key === key && s.hint === null) return s
+  return { ...s, hint: null, pending: s.pending?.key === key ? s.pending : { key, at: now + HOVER_INTENT_MS } }
 }
 
-/** a tap or click on `key` (null: on no target, which closes the card) */
-export function tap(_s: IntentState, key: string | null): IntentState {
-  return key === null ? IDLE : { open: key, pinned: true, pending: null, closeAt: null, inCard: false }
+/**
+ * A click or tap on `key` at `now` (null: on a target with no card, which closes the open one). The same
+ * target again closes its card, unless `repeat` (the browser counts a double click: MouseEvent.detail ≥ 2)
+ * or it was opened under DOUBLE_TAP_MS ago (a double tap).
+ */
+export function tap(s: IntentState, key: string | null, now: number, repeat = false): IntentState {
+  if (key === null) return close(s)
+  if (key !== s.open) return { ...s, open: key, openedAt: now }
+  if (repeat || (s.openedAt !== null && now - s.openedAt < DOUBLE_TAP_MS)) return s
+  return close(s)
 }
 
-export function enterCard(s: IntentState): IntentState {
-  return { ...s, inCard: true, pending: null, closeAt: null }
+/** a click on empty map, Esc, or another card taking the place: the card closes */
+export function close(s: IntentState): IntentState {
+  return s.open === null ? s : { ...s, open: null, openedAt: null }
 }
 
-export function leaveCard(s: IntentState, now: number): IntentState {
-  return { ...s, inCard: false, closeAt: s.open !== null && !s.pinned ? now + CARD_LINGER_MS : null }
-}
-
-/** the state at `now`: a pending card opens, a lingering one closes */
+/** the state at `now`: a pending hint shows */
 export function tick(s: IntentState, now: number): IntentState {
-  if (s.pending && now >= s.pending.at) return { open: s.pending.key, pinned: false, pending: null, closeAt: null, inCard: s.inCard }
-  if (s.closeAt !== null && now >= s.closeAt) return { ...s, open: null, pinned: false, closeAt: null }
-  return s
+  return s.pending && now >= s.pending.at ? { ...s, hint: s.pending.key, pending: null } : s
 }
 
 /** the next time `tick` changes something, or null */
 export function deadline(s: IntentState): number | null {
-  const times = [s.pending?.at, s.closeAt ?? undefined].filter((t): t is number => t !== undefined)
-  return times.length > 0 ? Math.min(...times) : null
+  return s.pending?.at ?? null
 }

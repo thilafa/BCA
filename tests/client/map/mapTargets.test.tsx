@@ -321,7 +321,7 @@ describe('§11 card rows: each row is one full-width button', () => {
     expect(quiet.d).toBeLessThan(before)
     expect(m.onFocus).not.toHaveBeenCalled()
 
-    await m.body('pyro-v', 'click', 'mouse')
+    // the card stays open after a row's zoom
     fireEvent.click(button(m.card()!, 'Hub'))
     await m.settle()
     expect(m.onSelectStop.mock.calls).toEqual([[1]])
@@ -400,6 +400,8 @@ describe('touch', () => {
   it('M2: a tap on empty map closes a pinned card even when the finger drifts up to 10 px; a longer drag does not', async () => {
     const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
     const canvas = canvasEl.current!
+    // the canvas sits in the wrapper, as MapCanvas renders it (the closer listens there, after R3F)
+    m.wrapper.appendChild(canvas)
     const tapAt = async (dx: number): Promise<void> => {
       fireEvent.pointerDown(canvas, { clientX: 200, clientY: 200, pointerType: 'touch' })
       fireEvent.pointerUp(canvas, { clientX: 200 + dx, clientY: 200, pointerType: 'touch' })
@@ -410,6 +412,59 @@ describe('touch', () => {
     await tapAt(30)
     expect(m.card()!.getAttribute('aria-label')).toBe('VUUR')
     await tapAt(9)
+    expect(m.card()).toBeNull()
+  })
+})
+
+describe('click to open, click again to close (in the order the browser dispatches)', () => {
+  /** a real click: R3F's listener handles it on its div first (the target's handler), then it bubbles to the wrapper */
+  const clickOn = async (m: Awaited<ReturnType<typeof mount>>, id: string | null, timeStamp: number): Promise<void> => {
+    const canvas = canvasEl.current!
+    const down = new MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 200 })
+    canvas.dispatchEvent(down)
+    const click = new MouseEvent('click', { bubbles: true, clientX: 201, clientY: 200, detail: 1 })
+    Object.defineProperty(click, 'timeStamp', { value: timeStamp })
+    if (id !== null) await m.fire(`body:${id}`, 'click', { nativeEvent: click })
+    canvas.dispatchEvent(click)
+    await m.settle()
+  }
+
+  it('a click on the open card’s target closes it once (the empty-map closer leaves a claimed click alone); on empty map it closes', async () => {
+    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    m.wrapper.appendChild(canvasEl.current!)
+    await clickOn(m, 'pyro-vuur', 1000)
+    expect(m.card()!.getAttribute('aria-label')).toBe('VUUR')
+    await clickOn(m, 'pyro-v', 2000)
+    expect(m.card()!.getAttribute('aria-label')).toBe('PYRO V')
+    await clickOn(m, 'pyro-v', 3000)
+    expect(m.card()).toBeNull()
+    await clickOn(m, 'pyro-v', 4000)
+    expect(m.card()!.getAttribute('aria-label')).toBe('PYRO V')
+    await clickOn(m, null, 5000)
+    expect(m.card()).toBeNull()
+  })
+
+  it('a hover shows the name hint (no list, never in the pointer’s way) and the pointer cursor; Esc closes a card', async () => {
+    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    const canvas = canvasEl.current!
+    await m.body('pyro-vuur', 'pointerMove', 'mouse')
+    expect(canvas.style.cursor).toBe('pointer')
+    await ReactThreeTestRenderer.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    })
+    await m.settle()
+    const hint = m.wrapper.querySelector<HTMLElement>('.map-hover-hint')!
+    expect(hint.textContent).toBe('VUUR')
+    expect(hint.querySelector('button, li')).toBeNull()
+    expect(getComputedStyle(hint.closest('.map-hint-anchor')!).pointerEvents).toBe('none')
+    expect(m.card()).toBeNull()
+    await m.body('pyro-vuur', 'pointerOut', 'mouse')
+    expect(canvas.style.cursor).toBe('')
+    expect(m.wrapper.querySelector('.map-hover-hint')).toBeNull()
+    await m.body('pyro-vuur', 'click', 'mouse')
+    expect(m.card()).not.toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await m.settle()
     expect(m.card()).toBeNull()
   })
 })

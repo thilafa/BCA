@@ -2217,6 +2217,21 @@ button.primary {
   transform: translate(calc(-100% - 24px), calc(-50% + var(--dy, 0px)));
 }
 
+/* the hover hint: a target's name only, never in the pointer's way (a click opens its card) */
+.map-hint-anchor {
+  pointer-events: none;
+  transform: translate(24px, calc(-50% + var(--dy, 0px)));
+}
+
+.map-hint-anchor[data-side='left'] {
+  transform: translate(calc(-100% - 24px), calc(-50% + var(--dy, 0px)));
+}
+
+.map-hover-hint {
+  pointer-events: none;
+  white-space: nowrap;
+}
+
 .map-target-card {
   display: inline-flex;
   flex-direction: column;
