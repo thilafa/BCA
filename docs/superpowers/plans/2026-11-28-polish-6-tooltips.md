@@ -76,7 +76,7 @@ Mockup: `.superpowers/sdd/tooltips/mockup.html`.
     `button` marks a button anchor: no underline, and no tip on touch. Without it, the anchor is a label;
   - `export function placePopover(anchor: DOMRect, pop: { width: number; height: number }, view: { width: number;
     height: number }, align: 'left' | 'right'): { top: number; left: number; above: boolean }`.
-- The `Tip` wrapper is a `<span className="tip-anchor">`, plus `has-tip` for labels. It contains the child and
+- The `Tip` wrapper is a `<span className="tip-anchor" data-help={help}>`, plus `has-tip` for labels. It contains the child and
   carries the pointer, focus and key handlers, so disabled buttons inside still trigger it.
 - `aria-describedby` goes on the child via `cloneElement`, pointing to the tip's `useId()` id. The tip is
   `<div role="tooltip" id=…>`, portalled to `document.body`, and present only while open.
