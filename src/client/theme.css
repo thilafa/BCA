@@ -4169,15 +4169,28 @@ p.red {
   margin: 0 20px 16px;
 }
 
-/* the whole line expands the panel */
+/* the panel's own width decides how the collapsed line shortens (the Manifest's column, not the window) */
+.earn-summary {
+  container-type: inline-size;
+}
+
+/* the whole line expands the panel: the clipped line, then the toggle, which is never clipped */
 .earn-bar {
   display: flex;
   align-items: center;
   height: var(--touch);
   padding-left: 20px;
   white-space: nowrap;
-  overflow: hidden;
   cursor: pointer;
+}
+
+/* THIS RUN and the stats: when the panel is too narrow, the scope text ellipsizes first, then the stats are clipped */
+.earn-bar-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
 }
 
 /* THIS RUN (· LAST RUN · <date> between runs): the one part that may shorten, so the line never wraps */
@@ -4227,8 +4240,12 @@ p.red {
   background: transparent;
 }
 
-/* the tablet in portrait (800 px): no aUEC or Gm unit, so the line stays on one line */
-@media (max-width: 899px) {
+/*
+ * a panel up to 800 px wide (the tablet in portrait at about 768, a PC window from 900 to about 1250 px beside the
+ * 380 px side column): no aUEC or Gm unit, so the stats keep their room. The line needs about 715 px without the
+ * units and about 780 px with them; the Fire HD 10 in landscape (a panel of about 850 px) keeps them.
+ */
+@container (max-width: 800px) {
   .earn-bar .unit {
     display: none;
   }

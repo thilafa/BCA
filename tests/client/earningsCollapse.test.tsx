@@ -96,6 +96,17 @@ describe('EARNINGS collapse', () => {
     expect(screen.getByRole('button', { name: 'COLLAPSE EARNINGS' })).toBeInTheDocument()
   })
 
+  it('the toggle sits outside the line part that may be clipped', () => {
+    renderSummary()
+    const line = bar().querySelector('.earn-bar-line') as HTMLElement
+    expect(line).not.toBeNull()
+    expect(line).toHaveTextContent('THIS RUN')
+    expect(line.querySelectorAll('.earn-stat')).toHaveLength(3)
+    const toggle = screen.getByRole('button', { name: 'EXPAND EARNINGS' })
+    expect(line.contains(toggle)).toBe(false)
+    expect(toggle.closest('.tip-anchor')?.parentElement).toBe(bar())
+  })
+
   it('the collapsed line always shows THIS RUN', () => {
     localStorage.setItem('bca.earnScope', 'all')
     localStorage.setItem(EARN_COLLAPSED_KEY, '1')

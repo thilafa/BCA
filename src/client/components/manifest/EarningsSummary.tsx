@@ -198,15 +198,18 @@ export function EarningsSummary({ state, index, undoableArchive, clock, qt, onAr
       <section className="earn-summary panel collapsed" aria-label="EARNINGS">
         {/* the whole line expands the panel; the toggle is its keyboard and screen-reader way */}
         <div className="earn-bar" onClick={() => collapse(false)}>
-          <span className="label earn-bar-scope" title={scopeText}>
-            {scopeText}
-          </span>
-          <Stat label="EARNED">{earned}</Stat>
-          <Stat label="TIME">{durationText(e.ms)}</Stat>
-          <Stat label="FLOWN">
-            {e.gm.toFixed(1)}
-            <span className="unit"> Gm</span>
-          </Stat>
+          {/* the part that gives way when the panel is narrow; the toggle stays outside it, never clipped */}
+          <div className="earn-bar-line">
+            <span className="label earn-bar-scope" title={scopeText}>
+              {scopeText}
+            </span>
+            <Stat label="EARNED">{earned}</Stat>
+            <Stat label="TIME">{durationText(e.ms)}</Stat>
+            <Stat label="FLOWN">
+              {e.gm.toFixed(1)}
+              <span className="unit"> Gm</span>
+            </Stat>
+          </div>
           {toggle}
         </div>
         {banners}
