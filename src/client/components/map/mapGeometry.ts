@@ -136,6 +136,40 @@ export function mapCameraFrame(dir: V3, min: V3, max: V3, fovDeg: number, aspect
 }
 
 /**
+ * A planet's or moon's neighbourhood (world units): the body, its moons, and every place of either (its
+ * stations and surface outposts), spheres taken whole. The same scope the focus view draws. Null for a
+ * body not given.
+ */
+export function neighbourhoodBox(bodyId: string, bodies: { id: string; parent: string | null; world: V3; r: number }[], places: { world: V3; body?: string | null }[]): { lo: V3; hi: V3 } | null {
+  const own = bodies.filter((b) => b.id === bodyId || b.parent === bodyId)
+  if (!own.some((b) => b.id === bodyId)) return null
+  const ids = new Set(own.map((b) => b.id))
+  const lo: V3 = [Infinity, Infinity, Infinity]
+  const hi: V3 = [-Infinity, -Infinity, -Infinity]
+  const take = (p: V3, r: number): void => {
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k]!, p[k]! - r)
+      hi[k] = Math.max(hi[k]!, p[k]! + r)
+    }
+  }
+  for (const b of own) take(b.world, b.r)
+  for (const p of places) if (p.body && ids.has(p.body)) take(p.world, 0)
+  return { lo, hi }
+}
+
+/**
+ * The camera frame of a body's neighbourhood box in a view drawn at `unitM` metres per unit, exactly as the
+ * focus view frames it in its own units (Mm): its least half-size (MIN_HALF) is a focus unit, not a view's.
+ */
+export function neighbourhoodFrame(dir: V3, lo: V3, hi: V3, fovDeg: number, aspect: number, unitM: number): CameraFrame {
+  const k = unitM / UNIT_M.focus
+  const c = [0, 1, 2].map((i) => (lo[i]! + hi[i]!) / 2) as V3
+  const f = mapCameraFrame(dir, lo.map((v, i) => (v - c[i]!) * k) as V3, hi.map((v, i) => (v - c[i]!) * k) as V3, fovDeg, aspect)
+  const back = (p: V3): V3 => [0, 1, 2].map((i) => c[i]! + p[i]! / k) as V3
+  return { ...f, position: back(f.position), target: back(f.target) }
+}
+
+/**
  * The camera's clipping planes at `distance` from its target in a view of `radius` (world units): they
  * follow the distance, so the depth buffer keeps its precision from a whole system down to a planet's
  * neighbourhood (mapZoom). The far plane reaches past the whole view: `reach` is the camera's distance to

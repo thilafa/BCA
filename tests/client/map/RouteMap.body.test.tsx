@@ -62,8 +62,10 @@ function expectArcCorp(el: HTMLElement): HTMLElement {
 }
 
 describe('MC-R15: a station leads to its body', () => {
-  it("ArcCorp: Baijini Point's tooltip carries ARCCORP with FOCUS and its places (Area18, Riker Memorial Spaceport); FOCUS focuses ArcCorp", () => {
+  it("ArcCorp: Baijini Point's tooltip carries ARCCORP with FOCUS and its places (Area18, Riker Memorial Spaceport); FOCUS flies to ArcCorp in the same system view", () => {
     render(<Host />)
+    const framed: string[] = []
+    ;(map.props!.ref as { current: unknown }).current = { fitRoute: () => {}, resetView: () => {}, frameStop: () => {}, zoomToPlace: () => {}, frameBody: (id: string) => void framed.push(id) }
     expect(map.props!.view).toEqual({ mode: 'system', system: 'stanton' })
     const baijini = map.props!.model.markers.find((m) => m.name === 'Baijini Point')!
     const tip = render(<>{map.props!.placeTooltip!(baijini)}</>)
@@ -73,7 +75,8 @@ describe('MC-R15: a station leads to its body', () => {
     // the stop at Area18 has its badge in the list
     expect(within(section).getByText('1')).toHaveClass('map-badge')
     act(() => fireEvent.click(within(section).getByRole('button', { name: 'FOCUS ARCCORP' })))
-    expect(map.props!.view).toEqual({ mode: 'focus', system: 'stanton', bodyId: 'stanton-arccorp' })
+    expect(map.props!.view).toEqual({ mode: 'system', system: 'stanton' })
+    expect(framed).toEqual(['stanton-arccorp'])
   })
 
   it("a stop's waypoint card at a place of a body carries the same body section", () => {
@@ -87,7 +90,7 @@ describe('MC-R15: a station leads to its body', () => {
     render(<Host />)
     const zoomed: string[] = []
     const commands = map.props!.ref as { current: unknown }
-    commands.current = { fitRoute: () => {}, resetView: () => {}, frameStop: () => {}, zoomToPlace: (id: string) => void zoomed.push(id) }
+    commands.current = { fitRoute: () => {}, resetView: () => {}, frameStop: () => {}, zoomToPlace: (id: string) => void zoomed.push(id), frameBody: () => {} }
     const baijini = map.props!.model.markers.find((m) => m.name === 'Baijini Point')!
     const tip = render(<>{map.props!.placeTooltip!(baijini)}</>)
     const section = expectArcCorp(tip.container)

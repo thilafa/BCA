@@ -12,7 +12,7 @@ import { bcaApi, line, LOCATIONS, planView } from '../bcaFixtures'
 
 vi.mock('../../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 // the canvas needs WebGL: a stand-in records what the screen gives it and plays the map's clicks
-const map = vi.hoisted(() => ({ props: null as null | MapCanvasProps, framed: [] as number[], fits: 0, resets: 0, zoomed: [] as string[] }))
+const map = vi.hoisted(() => ({ props: null as null | MapCanvasProps, framed: [] as number[], fits: 0, resets: 0, zoomed: [] as string[], bodies: [] as string[] }))
 vi.mock('../../../src/client/components/map/LazyMapCanvas', async () => {
   const { useImperativeHandle } = await import('react')
   return {
@@ -22,7 +22,8 @@ vi.mock('../../../src/client/components/map/LazyMapCanvas', async () => {
         fitRoute: () => void map.fits++,
         resetView: () => void map.resets++,
         frameStop: (n) => void map.framed.push(n),
-        zoomToPlace: (id) => void map.zoomed.push(id)
+        zoomToPlace: (id) => void map.zoomed.push(id),
+        frameBody: (id) => void map.bodies.push(id)
       }))
       return (
         <div data-testid="map">
@@ -77,6 +78,7 @@ beforeEach(() => {
   map.framed = []
   map.fits = 0
   map.resets = 0
+  map.bodies = []
   Element.prototype.scrollIntoView = vi.fn()
 })
 
@@ -91,11 +93,16 @@ describe('list ↔ map sync on the Route screen', () => {
     expect(map.props!.model.markers.map((m) => m.stopNumbers)).toContainEqual([2])
   })
 
-  it('a stop picked in the list while focused on another body: the map returns to system view, selects it and frames it (Review Focus 4)', () => {
+  it('FOCUS on a body keeps the system view and flies the camera to the body (no separate focus view); a stop picked in the list then is selected and framed', () => {
     mockBca({ locations: PLACED, bodies: BODIES })
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'MAP FOCUS MICROTECH' }))
-    expect(map.props!.view).toEqual({ mode: 'focus', system: 'stanton', bodyId: 'microtech' })
+    expect(map.props!.view).toEqual({ mode: 'system', system: 'stanton' })
+    expect(map.bodies).toEqual(['microtech'])
+    expect(screen.queryByRole('button', { name: '◂ BACK TO SYSTEM' })).toBeNull()
+    // pressed again: it just flies there again
+    fireEvent.click(screen.getByRole('button', { name: 'MAP FOCUS MICROTECH' }))
+    expect(map.bodies).toEqual(['microtech', 'microtech'])
     fireEvent.click(within(stopItem(2)).getByText('Seraphim Station'))
     expect(map.props!.view).toEqual({ mode: 'system', system: 'stanton' })
     expect(map.props!.selectedStop).toBe(2)
@@ -103,14 +110,16 @@ describe('list ↔ map sync on the Route screen', () => {
     expect(stopItem(2)).toHaveClass('selected')
   })
 
-  it('a stop picked in the list that the focused body shows keeps the focus', () => {
+  it("FOCUS from ALL or another system's view opens the body's system view first, then flies to the body", () => {
     mockBca({ locations: PLACED, bodies: BODIES })
     render(<RouteScreen onOpenManifest={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'MAP FOCUS MICROTECH' }))
-    fireEvent.click(within(stopItem(1)).getByText('Port Tressler'))
-    expect(map.props!.view).toEqual({ mode: 'focus', system: 'stanton', bodyId: 'microtech' })
-    expect(map.props!.selectedStop).toBe(1)
-    expect(map.framed).toEqual([1])
+    for (const tab of ['ALL', 'PYRO']) {
+      fireEvent.click(screen.getByRole('button', { name: tab }))
+      expect(map.props!.view).not.toEqual({ mode: 'system', system: 'stanton' })
+      fireEvent.click(screen.getByRole('button', { name: 'MAP FOCUS MICROTECH' }))
+      expect(map.props!.view).toEqual({ mode: 'system', system: 'stanton' })
+    }
+    expect(map.bodies).toEqual(['microtech', 'microtech'])
   })
 
   it("the list's buttons do not select their stop", () => {
@@ -183,16 +192,14 @@ describe('list ↔ map sync on the Route screen', () => {
     expect(on.result.current.model.markers.length).toBeGreaterThan(0)
   })
 
-  it('FIT ROUTE and RESET VIEW drive the map; a tab and BACK TO SYSTEM change the view', () => {
+  it('FIT ROUTE and RESET VIEW drive the map; a tab changes the view', () => {
     mockBca({ locations: PLACED, bodies: BODIES })
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'FIT ROUTE' }))
     fireEvent.click(screen.getByRole('button', { name: 'RESET VIEW' }))
     expect([map.fits, map.resets]).toEqual([1, 1])
-    fireEvent.click(screen.getByRole('button', { name: 'MAP FOCUS MICROTECH' }))
-    expect(screen.getByText('STANTON › MICROTECH')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '◂ BACK TO SYSTEM' }))
-    expect(map.props!.view).toEqual({ mode: 'system', system: 'stanton' })
+    fireEvent.click(screen.getByRole('button', { name: 'PYRO' }))
+    expect(map.props!.view).toEqual({ mode: 'system', system: 'pyro' })
     fireEvent.click(screen.getByRole('button', { name: 'ALL' }))
     expect(map.props!.view).toEqual({ mode: 'all' })
   })

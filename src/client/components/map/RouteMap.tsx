@@ -98,9 +98,13 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   const bodyName = view.mode === 'focus' ? (bodies.find((b) => b.id === view.bodyId)?.name ?? null) : null
 
+  // FOCUS (a double click or tap, a FOCUS row): one fluid map, no separate view; the body's system view (picked
+  // first when another view shows) flies to the body, framed with its moons and places
   const focusOn = (id: string): void => {
     const body = bodies.find((b) => b.id === id)
-    if (body) sync.setView({ mode: 'focus', system: body.system, bodyId: id })
+    if (!body) return
+    if (view.mode !== 'system' || view.system !== body.system) sync.setView({ mode: 'system', system: body.system })
+    sync.commands.current?.frameBody(id)
   }
   // MC-R15: a station's tooltip and a stop's card lead to the body the place belongs to
   const bodySection = (id: string | null | undefined): React.ReactNode => {

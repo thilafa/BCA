@@ -5,7 +5,7 @@ import { OrbitControls } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { MOUSE, Quaternion, TOUCH, Vector3, type PerspectiveCamera } from 'three'
-import { clampToBox, clipPlanes, flyPose, lineFlightPose, mapCameraFrame, worldPerPixel, type Pose, type V3 } from '../mapGeometry'
+import { clampToBox, clipPlanes, flyPose, lineFlightPose, mapCameraFrame, neighbourhoodFrame, worldPerPixel, type Pose, type V3 } from '../mapGeometry'
 import { orbitPivot, pivotShift } from '../mapOrbit'
 import type { Px } from '../mapPointer'
 import { leastZoomDistance, nextOrigin, pinchAnchor, refuseMove, retargetOnPlane, steadyMinDistance, wheelZoom, zoomLanding, zoomSubjectAt, zoomSubjectUnder, type ZoomScale, type ZoomSubject, type ZoomView } from '../mapZoom'
@@ -283,10 +283,19 @@ export interface MapCommands {
   frameStop(stop: number): void
   /** §11: fly to a place of the view (by location id), into its neighbourhood; a surface place at its body */
   zoomToPlace(locationId: string): void
+  /**
+   * fly to a planet or moon (by body id) in the system view, framed as the focus view frames it: the body,
+   * its moons and their places; a body the view does not show yet is framed once the next view shows it
+   * (the screen changes to its system and frames in one go), never in ALL (schematic)
+   */
+  frameBody(bodyId: string): void
 }
 
-/** `zoom`: a short flight to look at `world` from `distance` (or nearer, if the camera already is), the view unchanged (§11) */
-export type ViewCommand = { kind: 'route' } | { kind: 'reset' } | { kind: 'stop'; stop: number } | { kind: 'zoom'; world: V3; distance: number }
+/**
+ * `zoom`: a short flight to look at `world` from `distance` (or nearer, if the camera already is), the view
+ * unchanged (§11); `body`: a flight to a planet's or moon's neighbourhood, the view unchanged
+ */
+export type ViewCommand = { kind: 'route' } | { kind: 'reset' } | { kind: 'stop'; stop: number } | { kind: 'zoom'; world: V3; distance: number } | { kind: 'body'; bodyId: string }
 
 /** a command and the view it was given in */
 export interface IssuedCommand {
@@ -308,10 +317,8 @@ export interface CameraRigProps {
   onCommandDone: () => void
   /** metres per world unit of the view */
   unit?: number
-  /** a FOCUS on its way: the next focus view on that body flies in from this pose */
-  flight?: Flight | null
-  /** the flight was taken (or the view went elsewhere) */
-  onFlightDone?: () => void
+  /** a body's neighbourhood box in the view (null: the view does not show it, or is schematic) */
+  neighbourhood?: (bodyId: string) => { lo: V3; hi: V3 } | null
   /** the planets and moons a card row's zoom must land clear of */
   bodies?: ZoomSubject[]
   /** the floating origin the drawn positions are relative to (mapZoom) */
@@ -320,27 +327,7 @@ export interface CameraRigProps {
   onRebase?: (origin: V3) => void
 }
 
-/**
- * where the camera was when FOCUS was pressed, in metres relative to the body's centre (world axes); null
- * from a schematic view (ALL): the flight then starts FLY_FROM_FAR times the frame's distance out
- */
-export interface Flight {
-  bodyId: string
-  from: Pose | null
-  /** when FOCUS was pressed (performance.now) */
-  at: number
-}
-
-/**
- * a FOCUS flight is taken by the focus view that follows within this long (ms); the screen and the canvas
- * are two React roots, so the view arrives a render later, never seconds later
- */
-export const FLIGHT_TTL_MS = 1000
-
-/** a flight with no true starting point comes in from this many times the frame's distance */
-export const FLY_FROM_FAR = 10
-
-/** how long (ms) the FOCUS flight takes: a quick shortcut, not a show */
+/** how long (ms) a FOCUS flight takes (a double click, a FOCUS row): a quick shortcut, not a show */
 export const FLY_MS = 450
 
 /** the box around some points */
@@ -362,7 +349,7 @@ function boxOf(points: V3[]): { lo: V3; hi: V3 } {
  * keeps the camera where the owner left it: R3F only updates the aspect. Every frame, near/far follow
  * the camera distance so the depth buffer keeps its precision from a whole system down to a single moon.
  */
-export function CameraRig({ viewKey, min, max, radius, markers, route, command, onCommandDone, unit = 1, flight = null, onFlightDone, bodies = [], origin = ORIGIN, onRebase }: CameraRigProps): null {
+export function CameraRig({ viewKey, min, max, radius, markers, route, command, onCommandDone, unit = 1, neighbourhood, bodies = [], origin = ORIGIN, onRebase }: CameraRigProps): null {
   const camera = useThree((s) => s.camera) as PerspectiveCamera
   const controls = useThree((s) => s.controls) as OrbitHandle | null
   const size = useThree((s) => s.size)
@@ -379,7 +366,7 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
   // where the camera looks when there are no controls (yet)
   const lookAt = useRef(new Vector3())
   const ready = controls !== null
-  // a FOCUS flight under way: the controls wait for it
+  // a flight under way: the controls wait for it
   // `line`: a card row's zoom (along a straight, clear line); else FOCUS's flight
   const flying = useRef<{ from: Pose; to: Pose; t0: number; line?: boolean } | null>(null)
   const land = (): void => {
@@ -410,21 +397,7 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
   const sized = size.width > 0 && size.height > 0
   useEffect(() => {
     if (!sized) return
-    const f = flight
-    // M8: only a fresh FOCUS flies; one the screen did not follow at once is stale for a later focus view
-    const fresh = f !== null && performance.now() - f.at <= FLIGHT_TTL_MS
-    if (f && fresh && viewKey.startsWith('focus:') && viewKey.endsWith(`:${f.bodyId}`)) {
-      // FOCUS: fly from where the camera was (relative to the body, in metres) into the body's frame
-      const frame = mapCameraFrame(VIEW_DIR, latest.current.min, latest.current.max, FOV, latest.current.aspect)
-      const from: Pose = f.from
-        ? { position: f.from.position.map((v) => v / unit) as V3, target: f.from.target.map((v) => v / unit) as V3 }
-        : { position: frame.position.map((v, k) => frame.target[k]! + (v - frame.target[k]!) * FLY_FROM_FAR) as V3, target: frame.target }
-      flying.current = { from, to: { position: frame.position, target: frame.target }, t0: performance.now() }
-      if (controls) controls.enabled = false
-      pose(from)
-      invalidate()
-    } else frameBox(latest.current.min, latest.current.max)
-    if (f) onFlightDone?.()
+    frameBox(latest.current.min, latest.current.max)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on view / first real size / controls arrival
   }, [camera, viewKey, ready, sized])
   // after the view's own framing (same commit): a command given with a view change applies to the new view
@@ -445,6 +418,18 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
       const { dir, d } = zoomLanding(from.position, c.world, c.distance, bodies)
       flying.current = { from, to: { position: [0, 1, 2].map((k) => c.world[k]! + dir[k]! * d) as V3, target: c.world }, t0: performance.now(), line: true }
       if (controls) controls.enabled = false
+    } else if (c.kind === 'body') {
+      const box = neighbourhood?.(c.bodyId) ?? null
+      // not here yet (or ALL, schematic): wait for the view the screen is switching to, then give up
+      if (!box && command.viewKey === viewKey) return
+      if (box) {
+        // FOCUS: fly from where the camera is to the body's neighbourhood, framed as its focus view frames it
+        const look = controls?.target ?? lookAt.current
+        const from: Pose = { position: [camera.position.x, camera.position.y, camera.position.z], target: [look.x, look.y, look.z] }
+        const frame = neighbourhoodFrame(VIEW_DIR, box.lo, box.hi, FOV, latest.current.aspect, unit)
+        flying.current = { from, to: { position: frame.position, target: frame.target }, t0: performance.now() }
+        if (controls) controls.enabled = false
+      }
     } else {
       const m = markers.find((x) => x.stopNumbers.includes(c.stop))
       // not here yet: wait for the view the screen is switching to, then give up

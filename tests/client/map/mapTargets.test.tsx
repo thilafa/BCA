@@ -1,13 +1,14 @@
 // The zoom-level targets and cards of the 3D route map in the real DOM drei Html builds: which card a
-// click, tap or hover opens at each level, the hover intent, clicks inside a card, and the FOCUS flight.
+// click or tap opens at each level, the hover hint, clicks inside a card, and the FOCUS flight.
 import { useThree } from '@react-three/fiber'
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { fireEvent } from '@testing-library/react'
+import { createRef } from 'react'
 import { Matrix4, Vector3, type InstancedMesh, type PerspectiveCamera } from 'three'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import css from '../../../src/client/theme.css?raw'
 import type { MapModel, MapView } from '../../../src/client/components/map/mapModel'
-import { MapScene } from '../../../src/client/components/map/MapCanvas'
+import { MapScene, type MapCommands } from '../../../src/client/components/map/MapCanvas'
 import { FLY_MS } from '../../../src/client/components/map/scene/Camera'
 
 // the test renderer's CJS build require()s three, which logs a one-off deprecation warning
@@ -469,74 +470,109 @@ describe('click to open, click again to close (in the order the browser dispatch
   })
 })
 
-describe('FOCUS flies to the body', () => {
-  it('the focus view starts from where the camera was and lands on its frame in FLY_MS', async () => {
-    let now = 1000
-    vi.spyOn(performance, 'now').mockImplementation(() => now)
-    // where the focus view frames Pyro V without a flight
-    await mount({ model: focusModel(15), view: FOCUS_VIEW })
-    const end = camera.current!.position.clone()
+describe('FOCUS flies to the body in the same view (no separate focus view)', () => {
+  /** Pyro V's focus view as it drew SYSTEM's Pyro V (Mm about the planet, its bounds as the model takes them) */
+  const NEIGHBOURHOOD: MapModel = {
+    bodies: [
+      { id: 'pyro-v', name: 'Pyro V', pos: [0, 0, 0], radius: 7.8 * MM, kind: 'planet', approx: false, outposts: [], parent: null },
+      { id: 'pyro-vuur', name: 'Vuur', pos: [300 * MM, 0, 0], radius: 0.45 * MM, kind: 'moon', approx: true, outposts: [ASHLAND], parent: 'pyro-v' }
+    ],
+    markers: [
+      { locationId: 'hub', name: 'Hub', pos: [20 * MM, 0, 0], kind: 'station', stopNumbers: [1], color: '#a76b5e', approx: false, body: 'pyro-v', hasElevator: true },
+      { locationId: 'body:pyro-vuur', name: 'Vuur · Ashland', pos: [300 * MM, 0, 0], kind: 'outpost', stopNumbers: [2], color: '#5e8aa7', approx: true, members: ['ashland'], body: 'pyro-vuur' }
+    ],
+    routeSegments: [],
+    exits: [],
+    unplaced: [],
+    bounds: { min: [-7.8 * MM, -7.8 * MM, -7.8 * MM], max: [300.45 * MM, 7.8 * MM, 7.8 * MM] }
+  }
+  /** Pyro V's centre in the system view (Gm) */
+  const PYRO_V = new Vector3(40, 0, 0)
+  /** where the focus view framed Pyro V, and its look */
+  const focusFrame = async (): Promise<{ at: Vector3; look: Vector3 }> => {
+    await mount({ model: NEIGHBOURHOOD, view: FOCUS_VIEW })
+    const out = { at: camera.current!.position.clone(), look: camera.current!.getWorldDirection(new Vector3()) }
     await mounted!.unmount()
     mounted = null
+    return out
+  }
+  /** the camera about Pyro V, in Mm */
+  const aboutPyroV = (): Vector3 => camera.current!.position.clone().sub(PYRO_V).multiplyScalar(1000)
+  const expectFramed = (end: { at: Vector3; look: Vector3 }): void => {
+    const at = aboutPyroV()
+    for (const k of ['x', 'y', 'z'] as const) expect(at[k]).toBeCloseTo(end.at[k], 4)
+    expect(camera.current!.getWorldDirection(new Vector3()).angleTo(end.look)).toBeLessThan(1e-6)
+  }
+  const act = ReactThreeTestRenderer.act
 
+  it('a FOCUS row or a double click asks the screen (onFocus) and moves nothing by itself', async () => {
     const m = await mount({})
     const before = camera.current!.position.clone()
     await m.body('pyro-v', 'click', 'mouse')
     fireEvent.click(button(m.card()!, 'FOCUS PYRO V'))
-    expect(m.onFocus.mock.calls).toEqual([['pyro-v']])
-    // the screen switches to the focus view (Mm, Pyro V at the origin)
-    await m.rerender({ model: focusModel(15), view: FOCUS_VIEW })
-    const start = camera.current!.position.clone()
-    // the same place relative to Pyro V (40 Gm out, now in Mm)
-    expect(start.x).toBeCloseTo((before.x - 40) * 1000, 3)
-    expect(start.y).toBeCloseTo(before.y * 1000, 3)
+    await m.fire('body:pyro-vuur', 'doubleClick', { nativeEvent: { timeStamp: 5000 } })
+    expect(m.onFocus.mock.calls).toEqual([['pyro-v'], ['pyro-vuur']])
+    await m.r.advanceFrames(2, 16)
+    expect(camera.current!.position.distanceTo(before)).toBe(0)
+  })
+
+  it("frameBody flies from where the camera is to the focus view's framing of the body (its moons and places in view), in FLY_MS, the view unchanged", async () => {
+    let now = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const end = await focusFrame()
+    const ref = createRef<MapCommands>()
+    const m = await mount({ ref })
+    const start = aboutPyroV().length()
+    await act(async () => ref.current!.frameBody('pyro-v'))
+    await m.settle()
     now += FLY_MS / 2
     await m.r.advanceFrames(1, 16)
-    const mid = camera.current!.position.length()
-    expect(mid).toBeLessThan(start.length())
-    expect(mid).toBeGreaterThan(end.length())
+    const mid = aboutPyroV().length()
+    expect(mid).toBeLessThan(start)
+    expect(mid).toBeGreaterThan(end.at.length())
     now += FLY_MS
     await m.r.advanceFrames(1, 16)
-    const landed = camera.current!.position
-    for (const k of ['x', 'y', 'z'] as const) expect(landed[k]).toBeCloseTo(end[k], 6)
-  })
-
-  /** where the focus view frames Pyro V without a flight */
-  const plainFrame = async () => {
-    await mount({ model: focusModel(15), view: FOCUS_VIEW })
-    const end = camera.current!.position.clone()
-    await mounted!.unmount()
-    mounted = null
-    return end
-  }
-
-  it('M6: from ALL (schematic, no true distance) FOCUS flies in from ten times the frame distance', async () => {
-    let now = 1000
-    vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const end = await plainFrame()
-    const m = await mount({ view: { mode: 'all' } })
-    await m.body('pyro-v', 'click', 'touch')
-    fireEvent.click(button(m.card()!, 'FOCUS PYRO V'))
-    await m.rerender({ model: focusModel(15), view: FOCUS_VIEW })
-    const start = camera.current!.position.clone()
-    expect(start.length()).toBeGreaterThan(5 * end.length())
+    expectFramed(end)
+    // pressed again after the owner moved: framed again
+    camera.current!.position.set(10, 30, 40)
+    await act(async () => ref.current!.frameBody('pyro-v'))
     now += FLY_MS * 1.5
-    await m.r.advanceFrames(1, 16)
-    for (const k of ['x', 'y', 'z'] as const) expect(camera.current!.position[k]).toBeCloseTo(end[k], 6)
+    await m.r.advanceFrames(2, 16)
+    expectFramed(end)
   })
 
-  it('M8: a FOCUS the screen did not follow leaves no flight behind for a later focus view', async () => {
+  it('a frameBody given in ALL (schematic) waits for the system view, then flies there', async () => {
     let now = 1000
     vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const end = await plainFrame()
-    const m = await mount({})
-    await m.body('pyro-v', 'click', 'mouse')
-    fireEvent.click(button(m.card()!, 'FOCUS PYRO V'))
-    // the screen ignores it (no view change) …
-    await m.settle()
-    // … and seconds later opens the same focus another way (the list, a double click elsewhere): framed at once
-    now += 5000
-    await m.rerender({ model: focusModel(15), view: FOCUS_VIEW })
-    for (const k of ['x', 'y', 'z'] as const) expect(camera.current!.position[k]).toBeCloseTo(end[k], 6)
+    const end = await focusFrame()
+    const ref = createRef<MapCommands>()
+    const m = await mount({ ref, view: { mode: 'all' } })
+    const all = camera.current!.position.clone()
+    await act(async () => ref.current!.frameBody('pyro-v'))
+    now += FLY_MS * 1.5
+    await m.r.advanceFrames(2, 16)
+    expect(camera.current!.position.distanceTo(all)).toBe(0)
+    await m.rerender({ ref, view: SYSTEM_VIEW })
+    now += FLY_MS * 1.5
+    await m.r.advanceFrames(2, 16)
+    expectFramed(end)
+  })
+
+  it('a frameBody for a body the next view does not show either gives up: a later view is framed as usual', async () => {
+    let now = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const ref = createRef<MapCommands>()
+    const m = await mount({ ref, view: { mode: 'all' } })
+    await act(async () => ref.current!.frameBody('nowhere'))
+    await m.rerender({ ref, view: SYSTEM_VIEW })
+    const framed = camera.current!.position.clone()
+    now += FLY_MS * 1.5
+    await m.r.advanceFrames(2, 16)
+    expect(camera.current!.position.distanceTo(framed)).toBe(0)
+    // the command is gone: Pyro V's own model coming in later flies nowhere
+    await m.rerender({ ref, view: SYSTEM_VIEW, model: { ...SYSTEM, markers: SYSTEM.markers.map((x) => ({ ...x })) } })
+    now += FLY_MS * 1.5
+    await m.r.advanceFrames(2, 16)
+    expect(camera.current!.position.distanceTo(framed)).toBe(0)
   })
 })
