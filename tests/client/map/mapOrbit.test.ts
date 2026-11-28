@@ -18,20 +18,13 @@ describe('orbitPivot: what a rotate drag turns about', () => {
   const target: V3 = [0, 0, 0]
   const down: V3 = [0, -1, 0]
 
-  it('a planet or moon under the cursor: the nearest point where the ray meets its true sphere', () => {
+  it('a planet or moon under the cursor: its centre, wherever on its disc (or its inflated drawn disc) the cursor is', () => {
     const planet: ZoomSubject = { id: 'p', world: [0, 2, 0], r: 1 }
-    close(orbitPivot(camera, down, target, planet), [0, 3, 0])
-    // an off-centre ray meets it nearer its edge
-    const dir = unit([0.1, -1, 0])
-    const hit = orbitPivot(camera, dir, target, planet)
-    expect(Math.hypot(hit[0], hit[1] - 2, hit[2])).toBeCloseTo(1, 9)
-    expect(hit[1]).toBeGreaterThan(2)
-  })
-
-  it('a ray that misses the true sphere (the drawn one is inflated): the point on the ray at the depth of its centre', () => {
+    expect(orbitPivot(camera, down, target, planet)).toEqual([0, 2, 0])
+    expect(orbitPivot(camera, unit([0.1, -1, 0]), target, planet)).toEqual([0, 2, 0])
+    // the ray misses the true sphere (the drawn one is inflated): still its centre
     const moon: ZoomSubject = { id: 'm', world: [3, 2, 0], r: 0.1 }
-    // straight down: 8 units to the moon's depth, 3 units beside it
-    close(orbitPivot(camera, down, target, moon), [0, 2, 0])
+    expect(orbitPivot(camera, down, target, moon)).toEqual([3, 2, 0])
   })
 
   it('a place under the cursor: the point on the ray at its depth', () => {

@@ -467,22 +467,19 @@ describe('a mouse drag through the real OrbitControls: right orbits about the po
   }
   const steps: [number, number][] = [[12, 0], [12, 4], [10, -6], [0, 8], [-6, 5]]
 
-  it('ArcCorp’s surface point under the cursor stays under it through the drag, while the view turns', async () => {
+  it('a drag that starts on ArcCorp turns about its centre: the planet stays where it is on screen, while the view turns', async () => {
     const m = await mount()
     const arc = sphereOf('stanton-arccorp')
     // ArcCorp 20 radii ahead and below, the orbit target far off to one side of it
     await m.pose(arc.centre.clone().add(new Vector3(0, 8 * arc.r, 20 * arc.r)), arc.centre.clone().add(new Vector3(40 * arc.r, 0, -30 * arc.r)))
-    const press = m.screenOf(arc.centre)
-    // where the cursor's ray first meets ArcCorp's true sphere
-    const dir = rayThrough(m.camera, press)
-    const o = m.camera.position.clone().sub(arc.centre)
-    const b = o.dot(dir)
-    const pivot = m.camera.position.clone().addScaledVector(dir, -b - Math.sqrt(b * b - (o.lengthSq() - arc.r * arc.r)))
+    const centre = m.screenOf(arc.centre)
+    // pressed off its centre, on its disc
+    const press = { clientX: centre.clientX + 10, clientY: centre.clientY - 6 }
     const look = m.camera.getWorldDirection(new Vector3())
     await drag(m, 2, press, steps)
     expect(m.camera.getWorldDirection(new Vector3()).angleTo(look)).toBeGreaterThan(0.2)
-    const now = m.screenOf(pivot)
-    expect(Math.hypot(now.clientX - press.clientX, now.clientY - press.clientY)).toBeLessThan(1e-3)
+    const now = m.screenOf(arc.centre)
+    expect(Math.hypot(now.clientX - centre.clientX, now.clientY - centre.clientY)).toBeLessThan(1e-3)
     // and the camera never went into ArcCorp
     expect(m.camera.position.distanceTo(arc.centre)).toBeGreaterThan(CLEAR * arc.r)
   })

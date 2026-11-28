@@ -26,26 +26,17 @@ export function rotate(q: Quat, v: V3): V3 {
 
 /**
  * The point a rotate drag started at `dir` (the unit ray from `camera` through the cursor) orbits about:
- * - a planet or moon under the cursor: where the ray first meets its true sphere, or (the drawn sphere can
- *   be inflated past the true one) the point on the ray at the depth of its centre;
+ * - a planet or moon under the cursor: its centre (a turn about a point on its surface would swing its disc
+ *   sideways under the cursor, which reads as the planet moving);
  * - a place under the cursor: the point on the ray at its depth;
  * - nothing under it: where the ray meets the plane the map pans on (y = the target's), if that is in front
  *   of the camera and no farther than `maxFactor` times the camera's distance to its target;
  * - else the target itself.
  */
 export function orbitPivot(camera: V3, dir: V3, target: V3, under: ZoomSubject | null, maxFactor = 4): V3 {
+  if (under && under.r > 0) return [under.world[0], under.world[1], under.world[2]]
   if (under) {
-    const o = sub(camera, under.world)
-    if (under.r > 0) {
-      const b = dot(o, dir)
-      const disc = b * b - (dot(o, o) - under.r * under.r)
-      if (disc >= 0) {
-        const s = Math.sqrt(disc)
-        const t = -b - s > 0 ? -b - s : -b + s
-        if (t > 0) return along(camera, dir, t)
-      }
-    }
-    const depth = -dot(o, dir)
+    const depth = dot(sub(under.world, camera), dir)
     if (depth > 0) return along(camera, dir, depth)
   }
   if (Math.abs(dir[1]) > 1e-12) {

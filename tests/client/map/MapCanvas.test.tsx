@@ -724,17 +724,26 @@ describe('MapScene', () => {
         expect(await openCard(r)).toBeNull()
       })
 
-      it('a double click opens the card, leaves it open and still focuses the body', async () => {
+      it('a double click focuses the body once and closes the open card (the camera flies away from where it was anchored)', async () => {
         const onFocus = vi.fn()
         const r = await render({ model: apart, onFocus })
+        // a card open elsewhere (Vuur), then a double click on Pyro V
+        await click(r, 'pyro-vuur', 500, 1)
+        expect(await openCard(r, { onFocus })).toBe('Vuur')
         await click(r, 'pyro-v', 1000, 1)
         await click(r, 'pyro-v', 1150, 2)
         await fire(r, 'body:pyro-v', 'doubleClick', { nativeEvent: { timeStamp: 1160, detail: 2 } })
         expect(onFocus.mock.calls).toEqual([['pyro-v']])
-        expect(await openCard(r, { onFocus })).toBe('Pyro V')
+        expect(await openCard(r, { onFocus })).toBeNull()
+        expect(targetCards()).toEqual([])
+        // a dblclick the gate takes for the echo of that focus changes nothing: a card opened since stays
+        await click(r, 'pyro-vuur', 1200, 1)
+        await fire(r, 'body:pyro-v', 'doubleClick', { nativeEvent: { timeStamp: 1300, detail: 2 } })
+        expect(onFocus).toHaveBeenCalledTimes(1)
+        expect(await openCard(r, { onFocus })).toBe('Vuur')
       })
 
-      it('a touch tap opens the card at once; a double tap leaves it open and focuses the body', async () => {
+      it('a touch tap opens the card at once; a double tap focuses the body and closes it', async () => {
         const onFocus = vi.fn()
         const r = await render({ model: apart, onFocus })
         await click(r, 'pyro-vuur', 1000, 1, 'touch')
@@ -742,10 +751,11 @@ describe('MapScene', () => {
         expect(onFocus).not.toHaveBeenCalled()
         await click(r, 'pyro-vuur', 1250, 1, 'touch')
         expect(onFocus.mock.calls).toEqual([['pyro-vuur']])
-        expect(await openCard(r, { onFocus })).toBe('Vuur')
-        // a later single tap on it closes it
-        await click(r, 'pyro-vuur', 5000, 1, 'touch')
         expect(await openCard(r, { onFocus })).toBeNull()
+        expect(targetCards()).toEqual([])
+        // a later single tap on it opens it again
+        await click(r, 'pyro-vuur', 5000, 1, 'touch')
+        expect(await openCard(r, { onFocus })).toBe('Vuur')
       })
 
       describe('a planet-bound stop (Hub, stop 5, 0.02 Gm off Pyro V; the system is whole from this far)', () => {

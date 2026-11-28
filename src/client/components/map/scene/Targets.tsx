@@ -102,7 +102,11 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
   // ---- focus by double click or double tap
   const gate = useRef<FocusGate | null>(null)
   gate.current ??= new FocusGate(() => {})
-  gate.current.onFocus = onFocus
+  // a focus flies the camera to the body: the open card (anchored elsewhere, maybe off screen) closes with it
+  gate.current.onFocus = (bodyId) => {
+    dispatch(close)
+    onFocus(bodyId)
+  }
 
   const bodyById = useMemo(() => new Map(bodies.map((b) => [b.id, b])), [bodies])
   const hitsOf = (e: ThreeEvent<MouseEvent | PointerEvent>, own: Hit | null): Hit[] => {
@@ -180,7 +184,8 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
       const n = native(e)
       if (!isClick(e.delta, n.pointerType)) return
       const body = bodyUnder(e, own)
-      if (n.pointerType === 'touch' && body !== null) gate.current!.tap({ id: body, t: n.timeStamp ?? performance.now(), x: n.clientX ?? 0, y: n.clientY ?? 0 })
+      // a double tap focuses (and closes the card): its second tap opens no card again
+      const focused = n.pointerType === 'touch' && body !== null && gate.current!.tap({ id: body, t: n.timeStamp ?? performance.now(), x: n.clientX ?? 0, y: n.clientY ?? 0 })
       const select = (marker: number): void => {
         e.stopPropagation()
         dispatch(close)
@@ -195,8 +200,9 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
       e.stopPropagation()
       // several stops close up are each their own place: the nearest is meant (a level card chooses farther out)
       if (target.level === 'close' && isStop(target)) return select(target.marker!)
+      if (focused) return
       const key = cardKey(target)
-      // the second click of a double click (or tap of a double tap) leaves the card it opened: it focuses
+      // the second click of a double click leaves the card it opened (the dblclick that follows focuses)
       dispatch((s) => tap(s, key, n.timeStamp ?? performance.now(), (n.detail ?? 0) >= 2))
     },
     doubleClick: (e, own) => {
