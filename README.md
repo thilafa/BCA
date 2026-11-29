@@ -2,8 +2,8 @@
 
 A Star Citizen hauling assistant for Windows. Take a stack of hauling contracts and BCA plans the delivery route,
 plans where every box goes in your ship's hold, and keeps a live manifest of what is aboard, so every stop is
-obvious: what to pick up, what to drop, and which boxes come off first. Use it on the PC next to the game, or on a
-tablet as a second screen.
+obvious: what to pick up, what to drop, and which boxes come off first. Use it on the PC next to the game, or open it on a
+second screen: any tablet, phone or other device with a browser.
 
 ![The Route screen: next stop, stop order and the 3D route map](docs/images/readme/route.webp)
 
@@ -20,7 +20,7 @@ tablet as a second screen.
 - [The Hold screen](#the-hold-screen)
 - [The Manifest screen](#the-manifest-screen)
 - [Pickups with unknown amounts](#pickups-with-unknown-amounts)
-- [Using a tablet as a second screen](#using-a-tablet-as-a-second-screen)
+- [Using a second screen](#using-a-second-screen)
 - [Privacy and security](#privacy-and-security)
 - [FAQ and troubleshooting](#faq-and-troubleshooting)
 - [For developers](#for-developers)
@@ -37,7 +37,8 @@ tablet as a second screen.
   earnings for the run.
 - **Everything is editable.** Any amount, place or reward can be corrected in place, and the route, hold plan and
   manifest recalculate at once.
-- **Second screen.** Any tablet or phone browser on your home network can open BCA while you play.
+- **Second screen.** Any device with a browser on your home network (a tablet, a phone, another PC) can open BCA
+  while you play.
 
 **Read-only toward the game.** BCA never touches the game: no injection, no memory reading. It learns about your
 contracts from three sources only:
@@ -63,8 +64,8 @@ background, and shows **UPDATE READY — RESTART TO APPLY**. It never restarts b
 interrupted. To check right away, use **Settings › About › CHECK FOR UPDATES** on the PC. Your contracts and settings
 are kept across updates.
 
-Your data lives in `%APPDATA%\BCA` (settings, the current run, history, stored captures and the tablet
-certificate). To remove BCA, uninstall it from Windows Settings › Apps, and delete that folder too if you want
+Your data lives in `%APPDATA%\BCA` (settings, the current run, history, stored captures and the
+second-screen certificate). To remove BCA, uninstall it from Windows Settings › Apps, and delete that folder too if you want
 nothing left behind.
 
 ## First setup
@@ -183,26 +184,27 @@ When you reach such a pickup, its stop asks **SCU HERE?** with the estimate fill
 **CONFIRM** (or **NONE HERE**), and the route and hold plan are recalculated. A scan of the Freight terminal can fill
 in the amounts for you. BCA never records an estimate as a known amount on its own.
 
-## Using a tablet as a second screen
+## Using a second screen
 
 <p>
-  <img src="docs/images/readme/tablet-route.webp" alt="The Route screen on an 800×1280 tablet" width="300">
-  <img src="docs/images/readme/tablet-hold.webp" alt="The Hold screen AFTER LOADING on an 800×1280 tablet" width="300">
+  <img src="docs/images/readme/tablet-route.webp" alt="The Route screen on a second screen, 800×1280" width="300">
+  <img src="docs/images/readme/tablet-hold.webp" alt="The Hold screen AFTER LOADING on a second screen, 800×1280" width="300">
 </p>
 
-BCA runs on the PC; a tablet or phone on the same home network opens it in its browser. In short:
+BCA runs on the PC; any device with a browser on the same home network can open it as a second screen. The
+settings below are under **TABLET / LAN** in BCA 0.3.0. In short:
 
 1. On the PC, turn on **Settings › TABLET / LAN › LAN ACCESS**. The first time, Windows may ask to let BCA through the
    firewall.
 2. Press **SHOW** to see a six-digit **pairing code**, a QR code and the address to open
    (port **4787** by default).
-3. Open the address on the tablet and type the code, or scan the QR code. A paired tablet stays paired.
-4. Optional but recommended: with **HTTPS** on (the default), install BCA's local certificate on each tablet once,
-   from the **TABLET SETUP** page (`/setup`) whose QR code BCA shows. If HTTPS is unavailable, tablets fall back to
+3. Open the address on the device and type the code, or scan the QR code. A paired device stays paired.
+4. Optional but recommended: with **HTTPS** on (the default), install BCA's local certificate on each device once,
+   from the **TABLET SETUP** page (`/setup`) whose QR code BCA shows. If HTTPS is unavailable, devices fall back to
    plain HTTP.
 
-Settings that only make sense on the PC (keys, capture, log, port, HTTPS) are shown on tablets but can only be
-changed on the PC. The full guide, with steps for Fire tablets (Silk), Android (Chrome) and iPad, is in
+Settings that only make sense on the PC (keys, capture, log, port, HTTPS) are shown on second screens but can
+only be changed on the PC. The full guide, with steps for Fire tablets (Silk), Android (Chrome) and iPad, is in
 [docs/TABLET-SETUP.md](docs/TABLET-SETUP.md).
 
 ## Privacy and security
@@ -215,8 +217,8 @@ changed on the PC. The full guide, with steps for Fire tablets (Silk), Android (
   - **Update checks** against this repository's GitHub Releases.
   - **Ship models** for the hologram, downloaded once per ship from FleetYards.net and cached on the PC.
 - **API keys** are encrypted on the PC with Windows' own protection, never shown again after you save them, never
-  written to logs and never sent to tablets.
-- **Tablet access is off by default.** When on, it is limited to your home network: devices pair with a six-digit
+  written to logs and never sent to second screens.
+- **Second-screen access is off by default.** When on, it is limited to your home network: devices pair with a six-digit
   code (with limits on wrong tries), and HTTPS uses a local certificate that only works for private network
   addresses and whose private key never leaves the PC.
 - **The game.** BCA reads `Game.log` and, when you ask it to, takes a picture of the calibrated screen area. It
@@ -244,13 +246,13 @@ window must be the one titled "Star Citizen".
 Check **Settings › LOG**: pick the right install (LIVE, PTU…) or set a **MANUAL PATH** to your `Game.log`.
 **RESYNC LOG** reads the whole log again to catch anything missed; it is safe at any time.
 
-**My tablet cannot connect.**
-Check that **LAN ACCESS** is on, that the tablet is on the same network, and that Windows Firewall allowed BCA. If
+**My second screen cannot connect.**
+Check that **LAN ACCESS** is on, that the device is on the same network, and that Windows Firewall allowed BCA. If
 Settings shows **PORT 4787 IS IN USE — CHOOSE ANOTHER**, set another port under **TABLET / LAN › PORT** and open the
-new address on the tablet. More in [docs/TABLET-SETUP.md](docs/TABLET-SETUP.md).
+new address on the device. More in [docs/TABLET-SETUP.md](docs/TABLET-SETUP.md).
 
-**The tablet shows an old version after an update.**
-Reload the page on the tablet.
+**A second screen shows an old version after an update.**
+Reload the page on that device.
 
 **Can I go back to an older version?**
 Not safely: an older BCA may not read data written by a newer one. It then moves the file aside as `state.json.bad`
@@ -259,7 +261,7 @@ Not safely: an older BCA may not read data written by a newer one. It then moves
 ## For developers
 
 BCA is an Electron + React + TypeScript app. Its main process runs a small local HTTP/WebSocket server; the PC window
-and tablets load the same client from it.
+and second screens load the same client from it.
 
 ```
 npm ci
