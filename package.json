@@ -11,7 +11,7 @@
     "build": "electron-vite build",
     "predist": "node scripts/check-ocr-models.mjs",
     "dist": "electron-vite build && electron-builder --win --publish never",
-    "postdist": "node scripts/check-packaged-deps.mjs",
+    "postdist": "node scripts/check-packaged-deps.mjs --require-update-config",
     "predist:dir": "node scripts/check-ocr-models.mjs",
     "dist:dir": "electron-vite build && electron-builder --win --dir --publish never",
     "postdist:dir": "node scripts/check-packaged-deps.mjs",

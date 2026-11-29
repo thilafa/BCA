@@ -23,9 +23,11 @@ Release of `thilafa/BCA`. A release is made by pushing a version tag; the workfl
 3. `npm run fetch:ocr` (downloads the pinned, SHA-256-checked OCR models from their official sources)
 4. `npm test` and `npm run typecheck`
 5. `node scripts/check-ocr-models.mjs`, then `npx electron-vite build`
-6. `npx electron-builder --win --dir --publish never`, which packages the unpacked app (`dist/win-unpacked`)
-7. `node scripts/check-packaged-deps.mjs`, which runs that `BCA.exe` as Node (no window) and fails unless it loads
-   every runtime package from inside `app.asar` and creates the LAN certificate authority
+6. `npx electron-builder --win --publish never`, which packages the app (`dist/win-unpacked`) with the installer target, so
+   electron-builder writes `resources/app-update.yml` (the throwaway installer it also makes is not published)
+7. `node scripts/check-packaged-deps.mjs --require-update-config`, which runs that `BCA.exe` as Node (no window) and fails
+   unless it loads every runtime package from inside `app.asar`, creates the LAN certificate authority, and
+   `resources/app-update.yml` exists and names `github` `thilafa/BCA`
 8. creates the DRAFT GitHub Release for the tag first, if none exists yet, so electron-builder's upload lands in one draft
    instead of being split across two
 9. `npx electron-builder --win --prepackaged dist/win-unpacked --publish always`, which builds the installer from
@@ -34,7 +36,14 @@ Release of `thilafa/BCA`. A release is made by pushing a version tag; the workfl
 
 It needs no secrets: it uses the `GITHUB_TOKEN` that Actions provides, and only the release job has
 `contents: write`. A failing test, typecheck or packaged-dependency check stops the run before anything is
-published. Locally, `npm run dist` and `npm run dist:dir` run the same check afterwards (`postdist` hooks).
+published. Locally, `npm run dist` and `npm run dist:dir` run the same check afterwards (`postdist` hooks; only `dist`
+passes `--require-update-config`).
+
+**No `app-update.yml`, no updates.** electron-builder writes `resources/app-update.yml` only when the build includes an
+installer (nsis) target. A `--dir` build, or one made with `--prepackaged`, carries no such file, and the installed app
+can never auto-update: electron-updater fails with `ENOENT ... app-update.yml` and Settings shows UPDATES UNAVAILABLE.
+The 0.2.0 to 0.3.0 installers were built that way and lack the file, so those installs must install the next version by
+hand once; from then on updates work.
 
 ## Publish the draft (manual step)
 

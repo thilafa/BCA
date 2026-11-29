@@ -60,7 +60,8 @@ describe('electron-builder.yml', () => {
 
   it('checks after building that the packaged app loads every runtime package from app.asar', () => {
     const pkg = JSON.parse(read('package.json').toString('utf8')) as { scripts: Record<string, string> }
-    expect(pkg.scripts['postdist']).toBe('node scripts/check-packaged-deps.mjs')
+    expect(pkg.scripts['postdist']).toBe('node scripts/check-packaged-deps.mjs --require-update-config')
+    // a --dir build has no app-update.yml (electron-builder writes it only for an nsis build), so it is not required there
     expect(pkg.scripts['postdist:dir']).toBe('node scripts/check-packaged-deps.mjs')
   })
 
@@ -141,8 +142,11 @@ describe('release workflow', () => {
     }
     // the unpacked app is checked (every runtime package loads from app.asar) before the installer is built from that
     // same folder and published; nothing else publishes
-    expect(workflow).toContain('run: npx electron-builder --win --dir --publish never')
-    expect(workflow).toContain('run: node scripts/check-packaged-deps.mjs')
+    // built with the installer (nsis) target, not --dir: only then does electron-builder write resources/app-update.yml, which
+    // electron-updater needs; --prepackaged skips packing and never adds it
+    expect(workflow).toContain('run: npx electron-builder --win --publish never')
+    expect(workflow).not.toMatch(/electron-builder --win --dir/)
+    expect(workflow).toContain('run: node scripts/check-packaged-deps.mjs --require-update-config')
     expect(workflow).toContain('run: npx electron-builder --win --prepackaged dist/win-unpacked --publish always')
     expect(workflow.match(/--publish always/g)).toHaveLength(1)
     expect(workflow).toMatch(/uses: actions\/checkout@[0-9a-f]{40} # v4\.4\.0\n\s+with:\n\s+persist-credentials: false/)
@@ -155,8 +159,8 @@ describe('release workflow', () => {
       'run: npm run typecheck',
       'run: node scripts/check-ocr-models.mjs',
       'run: npx electron-vite build',
-      'run: npx electron-builder --win --dir --publish never',
-      'run: node scripts/check-packaged-deps.mjs',
+      'run: npx electron-builder --win --publish never',
+      'run: node scripts/check-packaged-deps.mjs --require-update-config',
       'run: npx electron-builder --win --prepackaged dist/win-unpacked --publish always'
     ].map((s) => workflow.indexOf(s))
     expect(order.every((i) => i >= 0)).toBe(true)
