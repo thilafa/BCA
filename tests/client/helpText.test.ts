@@ -17,6 +17,21 @@ describe('HELP catalog', () => {
     for (const [id, e] of entries) expect(e.body.length, id).toBeLessThanOrEqual(260)
   })
 
+  it('explains auto-scan and the capture sound (spec 2026-11-29 §3.3)', () => {
+    expect(HELP['capture.autoScan']).toEqual({
+      title: 'AUTO-SCAN ON CONTRACT ACCEPT',
+      body:
+        'When the game log shows you accepted a hauling contract, BCA scans the contract screen by itself. It needs ' +
+        'CALIBRATE. With CLAUDE or OPENAI, each scan is a paid read.',
+      meta: 'THIS PC ONLY'
+    })
+    expect(HELP['capture.sound']).toEqual({
+      title: 'CAPTURE SOUND',
+      body: 'Plays a camera-shutter sound on this PC each time BCA takes a capture, so you know it worked while the game is in front.',
+      meta: 'THIS PC ONLY'
+    })
+  })
+
   it('titles are uppercase', () => {
     for (const [id, e] of entries) expect(e.title, id).toBe(e.title.toUpperCase())
   })

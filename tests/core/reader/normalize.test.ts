@@ -495,7 +495,7 @@ describe('places the game did not name, and names shared by several locations', 
       }
     })
 
-  it.each(['DestinationAddress', 'Destinationname', 'destination name.', 'DESTINATIONADDRESS'])('the placeholder %j is no destination: null, amber, never matched, with a note', (placeholder) => {
+  it.each(['DestinationAddress', 'Destinationname', 'destination name.', 'DESTINATIONADDRESS', 'Destination1name', 'Destination2Address'])('the placeholder %j is no destination: null, amber, never matched, with a note', (placeholder) => {
     const f = normalizeRead(read(placeholder, ['Everus Harbor']), ref, ship)
     expect(f.objectives[0]).toMatchObject({ destinationId: null, rawDestination: placeholder })
     expect(f.uncertain).toEqual(['objectives.0.destination'])
@@ -523,7 +523,7 @@ describe('places the game did not name, and names shared by several locations', 
     expect(readNotes(f)).toEqual([])
   })
 
-  it.each(['Location', 'Locationname', 'location name', 'LocationAddress', 'Location Address.'])('%j is the placeholder, as a pickup or a destination', (placeholder) => {
+  it.each(['Location', 'Locationname', 'location name', 'LocationAddress', 'Location Address.', 'Location1name', 'Location2Address', 'location 3 name.'])('%j is the placeholder, as a pickup or a destination', (placeholder) => {
     const asPickup = normalizeRead(read('Ruin Station', [placeholder, 'Gaslight']), ref, ship)
     expect(asPickup.objectives[0]!.pickups![0]).toMatchObject({ locationId: idOf('Nyx Gateway (Pyro)'), assumed: 'game-placeholder' })
     const asDestination = normalizeRead(read(placeholder, ['Gaslight']), ref, ship)

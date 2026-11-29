@@ -23,7 +23,7 @@ export interface Settings {
 
 export const isLogConfirmMode = (v: unknown): v is LogConfirmMode => typeof v === 'string' && (LOG_CONFIRM_MODES as readonly string[]).includes(v)
 
-export const DEFAULT_CAPTURE: Readonly<CaptureSettings> = Object.freeze({ displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true })
+export const DEFAULT_CAPTURE: Readonly<CaptureSettings> = Object.freeze({ displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true })
 
 export const DEFAULT_READER: Readonly<ReaderSettings> = Object.freeze({ provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: null, openaiModel: null })
 
@@ -72,11 +72,13 @@ function mergeCapture(base: CaptureSettings, over: unknown): CaptureSettings {
           : base.freightCrop,
     hotkey: isValidAccelerator(over.hotkey) ? over.hotkey : base.hotkey,
     storeCaptures: typeof over.storeCaptures === 'boolean' ? over.storeCaptures : base.storeCaptures,
-    autoAddClean: typeof over.autoAddClean === 'boolean' ? over.autoAddClean : base.autoAddClean
+    autoAddClean: typeof over.autoAddClean === 'boolean' ? over.autoAddClean : base.autoAddClean,
+    autoScanOnAccept: typeof over.autoScanOnAccept === 'boolean' ? over.autoScanOnAccept : base.autoScanOnAccept,
+    shutterSound: typeof over.shutterSound === 'boolean' ? over.shutterSound : base.shutterSound
   }
 }
 
-const CAPTURE_KEYS = ['displayId', 'crop', 'freightCrop', 'hotkey', 'storeCaptures', 'autoAddClean']
+const CAPTURE_KEYS = ['displayId', 'crop', 'freightCrop', 'hotkey', 'storeCaptures', 'autoAddClean', 'autoScanOnAccept', 'shutterSound']
 
 /** Returns `current` with the patch applied; throws when a given field is invalid. */
 export function applyCapturePatch(current: CaptureSettings, patch: Record<string, unknown>): CaptureSettings {
@@ -89,6 +91,8 @@ export function applyCapturePatch(current: CaptureSettings, patch: Record<string
   if ('hotkey' in patch && !isValidAccelerator(patch.hotkey)) throw new Error('capture.hotkey is not a valid accelerator')
   if ('storeCaptures' in patch && typeof patch.storeCaptures !== 'boolean') throw new Error('capture.storeCaptures must be a boolean')
   if ('autoAddClean' in patch && typeof patch.autoAddClean !== 'boolean') throw new Error('capture.autoAddClean must be a boolean')
+  if ('autoScanOnAccept' in patch && typeof patch.autoScanOnAccept !== 'boolean') throw new Error('capture.autoScanOnAccept must be a boolean')
+  if ('shutterSound' in patch && typeof patch.shutterSound !== 'boolean') throw new Error('capture.shutterSound must be a boolean')
   return mergeCapture(current, patch)
 }
 

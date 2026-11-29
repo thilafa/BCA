@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { Tip } from '../../src/client/help/Tip'
+import { OPEN_DELAY_MS, Tip } from '../../src/client/help/Tip'
 import { HELP } from '../../src/client/help/helpText'
 import { placePopover } from '../../src/client/components/popoverPlacement'
 
@@ -18,7 +18,7 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 describe('Tip', () => {
-  it('opens 300 ms after a mouse enters and closes 100 ms after it leaves', () => {
+  it('opens 2 s after a mouse enters and closes 100 ms after it leaves', () => {
     render(
       <Tip help="costs.stopCost">
         <span>Stop cost (Gm)</span>
@@ -26,7 +26,7 @@ describe('Tip', () => {
     )
     const anchor = screen.getByText('Stop cost (Gm)')
     fireEvent.pointerEnter(anchor, mouse)
-    wait(299)
+    wait(OPEN_DELAY_MS - 1)
     expect(tip()).toBeNull()
     wait(1)
     const t = screen.getByRole('tooltip')
@@ -148,7 +148,7 @@ describe('Tip', () => {
     let at = rect(100, 400, 60, 17)
     vi.spyOn(anchor, 'getBoundingClientRect').mockImplementation(() => at)
     fireEvent.pointerEnter(label, mouse)
-    wait(300)
+    wait(OPEN_DELAY_MS)
     const t = screen.getByRole('tooltip')
     const placed = (): number => parseFloat(t.style.top)
     expect(placed()).toBe(400 + 17 + 6)
@@ -170,7 +170,7 @@ describe('Tip', () => {
     )
     const button = screen.getByRole('button', { name: 'RESYNC LOG' })
     fireEvent.pointerEnter(button, mouse)
-    wait(300)
+    wait(OPEN_DELAY_MS)
     expect(tip()).not.toBeNull()
     fireEvent.pointerDown(button, mouse)
     fireEvent.focus(button)
@@ -207,7 +207,7 @@ describe('Tip', () => {
       </Tip>
     )
     fireEvent.pointerEnter(screen.getByRole('button', { name: 'PORT 4787' }), mouse)
-    wait(300)
+    wait(OPEN_DELAY_MS)
     expect(within(screen.getByRole('tooltip')).getByText('PORT')).toBeInTheDocument()
   })
 
@@ -295,7 +295,7 @@ describe('Tip', () => {
     )
     const label = screen.getByText('EARNINGS')
     fireEvent.pointerEnter(label, mouse)
-    wait(300)
+    wait(OPEN_DELAY_MS)
     const t = screen.getByRole('tooltip')
     fireEvent.pointerDown(t, mouse)
     fireEvent.mouseDown(t)
@@ -320,10 +320,10 @@ describe('Tip', () => {
       </>
     )
     fireEvent.pointerEnter(screen.getByText('TODAY'), mouse)
-    wait(300)
+    wait(OPEN_DELAY_MS)
     expect(within(screen.getByRole('tooltip')).getByText(HELP['earn.scope.today'].body)).toBeInTheDocument()
     fireEvent.pointerEnter(screen.getByText('HISTORY'), mouse)
-    wait(300)
+    wait(OPEN_DELAY_MS)
     const tips = screen.getAllByRole('tooltip')
     expect(tips).toHaveLength(1)
     expect(within(tips[0]).getByText(HELP['earn.history'].body)).toBeInTheDocument()
@@ -342,7 +342,7 @@ describe('Tip', () => {
     const hover = (): void => {
       fireEvent.pointerLeave(label, mouse)
       fireEvent.pointerEnter(label, mouse)
-      wait(300)
+      wait(OPEN_DELAY_MS)
     }
     hover()
     fireEvent.pointerDown(screen.getByRole('tooltip'), mouse)

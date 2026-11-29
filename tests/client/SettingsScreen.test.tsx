@@ -28,7 +28,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   lanEnabled: false,
   lanHttps: true,
   lanPort: 4787,
-  capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true },
+  capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask',
   ...over
@@ -584,6 +584,34 @@ describe('SCREEN READING section', () => {
     const lan = mockBca({ local: false })
     render(<SettingsScreen />)
     const disabled = screen.getByRole('button', { name: 'AUTO-ADD CLEAN SCANS · ON' })
+    expect(disabled).toBeDisabled()
+    fireEvent.click(disabled)
+    expect(lan.updateSettings).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['AUTO-SCAN ON CONTRACT ACCEPT', 'autoScanOnAccept', 'capture.autoScan'],
+    ['CAPTURE SOUND', 'shutterSound', 'capture.sound']
+  ] as const)('toggles %s on this PC with its tip; a tablet sees it disabled', async (label, key, help) => {
+    const api = mockBca()
+    const { unmount } = render(<SettingsScreen />)
+    const toggle = within(capture()).getByRole('button', { name: `${label} · ON` })
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle.closest(`[data-help="${help}"]`)).not.toBeNull()
+    await waitFor(() => expect(toggle).toBeEnabled())
+    fireEvent.click(toggle)
+    expect(api.updateSettings).toHaveBeenCalledWith({ capture: { [key]: false } })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    unmount()
+
+    mockBca({ settings: settings({ capture: { ...settings().capture, [key]: false } }) })
+    const { unmount: unmountOff } = render(<SettingsScreen />)
+    expect(within(capture()).getByRole('button', { name: `${label} · OFF` })).toHaveAttribute('aria-pressed', 'false')
+    unmountOff()
+
+    const lan = mockBca({ local: false })
+    render(<SettingsScreen />)
+    const disabled = within(capture()).getByRole('button', { name: `${label} · ON` })
     expect(disabled).toBeDisabled()
     fireEvent.click(disabled)
     expect(lan.updateSettings).not.toHaveBeenCalled()

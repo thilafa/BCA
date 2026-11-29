@@ -1196,6 +1196,31 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect(onRead).toHaveBeenCalledTimes(1)
   })
 
+  it('capture.taken goes to this PC when the shot is taken, before the read finishes; never to a LAN device', async () => {
+    await server.close()
+    let finish!: () => void
+    const result = { id: 'r', at: '2026-11-26T10:00:00.000Z', engine: 'paddle' as const, model: null, ms: 1, fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, matchedContractId: null }
+    const onRead = vi.fn(
+      (captured: () => void): Promise<ReadOutcome> =>
+        new Promise((r) => {
+          captured()
+          finish = () => r({ result })
+        })
+    )
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onRead })
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    const local = await Client.open(server.port)
+    await lan.waitFor('snapshot')
+    await local.waitFor('snapshot')
+    lan.send({ type: 'read.request', requestId: 'ct1' })
+    expect(await local.waitFor('capture.taken')).toEqual({ type: 'capture.taken' })
+    expect(local.of('read.result')).toEqual([])
+    finish()
+    await lan.waitFor('read.result')
+    await local.waitFor('read.result')
+    expect(lan.of('capture.taken')).toEqual([])
+  })
+
   it('freight.forget drops taught box sizes from this PC only; teaching stays open to a paired device', async () => {
     await server.close()
     const onFreightForget = vi.fn(async () => undefined)
@@ -1359,6 +1384,8 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
       [{ capture: { hotkey: 'W' } }, CAPTURE_SETTINGS_LOCAL_ONLY],
       [{ capture: { crop: { x: 0, y: 0, w: 1, h: 1 }, storeCaptures: true } }, CAPTURE_SETTINGS_LOCAL_ONLY],
       [{ capture: { autoAddClean: false } }, CAPTURE_SETTINGS_LOCAL_ONLY],
+      [{ capture: { autoScanOnAccept: false } }, CAPTURE_SETTINGS_LOCAL_ONLY],
+      [{ capture: { shutterSound: false } }, CAPTURE_SETTINGS_LOCAL_ONLY],
       [{ reader: { provider: 'ocr' } }, READER_LOCAL_ONLY],
       [{ reader: { claudeModel: 'claude-other' } }, READER_LOCAL_ONLY],
       [{ reader: { openaiModel: 'gpt-x' } }, READER_LOCAL_ONLY],

@@ -31,6 +31,8 @@ export interface ConnectionSnapshot {
   historyIndex: RunSummary[]
   /** ARCHIVE RUN is the latest user action on the PC: its banner UNDO reverts it */
   undoableArchive: boolean
+  /** how many captures the PC took since this client connected (capture.taken; this PC's connections only) */
+  captures: number
 }
 
 export interface ConnectionOptions {
@@ -72,7 +74,8 @@ export class BcaConnection {
     read: null,
     undoableRead: null,
     historyIndex: [],
-    undoableArchive: false
+    undoableArchive: false,
+    captures: 0
   }
   private listeners = new Set<() => void>()
   private pending = new Map<string, Pending>()
@@ -275,6 +278,9 @@ export class BcaConnection {
         break
       case 'read.applied':
         if (this.snapshot.read?.id === msg.readId) this.update({ read: null })
+        break
+      case 'capture.taken':
+        this.update({ captures: this.snapshot.captures + 1 })
         break
       case 'ack':
       case 'preview':

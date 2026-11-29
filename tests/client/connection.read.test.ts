@@ -50,6 +50,14 @@ describe('BcaConnection screen reading', () => {
     expect(c.getSnapshot().read).toBeNull()
   })
 
+  it('counts the captures the PC took (capture.taken), for the shutter sound', () => {
+    const { c, sock } = open()
+    expect(c.getSnapshot().captures).toBe(0)
+    sock.receive({ type: 'capture.taken' })
+    sock.receive({ type: 'capture.taken' })
+    expect(c.getSnapshot().captures).toBe(2)
+  })
+
   it('keeps which read can still be undone, undoes by read id, and can bring an undone read back', () => {
     const { c, sock } = open()
     sock.receive({ type: 'snapshot', state: {}, plan: {}, settings: {}, ships: [], locations: [], bodies: [], undoableRead: 'R1' } as unknown as ServerMsg)

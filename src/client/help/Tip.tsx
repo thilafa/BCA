@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom'
 import { placePopover } from '../components/popoverPlacement'
 import { HELP, type HelpId } from './helpText'
 
-const OPEN_DELAY_MS = 300
+/** a hover must rest this long before a tip opens: passing over labels opens nothing (owner, 2026-11-29) */
+export const OPEN_DELAY_MS = 2000
 const CLOSE_DELAY_MS = 100
 /** where :focus-visible is unknown: a focus this soon after a pointerdown on the anchor came from that pointer */
 const POINTER_FOCUS_MS = 500
@@ -21,7 +22,7 @@ interface Placement {
 
 /**
  * A help tip for one anchor: a label (dotted underline) or, with `button`, a button.
- * Mouse: opens 300 ms after entering, closes 100 ms after leaving (moving onto the tip keeps it open).
+ * Mouse: opens 2 s (OPEN_DELAY_MS) after entering, closes 100 ms after leaving (moving onto the tip keeps it open).
  * Keyboard: opens at once on a keyboard focus (:focus-visible, so not the focus a browser gives back when the window
  * or tab returns); blur, Esc, or Enter / Space on a button (which then acts) closes it.
  * Touch: a tap on a label toggles it; a button shows no tip, so its tap acts as before, and never on focus.

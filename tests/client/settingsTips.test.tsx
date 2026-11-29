@@ -7,6 +7,7 @@ import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
 import { HELP } from '../../src/client/help/helpText'
+import { OPEN_DELAY_MS } from '../../src/client/help/Tip'
 import { bcaApi } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
@@ -20,7 +21,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   lanEnabled: true,
   lanHttps: true,
   lanPort: 4787,
-  capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true },
+  capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask',
   ...over
@@ -68,7 +69,7 @@ describe('Settings help tips', () => {
     await act(async () => {})
     vi.useFakeTimers()
     fireEvent.pointerEnter(screen.getByText('Stop cost (Gm)'), { pointerType: 'mouse' })
-    wait(300)
+    wait(OPEN_DELAY_MS)
     const t = screen.getByRole('tooltip')
     expect(within(t).getByText('STOP COST')).toBeInTheDocument()
   })
@@ -93,7 +94,7 @@ describe('Settings help tips', () => {
     expect(button).toBeDisabled()
     vi.useFakeTimers()
     fireEvent.pointerEnter(button.parentElement!, { pointerType: 'mouse' })
-    wait(300)
+    wait(OPEN_DELAY_MS)
     expect(within(screen.getByRole('tooltip')).getByText('STORE CAPTURES')).toBeInTheDocument()
   })
 

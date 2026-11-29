@@ -110,12 +110,14 @@ describe('displayKey', () => {
 
 describe('capture settings', () => {
   it('defaults', () => {
-    expect(createDefaultSettings().capture).toEqual({ displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true })
+    expect(createDefaultSettings().capture).toEqual({ displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true })
   })
   it('applies a valid partial patch and keeps the rest', () => {
     const next = applyCapturePatch(DEFAULT_CAPTURE, { crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, hotkey: 'F8' })
     expect(applyCapturePatch(DEFAULT_CAPTURE, { autoAddClean: false }).autoAddClean).toBe(false)
-    expect(next).toEqual({ displayId: null, crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, freightCrop: null, hotkey: 'F8', storeCaptures: true, autoAddClean: true })
+    expect(applyCapturePatch(DEFAULT_CAPTURE, { autoScanOnAccept: false })).toMatchObject({ autoScanOnAccept: false, shutterSound: true })
+    expect(applyCapturePatch(DEFAULT_CAPTURE, { shutterSound: false })).toMatchObject({ autoScanOnAccept: true, shutterSound: false })
+    expect(next).toEqual({ displayId: null, crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, freightCrop: null, hotkey: 'F8', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true })
   })
   it('sets and clears the freight terminal crop apart from the contract crop', () => {
     const set = applyCapturePatch(DEFAULT_CAPTURE, { freightCrop: { x: 0.05, y: 0.05, w: 0.9, h: 0.9 } })
@@ -133,6 +135,8 @@ describe('capture settings', () => {
     [{ hotkey: 'Ctrl+' }, 'capture.hotkey'],
     [{ storeCaptures: 'yes' }, 'capture.storeCaptures'],
     [{ autoAddClean: 'yes' }, 'capture.autoAddClean'],
+    [{ autoScanOnAccept: 'yes' }, 'capture.autoScanOnAccept'],
+    [{ shutterSound: 1 }, 'capture.shutterSound'],
     [{ displayId: 3 }, 'capture.displayId'],
     [{ other: 1 }, 'unknown capture setting']
   ])('rejects %j', (patch, message) => expect(() => applyCapturePatch(DEFAULT_CAPTURE, patch)).toThrow(message))
@@ -143,8 +147,8 @@ describe('capture settings on disk', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bca-capture-'))
     try {
       const file = join(dir, 'settings.json')
-      writeFileSync(file, JSON.stringify({ lan: { token: 't' }, capture: { displayId: '0_0_1920x1080', crop: { x: 0.9, y: 0, w: 0.5, h: 1 }, hotkey: 'F7', storeCaptures: 'no' } }))
-      expect(loadSettings(file).capture).toEqual({ displayId: '0_0_1920x1080', crop: null, freightCrop: null, hotkey: 'F7', storeCaptures: true, autoAddClean: true })
+      writeFileSync(file, JSON.stringify({ lan: { token: 't' }, capture: { displayId: '0_0_1920x1080', crop: { x: 0.9, y: 0, w: 0.5, h: 1 }, hotkey: 'F7', storeCaptures: 'no', autoScanOnAccept: false, shutterSound: 'loud' } }))
+      expect(loadSettings(file).capture).toEqual({ displayId: '0_0_1920x1080', crop: null, freightCrop: null, hotkey: 'F7', storeCaptures: true, autoAddClean: true, autoScanOnAccept: false, shutterSound: true })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

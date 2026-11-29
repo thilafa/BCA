@@ -60,6 +60,10 @@ export interface CaptureSettings {
   storeCaptures: boolean
   /** a clean screen read (nothing amber, no warning, one place it belongs) is applied without the review */
   autoAddClean: boolean
+  /** a live Game.log "Contract Accepted" of a hauling contract scans the contract screen, as the hotkey does */
+  autoScanOnAccept: boolean
+  /** this PC's window plays a camera-shutter sound when a capture is taken */
+  shutterSound: boolean
 }
 
 export type ReaderProvider = 'claude' | 'openai' | 'ocr'
@@ -232,6 +236,8 @@ export type ServerMsg =
   | { type: 'read.result'; result: ReadResult }
   /** a read was applied (by any client): its banner and review are done everywhere */
   | { type: 'read.applied'; readId: string }
+  /** this PC took a capture for a read (the shot itself, before the read finishes); sent to this PC's connections only */
+  | { type: 'capture.taken' }
   | {
       type: 'status'
       log: LogStatus

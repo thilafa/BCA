@@ -23,7 +23,8 @@ const FIXTURES = readdirSync(DIR)
  * dataset (Terra Mills), the ambiguous "Stanton Gateway", and pickups because most titles name none.
  * Markers fill the only pickup / dropoff of a contract whose marker Z matches exactly one catalogued
  * location (destinations 29 -> 10 of 55, pickups 42 -> 15). Still null: city landing zones (Z off by
- * ~1.6 km), the co-located Orison / August Dunlow and the two Pyro gateways (same Z), "Pyro System"
+ * ~1.6 km), the co-located Orison / August Dunlow and the two Pyro gateways (same Z; "Stanton Gateway" takes the
+ * system of the contract's pickups, run-09), "Pyro System"
  * objectives of one-to-many contracts, pickups of many-to-one contracts and of shapeless intros.
  */
 interface Counts {
@@ -39,7 +40,7 @@ const EXPECTED: Record<string, { textOnly: Counts; withMarkers: Counts; planDest
   'run-06.log': { textOnly: { destination: 6, pickup: 0 }, withMarkers: { destination: 3, pickup: 0 }, planDestination: 3, planPickup: 0 },
   'run-07.log': { textOnly: { destination: 0, pickup: 3 }, withMarkers: { destination: 0, pickup: 3 }, planDestination: 0, planPickup: 0 },
   'run-08.log': { textOnly: { destination: 0, pickup: 0 }, withMarkers: { destination: 0, pickup: 0 }, planDestination: 0, planPickup: 0 },
-  'run-09.log': { textOnly: { destination: 3, pickup: 3 }, withMarkers: { destination: 3, pickup: 3 }, planDestination: 0, planPickup: 0 }
+  'run-09.log': { textOnly: { destination: 3, pickup: 3 }, withMarkers: { destination: 0, pickup: 3 }, planDestination: 0, planPickup: 0 }
 }
 
 let tick = 0

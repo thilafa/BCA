@@ -87,6 +87,19 @@ export function matchLocation(raw: string, locations: Location[], hint: { system
   return matchStructural(raw, locations, hint.system ?? null) ?? matchFuzzy(input, locations)
 }
 
+/**
+ * The one system a contract's known places are in, as the `hint.system` for matching its other places: null
+ * when none is known or they disagree. Shared by the screen reader and the log path.
+ */
+export function contractSystemHint(ids: Iterable<string | null | undefined>, locationById: ReadonlyMap<string, Location>): string | null {
+  const systems = new Set<string>()
+  for (const id of ids) {
+    const system = id == null ? null : (locationById.get(id)?.system ?? null)
+    if (system !== null) systems.add(system)
+  }
+  return systems.size === 1 ? [...systems][0]! : null
+}
+
 function matchFuzzy(input: string, locations: Location[]): LocationMatch | null {
   const scored: { id: string; score: number }[] = []
   for (const loc of locations) {

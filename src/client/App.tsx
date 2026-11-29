@@ -5,6 +5,7 @@ import { READ_ALREADY_APPLIED } from '@shared/protocol'
 import { BcaProvider, useBca } from './BcaProvider'
 import { loadedText, planFreight } from '@core/reader/freight/apply'
 import { AutoAddBanner } from './components/AutoAddBanner'
+import { CaptureShutter } from './components/CaptureShutter'
 import { FreightBanner, FreightReview } from './components/FreightReview'
 import { planAutoApply } from './components/autoApply'
 import { ReadBanner } from './components/ReadBanner'
@@ -109,6 +110,7 @@ function Shell(): React.JSX.Element {
   const closeReview = (): void => setReviewing(false)
   return (
     <div className="shell">
+      <CaptureShutter />
       <TopBand
         active={screen}
         log={bca.status?.log}

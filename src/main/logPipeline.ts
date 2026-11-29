@@ -1,7 +1,9 @@
 import { EPOCH, parseTimestamp } from '../core/log/parser'
 import { autoConfirmBatch } from '../core/log/stopConfirm'
 import { linesToCommands, logContextFor, type LogContext } from '../core/log/toCommands'
+import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
+import type { AppState } from '../core/model/types'
 import type { LogStatus } from '../shared/protocol'
 import { LogWatcher } from './logWatcher'
 
@@ -17,6 +19,11 @@ export interface LogPipelineOptions {
   autoConfirm?: () => boolean
   /** learns the owner's quantum travel times (qtLearning.ts): reset on every full pass, fed every line */
   qt?: { reset(): void; feed(lines: string[]): void }
+  /**
+   * a live line accepted a hauling contract BCA did not have (AUTO-SCAN ON CONTRACT ACCEPT, spec 2026-11-29 §3.1);
+   * never called for the startup pass, a resync, a known contract or one bound to a scanned contract
+   */
+  onLiveAcceptedHauling?: () => void
 }
 
 export interface LogPipeline {
@@ -68,6 +75,18 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     }
   }
 
+  /**
+   * The line's accept added a contract BCA did not have: only hauling accepts become contract.accepted (toCommands),
+   * and one already known (a re-logged accept), bound to a contract the owner already scanned (P3-BIND) or archived
+   * adds none, so it needs no paid read.
+   */
+  const acceptedNew = (commands: Command[], before: AppState['contracts']): boolean =>
+    commands.some((c) => {
+      if (c.type !== 'contract.accepted' || before[c.id]) return false
+      const now = store.state.contracts[c.id]
+      return now !== undefined && now.boundFrom === undefined
+    })
+
   // Log commands may legitimately fail (e.g. an end for a contract this log never accepted); those are
   // skipped. A dispatch that throws (e.g. a state that cannot be planned) only costs this line.
   /** QT learning is best effort: it never stops the log */
@@ -83,8 +102,11 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   watcher.on('line', (line) => {
     learnQt([line], false)
     const before = store.state.logCompletions
+    const contractsBefore = store.state.contracts
+    let commands: Command[]
     try {
-      store.dispatchSettled(linesToCommands([line], ctx))
+      commands = linesToCommands([line], ctx)
+      store.dispatchSettled(commands)
     } catch {
       warn(line)
       return
@@ -93,6 +115,13 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
       autoConfirm(before)
     } catch {
       // the completion stays a line for the owner
+    }
+    if (acceptedNew(commands, contractsBefore)) {
+      try {
+        opts.onLiveAcceptedHauling?.()
+      } catch {
+        // a scan that cannot start never stops the log
+      }
     }
   })
   watcher.on('status', (s) => {

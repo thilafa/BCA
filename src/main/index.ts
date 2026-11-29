@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { loadReferenceData } from '../core/data/load'
+import { createAutoScan } from './capture/autoScan'
 import { captureCrops, capturePreview } from './capture/capture'
 import { createHotkey } from './capture/hotkey'
 import { createHoloCalibrationStore } from './holo/calibrationStore'
@@ -64,7 +65,9 @@ function createWindow(url: string): BrowserWindow {
     minHeight: 640,
     title: 'BCA',
     backgroundColor: '#0b0e10',
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
+    // the capture shutter sound (Web Audio) plays while the game is in front: no user gesture is needed to start
+    // audio. Background throttling stays on (it slows timers and frames, not audio or socket messages)
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, autoplayPolicy: 'no-user-gesture-required' }
   })
   // Keep the title set here instead of letting the page override it.
   win.on('page-title-updated', (e) => e.preventDefault())
@@ -118,6 +121,12 @@ async function main(): Promise<void> {
 
   // the hotkey reads like a client's read.request: one read at a time, the result sent to every client
   const hotkey = createHotkey(() => void server?.requestRead())
+  // AUTO-SCAN ON CONTRACT ACCEPT: the same read, after a live hauling accept; silent without a contract crop
+  const autoScan = createAutoScan({
+    enabled: () => controller.settings.capture.autoScanOnAccept,
+    hasCrop: () => controller.settings.capture.crop !== null,
+    read: () => server?.requestRead() ?? Promise.resolve()
+  })
   let registeredHotkey = initialSettings.capture.hotkey
 
   let installs: DetectedInstall[] = []
@@ -168,13 +177,15 @@ async function main(): Promise<void> {
 
   /**
    * Captures the game screen's crops and reads them: a FREIGHT MANAGER terminal as freight (Polish 2 §4), else the
-   * contract. A capture error becomes a failed result with that error; anything thrown is logged here and clients
-   * only see READ FAILED.
+   * contract. `captured` is called once the screenshot is taken. A capture error becomes a failed result with that
+   * error; anything thrown is logged here and clients only see READ FAILED.
    */
-  async function performRead(): Promise<ReadOutcome> {
+  async function performRead(captured: () => void): Promise<ReadOutcome> {
     try {
       const shot = await captureCrops(controller.settings)
       if ('error' in shot) return { result: failedRead(shot.error, readDeps), error: shot.error }
+      // the shot is taken (contract or freight terminal): this PC's window plays the shutter now, not after the read
+      captured()
       const result = await scanScreen(shot, {
         readContract: (png) => readContract(png, readDeps),
         decode: lastOcr.decode,
@@ -200,7 +211,14 @@ async function main(): Promise<void> {
     pipeline?.stop()
     const { logPath, channel } = controller.settings
     const path = logPath ?? installs.find((i) => i.channel === channel)?.logPath ?? null
-    pipeline = startLogPipeline({ store, path, onStatus: () => server?.broadcastStatus(), autoConfirm: () => controller.settings.logConfirm === 'automatic', qt: qtLearner })
+    pipeline = startLogPipeline({
+      store,
+      path,
+      onStatus: () => server?.broadcastStatus(),
+      autoConfirm: () => controller.settings.logConfirm === 'automatic',
+      qt: qtLearner,
+      onLiveAcceptedHauling: () => autoScan.accepted()
+    })
     // once per install, in the background: the QT times of the log backups next to the live log (fix round 1)
     if (path !== null && !qtSeeding) {
       qtSeeding = true
@@ -306,6 +324,7 @@ async function main(): Promise<void> {
     quitting = true
     updater.stop()
     pipeline?.stop()
+    autoScan.dispose()
     hotkey.dispose()
     persistent.stop()
     void (server?.close() ?? Promise.resolve())

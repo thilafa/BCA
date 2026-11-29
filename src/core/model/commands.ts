@@ -6,7 +6,7 @@ import { rekeyObjective } from './boxIdentity'
 import { withLocationColors } from './locationColors'
 import { legPath, legsAfterAdd, legsAtTotal, nextUserLegId, pickupsProblem, singleLeg, soleLeg } from './legs'
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
-import { matchLocation, normalize } from '../data/match'
+import { contractSystemHint, matchLocation, normalize } from '../data/match'
 import { completionStop } from '../log/completionParts'
 import { archiveRun, awardArchived, findArchived, trackRun } from './run'
 import { titleKey } from '../reader/titleKey'
@@ -330,9 +330,41 @@ function editField(
   return ok(next === c ? state : withContract(state, next))
 }
 
+/** The places of a contract matched so far: its objectives' destinations and pickup legs. */
+const knownPlaces = (c: Contract): (string | null)[] => c.objectives.flatMap((o) => [o.destination, ...o.pickups.map((l) => l.location)])
+
+/**
+ * A place of a contract read from the log. A name several locations share ("Stanton Gateway" is in Nyx and in
+ * Pyro) takes the system of the contract's other known places when they are all in one; it stays null otherwise.
+ */
+function placeOf(raw: string, ref: ReferenceData, known: (string | null)[]): string | null {
+  const direct = matchLocation(raw, ref.locations)?.id ?? null
+  if (direct !== null) return direct
+  const system = contractSystemHint(known, ref.locationById)
+  return system === null ? null : (matchLocation(raw, ref.locations, { system })?.id ?? null)
+}
+
+/**
+ * Destinations still null only because their name is shared between systems ("Stanton Gateway") take the system
+ * of the contract's places known by now (text matches and marker positions). A destination the owner cleared
+ * (user provenance) stays null.
+ */
+function resolveSharedNames(c: Contract, ref: ReferenceData, now: string): Contract {
+  let next = c
+  for (const o of c.objectives) {
+    const path = `objectives.${o.id}.destination`
+    if (o.destination !== null || !o.rawDestination || c.provenance[path]?.origin === 'user') continue
+    const resolved = placeOf(o.rawDestination, ref, knownPlaces(next))
+    if (resolved === null) continue
+    next = setObjectiveField(next, o.id, 'destination', resolved)
+    next = { ...next, provenance: { ...next.provenance, [path]: { origin: 'log', at: now } } }
+  }
+  return next
+}
+
 /** The objective of a bound scanned contract the log's objective is: same commodity, same destination (or one not known on a side), not yet given a log index. */
 function scannedObjective(c: Contract, cmd: Extract<Command, { type: 'objective.added' }>, ref: ReferenceData): Objective | undefined {
-  const destination = matchLocation(cmd.rawDestination, ref.locations)?.id ?? null
+  const destination = placeOf(cmd.rawDestination, ref, knownPlaces(c))
   return c.objectives.find(
     (o) => o.logIndex === undefined && o.commodity.toLowerCase() === cmd.commodity.toLowerCase() && (o.destination === null || destination === null || o.destination === destination)
   )
@@ -360,7 +392,7 @@ function addObjective(
     const current = r.state.contracts[c.id]!
     // the first index the log gave this objective stays its own
     const indexed = cmd.logIndex !== undefined && existing.logIndex === undefined ? setObjectiveField(current, existing.id, 'logIndex', cmd.logIndex) : current
-    const filled = fillFromMarkers(indexed, existing.id, cmd, ref, now, r.state.collected)
+    const filled = resolveSharedNames(fillFromMarkers(indexed, existing.id, cmd, ref, now, r.state.collected), ref, now)
     return filled === current ? r : ok(withContract(r.state, filled))
   }
 
@@ -370,7 +402,11 @@ function addObjective(
   if (!Array.isArray(markers) || markers.some((m, i) => !Number.isInteger(m?.index) || m.index < 0 || markers.findIndex((x) => x.index === m.index) !== i)) {
     return fail('pickupLegs must list distinct marker indices')
   }
-  const textMatch = rawPickup ? (matchLocation(rawPickup, ref.locations)?.id ?? null) : null
+  // the pickup text and the destination fix each other's system when one of them is ambiguous
+  const known = knownPlaces(c)
+  const directDestination = matchLocation(cmd.rawDestination, ref.locations)?.id ?? null
+  const textMatch = rawPickup ? placeOf(rawPickup, ref, [...known, directDestination]) : null
+  const destination = directDestination ?? placeOf(cmd.rawDestination, ref, [...known, textMatch])
   const single = singleLeg(id, textMatch, rawPickup, cmd.scuTotal)
   const pickups: PickupLeg[] =
     markers.length > 1
@@ -382,7 +418,7 @@ function addObjective(
     rawCommodity: cmd.commodity,
     scuTotal: cmd.scuTotal,
     pickups,
-    destination: matchLocation(cmd.rawDestination, ref.locations)?.id ?? null,
+    destination,
     rawDestination: cmd.rawDestination,
     ...(cmd.logIndex !== undefined && { logIndex: cmd.logIndex })
   }
@@ -392,8 +428,8 @@ function addObjective(
   provenance[`objectives.${id}.scuTotal`] = stamp
   for (const leg of pickups) if (leg.location !== null) provenance[legPath(id, leg.id, 'location')] = stamp
   if (objective.destination !== null) provenance[`objectives.${id}.destination`] = stamp
-  const added = { ...c, objectives: [...c.objectives, objective], provenance }
-  return ok(withContract(state, fillFromMarkers(added, objective.id, cmd, ref, now, state.collected)))
+  const added: Contract = { ...c, objectives: [...c.objectives, objective], provenance }
+  return ok(withContract(state, resolveSharedNames(fillFromMarkers(added, objective.id, cmd, ref, now, state.collected), ref, now)))
 }
 
 /**

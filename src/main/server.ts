@@ -53,8 +53,11 @@ export interface ServerOptions {
   /** state save error and startup warnings for the status message */
   /** captures the full game frame for calibration; absent = capture unavailable */
   onCapturePreview?: () => Promise<{ dataUrl: string } | { error: string }>
-  /** captures the contract and reads it; absent = reading unavailable */
-  onRead?: () => Promise<ReadOutcome>
+  /**
+   * captures the contract and reads it; absent = reading unavailable. It calls `captured` once the screenshot is
+   * taken (not when a capture fails), so this PC's window can play the shutter sound before the read finishes
+   */
+  onRead?: (captured: () => void) => Promise<ReadOutcome>
   /** stores a freight read's tile as a template of `size` (Polish 2 §4.3); resolves to an error text or null */
   onFreightTeach?: (readId: string, tile: number, size: number) => Promise<string | null>
   /** forgets the taught box sizes of one size, or all (null) */
@@ -657,6 +660,11 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   /** connections from this PC; screenshots are never sent to LAN devices */
   const localSockets = new WeakSet<WebSocket>()
 
+  /** the shutter sound plays in this PC's window only (spec 2026-11-29 §3.2): LAN devices are not told */
+  const captureTaken = (): void => {
+    for (const ws of clients) if (localSockets.has(ws)) send(ws, { type: 'capture.taken' })
+  }
+
   let reading: Promise<ReadOutcome> | null = null
   /** One read at a time: a request while one runs gets the same outcome, and the result is broadcast once. */
   const requestRead = (): Promise<ReadOutcome> => {
@@ -664,7 +672,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       let outcome: ReadOutcome
       const failed = (error: string): ReadOutcome => ({ result: failedRead(error, { provider: () => opts.settings().reader.provider }), error })
       try {
-        outcome = opts.onRead ? await opts.onRead() : failed(READ_UNAVAILABLE)
+        outcome = opts.onRead ? await opts.onRead(captureTaken) : failed(READ_UNAVAILABLE)
       } catch {
         outcome = failed(READ_FAILED)
       }
