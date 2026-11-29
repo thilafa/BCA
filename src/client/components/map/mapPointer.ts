@@ -47,12 +47,15 @@ export class FocusGate {
 
   constructor(public onFocus: (id: string) => void) {}
 
-  /** a touch tap (the caller passes touch taps only) */
-  tap(tap: Tap): void {
+  /** a touch tap (the caller passes touch taps only); true when it completed a double tap and focused */
+  tap(tap: Tap): boolean {
     if (isDoubleTap(this.lastTap, tap)) {
       this.lastTap = null
       this.focus(tap.id, tap.t)
-    } else this.lastTap = tap
+      return true
+    }
+    this.lastTap = tap
+    return false
   }
 
   doubleClick(id: string, t: number): void {

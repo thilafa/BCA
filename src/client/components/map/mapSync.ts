@@ -8,8 +8,7 @@ export const showsStop = (model: MapModel, n: number): boolean => model.markers.
 
 /**
  * The view in which a stop picked in the list is shown: the current one when it draws the stop;
- * otherwise the stop's system view, so a focus on another body (or another system) returns to its
- * system first (Review Focus 4). A stop without a map position leaves the view alone.
+ * otherwise the stop's system view, so another system's view returns to the stop's system first (Review Focus 4). A stop without a map position leaves the view alone.
  */
 export function viewForStop(view: MapView, model: MapModel, n: number, plan: PlanView, locations: Location[]): MapView {
   if (showsStop(model, n) || model.unplaced.includes(n)) return view

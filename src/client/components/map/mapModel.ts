@@ -9,7 +9,7 @@ export type V3 = [number, number, number]
 /** neutral steel: a place outside the run */
 export const STEEL = '#6b7479'
 
-export type MapView = { mode: 'system'; system: SystemId } | { mode: 'focus'; system: SystemId; bodyId: string } | { mode: 'all' }
+export type MapView = { mode: 'system'; system: SystemId } | { mode: 'all' }
 
 export interface MapMarker {
   /** the location id; a marker that collapses surface outposts onto their body is `body:<bodyId>` */
@@ -211,14 +211,7 @@ export function buildMapModel(
   let inScope = (p: Placed): boolean => view.mode !== 'all' && p.system === view.system
   let bodyScope = (b: Body): boolean => view.mode !== 'all' && b.system === view.system
   let clusters: MapCluster[] | undefined
-  if (view.mode === 'focus') {
-    const focus = bodies.find((b) => b.id === view.bodyId && b.system === view.system)
-    const ids = new Set(focus ? [focus.id, ...bodies.filter((b) => b.parent === focus.id).map((b) => b.id)] : [])
-    const origin: V3 = focus ? [focus.x, focus.y, focus.z] : [0, 0, 0]
-    transform = (_, p) => [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]]
-    bodyScope = (b) => ids.has(b.id)
-    inScope = (p) => p.system === view.system && p.body !== null && ids.has(p.body.id)
-  } else if (view.mode === 'all') {
+  if (view.mode === 'all') {
     const reach = new Map<SystemId, number>()
     const grow = (s: SystemId, r: number): void => void reach.set(s, Math.max(reach.get(s) ?? 0, r))
     for (const b of bodies) if (b.kind !== 'star') grow(b.system, Math.hypot(b.x, b.y, b.z) + b.radius)
@@ -325,7 +318,6 @@ export function buildMapModel(
       if (inScope(a) && inScope(b)) add(transform(a.system, a.pos), transform(b.system, b.pos))
       return { lines, exits: legExits }
     }
-    if (view.mode === 'focus') return { lines, exits: legExits }
     const out = gatewayTo(locations, a.system, b.system)
     const inn = gatewayTo(locations, b.system, a.system)
     const outPlaced = out && placedById.get(out.id)

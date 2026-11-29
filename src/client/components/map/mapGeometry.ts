@@ -6,13 +6,17 @@ export type V3 = [number, number, number]
 
 /**
  * Metres per world unit for each view: model positions are raw metres (~6e10 across a system), far
- * beyond float precision of a depth buffer at 1:1. System view is drawn in Gm, planet focus in Mm;
- * ALL is schematic (clusters of 1000 model units), drawn at 1/100.
+ * beyond float precision of a depth buffer at 1:1. System view is drawn in Gm (a floating origin keeps a
+ * zoom into a planet's neighbourhood precise, mapZoom); ALL is schematic (clusters of 1000 model units),
+ * drawn at 1/100.
  */
-export const UNIT_M: Record<MapView['mode'], number> = { system: 1e9, focus: 1e6, all: 100 }
+export const UNIT_M: Record<MapView['mode'], number> = { system: 1e9, all: 100 }
 
 /** the grid's ring label unit per view (ALL has no grid) */
-export const GRID_UNIT: Record<MapView['mode'], string> = { system: 'Gm', focus: 'Mm', all: '' }
+export const GRID_UNIT: Record<MapView['mode'], string> = { system: 'Gm', all: '' }
+
+/** a body's neighbourhood is framed at megametre scale: the least half-size (MIN_HALF) is one of these units */
+export const FRAME_UNIT_M = 1e6
 
 /**
  * Game frame (ecliptic x-y, z toward the system's north) to world (y up), scaled to `unit` metres.
@@ -133,6 +137,39 @@ export function mapCameraFrame(dir: V3, min: V3, max: V3, fovDeg: number, aspect
   const corners: V3[] = []
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) corners.push([center[0] + sx * half[0], center[1] + sy * half[1], center[2] + sz * half[2]])
   return fitCamera(dir, { center, radius: Math.hypot(...half), corners }, fovDeg, aspect)
+}
+
+/**
+ * A planet's or moon's neighbourhood (world units): the body, its moons, and every place of either (its
+ * stations and surface outposts), spheres taken whole. Null for a body not given.
+ */
+export function neighbourhoodBox(bodyId: string, bodies: { id: string; parent: string | null; world: V3; r: number }[], places: { world: V3; body?: string | null }[]): { lo: V3; hi: V3 } | null {
+  const own = bodies.filter((b) => b.id === bodyId || b.parent === bodyId)
+  if (!own.some((b) => b.id === bodyId)) return null
+  const ids = new Set(own.map((b) => b.id))
+  const lo: V3 = [Infinity, Infinity, Infinity]
+  const hi: V3 = [-Infinity, -Infinity, -Infinity]
+  const take = (p: V3, r: number): void => {
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k]!, p[k]! - r)
+      hi[k] = Math.max(hi[k]!, p[k]! + r)
+    }
+  }
+  for (const b of own) take(b.world, b.r)
+  for (const p of places) if (p.body && ids.has(p.body)) take(p.world, 0)
+  return { lo, hi }
+}
+
+/**
+ * The camera frame of a body's neighbourhood box in a view drawn at `unitM` metres per unit, framed in
+ * FRAME_UNIT_M units: its least half-size (MIN_HALF) is a megametre, not a view's unit.
+ */
+export function neighbourhoodFrame(dir: V3, lo: V3, hi: V3, fovDeg: number, aspect: number, unitM: number): CameraFrame {
+  const k = unitM / FRAME_UNIT_M
+  const c = [0, 1, 2].map((i) => (lo[i]! + hi[i]!) / 2) as V3
+  const f = mapCameraFrame(dir, lo.map((v, i) => (v - c[i]!) * k) as V3, hi.map((v, i) => (v - c[i]!) * k) as V3, fovDeg, aspect)
+  const back = (p: V3): V3 => [0, 1, 2].map((i) => c[i]! + p[i]! / k) as V3
+  return { ...f, position: back(f.position), target: back(f.target) }
 }
 
 /**

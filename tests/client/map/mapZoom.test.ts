@@ -24,6 +24,7 @@ import {
   localOf,
   minZoomDistance,
   nextOrigin,
+  pickSubjectUnder,
   pickZoomSubject,
   pinchAnchor,
   rayTravel,
@@ -106,6 +107,14 @@ describe('pickZoomSubject: what the cursor zooms toward', () => {
     expect(pickZoomSubject(cands, [500, 300])?.id).toBe('arccorp')
     expect(pickZoomSubject(cands, [560, 300])?.id).toBe('baijini')
     expect(pickZoomSubject([], [500, 300])).toBeNull()
+  })
+
+  it('pickSubjectUnder is what is under the cursor only: null over empty space, where the zoom still finds the nearest', () => {
+    const cands = [cand(planet, [400, 300], 50, 10), cand(station, [600, 300], 0, 10)]
+    expect(pickSubjectUnder(cands, [500, 300])).toBeNull()
+    expect(pickSubjectUnder(cands, [420, 300])?.id).toBe('arccorp')
+    expect(pickSubjectUnder(cands, [590, 300])?.id).toBe('baijini')
+    expect(pickSubjectUnder([cand(planet, [400, 300], 80, 10), cand(station, [460, 300], 0, 10.1)], [450, 300])?.id).toBe('arccorp')
   })
 
   it("I1: a surface stop's marker (at its body's centre) is no subject of its own: the body is", () => {

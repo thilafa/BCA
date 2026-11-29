@@ -12,7 +12,8 @@ import {
   type LevelMarker,
   type Splits
 } from '../../../src/client/components/map/mapLevels'
-import { CARD_LINGER_MS, HOVER_INTENT_MS, IDLE, deadline, enterCard, hover, leaveCard, tap, tick } from '../../../src/client/components/map/mapIntent'
+import { HOVER_INTENT_MS, IDLE, close, deadline, hover, tap, tick } from '../../../src/client/components/map/mapIntent'
+import { DOUBLE_TAP_MS } from '../../../src/client/components/map/mapPointer'
 import { bodyCard, systemCard } from '../../../src/client/components/map/mapCards'
 import type { MapModel } from '../../../src/client/components/map/mapModel'
 import type { V3 } from '../../../src/client/components/map/mapGeometry'
@@ -143,63 +144,70 @@ describe('pickTarget', () => {
   })
 })
 
-describe('hover intent', () => {
-  it(`opens a card after the mouse rests ${HOVER_INTENT_MS} ms on a target, not before`, () => {
+describe('pointer intent: hover hints, click cards', () => {
+  it(`hover shows only the name hint after the mouse rests ${HOVER_INTENT_MS} ms on a target, never a card`, () => {
     let s = hover(IDLE, 'b:hurston', 0)
     expect(deadline(s)).toBe(HOVER_INTENT_MS)
-    expect(tick(s, HOVER_INTENT_MS - 1).open).toBeNull()
+    expect(tick(s, HOVER_INTENT_MS - 1).hint).toBeNull()
     s = tick(s, HOVER_INTENT_MS)
-    expect(s.open).toBe('b:hurston')
-    expect(s.pinned).toBe(false)
+    expect(s.hint).toBe('b:hurston')
+    expect(s.open).toBeNull()
+    expect(deadline(s)).toBeNull()
+    expect(tick(s, 100_000).open).toBeNull()
   })
 
-  it('passing quickly between nearby bodies opens nothing and never alternates (the flicker)', () => {
+  it('passing quickly between nearby bodies shows no hint and never alternates (the flicker)', () => {
     let s = IDLE
     for (let t = 0; t < 1000; t += 40) {
       s = hover(s, t % 80 === 0 ? 'b:hurston' : 'b:arial', t)
       s = tick(s, t)
     }
-    expect(s.open).toBeNull()
+    expect(s.hint).toBeNull()
   })
 
-  it('a card stays while the pointer crosses another target and leaves into the card', () => {
+  it('moving onto another target hides the hint at once and shows the new one after the intent; off every target hides it', () => {
     let s = tick(hover(IDLE, 'b:hurston', 0), 150)
-    // on the way to the card: over Arial for 60 ms, then over nothing, then inside the card
-    s = tick(hover(s, 'b:arial', 200), 200)
-    s = tick(hover(s, null, 260), 260)
-    s = tick(s, 260 + CARD_LINGER_MS / 2)
-    expect(s.open).toBe('b:hurston')
-    s = enterCard(s)
-    s = tick(s, 10_000)
-    expect(s.open).toBe('b:hurston')
-    s = leaveCard(s, 10_000)
-    expect(tick(s, 10_000 + CARD_LINGER_MS).open).toBeNull()
+    s = hover(s, 'b:arial', 200)
+    expect(s.hint).toBeNull()
+    expect(tick(s, 349).hint).toBeNull()
+    s = tick(s, 350)
+    expect(s.hint).toBe('b:arial')
+    expect(hover(s, null, 400).hint).toBeNull()
   })
 
   it('M4: a move that changes nothing returns the very same state (the scene does not re-render)', () => {
     const pending = hover(IDLE, 'b:hurston', 0)
     expect(hover(pending, 'b:hurston', 40)).toBe(pending)
-    const leaving = hover(tick(pending, 150), null, 200)
-    expect(hover(leaving, null, 240)).toBe(leaving)
+    const shown = tick(pending, 150)
+    expect(hover(shown, 'b:hurston', 200)).toBe(shown)
+    const gone = hover(shown, null, 200)
+    expect(hover(gone, null, 240)).toBe(gone)
     expect(hover(IDLE, null, 0)).toBe(IDLE)
   })
 
-  it('resting on another target replaces a hover card', () => {
-    let s = tick(hover(IDLE, 'b:hurston', 0), 150)
-    s = hover(s, 'b:arial', 200)
-    expect(tick(s, 349).open).toBe('b:hurston')
-    expect(tick(s, 350).open).toBe('b:arial')
+  it('a click opens a card and it stays (hovers never change it); another target switches to it; nothing closes it', () => {
+    let s = tap(IDLE, 's:hurston', 0)
+    expect(s.open).toBe('s:hurston')
+    s = tick(hover(s, 'b:arial', 1000), 5000)
+    s = tick(hover(s, null, 5000), 50_000)
+    expect(s.open).toBe('s:hurston')
+    expect(tap(s, 'p:hur-l1', 60_000).open).toBe('p:hur-l1')
+    expect(tap(s, null, 60_000).open).toBeNull()
+    expect(close(s).open).toBeNull()
+    expect(close(IDLE)).toBe(IDLE)
   })
 
-  it('a tap opens and pins a card at once: hovers leave it, a tap elsewhere closes it', () => {
-    let s = tap(IDLE, 's:hurston')
-    expect(s).toMatchObject({ open: 's:hurston', pinned: true })
-    s = tick(hover(s, 'b:arial', 0), 5000)
-    s = tick(hover(s, null, 5000), 50_000)
-    s = leaveCard(enterCard(s), 50_000)
-    expect(tick(s, 100_000).open).toBe('s:hurston')
-    expect(tap(s, 'p:hur-l1').open).toBe('p:hur-l1')
-    expect(tap(s, null).open).toBeNull()
+  it('a click on the same target closes its card (a toggle)', () => {
+    const s = tap(IDLE, 'b:hurston', 0)
+    expect(tap(s, 'b:hurston', 1000).open).toBeNull()
+    expect(tap(tap(s, 'b:hurston', 1000), 'b:hurston', 2000).open).toBe('b:hurston')
+  })
+
+  it(`the second click of a double click, or a tap within ${DOUBLE_TAP_MS} ms, leaves the card open`, () => {
+    const s = tap(IDLE, 'b:hurston', 0)
+    expect(tap(s, 'b:hurston', 5000, true)).toBe(s)
+    expect(tap(s, 'b:hurston', DOUBLE_TAP_MS - 1)).toBe(s)
+    expect(tap(s, 'b:hurston', DOUBLE_TAP_MS).open).toBeNull()
   })
 })
 

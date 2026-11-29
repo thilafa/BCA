@@ -443,3 +443,67 @@ describe("a card row's flight never passes through a planet", () => {
     expect(m.camera.position.distanceTo(baijini)).toBeLessThan(before / 2)
   })
 })
+
+describe('a mouse drag through the real OrbitControls: right orbits about the point under the cursor, left pans', () => {
+  /** a mouse drag on the canvas: pressed at `from`, moved in `steps` (px), let go (three follows on the document) */
+  const drag = async (m: Awaited<ReturnType<typeof mount>>, button: number, from: { clientX: number; clientY: number }, steps: [number, number][]): Promise<void> => {
+    const at = { ...from }
+    const fire = (target: EventTarget, type: string): void =>
+      void target.dispatchEvent(new PointerEvent(type, { pointerId: 9, pointerType: 'mouse', button, buttons: button === 2 ? 2 : 1, bubbles: true, cancelable: true, isPrimary: true, ...at }))
+    fire(m.canvas, 'pointerdown')
+    for (const [dx, dy] of steps) {
+      at.clientX += dx
+      at.clientY += dy
+      fire(m.canvas.ownerDocument, 'pointermove')
+      await m.r.advanceFrames(1, 16)
+    }
+    fire(m.canvas.ownerDocument, 'pointerup')
+    await m.r.advanceFrames(1, 16)
+  }
+  /** the camera's unit ray through a canvas point */
+  const rayThrough = (camera: PerspectiveCamera, { clientX, clientY }: { clientX: number; clientY: number }): Vector3 => {
+    camera.updateMatrixWorld()
+    return new Vector3((clientX / W) * 2 - 1, -(clientY / H) * 2 + 1, 1).unproject(camera).sub(camera.position).normalize()
+  }
+  const steps: [number, number][] = [[12, 0], [12, 4], [10, -6], [0, 8], [-6, 5]]
+
+  it('a drag that starts on ArcCorp turns about its centre: the planet stays where it is on screen, while the view turns', async () => {
+    const m = await mount()
+    const arc = sphereOf('stanton-arccorp')
+    // ArcCorp 20 radii ahead and below, the orbit target far off to one side of it
+    await m.pose(arc.centre.clone().add(new Vector3(0, 8 * arc.r, 20 * arc.r)), arc.centre.clone().add(new Vector3(40 * arc.r, 0, -30 * arc.r)))
+    const centre = m.screenOf(arc.centre)
+    // pressed off its centre, on its disc
+    const press = { clientX: centre.clientX + 10, clientY: centre.clientY - 6 }
+    const look = m.camera.getWorldDirection(new Vector3())
+    await drag(m, 2, press, steps)
+    expect(m.camera.getWorldDirection(new Vector3()).angleTo(look)).toBeGreaterThan(0.2)
+    const now = m.screenOf(arc.centre)
+    expect(Math.hypot(now.clientX - centre.clientX, now.clientY - centre.clientY)).toBeLessThan(1e-3)
+    // and the camera never went into ArcCorp
+    expect(m.camera.position.distanceTo(arc.centre)).toBeGreaterThan(CLEAR * arc.r)
+  })
+
+  it('over empty space it orbits about where the cursor meets the map’s plane', async () => {
+    const m = await mount()
+    const target = new Vector3(5, 0, 5)
+    await m.pose(new Vector3(5, 30, 45), target)
+    const press = { clientX: W * 0.3, clientY: H * 0.7 }
+    const dir = rayThrough(m.camera, press)
+    const pivot = m.camera.position.clone().addScaledVector(dir, (target.y - m.camera.position.y) / dir.y)
+    await drag(m, 2, press, steps)
+    const now = m.screenOf(pivot)
+    expect(Math.hypot(now.clientX - press.clientX, now.clientY - press.clientY)).toBeLessThan(1e-3)
+    expect(probe.controls!.target.distanceTo(target)).toBeGreaterThan(1)
+  })
+
+  it('a left drag still pans: the view keeps its direction', async () => {
+    const m = await mount()
+    await m.pose(new Vector3(5, 30, 45), new Vector3(5, 0, 5))
+    const look = m.camera.getWorldDirection(new Vector3())
+    const target = probe.controls!.target.clone()
+    await drag(m, 0, { clientX: W / 2, clientY: H / 2 }, steps)
+    expect(m.camera.getWorldDirection(new Vector3()).angleTo(look)).toBeLessThan(1e-9)
+    expect(probe.controls!.target.distanceTo(target)).toBeGreaterThan(0.1)
+  })
+})

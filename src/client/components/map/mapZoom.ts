@@ -77,11 +77,10 @@ export function zoomSubjectsOf(bodies: { id: string; kind: string; world: V3; r:
 }
 
 /**
- * What a zoom at `at` (screen px: the cursor, or the pinch's midpoint) closes in on: a place within a
- * finger of it, unless it is inside the planet or moon under `at`, or behind it; else that front planet
- * or moon; else the nearest on screen (a body by its edge). Null with no candidate.
+ * What is under `at` (screen px): a place within a finger of it, unless it is inside the planet or moon
+ * under `at`, or behind it; else that front planet or moon. Null over empty space.
  */
-export function pickZoomSubject(cands: ZoomCandidate[], at: Px): ZoomSubject | null {
+export function pickSubjectUnder(cands: ZoomCandidate[], at: Px): ZoomSubject | null {
   let cover: ZoomCandidate | null = null
   for (const c of cands) if (c.subject.r > 0 && dist2(c.screen, at) <= c.screenR && (!cover || c.depth < cover.depth)) cover = c
   const hidden = (c: ZoomCandidate): boolean =>
@@ -91,8 +90,16 @@ export function pickZoomSubject(cands: ZoomCandidate[], at: Px): ZoomSubject | n
     if (c.subject.r > 0 || dist2(c.screen, at) > PLACE_PICK_PX || hidden(c)) continue
     if (!place || dist2(c.screen, at) < dist2(place.screen, at)) place = c
   }
-  if (place) return place.subject
-  if (cover) return cover.subject
+  return place?.subject ?? cover?.subject ?? null
+}
+
+/**
+ * What a zoom at `at` (screen px: the cursor, or the pinch's midpoint) closes in on: what is under it
+ * (pickSubjectUnder); else the nearest on screen (a body by its edge). Null with no candidate.
+ */
+export function pickZoomSubject(cands: ZoomCandidate[], at: Px): ZoomSubject | null {
+  const under = pickSubjectUnder(cands, at)
+  if (under) return under
   let best: { c: ZoomCandidate; gap: number } | null = null
   for (const c of cands) {
     const gap = Math.max(0, dist2(c.screen, at) - (c.subject.r > 0 ? c.screenR : 0))
@@ -248,15 +255,21 @@ export function leastZoomDistance(subjects: ZoomSubject[], view: ZoomView, at: P
   return steadyMinDistance(Math.max(toSubject, guard, scale.least), current)
 }
 
-/** What a zoom at `at` closes in on, as the camera sees the subjects now (pickZoomSubject). */
-export function zoomSubjectAt(subjects: ZoomSubject[], view: ZoomView, at: Px): ZoomSubject | null {
+/** the subjects in front of the camera, as it sees them now */
+function candidatesOf(subjects: ZoomSubject[], view: ZoomView): ZoomCandidate[] {
   const cands: ZoomCandidate[] = []
   for (const s of subjects) {
     const p = view.project(s.world)
     if (p.inFront) cands.push({ subject: s, screen: p.screen, screenR: s.r / view.perPx(p.depth), depth: p.depth })
   }
-  return pickZoomSubject(cands, at)
+  return cands
 }
+
+/** What a zoom at `at` closes in on, as the camera sees the subjects now (pickZoomSubject). */
+export const zoomSubjectAt = (subjects: ZoomSubject[], view: ZoomView, at: Px): ZoomSubject | null => pickZoomSubject(candidatesOf(subjects, view), at)
+
+/** What is under `at`, as the camera sees the subjects now (pickSubjectUnder): null over empty space. */
+export const zoomSubjectUnder = (subjects: ZoomSubject[], view: ZoomView, at: Px): ZoomSubject | null => pickSubjectUnder(candidatesOf(subjects, view), at)
 
 /**
  * One wheel step (fix round 4): the camera and its orbit target scaled by `step` about the world point

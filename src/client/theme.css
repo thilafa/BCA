@@ -2223,6 +2223,21 @@ button.primary {
   transform: translate(calc(-100% - 24px), calc(-50% + var(--dy, 0px)));
 }
 
+/* the hover hint: a target's name only, never in the pointer's way (a click opens its card) */
+.map-hint-anchor {
+  pointer-events: none;
+  transform: translate(24px, calc(-50% + var(--dy, 0px)));
+}
+
+.map-hint-anchor[data-side='left'] {
+  transform: translate(calc(-100% - 24px), calc(-50% + var(--dy, 0px)));
+}
+
+.map-hover-hint {
+  pointer-events: none;
+  white-space: nowrap;
+}
+
 .map-target-card {
   display: inline-flex;
   flex-direction: column;
@@ -2395,20 +2410,6 @@ button.primary {
 .map-controls button {
   pointer-events: auto;
   padding: 0 16px;
-}
-
-.map-crumb {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-right: auto;
-}
-
-.map-crumb-path {
-  font-weight: 700;
-  font-size: 18px;
-  letter-spacing: 0.1em;
-  text-shadow: 0 1px 2px var(--bg);
 }
 
 .map-controls button.map-fit {
@@ -3687,9 +3688,6 @@ p.red {
   .map-legend {
     flex: 1 1 240px;
     min-width: 0;
-  }
-  .map-crumb-path {
-    font-size: 15px;
   }
   .map-card {
     width: 280px;

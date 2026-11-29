@@ -1,14 +1,17 @@
 // The zoom-level targets and cards of the 3D route map in the real DOM drei Html builds: which card a
-// click, tap or hover opens at each level, the hover intent, clicks inside a card, and the FOCUS flight.
+// click or tap opens at each level, the hover hint, clicks inside a card, and the FOCUS flight.
 import { useThree } from '@react-three/fiber'
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { fireEvent } from '@testing-library/react'
+import { createRef } from 'react'
 import { Matrix4, Vector3, type InstancedMesh, type PerspectiveCamera } from 'three'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import css from '../../../src/client/theme.css?raw'
 import type { MapModel, MapView } from '../../../src/client/components/map/mapModel'
-import { MapScene } from '../../../src/client/components/map/MapCanvas'
+import { MapScene, type MapCommands } from '../../../src/client/components/map/MapCanvas'
+import { neighbourhoodFrame } from '../../../src/client/components/map/mapGeometry'
 import { FLY_MS } from '../../../src/client/components/map/scene/Camera'
+import { FOV, VIEW_DIR } from '../../../src/client/components/map/scene/kit'
 
 // the test renderer's CJS build require()s three, which logs a one-off deprecation warning
 vi.hoisted(() => {
@@ -41,23 +44,22 @@ const SYSTEM: MapModel = {
 }
 const SYSTEM_VIEW: MapView = { mode: 'system', system: 'pyro' }
 
-/** Pyro V focused (true scale, Mm): Vuur 300 Mm out splits the system; the station `hubAt` Mm off the planet */
-const focusModel = (hubAt: number): MapModel => ({
+/** Pyro V's neighbourhood in its system view (40 Gm out): Vuur 300 Mm beyond it, the station `hubAt` Mm off the planet */
+const nearModel = (hubAt: number): MapModel => ({
   bodies: [
-    { id: 'pyro-v', name: 'Pyro V', pos: [0, 0, 0], radius: 7.8 * MM, kind: 'planet', approx: false, outposts: [], parent: null },
-    { id: 'pyro-vuur', name: 'Vuur', pos: [300 * MM, 0, 0], radius: 0.45 * MM, kind: 'moon', approx: true, outposts: [ASHLAND], parent: 'pyro-v' }
+    { id: 'pyro-v', name: 'Pyro V', pos: [40 * GM, 0, 0], radius: 7.8 * MM, kind: 'planet', approx: false, outposts: [], parent: null },
+    { id: 'pyro-vuur', name: 'Vuur', pos: [40 * GM + 300 * MM, 0, 0], radius: 0.45 * MM, kind: 'moon', approx: true, outposts: [ASHLAND], parent: 'pyro-v' }
   ],
   markers: [
-    { locationId: 'hub', name: 'Hub', pos: [hubAt * MM, 0, 0], kind: 'station', stopNumbers: [1], color: '#a76b5e', approx: false, body: 'pyro-v', hasElevator: true },
-    { locationId: 'quiet', name: 'Quiet Post', pos: [-hubAt * MM, 0, 0], kind: 'station', stopNumbers: [], color: null, approx: false, body: 'pyro-v', hasElevator: false },
-    { locationId: 'body:pyro-vuur', name: 'Vuur · Ashland', pos: [300 * MM, 0, 0], kind: 'outpost', stopNumbers: [2], color: '#5e8aa7', approx: true, members: ['ashland'], body: 'pyro-vuur' }
+    { locationId: 'hub', name: 'Hub', pos: [40 * GM + hubAt * MM, 0, 0], kind: 'station', stopNumbers: [1], color: '#a76b5e', approx: false, body: 'pyro-v', hasElevator: true },
+    { locationId: 'quiet', name: 'Quiet Post', pos: [40 * GM - hubAt * MM, 0, 0], kind: 'station', stopNumbers: [], color: null, approx: false, body: 'pyro-v', hasElevator: false },
+    { locationId: 'body:pyro-vuur', name: 'Vuur · Ashland', pos: [40 * GM + 300 * MM, 0, 0], kind: 'outpost', stopNumbers: [2], color: '#5e8aa7', approx: true, members: ['ashland'], body: 'pyro-vuur' }
   ],
   routeSegments: [],
   exits: [],
   unplaced: [],
-  bounds: { min: [-300 * MM, -8 * MM, -8 * MM], max: [300 * MM, 8 * MM, 8 * MM] }
+  bounds: { min: [0, 0, 0], max: [40.3 * GM, 0, 0] }
 })
-const FOCUS_VIEW: MapView = { mode: 'focus', system: 'pyro', bodyId: 'pyro-v' }
 
 beforeAll(() => {
   const style = document.createElement('style')
@@ -108,6 +110,18 @@ async function mount(props: Props) {
   const body = (id: string, event: string, pointerType: string) => fire(`body:${id}`, event, { nativeEvent: { pointerType, timeStamp: 1 } })
   const card = (): HTMLElement | null => wrapper.querySelector<HTMLElement>('.map-target-card')
   return { r, wrapper, onFocus, onSelectStop, settle, fire, marker, body, card, rerender: (p: Props) => r.update(element(p)) }
+}
+
+/** the system view of `nearModel(hubAt)`, the camera looking at Pyro V's neighbourhood (300 Mm either side) */
+async function mountNear(hubAt: number, props: Props = {}) {
+  const m = await mount({ model: nearModel(hubAt), ...props })
+  const cam = camera.current!
+  const frame = neighbourhoodFrame(VIEW_DIR, [39.7, -0.008, -0.008], [40.3, 0.008, 0.008], FOV, cam.aspect, GM)
+  cam.position.set(...frame.position)
+  cam.lookAt(...frame.target)
+  await m.r.advanceFrames(2, 16)
+  await m.settle()
+  return m
 }
 
 /** the scene's camera and canvas */
@@ -234,7 +248,7 @@ describe('the level follows the camera (never a mode switch)', () => {
 
 describe('nearer: one target per body; close: each place', () => {
   it("a body's card lists its stations and outposts, stops first, with FOCUS", async () => {
-    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    const m = await mountNear(15)
     // the station that is a stop selects itself (I1); the body opens the card
     await m.marker(0, 'click', 'mouse')
     expect(m.onSelectStop.mock.calls).toEqual([[1]])
@@ -252,7 +266,7 @@ describe('nearer: one target per body; close: each place', () => {
   })
 
   it('close to a body its places are targets: a stop is selected, the body around them still opens its card', async () => {
-    const m = await mount({ model: focusModel(200), view: FOCUS_VIEW })
+    const m = await mountNear(200)
     await m.marker(0, 'click', 'mouse')
     expect(m.onSelectStop.mock.calls).toEqual([[1]])
     expect(m.card()).toBeNull()
@@ -263,7 +277,7 @@ describe('nearer: one target per body; close: each place', () => {
 
 describe('§11 card rows: each row is one full-width button', () => {
   it('every row of the system and body cards is uniform: kind icon, name, muted kind label, cyan target icon; 56 px, full width', async () => {
-    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    const m = await mountNear(15)
     for (const open of ['pyro-v', 'pyro-vuur']) {
       await m.body(open, 'click', 'touch')
       const rows = [...m.card()!.querySelectorAll<HTMLElement>('.map-row')]
@@ -301,33 +315,33 @@ describe('§11 card rows: each row is one full-width button', () => {
   it('a place row zooms the camera to the place (a short flight, the view unchanged); a stop row also opens its card', async () => {
     let now = 1000
     vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    const m = await mountNear(15)
     const lookingAt = (p: [number, number, number]): { off: number; d: number } => {
       const cam = camera.current!
       cam.updateMatrixWorld()
       const v = new Vector3(...p).project(cam)
       return { off: Math.hypot(v.x, v.y), d: cam.position.distanceTo(new Vector3(...p)) }
     }
-    const before = lookingAt([-15, 0, 0]).d
+    const before = lookingAt([39.985, 0, 0]).d
     await m.body('pyro-v', 'click', 'mouse')
     fireEvent.click(button(m.card()!, 'ZOOM TO QUIET POST'))
     await m.settle()
     now += FLY_MS * 1.5
     await m.r.advanceFrames(2, 16)
     // Quiet Post (15 Mm off Pyro V) is in the middle of the view, 4 x its least distance away (4 x 50 km)
-    const quiet = lookingAt([-15, 0, 0])
+    const quiet = lookingAt([39.985, 0, 0])
     expect(quiet.off).toBeLessThan(1e-6)
-    expect(quiet.d).toBeCloseTo(0.2, 6)
+    expect(quiet.d).toBeCloseTo(2e-4, 9)
     expect(quiet.d).toBeLessThan(before)
     expect(m.onFocus).not.toHaveBeenCalled()
 
-    await m.body('pyro-v', 'click', 'mouse')
+    // the card stays open after a row's zoom
     fireEvent.click(button(m.card()!, 'Hub'))
     await m.settle()
     expect(m.onSelectStop.mock.calls).toEqual([[1]])
     now += FLY_MS * 1.5
     await m.r.advanceFrames(2, 16)
-    expect(lookingAt([15, 0, 0]).off).toBeLessThan(1e-6)
+    expect(lookingAt([40.015, 0, 0]).off).toBeLessThan(1e-6)
   })
 })
 
@@ -342,16 +356,16 @@ describe('fix round 1: deep zoom without float jitter, surface places zoom to th
   it("a surface place's row zooms to its moon, outside it", async () => {
     let now = 1000
     vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    const m = await mountNear(15)
     await m.body('pyro-vuur', 'click', 'mouse')
     fireEvent.click(button(m.card()!, 'Ashland'))
     await m.settle()
     now += FLY_MS * 1.5
     await m.r.advanceFrames(2, 16)
     // Vuur (0.45 Mm) from 4 × 2.5 radii
-    const vuur = lookingAt([300, 0, 0])
+    const vuur = lookingAt([40.3, 0, 0])
     expect(vuur.off).toBeLessThan(1e-6)
-    expect(vuur.d).toBeCloseTo(4 * 2.5 * 0.45, 6)
+    expect(vuur.d).toBeCloseTo(4 * 2.5 * 0.45e-3, 9)
   })
 
   it('a zoom deep into the system view moves the floating origin to the target: the places and the route are drawn relative to it, where they are', async () => {
@@ -386,7 +400,7 @@ describe('fix round 1: deep zoom without float jitter, surface places zoom to th
 
 describe('touch', () => {
   it('a finger has no hover: a tap opens the card at once, a tap on nothing closes it', async () => {
-    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    const m = await mountNear(15)
     await m.body('pyro-vuur', 'pointerMove', 'touch')
     expect(m.card()).toBeNull()
     await m.body('pyro-vuur', 'click', 'touch')
@@ -398,8 +412,10 @@ describe('touch', () => {
   })
 
   it('M2: a tap on empty map closes a pinned card even when the finger drifts up to 10 px; a longer drag does not', async () => {
-    const m = await mount({ model: focusModel(15), view: FOCUS_VIEW })
+    const m = await mountNear(15)
     const canvas = canvasEl.current!
+    // the canvas sits in the wrapper, as MapCanvas renders it (the closer listens there, after R3F)
+    m.wrapper.appendChild(canvas)
     const tapAt = async (dx: number): Promise<void> => {
       fireEvent.pointerDown(canvas, { clientX: 200, clientY: 200, pointerType: 'touch' })
       fireEvent.pointerUp(canvas, { clientX: 200 + dx, clientY: 200, pointerType: 'touch' })
@@ -414,74 +430,150 @@ describe('touch', () => {
   })
 })
 
-describe('FOCUS flies to the body', () => {
-  it('the focus view starts from where the camera was and lands on its frame in FLY_MS', async () => {
-    let now = 1000
-    vi.spyOn(performance, 'now').mockImplementation(() => now)
-    // where the focus view frames Pyro V without a flight
-    await mount({ model: focusModel(15), view: FOCUS_VIEW })
-    const end = camera.current!.position.clone()
-    await mounted!.unmount()
-    mounted = null
+describe('click to open, click again to close (in the order the browser dispatches)', () => {
+  /** a real click: R3F's listener handles it on its div first (the target's handler), then it bubbles to the wrapper */
+  const clickOn = async (m: Awaited<ReturnType<typeof mount>>, id: string | null, timeStamp: number): Promise<void> => {
+    const canvas = canvasEl.current!
+    const down = new MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 200 })
+    canvas.dispatchEvent(down)
+    const click = new MouseEvent('click', { bubbles: true, clientX: 201, clientY: 200, detail: 1 })
+    Object.defineProperty(click, 'timeStamp', { value: timeStamp })
+    if (id !== null) await m.fire(`body:${id}`, 'click', { nativeEvent: click })
+    canvas.dispatchEvent(click)
+    await m.settle()
+  }
 
+  it('a click on the open card’s target closes it once (the empty-map closer leaves a claimed click alone); on empty map it closes', async () => {
+    const m = await mountNear(15)
+    m.wrapper.appendChild(canvasEl.current!)
+    await clickOn(m, 'pyro-vuur', 1000)
+    expect(m.card()!.getAttribute('aria-label')).toBe('VUUR')
+    await clickOn(m, 'pyro-v', 2000)
+    expect(m.card()!.getAttribute('aria-label')).toBe('PYRO V')
+    await clickOn(m, 'pyro-v', 3000)
+    expect(m.card()).toBeNull()
+    await clickOn(m, 'pyro-v', 4000)
+    expect(m.card()!.getAttribute('aria-label')).toBe('PYRO V')
+    await clickOn(m, null, 5000)
+    expect(m.card()).toBeNull()
+  })
+
+  it('a hover shows the name hint (no list, never in the pointer’s way) and the pointer cursor; Esc closes a card', async () => {
+    const m = await mountNear(15)
+    const canvas = canvasEl.current!
+    await m.body('pyro-vuur', 'pointerMove', 'mouse')
+    expect(canvas.style.cursor).toBe('pointer')
+    await ReactThreeTestRenderer.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    })
+    await m.settle()
+    const hint = m.wrapper.querySelector<HTMLElement>('.map-hover-hint')!
+    expect(hint.textContent).toBe('VUUR')
+    expect(hint.querySelector('button, li')).toBeNull()
+    expect(getComputedStyle(hint.closest('.map-hint-anchor')!).pointerEvents).toBe('none')
+    expect(m.card()).toBeNull()
+    await m.body('pyro-vuur', 'pointerOut', 'mouse')
+    expect(canvas.style.cursor).toBe('')
+    expect(m.wrapper.querySelector('.map-hover-hint')).toBeNull()
+    await m.body('pyro-vuur', 'click', 'mouse')
+    expect(m.card()).not.toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await m.settle()
+    expect(m.card()).toBeNull()
+  })
+})
+
+describe('FOCUS flies to the body in the same view (no separate focus view)', () => {
+  /** Pyro V's centre in the system view (Gm) */
+  const PYRO_V = new Vector3(40, 0, 0)
+  /**
+   * where FOCUS lands on Pyro V: its neighbourhood box (Pyro V, Vuur 300 Mm out, their places; spheres whole)
+   * framed along the default look at megametre scale
+   */
+  const expected = () => neighbourhoodFrame(VIEW_DIR, [40 - 0.0078, -0.0078, -0.0078], [40.30045, 0.0078, 0.0078], FOV, camera.current!.aspect, GM)
+  const expectFramed = (): void => {
+    const cam = camera.current!
+    const end = expected()
+    for (const [k, n] of [['x', 0], ['y', 1], ['z', 2]] as const) expect(cam.position[k]).toBeCloseTo(end.position[n], 9)
+    const look = new Vector3(...end.target).sub(new Vector3(...end.position)).normalize()
+    expect(cam.getWorldDirection(new Vector3()).angleTo(look)).toBeLessThan(1e-6)
+    // the planet, its moon and its station all in view, from about a third of a gigametre
+    cam.updateMatrixWorld()
+    for (const p of [[40, 0, 0], [40.3, 0, 0], [40.02, 0, 0]] as const) {
+      const v = new Vector3(...p).project(cam)
+      expect(Math.max(Math.abs(v.x), Math.abs(v.y)), String(p)).toBeLessThan(1)
+    }
+    expect(cam.position.distanceTo(PYRO_V)).toBeGreaterThan(0.1)
+    expect(cam.position.distanceTo(PYRO_V)).toBeLessThan(1)
+  }
+  const act = ReactThreeTestRenderer.act
+
+  it('a FOCUS row or a double click asks the screen (onFocus) and moves nothing by itself', async () => {
     const m = await mount({})
     const before = camera.current!.position.clone()
     await m.body('pyro-v', 'click', 'mouse')
     fireEvent.click(button(m.card()!, 'FOCUS PYRO V'))
-    expect(m.onFocus.mock.calls).toEqual([['pyro-v']])
-    // the screen switches to the focus view (Mm, Pyro V at the origin)
-    await m.rerender({ model: focusModel(15), view: FOCUS_VIEW })
-    const start = camera.current!.position.clone()
-    // the same place relative to Pyro V (40 Gm out, now in Mm)
-    expect(start.x).toBeCloseTo((before.x - 40) * 1000, 3)
-    expect(start.y).toBeCloseTo(before.y * 1000, 3)
+    await m.fire('body:pyro-vuur', 'doubleClick', { nativeEvent: { timeStamp: 5000 } })
+    expect(m.onFocus.mock.calls).toEqual([['pyro-v'], ['pyro-vuur']])
+    await m.r.advanceFrames(2, 16)
+    expect(camera.current!.position.distanceTo(before)).toBe(0)
+  })
+
+  it("frameBody flies from where the camera is to the body's neighbourhood (its moons and places in view), in FLY_MS, the view unchanged", async () => {
+    let now = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const ref = createRef<MapCommands>()
+    const m = await mount({ ref })
+    const start = camera.current!.position.distanceTo(PYRO_V)
+    await act(async () => ref.current!.frameBody('pyro-v'))
+    await m.settle()
     now += FLY_MS / 2
     await m.r.advanceFrames(1, 16)
-    const mid = camera.current!.position.length()
-    expect(mid).toBeLessThan(start.length())
-    expect(mid).toBeGreaterThan(end.length())
+    const mid = camera.current!.position.distanceTo(PYRO_V)
+    expect(mid).toBeLessThan(start)
+    expect(mid).toBeGreaterThan(new Vector3(...expected().position).distanceTo(PYRO_V))
     now += FLY_MS
     await m.r.advanceFrames(1, 16)
-    const landed = camera.current!.position
-    for (const k of ['x', 'y', 'z'] as const) expect(landed[k]).toBeCloseTo(end[k], 6)
-  })
-
-  /** where the focus view frames Pyro V without a flight */
-  const plainFrame = async () => {
-    await mount({ model: focusModel(15), view: FOCUS_VIEW })
-    const end = camera.current!.position.clone()
-    await mounted!.unmount()
-    mounted = null
-    return end
-  }
-
-  it('M6: from ALL (schematic, no true distance) FOCUS flies in from ten times the frame distance', async () => {
-    let now = 1000
-    vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const end = await plainFrame()
-    const m = await mount({ view: { mode: 'all' } })
-    await m.body('pyro-v', 'click', 'touch')
-    fireEvent.click(button(m.card()!, 'FOCUS PYRO V'))
-    await m.rerender({ model: focusModel(15), view: FOCUS_VIEW })
-    const start = camera.current!.position.clone()
-    expect(start.length()).toBeGreaterThan(5 * end.length())
+    expectFramed()
+    // pressed again after the owner moved: framed again
+    camera.current!.position.set(10, 30, 40)
+    await act(async () => ref.current!.frameBody('pyro-v'))
     now += FLY_MS * 1.5
-    await m.r.advanceFrames(1, 16)
-    for (const k of ['x', 'y', 'z'] as const) expect(camera.current!.position[k]).toBeCloseTo(end[k], 6)
+    await m.r.advanceFrames(2, 16)
+    expectFramed()
   })
 
-  it('M8: a FOCUS the screen did not follow leaves no flight behind for a later focus view', async () => {
+  it('a frameBody given in ALL (schematic) waits for the system view, then flies there', async () => {
     let now = 1000
     vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const end = await plainFrame()
-    const m = await mount({})
-    await m.body('pyro-v', 'click', 'mouse')
-    fireEvent.click(button(m.card()!, 'FOCUS PYRO V'))
-    // the screen ignores it (no view change) …
-    await m.settle()
-    // … and seconds later opens the same focus another way (the list, a double click elsewhere): framed at once
-    now += 5000
-    await m.rerender({ model: focusModel(15), view: FOCUS_VIEW })
-    for (const k of ['x', 'y', 'z'] as const) expect(camera.current!.position[k]).toBeCloseTo(end[k], 6)
+    const ref = createRef<MapCommands>()
+    const m = await mount({ ref, view: { mode: 'all' } })
+    const all = camera.current!.position.clone()
+    await act(async () => ref.current!.frameBody('pyro-v'))
+    now += FLY_MS * 1.5
+    await m.r.advanceFrames(2, 16)
+    expect(camera.current!.position.distanceTo(all)).toBe(0)
+    await m.rerender({ ref, view: SYSTEM_VIEW })
+    now += FLY_MS * 1.5
+    await m.r.advanceFrames(2, 16)
+    expectFramed()
+  })
+
+  it('a frameBody for a body the next view does not show either gives up: a later view is framed as usual', async () => {
+    let now = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const ref = createRef<MapCommands>()
+    const m = await mount({ ref, view: { mode: 'all' } })
+    await act(async () => ref.current!.frameBody('nowhere'))
+    await m.rerender({ ref, view: SYSTEM_VIEW })
+    const framed = camera.current!.position.clone()
+    now += FLY_MS * 1.5
+    await m.r.advanceFrames(2, 16)
+    expect(camera.current!.position.distanceTo(framed)).toBe(0)
+    // the command is gone: Pyro V's own model coming in later flies nowhere
+    await m.rerender({ ref, view: SYSTEM_VIEW, model: { ...SYSTEM, markers: SYSTEM.markers.map((x) => ({ ...x })) } })
+    now += FLY_MS * 1.5
+    await m.r.advanceFrames(2, 16)
+    expect(camera.current!.position.distanceTo(framed)).toBe(0)
   })
 })

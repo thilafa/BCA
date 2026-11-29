@@ -232,13 +232,11 @@ describe('MapScene', () => {
     expect(r.scene.findByProps({ name: 'body:pyro-v' }).parent!.findAllByProps({ name: 'approx-outline' })).toHaveLength(0)
   })
 
-  it('keeps a body visible in system view (minimum on-screen radius) and true to scale in focus view', async () => {
+  it('keeps a body visible in system view (minimum on-screen radius)', async () => {
     const scale = (r: Awaited<ReturnType<typeof render>>, id: string): number =>
       (r.scene.findByProps({ name: `sphere:${id}` }).parent!.instance as unknown as { scale: Vector3 }).scale.x
     // Pyro V is 7.8 Mm: 0.0078 Gm, far below a pixel across a whole system
     expect(scale(await render(), 'pyro-v')).toBeGreaterThan(0.0078 * 2)
-    const focus: MapModel = { ...model, bodies: [{ ...model.bodies[1]!, pos: [0, 0, 0] }], markers: [], routeSegments: [], exits: [], bounds: { min: [-7.8e6, -7.8e6, -7.8e6], max: [7.8e6, 7.8e6, 7.8e6] } }
-    expect(scale(await render({ model: focus, view: { mode: 'focus', system: 'pyro', bodyId: 'pyro-v' } }), 'pyro-v')).toBeCloseTo(7.8, 9)
   })
 
   it('rings the planets around the star and the moons around their planet', async () => {
@@ -518,7 +516,16 @@ describe('MapScene', () => {
       expect(htmlWith('CARD-X')).toBeUndefined()
     })
 
-    it('shows the tooltip of a place without a stop after a 150 ms mouse hover, and at once on a tap; never for a stop', async () => {
+    /** recorded hover hints: the names they show */
+    type HintAnchor = { props?: { className?: string; children?: { props: { className: string; children: string } } } }
+    const hintNames = (): string[] =>
+      drei.html.flatMap((h) => {
+        const anchor = h.children as HintAnchor | undefined
+        const hint = anchor?.props?.children?.props
+        return anchor?.props?.className === 'map-hint-anchor' && hint?.className === 'map-tooltip map-hover-hint' ? [hint.children] : []
+      })
+
+    it('a mouse hover on a place without a stop shows only its name after 150 ms, never its tooltip; a click or a tap opens the tooltip; never for a stop', async () => {
       const placeTooltip = vi.fn((m: { name: string }) => <span>{`TIP ${m.name}`}</span>)
       drei.html = []
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -526,8 +533,15 @@ describe('MapScene', () => {
         const r = await render({ placeTooltip })
         await fire(r, 'marker-hits', 'pointerMove', { instanceId: 1, nativeEvent: { pointerType: 'mouse' } })
         await ReactThreeTestRenderer.act(async () => void vi.advanceTimersByTime(100))
-        expect(htmlWith('TIP Checkmate')).toBeUndefined()
+        expect(hintNames()).toEqual([])
         await ReactThreeTestRenderer.act(async () => void vi.advanceTimersByTime(60))
+        expect(hintNames().at(-1)).toBe('CHECKMATE')
+        expect(drei.html.filter((h) => (h.children as HintAnchor).props?.className === 'map-hint-anchor').at(-1)?.position).toEqual([-20, 0, 0])
+        // resting there longer still opens nothing
+        await ReactThreeTestRenderer.act(async () => void vi.advanceTimersByTime(5000))
+        expect(htmlWith('TIP Checkmate')).toBeUndefined()
+        expect(placeTooltip).not.toHaveBeenCalled()
+        await fire(r, 'marker-hits', 'click', { instanceId: 1, nativeEvent: { pointerType: 'mouse', timeStamp: 1000, detail: 1 } })
         expect(htmlWith('TIP Checkmate')?.position).toEqual([-20, 0, 0])
       } finally {
         vi.useRealTimers()
@@ -537,6 +551,7 @@ describe('MapScene', () => {
       await fire(t, 'marker-hits', 'click', { instanceId: 3, nativeEvent: { pointerType: 'touch' } })
       expect(htmlWith('TIP Pyro Gateway (Stanton)')?.position).toEqual([50, 0, 0])
       drei.html = []
+      placeTooltip.mockClear()
       const s = await render({ placeTooltip })
       await fire(s, 'marker-hits', 'pointerMove', { instanceId: 0, nativeEvent: { pointerType: 'mouse' } })
       await fire(s, 'marker-hits', 'click', { instanceId: 2, nativeEvent: { pointerType: 'touch' } })
@@ -615,21 +630,26 @@ describe('MapScene', () => {
       }
     })
 
-    describe('hover intent (the flicker and FOCUS fixes)', () => {
+    describe('pointer intent: a hover names, a click opens (the flicker and FOCUS fixes)', () => {
       // Vuur 30 Gm off its planet: the system splits, each body is a target of its own
       const apart: MapModel = { ...model, bodies: model.bodies.map((b) => (b.id === 'pyro-vuur' ? { ...b, pos: [10 * GM, 30 * GM, 0] as [number, number, number] } : b)) }
-      type Anchor = { onPointerEnter: () => void; onPointerLeave: (e: { pointerType: string }) => void; children: { props?: { card?: { name: string } } } }
+      type Anchor = { children: { props?: { card?: { name: string } } } }
       const anchorOf = (h: Record<string, unknown> | undefined): Anchor | undefined => (h?.children as { props: Anchor } | undefined)?.props
-      /** the open card's body name, read from a fresh render */
-      const openCard = async (r: Awaited<ReturnType<typeof render>>): Promise<string | null> => {
+      type Extra = Partial<Parameters<typeof MapScene>[0]>
+      /** the open card's body name and the hover hints, read from a fresh render */
+      const shown = async (r: Awaited<ReturnType<typeof render>>, extra: Extra = {}): Promise<{ card: string | null; hints: string[] }> => {
         drei.html = []
-        await r.update(<MapScene model={apart} view={view} />)
-        return anchorOf(targetCards().at(-1))?.children.props?.card?.name ?? null
+        await r.update(<MapScene model={apart} view={view} {...extra} />)
+        return { card: anchorOf(targetCards().at(-1))?.children.props?.card?.name ?? null, hints: hintNames() }
       }
+      const openCard = async (r: Awaited<ReturnType<typeof render>>, extra: Extra = {}): Promise<string | null> => (await shown(r, extra)).card
       const wait = (ms: number) => ReactThreeTestRenderer.act(async () => void vi.advanceTimersByTime(ms))
       const move = (r: Awaited<ReturnType<typeof render>>, id: string) => fire(r, `body:${id}`, 'pointerMove', { nativeEvent: { pointerType: 'mouse' } })
+      const click = (r: Awaited<ReturnType<typeof render>>, id: string, timeStamp: number, detail = 1, pointerType = 'mouse') =>
+        fire(r, `body:${id}`, 'click', { nativeEvent: { pointerType, timeStamp, detail, clientX: 300, clientY: 300 } })
+      const key = (event: KeyboardEvent) => ReactThreeTestRenderer.act(async () => void window.dispatchEvent(event))
 
-      it('a mouse resting 150 ms on a body opens its card; moving back and forth between two bodies opens nothing', async () => {
+      it('a mouse resting 150 ms on a body shows its name only, never its card; moving back and forth between two bodies shows nothing', async () => {
         // the clock too: the hover intent reads performance.now, so a loaded machine cannot let real time slip in
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
         try {
@@ -638,15 +658,102 @@ describe('MapScene', () => {
             await move(r, i % 2 === 0 ? 'pyro-v' : 'pyro-vuur')
             await wait(40)
           }
-          expect(await openCard(r)).toBeNull()
-          // the last move was onto Vuur 40 ms ago: resting there opens its card at 150 ms
+          expect(await shown(r)).toEqual({ card: null, hints: [] })
+          // the last move was onto Vuur 40 ms ago: resting there names it at 150 ms
           await wait(100)
-          expect(await openCard(r)).toBeNull()
+          expect(await shown(r)).toEqual({ card: null, hints: [] })
           await wait(20)
-          expect(await openCard(r)).toBe('Vuur')
+          expect(await shown(r)).toEqual({ card: null, hints: ['VUUR'] })
+          await wait(10_000)
+          expect(await shown(r)).toEqual({ card: null, hints: ['VUUR'] })
+          // off every target: the hint goes
+          await fire(r, 'body:pyro-vuur', 'pointerOut', { nativeEvent: { pointerType: 'mouse' } })
+          expect(await shown(r)).toEqual({ card: null, hints: [] })
         } finally {
           vi.useRealTimers()
         }
+      })
+
+      it('a click opens the card and it stays (the pointer leaving, other hovers); the hint hides for the open card only', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+          const r = await render({ model: apart })
+          await move(r, 'pyro-v')
+          await wait(160)
+          expect((await shown(r)).hints).toEqual(['PYRO V'])
+          await click(r, 'pyro-v', 1000)
+          expect(await shown(r)).toEqual({ card: 'Pyro V', hints: [] })
+          await move(r, 'pyro-vuur')
+          await wait(160)
+          await fire(r, 'body:pyro-vuur', 'pointerOut', { nativeEvent: { pointerType: 'mouse' } })
+          await wait(10_000)
+          expect(await openCard(r)).toBe('Pyro V')
+          await move(r, 'pyro-vuur')
+          await wait(160)
+          expect(await shown(r)).toEqual({ card: 'Pyro V', hints: ['VUUR'] })
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+
+      it('a click on the same target closes its card; a click on another switches to it; a click on empty map closes it', async () => {
+        const r = await render({ model: apart })
+        await click(r, 'pyro-v', 1000)
+        expect(await openCard(r)).toBe('Pyro V')
+        await click(r, 'pyro-v', 3000)
+        expect(await openCard(r)).toBeNull()
+        await click(r, 'pyro-v', 5000)
+        await click(r, 'pyro-vuur', 7000)
+        expect(await openCard(r)).toBe('Vuur')
+        await fire(r, 'body:pyro-v', 'pointerMissed', {})
+        expect(await openCard(r)).toBeNull()
+      })
+
+      it('Esc closes the card (a key a field already used is left alone)', async () => {
+        const r = await render({ model: apart })
+        await click(r, 'pyro-v', 1000)
+        const used = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+        used.preventDefault()
+        await key(used)
+        expect(await openCard(r)).toBe('Pyro V')
+        await key(new KeyboardEvent('keydown', { key: 'Enter' }))
+        expect(await openCard(r)).toBe('Pyro V')
+        await key(new KeyboardEvent('keydown', { key: 'Escape' }))
+        expect(await openCard(r)).toBeNull()
+      })
+
+      it('a double click focuses the body once and closes the open card (the camera flies away from where it was anchored)', async () => {
+        const onFocus = vi.fn()
+        const r = await render({ model: apart, onFocus })
+        // a card open elsewhere (Vuur), then a double click on Pyro V
+        await click(r, 'pyro-vuur', 500, 1)
+        expect(await openCard(r, { onFocus })).toBe('Vuur')
+        await click(r, 'pyro-v', 1000, 1)
+        await click(r, 'pyro-v', 1150, 2)
+        await fire(r, 'body:pyro-v', 'doubleClick', { nativeEvent: { timeStamp: 1160, detail: 2 } })
+        expect(onFocus.mock.calls).toEqual([['pyro-v']])
+        expect(await openCard(r, { onFocus })).toBeNull()
+        expect(targetCards()).toEqual([])
+        // a dblclick the gate takes for the echo of that focus changes nothing: a card opened since stays
+        await click(r, 'pyro-vuur', 1200, 1)
+        await fire(r, 'body:pyro-v', 'doubleClick', { nativeEvent: { timeStamp: 1300, detail: 2 } })
+        expect(onFocus).toHaveBeenCalledTimes(1)
+        expect(await openCard(r, { onFocus })).toBe('Vuur')
+      })
+
+      it('a touch tap opens the card at once; a double tap focuses the body and closes it', async () => {
+        const onFocus = vi.fn()
+        const r = await render({ model: apart, onFocus })
+        await click(r, 'pyro-vuur', 1000, 1, 'touch')
+        expect(await openCard(r, { onFocus })).toBe('Vuur')
+        expect(onFocus).not.toHaveBeenCalled()
+        await click(r, 'pyro-vuur', 1250, 1, 'touch')
+        expect(onFocus.mock.calls).toEqual([['pyro-vuur']])
+        expect(await openCard(r, { onFocus })).toBeNull()
+        expect(targetCards()).toEqual([])
+        // a later single tap on it opens it again
+        await click(r, 'pyro-vuur', 5000, 1, 'touch')
+        expect(await openCard(r, { onFocus })).toBe('Vuur')
       })
 
       describe('a planet-bound stop (Hub, stop 5, 0.02 Gm off Pyro V; the system is whole from this far)', () => {
@@ -659,29 +766,29 @@ describe('MapScene', () => {
           cam.current = useThree((s) => s.camera) as PerspectiveCamera
           return null
         }
-        const scene = (extra: Partial<Parameters<typeof MapScene>[0]> = {}) => (
+        const scene = (extra: Extra = {}) => (
           <>
             <MapScene model={withHub} view={view} {...extra} />
             <Cam />
           </>
         )
-        /** the open zoom-level card's name, from a fresh render */
-        const cardNow = async (r: Awaited<ReturnType<typeof render>>, extra: Partial<Parameters<typeof MapScene>[0]> = {}): Promise<string | null> => {
+        /** the open zoom-level card's name and the hover hints, from a fresh render */
+        const now = async (r: Awaited<ReturnType<typeof render>>, extra: Extra = {}): Promise<{ card: string | null; hints: string[] }> => {
           // the second render shows what the first one's effects left
           await r.update(scene(extra))
           drei.html = []
           await r.update(scene(extra))
-          return anchorOf(targetCards().at(-1))?.children.props?.card?.name ?? null
+          return { card: anchorOf(targetCards().at(-1))?.children.props?.card?.name ?? null, hints: hintNames() }
         }
 
-        it('I1: hovering the stop still shows its level card after the hover intent; a click on it selects it', async () => {
+        it('I1: hovering the stop names its level target after the hover intent (no card); a click on it selects it', async () => {
           vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
           try {
             const onSelectStop = vi.fn()
             const r = await ReactThreeTestRenderer.create(scene({ onSelectStop }))
             await fire(r, 'marker-hits', 'pointerMove', { instanceId: 4, nativeEvent: { pointerType: 'mouse' } })
             await wait(160)
-            expect(await cardNow(r, { onSelectStop })).toBe('Pyro V')
+            expect(await now(r, { onSelectStop })).toEqual({ card: null, hints: ['PYRO V'] })
             expect(onSelectStop).not.toHaveBeenCalled()
             await fire(r, 'marker-hits', 'click', { instanceId: 4, nativeEvent: { pointerType: 'mouse' } })
             expect(onSelectStop.mock.calls).toEqual([[5]])
@@ -690,22 +797,22 @@ describe('MapScene', () => {
           }
         })
 
-        it('M1: zooming in under a still mouse splits the hovered card on its own (no pointer move needed)', async () => {
+        it('M1: zooming in under a still mouse renames the hint on its own (no pointer move needed)', async () => {
           vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
           try {
             const r = await ReactThreeTestRenderer.create(scene())
             await move(r, 'pyro-vuur')
             await wait(160)
-            expect(await cardNow(r)).toBe('Pyro V')
+            expect((await now(r)).hints).toEqual(['PYRO V'])
             // the wheel zooms to the cursor: the camera 0.7 Gm from Vuur, the mouse where it was
             cam.current!.position.set(40.15, 0.5, 0.5)
             cam.current!.lookAt(40.15, 0, 0)
             await ReactThreeTestRenderer.act(async () => r.advanceFrames(1, 16))
             // the hover intent starts again on the new target
             await wait(100)
-            expect(await cardNow(r)).toBe('Pyro V')
+            expect((await now(r)).hints).toEqual([])
             await wait(60)
-            expect(await cardNow(r)).toBe('Vuur')
+            expect(await now(r)).toEqual({ card: null, hints: ['VUUR'] })
           } finally {
             vi.useRealTimers()
           }
@@ -717,14 +824,14 @@ describe('MapScene', () => {
             const r = await ReactThreeTestRenderer.create(scene())
             await move(r, 'pyro-vuur')
             await wait(160)
-            expect(await cardNow(r)).toBe('Pyro V')
+            expect((await now(r)).hints).toEqual(['PYRO V'])
             const snapshot: MapModel = { ...withHub, markers: withHub.markers.map((m) => ({ ...m })), bodies: withHub.bodies.map((b) => ({ ...b })) }
             await r.update(scene({ model: snapshot }))
             cam.current!.position.set(40.15, 0.5, 0.5)
             cam.current!.lookAt(40.15, 0, 0)
             await ReactThreeTestRenderer.act(async () => r.advanceFrames(1, 16))
             await wait(200)
-            expect(await cardNow(r, { model: snapshot })).toBe('Pyro V')
+            expect((await now(r, { model: snapshot })).hints).toEqual(['PYRO V'])
           } finally {
             vi.useRealTimers()
           }
@@ -733,34 +840,9 @@ describe('MapScene', () => {
         it('M5: a stop picked in the list closes an open zoom-level card, so the two never stack', async () => {
           const r = await ReactThreeTestRenderer.create(scene())
           await fire(r, 'body:pyro-v', 'click', { nativeEvent: { pointerType: 'touch', timeStamp: 1 } })
-          expect(await cardNow(r)).toBe('Pyro V')
-          expect(await cardNow(r, { selectedStop: 5, card: <div>CARD-5</div> })).toBeNull()
+          expect((await now(r)).card).toBe('Pyro V')
+          expect((await now(r, { selectedStop: 5, card: <div>CARD-5</div> })).card).toBeNull()
         })
-      })
-
-      it('the card stays while the pointer crosses another body and travels into it; it closes after the pointer leaves it', async () => {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-        try {
-          const r = await render({ model: apart })
-          await move(r, 'pyro-v')
-          await wait(160)
-          expect(await openCard(r)).toBe('Pyro V')
-          // on the way to the card: over Vuur for 60 ms, then off every target
-          await move(r, 'pyro-vuur')
-          await wait(60)
-          await fire(r, 'body:pyro-vuur', 'pointerOut', { nativeEvent: { pointerType: 'mouse' } })
-          await wait(400)
-          expect(await openCard(r)).toBe('Pyro V')
-          const anchor = anchorOf(targetCards().at(-1))!
-          await ReactThreeTestRenderer.act(async () => anchor.onPointerEnter())
-          await wait(5000)
-          expect(await openCard(r)).toBe('Pyro V')
-          await ReactThreeTestRenderer.act(async () => anchor.onPointerLeave({ pointerType: 'mouse' }))
-          await wait(1300)
-          expect(await openCard(r)).toBeNull()
-        } finally {
-          vi.useRealTimers()
-        }
       })
     })
 
@@ -849,10 +931,10 @@ describe('MapScene', () => {
         expect(camera.current!.position.distanceTo(framed)).toBeGreaterThan(1)
       })
 
-      it('frames a stop the view does not show yet once the new view shows it (list → map from a focus)', async () => {
-        const focusView: MapView = { mode: 'focus', system: 'pyro', bodyId: 'pyro-v' }
-        const focusModel: MapModel = { ...model, markers: [], routeSegments: [], exits: [], bounds: { min: [-1e7, -1e7, -1e7], max: [1e7, 1e7, 1e7] } }
-        const { ref, element, renderer } = mount({ model: focusModel, view: focusView })
+      it('frames a stop the view does not show yet once the new view shows it (list → map from another system)', async () => {
+        const otherView: MapView = { mode: 'system', system: 'stanton' }
+        const otherModel: MapModel = { ...model, bodies: [], markers: [], routeSegments: [], exits: [], bounds: { min: [-1e10, -1e10, -1e10], max: [1e10, 1e10, 1e10] } }
+        const { ref, element, renderer } = mount({ model: otherModel, view: otherView })
         const r = await renderer
         await act(async () => ref.current!.frameStop(2))
         await r.update(element({ model, view }))
