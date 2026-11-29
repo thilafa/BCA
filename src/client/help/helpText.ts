@@ -274,6 +274,10 @@ const entries = {
     title: 'SCAN',
     body: 'Reads the contract (or Freight terminal) on the game screen now. It does the same as the capture hotkey.'
   },
+  'top.guide': {
+    title: 'GETTING STARTED',
+    body: 'The setup steps and how a run works. It opens by itself only the first time BCA is opened.'
+  },
   'route.stopDone': {
     title: 'STOP DONE',
     body:

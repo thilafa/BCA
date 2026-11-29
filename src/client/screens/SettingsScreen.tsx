@@ -14,6 +14,7 @@ import { messageOf } from '../components/manifest/manifestModel'
 import { useIncrementalList } from '../components/useIncrementalList'
 import { Tip } from '../help/Tip'
 import type { HelpId } from '../help/helpText'
+import type { SettingsSection } from '../guide/guideModel'
 
 /** Ships whose name contains every word of the query (case-insensitive). */
 export function filterShips(query: string, ships: Ship[]): Ship[] {
@@ -828,12 +829,24 @@ export interface SettingsScreenProps {
   onCalibrateFreight?: () => void
   /** opens CALIBRATE HOLOGRAM (this PC only) for the selected ship */
   onCalibrateHologram?: () => void
-  /** changes on each ship chip click: the SHIP section scrolls into view with its search focused; 0: never asked */
-  focusShip?: number
+  /**
+   * a request to bring a section into view: each new `n` (> 0) scrolls the section whose aria-label is `section` to
+   * the top (the ship chip, the guide's GO); SHIP also focuses its search
+   */
+  focus?: { section: SettingsSection; n: number }
 }
 
-export function SettingsScreen({ onCalibrate, onCalibrateFreight, onCalibrateHologram, focusShip = 0 }: SettingsScreenProps = {}): React.JSX.Element {
+export function SettingsScreen({ onCalibrate, onCalibrateFreight, onCalibrateHologram, focus }: SettingsScreenProps = {}): React.JSX.Element {
   const { state, settings, status, ships, local, checkForUpdate } = useBca()
+  const root = useRef<HTMLDivElement>(null)
+  const ready = state !== null && settings !== null
+  const focusN = focus?.n ?? 0
+  const focusSection = focus?.section
+  // SHIP handles its own request (it also focuses the search); the other sections only scroll into view
+  useEffect(() => {
+    if (!ready || focusN === 0 || !focusSection || focusSection === 'SHIP') return
+    root.current?.querySelector<HTMLElement>(`section[aria-label="${focusSection}"]`)?.scrollIntoView?.({ block: 'start' })
+  }, [ready, focusN, focusSection])
 
   if (!state || !settings) {
     return (
@@ -844,14 +857,14 @@ export function SettingsScreen({ onCalibrate, onCalibrateFreight, onCalibrateHol
   }
 
   return (
-    <div className="settings">
+    <div className="settings" ref={root}>
       <div className="settings-col">
         <LogSection settings={settings} status={status} />
         <LanSection enabled={settings.lanEnabled} httpsOn={settings.lanHttps} port={settings.lanPort} status={status} />
         <AboutSection appVersion={status?.appVersion ?? null} update={status?.update ?? null} onCheckUpdate={local ? checkForUpdate : undefined} />
       </div>
       <div className="settings-col">
-        <ShipSection ships={ships} shipName={state.shipName} focus={focusShip} onCalibrateHologram={onCalibrateHologram} />
+        <ShipSection ships={ships} shipName={state.shipName} focus={focusSection === 'SHIP' ? focusN : 0} onCalibrateHologram={onCalibrateHologram} />
         <CaptureSection settings={settings} status={status} onCalibrate={onCalibrate} onCalibrateFreight={onCalibrateFreight} />
       </div>
       <div className="settings-col">

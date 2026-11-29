@@ -31,9 +31,11 @@ export interface TopBandProps {
   offGrid?: boolean
   /** auto-update progress; a chip appears while one downloads, is ready or cannot be checked */
   update?: UpdateStatus | null
+  /** "?": opens the GETTING STARTED guide */
+  onGuide?: () => void
 }
 
-export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onShip, onScan, scanning = false, offGrid = false, update = null }: TopBandProps): React.JSX.Element {
+export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onShip, onScan, scanning = false, offGrid = false, update = null, onGuide }: TopBandProps): React.JSX.Element {
   const logOk = log?.connected === true
   const logText = `LOG${!logOk && log?.error ? ` · ${log.error}` : ''}`
   return (
@@ -63,6 +65,11 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
         </button>
       </Tip>
       <FullscreenButton />
+      <Tip help="top.guide" button>
+        <button type="button" className="guide-btn touch-target" aria-label="Getting started" onClick={() => onGuide?.()}>
+          ?
+        </button>
+      </Tip>
       <div className="chips" role="group" aria-label="Status">
         {!connected && (
           <span className="chip bad" role="status">
