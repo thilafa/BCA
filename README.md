@@ -1,76 +1,296 @@
 # BCA — Beskar Cargo Assistant
 
-A personal Star Citizen hauling assistant: take a stack of hauling contracts, plan the best
-delivery route, plan how the cargo is distributed in the hold, and keep a live manifest of
-where every box is so unloading at each stop is obvious (3D hold view).
+A Star Citizen hauling assistant for Windows. Take a stack of hauling contracts and BCA plans the delivery route,
+plans where every box goes in your ship's hold, and keeps a live manifest of what is aboard, so every stop is
+obvious: what to pick up, what to drop, and which boxes come off first. Use it on the PC next to the game, or on a
+tablet as a second screen.
 
-**Status:** design exploration. No application code yet.
+![The Route screen: next stop, stop order and the 3D route map](docs/images/readme/route.webp)
 
-## Why this exists
+> BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or
+> Roberts Space Industries. All screenshots on this page show made-up contracts.
 
-Existing community tools (SuperCargo, CargoVector, and others) cover this workflow but are
-hard to correct mid-run: a contract captured wrong, or a cargo amount that needs changing,
-takes an awkward flow to fix, and the route and load plan do not simply recalculate. BCA is
-our own codebase so we can fix what blocks us.
+## Contents
 
-Core principles (working draft):
+- [What BCA does](#what-bca-does)
+- [Download and install](#download-and-install)
+- [First setup](#first-setup)
+- [Adding contracts](#adding-contracts)
+- [The Route screen](#the-route-screen)
+- [The Hold screen](#the-hold-screen)
+- [The Manifest screen](#the-manifest-screen)
+- [Pickups with unknown amounts](#pickups-with-unknown-amounts)
+- [Using a tablet as a second screen](#using-a-tablet-as-a-second-screen)
+- [Privacy and security](#privacy-and-security)
+- [FAQ and troubleshooting](#faq-and-troubleshooting)
+- [For developers](#for-developers)
+- [Credits](#credits)
+- [License](#license)
 
-- **Editing is first-class.** Any number on screen can be corrected in place, and the route,
-  load plan, and manifest recalculate immediately.
-- **Route first.** The main value is the delivery route across many contracts; load
-  distribution and the 3D view follow from it.
-- **Second screen.** Usable from a tablet or browser on the same network while the game runs.
-- **Read-only toward the game.** No injection, no memory reading. Inputs are the game log,
-  optional screen capture, the game's local telemetry API where available, and manual edits.
+## What BCA does
 
-## Evaluating the contract reader
+- **Route first.** BCA orders the stops of all your contracts into the cheapest route, shows it on a 3D map of the
+  system, and tracks it stop by stop. You can let it pick the order or set the order yourself.
+- **Hold planning.** For each stop it shows, in 3D, where the boxes sit in your ship's cargo grids: which ones come
+  off here and in what order, and where the new ones go.
+- **Live manifest.** Every contract, pickup and drop-off with what has been collected and delivered, plus your
+  earnings for the run.
+- **Everything is editable.** Any amount, place or reward can be corrected in place, and the route, hold plan and
+  manifest recalculate at once.
+- **Second screen.** Any tablet or phone browser on your home network can open BCA while you play.
 
-`npm run eval:reader` runs the readers on your own labelled captures and prints accuracy, speed and cost per
-engine/model, so you can pick the model that is good enough and cheap enough. It also writes the table to
-`eval-results/<date>.md` (git-ignored).
+**Read-only toward the game.** BCA never touches the game: no injection, no memory reading. It learns about your
+contracts from three sources only:
 
-**Label a capture.** With *Store captures* on, the app keeps each read in its captures folder
-(`%APPDATA%\BCA\captures`) as `<id>.png`. Next to one, create `<id>.label.json` with the true values
-(use `null` for a field the screen does not show). Labelled captures are never pruned:
+1. the game's own `Game.log` file, which it reads but never changes;
+2. an optional screen capture of the contract screen, taken only when you press the capture hotkey or **SCAN**,
+   and read by local OCR or, if you choose, by an AI model (Claude or OpenAI) with your own API key;
+3. your manual edits.
 
-```json
-{
-  "title": "Covalex Shipping: Local Delivery",
-  "reward": 184250,
-  "maxBoxSize": 16,
-  "objectives": [{ "commodity": "Agricium", "scuTotal": 64, "destination": "Seraphim Station" }]
-}
+## Download and install
+
+BCA runs on 64-bit Windows.
+
+1. Open the [latest release](https://github.com/thilafa/BCA/releases/latest) and download `BCA-Setup-<version>.exe`.
+2. Run it. The installer is not code-signed, so Windows SmartScreen shows **"Windows protected your PC"**. Choose
+   **More info**, then **Run anyway**.
+3. The installer is per-user and needs no administrator rights. On **Choose Installation Options**, keep
+   **Only for me** (the "Anyone who uses this computer" option is disabled unless the installer itself is run as
+   administrator, and a per-machine install would make every later update ask for administrator rights).
+
+**Updates.** BCA checks GitHub Releases shortly after it starts and every 6 hours, downloads a new version in the
+background, and shows **UPDATE READY — RESTART TO APPLY**. It never restarts by itself, so a run in progress is not
+interrupted. To check right away, use **Settings › About › CHECK FOR UPDATES** on the PC. Your contracts and settings
+are kept across updates.
+
+Your data lives in `%APPDATA%\BCA` (settings, the current run, history, stored captures and the tablet
+certificate). To remove BCA, uninstall it from Windows Settings › Apps, and delete that folder too if you want
+nothing left behind.
+
+## First setup
+
+Everything below is under **SETTINGS**. Hover (or focus) any label in BCA for a short help tip.
+
+1. **Pick your ship** under **SHIP**, or click the ship chip at the top right. The ship's cargo grids decide how much
+   fits, the largest box it takes and the hold plan. **CALIBRATE HOLOGRAM** is only needed if the 3D ship model looks
+   misaligned with the grids.
+2. **Check the log.** Under **LOG**, BCA lists the Star Citizen installs it found on your drives (**LIVE**, **PTU**…)
+   and reads that install's `Game.log`. **CONNECTED** means it is following the log. Use **MANUAL PATH** if your
+   install lives somewhere it did not find. **CONFIRM STOPS FROM THE GAME LOG** decides what happens when the log
+   reports a pickup or drop-off as done: **ASK** (default; the stop card waits for your confirm) or **AUTOMATIC**.
+3. **Set up screen capture** (optional, but it saves typing). Under **CAPTURE**:
+   - The **CAPTURE HOTKEY** scans the game screen while you play. The default is `Ctrl+Shift+F9`; it needs Ctrl, Alt
+     or Shift unless it is an F-key.
+   - Open a contract in the game, then press **CALIBRATE** and drag a box around the contract panel. Scans read only
+     that area. Calibrate again after changing the game's resolution or UI scale.
+   - **CALIBRATE FREIGHT TERMINAL** does the same for the Freight terminal's box list, so a scan there reads the
+     boxes waiting at a pickup and their sizes.
+   - **AUTO-ADD CLEAN SCANS** (on by default) adds a scan with nothing uncertain straight to the Manifest, with UNDO.
+     **STORE CAPTURES** keeps a copy of each scanned image on this PC so a bad read can be checked later.
+4. **Choose who reads scans** under **SCREEN READING**:
+   - **OCR ONLY** reads on your PC. It is free and needs no key.
+   - **CLAUDE** or **OPENAI** sends the scanned area to that AI model, which is more forgiving of odd layouts. Each
+     read costs a little on your own API key. Paste the key under **CLAUDE API KEY** / **OPENAI API KEY**; it is
+     stored encrypted on this PC and never shown again. A key in the environment (`ANTHROPIC_API_KEY` /
+     `OPENAI_API_KEY`) also works. **CLAUDE WORKSPACE ID** is only for organisation keys that are not tied to one
+     workspace.
+   - Without a key, or if the AI read fails, BCA falls back to local OCR.
+
+<img src="docs/images/readme/settings-reading.webp" alt="Settings: SCREEN READING with CLAUDE, OPENAI and OCR ONLY" width="380">
+
+## Adding contracts
+
+There are three ways in, and you can mix them:
+
+- **From the game log.** When you accept a contract in game, BCA picks it up from `Game.log` on its own.
+- **SCAN.** With a contract open in the game, press the capture hotkey (or **SCAN** at the top of BCA). BCA reads the
+  calibrated area and fills in or checks the contract: reward, largest box size, commodities, amounts and places. A
+  clean read is added directly (with UNDO); anything uncertain opens a review first. If a read could belong to more
+  than one contract, BCA asks **WHICH CONTRACT?** instead of adding a duplicate. **NOTHING RECOGNIZED — CHECK THE
+  CROP** means the calibrated area missed the panel.
+- **+ CONTRACT** on the Manifest screen opens a form: commodity, destination, pickup, reward and max box size. Press
+  **APPLY & RECALCULATE**.
+
+<img src="docs/images/readme/new-contract.webp" alt="The NEW CONTRACT form" width="480">
+
+## The Route screen
+
+The top band shows the **NEXT STOP**, what to **PICK** and **DROP** there, the number of stops, total distance and an
+estimated quantum travel time. **ROUTE · EXACT** means the best order was proven; **HEURISTIC** means there were too
+many stops to check every order, so a very good one was found.
+
+- **STOP DONE** finishes the next stop. **CONFIRM STOP** records the pickups and drop-offs as planned; **ADJUST SCU**
+  lets you enter what really moved.
+- **AUTO-ORDER** lets BCA pick the cheapest stop order. **MANUAL** keeps the current order and lets you rearrange
+  stops (drag them, or use the ▲ ▼ buttons); BCA stops re-optimising until you press **AUTO-ORDER** again.
+- **START** is where the route begins. BCA reads it from the game log when you plot a quantum route or open a
+  station's inventory; set it by hand with **SET** / **CHANGE** if it is wrong.
+- Each stop card lists the boxes to pick and drop and the contracts involved. A small boxes icon marks a place with
+  an external freight elevator.
+- **HOLD AFTER EACH STOP** shows how full the hold will be after every stop, and marks stops that come out near full
+  or near empty.
+- **Settings › ROUTE COSTS** tunes how the planner weighs stops (per-stop cost, cities, places without an elevator,
+  gateway jumps).
+
+![STOP DONE: CONFIRM STOP, ADJUST SCU or CANCEL](docs/images/readme/stop-done.webp)
+
+**3D map.** **STANTON**, **PYRO**, **NYX** and **ALL** switch systems; **FIT ROUTE** frames the whole route and
+**RESET VIEW** goes back to the default view. Left drag pans, right drag rotates around the point under the cursor,
+the wheel zooms, and a double-click flies to a place. Click a place to open its list of stations and outposts. If
+the 3D view cannot run, BCA shows a 2D chart instead.
+
+## The Hold screen
+
+![The Hold screen BEFORE a stop: numbered boxes come off in that order](docs/images/readme/hold.webp)
+
+The Hold screen shows one stop at a time; step through the route with ◀ ▶.
+
+- **BEFORE** is the hold as you arrive. Numbered boxes come off, in that order.
+- **AFTER LOADING** is the hold after this stop's loads. Drag a box (or tap it, then tap a spot) to place it
+  yourself; **ROTATE** or the **R** key turns the box you are holding.
+- **ISO**, **TOP** and **SIDE** change the camera. **HOLOGRAM** draws the ship's 3D model around the grids (on by
+  default with a mouse, off on touch screens).
+- **UNLOAD HERE** and **LOAD HERE** list the boxes by drop-off, with a letter and colour per destination.
+- **PARTIAL TURN-IN**, **ADJUST ABOARD** and **STOP COMPLETE →** record what actually happened at the stop.
+
+BCA also allows cargo beyond the ship's grids when you need it; those boxes are planned to come off first.
+
+## The Manifest screen
+
+![The Manifest: contracts, hold load, route ahead and next stop](docs/images/readme/manifest.webp)
+
+- **CONTRACTS** shows one card per contract; **PICKUPS** and **DROP-OFFS** group the same cargo by place.
+- Click an amount to correct it, or **EDIT** a contract to fix its commodity, places, reward or max box size, or to
+  end it (**COMPLETE** / **ABANDON**). **UNDO** reverts the last change. The UNDO history does not survive a restart.
+- The side panels show the **HOLD LOAD**, the **ROUTE AHEAD** and the **NEXT STOP**.
+- **EARNINGS** (the line at the top, ▾ expands it) shows what you earned and still have to earn, cargo delivered,
+  time and distance flown, for **THIS RUN**, **SINCE BCA OPENED**, **TODAY** or **ALL TIME**. A green amount means the
+  game log shows the payment; an amber **≈** means it is counted from the contract and the payment has not been seen
+  yet. **ARCHIVE RUN** closes the run: finished contracts move to **HISTORY**, active ones stay.
+
+## Pickups with unknown amounts
+
+Some contracts collect cargo from several places, and the game often does not say how much waits at each one. BCA
+plans with what it knows:
+
+- an amount you or a scan entered is used as is;
+- an amount that follows from the others is shown as **DEDUCED**;
+- otherwise BCA uses an estimate, shown in amber.
+
+![A contract with two pickups: one known, one deduced](docs/images/readme/manifest-multipickup.webp)
+
+When you reach such a pickup, its stop asks **SCU HERE?** with the estimate filled in. Enter the real amount and
+**CONFIRM** (or **NONE HERE**), and the route and hold plan are recalculated. A scan of the Freight terminal can fill
+in the amounts for you. BCA never records an estimate as a known amount on its own.
+
+## Using a tablet as a second screen
+
+<p>
+  <img src="docs/images/readme/tablet-route.webp" alt="The Route screen on an 800×1280 tablet" width="300">
+  <img src="docs/images/readme/tablet-hold.webp" alt="The Hold screen AFTER LOADING on an 800×1280 tablet" width="300">
+</p>
+
+BCA runs on the PC; a tablet or phone on the same home network opens it in its browser. In short:
+
+1. On the PC, turn on **Settings › TABLET / LAN › LAN ACCESS**. The first time, Windows may ask to let BCA through the
+   firewall.
+2. Press **SHOW** to see a six-digit **pairing code**, a QR code and the address to open
+   (port **4787** by default).
+3. Open the address on the tablet and type the code, or scan the QR code. A paired tablet stays paired.
+4. Optional but recommended: with **HTTPS** on (the default), install BCA's local certificate on each tablet once,
+   from the **TABLET SETUP** page (`/setup`) whose QR code BCA shows. If HTTPS is unavailable, tablets fall back to
+   plain HTTP.
+
+Settings that only make sense on the PC (keys, capture, log, port, HTTPS) are shown on tablets but can only be
+changed on the PC. The full guide, with steps for Fire tablets (Silk), Android (Chrome) and iPad, is in
+[docs/TABLET-SETUP.md](docs/TABLET-SETUP.md).
+
+## Privacy and security
+
+- **No telemetry, no accounts.** BCA has no server of its own. Your contracts, captures and settings stay in
+  `%APPDATA%\BCA` on your PC.
+- **What goes over the internet**, and only this:
+  - **AI reads**, only if you chose CLAUDE or OPENAI and set a key: the scanned area of the screen goes to that
+    provider with your key. With **OCR ONLY**, scans never leave the PC.
+  - **Update checks** against this repository's GitHub Releases.
+  - **Ship models** for the hologram, downloaded once per ship from FleetYards.net and cached on the PC.
+- **API keys** are encrypted on the PC with Windows' own protection, never shown again after you save them, never
+  written to logs and never sent to tablets.
+- **Tablet access is off by default.** When on, it is limited to your home network: devices pair with a six-digit
+  code (with limits on wrong tries), and HTTPS uses a local certificate that only works for private network
+  addresses and whose private key never leaves the PC.
+- **The game.** BCA reads `Game.log` and, when you ask it to, takes a picture of the calibrated screen area. It
+  never writes to game files, injects anything or reads game memory.
+
+## FAQ and troubleshooting
+
+**Settings › About says UPDATES UNAVAILABLE.**
+BCA could not reach GitHub (for example, the PC is offline); it keeps working and tries again later. Copies installed
+with the 0.2.0 to 0.3.0 installers are also missing the file the updater needs, so they always show this.
+Download the newest installer from [Releases](https://github.com/thilafa/BCA/releases/latest) and run it once over
+your current install: your data is kept, and from 0.3.1 on updates arrive by themselves.
+
+**Windows says "Windows protected your PC".**
+The installer is not code-signed. Choose **More info**, then **Run anyway**.
+
+**HOTKEY … NOT REGISTERED (ALREADY IN USE?)**
+Another program holds that key combination. Record another one under **Settings › CAPTURE › CAPTURE HOTKEY**.
+
+**A scan reads nothing, or the wrong part of the screen.**
+Calibrate again (**Settings › CAPTURE › CALIBRATE**), especially after changing resolution or UI scale. The game
+window must be the one titled "Star Citizen".
+
+**The LOG is not connected, or contracts don't appear from the log.**
+Check **Settings › LOG**: pick the right install (LIVE, PTU…) or set a **MANUAL PATH** to your `Game.log`.
+**RESYNC LOG** reads the whole log again to catch anything missed; it is safe at any time.
+
+**My tablet cannot connect.**
+Check that **LAN ACCESS** is on, that the tablet is on the same network, and that Windows Firewall allowed BCA. If
+Settings shows **PORT 4787 IS IN USE — CHOOSE ANOTHER**, set another port under **TABLET / LAN › PORT** and open the
+new address on the tablet. More in [docs/TABLET-SETUP.md](docs/TABLET-SETUP.md).
+
+**The tablet shows an old version after an update.**
+Reload the page on the tablet.
+
+**Can I go back to an older version?**
+Not safely: an older BCA may not read data written by a newer one. It then moves the file aside as `state.json.bad`
+(nothing is deleted) and starts empty.
+
+## For developers
+
+BCA is an Electron + React + TypeScript app. Its main process runs a small local HTTP/WebSocket server; the PC window
+and tablets load the same client from it.
+
+```
+npm ci
+npm run fetch:ocr   # downloads the OCR models (pinned, hash-checked)
+npm run dev         # run in development
+npm test            # all tests
+npm run typecheck
+npm run dist        # build the Windows installer into dist/
 ```
 
-`destination` is a location name (matched the way the app matches it); `destinationId` takes a reference-data id
-instead. An objective may add `"pickups": [{ "location": "Port Tressler", "scu": 40 }, { "location": "Everus Harbor" }]`
-(or `locationId`); leave it out and its pickups are not scored. A name several locations share, such as
-"Stanton Gateway" (Nyx and Pyro), needs the id (`"locationId": "stanton-gateway-pyro"`). Every place must be read
-(order aside), and an amount is compared only when the label gives one. Objectives are compared in the order they are listed. Captures and labels are your data: keep them out of git.
+- [docs/RELEASING.md](docs/RELEASING.md): how releases are built and published.
+- [docs/EVALUATING-THE-READER.md](docs/EVALUATING-THE-READER.md): scoring OCR and AI readers on your own labelled
+  captures.
+- [docs/research/2026-11-26-prior-art.md](docs/research/2026-11-26-prior-art.md): prior art and why BCA exists.
+- Design specs and plans live in [docs/superpowers/](docs/superpowers/).
 
-**Run it.**
+## Credits
 
-```
-npm run eval:reader -- --engines claude,paddle --models claude-opus-5-5,claude-haiku-5-5
-```
+- [SuperCargo](https://github.com/AquatikJustice/SuperCargo) (MIT): BCA adapts its log parsing, route solver, cargo
+  grids, box geometry and OCR parsing.
+- [UEX](https://uexcorp.space): location, ship and commodity data, via SuperCargo.
+- [starmap.space](https://starmap.space): planet, moon and station positions for the 3D map.
+- [FleetYards.net](https://fleetyards.net): the ship hologram models.
+- PaddleOCR models (Apache 2.0) for local OCR, and Lucide for the elevator icon.
 
-- `--engines`: `claude`, `openai`, `paddle` (default `paddle`: local and free). `--models`: `claude-*` models go to
-  the Claude engine (default `claude-opus-5-5`), any other name to the OpenAI engine. `--dir` picks another captures folder.
-- Keys come from `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (keys saved in the app are encrypted for the app and not used here).
-  A Claude key not scoped to a workspace also needs `ANTHROPIC_WORKSPACE_ID` (in the app: Settings › Claude workspace ID).
-- Each engine reads each capture on its own, with no fallback, so a failed read counts against that engine.
-- After the totals, every capture is listed with each labelled field as `ok` or `MISS` and what was read instead.
+Full notices and license texts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), also shown in BCA under
+**Settings › About › THIRD-PARTY NOTICES**.
 
-**Cost.** Every capture is one paid API call per Claude/OpenAI model (the run prints how many before it starts), so
-20 captures on 2 models is 40 calls. The Claude cost column is computed from the response token usage with the price
-table in `src/core/reader/evalScore.ts` (a few cents at most per read on Opus, far less on Haiku); a model missing
-from the table, and OpenAI, show `n/a`. PaddleOCR is local and free.
+## License
 
-## Docs
+[MIT](LICENSE).
 
-- [Prior art and integration research](docs/research/2026-11-26-prior-art.md)
-
----
-
-BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud
-Imperium Games or Roberts Space Industries.
+BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or Roberts
+Space Industries.
