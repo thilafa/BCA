@@ -26,7 +26,7 @@ Goals:
 Non-goals:
 - A spotlight / coach-mark tour over the live screens (alternative A, rejected below).
 - Localisation, videos, screenshots inside the guide.
-- A progress chip ("2 OF 3") in the top band: the plain "?" is enough.
+- A progress chip ("2 OF 4") in the top band: the plain "?" is enough.
 - Teaching every setting: ROUTE COSTS, freight calibration, hologram calibration and the reader models stay in their
   help tips.
 
@@ -53,24 +53,24 @@ A modal dialog rendered into `<body>` (the `NoticesModal` pattern in `AboutSecti
 `aria-modal`, Escape and a backdrop click close it, focus goes to its first control). Only its body scrolls.
 
 ```
-┌ GETTING STARTED ─────────────────────────── 2 OF 3 DONE ─ [ CLOSE ] ┐
+┌ GETTING STARTED ─────────────────────────── 2 OF 4 DONE ─ [ CLOSE ] ┐
 │ BCA plans your hauling route, shows where every box goes in your      │
 │ hold, and keeps a live manifest while you fly.                        │
 │                                                                       │
 │ SET UP                                                                │
 │ ✓ PICK YOUR SHIP                                 C2 HERCULES  [ GO › ]│
 │ ✓ CONNECT THE GAME LOG                           LIVE         [ GO › ]│
-│ ○ GET YOUR FIRST CONTRACT                                     [ GO › ]│
-│   Accept a hauling contract in the game: BCA adds it from the log…    │
-│ ○ SET UP SCANNING · OPTIONAL                                  [ GO › ]│
+│ ○ SET UP SCANNING                                             [ GO › ]│
 │   Mark where contracts sit on your screen once (CALIBRATE)…           │
+│ ○ SCAN YOUR FIRST CONTRACT                                    [ GO › ]│
+│   Accept a hauling contract in the game, then scan it…                │
 │                                                                       │
 │ HOW A RUN WORKS                                                       │
 │ [ ROUTE ]  [ HOLD ]  [ MANIFEST ]  [ SECOND SCREEN ]                  │
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
-- Header: title GETTING STARTED, a count of the required steps done ("2 OF 3 DONE"; ALL SET when all are), CLOSE.
+- Header: title GETTING STARTED, a count of the steps done ("2 OF 4 DONE"; ALL SET when all are), CLOSE.
 - One intro sentence (above).
 - SET UP: the four steps of §4.2, in that order. A done step shows a green ✓ and a short value (the ship name, the
   log channel); an open step shows an amber ○ and its one- or two-sentence text. Done steps keep their GO (to change
@@ -81,19 +81,24 @@ A modal dialog rendered into `<body>` (the `NoticesModal` pattern in `AboutSecti
 
 ### 4.2 Setup steps
 
-"Done" is computed in the client from the snapshot it already has (`state`, `settings`, `status`, `local`). The
-count in the header covers the three required steps; scanning is optional because the log already adds contracts.
+"Done" is computed in the client from the snapshot it already has (`state`, `settings`, `status`, `local`). All four
+count. Scanning is the normal way in, not an extra (owner, 2026-11-29): the log gives only part of a contract — its
+title, its acceptance and its objectives (commodity, SCU, destination) as the game announces them — and never the
+reward before it is paid, the max box size, or the amount at each pickup. The scan reads the contract in full; the log
+then binds to it and tracks it (stops done, payment, end).
 
 | # | Step | Done when | Text while open | GO (this PC) | GO (second screen) |
 |---|---|---|---|---|---|
 | 1 | PICK YOUR SHIP | `state.shipName !== null` | Its cargo grids decide how much fits, the largest box, and where each box goes in the hold. | Settings › SHIP, search focused (the ship chip's `openShip`) | same |
-| 2 | CONNECT THE GAME LOG | `status.log.connected` | BCA finds Star Citizen's Game.log by itself and only reads it. Accepted contracts, finished stops and your start location come from it. If it is not found, pick your install or a path. | Settings › LOG | none: shows DO THIS ON THE PC (the log path is loopback-only) |
-| 3 | GET YOUR FIRST CONTRACT | any entry in `state.contracts`, or `state.history.length > 0` | Accept a hauling contract in the game: BCA adds it from the log. SCAN it to fill in what the log leaves out, or add one by hand with + CONTRACT. | Manifest | same |
-| 4 | SET UP SCANNING · OPTIONAL | `settings.capture.crop !== null` | Mark where contracts sit on your screen once (CALIBRATE). Then press `<hotkey>` or SCAN on a contract. Reads run on this PC for free; an API key under SCREEN READING gives more forgiving reads. | Settings › CAPTURE | none: DO THIS ON THE PC (calibration is loopback-only) |
+| 2 | CONNECT THE GAME LOG | `status.log.connected` | BCA finds Star Citizen's Game.log by itself and only reads it. It follows your contracts there: each stop you finish, each payment, and where you start. If it is not found, pick your install or a path. | Settings › LOG | none: shows DO THIS ON THE PC (the log path is loopback-only) |
+| 3 | SET UP SCANNING | `settings.capture.crop !== null` | Mark where contracts sit on your screen, once (CALIBRATE). Reads run on this PC for free; an API key under SCREEN READING gives more forgiving reads. | Settings › CAPTURE | none: DO THIS ON THE PC (calibration is loopback-only) |
+| 4 | SCAN YOUR FIRST CONTRACT | any entry in `state.contracts`, or `state.history.length > 0` | Accept a hauling contract in the game, then, with it on screen, press `<hotkey>` or SCAN. BCA reads it in full: cargo, amounts, reward and max box size. No scanner? Type it in with + CONTRACT on the Manifest. | Manifest | same |
 
 `<hotkey>` is `settings.capture.hotkey` (default `Ctrl+Shift+F9`).
 
-Checked against the code: contracts come from `contract.accepted` log commands (`src/core/log/toCommands.ts`); a scan
+Checked against the code: the log's `contract.accepted` carries title, acceptance and pickup text, and
+`objective.added` commodity, SCU and destination (`src/core/log/toCommands.ts`); a scanned contract binds to the log's
+mission when it is accepted (`bindScanned`, `src/core/model/commands.ts`); a scan
 without a crop fails with `CAPTURE_NO_CROP` (`src/main/capture/capture.ts`); with no API key the read goes to OCR
 (`src/main/reader/engine.ts`); log path and capture settings are loopback-only (AGENTS.md §4).
 
@@ -111,7 +116,7 @@ the second-screen steps are new copy.
 | ROUTE | The Route screen puts your stops in the order that flies the least. The next stop is on top; the map shows the whole run. | `route.start`, `route.stopDone`, `route.autoOrder`, `route.manual` |
 | HOLD | Where every box goes, stop by stop, in your ship's hold. | `hold.before`, `hold.after` |
 | MANIFEST | Every contract, what to pick up and what to deliver, and what the run has earned. | `manifest.contracts`, `manifest.pickups`, `manifest.dropoffs`, `earn.earned`, `earn.archive` |
-| SECOND SCREEN | Keep BCA open on another device while you fly: a tablet, a phone, a laptop, anything with a browser on your home network. | numbered steps (new copy): 1. On this PC, open Settings › SECOND SCREEN and turn LAN ACCESS on. 2. On the other device, open the address shown there. 3. Enter the 6-digit pairing code, or scan the QR code. Then the term `lan.https` |
+| SECOND SCREEN | Keep BCA open on a second screen while you fly: any device with a browser on your home network. | numbered steps (new copy): 1. On this PC, open Settings › SECOND SCREEN and turn LAN ACCESS on. 2. On the other device, open the address shown there. 3. Enter the 6-digit pairing code, or scan the QR code. Then the term `lan.https` |
 
 The SECOND SCREEN explainer has a GO to Settings › SECOND SCREEN (on every client: a paired device is already a
 second screen and sees the section read-only).
@@ -154,11 +159,12 @@ Inventory (grep of `src/`, `docs/`, `README.md` on 2026-11-29):
 | `CA_REPLACED_NOTICE`, `CA_EXPIRES_SOON_NOTICE` (`protocol.ts`) | … TABLET CERTIFICATE … EACH TABLET | … DEVICE CERTIFICATE … EACH DEVICE |
 | Help `lan.section` (title and body), `lan.https`, `lan.port`, `reader.key` | TABLET / LAN; tablet(s) | SECOND SCREEN; other devices |
 | Pairing page (`pairingPage.ts`) | … UNDER SETTINGS › TABLET / LAN … | … UNDER SETTINGS › SECOND SCREEN … |
-| Setup page (`setupPage.ts`) title, heading, intro, two references | BCA tablet setup · this tablet · Settings › Tablet / LAN | BCA device setup · this device · Settings › Second screen |
-| `docs/TABLET-SETUP.md` (42 mentions) | Tablet setup | moved to `docs/SECOND-SCREEN-SETUP.md`, wording to "device" / "second screen" |
+| Setup page (`setupPage.ts`) title, heading, intro, two references | BCA tablet setup · this tablet · Settings › Tablet / LAN | BCA second screen setup · this device · Settings › Second screen |
+| Setup page per-device sections | "Fire tablet (Silk)", "Android (Chrome)", "iPad", each with its menu path | one generic section: 1. Download the certificate. 2. In the device's settings, install it as a CA certificate (usually under Security, Certificates or Credentials). 3. If the device asks, turn on full trust for it. No device or browser names |
+| `docs/TABLET-SETUP.md` (42 mentions) | Tablet setup, per-device sections | moved to `docs/SECOND-SCREEN-SETUP.md`, wording to "device" / "second screen", per-device sections folded into the same generic steps |
 | `docs/RELEASING.md` | Reload any LAN tablets … | Reload any second-screen devices … |
 
-Kept on purpose: device names in per-device instructions ("Fire tablet (Silk)", "iPad"), code identifiers and
+No device or browser names anywhere in user-visible copy (owner, 2026-11-29). Kept on purpose: code identifiers and
 comments, and the historical docs (`docs/superpowers/**`, `docs/research/**`, `docs/design/**`), which record what was
 true then. `README.md` is being rewritten by a parallel session (told on 2026-11-29 to prefer "second screen"); a link
 to the moved setup doc is fixed when this branch merges. Tests asserting these strings change with them.
