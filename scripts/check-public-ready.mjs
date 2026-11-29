@@ -21,7 +21,13 @@ const GAME_LOG_LINE = /^<\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z> \[(?:Notic
 const GAME_LOG_MIN_LINES = 5
 const IMAGE_EXT = /\.(png|jpe?g|webp)$/i
 // owner screenshots must never be committed: only these images are allowed
-const IMAGE_ALLOWLIST = [/^tests\/fixtures\/ocr\/contract-sample\.png$/, /^docs\/design\/mockups\//, /^src\/client\/public\/icon-\d+\.png$/]
+// docs/images/readme holds README screenshots of the app with made-up contracts only, never game screenshots
+const IMAGE_ALLOWLIST = [
+  /^tests\/fixtures\/ocr\/contract-sample\.png$/,
+  /^docs\/design\/mockups\//,
+  /^docs\/images\/readme\/[^/]+\.(png|webp)$/,
+  /^src\/client\/public\/icon-\d+\.png$/
+]
 
 // a private key's base64 body is far longer than one 64-char PEM line; a bare header (as tests name it) has none
 const PEM_BODY_MIN = 64

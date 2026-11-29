@@ -81,7 +81,8 @@ node scripts/check-public-ready.mjs path/to/forbidden-strings.txt
   not appear). Keep it OUTSIDE the repository or untracked; never commit it. Omit it to run the pattern checks only.
 - It checks every blob reachable from any branch, tag or stash for API keys (`sk-ant-`, `sk-`, `AKIA`),
   private key blocks, `.env` files, raw Game.log content outside `tests/fixtures/logs`, committed images (only
-  `tests/fixtures/ocr/contract-sample.png`, `docs/design/mockups/**` and the app icons are allowed) and your strings.
+  `tests/fixtures/ocr/contract-sample.png`, `docs/design/mockups/**`, the README screenshots in `docs/images/readme/`
+  (PNG or WebP, made-up data only) and the app icons are allowed) and your strings.
 - A finding prints the file, commit, rule and a masked preview, never the secret itself. Exit code 1 means stop: fix
   it (a history rewrite if it is already committed) before releasing.
 
