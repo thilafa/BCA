@@ -25,7 +25,8 @@ function StepRow({ step, hotkey, local, onGo }: { step: GuideStep; hotkey: strin
       )}
       {/* the log path and the capture crop are this PC's alone: a second screen is told where to do them */}
       {step.pcOnly && !local ? (
-        <span className="guide-onpc">{GUIDE.onThePc}</span>
+        // only an open step needs telling; a done one keeps its tick and value, with nothing to do
+        !step.done && <span className="guide-onpc">{GUIDE.onThePc}</span>
       ) : (
         <button type="button" className="touch-target guide-go" onClick={() => onGo(step.target)}>
           {GUIDE.go}

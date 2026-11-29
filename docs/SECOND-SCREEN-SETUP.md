@@ -64,7 +64,7 @@ device's settings.
    unlock the device if it asks. Pick `BCA-Local-CA.crt` from the downloads and give it the name **BCA**. If
    asked what it is for, choose **CA certificate** (or **VPN and apps**).
 5. If the device asks you to set a screen lock, set one: some systems require it for installed
-   certificates. If it asks you to turn on full trust for the certificate, do that too.
+   certificates. If the device has a setting to trust certificates fully, turn it on for BCA.
 6. Back in the browser, tap **CONTINUE TO BCA** on the setup page, then pair: type the pairing code from
    the PC (**SHOW** under Second screen), or scan the pairing QR code (it now starts with `https://`).
 

@@ -73,7 +73,7 @@ export const EXPLAINERS: Record<ExplainerId, Explainer> = {
     steps: [
       'On this PC, open Settings › SECOND SCREEN and turn LAN ACCESS on.',
       'On the other device, open the address shown there.',
-      'Enter the 6-digit pairing code, or scan the QR code.'
+      'Enter the 6-digit pairing code (SHOW reveals it), or scan the QR code.'
     ],
     terms: [{ help: 'lan.https' }],
     go: { screen: 'settings', section: 'SECOND SCREEN' }

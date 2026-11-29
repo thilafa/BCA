@@ -60,6 +60,11 @@ describe('guideSteps', () => {
     expect(guideSteps(withContract({ origin: 'user' }), SETTINGS, null)[3].done).toBe(true)
     expect(guideSteps(withContract({ origin: 'log', boundFrom: 'scan-1' }), SETTINGS, null)[3].done).toBe(true)
     expect(guideSteps(logOnly(), SETTINGS, null)[3].done).toBe(false)
+    // log-created contract (accepted in game), then scanned: the scan's field edits stamp a non-log provenance
+    const stamped = (origin: 'log' | 'user' | 'reader'): AppState =>
+      withContract({ origin: 'log', provenance: { reward: { origin, at: 'x' } } as Contract['provenance'] })
+    expect(guideSteps(stamped('log'), SETTINGS, null)[3].done).toBe(false)
+    expect(guideSteps(stamped('user'), SETTINGS, null)[3].done).toBe(true)
     expect(guideSteps(withContract({ origin: 'log', status: 'active' }), SETTINGS, null)[3].done).toBe(false)
     expect(guideSteps(withHistory(), SETTINGS, null)[3].done).toBe(true)
     expect(guideSteps(emptyState(), SETTINGS, null)[3].done).toBe(false)

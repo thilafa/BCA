@@ -89,11 +89,15 @@ describe('GuideDialog checklist', () => {
   it('on a second screen the PC-only steps say DO THIS ON THE PC instead of GO', () => {
     mockHalfDone({ local: false })
     render(<GuideDialog onClose={vi.fn()} onGo={vi.fn()} />)
-    for (const id of ['log', 'scan'] as const) {
-      const r = row(GUIDE.steps[id].title)
-      expect(within(r).getByText(GUIDE.onThePc)).toBeInTheDocument()
-      expect(within(r).queryByRole('button')).toBeNull()
-    }
+    // an open PC-only step says so; a done one (the log here) keeps its tick and value, with no DO THIS ON THE PC
+    const scan = row(GUIDE.steps.scan.title)
+    expect(within(scan).getByText(GUIDE.onThePc)).toBeInTheDocument()
+    expect(within(scan).queryByRole('button')).toBeNull()
+    const log = row(GUIDE.steps.log.title)
+    expect(within(log).getByRole('img', { name: 'DONE' })).toBeInTheDocument()
+    expect(within(log).getByText('LIVE')).toBeInTheDocument()
+    expect(within(log).queryByText(GUIDE.onThePc)).toBeNull()
+    expect(within(log).queryByRole('button')).toBeNull()
     for (const id of ['ship', 'contract'] as const) {
       const r = row(GUIDE.steps[id].title)
       expect(within(r).getByRole('button', { name: GUIDE.go })).toBeInTheDocument()

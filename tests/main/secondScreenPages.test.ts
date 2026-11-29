@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { pairingPage } from '../../src/main/pairingPage'
 import { setupPage } from '../../src/main/setupPage'
 
-const DEVICE_NAMES = /(tablet|ipad|iphone|fire|silk|android|chrome|safari)/i
+const DEVICE_NAMES = /\b(tablet|ipad|iphone|fire|silk|android|chrome|safari)\b/i
 
 describe('second-screen copy', () => {
   it('setup and pairing pages name no device', () => {

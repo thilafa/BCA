@@ -92,7 +92,7 @@ then binds to it and tracks it (stops done, payment, end).
 | 1 | PICK YOUR SHIP | `state.shipName !== null` | Its cargo grids decide how much fits, the largest box, and where each box goes in the hold. | Settings › SHIP, search focused (the ship chip's `openShip`) | same |
 | 2 | CONNECT THE GAME LOG | `status.log.connected` | BCA finds Star Citizen's Game.log by itself and only reads it. It follows your contracts there: each stop you finish, each payment, and where you start. If it is not found, pick your install or a path. | Settings › LOG | none: shows DO THIS ON THE PC (the log path is loopback-only) |
 | 3 | SET UP SCANNING | `settings.capture.crop !== null` | Mark where contracts sit on your screen, once (CALIBRATE). Reads run on this PC for free; an API key under SCREEN READING gives more forgiving reads. | Settings › CAPTURE | none: DO THIS ON THE PC (calibration is loopback-only) |
-| 4 | SCAN YOUR FIRST CONTRACT | a contract in `state.contracts` the player scanned or typed in (`origin === 'user'`, or `boundFrom` set once the log's mission bound it), or `state.history.length > 0`; contracts the log alone added do not count | Accept a hauling contract in the game, then, with it on screen, press `<hotkey>` or SCAN. BCA reads it in full: cargo, amounts, reward and max box size. No scanner? Type it in with + CONTRACT on the Manifest. | Manifest | same |
+| 4 | SCAN YOUR FIRST CONTRACT | a contract in `state.contracts` the player scanned or typed in (`origin === 'user'`, `boundFrom` set once the log's mission bound it, or a `provenance` entry whose origin is not `log`, which is what a scan of a contract the log added leaves), or `state.history.length > 0`; contracts with log provenance only do not count | Accept a hauling contract in the game, then, with it on screen, press `<hotkey>` or SCAN. BCA reads it in full: cargo, amounts, reward and max box size. No scanner? Type it in with + CONTRACT on the Manifest. | Manifest | same |
 
 `<hotkey>` is `settings.capture.hotkey` (default `Ctrl+Shift+F9`).
 
@@ -119,7 +119,7 @@ the second-screen steps are new copy.
 | ROUTE | The Route screen puts your stops in the order that flies the least. The next stop is on top; the map shows the whole run. | `route.start`, `route.stopDone`, `route.autoOrder`, `route.manual` |
 | HOLD | Where every box goes, stop by stop, in your ship's hold. | `hold.before`, `hold.after` |
 | MANIFEST | Every contract, what to pick up and what to deliver, and what the run has earned. | `manifest.contracts`, `manifest.pickups`, `manifest.dropoffs`, `earn.earned`, `earn.archive` |
-| SECOND SCREEN | Keep BCA open on a second screen while you fly: any device with a browser on your home network. | numbered steps (new copy): 1. On this PC, open Settings › SECOND SCREEN and turn LAN ACCESS on. 2. On the other device, open the address shown there. 3. Enter the 6-digit pairing code, or scan the QR code. Then the term `lan.https` |
+| SECOND SCREEN | Keep BCA open on a second screen while you fly: any device with a browser on your home network. | numbered steps (new copy): 1. On this PC, open Settings › SECOND SCREEN and turn LAN ACCESS on. 2. On the other device, open the address shown there. 3. Enter the 6-digit pairing code (SHOW reveals it), or scan the QR code. Then the term `lan.https` |
 
 The SECOND SCREEN explainer has a GO to Settings › SECOND SCREEN (on every client: a paired device is already a
 second screen and sees the section read-only).
@@ -165,7 +165,7 @@ Inventory (grep of `src/`, `docs/`, `README.md` on 2026-11-29):
 | Help `lan.section` (title and body), `lan.https`, `lan.port`, `reader.key` | TABLET / LAN; tablet(s) | SECOND SCREEN; other devices |
 | Pairing page (`pairingPage.ts`) | … UNDER SETTINGS › TABLET / LAN … | … UNDER SETTINGS › SECOND SCREEN … |
 | Setup page (`setupPage.ts`) title, heading, intro, two references | BCA tablet setup · this tablet · Settings › Tablet / LAN | BCA second screen setup · this device · Settings › Second screen |
-| Setup page per-device sections | "Fire tablet (Silk)", "Android (Chrome)", "iPad", each with its menu path | one generic section: 1. Download the certificate. 2. In the device's settings, install it as a CA certificate (usually under Security, Certificates or Credentials). 3. If the device asks, turn on full trust for it. No device or browser names |
+| Setup page per-device sections | "Fire tablet (Silk)", "Android (Chrome)", "iPad", each with its menu path | one generic section: 1. Download the certificate. 2. In the device's settings, install it as a CA certificate (usually under Security, Certificates or Credentials). 3. If the device has a setting to trust certificates fully, turn it on for BCA. No device or browser names |
 | `docs/TABLET-SETUP.md` (42 mentions) | Tablet setup, per-device sections | moved to `docs/SECOND-SCREEN-SETUP.md`, wording to "device" / "second screen", per-device sections folded into the same generic steps |
 | `docs/RELEASING.md` | Reload any LAN tablets … | Reload any second-screen devices … |
 

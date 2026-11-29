@@ -34,7 +34,7 @@ them when you install it.</p>
 <ol>
 <li>Download the certificate.</li>
 <li>In this device's settings, install it as a CA certificate (usually under Security, Certificates or Credentials).</li>
-<li>If the device asks, turn on full trust for it.</li>
+<li>If the device has a setting to trust certificates fully, turn it on for BCA.</li>
 </ol>
 <p><a class="button" href="https://${escapeHtml(host)}/">CONTINUE TO BCA</a></p>
 <p>Then pair this device with the pairing code or the QR code in BCA on the PC (Settings › Second screen).</p>

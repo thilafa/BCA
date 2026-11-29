@@ -32,11 +32,13 @@ export function guideSteps(state: AppState, settings: PublicSettings, log: LogSt
 }
 
 /**
- * A contract the player scanned or typed in (origin user), also once the log's mission has bound it (boundFrom).
- * The log alone adds partial contracts for anyone who has played: those do not count.
+ * A contract the player scanned or typed in: origin user, bound by the log's mission (boundFrom), or one the log added
+ * that a scan or an edit then wrote to (a provenance entry whose origin is not the log's). Accepting in the game and
+ * scanning afterwards takes that last path. The log alone adds partial contracts for anyone who has played: those
+ * carry log provenance only and do not count.
  */
 function scannedOrTyped(c: Contract): boolean {
-  return c.origin === 'user' || c.boundFrom !== undefined
+  return c.origin === 'user' || c.boundFrom !== undefined || Object.values(c.provenance ?? {}).some((p) => p.origin !== 'log')
 }
 
 /**
