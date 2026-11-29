@@ -103,6 +103,8 @@ export interface PublicSettings {
   reader: PublicReaderSettings
   /** CONFIRM STOPS FROM THE GAME LOG: ask on the stop card, or apply the same batch on its own */
   logConfirm: LogConfirmMode
+  /** the first-run guide has opened by itself once, on this PC or a second screen */
+  guideShown: boolean
 }
 
 /** how a game-log completion confirms its stop part (Polish 2 §1); 'ask' by default */
@@ -126,6 +128,8 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   rotateCode?: true
   /** the owner saw CA_REPLACED_NOTICE; sent alone, it changes no setting */
   dismissCaNotice?: true
+  /** the first-run guide opened by itself; true only, and a second screen may send it */
+  guideShown?: true
 }
 
 /**

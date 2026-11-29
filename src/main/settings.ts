@@ -19,6 +19,8 @@ export interface Settings {
   updates: { enabled: boolean }
   /** CONFIRM STOPS FROM THE GAME LOG: ASK (the stop card asks) or AUTOMATIC */
   logConfirm: LogConfirmMode
+  /** first-run guide: `shown` is saved once the guide has opened by itself, so it never does again */
+  guide: { shown: boolean }
 }
 
 export const isLogConfirmMode = (v: unknown): v is LogConfirmMode => typeof v === 'string' && (LOG_CONFIRM_MODES as readonly string[]).includes(v)
@@ -36,7 +38,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   capture: DEFAULT_CAPTURE,
   reader: DEFAULT_READER,
   updates: Object.freeze({ enabled: true }),
-  logConfirm: 'ask'
+  logConfirm: 'ask',
+  guide: Object.freeze({ shown: false })
 })
 
 export const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
@@ -54,7 +57,8 @@ export function createDefaultSettings(): Settings {
     capture: { ...DEFAULT_CAPTURE },
     reader: { ...DEFAULT_READER },
     updates: { ...DEFAULT_SETTINGS.updates },
-    logConfirm: DEFAULT_SETTINGS.logConfirm
+    logConfirm: DEFAULT_SETTINGS.logConfirm,
+    guide: { ...DEFAULT_SETTINGS.guide }
   }
 }
 
@@ -173,7 +177,8 @@ function merge(raw: unknown): Settings {
     capture: mergeCapture(base.capture, raw.capture),
     reader: mergeReader(base.reader, raw.reader),
     updates: mergeKnown(base.updates, raw.updates),
-    logConfirm: isLogConfirmMode(raw.logConfirm) ? raw.logConfirm : base.logConfirm
+    logConfirm: isLogConfirmMode(raw.logConfirm) ? raw.logConfirm : base.logConfirm,
+    guide: { shown: isObject(raw.guide) && raw.guide.shown === true }
   }
 }
 

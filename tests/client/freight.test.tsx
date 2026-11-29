@@ -35,7 +35,7 @@ const settings = (autoAddClean: boolean) => ({
   lanPort: 4787,
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask' as const
+  logConfirm: 'ask' as const, guideShown: false
 })
 
 const freight = (groups: GroupSpec[], id = 'F1', panels: Parameters<typeof freightRead>[1] = {}): ReadResult => ({

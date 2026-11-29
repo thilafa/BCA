@@ -94,10 +94,11 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
         ...(reader && { reader }),
         ...('logPath' in patch && { logPath: patch.logPath ?? null }),
         ...(patch.channel !== undefined && { channel: patch.channel }),
-        ...(patch.logConfirm !== undefined && { logConfirm: patch.logConfirm })
+        ...(patch.logConfirm !== undefined && { logConfirm: patch.logConfirm }),
+        ...(patch.guideShown === true && { guide: { shown: true } })
       }
       const changed =
-        costs !== null || capture !== null || reader !== null || next.logPath !== settings.logPath || next.channel !== settings.channel || next.logConfirm !== settings.logConfirm
+        costs !== null || capture !== null || reader !== null || next.logPath !== settings.logPath || next.channel !== settings.channel || next.logConfirm !== settings.logConfirm || next.guide.shown !== settings.guide.shown
       const logChanged = next.logPath !== settings.logPath || next.channel !== settings.channel
       try {
         if (changed) {

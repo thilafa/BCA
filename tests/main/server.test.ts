@@ -1334,6 +1334,26 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect(onSettings).toHaveBeenCalledWith({ clearKey: 'claude' })
   })
 
+  it('a LAN second screen may mark the first-run guide as shown, with true only', async () => {
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    expect((await lan.waitFor('snapshot')).settings.guideShown).toBe(false)
+    lan.send({ type: 'settings.update', requestId: 'g1', patch: { guideShown: false as never } })
+    lan.send({ type: 'settings.update', requestId: 'g2', patch: { guideShown: 'yes' as never } })
+    await lan.waitFor('ack', 2)
+    expect(lan.of('ack').map((a) => [a.ok, a.error])).toEqual([
+      [false, 'guideShown must be true'],
+      [false, 'guideShown must be true']
+    ])
+    expect(onSettings).not.toHaveBeenCalled()
+    onSettings.mockImplementationOnce(async () => {
+      settings = { ...settings, guide: { shown: true } }
+    })
+    lan.send({ type: 'settings.update', requestId: 'g3', patch: { guideShown: true } })
+    expect((await lan.waitFor('ack', 3)).ok).toBe(true)
+    expect(onSettings).toHaveBeenCalledWith({ guideShown: true })
+    expect((await lan.waitFor('snapshot', 2)).settings.guideShown).toBe(true)
+  })
+
   it('the Claude workspace id is changed only on this PC, and no snapshot carries it', async () => {
     settings = { ...settings, reader: { ...settings.reader, claudeWorkspaceId: 'wrkspc_01KeepHere' } }
     const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
