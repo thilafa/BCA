@@ -92,9 +92,12 @@ then binds to it and tracks it (stops done, payment, end).
 | 1 | PICK YOUR SHIP | `state.shipName !== null` | Its cargo grids decide how much fits, the largest box, and where each box goes in the hold. | Settings › SHIP, search focused (the ship chip's `openShip`) | same |
 | 2 | CONNECT THE GAME LOG | `status.log.connected` | BCA finds Star Citizen's Game.log by itself and only reads it. It follows your contracts there: each stop you finish, each payment, and where you start. If it is not found, pick your install or a path. | Settings › LOG | none: shows DO THIS ON THE PC (the log path is loopback-only) |
 | 3 | SET UP SCANNING | `settings.capture.crop !== null` | Mark where contracts sit on your screen, once (CALIBRATE). Reads run on this PC for free; an API key under SCREEN READING gives more forgiving reads. | Settings › CAPTURE | none: DO THIS ON THE PC (calibration is loopback-only) |
-| 4 | SCAN YOUR FIRST CONTRACT | any entry in `state.contracts`, or `state.history.length > 0` | Accept a hauling contract in the game, then, with it on screen, press `<hotkey>` or SCAN. BCA reads it in full: cargo, amounts, reward and max box size. No scanner? Type it in with + CONTRACT on the Manifest. | Manifest | same |
+| 4 | SCAN YOUR FIRST CONTRACT | a contract in `state.contracts` the player scanned or typed in (`origin === 'user'`, or `boundFrom` set once the log's mission bound it), or `state.history.length > 0`; contracts the log alone added do not count | Accept a hauling contract in the game, then, with it on screen, press `<hotkey>` or SCAN. BCA reads it in full: cargo, amounts, reward and max box size. No scanner? Type it in with + CONTRACT on the Manifest. | Manifest | same |
 
 `<hotkey>` is `settings.capture.hotkey` (default `Ctrl+Shift+F9`).
+
+Step 4 counts only scanned or typed contracts (controller ruling R2, 2026-11-29): the log adds partial contracts for
+any player who has played, and in the browser log-only ABANDONED contracts ticked the step.
 
 Checked against the code: the log's `contract.accepted` carries title, acceptance and pickup text, and
 `objective.added` commodity, SCU and destination (`src/core/log/toCommands.ts`); a scanned contract binds to the log's
@@ -133,9 +136,11 @@ Owner, 2026-11-29: "it opens by itself only the first time you open BCA; a "?" o
   PC-only setting). Not `localStorage`: the PC window's origin includes the port, so a port change would show it
   again, and a second screen would show it again after the PC already did.
 - **Opens by itself** on a client when all hold: settings and state have arrived; `guideShown` is false; the state is
-  fresh — no ship, no contracts, no history. On opening, the client sends `guideShown: true` at once, so it is the
-  first open only: closing BCA with the guide still open does not bring it back. "Fresh" keeps it from ever opening
-  for someone upgrading from 0.3.0 with a ship, contracts or history (their settings have no `guide` yet).
+  fresh — no ship and no history. Contracts do not count: the log ingests a returning player's contracts within
+  seconds of the first launch, which would make the auto-open a race (controller ruling R3, 2026-11-29). On opening,
+  the client sends `guideShown: true` at once, so it is the first open only: closing BCA with the guide still open
+  does not bring it back. "Fresh" keeps it from ever opening for someone upgrading from 0.3.0 with a ship or history
+  (their settings have no `guide` yet).
 - **Closes** by CLOSE, Escape, a backdrop click, or a GO (which then navigates). Closing sends nothing.
 - **"?" button** in the top band, always visible on every screen and client, next to the fullscreen button: a
   `--control-h` square, `aria-label="Getting started"`, with a help tip (new id `top.guide`: "GETTING STARTED — The

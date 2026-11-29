@@ -66,9 +66,9 @@ describe('guide auto-open', () => {
     expect(api.updateSettings).toHaveBeenCalledWith({ guideShown: true })
   })
 
+  // a used install has a ship or a history run; contracts alone do not count (the log adds them within seconds)
   const used: [string, Partial<AppState>][] = [
     ['a ship', { ...FRESH, shipName: 'C2 Hercules' }],
-    ['a contract', { ...FRESH, contracts: { C1: contract() } }],
     ['a history run', { ...FRESH, history: [{} as never] }]
   ]
   for (const [what, state] of used) {
@@ -80,6 +80,14 @@ describe('guide auto-open', () => {
       expect(api.updateSettings).not.toHaveBeenCalled()
     })
   }
+
+  it('opens when only the log has added contracts (no ship, no history)', () => {
+    const api = bcaApi({ settings: SETTINGS }, { ...FRESH, contracts: { C1: contract({ origin: 'log' }) } })
+    vi.mocked(useBca).mockReturnValue(api)
+    render(<App />)
+    expect(guide()).toBeInTheDocument()
+    expect(api.updateSettings).toHaveBeenCalledWith({ guideShown: true })
+  })
 
   it('does not open once shown', () => {
     const api = bcaApi({ settings: { ...SETTINGS, guideShown: true } }, FRESH)
@@ -137,6 +145,47 @@ describe('the "?" button and GO', () => {
     expect(guide()).toBeInTheDocument()
     fireEvent.click(within(guide()!).getByRole('button', { name: GUIDE.close }))
     expect(guide()).toBeNull()
+  })
+
+  it('Escape closes the guide and goes no further: window listeners (the map card, the hold pin) never see it', () => {
+    vi.mocked(useBca).mockReturnValue(bcaApi({ settings: SETTINGS }, FRESH))
+    const onWindowKey = vi.fn()
+    window.addEventListener('keydown', onWindowKey)
+    try {
+      render(<App />)
+      expect(guide()).toBeInTheDocument()
+      const notCancelled = fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+      expect(guide()).toBeNull()
+      expect(notCancelled).toBe(false)
+      expect(onWindowKey).not.toHaveBeenCalled()
+      // with the guide closed, Escape reaches them again
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(onWindowKey).toHaveBeenCalledTimes(1)
+    } finally {
+      window.removeEventListener('keydown', onWindowKey)
+    }
+  })
+
+  it('a section request is for one visit: Settings opened again from its tab starts at its top', () => {
+    vi.mocked(useBca).mockReturnValue(bcaApi({ settings: SETTINGS }, FRESH))
+    render(<App />)
+    goOn(GUIDE.steps.log.title)
+    expect(scrolled.mock.calls).toEqual([['LOG']])
+    fireEvent.click(screen.getByRole('button', { name: 'MANIFEST' }))
+    fireEvent.click(screen.getByRole('button', { name: 'SETTINGS' }))
+    expect(screen.getByRole('region', { name: 'LOG' })).toBeInTheDocument()
+    expect(scrolled.mock.calls).toEqual([['LOG']])
+  })
+
+  it('the ship chip request too: a later visit from the tab does not focus the ship search', () => {
+    vi.mocked(useBca).mockReturnValue(bcaApi({ settings: { ...SETTINGS, guideShown: true } }, FRESH))
+    render(<App />)
+    fireEvent.click(screen.getByTestId('ship-chip'))
+    expect(within(screen.getByRole('region', { name: 'SHIP' })).getByRole('searchbox', { name: 'Search ships' })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'MANIFEST' }))
+    fireEvent.click(screen.getByRole('button', { name: 'SETTINGS' }))
+    expect(within(screen.getByRole('region', { name: 'SHIP' })).getByRole('searchbox', { name: 'Search ships' })).not.toHaveFocus()
+    expect(scrolled.mock.calls).toEqual([['SHIP']])
   })
 
   it('GO navigates: closes the guide, opens Settings and scrolls to the section', () => {

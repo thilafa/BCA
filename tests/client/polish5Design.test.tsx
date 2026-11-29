@@ -240,15 +240,27 @@ describe('P3: shared tokens and states', () => {
 describe('fix round 1: the tablet (800×1280)', () => {
   const portrait = atBlock('@media (max-width: 899px)')
 
-  it('top band: one line per chip, the ship name keeps ~120 px, and no UPDATE READY chip below 900 px', () => {
+  it('top band: one line per chip, the ship name keeps ~120 px (100 below 900 px), and no UPDATE READY chip below 900 px', () => {
     expect(decls('.top-band .chip')['white-space']).toBe('nowrap')
     expect(parseFloat(decls('.top-band .chip-ship')['min-width']!)).toBeGreaterThanOrEqual(120)
     // only the LOG chip keeps its size; the update chip gives way with the others
     expect(decls('.top-band .chip-log.ok').flex).toBe('none')
     expect(decls('.top-band .chip.ok')).toEqual({})
     expect(decls('.top-band .chip-update', portrait).display).toBe('none')
-    // 800 px holds: wordmark ~50, tabs ~340, SCAN 96, full screen 56, LOG ~75, ship 120, gaps and padding ~60
-    expect(50 + 340 + 96 + 56 + 75 + parseFloat(decls('.top-band .chip-ship')['min-width']!) + 60).toBeLessThanOrEqual(800)
+    // a status dot never gives way, and the LOG chip keeps room for it (first-run guide fix round 1)
+    expect(decls('.top-band .chip .dot').flex).toBe('none')
+    expect(decls('.top-band .chip-log')['min-width']).toBe('44px')
+    // below 900 px a connected LOG chip gives way last: after the ship reaches its minimum
+    expect(decls('.top-band .chip-log.ok', portrait).flex).toBe('0 0.01 auto')
+    // 800 px holds with the guide's "?" (measured at 8 px tabs, SCAN 96, ship 120: wordmark 48, tabs 340, the fixed
+    // items 662 px in all): tabs at 4 px a side ~310 (HOLD held at 56), SCAN and the ship at their minimums, full
+    // screen 56, "?" 56, a full LOG chip ~76 (12 + 1 + dot 10 + 8 + LOG ~32 + 1 + 12), five band gaps of 8, the
+    // chips' gap of 6 and the band's 2 x 10 padding
+    expect(decls('.tab', portrait).padding).toBe('0 4px')
+    expect(decls('.top-band', portrait).gap).toBe('8px')
+    const scan = parseFloat(decls('.top-band .scan-btn', portrait)['min-width']!)
+    const ship = parseFloat(decls('.top-band .chip-ship', portrait)['min-width']!)
+    expect(48 + 310 + scan + 56 + 56 + 76 + ship + 5 * 8 + 6 + 2 * 10).toBeLessThanOrEqual(800)
   })
 
   it('Manifest: one column, HOLD LOAD and ROUTE AHEAD side by side on top, the earnings cards 3 + 2', () => {

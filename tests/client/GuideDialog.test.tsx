@@ -7,7 +7,7 @@ import { useBca } from '../../src/client/BcaProvider'
 import { GuideDialog } from '../../src/client/guide/GuideDialog'
 import { EXPLAINERS, GUIDE } from '../../src/client/guide/guideText'
 import { HELP } from '../../src/client/help/helpText'
-import { bcaApi } from './bcaFixtures'
+import { bcaApi, contract } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
   useBca: vi.fn(),
@@ -74,8 +74,12 @@ describe('GuideDialog checklist', () => {
   })
 
   it('all four done: ALL SET', () => {
+    // the contract step: a scanned (origin user) contract
     vi.mocked(useBca).mockReturnValue(
-      bcaApi({ settings: { ...SETTINGS, capture: { ...SETTINGS.capture, crop: CROP } }, status: LOG_LIVE }, { shipName: 'C2 Hercules' })
+      bcaApi(
+        { settings: { ...SETTINGS, capture: { ...SETTINGS.capture, crop: CROP } }, status: LOG_LIVE },
+        { shipName: 'C2 Hercules', contracts: { C1: contract({ origin: 'user' }) } }
+      )
     )
     render(<GuideDialog onClose={vi.fn()} onGo={vi.fn()} />)
     expect(within(dialog()).getByText(GUIDE.allSet)).toBeInTheDocument()
@@ -120,7 +124,15 @@ describe('GuideDialog checklist', () => {
     expect(onClose).not.toHaveBeenCalled()
     fireEvent.click(within(dialog()).getByRole('button', { name: GUIDE.close }))
     expect(onClose).toHaveBeenCalledTimes(1)
-    fireEvent.keyDown(document, { key: 'Escape' })
+    // Escape is the guide's alone: cancelled, and stopped before window listeners
+    const onWindowKey = vi.fn()
+    window.addEventListener('keydown', onWindowKey)
+    try {
+      expect(fireEvent.keyDown(within(dialog()).getByRole('button', { name: GUIDE.close }), { key: 'Escape' })).toBe(false)
+    } finally {
+      window.removeEventListener('keydown', onWindowKey)
+    }
+    expect(onWindowKey).not.toHaveBeenCalled()
     expect(onClose).toHaveBeenCalledTimes(2)
     fireEvent.click(dialog().parentElement!)
     expect(onClose).toHaveBeenCalledTimes(3)

@@ -243,6 +243,16 @@ button[aria-disabled='true'] {
   flex: none;
 }
 
+/* a chip's status dot never gives way: a squeezed chip loses its text first, and the LOG chip keeps room for its
+   padding, its dot and the gap after it (12 + 1 + 10 + 8 + 1 + 12), so the log's state always shows */
+.top-band .chip .dot {
+  flex: none;
+}
+
+.top-band .chip-log {
+  min-width: 44px;
+}
+
 /* the ship's name stays readable: a few words, ellipsized (the full name in its title) */
 .top-band .chip-ship {
   min-width: 120px;
@@ -3722,13 +3732,23 @@ p.red {
   .top-band .chip-update {
     display: none;
   }
-  /* the guide's "?" takes its room from the LOG chip: a connected log's text ellipsizes too (its title has it),
-     so the band stays on one line at 800 px (first-run guide §5) */
+  /*
+   * the guide's "?" (56 px + a gap) fits at 800 px: the tabs tighten to 4 px a side (HOLD keeps its 56 px), SCAN to
+   * 80 px (READING… still widens it) and the ship's name to 100 px, so a connected LOG chip keeps its full text.
+   * Should the band still run short (READING…, a wider font), LOG gives way only once the ship is at its minimum:
+   * its text ellipsizes (its title has it), never its dot (first-run guide §5, fix round 1)
+   */
   .top-band .chip-log.ok {
-    flex: 0 1 auto;
+    flex: 0 0.01 auto;
+  }
+  .top-band .chip-ship {
+    min-width: 100px;
+  }
+  .top-band .scan-btn {
+    min-width: 80px;
   }
   .tab {
-    padding: 0 8px;
+    padding: 0 4px;
   }
   .route-body {
     grid-template-columns: minmax(0, 1fr);

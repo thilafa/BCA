@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyState } from '@core/model/types'
-import type { AppState } from '@core/model/types'
+import type { AppState, Contract } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { PublicSettings } from '@shared/protocol'
 import { guideSteps, isFresh, shouldAutoOpen } from '../../src/client/guide/guideModel'
@@ -20,7 +20,9 @@ const SETTINGS: PublicSettings = {
   guideShown: false
 }
 const CROP = { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }
-const withContract = (): AppState => ({ ...emptyState(), contracts: { c1: {} as never } })
+const withContract = (c: Partial<Contract>): AppState => ({ ...emptyState(), contracts: { c1: { origin: 'log', ...c } as Contract } })
+/** the log alone adds partial contracts for anyone who has played: those never tick the step */
+const logOnly = (): AppState => withContract({ origin: 'log', status: 'abandoned' })
 const withHistory = (): AppState => ({ ...emptyState(), history: [{} as never] })
 
 describe('guideSteps', () => {
@@ -54,18 +56,22 @@ describe('guideSteps', () => {
     expect(s).toMatchObject({ done: true, value: null })
   })
 
-  it('contract: done with a contract or a history run', () => {
-    expect(guideSteps(withContract(), SETTINGS, null)[3].done).toBe(true)
+  it('contract: done with a scanned or typed contract (bound to the log or not) or a history run, not a log-only one', () => {
+    expect(guideSteps(withContract({ origin: 'user' }), SETTINGS, null)[3].done).toBe(true)
+    expect(guideSteps(withContract({ origin: 'log', boundFrom: 'scan-1' }), SETTINGS, null)[3].done).toBe(true)
+    expect(guideSteps(logOnly(), SETTINGS, null)[3].done).toBe(false)
+    expect(guideSteps(withContract({ origin: 'log', status: 'active' }), SETTINGS, null)[3].done).toBe(false)
     expect(guideSteps(withHistory(), SETTINGS, null)[3].done).toBe(true)
     expect(guideSteps(emptyState(), SETTINGS, null)[3].done).toBe(false)
   })
 })
 
 describe('isFresh / shouldAutoOpen', () => {
-  it('is fresh only with no ship, contract or history', () => {
+  it('is fresh with no ship and no history; contracts do not count (the log adds them within seconds)', () => {
     expect(isFresh(emptyState())).toBe(true)
     expect(isFresh({ ...emptyState(), shipName: 'X' })).toBe(false)
-    expect(isFresh(withContract())).toBe(false)
+    expect(isFresh(logOnly())).toBe(true)
+    expect(isFresh(withContract({ origin: 'user' }))).toBe(true)
     expect(isFresh(withHistory())).toBe(false)
   })
 

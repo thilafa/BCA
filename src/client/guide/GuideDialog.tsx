@@ -54,9 +54,14 @@ export function GuideDialog({ onClose, onGo }: { onClose: () => void; onGo: (t: 
 
   useEffect(() => closeRef.current?.focus(), [])
 
+  // Escape is the guide's alone: window listeners under it (the Route map card, the Hold pin and move) never see it.
+  // Listening on document, the last stop before window, keeps other document listeners (a help tip's) working.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
