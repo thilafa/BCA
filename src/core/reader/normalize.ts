@@ -47,12 +47,15 @@ function parseMaxBox(text: string | null, ship: Ship | null): number | null {
 const clean = (s: string | null): string | null => s?.trim() || null
 
 /** The game's placeholder for a destination it failed to name ("DestinationAddress", "Destinationname"). */
-const PLACEHOLDER = /\bdestination\s*(?:address|name)\b/i
-const isPlaceholder = (text: string): boolean => /^destination ?(?:address|name)$/.test(normalize(text))
+const PLACEHOLDER = /\bdestination\s*\d*\s*(?:address|name)\b/i
+const isPlaceholder = (text: string): boolean => /^destination ?[0-9]* ?(?:address|name)$/.test(normalize(text))
 
-/** The game's placeholder for a place it failed to name ("location.", "Locationname", "LocationAddress"): the whole text, any case. */
-const LOCATION_PLACEHOLDERS = new Set(['location', 'locationname', 'location name', 'locationaddress', 'location address'])
-export const isLocationPlaceholder = (text: string | null): boolean => text !== null && LOCATION_PLACEHOLDERS.has(normalize(text))
+/**
+ * The game's placeholder for a place it failed to name ("location.", "Locationname", "LocationAddress", and the
+ * numbered "Location1name", "Location2Address"): the whole text, any case.
+ */
+const LOCATION_PLACEHOLDER = /^location(?: ?\d* ?(?:name|address))?$/
+export const isLocationPlaceholder = (text: string | null): boolean => text !== null && LOCATION_PLACEHOLDER.test(normalize(text))
 /** What the game's location placeholder stands for, per the owner: the Nyx gateway in Pyro. */
 export const PLACEHOLDER_LOCATION = 'Nyx Gateway (Pyro)'
 /** The note shown beside a place read from the game's location placeholder. */

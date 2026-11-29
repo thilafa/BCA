@@ -22,7 +22,7 @@ const RANK_SIMILARITY = 0.8
 /** A title's words: normalized, numbers dropped; the placeholder and the Nyx Gateway are one word. */
 export function titleWords(title: string): string[] {
   const text = normalize(title)
-    .replace(/\blocation (?:name|address)\b/g, 'locationname')
+    .replace(/\blocation ?\d* ?(?:name|address)\b/g, 'locationname')
     .replace(new RegExp(`\\b${normalize(PLACEHOLDER_LOCATION)}\\b`, 'g'), PLACEHOLDER_TOKEN)
     .replace(/\bnyx gateway\b/g, PLACEHOLDER_TOKEN)
   const words = text.split(/\s+/).flatMap((w) => {
