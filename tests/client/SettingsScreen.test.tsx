@@ -161,7 +161,7 @@ describe('SettingsScreen', () => {
   it('LAN toggle sends settings.update { lanEnabled: true }', async () => {
     const api = mockBca()
     render(<SettingsScreen />)
-    const lan = section('TABLET / LAN')
+    const lan = section('SECOND SCREEN')
     const toggle = within(lan).getByRole('button', { name: 'LAN ACCESS' })
     expect(toggle).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(toggle)
@@ -172,9 +172,9 @@ describe('SettingsScreen', () => {
   it('keeps the pairing code and its QR hidden until SHOW is pressed, then shows the code as 482 913', () => {
     mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '482913', lanQr: 'data:image/png;base64,AAAA' }) })
     render(<SettingsScreen />)
-    const lan = section('TABLET / LAN')
+    const lan = section('SECOND SCREEN')
     expect(within(lan).getByRole('button', { name: 'LAN ACCESS' })).toHaveAttribute('aria-pressed', 'true')
-    expect(lan).toHaveTextContent('ENTER THE PAIRING CODE ON THE TABLET, OR SCAN THE QR CODE')
+    expect(lan).toHaveTextContent('ENTER THE PAIRING CODE ON THE OTHER DEVICE, OR SCAN THE QR CODE')
     expect(lan).not.toHaveTextContent('482 913')
     expect(within(lan).queryByRole('img', { name: 'Pairing QR code' })).toBeNull()
     fireEvent.click(within(lan).getByRole('button', { name: 'SHOW' }))
@@ -188,7 +188,7 @@ describe('SettingsScreen', () => {
   it('ROTATE CODE asks for a new code (paired devices stay paired); UNPAIR ALL DEVICES rotates the token', async () => {
     const api = mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '482913' }) })
     render(<SettingsScreen />)
-    const lan = section('TABLET / LAN')
+    const lan = section('SECOND SCREEN')
     fireEvent.click(within(lan).getByRole('button', { name: 'ROTATE CODE' }))
     expect(api.updateSettings).toHaveBeenCalledWith({ rotateCode: true })
     await screen.findByRole('button', { name: 'ROTATE CODE' })
@@ -210,7 +210,7 @@ describe('SettingsScreen', () => {
     const hhmm = `${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`
     mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '135790', codeRotation: { cooldownUntil: end.toISOString(), notSaved: null } }) })
     render(<SettingsScreen />)
-    const lan = section('TABLET / LAN')
+    const lan = section('SECOND SCREEN')
     expect(within(lan).getByText(CODE_CHANGED_NOTICE)).toHaveClass('amber')
     expect(CODE_CHANGED_NOTICE).toBe('PAIRING CODE CHANGED AFTER MANY WRONG TRIES')
     expect(within(lan).getByText(`NO NEW DEVICE CAN PAIR UNTIL ${hhmm}`)).toHaveClass('amber')
@@ -220,7 +220,7 @@ describe('SettingsScreen', () => {
     const past = new Date(Date.now() - 60_000).toISOString()
     mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, pairingCode: '135790', codeRotation: { cooldownUntil: past, notSaved: 'SETTINGS NOT SAVED: EACCES' } }) })
     render(<SettingsScreen />)
-    const lan = section('TABLET / LAN')
+    const lan = section('SECOND SCREEN')
     expect(within(lan).getByText('PAIRING CODE CHANGED — NOT SAVED: SETTINGS NOT SAVED: EACCES')).toHaveClass('amber')
     expect(within(lan).queryByText(CODE_CHANGED_NOTICE)).toBeNull()
     expect(lan).not.toHaveTextContent('NO NEW DEVICE CAN PAIR')
@@ -229,7 +229,7 @@ describe('SettingsScreen', () => {
   it('on a tablet: no code (the server sends none); ROTATE CODE and UNPAIR ALL DEVICES are the PC only', () => {
     const api = mockBca({ local: false, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
     render(<SettingsScreen />)
-    const lan = section('TABLET / LAN')
+    const lan = section('SECOND SCREEN')
     expect(lan).toHaveTextContent(CODE_ON_PC)
     expect(within(lan).queryByRole('button', { name: 'SHOW' })).toBeNull()
     for (const name of ['ROTATE CODE', 'UNPAIR ALL DEVICES']) {
@@ -244,25 +244,25 @@ describe('SettingsScreen', () => {
   it('shows the LAN failure the server reports', () => {
     mockBca({ status: status({ lanError: 'LAN enable failed: listen EADDRINUSE' }) })
     render(<SettingsScreen />)
-    expect(within(section('TABLET / LAN')).getByRole('alert')).toHaveTextContent('listen EADDRINUSE')
+    expect(within(section('SECOND SCREEN')).getByRole('alert')).toHaveTextContent('listen EADDRINUSE')
   })
 
-  it('with HTTPS on, shows the tablet setup QR and URL (no token) without SHOW', () => {
+  it('with HTTPS on, shows the device setup QR and URL (no token) without SHOW', () => {
     const setupUrl = 'http://192.168.1.20:4787/setup'
     mockBca({
       settings: settings({ lanEnabled: true }),
       status: status({ lanUrl: LAN_URL.replace('http:', 'https:'), lanHttps: { state: 'on', reason: null, setupUrl, setupQr: 'data:image/png;base64,SETUP', caName: 'BCA Local CA (1A2B3C4D)', caFingerprint: 'AB:12:CD:34:EF:56:78:90', caReplaced: false, caExpiresSoon: false } })
     })
     render(<SettingsScreen />)
-    const lan = section('TABLET / LAN')
-    const setup = within(lan).getByRole('region', { name: 'TABLET SETUP' })
-    expect(setup).toHaveTextContent('INSTALL ON EACH TABLET ONCE')
+    const lan = section('SECOND SCREEN')
+    const setup = within(lan).getByRole('region', { name: 'DEVICE SETUP' })
+    expect(setup).toHaveTextContent('INSTALL ON EACH DEVICE ONCE')
     expect(setup).toHaveTextContent('BCA Local CA (1A2B3C4D)')
     expect(setup).toHaveTextContent('AB:12:CD:34:EF:56:78:90')
     expect(setup).toHaveTextContent('COMPARE')
     expect(within(setup).queryByText(CA_REPLACED_NOTICE)).toBeNull()
     expect(setup).toHaveTextContent(setupUrl)
-    expect(within(setup).getByRole('img', { name: 'Tablet setup QR code' })).toHaveAttribute('src', 'data:image/png;base64,SETUP')
+    expect(within(setup).getByRole('img', { name: 'Device setup QR code' })).toHaveAttribute('src', 'data:image/png;base64,SETUP')
     expect(within(lan).getByRole('button', { name: 'LAN HTTPS' })).toHaveAttribute('aria-pressed', 'true')
     expect(lan).not.toHaveTextContent('HTTPS UNAVAILABLE')
   })
@@ -274,7 +274,7 @@ describe('SettingsScreen', () => {
       status: status({ lanUrl: LAN_URL, lanHttps: { ...{ state: 'on', reason: null, setupUrl, setupQr: 'data:image/png;base64,SETUP', caName: 'BCA Local CA (1A2B3C4D)', caFingerprint: 'AB:12:CD:34:EF:56:78:90', caReplaced: false, caExpiresSoon: false }, caReplaced: true } })
     })
     render(<SettingsScreen />)
-    const setup = within(section('TABLET / LAN')).getByRole('region', { name: 'TABLET SETUP' })
+    const setup = within(section('SECOND SCREEN')).getByRole('region', { name: 'DEVICE SETUP' })
     expect(within(setup).getByText(CA_REPLACED_NOTICE)).toHaveClass('amber')
     fireEvent.click(within(setup).getByRole('button', { name: 'GOT IT' }))
     expect(api.updateSettings).toHaveBeenCalledWith({ dismissCaNotice: true })
@@ -285,7 +285,7 @@ describe('SettingsScreen', () => {
     const setupUrl = 'http://192.168.1.20:4787/setup'
     mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, lanHttps: { ...{ state: 'on', reason: null, setupUrl, setupQr: 'data:image/png;base64,SETUP', caName: 'BCA Local CA (1A2B3C4D)', caFingerprint: 'AB:12:CD:34:EF:56:78:90', caReplaced: false, caExpiresSoon: false }, caExpiresSoon: true } }) })
     render(<SettingsScreen />)
-    expect(within(section('TABLET / LAN')).getByText(CA_EXPIRES_SOON_NOTICE)).toHaveClass('amber')
+    expect(within(section('SECOND SCREEN')).getByText(CA_EXPIRES_SOON_NOTICE)).toHaveClass('amber')
   })
 
   it('says plainly when HTTPS is unavailable and tablets use HTTP', () => {
@@ -294,29 +294,29 @@ describe('SettingsScreen', () => {
       status: status({ lanUrl: LAN_URL, lanHttps: { state: 'unavailable', reason: 'THIS PC CANNOT ENCRYPT THE CERTIFICATE KEY (OS ENCRYPTION IS UNAVAILABLE)', setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false } })
     })
     render(<SettingsScreen />)
-    const lan = section('TABLET / LAN')
-    const note = within(lan).getByText('HTTPS UNAVAILABLE — TABLETS USE HTTP')
+    const lan = section('SECOND SCREEN')
+    const note = within(lan).getByText('HTTPS UNAVAILABLE — DEVICES USE HTTP')
     expect(note).toHaveClass('amber')
     expect(lan).toHaveTextContent('THIS PC CANNOT ENCRYPT THE CERTIFICATE KEY')
-    expect(within(lan).queryByRole('region', { name: 'TABLET SETUP' })).toBeNull()
+    expect(within(lan).queryByRole('region', { name: 'DEVICE SETUP' })).toBeNull()
   })
 
   it('the HTTPS toggle sends settings.update { lanHttps } and is hidden while LAN is off', async () => {
     const api = mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
     const { unmount } = render(<SettingsScreen />)
-    fireEvent.click(within(section('TABLET / LAN')).getByRole('button', { name: 'LAN HTTPS' }))
+    fireEvent.click(within(section('SECOND SCREEN')).getByRole('button', { name: 'LAN HTTPS' }))
     expect(api.updateSettings).toHaveBeenCalledWith({ lanHttps: false })
     await screen.findByRole('button', { name: 'LAN HTTPS' })
     unmount()
     mockBca()
     render(<SettingsScreen />)
-    expect(within(section('TABLET / LAN')).queryByRole('button', { name: 'LAN HTTPS' })).toBeNull()
+    expect(within(section('SECOND SCREEN')).queryByRole('button', { name: 'LAN HTTPS' })).toBeNull()
   })
 
   it('on a tablet the HTTPS state is shown read-only: only this PC turns it on or off', () => {
     const api = mockBca({ local: false, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
     render(<SettingsScreen />)
-    const lan = section('TABLET / LAN')
+    const lan = section('SECOND SCREEN')
     const toggle = within(lan).getByRole('button', { name: 'LAN HTTPS' })
     expect(toggle).toHaveTextContent('HTTPS · ON')
     expect(toggle).toHaveAttribute('aria-pressed', 'true')
@@ -329,10 +329,10 @@ describe('SettingsScreen', () => {
   it('does not treat the expected reconnect after a LAN toggle as an error', async () => {
     const api = mockBca({ updateSettings: vi.fn().mockRejectedValue(new Error('disconnected')) })
     render(<SettingsScreen />)
-    fireEvent.click(within(section('TABLET / LAN')).getByRole('button', { name: 'LAN ACCESS' }))
+    fireEvent.click(within(section('SECOND SCREEN')).getByRole('button', { name: 'LAN ACCESS' }))
     await vi.waitFor(() => expect(api.updateSettings).toHaveBeenCalled())
     await screen.findByRole('button', { name: 'LAN ACCESS' })
-    expect(within(section('TABLET / LAN')).queryByRole('alert')).toBeNull()
+    expect(within(section('SECOND SCREEN')).queryByRole('alert')).toBeNull()
   })
 
   it('shows the ABOUT section with the version from the status message', () => {
@@ -776,7 +776,7 @@ describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
   it('on this PC the LAN port can be changed', async () => {
     const api = mockBca()
     render(<SettingsScreen />)
-    const lan = section('TABLET / LAN')
+    const lan = section('SECOND SCREEN')
     const input = within(lan).getByLabelText('LAN port')
     expect(input).toHaveValue('4787')
     expect(within(lan).getByRole('button', { name: 'SET LAN PORT' })).toBeDisabled() // unchanged
@@ -790,7 +790,7 @@ describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
   it('a busy port is said in plain words in the LAN section', () => {
     mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanError: 'PORT 4787 IS IN USE — CHOOSE ANOTHER' }) })
     render(<SettingsScreen />)
-    expect(within(section('TABLET / LAN')).getByRole('alert')).toHaveTextContent('PORT 4787 IS IN USE — CHOOSE ANOTHER')
+    expect(within(section('SECOND SCREEN')).getByRole('alert')).toHaveTextContent('PORT 4787 IS IN USE — CHOOSE ANOTHER')
   })
 
   it('ABOUT › CHECK FOR UPDATES sends update.check on this PC; a tablet sees it disabled with CHANGE ON THE PC', async () => {
@@ -810,7 +810,7 @@ describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
   it('on a tablet the LAN port is shown read-only', () => {
     mockBca({ local: false })
     render(<SettingsScreen />)
-    const lan = section('TABLET / LAN')
+    const lan = section('SECOND SCREEN')
     expect(within(lan).getByLabelText('LAN port')).toBeDisabled()
     expect(within(lan).getByLabelText('LAN port')).toHaveValue('4787')
     expect(within(lan).getByRole('button', { name: 'SET LAN PORT' })).toBeDisabled()

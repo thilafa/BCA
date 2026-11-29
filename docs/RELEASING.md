@@ -80,7 +80,7 @@ node scripts/check-public-ready.mjs path/to/forbidden-strings.txt
 
 - The FIRST real update must be verified by hand: install the previous version, publish the new tag, let the
   installed app find it, RESTART it, confirm your data survived the update, and confirm the new version starts.
-- Reload any LAN tablets after upgrading, so they load the new client instead of a cached one.
+- Reload any second-screen devices after upgrading, so they load the new client instead of a cached one.
 - The UNDO history does not survive a restart, including the restart that applies an update.
 - No downgrade across state schema 4 (runs and history, Polish 4): an older BCA cannot read a v4 `state.json` and
   moves it aside as `state.json.bad` (kept, not lost); `history.json` is left as it is.

@@ -369,10 +369,10 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
   const httpsStatus = status?.lanHttps ?? null
 
   return (
-    <section className="panel settings-section" aria-label="TABLET / LAN">
+    <section className="panel settings-section" aria-label="SECOND SCREEN">
       <h2 className="label">
         <Tip help="lan.section">
-          <span>TABLET / LAN</span>
+          <span>SECOND SCREEN</span>
         </Tip>
       </h2>
       <Tip help="lan.access" button block>
@@ -395,7 +395,7 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
         <>
           {local && code !== null ? (
             <>
-              <p className="label">ENTER THE PAIRING CODE ON THE TABLET, OR SCAN THE QR CODE</p>
+              <p className="label">ENTER THE PAIRING CODE ON THE OTHER DEVICE, OR SCAN THE QR CODE</p>
               <button type="button" className="touch-target" onClick={() => setShown((s) => !s)}>
                 {shown ? 'HIDE' : 'SHOW'}
               </button>
@@ -448,15 +448,15 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
       {enabled && !local && <p className="label">{LAN_HTTPS_LOCAL_ONLY}</p>}
       {enabled && httpsStatus?.state === 'unavailable' && (
         <>
-          <p className="label amber">HTTPS UNAVAILABLE — TABLETS USE HTTP</p>
+          <p className="label amber">HTTPS UNAVAILABLE — DEVICES USE HTTP</p>
           {httpsStatus.reason && <p className="label">{httpsStatus.reason}</p>}
         </>
       )}
       {enabled && httpsStatus?.state === 'on' && httpsStatus.setupUrl && (
         // the setup page carries no token: it is shown without SHOW
-        <section className="lan-pairing" aria-label="TABLET SETUP">
-          <h3 className="label">TABLET SETUP</h3>
-          <p className="label">INSTALL ON EACH TABLET ONCE · SCAN, DOWNLOAD THE CERTIFICATE, FOLLOW THE STEPS</p>
+        <section className="lan-pairing" aria-label="DEVICE SETUP">
+          <h3 className="label">DEVICE SETUP</h3>
+          <p className="label">INSTALL ON EACH DEVICE ONCE · SCAN, DOWNLOAD THE CERTIFICATE, FOLLOW THE STEPS</p>
           {httpsStatus.caReplaced && (
             <>
               <p className="label amber">{CA_REPLACED_NOTICE}</p>
@@ -466,12 +466,12 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
             </>
           )}
           {httpsStatus.caExpiresSoon && <p className="label amber">{CA_EXPIRES_SOON_NOTICE}</p>}
-          {httpsStatus.setupQr && <img src={httpsStatus.setupQr} alt="Tablet setup QR code" width={200} height={200} />}
+          {httpsStatus.setupQr && <img src={httpsStatus.setupQr} alt="Device setup QR code" width={200} height={200} />}
           <p className="mono">{httpsStatus.setupUrl}</p>
           <p className="mono">
             {httpsStatus.caName} · SHA-256 {httpsStatus.caFingerprint}
           </p>
-          <p className="label">COMPARE THIS NAME AND FINGERPRINT WITH THE CERTIFICATE ON EACH TABLET</p>
+          <p className="label">COMPARE THIS NAME AND FINGERPRINT WITH THE CERTIFICATE ON EACH DEVICE</p>
         </section>
       )}
       <PortRow port={port} />
