@@ -16,8 +16,11 @@ const LEAD = 0.005
 const CLOSE_LEVEL = 0.7
 const SILENT = 0.0001
 
-/** one click: a burst of band-passed noise with a short blip under it, both decaying within CLICK_SECONDS */
-function click(ctx: AudioContext, out: AudioNode, at: number, level: number): void {
+/**
+ * one click: a burst of band-passed noise with a short blip under it, both decaying within CLICK_SECONDS. Returns the
+ * noise source, the part that ends last
+ */
+function click(ctx: AudioContext, out: AudioNode, at: number, level: number): AudioScheduledSourceNode {
   const end = at + CLICK_SECONDS
   const length = Math.ceil(ctx.sampleRate * CLICK_SECONDS)
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate)
@@ -49,40 +52,64 @@ function click(ctx: AudioContext, out: AudioNode, at: number, level: number): vo
   blipGain.connect(out)
   blip.start(at)
   blip.stop(at + CLICK_SECONDS / 2)
+  return noise
 }
 
-function schedule(ctx: AudioContext): void {
+/** schedules the "tch-tch"; `ended` runs on the audio clock once its last part has played */
+function schedule(ctx: AudioContext, ended: () => void): void {
   const at = ctx.currentTime + LEAD
   const out = ctx.createGain()
   // every part's level is relative to 1; this gain is the sound's volume
   out.gain.setValueAtTime(SHUTTER_VOLUME, at)
   out.connect(ctx.destination)
   click(ctx, out, at, 1)
-  click(ctx, out, at + SHUTTER_GAP_SECONDS, CLOSE_LEVEL)
+  click(ctx, out, at + SHUTTER_GAP_SECONDS, CLOSE_LEVEL).onended = ended
 }
 
 /**
  * Returns the function that plays the shutter. The AudioContext is made on the first play, without a user gesture:
- * BCA's window allows that (autoplayPolicy in src/main/index.ts); a context that still starts suspended is resumed
- * and plays once it runs. Without Web Audio, or when it fails, nothing plays and nothing throws.
+ * BCA's window allows that (autoplayPolicy in src/main/index.ts). Between captures the context is suspended (from the
+ * last part's `onended`, so the audio clock drives it, no timer); a play resumes it first, waiting for a suspend still
+ * in flight. Without Web Audio, or when it fails, nothing plays and nothing throws.
  */
 export function createShutter(makeContext: () => AudioContext | null): () => void {
   let ctx: AudioContext | null = null
+  /** sounds scheduled or waiting to be, not yet ended */
+  let playing = 0
+  let suspending: Promise<void> | null = null
+  /** a sound's end, counted once */
+  const ended = (audio: AudioContext): (() => void) => {
+    let counted = false
+    return () => {
+      if (counted) return
+      counted = true
+      release(audio)
+    }
+  }
+  const release = (audio: AudioContext): void => {
+    playing = Math.max(0, playing - 1)
+    if (playing > 0) return
+    const done: Promise<void> = audio
+      .suspend()
+      .catch(() => undefined)
+      .finally(() => {
+        if (suspending === done) suspending = null
+      })
+    suspending = done
+  }
   return () => {
     try {
       ctx ??= makeContext()
       if (!ctx) return
       const audio = ctx
-      if (audio.state === 'suspended') {
-        audio
-          .resume()
-          .then(() => schedule(audio))
-          .catch(() => undefined)
-      } else {
-        schedule(audio)
-      }
+      playing++
+      if (suspending === null && audio.state === 'running') return schedule(audio, ended(audio))
+      ;(suspending === null ? audio.resume() : suspending.then(() => audio.resume()))
+        .then(() => schedule(audio, ended(audio)))
+        .catch(() => void (playing = Math.max(0, playing - 1)))
     } catch {
       // a missing audio device must never break the window
+      playing = Math.max(0, playing - 1)
     }
   }
 }

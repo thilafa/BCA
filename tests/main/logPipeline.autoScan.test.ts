@@ -79,6 +79,47 @@ describe('log pipeline: auto-scan on contract accept', () => {
     expect(onLiveAcceptedHauling).toHaveBeenCalledTimes(1)
   })
 
+  it('a live accept of a contract BCA already has (a re-logged accept) does not ask for a scan', async () => {
+    writeFileSync(file, marker(1, 1) + '\n' + accepted(1, 2) + '\n')
+    pipeline = start()
+    expect(store.state.contracts[mid(1)]).toBeDefined()
+    appendFileSync(file, accepted(1, 9) + '\n' + marker(6, 10) + '\n' + accepted(6, 11) + '\n')
+    await until(() => store.state.contracts[mid(6)] !== undefined)
+    await settle()
+    // only the new one
+    expect(onLiveAcceptedHauling).toHaveBeenCalledTimes(1)
+  })
+
+  it('a live accept that binds a contract the owner already scanned (P3-BIND) does not ask for a scan', async () => {
+    writeFileSync(file, '')
+    const r = store.dispatchAll([
+      {
+        type: 'contract.manual',
+        origin: 'user',
+        contract: {
+          id: 'read-R1',
+          title: 'Port Tressler > Everus Harbor | Junior - S',
+          status: 'active',
+          origin: 'user',
+          acceptedAt: '2026-11-29T00:59:00.000Z',
+          reward: 21000,
+          maxBoxSize: 8,
+          objectives: [],
+          rawPickup: 'Port Tressler',
+          provenance: {},
+          conflicts: []
+        }
+      }
+    ])
+    expect(r.ok).toBe(true)
+    pipeline = start()
+    appendFileSync(file, marker(7, 1) + '\n' + accepted(7, 2) + '\n')
+    await until(() => store.state.contracts[mid(7)] !== undefined)
+    await settle()
+    expect(store.state.contracts[mid(7)]!.boundFrom).toBe('read-R1')
+    expect(onLiveAcceptedHauling).not.toHaveBeenCalled()
+  })
+
   it('other live lines do not ask for a scan', async () => {
     writeFileSync(file, marker(1, 1) + '\n' + accepted(1, 2) + '\n')
     pipeline = start()

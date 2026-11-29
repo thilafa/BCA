@@ -7,6 +7,13 @@ interface Started {
   kind: 'noise' | 'click'
   start: number
   stop: number
+  /** the source's onended handler (the audio clock calls it when the source stops) */
+  node: { onended: (() => void) | null }
+}
+
+/** plays out every scheduled source, as the audio clock would */
+const endAll = (ctx: FakeContext): void => {
+  for (const s of [...ctx.started].sort((a, b) => a.stop - b.stop)) s.node.onended?.()
 }
 
 class FakeParam {
@@ -35,6 +42,9 @@ class FakeContext {
     this.state = 'running'
     this.currentTime = 20
   })
+  suspend = vi.fn(async () => {
+    this.state = 'suspended'
+  })
   gains: (FakeNode & { gain: FakeParam })[] = []
   createGain(): FakeNode & { gain: FakeParam } {
     const g = Object.assign(new FakeNode(), { gain: new FakeParam() })
@@ -57,13 +67,15 @@ class FakeContext {
     return Object.assign(this.source('click'), { type: 'sine', frequency: new FakeParam() })
   }
   private source(kind: Started['kind']): FakeNode & { buffer: unknown; start(t: number): void; stop(t: number): void } {
-    const entry: Started = { kind, start: NaN, stop: NaN }
-    this.started.push(entry)
-    return Object.assign(new FakeNode(), {
+    const node = Object.assign(new FakeNode(), {
       buffer: null,
+      onended: null as (() => void) | null,
       start: (t: number) => void (entry.start = t),
       stop: (t: number) => void (entry.stop = t)
     })
+    const entry: Started = { kind, start: NaN, stop: NaN, node }
+    this.started.push(entry)
+    return node
   }
 }
 
@@ -122,6 +134,56 @@ describe('shutter sound', () => {
     expect(ctx.started).toEqual([])
     await vi.waitFor(() => expect(ctx.started.length).toBeGreaterThan(0))
     for (const s of ctx.started) expect(s.start).toBeGreaterThanOrEqual(20)
+  })
+
+  it('the AudioContext is suspended once the sound has played (audio clock, no timers), and resumed for the next', async () => {
+    const ctx = new FakeContext()
+    const play = createShutter(() => ctx as unknown as AudioContext)
+    play()
+    expect(ctx.suspend).not.toHaveBeenCalled()
+    endAll(ctx)
+    expect(ctx.suspend).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(ctx.state).toBe('suspended'))
+    const before = ctx.started.length
+    play()
+    await vi.waitFor(() => expect(ctx.resume).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(ctx.started.length).toBeGreaterThan(before))
+  })
+
+  it('a capture while the last one still plays keeps the context running until both have played', () => {
+    const ctx = new FakeContext()
+    const play = createShutter(() => ctx as unknown as AudioContext)
+    play()
+    const first = [...ctx.started]
+    play()
+    for (const s of first) s.node.onended?.()
+    expect(ctx.suspend).not.toHaveBeenCalled()
+    endAll(ctx)
+    expect(ctx.suspend).toHaveBeenCalledTimes(1)
+  })
+
+  it('a capture while the context is being suspended waits for it, then resumes and plays', async () => {
+    const ctx = new FakeContext()
+    let finishSuspend!: () => void
+    ctx.suspend.mockImplementationOnce(
+      () =>
+        new Promise<void>((r) => {
+          finishSuspend = () => {
+            ctx.state = 'suspended'
+            r()
+          }
+        })
+    )
+    const play = createShutter(() => ctx as unknown as AudioContext)
+    play()
+    endAll(ctx)
+    const before = ctx.started.length
+    // the state still reads running while the suspend is in flight
+    play()
+    expect(ctx.started.length).toBe(before)
+    finishSuspend()
+    await vi.waitFor(() => expect(ctx.started.length).toBeGreaterThan(before))
+    expect(ctx.resume).toHaveBeenCalledTimes(1)
   })
 
   it('without Web Audio (or when it fails) nothing is played and nothing throws', () => {

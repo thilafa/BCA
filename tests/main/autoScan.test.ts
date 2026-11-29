@@ -1,6 +1,6 @@
 // Auto-scan on contract accept (spec 2026-11-29 §3.1): when, and how often, an accept reads the contract screen.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AUTO_SCAN_DELAY_MS, createAutoScan } from '../../src/main/capture/autoScan'
+import { AUTO_SCAN_DELAY_MS, AUTO_SCAN_MAX_AGE_MS, createAutoScan } from '../../src/main/capture/autoScan'
 
 let enabled = true
 let hasCrop = true
@@ -55,7 +55,7 @@ describe('auto-scan', () => {
     expect(read).toHaveBeenCalledTimes(1)
   })
 
-  it('accepts during a read are serialized: at most one more read waits, and it starts after the first ends', async () => {
+  it('accepts during a quick read are serialized: at most one more read waits, and it starts after the first ends', async () => {
     const s = scan()
     s.accepted()
     await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS)
@@ -63,14 +63,36 @@ describe('auto-scan', () => {
     s.accepted()
     s.accepted()
     s.accepted()
-    await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS * 5)
+    await vi.advanceTimersByTimeAsync(300)
     expect(read).toHaveBeenCalledTimes(1)
+    // an OCR read ends quickly: the screen of the latest accept is still showing
     release[0]!()
     await flush()
     await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS)
     expect(read).toHaveBeenCalledTimes(2)
     release[1]!()
     await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS * 5)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('a scan that would start too long after its accept is dropped: the screen may show another offer by then', async () => {
+    expect(AUTO_SCAN_MAX_AGE_MS).toBeGreaterThan(AUTO_SCAN_DELAY_MS)
+    expect(AUTO_SCAN_MAX_AGE_MS).toBeLessThanOrEqual(2000)
+    const s = scan()
+    s.accepted()
+    await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS)
+    expect(read).toHaveBeenCalledTimes(1)
+    // a second accept one second into an AI read that takes 5 s
+    await vi.advanceTimersByTimeAsync(1000)
+    s.accepted()
+    await vi.advanceTimersByTimeAsync(4000)
+    release[0]!()
+    await flush()
+    await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS * 5)
+    expect(read).toHaveBeenCalledTimes(1)
+    // the next accept scans as usual
+    s.accepted()
+    await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS)
     expect(read).toHaveBeenCalledTimes(2)
   })
 
