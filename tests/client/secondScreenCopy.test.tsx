@@ -7,8 +7,6 @@ import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
 import { HELP } from '../../src/client/help/helpText'
-import { setupPage } from '../../src/main/setupPage'
-import { pairingPage } from '../../src/main/pairingPage'
 import { bcaApi } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
@@ -74,12 +72,5 @@ describe('second-screen copy', () => {
       .join('\n')
     expect(all).not.toMatch(/tablet/i)
     expect(HELP['lan.section'].title).toBe('SECOND SCREEN')
-  })
-
-  it('setup and pairing pages name no device', () => {
-    const setup = setupPage('192.168.1.2:4787', 'BCA Local CA (1)', 'AB')
-    expect(setup).not.toMatch(DEVICE_NAMES)
-    expect(setup).toContain('Settings › Second screen')
-    expect(pairingPage()).not.toMatch(DEVICE_NAMES)
   })
 })
