@@ -730,6 +730,28 @@ function CaptureSection({
           AUTO-ADD CLEAN SCANS · {capture.autoAddClean ? 'ON' : 'OFF'}
         </button>
       </Tip>
+      <Tip help="capture.autoScan" button block>
+        <button
+          type="button"
+          className="touch-target"
+          aria-pressed={capture.autoScanOnAccept}
+          disabled={!local || busy}
+          onClick={() => void patch({ capture: { autoScanOnAccept: !capture.autoScanOnAccept } })}
+        >
+          AUTO-SCAN ON CONTRACT ACCEPT · {capture.autoScanOnAccept ? 'ON' : 'OFF'}
+        </button>
+      </Tip>
+      <Tip help="capture.sound" button block>
+        <button
+          type="button"
+          className="touch-target"
+          aria-pressed={capture.shutterSound}
+          disabled={!local || busy}
+          onClick={() => void patch({ capture: { shutterSound: !capture.shutterSound } })}
+        >
+          CAPTURE SOUND · {capture.shutterSound ? 'ON' : 'OFF'}
+        </button>
+      </Tip>
       <Tip help="capture.calibrate" button block>
         <button type="button" className="touch-target primary" onClick={() => onCalibrate?.()}>
           CALIBRATE

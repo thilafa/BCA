@@ -1,6 +1,7 @@
 import { EPOCH, parseTimestamp } from '../core/log/parser'
 import { autoConfirmBatch } from '../core/log/stopConfirm'
 import { linesToCommands, logContextFor, type LogContext } from '../core/log/toCommands'
+import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
 import type { LogStatus } from '../shared/protocol'
 import { LogWatcher } from './logWatcher'
@@ -17,6 +18,11 @@ export interface LogPipelineOptions {
   autoConfirm?: () => boolean
   /** learns the owner's quantum travel times (qtLearning.ts): reset on every full pass, fed every line */
   qt?: { reset(): void; feed(lines: string[]): void }
+  /**
+   * a live line accepted a hauling contract (AUTO-SCAN ON CONTRACT ACCEPT, spec 2026-11-29 §3.1); never called for
+   * the startup pass or a resync
+   */
+  onLiveAcceptedHauling?: () => void
 }
 
 export interface LogPipeline {
@@ -83,8 +89,10 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   watcher.on('line', (line) => {
     learnQt([line], false)
     const before = store.state.logCompletions
+    let commands: Command[]
     try {
-      store.dispatchSettled(linesToCommands([line], ctx))
+      commands = linesToCommands([line], ctx)
+      store.dispatchSettled(commands)
     } catch {
       warn(line)
       return
@@ -93,6 +101,14 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
       autoConfirm(before)
     } catch {
       // the completion stays a line for the owner
+    }
+    // only hauling accepts become contract.accepted commands (toCommands)
+    if (commands.some((c) => c.type === 'contract.accepted')) {
+      try {
+        opts.onLiveAcceptedHauling?.()
+      } catch {
+        // a scan that cannot start never stops the log
+      }
     }
   })
   watcher.on('status', (s) => {

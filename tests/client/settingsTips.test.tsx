@@ -20,7 +20,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   lanEnabled: true,
   lanHttps: true,
   lanPort: 4787,
-  capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true },
+  capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask',
   ...over
