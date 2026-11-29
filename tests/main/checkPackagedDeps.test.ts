@@ -1,13 +1,16 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   bundleSpecifiers,
+  checkUpdateConfig,
   isInsideApp,
   missingPackageNames,
   nodeModulesResolver,
   packageName,
+  publishTarget,
   walkRuntimeDeps
 } from '../../scripts/check-packaged-deps.mjs'
 import { checkCa } from '../../scripts/packagedCaProbe'
@@ -137,5 +140,62 @@ describe('check-packaged-deps: CA probe and CLI', () => {
     expect(r.status).toBe(1)
     expect(r.stderr).toContain('BCA.exe')
     expect(r.stderr).toContain('npm run dist:dir')
+  })
+})
+
+describe('check-packaged-deps: app-update.yml', () => {
+  const GOOD = 'owner: thilafa\nrepo: BCA\nprovider: github\nreleaseType: draft\nupdaterCacheDirName: bca-updater\n'
+  const expected = { provider: 'github', owner: 'thilafa', repo: 'BCA' }
+  const withApp = (yml: string | null, run: (appDir: string) => void): void => {
+    const dir = mkdtempSync(join(tmpdir(), 'bca-update-yml-'))
+    try {
+      mkdirSync(join(dir, 'resources'), { recursive: true })
+      if (yml !== null) writeFileSync(join(dir, 'resources', 'app-update.yml'), yml)
+      run(dir)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  it('passes for the file electron-builder writes for the github publisher (CRLF too)', () => {
+    withApp(GOOD, (dir) => expect(checkUpdateConfig(dir, expected).ok).toBe(true))
+    withApp(GOOD.replace(/\n/g, '\r\n'), (dir) => expect(checkUpdateConfig(dir, expected).ok).toBe(true))
+  })
+
+  it('fails when the file is missing, saying electron-updater would show UPDATES UNAVAILABLE', () => {
+    withApp(null, (dir) => {
+      const r = checkUpdateConfig(dir, expected)
+      expect(r.ok).toBe(false)
+      expect(r.message).toContain('app-update.yml')
+      expect(r.message).toContain('UPDATES UNAVAILABLE')
+    })
+  })
+
+  it.each([
+    ['provider', GOOD.replace('provider: github', 'provider: generic')],
+    ['owner', GOOD.replace('owner: thilafa', 'owner: someone')],
+    ['repo', GOOD.replace('repo: BCA', 'repo: other')]
+  ])('fails when the %s differs', (key, yml) => {
+    withApp(yml, (dir) => {
+      const r = checkUpdateConfig(dir, expected)
+      expect(r.ok).toBe(false)
+      expect(r.message).toContain(key)
+    })
+  })
+
+  it('reads provider, owner and repo from the publish block of electron-builder.yml', () => {
+    expect(publishTarget('appId: x\npublish:\n  provider: github\n  owner: o\n  repo: R\n  # note\n  releaseType: draft\nwin:\n  target: nsis\n')).toEqual({
+      provider: 'github',
+      owner: 'o',
+      repo: 'R'
+    })
+    expect(publishTarget(readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8'))).toEqual(expected)
+  })
+
+  it('the CLI flag --require-update-config fails an app folder that has no app-update.yml', () => {
+    withApp(null, (dir) => {
+      const r = spawnSync(process.execPath, [resolve(ROOT, 'scripts/check-packaged-deps.mjs'), dir, '--require-update-config'], { encoding: 'utf8' })
+      expect(r.status).toBe(1)
+    })
   })
 })

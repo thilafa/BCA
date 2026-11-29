@@ -18,3 +18,10 @@ export function nodeModulesResolver(readJson: (file: string) => unknown): Packag
 export function walkRuntimeDeps(roots: string[], resolvePkg: PackageResolver, rootDir: string): RuntimeDeps
 export function missingPackageNames(messages: string[]): string[]
 export function isInsideApp(file: string, asar: string): boolean
+export interface PublishTarget {
+  provider?: string
+  owner?: string
+  repo?: string
+}
+export function publishTarget(yml: string): PublishTarget
+export function checkUpdateConfig(appDir: string, expected: PublishTarget): { ok: boolean; message: string }

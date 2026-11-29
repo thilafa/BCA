@@ -49,13 +49,16 @@ jobs:
       - name: Build app
         run: npx electron-vite build
 
-      # the unpacked app first, checked before anything is published: it must load every runtime package from
-      # app.asar (a peer electron-builder leaves out only resolves here from the repo's node_modules otherwise)
+      # the app is packed first, checked before anything is published: it must load every runtime package from
+      # app.asar (a peer electron-builder leaves out only resolves here from the repo's node_modules otherwise).
+      # Built with the installer (nsis) target on purpose, not --dir: only then does electron-builder write
+      # resources/app-update.yml, and without that file the installed app's updater fails (UPDATES UNAVAILABLE).
+      # --prepackaged below skips packing, so it never adds the file. The throwaway installer is not published.
       - name: Package app
-        run: npx electron-builder --win --dir --publish never
+        run: npx electron-builder --win --publish never
 
       - name: Check packaged dependencies
-        run: node scripts/check-packaged-deps.mjs
+        run: node scripts/check-packaged-deps.mjs --require-update-config
 
       # electron-builder runs two GitHub publishers at once; when no release exists for the tag each creates its own
       # draft (v0.2.0 got two, with the assets split between them), and both reuse an existing draft, so make one first

@@ -4,7 +4,11 @@
 // package that is only a peer (asn1js in 0.1.0) stays out of app.asar, yet resolves from the repo's node_modules in
 // tests and in dist/. Here it fails the build instead of failing on an installed PC.
 //
-//   node scripts/check-packaged-deps.mjs [<unpacked app folder>]      (default: dist/win-unpacked)
+//   node scripts/check-packaged-deps.mjs [<unpacked app folder>] [--require-update-config]   (default: dist/win-unpacked)
+//
+// --require-update-config also demands resources/app-update.yml naming electron-builder.yml's publish target: without
+// it electron-updater fails every check (ENOENT) and Settings shows UPDATES UNAVAILABLE. electron-builder writes the
+// file only for an installer (nsis) build, so a `--dir` build (npm run dist:dir) legitimately lacks it: leave the flag off there.
 //
 // The same file is the probe the built BCA.exe runs (`--probe <plan.json>`): it imports only Node built-ins at the top.
 import { spawnSync } from 'node:child_process'
@@ -18,6 +22,40 @@ const SELF = fileURLToPath(import.meta.url)
 const ROOT = resolve(dirname(SELF), '..')
 const PROBE_FLAG = '--probe'
 const PROBE_TIMEOUT_MS = 120_000
+const UPDATE_CONFIG_FLAG = '--require-update-config'
+
+/** provider/owner/repo of the `publish:` block of electron-builder.yml (a minimal line parse: top-level key, 2-space children). */
+export function publishTarget(yml) {
+  const target = {}
+  let inPublish = false
+  for (const line of yml.split(/\r?\n/)) {
+    if (/^\S/.test(line)) inPublish = /^publish:\s*$/.test(line)
+    else if (inPublish) {
+      const m = /^ {2}(provider|owner|repo):\s*(\S+)\s*$/.exec(line)
+      if (m) target[m[1]] = m[2]
+    }
+  }
+  return target
+}
+
+const yamlValue = (yml, key) => new RegExp('^' + key + ':\\s*(\\S+)\\s*$', 'm').exec(yml)?.[1]
+
+/** Whether <appDir>/resources/app-update.yml exists and names the expected publish target (provider, owner, repo). */
+export function checkUpdateConfig(appDir, expected) {
+  const file = join(appDir, 'resources', 'app-update.yml')
+  const unavailable = 'electron-updater would fail every update check and Settings would show UPDATES UNAVAILABLE'
+  if (!existsSync(file)) {
+    return { ok: false, message: `${file} is missing: ${unavailable} (electron-builder writes it only for an installer build, not --dir or --prepackaged)` }
+  }
+  const yml = readFileSync(file, 'utf8')
+  for (const key of ['provider', 'owner', 'repo']) {
+    const actual = yamlValue(yml, key)
+    if (actual !== expected[key]) {
+      return { ok: false, message: `${file}: ${key} is ${actual ?? 'missing'}, expected ${expected[key]}: ${unavailable}` }
+    }
+  }
+  return { ok: true, message: `app-update.yml names ${expected.provider} ${expected.owner}/${expected.repo}` }
+}
 
 /** `@scope/name/sub/path` -> `@scope/name`, `name/sub` -> `name` */
 export function packageName(specifier) {
@@ -157,12 +195,18 @@ async function buildCaProbe(outDir) {
   return join(outDir, 'caProbe.js')
 }
 
-async function check(appDir) {
+async function check(appDir, requireUpdateConfig) {
   const exe = join(appDir, 'BCA.exe')
   const asar = join(appDir, 'resources', 'app.asar')
   if (!existsSync(exe) || !existsSync(asar)) {
     console.error(`check-packaged-deps: no packaged app at ${appDir} (BCA.exe and resources/app.asar) — build it with npm run dist:dir`)
     return 1
+  }
+  let updateConfigFailed = false
+  if (requireUpdateConfig) {
+    const result = checkUpdateConfig(appDir, publishTarget(readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8')))
+    console.log(`${result.ok ? 'ok   ' : 'FAIL '} ${result.message}`)
+    updateConfigFailed = !result.ok
   }
   const pkg = readJsonFile(join(ROOT, 'package.json'))
   const walk = walkRuntimeDeps(Object.keys(pkg?.dependencies ?? {}), nodeModulesResolver(readJsonFile), ROOT)
@@ -185,8 +229,8 @@ async function check(appDir) {
     })
     process.stdout.write(run.stdout ?? '')
     process.stderr.write(run.stderr ?? '')
-    if (run.error || run.status !== 0 || unpacked.length > 0) {
-      const why = run.error ? `the probe did not run (${run.error.message})` : `exit ${run.status}`
+    if (run.error || run.status !== 0 || unpacked.length > 0 || updateConfigFailed) {
+      const why = run.error ? `the probe did not run (${run.error.message})` : run.status !== 0 ? `exit ${run.status}` : 'see the FAIL lines above'
       console.error(`check-packaged-deps: FAILED (${why})${unpacked.length > 0 ? ` — not packed: ${[...new Set(unpacked)].sort().join(', ')}` : ''}`)
       return 1
     }
@@ -301,7 +345,8 @@ async function probe(planFile) {
 
 async function main(argv) {
   if (argv[0] === PROBE_FLAG) return probe(argv[1])
-  return check(resolve(argv[0] ?? join(ROOT, 'dist', 'win-unpacked')))
+  const folder = argv.find((a) => !a.startsWith('--'))
+  return check(resolve(folder ?? join(ROOT, 'dist', 'win-unpacked')), argv.includes(UPDATE_CONFIG_FLAG))
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === SELF) {
