@@ -25,7 +25,8 @@ const settings = (shutterSound: boolean): PublicSettings => ({
   lanPort: 4787,
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound },
   reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask'
+  logConfirm: 'ask',
+  guideShown: true
 })
 
 const api = (over: Partial<BcaApi>): BcaApi => {

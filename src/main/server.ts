@@ -144,7 +144,7 @@ function updateCheckRefusal(state: UpdateStatus['state']): string {
   }
 }
 const READ_UNAVAILABLE = 'contract reading is not available'
-const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'logConfirm']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'logConfirm', 'guideShown']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 /** lanError while LAN is on and its port could not be bound (in use, or reserved by Windows) */
 export const portInUse = (port: number): string => `PORT ${port} IS IN USE — CHOOSE ANOTHER`
@@ -317,6 +317,10 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
     if (!(LOG_CONFIRM_MODES as readonly unknown[]).includes(patch.logConfirm)) return { error: 'logConfirm must be ask or automatic' }
     out.logConfirm = patch.logConfirm as SettingsPatch['logConfirm']
   }
+  if ('guideShown' in patch) {
+    if (patch.guideShown !== true) return { error: 'guideShown must be true' }
+    out.guideShown = true
+  }
   return { patch: out }
 }
 
@@ -365,7 +369,8 @@ const toPublic = (s: Settings): PublicSettings => ({
   capture: s.capture,
   // the workspace id stays on this PC; clients only learn whether one is set
   reader: { provider: s.reader.provider, claudeModel: s.reader.claudeModel, claudeWorkspaceIdSet: s.reader.claudeWorkspaceId !== null, openaiModel: s.reader.openaiModel },
-  logConfirm: s.logConfirm
+  logConfirm: s.logConfirm,
+  guideShown: s.guide.shown
 })
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))

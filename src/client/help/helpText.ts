@@ -37,10 +37,10 @@ const entries = {
     meta: 'DEFAULT ASK'
   },
 
-  // ---- Settings › TABLET / LAN
+  // ---- Settings › SECOND SCREEN
   'lan.section': {
-    title: 'TABLET / LAN',
-    body: 'Lets a tablet or phone on your home network open BCA as a second screen.'
+    title: 'SECOND SCREEN',
+    body: 'Lets any device with a browser on your home network open BCA as a second screen.'
   },
   'lan.access': {
     title: 'LAN ACCESS',
@@ -59,13 +59,13 @@ const entries = {
   'lan.https': {
     title: 'HTTPS',
     body:
-      "Encrypts the connection to tablets. Each tablet installs BCA's certificate once, from TABLET SETUP. If anything " +
-      'fails, tablets fall back to plain HTTP.',
+      "Encrypts the connection to other devices. Each device installs BCA's certificate once, from DEVICE SETUP. If " +
+      'anything fails, devices fall back to plain HTTP.',
     meta: 'THIS PC ONLY'
   },
   'lan.port': {
     title: 'PORT',
-    body: 'The network port tablets connect to. Change it only if another program already uses it.',
+    body: 'The network port other devices connect to. Change it only if another program already uses it.',
     meta: 'DEFAULT 4787 · THIS PC ONLY'
   },
 
@@ -221,7 +221,7 @@ const entries = {
   'reader.key': {
     title: 'API KEY',
     body:
-      'Your key for this provider. It is stored encrypted on this PC, never shown again and never sent to tablets. A ' +
+      'Your key for this provider. It is stored encrypted on this PC, never shown again and never sent to other devices. A ' +
       'key in the environment (ANTHROPIC_API_KEY / OPENAI_API_KEY) also works.'
   },
 
@@ -285,6 +285,10 @@ const entries = {
   'top.scan': {
     title: 'SCAN',
     body: 'Reads the contract (or Freight terminal) on the game screen now. It does the same as the capture hotkey.'
+  },
+  'top.guide': {
+    title: 'GETTING STARTED',
+    body: 'The setup steps and how a run works. It opens by itself only the first time BCA is opened.'
   },
   'route.stopDone': {
     title: 'STOP DONE',

@@ -23,7 +23,8 @@ const settings = (autoAddClean: boolean) => ({
   lanPort: 4787,
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask' as const
+  // the first-run guide was shown: a shipless state would open it over these reviews
+  logConfirm: 'ask' as const, guideShown: true
 })
 
 /** a read of an offer no contract has yet */

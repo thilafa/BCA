@@ -107,6 +107,8 @@ export interface PublicSettings {
   reader: PublicReaderSettings
   /** CONFIRM STOPS FROM THE GAME LOG: ask on the stop card, or apply the same batch on its own */
   logConfirm: LogConfirmMode
+  /** the first-run guide has opened by itself once, on this PC or a second screen */
+  guideShown: boolean
 }
 
 /** how a game-log completion confirms its stop part (Polish 2 §1); 'ask' by default */
@@ -130,6 +132,8 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   rotateCode?: true
   /** the owner saw CA_REPLACED_NOTICE; sent alone, it changes no setting */
   dismissCaNotice?: true
+  /** the first-run guide opened by itself; true only, and a second screen may send it */
+  guideShown?: true
 }
 
 /**
@@ -152,8 +156,8 @@ export interface LanHttpsStatus {
   caExpiresSoon: boolean
 }
 
-export const CA_REPLACED_NOTICE = 'NEW TABLET CERTIFICATE — INSTALL IT AGAIN ON EACH TABLET'
-export const CA_EXPIRES_SOON_NOTICE = 'TABLET CERTIFICATE EXPIRES SOON — AFTER THAT BCA MAKES A NEW ONE TO INSTALL ON EACH TABLET'
+export const CA_REPLACED_NOTICE = 'NEW DEVICE CERTIFICATE — INSTALL IT AGAIN ON EACH DEVICE'
+export const CA_EXPIRES_SOON_NOTICE = 'DEVICE CERTIFICATE EXPIRES SOON — AFTER THAT BCA MAKES A NEW ONE TO INSTALL ON EACH DEVICE'
 
 /** Auto-update progress; `disabled` in development and when the user turned updates off. */
 export interface UpdateStatus {

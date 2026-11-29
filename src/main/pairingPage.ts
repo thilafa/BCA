@@ -34,7 +34,7 @@ button{box-sizing:border-box;min-height:56px;font:600 1rem system-ui,sans-serif;
 </style>
 </head><body>
 <h1>ENTER PAIRING CODE</h1>
-<p class="hint">THE CODE IS ON THE PC UNDER SETTINGS › TABLET / LAN. YOU ENTER IT ONCE ON EACH DEVICE.</p>
+<p class="hint">THE CODE IS ON THE PC UNDER SETTINGS › SECOND SCREEN. YOU ENTER IT ONCE ON EACH DEVICE.</p>
 ${error ? `<p class="error" role="alert">${error === TOO_MANY_TRIES ? TOO_MANY_TRIES : WRONG_CODE}</p>\n` : ''}<form id="pair" method="post" action="/pair">
 <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" required aria-label="Pairing code" autofocus>
 <button type="submit">PAIR</button>

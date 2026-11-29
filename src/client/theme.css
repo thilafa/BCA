@@ -243,6 +243,16 @@ button[aria-disabled='true'] {
   flex: none;
 }
 
+/* a chip's status dot never gives way: a squeezed chip loses its text first, and the LOG chip keeps room for its
+   padding, its dot and the gap after it (12 + 1 + 10 + 8 + 1 + 12), so the log's state always shows */
+.top-band .chip .dot {
+  flex: none;
+}
+
+.top-band .chip-log {
+  min-width: 44px;
+}
+
 /* the ship's name stays readable: a few words, ellipsized (the full name in its title) */
 .top-band .chip-ship {
   min-width: 120px;
@@ -3509,6 +3519,17 @@ p.red {
   line-height: 1;
 }
 
+/* "?" in the top band: opens GETTING STARTED; a square of the band's control height, so the band gains no more */
+.guide-btn {
+  flex: none;
+  width: var(--control-h);
+  min-width: var(--control-h);
+  padding: 0;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 /*
  * MC-R13: the Route screen on short viewports (Fire HD 10 in full screen, 1280×800, and with Silk bars,
  * ~1280×690; small tablets, 960×600). Kept last so it wins over the base rules above; every touch
@@ -3711,8 +3732,23 @@ p.red {
   .top-band .chip-update {
     display: none;
   }
+  /*
+   * the guide's "?" (56 px + a gap) fits at 800 px: the tabs tighten to 4 px a side (HOLD keeps its 56 px), SCAN to
+   * 80 px (READING… still widens it) and the ship's name to 100 px, so a connected LOG chip keeps its full text.
+   * Should the band still run short (READING…, a wider font), LOG gives way only once the ship is at its minimum:
+   * its text ellipsizes (its title has it), never its dot (first-run guide §5, fix round 1)
+   */
+  .top-band .chip-log.ok {
+    flex: 0 0.01 auto;
+  }
+  .top-band .chip-ship {
+    min-width: 100px;
+  }
+  .top-band .scan-btn {
+    min-width: 80px;
+  }
   .tab {
-    padding: 0 8px;
+    padding: 0 4px;
   }
   .route-body {
     grid-template-columns: minmax(0, 1fr);
@@ -3847,6 +3883,253 @@ p.red {
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* GETTING STARTED (first-run guide): a modal over the whole app, rendered into <body> like the notices. Centred, at
+   most 720 px wide and the viewport's height less the backdrop's padding; only its body scrolls. Every row, button
+   and card is at least --touch tall. */
+.guide-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--gap-panel);
+  background: rgb(0 0 0 / 75%);
+}
+
+.guide-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100%);
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.guide-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 8px 8px 21px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.guide-head .guide-title {
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+}
+
+.guide-count {
+  margin-left: auto;
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.guide-count.all-set {
+  color: var(--green);
+}
+
+.guide-close {
+  flex: none;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 16px;
+}
+
+.guide-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 21px 21px;
+}
+
+.guide-intro {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.guide-body h3.label {
+  margin-top: 6px;
+}
+
+/* a step: mark, title, value, GO on one line; an open step's text below the title, GO centred over both lines */
+.guide-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.guide-step {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 2px;
+  min-height: var(--touch);
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--hairline);
+}
+
+.guide-mark {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 20px;
+  line-height: 1;
+  text-align: center;
+  color: var(--amber);
+}
+
+.guide-step.done .guide-mark {
+  color: var(--green);
+}
+
+.guide-step-title {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.guide-step-value {
+  grid-column: 3;
+  grid-row: 1;
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  color: var(--text-2);
+}
+
+.guide-step > .guide-go,
+.guide-step > .guide-onpc {
+  grid-column: 4;
+  grid-row: 1 / span 2;
+}
+
+.guide-step-text {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+.guide-go {
+  min-width: calc(var(--touch) * 1.5);
+  min-height: var(--touch);
+  padding: 0 14px;
+  font-weight: 700;
+  color: var(--cyan);
+  border-color: var(--cyan);
+  white-space: nowrap;
+}
+
+.guide-go-wide {
+  align-self: flex-start;
+  min-width: calc(var(--touch) * 3);
+}
+
+/* in place of GO on a second screen: the step is this PC's */
+.guide-onpc {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: 7.5em;
+  min-height: var(--touch);
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+  text-align: right;
+  color: var(--amber);
+}
+
+/* HOW A RUN WORKS: four across in a full-width dialog, 2 x 2 when it is narrower (the dialog is 720 px from a
+   752 px viewport: 720 + the backdrop's 2 x 16 px) */
+.guide-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.guide-card {
+  min-height: var(--touch);
+  padding: 8px 10px;
+  font-weight: 700;
+  border-top: 2px solid var(--cyan);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 751px) {
+  .guide-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.guide-explainer-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.guide-back {
+  flex: none;
+  min-height: var(--touch);
+  padding: 0 16px;
+}
+
+.guide-explainer-title {
+  margin: 0;
+  min-width: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--cyan);
+}
+
+.guide-numbered {
+  margin: 0;
+  padding-left: 1.6em;
+  display: grid;
+  gap: 8px;
+  line-height: 1.4;
+}
+
+.guide-terms {
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.guide-term dt {
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.guide-term dd {
+  margin: 2px 0 0;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--text-2);
 }
 
 /* ---- Polish 4: runs, earnings and history ---- */

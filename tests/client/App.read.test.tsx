@@ -23,7 +23,7 @@ const SETTINGS = {
   lanPort: 4787,
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask' as const
+  logConfirm: 'ask' as const, guideShown: false
 }
 
 beforeEach(() => vi.mocked(useBca).mockReset())

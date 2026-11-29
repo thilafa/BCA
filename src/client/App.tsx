@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { matchReadCandidates } from '@core/reader/normalize'
 import type { ReadResult } from '@core/reader/types'
 import { READ_ALREADY_APPLIED } from '@shared/protocol'
@@ -17,6 +17,8 @@ import { messageOf } from './components/manifest/manifestModel'
 import { NoticeText } from './components/manifest/NoticeText'
 import { useRecalcNotice } from './components/manifest/useRecalcNotice'
 import { UpdateBanner } from './components/UpdateBanner'
+import { GuideDialog } from './guide/GuideDialog'
+import { shouldAutoOpen, type GuideTarget, type SettingsSection } from './guide/guideModel'
 import { TopBand, type ScreenId } from './components/TopBand'
 import { CalibrateScreen } from './screens/CalibrateScreen'
 import { HoldScreen } from './screens/HoldScreen'
@@ -29,11 +31,37 @@ function Shell(): React.JSX.Element {
   const bca = useBca()
   const [screen, setScreen] = useState<ScreenId>('manifest')
   const shipName = bca.state?.shipName ?? null
-  /** counts ship chip clicks: each one has Settings scroll to SHIP and focus its search, also when already open */
-  const [shipFocus, setShipFocus] = useState(0)
-  const openShip = (): void => {
+  /**
+   * a request for Settings to scroll a section into view (SHIP also focuses its search): `n` counts the requests, so
+   * each one acts, also when Settings is already open. The ship chip and the guide's GO make them.
+   */
+  const [settingsFocus, setSettingsFocus] = useState<{ section: SettingsSection; n: number } | undefined>(undefined)
+  const openSettingsAt = (section: SettingsSection): void => {
     setScreen('settings')
-    setShipFocus((n) => n + 1)
+    setSettingsFocus((f) => ({ section, n: (f?.n ?? 0) + 1 }))
+  }
+  const openShip = (): void => openSettingsAt('SHIP')
+  // a request is for one visit: Settings opened again later (its tab, back from CALIBRATE) starts at its top
+  useEffect(() => {
+    if (screen !== 'settings') setSettingsFocus(undefined)
+  }, [screen])
+  const [guideOpen, setGuideOpen] = useState(false)
+  /** the guide opens by itself at most once per page load: decided on the first snapshot with state and settings */
+  const autoDecided = useRef(false)
+  const { state: bcaState, settings: bcaSettings, updateSettings } = bca
+  useEffect(() => {
+    if (autoDecided.current || !bcaState || !bcaSettings) return
+    autoDecided.current = true
+    if (!shouldAutoOpen(bcaState, bcaSettings)) return
+    setGuideOpen(true)
+    // the first open only, on every client: a failed save shows it again on the next load, nothing more
+    updateSettings({ guideShown: true }).catch(() => undefined)
+  }, [bcaState, bcaSettings, updateSettings])
+  const closeGuide = (): void => setGuideOpen(false)
+  const guideGo = (t: GuideTarget): void => {
+    setGuideOpen(false)
+    if (t.screen === 'settings') openSettingsAt(t.section)
+    else setScreen(t.screen)
   }
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
@@ -124,6 +152,7 @@ function Shell(): React.JSX.Element {
         scanning={scanning}
         update={bca.status?.update ?? null}
         offGrid={bca.plan !== null && (bca.plan.offGridScu > 0 || bca.plan.hold.initial.offGrid.length > 0)}
+        onGuide={() => setGuideOpen(true)}
       />
       {bca.status?.update.state === 'ready' && dismissedUpdate?.version !== bca.status.update.version && (
         <UpdateBanner
@@ -211,12 +240,15 @@ function Shell(): React.JSX.Element {
           <SettingsScreen
             onCalibrate={() => setScreen('calibrate')}
             onCalibrateFreight={() => setScreen('calibrate-freight')}
-            onCalibrateHologram={() => setScreen('holo-calibrate')} focusShip={shipFocus} />
+            onCalibrateHologram={() => setScreen('holo-calibrate')}
+            focus={settingsFocus}
+          />
         )}
       </main>
       {bca.contractDetailId && <ContractDetail key={bca.contractDetailId} contractId={bca.contractDetailId} onClose={bca.closeContractDetail} track={panel.track} />}
       {reviewing && read?.freight && <FreightReview key={read.id} read={read} onClose={closeReview} />}
       {reviewing && read && !read.freight && hasReadData(read) && <ReadReview key={read.id} read={read} onClose={closeReview} />}
+      {guideOpen && <GuideDialog onClose={closeGuide} onGo={guideGo} />}
     </div>
   )
 }

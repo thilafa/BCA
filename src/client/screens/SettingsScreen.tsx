@@ -14,6 +14,7 @@ import { messageOf } from '../components/manifest/manifestModel'
 import { useIncrementalList } from '../components/useIncrementalList'
 import { Tip } from '../help/Tip'
 import type { HelpId } from '../help/helpText'
+import type { SettingsSection } from '../guide/guideModel'
 
 /** Ships whose name contains every word of the query (case-insensitive). */
 export function filterShips(query: string, ships: Ship[]): Ship[] {
@@ -369,10 +370,10 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
   const httpsStatus = status?.lanHttps ?? null
 
   return (
-    <section className="panel settings-section" aria-label="TABLET / LAN">
+    <section className="panel settings-section" aria-label="SECOND SCREEN">
       <h2 className="label">
         <Tip help="lan.section">
-          <span>TABLET / LAN</span>
+          <span>SECOND SCREEN</span>
         </Tip>
       </h2>
       <Tip help="lan.access" button block>
@@ -395,7 +396,7 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
         <>
           {local && code !== null ? (
             <>
-              <p className="label">ENTER THE PAIRING CODE ON THE TABLET, OR SCAN THE QR CODE</p>
+              <p className="label">ENTER THE PAIRING CODE ON THE OTHER DEVICE, OR SCAN THE QR CODE</p>
               <button type="button" className="touch-target" onClick={() => setShown((s) => !s)}>
                 {shown ? 'HIDE' : 'SHOW'}
               </button>
@@ -448,15 +449,15 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
       {enabled && !local && <p className="label">{LAN_HTTPS_LOCAL_ONLY}</p>}
       {enabled && httpsStatus?.state === 'unavailable' && (
         <>
-          <p className="label amber">HTTPS UNAVAILABLE — TABLETS USE HTTP</p>
+          <p className="label amber">HTTPS UNAVAILABLE — DEVICES USE HTTP</p>
           {httpsStatus.reason && <p className="label">{httpsStatus.reason}</p>}
         </>
       )}
       {enabled && httpsStatus?.state === 'on' && httpsStatus.setupUrl && (
         // the setup page carries no token: it is shown without SHOW
-        <section className="lan-pairing" aria-label="TABLET SETUP">
-          <h3 className="label">TABLET SETUP</h3>
-          <p className="label">INSTALL ON EACH TABLET ONCE · SCAN, DOWNLOAD THE CERTIFICATE, FOLLOW THE STEPS</p>
+        <section className="lan-pairing" aria-label="DEVICE SETUP">
+          <h3 className="label">DEVICE SETUP</h3>
+          <p className="label">INSTALL ON EACH DEVICE ONCE · SCAN, DOWNLOAD THE CERTIFICATE, FOLLOW THE STEPS</p>
           {httpsStatus.caReplaced && (
             <>
               <p className="label amber">{CA_REPLACED_NOTICE}</p>
@@ -466,12 +467,12 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
             </>
           )}
           {httpsStatus.caExpiresSoon && <p className="label amber">{CA_EXPIRES_SOON_NOTICE}</p>}
-          {httpsStatus.setupQr && <img src={httpsStatus.setupQr} alt="Tablet setup QR code" width={200} height={200} />}
+          {httpsStatus.setupQr && <img src={httpsStatus.setupQr} alt="Device setup QR code" width={200} height={200} />}
           <p className="mono">{httpsStatus.setupUrl}</p>
           <p className="mono">
             {httpsStatus.caName} · SHA-256 {httpsStatus.caFingerprint}
           </p>
-          <p className="label">COMPARE THIS NAME AND FINGERPRINT WITH THE CERTIFICATE ON EACH TABLET</p>
+          <p className="label">COMPARE THIS NAME AND FINGERPRINT WITH THE CERTIFICATE ON EACH DEVICE</p>
         </section>
       )}
       <PortRow port={port} />
@@ -850,12 +851,24 @@ export interface SettingsScreenProps {
   onCalibrateFreight?: () => void
   /** opens CALIBRATE HOLOGRAM (this PC only) for the selected ship */
   onCalibrateHologram?: () => void
-  /** changes on each ship chip click: the SHIP section scrolls into view with its search focused; 0: never asked */
-  focusShip?: number
+  /**
+   * a request to bring a section into view: each new `n` (> 0) scrolls the section whose aria-label is `section` to
+   * the top (the ship chip, the guide's GO); SHIP also focuses its search
+   */
+  focus?: { section: SettingsSection; n: number }
 }
 
-export function SettingsScreen({ onCalibrate, onCalibrateFreight, onCalibrateHologram, focusShip = 0 }: SettingsScreenProps = {}): React.JSX.Element {
+export function SettingsScreen({ onCalibrate, onCalibrateFreight, onCalibrateHologram, focus }: SettingsScreenProps = {}): React.JSX.Element {
   const { state, settings, status, ships, local, checkForUpdate } = useBca()
+  const root = useRef<HTMLDivElement>(null)
+  const ready = state !== null && settings !== null
+  const focusN = focus?.n ?? 0
+  const focusSection = focus?.section
+  // SHIP handles its own request (it also focuses the search); the other sections only scroll into view
+  useEffect(() => {
+    if (!ready || focusN === 0 || !focusSection || focusSection === 'SHIP') return
+    root.current?.querySelector<HTMLElement>(`section[aria-label="${focusSection}"]`)?.scrollIntoView?.({ block: 'start' })
+  }, [ready, focusN, focusSection])
 
   if (!state || !settings) {
     return (
@@ -866,14 +879,14 @@ export function SettingsScreen({ onCalibrate, onCalibrateFreight, onCalibrateHol
   }
 
   return (
-    <div className="settings">
+    <div className="settings" ref={root}>
       <div className="settings-col">
         <LogSection settings={settings} status={status} />
         <LanSection enabled={settings.lanEnabled} httpsOn={settings.lanHttps} port={settings.lanPort} status={status} />
         <AboutSection appVersion={status?.appVersion ?? null} update={status?.update ?? null} onCheckUpdate={local ? checkForUpdate : undefined} />
       </div>
       <div className="settings-col">
-        <ShipSection ships={ships} shipName={state.shipName} focus={focusShip} onCalibrateHologram={onCalibrateHologram} />
+        <ShipSection ships={ships} shipName={state.shipName} focus={focusSection === 'SHIP' ? focusN : 0} onCalibrateHologram={onCalibrateHologram} />
         <CaptureSection settings={settings} status={status} onCalibrate={onCalibrate} onCalibrateFreight={onCalibrateFreight} />
       </div>
       <div className="settings-col">

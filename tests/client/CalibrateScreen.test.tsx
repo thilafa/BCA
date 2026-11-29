@@ -18,7 +18,7 @@ const settings = (crop: PublicSettings['capture']['crop'] = null): PublicSetting
   lanPort: 4787,
   capture: { displayId: null, crop, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask'
+  logConfirm: 'ask', guideShown: false
 })
 
 const mock = (over: Parameters<typeof bcaApi>[0] = {}): ReturnType<typeof bcaApi> => {
