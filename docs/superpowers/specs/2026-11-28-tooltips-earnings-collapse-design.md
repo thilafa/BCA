@@ -37,7 +37,7 @@ Tooltip mechanism:
 
 - **A. Native `title`.** Costs nothing, but it appears after about 1 s, has no styling, does nothing on touch and
   cannot be read from the keyboard.
-- **B. A `<Tip>` component and one catalog (chosen).** A styled popover opens on hover after about 300 ms or on
+- **B. A `<Tip>` component and one catalog (chosen).** A styled popover opens on hover after 2 s (owner, 2026-11-29; first built at 300 ms) or on
   keyboard focus. Labels that carry help get a subtle dotted underline. On touch, tapping a non-button label opens
   it.
 - **C. B plus a ⓘ icon on each field.** Works best on touch, but puts dozens of icons on Settings.
@@ -58,7 +58,7 @@ The owner chose A, which is what they described.
 - `<Tip help="costs.stopCost">…anchor…</Tip>` wraps one anchor element: a label span, a heading's text, or a
   button. `help` is a key of the catalog (§3.3), type-checked.
 - **Mouse (fine pointer):**
-  - The tip opens about 300 ms after the pointer enters the anchor.
+  - The tip opens 2 s after the pointer enters the anchor (owner, 2026-11-29: 300 ms opened tips on every pass).
   - It closes on leave, after a short grace period (about 100 ms), so moving onto the tip does not close it.
   - A click on a button anchor still clicks the button and closes the tip.
 - **Keyboard:** the tip opens at once on `:focus-visible` (not on a mouse-caused focus), closes on blur, and Esc

@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { emptyState, type AppState, type RunSummary } from '@core/model/types'
 import { EARN_COLLAPSED_KEY, EarningsSummary, type EarningsSummaryProps } from '../../src/client/components/manifest/EarningsSummary'
 import { HELP } from '../../src/client/help/helpText'
+import { OPEN_DELAY_MS } from '../../src/client/help/Tip'
 import { contract } from './bcaFixtures'
 
 const NOW = Date.parse('2026-11-28T15:00:00.000Z')
@@ -250,7 +251,7 @@ describe('EARNINGS collapse', () => {
     renderSummary()
     const label = within(within(summary()).getByRole('group', { name: 'EARNED' })).getByText('EARNED')
     fireEvent.pointerEnter(label, { pointerType: 'mouse' })
-    act(() => void vi.advanceTimersByTime(300))
+    act(() => void vi.advanceTimersByTime(OPEN_DELAY_MS))
     const tip = screen.getByRole('tooltip')
     expect(within(tip).getByText('EARNED')).toBeInTheDocument()
     expect(within(tip).getByText(HELP['earn.earned'].body)).toBeInTheDocument()

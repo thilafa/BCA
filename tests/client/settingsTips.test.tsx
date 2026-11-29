@@ -7,6 +7,7 @@ import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
 import { HELP } from '../../src/client/help/helpText'
+import { OPEN_DELAY_MS } from '../../src/client/help/Tip'
 import { bcaApi } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
@@ -68,7 +69,7 @@ describe('Settings help tips', () => {
     await act(async () => {})
     vi.useFakeTimers()
     fireEvent.pointerEnter(screen.getByText('Stop cost (Gm)'), { pointerType: 'mouse' })
-    wait(300)
+    wait(OPEN_DELAY_MS)
     const t = screen.getByRole('tooltip')
     expect(within(t).getByText('STOP COST')).toBeInTheDocument()
   })
@@ -93,7 +94,7 @@ describe('Settings help tips', () => {
     expect(button).toBeDisabled()
     vi.useFakeTimers()
     fireEvent.pointerEnter(button.parentElement!, { pointerType: 'mouse' })
-    wait(300)
+    wait(OPEN_DELAY_MS)
     expect(within(screen.getByRole('tooltip')).getByText('STORE CAPTURES')).toBeInTheDocument()
   })
 
