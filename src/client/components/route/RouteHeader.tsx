@@ -3,6 +3,7 @@ import type { LogHint, LogNote } from '@core/log/stopConfirm'
 import type { PlanView } from '@core/plan/buildPlan'
 import { qtText, type QtEstimate } from '@core/plan/qt'
 import { Tip } from '../../help/Tip'
+import { useDismissed } from '../banners'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
 import { LogHintLines } from './LogHintLines'
@@ -39,19 +40,31 @@ export interface RouteHeaderProps {
 /** The next stop, the run's totals and the order controls; red banners while cargo is off the grid. */
 export function RouteHeader(props: RouteHeaderProps): React.JSX.Element {
   const { plan } = props
+  // route warnings: DISMISS hides one on this device until it changes (useDismissed)
+  const live: Record<string, string> = {}
+  if (plan.offGridScu > 0) live.offGrid = String(plan.offGridScu)
+  if (plan.overflowForced) live.overflow = props.manual ? 'manual' : 'auto'
+  const pending = useDismissed('route-header', live)
+  const dismiss = (key: string): React.JSX.Element => (
+    <button type="button" className="touch-target" onClick={() => pending.dismiss(key)}>
+      DISMISS
+    </button>
+  )
   return (
     <>
       <RouteHeaderBody {...props} />
-      {plan.offGridScu > 0 && (
+      {plan.offGridScu > 0 && !pending.isDismissed('offGrid') && (
         <div className="banner red" role="alert">
           <span>OFF-GRID — DROP FIRST</span>
+          {dismiss('offGrid')}
         </div>
       )}
-      {plan.overflowForced && (
+      {plan.overflowForced && !pending.isDismissed('overflow') && (
         <div className="banner red" role="alert">
           <span>NO ROUTE WITHOUT LOADING OVER THE GRID</span>
           {/* in MANUAL mode the owner's order is the cause, not the absence of a route */}
           {props.manual && <span className="banner-note">YOUR ORDER LOADS OVER THE GRID</span>}
+          {dismiss('overflow')}
         </div>
       )}
     </>

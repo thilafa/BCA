@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { CONFIRMATION_BANNER_MS, ERROR_BANNER_MS, useAutoHide } from './banners'
 import { messageOf } from './manifest/manifestModel'
 
-/** how long the notice of an auto-added scan stays */
-export const AUTO_ADD_BANNER_MS = 8000
+/** how long the notice of an auto-added scan stays (a confirmation) */
+export const AUTO_ADD_BANNER_MS = CONFIRMATION_BANNER_MS
 
 export interface AutoAddBannerProps {
   /** `loaded`: a clean freight terminal read recorded its pickups (`title` is "<n> SCU · <contract>") */
@@ -24,17 +25,16 @@ const KINDS: Record<AutoAddBannerProps['kind'], { label: string; word: string }>
   loaded: { label: 'Freight loaded', word: 'LOADED' }
 }
 
-/** A clean scan applied without review: a short neutral notice that goes away on its own, unless an UNDO was refused. */
+/**
+ * A clean scan applied without review: a short neutral notice that goes away on its own (✕ closes it sooner); a
+ * refused UNDO is an error, which stays longer and has DISMISS.
+ */
 export function AutoAddBanner({ kind, title, onOpen, onUndo, onDismiss }: AutoAddBannerProps): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   const dismiss = useRef(onDismiss)
   dismiss.current = onDismiss
-  useEffect(() => {
-    if (refused !== null) return
-    const timer = setTimeout(() => dismiss.current(), AUTO_ADD_BANNER_MS)
-    return () => clearTimeout(timer)
-  }, [refused])
+  useAutoHide(true, refused === null ? AUTO_ADD_BANNER_MS : ERROR_BANNER_MS, () => dismiss.current(), refused)
 
   const undo = async (): Promise<void> => {
     if (!onUndo) return
@@ -62,9 +62,13 @@ export function AutoAddBanner({ kind, title, onOpen, onUndo, onDismiss }: AutoAd
           UNDO
         </button>
       )}
-      {refused && (
+      {refused ? (
         <button type="button" className="touch-target" onClick={() => dismiss.current()}>
           DISMISS
+        </button>
+      ) : (
+        <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={() => dismiss.current()}>
+          ✕
         </button>
       )}
     </div>

@@ -53,7 +53,7 @@ describe('CAPTURE on the NO OBJECTIVES PARSED banner', () => {
     render(<ManifestScreen onOpenSettings={() => {}} />)
     const row = screen.getByRole('group', { name: /NO OBJECTIVES PARSED/ })
     const buttons = within(row).getAllByRole('button')
-    expect(buttons.map((b) => b.textContent)).toEqual(['CAPTURE', 'FIX'])
+    expect(buttons.map((b) => b.textContent)).toEqual(['CAPTURE', 'FIX', 'DISMISS'])
     expect(buttons[0]).toHaveClass('primary', 'touch-target')
     fireEvent.click(buttons[0]!)
     await waitFor(() => expect(api.readNow).toHaveBeenCalledWith({ contractId: 'M-1', mode: 'apply' }))

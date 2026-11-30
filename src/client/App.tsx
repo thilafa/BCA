@@ -4,6 +4,7 @@ import { READ_ALREADY_APPLIED } from '@shared/protocol'
 import { BcaProvider, useBca } from './BcaProvider'
 import { loadedText, planFreight } from '@core/reader/freight/apply'
 import { AutoAddBanner } from './components/AutoAddBanner'
+import { ErrorBanner } from './components/banners'
 import { CaptureShutter } from './components/CaptureShutter'
 import { FreightBanner, FreightReview } from './components/FreightReview'
 import { planAutoApply } from './components/autoApply'
@@ -168,14 +169,7 @@ function Shell(): React.JSX.Element {
           onDismiss={() => setDismissedUpdate({ version: bca.status?.update.version ?? null })}
         />
       )}
-      {scanError && (
-        <div className="banner red" role="alert">
-          <span>{scanError}</span>
-          <button type="button" className="touch-target" onClick={() => setScanError(null)}>
-            DISMISS
-          </button>
-        </div>
-      )}
+      <ErrorBanner text={scanError} onDismiss={() => setScanError(null)} />
       {panel.notice && (
         <div className="banner notice" role="status">
           <span>

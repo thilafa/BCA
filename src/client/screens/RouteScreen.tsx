@@ -5,6 +5,7 @@ import { qtFor, routeQt } from '@core/plan/qt'
 import { nextStopIndex } from '@core/plan/buildPlan'
 import { stopDoneCommands, stopDoneRows } from '@core/plan/stopDone'
 import { useBca } from '../BcaProvider'
+import { ErrorBanner, useDismissed } from '../components/banners'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
 import { RouteMap, useRouteMap } from '../components/map/RouteMap'
 import { hasWebGL } from '../components/map/webgl'
@@ -53,6 +54,9 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
   // not reopen it unasked
   const nextAt = plan?.nextStop?.locationId ?? null
   useEffect(() => setStopDoneOpen((open) => (open && open.at !== nextAt ? null : open)), [nextAt])
+  // NOT ROUTED: DISMISS hides it on this device until the objectives or their reasons change
+  const unroutedNow = state && plan ? unroutedObjectives(plan, state) : []
+  const pending = useDismissed('route', unroutedNow.length > 0 ? { unrouted: JSON.stringify(unroutedNow.map((u) => [u.objectiveId, u.reasons])) } : {})
 
   if (!state || !plan) {
     return (
@@ -104,7 +108,7 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
   const next = plan.nextStop
   // by place too: this plan is the snapshot's JSON, where nextStop is a copy of stops[0] (owner bug)
   const nextIndex = next ? Math.max(0, nextStopIndex(plan)) : -1
-  const unrouted = unroutedObjectives(plan, state)
+  const unrouted = pending.isDismissed('unrouted') ? [] : unroutedNow
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
   // after the last stop the chart still shows where the ship is
   const current = state.currentLocation ? locationById.get(state.currentLocation) : undefined
@@ -184,11 +188,7 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
           onCancel={() => setStopDoneOpen(null)}
         />
       )}
-      {error && (
-        <div className="banner red" role="alert">
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorBanner text={error} onDismiss={() => setError(null)} />
       {unrouted.length > 0 && (
         <div className="banner amber" role="alert">
           <span>
@@ -203,6 +203,9 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
           </ul>
           <button type="button" className="touch-target" onClick={onOpenManifest}>
             OPEN MANIFEST
+          </button>
+          <button type="button" className="touch-target" onClick={() => pending.dismiss('unrouted')}>
+            DISMISS
           </button>
         </div>
       )}

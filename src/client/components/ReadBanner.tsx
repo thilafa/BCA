@@ -1,5 +1,6 @@
 import type { ReadResult } from '@core/reader/types'
 import { CAPTURE_NO_CROP, READ_TIMED_OUT } from '@shared/protocol'
+import { ERROR_BANNER_MS, useAutoHide } from './banners'
 import { ENGINE_LABELS, hasReadData } from './readModel'
 
 export interface ReadBannerProps {
@@ -19,6 +20,8 @@ export interface ReadBannerProps {
 /** The latest screen read: what read it, how long it took and what it belongs to. Nothing is applied from here. */
 export function ReadBanner({ read, matchedTitle, choices = 0, ended = null, onReview, onDismiss, onCalibrate }: ReadBannerProps): React.JSX.Element {
   const engine = ENGINE_LABELS[read.engine]
+  // READ FAILED and READ TIMED OUT are errors: they go by themselves; a read to review waits for REVIEW or DISMISS
+  useAutoHide(!hasReadData(read), ERROR_BANNER_MS, onDismiss, read.id)
   const dismiss = (
     <button type="button" className="touch-target" onClick={onDismiss}>
       DISMISS

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CHANGE_ON_PC, type UpdateStatus } from '@shared/protocol'
 import type { AckResult } from '../connection'
+import { ErrorBanner } from './banners'
 import { updateStateWords } from './UpdateChip'
 
 export const UNOFFICIAL_NOTICE = 'BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or Roberts Space Industries.'
@@ -173,11 +174,7 @@ export function AboutSection({
       </div>
       {!onCheckUpdate && <p className="label">{CHANGE_ON_PC}</p>}
       {onCheckUpdate && update?.state === 'disabled' && <p className="label">{UPDATES_OFF_REASON}</p>}
-      {error && (
-        <div className="banner red" role="alert">
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorBanner text={error} onDismiss={() => setError(null)} />
       <p className="label">MIT LICENSE</p>
       <p className="label">github.com/thilafa/BCA</p>
       <p>{UNOFFICIAL_NOTICE}</p>

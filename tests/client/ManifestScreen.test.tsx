@@ -152,7 +152,8 @@ describe('ManifestScreen', () => {
     vi.mocked(useBca).mockReturnValue({ ...api, plan: reordered })
     rerender(<ManifestScreen onOpenSettings={() => {}} />)
     expect(screen.getByRole('status')).toHaveTextContent('ROUTE RECALCULATED · 2 STOPS REORDERED · -34.0 Gm')
-    act(() => void vi.advanceTimersByTime(8100))
+    // a confirmation: CONFIRMATION_BANNER_MS (10 s, banner audit)
+    act(() => void vi.advanceTimersByTime(10_100))
     expect(screen.queryByText(/ROUTE RECALCULATED/)).toBeNull()
   })
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { CONFIRMATION_BANNER_MS, ErrorBanner, useAutoHide } from '../banners'
 import { EARN_SCOPES, earningsFor, type EarnClock, type EarnScope } from '@core/model/earnings'
 import type { AppState, RunSummary } from '@core/model/types'
 import { qtText, type QtResolved } from '@core/plan/qt'
@@ -37,7 +38,7 @@ function storedCollapsed(): boolean {
 }
 
 /** how long the RUN ARCHIVED · UNDO banner stays */
-export const RUN_ARCHIVED_BANNER_MS = 10_000
+export const RUN_ARCHIVED_BANNER_MS = CONFIRMATION_BANNER_MS
 
 /** what ARCHIVE RUN asks before it sends */
 export const ARCHIVE_QUESTION = 'ARCHIVE THIS RUN? COMPLETED, FAILED AND ABANDONED CONTRACTS MOVE TO HISTORY; ACTIVE ONES STAY.'
@@ -102,11 +103,7 @@ export function EarningsSummary({ state, index, undoableArchive, clock, qt, onAr
   const [archived, setArchived] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // the RUN ARCHIVED banner goes by itself (the Manifest's bottom-bar UNDO still reverts the archive)
-  useEffect(() => {
-    if (!archived) return
-    const t = setTimeout(() => setArchived(false), RUN_ARCHIVED_BANNER_MS)
-    return () => clearTimeout(t)
-  }, [archived])
+  useAutoHide(archived, RUN_ARCHIVED_BANNER_MS, () => setArchived(false))
   // the toggle is a new button in each state: a keyboard toggle (a click with no pointer, from the focused toggle)
   // gives the focus to the new one
   const toggleRef = useRef<HTMLButtonElement>(null)
@@ -202,13 +199,12 @@ export function EarningsSummary({ state, index, undoableArchive, clock, qt, onAr
           >
             UNDO
           </button>
+          <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={() => setArchived(false)}>
+            ✕
+          </button>
         </div>
       )}
-      {error && (
-        <div className="banner amber" role="alert">
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorBanner text={error} tone="amber" onDismiss={() => setError(null)} />
     </>
   )
 

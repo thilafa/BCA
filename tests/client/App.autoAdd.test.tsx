@@ -133,7 +133,8 @@ describe('auto-adding clean scans', () => {
     expect(screen.getByRole('button', { name: 'OPEN' })).toBeInTheDocument()
   })
 
-  it('the banner goes away on its own after about 8 s', async () => {
+  // a confirmation: 10 s (CONFIRMATION_BANNER_MS, banner audit), and ✕ closes it sooner
+  it('the banner goes away on its own after 10 s', async () => {
     vi.useFakeTimers()
     mount({ read: NEW_READ })
     render(<App />)
@@ -142,7 +143,7 @@ describe('auto-adding clean scans', () => {
     })
     expect(screen.getByRole('status', { name: 'Contract added' })).toBeInTheDocument()
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(7000)
+      await vi.advanceTimersByTimeAsync(9000)
     })
     expect(screen.getByRole('status', { name: 'Contract added' })).toBeInTheDocument()
     await act(async () => {

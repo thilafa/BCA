@@ -307,7 +307,7 @@ describe('STOP COMPLETE with a typed SCU HERE? amount (MP-R26)', () => {
     fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
     expect(api.sendBatch).not.toHaveBeenCalled()
     expect(api.send).not.toHaveBeenCalled()
-    const banner = screen.getAllByRole('alert').find((a) => a.textContent === 'FIX SCU HERE FIRST')
+    const banner = screen.getAllByRole('alert').find((a) => a.querySelector('span')?.textContent === 'FIX SCU HERE FIRST')
     expect(banner).toBeDefined()
     expect(banner).toHaveClass('red')
   })
@@ -325,7 +325,7 @@ describe('STOP COMPLETE with a typed SCU HERE? amount (MP-R26)', () => {
     const { api } = mountWithUnload()
     fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
     expect(api.sendBatch).not.toHaveBeenCalled()
-    expect(screen.getAllByRole('alert').some((a) => a.textContent === 'ENTER SCU HERE FIRST')).toBe(true)
+    expect(screen.getAllByRole('alert').some((a) => a.querySelector('span')?.textContent === 'ENTER SCU HERE FIRST')).toBe(true)
   })
 
   it('a typed amount is forgotten once STOP COMPLETE sent it', async () => {

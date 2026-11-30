@@ -3,6 +3,7 @@ import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
 import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type LogConfirmMode, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
+import { ErrorBanner } from '../components/banners'
 import type { AckResult, StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
 import { Stepper } from '../components/Stepper'
@@ -68,12 +69,9 @@ function useAction(ignoreError?: (message: string) => boolean) {
   return { error, busy, run }
 }
 
+/** A refused setting change (or the LAN error): DISMISS, and it goes by itself (an error banner). */
 function InlineError({ text }: { text: string | null | undefined }): React.JSX.Element | null {
-  return text ? (
-    <div className="banner red" role="alert">
-      <span>{text}</span>
-    </div>
-  ) : null
+  return <ErrorBanner text={text} />
 }
 
 const LOG_CONFIRM_LABELS: { id: LogConfirmMode; label: string }[] = [
