@@ -359,6 +359,12 @@ const entries = {
       'Reads this contract from the game screen into the fields below. Nothing is saved until APPLY & RECALCULATE; ' +
       'amber values came from the capture.',
     meta: 'SAME CROP AND READER AS SCAN'
+  },
+  'fix.addDestination': {
+    title: '+ DESTINATION',
+    body:
+      'Adds a destination the log or the read missed: commodity, SCU and where it goes. Its pickup starts as the one ' +
+      'above it. Nothing is saved until APPLY & RECALCULATE; ✕ takes a new row out again.'
   }
 } satisfies Record<string, HelpEntry>
 

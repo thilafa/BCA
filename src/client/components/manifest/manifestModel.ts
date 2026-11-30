@@ -451,34 +451,110 @@ export interface BuildFixArgs {
   /** state.collected: decides what adding pickups does to a single pickup's amount (see planLegs) */
   collected?: Readonly<Record<string, number>>
   /** the read's own text per objective: a new contract keeps the game's location placeholder a place stands in for */
-  raw?: Readonly<Record<string, { pickup: string | null; destination: string | null }>>
+  raw?: RawTexts
+  /**
+   * the destination rows added to an existing contract (draft ids in `now`, in list order, see addedObjectives);
+   * default: every row of a contract the log gave no objectives, none otherwise
+   */
+  added?: readonly string[]
+}
+
+type RawTexts = Readonly<Record<string, { pickup: string | null; destination: string | null }>>
+
+const placeholderText = (text: string | null | undefined): string | null => (text != null && isLocationPlaceholder(text) ? text : null)
+
+/** the destination text `objective.added` names an added row's place with: the read's placeholder, else the place's name */
+const addedRawDestination = (draftId: string, destination: string, locations: Map<string, Location>, raw: RawTexts): string =>
+  placeholderText(raw[draftId]?.destination) ?? locations.get(destination)?.name ?? destination
+
+/** The next free draft id `<prefix>:<n>` (a destination row Quick Fix adds). */
+export function nextDraftId(prefix: string, taken: readonly string[]): string {
+  let n = taken.length
+  while (taken.includes(`${prefix}:${n}`)) n++
+  return `${prefix}:${n}`
+}
+
+const sameCommodity = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/**
+ * What stops a destination row Quick Fix adds from being applied, by row id: a row missing its commodity, SCU or
+ * destination (a new contract's untouched blank row is not part of the draft, see buildFixCommands), or one with the
+ * commodity and destination of a saved objective or of an earlier row. The store merges such an `objective.added`
+ * into the objective it matches (its raw texts, see addObjective), so the batch's pins would name an objective that
+ * is never added. `rows`: every row in list order; the contract's own objectives are not checked.
+ */
+export function addedRowProblems({
+  contract,
+  now,
+  rows,
+  locations,
+  raw = {}
+}: {
+  contract: Contract | null
+  now: FixValues
+  rows: readonly string[]
+  locations: Map<string, Location>
+  raw?: RawTexts
+}): Record<string, string> {
+  const saved = new Set(contract?.objectives.map((o) => o.id) ?? [])
+  const problems: Record<string, string> = {}
+  rows.forEach((id, i) => {
+    if (saved.has(id)) return
+    const o = now.objectives[id]
+    if (!o) return
+    const commodity = o.commodity.trim()
+    if (!contract && !commodity && !o.scuTotal && !o.destination && !o.pickup) return
+    const missing = [!commodity && 'COMMODITY', !o.scuTotal && 'SCU', !o.destination && 'DESTINATION'].filter((x): x is string => x !== false)
+    if (missing.length > 0) {
+      problems[id] = `NEEDS ${missing.join(', ')} — FILL IT IN OR REMOVE IT`
+      return
+    }
+    if (!contract) return
+    const rawDestination = addedRawDestination(id, o.destination!, locations, raw)
+    const same = rows.slice(0, i).findIndex((other) => {
+      const live = contract.objectives.find((x) => x.id === other)
+      // the store's own rule (its raw texts), and a bound scan's objective with no place yet
+      if (live && live.rawCommodity === commodity && live.rawDestination === rawDestination) return true
+      if (live && contract.boundFrom !== undefined && live.logIndex === undefined && live.destination === null && sameCommodity(live.commodity, commodity)) return true
+      if (live && sameCommodity(live.commodity, commodity) && live.destination === o.destination) return true
+      const drafted = now.objectives[other]
+      if (!drafted?.destination) return false
+      return sameCommodity(drafted.commodity, commodity) && drafted.destination === o.destination
+    })
+    if (same >= 0) problems[id] = `SAME COMMODITY AND DESTINATION AS DESTINATION ${same + 1} — CHANGE ITS SCU INSTEAD`
+  })
+  return problems
 }
 
 /**
- * The objectives of a contract the log gave none (the game logged no "New Objective"), drafted in `now` under
- * `<contract>:<n>`: each one with commodity, SCU and destination set is added in draft order, and the store names
- * the k-th one added `<contract>:<k>` (see addObjective), which the commands that pin its places use. An objective
- * still missing one of those is left out. A read's several pickups are applied to the added objective as to any
- * other: against the single leg the store gives it.
+ * The destination rows Quick Fix adds to a contract (`added`, in list order; for a contract the log gave no
+ * objectives, every row drafted in `now`): each one with commodity, SCU and destination set is added in that order,
+ * and the store names the k-th one added `<contract>:<n + k>`, n the objectives it has (see addObjective), which the
+ * commands that pin its places use. A row still missing one of those is left out (Quick Fix blocks APPLY on it, see
+ * addedRowProblems). A read's several pickups are applied to the added objective as to any other: against the single
+ * leg the store gives it.
  */
 function addedObjectives(
   contract: Contract,
   now: FixValues,
+  added: readonly string[],
   locations: Map<string, Location>,
   legs: Record<string, ProposedLeg[]>,
   skipped: ReadonlySet<string>,
   collected: Readonly<Record<string, number>>,
-  raw: Readonly<Record<string, { pickup: string | null; destination: string | null }>>
+  raw: RawTexts
 ): Command[] {
   const out: Command[] = []
-  const placeholder = (text: string | null | undefined): string | null => (text != null && isLocationPlaceholder(text) ? text : null)
-  let added = 0
-  for (const [draftId, o] of Object.entries(now.objectives)) {
+  const placeholder = placeholderText
+  let count = contract.objectives.length
+  for (const draftId of added) {
+    const o = now.objectives[draftId]
+    if (!o) continue
     const commodity = o.commodity.trim()
     if (!commodity || !o.scuTotal || !o.destination) continue
-    const id = `${contract.id}:${added++}`
+    const id = `${contract.id}:${count++}`
     const read = raw[draftId]
-    const rawDestination = placeholder(read?.destination) ?? locations.get(o.destination)?.name ?? o.destination
+    const rawDestination = addedRawDestination(draftId, o.destination, locations, raw)
     const pin = (field: 'pickup' | 'destination', value: string): Command => {
       const text = placeholder(read?.[field])
       return { type: 'field.edit', origin: 'user', contractId: contract.id, objectiveId: id, field, value, ...(text !== null && { rawText: text }) }
@@ -507,22 +583,28 @@ function addedObjectives(
 }
 
 /** The commands that apply the user's edits; empty when nothing changed or a new contract is incomplete. */
-export function buildFixCommands({ contract, newId, acceptedAt, now, edits, locations, title, legs = {}, skipped = new Set(), collected = {}, raw = {} }: BuildFixArgs): Command[] {
+export function buildFixCommands({ contract, newId, acceptedAt, now, edits, locations, title, legs = {}, skipped = new Set(), collected = {}, raw = {}, added }: BuildFixArgs): Command[] {
   if (!contract) {
     const name = (id: string | null): string | null => (id ? (locations.get(id)?.name ?? id) : null)
-    const placeholder = (text: string | null | undefined): string | null => (text != null && isLocationPlaceholder(text) ? text : null)
+    const placeholder = placeholderText
     // an objective left entirely blank is not part of the draft; a started one has to be complete
     const started = Object.entries(now.objectives).filter(([, o]) => o.commodity.trim() || o.scuTotal || o.destination || o.pickup)
     if (started.length === 0 || started.some(([, o]) => !o.commodity.trim() || !o.scuTotal || !o.destination)) return []
-    const objectives = started.map(([id, o]) => ({
-      id,
-      commodity: o.commodity.trim(),
-      rawCommodity: o.commodity.trim(),
-      scuTotal: o.scuTotal!,
-      pickups: proposedPickups(id, o.scuTotal!, legs[id], skippedOf(skipped, id)) ?? [singleLeg(id, o.pickup, placeholder(raw[id]?.pickup) ?? name(o.pickup), o.scuTotal!)],
-      destination: o.destination,
-      rawDestination: placeholder(raw[id]?.destination) ?? name(o.destination)
-    }))
+    // numbered in order (a removed or blank draft row leaves no gap): the store names a later added one `<id>:<count>`
+    const objectives = started.map(([draftId, o], i) => {
+      const id = `${newId}:${i}`
+      return {
+        id,
+        commodity: o.commodity.trim(),
+        rawCommodity: o.commodity.trim(),
+        scuTotal: o.scuTotal!,
+        pickups:
+          proposedPickups(id, o.scuTotal!, legs[draftId], skippedOf(skipped, draftId)) ??
+          [singleLeg(id, o.pickup, placeholder(raw[draftId]?.pickup) ?? name(o.pickup), o.scuTotal!)],
+        destination: o.destination,
+        rawDestination: placeholder(raw[draftId]?.destination) ?? name(o.destination)
+      }
+    })
     const first = objectives[0]!
     const draft: ManualContract = {
       id: newId,
@@ -554,7 +636,8 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
     ...readText(objectiveId, field)
   })
   const out: Command[] = []
-  if (contract.objectives.length === 0) out.push(...addedObjectives(contract, now, locations, legs, skipped, collected, raw))
+  const rows = added ?? (contract.objectives.length === 0 ? Object.keys(now.objectives) : [])
+  if (rows.length > 0) out.push(...addedObjectives(contract, now, rows, locations, legs, skipped, collected, raw))
   for (const o of contract.objectives) {
     const e = edits.objectives[o.id] ?? {}
     for (const field of ['commodity', 'scuTotal', 'pickup', 'destination'] as const) {

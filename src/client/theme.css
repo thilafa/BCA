@@ -993,6 +993,43 @@ button.primary {
   margin: 0;
   padding: 0;
   border: 0;
+  min-width: 0;
+}
+
+/* a destination row this edit adds (+ DESTINATION, a capture into a contract with none): cyan until APPLY */
+.fix-objective.new {
+  border: 1px solid var(--cyan);
+  padding: 10px 12px 12px;
+}
+
+/* DESTINATION n [· NEW] and its ✕ */
+.fix-dest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--touch);
+}
+
+.fix-objective.new .fix-dest-head > .label {
+  color: var(--cyan);
+}
+
+.fix-row-problem {
+  margin: 0;
+}
+
+/* a contract with no destinations: dashed, with + DESTINATION */
+.fix-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  border: 2px dashed var(--hairline);
+}
+
+.fix-add {
+  justify-self: start;
 }
 
 .fix-row {

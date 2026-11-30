@@ -136,7 +136,9 @@ describe('CAPTURE FROM SCREEN in the contract editor', () => {
     fireEvent.change(screen.getByLabelText('Commodity'), { target: { value: 'Gold' } })
     expect(screen.getByLabelText('Commodity')).not.toHaveClass('amber')
     fireEvent.click(screen.getByRole('button', { name: 'DISCARD CHANGES' }))
-    expect(screen.getByLabelText('Commodity')).toHaveValue('')
+    // back to the contract as it is: no destinations yet
+    expect(screen.getByRole('group', { name: 'NO DESTINATIONS YET' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Commodity')).toBeNull()
     expect(screen.queryByText(/FROM SCREEN CAPTURE/)).toBeNull()
     expect(screen.getByRole('button', { name: 'DISCARD' })).toBeInTheDocument()
   })
@@ -171,7 +173,7 @@ describe('CAPTURE FROM SCREEN in the contract editor', () => {
       rerender(<QuickFix contractId="M-1" onClose={() => {}} />)
     }
     expect(screen.queryByText(/FROM SCREEN CAPTURE/)).toBeNull()
-    expect(screen.getByLabelText('Commodity')).toHaveValue('')
+    expect(screen.getByRole('group', { name: 'NO DESTINATIONS YET' })).toBeInTheDocument()
   })
 
   it('a new contract draft has no CAPTURE FROM SCREEN (a capture needs a contract to bind to)', () => {

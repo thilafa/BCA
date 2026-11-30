@@ -1,0 +1,154 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReadResult } from '@core/reader/types'
+import { useBca } from '../../src/client/BcaProvider'
+import { QuickFix } from '../../src/client/components/QuickFix'
+import { bcaApi, contract } from './bcaFixtures'
+import { read } from './readFixtures'
+
+vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
+
+beforeEach(() => vi.mocked(useBca).mockReset())
+
+const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> => {
+  const api = bcaApi(...args)
+  vi.mocked(useBca).mockReturnValue(api)
+  return api
+}
+
+/** the log's contract with no objectives (the game logged none) */
+const BARE = contract({ id: 'M-1', title: 'Rookie Hauler Needed', reward: null, maxBoxSize: null, objectives: [], rawPickup: null })
+
+/** type a total into an SCU field and commit it with Enter */
+const setScu = (label: string, n: number): void => {
+  const input = screen.getByRole('textbox', { name: `${label} value` })
+  fireEvent.change(input, { target: { value: String(n) } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+}
+const row = (name: string): HTMLElement => screen.getByRole('group', { name })
+const apply = (): HTMLElement => screen.getByRole('button', { name: 'APPLY & RECALCULATE' })
+
+describe('+ DESTINATION in Quick Fix', () => {
+  it('a contract with no objectives shows NO DESTINATIONS YET; + DESTINATION drafts a NEW row that blocks APPLY until complete', async () => {
+    const api = mockBca({}, { contracts: { [BARE.id]: BARE } })
+    const onClose = vi.fn()
+    render(<QuickFix contractId="M-1" onClose={onClose} />)
+    expect(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' })).toBeInTheDocument()
+    const empty = screen.getByRole('group', { name: 'NO DESTINATIONS YET' })
+    expect(apply()).toBeDisabled()
+    fireEvent.click(within(empty).getByRole('button', { name: '+ DESTINATION' }))
+    expect(screen.queryByRole('group', { name: 'NO DESTINATIONS YET' })).toBeNull()
+    const added = row('DESTINATION 1 · NEW')
+    expect(added).toHaveClass('new')
+    expect(within(added).getByText('NEEDS COMMODITY, SCU, DESTINATION — FILL IT IN OR REMOVE IT')).toBeInTheDocument()
+    fireEvent.change(within(added).getByLabelText('Commodity'), { target: { value: 'Waste' } })
+    setScu('SCU', 48)
+    expect(apply()).toBeDisabled()
+    fireEvent.click(within(added).getByRole('button', { name: 'Destination: Seraphim Station' }))
+    fireEvent.click(within(added).getByRole('button', { name: 'Pickup: Port Tressler' }))
+    expect(within(added).queryByText(/NEEDS/)).toBeNull()
+    expect(apply()).toBeEnabled()
+    fireEvent.click(apply())
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledWith([
+      { type: 'objective.added', origin: 'user', contractId: 'M-1', commodity: 'Waste', scuTotal: 48, rawDestination: 'Seraphim Station' },
+      { type: 'field.edit', origin: 'user', contractId: 'M-1', objectiveId: 'M-1:0', field: 'destination', value: 'seraphim' },
+      { type: 'field.edit', origin: 'user', contractId: 'M-1', objectiveId: 'M-1:0', field: 'pickup', value: 'tressler' }
+    ])
+  })
+
+  it('adds a destination to a contract with one: the pickup is prefilled from destination 1, and APPLY adds it in one batch', async () => {
+    const api = mockBca()
+    const onClose = vi.fn()
+    render(<QuickFix contractId="C1" onClose={onClose} />)
+    const saved = row('DESTINATION 1')
+    expect(saved).not.toHaveClass('new')
+    // a saved objective cannot be removed here
+    expect(within(saved).queryByRole('button', { name: /Remove destination/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '+ DESTINATION' }))
+    const added = row('DESTINATION 2 · NEW')
+    expect(within(added).getByText('SAME AS DESTINATION 1')).toBeInTheDocument()
+    expect(within(added).getByRole('button', { name: 'Pickup 2: Port Tressler' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.change(within(added).getByLabelText('Commodity 2'), { target: { value: 'Waste' } })
+    setScu('SCU 2', 8)
+    fireEvent.click(within(added).getByRole('button', { name: 'Destination 2: Everus Harbor' }))
+    fireEvent.click(apply())
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledWith([
+      { type: 'objective.added', origin: 'user', contractId: 'C1', commodity: 'Waste', scuTotal: 8, rawDestination: 'Everus Harbor' },
+      { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:1', field: 'destination', value: 'everus' },
+      { type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: 'C1:1', field: 'pickup', value: 'tressler' }
+    ])
+  })
+
+  it('the prefilled pickup can be changed, which drops the SAME AS note', () => {
+    mockBca()
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '+ DESTINATION' }))
+    const added = row('DESTINATION 2 · NEW')
+    fireEvent.click(within(added).getByRole('button', { name: 'Pickup 2: Everus Harbor' }))
+    expect(within(added).queryByText('SAME AS DESTINATION 1')).toBeNull()
+  })
+
+  it('✕ removes a new row; the drawer goes back to what it was', () => {
+    mockBca()
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '+ DESTINATION' }))
+    expect(apply()).toBeDisabled()
+    fireEvent.click(within(row('DESTINATION 2 · NEW')).getByRole('button', { name: 'Remove destination 2' }))
+    expect(screen.queryByRole('group', { name: 'DESTINATION 2 · NEW' })).toBeNull()
+    expect(screen.getByLabelText('Commodity')).toHaveValue('Agricium')
+  })
+
+  it('a new row with the commodity and destination of another is refused inline instead of failing the batch', () => {
+    mockBca()
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '+ DESTINATION' }))
+    const added = row('DESTINATION 2 · NEW')
+    fireEvent.change(within(added).getByLabelText('Commodity 2'), { target: { value: 'agricium' } })
+    setScu('SCU 2', 8)
+    fireEvent.click(within(added).getByRole('button', { name: 'Destination 2: Seraphim Station' }))
+    expect(within(added).getByText('SAME COMMODITY AND DESTINATION AS DESTINATION 1 — CHANGE ITS SCU INSTEAD')).toBeInTheDocument()
+    expect(apply()).toBeDisabled()
+    fireEvent.click(within(added).getByRole('button', { name: 'Destination 2: Everus Harbor' }))
+    expect(apply()).toBeEnabled()
+  })
+
+  it('a capture into a bare contract drafts its rows as NEW; the owner removes one and adds one before APPLY', async () => {
+    const api = mockBca({}, { contracts: { [BARE.id]: BARE } })
+    const onClose = vi.fn()
+    const { rerender } = render(<QuickFix contractId="M-1" onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
+    await waitFor(() => expect(api.readNow).toHaveBeenCalledWith({ contractId: 'M-1', mode: 'fill' }))
+    const base = read().fields.objectives[0]!
+    const objectives: ReadResult['fields']['objectives'] = [base, { ...base, commodity: 'Gold', destinationId: 'everus', rawDestination: 'Everus Harbor' }]
+    const fill = read({ id: 'R-T', matchedContractId: 'M-1', target: { contractId: 'M-1', mode: 'fill' }, fields: { ...read().fields, objectives } })
+    vi.mocked(useBca).mockReturnValue({ ...api, read: fill })
+    rerender(<QuickFix contractId="M-1" onClose={onClose} />)
+    await screen.findByText(/FROM SCREEN CAPTURE/)
+    expect(row('DESTINATION 1 · NEW')).toBeInTheDocument()
+    expect(screen.getByLabelText('Commodity 2')).toHaveValue('Gold')
+    fireEvent.click(within(row('DESTINATION 2 · NEW')).getByRole('button', { name: 'Remove destination 2' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ DESTINATION' }))
+    const added = row('DESTINATION 2 · NEW')
+    fireEvent.change(within(added).getByLabelText('Commodity 2'), { target: { value: 'Scrap' } })
+    setScu('SCU 2', 4)
+    fireEvent.click(within(added).getByRole('button', { name: 'Destination 2: Port Tressler' }))
+    fireEvent.click(apply())
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    const [cmds, readId] = vi.mocked(api.sendBatch).mock.calls[0]!
+    expect(readId).toBe('R-T')
+    expect(cmds.filter((c) => c.type === 'objective.added').map((c) => c.type === 'objective.added' && c.commodity)).toEqual(['Agricium', 'Scrap'])
+    expect(cmds).toEqual(expect.arrayContaining([{ type: 'field.edit', origin: 'user', contractId: 'M-1', objectiveId: 'M-1:1', field: 'destination', value: 'tressler' }]))
+  })
+
+  it('a new contract can take a second destination, removable while there are two', () => {
+    mockBca()
+    render(<QuickFix contractId="new" onClose={() => {}} />)
+    expect(screen.queryByRole('button', { name: /Remove destination/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '+ DESTINATION' }))
+    expect(screen.getAllByRole('button', { name: /Remove destination/ })).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove destination 1' }))
+    expect(screen.queryByRole('button', { name: /Remove destination/ })).toBeNull()
+  })
+})
