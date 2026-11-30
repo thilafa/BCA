@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { acceleratorToKeyCombo, createEdgeDetector, isComboDown, VK, type KeyCombo } from '../../src/main/capture/keyCombo'
+import { acceleratorToKeyCombo, comboState, createEdgeDetector, isComboDown, VK, type KeyCombo } from '../../src/main/capture/keyCombo'
 import { isValidAccelerator } from '../../src/shared/accelerator'
 
 const combo = (key: number, mods: Partial<KeyCombo> = {}): KeyCombo => ({ key, ctrl: false, shift: false, alt: false, win: false, ...mods })
@@ -165,22 +165,39 @@ describe('isComboDown: exactly the combo modifiers', () => {
   })
 })
 
+describe('comboState', () => {
+  const ctrlShiftC = combo(0x43, { ctrl: true, shift: true })
+  it('is up with the key up, down with exactly the combo, and key with the key held but other modifiers', () => {
+    expect(comboState(ctrlShiftC, keyboard(VK.CONTROL, VK.SHIFT).isDown)).toBe('up')
+    expect(comboState(ctrlShiftC, keyboard(0x43, VK.CONTROL, VK.SHIFT).isDown)).toBe('down')
+    expect(comboState(ctrlShiftC, keyboard(0x43, VK.CONTROL).isDown)).toBe('key')
+  })
+})
+
 describe('createEdgeDetector', () => {
-  it('fires once on the press and not again until the combo is released', () => {
+  it('fires once on the press and not again until the key is released', () => {
     const edge = createEdgeDetector()
-    expect([false, true, true, true, false, false, true, false].map(edge)).toEqual([false, true, false, false, false, false, true, false])
+    expect((['up', 'down', 'down', 'down', 'up', 'up', 'down', 'up'] as const).map((s) => edge(s))).toEqual([false, true, false, false, false, false, true, false])
+  })
+
+  it('a modifier released and pressed again while the key is held does not fire again', () => {
+    const edge = createEdgeDetector()
+    expect((['up', 'down', 'key', 'down', 'key', 'down', 'up', 'down'] as const).map((s) => edge(s))).toEqual([false, true, false, false, false, false, false, true])
   })
 
   it('does not fire for a combo already held when it starts: it waits for a release first', () => {
     const edge = createEdgeDetector()
-    expect([true, true, false, true].map(edge)).toEqual([false, false, false, true])
+    expect((['down', 'down', 'up', 'down'] as const).map((s) => edge(s))).toEqual([false, false, false, true])
+    // nor for the key held with other modifiers then turning into the combo
+    const held = createEdgeDetector()
+    expect((['key', 'down', 'up', 'down'] as const).map((s) => held(s))).toEqual([false, false, false, true])
   })
 
   it('every detector keeps its own state', () => {
     const a = createEdgeDetector()
     const b = createEdgeDetector()
-    expect(a(false)).toBe(false)
-    expect(a(true)).toBe(true)
-    expect(b(true)).toBe(false)
+    expect(a('up')).toBe(false)
+    expect(a('down')).toBe(true)
+    expect(b('down')).toBe(false)
   })
 })
