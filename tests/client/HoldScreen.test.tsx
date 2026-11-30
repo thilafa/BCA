@@ -705,8 +705,9 @@ describe('ship hologram (Polish 2 §3)', () => {
       expect(lastCanvas().hologram).toMatchObject({ source: 'estimate', seed: true })
     })
 
-    it("yield to the user's own calibration", async () => {
-      const mine = { ...entry, source: 'user' }
+    it("yield to the user's own calibration, FRONT included: FleetYards' bow never contradicts the hull drawn", async () => {
+      // the user's hull is turned round: its nose is at the data's z+, FleetYards' layout says z-
+      const mine = { ...entry, source: 'user', model: { scale: 1, rotation: [0, 180, 0], offset: [0, 0, 0] } }
       serve({ ships: { Test: mine }, overridden: ['Test'] }, okView)
       withShip()
       render(<HoldScreen />)
@@ -715,6 +716,16 @@ describe('ship hologram (Polish 2 §3)', () => {
       expect(lastCanvas().hologram).toMatchObject({ source: 'user' })
       expect(screen.queryByText(/GRIDS: FLEETYARDS/)).toBeNull()
       expect(screen.queryByText(/FLEETYARDS GRIDS NOT USED/)).toBeNull()
+      // FRONT? (amber) at the drawn hull's nose, not a green FRONT at its tail
+      expect(lastCanvas().hold.fore).toEqual({ face: 'z+', known: false })
+    })
+
+    it("mark FleetYards' green FRONT over the user's calibration when the hull drawn agrees", async () => {
+      serve({ ships: { Test: { ...entry, source: 'user' } }, overridden: ['Test'] }, okView)
+      withShip()
+      render(<HoldScreen />)
+      await waitFor(() => expect(lastCanvas().hold.fore).toEqual({ face: 'z-', known: true }))
+      expect(lastCanvas().hologram).toMatchObject({ source: 'user' })
     })
   })
 

@@ -373,6 +373,23 @@ describe('withFleetyardsFore', () => {
     expect(withFleetyardsFore(hold, v, null)).toBe(hold)
   })
 
+  it("never marks a green FRONT that contradicts a drawn hull calibrated by hand or by the user", () => {
+    const v = view({ face: 'z-', known: true })
+    const hull = (rotY: number, over: object = {}) => ({ slug: SLUG, verified: false, model: { scale: 1, rotation: [0, rotY, 0] as [number, number, number], offset: [0, 0, 0] as [number, number, number] }, grids: {}, source: 'user', ...over })
+    // the user's hull, nose at the data's z-: FleetYards' bow agrees, green
+    expect(withFleetyardsFore(hold, v, hull(0)).fore).toEqual({ face: 'z-', known: true })
+    // turned round, its nose is at z+: FRONT? follows the hull, amber
+    expect(withFleetyardsFore(hold, v, hull(180)).fore).toEqual({ face: 'z+', known: false })
+    expect(withFleetyardsFore(hold, v, hull(-180)).fore).toEqual({ face: 'z+', known: false })
+    // a verified hand calibration turned -90° (nose x+) agrees with a FleetYards bow at x+
+    expect(withFleetyardsFore(hold, view({ face: 'x+', known: true }), hull(-90, { source: 'hand', verified: true })).fore).toEqual({ face: 'x+', known: true })
+    // a hull turned off the quarter turns cannot confirm it: FRONT? where FleetYards puts the bow
+    expect(withFleetyardsFore(hold, view({ face: 'z+', known: true }), hull(37)).fore).toEqual({ face: 'z+', known: false })
+    // with no usable grids the arrow still follows the drawn hull's nose
+    expect(withFleetyardsFore(hold, null, hull(90)).fore).toEqual({ face: 'x-', known: false })
+    expect(withFleetyardsFore(hold, null, hull(0))).toBe(hold)
+  })
+
   it("never overrides the markup's bow, and leaves the hold alone without usable grids", () => {
     const authored = { ...hold, fore: { face: 'z-' as const, known: true } }
     expect(withFleetyardsFore(authored, view({ face: 'z+', known: true }), null)).toBe(authored)

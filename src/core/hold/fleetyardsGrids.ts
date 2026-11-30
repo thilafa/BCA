@@ -17,7 +17,7 @@
 // The entry keeps BCA's grid data frame as the scene (as the estimate does): the model is turned by -R and the
 // placements are FleetYards' boxes turned the same way, so the FRONT and RAMP marks need nothing new; the bow is the
 // data side R takes to the model's nose.
-import { CELL_METRES, parseHoloEntry, type GridPlacement, type HoloEntry, type Vec3 } from './holoCalibration'
+import { CELL_METRES, HOLO_SOURCE_ESTIMATE, parseHoloEntry, type GridPlacement, type HoloEntry, type Vec3 } from './holoCalibration'
 import type { HoldData, HorizontalFace, ShipFore, ShipHold } from './types'
 
 export const HOLO_SOURCE_FLEETYARDS = 'fleetyards'
@@ -607,14 +607,40 @@ export const FLEETYARDS_NOT_USED: Record<NonNullable<FleetyardsGridsView['reason
   'no-match': 'FLEETYARDS GRIDS NOT USED · NO GRID MATCHES'
 }
 
+/** a hull's model turned by a quarter turn about y (give or take this many degrees) has a nose on a data side */
+const NOSE_TOLERANCE = 0.5
+
 /**
- * The hold with the bow FleetYards' grids imply (HF-R15). While FleetYards' entry is the hologram drawn, the bow is
- * the side its turn takes to the model's nose, known or not, so the FRONT mark agrees with the hull; otherwise
- * FleetYards' bow counts only when it is known and the markup authors none (the markup's own bow always stands).
+ * The data side a drawn hull's nose points at: its model turned about y alone, by a quarter-turn multiple (the nose is
+ * at the model's -z, HF-R8); null when it is turned any other way.
+ */
+export function holoNose(entry: HoloEntry): HorizontalFace | null {
+  const [rx, ry, rz] = entry.model.rotation
+  const quarter = Math.round(ry / 90) * 90
+  const off = (d: number): number => Math.abs(d - Math.round(d / 360) * 360)
+  if (off(rx) > NOSE_TOLERANCE || off(rz) > NOSE_TOLERANCE || Math.abs(ry - quarter) > NOSE_TOLERANCE) return null
+  const n = turnY([0, 0, -1], quarter)
+  return HORIZONTAL.find((side) => NORMAL[side][0] === n[0] && NORMAL[side][2] === n[2])!
+}
+
+const withFore = (hold: ShipHold, fore: ShipFore): ShipHold => (hold.fore?.face === fore.face && hold.fore.known === fore.known ? hold : { ...hold, fore })
+
+/**
+ * The hold with the bow FleetYards' grids imply (HF-R15), never against the hull drawn. The markup's own bow always
+ * stands. While FleetYards' entry is the hologram drawn, the bow is the side its turn takes to the model's nose, known
+ * or not. While a hull calibrated by hand or by the user is drawn, FleetYards' known bow counts only where that hull's
+ * nose agrees; otherwise FRONT? (unknown) points at the hull's nose, or at FleetYards' bow when the hull is turned off
+ * the quarter turns. Otherwise (hologram off, an estimate) FleetYards' bow counts when it is known.
  */
 export function withFleetyardsFore(hold: ShipHold, view: FleetyardsGridsView | null, drawn: HoloEntry | null): ShipHold {
-  if (!view || view.status !== 'ok' || !view.fore) return hold
-  const fore = view.fore
-  if (drawn?.source === HOLO_SOURCE_FLEETYARDS) return hold.fore?.face === fore.face && hold.fore.known === fore.known ? hold : { ...hold, fore }
-  return fore.known && !hold.fore?.known ? { ...hold, fore } : hold
+  const fy = view?.status === 'ok' ? view.fore : null
+  if (drawn?.source === HOLO_SOURCE_FLEETYARDS) return fy ? withFore(hold, fy) : hold
+  if (hold.fore?.known) return hold
+  if (drawn && !drawn.seed && drawn.source !== HOLO_SOURCE_ESTIMATE) {
+    const nose = holoNose(drawn)
+    if (fy?.known && nose === fy.face) return withFore(hold, fy)
+    const face = nose ?? fy?.face ?? hold.fore?.face
+    return face ? withFore(hold, { face, known: false }) : hold
+  }
+  return fy?.known ? withFore(hold, fy) : hold
 }
