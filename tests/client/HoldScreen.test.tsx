@@ -696,6 +696,13 @@ describe('ship hologram (Polish 2 §3)', () => {
       expect(lastCanvas().hologram).toMatchObject({ source: 'fleetyards', seed: true })
     })
 
+    it("note, muted, when FleetYards' layout puts the bow where the grid markup does not (the markup's FRONT is kept)", async () => {
+      serve({ ships: {}, overridden: [], models: { Test: 'test-ship' } }, { ...okView, conflict: true })
+      withShip()
+      render(<HoldScreen />)
+      expect(await screen.findByText('FLEETYARDS BOW DIFFERS FROM THE GRID MARKUP · MARKUP KEPT')).toHaveClass('hold-holo-source')
+    })
+
     it("say why they are not used when the estimate stands in for them (muted beside ESTIMATED)", async () => {
       serve({ ships: {}, overridden: [], models: { Test: 'test-ship' } }, { ...okView, status: 'unusable', reason: 'folded', entry: null, fore: null, matched: [] })
       withShip()

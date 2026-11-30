@@ -298,6 +298,26 @@ describe('fleetyardsHolo', () => {
     expect(FLEETYARDS_NOT_USED.overlap).toBe('FLEETYARDS GRIDS NOT USED · OVERLAPPING GRIDS')
   })
 
+  it('weighs only boxes a main grid fits, at most 64 of them, and lists the rest as unmatched', () => {
+    const d = data(HAULER, haulerGrids, haulerBays({ fore: 'z-' }))
+    // 100 boxes no main grid fits, listed first, well clear of the hold
+    const decoys = Array.from({ length: 100 }, (_, i) => grid(`decoy_${i}`, [i * 4, 50, 0], [3, 3, 3]))
+    const got = fleetyardsHolo(SLUG, holdFor(HAULER, d, 0), d, [...decoys, ...haulerFy])
+    expect(got.status === 'ok' && got.entry.grids).toEqual(haulerPlaced)
+    expect(got.status === 'ok' && got.unmatchedFleetyards).toHaveLength(101)
+    // 80 boxes every grid fits: the first 64 are weighed, so the four placed are among them
+    const fitting = Array.from({ length: 80 }, (_, i) => grid(`fits_${i}`, [i * 6, 50, 0], [5, 5, 10]))
+    const many = fleetyardsHolo(SLUG, holdFor(HAULER, d, 0), d, fitting)
+    expect(many.status === 'ok' && many.matched.every((m) => Number(m.fleetyards.slice(5)) < 64)).toBe(true)
+  })
+
+  it('reads no side word from a name that is an Object member (constructor, toString)', () => {
+    const ship = 'Test Members'
+    const d = data(ship, [{ id: 'one', name: 'Constructor', x: 0, z: 0, w: 2, l: 4, h: 2 }])
+    const got = fleetyardsHolo('test-members', holdFor(ship, d, 0), d, [grid('cargo_tostring_constructor', [0, 0, 0], [2.5, 2.5, 5])])
+    expect(got.status === 'ok' && got.matched).toEqual([{ grid: 'one', fleetyards: 'cargo_tostring_constructor' }])
+  })
+
   it('leaves out a grid wholly inside another, and a duplicate at the same place, before the overlap test', () => {
     const d = data(HAULER, haulerGrids, haulerBays({ fore: 'z-' }))
     const hold = holdFor(HAULER, d, 0)

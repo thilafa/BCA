@@ -99,6 +99,8 @@ const OUTWARD = 0.5
  */
 const MARGIN = 2
 const PASSES = 6
+/** at most this many FleetYards boxes are weighed by the matcher (its cost grows with their square), fitting ones first */
+const MAX_MATCH_BOXES = 64
 const TURNS = [0, 90, 180, 270] as const
 type Turn = (typeof TURNS)[number]
 
@@ -276,7 +278,8 @@ function turnY([x, y, z]: Vec3, deg: number): Vec3 {
 
 const SIDE_WORDS: Record<string, string> = { left: 'left', right: 'right', front: 'front', fore: 'front', rear: 'rear', back: 'rear', aft: 'rear', top: 'top', bottom: 'bottom', bot: 'bottom', upper: 'upper', lower: 'lower' }
 const OPPOSITE_WORD: Record<string, string> = { left: 'right', right: 'left', front: 'rear', rear: 'front', top: 'bottom', bottom: 'top', upper: 'lower', lower: 'upper' }
-const sideWords = (label: string): Set<string> => new Set(label.split(/[^a-z]+/).flatMap((w) => (SIDE_WORDS[w] ? [SIDE_WORDS[w]] : [])))
+// own keys only: a grid named after an Object member (constructor, toString) has no side word
+const sideWords = (label: string): Set<string> => new Set(label.split(/[^a-z]+/).flatMap((w) => (Object.hasOwn(SIDE_WORDS, w) ? [SIDE_WORDS[w]!] : [])))
 
 /** the markup's faces of each of a ship's bays (grid-faces.json), by bay id */
 function markupFaces(ship: string, data: HoldData): Map<string, Partial<Record<string, FaceKind>>> {
@@ -476,8 +479,10 @@ export function fleetyardsHolo(slug: string, hold: ShipHold, data: HoldData, all
   if (boxes.length === 0) return { status: 'unusable', reason: 'tilted', skipped }
 
   const bays = matchBays(hold, markupFaces(hold.ship, data))
-  const words = { bay: bays.map((b) => sideWords(b.label)), box: boxes.map((b) => sideWords(b.label)) }
-  const tries = TURNS.map((r) => assign(bays, boxes, words, r))
+  // only a box some main grid fits can ever be matched; at most MAX_MATCH_BOXES of those are weighed
+  const considered = boxes.filter((box) => bays.some((b) => fit(b, box, 0) !== null || fit(b, box, 90) !== null)).slice(0, MAX_MATCH_BOXES)
+  const words = { bay: bays.map((b) => sideWords(b.label)), box: considered.map((b) => sideWords(b.label)) }
+  const tries = TURNS.map((r) => assign(bays, considered, words, r))
   const ranked = [...tries].sort((x, y) => (better(x, y) ? -1 : better(y, x) ? 1 : 0))
   const top = ranked[0]!
   if (top.count === 0) return { status: 'unusable', reason: 'no-match', skipped }
@@ -498,12 +503,12 @@ export function fleetyardsHolo(slug: string, hold: ShipHold, data: HoldData, all
   bays.forEach((bay, i) => {
     const x = chosen.assignment.box[i]!
     if (x < 0) return
-    const box = boxes[x]!
+    const box = considered[x]!
     const at = turnY(box.centre, -r)
     placements[bay.id] = { x: mm(at[0]), y: mm(box.min[1]), z: mm(at[2]), rotY: chosen.assignment.spin[i]! }
     matched.push({ grid: bay.id, fleetyards: box.name })
   })
-  const usedBoxes = new Set(chosen.assignment.box.filter((x) => x >= 0))
+  const usedBoxes = new Set(chosen.assignment.box.filter((x) => x >= 0).map((x) => considered[x]!))
   const unmatchedGrids = hold.bays.filter((b) => b.autoLoad && !placements[b.id]).map((b) => b.id)
   // the model turned by -R, within (-180, 180]
   const modelTurn = r === 90 ? -90 : r === 270 ? 90 : r
@@ -523,7 +528,7 @@ export function fleetyardsHolo(slug: string, hold: ShipHold, data: HoldData, all
     conflict,
     matched,
     unmatchedGrids,
-    unmatchedFleetyards: boxes.filter((_, x) => !usedBoxes.has(x)).map((b) => b.name),
+    unmatchedFleetyards: boxes.filter((b) => !usedBoxes.has(b)).map((b) => b.name),
     skipped
   }
 }
@@ -596,6 +601,9 @@ export function parseFleetyardsView(raw: unknown): FleetyardsGridsView | null {
     skipped: strings(raw.skipped)
   }
 }
+
+/** The Hold view's muted note when FleetYards' layout puts the bow where the grid markup does not (`conflict`). */
+export const FLEETYARDS_BOW_CONFLICT = 'FLEETYARDS BOW DIFFERS FROM THE GRID MARKUP · MARKUP KEPT'
 
 /** Why FleetYards' grids are not placing a ship's grids, as the Hold view says it (muted). */
 export const FLEETYARDS_NOT_USED: Record<NonNullable<FleetyardsGridsView['reason']>, string> = {

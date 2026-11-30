@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FLEETYARDS_NOT_USED, HOLO_SOURCE_FLEETYARDS, withFleetyardsFore, type FleetyardsGridsView } from '@core/hold/fleetyardsGrids'
+import { FLEETYARDS_BOW_CONFLICT, FLEETYARDS_NOT_USED, HOLO_SOURCE_FLEETYARDS, withFleetyardsFore, type FleetyardsGridsView } from '@core/hold/fleetyardsGrids'
 import { HOLO_SOURCE_ESTIMATE, type HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, ShipHold } from '@core/hold/types'
 import type { PlanStop } from '@core/plan/buildPlan'
@@ -405,6 +405,12 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
               {holoNote && (
                 <span className="label hold-holo-source" role="status">
                   {holoNote}
+                </span>
+              )}
+              {fleetyards?.status === 'ok' && fleetyards.conflict && (
+                // the FRONT mark keeps the markup's bow, in every hologram state
+                <span className="label hold-holo-source" role="status">
+                  {FLEETYARDS_BOW_CONFLICT}
                 </span>
               )}
               {!holoEntry && holoCalibration && plan.hold.hold && (
