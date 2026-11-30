@@ -1,7 +1,7 @@
 import type { Command } from '../model/commands'
 import { completionKey, type AppState } from '../model/types'
 import { pickupMarkers, soleMarker } from './markerResolve'
-import { EPOCH, looksLikeContractEvent, parseLine, parseTimestamp, type MarkerEntry, type MarkerPoint, type ObjectiveEvent, type ParsedLine } from './parser'
+import { EPOCH, deliverObjectiveMissionId, looksLikeContractEvent, parseLine, parseTimestamp, type MarkerEntry, type MarkerPoint, type ObjectiveEvent, type ParsedLine } from './parser'
 
 /** Mutable state carried across lines; create one per pass over a log. */
 export interface LogContext {
@@ -137,6 +137,18 @@ export function toCommands(parsed: ParsedLine, ctx: LogContext): Command[] {
   }
 }
 
+/**
+ * Whether a line `parseLine` did not understand is worth a parse warning: any contract event, except a
+ * "Deliver" objective of a mission that is not a tracked hauling contract (a data drive, a package, ...).
+ * A Deliver objective naming no mission still warns, and so does an unparsed Accepted, Complete or
+ * EndMission line whatever its mission (an unparsed Accepted line is the format change this is here for).
+ */
+function warnsUnparsed(line: string, ctx: LogContext): boolean {
+  if (!looksLikeContractEvent(line)) return false
+  const missionId = deliverObjectiveMissionId(line)
+  return missionId === undefined || missionId === null || ctx.haulingIds.has(missionId)
+}
+
 /** Parses lines in order and returns every resulting command; markers and timestamps live in `ctx`. */
 export function linesToCommands(lines: string[], ctx: LogContext): Command[] {
   const commands: Command[] = []
@@ -147,7 +159,7 @@ export function linesToCommands(lines: string[], ctx: LogContext): Command[] {
     const parsed = parseLine(line, ctx.markers, at)
     if (parsed) {
       commands.push(...toCommands(parsed, ctx))
-    } else if (looksLikeContractEvent(line)) {
+    } else if (warnsUnparsed(line, ctx)) {
       commands.push({ type: 'parse.warning', origin: 'log', line, at })
     }
   }

@@ -194,6 +194,11 @@ function locationSetOf(v: unknown): AppState['currentLocationSet'] {
   return isObject(v) && (v.origin === 'log' || v.origin === 'user') && typeof v.at === 'string' ? { origin: v.origin, at: v.at } : undefined
 }
 
+/** The LOG WARNINGS DISMISS cutoff as saved; anything but a readable time reads as never dismissed. */
+function dismissedAtOf(v: unknown): string | undefined {
+  return typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : undefined
+}
+
 /** The owner's last cargo move per contract and side, malformed entries dropped. */
 function stampsOf(v: unknown): AppState['userCargoAt'] {
   if (!isObject(v)) return undefined
@@ -393,6 +398,7 @@ export function loadState(file: string, now: string = new Date().toISOString()):
         boxPins: pins.map,
         locationColors: sanitizeLocationColors((parsed as Partial<AppState>).locationColors),
         parseWarnings: warnings,
+        parseWarningsDismissedAt: dismissedAtOf((parsed as Partial<AppState>).parseWarningsDismissedAt),
         currentLocationSet: locationSetOf((parsed as Partial<AppState>).currentLocationSet),
         logCompletions: completionsOf((parsed as Partial<AppState>).logCompletions),
         userCargoAt: stampsOf((parsed as Partial<AppState>).userCargoAt)

@@ -167,6 +167,39 @@ describe('parse warning', () => {
   it('stays silent for lines that are not contract events', () => {
     expect(linesToCommands([`${TS}<Whatever> hello`], createLogContext())).toEqual([])
   })
+
+  const OTHER = '46eb1f4d-60a0-4dd4-b5a5-240ded093dd1'
+  const objectiveLine = (text: string, missionId: string): string =>
+    `${TS}<SHUDEvent_OnNotification> Added notification "New Objective: ${text}: " [71] to queue. New queue size: 2, ` +
+    `MissionId: [${missionId}], ObjectiveId: [dropoff_bf000000-a47f-434d-ad6f-abd0a83c6d45_0] [Team_CoreGameplayFeatures][Missions][Comms]`
+
+  it('ignores a Deliver objective it cannot parse when its mission is not a tracked hauling contract', () => {
+    const line = objectiveLine('Deliver Data Drive', OTHER)
+    expect(parseLine(line, new Map<string, MarkerEntry>())).toBeNull()
+    expect(looksLikeContractEvent(line)).toBe(true)
+    expect(linesToCommands([line], createLogContext())).toEqual([])
+  })
+
+  it('warns about a Deliver objective it cannot parse when its mission is a tracked hauling contract', () => {
+    const line = objectiveLine('Deliver Data Drive', MID)
+    expect(linesToCommands([line], ctxWithHauling())).toEqual([{ type: 'parse.warning', origin: 'log', line, at: '2026-05-14T14:13:37.114Z' }])
+  })
+
+  it('warns about a Deliver objective with no mission id at all', () => {
+    const line = `${TS}<SHUDEvent_OnNotification> Added notification "New Objective: Deliver Data Drive: " [71] to queue. New queue size: 2`
+    expect(linesToCommands([line], createLogContext())).toMatchObject([{ type: 'parse.warning', line }])
+  })
+
+  it('still parses a normal SCU objective of a tracked contract', () => {
+    const line = objectiveLine('Deliver 0/64 SCU of Iron to Ruin Station', MID)
+    expect(linesToCommands([line], ctxWithHauling())).toMatchObject([{ type: 'objective.added', contractId: MID, scuTotal: 64 }])
+  })
+
+  it('still warns about an unparseable Contract Accepted line whatever its mission', () => {
+    const line = `${TS}<SHUDEvent_OnNotification> Added notification "Contract Accepted: the shape changed`
+    expect(parseLine(line, new Map<string, MarkerEntry>())).toBeNull()
+    expect(linesToCommands([line], createLogContext())).toMatchObject([{ type: 'parse.warning', line }])
+  })
 })
 
 describe('log context', () => {

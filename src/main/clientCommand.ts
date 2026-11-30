@@ -195,6 +195,9 @@ function build(raw: unknown): Command {
       return { type: raw.type, origin, key: str(raw, 'key'), ...(raw.quiet === true && { quiet: true }) }
     case 'run.archive':
       return { type: raw.type, origin }
+    case 'parse.warnings.dismiss':
+      // the cutoff is the server's clock: a client's `at` is never carried
+      return { type: raw.type, origin }
     default:
       // parse.warning, log completions and log locations and anything unknown: only the log produces those
       throw new Error(`unknown command type: ${String(raw.type)}`)

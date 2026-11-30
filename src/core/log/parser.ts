@@ -97,9 +97,13 @@ const PATTERN_SHARED = /<MissionShared>.*ownerId\[([^\]]+)\].*missionId\[([^\]]+
 const PATTERN_JOINED = /<PlayerJoined>.*mission_id\s+([0-9a-f-]+)\s+-\s+player_id\s+(\d+)/
 const PATTERN_LEFT = /<PlayerLeft>.*mission_id\s+([0-9a-f-]+)\s+-\s+player_id\s+(\d+)/
 // Only the notification form and EndMission; the UI echoes the same text on other lines. Objectives
-// other than "Deliver" (combat, travel, ...) belong to non-hauling contracts and are not warnings.
+// other than "Deliver" (combat, travel, ...) belong to non-hauling contracts and are not warnings. A
+// "Deliver" objective that is not `Deliver N/M SCU of ...` (e.g. "Deliver Data Drive") is a warning only
+// when its MissionId is a tracked hauling contract, or when it carries no MissionId (linesToCommands).
 const PATTERN_CONTRACT_EVENT =
   /Added notification "(?:Contract Accepted|New Objective: Deliver|Contract Complete)|<EndMission>/
+const PATTERN_DELIVER_OBJECTIVE_NOTICE = /Added notification "New Objective: Deliver/
+const PATTERN_NOTICE_MISSION_ID = /MissionId: \[([^\]]+)\]/
 
 export type ParsedLine =
   | { kind: 'identity'; geid: string; handle: string }
@@ -135,6 +139,15 @@ export function parseTimestamp(line: string): string | null {
 /** True for lines that look like a contract event, whether or not `parseLine` understands them. */
 export function looksLikeContractEvent(line: string): boolean {
   return PATTERN_CONTRACT_EVENT.test(line)
+}
+
+/**
+ * For a "New Objective: Deliver" notification: the MissionId it names, or null when it names none.
+ * Undefined for any other line.
+ */
+export function deliverObjectiveMissionId(line: string): string | null | undefined {
+  if (!PATTERN_DELIVER_OBJECTIVE_NOTICE.test(line)) return undefined
+  return PATTERN_NOTICE_MISSION_ID.exec(line)?.[1] ?? null
 }
 
 /** The owner's character on a login line: their geid and handle. */

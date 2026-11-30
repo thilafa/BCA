@@ -150,6 +150,10 @@ describe('parseClientCommand: ARCHIVE RUN (Polish 4)', () => {
     expect(ok({ type: 'run.archive', origin: 'log', extra: 1 })).toEqual({ type: 'run.archive', origin: 'user' })
   })
 
+  it('DISMISS of the log warnings is a user command whose time the server sets', () => {
+    expect(ok({ type: 'parse.warnings.dismiss', origin: 'log', at: '2099-01-01T00:00:00.000Z' })).toEqual({ type: 'parse.warnings.dismiss', origin: 'user' })
+  })
+
   it('a client cannot claim a payment time for the log', () => {
     expect(ok({ type: 'contract.reward', id: 'c', amount: 5, at: '2026-11-27T00:00:00.000Z' })).toEqual({ type: 'contract.reward', origin: 'user', id: 'c', amount: 5 })
   })
