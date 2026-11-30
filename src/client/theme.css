@@ -956,25 +956,30 @@ button.primary {
   font-weight: 700;
 }
 
-/* REMOVE CONTRACT: at the bottom of the panel, apart from APPLY & RECALCULATE */
-.drawer-remove {
+/* ABANDON CONTRACT: at the bottom of the panel, apart from APPLY & RECALCULATE; amber, red is for REMOVE */
+.drawer-abandon {
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--hairline);
 }
 
-.drawer-remove-ask {
+.drawer-abandon-ask {
   display: grid;
   gap: 8px;
 }
 
-.drawer-remove-ask p {
+.drawer-abandon-ask p {
   margin: 0;
 }
 
-.drawer-remove-actions {
+.drawer-abandon-actions {
   display: flex;
   gap: 8px;
+}
+
+.abandon-btn {
+  border-color: var(--amber);
+  color: var(--amber);
 }
 
 .drawer-foot button.primary {
