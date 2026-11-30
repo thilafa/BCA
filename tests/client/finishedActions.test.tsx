@@ -80,6 +80,67 @@ describe('FinishedContracts actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'DONE-D · DELIVERED ✓' }))
     expect(onOpen).toHaveBeenCalledWith('D')
   })
+
+  // final review F2: the consequence is never cut off — only the quoted title may ellipsize
+  it('the ask keeps its whole warning outside the ellipsized title', () => {
+    const { row } = setup()
+    fireEvent.click(within(row('DONE-D')).getByRole('button', { name: 'REMOVE' }))
+    const ask = row('DONE-D').querySelector('.finished-ask') as HTMLElement
+    expect(ask).toHaveTextContent('REMOVE "DONE-D"? NOT IN HISTORY OR EARNINGS.')
+    expect(ask).not.toHaveClass('ellipsis')
+    const title = ask.querySelector('.ellipsis') as HTMLElement
+    expect(title).toHaveTextContent(/^"DONE-D"\?$/)
+    expect(title).toHaveAttribute('title', 'DONE-D')
+  })
+
+  // final review F3: a row's action can't be sent twice while its command is pending
+  it('double-tapping RESTORE sends one command', async () => {
+    let settle: () => void = () => {}
+    const onRestore = vi.fn(() => new Promise<void>((r) => (settle = r)))
+    render(<FinishedContracts contracts={[aban]} onOpen={vi.fn()} onRestore={onRestore} onRemove={vi.fn()} />)
+    const btn = screen.getByRole('button', { name: 'RESTORE' })
+    fireEvent.click(btn)
+    fireEvent.click(btn)
+    expect(onRestore).toHaveBeenCalledTimes(1)
+    expect(btn).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'REMOVE' })).toBeDisabled()
+    settle()
+    await waitFor(() => expect(btn).not.toBeDisabled())
+  })
+
+  it('a confirmed REMOVE is sent once and the row waits for it', async () => {
+    const onRemove = vi.fn(() => new Promise<void>(() => {}))
+    render(<FinishedContracts contracts={[done]} onOpen={vi.fn()} onRestore={vi.fn()} onRemove={onRemove} />)
+    fireEvent.click(screen.getByRole('button', { name: 'REMOVE' }))
+    const confirm = screen.getAllByRole('button', { name: 'REMOVE' })[0]!
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    expect(onRemove).toHaveBeenCalledTimes(1)
+    // back on the plain row, its REMOVE can't ask again until the command settles
+    expect(screen.getByRole('button', { name: 'REMOVE' })).toBeDisabled()
+  })
+
+  // final review F4: a stale ask does not come back with its row
+  it('an asked row that leaves the list and comes back is not asking', () => {
+    const props = { onOpen: vi.fn(), onRestore: vi.fn(), onRemove: vi.fn() }
+    const { rerender } = render(<FinishedContracts contracts={[done, failed]} {...props} />)
+    const rowD = (): HTMLElement => document.querySelector('li[data-contract-id="D"]') as HTMLElement
+    fireEvent.click(within(rowD()).getByRole('button', { name: 'REMOVE' }))
+    expect(rowD()).toHaveClass('asking')
+    rerender(<FinishedContracts contracts={[failed]} {...props} />)
+    rerender(<FinishedContracts contracts={[done, failed]} {...props} />)
+    expect(rowD()).not.toHaveClass('asking')
+    expect(screen.queryByRole('button', { name: 'CANCEL' })).toBeNull()
+  })
+
+  // final review F5: the ask is a labelled group and focus lands on the safe choice
+  it('the REMOVE ask is a labelled group with CANCEL focused', () => {
+    const { row } = setup()
+    fireEvent.click(within(row('DONE-D')).getByRole('button', { name: 'REMOVE' }))
+    const group = screen.getByRole('group', { name: 'Remove contract DONE-D' })
+    expect(group).toBe(row('DONE-D'))
+    expect(within(group).getByRole('button', { name: 'CANCEL' })).toHaveFocus()
+  })
 })
 
 describe('ManifestScreen finished actions', () => {
@@ -103,5 +164,19 @@ describe('ManifestScreen finished actions', () => {
     expect(api.send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'contract.remove' }))
     fireEvent.click(within(finished.querySelector('li[data-contract-id="D"]') as HTMLElement).getByRole('button', { name: 'REMOVE' }))
     await waitFor(() => expect(api.send).toHaveBeenCalledWith({ type: 'contract.remove', origin: 'user', id: 'D' }))
+  })
+
+  // final review F3: a rejection reads without the batch index
+  it('a refused RESTORE or REMOVE shows its reason without the batch prefix', async () => {
+    const api = mount()
+    vi.mocked(api.send).mockResolvedValue({ ok: false, error: '0: contract A is not abandoned' })
+    fireEvent.click(screen.getByRole('button', { name: 'RESTORE' }))
+    expect(await screen.findByText('contract A is not abandoned')).toBeInTheDocument()
+    vi.mocked(api.send).mockResolvedValue({ ok: false, error: '0: unknown contract D' })
+    const finished = screen.getByRole('region', { name: 'FINISHED CONTRACTS' })
+    const rowD = (): HTMLElement => finished.querySelector('li[data-contract-id="D"]') as HTMLElement
+    fireEvent.click(within(rowD()).getByRole('button', { name: 'REMOVE' }))
+    fireEvent.click(within(rowD()).getByRole('button', { name: 'REMOVE' }))
+    expect(await screen.findByText('unknown contract D')).toBeInTheDocument()
   })
 })

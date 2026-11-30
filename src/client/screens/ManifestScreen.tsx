@@ -91,6 +91,17 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
     }
   }
 
+  /** RESTORE / REMOVE on a finished contract; a rejection reads without the batch index (like ARCHIVE RUN) */
+  const sendFinished = async (cmd: Command): Promise<void> => {
+    setError(null)
+    try {
+      const r = await track(() => send(cmd))
+      if (!r.ok) setError((r.error ?? 'The server rejected the change').replace(/^\d+: /, ''))
+    } catch (e) {
+      setError(messageOf(e))
+    }
+  }
+
   const chooseView = (next: ManifestView): void => {
     setView(next)
     try {
@@ -283,8 +294,8 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
         <FinishedContracts
           contracts={finishedContracts(state)}
           onOpen={openContractDetail}
-          onRestore={(id) => void sendUser({ type: 'contract.restore', origin: 'user', id })}
-          onRemove={(id) => void sendUser({ type: 'contract.remove', origin: 'user', id })}
+          onRestore={(id) => sendFinished({ type: 'contract.restore', origin: 'user', id })}
+          onRemove={(id) => sendFinished({ type: 'contract.remove', origin: 'user', id })}
         />
       </div>
 

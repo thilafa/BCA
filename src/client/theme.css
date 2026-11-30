@@ -4259,10 +4259,19 @@ p.red {
   padding: 0 8px;
 }
 
+/* the REMOVE ask wraps so its consequence always shows; only the quoted title ellipsizes */
 .finished-ask {
   flex: 1 1 auto;
   min-width: 0;
+  padding: 6px 0;
   color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.finished-ask-title {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
 }
 
 .finished-remove {
