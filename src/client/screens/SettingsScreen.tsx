@@ -69,7 +69,7 @@ function useAction(ignoreError?: (message: string) => boolean) {
   return { error, busy, run }
 }
 
-/** A refused setting change (or the LAN error): DISMISS, and it goes by itself (an error banner). */
+/** A refused setting change: DISMISS, and it goes by itself (an error banner). The LAN error is persistent status. */
 function InlineError({ text }: { text: string | null | undefined }): React.JSX.Element | null {
   return <ErrorBanner text={text} />
 }
@@ -474,7 +474,13 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
         </section>
       )}
       <PortRow port={port} />
-      <InlineError text={error ?? status?.lanError} />
+      {/* persistent status (CF-R11): shown while the server reports it (PORT <n> IS IN USE — CHOOSE ANOTHER) */}
+      {status?.lanError && (
+        <div className="banner red" role="alert">
+          <span>{status.lanError}</span>
+        </div>
+      )}
+      <InlineError text={error} />
     </section>
   )
 }

@@ -22,7 +22,7 @@ const INVENTORY: Record<string, { banners: string[]; markers: string[] }> = {
   'components/UpdateBanner.tsx': { banners: ['UPDATE READY (persistent status: ✕ per version, left as is)'], markers: ['DISMISS UPDATE NOTICE', 'ErrorBanner'] },
   'components/banners.tsx': {
     banners: [
-      'ErrorBanner (error: 30 s + DISMISS): SCAN refusal (App), Manifest error, ARCHIVE RUN refusal, Route and Hold errors, Settings errors and the LAN error, About check errors, RESTART FAILED'
+      'ErrorBanner (error: 30 s + DISMISS): SCAN refusal (App), Manifest error, ARCHIVE RUN refusal, Route and Hold errors, Settings errors, About check errors, RESTART FAILED'
     ],
     markers: ['ERROR_BANNER_MS', 'DISMISS']
   },
@@ -43,6 +43,7 @@ const INVENTORY: Record<string, { banners: string[]; markers: string[] }> = {
     ],
     markers: ['useDismissed', 'CONFIRMATION_BANNER_MS', 'useRecalcNotice', 'ErrorBanner', 'DISMISS']
   },
+  'screens/SettingsScreen.tsx': { banners: ['the LAN error, e.g. PORT <n> IS IN USE — CHOOSE ANOTHER (persistent status: shown while the server reports it)'], markers: ['status.lanError', 'ErrorBanner'] },
   'screens/RouteScreen.tsx': { banners: ['N OBJECTIVES NOT ROUTED (pending: DISMISS until it changes)', 'ROUTE RECALCULATED (confirmation, useRecalcNotice: 10 s + ✕)'], markers: ['useDismissed', 'useRecalcNotice', 'ErrorBanner'] }
 }
 
