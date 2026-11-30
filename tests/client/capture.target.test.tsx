@@ -106,6 +106,20 @@ describe('a targeted read in the app', () => {
     expect(screen.getByRole('status', { name: 'Screen read' })).toHaveTextContent('MATCHED Rookie Hauler Needed')
   })
 
+  it('on another device, the snapshot of its apply (before read.applied) never flashes the banner (CF-R16)', () => {
+    mount({ read: targeted('apply'), ownRead: null }, bareState)
+    const { rerender } = render(<App />)
+    expect(screen.queryByRole('status', { name: 'Screen read' })).toBeNull()
+    // the store broadcasts the applied contract while the read is still the latest one
+    const applied = contract({ id: 'M-1', title: 'Rookie Hauler Needed', objectives: [{ ...contract().objectives[0]!, id: 'M-1:0' }] })
+    const after = mount({ read: targeted('apply'), ownRead: null }, { contracts: { C1: contract(), [applied.id]: applied } })
+    // against it there is nothing left to apply
+    expect(planAutoApply(targeted('apply'), after.state!, new Map(LOCATIONS.map((l) => [l.id, l])), '2026-11-30T12:00:00.000Z').ok).toBe(false)
+    rerender(<App />)
+    expect(screen.queryByRole('status', { name: 'Screen read' })).toBeNull()
+    expect(after.sendBatch).not.toHaveBeenCalled()
+  })
+
   it('a failed one shows READ FAILED', () => {
     mount({ read: FAILED('apply'), ownRead: 'R-T' }, bareState)
     render(<App />)

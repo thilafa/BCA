@@ -139,17 +139,19 @@ function Shell(): React.JSX.Element {
       )
       .finally(() => setAutoApplying((id) => (id === read.id ? null : id)))
   }, [read, ownRead, bca.state, bca.plan, autoAdd, locationMap, placeNames, sendBatch])
+  /**
+   * whether an apply CAPTURE was clean when it arrived, decided once per read id as `judged` is: the store broadcasts
+   * the snapshot of its apply before read.applied, and against that there is nothing left to apply
+   */
+  const cleanOnArrival = useRef<{ id: string; clean: boolean } | null>(null)
   /** a clean CAPTURE another device asked for: that device applies it, so this one shows no banner meanwhile (CF-R16) */
-  const appliedElsewhere = useMemo(
-    () =>
-      read !== null &&
-      read.target?.mode === 'apply' &&
-      ownRead !== read.id &&
-      !read.freight &&
-      bca.state !== null &&
-      planAutoApply(read, bca.state, locationMap, new Date().toISOString()).ok,
-    [read, ownRead, bca.state, locationMap]
-  )
+  const appliedElsewhere = useMemo(() => {
+    if (read === null || read.target?.mode !== 'apply' || ownRead === read.id || read.freight || bca.state === null) return false
+    if (cleanOnArrival.current?.id !== read.id) {
+      cleanOnArrival.current = { id: read.id, clean: planAutoApply(read, bca.state, locationMap, new Date().toISOString()).ok }
+    }
+    return cleanOnArrival.current.clean
+  }, [read, ownRead, bca.state, locationMap])
   // matched against the contracts as they are now: the log may have created or ended one since the read. What REVIEW
   // goes to (CF-R1 to CF-R4): an active contract, several to pick from, an ended one of the title, or a new one
   const choice = read && bca.state && !read.freight ? readChoice(read, bca.state) : null
