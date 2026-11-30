@@ -93,8 +93,11 @@ const ORDER_DATA = 0.6
 const ORDER_MODEL = 0.3
 /** a FleetYards grid this far (metres) from the matched grids' centre has an outward side */
 const OUTWARD = 0.5
-/** R is known only when it beats every other turn by this much */
-const MARGIN = 1
+/**
+ * R is known only when it beats every other turn by this much: two votes (orders, quarter turns, walls, side words),
+ * never one, since one grid pair's order flips with a mirrored layout
+ */
+const MARGIN = 2
 const PASSES = 6
 const TURNS = [0, 90, 180, 270] as const
 type Turn = (typeof TURNS)[number]
@@ -479,7 +482,8 @@ export function fleetyardsHolo(slug: string, hold: ShipHold, data: HoldData, all
   const top = ranked[0]!
   if (top.count === 0) return { status: 'unusable', reason: 'no-match', skipped }
 
-  // R is known when it beats every other turn; the markup's bow, when authored, wins
+  // R is known when it beats every other turn by MARGIN; the markup's bow, when authored, wins. Unknown, the best
+  // turn still places the grids (a tie goes to no turn): its bow is FRONT?'s direction while that hull is drawn
   const known = tries.every((t) => t === top || t.count < top.count || t.score >= top.score + MARGIN)
   const markup = hold.fore?.known ? hold.fore.face : null
   const tied = tries.filter((t) => t.count === top.count && t.score === top.score)

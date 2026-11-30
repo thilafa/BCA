@@ -189,7 +189,8 @@ describe('fleetyardsHolo', () => {
     if (got.status !== 'ok') return
     expect(got.entry.model.rotation).toEqual([0, 180, 0])
     expect(got.entry.grids).toEqual({ main: { x: -0.2, y: -1.85, z: -3.9, rotY: 0 }, rear: { x: -0.2, y: -1.85, z: -10.1, rotY: 0 } })
-    expect(got.fore).toEqual({ face: 'z+', known: true })
+    // one grid order is one vote: the bow is FleetYards' guess, not settled
+    expect(got.fore).toEqual({ face: 'z+', known: false })
   })
 
   it('turns the model a quarter round when the data lays the grids across the hull', () => {
@@ -204,7 +205,25 @@ describe('fleetyardsHolo', () => {
     // the data's x+ is the nose (-z): the model turned -90° about y, the grids keep their data orientation
     expect(got.entry.model.rotation).toEqual([0, -90, 0])
     expect(got.entry.grids).toEqual({ a: { x: 0, y: 0, z: 0, rotY: 0 }, b: { x: 12, y: 0, z: 0, rotY: 0 } })
-    expect(got.fore).toEqual({ face: 'x+', known: true })
+    expect(got.fore).toEqual({ face: 'x+', known: false })
+  })
+
+  it('needs two votes for a known bow: one grid order alone keeps the bow unsettled, FRONT? pointing where FleetYards puts it', () => {
+    const ship = 'Test Lifter'
+    // a big grid forward and a small one aft: only their order along the hull tells the turns apart
+    const d = data(ship, [
+      { id: 'big', x: 0, z: 0, w: 8, l: 12, h: 4 },
+      { id: 'small', x: 1, z: 13, w: 6, l: 8, h: 4 }
+    ])
+    const hold = holdFor(ship, d, 0)
+    const fy = [grid('cargo_big', [0, -3, -6], [10, 5, 15]), grid('cargo_small', [0, -3, 8], [7.5, 5, 10])]
+    const got = fleetyardsHolo('test-lifter', hold, d, fy)
+    expect(got.status === 'ok' && got.fore).toEqual({ face: 'z-', known: false })
+    expect(got.status === 'ok' && got.entry.model.rotation).toEqual([0, 0, 0])
+    // the same grids mirrored along the hull turn the model round, and the bow is still only a guess
+    const mirrored = fleetyardsHolo('test-lifter', hold, d, fy.map((g) => ({ ...g, position: [g.position[0], g.position[1], -g.position[2]] as typeof g.position })))
+    expect(mirrored.status === 'ok' && mirrored.fore).toEqual({ face: 'z+', known: false })
+    expect(mirrored.status === 'ok' && mirrored.entry.model.rotation).toEqual([0, 180, 0])
   })
 
   it('leaves the bow unknown (z-, the convention) when nothing tells the turns apart', () => {
