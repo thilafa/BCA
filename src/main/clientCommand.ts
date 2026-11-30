@@ -136,6 +136,9 @@ function build(raw: unknown): Command {
       if (status !== 'completed' && status !== 'abandoned' && status !== 'failed') throw new Error('status must be completed, abandoned or failed')
       return { type: raw.type, origin, id: str(raw, 'id'), status }
     }
+    case 'contract.remove':
+    case 'contract.restore':
+      return { type: raw.type, origin, id: str(raw, 'id') }
     case 'contract.reward':
       return { type: raw.type, origin, id: str(raw, 'id'), amount: num(raw, 'amount') }
     case 'contract.manual':

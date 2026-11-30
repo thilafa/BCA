@@ -36,6 +36,9 @@ function storedCollapsed(): boolean {
   }
 }
 
+/** how long the RUN ARCHIVED · UNDO banner stays */
+export const RUN_ARCHIVED_BANNER_MS = 10_000
+
 /** what ARCHIVE RUN asks before it sends */
 export const ARCHIVE_QUESTION = 'ARCHIVE THIS RUN? COMPLETED, FAILED AND ABANDONED CONTRACTS MOVE TO HISTORY; ACTIVE ONES STAY.'
 
@@ -98,6 +101,12 @@ export function EarningsSummary({ state, index, undoableArchive, clock, qt, onAr
   const [asking, setAsking] = useState(false)
   const [archived, setArchived] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // the RUN ARCHIVED banner goes by itself (the Manifest's bottom-bar UNDO still reverts the archive)
+  useEffect(() => {
+    if (!archived) return
+    const t = setTimeout(() => setArchived(false), RUN_ARCHIVED_BANNER_MS)
+    return () => clearTimeout(t)
+  }, [archived])
   // the toggle is a new button in each state: a keyboard toggle (a click with no pointer, from the focused toggle)
   // gives the focus to the new one
   const toggleRef = useRef<HTMLButtonElement>(null)

@@ -34,8 +34,8 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pv, setPv] = useState<PreviewState>({ status: 'idle' })
-  /** REMOVE CONTRACT asks inline before it sends */
-  const [confirmRemove, setConfirmRemove] = useState(false)
+  /** ABANDON CONTRACT asks inline before it sends */
+  const [confirmAbandon, setConfirmAbandon] = useState(false)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   const standIn = useMemo(() => locations.find((l) => l.name === PLACEHOLDER_LOCATION)?.id ?? null, [locations])
   /** the place stands in for the game's location placeholder it was read as: a small amber note */
@@ -99,15 +99,15 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
   }
 
   /**
-   * REMOVE CONTRACT: the contract ends as abandoned (contract.ended), so UNDO brings it back and the log can still
-   * match it later; it leaves the route and the hold plan.
+   * ABANDON CONTRACT: the contract ends as abandoned (contract.ended), so UNDO brings it back and the log can still
+   * match it later; it leaves the route and the hold plan and stays in FINISHED.
    */
-  const remove = async (): Promise<void> => {
+  const abandon = async (): Promise<void> => {
     setBusy(true)
     setError(null)
     try {
       const result = await track(() => send({ type: 'contract.ended', origin: 'user', id: contract.id, status: 'abandoned' }))
-      if (!result.ok) setError(result.error ?? 'The server rejected the removal')
+      if (!result.ok) setError(result.error ?? 'The server rejected the change')
       else onClose()
     } catch (e) {
       setError(messageOf(e))
@@ -284,34 +284,45 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
             {error}
           </p>
         )}
-        <section className="drawer-remove" aria-label="Remove">
-          {confirmRemove ? (
-            <div role="group" aria-label="Remove contract" className="drawer-remove-ask">
-              <p>{`REMOVE "${contract.title}"? IT LEAVES THE ROUTE AND THE HOLD PLAN.`}</p>
-              {aboardScu > 0 && <p className="amber">{`${aboardScu} SCU OF IT IS ABOARD — UNLOAD IT IN GAME.`}</p>}
-              <div className="drawer-remove-actions">
-                <button type="button" className="touch-target" disabled={busy} onClick={() => void remove()}>
-                  REMOVE
-                </button>
-                <button type="button" className="touch-target" disabled={busy} onClick={() => setConfirmRemove(false)}>
-                  CANCEL
-                </button>
+        {contract.status === 'active' && (
+          <section className="drawer-abandon" aria-label="Abandon">
+            {confirmAbandon ? (
+              <div role="group" aria-label="Abandon contract" className="drawer-abandon-ask">
+                <p>{`ABANDON "${contract.title}"? IT LEAVES THE ROUTE AND THE HOLD PLAN AND STAYS IN FINISHED.`}</p>
+                {aboardScu > 0 && <p className="amber">{`${aboardScu} SCU OF IT IS ABOARD — UNLOAD IT IN GAME.`}</p>}
+                <div className="drawer-abandon-actions">
+                  <button type="button" className="abandon-btn touch-target" disabled={busy} onClick={() => void abandon()}>
+                    ABANDON
+                  </button>
+                  <button type="button" className="touch-target" disabled={busy} onClick={() => setConfirmAbandon(false)}>
+                    CANCEL
+                  </button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <button type="button" className="touch-target" disabled={busy} onClick={() => setConfirmRemove(true)}>
-              REMOVE CONTRACT
-            </button>
-          )}
-        </section>
+            ) : (
+              <button type="button" className="abandon-btn touch-target" disabled={busy} onClick={() => setConfirmAbandon(true)}>
+                ABANDON CONTRACT
+              </button>
+            )}
+          </section>
+        )}
       </div>
 
       <footer className="drawer-foot">
         <button type="button" className="primary touch-target" disabled={busy || invalid || commands.length === 0} onClick={() => void apply()}>
           APPLY &amp; RECALCULATE
         </button>
-        <button type="button" className="touch-target" onClick={onClose}>
-          DISCARD
+        <button
+          type="button"
+          className="touch-target"
+          disabled={busy || commands.length === 0}
+          onClick={() => {
+            setDrafts(initialDrafts(contract))
+            setPicking(null)
+            setError(null)
+          }}
+        >
+          DISCARD CHANGES
         </button>
       </footer>
     </aside>

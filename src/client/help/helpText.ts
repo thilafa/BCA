@@ -276,6 +276,14 @@ const entries = {
     title: 'FLOWN',
     body: 'Distance between the stops you completed, the estimated quantum travel time, and the number of stops.'
   },
+  'finished.restore': {
+    title: 'RESTORE',
+    body: 'Bring this abandoned contract back to the route.'
+  },
+  'finished.remove': {
+    title: 'REMOVE',
+    body: 'Delete this contract for good: it leaves FINISHED, history and earnings. UNDO brings it back.'
+  },
   'earn.toggle': {
     title: 'EARNINGS',
     body: 'Shows or hides the details. When collapsed, the line shows only this run.'

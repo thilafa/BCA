@@ -258,6 +258,27 @@ export function archiveRun(state: AppState, ref: ReferenceData, now: string): Ap
   return { ...next, run: active.length > 0 ? newRun(next, now, active) : null }
 }
 
+/**
+ * REMOVE (2026-11-30): a contract gone for good. It leaves the state with everything kept for it (cargo counts, box
+ * spots, log completions, cargo stamps), the run's contracts and the run's stop records (a stop left with no cargo
+ * goes too), and its id becomes a tombstone (`removedContracts`) the log never brings back. A run left with no
+ * contract and no stop goes: THIS RUN reads between runs until a contract is next active.
+ */
+export function removeContract(state: AppState, id: string): AppState {
+  const next = withoutContracts(state, new Set([id]))
+  const removedContracts = [...(state.removedContracts ?? []).filter((x) => x !== id), id]
+  const run = state.run
+  if (!run) return { ...next, removedContracts }
+  const contractIds = run.contractIds.filter((x) => x !== id)
+  const stops = run.stops.flatMap((s) => {
+    if (!s.cargo.some((c) => c.contractId === id)) return [s]
+    const cargo = s.cargo.filter((c) => c.contractId !== id)
+    return cargo.length > 0 ? [{ ...s, cargo }] : []
+  })
+  const kept: Run | null = contractIds.length === 0 && stops.length === 0 ? null : { ...run, contractIds, stops }
+  return { ...next, removedContracts, run: kept }
+}
+
 /** the state without some contracts and everything it keeps for them (cargo counts, box spots, log completions) */
 function withoutContracts(state: AppState, gone: ReadonlySet<string>): AppState {
   const finished = Object.values(state.contracts).filter((c) => gone.has(c.id))

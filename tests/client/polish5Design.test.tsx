@@ -156,7 +156,7 @@ describe('P2: no text cut mid-word or pushing its container wide', () => {
 
   it('a finished contract title ellipsizes on one line with the title as its tooltip', () => {
     const c = contract({ id: 'F', title: 'A Very Long Finished Contract Title That Overflows The Row', status: 'completed', endedAt: '2026-11-26T12:00:00.000Z' })
-    render(<FinishedContracts contracts={[c]} onOpen={vi.fn()} />)
+    render(<FinishedContracts contracts={[c]} onOpen={vi.fn()} onRestore={vi.fn()} onRemove={vi.fn()} />)
     const title = screen.getByTitle('A Very Long Finished Contract Title That Overflows The Row')
     expect(title).toHaveClass('ellipsis', 'finished-title')
     expect(decls('.finished-row')['grid-template-columns']).toBe('minmax(0, 1fr) auto auto')

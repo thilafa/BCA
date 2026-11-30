@@ -218,7 +218,7 @@ describe('finished contracts (Manifest)', () => {
     )
     render(<ManifestScreen onOpenSettings={() => {}} />)
     const finished = screen.getByRole('region', { name: 'FINISHED CONTRACTS' })
-    expect(within(finished).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['DONE-D · DELIVERED ✓', 'FAIL-F · FAILED', 'ABAN-A · ABANDONED'])
+    expect(within(finished).getAllByRole('button', { name: /·/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['DONE-D · DELIVERED ✓', 'FAIL-F · FAILED', 'ABAN-A · ABANDONED'])
     expect(finished).toHaveClass('finished')
     expect(within(finished).getByRole('button', { name: 'DONE-D · DELIVERED ✓' })).toHaveTextContent('≈ 210,000 aUEC')
     fireEvent.click(within(finished).getByRole('button', { name: 'FAIL-F · FAILED' }))

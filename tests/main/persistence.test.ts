@@ -41,6 +41,24 @@ describe('state persistence', () => {
     }
   })
 
+  it('round-trips removedContracts; a malformed value is dropped alone, non-string entries filtered', async () => {
+    const file = join(dir, 'state.json')
+    const s = { ...emptyState(), removedContracts: ['a', 'b'] }
+    await saveState(file, s)
+    expect(loadState(file).removedContracts).toEqual(['a', 'b'])
+    writeFileSync(file, JSON.stringify({ ...emptyState(), shipName: 'X' }))
+    expect(loadState(file).removedContracts).toBeUndefined()
+    for (const bad of ['x', [1], []]) {
+      writeFileSync(file, JSON.stringify({ ...emptyState(), shipName: 'Y', removedContracts: bad }))
+      const loaded = loadState(file)
+      expect(loaded.shipName).toBe('Y')
+      expect(loaded.removedContracts).toBeUndefined()
+      expect(existsSync(file + '.bad')).toBe(false)
+    }
+    writeFileSync(file, JSON.stringify({ ...emptyState(), removedContracts: ['a', 1, 'b'] }))
+    expect(loadState(file).removedContracts).toEqual(['a', 'b'])
+  })
+
   it('missing file → empty state without creating anything', () => {
     const file = join(dir, 'state.json')
     expect(loadState(file)).toEqual(emptyState())

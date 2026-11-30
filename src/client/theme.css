@@ -956,25 +956,30 @@ button.primary {
   font-weight: 700;
 }
 
-/* REMOVE CONTRACT: at the bottom of the panel, apart from APPLY & RECALCULATE */
-.drawer-remove {
+/* ABANDON CONTRACT: at the bottom of the panel, apart from APPLY & RECALCULATE; amber, red is for REMOVE */
+.drawer-abandon {
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--hairline);
 }
 
-.drawer-remove-ask {
+.drawer-abandon-ask {
   display: grid;
   gap: 8px;
 }
 
-.drawer-remove-ask p {
+.drawer-abandon-ask p {
   margin: 0;
 }
 
-.drawer-remove-actions {
+.drawer-abandon-actions {
   display: flex;
   gap: 8px;
+}
+
+.abandon-btn {
+  border-color: var(--amber);
+  color: var(--amber);
 }
 
 .drawer-foot button.primary {
@@ -4235,6 +4240,53 @@ p.red {
   text-align: left;
   color: var(--text-2);
   text-transform: none;
+}
+
+.finished-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+}
+
+.finished-item .finished-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.finished-item.asking {
+  border-color: var(--red);
+  padding: 0 8px;
+}
+
+/* the REMOVE ask wraps so its consequence always shows; only the quoted title ellipsizes */
+.finished-ask {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.finished-ask-title {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+
+.finished-remove {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+@media (max-width: 900px) {
+  .finished-earned {
+    display: none;
+  }
+
+  .finished-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
 }
 
 .finished-status {

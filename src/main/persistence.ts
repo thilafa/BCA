@@ -199,6 +199,13 @@ function dismissedAtOf(v: unknown): string | undefined {
   return typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : undefined
 }
 
+/** The contract ids the log must never bring back: string entries only; absent when none are readable. */
+function removedContractsOf(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined
+  const ids = v.filter((x): x is string => typeof x === 'string')
+  return ids.length > 0 ? ids : undefined
+}
+
 /** The owner's last cargo move per contract and side, malformed entries dropped. */
 function stampsOf(v: unknown): AppState['userCargoAt'] {
   if (!isObject(v)) return undefined
@@ -401,7 +408,8 @@ export function loadState(file: string, now: string = new Date().toISOString()):
         parseWarningsDismissedAt: dismissedAtOf((parsed as Partial<AppState>).parseWarningsDismissedAt),
         currentLocationSet: locationSetOf((parsed as Partial<AppState>).currentLocationSet),
         logCompletions: completionsOf((parsed as Partial<AppState>).logCompletions),
-        userCargoAt: stampsOf((parsed as Partial<AppState>).userCargoAt)
+        userCargoAt: stampsOf((parsed as Partial<AppState>).userCargoAt),
+        removedContracts: removedContractsOf((parsed as Partial<AppState>).removedContracts)
       })
     }
   } catch {
