@@ -82,7 +82,8 @@ const entries = {
     title: 'CALIBRATE HOLOGRAM',
     body:
       "Lines up this ship's cargo grids inside its 3D hologram, so the Hold view draws boxes in the right place in the " +
-      'hull. A ship nobody has calibrated starts from an estimate (ESTIMATED); SAVE keeps yours.',
+      "hull. A ship nobody has calibrated starts from FleetYards' grid positions when they fit, else from an estimate " +
+      '(ESTIMATED); SAVE keeps yours.',
     meta: 'THIS PC ONLY · DOES NOT CHANGE THE HOLD PLAN'
   },
 

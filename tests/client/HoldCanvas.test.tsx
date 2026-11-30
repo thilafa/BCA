@@ -730,6 +730,17 @@ describe('an estimated hologram (resolveHologram)', () => {
     expect(view.holo?.placed?.b1).toBeDefined()
   })
 
+  it("a FleetYards entry that places only some grids gets the estimate's placements for the others, its own kept", () => {
+    const two = { ...hold, bays: [hold.bays[0]!, { ...hold.bays[0]!, id: 'b2', x: hold.bays[0]!.x + 10 }] }
+    const fy: HoloEntry = { slug: 'test-ship', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: { b1: { x: 1, y: 2, z: 3, rotY: 90 } }, source: 'fleetyards', seed: true, gameVersion: 'v1' }
+    expect(resolveHologram(fy, two, 'loading', null)).toBe(fy)
+    const made = resolveHologram(fy, two, 'ready', hull)!
+    expect(made).toMatchObject({ source: 'fleetyards', gameVersion: 'v1', model: fy.model })
+    expect(made.seed).toBeUndefined()
+    expect(made.grids.b1).toEqual({ x: 1, y: 2, z: 3, rotY: 90 })
+    expect(made.grids.b2).toBeDefined()
+  })
+
   it('any other entry is drawn as it is', () => {
     const e: HoloEntry = { slug: 's', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: {}, source: 'hand' }
     expect(resolveHologram(e, hold, 'ready', hull)).toBe(e)

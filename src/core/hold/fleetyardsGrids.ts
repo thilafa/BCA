@@ -548,3 +548,15 @@ export const FLEETYARDS_NOT_USED: Record<NonNullable<FleetyardsGridsView['reason
   folded: 'FLEETYARDS GRIDS NOT USED · MODEL IN FOLDED FLIGHT POSE',
   'no-match': 'FLEETYARDS GRIDS NOT USED · NO GRID MATCHES'
 }
+
+/**
+ * The hold with the bow FleetYards' grids imply (HF-R15). While FleetYards' entry is the hologram drawn, the bow is
+ * the side its turn takes to the model's nose, known or not, so the FRONT mark agrees with the hull; otherwise
+ * FleetYards' bow counts only when it is known and the markup authors none (the markup's own bow always stands).
+ */
+export function withFleetyardsFore(hold: ShipHold, view: FleetyardsGridsView | null, drawn: HoloEntry | null): ShipHold {
+  if (!view || view.status !== 'ok' || !view.fore) return hold
+  const fore = view.fore
+  if (drawn?.source === HOLO_SOURCE_FLEETYARDS) return hold.fore?.face === fore.face && hold.fore.known === fore.known ? hold : { ...hold, fore }
+  return fore.known && !hold.fore?.known ? { ...hold, fore } : hold
+}

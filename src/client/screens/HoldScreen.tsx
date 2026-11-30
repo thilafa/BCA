@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { HOLO_SOURCE_ESTIMATE } from '@core/hold/holoCalibration'
-import type { BoxPlacement } from '@core/hold/types'
+import { FLEETYARDS_NOT_USED, HOLO_SOURCE_FLEETYARDS, withFleetyardsFore, type FleetyardsGridsView } from '@core/hold/fleetyardsGrids'
+import { HOLO_SOURCE_ESTIMATE, type HoloEntry } from '@core/hold/holoCalibration'
+import type { BoxPlacement, ShipHold } from '@core/hold/types'
 import type { PlanStop } from '@core/plan/buildPlan'
 import type { AckResult } from '../connection'
 import { useBca } from '../BcaProvider'
@@ -9,7 +10,7 @@ import { AdjustAboard } from '../components/hold/AdjustAboard'
 import { DestinationChips } from '../components/hold/DestinationChips'
 import { dropLetters, groupByContract, groupByDestination, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
-import { holoFor, useHologramToggle, useHoloCalibration } from '../components/hold/holoClient'
+import { holoFor, useFleetyardsGrids, useHologramToggle, useHoloCalibration } from '../components/hold/holoClient'
 import { HoldIssues } from '../components/hold/HoldIssues'
 import { HoldLegend } from '../components/hold/HoldLegend'
 import {
@@ -48,6 +49,27 @@ type Phase = 'before' | 'after'
 export const HOLO_ESTIMATED = 'ESTIMATED · CALIBRATE IN SETTINGS'
 /** where the toggle would be, for a ship with no FleetYards model */
 export const NO_HOLOGRAM = 'NO HOLOGRAM FOR THIS SHIP'
+
+/**
+ * Beside HOLOGRAM · ON while FleetYards' grids place the hologram (muted): `GRIDS: FLEETYARDS`, how many of the main
+ * grids they place when not all (the others are estimated), and FleetYards' game data version.
+ */
+export function fleetyardsTag(entry: HoloEntry, hold: ShipHold | null | undefined): string {
+  const main = (hold?.bays ?? []).filter((b) => b.autoLoad)
+  const placed = main.filter((b) => entry.grids[b.id]).length
+  const share = placed < main.length ? ` (${placed} OF ${main.length})` : ''
+  return `GRIDS: FLEETYARDS${share}${entry.gameVersion ? ` · ${entry.gameVersion}` : ''}`
+}
+
+/**
+ * Why FleetYards' grids are not placing the hologram (muted), when they would have: the entry drawn is the estimate or
+ * an unverified hand calibration, and FleetYards' grids could not be had or used. Null otherwise.
+ */
+export function fleetyardsNote(entry: HoloEntry | null, view: FleetyardsGridsView | null, overridden: boolean): string | null {
+  if (!entry || !view || view.status === 'ok' || !view.reason || overridden) return null
+  if (entry.source === 'user' || entry.source === HOLO_SOURCE_FLEETYARDS || (entry.verified && !entry.seed)) return null
+  return FLEETYARDS_NOT_USED[view.reason]
+}
 
 const NO_CHECKS: StopChecks = { unload: [], load: [] }
 const toggled = (ids: string[], id: string): string[] => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])
@@ -90,9 +112,17 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   // the ship hologram: the calibration the PC serves and this client's ON/OFF
   const { calibration: holoCalibration } = useHoloCalibration()
   const [hologramOn, setHologramOn] = useHologramToggle()
-  // its entry in force, or the seed of an estimate (one object per ship: the canvas makes the estimate once)
+  // FleetYards' grids, matched by the PC, for a ship with a model (with the hologram off too: they can settle FRONT)
   const holoShip = plan?.hold.hold?.ship ?? null
-  const holoEntry = useMemo(() => holoFor(holoCalibration, holoShip), [holoCalibration, holoShip])
+  const hasModel = useMemo(() => holoFor(holoCalibration, holoShip) !== null, [holoCalibration, holoShip])
+  const fleetyards = useFleetyardsGrids(holoShip, hasModel)
+  // the entry in force by precedence, or the seed of an estimate (one object per ship: the canvas makes it once)
+  const holoEntry = useMemo(() => holoFor(holoCalibration, holoShip, fleetyards), [holoCalibration, holoShip, fleetyards])
+  const holoDrawn = hologramOn ? holoEntry : null
+  // the bow FleetYards' grids imply, when they settle it or their hull is drawn
+  const shipHold = plan?.hold.hold ?? null
+  const shownHold = useMemo(() => (shipHold ? withFleetyardsFore(shipHold, fleetyards, holoDrawn) : null), [shipHold, fleetyards, holoDrawn])
+  const holoNote = hologramOn ? fleetyardsNote(holoEntry, fleetyards, !!holoShip && !!holoCalibration?.overridden.includes(holoShip)) : null
 
   // unticks belong to the next stop: forget those whose box it no longer lists (ids are positional
   // and change once cargo moves, so a stale id could name another box)
@@ -367,6 +397,16 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                   {HOLO_ESTIMATED}
                 </span>
               )}
+              {holoEntry && hologramOn && holoEntry.source === HOLO_SOURCE_FLEETYARDS && (
+                <span className="label hold-holo-source" role="status">
+                  {fleetyardsTag(holoEntry, shipHold)}
+                </span>
+              )}
+              {holoNote && (
+                <span className="label hold-holo-source" role="status">
+                  {holoNote}
+                </span>
+              )}
               {!holoEntry && holoCalibration && plan.hold.hold && (
                 <span className="label hold-holo-none" role="status">
                   {NO_HOLOGRAM}
@@ -378,7 +418,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
               {plan.hold.hold ? (
                 <>
                   <LazyHoldCanvas
-                    hold={plan.hold.hold}
+                    hold={shownHold ?? plan.hold.hold}
                     placements={placements}
                     offGrid={offGridShown}
                     boxes={plan.hold.boxes}
@@ -392,7 +432,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     onMoveBox={preview ? undefined : phase === 'before' ? moveBox : moveLoad}
                     movable={phase === 'after' ? (step?.load ?? []) : undefined}
                     stays={phase === 'after' ? stays : undefined}
-                    hologram={hologramOn ? holoEntry : null}
+                    hologram={holoDrawn}
                   />
                   <DestinationChips
                     entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, shownIds))}

@@ -1,7 +1,8 @@
 // The ship hologram's data on the client: the calibration the PC serves, the CALIBRATE HOLOGRAM tool's SAVE and
 // RESET, and the per-client HOLOGRAM · ON/OFF toggle. No three here: the Hold and Settings screens use it.
 import { useCallback, useEffect, useState } from 'react'
-import { holoEntryFor, parseHoloCalibration, parseHoloModels, type HoloCalibration, type HoloEntry, type HoloModelSlugs } from '@core/hold/holoCalibration'
+import { parseFleetyardsView, type FleetyardsGridsView } from '@core/hold/fleetyardsGrids'
+import { holoEntryFor, holoInForce, parseHoloCalibration, parseHoloModels, type HoloCalibration, type HoloEntry, type HoloModelSlugs } from '@core/hold/holoCalibration'
 
 export interface HoloCalibrationView {
   ships: HoloCalibration
@@ -12,11 +13,15 @@ export interface HoloCalibrationView {
 }
 
 /**
- * The hologram a ship gets from the calibration the PC serves: its entry in force, else the seed of an estimate (made
- * by the hold canvas once the model loads), else null (no model: NO HOLOGRAM FOR THIS SHIP).
+ * The hologram a ship gets, by precedence (holoInForce): the user's override, a verified hand calibration,
+ * FleetYards' grids (when the PC could match them), an unverified hand calibration, else the seed of an estimate (made
+ * by the hold canvas once the model loads); null without a model (NO HOLOGRAM FOR THIS SHIP).
  */
-export const holoFor = (view: HoloCalibrationView | null, ship: string | null | undefined): HoloEntry | null =>
-  view && ship ? holoEntryFor(ship, view.ships, view.models) : null
+export function holoFor(view: HoloCalibrationView | null, ship: string | null | undefined, fleetyards?: FleetyardsGridsView | null): HoloEntry | null {
+  if (!view || !ship) return null
+  const calibrated = holoEntryFor(ship, view.ships, view.models)
+  return holoInForce(calibrated, view.overridden.includes(ship), fleetyards?.status === 'ok' ? fleetyards.entry : null)
+}
 
 export async function fetchHoloCalibration(): Promise<HoloCalibrationView> {
   const res = await fetch('/holo/calibration.json', { credentials: 'same-origin', cache: 'no-cache' })
@@ -44,6 +49,34 @@ export function useHoloCalibration(enabled = true): { calibration: HoloCalibrati
   }, [enabled, n])
   const reload = useCallback(() => setN((k) => k + 1), [])
   return { calibration, reload }
+}
+
+/** FleetYards' grids for a ship, matched by the PC (which alone asks FleetYards); throws when the PC cannot answer */
+export async function fetchFleetyardsGrids(ship: string): Promise<FleetyardsGridsView | null> {
+  const res = await fetch(`/holo/grids/${encodeURIComponent(ship)}.json`, { credentials: 'same-origin', cache: 'no-cache' })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return parseFleetyardsView(await res.json())
+}
+
+/**
+ * A ship's FleetYards grids, fetched when the ship has a model (with the hologram off too: the bow they imply marks
+ * FRONT); null until they arrive, for a ship without a model, or while the PC cannot be reached.
+ */
+export function useFleetyardsGrids(ship: string | null | undefined, enabled: boolean): FleetyardsGridsView | null {
+  const [got, setGot] = useState<{ ship: string; view: FleetyardsGridsView | null } | null>(null)
+  useEffect(() => {
+    if (!enabled || !ship) return
+    let alive = true
+    fetchFleetyardsGrids(ship).then(
+      (view) => alive && setGot({ ship, view }),
+      // the PC unreachable: the calibration's hologram as it is
+      () => undefined
+    )
+    return () => {
+      alive = false
+    }
+  }, [ship, enabled])
+  return enabled && got && got.ship === ship ? got.view : null
 }
 
 async function change(ship: string, init: RequestInit): Promise<void> {

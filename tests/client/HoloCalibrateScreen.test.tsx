@@ -163,4 +163,25 @@ describe('CALIBRATE HOLOGRAM', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'SAVE' })))
     expect(JSON.parse(String(calls('PUT')[0]![1].body)).entry.grids.a).toEqual({ x: 1.25, y: -2, z: 3, rotY: 0 })
   })
+  it("starts from FleetYards' placement over an unverified hand calibration; EXPORT drops the game version", async () => {
+    const fy = { ...entry, source: 'fleetyards', model: { scale: 1, rotation: [0, 180, 0], offset: [0, 0, 0] }, grids: { a: { x: 1, y: -6.075, z: -19.625, rotY: 0 }, b: { x: 6.5, y: -6.075, z: -19.625, rotY: 0 } } }
+    fetchMock.mockImplementation(async (url, init) => {
+      if ((init?.method ?? 'GET') !== 'GET') return new Response(null, { status: 204 })
+      if (String(url).startsWith('/holo/grids/'))
+        return Response.json({ status: 'ok', reason: null, gameVersion: '4.10.3-live.1', fetchedAt: null, entry: fy, fore: { face: 'z+', known: true }, conflict: false, matched: [], unmatchedGrids: [], unmatchedFleetyards: [], skipped: [] })
+      return Response.json({ ships: { 'Drake Ironclad': { ...entry, source: 'hand' } }, overridden: [] })
+    })
+    mockBca()
+    render(<HoloCalibrateScreen onBack={() => {}} />)
+    await waitFor(() => expect(lastCanvas().hologram).toMatchObject({ source: 'fleetyards', grids: fy.grids }))
+    expect(screen.getByRole('heading')).toHaveTextContent('FROM FLEETYARDS')
+    // the FRONT mark follows the bow FleetYards' grids imply
+    expect(lastCanvas().hold.fore).toEqual({ face: 'z+', known: true })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'EXPORT' })))
+    const exported = (screen.getByLabelText('Exported calibration') as HTMLTextAreaElement).value
+    expect(JSON.parse(exported)['Drake Ironclad']).toMatchObject({ source: 'hand', model: { rotation: [0, 180, 0] } })
+    expect(exported).not.toMatch(/gameVersion/)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'SAVE' })))
+    expect(JSON.parse(String(calls('PUT')[0]![1].body)).entry.grids).toEqual(fy.grids)
+  })
 })

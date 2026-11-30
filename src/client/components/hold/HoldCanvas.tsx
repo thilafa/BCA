@@ -3,7 +3,7 @@ import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { BackSide, BoxGeometry, EdgesGeometry, Matrix4, type Group, type Ray, type Vector3 } from 'three'
 import { bayCtx } from '@core/hold/frame'
-import { CELL_METRES, HOLO_UNAVAILABLE, type HoloEntry, type HoloModelTransform } from '@core/hold/holoCalibration'
+import { CELL_METRES, HOLO_SOURCE_ESTIMATE, HOLO_UNAVAILABLE, type HoloEntry, type HoloModelTransform } from '@core/hold/holoCalibration'
 import { isSupported } from '@core/hold/support'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { locationColor } from '../locationColors'
@@ -677,12 +677,16 @@ export function holoView(
 
 /**
  * The hologram to draw: an estimate seed becomes the estimate once its model is ready (until then it is a hull with no
- * grids, shown LOADING HOLOGRAM); any other entry as it is.
+ * grids, shown LOADING HOLOGRAM); a FleetYards entry that places only some grids gets the estimate's placements for
+ * the others (until then they stand where today's view puts them); any other entry as it is.
  */
 export function resolveHologram(hologram: HoloEntry | null | undefined, hold: ShipHold, status: HoloStatus, hull: LoadedHull | null): HoloEntry | null {
   if (!hologram) return null
   if (!hologram.seed || status !== 'ready' || !hull) return hologram
-  return estimateHoloEntry(hologram.slug, hull.box, hold)
+  const made = estimateHoloEntry(hologram.slug, hull.box, hold)
+  if (hologram.source === HOLO_SOURCE_ESTIMATE) return made
+  const { seed: _seed, ...placed } = hologram
+  return { ...placed, grids: { ...made.grids, ...hologram.grids } }
 }
 
 /** the pixel ratio while the hull is drawn: its additive overdraw costs per pixel (a tablet's 2x screen doubles it) */

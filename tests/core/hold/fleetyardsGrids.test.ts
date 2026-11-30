@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FLEETYARDS_NOT_USED, fleetyardsBoxes, fleetyardsHolo, fleetyardsView, overlappingGrids, parseFleetyardsGrids, parseFleetyardsView, type FleetyardsGrid } from '@core/hold/fleetyardsGrids'
+import { FLEETYARDS_NOT_USED, fleetyardsBoxes, fleetyardsHolo, fleetyardsView, overlappingGrids, parseFleetyardsGrids, parseFleetyardsView, withFleetyardsFore, type FleetyardsGrid } from '@core/hold/fleetyardsGrids'
 import { holdFor } from '@core/hold/grids'
 import type { HoldData } from '@core/hold/types'
 
@@ -295,5 +295,34 @@ describe('the view the PC serves', () => {
   it('never matches the stand-in bay of a ship BCA has no grid data for', () => {
     const none: HoldData = { grids: { ships: {} }, faces: { gridFaces: [] } }
     expect(fleetyardsHolo('x', holdFor('Unknown', none, 64), none, [grid('g', [0, 0, 0], [10, 2.5, 5])])).toMatchObject({ status: 'unusable', reason: 'no-match' })
+  })
+})
+
+describe('withFleetyardsFore', () => {
+  const d = data(IRONCLAD, ironcladGrids, ironcladBays())
+  const hold = holdFor(IRONCLAD, d, 0)
+  const view = (fore: { face: 'z-' | 'z+' | 'x+'; known: boolean }) => {
+    const v = fleetyardsView(fleetyardsHolo('drak-ironclad', hold, d, ironcladFy), { gameVersion: null, fetchedAt: null })
+    return { ...v, fore }
+  }
+
+  it("marks the bow FleetYards' layout settles, with the hologram on or off", () => {
+    expect(hold.fore).toEqual({ face: 'z-', known: false })
+    const v = view({ face: 'z-', known: true })
+    expect(withFleetyardsFore(hold, v, null).fore).toEqual({ face: 'z-', known: true })
+    expect(withFleetyardsFore(hold, v, v.entry).fore).toEqual({ face: 'z-', known: true })
+  })
+
+  it("follows the drawn FleetYards hull's nose even when the data cannot tell; otherwise keeps the convention", () => {
+    const v = view({ face: 'x+', known: false })
+    expect(withFleetyardsFore(hold, v, v.entry).fore).toEqual({ face: 'x+', known: false })
+    expect(withFleetyardsFore(hold, v, null)).toBe(hold)
+  })
+
+  it("never overrides the markup's bow, and leaves the hold alone without usable grids", () => {
+    const authored = { ...hold, fore: { face: 'z-' as const, known: true } }
+    expect(withFleetyardsFore(authored, view({ face: 'z+', known: true }), null)).toBe(authored)
+    expect(withFleetyardsFore(hold, null, null)).toBe(hold)
+    expect(withFleetyardsFore(hold, fleetyardsView(null, { gameVersion: null, fetchedAt: null }), null)).toBe(hold)
   })
 })

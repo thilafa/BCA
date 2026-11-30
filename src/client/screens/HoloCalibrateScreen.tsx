@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { HOLO_SOURCE_FLEETYARDS, withFleetyardsFore } from '@core/hold/fleetyardsGrids'
 import { CELL_METRES, HOLO_SOURCE_ESTIMATE, type HoloEntry } from '@core/hold/holoCalibration'
 import { useBca } from '../BcaProvider'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
-import { holoFor, resetHoloEntry, saveHoloEntry, useHoloCalibration } from '../components/hold/holoClient'
+import { holoFor, resetHoloEntry, saveHoloEntry, useFleetyardsGrids, useHoloCalibration } from '../components/hold/holoClient'
 import { exportEntry, nudgeGrid, nudgeModelOffset, nudgeModelScale, rotateGrid, withAllGrids, type Axis } from '../components/hold/holoEdit'
 import { LazyHoldCanvas } from '../components/hold/LazyHoldCanvas'
 import { messageOf } from '../components/manifest/manifestModel'
@@ -35,12 +36,16 @@ const fmt = (v: number): string => v.toFixed(2)
  */
 export function HoloCalibrateScreen({ onBack }: { onBack: () => void }): React.JSX.Element {
   const { local, plan } = useBca()
-  const hold = plan?.hold.hold ?? null
-  const shipName = hold?.ship ?? null
+  const shipHold = plan?.hold.hold ?? null
+  const shipName = shipHold?.ship ?? null
   const { calibration, reload } = useHoloCalibration(local)
-  // the entry in force, or the seed of an estimate: the canvas makes the estimate once the model loads (onEstimate)
-  const shipped = useMemo(() => holoFor(calibration, shipName), [calibration, shipName])
+  const fleetyards = useFleetyardsGrids(shipName, local && holoFor(calibration, shipName) !== null)
+  // the entry in force (FleetYards' placement when it wins), or the seed of an estimate: the canvas makes the
+  // estimate (or FleetYards' missing grids) once the model loads (onEstimate)
+  const shipped = useMemo(() => holoFor(calibration, shipName, fleetyards), [calibration, shipName, fleetyards])
   const [draft, setDraft] = useState<HoloEntry | null>(null)
+  // the bow FleetYards' grids imply while their placement is the one being edited
+  const hold = useMemo(() => (shipHold ? withFleetyardsFore(shipHold, fleetyards, draft) : null), [shipHold, fleetyards, draft])
   const [gridId, setGridId] = useState<string | null>(null)
   const [view, setView] = useState<HoldCameraView>('iso')
   const [notice, setNotice] = useState<string | null>(null)
@@ -113,7 +118,7 @@ export function HoloCalibrateScreen({ onBack }: { onBack: () => void }): React.J
     <section className="panel calibrate holo-calibrate" aria-label="CALIBRATE HOLOGRAM">
       <h2 className="label">
         CALIBRATE HOLOGRAM{shipName ? ` · ${shipName.toUpperCase()}` : ''}
-        {draft && ` · ${draft.source === HOLO_SOURCE_ESTIMATE ? 'ESTIMATED' : draft.verified ? 'VERIFIED' : 'NOT VERIFIED'}`}
+        {draft && ` · ${draft.source === HOLO_SOURCE_ESTIMATE ? 'ESTIMATED' : draft.source === HOLO_SOURCE_FLEETYARDS ? 'FROM FLEETYARDS' : draft.verified ? 'VERIFIED' : 'NOT VERIFIED'}`}
         {shipName && calibration?.overridden.includes(shipName) && ' · OVERRIDE ON THIS PC'}
       </h2>
       {!hold || !draft ? (
@@ -242,7 +247,8 @@ export function HoloCalibrateScreen({ onBack }: { onBack: () => void }): React.J
               disabled={busy}
               onClick={() => {
                 // exported for the repo, it becomes a hand calibration
-                const json = exportEntry(shipName, { ...draft, source: 'hand' })
+                const { gameVersion: _gameVersion, ...exported } = draft
+                const json = exportEntry(shipName, { ...exported, source: 'hand' })
                 setExported(json)
                 // the text stays on screen to copy by hand when the clipboard is refused
                 void run(async () => {

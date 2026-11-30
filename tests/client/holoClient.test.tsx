@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HoloEntry } from '@core/hold/holoCalibration'
-import { fetchHoloCalibration, holoFor, resetHoloEntry, saveHoloEntry, useHologramToggle, useHoloCalibration } from '../../src/client/components/hold/holoClient'
+import { fetchFleetyardsGrids, fetchHoloCalibration, holoFor, resetHoloEntry, saveHoloEntry, useFleetyardsGrids, useHologramToggle, useHoloCalibration } from '../../src/client/components/hold/holoClient'
 
 const entry: HoloEntry = { slug: 'drak-ironclad', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: {} }
 const fetchMock = vi.fn<typeof fetch>()
@@ -20,6 +20,37 @@ describe('holoFor', () => {
     expect(holoFor(view, 'Gatac Hyun')).toBeNull()
     expect(holoFor(null, 'Drake Ironclad')).toBeNull()
     expect(holoFor(view, null)).toBeNull()
+  })
+})
+
+describe("FleetYards' grids from the PC", () => {
+  const fy: HoloEntry = { slug: 'drak-ironclad', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: { 'hold-1': { x: 1, y: 2, z: 3, rotY: 0 } }, source: 'fleetyards' }
+  const ok = { status: 'ok', reason: null, gameVersion: 'v1', fetchedAt: null, entry: fy, fore: { face: 'z-', known: true }, conflict: false, matched: [], unmatchedGrids: [], unmatchedFleetyards: [], skipped: [] }
+
+  it('win over an unverified hand calibration or an estimate, never over the user', () => {
+    const view = { ships: { 'Drake Ironclad': { ...entry, source: 'hand' } }, overridden: [], models: { 'Drake Ironclad': 'drak-ironclad' } }
+    const parsed = { ...ok, status: 'ok' as const, reason: null, entry: { ...fy, gameVersion: 'v1' }, fore: { face: 'z-' as const, known: true } }
+    expect(holoFor(view, 'Drake Ironclad', parsed)).toBe(parsed.entry)
+    expect(holoFor({ ...view, overridden: ['Drake Ironclad'] }, 'Drake Ironclad', parsed)).toMatchObject({ source: 'hand' })
+    expect(holoFor(view, 'Drake Ironclad', { ...parsed, status: 'unusable', reason: 'folded', entry: null })).toMatchObject({ source: 'hand' })
+  })
+
+  it('are read from /holo/grids/<ship>.json, checked, and fetched only for a ship with a model', async () => {
+    fetchMock.mockResolvedValue(Response.json(ok))
+    expect(await fetchFleetyardsGrids('Drake Ironclad')).toMatchObject({ status: 'ok', entry: { ...fy, gameVersion: 'v1' } })
+    expect(fetchMock).toHaveBeenCalledWith('/holo/grids/Drake%20Ironclad.json', expect.objectContaining({ credentials: 'same-origin' }))
+    fetchMock.mockClear()
+    const off = renderHook(() => useFleetyardsGrids('Drake Ironclad', false))
+    await act(async () => {})
+    expect(off.result.current).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+    fetchMock.mockImplementation(async () => Response.json(ok))
+    const on = renderHook(({ ship }) => useFleetyardsGrids(ship, true), { initialProps: { ship: 'Drake Ironclad' } })
+    await waitFor(() => expect(on.result.current?.status).toBe('ok'))
+    // another ship: nothing until its own answer
+    fetchMock.mockImplementation(() => new Promise(() => undefined))
+    on.rerender({ ship: 'MISC Hull B' })
+    expect(on.result.current).toBeNull()
   })
 })
 

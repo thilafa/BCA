@@ -4787,3 +4787,10 @@ p.red {
 .hold-holo-none {
   color: var(--text-2);
 }
+
+/* where the hologram's grids come from (FleetYards), or why FleetYards' are not used: muted, may wrap */
+.hold-holo-source {
+  align-self: center;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
