@@ -5,7 +5,7 @@ import type { Command } from '@core/model/commands'
 import type { AppState, ArchivedRun, RunSummary } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
-import type { ReadResult } from '@core/reader/types'
+import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { ClientMsg, PublicSettings, ServerMsg, SettingsPatch } from '@shared/protocol'
 
 export type StatusMsg = ServerMsg & { type: 'status' }
@@ -180,9 +180,12 @@ export class BcaConnection {
     await this.ackOrThrow({ type: 'log.resync' })
   }
 
-  /** Captures and reads the contract on the PC. The result arrives as `read` (also for the hotkey); the ack says if it worked. */
-  readNow(): Promise<AckResult> {
-    return this.ack({ type: 'read.request' }, READ_TIMEOUT_MS)
+  /**
+   * Captures and reads the contract on the PC. The result arrives as `read` (also for the hotkey); the ack says if it
+   * worked. `target`: a CAPTURE for one contract; the result carries it.
+   */
+  readNow(target?: ReadTarget): Promise<AckResult> {
+    return this.ack(target === undefined ? { type: 'read.request' } : { type: 'read.request', target }, READ_TIMEOUT_MS)
   }
 
   /** Teaches the box size of a freight read's tile (Polish 2 §4.3); throws the server's reason when refused. */

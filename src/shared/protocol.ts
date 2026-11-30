@@ -6,7 +6,7 @@ import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { QtView } from '@core/plan/qt'
 import type { CostSettings } from '@core/plan/travel'
-import type { ReadResult } from '@core/reader/types'
+import type { ReadResult, ReadTarget } from '@core/reader/types'
 
 /** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
 /** The ack error for an API key change from a LAN device. */
@@ -83,6 +83,11 @@ export interface ReaderSettings {
 
 /** Reader settings as clients see them: only whether a Claude workspace id is set, like the keys. */
 export type PublicReaderSettings = Omit<ReaderSettings, 'claudeWorkspaceId'> & { claudeWorkspaceIdSet: boolean }
+
+/** The ack error for a CAPTURE whose contract is gone (removed, archived) by the time the server gets it. */
+export const READ_TARGET_UNKNOWN = 'THAT CONTRACT IS GONE — NOTHING WAS READ'
+/** The ack error for a read request for another contract (or a free scan) while a read runs: one read at a time. */
+export const READ_BUSY = 'A READ IS ALREADY RUNNING — TRY AGAIN'
 
 /** A SCAN whose OCR worker did not answer in time (it is restarted); shown amber, the owner scans again. */
 export const READ_TIMED_OUT = 'READ TIMED OUT — TRY AGAIN'
@@ -182,8 +187,11 @@ export type ClientMsg =
   | { type: 'settings.update'; requestId: string; patch: SettingsPatch }
   | { type: 'log.resync'; requestId: string }
   | { type: 'capture.preview'; requestId: string }
-  /** captures the game screen on this PC and reads the contract; any authorized client may ask (the tablet's SCAN) */
-  | { type: 'read.request'; requestId: string }
+  /**
+   * captures the game screen on this PC and reads the contract; any authorized client may ask (the tablet's SCAN).
+   * `target`: a CAPTURE for one contract, which must exist; the result carries it
+   */
+  | { type: 'read.request'; requestId: string; target?: ReadTarget }
   /** teaches the box size of tile `tile` (FreightTileRead.index) of freight read `readId` (Polish 2 §4.3) */
   | { type: 'freight.teach'; requestId: string; readId: string; tile: number; size: number }
   /** forgets the taught box sizes of one size, or all (null); this PC only */

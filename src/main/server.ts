@@ -14,8 +14,8 @@ import type { Command } from '../core/model/commands'
 import type { QtView } from '../core/plan/qt'
 import type { Store } from '../core/model/store'
 import { historyForClients } from '../core/model/run'
-import type { ReadResult } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
@@ -37,7 +37,7 @@ export interface ReadOutcome {
 
 /** What clients see when reading threw: never the exception's own text. */
 export const READ_FAILED = 'READ FAILED'
-export { READ_ALREADY_APPLIED }
+export { READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN }
 
 export interface ServerOptions {
   store: Store
@@ -144,6 +144,14 @@ function updateCheckRefusal(state: UpdateStatus['state']): string {
   }
 }
 const READ_UNAVAILABLE = 'contract reading is not available'
+
+/** A read request's target as a client sent it; undefined when it is malformed. */
+function readTargetOf(raw: unknown): ReadTarget | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const { contractId, mode } = raw as Record<string, unknown>
+  if (typeof contractId !== 'string' || contractId === '' || !READ_TARGET_MODES.includes(mode as ReadTarget['mode'])) return undefined
+  return { contractId, mode: mode as ReadTarget['mode'] }
+}
 const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'logConfirm', 'guideShown']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 /** lanError while LAN is on and its port could not be bound (in use, or reserved by Windows) */
@@ -671,9 +679,17 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   }
 
   let reading: Promise<ReadOutcome> | null = null
-  /** One read at a time: a request while one runs gets the same outcome, and the result is broadcast once. */
-  const requestRead = (): Promise<ReadOutcome> => {
-    reading ??= (async (): Promise<ReadOutcome> => {
+  /** what the running read was asked for: its target, or null for a free scan */
+  let readingTarget: ReadTarget | null = null
+  const sameTarget = (a: ReadTarget | null, b: ReadTarget | null): boolean => a?.contractId === b?.contractId && a?.mode === b?.mode
+  /**
+   * One read at a time: a request while one runs gets the same outcome, and the result is broadcast once. A targeted
+   * read (CAPTURE on one contract) carries its target and is matched to that contract; the hotkey joins whatever runs.
+   */
+  const requestRead = (target: ReadTarget | null = null): Promise<ReadOutcome> => {
+    if (reading) return reading
+    readingTarget = target
+    reading = (async (): Promise<ReadOutcome> => {
       let outcome: ReadOutcome
       const failed = (error: string): ReadOutcome => ({ result: failedRead(error, { provider: () => opts.settings().reader.provider }), error })
       try {
@@ -681,9 +697,13 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       } catch {
         outcome = failed(READ_FAILED)
       }
+      if (target) outcome = { ...outcome, result: { ...outcome.result, target, matchedContractId: target.contractId } }
       broadcast({ type: 'read.result', result: outcome.result })
       return outcome
-    })().finally(() => (reading = null))
+    })().finally(() => {
+      reading = null
+      readingTarget = null
+    })
     return reading
   }
 
@@ -727,7 +747,13 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       // allowed from LAN devices too: only the cropped contract is read and clients get structured fields, never
       // the image; a read changes no state, so no ack caching
       if (!opts.onRead) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
-      const outcome = await requestRead()
+      const raw: unknown = msg.target
+      const target = raw === undefined ? null : readTargetOf(raw)
+      if (target === undefined) return send(ws, { type: 'ack', requestId, ok: false, error: 'target must be { contractId, mode: apply | fill }' })
+      if (target !== null && !store.state.contracts[target.contractId]) return send(ws, { type: 'ack', requestId, ok: false, error: READ_TARGET_UNKNOWN })
+      // a request for something else than the running read waits for the owner to ask again
+      if (reading && !sameTarget(readingTarget, target)) return send(ws, { type: 'ack', requestId, ok: false, error: READ_BUSY })
+      const outcome = await requestRead(target)
       return send(ws, outcome.error === undefined ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: outcome.error })
     }
     if (msg.type === 'freight.teach') {

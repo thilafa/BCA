@@ -1,39 +1,8 @@
 import { useState } from 'react'
-import type { AppState } from '@core/model/types'
-import { endedContractsWithReadTitle, matchReadCandidates } from '@core/reader/normalize'
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
 import { QuickFix } from './QuickFix'
-import { newContractIdOf } from './readModel'
-
-/**
- * What the drawer reviews the read as: an active contract, a new contract, a choice between candidates, an ended
- * contract of the read's title that APPLY restores, or a prompt about completed ones (never changed).
- */
-export type Choice =
-  | { kind: 'contract'; id: string }
-  /** `chosen`: the owner picked a new contract over a match, so it is not matched away again */
-  | { kind: 'new'; chosen: boolean }
-  | { kind: 'pick'; candidates: string[] }
-  | { kind: 'restore'; id: string }
-  | { kind: 'completed'; ids: string[] }
-
-const choiceFor = (candidates: string[]): Choice =>
-  candidates.length === 1 ? { kind: 'contract', id: candidates[0]! } : candidates.length === 0 ? { kind: 'new', chosen: false } : { kind: 'pick', candidates }
-
-/**
- * The owner rule (CF-R1 to CF-R4): an active contract with the read's title, else an abandoned or failed one of
- * this run (restored by APPLY), else the completed ones (a prompt), else a new contract.
- */
-export function readChoice(read: ReadResult, state: AppState | null): Choice {
-  if (!state) return { kind: 'new', chosen: false }
-  const candidates = matchReadCandidates(read.fields, state)
-  if (candidates.length > 0) return choiceFor(candidates)
-  const ended = endedContractsWithReadTitle(read.fields, state)
-  if (ended.restorable.length > 0) return { kind: 'restore', id: ended.restorable[0]! }
-  if (ended.completed.length > 0) return { kind: 'completed', ids: ended.completed }
-  return { kind: 'new', chosen: false }
-}
+import { newContractIdOf, readChoice, type Choice } from './readModel'
 
 const sameChoice = (a: Choice, b: Choice): boolean => JSON.stringify(a) === JSON.stringify(b)
 

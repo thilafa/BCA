@@ -3,7 +3,7 @@ import type { Command } from '@core/model/commands'
 import type { ArchivedRun } from '@core/model/types'
 import type { PlanDiff } from '@core/plan/diff'
 import type { PlanView } from '@core/plan/buildPlan'
-import type { ReadResult } from '@core/reader/types'
+import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { SettingsPatch } from '@shared/protocol'
 import { BcaConnection, type AckResult, type ConnectionSnapshot } from './connection'
 
@@ -18,8 +18,8 @@ export interface BcaApi extends ConnectionSnapshot {
   undo(readId?: string): Promise<void>
   updateSettings(patch: SettingsPatch): Promise<void>
   resync(): Promise<void>
-  /** SCAN: captures and reads the contract on the PC; the result arrives as `read` */
-  readNow(): Promise<AckResult>
+  /** SCAN: captures and reads the contract on the PC; the result arrives as `read`. `target`: CAPTURE for one contract */
+  readNow(target?: ReadTarget): Promise<AckResult>
   /** stores a freight read's tile as a template of `size` (the freight review's size choice) */
   teachFreight(readId: string, tile: number, size: number): Promise<void>
   /** forgets the taught box sizes of one size, or all (null); this PC only */
@@ -81,7 +81,7 @@ export function useBca(): BcaApi {
       undo: (readId) => conn.undo(readId),
       updateSettings: (patch) => conn.updateSettings(patch),
       resync: () => conn.resync(),
-      readNow: () => conn.readNow(),
+      readNow: (target) => conn.readNow(target),
       teachFreight: (readId, tile, size) => conn.teachFreight(readId, tile, size),
       forgetFreight: (size) => conn.forgetFreight(size),
       installUpdate: () => conn.installUpdate(),

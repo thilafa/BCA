@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { Command } from '@core/model/commands'
 import { finishedContracts } from '@core/model/earnings'
 import { qtFor } from '@core/plan/qt'
@@ -49,7 +49,7 @@ function storedView(): ManifestView {
 }
 
 export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.JSX.Element {
-  const { state, plan, locations, send, sendBatch, undo, openContractDetail, status, historyIndex, undoableArchive, historyRun } = useBca()
+  const { state, plan, locations, send, sendBatch, undo, openContractDetail, status, historyIndex, undoableArchive, historyRun, readNow, read, connected } = useBca()
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [editing, setEditing] = useState<string | null>(null)
   const [fix, setFix] = useState<string | null>(null)
@@ -64,6 +64,10 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
   const [pageOpenedAt] = useState(() => Date.now())
   const [historyOpen, setHistoryOpen] = useState(false)
   const [archiving, setArchiving] = useState(false)
+  /** the contract whose CAPTURE is reading now */
+  const [capturing, setCapturing] = useState<string | null>(null)
+  const readId = useRef<string | null>(null)
+  readId.current = read?.id ?? null
 
   if (!state || !plan) {
     return (
@@ -136,6 +140,24 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
       return messageOf(e)
     } finally {
       setArchiving(false)
+    }
+  }
+  /**
+   * CAPTURE on a contract's NO OBJECTIVES PARSED banner: a screen read bound to that contract. A clean result is
+   * applied to it (with UNDO), anything else opens its review, and a failed read shows READ FAILED (App); only a
+   * refusal that brings no result (another read running, the contract gone) is shown here.
+   */
+  const capture = async (contractId: string): Promise<void> => {
+    const before = readId.current
+    setCapturing(contractId)
+    setError(null)
+    try {
+      const ack = await readNow({ contractId, mode: 'apply' })
+      if (!ack.ok && readId.current === before) setError(ack.error ?? 'READ FAILED')
+    } catch (e) {
+      setError(messageOf(e))
+    } finally {
+      setCapturing(null)
     }
   }
   const openedAt = status?.startedAt ? Date.parse(status.startedAt) : pageOpenedAt
@@ -270,6 +292,11 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
               <span>
                 NO OBJECTIVES PARSED · <span className="mono">{c.title}</span>
               </span>
+              <Tip help="manifest.capture" button>
+                <button type="button" className="primary touch-target" disabled={capturing !== null || !connected} onClick={() => void capture(c.id)}>
+                  {capturing === c.id ? 'READING…' : 'CAPTURE'}
+                </button>
+              </Tip>
               <button type="button" className="touch-target" onClick={() => setFix(c.id)}>
                 FIX
               </button>

@@ -345,6 +345,20 @@ const entries = {
   'manifest.dropoffs': {
     title: 'DROP-OFFS',
     body: 'What to deliver, grouped by place.'
+  },
+  'manifest.capture': {
+    title: 'CAPTURE',
+    body:
+      "Reads this contract from the game screen (keep it open in the contract list) and fills it in. A clean read is " +
+      'added at once, with UNDO; anything uncertain opens the review.',
+    meta: 'SAME CROP AND READER AS SCAN'
+  },
+  'fix.capture': {
+    title: 'CAPTURE FROM SCREEN',
+    body:
+      'Reads this contract from the game screen into the fields below. Nothing is saved until APPLY & RECALCULATE; ' +
+      'amber values came from the capture.',
+    meta: 'SAME CROP AND READER AS SCAN'
   }
 } satisfies Record<string, HelpEntry>
 

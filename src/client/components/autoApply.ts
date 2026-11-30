@@ -31,8 +31,10 @@ export type AutoApplyBlock =
   | 'assumed'
   /** a new contract's objective has no pickup or no destination */
   | 'incomplete'
-  /** the read has the title of a contract that has ended (abandoned, failed or completed) */
+  /** the read has the title of a contract that has ended (abandoned, failed or completed), or its CAPTURE target ended */
   | 'ended'
+  /** a CAPTURE that fills an open contract editor: never applied from anywhere else */
+  | 'fill'
 
 export type AutoApplyPlan =
   | { ok: true; kind: 'added' | 'updated'; contractId: string; title: string; commands: Command[] }
@@ -74,14 +76,24 @@ export function planAutoApply(read: ReadResult, state: AppState, locations: Map<
   if (fields.uncertain.length > 0) return blocked('uncertain')
   const newId = newContractIdOf(read)
   if (state.contracts[newId]) return blocked('already-applied')
-  const candidates = matchReadCandidates(fields, state)
-  if (candidates.length > 1) return blocked('ambiguous')
-  const contract = candidates.length === 1 ? (state.contracts[candidates[0]!] ?? null) : null
-  // a contract of the same title that ended is never a new one: restoring it, or choosing what to do about a
-  // completed one, is the owner's call in the review (owner rule, 2026-11-30)
-  if (!contract) {
-    const ended = endedContractsWithReadTitle(fields, state)
-    if (ended.restorable.length > 0 || ended.completed.length > 0) return blocked('ended')
+  let contract: Contract | null
+  if (read.target) {
+    // a CAPTURE for one contract: no title matching, the contract is given (and it must still be active)
+    if (read.target.mode === 'fill') return blocked('fill')
+    const given = state.contracts[read.target.contractId]
+    if (!given) return blocked('invalid')
+    if (given.status !== 'active') return blocked('ended')
+    contract = given
+  } else {
+    const candidates = matchReadCandidates(fields, state)
+    if (candidates.length > 1) return blocked('ambiguous')
+    contract = candidates.length === 1 ? (state.contracts[candidates[0]!] ?? null) : null
+    // a contract of the same title that ended is never a new one: restoring it, or choosing what to do about a
+    // completed one, is the owner's call in the review (owner rule, 2026-11-30)
+    if (!contract) {
+      const ended = endedContractsWithReadTitle(fields, state)
+      if (ended.restorable.length > 0 || ended.completed.length > 0) return blocked('ended')
+    }
   }
   // a new contract, and a contract the log gave no objectives (the game logged none), get every objective read: each
   // needs its pickup and destination. A matched contract with objectives only fills what was read

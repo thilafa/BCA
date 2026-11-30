@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Command } from '@core/model/commands'
 import { soleLeg } from '@core/model/legs'
 import { BOX_SIZES, type Objective } from '@core/model/types'
@@ -11,7 +11,8 @@ import { LocationPicker } from './manifest/LocationPicker'
 import { applyFixEdits, buildFixCommands, fixProblems, messageOf, type FixEdits, type FixObjective } from './manifest/manifestModel'
 import { PickupProposals } from './PickupProposals'
 import { initialSkips, planLegs, skipKey, skippedOf } from './readLegs'
-import { draftFromRead, fixFrame, readTargets, type ReadDraft } from './readModel'
+import { draftFromRead, fixFrame, hasReadData, readTargets, type ReadDraft } from './readModel'
+import { Tip } from '../help/Tip'
 import { auecText } from './manifest/runsModel'
 import { selectOnFocusProps } from './selectOnFocus'
 import { Stepper } from './Stepper'
@@ -56,14 +57,23 @@ const passThrough: Track = (run) => run()
 const auecWas = (value: string | null): string => (value !== null && /^\d+$/.test(value) ? auecText(Number(value)) : (value ?? ''))
 
 export function QuickFix({ contractId, onClose, track = passThrough, read, newContractId, onAddAsNew, beforeApply, notice = null, restore = false }: QuickFixProps): React.JSX.Element {
-  const { state, locations, send, sendBatch, preview, openContractDetail } = useBca()
+  const { state, locations, send, sendBatch, preview, openContractDetail, readNow, read: latestRead, dismissRead, connected } = useBca()
   const isNew = contractId === 'new'
   const [newId] = useState(() => newContractId ?? crypto.randomUUID())
   const [acceptedAt] = useState(() => new Date().toISOString())
   const contract = isNew ? null : (state?.contracts[contractId] ?? null)
   // a contract the log gave no objectives drafts its first one; a read of a new contract drafts one per objective read
-  const { base, objectiveIds } = fixFrame(contract, isNew, newId, read?.fields.objectives.length ?? 0)
-  const [draft] = useState<ReadDraft | null>(() => (read ? draftFromRead(read, readTargets(read, contract, objectiveIds)) : null))
+  /** CAPTURE FROM SCREEN's read: it fills the fields (amber until applied) and replaces any read under review */
+  const [captured, setCaptured] = useState<ReadResult | null>(null)
+  const source = captured ?? read ?? null
+  const { base, objectiveIds } = fixFrame(contract, isNew, newId, source?.fields.objectives.length ?? 0)
+  /** the draft a read gives, against the contract as it is now */
+  const draftOf = (r: ReadResult | undefined | null): ReadDraft | null => {
+    if (!r) return null
+    const frame = fixFrame(contract, isNew, newId, r.fields.objectives.length)
+    return draftFromRead(r, readTargets(r, contract, frame.objectiveIds))
+  }
+  const [draft, setDraft] = useState<ReadDraft | null>(() => draftOf(read))
   const [edits, setEdits] = useState<FixEdits>(draft?.edits ?? { objectives: {} })
   /** proposed pickups the owner leaves out (the reader's unsure ones start out left out) */
   const [skipped, setSkipped] = useState<Set<string>>(() => initialSkips(draft?.legs ?? {}))
@@ -74,7 +84,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
 
   const now = applyFixEdits(base, edits, objectiveIds)
-  const [prefilled] = useState(() => applyFixEdits(base, draft?.edits ?? { objectives: {} }, objectiveIds))
+  const prefilled = applyFixEdits(base, draft?.edits ?? { objectives: {} }, objectiveIds)
   /** the reader was unsure of this value and the owner has not changed it since */
   const unsure = (key: string): boolean => {
     if (!draft?.uncertain.has(key)) return false
@@ -121,7 +131,57 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     return <span className="was amber mono">{PLACEHOLDER_ASSUMED_NOTE}</span>
   }
   /** amber: the reader was unsure, or its value disagrees with the contract */
-  const check = (key: string): boolean => unsure(key) || disagrees(key)
+  /** the capture prefilled this value and the owner has not changed it: amber until APPLY */
+  const fromCapture = (key: string): boolean => {
+    if (!captured || !draft) return false
+    const cut = key.lastIndexOf('.')
+    if (cut < 0) return key in draft.edits && (key === 'reward' ? now.reward === prefilled.reward : now.maxBoxSize === prefilled.maxBoxSize)
+    const id = key.slice(0, cut)
+    const field = key.slice(cut + 1) as keyof FixObjective
+    return field in (draft.edits.objectives[id] ?? {}) && now.objectives[id]?.[field] === prefilled.objectives[id]?.[field]
+  }
+  /** amber: the reader was unsure, its value disagrees with the contract, or it came from CAPTURE FROM SCREEN */
+  const check = (key: string): boolean => unsure(key) || disagrees(key) || fromCapture(key)
+
+  /** fills the fields from a read (CAPTURE FROM SCREEN), or back to the read under review / the contract (null) */
+  const fillFrom = (r: ReadResult | null): void => {
+    const next = draftOf(r ?? read)
+    setCaptured(r)
+    setDraft(next)
+    setEdits(next?.edits ?? { objectives: {} })
+    setSkipped(initialSkips(next?.legs ?? {}))
+  }
+  /** a CAPTURE FROM SCREEN waiting for its read: the latest read before it was asked for */
+  const [capturing, setCapturing] = useState<{ before: string | null } | null>(null)
+  const latestId = useRef<string | null>(null)
+  latestId.current = latestRead?.id ?? null
+  useEffect(() => {
+    if (!capturing || !latestRead || latestRead.id === capturing.before) return
+    if (latestRead.target?.mode !== 'fill' || latestRead.target.contractId !== contractId) return
+    setCapturing(null)
+    // a failed read stays: the READ FAILED banner shows it
+    if (!hasReadData(latestRead)) return
+    fillFrom(latestRead)
+    // the editor holds it now: no banner for it on this client
+    dismissRead()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when a new read arrives
+  }, [latestRead, capturing])
+  const capture = async (): Promise<void> => {
+    const before = latestId.current
+    setCapturing({ before })
+    setError(null)
+    try {
+      const ack = await readNow({ contractId, mode: 'fill' })
+      // a refusal with no read (another read running, the contract gone) is shown here; a failed read is READ FAILED
+      if (!ack.ok && latestId.current === before) {
+        setError(ack.error ?? 'READ FAILED')
+        setCapturing(null)
+      }
+    } catch (e) {
+      setError(messageOf(e))
+      setCapturing(null)
+    }
+  }
   const editObjective = (id: string, patch: Partial<FixObjective>): void =>
     setEdits((e) => ({ ...e, objectives: { ...e.objectives, [id]: { ...e.objectives[id], ...patch } } }))
 
@@ -199,12 +259,23 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
           <h2>{isNew ? 'NEW CONTRACT' : 'FIX CONTRACT'}</h2>
           {contract && <p className="label mono">{contract.title}</p>}
         </div>
+        {contract && (
+          <Tip help="fix.capture" button>
+            <button type="button" className="primary touch-target" disabled={capturing !== null || busy || !connected} onClick={() => void capture()}>
+              {capturing ? 'READING…' : 'CAPTURE FROM SCREEN'}
+            </button>
+          </Tip>
+        )}
         <button type="button" className="touch-target" aria-label="Close" onClick={onClose}>
           ✕
         </button>
       </header>
 
-      {read && <p className="label amber">FROM SCREEN READ · AMBER = CHECK BEFORE APPLY</p>}
+      {captured ? (
+        <p className="label amber">FROM SCREEN CAPTURE · AMBER = FROM THE CAPTURE · NOTHING IS SAVED BEFORE APPLY</p>
+      ) : (
+        read && <p className="label amber">FROM SCREEN READ · AMBER = CHECK BEFORE APPLY</p>
+      )}
       {notice && (
         <p role="status" className="amber">
           {notice}
@@ -362,14 +433,21 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
           disabled={busy || invalid || commands.length === 0}
           onClick={() => {
             if (beforeApply && !beforeApply()) return
-            void run(commands, true, onClose, read?.id)
+            void run(commands, true, onClose, source?.id)
           }}
         >
           APPLY &amp; RECALCULATE
         </button>
-        <button type="button" className="touch-target" onClick={onClose}>
-          DISCARD
-        </button>
+        {captured ? (
+          // the capture's values go; the drawer stays open on the contract (or the read under review)
+          <button type="button" className="touch-target" disabled={busy} onClick={() => fillFrom(null)}>
+            DISCARD CHANGES
+          </button>
+        ) : (
+          <button type="button" className="touch-target" onClick={onClose}>
+            DISCARD
+          </button>
+        )}
       </footer>
     </aside>
   )
