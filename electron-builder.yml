@@ -29,6 +29,8 @@ extraResources:
 # native modules (and the DLLs next to them) cannot load from inside app.asar
 asarUnpack:
   - node_modules/onnxruntime-node/bin/**
+  # koffi's prebuilt native module for this platform (the capture hotkey's key-state reader, src/main/capture/keyState.ts)
+  - node_modules/@koromix/koffi-*/**
 win:
   target:
     - target: nsis

@@ -55,6 +55,7 @@
     "@peculiar/x509": "3.1.0",
     "asn1js": "4.1.0",
     "electron-updater": "^6.8.11",
+    "koffi": "^3.3.8",
     "onnxruntime-node": "^1.31.1",
     "openai": "^7.65.0",
     "qrcode": "^1.5.4",

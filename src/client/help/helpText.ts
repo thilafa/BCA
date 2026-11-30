@@ -95,7 +95,9 @@ const entries = {
   },
   'capture.hotkey': {
     title: 'CAPTURE HOTKEY',
-    body: 'A global key that scans the game screen while you play. It needs Ctrl, Alt or Shift, unless it is an F-key.',
+    body:
+      'A key combination that scans the game screen while you play, even with the game focused. The game gets the ' +
+      "keypress too, so pick one it doesn't use. It needs Ctrl, Alt or Shift, unless it is an F-key.",
     meta: 'THIS PC ONLY'
   },
   'capture.store': {

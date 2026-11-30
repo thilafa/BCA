@@ -1,6 +1,9 @@
 // Built by scripts/check-packaged-deps.mjs the way electron-vite builds the main process (CommonJS, every package
 // external) and run inside the packaged app, so the LAN certificate authority is created by the app's own code
-// (src/main/tls.ts, with its Reflect metadata shim) from the packages in app.asar.
+// (src/main/tls.ts, with its Reflect metadata shim) from the packages in app.asar, and the capture hotkey's key-state
+// reader (src/main/capture/keyState.ts) loads koffi and user32 GetAsyncKeyState the way the app does.
+import { VK } from '../src/main/capture/keyCombo'
+import { loadWin32KeyState } from '../src/main/capture/keyState'
 import { certLibs, createCa } from '../src/main/tls'
 
 export { installReflectMetadata } from '../src/main/reflectMetadata'
@@ -16,4 +19,16 @@ export async function checkCa(): Promise<string> {
   if (cert.getExtension(NAME_CONSTRAINTS_OID)?.critical !== true) throw new Error('the CA has no critical name constraints')
   if (!(await cert.verify({ signatureOnly: true }))) throw new Error('the CA signature does not verify')
   return cert.subject
+}
+
+/**
+ * Loads the capture hotkey's key-state reader (koffi, user32 GetAsyncKeyState) and reads one key, without sending
+ * any input; returns where koffi's native module was loaded from.
+ */
+export function checkKeyState(): string {
+  const isDown = loadWin32KeyState()
+  const state = isDown(VK.F1 + 23)
+  if (typeof state !== 'boolean') throw new Error(`GetAsyncKeyState gave ${typeof state}, not a key state`)
+  const native = Object.keys(require.cache).find((f) => f.endsWith('koffi.node'))
+  return native ?? 'koffi.node (not in require.cache)'
 }

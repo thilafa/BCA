@@ -9,6 +9,13 @@ The local certificate authority for tablets (`src/main/tls.ts`) uses `@peculiar/
 `@peculiar/utils` (MIT), `asn1js` (BSD-3-Clause), `tsyringe` (MIT) and `tslib` (0BSD). They ship as npm packages, so
 their license texts are in the generated list described above.
 
+## koffi (capture hotkey)
+
+The capture hotkey reads the keyboard's key state with the Windows `GetAsyncKeyState` function
+(`src/main/capture/keyState.ts`) through `koffi` (MIT, Niels Martignène) and its prebuilt native module
+`@koromix/koffi-win32-x64` (MIT). They ship as npm packages, so their license terms are in the generated list described
+above.
+
 ## SuperCargo
 
 BCA adapts portions of SuperCargo, used under the MIT License.

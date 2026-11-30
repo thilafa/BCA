@@ -674,7 +674,7 @@ function HotkeyRow({ value, disabled, onSave }: { value: string; disabled: boole
   )
 }
 
-/** The screen capture: the global hotkey, keeping the crops, and the crop calibration; changed on this PC only. */
+/** The screen capture: the capture hotkey, keeping the crops, and the crop calibration; changed on this PC only. */
 function CaptureSection({
   settings,
   status,

@@ -7,6 +7,8 @@ import { loadReferenceData } from '../core/data/load'
 import { createAutoScan } from './capture/autoScan'
 import { captureCrops, capturePreview } from './capture/capture'
 import { createHotkey } from './capture/hotkey'
+import { loadWin32KeyState } from './capture/keyState'
+import { createKeyStateHotkey } from './capture/keyStateHotkey'
 import { createHoloCalibrationStore } from './holo/calibrationStore'
 import { createHoloModels } from './holo/models'
 import { createHoloRoutes } from './holo/routes'
@@ -119,8 +121,15 @@ async function main(): Promise<void> {
   const { store } = persistent
   for (const problem of [persistent.health.saveError, persistent.health.warning]) if (problem) console.error(`BCA: ${problem}`)
 
-  // the hotkey reads like a client's read.request: one read at a time, the result sent to every client
-  const hotkey = createHotkey(() => void server?.requestRead())
+  // the hotkey reads like a client's read.request: one read at a time, the result sent to every client. On Windows it
+  // is watched by polling the key state (it fires with the game focused); elsewhere, or if that cannot load, it is a
+  // globalShortcut (keyStateHotkey.ts)
+  const requestRead = (): void => void server?.requestRead()
+  const hotkey = createKeyStateHotkey(requestRead, {
+    loadKeyState: () => loadWin32KeyState(),
+    fallback: () => createHotkey(requestRead),
+    log: (message) => console.error(`BCA: ${message}`)
+  })
   // AUTO-SCAN ON CONTRACT ACCEPT: the same read, after a live hauling accept; silent without a contract crop
   const autoScan = createAutoScan({
     enabled: () => controller.settings.capture.autoScanOnAccept,

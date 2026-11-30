@@ -13,7 +13,7 @@ import {
   publishTarget,
   walkRuntimeDeps
 } from '../../scripts/check-packaged-deps.mjs'
-import { checkCa } from '../../scripts/packagedCaProbe'
+import { checkCa, checkKeyState } from '../../scripts/packagedCaProbe'
 
 const ROOT = resolve(__dirname, '../..')
 
@@ -133,6 +133,11 @@ describe('check-packaged-deps: helpers', () => {
 describe('check-packaged-deps: CA probe and CLI', () => {
   it('the CA probe creates the LAN CA with the app code and checks its critical name constraints', async () => {
     await expect(checkCa()).resolves.toMatch(/^CN=BCA Local CA \([0-9A-F]{8}\)$/)
+    // key generation can pass 5 s while the whole suite loads the CPU
+  }, 30_000)
+
+  it.runIf(process.platform === 'win32')("the key-state probe loads koffi's native module and reads a key", () => {
+    expect(checkKeyState()).toMatch(/koffi\.node$/)
   })
 
   it('fails clearly when there is no packaged app to check', () => {
