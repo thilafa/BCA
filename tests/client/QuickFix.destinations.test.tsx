@@ -81,6 +81,32 @@ describe('+ DESTINATION in Quick Fix', () => {
     ])
   })
 
+  it('a contract saved with an id gap (:0 and :2): two new rows are :3 and :4, as the store numbers them, and the pins name them', async () => {
+    const c = contract()
+    const gold = { ...c.objectives[0]!, id: 'C1:2', commodity: 'Gold', rawCommodity: 'Gold', destination: 'everus', rawDestination: 'Everus Harbor' }
+    const api = mockBca({}, { contracts: { C1: { ...c, objectives: [c.objectives[0]!, gold] } } })
+    const onClose = vi.fn()
+    render(<QuickFix contractId="C1" onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: '+ DESTINATION' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ DESTINATION' }))
+    for (const [n, commodity, place] of [[3, 'Waste', 'Everus Harbor'], [4, 'Scrap', 'Seraphim Station']] as const) {
+      const added = row(`DESTINATION ${n} · NEW`)
+      fireEvent.change(within(added).getByLabelText(`Commodity ${n}`), { target: { value: commodity } })
+      setScu(`SCU ${n}`, 8)
+      fireEvent.click(within(added).getByRole('button', { name: `Destination ${n}: ${place}` }))
+    }
+    fireEvent.click(apply())
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
+    expect(cmds.filter((x) => x.type === 'objective.added').map((x) => x.type === 'objective.added' && x.commodity)).toEqual(['Waste', 'Scrap'])
+    expect(cmds.filter((x) => x.type === 'field.edit').map((x) => x.type === 'field.edit' && `${x.objectiveId}.${x.field}`)).toEqual([
+      'C1:3.destination',
+      'C1:3.pickup',
+      'C1:4.destination',
+      'C1:4.pickup'
+    ])
+  })
+
   it('the prefilled pickup can be changed, which drops the SAME AS note', () => {
     mockBca()
     render(<QuickFix contractId="C1" onClose={() => {}} />)

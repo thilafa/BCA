@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import { applyCommand, type Command, type ManualContract } from '@core/model/commands'
 import { objectivePickup, soleLeg } from '@core/model/legs'
+import { nextObjectiveId } from '@core/model/objectiveId'
 import { emptyState, type AppState } from '@core/model/types'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
@@ -53,6 +54,18 @@ describe('applyCommand', () => {
     expect(o.destination).toBe(ruinId)
     expect(o.rawDestination).toBe('Ruin Station')
     expect(run(s, addObj).contracts.c1.objectives).toHaveLength(1)
+  })
+
+  it('objective.added takes the first free id from the objective count up: a contract saved with gaps gets no duplicate', () => {
+    const s = withObjective()
+    // an earlier version saved ids :0 and :2
+    const c = s.contracts.c1!
+    const gapped: AppState = { ...s, contracts: { c1: { ...c, objectives: [c.objectives[0]!, { ...c.objectives[0]!, id: 'c1:2', commodity: 'Gold', rawCommodity: 'Gold' }] } } }
+    const once = run(gapped, { ...addObj, commodity: 'Tin' } as Command)
+    const twice = run(once, { ...addObj, commodity: 'Zinc' } as Command)
+    expect(twice.contracts.c1!.objectives.map((o) => o.id)).toEqual(['c1:0', 'c1:2', 'c1:3', 'c1:4'])
+    expect(nextObjectiveId('c1', ['c1:0', 'c1:2'])).toBe('c1:3')
+    expect(nextObjectiveId('c1', [])).toBe('c1:0')
   })
 
   it('keeps an unmatched destination as raw text', () => {

@@ -1,6 +1,7 @@
 import type { Location } from '@core/data/reference'
 import type { Command, EditableField, ManualContract } from '@core/model/commands'
 import { legAmounts, legsToCollect, objectivePickup, singleLeg, type LegAmount } from '@core/model/legs'
+import { nextObjectiveId } from '@core/model/objectiveId'
 import type { AppState, Contract, Objective, PickupLeg } from '@core/model/types'
 import type { CargoLine, PlanView } from '@core/plan/buildPlan'
 import { isLocationPlaceholder } from '@core/reader/normalize'
@@ -485,12 +486,8 @@ const placeholderText = (text: string | null | undefined): string | null => (tex
 const addedRawDestination = (draftId: string, destination: string, locations: Map<string, Location>, raw: RawTexts): string =>
   placeholderText(raw[draftId]?.destination) ?? locations.get(destination)?.name ?? destination
 
-/** The next free draft id `<prefix>:<n>` (a destination row Quick Fix adds). */
-export function nextDraftId(prefix: string, taken: readonly string[]): string {
-  let n = taken.length
-  while (taken.includes(`${prefix}:${n}`)) n++
-  return `${prefix}:${n}`
-}
+/** The next free draft id `<prefix>:<n>` (a destination row Quick Fix adds): the id the store would give it. */
+export const nextDraftId = nextObjectiveId
 
 const sameCommodity = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
 
@@ -547,8 +544,8 @@ export function addedRowProblems({
 /**
  * The destination rows Quick Fix adds to a contract (`added`, in list order; for a contract the log gave no
  * objectives, every row drafted in `now`): each one with commodity, SCU and destination set is added in that order,
- * and the store names the k-th one added `<contract>:<n + k>`, n the objectives it has (see addObjective), which the
- * commands that pin its places use. A row still missing one of those is left out (Quick Fix blocks APPLY on it, see
+ * and the store names each one the first free `<contract>:<n>` counting from the objectives it has then
+ * (nextObjectiveId, see addObjective), which the commands that pin its places use. A row still missing one of those is left out (Quick Fix blocks APPLY on it, see
  * addedRowProblems). A read's several pickups are applied to the added objective as to any other: against the single
  * leg the store gives it.
  */
@@ -564,13 +561,14 @@ function addedObjectives(
 ): Command[] {
   const out: Command[] = []
   const placeholder = placeholderText
-  let count = contract.objectives.length
+  const taken = contract.objectives.map((x) => x.id)
   for (const draftId of added) {
     const o = now.objectives[draftId]
     if (!o) continue
     const commodity = o.commodity.trim()
     if (!commodity || !o.scuTotal || !o.destination) continue
-    const id = `${contract.id}:${count++}`
+    const id = nextObjectiveId(contract.id, taken)
+    taken.push(id)
     const read = raw[draftId]
     const rawDestination = addedRawDestination(draftId, o.destination, locations, raw)
     const pin = (field: 'pickup' | 'destination', value: string): Command => {
