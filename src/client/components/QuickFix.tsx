@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Command } from '@core/model/commands'
 import { soleLeg } from '@core/model/legs'
 import { BOX_SIZES, type Objective } from '@core/model/types'
@@ -55,6 +55,10 @@ const passThrough: Track = (run) => run()
 
 /** CAPTURE FROM SCREEN found the freight terminal instead of a contract */
 export const FILL_GOT_FREIGHT = 'THE CAPTURE IS THE FREIGHT MANAGER, NOT A CONTRACT — NOTHING WAS FILLED'
+
+/** the log changed the contract's objectives under rows this edit drafted (CF-R20) */
+const reframedNotice = (read: boolean): string =>
+  `THE GAME LOG CHANGED THIS CONTRACT'S DESTINATIONS — ${read ? 'THE READ WAS DRAFTED AGAIN' : 'ADD YOUR NEW DESTINATIONS AGAIN'}; CHECK BEFORE APPLY`
 
 /** a WAS reward reads as every aUEC amount does: 210,000 */
 const auecWas = (value: string | null): string => (value !== null && /^\d+$/.test(value) ? auecText(Number(value)) : (value ?? ''))
@@ -195,9 +199,15 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     else {
       for (const id of added) removeRow(id)
     }
-    setReframed(`THE GAME LOG CHANGED THIS CONTRACT'S DESTINATIONS — ${source ? 'THE READ WAS DRAFTED AGAIN' : 'ADD YOUR NEW DESTINATIONS AGAIN'}; CHECK BEFORE APPLY`)
+    setReframed(reframedNotice(source !== null))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the contract's objectives change
   }, [shape])
+  /**
+   * this render's fillFrom and shape: a capture's read arrives after an await, and is drafted against the contract as
+   * it is then, never as it was when CAPTURE FROM SCREEN was pressed (CF-R20)
+   */
+  const latest = useRef({ fillFrom, shape })
+  latest.current = { fillFrom, shape }
   /** a CAPTURE FROM SCREEN is waiting for its read */
   const [capturing, setCapturing] = useState(false)
   /**
@@ -205,13 +215,17 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
    * under review, here or on another device. A refusal, a failed read or a freight terminal read is said here.
    */
   const capture = async (): Promise<void> => {
+    const askedOn = shape
     setCapturing(true)
     setError(null)
     try {
       const ack = await readNow({ contractId, mode: 'fill' })
       const r = ack.read
-      if (r && hasReadData(r)) fillFrom(r)
-      else if (r?.freight) setError(FILL_GOT_FREIGHT)
+      if (r && hasReadData(r)) {
+        latest.current.fillFrom(r)
+        // the log changed the contract's objectives while the read ran: drafted against them, and the drawer says so
+        if (latest.current.shape !== askedOn) setReframed(reframedNotice(true))
+      } else if (r?.freight) setError(FILL_GOT_FREIGHT)
       else if (r) setError(`READ FAILED · ${r.error ?? ack.error ?? 'NOTHING RECOGNIZED — CHECK THE CROP'}`)
       else if (!ack.ok) setError(ack.error ?? 'READ FAILED')
     } catch (e) {

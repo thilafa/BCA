@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../../src/client/BcaProvider'
 import { QuickFix } from '../../src/client/components/QuickFix'
@@ -151,6 +151,29 @@ describe('+ DESTINATION in Quick Fix', () => {
       expect(screen.getByRole('status')).toHaveTextContent(NOTICE)
       expect(screen.getByLabelText('Commodity')).toHaveValue('Agricium')
       expect(screen.queryByRole('group', { name: /· NEW/ })).toBeNull()
+    })
+
+    it('a CAPTURE FROM SCREEN asked on the bare contract and answered after the log gave it objectives is drafted against them, and the drawer says so', async () => {
+      const base = read().fields.objectives[0]!
+      const objectives: ReadResult['fields']['objectives'] = [base, { ...base, commodity: 'Gold', destinationId: 'everus', rawDestination: 'Everus Harbor' }]
+      const fill = read({ id: 'R-C', matchedContractId: 'M-1', target: { contractId: 'M-1', mode: 'fill' }, fields: { ...read().fields, reward: 99000, objectives } })
+      let answer: (ack: { ok: boolean; read?: ReadResult }) => void = () => {}
+      const readNow = vi.fn(() => new Promise<{ ok: boolean; read?: ReadResult }>((resolve) => (answer = resolve)))
+      mockBca({ readNow }, { contracts: { [BARE.id]: BARE } })
+      const { rerender } = render(<QuickFix contractId="M-1" onClose={() => {}} />)
+      fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
+      await waitFor(() => expect(readNow).toHaveBeenCalled())
+      // while the read runs, the game log adds the contract's objective
+      vi.mocked(useBca).mockReturnValue(bcaApi({ readNow }, { contracts: { [BARE.id]: LOGGED } }))
+      rerender(<QuickFix contractId="M-1" onClose={() => {}} />)
+      expect(screen.queryByRole('status')).toBeNull()
+      act(() => answer({ ok: true, read: fill }))
+      await screen.findByText(/FROM SCREEN CAPTURE/)
+      expect(screen.getByRole('status')).toHaveTextContent(NOTICE)
+      // drafted as a read of a contract with objectives: it fills the log's objective, no row is paired by position
+      expect(row('DESTINATION 1')).not.toHaveClass('new')
+      expect(screen.queryByRole('group', { name: /· NEW/ })).toBeNull()
+      expect(screen.getByLabelText('Reward')).toHaveValue('99000')
     })
   })
 
