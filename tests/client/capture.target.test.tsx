@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from '../../src/client/App'
 import { useBca, type BcaApi } from '../../src/client/BcaProvider'
+import type { ReadAck } from '../../src/client/connection'
 import { planAutoApply } from '../../src/client/components/autoApply'
+import { readChoice } from '../../src/client/components/readModel'
 import { FILL_GOT_FREIGHT, QuickFix } from '../../src/client/components/QuickFix'
 import { ManifestScreen } from '../../src/client/screens/ManifestScreen'
 import { DEFAULT_COSTS } from '@core/plan/travel'
@@ -119,13 +121,20 @@ describe('a targeted read in the app', () => {
     expect(planAutoApply(targeted('apply'), abandoned, locations, at)).toEqual({ ok: false, reason: 'ended' })
     const gone = { ...state, contracts: { C1: state.contracts.C1! } }
     expect(planAutoApply(targeted('apply'), gone, locations, at)).toEqual({ ok: false, reason: 'invalid' })
+    // an inherited property of the contracts object is no contract
+    for (const contractId of ['constructor', 'toString']) {
+      const odd = targeted('apply', { target: { contractId, mode: 'apply' } })
+      expect(planAutoApply(odd, state, locations, at)).toEqual({ ok: false, reason: 'invalid' })
+      // it is matched as a read without a target
+      expect(readChoice(odd, state)).toEqual(readChoice({ ...odd, target: undefined }, state))
+    }
   })
 })
 
 describe('CAPTURE FROM SCREEN in the contract editor', () => {
   it('fills the fields from the capture in amber, applies nothing until APPLY, and DISCARD CHANGES goes back', async () => {
     let answer: (ack: { ok: boolean; read?: ReadResult }) => void = () => {}
-    const api = mount({ readNow: vi.fn(() => new Promise((resolve) => (answer = resolve))) }, bareState)
+    const api = mount({ readNow: vi.fn(() => new Promise<ReadAck>((resolve) => (answer = resolve))) }, bareState)
     render(<QuickFix contractId="M-1" onClose={() => {}} />)
     const button = screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' })
     expect(button).toHaveClass('primary', 'touch-target')

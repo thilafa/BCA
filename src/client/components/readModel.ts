@@ -163,7 +163,7 @@ const choiceFor = (candidates: string[]): Choice =>
 export function readChoice(read: ReadResult, state: AppState | null): Choice {
   if (!state) return { kind: 'new', chosen: false }
   // a CAPTURE for one contract goes to it, whatever its title (a gone one falls back to matching)
-  const target = read.target ? state.contracts[read.target.contractId] : undefined
+  const target = read.target && Object.hasOwn(state.contracts, read.target.contractId) ? state.contracts[read.target.contractId] : undefined
   if (target?.status === 'active') return { kind: 'contract', id: target.id }
   if (target?.status === 'abandoned' || target?.status === 'failed') return { kind: 'restore', id: target.id }
   if (target?.status === 'completed') return { kind: 'completed', ids: [target.id] }
