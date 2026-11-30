@@ -164,7 +164,7 @@ describe('CALIBRATE HOLOGRAM', () => {
     expect(JSON.parse(String(calls('PUT')[0]![1].body)).entry.grids.a).toEqual({ x: 1.25, y: -2, z: 3, rotY: 0 })
   })
   it("starts from FleetYards' placement over an unverified hand calibration; EXPORT drops the game version", async () => {
-    const fy = { ...entry, source: 'fleetyards', model: { scale: 1, rotation: [0, 180, 0], offset: [0, 0, 0] }, grids: { a: { x: 1, y: -6.075, z: -19.625, rotY: 0 }, b: { x: 6.5, y: -6.075, z: -19.625, rotY: 0 } } }
+    const fy = { ...entry, source: 'fleetyards', model: { scale: 1, rotation: [0, 180, 0], offset: [0, 0, 0] }, grids: { a: { x: 1, y: -3.5, z: -12.25, rotY: 0 }, b: { x: 4.75, y: -3.5, z: -12.25, rotY: 0 } } }
     fetchMock.mockImplementation(async (url, init) => {
       if ((init?.method ?? 'GET') !== 'GET') return new Response(null, { status: 204 })
       if (String(url).startsWith('/holo/grids/'))

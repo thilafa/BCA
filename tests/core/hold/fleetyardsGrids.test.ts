@@ -38,37 +38,39 @@ function data(ship: string, grids: RawGrid[], markup?: object): HoldData {
   }
 }
 
-// an Ironclad-like ship: its four main grids as BCA's data lays them out, and FleetYards' boxes for them
-const IRONCLAD = 'Test Ironclad'
-const ironcladGrids: RawGrid[] = [
-  { id: 'hold-center-1', x: 0, z: 0, w: 6, l: 20, h: 6 },
-  { id: 'hold-center-2', x: 8, z: 0, w: 6, l: 20, h: 6 },
-  { id: 'hold-1', x: 0, z: 21, w: 6, l: 10, h: 6 },
-  { id: 'hold-2', x: 8, z: 21, w: 6, l: 10, h: 6 },
+// a hauler with four main grids, two long ones forward and two short ones aft, as BCA's data lays them out, and
+// FleetYards-shaped boxes for them (made-up positions and names: no FleetYards answer is committed)
+const HAULER = 'Test Hauler'
+const SLUG = 'test-hauler'
+const haulerGrids: RawGrid[] = [
+  { id: 'hold-center-1', x: 0, z: 0, w: 4, l: 16, h: 4 },
+  { id: 'hold-center-2', x: 6, z: 0, w: 4, l: 16, h: 4 },
+  { id: 'hold-1', x: 0, z: 17, w: 4, l: 8, h: 4 },
+  { id: 'hold-2', x: 6, z: 17, w: 4, l: 8, h: 4 },
   { id: 'lift-1', x: -4, z: 0, w: 2, l: 2, h: 2, autoLoad: false }
 ]
-const ironcladBays = (frame?: object) => ({
+const haulerBays = (frame?: object) => ({
   ...(frame ? { frame } : {}),
   anchored: true,
   bays: [
-    { id: 'hold-center-1', x: -8, z: -14, faces: { 'z-': 'exit', 'x+': 'aisle', 'x-': 'wall', 'z+': 'aisle', 'y-': 'floor' } },
-    { id: 'hold-center-2', x: 2, z: -14, faces: { 'z-': 'exit', 'x-': 'aisle', 'x+': 'wall', 'z+': 'aisle', 'y-': 'floor' } },
-    { id: 'hold-1', x: -8, z: 7, faces: { 'z-': 'exit', 'x+': 'aisle', 'x-': 'wall', 'z+': 'wall', 'y-': 'floor' } },
-    { id: 'hold-2', x: 2, z: 7, faces: { 'z-': 'exit', 'x-': 'aisle', 'x+': 'wall', 'z+': 'wall', 'y-': 'floor' } }
+    { id: 'hold-center-1', x: -6, z: -11, faces: { 'z-': 'exit', 'x+': 'aisle', 'x-': 'wall', 'z+': 'aisle', 'y-': 'floor' } },
+    { id: 'hold-center-2', x: 2, z: -11, faces: { 'z-': 'exit', 'x-': 'aisle', 'x+': 'wall', 'z+': 'aisle', 'y-': 'floor' } },
+    { id: 'hold-1', x: -6, z: 6, faces: { 'z-': 'exit', 'x+': 'aisle', 'x-': 'wall', 'z+': 'wall', 'y-': 'floor' } },
+    { id: 'hold-2', x: 2, z: 6, faces: { 'z-': 'exit', 'x-': 'aisle', 'x+': 'wall', 'z+': 'wall', 'y-': 'floor' } }
   ]
 })
-const ironcladFy: FleetyardsGrid[] = [
-  grid('hardpoint_cargogrid_rear_left', [-6.5, -2.325, 0.875], [7.5, 7.5, 12.5], Q0, 360),
-  grid('hardpoint_cargogrid_rear_right', [6.5, -2.325, 0.875], [7.5, 7.5, 12.5], Q0, 360),
-  grid('hardpoint_cargogrid_front_left', [-6.5, -2.325, -19.625], [7.5, 7.5, 25], Q0, 720),
-  grid('hardpoint_cargogrid_front_right', [6.5, -2.325, -19.625], [7.5, 7.5, 25], Q0, 720),
-  grid('hardpoint_cargogrid_secure_front_left', [-3.125, -0.625, -49.5], [2.5, 2.5, 2.5], Q0, 8)
+const haulerFy: FleetyardsGrid[] = [
+  grid('cargo_rear_left', [-4.2, -1.1, 1.3], [5, 5, 10], Q0, 100),
+  grid('cargo_rear_right', [4.2, -1.1, 1.3], [5, 5, 10], Q0, 100),
+  grid('cargo_front_left', [-4.2, -1.1, -14.7], [5, 5, 20], Q0, 200),
+  grid('cargo_front_right', [4.2, -1.1, -14.7], [5, 5, 20], Q0, 200),
+  grid('cargo_secure_front', [-2.1, 0.4, -37.3], [2.5, 2.5, 2.5], Q0, 8)
 ]
-const ironcladPlaced = {
-  'hold-center-1': { x: -6.5, y: -6.075, z: -19.625, rotY: 0 },
-  'hold-center-2': { x: 6.5, y: -6.075, z: -19.625, rotY: 0 },
-  'hold-1': { x: -6.5, y: -6.075, z: 0.875, rotY: 0 },
-  'hold-2': { x: 6.5, y: -6.075, z: 0.875, rotY: 0 }
+const haulerPlaced = {
+  'hold-center-1': { x: -4.2, y: -3.6, z: -14.7, rotY: 0 },
+  'hold-center-2': { x: 4.2, y: -3.6, z: -14.7, rotY: 0 },
+  'hold-1': { x: -4.2, y: -3.6, z: 1.3, rotY: 0 },
+  'hold-2': { x: 4.2, y: -3.6, z: 1.3, rotY: 0 }
 }
 
 describe('parseFleetyardsGrids', () => {
@@ -130,35 +132,35 @@ describe('fleetyardsBoxes', () => {
 })
 
 describe('fleetyardsHolo', () => {
-  it("places the Ironclad's four main grids on FleetYards' boxes: footprint centre, floor, no turn", () => {
-    const d = data(IRONCLAD, ironcladGrids, ironcladBays({ fore: 'z-', starboard: 'x+' }))
-    const got = fleetyardsHolo('drak-ironclad', holdFor(IRONCLAD, d, 0), d, ironcladFy)
+  it("places a hauler's four main grids on FleetYards' boxes: footprint centre, floor, no turn", () => {
+    const d = data(HAULER, haulerGrids, haulerBays({ fore: 'z-', starboard: 'x+' }))
+    const got = fleetyardsHolo(SLUG, holdFor(HAULER, d, 0), d, haulerFy)
     expect(got.status).toBe('ok')
     if (got.status !== 'ok') return
-    expect(got.entry).toEqual({ slug: 'drak-ironclad', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: ironcladPlaced, source: 'fleetyards' })
+    expect(got.entry).toEqual({ slug: SLUG, verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: haulerPlaced, source: 'fleetyards' })
     expect(got.fore).toEqual({ face: 'z-', known: true })
     expect(got.conflict).toBe(false)
     expect(got.matched).toEqual([
-      { grid: 'hold-center-1', fleetyards: 'hardpoint_cargogrid_front_left' },
-      { grid: 'hold-center-2', fleetyards: 'hardpoint_cargogrid_front_right' },
-      { grid: 'hold-1', fleetyards: 'hardpoint_cargogrid_rear_left' },
-      { grid: 'hold-2', fleetyards: 'hardpoint_cargogrid_rear_right' }
+      { grid: 'hold-center-1', fleetyards: 'cargo_front_left' },
+      { grid: 'hold-center-2', fleetyards: 'cargo_front_right' },
+      { grid: 'hold-1', fleetyards: 'cargo_rear_left' },
+      { grid: 'hold-2', fleetyards: 'cargo_rear_right' }
     ])
     // the lift is not a main grid; the secure hold has no main grid of its size
     expect(got.unmatchedGrids).toEqual([])
-    expect(got.unmatchedFleetyards).toEqual(['hardpoint_cargogrid_secure_front_left'])
+    expect(got.unmatchedFleetyards).toEqual(['cargo_secure_front'])
   })
 
   it('knows the bow from the data alone when the markup authors none', () => {
-    const d = data(IRONCLAD, ironcladGrids, ironcladBays())
-    const got = fleetyardsHolo('drak-ironclad', holdFor(IRONCLAD, d, 0), d, ironcladFy)
+    const d = data(HAULER, haulerGrids, haulerBays())
+    const got = fleetyardsHolo(SLUG, holdFor(HAULER, d, 0), d, haulerFy)
     expect(got.status === 'ok' && got.fore).toEqual({ face: 'z-', known: true })
-    expect(got.status === 'ok' && got.entry.grids).toEqual(ironcladPlaced)
+    expect(got.status === 'ok' && got.entry.grids).toEqual(haulerPlaced)
   })
 
   it("keeps the markup's bow when the data disagrees, and says so", () => {
-    const d = data(IRONCLAD, ironcladGrids, ironcladBays({ fore: 'z+' }))
-    const got = fleetyardsHolo('drak-ironclad', holdFor(IRONCLAD, d, 0), d, ironcladFy)
+    const d = data(HAULER, haulerGrids, haulerBays({ fore: 'z+' }))
+    const got = fleetyardsHolo(SLUG, holdFor(HAULER, d, 0), d, haulerFy)
     expect(got.status).toBe('ok')
     if (got.status !== 'ok') return
     expect(got.fore).toEqual({ face: 'z+', known: true })
@@ -172,14 +174,14 @@ describe('fleetyardsHolo', () => {
       { id: 'rear', x: 1.5, z: 0, w: 1, l: 3, h: 2 },
       { id: 'main', x: 0, z: 4, w: 4, l: 5, h: 2 }
     ])
-    const got = fleetyardsHolo('drak-cutlass-black', holdFor(ship, d, 0), d, [
-      grid('hardpoint_cargogrid_main', [0, -0.75, 4.5], [5, 2.5, 6.25], Q180, 40),
-      grid('hardpoint_cargogrid_rear', [0, -0.75, 10.9], [1.25, 2.5, 3.75], Q180, 6)
+    const got = fleetyardsHolo('test-cutlass', holdFor(ship, d, 0), d, [
+      grid('cargo_main', [0.2, -0.6, 3.9], [5, 2.5, 6.25], Q180, 40),
+      grid('cargo_rear', [0.2, -0.6, 10.1], [1.25, 2.5, 3.75], Q180, 6)
     ])
     expect(got.status).toBe('ok')
     if (got.status !== 'ok') return
     expect(got.entry.model.rotation).toEqual([0, 180, 0])
-    expect(got.entry.grids).toEqual({ main: { x: 0, y: -2, z: -4.5, rotY: 0 }, rear: { x: 0, y: -2, z: -10.9, rotY: 0 } })
+    expect(got.entry.grids).toEqual({ main: { x: -0.2, y: -1.85, z: -3.9, rotY: 0 }, rear: { x: -0.2, y: -1.85, z: -10.1, rotY: 0 } })
     expect(got.fore).toEqual({ face: 'z+', known: true })
   })
 
@@ -235,8 +237,8 @@ describe('fleetyardsHolo', () => {
   })
 
   it('places what matches and lists the rest on both sides: the unplaced grids are left to the estimate (a seed)', () => {
-    const d = data(IRONCLAD, [...ironcladGrids, { id: 'extra', x: 20, z: 0, w: 3, l: 3, h: 3 }], ironcladBays({ fore: 'z-' }))
-    const got = fleetyardsHolo('drak-ironclad', holdFor(IRONCLAD, d, 0), d, ironcladFy.slice(0, 3))
+    const d = data(HAULER, [...haulerGrids, { id: 'extra', x: 20, z: 0, w: 3, l: 3, h: 3 }], haulerBays({ fore: 'z-' }))
+    const got = fleetyardsHolo(SLUG, holdFor(HAULER, d, 0), d, haulerFy.slice(0, 3))
     expect(got.status).toBe('ok')
     if (got.status !== 'ok') return
     expect(Object.keys(got.entry.grids).sort()).toEqual(['hold-1', 'hold-2', 'hold-center-1'])
@@ -246,20 +248,20 @@ describe('fleetyardsHolo', () => {
   })
 
   it('is unusable with no grids, only tilted grids, overlapping grids or nothing that matches', () => {
-    const d = data(IRONCLAD, ironcladGrids, ironcladBays())
-    const hold = holdFor(IRONCLAD, d, 0)
+    const d = data(HAULER, haulerGrids, haulerBays())
+    const hold = holdFor(HAULER, d, 0)
     expect(fleetyardsHolo('x', hold, d, [])).toEqual({ status: 'unusable', reason: 'none', skipped: [] })
-    const tilted = grid('t', [0, 0, 0], [7.5, 7.5, 25], [Math.sin(Math.PI / 8), 0, 0, Math.cos(Math.PI / 8)])
+    const tilted = grid('t', [0, 0, 0], [5, 5, 20], [Math.sin(Math.PI / 8), 0, 0, Math.cos(Math.PI / 8)])
     expect(fleetyardsHolo('x', hold, d, [tilted])).toEqual({ status: 'unusable', reason: 'tilted', skipped: ['t'] })
-    const folded = [...ironcladFy.slice(0, 2), grid('folded', [-6, -2, 0], [7.5, 7.5, 12.5])]
+    const folded = [...haulerFy.slice(0, 2), grid('folded', [-4, -1, 0], [5, 5, 10])]
     expect(fleetyardsHolo('x', hold, d, folded)).toMatchObject({ status: 'unusable', reason: 'folded' })
     expect(fleetyardsHolo('x', hold, d, [grid('odd', [20, 0, 0], [3, 3, 3]), tilted])).toEqual({ status: 'unusable', reason: 'no-match', skipped: ['t'] })
   })
 })
 
 describe('the view the PC serves', () => {
-  const d = data(IRONCLAD, ironcladGrids, ironcladBays({ fore: 'z-' }))
-  const result = fleetyardsHolo('drak-ironclad', holdFor(IRONCLAD, d, 0), d, ironcladFy)
+  const d = data(HAULER, haulerGrids, haulerBays({ fore: 'z-' }))
+  const result = fleetyardsHolo(SLUG, holdFor(HAULER, d, 0), d, haulerFy)
 
   it('carries the entry with its game version, and reads back the same on the client', () => {
     const view = fleetyardsView(result, { gameVersion: '4.10.3-live.1', fetchedAt: '2026-11-30T12:00:00.000Z' })
@@ -269,7 +271,7 @@ describe('the view the PC serves', () => {
   })
 
   it('keeps a partial entry a seed on the client', () => {
-    const partial = fleetyardsHolo('drak-ironclad', holdFor(IRONCLAD, d, 0), d, ironcladFy.slice(0, 3))
+    const partial = fleetyardsHolo(SLUG, holdFor(HAULER, d, 0), d, haulerFy.slice(0, 3))
     const view = parseFleetyardsView(JSON.parse(JSON.stringify(fleetyardsView(partial, { gameVersion: null, fetchedAt: null }))))
     expect(view?.entry?.seed).toBe(true)
     expect(view?.entry?.gameVersion).toBeUndefined()
@@ -299,10 +301,10 @@ describe('the view the PC serves', () => {
 })
 
 describe('withFleetyardsFore', () => {
-  const d = data(IRONCLAD, ironcladGrids, ironcladBays())
-  const hold = holdFor(IRONCLAD, d, 0)
+  const d = data(HAULER, haulerGrids, haulerBays())
+  const hold = holdFor(HAULER, d, 0)
   const view = (fore: { face: 'z-' | 'z+' | 'x+'; known: boolean }) => {
-    const v = fleetyardsView(fleetyardsHolo('drak-ironclad', hold, d, ironcladFy), { gameVersion: null, fetchedAt: null })
+    const v = fleetyardsView(fleetyardsHolo(SLUG, hold, d, haulerFy), { gameVersion: null, fetchedAt: null })
     return { ...v, fore }
   }
 

@@ -32,14 +32,14 @@ let grids: HoloGrids & { get: ReturnType<typeof vi.fn> }
 const holdData: HoldData = {
   grids: {
     ships: {
-      'Drake Ironclad': { layout: 'sccargo', grids: [{ id: 'hold-1', name: 'Hold 1', x: 0, y: 0, z: 0, w: 6, l: 10, h: 6, scu: 360 }] },
+      'Drake Ironclad': { layout: 'sccargo', grids: [{ id: 'hold-1', name: 'Hold 1', x: 0, y: 0, z: 0, w: 4, l: 8, h: 4, scu: 128 }] },
       'MISC Hull B': { layout: 'sccargo', grids: [{ id: 'hold-1', name: 'Hold 1', x: 0, y: 0, z: 0, w: 2, l: 8, h: 2, scu: 32 }] }
     }
   },
   faces: { gridFaces: [] }
 }
-// a synthetic FleetYards grid the Ironclad's hold-1 matches
-const FY_GRID: FleetyardsGrid = { name: 'hardpoint_cargogrid_rear_left', port: null, position: [-6.5, -2.325, 0.875], rotation: [0, 0, 0, 1], size: [7.5, 7.5, 12.5], capacity: 360 }
+// a synthetic FleetYards-shaped grid (made-up name and place) that the Ironclad's hold-1 matches
+const FY_GRID: FleetyardsGrid = { name: 'cargo_grid_a', port: null, position: [-3.4, -1.2, 2.6], rotation: [0, 0, 0, 1], size: [5, 5, 10], capacity: 128 }
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'bca-holo-routes-'))
@@ -64,7 +64,7 @@ beforeEach(async () => {
       slug === 'drak-ironclad'
         ? { slug, fetchedAt: '2026-11-30T12:00:00.000Z', gameVersion: '4.10.3-live.1', grids: [FY_GRID] }
         : slug === 'misc-hull-b'
-          ? { slug, fetchedAt: '2026-11-30T12:00:00.000Z', gameVersion: null, grids: [FY_GRID, { ...FY_GRID, name: 'folded', position: [-6, -2, 0] as FleetyardsGrid['position'] }] }
+          ? { slug, fetchedAt: '2026-11-30T12:00:00.000Z', gameVersion: null, grids: [FY_GRID, { ...FY_GRID, name: 'folded', position: [-3, -1, 1] as FleetyardsGrid['position'] }] }
           : { error: FLEETYARDS_GRIDS_UNAVAILABLE }
     )
   }
@@ -154,13 +154,13 @@ describe('GET /holo/grids/<ship>.json', () => {
         slug: 'drak-ironclad',
         verified: false,
         model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] },
-        grids: { 'hold-1': { x: -6.5, y: -6.075, z: 0.875, rotY: 0 } },
+        grids: { 'hold-1': { x: -3.4, y: -3.7, z: 2.6, rotY: 0 } },
         source: 'fleetyards',
         gameVersion: '4.10.3-live.1'
       },
       fore: { face: 'z-', known: false },
       conflict: false,
-      matched: [{ grid: 'hold-1', fleetyards: 'hardpoint_cargogrid_rear_left' }],
+      matched: [{ grid: 'hold-1', fleetyards: 'cargo_grid_a' }],
       unmatchedGrids: [],
       unmatchedFleetyards: [],
       skipped: []
