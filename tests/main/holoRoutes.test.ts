@@ -64,7 +64,7 @@ beforeEach(async () => {
       slug === 'drak-ironclad'
         ? { slug, fetchedAt: '2026-11-30T12:00:00.000Z', gameVersion: '4.10.3-live.1', grids: [FY_GRID] }
         : slug === 'misc-hull-b'
-          ? { slug, fetchedAt: '2026-11-30T12:00:00.000Z', gameVersion: null, grids: [FY_GRID, { ...FY_GRID, name: 'folded', position: [-3, -1, 1] as FleetyardsGrid['position'] }] }
+          ? { slug, fetchedAt: '2026-11-30T12:00:00.000Z', gameVersion: null, grids: [FY_GRID, { ...FY_GRID, name: 'overlapping', position: [-3, -1, 1] as FleetyardsGrid['position'] }] }
           : { error: FLEETYARDS_GRIDS_UNAVAILABLE }
     )
   }
@@ -172,7 +172,7 @@ describe('GET /holo/grids/<ship>.json', () => {
   })
 
   it('says why the grids cannot be used, or cannot be had', async () => {
-    expect(JSON.parse((await call('GET', path('MISC Hull B'))).body)).toMatchObject({ status: 'unusable', reason: 'folded', entry: null })
+    expect(JSON.parse((await call('GET', path('MISC Hull B'))).body)).toMatchObject({ status: 'unusable', reason: 'overlap', entry: null })
     expect(JSON.parse((await call('GET', path('RSI Galaxy'))).body)).toMatchObject({ status: 'unavailable', reason: 'unavailable', entry: null })
   })
 

@@ -260,9 +260,35 @@ describe('fleetyardsHolo', () => {
     expect(fleetyardsHolo('x', hold, d, [])).toEqual({ status: 'unusable', reason: 'none', skipped: [] })
     const tilted = grid('t', [0, 0, 0], [5, 5, 20], [Math.sin(Math.PI / 8), 0, 0, Math.cos(Math.PI / 8)])
     expect(fleetyardsHolo('x', hold, d, [tilted])).toEqual({ status: 'unusable', reason: 'tilted', skipped: ['t'] })
-    const folded = [...haulerFy.slice(0, 2), grid('folded', [-4, -1, 0], [5, 5, 10])]
+    // a partial intersection where the ship has a grid turned off the axes (a module swung): a folded flight pose
+    const yaw2 = [0, Math.sin(Math.PI / 180), 0, Math.cos(Math.PI / 180)] as [number, number, number, number]
+    const folded = [...haulerFy.slice(0, 2), grid('folded', [-4, -1, 0], [5, 5, 10], yaw2)]
     expect(fleetyardsHolo('x', hold, d, folded)).toMatchObject({ status: 'unusable', reason: 'folded' })
     expect(fleetyardsHolo('x', hold, d, [grid('odd', [20, 0, 0], [3, 3, 3]), tilted])).toEqual({ status: 'unusable', reason: 'no-match', skipped: ['t'] })
+  })
+
+  it('says OVERLAPPING GRIDS, not a folded pose, for a partial intersection between grids all square to the axes', () => {
+    const d = data(HAULER, haulerGrids, haulerBays())
+    const hold = holdFor(HAULER, d, 0)
+    // a smaller room grid reaching a little way into a bigger one, every grid square (as a capital ship's cargo room)
+    const overlap = [...haulerFy, grid('cargo_room_medium', [-4.2, -1.1, 7.5], [1.25, 5, 5])]
+    expect(fleetyardsHolo('x', hold, d, overlap)).toEqual({ status: 'unusable', reason: 'overlap', skipped: [] })
+    // the same with a module grid lying on its side elsewhere in the model: a folded flight pose
+    const onSide = grid('module_on_side', [30, 0, 0], [2.5, 2.5, 5], [Math.SQRT1_2, 0, 0, Math.SQRT1_2])
+    expect(fleetyardsHolo('x', hold, d, [...overlap, onSide])).toEqual({ status: 'unusable', reason: 'folded', skipped: ['module_on_side'] })
+    expect(FLEETYARDS_NOT_USED.overlap).toBe('FLEETYARDS GRIDS NOT USED · OVERLAPPING GRIDS')
+  })
+
+  it('leaves out a grid wholly inside another, and a duplicate at the same place, before the overlap test', () => {
+    const d = data(HAULER, haulerGrids, haulerBays({ fore: 'z-' }))
+    const hold = holdFor(HAULER, d, 0)
+    const extra = [...haulerFy, grid('cargo_rear_left_inner', [-4.2, -2.35, 1.3], [2.5, 2.5, 2.5]), { ...haulerFy[1]!, name: 'cargo_rear_right_again' }]
+    const got = fleetyardsHolo(SLUG, hold, d, extra)
+    expect(got.status).toBe('ok')
+    if (got.status !== 'ok') return
+    expect(got.entry.grids).toEqual(haulerPlaced)
+    expect(got.skipped).toEqual(['cargo_rear_left_inner', 'cargo_rear_right_again'])
+    expect(got.unmatchedFleetyards).toEqual(['cargo_secure_front'])
   })
 })
 

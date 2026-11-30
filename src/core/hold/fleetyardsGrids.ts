@@ -5,8 +5,10 @@
 // the holoLite model's frame (glTF: y up, metres, nose at -z). The steps:
 // - convert: every grid to its world box; a grid whose up axis is not world y, or that is turned by anything but a
 //   quarter turn about y, is tilted and skipped;
-// - folded: two grids that overlap (tilted ones included) mean the model is in a folded flight pose (Hull A to C...):
-//   unusable;
+// - duplicates: a grid wholly inside another, or the same box listed twice, is left out (skipped);
+// - overlap: two grids that still overlap (tilted ones included) make the ship unusable: a folded flight pose (Hull A
+//   to C...) when the ship has a grid on its side or turned off the axes, a module swung into place; plain
+//   overlapping grids otherwise (a capital ship's cargo room listing a medium grid that reaches into the large one);
 // - match: BCA's main grids to FleetYards' by cell dimensions, under the one turn R (0, 90, 180 or 270 about y)
 //   that takes BCA's grid data frame to the model frame, with an extra quarter turn per grid where its footprint
 //   needs one. Identical grids, and R itself, are settled by agreement: the order of the grids along each axis,
@@ -46,7 +48,7 @@ export interface FleetyardsBox {
 }
 
 /** why FleetYards' grids cannot place a ship's grids */
-export type FleetyardsUnusable = 'none' | 'tilted' | 'folded' | 'no-match'
+export type FleetyardsUnusable = 'none' | 'tilted' | 'folded' | 'overlap' | 'no-match'
 
 export interface FleetyardsMatch {
   /** BCA grid id */
@@ -69,7 +71,7 @@ export type FleetyardsHolo =
       unmatchedGrids: string[]
       /** FleetYards grids no BCA main grid matches (secure holds, lifts, other sizes) */
       unmatchedFleetyards: string[]
-      /** FleetYards grids left out as tilted */
+      /** FleetYards grids left out: tilted, wholly inside another grid, or a duplicate */
       skipped: string[]
     }
   | { status: 'unusable'; reason: FleetyardsUnusable; skipped: string[] }
@@ -80,6 +82,8 @@ const MAX_NAME = 200
 const MAX_METRES = 500
 /** a grid's up axis within ~5° of world y, and its own x within ~5° of world x or z */
 const ALIGNED = 0.996
+/** a rotation matrix entry this far from 0 or ±1 means a grid turned off the axes (about 0.006°) */
+const SQUARE = 1e-4
 /** metres two boxes may share along every axis before they count as overlapping */
 const OVERLAP = 0.05
 /** metres a FleetYards extent may differ from BCA's cells */
@@ -174,9 +178,48 @@ function oriented(g: FleetyardsGrid): { c: Vec3; u: Vec3[]; e: Vec3 } {
   }
 }
 
+/** whether every corner of `a` lies inside `b`, give or take the overlap allowance */
+function inside(a: FleetyardsGrid, b: FleetyardsGrid): boolean {
+  const ma = matrix(a.rotation)
+  const ob = oriented(b)
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      for (const sz of [-1, 1]) {
+        const local: Vec3 = [(sx * a.size[0]) / 2, (sy * a.size[1]) / 2, (sz * a.size[2]) / 2]
+        const corner = [0, 1, 2].map((i) => a.position[i]! + dot(ma[i] as Vec3, local)) as Vec3
+        const t: Vec3 = [corner[0] - ob.c[0], corner[1] - ob.c[1], corner[2] - ob.c[2]]
+        if (ob.u.some((u, k) => Math.abs(dot(t, u)) > b.size[k]! / 2 + OVERLAP)) return false
+      }
+  return true
+}
+
 /**
- * The first two grids that overlap by more than a touch, tilted ones included (exact boxes, separating axes): the
- * model is in a folded flight pose and none of its grids can be trusted where they are.
+ * The grids wholly inside another (the smaller one) or listed twice at the same place (the later one), by index:
+ * they add nothing where they are and are left out before the overlap test.
+ */
+export function containedGrids(grids: FleetyardsGrid[]): Set<number> {
+  const out = new Set<number>()
+  for (let i = 0; i < grids.length; i++)
+    for (let j = 0; j < grids.length; j++) {
+      if (i === j || out.has(j)) continue
+      // i inside j: drop i, unless they are the same box and i comes first (the later copy goes)
+      if (inside(grids[i]!, grids[j]!) && !(i < j && inside(grids[j]!, grids[i]!))) {
+        out.add(i)
+        break
+      }
+    }
+  return out
+}
+
+/** a grid lying on its side, or turned off the quarter-turn axes however little: a module swung into a flight pose */
+function swung(g: FleetyardsGrid): boolean {
+  const m = matrix(g.rotation)
+  return Math.abs(m[1]![1]!) < ALIGNED || m.some((row) => row.some((v) => Math.min(Math.abs(v), Math.abs(Math.abs(v) - 1)) > SQUARE))
+}
+
+/**
+ * The first two grids that overlap by more than a touch, tilted ones included (exact boxes, separating axes): none of
+ * the ship's grids can be trusted where they are.
  */
 export function overlappingGrids(grids: FleetyardsGrid[]): [string, string] | null {
   const boxes = grids.map(oriented)
@@ -415,20 +458,26 @@ const mm = (v: number): number => Math.round(v * 1000) / 1000 + 0
  * The hologram FleetYards' grids give one of BCA's ships: `hold` is its ShipHold (holdFor), `data` the reference
  * grid data (for the markup's faces), `grids` the parsed `cargoGrids`.
  */
-export function fleetyardsHolo(slug: string, hold: ShipHold, data: HoldData, grids: FleetyardsGrid[]): FleetyardsHolo {
+export function fleetyardsHolo(slug: string, hold: ShipHold, data: HoldData, all: FleetyardsGrid[]): FleetyardsHolo {
+  if (all.length === 0) return { status: 'unusable', reason: 'none', skipped: [] }
+  // a grid inside another, or listed twice, adds nothing: left out before the overlap test
+  const contained = containedGrids(all)
+  const grids = all.filter((_, i) => !contained.has(i))
   const { boxes, tilted } = fleetyardsBoxes(grids)
-  if (grids.length === 0) return { status: 'unusable', reason: 'none', skipped: [] }
+  const skipped = [...tilted, ...all.filter((_, i) => contained.has(i)).map((g) => g.name)]
   // a ship BCA has no grid data for has only a stand-in bay: nothing real to place
-  if (hold.layout === 'fallback') return { status: 'unusable', reason: 'no-match', skipped: tilted }
-  if (overlappingGrids(grids)) return { status: 'unusable', reason: 'folded', skipped: tilted }
-  if (boxes.length === 0) return { status: 'unusable', reason: 'tilted', skipped: tilted }
+  if (hold.layout === 'fallback') return { status: 'unusable', reason: 'no-match', skipped }
+  // a partial intersection: a folded flight pose when some grid is swung (on its side or off the axes), else plain
+  // overlapping grids
+  if (overlappingGrids(grids)) return { status: 'unusable', reason: grids.some(swung) ? 'folded' : 'overlap', skipped }
+  if (boxes.length === 0) return { status: 'unusable', reason: 'tilted', skipped }
 
   const bays = matchBays(hold, markupFaces(hold.ship, data))
   const words = { bay: bays.map((b) => sideWords(b.label)), box: boxes.map((b) => sideWords(b.label)) }
   const tries = TURNS.map((r) => assign(bays, boxes, words, r))
   const ranked = [...tries].sort((x, y) => (better(x, y) ? -1 : better(y, x) ? 1 : 0))
   const top = ranked[0]!
-  if (top.count === 0) return { status: 'unusable', reason: 'no-match', skipped: tilted }
+  if (top.count === 0) return { status: 'unusable', reason: 'no-match', skipped }
 
   // R is known when it beats every other turn; the markup's bow, when authored, wins
   const known = tries.every((t) => t === top || t.count < top.count || t.score >= top.score + MARGIN)
@@ -437,7 +486,7 @@ export function fleetyardsHolo(slug: string, hold: ShipHold, data: HoldData, gri
   const chosen = markup ? tries.find((t) => t.r === turnFor(markup))! : known ? top : (tied.find((t) => t.r === 0) ?? tied[0]!)
   const conflict = markup !== null && known && top.r !== chosen.r
 
-  if (chosen.count === 0) return { status: 'unusable', reason: 'no-match', skipped: tilted }
+  if (chosen.count === 0) return { status: 'unusable', reason: 'no-match', skipped }
 
   const r = chosen.r
   const placements: Record<string, GridPlacement> = {}
@@ -471,7 +520,7 @@ export function fleetyardsHolo(slug: string, hold: ShipHold, data: HoldData, gri
     matched,
     unmatchedGrids,
     unmatchedFleetyards: boxes.filter((_, x) => !usedBoxes.has(x)).map((b) => b.name),
-    skipped: tilted
+    skipped
   }
 }
 
@@ -506,7 +555,7 @@ export function fleetyardsView(result: FleetyardsHolo | null, meta: { gameVersio
   return { ...base, ...rest, status: 'ok', reason: null, entry: meta.gameVersion ? { ...entry, gameVersion: meta.gameVersion } : entry }
 }
 
-const REASONS: readonly string[] = ['none', 'tilted', 'folded', 'no-match', 'unavailable']
+const REASONS: readonly string[] = ['none', 'tilted', 'folded', 'overlap', 'no-match', 'unavailable']
 const MAX_LIST = 200
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.length <= MAX_NAME).slice(0, MAX_LIST) : [])
 const shortString = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 && v.length <= 64 ? v : null)
@@ -550,6 +599,7 @@ export const FLEETYARDS_NOT_USED: Record<NonNullable<FleetyardsGridsView['reason
   none: 'FLEETYARDS GRIDS NOT USED · NONE LISTED FOR THIS SHIP',
   tilted: 'FLEETYARDS GRIDS NOT USED · TILTED',
   folded: 'FLEETYARDS GRIDS NOT USED · MODEL IN FOLDED FLIGHT POSE',
+  overlap: 'FLEETYARDS GRIDS NOT USED · OVERLAPPING GRIDS',
   'no-match': 'FLEETYARDS GRIDS NOT USED · NO GRID MATCHES'
 }
 
