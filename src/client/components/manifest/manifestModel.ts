@@ -146,6 +146,24 @@ export interface ContractCardModel {
   dropoffs: DropRowModel[]
 }
 
+export interface ContractSummary {
+  objectives: number
+  scu: number
+  /** each commodity once, in objective order */
+  commodities: string[]
+  /** the collapsed row's subline: "3 OBJ · 56 SCU · Agricium, Gold", or "0 OBJ · NO OBJECTIVES" */
+  text: string
+}
+
+/** What a collapsed contract row says about its objectives. */
+export function contractSummary(contract: Contract): ContractSummary {
+  const objectives = contract.objectives.length
+  const scu = contract.objectives.reduce((n, o) => n + o.scuTotal, 0)
+  const commodities = [...new Set(contract.objectives.map((o) => o.commodity))]
+  const text = objectives === 0 ? '0 OBJ · NO OBJECTIVES' : `${objectives} OBJ · ${scu} SCU · ${commodities.join(', ')}`
+  return { objectives, scu, commodities, text }
+}
+
 /** One card per active contract: its pickups (every leg) and drop-offs (every objective). */
 export function contractsModel(state: AppState, plan: PlanView, ref: Map<string, Location>): ContractCardModel[] {
   return activeContracts(state).map((contract) => {
