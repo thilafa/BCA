@@ -663,3 +663,52 @@ describe('ship hologram (Polish 2 §3)', () => {
     expect(edges.material.color.getHexString()).toBe('4fd1d9')
   })
 })
+
+describe('FRONT and RAMP marks', () => {
+  const texts = (): string[] =>
+    html.children.flatMap((c) => {
+      const props = (c as { props?: { children?: unknown } } | null)?.props
+      return typeof props?.children === 'string' ? [props.children] : []
+    })
+  const withExit: ShipHold = { ...hold, bays: [{ ...bay, exits: ['z-'] }], fore: { face: 'z-', known: true } }
+
+  it('draws a green FRONT arrow past the bow end and an amber RAMP strip outside the entrance', async () => {
+    html.children = []
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={withExit} />)
+    const arrow = r.scene.findByProps({ name: 'front-arrow' }).instance as unknown as { material: { color: { getHexString: () => string } } }
+    expect(arrow.material.color.getHexString()).toBe('5fbf7a')
+    expect(r.scene.findAllByProps({ name: 'ramp:z-' })).toHaveLength(1)
+    const front = (r.scene.findByProps({ name: 'front:z-' }).instance as unknown as { position: Vector3 }).position
+    // the bay spans z -4..4: the arrow stands beyond the ramp at the bow
+    expect(front.z).toBeLessThan(-4 - 1.5)
+    expect(texts()).toEqual(expect.arrayContaining(['FRONT', 'RAMP']))
+  })
+
+  it('an unauthored bow reads FRONT? in amber; no exit data, no ramp', async () => {
+    html.children = []
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={{ ...hold, fore: { face: 'z-', known: false } }} />)
+    const arrow = r.scene.findByProps({ name: 'front-arrow' }).instance as unknown as { material: { color: { getHexString: () => string } } }
+    expect(arrow.material.color.getHexString()).toBe('f2a53a')
+    expect(r.scene.findAllByProps({ name: 'hold-compass' })).toHaveLength(1)
+    expect(r.scene.findAllByProps({ name: 'ramp-fill' })).toHaveLength(0)
+    expect(texts()).toContain('FRONT?')
+    expect(texts()).not.toContain('RAMP')
+  })
+
+  it('are never a pick target', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={withExit} />)
+    const marks = r.scene.findByProps({ name: 'hold-compass' }).instance as unknown as Object3D
+    ;(r.scene.instance as unknown as Object3D).updateMatrixWorld(true)
+    for (const z of [-5, -6, -7, -8, -9])
+      expect(new Raycaster(new Vector3(0, 10, z), new Vector3(0, -1, 0)).intersectObject(marks, true)).toEqual([])
+  })
+
+  it('follow the hologram grids', async () => {
+    const placed = { b1: { position: [10, 3, -20] as [number, number, number], rotation: [0, 0, 0] as [number, number, number] } }
+    const model = { scale: 1, rotation: [0, 0, 0] as [number, number, number], offset: [0, 0, 0] as [number, number, number] }
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={withExit} holo={{ placed, hull: null, model }} />)
+    const ramp = (r.scene.findByProps({ name: 'ramp:z-' }).instance as unknown as { position: Vector3 }).position
+    expect(ramp.x).toBeCloseTo(10)
+    expect(ramp.z).toBeLessThan(-24)
+  })
+})

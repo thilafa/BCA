@@ -1,5 +1,5 @@
 // Adapted from SuperCargo (MIT) — src/shared/cargoGrids.ts (gridsFor, deriveExit, deriveFloor)
-import type { Bay, Face, HoldData, ShipHold } from './types'
+import type { Bay, Face, HoldData, HorizontalFace, ShipFore, ShipHold } from './types'
 
 type FaceKind = 'wall' | 'exit' | 'aisle' | 'floor'
 type Faces = Partial<Record<Face, FaceKind>>
@@ -32,6 +32,8 @@ interface RawBayMarkup extends Partial<Omit<RawGrid, 'id'>> {
 }
 interface RawShipMarkup {
   ship: string
+  /** the authored bow and starboard sides (SuperCargo's grid markup; its 3D view assumes z- without one) */
+  frame?: { fore?: unknown; starboard?: unknown }
   anchored?: boolean
   bays: RawBayMarkup[]
 }
@@ -45,7 +47,16 @@ const DIR_TO_EXIT: Record<Face, Exit> = {
   'y-': { axis: 'z', dir: -1 }
 }
 const DEFAULT_EXIT: Exit = DIR_TO_EXIT['z-']
-const HORIZONTAL: Face[] = ['x+', 'x-', 'z+', 'z-']
+const HORIZONTAL: HorizontalFace[] = ['x+', 'x-', 'z+', 'z-']
+const isHorizontal = (v: unknown): v is HorizontalFace => (HORIZONTAL as unknown[]).includes(v)
+
+/** The grid data convention when no frame is authored: the bow at z- (SuperCargo's view assumes the same). */
+const CONVENTION_FORE: ShipFore = { face: 'z-', known: false }
+
+function shipFore(markup: RawShipMarkup | undefined): ShipFore {
+  const fore = markup?.frame?.fore
+  return isHorizontal(fore) ? { face: fore, known: true } : CONVENTION_FORE
+}
 
 function deriveFloor(faces?: Faces): Face {
   return (Object.keys(faces ?? {}) as Face[]).find((d) => faces?.[d] === 'floor') ?? 'y-'
@@ -71,6 +82,7 @@ function toBay(g: RawGrid, m: RawBayMarkup | undefined): Bay {
   const faces = m?.faces
   const floor = deriveFloor(faces)
   const maxSize = m?.maxSize ?? g.maxSize
+  const exits = faces ? HORIZONTAL.filter((d) => faces[d] === 'exit') : undefined
   return {
     id: g.id,
     name: m?.name ?? g.name,
@@ -87,7 +99,8 @@ function toBay(g: RawGrid, m: RawBayMarkup | undefined): Bay {
     moduleId: m?.moduleId ?? g.moduleId ?? null,
     exit: deriveExit(faces, floor),
     floor,
-    rot: m?.rot ?? [0, 0, 0]
+    rot: m?.rot ?? [0, 0, 0],
+    ...(exits ? { exits } : {})
   }
 }
 
@@ -120,7 +133,7 @@ function fallbackHold(ship: string, scu: number): ShipHold {
     floor: 'y-',
     rot: [0, 0, 0]
   }
-  return { ship, totalScu: bay.scu, loadableScu: bay.scu, layout: 'fallback', anchored: false, bays: [bay] }
+  return { ship, totalScu: bay.scu, loadableScu: bay.scu, layout: 'fallback', anchored: false, bays: [bay], fore: CONVENTION_FORE }
 }
 
 /**
@@ -152,6 +165,7 @@ export function holdFor(shipName: string, data: HoldData, scuFallback: number): 
     loadableScu: bays.filter((b) => b.autoLoad).reduce((a, b) => a + b.scu, 0),
     layout: grids?.layout ?? 'sccargo',
     anchored: markup?.anchored === true,
-    bays
+    bays,
+    fore: shipFore(markup)
   }
 }

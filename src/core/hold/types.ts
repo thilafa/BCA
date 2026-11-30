@@ -1,4 +1,6 @@
 export type Face = 'x+' | 'x-' | 'y+' | 'y-' | 'z+' | 'z-'
+/** a side of a bay or a ship, never its roof or floor */
+export type HorizontalFace = 'x+' | 'x-' | 'z+' | 'z-'
 
 /**
  * One cargo bay in cells (1 cell = 1 SCU cube = 1.25 m). x = width, y = up, z = length;
@@ -27,6 +29,20 @@ export interface Bay {
   floor: Face
   /** visual-only euler spin in degrees; the planner ignores it */
   rot: [number, number, number]
+  /**
+   * the sides authored as an exit (bay axes), where cargo comes in and out; absent when the bay has no authored
+   * faces (then nothing is known, and nothing is guessed)
+   */
+  exits?: HorizontalFace[]
+}
+
+/**
+ * Where the ship's bow is in the grid data frame. `known` when the grid markup authors it (its `frame.fore`);
+ * otherwise the grid data convention (z-), which nobody has checked for that ship.
+ */
+export interface ShipFore {
+  face: HorizontalFace
+  known: boolean
 }
 
 export interface ShipHold {
@@ -40,6 +56,8 @@ export interface ShipHold {
   /** bays are authored around world 0 (render at real coordinates instead of centring) */
   anchored: boolean
   bays: Bay[]
+  /** the bow; holdFor always sets it (absent on older plans: z-, not known) */
+  fore?: ShipFore
 }
 
 /** Raw reference JSON (cargo-grids.json and grid-faces.json), parsed by holdFor. */

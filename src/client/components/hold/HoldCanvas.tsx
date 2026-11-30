@@ -8,6 +8,8 @@ import { isSupported } from '@core/hold/support'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { locationColor } from '../locationColors'
 import { BayShell } from './BayShell'
+import { HoldMarks } from './HoldMarks'
+import { holdCompass } from './holdCompass'
 import { BoxMesh } from './BoxMesh'
 import { HoldHtml } from './HoldHtml'
 import { HtmlTarget } from './htmlTarget'
@@ -179,6 +181,8 @@ interface CameraRigProps {
   placed?: PlacedBays
   /** the hologram's hull corners (scene cells) while it is shown: framed with the bays */
   hull?: Vec3[]
+  /** the FRONT and RAMP marks' corners (scene cells): framed with the bays */
+  marks?: Vec3[]
 }
 
 /**
@@ -186,17 +190,17 @@ interface CameraRigProps {
  * changes (not on a new array of the same bays, nor on a grid nudged by the calibration tool); the orbit controls
  * take over after.
  */
-function CameraRig({ view, bays, anchored, placed, hull }: CameraRigProps): null {
+function CameraRig({ view, bays, anchored, placed, hull, marks }: CameraRigProps): null {
   const camera = useThree((s) => s.camera)
   const controls = useThree((s) => s.controls) as OrbitHandle | null
   const size = useThree((s) => s.size)
-  const latest = useRef({ bays, anchored, placed, hull, aspect: 1 })
-  latest.current = { bays, anchored, placed, hull, aspect: size.width / Math.max(1, size.height) }
+  const latest = useRef({ bays, anchored, placed, hull, marks, aspect: 1 })
+  latest.current = { bays, anchored, placed, hull, marks, aspect: size.width / Math.max(1, size.height) }
   const holdKey = `${bays.map((b) => b.id).join('|')}${placed ? ':holo' : ''}${hull ? ':hull' : ''}`
   const ready = controls !== null
   useEffect(() => {
-    const { bays: now, anchored: fixed, placed: at, hull: shell, aspect } = latest.current
-    const bounds = frameBounds(now, fixed, at, shell)
+    const { bays: now, anchored: fixed, placed: at, hull: shell, marks: extra, aspect } = latest.current
+    const bounds = frameBounds(now, fixed, at, [...(shell ?? []), ...(extra ?? [])])
     const frame = cameraFrame(view, bounds, FOV, aspect)
     const clip = cameraClip(frame, bounds)
     camera.position.set(...frame.position)
@@ -285,6 +289,8 @@ export function HoldScene({
   const hullBox = holo?.hull?.box
   const hullModel = holo?.model
   const hullFrame = useMemo(() => (hullBox && hullModel ? hullCorners(hullBox, hullModel) : undefined), [hullBox, hullModel])
+  // FRONT and RAMP: on the bays drawn, as they are placed (the hologram's grids included)
+  const compass = useMemo(() => holdCompass(hold.bays, hold.anchored, sceneBays, placed, hold.fore), [hold.bays, hold.anchored, sceneBays, placed, hold.fore])
 
   const noted = useRef(false)
   const begin = (next: Move): void => {
@@ -562,8 +568,9 @@ export function HoldScene({
           <meshBasicMaterial visible={false} side={BackSide} />
         </mesh>
       )}
-      <CameraRig view={view} bays={sceneBays} anchored={hold.anchored} placed={placed} hull={hullFrame} />
+      <CameraRig view={view} bays={sceneBays} anchored={hold.anchored} placed={placed} hull={hullFrame} marks={compass.corners} />
       {holo?.hull && <HoloHull hull={holo.hull} model={holo.model} />}
+      <HoldMarks compass={compass} />
       {hold.bays.map((bay) => (
         <BayShell
           key={bay.id}
