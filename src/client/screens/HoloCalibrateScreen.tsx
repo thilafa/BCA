@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
-import { CELL_METRES, type HoloEntry } from '@core/hold/holoCalibration'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CELL_METRES, HOLO_SOURCE_ESTIMATE, type HoloEntry } from '@core/hold/holoCalibration'
 import { useBca } from '../BcaProvider'
 import type { HoldCameraView } from '../components/hold/holdGeometry'
-import { resetHoloEntry, saveHoloEntry, useHoloCalibration } from '../components/hold/holoClient'
+import { holoFor, resetHoloEntry, saveHoloEntry, useHoloCalibration } from '../components/hold/holoClient'
 import { exportEntry, nudgeGrid, nudgeModelOffset, nudgeModelScale, rotateGrid, withAllGrids, type Axis } from '../components/hold/holoEdit'
 import { LazyHoldCanvas } from '../components/hold/LazyHoldCanvas'
 import { messageOf } from '../components/manifest/manifestModel'
@@ -38,7 +38,8 @@ export function HoloCalibrateScreen({ onBack }: { onBack: () => void }): React.J
   const hold = plan?.hold.hold ?? null
   const shipName = hold?.ship ?? null
   const { calibration, reload } = useHoloCalibration(local)
-  const shipped = (shipName && calibration?.ships[shipName]) || null
+  // the entry in force, or the seed of an estimate: the canvas makes the estimate once the model loads (onEstimate)
+  const shipped = useMemo(() => holoFor(calibration, shipName), [calibration, shipName])
   const [draft, setDraft] = useState<HoloEntry | null>(null)
   const [gridId, setGridId] = useState<string | null>(null)
   const [view, setView] = useState<HoldCameraView>('iso')
@@ -48,13 +49,25 @@ export function HoloCalibrateScreen({ onBack }: { onBack: () => void }): React.J
   const [busy, setBusy] = useState(false)
 
   // a fresh calibration (opened, saved or reset) is the starting point; every main grid gets a placement to move
+  const start = useCallback(
+    (from: HoloEntry): void => {
+      if (!hold) return
+      const next = withAllGrids(from, hold)
+      setDraft(next)
+      setGridId((g) => (g && next.grids[g] ? g : (hold.bays.find((b) => b.autoLoad && next.grids[b.id])?.id ?? null)))
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the ship's hold, not every plan
+    [shipName]
+  )
   useEffect(() => {
     if (!shipped || !hold) return setDraft(null)
-    const start = withAllGrids(shipped, hold)
-    setDraft(start)
-    setGridId((g) => (g && start.grids[g] ? g : (hold.bays.find((b) => b.autoLoad && start.grids[b.id])?.id ?? null)))
+    // a seed stays one (the hull only) until the canvas has made the estimate
+    if (shipped.seed) return setDraft(shipped)
+    start(shipped)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-derived when the calibration or the ship changes, not on every plan
   }, [shipped, shipName])
+  // the estimate, made once the model loaded, is where the tool starts for a ship without a calibration
+  const onEstimate = useCallback((made: HoloEntry) => start(made), [start])
 
   const run = async (action: () => Promise<void>, done: string): Promise<void> => {
     setBusy(true)
@@ -100,11 +113,21 @@ export function HoloCalibrateScreen({ onBack }: { onBack: () => void }): React.J
     <section className="panel calibrate holo-calibrate" aria-label="CALIBRATE HOLOGRAM">
       <h2 className="label">
         CALIBRATE HOLOGRAM{shipName ? ` · ${shipName.toUpperCase()}` : ''}
-        {draft && ` · ${draft.verified ? 'VERIFIED' : 'NOT VERIFIED'}`}
+        {draft && ` · ${draft.source === HOLO_SOURCE_ESTIMATE ? 'ESTIMATED' : draft.verified ? 'VERIFIED' : 'NOT VERIFIED'}`}
         {shipName && calibration?.overridden.includes(shipName) && ' · OVERRIDE ON THIS PC'}
       </h2>
       {!hold || !draft ? (
         <p className="label amber">{!hold ? 'NO SHIP SELECTED' : calibration ? 'NO HOLOGRAM FOR THIS SHIP' : 'LOADING CALIBRATION…'}</p>
+      ) : draft.seed ? (
+        // the hull loads, then the estimate is made: nothing to move before that
+        <div className="holo-calibrate-body">
+          <div className="holo-calibrate-stage">
+            <p className="label">ESTIMATING FROM THE MODEL…</p>
+            <div className="hold-viewport">
+              <LazyHoldCanvas hold={hold} placements={[]} boxes={[]} highlight={{}} dimOthers={false} view={view} hologram={draft} onHologramEntry={onEstimate} />
+            </div>
+          </div>
+        </div>
       ) : (
         <div className="holo-calibrate-body">
           <div className="holo-calibrate-stage">
@@ -205,7 +228,7 @@ export function HoloCalibrateScreen({ onBack }: { onBack: () => void }): React.J
       )}
       {exported !== null && <textarea className="field-input mono holo-export" aria-label="Exported calibration" readOnly value={exported} />}
       <div className="calibrate-actions">
-        {draft && shipName && (
+        {draft && !draft.seed && shipName && (
           <>
             <button type="button" className="touch-target primary" disabled={busy} onClick={() => void run(async () => {
               await saveHoloEntry(shipName, draft)
@@ -218,7 +241,8 @@ export function HoloCalibrateScreen({ onBack }: { onBack: () => void }): React.J
               className="touch-target"
               disabled={busy}
               onClick={() => {
-                const json = exportEntry(shipName, draft)
+                // exported for the repo, it becomes a hand calibration
+                const json = exportEntry(shipName, { ...draft, source: 'hand' })
                 setExported(json)
                 // the text stays on screen to copy by hand when the clipboard is refused
                 void run(async () => {

@@ -1,5 +1,6 @@
 // The ship hologram models: a ship's FleetYards holoLite GLB, fetched on demand and cached in userData/holo with its
-// sha256. Never bundled: FleetYards is asked only when a client opens the hold of a calibrated ship.
+// sha256. Never bundled: FleetYards is asked only when a client opens the hold of a ship whose model the shipped
+// holo-calibration.json lists (a calibration, or its `models` map).
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'

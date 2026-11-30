@@ -28,10 +28,19 @@ beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'bca-holo-routes-'))
   shippedFile = join(dir, 'holo-calibration.json')
   overrideFile = join(dir, 'user', 'holo-calibration.json')
-  writeFileSync(shippedFile, JSON.stringify({ ships: { 'Drake Ironclad': entry(), 'RSI Galaxy': entry({ slug: 'rsi-galaxy', grids: {} }) } }))
+  writeFileSync(
+    shippedFile,
+    JSON.stringify({
+      ships: { 'Drake Ironclad': entry(), 'RSI Galaxy': entry({ slug: 'rsi-galaxy', grids: {} }) },
+      // a ship with a model and no calibration (estimated on the client); a bad slug is left out
+      models: { 'MISC Hull B': 'misc-hull-b', 'Drake Ironclad': 'drak-ironclad', Bad: '../x' }
+    })
+  )
   writeFileSync(join(dir, 'model.glb'), 'GLB-BYTES')
   models = {
-    get: vi.fn(async (slug: string) => (slug === 'drak-ironclad' ? { file: join(dir, 'model.glb'), sha256: 'abc123', bytes: 9 } : { error: HOLO_UNAVAILABLE }))
+    get: vi.fn(async (slug: string) =>
+      slug === 'drak-ironclad' || slug === 'misc-hull-b' ? { file: join(dir, 'model.glb'), sha256: 'abc123', bytes: 9 } : { error: HOLO_UNAVAILABLE }
+    )
   }
   local = true
   const calibration = createHoloCalibrationStore({ shippedFile, overrideFile })
@@ -62,11 +71,15 @@ describe('GET /holo/calibration.json', () => {
     let r = await call('GET', '/holo/calibration.json')
     expect(r.status).toBe(200)
     expect(r.headers['cache-control']).toBe('no-cache')
-    expect(JSON.parse(r.body)).toEqual({ ships: { 'Drake Ironclad': entry(), 'RSI Galaxy': entry({ slug: 'rsi-galaxy', grids: {} }) }, overridden: [] })
+    expect(JSON.parse(r.body)).toEqual({
+      ships: { 'Drake Ironclad': entry(), 'RSI Galaxy': entry({ slug: 'rsi-galaxy', grids: {} }) },
+      overridden: [],
+      models: { 'MISC Hull B': 'misc-hull-b', 'Drake Ironclad': 'drak-ironclad', 'RSI Galaxy': 'rsi-galaxy' }
+    })
     const moved = entry({ grids: { 'hold-1': { x: 1, y: 2, z: 3, rotY: 90 } } })
     expect((await call('PUT', `/holo/calibration/${encodeURIComponent('Drake Ironclad')}`, { entry: moved })).status).toBe(204)
     r = await call('GET', '/holo/calibration.json')
-    expect(JSON.parse(r.body)).toMatchObject({ ships: { 'Drake Ironclad': moved }, overridden: ['Drake Ironclad'] })
+    expect(JSON.parse(r.body)).toMatchObject({ ships: { 'Drake Ironclad': { ...moved, source: 'user' } }, overridden: ['Drake Ironclad'] })
   })
 })
 
@@ -78,6 +91,11 @@ describe('GET /holo/<slug>.glb', () => {
     expect(r.headers.etag).toBe('"abc123"')
     expect(r.body).toBe('GLB-BYTES')
     expect((await call('GET', '/holo/drak-ironclad.glb', undefined, { 'If-None-Match': '"abc123"' })).status).toBe(304)
+  })
+
+  it('serves the model of a ship listed only under models (its hologram is estimated)', async () => {
+    expect((await call('GET', '/holo/misc-hull-b.glb')).status).toBe(200)
+    expect(models.get).toHaveBeenCalledWith('misc-hull-b')
   })
 
   it('never asks for a slug the calibration file does not list', async () => {
@@ -100,10 +118,23 @@ describe('changing the calibration', () => {
   it('SAVE writes the override to userData; RESET removes it', async () => {
     const moved = entry({ verified: true, grids: { 'hold-1': { x: 0, y: 0, z: 0, rotY: 180 } } })
     expect((await call('PUT', path, { entry: moved })).status).toBe(204)
-    expect(JSON.parse(readFileSync(overrideFile, 'utf8')).ships['Drake Ironclad']).toEqual(moved)
+    expect(JSON.parse(readFileSync(overrideFile, 'utf8')).ships['Drake Ironclad']).toEqual({ ...moved, source: 'user' })
     expect((await call('DELETE', path)).status).toBe(204)
     expect(JSON.parse(readFileSync(overrideFile, 'utf8')).ships).toEqual({})
     expect(JSON.parse((await call('GET', '/holo/calibration.json')).body).ships['Drake Ironclad']).toEqual(entry())
+  })
+
+  it('SAVE on an estimated ship makes a user calibration that wins over the estimate; RESET brings the estimate back', async () => {
+    const hull = `/holo/calibration/${encodeURIComponent('MISC Hull B')}`
+    const mine = entry({ slug: 'misc-hull-b', source: 'estimate', seed: true, grids: { 'hull-b-1': { x: 0, y: -2, z: 4, rotY: 0 } } })
+    expect((await call('PUT', hull, { entry: mine })).status).toBe(204)
+    const body = JSON.parse((await call('GET', '/holo/calibration.json')).body) as { ships: Record<string, unknown>; overridden: string[] }
+    const { seed: _seed, ...saved } = mine
+    expect(body.ships['MISC Hull B']).toEqual({ ...saved, source: 'user' })
+    expect(body.overridden).toEqual(['MISC Hull B'])
+    expect((await call('PUT', hull, { entry: entry() })).status).toBe(400)
+    expect((await call('DELETE', hull)).status).toBe(204)
+    expect(JSON.parse((await call('GET', '/holo/calibration.json')).body).ships['MISC Hull B']).toBeUndefined()
   })
 
   it('refuses a LAN device', async () => {

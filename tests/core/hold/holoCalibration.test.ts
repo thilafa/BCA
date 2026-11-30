@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import { holdFor } from '@core/hold/grids'
-import { isHoloSlug, mergeHoloCalibration, parseHoloCalibration, parseHoloEntry, type HoloEntry } from '@core/hold/holoCalibration'
+import { holoEntryFor, holoSeed, holoSlugOf, isHoloSlug, mergeHoloCalibration, parseHoloCalibration, parseHoloEntry, parseHoloModels, type HoloEntry } from '@core/hold/holoCalibration'
 
 const entry = (over: Partial<HoloEntry> = {}): HoloEntry => ({
   slug: 'drak-ironclad',
@@ -38,6 +38,45 @@ describe('parseHoloEntry', () => {
     expect(parseHoloEntry({ ...entry(), grids: { g: { x: 0, y: 0, z: 0 } } })).toBeNull()
     expect(parseHoloEntry({ ...entry(), grids: [] })).toBeNull()
     expect(parseHoloEntry('x')).toBeNull()
+  })
+})
+
+describe('parseHoloEntry: sources', () => {
+  it('keeps a source word, ignores extra keys and never reads a seed', () => {
+    expect(parseHoloEntry({ ...entry(), source: 'hand' })).toEqual(entry({ source: 'hand' }))
+    // a later release's source is kept as is
+    expect(parseHoloEntry({ ...entry(), source: 'loadout' })?.source).toBe('loadout')
+    expect(parseHoloEntry({ ...entry(), source: 'Not A Word!' })).toEqual(entry())
+    expect(parseHoloEntry({ ...entry(), seed: true, extra: { any: 1 } })).toEqual(entry())
+  })
+})
+
+describe('models and the entry in force', () => {
+  it('reads the models map, leaving out bad slugs and names', () => {
+    const raw = JSON.parse('{"models":{"MISC Hull B":"misc-hull-b","Bad":"../x","__proto__":"misc-hull-a","":"x"}}') as unknown
+    expect(parseHoloModels(raw)).toEqual({ 'MISC Hull B': 'misc-hull-b' })
+    expect(parseHoloModels(null)).toEqual({})
+  })
+
+  it("a ship's slug is its entry's, else its model's, else none", () => {
+    const shipped = { 'Drake Ironclad': entry() }
+    expect(holoSlugOf('Drake Ironclad', shipped, { 'Drake Ironclad': 'other' })).toBe('drak-ironclad')
+    expect(holoSlugOf('MISC Hull B', shipped, { 'MISC Hull B': 'misc-hull-b' })).toBe('misc-hull-b')
+    expect(holoSlugOf('toString', shipped, {})).toBeNull()
+  })
+
+  it('an override counts for a ship listed only under models, with its slug', () => {
+    const mine = entry({ slug: 'misc-hull-b', source: 'user' })
+    expect(mergeHoloCalibration({}, { 'MISC Hull B': mine }, { 'MISC Hull B': 'misc-hull-b' })).toEqual({ 'MISC Hull B': mine })
+    expect(mergeHoloCalibration({}, { 'MISC Hull B': mine }, { 'MISC Hull B': 'misc-hull-c' })).toEqual({})
+  })
+
+  it('precedence: the entry in force (override, hand), else the seed of an estimate, else no hologram', () => {
+    const models = { 'MISC Hull B': 'misc-hull-b', 'Drake Ironclad': 'drak-ironclad' }
+    expect(holoEntryFor('Drake Ironclad', { 'Drake Ironclad': entry() }, models)).toEqual(entry())
+    expect(holoEntryFor('MISC Hull B', {}, models)).toEqual(holoSeed('misc-hull-b'))
+    expect(holoSeed('misc-hull-b')).toMatchObject({ slug: 'misc-hull-b', verified: false, source: 'estimate', seed: true, grids: {} })
+    expect(holoEntryFor('Gatac Hyun', {}, models)).toBeNull()
   })
 })
 
@@ -90,5 +129,14 @@ describe('data/reference/holo-calibration.json', () => {
       expect(Object.keys(e.grids).sort()).toEqual(main.sort())
     }
     expect(calibration['RSI Galaxy']).toMatchObject({ slug: 'rsi-galaxy', grids: {} })
+    for (const e of Object.values(calibration)) expect(e.source).toBe('hand')
+  })
+
+  it('lists a model for every cargo ship it can, keyed by BCA ship name, each hand entry with the same slug', () => {
+    const models = parseHoloModels(raw)
+    expect(Object.keys(models).length).toBeGreaterThanOrEqual(90)
+    for (const name of Object.keys(models)) expect(ref.ships.some((s) => s.name === name), name).toBe(true)
+    expect(models['MISC Hull B']).toBe('misc-hull-b')
+    for (const [name, e] of Object.entries(calibration)) expect(models[name]).toBe(e.slug)
   })
 })

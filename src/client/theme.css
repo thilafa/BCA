@@ -4767,3 +4767,14 @@ p.red {
     line-height: 1.2;
   }
 }
+
+/* Hold toolbar: the hologram's ESTIMATED tag and, for a ship without a model, a muted note where the toggle would be */
+.hold-holo-tag,
+.hold-holo-none {
+  align-self: center;
+  white-space: nowrap;
+}
+
+.hold-holo-none {
+  color: var(--text-2);
+}

@@ -10,7 +10,7 @@ import { Stepper } from '../components/Stepper'
 import { AboutSection } from '../components/AboutSection'
 import { PathText } from '../components/PathText'
 import { comboOf } from '../components/hotkeyCombo'
-import { useHoloCalibration } from '../components/hold/holoClient'
+import { holoFor, useHoloCalibration } from '../components/hold/holoClient'
 import { messageOf } from '../components/manifest/manifestModel'
 import { useIncrementalList } from '../components/useIncrementalList'
 import { Tip } from '../help/Tip'
@@ -182,7 +182,8 @@ function ShipSection({ ships, shipName, focus, onCalibrateHologram }: { ships: S
   const { send, local } = useBca()
   // the hologram tool is this PC's alone: a LAN device never even asks for the calibration
   const { calibration } = useHoloCalibration(local)
-  const calibrated = local && shipName !== null && calibration?.ships[shipName] !== undefined
+  // every ship with a model: a calibrated one, or one whose hologram is estimated (the tool starts from the estimate)
+  const calibrated = local && holoFor(calibration, shipName) !== null
   const { error, busy, run } = useAction()
   const [query, setQuery] = useState('')
   const { visible, listRef, sentinel } = useIncrementalList(filterShips(query, ships), { resetKey: query })

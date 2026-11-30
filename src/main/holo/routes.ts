@@ -1,6 +1,7 @@
 // HTTP routes under /holo/, behind the server's usual pairing check (src/main/server.ts):
-//   GET    /holo/calibration.json   the calibration in force, and which ships the user's override changes
-//   GET    /holo/<slug>.glb         a calibrated ship's model, fetched from FleetYards on first use
+//   GET    /holo/calibration.json   the calibration in force, which ships the user's override changes, and every
+//                                   ship's model slug (a ship with a model and no entry gets an estimate on the client)
+//   GET    /holo/<slug>.glb         a listed ship's model, fetched from FleetYards on first use
 //   PUT    /holo/calibration/<ship> SAVE (this PC only): body { entry }
 //   DELETE /holo/calibration/<ship> RESET (this PC only)
 import { createReadStream } from 'node:fs'
@@ -51,7 +52,7 @@ export function createHoloRoutes(deps: { calibration: HoloCalibrationStore; mode
 
   function serveModel(req: http.IncomingMessage, res: http.ServerResponse, slug: string): void {
     // only a slug the shipped file lists: no client can make this PC download anything else
-    const listed = Object.values(calibration.shipped()).some((e) => e.slug === slug)
+    const listed = Object.values(calibration.models()).includes(slug)
     if (!isHoloSlug(slug) || !listed) return text(res, 404, 'Not Found')
     void models
       .get(slug)
@@ -70,7 +71,7 @@ export function createHoloRoutes(deps: { calibration: HoloCalibrationStore; mode
   }
 
   function changeEntry(req: http.IncomingMessage, res: http.ServerResponse, ship: string): void {
-    if (!Object.hasOwn(calibration.shipped(), ship)) return text(res, 404, 'NO HOLOGRAM FOR THIS SHIP')
+    if (!Object.hasOwn(calibration.models(), ship)) return text(res, 404, 'NO HOLOGRAM FOR THIS SHIP')
     const done = (p: Promise<void>): void =>
       void p.then(
         () => res.writeHead(204).end(),
@@ -79,7 +80,7 @@ export function createHoloRoutes(deps: { calibration: HoloCalibrationStore; mode
     if (req.method === 'DELETE') return done(calibration.reset(ship))
     readJson(req, res, (body) => {
       const entry = parseHoloEntry((body as { entry?: unknown } | null)?.entry)
-      if (!entry || entry.slug !== calibration.shipped()[ship]!.slug) return text(res, 400, 'not a valid calibration entry for this ship')
+      if (!entry || entry.slug !== calibration.models()[ship]) return text(res, 400, 'not a valid calibration entry for this ship')
       done(calibration.save(ship, entry))
     })
   }
@@ -89,7 +90,7 @@ export function createHoloRoutes(deps: { calibration: HoloCalibrationStore; mode
     const read = method === 'GET' || method === 'HEAD'
     if (url.pathname === '/holo/calibration.json') {
       if (!read) return void res.writeHead(405, { Allow: 'GET, HEAD' }).end()
-      const body = JSON.stringify({ ships: calibration.get(), overridden: calibration.overridden() })
+      const body = JSON.stringify({ ships: calibration.get(), overridden: calibration.overridden(), models: calibration.models() })
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' })
       return void res.end(method === 'HEAD' ? undefined : body)
     }

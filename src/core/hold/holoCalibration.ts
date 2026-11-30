@@ -30,6 +30,15 @@ export interface HoloModelTransform {
   offset: Vec3
 }
 
+/**
+ * Where an entry comes from. In force, by precedence: the user's override (`user`, the CALIBRATE HOLOGRAM tool's
+ * SAVE) > a hand calibration shipped in the repo (`hand`) > a data source (`data`, none yet) > the estimate from the
+ * model's bounds (`estimate`, computed where the model is loaded). Any other short word is kept as is (a later
+ * release's source).
+ */
+export type HoloSource = 'user' | 'hand' | 'data' | 'estimate'
+export const HOLO_SOURCE_ESTIMATE: HoloSource = 'estimate'
+
 export interface HoloEntry {
   /** FleetYards model slug: api.fleetyards.net/v1/models/<slug> */
   slug: string
@@ -38,6 +47,13 @@ export interface HoloEntry {
   model: HoloModelTransform
   /** by grid id; a ship with no grid data has none (its hologram shows the hull only) */
   grids: Record<string, GridPlacement>
+  /** absent in entries written before sources were recorded (the shipped ones are hand calibrations) */
+  source?: HoloSource | (string & {})
+  /**
+   * an estimate still to be made: the ship has a model but no calibration, and the hold canvas computes the entry
+   * from the model's bounds once it is loaded (holoEstimate). Never stored, never parsed.
+   */
+  seed?: true
 }
 
 /** keyed by BCA ship name */
@@ -46,6 +62,7 @@ export type HoloCalibration = Record<string, HoloEntry>
 export const IDENTITY_MODEL: Readonly<HoloModelTransform> = Object.freeze({ scale: 1, rotation: [0, 0, 0] as Vec3, offset: [0, 0, 0] as Vec3 })
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const SOURCE = /^[a-z]{1,24}$/
 const MAX_SLUG = 80
 const MAX_GRID_ID = 100
 
@@ -86,7 +103,10 @@ export function parseHoloEntry(raw: unknown): HoloEntry | null {
     if (id === '' || id === UNSAFE_KEY || id.length > MAX_GRID_ID || !placement) return null
     grids[id] = placement
   }
-  return { slug: raw.slug, verified: raw.verified === true, model, grids }
+  const out: HoloEntry = { slug: raw.slug, verified: raw.verified === true, model, grids }
+  // extra keys are ignored; a source is kept only as a short word
+  if (typeof raw.source === 'string' && SOURCE.test(raw.source)) out.source = raw.source
+  return out
 }
 
 /** The calibration file (`{ ships: { <ship name>: entry } }`); an invalid entry is left out, never the whole file. */
@@ -101,14 +121,44 @@ export function parseHoloCalibration(raw: unknown): HoloCalibration {
   return out
 }
 
+/** Ship name -> FleetYards slug: the models the shipped file lists (`models`), each ship's own entry's slug first. */
+export type HoloModelSlugs = Record<string, string>
+
+/** The shipped file's `models` map; a bad name or slug is left out. */
+export function parseHoloModels(raw: unknown): HoloModelSlugs {
+  const out: HoloModelSlugs = {}
+  const models = isRecord(raw) && isRecord(raw.models) ? raw.models : {}
+  for (const [name, slug] of Object.entries(models)) if (name !== UNSAFE_KEY && name !== '' && isHoloSlug(slug)) out[name] = slug
+  return out
+}
+
+/** The slug of a ship's model: its shipped entry's, else the models map's; null when it has no model. */
+export function holoSlugOf(ship: string, shipped: HoloCalibration, models: HoloModelSlugs = {}): string | null {
+  if (Object.hasOwn(shipped, ship)) return shipped[ship]!.slug
+  return Object.hasOwn(models, ship) ? models[ship]! : null
+}
+
 /**
- * The shipped entries with the user's override applied. An override counts only for a ship the shipped file lists,
- * with the same slug: the shipped file alone decides which models can ever be downloaded.
+ * The shipped entries with the user's override applied. An override counts only for a ship the shipped file lists
+ * (an entry, or a model in `models`), with the same slug: the shipped file alone decides which models can ever be
+ * downloaded.
  */
-export function mergeHoloCalibration(shipped: HoloCalibration, override: HoloCalibration): HoloCalibration {
+export function mergeHoloCalibration(shipped: HoloCalibration, override: HoloCalibration, models: HoloModelSlugs = {}): HoloCalibration {
   const out: HoloCalibration = { ...shipped }
   for (const [name, entry] of Object.entries(override)) {
-    if (Object.hasOwn(shipped, name) && shipped[name]!.slug === entry.slug) out[name] = entry
+    if (holoSlugOf(name, shipped, models) === entry.slug) out[name] = entry
   }
   return out
+}
+
+/** The estimate still to be made for a ship that has a model but no entry (see HoloEntry.seed). */
+export const holoSeed = (slug: string): HoloEntry => ({ slug, verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: {}, source: HOLO_SOURCE_ESTIMATE, seed: true })
+
+/**
+ * The hologram a ship gets: its entry in force (override, hand calibration), else the seed of an estimate when the
+ * shipped file lists a model for it; null when it has no model.
+ */
+export function holoEntryFor(ship: string, ships: HoloCalibration, models: HoloModelSlugs): HoloEntry | null {
+  if (Object.hasOwn(ships, ship)) return ships[ship]!
+  return Object.hasOwn(models, ship) ? holoSeed(models[ship]!) : null
 }

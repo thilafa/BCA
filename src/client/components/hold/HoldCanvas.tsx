@@ -13,6 +13,7 @@ import { holdCompass } from './holdCompass'
 import { BoxMesh } from './BoxMesh'
 import { HoldHtml } from './HoldHtml'
 import { HtmlTarget } from './htmlTarget'
+import { estimateHoloEntry } from './holoEstimate'
 import { holoLayout, hullCorners, padTransform } from './holoLayout'
 import { cloneHull, useHoloHull, type HoloStatus, type LoadedHull } from './holoHull'
 import {
@@ -80,6 +81,8 @@ export interface HoldCanvasProps {
   hologram?: HoloEntry | null
   /** told how the hologram is doing (off, loading, ready, unavailable) */
   onHologram?: (status: HoloStatus) => void
+  /** told the entry an estimate seed (HoloEntry.seed) became once the model loaded: the calibration tool starts there */
+  onHologramEntry?: (entry: HoloEntry) => void
   /** a grid drawn in cyan: the calibration tool's selection */
   selectedBay?: string | null
 }
@@ -669,6 +672,16 @@ export function holoView(
   }
 }
 
+/**
+ * The hologram to draw: an estimate seed becomes the estimate once its model is ready (until then it is a hull with no
+ * grids, shown LOADING HOLOGRAM); any other entry as it is.
+ */
+export function resolveHologram(hologram: HoloEntry | null | undefined, hold: ShipHold, status: HoloStatus, hull: LoadedHull | null): HoloEntry | null {
+  if (!hologram) return null
+  if (!hologram.seed || status !== 'ready' || !hull) return hologram
+  return estimateHoloEntry(hologram.slug, hull.box, hold)
+}
+
 /** the pixel ratio while the hull is drawn: its additive overdraw costs per pixel (a tablet's 2x screen doubles it) */
 const HULL_MAX_DPR = 1.5
 /** the canvas's device-pixel-ratio range */
@@ -679,7 +692,7 @@ export const ROTATE_LABEL = 'ROTATE ⟳'
 export const HOLD_3D_LOST = '3D HOLD UNAVAILABLE · USE THE LISTS'
 
 /** The 3D hold: bays, boxes by destination, camera presets, optional moving of boxes (drag or tap-tap). */
-export default function HoldCanvas({ hologram, onHologram, onDragging, ...props }: HoldCanvasProps): React.JSX.Element {
+export default function HoldCanvas({ hologram, onHologram, onHologramEntry, onDragging, ...props }: HoldCanvasProps): React.JSX.Element {
   // lost WebGL contexts: the first brings a fresh canvas without the hologram, the second a plain message
   const [lost, setLost] = useState(0)
   const glCanvas = useRef<HTMLCanvasElement | null>(null)
@@ -700,7 +713,12 @@ export default function HoldCanvas({ hologram, onHologram, onDragging, ...props 
   useEffect(() => {
     onHologram?.(status)
   }, [onHologram, status])
-  const shown = useMemo(() => holoView(props.hold, wanted, status, hull), [props.hold, wanted, status, hull])
+  // an estimate seed is made into the estimate from the model's bounds once it has loaded (holoEstimate)
+  const entry = useMemo(() => resolveHologram(wanted, props.hold, status, hull), [wanted, props.hold, status, hull])
+  useEffect(() => {
+    if (wanted?.seed && entry && !entry.seed) onHologramEntry?.(entry)
+  }, [wanted, entry, onHologramEntry])
+  const shown = useMemo(() => holoView(props.hold, entry, status, hull), [props.hold, entry, status, hull])
   const [dragging, setDragging] = useState(false)
   // a box is being moved (dragged, or selected by touch): only then can it be rotated
   const [moving, setMoving] = useState(false)

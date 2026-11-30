@@ -613,13 +613,36 @@ describe('ship hologram (Polish 2 §3)', () => {
     expect(await screen.findByRole('button', { name: 'HOLOGRAM · OFF' })).toBeInTheDocument()
   })
 
-  it('a ship without a calibration has no toggle and no hologram', async () => {
-    fetchMock.mockImplementation(async () => Response.json({ ships: {}, overridden: [] }))
+  it('a ship with no model has no toggle and no hologram: NO HOLOGRAM FOR THIS SHIP, muted, where the toggle would be', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ ships: {}, overridden: [], models: { Other: 'other-ship' } }))
     withShip()
     render(<HoldScreen />)
-    await act(async () => {})
+    expect(await screen.findByText('NO HOLOGRAM FOR THIS SHIP')).toHaveClass('hold-holo-none')
     expect(screen.queryByRole('button', { name: /HOLOGRAM/ })).toBeNull()
     expect(lastCanvas().hologram ?? null).toBeNull()
+  })
+
+  it('a ship with a model and no calibration gets the toggle and an estimate, tagged ESTIMATED', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ ships: {}, overridden: [], models: { Test: 'test-ship' } }))
+    withShip()
+    render(<HoldScreen />)
+    const toggle = await screen.findByRole('button', { name: 'HOLOGRAM · ON' })
+    expect(lastCanvas().hologram).toMatchObject({ slug: 'test-ship', source: 'estimate', seed: true })
+    expect(screen.getByText('ESTIMATED · CALIBRATE IN SETTINGS')).toHaveClass('amber')
+    // one seed per ship: the canvas makes the estimate once, not on every render
+    const seed = lastCanvas().hologram
+    act(() => lastCanvas().onHologram?.('ready'))
+    expect(lastCanvas().hologram).toBe(seed)
+    fireEvent.click(toggle)
+    expect(screen.queryByText('ESTIMATED · CALIBRATE IN SETTINGS')).toBeNull()
+    expect(screen.queryByText('NO HOLOGRAM FOR THIS SHIP')).toBeNull()
+  })
+
+  it('a hand calibration is not tagged ESTIMATED', async () => {
+    withShip()
+    render(<HoldScreen />)
+    await screen.findByRole('button', { name: 'HOLOGRAM · ON' })
+    expect(screen.queryByText('ESTIMATED · CALIBRATE IN SETTINGS')).toBeNull()
   })
 
   it('never credits FleetYards in the hold view (THIRD-PARTY NOTICES does), even with the hologram shown', async () => {

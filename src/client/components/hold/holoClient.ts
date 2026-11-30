@@ -1,20 +1,29 @@
 // The ship hologram's data on the client: the calibration the PC serves, the CALIBRATE HOLOGRAM tool's SAVE and
 // RESET, and the per-client HOLOGRAM · ON/OFF toggle. No three here: the Hold and Settings screens use it.
 import { useCallback, useEffect, useState } from 'react'
-import { parseHoloCalibration, type HoloCalibration, type HoloEntry } from '@core/hold/holoCalibration'
+import { holoEntryFor, parseHoloCalibration, parseHoloModels, type HoloCalibration, type HoloEntry, type HoloModelSlugs } from '@core/hold/holoCalibration'
 
 export interface HoloCalibrationView {
   ships: HoloCalibration
   /** ships whose entry is the user's override (SAVE on this PC) */
   overridden: string[]
+  /** every ship with a FleetYards model, by name: one without an entry gets an estimate */
+  models: HoloModelSlugs
 }
+
+/**
+ * The hologram a ship gets from the calibration the PC serves: its entry in force, else the seed of an estimate (made
+ * by the hold canvas once the model loads), else null (no model: NO HOLOGRAM FOR THIS SHIP).
+ */
+export const holoFor = (view: HoloCalibrationView | null, ship: string | null | undefined): HoloEntry | null =>
+  view && ship ? holoEntryFor(ship, view.ships, view.models) : null
 
 export async function fetchHoloCalibration(): Promise<HoloCalibrationView> {
   const res = await fetch('/holo/calibration.json', { credentials: 'same-origin', cache: 'no-cache' })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const body = (await res.json()) as { overridden?: unknown }
   const overridden = Array.isArray(body.overridden) ? body.overridden.filter((s): s is string => typeof s === 'string') : []
-  return { ships: parseHoloCalibration(body), overridden }
+  return { ships: parseHoloCalibration(body), overridden, models: parseHoloModels(body) }
 }
 
 /** The calibration, fetched on mount (and on reload); null until it arrives or while the PC cannot be reached. */

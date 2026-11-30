@@ -2,9 +2,9 @@ import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { useThree } from '@react-three/fiber'
 import { BoxGeometry, FrontSide, Mesh, PerspectiveCamera, Ray, Raycaster, Vector3, type Object3D } from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HoloEntry } from '@core/hold/holoCalibration'
+import { holoSeed, type HoloEntry } from '@core/hold/holoCalibration'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
-import { CARRIER_NOTE, HoldScene, holoView, LOADING_HOLOGRAM, NO_GRID_DATA } from '../../src/client/components/hold/HoldCanvas'
+import { CARRIER_NOTE, HoldScene, holoView, LOADING_HOLOGRAM, NO_GRID_DATA, resolveHologram } from '../../src/client/components/hold/HoldCanvas'
 import { boxFill, brightFill, dimmedFill } from '../../src/client/components/hold/holdGeometry'
 import { prepareHull } from '../../src/client/components/hold/holoHull'
 import { locationColor } from '../../src/client/components/locationColors'
@@ -710,5 +710,27 @@ describe('FRONT and RAMP marks', () => {
     const ramp = (r.scene.findByProps({ name: 'ramp:z-' }).instance as unknown as { position: Vector3 }).position
     expect(ramp.x).toBeCloseTo(10)
     expect(ramp.z).toBeLessThan(-24)
+  })
+})
+
+describe('an estimated hologram (resolveHologram)', () => {
+  const hull = prepareHull(new Mesh(new BoxGeometry(10, 8, 40)))
+  it('a seed stays a hull with no grids until its model is ready (LOADING HOLOGRAM), then becomes the estimate', () => {
+    const seed = holoSeed('test-ship')
+    expect(resolveHologram(seed, hold, 'loading', null)).toBe(seed)
+    expect(holoView(hold, resolveHologram(seed, hold, 'loading', null), 'loading', null).note).toBe(LOADING_HOLOGRAM)
+    const made = resolveHologram(seed, { ...hold, fore: { face: 'z+', known: true } }, 'ready', hull)!
+    expect(made).toMatchObject({ slug: 'test-ship', source: 'estimate', model: { rotation: [0, 180, 0] } })
+    expect(made.seed).toBeUndefined()
+    expect(Object.keys(made.grids)).toEqual(['b1'])
+    const view = holoView(hold, made, 'ready', hull)
+    expect(view.hullOnly).toBe(false)
+    expect(view.holo?.placed?.b1).toBeDefined()
+  })
+
+  it('any other entry is drawn as it is', () => {
+    const e: HoloEntry = { slug: 's', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: {}, source: 'hand' }
+    expect(resolveHologram(e, hold, 'ready', hull)).toBe(e)
+    expect(resolveHologram(null, hold, 'ready', hull)).toBeNull()
   })
 })

@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HoloEntry } from '@core/hold/holoCalibration'
-import { fetchHoloCalibration, resetHoloEntry, saveHoloEntry, useHologramToggle, useHoloCalibration } from '../../src/client/components/hold/holoClient'
+import { fetchHoloCalibration, holoFor, resetHoloEntry, saveHoloEntry, useHologramToggle, useHoloCalibration } from '../../src/client/components/hold/holoClient'
 
 const entry: HoloEntry = { slug: 'drak-ironclad', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: {} }
 const fetchMock = vi.fn<typeof fetch>()
@@ -12,10 +12,23 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+describe('holoFor', () => {
+  it('the entry in force, else the seed of an estimate for a ship with a model, else none', () => {
+    const view = { ships: { 'Drake Ironclad': entry }, overridden: [], models: { 'Drake Ironclad': 'drak-ironclad', 'MISC Hull B': 'misc-hull-b' } }
+    expect(holoFor(view, 'Drake Ironclad')).toEqual(entry)
+    expect(holoFor(view, 'MISC Hull B')).toMatchObject({ slug: 'misc-hull-b', source: 'estimate', seed: true })
+    expect(holoFor(view, 'Gatac Hyun')).toBeNull()
+    expect(holoFor(null, 'Drake Ironclad')).toBeNull()
+    expect(holoFor(view, null)).toBeNull()
+  })
+})
+
 describe('the calibration from the PC', () => {
   it('reads /holo/calibration.json, keeping only valid entries', async () => {
-    fetchMock.mockResolvedValue(Response.json({ ships: { 'Drake Ironclad': entry, Bad: { slug: 'NO' } }, overridden: ['Drake Ironclad'] }))
-    expect(await fetchHoloCalibration()).toEqual({ ships: { 'Drake Ironclad': entry }, overridden: ['Drake Ironclad'] })
+    fetchMock.mockResolvedValue(
+      Response.json({ ships: { 'Drake Ironclad': entry, Bad: { slug: 'NO' } }, overridden: ['Drake Ironclad'], models: { 'MISC Hull B': 'misc-hull-b', Bad: 'NO' } })
+    )
+    expect(await fetchHoloCalibration()).toEqual({ ships: { 'Drake Ironclad': entry }, overridden: ['Drake Ironclad'], models: { 'MISC Hull B': 'misc-hull-b' } })
     expect(fetchMock).toHaveBeenCalledWith('/holo/calibration.json', expect.objectContaining({ credentials: 'same-origin' }))
   })
 

@@ -95,7 +95,8 @@ describe('CALIBRATE HOLOGRAM', () => {
     expect(await screen.findByText('SAVED ON THIS PC')).toBeInTheDocument()
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'EXPORT' })))
-    expect(JSON.parse(writeText.mock.calls[0]![0])).toEqual({ 'Drake Ironclad': { ...entry, grids: { ...entry.grids, a: { x: 0.25, y: 0, z: 0, rotY: 0 } } } })
+    // exported for the repo it is a hand calibration
+    expect(JSON.parse(writeText.mock.calls[0]![0])).toEqual({ 'Drake Ironclad': { ...entry, source: 'hand', grids: { ...entry.grids, a: { x: 0.25, y: 0, z: 0, rotY: 0 } } } })
     expect(screen.getByText('COPIED')).toBeInTheDocument()
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'RESET' })))
@@ -139,5 +140,27 @@ describe('CALIBRATE HOLOGRAM', () => {
     await waitFor(() => expect(lastCanvas().hologram?.grids).toEqual({}))
     expect(screen.queryByRole('button', { name: 'ROTATE 90°' })).toBeNull()
     expect(screen.getByRole('button', { name: 'MODEL SCALE +' })).toBeInTheDocument()
+  })
+
+  it('an estimated ship: the hull loads, the estimate is made, and the tool starts from it; SAVE makes it a user calibration', async () => {
+    fetchMock.mockImplementation(async (_url, init) => {
+      if ((init?.method ?? 'GET') !== 'GET') return new Response(null, { status: 204 })
+      return Response.json({ ships: {}, overridden: [], models: { 'Drake Ironclad': 'drak-ironclad' } })
+    })
+    mockBca()
+    render(<HoloCalibrateScreen onBack={() => {}} />)
+    await waitFor(() => expect(lastCanvas().hologram).toMatchObject({ slug: 'drak-ironclad', seed: true }))
+    expect(screen.getByText('ESTIMATING FROM THE MODEL…')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'SAVE' })).toBeNull()
+    // the canvas made the estimate from the loaded model
+    const made: HoloEntry = { ...entry, source: 'estimate', grids: { a: { x: 1, y: -2, z: 3, rotY: 0 } } }
+    act(() => lastCanvas().onHologramEntry!(made))
+    expect(await screen.findByRole('heading')).toHaveTextContent('ESTIMATED')
+    // every main grid gets a placement to move (b where today's view puts it)
+    expect(lastCanvas().hologram!.grids.a).toEqual(made.grids.a)
+    expect(Object.keys(lastCanvas().hologram!.grids).sort()).toEqual(['a', 'b'])
+    fireEvent.click(screen.getByRole('button', { name: 'X +0.25 M' }))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'SAVE' })))
+    expect(JSON.parse(String(calls('PUT')[0]![1].body)).entry.grids.a).toEqual({ x: 1.25, y: -2, z: 3, rotY: 0 })
   })
 })
