@@ -131,6 +131,8 @@ function matchFuzzy(input: string, locations: Location[]): LocationMatch | null 
 const SYSTEM_NAMES: readonly string[] = ['stanton', 'pyro', 'nyx']
 /** "<name> at the L2 Lagrange of <body>" */
 const LAGRANGE = /^(.+?)\s+at\s+the\s+l(\d)\s+lagrange(?:\s+point)?\s+of\s+(.+)$/i
+/** "<name> at <Body>'s L2 Lagrange point" (either apostrophe; "point" optional) */
+const LAGRANGE_POSSESSIVE = /^(.+?)\s+at\s+(.+?)['’]s\s+l(\d)\s+lagrange(?:\s+point)?$/i
 /** "<name> above <body>" / "<name> on <body>" (the last such word: qualifiers are short) */
 const ABOVE_ON = /^(.+)\s+(?:above|on)\s+(.+)$/i
 
@@ -149,11 +151,15 @@ function parseWording(raw: string): Wording {
   let qualifier: string | null = null
   let lagrange: string | null = null
   let m: RegExpExecArray | null
-  if ((m = LAGRANGE.exec(name))) {
-    name = m[1]!
-    qualifier = m[3]!
-    // the dataset names Lagrange stations "<BODY3>-L<n> <name>" with code "<BODY3>-L<n>" (e.g. HUR-L1)
-    lagrange = `${qualifier.replace(/[^a-z]/gi, '').slice(0, 3).toUpperCase()}-L${m[2]}`
+  let point: { name: string; body: string; n: string } | null = null
+  if ((m = LAGRANGE.exec(name))) point = { name: m[1]!, body: m[3]!, n: m[2]! }
+  else if ((m = LAGRANGE_POSSESSIVE.exec(name))) point = { name: m[1]!, body: m[2]!, n: m[3]! }
+  if (point) {
+    name = point.name
+    qualifier = point.body
+    // the dataset names Lagrange stations "<BODY3>-L<n> <name>" with code "<BODY3>-L<n>" (e.g. HUR-L1);
+    // the Stanton bodies with Lagrange stations are HUR, CRU, ARC and MIC
+    lagrange = `${qualifier.replace(/[^a-z]/gi, '').slice(0, 3).toUpperCase()}-L${point.n}`
   } else if ((m = ABOVE_ON.exec(name))) {
     name = m[1]!
     qualifier = m[2]!

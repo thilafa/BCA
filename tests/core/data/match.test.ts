@@ -85,6 +85,37 @@ describe('matchLocation: game destination wording', () => {
 
   it('accepts a Lagrange station only when its name matches too, never by the code alone', () => {
     expect(nameOf('Nowhere Station at the L1 Lagrange of Hurston')).toBeNull()
+    expect(nameOf("Nowhere Station at Hurston's L1 Lagrange point")).toBeNull()
+  })
+
+  it('resolves the possessive wording "<name> at <Body>\'s L<n> Lagrange point" (real reads)', () => {
+    expect(nameOf("Faithful Dream Station at Hurston's L2 Lagrange point")).toBe('HUR-L2 Faithful Dream Station')
+    expect(nameOf("High Course Station at Hurston's L5 Lagrange point")).toBe('HUR-L5 High Course Station')
+    expect(nameOf("Melodic Fields Station at Hurston's L4 Lagrange point")).toBe('HUR-L4 Melodic Fields Station')
+    expect(nameOf("Green Glade Station at Hurston's L1 Lagrange point")).toBe('HUR-L1 Green Glade Station')
+  })
+
+  it('takes the possessive Lagrange wording for every Stanton body, either apostrophe, "point" optional', () => {
+    expect(nameOf("Wide Forest Station at ArcCorp's L1 Lagrange point")).toBe('ARC-L1 Wide Forest Station')
+    expect(nameOf("Ambitious Dream Station at Crusader's L1 Lagrange point")).toBe('CRU-L1 Ambitious Dream Station')
+    expect(nameOf("Long Forest Station at microTech's L2 Lagrange point")).toBe('MIC-L2 Long Forest Station')
+    expect(nameOf('Green Glade Station at Hurston’s L1 Lagrange point')).toBe('HUR-L1 Green Glade Station')
+    expect(nameOf("Green Glade Station at Hurston's L1 Lagrange")).toBe('HUR-L1 Green Glade Station')
+    expect(nameOf("the Green Glade Station at hurston's l1 lagrange point")).toBe('HUR-L1 Green Glade Station')
+  })
+
+  it('reads the possessive and the "of" Lagrange wording the same way', () => {
+    for (const [possessive, of] of [
+      ["Green Glade Station at Hurston's L1 Lagrange point", 'Green Glade Station at the L1 Lagrange of Hurston'],
+      ["Modern Icarus Station at microTech's L5 Lagrange point", 'Modern Icarus Station at the L5 Lagrange of microTech'],
+      ["Shallow Fields Station at Crusader's L4 Lagrange point", 'Shallow Fields Station at the L4 Lagrange of Crusader']
+    ])
+      expect(matchLocation(possessive!, data.locations)).toEqual(matchLocation(of!, data.locations))
+  })
+
+  it("keeps the Lagrange code of the body in the wording: the wrong body's code never matches", () => {
+    expect(nameOf("Green Glade Station at ArcCorp's L1 Lagrange point")).toBeNull()
+    expect(nameOf("Green Glade Station at Hurston's L2 Lagrange point")).toBeNull()
   })
 
   it('tries the full name before stripping "outpost"', () => {
