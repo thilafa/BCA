@@ -5,7 +5,9 @@
 // holo-calibration.json lists, and tablets get the grids from the PC.
 //
 // The cache is refreshed after GRIDS_REFRESH_DAYS, or once the model is fetched again after it; a failed refresh
-// keeps the cached grids, and with nothing cached the ship's hologram falls back to the estimate (never fatal).
+// keeps the cached grids, and with nothing cached the ship's hologram falls back to the estimate (never fatal). An
+// answer whose grids all fail to parse is a failure too (a changed or degraded answer must not replace good grids),
+// and a cache written in another GRIDS_CACHE_FORMAT is ignored, so a parser fix takes effect at once.
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { parseFleetyardsGrids, type FleetyardsGrid } from '../../core/hold/fleetyardsGrids'
@@ -13,6 +15,8 @@ import { isHoloSlug } from '../../core/hold/holoCalibration'
 import { createSerial, FLEETYARDS_USER_AGENT, readCapped, type Serial } from './models'
 
 export const FLEETYARDS_GRIDS_UNAVAILABLE = 'FLEETYARDS GRIDS UNAVAILABLE'
+/** the cached grids' format: raised whenever parseFleetyardsGrids changes what it keeps, so old caches are asked again */
+export const GRIDS_CACHE_FORMAT = 1
 /** FleetYards follows the game's patches; a cached ship's grids are asked for again after this many days */
 export const GRIDS_REFRESH_DAYS = 14
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -80,7 +84,7 @@ export function createHoloGrids(opts: HoloGridsOptions): HoloGrids {
   async function cached(slug: string): Promise<HoloGridsData | null> {
     try {
       const raw = JSON.parse(await fs.readFile(fileOf(slug), 'utf8')) as unknown
-      if (!isRecord(raw) || raw.slug !== slug || timeOf(raw.fetchedAt) === null || !Array.isArray(raw.grids)) return null
+      if (!isRecord(raw) || raw.format !== GRIDS_CACHE_FORMAT || raw.slug !== slug || timeOf(raw.fetchedAt) === null || !Array.isArray(raw.grids)) return null
       const gameVersion = typeof raw.gameVersion === 'string' && VERSION.test(raw.gameVersion) ? raw.gameVersion : null
       return { slug, fetchedAt: raw.fetchedAt as string, gameVersion, grids: parseFleetyardsGrids(raw.grids) }
     } catch {
@@ -118,10 +122,13 @@ export function createHoloGrids(opts: HoloGridsOptions): HoloGrids {
     if (res.status !== 200) throw new Error(`loadout preview ${res.status}`)
     const body = await readJson(res, maxBytes)
     if (!isRecord(body) || !Array.isArray(body.cargoGrids)) throw new Error('not a loadout preview')
-    const data: HoloGridsData = { slug, fetchedAt: new Date(now()).toISOString(), gameVersion: await gameVersion(), grids: parseFleetyardsGrids(body) }
+    const grids = parseFleetyardsGrids(body)
+    // grids listed and none readable: a changed or degraded answer, never "this ship has no grids"
+    if (grids.length === 0 && body.cargoGrids.length > 0) throw new Error('no readable cargo grid')
+    const data: HoloGridsData = { slug, fetchedAt: new Date(now()).toISOString(), gameVersion: await gameVersion(), grids }
     await fs.mkdir(opts.dir, { recursive: true })
     const file = fileOf(slug)
-    await fs.writeFile(file + '.tmp', JSON.stringify(data, null, 2))
+    await fs.writeFile(file + '.tmp', JSON.stringify({ ...data, format: GRIDS_CACHE_FORMAT }, null, 2))
     await fs.rename(file + '.tmp', file)
     return data
   }

@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createHoloGrids, FLEETYARDS_GRIDS_UNAVAILABLE, GRIDS_REFRESH_DAYS } from '../../src/main/holo/grids'
+import { createHoloGrids, FLEETYARDS_GRIDS_UNAVAILABLE, GRIDS_CACHE_FORMAT, GRIDS_REFRESH_DAYS } from '../../src/main/holo/grids'
 import { createSerial, FLEETYARDS_USER_AGENT } from '../../src/main/holo/models'
 
 // a synthetic loadout preview, shaped like FleetYards' answer (other parts of it are ignored)
@@ -59,8 +59,8 @@ describe('createHoloGrids', () => {
     expect(got).toEqual({ slug: 'drak-ironclad', fetchedAt: '2026-11-30T12:00:00.000Z', gameVersion: '4.10.3-live.1', grids: [GRID] })
     expect(fy.calls.map((c) => c.url)).toEqual(['https://api.fleetyards.net/v1/models/drak-ironclad/loadout-preview', 'https://api.fleetyards.net/v1/sc-data/sources'])
     expect(fy.calls.every((c) => c.agent === FLEETYARDS_USER_AGENT && c.redirect === 'manual')).toBe(true)
-    // the cache holds the parsed grids only, never the rest of FleetYards' answer
-    expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual(got)
+    // the cache holds the parsed grids only, never the rest of FleetYards' answer, with the parser's cache format
+    expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ ...got, format: GRIDS_CACHE_FORMAT })
     expect(existsSync(file() + '.tmp')).toBe(false)
     // a second ask is answered from the cache
     expect(await createHoloGrids({ dir, fetch: fy.fetch, now: () => now }).get('drak-ironclad')).toEqual(got)
@@ -104,6 +104,39 @@ describe('createHoloGrids', () => {
     expect(await grids.get('drak-ironclad')).toEqual(first)
     expect(await grids.get('drak-ironclad')).toEqual(first)
     expect(fy.calls.filter((c) => c.url.endsWith('loadout-preview'))).toHaveLength(2)
+  })
+
+  it('keeps good cached grids when a refresh answers grids that all fail to parse (a degraded answer)', async () => {
+    let degraded = false
+    const fy = fakeFleetYards({ preview: () => Response.json(degraded ? { cargoGrids: [{ name: 'changed shape', pos: [0, 0, 0] }] } : PREVIEW) })
+    const grids = createHoloGrids({ dir, fetch: fy.fetch, now: () => now, retryMs: 60_000 })
+    const first = await grids.get('drak-ironclad')
+    const before = readFileSync(file(), 'utf8')
+    degraded = true
+    now = T0 + GRIDS_REFRESH_DAYS * DAY
+    expect(await grids.get('drak-ironclad')).toEqual(first)
+    expect(readFileSync(file(), 'utf8')).toBe(before)
+    // with nothing cached it is unavailable, never an empty list cached for 14 days
+    rmSync(file())
+    expect(await createHoloGrids({ dir, fetch: fy.fetch, now: () => now }).get('drak-ironclad')).toEqual({ error: FLEETYARDS_GRIDS_UNAVAILABLE })
+    expect(existsSync(file())).toBe(false)
+  })
+
+  it('caches an answer that truly lists no grids', async () => {
+    const fy = fakeFleetYards({ preview: () => Response.json({ cargoGrids: [] }) })
+    expect(await createHoloGrids({ dir, fetch: fy.fetch, now: () => now }).get('drak-ironclad')).toMatchObject({ grids: [] })
+    expect(JSON.parse(readFileSync(file(), 'utf8'))).toMatchObject({ grids: [], format: GRIDS_CACHE_FORMAT })
+  })
+
+  it('asks again when the cache was written in another format (a parser fix invalidates old caches)', async () => {
+    const fy = fakeFleetYards()
+    const stale = { slug: 'drak-ironclad', fetchedAt: new Date(T0).toISOString(), gameVersion: null, grids: [GRID] }
+    for (const format of [undefined, GRIDS_CACHE_FORMAT - 1, 'x']) {
+      writeFileSync(file(), JSON.stringify(format === undefined ? stale : { ...stale, format }))
+      await createHoloGrids({ dir, fetch: fy.fetch, now: () => now }).get('drak-ironclad')
+    }
+    expect(fy.calls.filter((c) => c.url.endsWith('loadout-preview'))).toHaveLength(3)
+    expect(JSON.parse(readFileSync(file(), 'utf8')).format).toBe(GRIDS_CACHE_FORMAT)
   })
 
   it('is unavailable, never throwing, when nothing can be fetched or cached', async () => {
