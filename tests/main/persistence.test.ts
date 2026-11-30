@@ -22,6 +22,25 @@ describe('state persistence', () => {
     expect(existsSync(file + '.tmp')).toBe(false)
   })
 
+  it('round-trips the log warnings DISMISS cutoff; a file without it loads, a malformed one is dropped alone', async () => {
+    const file = join(dir, 'state.json')
+    const s = { ...emptyState(), parseWarningsDismissedAt: '2026-11-30T05:20:00.000Z' }
+    await saveState(file, s)
+    expect(loadState(file)).toEqual(s)
+    expect(loadState(file).parseWarningsDismissedAt).toBe('2026-11-30T05:20:00.000Z')
+    writeFileSync(file, JSON.stringify({ ...emptyState(), shipName: 'X' }))
+    const old = loadState(file)
+    expect(old.shipName).toBe('X')
+    expect(old.parseWarningsDismissedAt).toBeUndefined()
+    for (const bad of [42, 'not a time']) {
+      writeFileSync(file, JSON.stringify({ ...emptyState(), shipName: 'Y', parseWarningsDismissedAt: bad }))
+      const loaded = loadState(file)
+      expect(loaded.shipName).toBe('Y')
+      expect(loaded.parseWarningsDismissedAt).toBeUndefined()
+      expect(existsSync(file + '.bad')).toBe(false)
+    }
+  })
+
   it('missing file → empty state without creating anything', () => {
     const file = join(dir, 'state.json')
     expect(loadState(file)).toEqual(emptyState())

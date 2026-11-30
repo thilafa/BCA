@@ -217,9 +217,22 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
         )}
         {state.parseWarnings.length > 0 && (
           <div>
-            <button type="button" className="chip amber touch-target" aria-expanded={showWarnings} onClick={() => setShowWarnings((v) => !v)}>
-              {state.parseWarnings.length} LOG WARNINGS
-            </button>
+            <div className="warnings-head">
+              <button type="button" className="chip amber touch-target" aria-expanded={showWarnings} onClick={() => setShowWarnings((v) => !v)}>
+                {state.parseWarnings.length} LOG WARNINGS
+              </button>
+              <button
+                type="button"
+                className="primary touch-target"
+                aria-label="DISMISS LOG WARNINGS"
+                onClick={() => {
+                  setShowWarnings(false)
+                  void sendUser({ type: 'parse.warnings.dismiss', origin: 'user' })
+                }}
+              >
+                DISMISS
+              </button>
+            </div>
             {showWarnings && (
               <ul className="warnings mono">
                 {state.parseWarnings.map((w, i) => (

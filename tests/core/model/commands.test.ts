@@ -189,6 +189,30 @@ describe('applyCommand', () => {
     expect(run(run(emptyState(), warn), warn).parseWarnings).toHaveLength(1)
   })
 
+  it('DISMISS clears the parse warnings and keeps the same log lines from coming back on a resync', () => {
+    const old: Command = { type: 'parse.warning', origin: 'log', line: 'old', at: '2026-11-26T09:00:00.000Z' }
+    let s = run(emptyState(), old)
+    s = run(s, { type: 'parse.warnings.dismiss', origin: 'user' })
+    expect(s.parseWarnings).toEqual([])
+    expect(s.parseWarningsDismissedAt).toBe(NOW)
+    // a restart re-reads the whole Game.log
+    expect(run(s, old).parseWarnings).toEqual([])
+    expect(run(s, { ...old, at: NOW }).parseWarnings).toEqual([])
+    const newer: Command = { type: 'parse.warning', origin: 'log', line: 'new', at: '2026-11-26T10:00:01.000Z' }
+    expect(run(s, newer).parseWarnings).toEqual([{ line: 'new', at: '2026-11-26T10:00:01.000Z' }])
+  })
+
+  it('DISMISS covers a shown warning stamped after the server clock', () => {
+    const ahead: Command = { type: 'parse.warning', origin: 'log', line: 'ahead', at: '2026-11-26T11:00:00.000Z' }
+    const s = run(run(emptyState(), ahead), { type: 'parse.warnings.dismiss', origin: 'user' })
+    expect(s.parseWarningsDismissedAt).toBe('2026-11-26T11:00:00.000Z')
+    expect(run(s, ahead).parseWarnings).toEqual([])
+  })
+
+  it('DISMISS is user-only', () => {
+    expect(applyCommand(emptyState(), { type: 'parse.warnings.dismiss', origin: 'log' } as unknown as Command, ref, NOW).ok).toBe(false)
+  })
+
   it('keeps only the last 50 parse warnings', () => {
     let s = emptyState()
     for (let i = 0; i < 55; i++) s = run(s, { type: 'parse.warning', origin: 'log', line: `l${i}`, at: NOW })

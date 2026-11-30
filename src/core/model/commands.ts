@@ -112,6 +112,11 @@ export type Command =
   | { type: 'cargo.setDelivered'; origin: 'user'; objectiveId: string; scu: number }
   | { type: 'ship.select'; origin: 'user'; name: string | null }
   | { type: 'parse.warning'; origin: 'log'; line: string; at: string }
+  /**
+   * DISMISS on the LOG WARNINGS chip: clears them and stamps `parseWarningsDismissedAt` with the store's clock,
+   * so a resync that re-reads the same Game.log does not bring them back
+   */
+  | { type: 'parse.warnings.dismiss'; origin: 'user' }
   | { type: 'leg.setScu'; origin: Origin; objectiveId: string; legId: string; scu: number | null }
   /** `rawLocation`: the read text the place stands in for (the game's location placeholder) */
   | { type: 'leg.add'; origin: 'user'; objectiveId: string; location: string | null; rawLocation?: string | null }
@@ -141,6 +146,9 @@ export type Command =
 export type ApplyResult = { ok: true; state: AppState } | { ok: false; error: string }
 
 const MAX_PARSE_WARNINGS = 50
+
+/** true when ISO time `a` is strictly later than `b`; an unreadable time is never later */
+const isAfter = (a: string, b: string): boolean => Date.parse(a) > Date.parse(b)
 
 const ok = (state: AppState): ApplyResult => ({ ok: true, state })
 const fail = (error: string): ApplyResult => ({ ok: false, error })
@@ -1044,6 +1052,14 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
     case 'parse.warning':
       // a resync replays the same lines, so an identical warning is not recorded twice
       if (state.parseWarnings.some((w) => w.line === cmd.line && w.at === cmd.at)) return ok(state)
+      // nor one the owner already dismissed (a line logged at or before the DISMISS)
+      if (state.parseWarningsDismissedAt !== undefined && !isAfter(cmd.at, state.parseWarningsDismissedAt)) return ok(state)
       return ok({ ...state, parseWarnings: [...state.parseWarnings, { line: cmd.line, at: cmd.at }].slice(-MAX_PARSE_WARNINGS) })
+    case 'parse.warnings.dismiss': {
+      if (cmd.origin !== 'user') return fail('dismissing log warnings is user-only')
+      // the store's clock, or the latest warning shown when that is later, so everything on screen stays dismissed
+      const cutoff = state.parseWarnings.reduce((latest, w) => (isAfter(w.at, latest) ? w.at : latest), now)
+      return ok({ ...state, parseWarnings: [], parseWarningsDismissedAt: cutoff })
+    }
   }
 }

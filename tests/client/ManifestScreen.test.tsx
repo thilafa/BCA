@@ -117,6 +117,26 @@ describe('ManifestScreen', () => {
     expect(screen.getByText('weird log line')).toBeInTheDocument()
   })
 
+  it('DISMISS next to the LOG WARNINGS chip sends one user dismiss, list open or not', async () => {
+    const api = mockBca({}, { parseWarnings: [{ line: 'weird log line', at: 't' }] })
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    const dismiss = screen.getByRole('button', { name: 'DISMISS LOG WARNINGS' })
+    expect(dismiss).toHaveClass('touch-target', 'primary')
+    fireEvent.click(screen.getByRole('button', { name: '1 LOG WARNINGS' }))
+    expect(screen.getByRole('button', { name: 'DISMISS LOG WARNINGS' })).toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'DISMISS LOG WARNINGS' }))
+    })
+    expect(api.send).toHaveBeenCalledTimes(1)
+    expect(api.send).toHaveBeenCalledWith({ type: 'parse.warnings.dismiss', origin: 'user' })
+  })
+
+  it('shows no DISMISS without log warnings', () => {
+    mockBca()
+    render(<ManifestScreen onOpenSettings={() => {}} />)
+    expect(screen.queryByRole('button', { name: 'DISMISS LOG WARNINGS' })).toBeNull()
+  })
+
   it('shows ROUTE RECALCULATED after a user edit reorders stops, then auto-hides', async () => {
     vi.useFakeTimers()
     const api = mockBca()
