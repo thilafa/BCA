@@ -482,6 +482,21 @@ type RawTexts = Readonly<Record<string, { pickup: string | null; destination: st
 
 const placeholderText = (text: string | null | undefined): string | null => (text != null && isLocationPlaceholder(text) ? text : null)
 
+/**
+ * The read's own texts, each kept only while its field still holds the value the read gave it (`read`): a place the
+ * owner picked instead is named by its own name, never by the game's placeholder text the read had there, which two
+ * rows can share and the store would merge them on (CF-R18).
+ */
+export function rawWhileRead(raw: RawTexts, now: FixValues, read: FixValues): RawTexts {
+  return Object.fromEntries(
+    Object.entries(raw).map(([id, t]) => {
+      const a = now.objectives[id]
+      const b = read.objectives[id]
+      return [id, { pickup: a?.pickup === b?.pickup ? t.pickup : null, destination: a?.destination === b?.destination ? t.destination : null }]
+    })
+  )
+}
+
 /** the destination text `objective.added` names an added row's place with: the read's placeholder, else the place's name */
 const addedRawDestination = (draftId: string, destination: string, locations: Map<string, Location>, raw: RawTexts): string =>
   placeholderText(raw[draftId]?.destination) ?? locations.get(destination)?.name ?? destination
@@ -533,8 +548,9 @@ export function addedRowProblems({
       if (live && contract.boundFrom !== undefined && live.logIndex === undefined && live.destination === null && sameCommodity(live.commodity, commodity)) return true
       if (live && sameCommodity(live.commodity, commodity) && live.destination === o.destination) return true
       const drafted = now.objectives[other]
-      if (!drafted?.destination) return false
-      return sameCommodity(drafted.commodity, commodity) && drafted.destination === o.destination
+      if (!drafted?.destination || !sameCommodity(drafted.commodity, commodity)) return false
+      // the same place, or the same text the store compares (e.g. one placeholder for two places)
+      return drafted.destination === o.destination || addedRawDestination(other, drafted.destination, locations, raw) === rawDestination
     })
     if (same >= 0) problems[id] = `SAME COMMODITY AND DESTINATION AS DESTINATION ${same + 1} — CHANGE ITS SCU INSTEAD`
   })

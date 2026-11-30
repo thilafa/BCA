@@ -8,7 +8,7 @@ import { useBca } from '../BcaProvider'
 import { ConflictList } from './manifest/ConflictList'
 import { ImpactPreview, type PreviewState } from './manifest/ImpactPreview'
 import { LocationPicker } from './manifest/LocationPicker'
-import { addedRowProblems, applyFixEdits, buildFixCommands, fixProblems, messageOf, nextDraftId, type FixEdits, type FixObjective, type FixValues } from './manifest/manifestModel'
+import { addedRowProblems, applyFixEdits, buildFixCommands, fixProblems, messageOf, nextDraftId, rawWhileRead, type FixEdits, type FixObjective, type FixValues } from './manifest/manifestModel'
 import { PickupProposals } from './PickupProposals'
 import { initialSkips, planLegs, skipKey, skippedOf } from './readLegs'
 import { draftFromRead, fixFrame, hasReadData, readTargets, type ReadDraft } from './readModel'
@@ -215,6 +215,8 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     setCopied((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== id)))
   }
 
+  /** the read's placeholder texts name a place only while the owner keeps the read's value there (CF-R18) */
+  const rawNow = draft ? rawWhileRead(draft.raw, now, prefilled) : undefined
   const edited = buildFixCommands({
     contract,
     newId,
@@ -226,13 +228,13 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     legs: draft?.legs,
     skipped,
     collected: state?.collected,
-    raw: draft?.raw,
+    raw: rawNow,
     ...(contract && { added: objectiveIds.filter((id) => !savedIds.has(id)) })
   })
   const commands: Command[] = restore && contract ? [{ type: 'contract.restore', origin: 'user', id: contract.id }, ...edited] : edited
   const commandKey = JSON.stringify(commands)
   const problems = fixProblems(contract, edits)
-  const rowProblems = addedRowProblems({ contract, now, rows: objectiveIds, locations: locationById, raw: draft?.raw })
+  const rowProblems = addedRowProblems({ contract, now, rows: objectiveIds, locations: locationById, raw: rawNow })
   const invalid = Object.keys(problems.commodity).length > 0 || problems.reward !== null || Object.keys(rowProblems).length > 0
 
   useEffect(() => {

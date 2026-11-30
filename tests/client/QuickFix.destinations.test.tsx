@@ -107,6 +107,22 @@ describe('+ DESTINATION in Quick Fix', () => {
     ])
   })
 
+  it('a placeholder destination the owner replaces is not sent as the row text, so the store merges nothing (review #4)', async () => {
+    const base = read().fields.objectives[0]!
+    const unplaced = { ...base, destinationId: null, rawDestination: 'Location Name' }
+    const r = read({ id: 'R-P', matchedContractId: 'M-1', fields: { ...read().fields, objectives: [unplaced, unplaced] } })
+    const api = mockBca({}, { contracts: { [BARE.id]: BARE } })
+    const onClose = vi.fn()
+    render(<QuickFix contractId="M-1" read={r} onClose={onClose} />)
+    fireEvent.click(within(row('DESTINATION 1 · NEW')).getByRole('button', { name: 'Destination 1: Seraphim Station' }))
+    fireEvent.click(within(row('DESTINATION 2 · NEW')).getByRole('button', { name: 'Destination 2: Everus Harbor' }))
+    fireEvent.click(apply())
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
+    expect(cmds.filter((x) => x.type === 'objective.added').map((x) => x.type === 'objective.added' && x.rawDestination)).toEqual(['Seraphim Station', 'Everus Harbor'])
+    expect(cmds.some((x) => x.type === 'field.edit' && x.rawText !== undefined)).toBe(false)
+  })
+
   it('the prefilled pickup can be changed, which drops the SAME AS note', () => {
     mockBca()
     render(<QuickFix contractId="C1" onClose={() => {}} />)
