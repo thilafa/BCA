@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import { holdFor } from '@core/hold/grids'
-import { holoEntryFor, holoSeed, holoSlugOf, isHoloSlug, mergeHoloCalibration, parseHoloCalibration, parseHoloEntry, parseHoloModels, type HoloEntry } from '@core/hold/holoCalibration'
+import { holoEntryFor, holoInForce, holoSeed, holoSlugOf, isHoloSlug, mergeHoloCalibration, parseHoloCalibration, parseHoloEntry, parseHoloModels, type HoloEntry } from '@core/hold/holoCalibration'
 
 const entry = (over: Partial<HoloEntry> = {}): HoloEntry => ({
   slug: 'drak-ironclad',
@@ -77,6 +77,28 @@ describe('models and the entry in force', () => {
     expect(holoEntryFor('MISC Hull B', {}, models)).toEqual(holoSeed('misc-hull-b'))
     expect(holoSeed('misc-hull-b')).toMatchObject({ slug: 'misc-hull-b', verified: false, source: 'estimate', seed: true, grids: {} })
     expect(holoEntryFor('Gatac Hyun', {}, models)).toBeNull()
+  })
+})
+
+describe('holoInForce: the precedence (HF-R12)', () => {
+  const fy: HoloEntry = { slug: 'drak-ironclad', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: { 'hold-1': { x: 1, y: 2, z: 3, rotY: 0 } }, source: 'fleetyards' }
+  const hand = (verified: boolean): HoloEntry => ({ slug: 'drak-ironclad', verified, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: {}, source: 'hand' })
+  const user: HoloEntry = { ...hand(false), source: 'user' }
+
+  it('user override > verified hand > FleetYards > unverified hand > estimate', () => {
+    expect(holoInForce(user, true, fy)).toBe(user)
+    // an override written before sources were recorded is still the user's
+    expect(holoInForce(hand(false), true, fy)).toEqual(hand(false))
+    expect(holoInForce(hand(true), false, fy)).toEqual(hand(true))
+    expect(holoInForce(hand(false), false, fy)).toBe(fy)
+    expect(holoInForce(holoSeed('drak-ironclad'), false, fy)).toBe(fy)
+    expect(holoInForce(hand(false), false, null)).toEqual(hand(false))
+    expect(holoInForce(holoSeed('drak-ironclad'), false, null)).toEqual(holoSeed('drak-ironclad'))
+  })
+
+  it('needs a model: FleetYards alone, or for another model, gives nothing', () => {
+    expect(holoInForce(null, false, fy)).toBeNull()
+    expect(holoInForce(holoSeed('misc-hull-b'), false, fy)).toEqual(holoSeed('misc-hull-b'))
   })
 })
 

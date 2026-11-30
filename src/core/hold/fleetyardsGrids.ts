@@ -15,7 +15,7 @@
 // The entry keeps BCA's grid data frame as the scene (as the estimate does): the model is turned by -R and the
 // placements are FleetYards' boxes turned the same way, so the FRONT and RAMP marks need nothing new; the bow is the
 // data side R takes to the model's nose.
-import { CELL_METRES, type GridPlacement, type HoloEntry, type Vec3 } from './holoCalibration'
+import { CELL_METRES, parseHoloEntry, type GridPlacement, type HoloEntry, type Vec3 } from './holoCalibration'
 import type { HoldData, HorizontalFace, ShipFore, ShipHold } from './types'
 
 export const HOLO_SOURCE_FLEETYARDS = 'fleetyards'
@@ -414,6 +414,8 @@ const mm = (v: number): number => Math.round(v * 1000) / 1000 + 0
 export function fleetyardsHolo(slug: string, hold: ShipHold, data: HoldData, grids: FleetyardsGrid[]): FleetyardsHolo {
   const { boxes, tilted } = fleetyardsBoxes(grids)
   if (grids.length === 0) return { status: 'unusable', reason: 'none', skipped: [] }
+  // a ship BCA has no grid data for has only a stand-in bay: nothing real to place
+  if (hold.layout === 'fallback') return { status: 'unusable', reason: 'no-match', skipped: tilted }
   if (overlappingGrids(grids)) return { status: 'unusable', reason: 'folded', skipped: tilted }
   if (boxes.length === 0) return { status: 'unusable', reason: 'tilted', skipped: tilted }
 
@@ -467,4 +469,82 @@ export function fleetyardsHolo(slug: string, hold: ShipHold, data: HoldData, gri
     unmatchedFleetyards: boxes.filter((_, x) => !usedBoxes.has(x)).map((b) => b.name),
     skipped: tilted
   }
+}
+
+// ---- what the PC serves (GET /holo/grids/<ship>.json) ----
+
+/** A ship's FleetYards grids as the PC serves them to every client. */
+export interface FleetyardsGridsView {
+  /** `unavailable`: FleetYards could not be reached and nothing is cached */
+  status: 'ok' | 'unusable' | 'unavailable'
+  reason: FleetyardsUnusable | 'unavailable' | null
+  /** FleetYards' game data version (its default build), when it said */
+  gameVersion: string | null
+  /** when the PC fetched the grids (ISO) */
+  fetchedAt: string | null
+  /** the entry the grids make (`ok` only), its gameVersion set */
+  entry: HoloEntry | null
+  /** the bow the placement implies (`ok` only) */
+  fore: ShipFore | null
+  conflict: boolean
+  matched: FleetyardsMatch[]
+  unmatchedGrids: string[]
+  unmatchedFleetyards: string[]
+  skipped: string[]
+}
+
+/** The view of a conversion (null: the grids could not be had), with the fetch's facts. */
+export function fleetyardsView(result: FleetyardsHolo | null, meta: { gameVersion: string | null; fetchedAt: string | null }): FleetyardsGridsView {
+  const base = { gameVersion: meta.gameVersion, fetchedAt: meta.fetchedAt, entry: null, fore: null, conflict: false, matched: [], unmatchedGrids: [], unmatchedFleetyards: [], skipped: [] }
+  if (!result) return { ...base, status: 'unavailable', reason: 'unavailable' }
+  if (result.status === 'unusable') return { ...base, status: 'unusable', reason: result.reason, skipped: result.skipped }
+  const { status: _status, entry, ...rest } = result
+  return { ...base, ...rest, status: 'ok', reason: null, entry: meta.gameVersion ? { ...entry, gameVersion: meta.gameVersion } : entry }
+}
+
+const REASONS: readonly string[] = ['none', 'tilted', 'folded', 'no-match', 'unavailable']
+const MAX_LIST = 200
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.length <= MAX_NAME).slice(0, MAX_LIST) : [])
+const shortString = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 && v.length <= 64 ? v : null)
+
+/** The PC's answer, checked field by field (the client's side); null when it is not one. */
+export function parseFleetyardsView(raw: unknown): FleetyardsGridsView | null {
+  if (!isRecord(raw) || (raw.status !== 'ok' && raw.status !== 'unusable' && raw.status !== 'unavailable')) return null
+  const reason = typeof raw.reason === 'string' && REASONS.includes(raw.reason) ? (raw.reason as FleetyardsGridsView['reason']) : null
+  const gameVersion = shortString(raw.gameVersion)
+  let entry: HoloEntry | null = null
+  let fore: ShipFore | null = null
+  if (raw.status === 'ok') {
+    entry = parseHoloEntry(raw.entry)
+    const f = raw.fore
+    if (isRecord(f) && (HORIZONTAL as unknown[]).includes(f.face) && typeof f.known === 'boolean') fore = { face: f.face as HorizontalFace, known: f.known }
+    if (!entry || entry.source !== HOLO_SOURCE_FLEETYARDS || !fore) return null
+    if (isRecord(raw.entry) && raw.entry.seed === true) entry.seed = true
+    if (gameVersion) entry.gameVersion = gameVersion
+  }
+  const matched = Array.isArray(raw.matched)
+    ? raw.matched.filter((m): m is FleetyardsMatch => isRecord(m) && typeof m.grid === 'string' && typeof m.fleetyards === 'string').slice(0, MAX_LIST)
+    : []
+  return {
+    status: raw.status,
+    reason,
+    gameVersion,
+    fetchedAt: shortString(raw.fetchedAt),
+    entry,
+    fore,
+    conflict: raw.conflict === true,
+    matched: matched.map((m) => ({ grid: m.grid, fleetyards: m.fleetyards })),
+    unmatchedGrids: strings(raw.unmatchedGrids),
+    unmatchedFleetyards: strings(raw.unmatchedFleetyards),
+    skipped: strings(raw.skipped)
+  }
+}
+
+/** Why FleetYards' grids are not placing a ship's grids, as the Hold view says it (muted). */
+export const FLEETYARDS_NOT_USED: Record<NonNullable<FleetyardsGridsView['reason']>, string> = {
+  unavailable: 'FLEETYARDS GRIDS NOT USED · FLEETYARDS UNREACHABLE',
+  none: 'FLEETYARDS GRIDS NOT USED · NONE LISTED FOR THIS SHIP',
+  tilted: 'FLEETYARDS GRIDS NOT USED · TILTED',
+  folded: 'FLEETYARDS GRIDS NOT USED · MODEL IN FOLDED FLIGHT POSE',
+  'no-match': 'FLEETYARDS GRIDS NOT USED · NO GRID MATCHES'
 }

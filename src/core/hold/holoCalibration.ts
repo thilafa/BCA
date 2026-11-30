@@ -31,12 +31,13 @@ export interface HoloModelTransform {
 }
 
 /**
- * Where an entry comes from. In force, by precedence: the user's override (`user`, the CALIBRATE HOLOGRAM tool's
- * SAVE) > a hand calibration shipped in the repo (`hand`) > a data source (`data`, none yet) > the estimate from the
- * model's bounds (`estimate`, computed where the model is loaded). Any other short word is kept as is (a later
- * release's source).
+ * Where an entry comes from. In force, by precedence (HF-R12): the user's override (`user`, the CALIBRATE HOLOGRAM
+ * tool's SAVE) > a hand calibration shipped in the repo and checked by eye (`hand`, `verified`) > FleetYards' cargo
+ * grids (`fleetyards`, fetched at runtime by the PC) > an unverified hand calibration > the estimate from the model's
+ * bounds (`estimate`, computed where the model is loaded). Any other short word is kept as is (a later release's
+ * source).
  */
-export type HoloSource = 'user' | 'hand' | 'data' | 'estimate'
+export type HoloSource = 'user' | 'hand' | 'fleetyards' | 'estimate'
 export const HOLO_SOURCE_ESTIMATE: HoloSource = 'estimate'
 
 export interface HoloEntry {
@@ -50,10 +51,13 @@ export interface HoloEntry {
   /** absent in entries written before sources were recorded (the shipped ones are hand calibrations) */
   source?: HoloSource | (string & {})
   /**
-   * an estimate still to be made: the ship has a model but no calibration, and the hold canvas computes the entry
-   * from the model's bounds once it is loaded (holoEstimate). Never stored, never parsed.
+   * an estimate still to be made: the ship has a model but no calibration (every grid), or FleetYards placed only
+   * some of its grids (the others), and the hold canvas computes them from the model's bounds once it is loaded
+   * (holoEstimate). Never stored, never parsed.
    */
   seed?: true
+  /** the game data version FleetYards' placements come from (`source: fleetyards`). Never stored, never parsed. */
+  gameVersion?: string
 }
 
 /** keyed by BCA ship name */
@@ -161,4 +165,17 @@ export const holoSeed = (slug: string): HoloEntry => ({ slug, verified: false, m
 export function holoEntryFor(ship: string, ships: HoloCalibration, models: HoloModelSlugs): HoloEntry | null {
   if (Object.hasOwn(ships, ship)) return ships[ship]!
   return Object.hasOwn(models, ship) ? holoSeed(models[ship]!) : null
+}
+
+/**
+ * The hologram in force for a ship, by precedence (HF-R12): the user's override > a hand calibration checked by eye
+ * (`verified`) > FleetYards' grids > an unverified hand calibration > the estimate. `calibrated` is what the
+ * calibration gives the ship (holoEntryFor: an entry, or an estimate seed; null without a model), `overridden` whether
+ * that entry is the user's, `fleetyards` the entry FleetYards' grids make (null when they cannot be had or used).
+ */
+export function holoInForce(calibrated: HoloEntry | null, overridden: boolean, fleetyards: HoloEntry | null): HoloEntry | null {
+  if (!calibrated) return null
+  if (overridden || calibrated.source === 'user') return calibrated
+  if (calibrated.verified && !calibrated.seed) return calibrated
+  return fleetyards && fleetyards.slug === calibrated.slug ? fleetyards : calibrated
 }

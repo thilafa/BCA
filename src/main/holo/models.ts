@@ -32,6 +32,19 @@ export interface HoloModels {
   get(slug: string): Promise<HoloModelResult>
 }
 
+/** runs tasks one at a time, in order; a failed task does not stop the next */
+export type Serial = <T>(task: () => Promise<T>) => Promise<T>
+
+/** One queue for every request to FleetYards (models and cargo grids share it): never two at once. */
+export function createSerial(): Serial {
+  let queue: Promise<unknown> = Promise.resolve()
+  return (task) => {
+    const run = queue.then(task)
+    queue = run.catch(() => undefined)
+    return run
+  }
+}
+
 export interface HoloModelsOptions {
   /** userData/holo */
   dir: string
@@ -40,6 +53,8 @@ export interface HoloModelsOptions {
   now?: () => number
   maxBytes?: number
   retryMs?: number
+  /** the queue shared with the other FleetYards requests; a queue of its own otherwise */
+  serial?: Serial
 }
 
 const GLB_MAGIC = 0x46546c67 // 'glTF'
@@ -74,7 +89,7 @@ export function isSelfContainedGlb(b: Uint8Array): boolean {
 }
 
 /** an https URL on one of `hosts` (exact host, default port, no credentials) */
-function allowedUrl(url: string, hosts: readonly string[]): URL | null {
+export function allowedUrl(url: string, hosts: readonly string[]): URL | null {
   try {
     const u = new URL(url)
     return u.protocol === 'https:' && hosts.includes(u.host) && u.username === '' && u.password === '' ? u : null
@@ -84,8 +99,8 @@ function allowedUrl(url: string, hosts: readonly string[]): URL | null {
 }
 
 /** The body, read until it passes `max` bytes at most (a missing or wrong Content-Length never lets more in). */
-async function readCapped(res: Response, max: number): Promise<Uint8Array> {
-  if (Number(res.headers.get('content-length') ?? 0) > max) throw new Error('model too large')
+export async function readCapped(res: Response, max: number): Promise<Uint8Array> {
+  if (Number(res.headers.get('content-length') ?? 0) > max) throw new Error('response too large')
   const reader = res.body?.getReader()
   if (!reader) return new Uint8Array(0)
   const chunks: Uint8Array[] = []
@@ -96,7 +111,7 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array> {
     size += value.length
     if (size > max) {
       await reader.cancel().catch(() => undefined)
-      throw new Error('model too large')
+      throw new Error('response too large')
     }
     chunks.push(value)
   }
@@ -129,7 +144,7 @@ export function createHoloModels(opts: HoloModelsOptions): HoloModels {
   const inflight = new Map<string, Promise<HoloModelResult>>()
   const failedAt = new Map<string, number>()
   /** one request to FleetYards at a time, across every ship */
-  let queue: Promise<unknown> = Promise.resolve()
+  const serial = opts.serial ?? createSerial()
 
   const fileOf = (slug: string): string => join(opts.dir, `${slug}.glb`)
   const sidecarOf = (slug: string): string => join(opts.dir, `${slug}.json`)
@@ -193,10 +208,8 @@ export function createHoloModels(opts: HoloModelsOptions): HoloModels {
     }
     const failed = failedAt.get(slug)
     if (failed !== undefined && now() - failed < retryMs) return { error: HOLO_UNAVAILABLE }
-    const run = queue.then(() => download(slug))
-    queue = run.catch(() => undefined)
     try {
-      const model = await run
+      const model = await serial(() => download(slug))
       known.set(slug, model)
       failedAt.delete(slug)
       return model

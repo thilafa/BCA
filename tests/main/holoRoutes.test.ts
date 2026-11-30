@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HoloEntry } from '@core/hold/holoCalibration'
+import type { FleetyardsGrid } from '@core/hold/fleetyardsGrids'
+import type { HoldData } from '@core/hold/types'
 import { createHoloCalibrationStore } from '../../src/main/holo/calibrationStore'
+import { FLEETYARDS_GRIDS_UNAVAILABLE, type HoloGrids } from '../../src/main/holo/grids'
 import { HOLO_UNAVAILABLE, type HoloModels } from '../../src/main/holo/models'
 import { CALIBRATION_LOCAL_ONLY, createHoloRoutes } from '../../src/main/holo/routes'
 
@@ -23,6 +26,20 @@ let server: http.Server
 let port: number
 let local: boolean
 let models: HoloModels & { get: ReturnType<typeof vi.fn> }
+let grids: HoloGrids & { get: ReturnType<typeof vi.fn> }
+
+// synthetic reference grid data: one main grid on the Ironclad and Hull B each
+const holdData: HoldData = {
+  grids: {
+    ships: {
+      'Drake Ironclad': { layout: 'sccargo', grids: [{ id: 'hold-1', name: 'Hold 1', x: 0, y: 0, z: 0, w: 6, l: 10, h: 6, scu: 360 }] },
+      'MISC Hull B': { layout: 'sccargo', grids: [{ id: 'hold-1', name: 'Hold 1', x: 0, y: 0, z: 0, w: 2, l: 8, h: 2, scu: 32 }] }
+    }
+  },
+  faces: { gridFaces: [] }
+}
+// a synthetic FleetYards grid the Ironclad's hold-1 matches
+const FY_GRID: FleetyardsGrid = { name: 'hardpoint_cargogrid_rear_left', port: null, position: [-6.5, -2.325, 0.875], rotation: [0, 0, 0, 1], size: [7.5, 7.5, 12.5], capacity: 360 }
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'bca-holo-routes-'))
@@ -42,9 +59,18 @@ beforeEach(async () => {
       slug === 'drak-ironclad' || slug === 'misc-hull-b' ? { file: join(dir, 'model.glb'), sha256: 'abc123', bytes: 9 } : { error: HOLO_UNAVAILABLE }
     )
   }
+  grids = {
+    get: vi.fn(async (slug: string) =>
+      slug === 'drak-ironclad'
+        ? { slug, fetchedAt: '2026-11-30T12:00:00.000Z', gameVersion: '4.10.3-live.1', grids: [FY_GRID] }
+        : slug === 'misc-hull-b'
+          ? { slug, fetchedAt: '2026-11-30T12:00:00.000Z', gameVersion: null, grids: [FY_GRID, { ...FY_GRID, name: 'folded', position: [-6, -2, 0] as FleetyardsGrid['position'] }] }
+          : { error: FLEETYARDS_GRIDS_UNAVAILABLE }
+    )
+  }
   local = true
   const calibration = createHoloCalibrationStore({ shippedFile, overrideFile })
-  const handle = createHoloRoutes({ calibration, models })
+  const handle = createHoloRoutes({ calibration, models, grids, holdData })
   server = http.createServer((req, res) => handle(req, res, new URL(req.url!, 'http://localhost'), local))
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   port = (server.address() as { port: number }).port
@@ -109,6 +135,53 @@ describe('GET /holo/<slug>.glb', () => {
     const r = await call('GET', '/holo/rsi-galaxy.glb')
     expect(r.status).toBe(503)
     expect(r.body).toBe(HOLO_UNAVAILABLE)
+  })
+})
+
+describe('GET /holo/grids/<ship>.json', () => {
+  const path = (ship: string): string => `/holo/grids/${encodeURIComponent(ship)}.json`
+
+  it("matches FleetYards' grids to the ship's and serves the placements, the bow and what matched", async () => {
+    const r = await call('GET', path('Drake Ironclad'))
+    expect(r.status).toBe(200)
+    expect(r.headers['cache-control']).toBe('no-cache')
+    expect(JSON.parse(r.body)).toEqual({
+      status: 'ok',
+      reason: null,
+      gameVersion: '4.10.3-live.1',
+      fetchedAt: '2026-11-30T12:00:00.000Z',
+      entry: {
+        slug: 'drak-ironclad',
+        verified: false,
+        model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] },
+        grids: { 'hold-1': { x: -6.5, y: -6.075, z: 0.875, rotY: 0 } },
+        source: 'fleetyards',
+        gameVersion: '4.10.3-live.1'
+      },
+      fore: { face: 'z-', known: false },
+      conflict: false,
+      matched: [{ grid: 'hold-1', fleetyards: 'hardpoint_cargogrid_rear_left' }],
+      unmatchedGrids: [],
+      unmatchedFleetyards: [],
+      skipped: []
+    })
+    expect(grids.get).toHaveBeenCalledWith('drak-ironclad')
+    // matched once per fetch
+    await call('GET', path('Drake Ironclad'))
+    expect((await call('HEAD', path('Drake Ironclad'))).body).toBe('')
+  })
+
+  it('says why the grids cannot be used, or cannot be had', async () => {
+    expect(JSON.parse((await call('GET', path('MISC Hull B'))).body)).toMatchObject({ status: 'unusable', reason: 'folded', entry: null })
+    expect(JSON.parse((await call('GET', path('RSI Galaxy'))).body)).toMatchObject({ status: 'unavailable', reason: 'unavailable', entry: null })
+  })
+
+  it('never asks about a ship the calibration file lists no model for', async () => {
+    expect((await call('GET', path('Bad'))).status).toBe(404)
+    expect((await call('GET', path('toString'))).status).toBe(404)
+    expect((await call('GET', '/holo/grids/%E0%A4%A.json')).status).toBe(400)
+    expect((await call('PUT', path('Drake Ironclad'))).status).toBe(405)
+    expect(grids.get).not.toHaveBeenCalled()
   })
 })
 

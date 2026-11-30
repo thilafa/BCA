@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fleetyardsBoxes, fleetyardsHolo, overlappingGrids, parseFleetyardsGrids, type FleetyardsGrid } from '@core/hold/fleetyardsGrids'
+import { FLEETYARDS_NOT_USED, fleetyardsBoxes, fleetyardsHolo, fleetyardsView, overlappingGrids, parseFleetyardsGrids, parseFleetyardsView, type FleetyardsGrid } from '@core/hold/fleetyardsGrids'
 import { holdFor } from '@core/hold/grids'
 import type { HoldData } from '@core/hold/types'
 
@@ -254,5 +254,46 @@ describe('fleetyardsHolo', () => {
     const folded = [...ironcladFy.slice(0, 2), grid('folded', [-6, -2, 0], [7.5, 7.5, 12.5])]
     expect(fleetyardsHolo('x', hold, d, folded)).toMatchObject({ status: 'unusable', reason: 'folded' })
     expect(fleetyardsHolo('x', hold, d, [grid('odd', [20, 0, 0], [3, 3, 3]), tilted])).toEqual({ status: 'unusable', reason: 'no-match', skipped: ['t'] })
+  })
+})
+
+describe('the view the PC serves', () => {
+  const d = data(IRONCLAD, ironcladGrids, ironcladBays({ fore: 'z-' }))
+  const result = fleetyardsHolo('drak-ironclad', holdFor(IRONCLAD, d, 0), d, ironcladFy)
+
+  it('carries the entry with its game version, and reads back the same on the client', () => {
+    const view = fleetyardsView(result, { gameVersion: '4.10.3-live.1', fetchedAt: '2026-11-30T12:00:00.000Z' })
+    expect(view).toMatchObject({ status: 'ok', reason: null, gameVersion: '4.10.3-live.1', fore: { face: 'z-', known: true } })
+    expect(view.entry).toEqual({ ...(result.status === 'ok' ? result.entry : {}), gameVersion: '4.10.3-live.1' })
+    expect(parseFleetyardsView(JSON.parse(JSON.stringify(view)))).toEqual(view)
+  })
+
+  it('keeps a partial entry a seed on the client', () => {
+    const partial = fleetyardsHolo('drak-ironclad', holdFor(IRONCLAD, d, 0), d, ironcladFy.slice(0, 3))
+    const view = parseFleetyardsView(JSON.parse(JSON.stringify(fleetyardsView(partial, { gameVersion: null, fetchedAt: null }))))
+    expect(view?.entry?.seed).toBe(true)
+    expect(view?.entry?.gameVersion).toBeUndefined()
+  })
+
+  it('says why, for grids that cannot be had or used', () => {
+    expect(fleetyardsView(null, { gameVersion: null, fetchedAt: null })).toMatchObject({ status: 'unavailable', reason: 'unavailable', entry: null, fore: null })
+    const folded = fleetyardsView({ status: 'unusable', reason: 'folded', skipped: [] }, { gameVersion: 'v1', fetchedAt: null })
+    expect(parseFleetyardsView(folded)).toEqual(folded)
+    expect(FLEETYARDS_NOT_USED.folded).toBe('FLEETYARDS GRIDS NOT USED · MODEL IN FOLDED FLIGHT POSE')
+  })
+
+  it('refuses an answer that is not one', () => {
+    expect(parseFleetyardsView(null)).toBeNull()
+    expect(parseFleetyardsView({ status: 'great' })).toBeNull()
+    const view = fleetyardsView(result, { gameVersion: null, fetchedAt: null })
+    // an ok view needs a FleetYards entry and a bow
+    expect(parseFleetyardsView({ ...view, entry: { ...view.entry, source: 'hand' } })).toBeNull()
+    expect(parseFleetyardsView({ ...view, fore: { face: 'y+', known: true } })).toBeNull()
+    expect(parseFleetyardsView({ ...view, gameVersion: '<'.repeat(100), matched: [{ grid: 1 }] })).toMatchObject({ gameVersion: null, matched: [] })
+  })
+
+  it('never matches the stand-in bay of a ship BCA has no grid data for', () => {
+    const none: HoldData = { grids: { ships: {} }, faces: { gridFaces: [] } }
+    expect(fleetyardsHolo('x', holdFor('Unknown', none, 64), none, [grid('g', [0, 0, 0], [10, 2.5, 5])])).toMatchObject({ status: 'unusable', reason: 'no-match' })
   })
 })
