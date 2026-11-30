@@ -530,6 +530,18 @@ describe('places the game did not name, and names shared by several locations', 
     expect(readNotes(f)).toEqual([])
   })
 
+  it.each([
+    ["Faithful Dream Station at Hurston's L2 Lagrange point", 'HUR-L2 Faithful Dream Station'],
+    ["High Course Station at Hurston's L5 Lagrange point", 'HUR-L5 High Course Station'],
+    ["Melodic Fields Station at Hurston's L4 Lagrange point", 'HUR-L4 Melodic Fields Station'],
+    ["Green Glade Station at Hurston's L1 Lagrange point", 'HUR-L1 Green Glade Station']
+  ])('the destination %j resolves to %j and is not uncertain', (destination, place) => {
+    const f = normalizeRead(read(destination, ['Everus Harbor']), ref, ship)
+    expect(f.objectives[0]).toMatchObject({ destinationId: idOf(place), rawDestination: destination })
+    expect(f.uncertain).toEqual([])
+    expect(readNotes(f)).toEqual([])
+  })
+
   it.each(['Location', 'Locationname', 'location name', 'LocationAddress', 'Location Address.', 'Location1name', 'Location2Address', 'location 3 name.'])('%j is the placeholder, as a pickup or a destination', (placeholder) => {
     const asPickup = normalizeRead(read('Ruin Station', [placeholder, 'Gaslight']), ref, ship)
     expect(asPickup.objectives[0]!.pickups![0]).toMatchObject({ locationId: idOf('Nyx Gateway (Pyro)'), assumed: 'game-placeholder' })
