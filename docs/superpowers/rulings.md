@@ -101,3 +101,15 @@ Every decision the controller took on the owner's behalf while executing Plans 3
 - Ruling MP-R27 overridden by the owner (2026-11-27): on the Route screen, CONFIRM STOP records a planned estimate as the amount loaded — the owner explicitly accepts the plan by confirming. The Hold's STOP COMPLETE and AUTOMATIC game-log confirmation still never record an estimate as known — cost if wrong: a wrong estimate becomes "known" until the owner adjusts it.
 - Ruling P3-QT: quantum travel time = overhead + distance × s/Gm, fitted per vehicle (Theil–Sen on pairs ≥ 10 Gm apart, ≥ 3 pairs, speed clamped to 0.3×–3× the default), same-vehicle jumps only, one-time seed from the last 90 days of log backups — cost if wrong: estimates off until more jumps are flown.
 - Ruling P3-BIND: a log-accepted contract binds to exactly one unbound scanned contract with the same title (and reward when both have one) created within 24 h; several candidates → a new contract with a "MAY DUPLICATE" note — cost if wrong: an unaccepted scan with the same title can be bound to a different offer.
+
+## Remove vs abandon (2026-11-30)
+
+- Ruling RA-R1: REMOVE is a new command with tombstones (`removedContracts`) the log reducer honours like archived contracts; UNDO needs no new code — a removed log contract would otherwise return on the next replay — cost if wrong: a removed contract can't be re-imported from the log (UNDO brings it back).
+- Ruling RA-R2: REMOVE only for a finished contract; the editor only abandons (owner's layout B) — two deliberate steps — cost if wrong: one extra tap for a wrong import.
+- Ruling RA-R3: RESTORE only on ABANDONED rows — DELIVERED and FAILED come from the game — cost if wrong: a contract wrongly marked complete is fixed through QuickFix.
+- Ruling RA-R4: removing the run's only contract when the run has no stops drops the run — no empty THIS RUN after a wrong import — cost if wrong: none known.
+- Ruling RA-R5: a removed contract's later log payment is ignored — REMOVE means no earnings effect — cost if wrong: a real payment for a removed contract is not counted.
+- Ruling RA-R6: a restored contract still ends from the game (final review F1) — restore is for an owner mistake, not to pin the status — cost if wrong: a log end after restore can't be held off.
+- Ruling RA-R7: a stop left with no cargo after a REMOVE is dropped with its QT leg (FLOWN may undercount slightly) — wrong imports rarely moved cargo — cost if wrong: FLOWN a little low.
+- Ruling RA-R8: the RUN ARCHIVED banner hides after 10 s; the bottom UNDO still reverts the archive — cost if wrong: none (UNDO unchanged).
+- Ruling RA-R9: persisted `removedContracts` keeps only string entries and is absent when none — cost if wrong: a malformed file loses tombstones.

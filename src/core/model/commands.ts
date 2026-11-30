@@ -15,7 +15,7 @@ import { BOX_SIZES, completionKey, type AppState, type Contract, type ContractSt
 export { placementProblem } from './placement'
 
 /** The note on a log contract when several scanned contracts could have been it. */
-export const MAY_DUPLICATE_SCAN = 'MAY DUPLICATE A SCANNED CONTRACT — CHECK AND REMOVE ONE'
+export const MAY_DUPLICATE_SCAN = 'MAY DUPLICATE A SCANNED CONTRACT — CHECK AND ABANDON ONE'
 /** how long before (or after) the log's acceptance a scanned contract may have been added and still be bound to it */
 const BIND_WINDOW_MS = 24 * 60 * 60 * 1000
 
@@ -966,8 +966,17 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       const c = state.contracts[cmd.id]
       if (!c) return fail(`unknown contract ${cmd.id}`)
       if (!END_STATUSES.includes(cmd.status)) return fail(`invalid end status ${String(cmd.status)}`)
-      // a user end (COMPLETE / ABANDON) owns the status like any other user edit
-      const edited = writeField(c, 'status', c.status, cmd.status, cmd.origin, now, (x) => ({ ...x, status: cmd.status }))
+      // a user end (COMPLETE / ABANDON) owns the status like any other user edit. Final review F1: a contract the
+      // owner made active again (RESTORE) still ends from the game: a log end it has not seen yet applies, no conflict
+      const restored = cmd.origin !== 'user' && c.status === 'active' && c.provenance.status?.origin === 'user' && !seenOn(c.provenance.status).includes(cmd.status)
+      const edited = restored
+        ? {
+            ...c,
+            status: cmd.status,
+            provenance: { ...c.provenance, status: { origin: cmd.origin, at: now } },
+            conflicts: c.conflicts.filter((x) => x.path !== 'status')
+          }
+        : writeField(c, 'status', c.status, cmd.status, cmd.origin, now, (x) => ({ ...x, status: cmd.status }))
       if (edited === c) return ok(state)
       // Polish 4: when it ended (its earnings count then when the log names no payment)
       const next = END_STATUSES.includes(edited.status) && edited.status !== c.status ? { ...edited, endedAt: timeOr(cmd.at, now) } : edited

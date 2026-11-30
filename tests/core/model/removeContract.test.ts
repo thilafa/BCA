@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import { linesToCommands, logContextFor } from '@core/log/toCommands'
 import type { Command } from '@core/model/commands'
-import { earningsFor } from '@core/model/earnings'
+import { earningsFor, finishedContracts } from '@core/model/earnings'
 import { Store } from '@core/model/store'
 import { emptyState, type AppState, type PickupLeg } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
@@ -183,15 +183,18 @@ describe('contract.remove', () => {
 
 describe('contract.restore', () => {
   it('restore makes an abandoned contract active again', () => {
-    const { store } = clocked()
-    ok(store.dispatchAll([manual('K', A), manual('M', A), end('K')]))
+    const setup = clocked()
+    ok(setup.store.dispatchAll([manual('K', A), manual('M', A), end('K'), end('M')]))
+    // no run any more (e.g. after an archive): the restored contract must start one again
+    const { store } = clocked({ ...setup.store.state, run: null })
+    expect(store.state.run).toBeNull()
     expect(store.state.contracts.K?.endedAt).toBeDefined()
     ok(store.dispatch(restore('K')))
     const k = store.state.contracts.K!
     expect(k.status).toBe('active')
     expect(k.endedAt).toBeUndefined()
     expect(k.provenance.status?.origin).toBe('user')
-    expect(store.state.run!.contractIds).toContain('K')
+    expect(store.state.run?.contractIds).toEqual(['K'])
   })
 
   it('restore refuses anything but an abandoned contract', () => {
@@ -217,5 +220,36 @@ describe('contract.restore', () => {
     // the log's abandon the owner overrode is not raised again as a conflict
     expect(c.conflicts).toEqual([])
     expect(store.state.run!.contractIds).toContain(REDWIND)
+  })
+
+  // final review F1: restore is for an owner mistake, it does not pin the status against the game
+  it.each(['completed', 'failed'] as const)('a restored log contract still ends %s from the log', (status) => {
+    const { store, at } = clocked()
+    ok(store.dispatchAll([
+      { type: 'contract.accepted', origin: 'log', id: 'K', title: 'K', acceptedAt: T0, rawPickup: null },
+      { type: 'objective.added', origin: 'log', contractId: 'K', commodity: 'Iron', scuTotal: 8, rawDestination: 'Port Tressler' }
+    ]))
+    ok(store.dispatch(end('K', 'abandoned', 'user')))
+    ok(store.dispatch(restore('K')))
+    expect(store.state.contracts.K?.status).toBe('active')
+    at(30)
+    ok(store.dispatch(end('K', status, 'log')))
+    const k = store.state.contracts.K!
+    expect(k.status).toBe(status)
+    expect(k.endedAt).toBe(new Date(Date.parse(T0) + 30 * 60_000).toISOString())
+    expect(k.conflicts.filter((x) => x.path === 'status')).toEqual([])
+    expect(finishedContracts(store.state).map((c) => c.id)).toEqual(['K'])
+  })
+
+  it('a user-ended contract still keeps its status against a different log end', () => {
+    const { store } = clocked()
+    ok(store.dispatchAll([
+      { type: 'contract.accepted', origin: 'log', id: 'K', title: 'K', acceptedAt: T0, rawPickup: null },
+      end('K', 'abandoned', 'user')
+    ]))
+    ok(store.dispatch(end('K', 'completed', 'log')))
+    const k = store.state.contracts.K!
+    expect(k.status).toBe('abandoned')
+    expect(k.conflicts.map((x) => [x.path, x.incoming])).toEqual([['status', 'completed']])
   })
 })
