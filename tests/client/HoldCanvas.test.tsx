@@ -665,11 +665,13 @@ describe('ship hologram (Polish 2 §3)', () => {
 })
 
 describe('FRONT and RAMP marks', () => {
-  const texts = (): string[] =>
+  /** the marks' chips: their text and class */
+  const chips = (): { text: string; className: string }[] =>
     html.children.flatMap((c) => {
-      const props = (c as { props?: { children?: unknown } } | null)?.props
-      return typeof props?.children === 'string' ? [props.children] : []
+      const props = (c as { props?: { className?: string; 'aria-label'?: string } } | null)?.props
+      return props?.className?.startsWith('hold-mark-chip') ? [{ text: props['aria-label'] ?? '', className: props.className }] : []
     })
+  const texts = (): string[] => chips().map((c) => c.text)
   const withExit: ShipHold = { ...hold, bays: [{ ...bay, exits: ['z-'] }], fore: { face: 'z-', known: true } }
 
   it('draws a green FRONT arrow past the bow end and an amber RAMP strip outside the entrance', async () => {
@@ -681,7 +683,8 @@ describe('FRONT and RAMP marks', () => {
     const front = (r.scene.findByProps({ name: 'front:z-' }).instance as unknown as { position: Vector3 }).position
     // the bay spans z -4..4: the arrow stands beyond the ramp at the bow
     expect(front.z).toBeLessThan(-4 - 1.5)
-    expect(texts()).toEqual(expect.arrayContaining(['FRONT', 'RAMP']))
+    // the ramp at the bow is named in the FRONT chip, so the two never sit on top of each other
+    expect(chips()).toEqual([{ text: 'FRONT · RAMP', className: 'hold-mark-chip green' }])
   })
 
   it('an unauthored bow reads FRONT? in amber; no exit data, no ramp', async () => {
@@ -691,8 +694,7 @@ describe('FRONT and RAMP marks', () => {
     expect(arrow.material.color.getHexString()).toBe('f2a53a')
     expect(r.scene.findAllByProps({ name: 'hold-compass' })).toHaveLength(1)
     expect(r.scene.findAllByProps({ name: 'ramp-fill' })).toHaveLength(0)
-    expect(texts()).toContain('FRONT?')
-    expect(texts()).not.toContain('RAMP')
+    expect(chips()).toEqual([{ text: 'FRONT?', className: 'hold-mark-chip amber' }])
   })
 
   it('are never a pick target', async () => {

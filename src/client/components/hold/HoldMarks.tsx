@@ -1,27 +1,23 @@
-// The hold's orientation marks (holdCompass): a green FRONT arrow on the floor past the bow end of the grids (amber
-// FRONT? when the bow is the convention, not authored) and an amber RAMP strip outside every side cargo comes in
-// by. Flat on the floor, a little thick so a SIDE view still shows them; never a pick target.
-import { useEffect, useMemo } from 'react'
-import { BufferGeometry, EdgesGeometry, ExtrudeGeometry, Float32BufferAttribute, PlaneGeometry, Shape } from 'three'
-import type { HoldCompassData, RampMarker } from './holdCompass'
+// The hold's orientation marks (holdCompass): a solid green FRONT arrow on the floor past the bow end of the grids
+// (amber when the bow is the convention, not authored) and an amber RAMP strip outside every side cargo comes in by,
+// named by screen-space chips (a fixed size on screen whatever the camera distance). Thick enough that a SIDE view
+// still shows them edge-on; never a pick target, and the chips never take the pointer (.hold-html).
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import { BoxGeometry, EdgesGeometry, ExtrudeGeometry, Shape, ShapeGeometry, Vector3 } from 'three'
+import { chipText, placeChip, type HoldCompassData, type MarkChip, type RampMarker } from './holdCompass'
 import { noRaycast } from './holdGeometry'
 import { HoldHtml } from './HoldHtml'
 
 const GREEN = '#5fbf7a'
 const AMBER = '#f2a53a'
-/** the arrow's thickness (cells): enough to read edge-on */
-const ARROW_THICK = 0.18
 /** the marks sit this far (cells) above the floor they mark, clear of the floor lattice */
 const LIFT = 0.02
 
-export const FRONT_LABEL = 'FRONT'
-export const FRONT_GUESS_LABEL = 'FRONT?'
-export const RAMP_LABEL = 'RAMP'
-
-/** an arrow pointing toward -z, its centre at the origin, lying on y = 0 and ARROW_THICK tall */
-function arrowGeometry(length: number, width: number): ExtrudeGeometry {
-  const head = length * 0.45
-  const shaft = width * 0.38
+/** a solid arrow pointing toward -z, its centre at the origin, standing on y = 0 and `thick` tall */
+function arrowGeometry(length: number, width: number, thick: number): ExtrudeGeometry {
+  const head = length * 0.42
+  const shaft = width * 0.42
   // drawn in x/y pointing +y, then laid down: +y turns to -z and the extrusion stands up along +y
   const s = new Shape()
   s.moveTo(-shaft / 2, -length / 2)
@@ -32,73 +28,132 @@ function arrowGeometry(length: number, width: number): ExtrudeGeometry {
   s.lineTo(-width / 2, length / 2 - head)
   s.lineTo(-shaft / 2, length / 2 - head)
   s.closePath()
-  const g = new ExtrudeGeometry(s, { depth: ARROW_THICK, bevelEnabled: false })
+  const g = new ExtrudeGeometry(s, { depth: thick, bevelEnabled: false })
   g.rotateX(-Math.PI / 2)
   return g
 }
 
-/** chevrons pointing inward (toward +z, the hold side of a strip facing -z), as line segments */
-function chevrons(span: number, depth: number): BufferGeometry {
-  const n = Math.max(1, Math.min(6, Math.floor(span / 2.5)))
+/** solid chevrons pointing inward (toward +z, the hold side of a strip facing -z), flat on y = 0 */
+function chevrons(span: number, depth: number): ShapeGeometry {
+  const n = Math.max(1, Math.min(12, Math.floor(span / (depth * 1.6))))
   const step = span / n
-  const pts: number[] = []
+  const half = Math.min(step, depth) * 0.34
+  const tip = depth * 0.2
+  const t = depth * 0.2
+  const shapes: Shape[] = []
   for (let i = 0; i < n; i++) {
     const cx = -span / 2 + step * (i + 0.5)
-    const half = Math.min(step, depth) * 0.3
-    pts.push(cx - half, 0, -depth * 0.15, cx, 0, depth * 0.2, cx, 0, depth * 0.2, cx + half, 0, -depth * 0.15)
+    // drawn in x/y with the point toward -y, which turns to +z once laid down
+    const s = new Shape()
+    s.moveTo(cx - half, tip)
+    s.lineTo(cx, -tip)
+    s.lineTo(cx + half, tip)
+    s.lineTo(cx + half, tip + t)
+    s.lineTo(cx, -tip + t)
+    s.lineTo(cx - half, tip + t)
+    s.closePath()
+    shapes.push(s)
   }
-  return new BufferGeometry().setAttribute('position', new Float32BufferAttribute(pts, 3))
+  const g = new ShapeGeometry(shapes)
+  g.rotateX(-Math.PI / 2)
+  return g
 }
 
 function Ramp({ ramp }: { ramp: RampMarker }): React.JSX.Element {
-  const { plane, edges, marks } = useMemo(() => {
-    const p = new PlaneGeometry(ramp.span, ramp.depth)
-    p.rotateX(-Math.PI / 2)
-    return { plane: p, edges: new EdgesGeometry(p), marks: chevrons(ramp.span, ramp.depth) }
-  }, [ramp.span, ramp.depth])
+  const { slab, edges, marks } = useMemo(() => {
+    const b = new BoxGeometry(ramp.span, ramp.thick, ramp.depth)
+    b.translate(0, ramp.thick / 2, 0)
+    return { slab: b, edges: new EdgesGeometry(b), marks: chevrons(ramp.span, ramp.depth) }
+  }, [ramp.span, ramp.depth, ramp.thick])
   useEffect(
     () => () => {
-      plane.dispose()
+      slab.dispose()
       edges.dispose()
       marks.dispose()
     },
-    [plane, edges, marks]
+    [slab, edges, marks]
   )
   return (
     <group position={[ramp.position[0], ramp.position[1] + LIFT, ramp.position[2]]} rotation={[0, ramp.yaw, 0]} name={`ramp:${ramp.face}`}>
-      <mesh geometry={plane} raycast={noRaycast} name="ramp-fill">
-        <meshBasicMaterial color={AMBER} transparent opacity={0.22} depthWrite={false} />
+      <mesh geometry={slab} raycast={noRaycast} name="ramp-fill">
+        <meshBasicMaterial color={AMBER} transparent opacity={0.42} depthWrite={false} />
       </mesh>
       <lineSegments geometry={edges} raycast={noRaycast} name="ramp-edge">
         <lineBasicMaterial color={AMBER} />
       </lineSegments>
-      <lineSegments geometry={marks} raycast={noRaycast} name="ramp-chevrons">
-        <lineBasicMaterial color={AMBER} />
-      </lineSegments>
-      <HoldHtml position={[0, 0.3, 0]} center zIndexRange={[10, 0]}>
-        <span className="hold-ramp-label">{RAMP_LABEL}</span>
-      </HoldHtml>
+      <mesh geometry={marks} position={[0, ramp.thick + LIFT, 0]} raycast={noRaycast} name="ramp-chevrons">
+        <meshBasicMaterial color={AMBER} />
+      </mesh>
     </group>
   )
 }
 
+/**
+ * A mark's name: a fixed-size chip on screen, anchored just beyond its mark and pushed on out (placeChip) every frame
+ * the camera moves, so it never covers its mark and stays inside the view.
+ */
+function Chip({ chip }: { chip: MarkChip }): React.JSX.Element {
+  const plate = useRef<HTMLSpanElement | null>(null)
+  const invalidate = useThree((s) => s.invalidate)
+  // the chip mounts in drei's own root after the frame that placed it: ask for one more frame to push it out
+  const mounted = (el: HTMLSpanElement | null): void => {
+    plate.current = el
+    if (el) invalidate()
+  }
+  const at = useMemo(() => new Vector3(), [])
+  const way = useMemo(() => new Vector3(), [])
+  useFrame(({ camera, size }) => {
+    const el = plate.current
+    if (!el) return
+    camera.updateMatrixWorld()
+    at.set(...chip.anchor).project(camera)
+    if (at.z > 1) return
+    const ax = ((at.x + 1) / 2) * size.width
+    const ay = ((1 - at.y) / 2) * size.height
+    way.set(...chip.out).transformDirection(camera.matrixWorldInverse)
+    const [cx, cy] = placeChip([ax, ay], [way.x, way.y], [el.offsetWidth, el.offsetHeight], [size.width, size.height])
+    el.style.transform = `translate(${(cx - ax).toFixed(1)}px, ${(cy - ay).toFixed(1)}px)`
+  })
+  return (
+    <HoldHtml position={chip.anchor} center zIndexRange={[10, 0]}>
+      <span ref={mounted} className={`hold-mark-chip ${chip.tone}`} data-mark={chip.key} aria-label={chipText(chip)}>
+        {chip.parts.map((p, i) => (
+          <span key={i} className={`hold-mark-${p.tone}`}>
+            {p.text}
+          </span>
+        ))}
+      </span>
+    </HoldHtml>
+  )
+}
+
 export function HoldMarks({ compass }: { compass: HoldCompassData }): React.JSX.Element {
-  const { front, ramps } = compass
-  const arrow = useMemo(() => arrowGeometry(front.length, front.width), [front.length, front.width])
-  useEffect(() => () => arrow.dispose(), [arrow])
+  const { front, ramps, chips } = compass
+  const arrow = useMemo(() => arrowGeometry(front.length, front.width, front.thick), [front.length, front.width, front.thick])
+  const outline = useMemo(() => new EdgesGeometry(arrow), [arrow])
+  useEffect(
+    () => () => {
+      arrow.dispose()
+      outline.dispose()
+    },
+    [arrow, outline]
+  )
   const color = front.known ? GREEN : AMBER
   return (
     <group name="hold-compass">
       <group position={[front.position[0], front.position[1] + LIFT, front.position[2]]} rotation={[0, front.yaw, 0]} name={`front:${front.face}`}>
         <mesh geometry={arrow} raycast={noRaycast} name="front-arrow">
-          <meshBasicMaterial color={color} transparent opacity={0.85} depthWrite={false} />
+          <meshBasicMaterial color={color} />
         </mesh>
-        <HoldHtml position={[0, ARROW_THICK + 0.4, 0]} center zIndexRange={[10, 0]}>
-          <span className={`hold-front-label${front.known ? '' : ' guess'}`}>{front.known ? FRONT_LABEL : FRONT_GUESS_LABEL}</span>
-        </HoldHtml>
+        <lineSegments geometry={outline} raycast={noRaycast} name="front-edge">
+          <lineBasicMaterial color="#0b0e10" />
+        </lineSegments>
       </group>
       {ramps.map((r, i) => (
         <Ramp key={`${r.face}:${i}`} ramp={r} />
+      ))}
+      {chips.map((c) => (
+        <Chip key={c.key} chip={c} />
       ))}
     </group>
   )

@@ -3608,25 +3608,34 @@ p.red {
   user-select: none;
 }
 
-/* The hold's orientation marks: FRONT (green; amber FRONT? when the bow is the convention) and RAMP (amber) */
-.hold-front-label,
-.hold-ramp-label {
-  font-family: var(--font-label);
-  font-size: 13px;
+/*
+ * The hold's orientation marks' chips (HoldMarks): a fixed size on screen whatever the camera distance, on a dark
+ * plate bordered in the chip's colour. FRONT green (amber FRONT? when the bow is the convention); RAMP amber.
+ */
+.hold-mark-chip {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.2;
   font-weight: 700;
-  letter-spacing: 0.2em;
-  text-shadow: 0 1px 2px var(--bg);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  background: rgba(11, 14, 16, 0.82);
+  border: 1px solid currentColor;
+  border-radius: 3px;
   white-space: nowrap;
   pointer-events: none;
   user-select: none;
 }
 
-.hold-front-label {
+.hold-mark-chip.green,
+.hold-mark-green {
   color: var(--green);
 }
 
-.hold-front-label.guess,
-.hold-ramp-label {
+.hold-mark-chip.amber,
+.hold-mark-amber {
   color: var(--amber);
 }
 

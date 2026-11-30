@@ -292,8 +292,11 @@ export function HoldScene({
   const hullBox = holo?.hull?.box
   const hullModel = holo?.model
   const hullFrame = useMemo(() => (hullBox && hullModel ? hullCorners(hullBox, hullModel) : undefined), [hullBox, hullModel])
-  // FRONT and RAMP: on the bays drawn, as they are placed (the hologram's grids included)
-  const compass = useMemo(() => holdCompass(hold.bays, hold.anchored, sceneBays, placed, hold.fore), [hold.bays, hold.anchored, sceneBays, placed, hold.fore])
+  // FRONT and RAMP: on the bays drawn, as they are placed (the hologram's grids included), sized to what is framed
+  const compass = useMemo(
+    () => holdCompass(hold.bays, hold.anchored, sceneBays, placed, hold.fore, hullFrame),
+    [hold.bays, hold.anchored, sceneBays, placed, hold.fore, hullFrame]
+  )
 
   const noted = useRef(false)
   const begin = (next: Move): void => {
