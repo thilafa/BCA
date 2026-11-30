@@ -4242,6 +4242,44 @@ p.red {
   text-transform: none;
 }
 
+.finished-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+}
+
+.finished-item .finished-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.finished-item.asking {
+  border-color: var(--red);
+  padding: 0 8px;
+}
+
+.finished-ask {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.finished-remove {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+@media (max-width: 900px) {
+  .finished-earned {
+    display: none;
+  }
+
+  .finished-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
 .finished-status {
   font-size: 14px;
   letter-spacing: 0.12em;

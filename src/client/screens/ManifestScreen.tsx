@@ -280,7 +280,12 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
             onOpenDetail={openContractDetail}
           />
         )}
-        <FinishedContracts contracts={finishedContracts(state)} onOpen={openContractDetail} />
+        <FinishedContracts
+          contracts={finishedContracts(state)}
+          onOpen={openContractDetail}
+          onRestore={(id) => void sendUser({ type: 'contract.restore', origin: 'user', id })}
+          onRemove={(id) => void sendUser({ type: 'contract.remove', origin: 'user', id })}
+        />
       </div>
 
       <aside className="manifest-side">
