@@ -163,6 +163,50 @@ describe('CALIBRATE HOLOGRAM', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'SAVE' })))
     expect(JSON.parse(String(calls('PUT')[0]![1].body)).entry.grids.a).toEqual({ x: 1.25, y: -2, z: 3, rotY: 0 })
   })
+  it("waits for FleetYards' answer before starting, so a late answer never wipes the estimate or the edits made on it", async () => {
+    let grids: (r: Response) => void = () => {}
+    fetchMock.mockImplementation(async (url, init) => {
+      if ((init?.method ?? 'GET') !== 'GET') return new Response(null, { status: 204 })
+      if (String(url).startsWith('/holo/grids/')) return new Promise<Response>((r) => (grids = r))
+      return Response.json({ ships: {}, overridden: [], models: { 'Drake Ironclad': 'drak-ironclad' } })
+    })
+    mockBca()
+    render(<HoloCalibrateScreen onBack={() => {}} />)
+    expect(await screen.findByText('LOADING FLEETYARDS GRIDS…')).toBeInTheDocument()
+    expect(screen.queryByTestId('hold-canvas')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'SAVE' })).toBeNull()
+    // FleetYards' grids cannot be used: the estimate it is
+    await act(async () => grids(Response.json({ status: 'unusable', reason: 'folded', gameVersion: null, fetchedAt: null, entry: null, fore: null, conflict: false, matched: [], unmatchedGrids: [], unmatchedFleetyards: [], skipped: [] })))
+    expect(await screen.findByText('ESTIMATING FROM THE MODEL…')).toBeInTheDocument()
+    const made: HoloEntry = { ...entry, source: 'estimate', grids: { a: { x: 1, y: -2, z: 3, rotY: 0 } } }
+    act(() => lastCanvas().onHologramEntry!(made))
+    fireEvent.click(await screen.findByRole('button', { name: 'X +0.25 M' }))
+    // the seed the canvas estimated from is one object: re-rendering never sends it back to ESTIMATING
+    mockBca()
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'SIDE' })))
+    expect(screen.queryByText('ESTIMATING FROM THE MODEL…')).toBeNull()
+    expect(lastCanvas().hologram!.grids.a).toEqual({ x: 1.25, y: -2, z: 3, rotY: 0 })
+  })
+
+  it('keeps edits made while a SAVE is under way when the saved calibration comes back', async () => {
+    mockBca()
+    render(<HoloCalibrateScreen onBack={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'X +0.25 M' }))
+    const saving = fetchMock.getMockImplementation()!
+    let done: () => void = () => {}
+    fetchMock.mockImplementation((url, init) =>
+      (init?.method ?? 'GET') === 'PUT' ? new Promise<Response>((r) => (done = () => r(saving(url, init) as unknown as Response))).then((p) => p) : saving(url, init)
+    )
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'SAVE' })))
+    // a nudge while the PC is writing the override
+    fireEvent.click(screen.getByRole('button', { name: 'Z +0.25 M' }))
+    await act(async () => done())
+    expect(await screen.findByText('SAVED ON THIS PC')).toBeInTheDocument()
+    await waitFor(() => expect(calls('GET').filter(([u]) => u === '/holo/calibration.json').length).toBeGreaterThanOrEqual(2))
+    await act(async () => {})
+    expect(lastCanvas().hologram!.grids.a).toEqual({ x: 0.25, y: 0, z: 0.25, rotY: 0 })
+  })
+
   it("starts from FleetYards' placement over an unverified hand calibration; EXPORT drops the game version", async () => {
     const fy = { ...entry, source: 'fleetyards', model: { scale: 1, rotation: [0, 180, 0], offset: [0, 0, 0] }, grids: { a: { x: 1, y: -3.5, z: -12.25, rotY: 0 }, b: { x: 4.75, y: -3.5, z: -12.25, rotY: 0 } } }
     fetchMock.mockImplementation(async (url, init) => {

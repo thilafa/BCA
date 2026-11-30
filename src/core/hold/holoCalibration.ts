@@ -155,8 +155,22 @@ export function mergeHoloCalibration(shipped: HoloCalibration, override: HoloCal
   return out
 }
 
-/** The estimate still to be made for a ship that has a model but no entry (see HoloEntry.seed). */
-export const holoSeed = (slug: string): HoloEntry => ({ slug, verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: {}, source: HOLO_SOURCE_ESTIMATE, seed: true })
+const seeds = new Map<string, HoloEntry>()
+
+/**
+ * The estimate still to be made for a ship that has a model but no entry (see HoloEntry.seed): one frozen object per
+ * slug, so a screen that asks again (FleetYards' answer arriving, a re-render) hands the canvas the same seed and the
+ * estimate is made once.
+ */
+export function holoSeed(slug: string): HoloEntry {
+  let seed = seeds.get(slug)
+  if (!seed) {
+    const model = Object.freeze({ scale: 1, rotation: Object.freeze([0, 0, 0]), offset: Object.freeze([0, 0, 0]) })
+    seed = Object.freeze({ slug, verified: false, model, grids: Object.freeze({}), source: HOLO_SOURCE_ESTIMATE, seed: true }) as unknown as HoloEntry
+    seeds.set(slug, seed)
+  }
+  return seed
+}
 
 /**
  * The hologram a ship gets: its entry in force (override, hand calibration), else the seed of an estimate when the

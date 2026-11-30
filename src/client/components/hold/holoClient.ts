@@ -58,11 +58,19 @@ export async function fetchFleetyardsGrids(ship: string): Promise<FleetyardsGrid
   return parseFleetyardsView(await res.json())
 }
 
+/** A ship's FleetYards grids, and whether the PC has answered for that ship yet (a failure counts as an answer). */
+export interface FleetyardsGridsState {
+  /** null until they arrive, for a ship without a model, or when the PC cannot answer */
+  view: FleetyardsGridsView | null
+  /** the PC has answered (or failed) for this ship; true when there is nothing to ask for */
+  settled: boolean
+}
+
 /**
  * A ship's FleetYards grids, fetched when the ship has a model (with the hologram off too: the bow they imply marks
- * FRONT); null until they arrive, for a ship without a model, or while the PC cannot be reached.
+ * FRONT), with whether the answer is in: CALIBRATE HOLOGRAM waits for it so a late answer never replaces its draft.
  */
-export function useFleetyardsGrids(ship: string | null | undefined, enabled: boolean): FleetyardsGridsView | null {
+export function useFleetyardsGridsState(ship: string | null | undefined, enabled: boolean): FleetyardsGridsState {
   const [got, setGot] = useState<{ ship: string; view: FleetyardsGridsView | null } | null>(null)
   useEffect(() => {
     if (!enabled || !ship) return
@@ -70,13 +78,24 @@ export function useFleetyardsGrids(ship: string | null | undefined, enabled: boo
     fetchFleetyardsGrids(ship).then(
       (view) => alive && setGot({ ship, view }),
       // the PC unreachable: the calibration's hologram as it is
-      () => undefined
+      () => alive && setGot({ ship, view: null })
     )
     return () => {
       alive = false
     }
   }, [ship, enabled])
-  return enabled && got && got.ship === ship ? got.view : null
+  if (!enabled || !ship) return NOTHING_TO_ASK
+  return got && got.ship === ship ? { view: got.view, settled: true } : WAITING
+}
+const NOTHING_TO_ASK: FleetyardsGridsState = Object.freeze({ view: null, settled: true })
+const WAITING: FleetyardsGridsState = Object.freeze({ view: null, settled: false })
+
+/**
+ * A ship's FleetYards grids, fetched when the ship has a model (with the hologram off too: the bow they imply marks
+ * FRONT); null until they arrive, for a ship without a model, or while the PC cannot be reached.
+ */
+export function useFleetyardsGrids(ship: string | null | undefined, enabled: boolean): FleetyardsGridsView | null {
+  return useFleetyardsGridsState(ship, enabled).view
 }
 
 async function change(ship: string, init: RequestInit): Promise<void> {

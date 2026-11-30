@@ -78,6 +78,15 @@ describe('models and the entry in force', () => {
     expect(holoSeed('misc-hull-b')).toMatchObject({ slug: 'misc-hull-b', verified: false, source: 'estimate', seed: true, grids: {} })
     expect(holoEntryFor('Gatac Hyun', {}, models)).toBeNull()
   })
+
+  it('gives one seed object per slug, so a hologram is estimated once however often it is asked for', () => {
+    const models = { 'MISC Hull B': 'misc-hull-b' }
+    expect(holoEntryFor('MISC Hull B', {}, models)).toBe(holoEntryFor('MISC Hull B', {}, models))
+    expect(holoSeed('misc-hull-b')).toBe(holoSeed('misc-hull-b'))
+    expect(holoSeed('misc-hull-c')).not.toBe(holoSeed('misc-hull-b'))
+    // shared, so never changed in place
+    expect(Object.isFrozen(holoSeed('misc-hull-b'))).toBe(true)
+  })
 })
 
 describe('holoInForce: the precedence (HF-R12)', () => {

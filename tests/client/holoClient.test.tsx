@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HoloEntry } from '@core/hold/holoCalibration'
-import { fetchFleetyardsGrids, fetchHoloCalibration, holoFor, resetHoloEntry, saveHoloEntry, useFleetyardsGrids, useHologramToggle, useHoloCalibration } from '../../src/client/components/hold/holoClient'
+import { fetchFleetyardsGrids, fetchHoloCalibration, holoFor, resetHoloEntry, saveHoloEntry, useFleetyardsGrids, useFleetyardsGridsState, useHologramToggle, useHoloCalibration } from '../../src/client/components/hold/holoClient'
 
 const entry: HoloEntry = { slug: 'drak-ironclad', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: {} }
 const fetchMock = vi.fn<typeof fetch>()
@@ -51,6 +51,24 @@ describe("FleetYards' grids from the PC", () => {
     fetchMock.mockImplementation(() => new Promise(() => undefined))
     on.rerender({ ship: 'MISC Hull B' })
     expect(on.result.current).toBeNull()
+  })
+
+  it("say when the ship's answer has arrived, a failure included, so a tool can wait for it", async () => {
+    let answer: (r: Response) => void = () => {}
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => (answer = r)))
+    const hook = renderHook(({ ship, on }) => useFleetyardsGridsState(ship, on), { initialProps: { ship: 'Drake Ironclad', on: true } })
+    expect(hook.result.current).toEqual({ view: null, settled: false })
+    await act(async () => answer(Response.json(ok)))
+    expect(hook.result.current.settled).toBe(true)
+    expect(hook.result.current.view?.status).toBe('ok')
+    // the PC failing settles it too, with nothing to use
+    fetchMock.mockImplementation(async () => new Response('down', { status: 500 }))
+    hook.rerender({ ship: 'MISC Hull B', on: true })
+    expect(hook.result.current.settled).toBe(false)
+    await waitFor(() => expect(hook.result.current).toEqual({ view: null, settled: true }))
+    // nothing to wait for without a model
+    hook.rerender({ ship: 'RSI Galaxy', on: false })
+    expect(hook.result.current).toEqual({ view: null, settled: true })
   })
 })
 
