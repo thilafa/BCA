@@ -106,14 +106,18 @@ export function draftFromRead(read: ReadResult, targets: (string | null)[]): Rea
  */
 export function fixFrame(contract: Contract | null, isNew: boolean, newId: string, readCount: number): { base: FixValues; objectiveIds: string[] } {
   const base = fixValuesOf(contract, draftObjectiveId(newId))
-  const objectiveIds = contract ? Object.keys(base.objectives) : isNew ? newObjectiveIds(newId, readCount) : []
-  if (isNew) for (const id of objectiveIds) base.objectives[id] ??= { ...base.objectives[draftObjectiveId(newId)]! }
+  // a contract the log gave no objectives drafts one per objective read (at least one), in the ids the store gives
+  // them as they are added (`<contract>:<n>`, see buildFixCommands)
+  const bare = contract !== null && contract.objectives.length === 0
+  const objectiveIds = bare ? newObjectiveIds(contract.id, readCount) : contract ? Object.keys(base.objectives) : isNew ? newObjectiveIds(newId, readCount) : []
+  const blank = base.objectives[bare ? draftObjectiveId(contract.id) : draftObjectiveId(newId)]
+  if ((isNew || bare) && blank) for (const id of objectiveIds) base.objectives[id] ??= { ...blank }
   return { base, objectiveIds }
 }
 
-/** The objective ids a read's objectives go to, by read index (see draftFromRead); a contract the log gave no objectives drafts one, which the read's first fills. */
+/** The objective ids a read's objectives go to, by read index (see draftFromRead); a contract the log gave no objectives drafts one per objective read. */
 export const readTargets = (read: ReadResult, contract: Contract | null, objectiveIds: string[]): (string | null)[] =>
-  !contract ? objectiveIds : contract.objectives.length === 0 ? [objectiveIds[0]!] : pairObjectives(read, contract)
+  !contract || contract.objectives.length === 0 ? objectiveIds : pairObjectives(read, contract)
 
 /** Pairs each read objective with an objective of the matched contract: same commodity, destination and SCU first, then in order. */
 export function pairObjectives(read: ReadResult, contract: AppState['contracts'][string]): (string | null)[] {

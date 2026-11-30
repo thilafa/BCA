@@ -81,14 +81,16 @@ export function planAutoApply(read: ReadResult, state: AppState, locations: Map<
   if (!contract && contractsWithReadTitle(fields, state).length > 0) return blocked('contradicts')
   // a scan of a contract that ended (e.g. from HISTORY) is not a new offer
   if (!contract && endedContractsLikeRead(fields, state).length > 0) return blocked('ended')
-  // a new contract needs every objective's pickup and destination; a matched one only fills what was read
+  // a new contract, and a contract the log gave no objectives (the game logged none), get every objective read: each
+  // needs its pickup and destination. A matched contract with objectives only fills what was read
+  const bare = contract !== null && contract.objectives.length === 0
   const placed = (o: (typeof fields.objectives)[number]): boolean => o.pickupId !== null || (o.pickups ?? []).some((p) => p.locationId !== null)
-  if (!contract && fields.objectives.some((o) => o.destinationId === null || !placed(o))) return blocked('incomplete')
+  if ((!contract || bare) && fields.objectives.some((o) => o.destinationId === null || !placed(o))) return blocked('incomplete')
   // an assumed place on a matched contract is shown only in the review
   const assumed = fields.objectives.some((o) => o.destinationAssumed !== undefined || (o.pickups ?? []).some((p) => p.assumed !== undefined))
   if (contract && assumed) return blocked('assumed')
   // every read objective lands on one of the contract's, and every objective of the contract is read
-  if (contract && fields.objectives.length !== Math.max(1, contract.objectives.length)) return blocked('contradicts')
+  if (contract && !bare && fields.objectives.length !== contract.objectives.length) return blocked('contradicts')
 
   const { base, objectiveIds } = fixFrame(contract, contract === null, newId, fields.objectives.length)
   const draft = draftFromRead(read, readTargets(read, contract, objectiveIds))
@@ -107,6 +109,8 @@ export function planAutoApply(read: ReadResult, state: AppState, locations: Map<
   if (Object.keys(problems.commodity).length > 0 || problems.reward !== null) return blocked('invalid')
   const commands = buildFixCommands({ contract, newId, acceptedAt, now, edits: draft.edits, locations, title: draft.title, legs: draft.legs, skipped, collected: state.collected, raw: draft.raw })
   if (commands.length === 0) return blocked('nothing-to-apply')
+  // a bare contract gets every objective read, or the read waits for the review
+  if (bare && commands.filter((c) => c.type === 'objective.added').length !== fields.objectives.length) return blocked('incomplete')
   const added = commands[0]!.type === 'contract.manual' ? commands[0]!.contract : null
   if (contract) return { ok: true, kind: 'updated', contractId: contract.id, title: contract.title, commands }
   return added ? { ok: true, kind: 'added', contractId: added.id, title: added.title, commands } : blocked('invalid')

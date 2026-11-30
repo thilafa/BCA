@@ -454,6 +454,58 @@ export interface BuildFixArgs {
   raw?: Readonly<Record<string, { pickup: string | null; destination: string | null }>>
 }
 
+/**
+ * The objectives of a contract the log gave none (the game logged no "New Objective"), drafted in `now` under
+ * `<contract>:<n>`: each one with commodity, SCU and destination set is added in draft order, and the store names
+ * the k-th one added `<contract>:<k>` (see addObjective), which the commands that pin its places use. An objective
+ * still missing one of those is left out. A read's several pickups are applied to the added objective as to any
+ * other: against the single leg the store gives it.
+ */
+function addedObjectives(
+  contract: Contract,
+  now: FixValues,
+  locations: Map<string, Location>,
+  legs: Record<string, ProposedLeg[]>,
+  skipped: ReadonlySet<string>,
+  collected: Readonly<Record<string, number>>,
+  raw: Readonly<Record<string, { pickup: string | null; destination: string | null }>>
+): Command[] {
+  const out: Command[] = []
+  const placeholder = (text: string | null | undefined): string | null => (text != null && isLocationPlaceholder(text) ? text : null)
+  let added = 0
+  for (const [draftId, o] of Object.entries(now.objectives)) {
+    const commodity = o.commodity.trim()
+    if (!commodity || !o.scuTotal || !o.destination) continue
+    const id = `${contract.id}:${added++}`
+    const read = raw[draftId]
+    const rawDestination = placeholder(read?.destination) ?? locations.get(o.destination)?.name ?? o.destination
+    const pin = (field: 'pickup' | 'destination', value: string): Command => {
+      const text = placeholder(read?.[field])
+      return { type: 'field.edit', origin: 'user', contractId: contract.id, objectiveId: id, field, value, ...(text !== null && { rawText: text }) }
+    }
+    out.push({ type: 'objective.added', origin: 'user', contractId: contract.id, commodity, scuTotal: o.scuTotal, rawDestination })
+    // the raw name resolves to the destination; these pin the picked locations exactly
+    out.push(pin('destination', o.destination))
+    const proposals = legs[draftId]
+    if (proposals) {
+      // the objective as the store adds it: one single leg for the whole total (its place, if the contract's pickup text
+      // names one, is taken by the first proposal)
+      const objective: Objective = {
+        id,
+        commodity,
+        rawCommodity: commodity,
+        scuTotal: o.scuTotal,
+        pickups: [singleLeg(id, null, contract.rawPickup ?? null, o.scuTotal)],
+        destination: o.destination,
+        rawDestination
+      }
+      const target = { contract: { ...contract, objectives: [objective] }, objective, collected }
+      out.push(...planLegs(target, o.scuTotal, proposals, skippedOf(skipped, draftId)).commands)
+    } else if (o.pickup) out.push(pin('pickup', o.pickup))
+  }
+  return out
+}
+
 /** The commands that apply the user's edits; empty when nothing changed or a new contract is incomplete. */
 export function buildFixCommands({ contract, newId, acceptedAt, now, edits, locations, title, legs = {}, skipped = new Set(), collected = {}, raw = {} }: BuildFixArgs): Command[] {
   if (!contract) {
@@ -502,19 +554,7 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
     ...readText(objectiveId, field)
   })
   const out: Command[] = []
-  if (contract.objectives.length === 0) {
-    // the first objective of a contract the log gave none: added once commodity, SCU and destination are set
-    const id = draftObjectiveId(contract.id)
-    const o = now.objectives[id]
-    const commodity = o?.commodity.trim() ?? ''
-    if (o && commodity && o.scuTotal && o.destination) {
-      const name = locations.get(o.destination)?.name ?? o.destination
-      out.push({ type: 'objective.added', origin: 'user', contractId: contract.id, commodity, scuTotal: o.scuTotal, rawDestination: name })
-      // the raw name resolves to the destination; these pin the picked locations exactly
-      out.push(edit(id, 'destination', o.destination))
-      if (o.pickup) out.push(edit(id, 'pickup', o.pickup))
-    }
-  }
+  if (contract.objectives.length === 0) out.push(...addedObjectives(contract, now, locations, legs, skipped, collected, raw))
   for (const o of contract.objectives) {
     const e = edits.objectives[o.id] ?? {}
     for (const field of ['commodity', 'scuTotal', 'pickup', 'destination'] as const) {
