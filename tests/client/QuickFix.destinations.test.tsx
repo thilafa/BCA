@@ -123,6 +123,37 @@ describe('+ DESTINATION in Quick Fix', () => {
     expect(cmds.some((x) => x.type === 'field.edit' && x.rawText !== undefined)).toBe(false)
   })
 
+  describe('the log gives the contract objectives under rows this edit drafted (review #8, CF-R20)', () => {
+    const LOGGED = { ...BARE, objectives: [{ ...contract().objectives[0]!, id: 'M-1:0' }] }
+    const NOTICE = /THE GAME LOG CHANGED THIS CONTRACT'S DESTINATIONS/
+
+    it('a read drafted on the bare contract is drafted again against them, and the drawer says so', () => {
+      const base = read().fields.objectives[0]!
+      const r = read({ id: 'R-B', matchedContractId: 'M-1', fields: { ...read().fields, reward: 99000, objectives: [base, { ...base, commodity: 'Gold', destinationId: 'everus', rawDestination: 'Everus Harbor' }] } })
+      mockBca({}, { contracts: { [BARE.id]: BARE } })
+      const { rerender } = render(<QuickFix contractId="M-1" read={r} onClose={() => {}} />)
+      expect(row('DESTINATION 2 · NEW')).toBeInTheDocument()
+      vi.mocked(useBca).mockReturnValue(bcaApi({}, { contracts: { [BARE.id]: LOGGED } }))
+      rerender(<QuickFix contractId="M-1" read={r} onClose={() => {}} />)
+      expect(screen.getByRole('status')).toHaveTextContent(NOTICE)
+      // the read now fills the log's objective, as a read of a contract with objectives does
+      expect(row('DESTINATION 1')).not.toHaveClass('new')
+      expect(screen.getByLabelText('Reward')).toHaveValue('99000')
+    })
+
+    it('a + DESTINATION row whose id the log took is cleared, never sent as edits of the log objective', () => {
+      mockBca({}, { contracts: { [BARE.id]: BARE } })
+      const { rerender } = render(<QuickFix contractId="M-1" onClose={() => {}} />)
+      fireEvent.click(screen.getByRole('button', { name: '+ DESTINATION' }))
+      fireEvent.change(within(row('DESTINATION 1 · NEW')).getByLabelText('Commodity'), { target: { value: 'Waste' } })
+      vi.mocked(useBca).mockReturnValue(bcaApi({}, { contracts: { [BARE.id]: LOGGED } }))
+      rerender(<QuickFix contractId="M-1" onClose={() => {}} />)
+      expect(screen.getByRole('status')).toHaveTextContent(NOTICE)
+      expect(screen.getByLabelText('Commodity')).toHaveValue('Agricium')
+      expect(screen.queryByRole('group', { name: /· NEW/ })).toBeNull()
+    })
+  })
+
   it('the prefilled pickup can be changed, which drops the SAME AS note', () => {
     mockBca()
     render(<QuickFix contractId="C1" onClose={() => {}} />)

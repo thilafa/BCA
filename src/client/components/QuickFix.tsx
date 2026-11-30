@@ -98,6 +98,11 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pv, setPv] = useState<PreviewState>({ status: 'idle' })
+  /** the contract's objectives the drawer's rows were drafted against (a read, a capture, + DESTINATION) */
+  const shape = contract?.objectives.map((o) => o.id).join('|') ?? ''
+  const [draftedOn, setDraftedOn] = useState(shape)
+  /** the log changed the contract's objectives under drafted rows, which were drafted again (CF-R20) */
+  const [reframed, setReframed] = useState<string | null>(null)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
 
   const now = applyFixEdits(base, edits, objectiveIds)
@@ -171,7 +176,28 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     setAdded([])
     setRemoved([])
     setCopied({})
+    setDraftedOn(shape)
+    setReframed(null)
   }
+  /**
+   * The game log gave the contract objectives (or others) while this edit holds rows it drafted: a read drafted on a
+   * contract with none, or + DESTINATION rows, whose ids the log's objectives may now have. They are never reshaped
+   * silently (CF-R20): a read or capture is drafted again against the contract as it is, rows added by hand are
+   * cleared, and the drawer says so.
+   */
+  useEffect(() => {
+    if (shape === draftedOn) return
+    const readRows = draftedOn === '' && contract !== null && (source?.fields.objectives.length ?? 0) > 0
+    setDraftedOn(shape)
+    // an APPLY of this drawer changes them itself: it closes
+    if (busy || (!readRows && added.length === 0)) return
+    if (source) fillFrom(captured)
+    else {
+      for (const id of added) removeRow(id)
+    }
+    setReframed(`THE GAME LOG CHANGED THIS CONTRACT'S DESTINATIONS — ${source ? 'THE READ WAS DRAFTED AGAIN' : 'ADD YOUR NEW DESTINATIONS AGAIN'}; CHECK BEFORE APPLY`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the contract's objectives change
+  }, [shape])
   /** a CAPTURE FROM SCREEN is waiting for its read */
   const [capturing, setCapturing] = useState(false)
   /**
@@ -320,6 +346,11 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
       {notice && (
         <p role="status" className="amber">
           {notice}
+        </p>
+      )}
+      {reframed && (
+        <p role="status" className="amber">
+          {reframed}
         </p>
       )}
       {onAddAsNew && (
