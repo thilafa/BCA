@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
  * Every banner goes away (owner rule, 2026-11-30): a confirmation by itself after CONFIRMATION_BANNER_MS (and ✕),
  * an error by itself after ERROR_BANNER_MS (and DISMISS), and one for something still pending (a contract with no
  * objectives, ALL DELIVERED, a route or hold warning) only by DISMISS, until its situation changes (useDismissed).
- * The inventory is tests/client/bannerAudit.test.ts.
+ * The inventory is tests/core/bannerAudit.test.ts.
  */
 
 /** how long a confirmation stays: ADDED / UPDATED / LOADED, RUN ARCHIVED, ROUTE RECALCULATED, NOTHING TO UNDO */

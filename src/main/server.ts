@@ -750,7 +750,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       const raw: unknown = msg.target
       const target = raw === undefined ? null : readTargetOf(raw)
       if (target === undefined) return send(ws, { type: 'ack', requestId, ok: false, error: 'target must be { contractId, mode: apply | fill }' })
-      if (target !== null && !store.state.contracts[target.contractId]) return send(ws, { type: 'ack', requestId, ok: false, error: READ_TARGET_UNKNOWN })
+      if (target !== null && !Object.hasOwn(store.state.contracts, target.contractId)) return send(ws, { type: 'ack', requestId, ok: false, error: READ_TARGET_UNKNOWN })
       // a request for something else than the running read waits for the owner to ask again
       if (reading && !sameTarget(readingTarget, target)) return send(ws, { type: 'ack', requestId, ok: false, error: READ_BUSY })
       const outcome = await requestRead(target)

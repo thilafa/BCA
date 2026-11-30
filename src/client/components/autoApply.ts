@@ -80,7 +80,7 @@ export function planAutoApply(read: ReadResult, state: AppState, locations: Map<
   if (read.target) {
     // a CAPTURE for one contract: no title matching, the contract is given (and it must still be active)
     if (read.target.mode === 'fill') return blocked('fill')
-    const given = state.contracts[read.target.contractId]
+    const given = Object.hasOwn(state.contracts, read.target.contractId) ? state.contracts[read.target.contractId] : undefined
     if (!given) return blocked('invalid')
     if (given.status !== 'active') return blocked('ended')
     contract = given

@@ -8,7 +8,7 @@ import { useBca } from '../BcaProvider'
 import { ConflictList } from './manifest/ConflictList'
 import { ImpactPreview, type PreviewState } from './manifest/ImpactPreview'
 import { LocationPicker } from './manifest/LocationPicker'
-import { applyFixEdits, buildFixCommands, fixProblems, messageOf, type FixEdits, type FixObjective } from './manifest/manifestModel'
+import { addedRowProblems, applyFixEdits, buildFixCommands, fixProblems, messageOf, nextDraftId, rawWhileRead, type FixEdits, type FixObjective, type FixValues } from './manifest/manifestModel'
 import { PickupProposals } from './PickupProposals'
 import { initialSkips, planLegs, skipKey, skippedOf } from './readLegs'
 import { draftFromRead, fixFrame, hasReadData, readTargets, type ReadDraft } from './readModel'
@@ -53,11 +53,18 @@ export interface QuickFixProps {
 
 const passThrough: Track = (run) => run()
 
+/** CAPTURE FROM SCREEN found the freight terminal instead of a contract */
+export const FILL_GOT_FREIGHT = 'THE CAPTURE IS THE FREIGHT MANAGER, NOT A CONTRACT — NOTHING WAS FILLED'
+
+/** the log changed the contract's objectives under rows this edit drafted (CF-R20) */
+const reframedNotice = (read: boolean): string =>
+  `THE GAME LOG CHANGED THIS CONTRACT'S DESTINATIONS — ${read ? 'THE READ WAS DRAFTED AGAIN' : 'ADD YOUR NEW DESTINATIONS AGAIN'}; CHECK BEFORE APPLY`
+
 /** a WAS reward reads as every aUEC amount does: 210,000 */
 const auecWas = (value: string | null): string => (value !== null && /^\d+$/.test(value) ? auecText(Number(value)) : (value ?? ''))
 
 export function QuickFix({ contractId, onClose, track = passThrough, read, newContractId, onAddAsNew, beforeApply, notice = null, restore = false }: QuickFixProps): React.JSX.Element {
-  const { state, locations, send, sendBatch, preview, openContractDetail, readNow, read: latestRead, dismissRead, connected } = useBca()
+  const { state, locations, send, sendBatch, preview, openContractDetail, readNow, connected } = useBca()
   const isNew = contractId === 'new'
   const [newId] = useState(() => newContractId ?? crypto.randomUUID())
   const [acceptedAt] = useState(() => new Date().toISOString())
@@ -66,7 +73,21 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   /** CAPTURE FROM SCREEN's read: it fills the fields (amber until applied) and replaces any read under review */
   const [captured, setCaptured] = useState<ReadResult | null>(null)
   const source = captured ?? read ?? null
-  const { base, objectiveIds } = fixFrame(contract, isNew, newId, source?.fields.objectives.length ?? 0)
+  const { base: frameBase, objectiveIds: frameIds } = fixFrame(contract, isNew, newId, source?.fields.objectives.length ?? 0)
+  /** destination rows the owner added with + DESTINATION, in order */
+  const [added, setAdded] = useState<string[]>([])
+  /** drafted rows the owner removed (a capture's rows on a contract the log gave none, a new contract's) */
+  const [removed, setRemoved] = useState<string[]>([])
+  /** an added row's pickup copied from the row before it, while the owner keeps it: "SAME AS DESTINATION n" */
+  const [copied, setCopied] = useState<Record<string, { from: string; pickup: string }>>({})
+  const objectiveIds = [...frameIds.filter((id) => !removed.includes(id)), ...added]
+  const base: FixValues = {
+    ...frameBase,
+    objectives: { ...frameBase.objectives, ...Object.fromEntries(added.map((id) => [id, { commodity: '', scuTotal: null, pickup: null, destination: null }])) }
+  }
+  const savedIds = new Set(contract?.objectives.map((o) => o.id) ?? [])
+  /** a row this edit adds to an existing contract (not saved yet) */
+  const isAddedRow = (id: string): boolean => contract !== null && !savedIds.has(id)
   /** the draft a read gives, against the contract as it is now */
   const draftOf = (r: ReadResult | undefined | null): ReadDraft | null => {
     if (!r) return null
@@ -81,6 +102,11 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pv, setPv] = useState<PreviewState>({ status: 'idle' })
+  /** the contract's objectives the drawer's rows were drafted against (a read, a capture, + DESTINATION) */
+  const shape = contract?.objectives.map((o) => o.id).join('|') ?? ''
+  const [draftedOn, setDraftedOn] = useState(shape)
+  /** the log changed the contract's objectives under drafted rows, which were drafted again (CF-R20) */
+  const [reframed, setReframed] = useState<string | null>(null)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
 
   const now = applyFixEdits(base, edits, objectiveIds)
@@ -150,41 +176,87 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     setDraft(next)
     setEdits(next?.edits ?? { objectives: {} })
     setSkipped(initialSkips(next?.legs ?? {}))
+    // the read's rows replace the drawer's: rows added or removed by hand go with the values they held
+    setAdded([])
+    setRemoved([])
+    setCopied({})
+    setDraftedOn(shape)
+    setReframed(null)
   }
-  /** a CAPTURE FROM SCREEN waiting for its read: the latest read before it was asked for */
-  const [capturing, setCapturing] = useState<{ before: string | null } | null>(null)
-  const latestId = useRef<string | null>(null)
-  latestId.current = latestRead?.id ?? null
+  /**
+   * The game log gave the contract objectives (or others) while this edit holds rows it drafted: a read drafted on a
+   * contract with none, or + DESTINATION rows, whose ids the log's objectives may now have. They are never reshaped
+   * silently (CF-R20): a read or capture is drafted again against the contract as it is, rows added by hand are
+   * cleared, and the drawer says so.
+   */
   useEffect(() => {
-    if (!capturing || !latestRead || latestRead.id === capturing.before) return
-    if (latestRead.target?.mode !== 'fill' || latestRead.target.contractId !== contractId) return
-    setCapturing(null)
-    // a failed read stays: the READ FAILED banner shows it
-    if (!hasReadData(latestRead)) return
-    fillFrom(latestRead)
-    // the editor holds it now: no banner for it on this client
-    dismissRead()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when a new read arrives
-  }, [latestRead, capturing])
+    if (shape === draftedOn) return
+    const readRows = draftedOn === '' && contract !== null && (source?.fields.objectives.length ?? 0) > 0
+    setDraftedOn(shape)
+    // an APPLY of this drawer changes them itself: it closes
+    if (busy || (!readRows && added.length === 0)) return
+    if (source) fillFrom(captured)
+    else {
+      for (const id of added) removeRow(id)
+    }
+    setReframed(reframedNotice(source !== null))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the contract's objectives change
+  }, [shape])
+  /**
+   * this render's fillFrom and shape: a capture's read arrives after an await, and is drafted against the contract as
+   * it is then, never as it was when CAPTURE FROM SCREEN was pressed (CF-R20)
+   */
+  const latest = useRef({ fillFrom, shape })
+  latest.current = { fillFrom, shape }
+  /** a CAPTURE FROM SCREEN is waiting for its read */
+  const [capturing, setCapturing] = useState(false)
+  /**
+   * CAPTURE FROM SCREEN: the read comes back to this editor only, with the ack (CF-R15); it never replaces the read
+   * under review, here or on another device. A refusal, a failed read or a freight terminal read is said here.
+   */
   const capture = async (): Promise<void> => {
-    const before = latestId.current
-    setCapturing({ before })
+    const askedOn = shape
+    setCapturing(true)
     setError(null)
     try {
       const ack = await readNow({ contractId, mode: 'fill' })
-      // a refusal with no read (another read running, the contract gone) is shown here; a failed read is READ FAILED
-      if (!ack.ok && latestId.current === before) {
-        setError(ack.error ?? 'READ FAILED')
-        setCapturing(null)
-      }
+      const r = ack.read
+      if (r && hasReadData(r)) {
+        latest.current.fillFrom(r)
+        // the log changed the contract's objectives while the read ran: drafted against them, and the drawer says so
+        if (latest.current.shape !== askedOn) setReframed(reframedNotice(true))
+      } else if (r?.freight) setError(FILL_GOT_FREIGHT)
+      else if (r) setError(`READ FAILED · ${r.error ?? ack.error ?? 'NOTHING RECOGNIZED — CHECK THE CROP'}`)
+      else if (!ack.ok) setError(ack.error ?? 'READ FAILED')
     } catch (e) {
       setError(messageOf(e))
-      setCapturing(null)
+    } finally {
+      setCapturing(false)
     }
   }
   const editObjective = (id: string, patch: Partial<FixObjective>): void =>
     setEdits((e) => ({ ...e, objectives: { ...e.objectives, [id]: { ...e.objectives[id], ...patch } } }))
+  /** + DESTINATION: a blank row whose pickup is the previous row's, which the owner can change */
+  const addDestination = (): void => {
+    const id = nextDraftId(contract?.id ?? newId, [...frameIds, ...added])
+    const previous = objectiveIds.at(-1)
+    const pickup = previous === undefined ? null : (now.objectives[previous]?.pickup ?? null)
+    setAdded((a) => [...a, id])
+    if (previous !== undefined && pickup !== null) {
+      editObjective(id, { pickup })
+      setCopied((c) => ({ ...c, [id]: { from: previous, pickup } }))
+    }
+  }
+  /** ✕ on a row this edit drafted: its values go with it */
+  const removeRow = (id: string): void => {
+    if (added.includes(id)) setAdded((a) => a.filter((x) => x !== id))
+    else setRemoved((r) => [...r, id])
+    setEdits((e) => ({ ...e, objectives: Object.fromEntries(Object.entries(e.objectives).filter(([k]) => k !== id)) }))
+    setCopied((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== id)))
+  }
 
+  /** the read's placeholder texts name a place only while the owner keeps the read's value there (CF-R18) */
+  const rawNow = draft ? rawWhileRead(draft.raw, now, prefilled) : undefined
   const edited = buildFixCommands({
     contract,
     newId,
@@ -196,12 +268,14 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     legs: draft?.legs,
     skipped,
     collected: state?.collected,
-    raw: draft?.raw
+    raw: rawNow,
+    ...(contract && { added: objectiveIds.filter((id) => !savedIds.has(id)) })
   })
   const commands: Command[] = restore && contract ? [{ type: 'contract.restore', origin: 'user', id: contract.id }, ...edited] : edited
   const commandKey = JSON.stringify(commands)
   const problems = fixProblems(contract, edits)
-  const invalid = Object.keys(problems.commodity).length > 0 || problems.reward !== null
+  const rowProblems = addedRowProblems({ contract, now, rows: objectiveIds, locations: locationById, raw: rawNow })
+  const invalid = Object.keys(problems.commodity).length > 0 || problems.reward !== null || Object.keys(rowProblems).length > 0
 
   useEffect(() => {
     if (commands.length === 0) {
@@ -252,6 +326,13 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     const target = contract && live ? { contract, objective: live, collected: state?.collected ?? {} } : null
     return proposals ? planLegs(target, now.objectives[id]?.scuTotal ?? live?.scuTotal ?? null, proposals, skippedOf(skipped, id)).rows : null
   }
+  const addButton = (
+    <Tip help="fix.addDestination" button>
+      <button type="button" className="touch-target fix-add" disabled={busy} onClick={addDestination}>
+        + DESTINATION
+      </button>
+    </Tip>
+  )
   return (
     <aside className="drawer panel" role="dialog" aria-label={isNew ? 'New contract' : `Fix contract ${contract?.title ?? ''}`}>
       <header className="drawer-head">
@@ -261,7 +342,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
         </div>
         {contract && (
           <Tip help="fix.capture" button>
-            <button type="button" className="primary touch-target" disabled={capturing !== null || busy || !connected} onClick={() => void capture()}>
+            <button type="button" className="primary touch-target" disabled={capturing || busy || !connected} onClick={() => void capture()}>
               {capturing ? 'READING…' : 'CAPTURE FROM SCREEN'}
             </button>
           </Tip>
@@ -281,6 +362,11 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
           {notice}
         </p>
       )}
+      {reframed && (
+        <p role="status" className="amber">
+          {reframed}
+        </p>
+      )}
       {onAddAsNew && (
         <button type="button" className="touch-target" onClick={onAddAsNew}>
           ADD AS NEW CONTRACT
@@ -290,83 +376,108 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
       {contract && <ConflictList contract={contract} locations={locationById} disabled={busy} onResolve={(cmd) => void run([cmd], false)} />}
 
       <div className="drawer-body">
-        {objectiveIds.map((id, i) => {
-          const o = now.objectives[id]!
-          const live = contract?.objectives.find((x) => x.id === id)
-          const sfx = multi ? ` ${i + 1}` : ''
-          const proposed = legRows(id, live)
-          return (
-            <fieldset key={id} className="fix-objective">
-              {multi && <legend className="label">OBJECTIVE {i + 1}</legend>}
-              <label className="fix-row">
-                <span className="label">COMMODITY</span>
-                <input
-                  className={`field-input ${problems.commodity[id] || check(`${id}.commodity`) ? 'amber' : ''}`}
-                  aria-label={`Commodity${sfx}`}
-                  aria-invalid={problems.commodity[id] ? true : undefined}
-                  value={o.commodity}
-                  {...selectOnFocusProps}
-                  onChange={(e) => editObjective(id, { commodity: e.target.value })}
-                />
-                {was(`${id}.commodity`) !== null && <span className="was amber mono">WAS {was(`${id}.commodity`)}</span>}
-                {problems.commodity[id] && <span className="amber">{problems.commodity[id]}</span>}
-              </label>
-              <div className="fix-row">
-                <span className="label">DESTINATION</span>
-                <LocationPicker
-                  label={`Destination${sfx}`}
-                  value={o.destination}
-                  raw={draft?.raw[id]?.destination ?? live?.rawDestination ?? null}
-                  rawSource={draft?.raw[id]?.destination != null ? 'screen' : 'log'}
-                  was={was(`${id}.destination`)}
-                  uncertain={check(`${id}.destination`)}
-                  locations={locations}
-                  onChange={(v) => editObjective(id, { destination: v })}
-                />
-                {assumedNote(`${id}.destination`)}
-              </div>
-              <div className="fix-row">
-                <span className="label">PICKUP</span>
-                {proposed && <PickupProposals rows={proposed} locations={locationById} onToggle={(j) => toggleSkip(skipKey(id, j))} />}
-                {live && live.pickups.length > 1 ? (
-                  // the single pickup field cannot express several legs: they are edited in the contract panel
-                  <button
-                    type="button"
-                    className="touch-target"
-                    onClick={() => {
-                      openContractDetail(contractId)
-                      onClose()
-                    }}
-                  >
-                    {live.pickups.length} PICKUPS — EDIT IN CONTRACT
-                  </button>
-                ) : proposed ? null : (
-                  <LocationPicker
-                    label={`Pickup${sfx}`}
-                    value={o.pickup}
-                    raw={draft?.raw[id]?.pickup ?? (live && soleLeg(live)?.rawLocation) ?? null}
-                    rawSource={draft?.raw[id]?.pickup != null ? 'screen' : 'log'}
-                    was={was(`${id}.pickup`)}
-                    uncertain={check(`${id}.pickup`)}
-                    locations={locations}
-                    onChange={(v) => editObjective(id, { pickup: v })}
-                  />
-                )}
-                {!proposed && assumedNote(`${id}.pickup`)}
-              </div>
-              <div className="fix-row">
-                <span className="label">TOTAL SCU (CONTRACT)</span>
-                <div>
-                  <div className={`scu-line ${check(`${id}.scuTotal`) ? 'unsure' : ''}`}>
-                    <Stepper label={`SCU${sfx}`} value={o.scuTotal ?? 0} min={1} max={9999} step={1} bigStep={10} amberWhenEdited onCommit={(v) => editObjective(id, { scuTotal: v })} />
-                    {live && o.scuTotal !== live.scuTotal && <span className="was amber mono">WAS {live.scuTotal}</span>}
+        {contract && objectiveIds.length === 0 ? (
+          <div className="fix-empty" role="group" aria-label="NO DESTINATIONS YET">
+            <p className="label">NO DESTINATIONS YET</p>
+            {addButton}
+          </div>
+        ) : (
+          <>
+            {objectiveIds.map((id, i) => {
+              const o = now.objectives[id]!
+              const live = contract?.objectives.find((x) => x.id === id)
+              const sfx = multi ? ` ${i + 1}` : ''
+              const proposed = legRows(id, live)
+              const isNewRow = isAddedRow(id)
+              const name = `DESTINATION ${i + 1}${isNewRow ? ' · NEW' : ''}`
+              // saved objectives stay (no command removes one); a new contract keeps at least one row
+              const removable = contract ? isNewRow : objectiveIds.length > 1
+              const copy = copied[id]
+              const sameAs = copy && o.pickup === copy.pickup && objectiveIds.includes(copy.from) ? objectiveIds.indexOf(copy.from) + 1 : null
+              return (
+                <fieldset key={id} className={`fix-objective ${isNewRow ? 'new' : ''}`.trim()} aria-label={name}>
+                  <div className="fix-dest-head">
+                    <span className="label">{name}</span>
+                    {removable && (
+                      <button type="button" className="touch-target" aria-label={`Remove destination ${i + 1}`} disabled={busy} onClick={() => removeRow(id)}>
+                        ✕
+                      </button>
+                    )}
                   </div>
-                  <p className="label">ANY AMOUNT — BOX SIZE IS MAX BOX SIZE BELOW</p>
-                </div>
-              </div>
-            </fieldset>
-          )
-        })}
+                  <label className="fix-row">
+                    <span className="label">COMMODITY</span>
+                    <input
+                      className={`field-input ${problems.commodity[id] || check(`${id}.commodity`) ? 'amber' : ''}`}
+                      aria-label={`Commodity${sfx}`}
+                      aria-invalid={problems.commodity[id] ? true : undefined}
+                      value={o.commodity}
+                      {...selectOnFocusProps}
+                      onChange={(e) => editObjective(id, { commodity: e.target.value })}
+                    />
+                    {was(`${id}.commodity`) !== null && <span className="was amber mono">WAS {was(`${id}.commodity`)}</span>}
+                    {problems.commodity[id] && <span className="amber">{problems.commodity[id]}</span>}
+                  </label>
+                  <div className="fix-row">
+                    <span className="label">TOTAL SCU (CONTRACT)</span>
+                    <div>
+                      <div className={`scu-line ${check(`${id}.scuTotal`) ? 'unsure' : ''}`}>
+                        <Stepper label={`SCU${sfx}`} value={o.scuTotal ?? 0} min={1} max={9999} step={1} bigStep={10} amberWhenEdited onCommit={(v) => editObjective(id, { scuTotal: v })} />
+                        {live && o.scuTotal !== live.scuTotal && <span className="was amber mono">WAS {live.scuTotal}</span>}
+                      </div>
+                      <p className="label">ANY AMOUNT — BOX SIZE IS MAX BOX SIZE BELOW</p>
+                    </div>
+                  </div>
+                  <div className="fix-row">
+                    <span className="label">DESTINATION</span>
+                    <LocationPicker
+                      label={`Destination${sfx}`}
+                      value={o.destination}
+                      raw={draft?.raw[id]?.destination ?? live?.rawDestination ?? null}
+                      rawSource={draft?.raw[id]?.destination != null ? 'screen' : 'log'}
+                      was={was(`${id}.destination`)}
+                      uncertain={check(`${id}.destination`)}
+                      locations={locations}
+                      onChange={(v) => editObjective(id, { destination: v })}
+                    />
+                    {assumedNote(`${id}.destination`)}
+                  </div>
+                  <div className="fix-row">
+                    <span className="label">PICKUP</span>
+                    {proposed && <PickupProposals rows={proposed} locations={locationById} onToggle={(j) => toggleSkip(skipKey(id, j))} />}
+                    {live && live.pickups.length > 1 ? (
+                      // the single pickup field cannot express several legs: they are edited in the contract panel
+                      <button
+                        type="button"
+                        className="touch-target"
+                        onClick={() => {
+                          openContractDetail(contractId)
+                          onClose()
+                        }}
+                      >
+                        {live.pickups.length} PICKUPS — EDIT IN CONTRACT
+                      </button>
+                    ) : proposed ? null : (
+                      <LocationPicker
+                        label={`Pickup${sfx}`}
+                        value={o.pickup}
+                        raw={draft?.raw[id]?.pickup ?? (live && soleLeg(live)?.rawLocation) ?? null}
+                        rawSource={draft?.raw[id]?.pickup != null ? 'screen' : 'log'}
+                        was={was(`${id}.pickup`)}
+                        uncertain={check(`${id}.pickup`)}
+                        locations={locations}
+                        onChange={(v) => editObjective(id, { pickup: v })}
+                      />
+                    )}
+                    {!proposed && assumedNote(`${id}.pickup`)}
+                    {sameAs !== null && <span className="label">SAME AS DESTINATION {sameAs}</span>}
+                  </div>
+                  {rowProblems[id] && <p className="amber fix-row-problem">{rowProblems[id]}</p>}
+                </fieldset>
+              )
+            })}
+            {addButton}
+          </>
+        )}
         <div className="fix-row">
           <span className="label">MAX BOX SIZE</span>
           <div className={`segmented ${check('maxBoxSize') ? 'unsure' : ''}`}>
@@ -433,7 +544,9 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
           disabled={busy || invalid || commands.length === 0}
           onClick={() => {
             if (beforeApply && !beforeApply()) return
-            void run(commands, true, onClose, source?.id)
+            // a capture inside a review names the read under review: that review is what every device shows, and APPLY
+            // settles it everywhere (CF-R15); a capture on its own names itself
+            void run(commands, true, onClose, read?.id ?? source?.id)
           }}
         >
           APPLY &amp; RECALCULATE

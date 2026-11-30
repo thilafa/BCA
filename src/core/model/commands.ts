@@ -5,6 +5,7 @@ import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { rekeyObjective } from './boxIdentity'
 import { withLocationColors } from './locationColors'
 import { legPath, legsAfterAdd, legsAtTotal, nextUserLegId, pickupsProblem, singleLeg, soleLeg } from './legs'
+import { nextObjectiveId } from './objectiveId'
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { contractSystemHint, matchLocation, normalize } from '../data/match'
 import { completionStop } from '../log/completionParts'
@@ -409,7 +410,7 @@ function addObjective(
   }
 
   const rawPickup = c.rawPickup ?? null
-  const id = `${c.id}:${c.objectives.length}`
+  const id = nextObjectiveId(c.id, c.objectives.map((o) => o.id))
   const markers = cmd.pickupLegs ?? []
   if (!Array.isArray(markers) || markers.some((m, i) => !Number.isInteger(m?.index) || m.index < 0 || markers.findIndex((x) => x.index === m.index) !== i)) {
     return fail('pickupLegs must list distinct marker indices')

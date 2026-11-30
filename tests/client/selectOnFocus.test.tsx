@@ -50,6 +50,8 @@ describe('inline SCU editor', () => {
       dropoffs: []
     }
     render(<ContractsView cards={[card]} onEdit={() => {}} onSetLegScu={onSetLegScu} />)
+    // every contract starts collapsed
+    fireEvent.click(screen.getByRole('button', { name: /^CX-3000/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Edit SCU/ }))
     const input = screen.getByLabelText(/^SCU /)
     fireEvent.change(input, { target: { value: '150' } })

@@ -448,6 +448,15 @@ describe('matchReadCandidates / matchReadToContract', () => {
     const another = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]], 'completed'), contract('n', 'Alpha', [['Gold', 'X', 8]]))
     expect(matchReadToContract(read, another)).toBe('n')
   })
+
+  it('no objective-set fallback while a contract of this run has the read title, ended or not (CF-R5)', () => {
+    const read = fields('Alpha', [['Gold', 'X', 8]])
+    for (const status of ['abandoned', 'failed', 'completed'] as const) {
+      const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8]], status), contract('y', 'Beta', [['Gold', 'X', 8]]))
+      expect(matchReadCandidates(read, s)).toEqual([])
+    }
+    expect(matchReadCandidates(read, stateOf(contract('y', 'Beta', [['Gold', 'X', 8]])))).toEqual(['y'])
+  })
 })
 
 describe('matching a read with a pickup list', () => {

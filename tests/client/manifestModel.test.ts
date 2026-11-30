@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { emptyState } from '@core/model/types'
 import {
   UNMATCHED,
+  addedRowProblems,
   buildFixCommands,
   fixProblems,
   groupByDestination,
   holdSegments,
   parseConflictPath,
+  rawWhileRead,
   suggestLocations
 } from '../../src/client/components/manifest/manifestModel'
 import { describeRecalc } from '../../src/client/components/manifest/useRecalcNotice'
@@ -113,5 +115,28 @@ describe('parseConflictPath', () => {
     // only a literal '.pickups.' segment is a leg path
     expect(parseConflictPath('objectives.C1:0Xpickups.C1:0~p0.scu')).toEqual({ objectiveId: 'C1:0Xpickups.C1:0~p0', field: 'scu' })
     expect(parseConflictPath('reward')).toEqual({ objectiveId: null, field: 'reward' })
+  })
+})
+
+describe('added rows and the game placeholder (review fix wave #4)', () => {
+  const BARE = contract({ objectives: [], rawPickup: null })
+  const locations = new Map(LOCATIONS.map((l) => [l.id, l]))
+  const row = (destination: string) => ({ commodity: 'Agricium', scuTotal: 8, pickup: 'tressler', destination })
+  const now = { maxBoxSize: null, reward: '', objectives: { 'C1:0': row('seraphim'), 'C1:1': row('everus') } }
+  const placeholder = { 'C1:0': { pickup: null, destination: 'Location Name' }, 'C1:1': { pickup: null, destination: 'Location Name' } }
+
+  it('rows the store would merge (same commodity, same raw destination) are refused inline, whatever their place ids', () => {
+    const problems = addedRowProblems({ contract: BARE, now, rows: ['C1:0', 'C1:1'], locations, raw: placeholder })
+    expect(problems['C1:1']).toBe('SAME COMMODITY AND DESTINATION AS DESTINATION 1 — CHANGE ITS SCU INSTEAD')
+  })
+
+  it('a read text is kept only while its field holds the value the read gave it', () => {
+    const read = { ...now, objectives: { 'C1:0': row('seraphim'), 'C1:1': { ...row('seraphim'), pickup: null } } }
+    const kept = rawWhileRead(placeholder, now, read)
+    expect(kept).toEqual({ 'C1:0': { pickup: null, destination: 'Location Name' }, 'C1:1': { pickup: null, destination: null } })
+    // the owner's place then names the row: nothing to merge
+    expect(addedRowProblems({ contract: BARE, now, rows: ['C1:0', 'C1:1'], locations, raw: kept })).toEqual({})
+    const cmds = buildFixCommands({ contract: BARE, newId: 'x', acceptedAt: '', now, edits: { objectives: {} }, locations, raw: kept })
+    expect(cmds.filter((c) => c.type === 'objective.added').map((c) => c.type === 'objective.added' && c.rawDestination)).toEqual(['Location Name', 'Everus Harbor'])
   })
 })

@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { selectOnFocusProps } from '../selectOnFocus'
 import { overTotalMessage } from './contractDetailModel'
 import { locationColorVar } from '../locationColors'
-import { type ContractCardModel, type DropRowModel, type LegRowModel } from './manifestModel'
+import { contractSummary, type ContractCardModel, type DropRowModel, type LegRowModel } from './manifestModel'
 import { auecText } from './runsModel'
 
 export interface ContractsViewProps {
@@ -14,6 +14,27 @@ export interface ContractsViewProps {
 }
 
 const placeName = (name: string | null): string => name ?? 'NO LOCATION'
+
+/** the contracts this device shows expanded (ids, JSON); every contract starts collapsed */
+export const CONTRACTS_EXPANDED_KEY = 'bca.contractsExpanded'
+
+/** the ids this device expanded last (localStorage can be unavailable, or hold something else) */
+function loadExpanded(): Set<string> {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(CONTRACTS_EXPANDED_KEY) ?? '[]')
+    return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function saveExpanded(ids: ReadonlySet<string>): void {
+  try {
+    localStorage.setItem(CONTRACTS_EXPANDED_KEY, JSON.stringify([...ids]))
+  } catch {
+    // the choice then lasts until the screen closes
+  }
+}
 
 /** The amount of a pickup: a plain number when known, an amber EST / DEDUCED badge otherwise. */
 export function ScuAmount({ scu, kind }: { scu: number; kind: 'known' | 'estimated' | 'deduced' }): React.JSX.Element {
@@ -146,46 +167,108 @@ function DropRow({ row }: { row: DropRowModel }): React.JSX.Element {
   )
 }
 
-function Card({ card, onEdit, onSetLegScu }: { card: ContractCardModel } & Omit<ContractsViewProps, 'cards'>): React.JSX.Element {
+interface CardProps extends Omit<ContractsViewProps, 'cards'> {
+  card: ContractCardModel
+  expanded: boolean
+  onToggle: () => void
+}
+
+/**
+ * One contract: a header button (chevron, title, its objectives in one line, reward over the status pill) that
+ * expands it to its pickups and drop-offs, with EDIT. A contract with no objectives is amber, NEEDS FIX for a pill.
+ */
+function Card({ card, onEdit, onSetLegScu, expanded, onToggle }: CardProps): React.JSX.Element {
   const { contract, status } = card
+  const bodyId = useId()
+  const summary = contractSummary(contract)
+  const needsFix = summary.objectives === 0
+  const pill = needsFix ? { text: 'NEEDS FIX', cls: 'needs-fix amber' } : status
   return (
-    <article className="contract-card" role="group" aria-label={`${contract.title} · ${status.text}`}>
-      <header className="card-head">
-        <h2 className="mono">{contract.title}</h2>
-        {contract.reward !== null && <span className="mono">{auecText(contract.reward)} aUEC</span>}
-        <span className={`status ${status.cls}`}>{status.text}</span>
-        <button type="button" className="touch-target" onClick={() => onEdit(contract.id)}>
-          EDIT
-        </button>
-      </header>
-      <div role="table" className="contract-grid" aria-label={`${contract.title} pickups and drop-offs`}>
-        {card.pickups.length > 0 && (
-          <>
-            <div className="contract-section pick-mark label">↑ PICK</div>
-            {card.pickups.map((p) => (
-              <PickupRow key={p.legId} row={p} onSetLegScu={onSetLegScu} />
-            ))}
-          </>
-        )}
-        {card.dropoffs.length > 0 && (
-          <>
-            <div className="contract-section drop-mark label">↓ DROP</div>
-            {card.dropoffs.map((d) => (
-              <DropRow key={d.objectiveId} row={d} />
-            ))}
-          </>
-        )}
-      </div>
+    <article className={`contract-card ${needsFix ? 'needs-fix' : ''}`.trim()} role="group" aria-label={`${contract.title} · ${pill.text}`}>
+      <button type="button" className="card-toggle" aria-expanded={expanded} aria-controls={bodyId} onClick={onToggle}>
+        <span className="card-chevron" aria-hidden="true">
+          {expanded ? '▾' : '▸'}
+        </span>
+        <span className="card-titles">
+          <span className="card-title mono ellipsis" title={contract.title}>
+            {contract.title}
+          </span>
+          <span className={`card-sub mono ellipsis ${needsFix ? 'amber' : ''}`.trim()}>{summary.text}</span>
+        </span>
+        <span className="card-side">
+          {contract.reward !== null && <span className="mono">{auecText(contract.reward)} aUEC</span>}
+          <span className={`status ${pill.cls}`}>{pill.text}</span>
+        </span>
+      </button>
+      {expanded && (
+        <div id={bodyId} className="card-body">
+          <div className="card-actions">
+            <button type="button" className="touch-target" onClick={() => onEdit(contract.id)}>
+              EDIT
+            </button>
+          </div>
+          <div role="table" className="contract-grid" aria-label={`${contract.title} pickups and drop-offs`}>
+            {card.pickups.length > 0 && (
+              <>
+                <div className="contract-section pick-mark label">↑ PICK</div>
+                {card.pickups.map((p) => (
+                  <PickupRow key={p.legId} row={p} onSetLegScu={onSetLegScu} />
+                ))}
+              </>
+            )}
+            {card.dropoffs.length > 0 && (
+              <>
+                <div className="contract-section drop-mark label">↓ DROP</div>
+                {card.dropoffs.map((d) => (
+                  <DropRow key={d.objectiveId} row={d} />
+                ))}
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </article>
   )
 }
 
-/** One card per active contract: header, then a row per pickup and per drop-off. */
+/**
+ * One collapsible card per active contract, collapsed unless this device expanded it (remembered per contract id;
+ * ids of contracts no longer listed are forgotten), with EXPAND ALL / COLLAPSE ALL above.
+ */
 export function ContractsView({ cards, onEdit, onSetLegScu }: ContractsViewProps): React.JSX.Element {
+  const [expanded, setExpanded] = useState<Set<string>>(loadExpanded)
+  const ids = cards.map((c) => c.contract.id)
+  const idsKey = JSON.stringify(ids)
+  const update = (next: Set<string>): void => {
+    setExpanded(next)
+    saveExpanded(next)
+  }
+  // a contract that is no longer listed (ended, archived, removed) is forgotten
+  useEffect(() => {
+    const listed = new Set(ids)
+    const kept = new Set([...expanded].filter((id) => listed.has(id)))
+    if (kept.size !== expanded.size) update(kept)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed contracts change
+  }, [idsKey])
+  const toggle = (id: string): void => {
+    const next = new Set(expanded)
+    if (!next.delete(id)) next.add(id)
+    update(next)
+  }
   return (
     <div className="contract-cards">
+      {cards.length > 0 && (
+        <div className="contract-bulk" role="group" aria-label="EXPAND OR COLLAPSE CONTRACTS">
+          <button type="button" className="touch-target" onClick={() => update(new Set(ids))}>
+            EXPAND ALL
+          </button>
+          <button type="button" className="touch-target" onClick={() => update(new Set())}>
+            COLLAPSE ALL
+          </button>
+        </div>
+      )}
       {cards.map((c) => (
-        <Card key={c.contract.id} card={c} onEdit={onEdit} onSetLegScu={onSetLegScu} />
+        <Card key={c.contract.id} card={c} onEdit={onEdit} onSetLegScu={onSetLegScu} expanded={expanded.has(c.contract.id)} onToggle={() => toggle(c.contract.id)} />
       ))}
     </div>
   )

@@ -128,25 +128,35 @@ export type IsKeyDown = (vk: number) => boolean
  * modifiers only while it is down, so a poll with the key up costs one read.
  */
 export function isComboDown(combo: KeyCombo, isDown: IsKeyDown): boolean {
-  if (!isDown(combo.key)) return false
-  return (
-    isDown(VK.CONTROL) === combo.ctrl &&
-    isDown(VK.SHIFT) === combo.shift &&
-    isDown(VK.MENU) === combo.alt &&
-    (isDown(VK.LWIN) || isDown(VK.RWIN)) === combo.win
-  )
+  return comboState(combo, isDown) === 'down'
+}
+
+/** A poll of the combo: its key up, the key held without exactly its modifiers, or the combo down. */
+export type ComboState = 'up' | 'key' | 'down'
+
+/** The combo's state (see isComboDown); the key is read first, the modifiers only while it is down. */
+export function comboState(combo: KeyCombo, isDown: IsKeyDown): ComboState {
+  if (!isDown(combo.key)) return 'up'
+  const exact =
+    isDown(VK.CONTROL) === combo.ctrl && isDown(VK.SHIFT) === combo.shift && isDown(VK.MENU) === combo.alt && (isDown(VK.LWIN) || isDown(VK.RWIN)) === combo.win
+  return exact ? 'down' : 'key'
 }
 
 /**
- * A rising-edge detector over polls of "is the combo down": true once on the press, then false until the combo has
- * been released. It starts as if the combo were held, so a combo already down when watching starts (the keys just
- * recorded as the new hotkey, say) does not fire until it is released and pressed again.
+ * A rising-edge detector over polls of the combo: true once on the press, then false until the combo's key has been
+ * released — a modifier let go and pressed again while the key is held does not fire a second time. It starts as if
+ * the combo were held, so a combo already down when watching starts (the keys just recorded as the new hotkey, say)
+ * does not fire until its key is released and pressed again.
  */
-export function createEdgeDetector(): (down: boolean) => boolean {
-  let wasDown = true
-  return (down) => {
-    const fire = down && !wasDown
-    wasDown = down
-    return fire
+export function createEdgeDetector(): (state: ComboState) => boolean {
+  let armed = false
+  return (state) => {
+    if (state === 'up') {
+      armed = true
+      return false
+    }
+    if (state !== 'down' || !armed) return false
+    armed = false
+    return true
   }
 }

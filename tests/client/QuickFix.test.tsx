@@ -177,6 +177,8 @@ describe('QuickFix (contract with no parsed objectives)', () => {
     const onClose = vi.fn()
     render(<QuickFix contractId="C1" onClose={onClose} />)
     const apply = screen.getByRole('button', { name: 'APPLY & RECALCULATE' })
+    // no destinations yet: + DESTINATION drafts the first one
+    fireEvent.click(screen.getByRole('button', { name: '+ DESTINATION' }))
     fireEvent.change(screen.getByLabelText('Commodity'), { target: { value: 'Waste' } })
     setScu(48)
     expect(apply).toBeDisabled()

@@ -993,6 +993,43 @@ button.primary {
   margin: 0;
   padding: 0;
   border: 0;
+  min-width: 0;
+}
+
+/* a destination row this edit adds (+ DESTINATION, a capture into a contract with none): cyan until APPLY */
+.fix-objective.new {
+  border: 1px solid var(--cyan);
+  padding: 10px 12px 12px;
+}
+
+/* DESTINATION n [· NEW] and its ✕ */
+.fix-dest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--touch);
+}
+
+.fix-objective.new .fix-dest-head > .label {
+  color: var(--cyan);
+}
+
+.fix-row-problem {
+  margin: 0;
+}
+
+/* a contract with no destinations: dashed, with + DESTINATION */
+.fix-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  border: 2px dashed var(--hairline);
+}
+
+.fix-add {
+  justify-self: start;
 }
 
 .fix-row {
@@ -3260,25 +3297,80 @@ p.red {
   padding: 8px 14px 12px;
 }
 
-.card-head {
-  display: flex;
+/* a contract with no objectives: amber bar and border (it needs a fix) */
+.contract-card.needs-fix {
+  border-color: var(--amber);
+  border-left-color: var(--amber);
+}
+
+/* the whole collapsed row is one button: chevron | title over summary | reward over pill */
+.card-toggle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 14px;
-  flex-wrap: wrap;
+  width: 100%;
+  min-height: var(--touch);
+  padding: 6px 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  /* titles and commodities as written (buttons are uppercase by default) */
+  text-transform: none;
+  letter-spacing: normal;
+  text-align: left;
+  cursor: pointer;
 }
 
-.card-head h2 {
-  margin: 0;
-  font-size: 26px;
-  letter-spacing: 0.08em;
+.card-chevron {
+  width: 20px;
+  font-size: 20px;
+  color: var(--text-2);
 }
 
-.card-head button {
-  margin-left: auto;
+.card-toggle:hover .card-chevron,
+.card-toggle[aria-expanded='true'] .card-chevron {
+  color: var(--cyan);
 }
 
-.contract-card h3 {
-  margin: 10px 0 2px;
+.card-titles {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.card-title {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.card-sub {
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.card-sub.amber {
+  color: var(--amber);
+}
+
+.card-side {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+
+.card-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* EXPAND ALL / COLLAPSE ALL above the list */
+.contract-bulk {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
 }
 
 /* one grid for pickups and drop-offs: [location | commodity | SCU | progress] */

@@ -5,6 +5,7 @@ import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../../src/client/BcaProvider'
 import { planAutoApply } from '../../src/client/components/autoApply'
 import { QuickFix } from '../../src/client/components/QuickFix'
+import { readChoice } from '../../src/client/components/readModel'
 import { bcaApi, contract, LOCATIONS } from './bcaFixtures'
 import { read } from './readFixtures'
 
@@ -139,6 +140,17 @@ describe('planAutoApply', () => {
     // CF-R2/CF-R4: by title alone; restoring an abandoned or failed one is never silent
     const other = read({ fields: fields({ objectives: [objective({ scuTotal: 48 })] }) })
     for (const status of ['completed', 'abandoned', 'failed'] as const) expect(plan(other, stateWith(contract({ status })))).toEqual({ ok: false, reason: 'ended' })
+  })
+
+  it('an ended contract of the read title beats an active one of another title with the same objectives (CF-R5)', () => {
+    // a read of the abandoned "CX-2291"; the active "Y" has its objectives (and values the read only fills)
+    const abandoned = contract({ status: 'abandoned', reward: null })
+    const y = contract({ id: 'Y1', title: 'Y', reward: null, objectives: [{ ...contract().objectives[0]!, id: 'Y1:0' }] })
+    const state = stateWith(abandoned, y)
+    expect(plan(read(), state)).toEqual({ ok: false, reason: 'ended' })
+    expect(readChoice(read(), state)).toEqual({ kind: 'restore', id: 'C1' })
+    // with no contract of the title at all, the objective-set fallback still finds Y
+    expect(readChoice(read(), stateWith(y))).toEqual({ kind: 'contract', id: 'Y1' })
   })
 
   it('a read that only confirms the contract, or was applied already, is not applied again', () => {

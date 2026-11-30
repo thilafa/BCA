@@ -8,7 +8,7 @@
 // ever active, so a press outside the game never fires twice.
 import { isValidAccelerator } from '../../shared/accelerator'
 import type { Hotkey } from './hotkey'
-import { acceleratorToKeyCombo, createEdgeDetector, isComboDown, type IsKeyDown } from './keyCombo'
+import { acceleratorToKeyCombo, comboState, createEdgeDetector, type ComboState, type IsKeyDown } from './keyCombo'
 
 /** How often the keys are polled: well under a key press's length, a few reads per poll. */
 export const KEY_POLL_MS = 30
@@ -81,16 +81,16 @@ export function createKeyStateHotkey(onPress: () => void, deps: KeyStateHotkeyDe
       if (read === null || combo === null) return setFallback(accelerator)
       const pressed = createEdgeDetector()
       timer = timers.setInterval(() => {
-        let down: boolean
+        let state: ComboState
         try {
-          down = isComboDown(combo, read)
+          state = comboState(combo, read)
         } catch (e) {
           stopPolling()
           useFallback(`key watcher failed (${firstLine(e)})`)
           setFallback(accelerator)
           return
         }
-        if (pressed(down)) onPress()
+        if (pressed(state)) onPress()
       }, KEY_POLL_MS)
       timer.unref?.()
       return (error = null)

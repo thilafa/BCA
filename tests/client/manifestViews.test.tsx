@@ -59,7 +59,13 @@ const screenWith = (c = multi(), over: Parameters<typeof bcaApi>[0] = {}) => {
   return api
 }
 
-const card = (title: string): HTMLElement => screen.getByRole('group', { name: new RegExp(`^${title}`) })
+/** a contract's card, expanded (every contract starts collapsed: tests/client/contractsCollapse.test.tsx) */
+const card = (title: string): HTMLElement => {
+  const found = screen.getByRole('group', { name: new RegExp(`^${title}`) })
+  const toggle = within(found).getAllByRole('button')[0]!
+  if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+  return found
+}
 
 describe('manifest view selector', () => {
   it('defaults to CONTRACTS and remembers the last choice', () => {

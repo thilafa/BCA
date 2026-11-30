@@ -107,10 +107,17 @@ export function draftFromRead(read: ReadResult, targets: (string | null)[]): Rea
  */
 export function fixFrame(contract: Contract | null, isNew: boolean, newId: string, readCount: number): { base: FixValues; objectiveIds: string[] } {
   const base = fixValuesOf(contract, draftObjectiveId(newId))
-  // a contract the log gave no objectives drafts one per objective read (at least one), in the ids the store gives
-  // them as they are added (`<contract>:<n>`, see buildFixCommands)
+  // a contract the log gave no objectives drafts one per objective read (none without a read: Quick Fix shows NO
+  // DESTINATIONS YET and + DESTINATION), in the ids the store gives them as they are added (`<contract>:<n>`, see
+  // buildFixCommands)
   const bare = contract !== null && contract.objectives.length === 0
-  const objectiveIds = bare ? newObjectiveIds(contract.id, readCount) : contract ? Object.keys(base.objectives) : isNew ? newObjectiveIds(newId, readCount) : []
+  const objectiveIds = bare
+    ? Array.from({ length: readCount }, (_, i) => `${contract.id}:${i}`)
+    : contract
+      ? Object.keys(base.objectives)
+      : isNew
+        ? newObjectiveIds(newId, readCount)
+        : []
   const blank = base.objectives[bare ? draftObjectiveId(contract.id) : draftObjectiveId(newId)]
   if ((isNew || bare) && blank) for (const id of objectiveIds) base.objectives[id] ??= { ...blank }
   return { base, objectiveIds }
@@ -156,7 +163,7 @@ const choiceFor = (candidates: string[]): Choice =>
 export function readChoice(read: ReadResult, state: AppState | null): Choice {
   if (!state) return { kind: 'new', chosen: false }
   // a CAPTURE for one contract goes to it, whatever its title (a gone one falls back to matching)
-  const target = read.target ? state.contracts[read.target.contractId] : undefined
+  const target = read.target && Object.hasOwn(state.contracts, read.target.contractId) ? state.contracts[read.target.contractId] : undefined
   if (target?.status === 'active') return { kind: 'contract', id: target.id }
   if (target?.status === 'abandoned' || target?.status === 'failed') return { kind: 'restore', id: target.id }
   if (target?.status === 'completed') return { kind: 'completed', ids: [target.id] }

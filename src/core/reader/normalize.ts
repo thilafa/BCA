@@ -273,8 +273,9 @@ export function endedContractsWithReadTitle(fields: ReadFields, state: AppState)
  *   compatible); several such are narrowed to the one with exactly the read's (commodity, destination, SCU)
  *   multiset, if there is one. When none of the same-title contracts fits, they all are: a read never duplicates a
  *   contract with its title (owner rule, 2026-11-30), so values that contradict go to the review;
- * - when no active contract has the read's title (or there is no title), the contracts whose objectives are
- *   exactly the read's multiset.
+ * - when no contract of the current run has the read's title (or there is no title), the active contracts whose
+ *   objectives are exactly the read's multiset; an ended one with the title gets none (the caller restores it or
+ *   asks about it, CF-R2 to CF-R5).
  * One id is a match; none is a new contract; several are for the owner to choose from.
  */
 export function matchReadCandidates(fields: ReadFields, state: AppState): string[] {
@@ -290,6 +291,10 @@ export function matchReadCandidates(fields: ReadFields, state: AppState): string
     const exact = fitting.filter(sameSet)
     return (fitting.length > 1 && exact.length === 1 ? exact : fitting).map((c) => c.id)
   }
+  // the objective-set fallback is only for a read whose title no contract of this run has (CF-R5): an ended one of the
+  // title goes before any active contract of another title (see endedContractsWithReadTitle)
+  const ended = endedContractsWithReadTitle(fields, state)
+  if (ended.restorable.length > 0 || ended.completed.length > 0) return []
   return active.filter(sameSet).map((c) => c.id)
 }
 

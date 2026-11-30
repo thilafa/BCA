@@ -10,7 +10,9 @@ afterEach(cleanup)
 // manifestViews.test.tsx clears the key and covers CONTRACTS (incl. the recalculation banner and UNDO).
 // EARNINGS starts collapsed, but the earnings tests were written for the expanded panel, so every test starts
 // expanded; the collapse tests clear or set the key themselves.
+// CONTRACTS cards start collapsed: no test inherits another's expanded contracts.
 beforeEach(() => {
   localStorage.setItem('bca.manifestView', 'dropoffs')
   localStorage.setItem('bca.earnCollapsed', '0')
+  localStorage.removeItem('bca.contractsExpanded')
 })

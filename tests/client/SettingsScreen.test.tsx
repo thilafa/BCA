@@ -8,6 +8,7 @@ import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
 import { bcaApi } from './bcaFixtures'
+import { ERROR_BANNER_MS } from '../../src/client/components/banners'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
@@ -819,6 +820,21 @@ describe('SettingsScreen: settings only this PC changes (M2, I2)', () => {
     mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanError: 'PORT 4787 IS IN USE — CHOOSE ANOTHER' }) })
     render(<SettingsScreen />)
     expect(within(section('SECOND SCREEN')).getByRole('alert')).toHaveTextContent('PORT 4787 IS IN USE — CHOOSE ANOTHER')
+  })
+
+  it('the busy port is persistent status: no DISMISS, and it stays past the error time while the server reports it (CF-R11)', () => {
+    vi.useFakeTimers()
+    try {
+      mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanError: 'PORT 4787 IS IN USE — CHOOSE ANOTHER' }) })
+      render(<SettingsScreen />)
+      const lan = section('SECOND SCREEN')
+      expect(within(lan).getByRole('alert')).toHaveTextContent('PORT 4787 IS IN USE — CHOOSE ANOTHER')
+      expect(within(lan).queryByRole('button', { name: 'DISMISS' })).toBeNull()
+      act(() => vi.advanceTimersByTime(ERROR_BANNER_MS + 1000))
+      expect(within(lan).getByRole('alert')).toHaveTextContent('PORT 4787 IS IN USE — CHOOSE ANOTHER')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('ABOUT › CHECK FOR UPDATES sends update.check on this PC; a tablet sees it disabled with CHANGE ON THE PC', async () => {

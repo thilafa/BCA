@@ -386,6 +386,11 @@ describe('read.request', () => {
         a.send({ type: 'read.request', requestId: `bad${n}`, target } as never)
         expect(await a.waitFor('ack', n + 2)).toMatchObject({ requestId: `bad${n}`, ok: false, error: 'target must be { contractId, mode: apply | fill }' })
       }
+      // an inherited property of the contracts object is no contract
+      for (const [n, contractId] of ['__proto__', 'constructor', 'toString'].entries()) {
+        a.send({ type: 'read.request', requestId: `proto${n}`, target: { contractId, mode: 'apply' } })
+        expect(await a.waitFor('ack', n + 6)).toEqual({ type: 'ack', requestId: `proto${n}`, ok: false, error: READ_TARGET_UNKNOWN })
+      }
       expect(onRead).not.toHaveBeenCalled()
     })
 

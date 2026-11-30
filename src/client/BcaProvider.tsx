@@ -5,7 +5,7 @@ import type { PlanDiff } from '@core/plan/diff'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { SettingsPatch } from '@shared/protocol'
-import { BcaConnection, type AckResult, type ConnectionSnapshot } from './connection'
+import { BcaConnection, type AckResult, type ConnectionSnapshot, type ReadAck } from './connection'
 
 export interface BcaApi extends ConnectionSnapshot {
   send(cmd: Command): Promise<AckResult>
@@ -18,8 +18,8 @@ export interface BcaApi extends ConnectionSnapshot {
   undo(readId?: string): Promise<void>
   updateSettings(patch: SettingsPatch): Promise<void>
   resync(): Promise<void>
-  /** SCAN: captures and reads the contract on the PC; the result arrives as `read`. `target`: CAPTURE for one contract */
-  readNow(target?: ReadTarget): Promise<AckResult>
+  /** SCAN: captures and reads the contract on the PC; the result arrives as `read`. `target`: CAPTURE for one contract, whose read also comes back with the ack (a `fill` one only so) */
+  readNow(target?: ReadTarget): Promise<ReadAck>
   /** stores a freight read's tile as a template of `size` (the freight review's size choice) */
   teachFreight(readId: string, tile: number, size: number): Promise<void>
   /** forgets the taught box sizes of one size, or all (null); this PC only */

@@ -10,6 +10,8 @@ import type { ClientMsg, PublicSettings, ServerMsg, SettingsPatch } from '@share
 
 export type StatusMsg = ServerMsg & { type: 'status' }
 export type AckResult = { ok: boolean; error?: string }
+/** readNow's answer: the ack, and for a targeted request the read it brought (it arrives just before the ack) */
+export type ReadAck = AckResult & { read?: ReadResult }
 
 export interface ConnectionSnapshot {
   connected: boolean
@@ -23,8 +25,14 @@ export interface ConnectionSnapshot {
   status: StatusMsg | null
   /** this connection is from the PC running BCA (API keys can only be changed there) */
   local: boolean
-  /** the latest contract read (from this client's SCAN, another client's or the hotkey); null until one arrives, after DISMISS or once any client applied it */
+  /**
+   * the latest contract read (from this client's SCAN, another client's or the hotkey); null until one arrives, after
+   * DISMISS or once any client applied it. A CAPTURE FROM SCREEN (`fill`) is never here: only the editor that asked
+   * gets it, from its readNow (CF-R15)
+   */
   read: ReadResult | null
+  /** the latest read this client asked for with a targeted CAPTURE (`apply`): only this client auto-applies it (CF-R16) */
+  ownRead: string | null
   /** the read whose apply is the latest user action on the PC (any client): its banner UNDO may still revert it */
   undoableRead: string | null
   /** Polish 4: a summary of every archived run, oldest first (state.history holds only the recent ones in full) */
@@ -72,6 +80,7 @@ export class BcaConnection {
     status: null,
     local: false,
     read: null,
+    ownRead: null,
     undoableRead: null,
     historyIndex: [],
     undoableArchive: false,
@@ -79,6 +88,8 @@ export class BcaConnection {
   }
   private listeners = new Set<() => void>()
   private pending = new Map<string, Pending>()
+  /** this client's targeted read requests still waiting for their ack, each with the read that answered it */
+  private asks: { target: ReadTarget; read: ReadResult | null }[] = []
   private socket: WebSocket | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   private delay = MIN_DELAY_MS
@@ -182,10 +193,19 @@ export class BcaConnection {
 
   /**
    * Captures and reads the contract on the PC. The result arrives as `read` (also for the hotkey); the ack says if it
-   * worked. `target`: a CAPTURE for one contract; the result carries it.
+   * worked. `target`: a CAPTURE for one contract; the result carries it and comes back with the ack as `read` too. A
+   * `fill` result comes back only that way (CF-R15).
    */
-  readNow(target?: ReadTarget): Promise<AckResult> {
-    return this.ack(target === undefined ? { type: 'read.request' } : { type: 'read.request', target }, READ_TIMEOUT_MS)
+  async readNow(target?: ReadTarget): Promise<ReadAck> {
+    if (target === undefined) return this.ack({ type: 'read.request' }, READ_TIMEOUT_MS)
+    const ask: (typeof this.asks)[number] = { target, read: null }
+    this.asks.push(ask)
+    try {
+      const ack = await this.ack({ type: 'read.request', target }, READ_TIMEOUT_MS)
+      return ask.read === null ? ack : { ...ack, read: ask.read }
+    } finally {
+      this.asks = this.asks.filter((a) => a !== ask)
+    }
   }
 
   /** Teaches the box size of a freight read's tile (Polish 2 §4.3); throws the server's reason when refused. */
@@ -276,9 +296,18 @@ export class BcaConnection {
       case 'status':
         this.update({ status: msg })
         break
-      case 'read.result':
-        this.update({ read: msg.result })
+      case 'read.result': {
+        const result = msg.result
+        const target = result.target
+        // the server answers every request for the running target with this one read (a second request joins it)
+        const mine = target ? this.asks.filter((a) => a.read === null && a.target.contractId === target.contractId && a.target.mode === target.mode) : []
+        for (const a of mine) a.read = result
+        // a CAPTURE FROM SCREEN fills the editor that asked, through its readNow: it never replaces the read under
+        // review, here or on any other client (CF-R15)
+        if (target?.mode === 'fill') break
+        this.update(mine.length > 0 ? { read: result, ownRead: result.id } : { read: result })
         break
+      }
       case 'read.applied':
         if (this.snapshot.read?.id === msg.readId) this.update({ read: null })
         break

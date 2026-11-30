@@ -235,6 +235,8 @@ describe('CONTRACTS grid', () => {
     mockBca()
     render(<ManifestScreen onOpenSettings={() => {}} />)
     const card = screen.getByRole('group', { name: /^CX-2291/ })
+    // every contract starts collapsed
+    fireEvent.click(within(card).getByRole('button', { name: /^CX-2291/ }))
     const pick = within(card).getByRole('row', { name: /^Pickup / })
     const drop = within(card).getByRole('row', { name: /^Drop-off / })
     expect(pick).toHaveClass('contract-row')

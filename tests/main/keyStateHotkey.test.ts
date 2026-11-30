@@ -83,6 +83,28 @@ describe('createKeyStateHotkey: the key-state poller', () => {
     hotkey.dispose()
   })
 
+  it('a modifier released and pressed again while the key stays held does not fire again', () => {
+    const kb = fakeKeyboard()
+    const onPress = vi.fn()
+    const hotkey = createKeyStateHotkey(onPress, { loadKeyState: () => kb.isKeyDown, fallback: () => fakeFallback().hotkey, log: () => {} })
+    hotkey.set('Ctrl+Shift+C')
+    vi.advanceTimersByTime(KEY_POLL_MS)
+    kb.press(VK.CONTROL, VK.SHIFT, C)
+    vi.advanceTimersByTime(KEY_POLL_MS * 2)
+    kb.release(VK.SHIFT)
+    vi.advanceTimersByTime(KEY_POLL_MS * 2)
+    kb.press(VK.SHIFT)
+    vi.advanceTimersByTime(KEY_POLL_MS * 2)
+    expect(onPress).toHaveBeenCalledTimes(1)
+    // the key's own release arms it again
+    kb.release(C)
+    vi.advanceTimersByTime(KEY_POLL_MS)
+    kb.press(C)
+    vi.advanceTimersByTime(KEY_POLL_MS)
+    expect(onPress).toHaveBeenCalledTimes(2)
+    hotkey.dispose()
+  })
+
   it('does not fire with an extra modifier held', () => {
     const kb = fakeKeyboard()
     const onPress = vi.fn()
