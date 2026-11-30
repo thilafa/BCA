@@ -115,16 +115,14 @@ describe('+ DESTINATION in Quick Fix', () => {
   })
 
   it('a capture into a bare contract drafts its rows as NEW; the owner removes one and adds one before APPLY', async () => {
-    const api = mockBca({}, { contracts: { [BARE.id]: BARE } })
-    const onClose = vi.fn()
-    const { rerender } = render(<QuickFix contractId="M-1" onClose={onClose} />)
-    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
-    await waitFor(() => expect(api.readNow).toHaveBeenCalledWith({ contractId: 'M-1', mode: 'fill' }))
     const base = read().fields.objectives[0]!
     const objectives: ReadResult['fields']['objectives'] = [base, { ...base, commodity: 'Gold', destinationId: 'everus', rawDestination: 'Everus Harbor' }]
     const fill = read({ id: 'R-T', matchedContractId: 'M-1', target: { contractId: 'M-1', mode: 'fill' }, fields: { ...read().fields, objectives } })
-    vi.mocked(useBca).mockReturnValue({ ...api, read: fill })
-    rerender(<QuickFix contractId="M-1" onClose={onClose} />)
+    const api = mockBca({ readNow: vi.fn().mockResolvedValue({ ok: true, read: fill }) }, { contracts: { [BARE.id]: BARE } })
+    const onClose = vi.fn()
+    render(<QuickFix contractId="M-1" onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
+    await waitFor(() => expect(api.readNow).toHaveBeenCalledWith({ contractId: 'M-1', mode: 'fill' }))
     await screen.findByText(/FROM SCREEN CAPTURE/)
     expect(row('DESTINATION 1 · NEW')).toBeInTheDocument()
     expect(screen.getByLabelText('Commodity 2')).toHaveValue('Gold')

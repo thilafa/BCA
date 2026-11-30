@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Command } from '@core/model/commands'
 import { soleLeg } from '@core/model/legs'
 import { BOX_SIZES, type Objective } from '@core/model/types'
@@ -53,11 +53,14 @@ export interface QuickFixProps {
 
 const passThrough: Track = (run) => run()
 
+/** CAPTURE FROM SCREEN found the freight terminal instead of a contract */
+export const FILL_GOT_FREIGHT = 'THE CAPTURE IS THE FREIGHT MANAGER, NOT A CONTRACT — NOTHING WAS FILLED'
+
 /** a WAS reward reads as every aUEC amount does: 210,000 */
 const auecWas = (value: string | null): string => (value !== null && /^\d+$/.test(value) ? auecText(Number(value)) : (value ?? ''))
 
 export function QuickFix({ contractId, onClose, track = passThrough, read, newContractId, onAddAsNew, beforeApply, notice = null, restore = false }: QuickFixProps): React.JSX.Element {
-  const { state, locations, send, sendBatch, preview, openContractDetail, readNow, read: latestRead, dismissRead, connected } = useBca()
+  const { state, locations, send, sendBatch, preview, openContractDetail, readNow, connected } = useBca()
   const isNew = contractId === 'new'
   const [newId] = useState(() => newContractId ?? crypto.randomUUID())
   const [acceptedAt] = useState(() => new Date().toISOString())
@@ -169,35 +172,26 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     setRemoved([])
     setCopied({})
   }
-  /** a CAPTURE FROM SCREEN waiting for its read: the latest read before it was asked for */
-  const [capturing, setCapturing] = useState<{ before: string | null } | null>(null)
-  const latestId = useRef<string | null>(null)
-  latestId.current = latestRead?.id ?? null
-  useEffect(() => {
-    if (!capturing || !latestRead || latestRead.id === capturing.before) return
-    if (latestRead.target?.mode !== 'fill' || latestRead.target.contractId !== contractId) return
-    setCapturing(null)
-    // a failed read stays: the READ FAILED banner shows it
-    if (!hasReadData(latestRead)) return
-    fillFrom(latestRead)
-    // the editor holds it now: no banner for it on this client
-    dismissRead()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when a new read arrives
-  }, [latestRead, capturing])
+  /** a CAPTURE FROM SCREEN is waiting for its read */
+  const [capturing, setCapturing] = useState(false)
+  /**
+   * CAPTURE FROM SCREEN: the read comes back to this editor only, with the ack (CF-R15); it never replaces the read
+   * under review, here or on another device. A refusal, a failed read or a freight terminal read is said here.
+   */
   const capture = async (): Promise<void> => {
-    const before = latestId.current
-    setCapturing({ before })
+    setCapturing(true)
     setError(null)
     try {
       const ack = await readNow({ contractId, mode: 'fill' })
-      // a refusal with no read (another read running, the contract gone) is shown here; a failed read is READ FAILED
-      if (!ack.ok && latestId.current === before) {
-        setError(ack.error ?? 'READ FAILED')
-        setCapturing(null)
-      }
+      const r = ack.read
+      if (r && hasReadData(r)) fillFrom(r)
+      else if (r?.freight) setError(FILL_GOT_FREIGHT)
+      else if (r) setError(`READ FAILED · ${r.error ?? ack.error ?? 'NOTHING RECOGNIZED — CHECK THE CROP'}`)
+      else if (!ack.ok) setError(ack.error ?? 'READ FAILED')
     } catch (e) {
       setError(messageOf(e))
-      setCapturing(null)
+    } finally {
+      setCapturing(false)
     }
   }
   const editObjective = (id: string, patch: Partial<FixObjective>): void =>
@@ -306,7 +300,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
         </div>
         {contract && (
           <Tip help="fix.capture" button>
-            <button type="button" className="primary touch-target" disabled={capturing !== null || busy || !connected} onClick={() => void capture()}>
+            <button type="button" className="primary touch-target" disabled={capturing || busy || !connected} onClick={() => void capture()}>
               {capturing ? 'READING…' : 'CAPTURE FROM SCREEN'}
             </button>
           </Tip>
@@ -503,7 +497,9 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
           disabled={busy || invalid || commands.length === 0}
           onClick={() => {
             if (beforeApply && !beforeApply()) return
-            void run(commands, true, onClose, source?.id)
+            // a capture inside a review names the read under review: that review is what every device shows, and APPLY
+            // settles it everywhere (CF-R15); a capture on its own names itself
+            void run(commands, true, onClose, read?.id ?? source?.id)
           }}
         >
           APPLY &amp; RECALCULATE

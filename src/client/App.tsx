@@ -88,6 +88,7 @@ function Shell(): React.JSX.Element {
     }
   }
   const read = bca.read
+  const ownRead = bca.ownRead
   const locationMap = useMemo(() => new Map(bca.locations.map((l) => [l.id, l])), [bca.locations])
   const placeNames = useMemo(() => bca.locations.map((l) => l.name), [bca.locations])
   const autoAdd = bca.settings?.capture.autoAddClean === true
@@ -102,10 +103,11 @@ function Shell(): React.JSX.Element {
   useLayoutEffect(() => {
     if (!read || !bca.state || judged.current.has(read.id)) return
     judged.current.add(read.id)
-    // a CAPTURE on one contract's banner is applied when clean whatever AUTO-ADD CLEAN SCANS says (CF-R6); one that
-    // fills an open editor never is
-    if (read.target?.mode === 'fill') return
-    if (!autoAdd && read.target?.mode !== 'apply') return
+    // a CAPTURE on one contract's banner is applied when clean whatever AUTO-ADD CLEAN SCANS says (CF-R7), by the
+    // client that asked only, so its UNDO is there; other clients just see the change (CF-R16)
+    if (read.target) {
+      if (read.target.mode !== 'apply' || ownRead !== read.id) return
+    } else if (!autoAdd) return
     // a clean freight terminal read records its pickups as SCU HERE? CONFIRM would (Polish 2 §4.5)
     if (read.freight) {
       const freight = planFreight(read, bca.state, bca.plan, placeNames)
@@ -134,14 +136,23 @@ function Shell(): React.JSX.Element {
         () => undefined
       )
       .finally(() => setAutoApplying((id) => (id === read.id ? null : id)))
-  }, [read, bca.state, bca.plan, autoAdd, locationMap, placeNames, sendBatch])
+  }, [read, ownRead, bca.state, bca.plan, autoAdd, locationMap, placeNames, sendBatch])
+  /** a clean CAPTURE another device asked for: that device applies it, so this one shows no banner meanwhile (CF-R16) */
+  const appliedElsewhere = useMemo(
+    () =>
+      read !== null &&
+      read.target?.mode === 'apply' &&
+      ownRead !== read.id &&
+      !read.freight &&
+      bca.state !== null &&
+      planAutoApply(read, bca.state, locationMap, new Date().toISOString()).ok,
+    [read, ownRead, bca.state, locationMap]
+  )
   // matched against the contracts as they are now: the log may have created or ended one since the read. What REVIEW
   // goes to (CF-R1 to CF-R4): an active contract, several to pick from, an ended one of the title, or a new one
   const choice = read && bca.state && !read.freight ? readChoice(read, bca.state) : null
   const matchedTitle = choice?.kind === 'contract' ? (bca.state?.contracts[choice.id]?.title ?? null) : null
   const endedContract = choice?.kind === 'restore' ? bca.state?.contracts[choice.id] : choice?.kind === 'completed' ? bca.state?.contracts[choice.ids[0]!] : undefined
-  /** a CAPTURE that fills an open editor: that editor shows it, no banner (a failed one still shows READ FAILED) */
-  const fills = read?.target?.mode === 'fill' && hasReadData(read)
   const closeReview = (): void => setReviewing(false)
   return (
     <div className="shell">
@@ -209,7 +220,7 @@ function Shell(): React.JSX.Element {
           }}
         />
       )}
-      {read && !read.freight && !fills && autoApplying !== read.id && added?.read.id !== read.id && (
+      {read && !read.freight && !appliedElsewhere && autoApplying !== read.id && added?.read.id !== read.id && (
         <ReadBanner
           read={read}
           matchedTitle={matchedTitle}

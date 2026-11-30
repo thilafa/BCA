@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from '../../src/client/App'
 import { useBca, type BcaApi } from '../../src/client/BcaProvider'
 import { planAutoApply } from '../../src/client/components/autoApply'
-import { QuickFix } from '../../src/client/components/QuickFix'
+import { FILL_GOT_FREIGHT, QuickFix } from '../../src/client/components/QuickFix'
 import { ManifestScreen } from '../../src/client/screens/ManifestScreen'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
@@ -69,7 +69,7 @@ describe('CAPTURE on the NO OBJECTIVES PARSED banner', () => {
 
 describe('a targeted read in the app', () => {
   it('a clean one is applied to its contract whatever its title, even with AUTO-ADD CLEAN SCANS off, with UNDO', async () => {
-    const api = mount({ read: targeted('apply'), undoableRead: 'R-T' }, bareState, false)
+    const api = mount({ read: targeted('apply'), ownRead: 'R-T', undoableRead: 'R-T' }, bareState, false)
     render(<App />)
     await waitFor(() => expect(api.sendBatch).toHaveBeenCalledTimes(1))
     const [cmds, readId] = vi.mocked(api.sendBatch).mock.calls[0]!
@@ -90,13 +90,22 @@ describe('a targeted read in the app', () => {
     expect(screen.getByRole('dialog', { name: 'Fix contract Rookie Hauler Needed' })).toBeInTheDocument()
   })
 
-  it('a fill read belongs to the editor that asked: no banner and no auto-apply; a failed one shows READ FAILED', () => {
-    const api = mount({ read: targeted('fill') }, bareState)
-    const { unmount } = render(<App />)
-    expect(screen.queryByRole('status', { name: 'Screen read' })).toBeNull()
-    expect(api.sendBatch).not.toHaveBeenCalled()
-    unmount()
-    mount({ read: FAILED('fill') }, bareState)
+  it('only the client that asked applies it (its UNDO is there); another one shows no banner and applies nothing (CF-R16)', () => {
+    for (const autoAdd of [false, true]) {
+      const api = mount({ read: targeted('apply'), ownRead: null }, bareState, autoAdd)
+      const { unmount } = render(<App />)
+      expect(api.sendBatch).not.toHaveBeenCalled()
+      expect(screen.queryByRole('status', { name: 'Screen read' })).toBeNull()
+      unmount()
+    }
+    // an uncertain one is a review like any read, on every device
+    mount({ read: targeted('apply', { fields: { ...targeted('apply').fields, uncertain: ['reward'] } }), ownRead: null }, bareState)
+    render(<App />)
+    expect(screen.getByRole('status', { name: 'Screen read' })).toHaveTextContent('MATCHED Rookie Hauler Needed')
+  })
+
+  it('a failed one shows READ FAILED', () => {
+    mount({ read: FAILED('apply'), ownRead: 'R-T' }, bareState)
     render(<App />)
     expect(screen.getByRole('alert', { name: 'Screen read failed' })).toHaveTextContent(CAPTURE_WINDOW_NOT_FOUND)
   })
@@ -115,18 +124,18 @@ describe('a targeted read in the app', () => {
 
 describe('CAPTURE FROM SCREEN in the contract editor', () => {
   it('fills the fields from the capture in amber, applies nothing until APPLY, and DISCARD CHANGES goes back', async () => {
-    const api = mount({}, bareState)
-    const { rerender } = render(<QuickFix contractId="M-1" onClose={() => {}} />)
+    let answer: (ack: { ok: boolean; read?: ReadResult }) => void = () => {}
+    const api = mount({ readNow: vi.fn(() => new Promise((resolve) => (answer = resolve))) }, bareState)
+    render(<QuickFix contractId="M-1" onClose={() => {}} />)
     const button = screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' })
     expect(button).toHaveClass('primary', 'touch-target')
     fireEvent.click(button)
     await waitFor(() => expect(api.readNow).toHaveBeenCalledWith({ contractId: 'M-1', mode: 'fill' }))
     expect(screen.getByRole('button', { name: 'READING…' })).toBeDisabled()
-    // the read arrives
-    vi.mocked(useBca).mockReturnValue({ ...api, read: targeted('fill') })
-    rerender(<QuickFix contractId="M-1" onClose={() => {}} />)
+    // the read comes back with the ack, to this editor only (CF-R15)
+    act(() => answer({ ok: true, read: targeted('fill') }))
     expect(await screen.findByText(/FROM SCREEN CAPTURE/)).toBeInTheDocument()
-    expect(api.dismissRead).toHaveBeenCalled()
+    expect(api.dismissRead).not.toHaveBeenCalled()
     expect(screen.getByLabelText('Commodity')).toHaveValue('Agricium')
     expect(screen.getByLabelText('Commodity')).toHaveClass('amber')
     expect(screen.getByLabelText('Reward')).toHaveValue('210000')
@@ -144,13 +153,11 @@ describe('CAPTURE FROM SCREEN in the contract editor', () => {
   })
 
   it('APPLY sends the captured values in one batch, naming the read', async () => {
-    const api = mount({}, bareState)
+    const api = mount({ readNow: vi.fn().mockResolvedValue({ ok: true, read: targeted('fill') }) }, bareState)
     const onClose = vi.fn()
-    const { rerender } = render(<QuickFix contractId="M-1" onClose={onClose} />)
+    render(<QuickFix contractId="M-1" onClose={onClose} />)
     fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
     await waitFor(() => expect(api.readNow).toHaveBeenCalled())
-    vi.mocked(useBca).mockReturnValue({ ...api, read: targeted('fill') })
-    rerender(<QuickFix contractId="M-1" onClose={onClose} />)
     await screen.findByText(/FROM SCREEN CAPTURE/)
     fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
@@ -159,19 +166,24 @@ describe('CAPTURE FROM SCREEN in the contract editor', () => {
     expect(cmds[0]).toMatchObject({ type: 'objective.added', contractId: 'M-1', commodity: 'Agricium' })
   })
 
-  it('a read for another contract, a free scan, or a refusal leaves the fields alone; a refusal is shown', async () => {
-    const api = mount({ readNow: vi.fn().mockResolvedValue({ ok: false, error: READ_BUSY }) }, bareState)
+  it('a refusal, a failed read or a freight terminal read leaves the fields alone and is said in the editor', async () => {
+    const answers = [
+      { ok: false, error: READ_BUSY },
+      { ok: false, error: CAPTURE_WINDOW_NOT_FOUND, read: FAILED('fill') },
+      { ok: true, read: targeted('fill', { fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, freight: {} as never }) }
+    ]
+    const readNow = vi.fn()
+    for (const a of answers) readNow.mockResolvedValueOnce(a)
+    const api = mount({ readNow }, bareState)
     const { rerender } = render(<QuickFix contractId="M-1" onClose={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
-    expect(await screen.findByText(READ_BUSY)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' })).toBeEnabled()
-    vi.mocked(useBca).mockReturnValue({ ...api, readNow: vi.fn().mockResolvedValue({ ok: true }) })
-    rerender(<QuickFix contractId="M-1" onClose={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
-    for (const other of [read({ id: 'R-free' }), targeted('fill', { id: 'R-other', target: { contractId: 'C1', mode: 'fill' } })]) {
-      vi.mocked(useBca).mockReturnValue({ ...api, read: other })
-      rerender(<QuickFix contractId="M-1" onClose={() => {}} />)
+    for (const text of [READ_BUSY, `READ FAILED · ${CAPTURE_WINDOW_NOT_FOUND}`, FILL_GOT_FREIGHT]) {
+      fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
+      expect(await screen.findByText(text)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' })).toBeEnabled()
     }
+    // the shared read (a free scan, the review's) never fills the editor
+    vi.mocked(useBca).mockReturnValue({ ...api, read: read({ id: 'R-free' }) })
+    rerender(<QuickFix contractId="M-1" onClose={() => {}} />)
     expect(screen.queryByText(/FROM SCREEN CAPTURE/)).toBeNull()
     expect(screen.getByRole('group', { name: 'NO DESTINATIONS YET' })).toBeInTheDocument()
   })

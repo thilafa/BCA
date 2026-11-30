@@ -105,6 +105,46 @@ describe('BcaConnection screen reading', () => {
     expect(sock.sent[0]).toMatchObject({ type: 'read.request', target: { contractId: 'C1', mode: 'fill' } })
   })
 
+  it('a fill read comes back to the readNow that asked for it only, never as the shared read (CF-R15)', async () => {
+    const { c, sock } = open()
+    sock.receive({ type: 'read.result', result } as unknown as ServerMsg)
+    const p = c.readNow({ contractId: 'C1', mode: 'fill' })
+    const fill = { ...result, id: 'R2', target: { contractId: 'C1', mode: 'fill' } }
+    sock.receive({ type: 'read.result', result: fill } as unknown as ServerMsg)
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true })
+    await expect(p).resolves.toEqual({ ok: true, read: fill })
+    // the read under review stays
+    expect(c.getSnapshot().read).toMatchObject({ id: 'R1' })
+    expect(c.getSnapshot().ownRead).toBeNull()
+  })
+
+  it('a client with no CAPTURE pending ignores a fill read (another device asked for it)', () => {
+    const { c, sock } = open()
+    sock.receive({ type: 'read.result', result } as unknown as ServerMsg)
+    const listener = vi.fn()
+    c.subscribe(listener)
+    sock.receive({ type: 'read.result', result: { ...result, id: 'R2', target: { contractId: 'C1', mode: 'fill' } } } as unknown as ServerMsg)
+    expect(c.getSnapshot().read).toMatchObject({ id: 'R1' })
+    expect(listener).not.toHaveBeenCalled()
+    // a fill pending for another contract does not take it either
+    void c.readNow({ contractId: 'C2', mode: 'fill' })
+    sock.receive({ type: 'read.result', result: { ...result, id: 'R3', target: { contractId: 'C1', mode: 'fill' } } } as unknown as ServerMsg)
+    expect(c.getSnapshot().read).toMatchObject({ id: 'R1' })
+  })
+
+  it('an apply read this client asked for is its own (it auto-applies it); one another device asked for is not (CF-R16)', async () => {
+    const { c, sock } = open()
+    const p = c.readNow({ contractId: 'C1', mode: 'apply' })
+    const mine = { ...result, id: 'R2', target: { contractId: 'C1', mode: 'apply' } }
+    sock.receive({ type: 'read.result', result: mine } as unknown as ServerMsg)
+    expect(c.getSnapshot()).toMatchObject({ read: { id: 'R2' }, ownRead: 'R2' })
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true })
+    await expect(p).resolves.toEqual({ ok: true, read: mine })
+    // the request is answered: a later read for the same target came from another device
+    sock.receive({ type: 'read.result', result: { ...mine, id: 'R3' } } as unknown as ServerMsg)
+    expect(c.getSnapshot()).toMatchObject({ read: { id: 'R3' }, ownRead: 'R2' })
+  })
+
   it('installUpdate sends update.install and resolves with the ack, also a refusal', async () => {
     const { c, sock } = open()
     const p = c.installUpdate()

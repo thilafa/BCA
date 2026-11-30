@@ -168,6 +168,7 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     status: null,
     local: true,
     read: null,
+    ownRead: null,
     undoableRead: null,
     historyIndex: [],
     undoableArchive: false,
