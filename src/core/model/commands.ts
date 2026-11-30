@@ -82,7 +82,7 @@ export type Command =
   | { type: 'run.archive'; origin: 'user' }
   /** REMOVE on a finished contract: it is gone for good (no history, no earnings) and the log never brings it back */
   | { type: 'contract.remove'; origin: 'user'; id: string }
-  /** RESTORE on an abandoned contract: active again (a user-owned status) */
+  /** RESTORE on an abandoned contract, or a screen read applied to an abandoned or failed one: active again (a user-owned status) */
   | { type: 'contract.restore'; origin: 'user'; id: string }
   | { type: 'contract.manual'; origin: 'user'; contract: ManualContract }
   /** `rawText`: for a pickup or destination, the read text the place stands in for (the game's location placeholder) */
@@ -1020,7 +1020,8 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       if (cmd.origin !== 'user') return fail('restoring a contract is user-only')
       const c = state.contracts[cmd.id]
       if (!c) return fail(`unknown contract ${cmd.id}`)
-      if (c.status !== 'abandoned') return fail(`contract ${cmd.id} is not abandoned`)
+      // FINISHED's RESTORE is offered on abandoned rows only (RA-R3); a screen read of a failed contract restores it too (CF-R3)
+      if (c.status !== 'abandoned' && c.status !== 'failed') return fail(`contract ${cmd.id} is not abandoned or failed`)
       const fromLog = c.provenance.status !== undefined && c.provenance.status.origin !== 'user'
       const edited = writeField(c, 'status', c.status, 'active', 'user', now, ({ endedAt: _ended, ...x }) => ({ ...x, status: 'active' }))
       // the log's abandon the owner overrides is seen: a resync replaying it raises no conflict

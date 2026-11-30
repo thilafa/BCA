@@ -43,6 +43,11 @@ export interface QuickFixProps {
   beforeApply?: () => boolean
   /** shown at the top of the drawer, e.g. why it was switched to another contract */
   notice?: string | null
+  /**
+   * the reviewed contract has ended (abandoned or failed) and APPLY makes it active again first (contract.restore in
+   * the same batch): a read never duplicates a contract with its title (owner rule, CF-R2)
+   */
+  restore?: boolean
 }
 
 const passThrough: Track = (run) => run()
@@ -50,7 +55,7 @@ const passThrough: Track = (run) => run()
 /** a WAS reward reads as every aUEC amount does: 210,000 */
 const auecWas = (value: string | null): string => (value !== null && /^\d+$/.test(value) ? auecText(Number(value)) : (value ?? ''))
 
-export function QuickFix({ contractId, onClose, track = passThrough, read, newContractId, onAddAsNew, beforeApply, notice = null }: QuickFixProps): React.JSX.Element {
+export function QuickFix({ contractId, onClose, track = passThrough, read, newContractId, onAddAsNew, beforeApply, notice = null, restore = false }: QuickFixProps): React.JSX.Element {
   const { state, locations, send, sendBatch, preview, openContractDetail } = useBca()
   const isNew = contractId === 'new'
   const [newId] = useState(() => newContractId ?? crypto.randomUUID())
@@ -120,7 +125,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   const editObjective = (id: string, patch: Partial<FixObjective>): void =>
     setEdits((e) => ({ ...e, objectives: { ...e.objectives, [id]: { ...e.objectives[id], ...patch } } }))
 
-  const commands = buildFixCommands({
+  const edited = buildFixCommands({
     contract,
     newId,
     acceptedAt,
@@ -133,6 +138,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     collected: state?.collected,
     raw: draft?.raw
   })
+  const commands: Command[] = restore && contract ? [{ type: 'contract.restore', origin: 'user', id: contract.id }, ...edited] : edited
   const commandKey = JSON.stringify(commands)
   const problems = fixProblems(contract, edits)
   const invalid = Object.keys(problems.commodity).length > 0 || problems.reward !== null
@@ -323,7 +329,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
           {was('reward') !== null && <span className="was amber mono">WAS {auecWas(was('reward'))}</span>}
           {problems.reward && <span className="amber">{problems.reward}</span>}
         </label>
-        {contract && (
+        {contract?.status === 'active' && (
           <div className="fix-row" role="group" aria-label="END CONTRACT">
             <span className="label">END CONTRACT</span>
             <div className="segmented">

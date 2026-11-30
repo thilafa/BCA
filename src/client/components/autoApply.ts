@@ -1,7 +1,7 @@
 import type { Location } from '@core/data/reference'
 import type { Command } from '@core/model/commands'
 import type { AppState, Contract } from '@core/model/types'
-import { contractsWithReadTitle, endedContractsLikeRead, matchReadCandidates } from '@core/reader/normalize'
+import { endedContractsWithReadTitle, matchReadCandidates } from '@core/reader/normalize'
 import type { ReadResult } from '@core/reader/types'
 import { applyFixEdits, buildFixCommands, fixProblems, type FixObjective, type FixValues } from './manifest/manifestModel'
 import { initialSkips, planLegs, skippedOf } from './readLegs'
@@ -31,7 +31,7 @@ export type AutoApplyBlock =
   | 'assumed'
   /** a new contract's objective has no pickup or no destination */
   | 'incomplete'
-  /** the read repeats a contract that has ended */
+  /** the read has the title of a contract that has ended (abandoned, failed or completed) */
   | 'ended'
 
 export type AutoApplyPlan =
@@ -77,10 +77,12 @@ export function planAutoApply(read: ReadResult, state: AppState, locations: Map<
   const candidates = matchReadCandidates(fields, state)
   if (candidates.length > 1) return blocked('ambiguous')
   const contract = candidates.length === 1 ? (state.contracts[candidates[0]!] ?? null) : null
-  // a contract of the same title the read does not fit: the read contradicts it, it is not a new one
-  if (!contract && contractsWithReadTitle(fields, state).length > 0) return blocked('contradicts')
-  // a scan of a contract that ended (e.g. from HISTORY) is not a new offer
-  if (!contract && endedContractsLikeRead(fields, state).length > 0) return blocked('ended')
+  // a contract of the same title that ended is never a new one: restoring it, or choosing what to do about a
+  // completed one, is the owner's call in the review (owner rule, 2026-11-30)
+  if (!contract) {
+    const ended = endedContractsWithReadTitle(fields, state)
+    if (ended.restorable.length > 0 || ended.completed.length > 0) return blocked('ended')
+  }
   // a new contract, and a contract the log gave no objectives (the game logged none), get every objective read: each
   // needs its pickup and destination. A matched contract with objectives only fills what was read
   const bare = contract !== null && contract.objectives.length === 0

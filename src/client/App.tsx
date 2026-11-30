@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { matchReadCandidates } from '@core/reader/normalize'
+import { endedContractsWithReadTitle, matchReadCandidates } from '@core/reader/normalize'
 import type { ReadResult } from '@core/reader/types'
 import { READ_ALREADY_APPLIED } from '@shared/protocol'
 import { BcaProvider, useBca } from './BcaProvider'
@@ -135,6 +135,9 @@ function Shell(): React.JSX.Element {
   // matched against the contracts as they are now: the log may have created or ended one since the read
   const candidates = read && bca.state && !read.freight ? matchReadCandidates(read.fields, bca.state) : []
   const matchedTitle = candidates.length === 1 ? (bca.state?.contracts[candidates[0]!]?.title ?? null) : null
+  // no active match: a contract of the read's title that ended this run is what REVIEW goes to (never a new one)
+  const endedOf = read && bca.state && !read.freight && candidates.length === 0 ? endedContractsWithReadTitle(read.fields, bca.state) : null
+  const endedContract = endedOf ? (bca.state?.contracts[endedOf.restorable[0] ?? endedOf.completed[0] ?? ''] ?? null) : null
   const closeReview = (): void => setReviewing(false)
   return (
     <div className="shell">
@@ -214,6 +217,7 @@ function Shell(): React.JSX.Element {
           read={read}
           matchedTitle={matchedTitle}
           choices={candidates.length}
+          ended={endedContract ? { title: endedContract.title, status: endedContract.status } : null}
           onReview={() => setReviewing(true)}
           onCalibrate={bca.local ? () => setScreen('calibrate') : undefined}
           onDismiss={() => {

@@ -113,3 +113,13 @@ Every decision the controller took on the owner's behalf while executing Plans 3
 - Ruling RA-R7: a stop left with no cargo after a REMOVE is dropped with its QT leg (FLOWN may undercount slightly) — wrong imports rarely moved cargo — cost if wrong: FLOWN a little low.
 - Ruling RA-R8: the RUN ARCHIVED banner hides after 10 s; the bottom UNDO still reverts the archive — cost if wrong: none (UNDO unchanged).
 - Ruling RA-R9: persisted `removedContracts` keeps only string entries and is absent when none — cost if wrong: a malformed file loses tombstones.
+
+## Capture fill (2026-11-30)
+
+Owner rule: a capture never duplicates a contract with the same title; it updates the one that is there.
+
+- Ruling CF-R1: an active contract with the read's normalized title (rank suffix aside) is the read's target whether or not its values fit; when several have the title, the ones that fit are offered (narrowed by the exact objective set as before), and when none fits, all of them — values that contradict go to the review (WAS), never to a new contract — cost if wrong: a genuinely second offer with a templated title has to be added with the review's ADD AS NEW CONTRACT.
+- Ruling CF-R2: with no active contract of the title, the latest-ended abandoned or failed contract of the current run (not archived) with that title is the target; APPLY sends `contract.restore` first in the same batch as the read's values, so one UNDO reverts both; it is never auto-applied (always the review, with the notice "<STATUS> — APPLY RESTORES IT TO ACTIVE") — cost if wrong: an older abandoned twin of the title is not offered (the owner can still ADD AS NEW).
+- Ruling CF-R3: `contract.restore` now accepts a failed contract too, for CF-R2; FINISHED's RESTORE button stays on abandoned rows (RA-R3), and a restored contract still ends from the game (RA-R6) — cost if wrong: a failed contract restored by a read can be failed again by a log resync it has not seen.
+- Ruling CF-R4: only completed contracts with the title: they are never changed (history and earnings); the review opens an ALREADY COMPLETED prompt with ADD AS NEW CONTRACT or DISCARD, and nothing is created silently — cost if wrong: one extra tap for a real repeat offer.
+- Ruling CF-R5: no contract with the title at all (or no title read) → a new contract, as before, including the objective-set fallback for a read without a title — cost if wrong: none new.

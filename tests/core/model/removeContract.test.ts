@@ -197,15 +197,18 @@ describe('contract.restore', () => {
     expect(store.state.run?.contractIds).toEqual(['K'])
   })
 
-  it('restore refuses anything but an abandoned contract', () => {
+  // capture-fill CF-R3: a screen read of a failed contract restores it too (FINISHED's RESTORE stays on abandoned rows, RA-R3)
+  it('restore refuses a completed or active contract, and takes an abandoned or failed one', () => {
     const { store } = clocked()
     ok(store.dispatchAll([manual('K', A), manual('L', A), manual('F', A), end('K', 'completed'), end('F', 'failed')]))
     const before = store.state
-    expect(store.dispatch(restore('K'))).toEqual({ ok: false, error: '0: contract K is not abandoned' })
-    expect(store.dispatch(restore('F'))).toEqual({ ok: false, error: '0: contract F is not abandoned' })
-    expect(store.dispatch(restore('L'))).toEqual({ ok: false, error: '0: contract L is not abandoned' })
+    expect(store.dispatch(restore('K'))).toEqual({ ok: false, error: '0: contract K is not abandoned or failed' })
+    expect(store.dispatch(restore('L'))).toEqual({ ok: false, error: '0: contract L is not abandoned or failed' })
     expect(store.dispatch(restore('nope'))).toEqual({ ok: false, error: '0: unknown contract nope' })
     expect(store.state).toBe(before)
+    ok(store.dispatch(restore('F')))
+    expect(store.state.contracts.F?.status).toBe('active')
+    expect(store.state.contracts.F?.endedAt).toBeUndefined()
   })
 
   it('restore survives a resync', () => {
