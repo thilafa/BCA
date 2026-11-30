@@ -27,6 +27,13 @@ describe('parseClientCommand', () => {
     expect(ok({ type: 'contract.ended', id: 'c', status: 'completed' })).toMatchObject({ origin: 'user' })
   })
 
+  it('accepts contract.remove and contract.restore with origin user', () => {
+    expect(ok({ type: 'contract.remove', id: 'c1', origin: 'log' })).toEqual({ type: 'contract.remove', origin: 'user', id: 'c1' })
+    expect(ok({ type: 'contract.restore', id: 'c1', origin: 'log' })).toEqual({ type: 'contract.restore', origin: 'user', id: 'c1' })
+    expect(err({ type: 'contract.remove' })).toBe('id must be a string')
+    expect(err({ type: 'contract.restore' })).toBe('id must be a string')
+  })
+
   it('keeps only the known fields of each command type', () => {
     expect(ok({ type: 'location.setCurrent', origin: 'user', id: 'a', extra: 1 })).toEqual({ type: 'location.setCurrent', origin: 'user', id: 'a' })
     expect(ok({ type: 'field.edit', contractId: 'c', objectiveId: null, field: 'reward', value: 5 })).toEqual({
