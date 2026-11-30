@@ -1,0 +1,470 @@
+// FleetYards' cargo grids for a ship (api.fleetyards.net/v1/models/<slug>/loadout-preview `cargoGrids`, fetched at
+// runtime by the PC and never committed) turned into a hologram entry for BCA's grids. Pure: no I/O.
+//
+// FleetYards gives each grid its centre (metres), a quaternion and its size along its own x, up and depth axes, in
+// the holoLite model's frame (glTF: y up, metres, nose at -z). The steps:
+// - convert: every grid to its world box; a grid whose up axis is not world y, or that is turned by anything but a
+//   quarter turn about y, is tilted and skipped;
+// - folded: two grids that overlap (tilted ones included) mean the model is in a folded flight pose (Hull A to C...):
+//   unusable;
+// - match: BCA's main grids to FleetYards' by cell dimensions, under the one turn R (0, 90, 180 or 270 about y)
+//   that takes BCA's grid data frame to the model frame, with an extra quarter turn per grid where its footprint
+//   needs one. Identical grids, and R itself, are settled by agreement: the order of the grids along each axis,
+//   the markup's wall and aisle sides (a wall faces out of the hold), and the names' side words (left/right,
+//   front/rear, top/bottom, upper/lower).
+// The entry keeps BCA's grid data frame as the scene (as the estimate does): the model is turned by -R and the
+// placements are FleetYards' boxes turned the same way, so the FRONT and RAMP marks need nothing new; the bow is the
+// data side R takes to the model's nose.
+import { CELL_METRES, type GridPlacement, type HoloEntry, type Vec3 } from './holoCalibration'
+import type { HoldData, HorizontalFace, ShipFore, ShipHold } from './types'
+
+export const HOLO_SOURCE_FLEETYARDS = 'fleetyards'
+
+/** One cargo grid as FleetYards lists it (only the fields BCA reads). */
+export interface FleetyardsGrid {
+  name: string
+  port: string | null
+  /** the grid's centre, metres */
+  position: Vec3
+  /** quaternion x, y, z, w */
+  rotation: [number, number, number, number]
+  /** metres along the grid's own x, up and depth axes */
+  size: Vec3
+  capacity: number | null
+}
+
+/** a FleetYards grid's box in the model frame (metres) */
+export interface FleetyardsBox {
+  name: string
+  /** the name and port, lower case, for side words */
+  label: string
+  centre: Vec3
+  min: Vec3
+  max: Vec3
+  extent: Vec3
+  capacity: number | null
+}
+
+/** why FleetYards' grids cannot place a ship's grids */
+export type FleetyardsUnusable = 'none' | 'tilted' | 'folded' | 'no-match'
+
+export interface FleetyardsMatch {
+  /** BCA grid id */
+  grid: string
+  /** FleetYards grid name */
+  fleetyards: string
+}
+
+export type FleetyardsHolo =
+  | {
+      status: 'ok'
+      /** source `fleetyards`; placements for the matched grids only (a `seed` when some main grid has none) */
+      entry: HoloEntry
+      /** the bow in BCA's grid data frame that the placement implies; known when the data or the markup settles it */
+      fore: ShipFore
+      /** the markup authors a bow FleetYards' layout disagrees with (the markup's is kept) */
+      conflict: boolean
+      matched: FleetyardsMatch[]
+      /** BCA main grids with no FleetYards grid: their placements come from the estimate */
+      unmatchedGrids: string[]
+      /** FleetYards grids no BCA main grid matches (secure holds, lifts, other sizes) */
+      unmatchedFleetyards: string[]
+      /** FleetYards grids left out as tilted */
+      skipped: string[]
+    }
+  | { status: 'unusable'; reason: FleetyardsUnusable; skipped: string[] }
+
+const MAX_GRIDS = 500
+const MAX_NAME = 200
+/** a grid's up axis within ~5° of world y, and its own x within ~5° of world x or z */
+const ALIGNED = 0.996
+/** metres two boxes may share along every axis before they count as overlapping */
+const OVERLAP = 0.05
+/** metres a FleetYards extent may differ from BCA's cells */
+const DIM_TOL = 0.1
+/** order along an axis counts only past these separations (metres): BCA's data, FleetYards' boxes */
+const ORDER_DATA = 0.6
+const ORDER_MODEL = 0.3
+/** a FleetYards grid this far (metres) from the matched grids' centre has an outward side */
+const OUTWARD = 0.5
+/** R is known only when it beats every other turn by this much */
+const MARGIN = 1
+const PASSES = 6
+const TURNS = [0, 90, 180, 270] as const
+type Turn = (typeof TURNS)[number]
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/** a vector as an array, or as {x, y, z(, w)} */
+function numbers(v: unknown, keys: readonly string[]): number[] | null {
+  const list = Array.isArray(v) ? v : isRecord(v) ? keys.map((k) => v[k]) : null
+  return list && list.length === keys.length && list.every(finite) ? (list as number[]) : null
+}
+
+/**
+ * The top-level `cargoGrids` of a loadout-preview answer (or the list itself); a malformed grid is left out. Module
+ * hulls' grids (in their modules' own frames) are never read.
+ */
+export function parseFleetyardsGrids(raw: unknown): FleetyardsGrid[] {
+  const list = Array.isArray(raw) ? raw : isRecord(raw) && Array.isArray(raw.cargoGrids) ? raw.cargoGrids : []
+  const out: FleetyardsGrid[] = []
+  for (const g of list.slice(0, MAX_GRIDS)) {
+    if (!isRecord(g) || typeof g.name !== 'string' || g.name === '' || g.name.length > MAX_NAME) continue
+    const position = numbers(g.position, ['x', 'y', 'z'])
+    const rotation = numbers(g.rotation, ['x', 'y', 'z', 'w'])
+    const size = numbers(g.size, ['x', 'y', 'z'])
+    if (!position || !rotation || !size || size.some((s) => s <= 0) || rotation.every((q) => q === 0)) continue
+    out.push({
+      name: g.name,
+      port: typeof g.port === 'string' && g.port.length <= MAX_NAME ? g.port : null,
+      position: position as Vec3,
+      rotation: rotation as FleetyardsGrid['rotation'],
+      size: size as Vec3,
+      capacity: finite(g.capacity) ? g.capacity : null
+    })
+  }
+  return out
+}
+
+/** the rotation matrix of a quaternion (normalised), rows by world axis */
+function matrix([x, y, z, w]: FleetyardsGrid['rotation']): number[][] {
+  const n = Math.hypot(x, y, z, w)
+  const [a, b, c, d] = [x / n, y / n, z / n, w / n]
+  return [
+    [1 - 2 * (b * b + c * c), 2 * (a * b - d * c), 2 * (a * c + d * b)],
+    [2 * (a * b + d * c), 1 - 2 * (a * a + c * c), 2 * (b * c - d * a)],
+    [2 * (a * c - d * b), 2 * (b * c + d * a), 1 - 2 * (a * a + b * b)]
+  ]
+}
+
+/** Every grid's box in the model frame; a grid not upright and square to the axes is skipped as tilted. */
+export function fleetyardsBoxes(grids: FleetyardsGrid[]): { boxes: FleetyardsBox[]; tilted: string[] } {
+  const boxes: FleetyardsBox[] = []
+  const tilted: string[] = []
+  for (const g of grids) {
+    const m = matrix(g.rotation)
+    // own up on world y (either way up), own x on world x or z
+    if (Math.abs(m[1]![1]!) < ALIGNED || Math.max(Math.abs(m[0]![0]!), Math.abs(m[2]![0]!)) < ALIGNED) {
+      tilted.push(g.name)
+      continue
+    }
+    const extent = [0, 1, 2].map((i) => [0, 1, 2].reduce((s, j) => s + Math.abs(m[i]![j]!) * g.size[j]!, 0)) as Vec3
+    const min = [0, 1, 2].map((i) => g.position[i]! - extent[i]! / 2) as Vec3
+    const max = [0, 1, 2].map((i) => g.position[i]! + extent[i]! / 2) as Vec3
+    boxes.push({ name: g.name, label: `${g.name} ${g.port ?? ''}`.toLowerCase(), centre: [...g.position] as Vec3, min, max, extent, capacity: g.capacity })
+  }
+  return { boxes, tilted }
+}
+
+const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+/** a grid as an oriented box: centre, own axes (unit, world frame) and half sizes less half the overlap allowance */
+function oriented(g: FleetyardsGrid): { c: Vec3; u: Vec3[]; e: Vec3 } {
+  const m = matrix(g.rotation)
+  return {
+    c: g.position,
+    u: [0, 1, 2].map((j) => [m[0]![j]!, m[1]![j]!, m[2]![j]!] as Vec3),
+    e: g.size.map((s) => Math.max(0, s / 2 - OVERLAP / 2)) as Vec3
+  }
+}
+
+/**
+ * The first two grids that overlap by more than a touch, tilted ones included (exact boxes, separating axes): the
+ * model is in a folded flight pose and none of its grids can be trusted where they are.
+ */
+export function overlappingGrids(grids: FleetyardsGrid[]): [string, string] | null {
+  const boxes = grids.map(oriented)
+  const apart = (a: ReturnType<typeof oriented>, b: ReturnType<typeof oriented>): boolean => {
+    const t: Vec3 = [b.c[0] - a.c[0], b.c[1] - a.c[1], b.c[2] - a.c[2]]
+    const axes: Vec3[] = [...a.u, ...b.u]
+    for (const p of a.u) for (const q of b.u) axes.push(cross(p, q))
+    return axes.some((n) => {
+      const len = Math.hypot(...n)
+      if (len < 1e-6) return false
+      const ra = a.u.reduce((s, u, k) => s + a.e[k]! * Math.abs(dot(u, n)), 0)
+      const rb = b.u.reduce((s, u, k) => s + b.e[k]! * Math.abs(dot(u, n)), 0)
+      return Math.abs(dot(t, n)) >= ra + rb
+    })
+  }
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (!apart(boxes[i]!, boxes[j]!)) return [grids[i]!.name, grids[j]!.name]
+  return null
+}
+
+// ---- matching ----
+
+type FaceKind = string
+/** a BCA main grid as the matcher sees it (cells, data frame) */
+interface MatchBay {
+  id: string
+  label: string
+  /** data-frame centre, metres */
+  centre: Vec3
+  /** footprint along data x and z, metres */
+  foot: [number, number]
+  height: number
+  /** the bay's own turn about y (degrees, a quarter-turn multiple) */
+  turn: number
+  /** wall sides (bay axes) whose opposite side is open (aisle or exit) */
+  walls: HorizontalFace[]
+}
+
+const NORMAL: Record<HorizontalFace, Vec3> = { 'x+': [1, 0, 0], 'x-': [-1, 0, 0], 'z+': [0, 0, 1], 'z-': [0, 0, -1] }
+const OPPOSITE: Record<HorizontalFace, HorizontalFace> = { 'x+': 'x-', 'x-': 'x+', 'z+': 'z-', 'z-': 'z+' }
+const HORIZONTAL: HorizontalFace[] = ['x+', 'x-', 'z+', 'z-']
+const DEG = Math.PI / 180
+
+const norm360 = (d: number): number => ((Math.round(d) % 360) + 360) % 360
+
+/** a turn about y by a quarter-turn multiple (three's convention: +90 takes x+ to z-) */
+function turnY([x, y, z]: Vec3, deg: number): Vec3 {
+  const c = Math.round(Math.cos(deg * DEG))
+  const s = Math.round(Math.sin(deg * DEG))
+  return [x * c + z * s + 0, y, -x * s + z * c + 0]
+}
+
+const SIDE_WORDS: Record<string, string> = { left: 'left', right: 'right', front: 'front', fore: 'front', rear: 'rear', back: 'rear', aft: 'rear', top: 'top', bottom: 'bottom', bot: 'bottom', upper: 'upper', lower: 'lower' }
+const OPPOSITE_WORD: Record<string, string> = { left: 'right', right: 'left', front: 'rear', rear: 'front', top: 'bottom', bottom: 'top', upper: 'lower', lower: 'upper' }
+const sideWords = (label: string): Set<string> => new Set(label.split(/[^a-z]+/).flatMap((w) => (SIDE_WORDS[w] ? [SIDE_WORDS[w]] : [])))
+
+/** the markup's faces of each of a ship's bays (grid-faces.json), by bay id */
+function markupFaces(ship: string, data: HoldData): Map<string, Partial<Record<string, FaceKind>>> {
+  const ships = isRecord(data.faces) && Array.isArray(data.faces.gridFaces) ? (data.faces.gridFaces as unknown[]) : []
+  const markup = ships.find((s) => isRecord(s) && s.ship === ship)
+  const out = new Map<string, Partial<Record<string, FaceKind>>>()
+  const bays = isRecord(markup) && Array.isArray(markup.bays) ? markup.bays : []
+  for (const b of bays) if (isRecord(b) && typeof b.id === 'string' && isRecord(b.faces)) out.set(b.id, b.faces as Partial<Record<string, FaceKind>>)
+  return out
+}
+
+/** BCA's main grids that can stand in a hologram: upright, turned by quarter turns only */
+function matchBays(hold: ShipHold, faces: Map<string, Partial<Record<string, FaceKind>>>): MatchBay[] {
+  const out: MatchBay[] = []
+  for (const b of hold.bays) {
+    if (!b.autoLoad || norm360(b.rot[0]) !== 0 || norm360(b.rot[2]) !== 0 || norm360(b.rot[1]) % 90 !== 0) continue
+    const turn = norm360(b.rot[1])
+    const f = faces.get(b.id) ?? {}
+    const open = (side: HorizontalFace): boolean => f[side] === 'aisle' || f[side] === 'exit'
+    out.push({
+      id: b.id,
+      label: `${b.id} ${b.name}`.toLowerCase(),
+      centre: [(b.x + b.w / 2) * CELL_METRES, (b.y + b.h / 2) * CELL_METRES, (b.z + b.l / 2) * CELL_METRES],
+      foot: turn % 180 === 0 ? [b.w * CELL_METRES, b.l * CELL_METRES] : [b.l * CELL_METRES, b.w * CELL_METRES],
+      height: b.h * CELL_METRES,
+      turn,
+      walls: HORIZONTAL.filter((side) => f[side] === 'wall' && open(OPPOSITE[side]))
+    })
+  }
+  return out
+}
+
+const near = (a: number, b: number): boolean => Math.abs(a - b) <= DIM_TOL
+
+/** the extra quarter turn (0 or 90) that fits a bay's footprint, under R, on a FleetYards box; null when none does */
+function fit(bay: MatchBay, box: FleetyardsBox, r: Turn): 0 | 90 | null {
+  if (!near(bay.height, box.extent[1])) return null
+  const [a, b] = r % 180 === 0 ? bay.foot : [bay.foot[1], bay.foot[0]]
+  if (near(a, box.extent[0]) && near(b, box.extent[2])) return 0
+  if (near(b, box.extent[0]) && near(a, box.extent[2])) return 90
+  return null
+}
+
+interface Assignment {
+  /** box index per bay, or -1 */
+  box: number[]
+  spin: (0 | 90)[]
+}
+
+interface Scored {
+  r: Turn
+  assignment: Assignment
+  count: number
+  score: number
+}
+
+const sign = (v: number): number => (v > 0 ? 1 : v < 0 ? -1 : 0)
+
+function scoreOf(bays: MatchBay[], boxes: FleetyardsBox[], words: { bay: Set<string>[]; box: Set<string>[] }, r: Turn, a: Assignment): number {
+  const pairs: number[] = []
+  for (let i = 0; i < bays.length; i++) if (a.box[i]! >= 0) pairs.push(i)
+  let s = 0
+  const data = bays.map((b) => turnY(b.centre, r))
+  // the order of the grids along each axis
+  for (let p = 0; p < pairs.length; p++)
+    for (let q = p + 1; q < pairs.length; q++) {
+      const i = pairs[p]!
+      const j = pairs[q]!
+      const bi = boxes[a.box[i]!]!
+      const bj = boxes[a.box[j]!]!
+      for (let k = 0; k < 3; k++) {
+        const db = data[i]![k]! - data[j]![k]!
+        const dm = bi.centre[k]! - bj.centre[k]!
+        if (Math.abs(db) > ORDER_DATA && Math.abs(dm) > ORDER_MODEL && sign(db) !== sign(dm)) s++
+      }
+    }
+  // a grid turned across its data layout
+  for (const i of pairs) if (a.spin[i] === 90) s++
+  // a wall faces out of the hold
+  const centroid = [0, 1, 2].map((k) => pairs.reduce((t, i) => t + boxes[a.box[i]!]!.centre[k]!, 0) / Math.max(1, pairs.length))
+  for (const i of pairs) {
+    const box = boxes[a.box[i]!]!
+    for (const wall of bays[i]!.walls) {
+      const n = turnY(NORMAL[wall], bays[i]!.turn + a.spin[i]! + r)
+      const k = n[0] !== 0 ? 0 : 2
+      const out = box.centre[k]! - centroid[k]!
+      if (Math.abs(out) > OUTWARD && sign(out) !== sign(n[k]!)) s++
+    }
+  }
+  // side words that contradict each other
+  for (const i of pairs) {
+    const mine = words.bay[i]!
+    const theirs = words.box[a.box[i]!]!
+    for (const w of mine) if (theirs.has(OPPOSITE_WORD[w]!) && !theirs.has(w)) s++
+  }
+  return s
+}
+
+const countOf = (a: Assignment): number => a.box.filter((b) => b >= 0).length
+const better = (a: { count: number; score: number }, b: { count: number; score: number }): boolean => a.count > b.count || (a.count === b.count && a.score < b.score)
+
+function assign(bays: MatchBay[], boxes: FleetyardsBox[], words: { bay: Set<string>[]; box: Set<string>[] }, r: Turn): Scored {
+  const fits = bays.map((b) => boxes.map((x) => fit(b, x, r)))
+  // first guess: both lists in order (z, then x, then y), each bay taking the first free box that fits
+  const key = (v: Vec3): [number, number, number] => [v[2], v[0], v[1]]
+  const cmp = (u: Vec3, v: Vec3): number => {
+    const [a, b] = [key(u), key(v)]
+    return a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
+  }
+  const data = bays.map((b) => turnY(b.centre, r))
+  const bayOrder = bays.map((_, i) => i).sort((i, j) => cmp(data[i]!, data[j]!))
+  const boxOrder = boxes.map((_, i) => i).sort((i, j) => cmp(boxes[i]!.centre, boxes[j]!.centre))
+  const a: Assignment = { box: bays.map(() => -1), spin: bays.map(() => 0) }
+  const taken = new Set<number>()
+  for (const i of bayOrder) {
+    const j = boxOrder.find((x) => !taken.has(x) && fits[i]![x] !== null)
+    if (j === undefined) continue
+    a.box[i] = j
+    a.spin[i] = fits[i]![j]!
+    taken.add(j)
+  }
+  let best = { count: countOf(a), score: scoreOf(bays, boxes, words, r, a) }
+  const trial = (next: Assignment): boolean => {
+    const got = { count: countOf(next), score: scoreOf(bays, boxes, words, r, next) }
+    if (!better(got, best)) return false
+    best = got
+    a.box = next.box
+    a.spin = next.spin
+    return true
+  }
+  // then swaps and moves while they agree better
+  for (let pass = 0; pass < PASSES; pass++) {
+    let changed = false
+    for (let i = 0; i < bays.length; i++) {
+      for (let j = i + 1; j < bays.length; j++) {
+        const [bi, bj] = [a.box[i]!, a.box[j]!]
+        if (bi < 0 && bj < 0) continue
+        const si = bj >= 0 ? fits[i]![bj] : null
+        const sj = bi >= 0 ? fits[j]![bi] : null
+        if ((bj >= 0 && si === null) || (bi >= 0 && sj === null)) continue
+        const box = [...a.box]
+        const spin = [...a.spin]
+        box[i] = bj
+        box[j] = bi
+        spin[i] = si ?? 0
+        spin[j] = sj ?? 0
+        if (trial({ box, spin })) changed = true
+      }
+      const used = new Set(a.box.filter((x) => x >= 0))
+      for (let x = 0; x < boxes.length; x++) {
+        if (used.has(x) || fits[i]![x] === null) continue
+        const box = [...a.box]
+        const spin = [...a.spin]
+        box[i] = x
+        spin[i] = fits[i]![x]!
+        if (trial({ box, spin })) {
+          changed = true
+          break
+        }
+      }
+    }
+    if (!changed) break
+  }
+  return { r, assignment: a, ...best }
+}
+
+/** the data side R takes to the model's nose (-z) */
+function foreOf(r: Turn): HorizontalFace {
+  return HORIZONTAL.find((side) => {
+    const n = turnY(NORMAL[side], r)
+    return n[0] === 0 && n[2] === -1
+  })!
+}
+
+/** the turn that takes a data side to the model's nose */
+const turnFor = (fore: HorizontalFace): Turn => TURNS.find((r) => foreOf(r) === fore)!
+
+/** mm: placements never carry float noise */
+const mm = (v: number): number => Math.round(v * 1000) / 1000 + 0
+
+/**
+ * The hologram FleetYards' grids give one of BCA's ships: `hold` is its ShipHold (holdFor), `data` the reference
+ * grid data (for the markup's faces), `grids` the parsed `cargoGrids`.
+ */
+export function fleetyardsHolo(slug: string, hold: ShipHold, data: HoldData, grids: FleetyardsGrid[]): FleetyardsHolo {
+  const { boxes, tilted } = fleetyardsBoxes(grids)
+  if (grids.length === 0) return { status: 'unusable', reason: 'none', skipped: [] }
+  if (overlappingGrids(grids)) return { status: 'unusable', reason: 'folded', skipped: tilted }
+  if (boxes.length === 0) return { status: 'unusable', reason: 'tilted', skipped: tilted }
+
+  const bays = matchBays(hold, markupFaces(hold.ship, data))
+  const words = { bay: bays.map((b) => sideWords(b.label)), box: boxes.map((b) => sideWords(b.label)) }
+  const tries = TURNS.map((r) => assign(bays, boxes, words, r))
+  const ranked = [...tries].sort((x, y) => (better(x, y) ? -1 : better(y, x) ? 1 : 0))
+  const top = ranked[0]!
+  if (top.count === 0) return { status: 'unusable', reason: 'no-match', skipped: tilted }
+
+  // R is known when it beats every other turn; the markup's bow, when authored, wins
+  const known = tries.every((t) => t === top || t.count < top.count || t.score >= top.score + MARGIN)
+  const markup = hold.fore?.known ? hold.fore.face : null
+  const tied = tries.filter((t) => t.count === top.count && t.score === top.score)
+  const chosen = markup ? tries.find((t) => t.r === turnFor(markup))! : known ? top : (tied.find((t) => t.r === 0) ?? tied[0]!)
+  const conflict = markup !== null && known && top.r !== chosen.r
+
+  if (chosen.count === 0) return { status: 'unusable', reason: 'no-match', skipped: tilted }
+
+  const r = chosen.r
+  const placements: Record<string, GridPlacement> = {}
+  const matched: FleetyardsMatch[] = []
+  bays.forEach((bay, i) => {
+    const x = chosen.assignment.box[i]!
+    if (x < 0) return
+    const box = boxes[x]!
+    const at = turnY(box.centre, -r)
+    placements[bay.id] = { x: mm(at[0]), y: mm(box.min[1]), z: mm(at[2]), rotY: chosen.assignment.spin[i]! }
+    matched.push({ grid: bay.id, fleetyards: box.name })
+  })
+  const usedBoxes = new Set(chosen.assignment.box.filter((x) => x >= 0))
+  const unmatchedGrids = hold.bays.filter((b) => b.autoLoad && !placements[b.id]).map((b) => b.id)
+  // the model turned by -R, within (-180, 180]
+  const modelTurn = r === 90 ? -90 : r === 270 ? 90 : r
+  const entry: HoloEntry = {
+    slug,
+    verified: false,
+    model: { scale: 1, rotation: [0, modelTurn, 0], offset: [0, 0, 0] },
+    grids: placements,
+    source: HOLO_SOURCE_FLEETYARDS,
+    // the grids FleetYards does not place are estimated where the model is loaded
+    ...(unmatchedGrids.length > 0 ? { seed: true as const } : {})
+  }
+  return {
+    status: 'ok',
+    entry,
+    fore: { face: foreOf(r), known: markup !== null || known },
+    conflict,
+    matched,
+    unmatchedGrids,
+    unmatchedFleetyards: boxes.filter((_, x) => !usedBoxes.has(x)).map((b) => b.name),
+    skipped: tilted
+  }
+}
