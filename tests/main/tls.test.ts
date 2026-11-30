@@ -34,10 +34,11 @@ let ca: CaMaterial
 let x509: Awaited<ReturnType<typeof certLibs>>['x509']
 let asn1: Awaited<ReturnType<typeof certLibs>>['asn1']
 let schema: Awaited<ReturnType<typeof certLibs>>['schema']
+// the first run loads the certificate libraries and makes a key pair: on a busy machine that has taken over 10 s
 beforeEach(async () => {
   ;({ x509, asn1, schema } = await certLibs())
   ca ??= await createCa(NOW)
-})
+}, 30_000)
 
 describe('createCa', () => {
   it('is an EC P-256 CA, path length 0, keyCertSign and cRLSign only, valid 10 years, named with a short random id', () => {
