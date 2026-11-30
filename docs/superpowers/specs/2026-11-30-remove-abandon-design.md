@@ -103,6 +103,8 @@ Shown to the owner as mockups on 2026-11-30.
 3. REMOVE allowed on every finished status (completed, failed, abandoned), with the earnings line in its ask.
 4. `contract.remove` refuses an active contract rather than abandoning and removing in one step.
 5. A removed contract's later log payment is ignored.
+6. Removing the run's only contract when the run has no stops left drops the run (THIS RUN reads "between runs"), so a
+   wrong import does not leave a long, empty THIS RUN behind.
 
 ## Left to the builder
 
