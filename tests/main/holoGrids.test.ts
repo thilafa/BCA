@@ -80,18 +80,39 @@ describe('createHoloGrids', () => {
     expect(got).toMatchObject({ fetchedAt: new Date(now).toISOString() })
   })
 
-  it('asks again once the model has been fetched after the grids', async () => {
+  it('asks again once the model has been fetched well after the grids, not when they were fetched together', async () => {
     const fy = fakeFleetYards()
     const grids = createHoloGrids({ dir, fetch: fy.fetch, now: () => now })
     await grids.get('drak-ironclad')
+    const previews = (): number => fy.calls.filter((c) => c.url.endsWith('loadout-preview')).length
     // the model's sidecar (models.ts) records an older fetch: the grids stand
     writeFileSync(join(dir, 'drak-ironclad.json'), JSON.stringify({ slug: 'drak-ironclad', fetchedAt: new Date(T0 - DAY).toISOString() }))
     now = T0 + DAY
     await grids.get('drak-ironclad')
-    expect(fy.calls).toHaveLength(2)
-    writeFileSync(join(dir, 'drak-ironclad.json'), JSON.stringify({ slug: 'drak-ironclad', fetchedAt: new Date(T0 + 1000).toISOString() }))
+    expect(previews()).toBe(1)
+    // first use: the model downloaded just after the grids (one queue) is the same visit, not a new model
+    writeFileSync(join(dir, 'drak-ironclad.json'), JSON.stringify({ slug: 'drak-ironclad', fetchedAt: new Date(T0 + 3 * 60 * 1000).toISOString() }))
     await grids.get('drak-ironclad')
-    expect(fy.calls).toHaveLength(4)
+    expect(previews()).toBe(1)
+    // a model fetched again later may be a new hull: the grids follow
+    writeFileSync(join(dir, 'drak-ironclad.json'), JSON.stringify({ slug: 'drak-ironclad', fetchedAt: new Date(T0 + DAY - 1000).toISOString() }))
+    await grids.get('drak-ironclad')
+    expect(previews()).toBe(2)
+  })
+
+  it("asks for FleetYards' game version once a day, not with every grids download", async () => {
+    const fy = fakeFleetYards()
+    const grids = createHoloGrids({ dir, fetch: fy.fetch, now: () => now })
+    await grids.get('drak-ironclad')
+    rmSync(file())
+    now = T0 + 60_000
+    expect(await grids.get('drak-ironclad')).toMatchObject({ gameVersion: '4.10.3-live.1' })
+    const sources = (): number => fy.calls.filter((c) => c.url.endsWith('sc-data/sources')).length
+    expect(sources()).toBe(1)
+    rmSync(file())
+    now = T0 + DAY + 1
+    await grids.get('drak-ironclad')
+    expect(sources()).toBe(2)
   })
 
   it('keeps stale grids when a refresh fails, and waits before asking again', async () => {

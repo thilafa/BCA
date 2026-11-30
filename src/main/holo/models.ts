@@ -15,6 +15,8 @@ const MAX_REDIRECTS = 3
 const REDIRECT = new Set([301, 302, 303, 307, 308])
 /** larger than any holoLite seen (the Ironclad's is 13 MB) */
 const MAX_BYTES = 64 * 1024 * 1024
+/** the model API's JSON answer (a few KB): read no further than this */
+const MAX_API_BYTES = 2 * 1024 * 1024
 /** after a failed fetch, FleetYards is not asked about that ship again for this long */
 const RETRY_MS = 60_000
 const API_TIMEOUT_MS = 30_000
@@ -183,7 +185,7 @@ export function createHoloModels(opts: HoloModelsOptions): HoloModels {
   async function download(slug: string): Promise<HoloModel> {
     const api = await fetchFn(API + slug, { headers: { ...headers, Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(API_TIMEOUT_MS) })
     if (!api.ok) throw new Error(`model API ${api.status}`)
-    const info = (await api.json()) as { media?: { holoLite?: { url?: unknown } } } | null
+    const info = JSON.parse(new TextDecoder().decode(await readCapped(api, MAX_API_BYTES))) as { media?: { holoLite?: { url?: unknown } } } | null
     const link = info?.media?.holoLite?.url
     if (typeof link !== 'string') throw new Error('no holoLite model')
     const { res, url } = await fetchModel(link, AbortSignal.timeout(MODEL_TIMEOUT_MS))

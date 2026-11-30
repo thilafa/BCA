@@ -200,6 +200,24 @@ describe('createHoloModels', () => {
     expect(pulled).toBeLessThan(20)
   })
 
+  it("stops reading the model API's answer once it passes 2 MB", async () => {
+    let pulled = 0
+    const endless = (): Response =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(c) {
+            pulled++
+            c.enqueue(new Uint8Array(64 * 1024).fill(32))
+            if (pulled > 1000) c.close()
+          }
+        })
+      )
+    const fy = fakeFleetYards(glb(), { api: endless })
+    expect(await createHoloModels({ dir, fetch: fy.fetch }).get('drak-ironclad')).toEqual({ error: HOLO_UNAVAILABLE })
+    expect(pulled).toBeLessThan(40)
+    expect(fy.calls.map((c) => c.url)).not.toContain(MODEL_URL)
+  })
+
   it('refuses a model naming external files (a tablet would fetch them); embedded data: URIs are fine', async () => {
     const outside = fakeFleetYards(glb('{"asset":{"version":"2.0"},"buffers":[{"uri":"https://evil.example/b.bin","byteLength":4}]}'))
     expect(await createHoloModels({ dir, fetch: outside.fetch }).get('drak-ironclad')).toEqual({ error: HOLO_UNAVAILABLE })

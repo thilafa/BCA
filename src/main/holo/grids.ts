@@ -27,6 +27,13 @@ const MAX_SOURCES_BYTES = 64 * 1024
 const TIMEOUT_MS = 30_000
 /** after a failed fetch, FleetYards is not asked about that ship's grids again for this long */
 const RETRY_MS = 60_000
+/**
+ * a model fetched within this long after the grids belongs to the same visit (the first use fetches both, one after
+ * the other in the shared queue, a model taking up to 3 minutes): only a later model fetch asks for the grids again
+ */
+const MODEL_GRACE_MS = 15 * 60 * 1000
+/** FleetYards' game data version is asked for at most once a day, whatever the number of ships */
+const GAME_VERSION_MS = DAY_MS
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/
 
 export interface HoloGridsData {
@@ -78,6 +85,8 @@ export function createHoloGrids(opts: HoloGridsOptions): HoloGrids {
   const inflight = new Map<string, Promise<HoloGridsResult>>()
   const failedAt = new Map<string, number>()
   const headers = { 'User-Agent': FLEETYARDS_USER_AGENT, Accept: 'application/json' }
+  /** the last game version FleetYards gave, and when (a failure is not kept: it is asked again with the next grids) */
+  let version: { value: string; at: number } | null = null
 
   const fileOf = (slug: string): string => join(opts.dir, `${slug}.grids.json`)
 
@@ -104,6 +113,13 @@ export function createHoloGrids(opts: HoloGridsOptions): HoloGrids {
 
   /** FleetYards' default game data build, e.g. 4.10.3-live.13165946; null on any failure (it is only shown) */
   async function gameVersion(): Promise<string | null> {
+    if (version && now() - version.at < GAME_VERSION_MS) return version.value
+    const value = await fetchGameVersion()
+    if (value) version = { value, at: now() }
+    return value
+  }
+
+  async function fetchGameVersion(): Promise<string | null> {
     try {
       const res = await fetchFn(API + 'sc-data/sources', { headers, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) })
       if (res.status !== 200) return null
@@ -138,7 +154,7 @@ export function createHoloGrids(opts: HoloGridsOptions): HoloGrids {
     if (hit) {
       const at = timeOf(hit.fetchedAt)!
       const model = await modelFetchedAt(slug)
-      const fresh = now() - at < refreshMs && (model === null || model <= at)
+      const fresh = now() - at < refreshMs && (model === null || model <= at + MODEL_GRACE_MS)
       if (fresh) return hit
     }
     const failed = failedAt.get(slug)
