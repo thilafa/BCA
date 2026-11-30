@@ -1,5 +1,5 @@
 {
-  "source": "BCA calibration of FleetYards holoLite models (fetched at runtime, never bundled). ships: calibrations keyed by BCA ship name, grid placements in metres in the model frame (x/z the footprint centre, y the grid's lowest face, rotY degrees); source hand = set by hand from the model geometry (cargo floor height and extent), unverified. models: the FleetYards slug of every ship with a holoLite model (scripts/gen-holo-models.mjs); a ship with a model and no calibration gets an estimate, made where the model is loaded.",
+  "source": "BCA calibration of FleetYards holoLite models (fetched at runtime, never bundled). ships: calibrations keyed by BCA ship name, grid placements in metres in the model frame (x/z the footprint centre, y the grid's lowest face, rotY degrees); source hand = set by hand from the model geometry (cargo floor height and extent), unverified. models: the FleetYards slug of every ship with a holoLite model (scripts/gen-holo-models.mjs); a ship with a model and no calibration (or only an unverified one) gets FleetYards' cargo-grid placements, fetched at runtime by the PC, when they fit, else an estimate made where the model is loaded.",
   "ships": {
     "Drake Ironclad": {
       "slug": "drak-ironclad",

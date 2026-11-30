@@ -87,13 +87,19 @@ moon of Pyro V); they were cross-checked on 2026-11-26 against the Star Citizen 
 The ship hologram in the hold view draws the selected ship's "holoLite" 3D model from FleetYards.net
 (https://fleetyards.net). The models are fetched at runtime only, from the FleetYards API
 (`https://api.fleetyards.net/v1/models/<slug>`, the file itself from `api.fleetyards.net` or FleetYards' storage host
-`storage.fltyrd.net`, over https only), when a client opens the hold of a ship BCA has a calibration for. The
-PC sends the User-Agent `BCA (open-source Star Citizen hauling assistant; github.com/thilafa/BCA)`, makes one request
-at a time, caches the file in its own user-data folder and serves it to the owner's own tablets. No model is stored in
-this repository or bundled in the installer: BCA does not redistribute them. This notice is where BCA credits
-FleetYards.net as the source of the ship hologram models; the hold view itself shows no credit line.
-`data/reference/holo-calibration.json` holds only BCA's own grid positions (metres) inside each model, never model
-data.
+`storage.fltyrd.net`, over https only), when a client opens the hold of a ship whose model BCA lists.
+
+BCA also uses FleetYards' cargo-grid placements for that ship, to place its cargo grids inside the model and to tell
+where the ship's bow is. They are fetched at runtime only, from `https://api.fleetyards.net/v1/models/<slug>/loadout-preview`
+(with the game data version from `https://api.fleetyards.net/v1/sc-data/sources`), and asked for again after 14 days.
+
+The PC sends the User-Agent `BCA (open-source Star Citizen hauling assistant; github.com/thilafa/BCA)`, makes one
+request at a time, caches what it fetched in its own user-data folder and serves it to the owner's own tablets. No
+model and no FleetYards grid data is stored in this repository or bundled in the installer: BCA does not redistribute
+them. This notice is where BCA credits FleetYards.net as the source of the ship hologram models and of the cargo-grid
+placements; the hold view names FleetYards only as where a placement comes from (`GRIDS: FLEETYARDS`), with no credit
+line. `data/reference/holo-calibration.json` holds only BCA's own grid positions (metres) inside each model and each
+ship's model slug, never model data or FleetYards grid data.
 
 ## Draco decoder (three.js)
 
