@@ -72,6 +72,10 @@ describe('electron-builder.yml', () => {
     // CPU inference only: the DirectML execution provider's DLLs are not needed (packaged OCR smoke, Task 1 report)
     expect(config).toContain("- '!node_modules/onnxruntime-node/bin/napi-v*/win32/x64/{DirectML.dll,dxcompiler.dll}'")
   })
+
+  it("unpacks koffi's platform package, whose koffi.node the capture hotkey loads", () => {
+    expect(config).toMatch(/^asarUnpack:\n(?: {2}.*\n)*? {2}- node_modules\/@koromix\/koffi-\*\/\*\*$/m)
+  })
 })
 
 describe('app icon', () => {

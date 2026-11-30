@@ -17,7 +17,7 @@ import type { ReadResult } from '@core/reader/types'
 import QRCode from 'qrcode'
 import { CAPTURE_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, READER_LOCAL_ONLY, TOO_LATE_TO_UNDO, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
-import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
+import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 import { createCa, openTls, TLS_FAILED, TLS_NO_ENCRYPTION, TlsUnavailableError, type Tls } from '../../src/main/tls'
 
 const ref = loadReferenceData(resolve(__dirname, '../../data/reference'))
@@ -349,6 +349,72 @@ describe('read.request', () => {
     a.send({ type: 'read.request', requestId: 'q9' })
     expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'q9', ok: true })
     expect(onRead).toHaveBeenCalledTimes(2)
+  })
+
+  describe('a targeted read (CAPTURE on one contract)', () => {
+    const accept = (id: string): void => {
+      expect(store.dispatch({ type: 'contract.accepted', origin: 'log', id, title: 'Haul', acceptedAt: '2026-11-30T10:00:00.000Z', rawPickup: null }).ok).toBe(true)
+    }
+
+    it('is bound to the contract it names: the result carries the target and is matched to it', async () => {
+      accept('K1')
+      const a = await Client.open(reading.port)
+      await a.waitFor('snapshot')
+      a.send({ type: 'read.request', requestId: 't1', target: { contractId: 'K1', mode: 'apply' } })
+      expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't1', ok: true })
+      expect((await a.waitFor('read.result')).result).toEqual(readResult({ target: { contractId: 'K1', mode: 'apply' }, matchedContractId: 'K1' }))
+    })
+
+    it('a failed targeted read still carries its target (the READ FAILED banner shows it)', async () => {
+      accept('K1')
+      const failed = readResult({ fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, error: 'STAR CITIZEN WINDOW NOT FOUND' })
+      onRead.mockResolvedValue({ result: failed, error: 'STAR CITIZEN WINDOW NOT FOUND' })
+      const a = await Client.open(reading.port)
+      await a.waitFor('snapshot')
+      a.send({ type: 'read.request', requestId: 't2', target: { contractId: 'K1', mode: 'fill' } })
+      expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't2', ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND' })
+      expect((await a.waitFor('read.result')).result).toMatchObject({ error: 'STAR CITIZEN WINDOW NOT FOUND', target: { contractId: 'K1', mode: 'fill' } })
+    })
+
+    it('refuses a contract that does not exist, or a malformed target, without reading', async () => {
+      const a = await Client.open(reading.port)
+      await a.waitFor('snapshot')
+      a.send({ type: 'read.request', requestId: 't3', target: { contractId: 'nope', mode: 'apply' } })
+      expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't3', ok: false, error: READ_TARGET_UNKNOWN })
+      accept('K1')
+      for (const [n, target] of [{ contractId: 'K1', mode: 'other' }, { contractId: '', mode: 'apply' }, 'K1', null].entries()) {
+        a.send({ type: 'read.request', requestId: `bad${n}`, target } as never)
+        expect(await a.waitFor('ack', n + 2)).toMatchObject({ requestId: `bad${n}`, ok: false, error: 'target must be { contractId, mode: apply | fill }' })
+      }
+      expect(onRead).not.toHaveBeenCalled()
+    })
+
+    it('one read at a time: a request for another target while a read runs is refused; the same target joins it', async () => {
+      accept('K1')
+      accept('K2')
+      let release!: () => void
+      onRead.mockImplementation(() => new Promise((r) => (release = () => r({ result: readResult() }))))
+      const a = await Client.open(reading.port)
+      await a.waitFor('snapshot')
+      a.send({ type: 'read.request', requestId: 'j1', target: { contractId: 'K1', mode: 'apply' } })
+      await settle()
+      a.send({ type: 'read.request', requestId: 'j2', target: { contractId: 'K2', mode: 'apply' } })
+      a.send({ type: 'read.request', requestId: 'j3' })
+      a.send({ type: 'read.request', requestId: 'j4', target: { contractId: 'K1', mode: 'apply' } })
+      await a.waitFor('ack', 2)
+      expect(a.of('ack')).toEqual([
+        { type: 'ack', requestId: 'j2', ok: false, error: READ_BUSY },
+        { type: 'ack', requestId: 'j3', ok: false, error: READ_BUSY }
+      ])
+      release()
+      await a.waitFor('ack', 4)
+      expect(a.of('ack').slice(2)).toEqual([
+        { type: 'ack', requestId: 'j1', ok: true },
+        { type: 'ack', requestId: 'j4', ok: true }
+      ])
+      expect(onRead).toHaveBeenCalledTimes(1)
+    })
+
   })
 
   it('without a reader the request is refused', async () => {
@@ -1194,6 +1260,11 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect((await lan.waitFor('ack')).ok).toBe(true)
     expect((await lan.waitFor('read.result')).result.id).toBe('r')
     expect(onRead).toHaveBeenCalledTimes(1)
+    // a targeted CAPTURE (the tablet's Manifest banner or contract editor) is gated like SCAN
+    expect(store.dispatch({ type: 'contract.accepted', origin: 'log', id: 'K1', title: 'Haul', acceptedAt: '2026-11-30T10:00:00.000Z', rawPickup: null }).ok).toBe(true)
+    lan.send({ type: 'read.request', requestId: 'lr2', target: { contractId: 'K1', mode: 'apply' } })
+    expect(await lan.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'lr2', ok: true })
+    expect((await lan.waitFor('read.result', 2)).result.target).toEqual({ contractId: 'K1', mode: 'apply' })
   })
 
   it('capture.taken goes to this PC when the shot is taken, before the read finishes; never to a LAN device', async () => {

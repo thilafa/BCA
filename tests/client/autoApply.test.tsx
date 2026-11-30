@@ -136,6 +136,9 @@ describe('planAutoApply', () => {
   it('a scan of a contract that has ended is never added as a new one', () => {
     const done = contract({ status: 'completed' })
     expect(plan(read(), stateWith(done))).toEqual({ ok: false, reason: 'ended' })
+    // CF-R2/CF-R4: by title alone; restoring an abandoned or failed one is never silent
+    const other = read({ fields: fields({ objectives: [objective({ scuTotal: 48 })] }) })
+    for (const status of ['completed', 'abandoned', 'failed'] as const) expect(plan(other, stateWith(contract({ status })))).toEqual({ ok: false, reason: 'ended' })
   })
 
   it('a read that only confirms the contract, or was applied already, is not applied again', () => {

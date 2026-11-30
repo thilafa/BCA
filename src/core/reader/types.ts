@@ -71,6 +71,17 @@ export interface ReadFields {
   uncertain: string[]
 }
 
+/**
+ * A read asked for one contract (CAPTURE on its Manifest banner or in its editor): no title matching, the contract is
+ * given. `apply`: a clean result is applied to it, anything uncertain opens its review. `fill`: the result fills the
+ * open editor of the client that asked, and is never applied from elsewhere.
+ */
+export interface ReadTarget {
+  contractId: string
+  mode: 'apply' | 'fill'
+}
+export const READ_TARGET_MODES: readonly ReadTarget['mode'][] = ['apply', 'fill']
+
 export interface ReadResult {
   id: string
   /** ISO timestamp */
@@ -84,6 +95,8 @@ export interface ReadResult {
   error?: string
   /** a FREIGHT MANAGER terminal read (Polish 2 §4): `fields` are then empty and this is the read */
   freight?: FreightRead
+  /** the contract this read was asked for (set by the server from the request); absent for a free scan */
+  target?: ReadTarget
 }
 
 /** A reader engine; implementations live in the main process. `png` is a Uint8Array (a Node Buffer fits) because src/core has no Node types. */

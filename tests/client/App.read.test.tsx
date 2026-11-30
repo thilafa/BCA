@@ -100,10 +100,10 @@ describe('App read flow', () => {
     expect(screen.getByRole('dialog', { name: 'Fix contract CX-9999' })).toBeInTheDocument()
     unmount()
 
-    // matched when read, ended since: a new contract, as no other active contract matches
+    // matched when read, abandoned since: never a new contract of its title (CF-R2), REVIEW restores it
     vi.mocked(useBca).mockReturnValue(bcaApi({ read: read() }, withContracts(contract({ status: 'abandoned' }))))
     render(<App />)
-    expect(screen.getByRole('status', { name: 'Screen read' })).toHaveTextContent('NEW CONTRACT')
+    expect(screen.getByRole('status', { name: 'Screen read' })).toHaveTextContent('ABANDONED · CX-2291')
   })
 
   it('a contract the log created while the new-contract drawer was open stops APPLY and the drawer switches to it', async () => {
@@ -120,7 +120,8 @@ describe('App read flow', () => {
     expect(api.sendBatch).not.toHaveBeenCalled()
   })
 
-  it('a matched contract that ended while its drawer was open stops APPLY; the read becomes a new contract', async () => {
+  // CF-R4: a completed contract of the read's title is never changed, and nothing is created without the owner's choice
+  it('a matched contract that was completed while its drawer was open stops APPLY and asks what to do', async () => {
     const api = bcaApi({ read: read({ fields: { ...read().fields, reward: 250000 } }) })
     vi.mocked(useBca).mockReturnValue(api)
     const { rerender } = render(<App />)
@@ -128,9 +129,56 @@ describe('App read flow', () => {
     vi.mocked(useBca).mockReturnValue({ ...api, state: { ...api.state!, ...withContracts(contract({ status: 'completed' })) } })
     rerender(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
-    expect(await screen.findByRole('dialog', { name: 'New contract' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Completed contract' })).toBeInTheDocument()
     expect(screen.getByText('CX-2291 HAS ENDED')).toBeInTheDocument()
     expect(api.sendBatch).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'ADD AS NEW CONTRACT' }))
+    expect(screen.getByRole('dialog', { name: 'New contract' })).toBeInTheDocument()
+  })
+
+  it('a read of an abandoned or failed contract of the title restores it at APPLY, in the same batch as its values', async () => {
+    for (const status of ['abandoned', 'failed'] as const) {
+      const api = bcaApi({ read: read({ fields: { ...read().fields, reward: 250000 } }) }, withContracts(contract({ status })))
+      vi.mocked(useBca).mockReturnValue(api)
+      const { unmount } = render(<App />)
+      expect(screen.getByRole('status', { name: 'Screen read' })).toHaveTextContent(`${status.toUpperCase()} · CX-2291`)
+      fireEvent.click(screen.getByRole('button', { name: 'REVIEW' }))
+      expect(screen.getByRole('dialog', { name: 'Fix contract CX-2291' })).toBeInTheDocument()
+      expect(screen.getByText(`${status.toUpperCase()} — APPLY RESTORES IT TO ACTIVE`)).toBeInTheDocument()
+      // an ended contract is not ended again from here
+      expect(screen.queryByRole('group', { name: 'END CONTRACT' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+      await waitFor(() => expect(api.sendBatch).toHaveBeenCalledTimes(1))
+      const [cmds, readId] = vi.mocked(api.sendBatch).mock.calls[0]!
+      expect(readId).toBe('R1')
+      expect(cmds[0]).toEqual({ type: 'contract.restore', origin: 'user', id: 'C1' })
+      expect(cmds).toContainEqual({ type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: null, field: 'reward', value: 250000 })
+      unmount()
+    }
+  })
+
+  it('a read of a completed contract of the title asks first: never applied to it, nothing added silently', () => {
+    const api = bcaApi({ read: read() }, withContracts(contract({ status: 'completed' })))
+    vi.mocked(useBca).mockReturnValue(api)
+    render(<App />)
+    expect(screen.getByRole('status', { name: 'Screen read' })).toHaveTextContent('COMPLETED · CX-2291')
+    fireEvent.click(screen.getByRole('button', { name: 'REVIEW' }))
+    expect(screen.getByRole('dialog', { name: 'Completed contract' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'APPLY & RECALCULATE' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'DISCARD' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('an active contract of the title the read does not fit is reviewed, not added as a second one (CF-R1)', () => {
+    const api = bcaApi({ read: read({ fields: { ...read().fields, objectives: [{ ...read().fields.objectives[0]!, scuTotal: 48 }] } }) })
+    vi.mocked(useBca).mockReturnValue(api)
+    render(<App />)
+    expect(screen.getByRole('status', { name: 'Screen read' })).toHaveTextContent('MATCHED CX-2291')
+    expect(api.sendBatch).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'REVIEW' }))
+    expect(screen.getByRole('dialog', { name: 'Fix contract CX-2291' })).toBeInTheDocument()
+    expect(screen.getByText('WAS 64')).toBeInTheDocument()
   })
 
   it('APPLY of a new contract sends it under the id of the read, naming the read', async () => {

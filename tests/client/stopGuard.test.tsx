@@ -120,7 +120,7 @@ describe('Hold STOP COMPLETE never records an estimate as known (MP-R27)', () =>
     render(<HoldScreen />)
     fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
     expect(api.sendBatch).not.toHaveBeenCalled()
-    expect(screen.getAllByRole('alert').some((a) => a.textContent === 'ENTER SCU HERE FIRST')).toBe(true)
+    expect(screen.getAllByRole('alert').some((a) => a.querySelector('span')?.textContent === 'ENTER SCU HERE FIRST')).toBe(true)
     expect(document.activeElement).toBe(scuInput())
   })
 })

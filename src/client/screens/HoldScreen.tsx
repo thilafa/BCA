@@ -3,6 +3,7 @@ import type { BoxPlacement } from '@core/hold/types'
 import type { PlanStop } from '@core/plan/buildPlan'
 import type { AckResult } from '../connection'
 import { useBca } from '../BcaProvider'
+import { ErrorBanner, useDismissed } from '../components/banners'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
 import { DestinationChips } from '../components/hold/DestinationChips'
 import { dropLetters, groupByContract, groupByDestination, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
@@ -96,6 +97,8 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nextKey stands for the next stop's rows
   }, [nextKey])
+  // the hold plan's warnings: DISMISS hides one on this device while it still says the same
+  const pending = useDismissed('hold', Object.fromEntries((plan?.hold.warnings ?? []).map((w) => [w, w])))
 
   if (!state || !plan) {
     return (
@@ -300,21 +303,25 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
           }}
         />
       )}
-      {error && (
-        <div className="banner red" role="alert">
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorBanner text={error} onDismiss={() => setError(null)} />
       {asking && (
         <div className="banner amber" role="alert">
           <span>{asking.text}</span>
+          <button type="button" className="touch-target" onClick={() => setAsk(null)}>
+            DISMISS
+          </button>
         </div>
       )}
-      {plan.hold.warnings.map((w) => (
-        <div key={w} className="banner amber" role="alert">
-          <span>{w}</span>
-        </div>
-      ))}
+      {plan.hold.warnings
+        .filter((w) => !pending.isDismissed(w))
+        .map((w) => (
+          <div key={w} className="banner amber" role="alert">
+            <span>{w}</span>
+            <button type="button" className="touch-target" onClick={() => pending.dismiss(w)}>
+              DISMISS
+            </button>
+          </div>
+        ))}
       {!stop ? (
         <section className="panel placeholder" aria-label={emptyText}>
           <p className="label">{emptyText}</p>

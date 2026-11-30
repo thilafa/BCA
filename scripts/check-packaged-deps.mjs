@@ -1,6 +1,6 @@
 // After `npm run dist` / `npm run dist:dir` (postdist hooks): runs the built app as Node (ELECTRON_RUN_AS_NODE, no
-// window) and proves it loads every runtime package from inside resources/app.asar and creates the LAN CA with the
-// app's own code. electron-builder packs only what package.json's dependencies reach through dependency edges; a
+// window) and proves it loads every runtime package from inside resources/app.asar, creates the LAN CA and loads the
+// capture hotkey's key-state reader (koffi + user32 GetAsyncKeyState) with the app's own code. electron-builder packs only what package.json's dependencies reach through dependency edges; a
 // package that is only a peer (asn1js in 0.1.0) stays out of app.asar, yet resolves from the repo's node_modules in
 // tests and in dist/. Here it fails the build instead of failing on an installed PC.
 //
@@ -265,7 +265,7 @@ function packagesUnder(nodeModules, out = new Set()) {
 
 const firstLine = (e) => (e instanceof Error ? e.message : String(e)).split('\n')[0]
 
-/** Inside the packaged app (BCA.exe as Node): every package from app.asar, the shipped bundle's loads, the CA. */
+/** Inside the packaged app (BCA.exe as Node): every package from app.asar, the shipped bundle's loads, the CA, the key state. */
 async function probe(planFile) {
   const { asar, caProbe, packages } = JSON.parse(readFileSync(planFile, 'utf8'))
   const failures = []
@@ -332,6 +332,14 @@ async function probe(planFile) {
     } catch (e) {
       fail('LAN CA', e)
     }
+    // the capture hotkey polls GetAsyncKeyState through koffi: its native module must load from app.asar.unpacked
+    try {
+      const native = ca.checkKeyState()
+      if (!isInsideApp(native, asar)) throw new Error(`koffi's native module loaded from outside the app: ${native}`)
+      ok(`capture hotkey key-state reader (src/main/capture/keyState.ts): koffi loaded user32 GetAsyncKeyState from ${native}`)
+    } catch (e) {
+      fail('capture hotkey key-state reader', e)
+    }
   }
 
   if (failures.length > 0) {
@@ -339,7 +347,7 @@ async function probe(planFile) {
     console.log(`check-packaged-deps: ${failures.length} problem(s)${names.length > 0 ? `; missing from app.asar: ${names.join(', ')}` : ''}`)
     return 1
   }
-  console.log('check-packaged-deps: OK — the packaged app loads every runtime package from app.asar and creates the LAN CA')
+  console.log('check-packaged-deps: OK — the packaged app loads every runtime package from app.asar, creates the LAN CA and reads the key state')
   return 0
 }
 

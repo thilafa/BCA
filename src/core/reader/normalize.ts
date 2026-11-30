@@ -246,14 +246,24 @@ function compatible(fields: ReadFields, contract: Contract): boolean {
 const readKey = (fields: ReadFields): string | null =>
   objectiveKey(fields.objectives.map((o) => ({ commodity: o.commodity, destination: o.destinationAssumed ? null : o.destinationId, scuTotal: o.scuTotal })))
 
-/** The ended contracts (completed, abandoned, failed) a read repeats: the same title and exactly the read's objectives. */
-export function endedContractsLikeRead(fields: ReadFields, state: AppState): string[] {
+/**
+ * The contracts of the current run (archived ones are gone from the state) with the read's title (its rank suffix
+ * aside) that have ended, whatever their objectives: a read never duplicates them (owner rule, 2026-11-30).
+ * `restorable`: abandoned or failed, the latest ended first; applying the read restores the first one to active.
+ * `completed`: never changed by a read (history and earnings).
+ */
+export function endedContractsWithReadTitle(fields: ReadFields, state: AppState): { restorable: string[]; completed: string[] } {
   const title = fields.title === null ? '' : titleKey(fields.title)
-  const key = readKey(fields)
-  if (!title || key === null) return []
-  return Object.values(state.contracts)
-    .filter((c) => c.status !== 'active' && titleKey(c.title) === title && objectiveKey(c.objectives) === key)
-    .map((c) => c.id)
+  if (!title) return { restorable: [], completed: [] }
+  const same = Object.values(state.contracts).filter((c) => titleKey(c.title) === title)
+  const latest = (a: Contract, b: Contract): number => (b.endedAt ?? b.acceptedAt).localeCompare(a.endedAt ?? a.acceptedAt)
+  return {
+    restorable: same
+      .filter((c) => c.status === 'abandoned' || c.status === 'failed')
+      .sort(latest)
+      .map((c) => c.id),
+    completed: same.filter((c) => c.status === 'completed').map((c) => c.id)
+  }
 }
 
 /**
@@ -261,7 +271,8 @@ export function endedContractsLikeRead(fields: ReadFields, state: AppState): str
  * state changes):
  * - a contract with the same normalized title (its rank suffix aside) that the read's rows all fit into (see
  *   compatible); several such are narrowed to the one with exactly the read's (commodity, destination, SCU)
- *   multiset, if there is one;
+ *   multiset, if there is one. When none of the same-title contracts fits, they all are: a read never duplicates a
+ *   contract with its title (owner rule, 2026-11-30), so values that contradict go to the review;
  * - when no active contract has the read's title (or there is no title), the contracts whose objectives are
  *   exactly the read's multiset.
  * One id is a match; none is a new contract; several are for the owner to choose from.
@@ -275,19 +286,11 @@ export function matchReadCandidates(fields: ReadFields, state: AppState): string
   const byTitle = title ? active.filter((c) => titleKey(c.title) === title) : []
   if (byTitle.length > 0) {
     const fitting = byTitle.filter((c) => compatible(fields, c))
+    if (fitting.length === 0) return byTitle.map((c) => c.id)
     const exact = fitting.filter(sameSet)
     return (fitting.length > 1 && exact.length === 1 ? exact : fitting).map((c) => c.id)
   }
   return active.filter(sameSet).map((c) => c.id)
-}
-
-/** The active contracts with the read's title (its rank suffix aside), whether or not their values fit the read. */
-export function contractsWithReadTitle(fields: ReadFields, state: AppState): string[] {
-  const title = fields.title === null ? '' : titleKey(fields.title)
-  if (!title) return []
-  return Object.values(state.contracts)
-    .filter((c) => c.status === 'active' && titleKey(c.title) === title)
-    .map((c) => c.id)
 }
 
 /** The one active contract a read belongs to, or null (a new contract, or a choice for the owner); see matchReadCandidates. */

@@ -96,6 +96,13 @@ describe('BcaConnection screen reading', () => {
     expect(sock.sent[0]).toMatchObject({ type: 'read.request' })
     sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: false, error: 'READ FAILED' })
     await expect(p).resolves.toEqual({ ok: false, error: 'READ FAILED' })
+    expect(sock.sent[0]).not.toHaveProperty('target')
+  })
+
+  it('readNow with a target sends it: a CAPTURE for one contract', () => {
+    const { c, sock } = open()
+    void c.readNow({ contractId: 'C1', mode: 'fill' })
+    expect(sock.sent[0]).toMatchObject({ type: 'read.request', target: { contractId: 'C1', mode: 'fill' } })
   })
 
   it('installUpdate sends update.install and resolves with the ack, also a refusal', async () => {

@@ -80,8 +80,9 @@ Everything below is under **SETTINGS**. Hover (or focus) any label in BCA for a 
    install lives somewhere it did not find. **CONFIRM STOPS FROM THE GAME LOG** decides what happens when the log
    reports a pickup or drop-off as done: **ASK** (default; the stop card waits for your confirm) or **AUTOMATIC**.
 3. **Set up screen capture** (optional, but it saves typing). Under **CAPTURE**:
-   - The **CAPTURE HOTKEY** scans the game screen while you play. The default is `Ctrl+Shift+F9`; it needs Ctrl, Alt
-     or Shift unless it is an F-key.
+   - The **CAPTURE HOTKEY** scans the game screen while you play, also while the game has focus. The default is
+     `Ctrl+Shift+F9`; it needs Ctrl, Alt or Shift unless it is an F-key. BCA only watches the keys, so the game gets
+     the keypress too: pick a combination the game doesn't use. It fires only with exactly those modifiers held.
    - Open a contract in the game, then press **CALIBRATE** and drag a box around the contract panel. Scans read only
      that area. Calibrate again after changing the game's resolution or UI scale.
    - **CALIBRATE FREIGHT TERMINAL** does the same for the Freight terminal's box list, so a scan there reads the
@@ -235,8 +236,10 @@ your current install: your data is kept, and from 0.3.1 on updates arrive by the
 **Windows says "Windows protected your PC".**
 The installer is not code-signed. Choose **More info**, then **Run anyway**.
 
-**HOTKEY … NOT REGISTERED (ALREADY IN USE?)**
-Another program holds that key combination. Record another one under **Settings › CAPTURE › CAPTURE HOTKEY**.
+**HOTKEY … NOT REGISTERED (KEY WATCHER UNAVAILABLE; ALREADY IN USE?)**
+BCA could not watch the keyboard directly, so it tried a Windows shortcut instead, and another program holds that key
+combination. Record another one under **Settings › CAPTURE › CAPTURE HOTKEY**. (Such a shortcut may not fire while the
+game has focus; use **SCAN** there.)
 
 **A scan reads nothing, or the wrong part of the screen.**
 Calibrate again (**Settings › CAPTURE › CALIBRATE**), especially after changing resolution or UI scale. The game

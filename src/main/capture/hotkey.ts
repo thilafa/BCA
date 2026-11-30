@@ -9,7 +9,12 @@ export interface Hotkey {
   dispose(): void
 }
 
-/** One global hotkey that calls `onPress`. A failed registration leaves no hotkey active. */
+/**
+ * One global hotkey (Electron globalShortcut, i.e. RegisterHotKey) that calls `onPress`. A failed registration leaves
+ * no hotkey active. This is the fallback of the key-state poller (keyStateHotkey.ts), used only where that cannot
+ * load: Star Citizen swallows RegisterHotKey hotkeys while it has focus, so this one fires only with the game in the
+ * background.
+ */
 export function createHotkey(onPress: () => void): Hotkey {
   let current: string | null = null
   let error: string | null = null

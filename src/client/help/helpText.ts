@@ -95,7 +95,9 @@ const entries = {
   },
   'capture.hotkey': {
     title: 'CAPTURE HOTKEY',
-    body: 'A global key that scans the game screen while you play. It needs Ctrl, Alt or Shift, unless it is an F-key.',
+    body:
+      'A key combination that scans the game screen while you play, even with the game focused. The game gets the ' +
+      "keypress too, so pick one it doesn't use. It needs Ctrl, Alt or Shift, unless it is an F-key.",
     meta: 'THIS PC ONLY'
   },
   'capture.store': {
@@ -343,6 +345,20 @@ const entries = {
   'manifest.dropoffs': {
     title: 'DROP-OFFS',
     body: 'What to deliver, grouped by place.'
+  },
+  'manifest.capture': {
+    title: 'CAPTURE',
+    body:
+      "Reads this contract from the game screen (keep it open in the contract list) and fills it in. A clean read is " +
+      'added at once, with UNDO; anything uncertain opens the review.',
+    meta: 'SAME CROP AND READER AS SCAN'
+  },
+  'fix.capture': {
+    title: 'CAPTURE FROM SCREEN',
+    body:
+      'Reads this contract from the game screen into the fields below. Nothing is saved until APPLY & RECALCULATE; ' +
+      'amber values came from the capture.',
+    meta: 'SAME CROP AND READER AS SCAN'
   }
 } satisfies Record<string, HelpEntry>
 

@@ -268,7 +268,8 @@ describe('HoldScreen', () => {
     const hold = { ...holdViewOf(planView().stops), warnings: ['NO SHIP SELECTED', "1 BOX DOESN'T FIT THE DELIVERY-ORDER LAYOUT AT SERAPHIM STATION"] }
     mockBca({ plan: planView({ hold }) })
     render(<HoldScreen />)
-    const alerts = screen.getAllByRole('alert').map((a) => a.textContent)
+    // each warning banner also has its DISMISS (banner audit): the message is its text
+    const alerts = screen.getAllByRole('alert').map((a) => a.querySelector('span')?.textContent)
     expect(alerts).toContain('NO SHIP SELECTED')
     expect(alerts).toContain("1 BOX DOESN'T FIT THE DELIVERY-ORDER LAYOUT AT SERAPHIM STATION")
     expect(screen.queryByTestId('hold-canvas')).toBeNull()

@@ -169,9 +169,9 @@ describe('ManifestScreen finished actions', () => {
   // final review F3: a rejection reads without the batch index
   it('a refused RESTORE or REMOVE shows its reason without the batch prefix', async () => {
     const api = mount()
-    vi.mocked(api.send).mockResolvedValue({ ok: false, error: '0: contract A is not abandoned' })
+    vi.mocked(api.send).mockResolvedValue({ ok: false, error: '0: contract A is not abandoned or failed' })
     fireEvent.click(screen.getByRole('button', { name: 'RESTORE' }))
-    expect(await screen.findByText('contract A is not abandoned')).toBeInTheDocument()
+    expect(await screen.findByText('contract A is not abandoned or failed')).toBeInTheDocument()
     vi.mocked(api.send).mockResolvedValue({ ok: false, error: '0: unknown contract D' })
     const finished = screen.getByRole('region', { name: 'FINISHED CONTRACTS' })
     const rowD = (): HTMLElement => finished.querySelector('li[data-contract-id="D"]') as HTMLElement

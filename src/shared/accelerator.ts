@@ -1,4 +1,4 @@
-// The capture hotkey's rule, shared by the PC (settings, globalShortcut) and the client's key recorder.
+// The capture hotkey's rule, shared by the PC (settings, the key-state poller) and the client's key recorder.
 
 const MODIFIERS = new Set(['command', 'cmd', 'control', 'ctrl', 'commandorcontrol', 'cmdorctrl', 'alt', 'option', 'altgr', 'shift', 'super', 'meta'])
 const NAMED_KEYS = new Set([
@@ -11,8 +11,10 @@ const KEY = /^(?:[a-z0-9]|f(?:[1-9]|1\d|2[0-4])|num(?:[0-9]|dec|add|sub|mult|div
 export const F_KEY = /^f(?:[1-9]|1\d|2[0-4])$/i
 
 /**
- * Electron accelerator syntax: unique modifiers and exactly one trailing key, joined by '+'. A global shortcut
- * takes its key from every app, the game included, so only an F-key may go without a modifier.
+ * Electron accelerator syntax: unique modifiers and exactly one trailing key, joined by '+'. BCA watches the hotkey
+ * by reading the key state (src/main/capture/keyStateHotkey.ts), so the key is not taken from other apps: the game
+ * receives the keystroke too. A plain letter or digit would then scan while typing in chat or flying, so only an
+ * F-key may go without a modifier.
  */
 export function isValidAccelerator(value: unknown): value is string {
   if (typeof value !== 'string' || value.trim() === '' || value !== value.trim()) return false

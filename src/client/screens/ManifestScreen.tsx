@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { Command } from '@core/model/commands'
 import { finishedContracts } from '@core/model/earnings'
 import { qtFor } from '@core/plan/qt'
@@ -30,6 +30,7 @@ import {
   type ObjectiveRow
 } from '../components/manifest/manifestModel'
 import { NoticeText } from '../components/manifest/NoticeText'
+import { CONFIRMATION_BANNER_MS, ErrorBanner, useAutoHide, useDismissed } from '../components/banners'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 
 export interface ManifestScreenProps {
@@ -49,7 +50,7 @@ function storedView(): ManifestView {
 }
 
 export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.JSX.Element {
-  const { state, plan, locations, send, sendBatch, undo, openContractDetail, status, historyIndex, undoableArchive, historyRun } = useBca()
+  const { state, plan, locations, send, sendBatch, undo, openContractDetail, status, historyIndex, undoableArchive, historyRun, readNow, read, connected } = useBca()
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [editing, setEditing] = useState<string | null>(null)
   const [fix, setFix] = useState<string | null>(null)
@@ -64,6 +65,30 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
   const [pageOpenedAt] = useState(() => Date.now())
   const [historyOpen, setHistoryOpen] = useState(false)
   const [archiving, setArchiving] = useState(false)
+  /** the contract whose CAPTURE is reading now */
+  const [capturing, setCapturing] = useState<string | null>(null)
+  const readId = useRef<string | null>(null)
+  readId.current = read?.id ?? null
+  // NOTHING TO UNDO is a confirmation: it goes by itself
+  useAutoHide(info !== null, CONFIRMATION_BANNER_MS, () => setInfo(null), info)
+  /**
+   * the banners of something still pending, each with what it says: DISMISS hides one on this device until that
+   * changes (a contract gains objectives, is delivered again after more changes, a ship is chosen…)
+   */
+  const live: Record<string, string> = {}
+  if (state && plan) {
+    if (plan.capacity === null) live.noship = 'noship'
+    if (plan.unfittable.length > 0) live.unfittable = JSON.stringify(plan.unfittable.map((l) => [l.objectiveId, l.commodity, l.scu]))
+    const active = activeContracts(state)
+    for (const c of fullyDelivered(active, state)) live[`delivered:${c.id}`] = JSON.stringify(c.objectives.map((o) => [o.id, o.scuTotal, state.delivered[o.id] ?? 0]))
+    for (const c of active) if (c.objectives.length === 0) live[`noobj:${c.id}`] = 'no objectives'
+  }
+  const pending = useDismissed('manifest', live)
+  const dismissButton = (key: string): React.JSX.Element => (
+    <button type="button" className="touch-target" onClick={() => pending.dismiss(key)}>
+      DISMISS
+    </button>
+  )
 
   if (!state || !plan) {
     return (
@@ -138,6 +163,24 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
       setArchiving(false)
     }
   }
+  /**
+   * CAPTURE on a contract's NO OBJECTIVES PARSED banner: a screen read bound to that contract. A clean result is
+   * applied to it (with UNDO), anything else opens its review, and a failed read shows READ FAILED (App); only a
+   * refusal that brings no result (another read running, the contract gone) is shown here.
+   */
+  const capture = async (contractId: string): Promise<void> => {
+    const before = readId.current
+    setCapturing(contractId)
+    setError(null)
+    try {
+      const ack = await readNow({ contractId, mode: 'apply' })
+      if (!ack.ok && readId.current === before) setError(ack.error ?? 'READ FAILED')
+    } catch (e) {
+      setError(messageOf(e))
+    } finally {
+      setCapturing(null)
+    }
+  }
   const openedAt = status?.startedAt ? Date.parse(status.startedAt) : pageOpenedAt
   const dayStart = new Date(now).setHours(0, 0, 0, 0)
 
@@ -180,15 +223,16 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
             </Tip>
           ))}
         </div>
-        {plan.capacity === null && (
+        {plan.capacity === null && !pending.isDismissed('noship') && (
           <div className="banner red" role="alert">
             <span>NO SHIP SELECTED</span>
             <button type="button" className="touch-target" onClick={onOpenSettings}>
               OPEN SETTINGS
             </button>
+            {dismissButton('noship')}
           </div>
         )}
-        {plan.unfittable.length > 0 && (
+        {plan.unfittable.length > 0 && !pending.isDismissed('unfittable') && (
           <div className="banner amber" role="alert">
             <span>UNFITTABLE CARGO</span>
             <ul>
@@ -198,6 +242,7 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
                 </li>
               ))}
             </ul>
+            {dismissButton('unfittable')}
           </div>
         )}
         {notice && (
@@ -218,14 +263,7 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
             </button>
           </div>
         )}
-        {error && (
-          <div className="banner amber" role="alert">
-            <span>{error}</span>
-            <button type="button" className="touch-target" aria-label="Dismiss error" onClick={() => setError(null)}>
-              ✕
-            </button>
-          </div>
-        )}
+        <ErrorBanner text={error} tone="amber" dismissLabel="Dismiss error" onDismiss={() => setError(null)} />
         {state.parseWarnings.length > 0 && (
           <div>
             <div className="warnings-head">
@@ -253,26 +291,35 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
             )}
           </div>
         )}
-        {fullyDelivered(contracts, state).map((c) => (
-          <div key={c.id} className="banner notice" role="group" aria-label={`${c.title} · ALL DELIVERED`}>
-            <span>
-              <span className="mono">{c.title}</span> · ALL DELIVERED · MARK COMPLETE?
-            </span>
-            <button type="button" className="primary touch-target" onClick={() => void sendUser({ type: 'contract.ended', origin: 'user', id: c.id, status: 'completed' })}>
-              MARK COMPLETE
-            </button>
-          </div>
-        ))}
+        {fullyDelivered(contracts, state)
+          .filter((c) => !pending.isDismissed(`delivered:${c.id}`))
+          .map((c) => (
+            <div key={c.id} className="banner notice" role="group" aria-label={`${c.title} · ALL DELIVERED`}>
+              <span>
+                <span className="mono">{c.title}</span> · ALL DELIVERED · MARK COMPLETE?
+              </span>
+              <button type="button" className="primary touch-target" onClick={() => void sendUser({ type: 'contract.ended', origin: 'user', id: c.id, status: 'completed' })}>
+                MARK COMPLETE
+              </button>
+              {dismissButton(`delivered:${c.id}`)}
+            </div>
+          ))}
         {contracts
-          .filter((c) => c.objectives.length === 0)
+          .filter((c) => c.objectives.length === 0 && !pending.isDismissed(`noobj:${c.id}`))
           .map((c) => (
             <div key={c.id} className="banner amber" role="group" aria-label={`${c.title} · NO OBJECTIVES PARSED`}>
               <span>
                 NO OBJECTIVES PARSED · <span className="mono">{c.title}</span>
               </span>
+              <Tip help="manifest.capture" button>
+                <button type="button" className="primary touch-target" disabled={capturing !== null || !connected} onClick={() => void capture(c.id)}>
+                  {capturing === c.id ? 'READING…' : 'CAPTURE'}
+                </button>
+              </Tip>
               <button type="button" className="touch-target" onClick={() => setFix(c.id)}>
                 FIX
               </button>
+              {dismissButton(`noobj:${c.id}`)}
             </div>
           ))}
         {contracts.length === 0 && <p className="label">NO ACTIVE CONTRACTS · ADD ONE WITH + CONTRACT</p>}

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import type { Location, ReferenceData, Ship } from '@core/data/reference'
 import { emptyState, type AppState, type Contract, type PickupLeg } from '@core/model/types'
-import { endedContractsLikeRead, matchReadCandidates, matchReadToContract, normalizeRead, readNotes } from '@core/reader/normalize'
+import { endedContractsWithReadTitle, matchReadCandidates, matchReadToContract, normalizeRead, readNotes } from '@core/reader/normalize'
 import type { RawRead, ReadFields } from '@core/reader/types'
 import { objective } from '../../builders'
 
@@ -314,27 +314,32 @@ describe('matchReadCandidates / matchReadToContract', () => {
     expect(matchReadToContract(fields('Beta', [['Iron', 'Y', 4]]), s)).toBe('b')
   })
 
-  it('a different SCU contradicts: it is another offer with the same title', () => {
+  // owner rule (capture-fill CF-R1): a read never duplicates a contract with its title; the review shows what differs
+  it('a different SCU contradicts, yet the one active contract with the title stays the target', () => {
     const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 64]]))
-    expect(matchReadCandidates(fields('Alpha', [['Gold', 'X', 40]]), s)).toEqual([])
+    expect(matchReadCandidates(fields('Alpha', [['Gold', 'X', 40]]), s)).toEqual(['a'])
     expect(matchReadToContract(fields('Alpha', [['Gold', 'X', 64]]), s)).toBe('a')
   })
 
-  it('a same-title contract whose objectives contradict the read is not a match, and the title does not fall back elsewhere', () => {
+  it('a same-title contract whose objectives contradict the read is still its target, and the title does not fall back elsewhere', () => {
     const s = stateOf(contract('a', 'Covalex Local Delivery', [['Gold', 'X', 8]]), contract('b', 'Beta', [['Iron', 'Y', 4]]))
-    // another offer with the same templated title: different commodity, or different destination
-    expect(matchReadCandidates(fields('Covalex Local Delivery', [['Iron', 'X', 8]]), s)).toEqual([])
-    expect(matchReadCandidates(fields('Covalex Local Delivery', [['Gold', 'Y', 8]]), s)).toEqual([])
+    // a different commodity or destination under the same title: the review shows the difference, nothing is duplicated
+    expect(matchReadCandidates(fields('Covalex Local Delivery', [['Iron', 'X', 8]]), s)).toEqual(['a'])
+    expect(matchReadCandidates(fields('Covalex Local Delivery', [['Gold', 'Y', 8]]), s)).toEqual(['a'])
     // b has exactly the read's objectives but another title: the read's title says it is not b
-    expect(matchReadToContract(fields('Covalex Local Delivery', [['Iron', 'Y', 4]]), s)).toBeNull()
+    expect(matchReadToContract(fields('Covalex Local Delivery', [['Iron', 'Y', 4]]), s)).toBe('a')
   })
 
-  it('every read row must agree with a different contract objective; a row not in the contract contradicts', () => {
-    const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4]]))
-    expect(matchReadToContract(fields('Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4], ['Tin', 'Z', 2]]), s)).toBeNull()
-    expect(matchReadToContract(fields('Alpha', [['Iron', 'Y', 4], ['Gold', 'X', 8]]), s)).toBe('a')
-    // one contract objective cannot answer two read rows
-    expect(matchReadCandidates(fields('Alpha', [['Gold', 'X', 8], ['Gold', 'X', 8]]), s)).toEqual([])
+  it('every read row must agree with a different contract objective to fit; a lone same-title contract is the target either way', () => {
+    const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4]]), contract('b', 'Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4], ['Tin', 'Z', 2]]))
+    // a row not in a: only b fits
+    expect(matchReadToContract(fields('Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4], ['Tin', 'Z', 2]]), s)).toBe('b')
+    const one = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4]]))
+    expect(matchReadToContract(fields('Alpha', [['Iron', 'Y', 4], ['Gold', 'X', 8]]), one)).toBe('a')
+    expect(matchReadToContract(fields('Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4], ['Tin', 'Z', 2]]), one)).toBe('a')
+    // one contract objective cannot answer two read rows: a does not fit, b (Gold twice) does
+    const twice = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4]]), contract('b', 'Alpha', [['Gold', 'X', 8], ['Gold', 'X', 8]]))
+    expect(matchReadCandidates(fields('Alpha', [['Gold', 'X', 8], ['Gold', 'X', 8]]), twice)).toEqual(['b'])
   })
 
   describe('a partial read of a tracked contract (missing, blank or unrecognized rows)', () => {
@@ -353,8 +358,8 @@ describe('matchReadCandidates / matchReadToContract', () => {
       expect(matchReadToContract(read, tracked())).toBe('a')
     })
 
-    it('does not match when a row is not in the contract', () => {
-      expect(matchReadCandidates(fields('Alpha', [['Gold', 'X', 40], ['Copper', 'Z', 8]]), tracked())).toEqual([])
+    it('a row not in the contract does not make another contract: the one with the title stays the target', () => {
+      expect(matchReadCandidates(fields('Alpha', [['Gold', 'X', 40], ['Copper', 'Z', 8]]), tracked())).toEqual(['a'])
     })
 
     it('lists every compatible same-title contract for the picker', () => {
@@ -362,23 +367,24 @@ describe('matchReadCandidates / matchReadToContract', () => {
       expect(matchReadCandidates(fields('Alpha', [['Gold', 'X', 40]]), s)).toEqual(['a', 'b'])
     })
 
-    it('an SCU flagged uncertain never blocks the match; the same value unflagged does', () => {
-      const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 64], ['Iron', 'Y', 24]]))
+    it('an SCU flagged uncertain never blocks the fit; the same value unflagged does', () => {
+      // d fits nothing read: unflagged, neither fits and both same-title contracts are offered
+      const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 64], ['Iron', 'Y', 24]]), contract('d', 'Alpha', [['Tin', 'Z', 8]]))
       const read = fields('Alpha', [['Gold', 'X', 164]])
-      expect(matchReadCandidates(read, s)).toEqual([])
-      expect(matchReadToContract({ ...read, uncertain: ['objectives.0.scuTotal'] }, s)).toBe('a')
+      expect(matchReadCandidates(read, s)).toEqual(['a', 'd'])
+      expect(matchReadCandidates({ ...read, uncertain: ['objectives.0.scuTotal'] }, s)).toEqual(['a'])
     })
 
-    it('a destination flagged uncertain never blocks the match; the same value unflagged does', () => {
-      const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 64], ['Iron', 'Y', 24]]))
+    it('a destination flagged uncertain never blocks the fit; the same value unflagged does', () => {
+      const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 64], ['Iron', 'Y', 24]]), contract('d', 'Alpha', [['Tin', 'Z', 8]]))
       const read = fields('Alpha', [['Gold', 'Q', 64]])
-      expect(matchReadCandidates(read, s)).toEqual([])
-      expect(matchReadToContract({ ...read, uncertain: ['objectives.0.destination'] }, s)).toBe('a')
+      expect(matchReadCandidates(read, s)).toEqual(['a', 'd'])
+      expect(matchReadCandidates({ ...read, uncertain: ['objectives.0.destination'] }, s)).toEqual(['a'])
     })
 
-    it('does not match when the SCU contradicts', () => {
+    it('a contradicting SCU does not fit, yet never makes a second contract of the title', () => {
       const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 64], ['Iron', 'Y', 24]]))
-      expect(matchReadCandidates(fields('Alpha', [['Gold', 'X', 40]]), s)).toEqual([])
+      expect(matchReadCandidates(fields('Alpha', [['Gold', 'X', 40]]), s)).toEqual(['a'])
     })
   })
 
@@ -386,7 +392,8 @@ describe('matchReadCandidates / matchReadToContract', () => {
     const s = stateOf(contract('a', 'Alpha', [['Gold', 'X', 8], ['Iron', 'Y', 4]]))
     expect(matchReadToContract(partial('Alpha', [[null, 'X', 8], ['Iron', null, null]]), s)).toBe('a')
     expect(matchReadToContract(partial('Alpha', [[null, null, null], ['Gold', 'X', 8], ['Iron', 'Y', 4]]), s)).toBe('a')
-    expect(matchReadToContract(partial('Alpha', [[null, 'Z', 8], ['Iron', 'Y', 4]]), s)).toBeNull()
+    // a row that contradicts: the contract does not fit, but it is still the one with the title
+    expect(matchReadToContract(partial('Alpha', [[null, 'Z', 8], ['Iron', 'Y', 4]]), s)).toBe('a')
   })
 
   it('same-title ties are resolved by the objective set', () => {
@@ -634,11 +641,15 @@ describe('fix round 1: placeholders and ended contracts', () => {
     expect(matchReadCandidates({ ...f, title: null }, stateOf(same))).toEqual([])
   })
 
-  it('finds the ended contracts a read repeats: same title and the same objectives', () => {
+  // owner rule (capture-fill CF-R2/CF-R4): by title alone, whatever the objectives
+  it('finds the ended contracts with the read title: the abandoned or failed ones to restore (latest first), and the completed ones', () => {
     const f = fields('Haul Cargo | Senior - L', [['Gold', 'X', 8]])
     const done = contract('a', 'Haul Cargo', [['Gold', 'X', 8]], 'completed')
-    const other = contract('b', 'Haul Cargo', [['Gold', 'Y', 8]], 'abandoned')
+    const other = { ...contract('b', 'Haul Cargo', [['Gold', 'Y', 8]], 'abandoned'), endedAt: '2026-11-30T10:00:00.000Z' }
+    const failed = { ...contract('f', 'Haul Cargo', [['Iron', 'Y', 4]], 'failed'), endedAt: '2026-11-30T11:00:00.000Z' }
     const active = contract('c', 'Haul Cargo', [['Gold', 'X', 8]])
-    expect(endedContractsLikeRead(f, stateOf(done, other, active))).toEqual(['a'])
+    const elsewhere = contract('d', 'Other Cargo', [['Gold', 'X', 8]], 'abandoned')
+    expect(endedContractsWithReadTitle(f, stateOf(done, other, failed, active, elsewhere))).toEqual({ restorable: ['f', 'b'], completed: ['a'] })
+    expect(endedContractsWithReadTitle({ ...f, title: null }, stateOf(done, other))).toEqual({ restorable: [], completed: [] })
   })
 })

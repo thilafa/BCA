@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ErrorBanner } from './banners'
 import { messageOf } from './manifest/manifestModel'
 
 export interface UpdateBannerProps {
@@ -38,11 +39,7 @@ export function UpdateBanner({ version, statusError = null, onRestart, onDismiss
           ✕
         </button>
       </div>
-      {(error ?? statusError) && (
-        <div className="banner red" role="alert">
-          <span>{error ?? statusError}</span>
-        </div>
-      )}
+      <ErrorBanner text={error ?? statusError} onDismiss={() => setError(null)} />
     </>
   )
 }

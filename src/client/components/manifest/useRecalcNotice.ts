@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PlanView } from '@core/plan/buildPlan'
 import { diffPlans } from '@core/plan/diff'
-
-const AUTO_HIDE_MS = 8000
+import { CONFIRMATION_BANNER_MS, useAutoHide } from '../banners'
 /** how long after an accepted command a plan change still counts as its result */
 const SETTLE_MS = 3000
 
@@ -58,11 +57,8 @@ export function useRecalcNotice(plan: PlanView | null): {
     if (text) setNotice(text)
   }, [plan])
 
-  useEffect(() => {
-    if (!notice) return
-    const t = setTimeout(() => setNotice(null), AUTO_HIDE_MS)
-    return () => clearTimeout(t)
-  }, [notice])
+  // a confirmation: it goes by itself (✕ sooner)
+  useAutoHide(notice !== null, CONFIRMATION_BANNER_MS, () => setNotice(null), notice)
 
   useEffect(
     () => () => {

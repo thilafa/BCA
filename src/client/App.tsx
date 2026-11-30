@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { matchReadCandidates } from '@core/reader/normalize'
 import type { ReadResult } from '@core/reader/types'
 import { READ_ALREADY_APPLIED } from '@shared/protocol'
 import { BcaProvider, useBca } from './BcaProvider'
 import { loadedText, planFreight } from '@core/reader/freight/apply'
 import { AutoAddBanner } from './components/AutoAddBanner'
+import { ErrorBanner } from './components/banners'
 import { CaptureShutter } from './components/CaptureShutter'
 import { FreightBanner, FreightReview } from './components/FreightReview'
 import { planAutoApply } from './components/autoApply'
@@ -12,7 +12,7 @@ import { ReadBanner } from './components/ReadBanner'
 import { ContractDetail } from './components/manifest/ContractDetail'
 import { ReadReview } from './components/ReadReview'
 import { ScuHereDraftsProvider } from './components/hold/scuHereDrafts'
-import { hasReadData } from './components/readModel'
+import { hasReadData, readChoice } from './components/readModel'
 import { messageOf } from './components/manifest/manifestModel'
 import { NoticeText } from './components/manifest/NoticeText'
 import { useRecalcNotice } from './components/manifest/useRecalcNotice'
@@ -102,7 +102,10 @@ function Shell(): React.JSX.Element {
   useLayoutEffect(() => {
     if (!read || !bca.state || judged.current.has(read.id)) return
     judged.current.add(read.id)
-    if (!autoAdd) return
+    // a CAPTURE on one contract's banner is applied when clean whatever AUTO-ADD CLEAN SCANS says (CF-R6); one that
+    // fills an open editor never is
+    if (read.target?.mode === 'fill') return
+    if (!autoAdd && read.target?.mode !== 'apply') return
     // a clean freight terminal read records its pickups as SCU HERE? CONFIRM would (Polish 2 §4.5)
     if (read.freight) {
       const freight = planFreight(read, bca.state, bca.plan, placeNames)
@@ -132,9 +135,13 @@ function Shell(): React.JSX.Element {
       )
       .finally(() => setAutoApplying((id) => (id === read.id ? null : id)))
   }, [read, bca.state, bca.plan, autoAdd, locationMap, placeNames, sendBatch])
-  // matched against the contracts as they are now: the log may have created or ended one since the read
-  const candidates = read && bca.state && !read.freight ? matchReadCandidates(read.fields, bca.state) : []
-  const matchedTitle = candidates.length === 1 ? (bca.state?.contracts[candidates[0]!]?.title ?? null) : null
+  // matched against the contracts as they are now: the log may have created or ended one since the read. What REVIEW
+  // goes to (CF-R1 to CF-R4): an active contract, several to pick from, an ended one of the title, or a new one
+  const choice = read && bca.state && !read.freight ? readChoice(read, bca.state) : null
+  const matchedTitle = choice?.kind === 'contract' ? (bca.state?.contracts[choice.id]?.title ?? null) : null
+  const endedContract = choice?.kind === 'restore' ? bca.state?.contracts[choice.id] : choice?.kind === 'completed' ? bca.state?.contracts[choice.ids[0]!] : undefined
+  /** a CAPTURE that fills an open editor: that editor shows it, no banner (a failed one still shows READ FAILED) */
+  const fills = read?.target?.mode === 'fill' && hasReadData(read)
   const closeReview = (): void => setReviewing(false)
   return (
     <div className="shell">
@@ -162,14 +169,7 @@ function Shell(): React.JSX.Element {
           onDismiss={() => setDismissedUpdate({ version: bca.status?.update.version ?? null })}
         />
       )}
-      {scanError && (
-        <div className="banner red" role="alert">
-          <span>{scanError}</span>
-          <button type="button" className="touch-target" onClick={() => setScanError(null)}>
-            DISMISS
-          </button>
-        </div>
-      )}
+      <ErrorBanner text={scanError} onDismiss={() => setScanError(null)} />
       {panel.notice && (
         <div className="banner notice" role="status">
           <span>
@@ -209,11 +209,12 @@ function Shell(): React.JSX.Element {
           }}
         />
       )}
-      {read && !read.freight && autoApplying !== read.id && added?.read.id !== read.id && (
+      {read && !read.freight && !fills && autoApplying !== read.id && added?.read.id !== read.id && (
         <ReadBanner
           read={read}
           matchedTitle={matchedTitle}
-          choices={candidates.length}
+          choices={choice?.kind === 'pick' ? choice.candidates.length : 0}
+          ended={endedContract ? { title: endedContract.title, status: endedContract.status } : null}
           onReview={() => setReviewing(true)}
           onCalibrate={bca.local ? () => setScreen('calibrate') : undefined}
           onDismiss={() => {
