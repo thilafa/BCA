@@ -94,6 +94,13 @@ describe('parseFleetyardsGrids', () => {
     expect(parseFleetyardsGrids(null)).toEqual([])
     expect(parseFleetyardsGrids([raw.cargoGrids[0]])).toHaveLength(1)
   })
+
+  it('refuses a grid placed or sized past 500 m on any axis', () => {
+    const ok = { name: 'ok', position: [-500, 0, 499.9], rotation: [0, 0, 0, 1], size: [500, 2.5, 2.5] }
+    const far = { ...ok, name: 'far', position: [0, -500.1, 0] }
+    const huge = { ...ok, name: 'huge', size: [1.25, 1.25, 1e6] }
+    expect(parseFleetyardsGrids([ok, far, huge]).map((g) => g.name)).toEqual(['ok'])
+  })
 })
 
 describe('fleetyardsBoxes', () => {

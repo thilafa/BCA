@@ -76,6 +76,8 @@ export type FleetyardsHolo =
 
 const MAX_GRIDS = 500
 const MAX_NAME = 200
+/** metres: no ship's grid sits or reaches this far on any axis (the largest hulls are about 250 m long) */
+const MAX_METRES = 500
 /** a grid's up axis within ~5° of world y, and its own x within ~5° of world x or z */
 const ALIGNED = 0.996
 /** metres two boxes may share along every axis before they count as overlapping */
@@ -103,8 +105,8 @@ function numbers(v: unknown, keys: readonly string[]): number[] | null {
 }
 
 /**
- * The top-level `cargoGrids` of a loadout-preview answer (or the list itself); a malformed grid is left out. Module
- * hulls' grids (in their modules' own frames) are never read.
+ * The top-level `cargoGrids` of a loadout-preview answer (or the list itself); a malformed grid, or one placed or sized
+ * past MAX_METRES, is left out. Module hulls' grids (in their modules' own frames) are never read.
  */
 export function parseFleetyardsGrids(raw: unknown): FleetyardsGrid[] {
   const list = Array.isArray(raw) ? raw : isRecord(raw) && Array.isArray(raw.cargoGrids) ? raw.cargoGrids : []
@@ -115,6 +117,8 @@ export function parseFleetyardsGrids(raw: unknown): FleetyardsGrid[] {
     const rotation = numbers(g.rotation, ['x', 'y', 'z', 'w'])
     const size = numbers(g.size, ['x', 'y', 'z'])
     if (!position || !rotation || !size || size.some((s) => s <= 0) || rotation.every((q) => q === 0)) continue
+    // an absurd place or size is a broken answer, never a grid
+    if (position.some((v) => Math.abs(v) > MAX_METRES) || size.some((v) => v > MAX_METRES)) continue
     out.push({
       name: g.name,
       port: typeof g.port === 'string' && g.port.length <= MAX_NAME ? g.port : null,
