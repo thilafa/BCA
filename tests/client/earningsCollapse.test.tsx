@@ -4,7 +4,7 @@ import css from '../../src/client/theme.css?raw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { emptyState, type AppState, type RunSummary } from '@core/model/types'
-import { EARN_COLLAPSED_KEY, EarningsSummary, type EarningsSummaryProps } from '../../src/client/components/manifest/EarningsSummary'
+import { EARN_COLLAPSED_KEY, EarningsSummary, RUN_ARCHIVED_BANNER_MS, type EarningsSummaryProps } from '../../src/client/components/manifest/EarningsSummary'
 import { HELP } from '../../src/client/help/helpText'
 import { OPEN_DELAY_MS } from '../../src/client/help/Tip'
 import { contract } from './bcaFixtures'
@@ -214,6 +214,44 @@ describe('EARNINGS collapse', () => {
     expect(screen.getByText('RUN ARCHIVED')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'UNDO' }))
     expect(onUndo).toHaveBeenCalledTimes(1)
+  })
+
+  describe('the RUN ARCHIVED banner hides itself', () => {
+    afterEach(() => vi.useRealTimers())
+    const archiveNow = async (onUndo = vi.fn()): Promise<void> => {
+      renderSummary({ onArchive: async () => null, undoableArchive: true, onUndo })
+      fireEvent.click(screen.getByRole('button', { name: 'EXPAND EARNINGS' }))
+      fireEvent.click(screen.getByRole('button', { name: 'ARCHIVE RUN' }))
+      await act(async () => {
+        fireEvent.click(within(screen.getByRole('alertdialog', { name: 'ARCHIVE RUN' })).getByRole('button', { name: 'ARCHIVE' }))
+      })
+    }
+
+    it('goes after RUN_ARCHIVED_BANNER_MS, not before', async () => {
+      vi.useFakeTimers()
+      expect(RUN_ARCHIVED_BANNER_MS).toBe(10_000)
+      await archiveNow()
+      expect(screen.getByText('RUN ARCHIVED')).toBeInTheDocument()
+      act(() => {
+        vi.advanceTimersByTime(RUN_ARCHIVED_BANNER_MS - 1)
+      })
+      expect(screen.getByText('RUN ARCHIVED')).toBeInTheDocument()
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(screen.queryByText('RUN ARCHIVED')).toBeNull()
+    })
+
+    it('its UNDO before the timeout still calls onUndo', async () => {
+      vi.useFakeTimers()
+      const onUndo = vi.fn()
+      await archiveNow(onUndo)
+      act(() => {
+        vi.advanceTimersByTime(RUN_ARCHIVED_BANNER_MS - 1)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'UNDO' }))
+      expect(onUndo).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('T3: a keyboard toggle keeps the focus on the toggle, collapsed and expanded', () => {
