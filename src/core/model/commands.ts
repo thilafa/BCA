@@ -8,7 +8,7 @@ import { legPath, legsAfterAdd, legsAtTotal, nextUserLegId, pickupsProblem, sing
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { contractSystemHint, matchLocation, normalize } from '../data/match'
 import { completionStop } from '../log/completionParts'
-import { archiveRun, awardArchived, findArchived, trackRun } from './run'
+import { archiveRun, awardArchived, findArchived, removeContract, trackRun } from './run'
 import { titleKey } from '../reader/titleKey'
 import { BOX_SIZES, completionKey, type AppState, type Contract, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
@@ -80,6 +80,10 @@ export type Command =
   | { type: 'contract.reward'; origin: Origin; id: string; amount: number; at?: string }
   /** ARCHIVE RUN (Polish 4): the finished contracts and the run's stops go to history; a new run starts */
   | { type: 'run.archive'; origin: 'user' }
+  /** REMOVE on a finished contract: it is gone for good (no history, no earnings) and the log never brings it back */
+  | { type: 'contract.remove'; origin: 'user'; id: string }
+  /** RESTORE on an abandoned contract: active again (a user-owned status) */
+  | { type: 'contract.restore'; origin: 'user'; id: string }
   | { type: 'contract.manual'; origin: 'user'; contract: ManualContract }
   /** `rawText`: for a pickup or destination, the read text the place stands in for (the game's location placeholder) */
   | { type: 'field.edit'; origin: Origin; contractId: string; objectiveId: string | null; field: EditableField; value: unknown; rawText?: string }
@@ -925,6 +929,8 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
   // Polish 4 fix round 1 (C1): an archived contract is a tombstone. A replay of the log (startup, RESYNC) never
   // brings it back or ends it again; a payment the log reports after the archive goes into its history entry.
   const logged = loggedContract(cmd)
+  // REMOVE (2026-11-30): a removed contract is a tombstone too, and its payment goes nowhere (no earnings effect)
+  if (logged !== null && !state.contracts[logged] && state.removedContracts?.includes(logged)) return ok(state)
   if (logged !== null && !state.contracts[logged] && findArchived(state, logged)) {
     if (cmd.type === 'contract.reward' && cmd.origin === 'log' && typeof cmd.amount === 'number' && Number.isFinite(cmd.amount) && cmd.amount >= 0) {
       return ok(awardArchived(state, logged, cmd.amount, timeOr(cmd.at, now)))
@@ -991,6 +997,25 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       if (cmd.origin !== 'user') return fail('archiving a run is user-only')
       const archived = archiveRun(state, ref, now)
       return typeof archived === 'string' ? fail(archived) : ok(archived)
+    }
+    case 'contract.remove': {
+      if (cmd.origin !== 'user') return fail('removing a contract is user-only')
+      const c = state.contracts[cmd.id]
+      if (!c) return fail(`unknown contract ${cmd.id}`)
+      if (!END_STATUSES.includes(c.status)) return fail(`contract ${cmd.id} is ${c.status}: abandon it first`)
+      // its boxes leave the hold plan as at its end (boxes resting on them are unconfirmed too), then it goes
+      const mine = new Set(c.objectives.map((o) => o.id))
+      return ok(removeContract(releaseBoxes(state, (id) => mine.has(parseBoxId(id)?.objectiveId ?? ''), ref), cmd.id))
+    }
+    case 'contract.restore': {
+      if (cmd.origin !== 'user') return fail('restoring a contract is user-only')
+      const c = state.contracts[cmd.id]
+      if (!c) return fail(`unknown contract ${cmd.id}`)
+      if (c.status !== 'abandoned') return fail(`contract ${cmd.id} is not abandoned`)
+      const fromLog = c.provenance.status !== undefined && c.provenance.status.origin !== 'user'
+      const edited = writeField(c, 'status', c.status, 'active', 'user', now, ({ endedAt: _ended, ...x }) => ({ ...x, status: 'active' }))
+      // the log's abandon the owner overrides is seen: a resync replaying it raises no conflict
+      return ok(withContract(state, fromLog ? rememberIncoming(edited, 'status', c.status) : edited))
     }
     case 'contract.manual':
       return addManual(state, cmd.contract, ref, now)

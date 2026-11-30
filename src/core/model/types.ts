@@ -238,6 +238,11 @@ export interface AppState {
   history: ArchivedRun[]
   /** the totals of the oldest runs dropped from `history` beyond its cap; absent: none dropped */
   historyFolded?: RunTotals
+  /**
+   * ids of contracts the owner removed (REMOVE on a finished contract): tombstones, so a log replay (startup,
+   * RESYNC) never brings them back, ends them or pays them; absent: none removed
+   */
+  removedContracts?: string[]
 }
 
 export const BOX_SIZES = [1, 2, 4, 8, 16, 24, 32] as const
