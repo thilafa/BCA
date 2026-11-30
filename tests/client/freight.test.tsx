@@ -113,6 +113,17 @@ describe('freight reads in the app', () => {
     expect(api.sendBatch).not.toHaveBeenCalled()
   })
 
+  it('a contract banner CAPTURE that read the freight terminal waits for the review, whatever AUTO-ADD says (review #5)', async () => {
+    const targeted = { ...CLEAN, target: { contractId: 'G', mode: 'apply' as const }, matchedContractId: 'G' }
+    for (const autoAdd of [false, true]) {
+      const api = mount({ read: targeted, ownRead: 'F1' }, autoAdd)
+      const { unmount } = render(<App />)
+      expect(await screen.findByRole('status', { name: 'Freight read' })).toBeInTheDocument()
+      expect(api.sendBatch).not.toHaveBeenCalled()
+      unmount()
+    }
+  })
+
   it('a size set in the review is taught only on CONFIRM', async () => {
     const api = mount({ read: UNSURE })
     render(<App />)

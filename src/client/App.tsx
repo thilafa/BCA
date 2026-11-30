@@ -108,8 +108,10 @@ function Shell(): React.JSX.Element {
     if (read.target) {
       if (read.target.mode !== 'apply' || ownRead !== read.id) return
     } else if (!autoAdd) return
-    // a clean freight terminal read records its pickups as SCU HERE? CONFIRM would (Polish 2 §4.5)
+    // a clean freight terminal read records its pickups as SCU HERE? CONFIRM would (Polish 2 §4.5); one a contract's
+    // CAPTURE brought is not what the owner asked for, so it waits for the review (CF-R19)
     if (read.freight) {
+      if (read.target) return
       const freight = planFreight(read, bca.state, bca.plan, placeNames)
       if (!freight.clean) return
       setAutoApplying(read.id)
