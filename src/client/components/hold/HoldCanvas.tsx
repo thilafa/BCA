@@ -3,14 +3,17 @@ import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { BackSide, BoxGeometry, EdgesGeometry, Matrix4, type Group, type Ray, type Vector3 } from 'three'
 import { bayCtx } from '@core/hold/frame'
-import { CELL_METRES, HOLO_UNAVAILABLE, type HoloEntry, type HoloModelTransform } from '@core/hold/holoCalibration'
+import { CELL_METRES, HOLO_SOURCE_ESTIMATE, HOLO_UNAVAILABLE, type HoloEntry, type HoloModelTransform } from '@core/hold/holoCalibration'
 import { isSupported } from '@core/hold/support'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { locationColor } from '../locationColors'
 import { BayShell } from './BayShell'
+import { HoldMarks } from './HoldMarks'
+import { holdCompass } from './holdCompass'
 import { BoxMesh } from './BoxMesh'
 import { HoldHtml } from './HoldHtml'
 import { HtmlTarget } from './htmlTarget'
+import { estimateHoloEntry } from './holoEstimate'
 import { holoLayout, hullCorners, padTransform } from './holoLayout'
 import { cloneHull, useHoloHull, type HoloStatus, type LoadedHull } from './holoHull'
 import {
@@ -78,6 +81,8 @@ export interface HoldCanvasProps {
   hologram?: HoloEntry | null
   /** told how the hologram is doing (off, loading, ready, unavailable) */
   onHologram?: (status: HoloStatus) => void
+  /** told the entry an estimate seed (HoloEntry.seed) became once the model loaded: the calibration tool starts there */
+  onHologramEntry?: (entry: HoloEntry) => void
   /** a grid drawn in cyan: the calibration tool's selection */
   selectedBay?: string | null
 }
@@ -179,6 +184,8 @@ interface CameraRigProps {
   placed?: PlacedBays
   /** the hologram's hull corners (scene cells) while it is shown: framed with the bays */
   hull?: Vec3[]
+  /** the FRONT and RAMP marks' corners (scene cells): framed with the bays */
+  marks?: Vec3[]
 }
 
 /**
@@ -186,17 +193,17 @@ interface CameraRigProps {
  * changes (not on a new array of the same bays, nor on a grid nudged by the calibration tool); the orbit controls
  * take over after.
  */
-function CameraRig({ view, bays, anchored, placed, hull }: CameraRigProps): null {
+function CameraRig({ view, bays, anchored, placed, hull, marks }: CameraRigProps): null {
   const camera = useThree((s) => s.camera)
   const controls = useThree((s) => s.controls) as OrbitHandle | null
   const size = useThree((s) => s.size)
-  const latest = useRef({ bays, anchored, placed, hull, aspect: 1 })
-  latest.current = { bays, anchored, placed, hull, aspect: size.width / Math.max(1, size.height) }
+  const latest = useRef({ bays, anchored, placed, hull, marks, aspect: 1 })
+  latest.current = { bays, anchored, placed, hull, marks, aspect: size.width / Math.max(1, size.height) }
   const holdKey = `${bays.map((b) => b.id).join('|')}${placed ? ':holo' : ''}${hull ? ':hull' : ''}`
   const ready = controls !== null
   useEffect(() => {
-    const { bays: now, anchored: fixed, placed: at, hull: shell, aspect } = latest.current
-    const bounds = frameBounds(now, fixed, at, shell)
+    const { bays: now, anchored: fixed, placed: at, hull: shell, marks: extra, aspect } = latest.current
+    const bounds = frameBounds(now, fixed, at, [...(shell ?? []), ...(extra ?? [])])
     const frame = cameraFrame(view, bounds, FOV, aspect)
     const clip = cameraClip(frame, bounds)
     camera.position.set(...frame.position)
@@ -285,6 +292,11 @@ export function HoldScene({
   const hullBox = holo?.hull?.box
   const hullModel = holo?.model
   const hullFrame = useMemo(() => (hullBox && hullModel ? hullCorners(hullBox, hullModel) : undefined), [hullBox, hullModel])
+  // FRONT and RAMP: on the bays drawn, as they are placed (the hologram's grids included), sized to what is framed
+  const compass = useMemo(
+    () => holdCompass(hold.bays, hold.anchored, sceneBays, placed, hold.fore, hullFrame),
+    [hold.bays, hold.anchored, sceneBays, placed, hold.fore, hullFrame]
+  )
 
   const noted = useRef(false)
   const begin = (next: Move): void => {
@@ -562,8 +574,9 @@ export function HoldScene({
           <meshBasicMaterial visible={false} side={BackSide} />
         </mesh>
       )}
-      <CameraRig view={view} bays={sceneBays} anchored={hold.anchored} placed={placed} hull={hullFrame} />
+      <CameraRig view={view} bays={sceneBays} anchored={hold.anchored} placed={placed} hull={hullFrame} marks={compass.corners} />
       {holo?.hull && <HoloHull hull={holo.hull} model={holo.model} />}
+      <HoldMarks compass={compass} />
       {hold.bays.map((bay) => (
         <BayShell
           key={bay.id}
@@ -662,6 +675,20 @@ export function holoView(
   }
 }
 
+/**
+ * The hologram to draw: an estimate seed becomes the estimate once its model is ready (until then it is a hull with no
+ * grids, shown LOADING HOLOGRAM); a FleetYards entry that places only some grids gets the estimate's placements for
+ * the others (until then they stand where today's view puts them); any other entry as it is.
+ */
+export function resolveHologram(hologram: HoloEntry | null | undefined, hold: ShipHold, status: HoloStatus, hull: LoadedHull | null): HoloEntry | null {
+  if (!hologram) return null
+  if (!hologram.seed || status !== 'ready' || !hull) return hologram
+  const made = estimateHoloEntry(hologram.slug, hull.box, hold)
+  if (hologram.source === HOLO_SOURCE_ESTIMATE) return made
+  const { seed: _seed, ...placed } = hologram
+  return { ...placed, grids: { ...made.grids, ...hologram.grids } }
+}
+
 /** the pixel ratio while the hull is drawn: its additive overdraw costs per pixel (a tablet's 2x screen doubles it) */
 const HULL_MAX_DPR = 1.5
 /** the canvas's device-pixel-ratio range */
@@ -672,7 +699,7 @@ export const ROTATE_LABEL = 'ROTATE ⟳'
 export const HOLD_3D_LOST = '3D HOLD UNAVAILABLE · USE THE LISTS'
 
 /** The 3D hold: bays, boxes by destination, camera presets, optional moving of boxes (drag or tap-tap). */
-export default function HoldCanvas({ hologram, onHologram, onDragging, ...props }: HoldCanvasProps): React.JSX.Element {
+export default function HoldCanvas({ hologram, onHologram, onHologramEntry, onDragging, ...props }: HoldCanvasProps): React.JSX.Element {
   // lost WebGL contexts: the first brings a fresh canvas without the hologram, the second a plain message
   const [lost, setLost] = useState(0)
   const glCanvas = useRef<HTMLCanvasElement | null>(null)
@@ -693,7 +720,12 @@ export default function HoldCanvas({ hologram, onHologram, onDragging, ...props 
   useEffect(() => {
     onHologram?.(status)
   }, [onHologram, status])
-  const shown = useMemo(() => holoView(props.hold, wanted, status, hull), [props.hold, wanted, status, hull])
+  // an estimate seed is made into the estimate from the model's bounds once it has loaded (holoEstimate)
+  const entry = useMemo(() => resolveHologram(wanted, props.hold, status, hull), [wanted, props.hold, status, hull])
+  useEffect(() => {
+    if (wanted?.seed && entry && !entry.seed) onHologramEntry?.(entry)
+  }, [wanted, entry, onHologramEntry])
+  const shown = useMemo(() => holoView(props.hold, entry, status, hull), [props.hold, entry, status, hull])
   const [dragging, setDragging] = useState(false)
   // a box is being moved (dragged, or selected by touch): only then can it be rotated
   const [moving, setMoving] = useState(false)

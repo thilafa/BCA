@@ -880,6 +880,13 @@ describe('SHIP → CALIBRATE HOLOGRAM (Polish 2 §3)', () => {
     expect(open).toHaveBeenCalledTimes(1)
   })
 
+  it('also for a ship whose hologram is estimated (a model, no calibration): the tool starts from the estimate', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ ships: {}, overridden: [], models: { 'Drake Caterpillar': 'drak-caterpillar' } }))
+    mockBca({}, { shipName: 'Drake Caterpillar' })
+    render(<SettingsScreen onCalibrateHologram={() => {}} />)
+    expect(await within(section('SHIP')).findByRole('button', { name: 'CALIBRATE HOLOGRAM' })).toBeInTheDocument()
+  })
+
   it('never for a ship without a hologram, nor on a LAN device (which never asks for the calibration)', async () => {
     mockBca({}, { shipName: 'Drake Caterpillar' })
     const { unmount } = render(<SettingsScreen onCalibrateHologram={() => {}} />)

@@ -10,7 +10,8 @@ import { createHotkey } from './capture/hotkey'
 import { loadWin32KeyState } from './capture/keyState'
 import { createKeyStateHotkey } from './capture/keyStateHotkey'
 import { createHoloCalibrationStore } from './holo/calibrationStore'
-import { createHoloModels } from './holo/models'
+import { createHoloGrids } from './holo/grids'
+import { createHoloModels, createSerial } from './holo/models'
 import { createHoloRoutes } from './holo/routes'
 import { detectInstalls, type DetectedInstall } from './installDetect'
 import { createSecretStore, keysUnreadable, keyStatus } from './secrets'
@@ -102,6 +103,8 @@ async function main(): Promise<void> {
   if (opened.error) console.error(`BCA: ${opened.error}`)
   const initialSettings = opened.settings
   const ref = loadReferenceData(resourcePath('data', 'reference'))
+  /** every request to FleetYards (hologram models and cargo grids) waits for the one before it */
+  const fleetyards = createSerial()
   let server: ServerHandle | null = null
   // quantum travel times learned from the owner's own jumps (Polish 3), in userData; clients get them with the status
   const qtStore = createQtStore({ file: join(userData, 'qt-learned.json'), onError: logError('saving the learned QT times failed') })
@@ -286,13 +289,16 @@ async function main(): Promise<void> {
     getKeyStatus: () => keyStatus(secrets),
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
-    // the ship hologram: FleetYards models cached in userData/holo, the calibration with the user's override
+    // the ship hologram: FleetYards models and cargo grids cached in userData/holo (one request to FleetYards at a
+    // time between them), the calibration with the user's override
     holo: createHoloRoutes({
       calibration: createHoloCalibrationStore({
         shippedFile: resourcePath('data', 'reference', 'holo-calibration.json'),
         overrideFile: join(userData, 'holo-calibration.json')
       }),
-      models: createHoloModels({ dir: join(userData, 'holo') })
+      models: createHoloModels({ dir: join(userData, 'holo'), serial: fleetyards }),
+      grids: createHoloGrids({ dir: join(userData, 'holo'), serial: fleetyards }),
+      holdData: ref.holdData
     }),
     // the CA lives in userData/tls (its key encrypted by the OS); opened the first time LAN HTTPS is needed
     openTls: () => openTls({ dir: userData, safeStorage, interfaces: networkInterfaces }),

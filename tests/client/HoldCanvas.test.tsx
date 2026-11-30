@@ -2,9 +2,9 @@ import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { useThree } from '@react-three/fiber'
 import { BoxGeometry, FrontSide, Mesh, PerspectiveCamera, Ray, Raycaster, Vector3, type Object3D } from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HoloEntry } from '@core/hold/holoCalibration'
+import { holoSeed, type HoloEntry } from '@core/hold/holoCalibration'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
-import { CARRIER_NOTE, HoldScene, holoView, LOADING_HOLOGRAM, NO_GRID_DATA } from '../../src/client/components/hold/HoldCanvas'
+import { CARRIER_NOTE, HoldScene, holoView, LOADING_HOLOGRAM, NO_GRID_DATA, resolveHologram } from '../../src/client/components/hold/HoldCanvas'
 import { boxFill, brightFill, dimmedFill } from '../../src/client/components/hold/holdGeometry'
 import { prepareHull } from '../../src/client/components/hold/holoHull'
 import { locationColor } from '../../src/client/components/locationColors'
@@ -661,5 +661,89 @@ describe('ship hologram (Polish 2 §3)', () => {
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} holo={holo()} selectedBay="b1" />)
     const edges = r.scene.findByProps({ name: 'edges:b1' }).instance as unknown as { material: { color: { getHexString: () => string } } }
     expect(edges.material.color.getHexString()).toBe('4fd1d9')
+  })
+})
+
+describe('FRONT and RAMP marks', () => {
+  /** the marks' chips: their text and class */
+  const chips = (): { text: string; className: string }[] =>
+    html.children.flatMap((c) => {
+      const props = (c as { props?: { className?: string; 'aria-label'?: string } } | null)?.props
+      return props?.className?.startsWith('hold-mark-chip') ? [{ text: props['aria-label'] ?? '', className: props.className }] : []
+    })
+  const texts = (): string[] => chips().map((c) => c.text)
+  const withExit: ShipHold = { ...hold, bays: [{ ...bay, exits: ['z-'] }], fore: { face: 'z-', known: true } }
+
+  it('draws a green FRONT arrow past the bow end and an amber RAMP strip outside the entrance', async () => {
+    html.children = []
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={withExit} />)
+    const arrow = r.scene.findByProps({ name: 'front-arrow' }).instance as unknown as { material: { color: { getHexString: () => string } } }
+    expect(arrow.material.color.getHexString()).toBe('5fbf7a')
+    expect(r.scene.findAllByProps({ name: 'ramp:z-' })).toHaveLength(1)
+    const front = (r.scene.findByProps({ name: 'front:z-' }).instance as unknown as { position: Vector3 }).position
+    // the bay spans z -4..4: the arrow stands beyond the ramp at the bow
+    expect(front.z).toBeLessThan(-4 - 1.5)
+    // the ramp at the bow is named in the FRONT chip, so the two never sit on top of each other
+    expect(chips()).toEqual([{ text: 'FRONT · RAMP', className: 'hold-mark-chip green' }])
+  })
+
+  it('an unauthored bow reads FRONT? in amber; no exit data, no ramp', async () => {
+    html.children = []
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={{ ...hold, fore: { face: 'z-', known: false } }} />)
+    const arrow = r.scene.findByProps({ name: 'front-arrow' }).instance as unknown as { material: { color: { getHexString: () => string } } }
+    expect(arrow.material.color.getHexString()).toBe('f2a53a')
+    expect(r.scene.findAllByProps({ name: 'hold-compass' })).toHaveLength(1)
+    expect(r.scene.findAllByProps({ name: 'ramp-fill' })).toHaveLength(0)
+    expect(chips()).toEqual([{ text: 'FRONT?', className: 'hold-mark-chip amber' }])
+  })
+
+  it('are never a pick target', async () => {
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={withExit} />)
+    const marks = r.scene.findByProps({ name: 'hold-compass' }).instance as unknown as Object3D
+    ;(r.scene.instance as unknown as Object3D).updateMatrixWorld(true)
+    for (const z of [-5, -6, -7, -8, -9])
+      expect(new Raycaster(new Vector3(0, 10, z), new Vector3(0, -1, 0)).intersectObject(marks, true)).toEqual([])
+  })
+
+  it('follow the hologram grids', async () => {
+    const placed = { b1: { position: [10, 3, -20] as [number, number, number], rotation: [0, 0, 0] as [number, number, number] } }
+    const model = { scale: 1, rotation: [0, 0, 0] as [number, number, number], offset: [0, 0, 0] as [number, number, number] }
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={withExit} holo={{ placed, hull: null, model }} />)
+    const ramp = (r.scene.findByProps({ name: 'ramp:z-' }).instance as unknown as { position: Vector3 }).position
+    expect(ramp.x).toBeCloseTo(10)
+    expect(ramp.z).toBeLessThan(-24)
+  })
+})
+
+describe('an estimated hologram (resolveHologram)', () => {
+  const hull = prepareHull(new Mesh(new BoxGeometry(10, 8, 40)))
+  it('a seed stays a hull with no grids until its model is ready (LOADING HOLOGRAM), then becomes the estimate', () => {
+    const seed = holoSeed('test-ship')
+    expect(resolveHologram(seed, hold, 'loading', null)).toBe(seed)
+    expect(holoView(hold, resolveHologram(seed, hold, 'loading', null), 'loading', null).note).toBe(LOADING_HOLOGRAM)
+    const made = resolveHologram(seed, { ...hold, fore: { face: 'z+', known: true } }, 'ready', hull)!
+    expect(made).toMatchObject({ slug: 'test-ship', source: 'estimate', model: { rotation: [0, 180, 0] } })
+    expect(made.seed).toBeUndefined()
+    expect(Object.keys(made.grids)).toEqual(['b1'])
+    const view = holoView(hold, made, 'ready', hull)
+    expect(view.hullOnly).toBe(false)
+    expect(view.holo?.placed?.b1).toBeDefined()
+  })
+
+  it("a FleetYards entry that places only some grids gets the estimate's placements for the others, its own kept", () => {
+    const two = { ...hold, bays: [hold.bays[0]!, { ...hold.bays[0]!, id: 'b2', x: hold.bays[0]!.x + 10 }] }
+    const fy: HoloEntry = { slug: 'test-ship', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: { b1: { x: 1, y: 2, z: 3, rotY: 90 } }, source: 'fleetyards', seed: true, gameVersion: 'v1' }
+    expect(resolveHologram(fy, two, 'loading', null)).toBe(fy)
+    const made = resolveHologram(fy, two, 'ready', hull)!
+    expect(made).toMatchObject({ source: 'fleetyards', gameVersion: 'v1', model: fy.model })
+    expect(made.seed).toBeUndefined()
+    expect(made.grids.b1).toEqual({ x: 1, y: 2, z: 3, rotY: 90 })
+    expect(made.grids.b2).toBeDefined()
+  })
+
+  it('any other entry is drawn as it is', () => {
+    const e: HoloEntry = { slug: 's', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: {}, source: 'hand' }
+    expect(resolveHologram(e, hold, 'ready', hull)).toBe(e)
+    expect(resolveHologram(null, hold, 'ready', hull)).toBeNull()
   })
 })

@@ -3608,6 +3608,37 @@ p.red {
   user-select: none;
 }
 
+/*
+ * The hold's orientation marks' chips (HoldMarks): a fixed size on screen whatever the camera distance, on a dark
+ * plate bordered in the chip's colour. FRONT green (amber FRONT? when the bow is the convention); RAMP amber.
+ */
+.hold-mark-chip {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  background: rgba(11, 14, 16, 0.82);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.hold-mark-chip.green,
+.hold-mark-green {
+  color: var(--green);
+}
+
+.hold-mark-chip.amber,
+.hold-mark-amber {
+  color: var(--amber);
+}
+
 .fix-legs {
   list-style: none;
   margin: 0;
@@ -4744,4 +4775,22 @@ p.red {
     font-size: 16px;
     line-height: 1.2;
   }
+}
+
+/* Hold toolbar: the hologram's ESTIMATED tag and, for a ship without a model, a muted note where the toggle would be */
+.hold-holo-tag,
+.hold-holo-none {
+  align-self: center;
+  white-space: nowrap;
+}
+
+.hold-holo-none {
+  color: var(--text-2);
+}
+
+/* where the hologram's grids come from (FleetYards), or why FleetYards' are not used: muted, may wrap */
+.hold-holo-source {
+  align-self: center;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
 }

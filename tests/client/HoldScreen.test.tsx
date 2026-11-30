@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import css from '../../src/client/theme.css?raw'
 import notices from '../../THIRD_PARTY_NOTICES.md?raw'
 import type { HoloEntry } from '@core/hold/holoCalibration'
@@ -613,13 +613,127 @@ describe('ship hologram (Polish 2 §3)', () => {
     expect(await screen.findByRole('button', { name: 'HOLOGRAM · OFF' })).toBeInTheDocument()
   })
 
-  it('a ship without a calibration has no toggle and no hologram', async () => {
-    fetchMock.mockImplementation(async () => Response.json({ ships: {}, overridden: [] }))
+  it('a ship with no model has no toggle and no hologram: NO HOLOGRAM FOR THIS SHIP, muted, where the toggle would be', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ ships: {}, overridden: [], models: { Other: 'other-ship' } }))
     withShip()
     render(<HoldScreen />)
-    await act(async () => {})
+    expect(await screen.findByText('NO HOLOGRAM FOR THIS SHIP')).toHaveClass('hold-holo-none')
     expect(screen.queryByRole('button', { name: /HOLOGRAM/ })).toBeNull()
     expect(lastCanvas().hologram ?? null).toBeNull()
+  })
+
+  it('a ship with a model and no calibration gets the toggle and an estimate, tagged ESTIMATED', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ ships: {}, overridden: [], models: { Test: 'test-ship' } }))
+    withShip()
+    render(<HoldScreen />)
+    const toggle = await screen.findByRole('button', { name: 'HOLOGRAM · ON' })
+    expect(lastCanvas().hologram).toMatchObject({ slug: 'test-ship', source: 'estimate', seed: true })
+    expect(screen.getByText('ESTIMATED · CALIBRATE IN SETTINGS')).toHaveClass('amber')
+    // one seed per ship: the canvas makes the estimate once, not on every render
+    const seed = lastCanvas().hologram
+    act(() => lastCanvas().onHologram?.('ready'))
+    expect(lastCanvas().hologram).toBe(seed)
+    fireEvent.click(toggle)
+    expect(screen.queryByText('ESTIMATED · CALIBRATE IN SETTINGS')).toBeNull()
+    expect(screen.queryByText('NO HOLOGRAM FOR THIS SHIP')).toBeNull()
+  })
+
+  it('a hand calibration is not tagged ESTIMATED', async () => {
+    withShip()
+    render(<HoldScreen />)
+    await screen.findByRole('button', { name: 'HOLOGRAM · ON' })
+    expect(screen.queryByText('ESTIMATED · CALIBRATE IN SETTINGS')).toBeNull()
+  })
+
+  describe("FleetYards' grids", () => {
+    const fyEntry = { slug: 'test-ship', verified: false, model: { scale: 1, rotation: [0, 0, 0], offset: [0, 0, 0] }, grids: { bay: { x: 1, y: -2, z: 3, rotY: 0 } }, source: 'fleetyards' }
+    const okView = {
+      status: 'ok',
+      reason: null,
+      gameVersion: '4.10.3-live.1',
+      fetchedAt: '2026-11-30T12:00:00.000Z',
+      entry: fyEntry,
+      fore: { face: 'z-', known: true },
+      conflict: false,
+      matched: [{ grid: 'bay', fleetyards: 'hardpoint_cargogrid' }],
+      unmatchedGrids: [],
+      unmatchedFleetyards: [],
+      skipped: []
+    }
+    const serve = (calibration: object, grids: object): void => {
+      fetchMock.mockImplementation(async (input) => (String(input).startsWith('/holo/grids/') ? Response.json(grids) : Response.json(calibration)))
+    }
+
+    it('place the hologram over an unverified hand calibration, tagged GRIDS: FLEETYARDS with the game version (muted)', async () => {
+      serve({ ships: { Test: entry }, overridden: [] }, okView)
+      withShip()
+      render(<HoldScreen />)
+      expect(await screen.findByText('GRIDS: FLEETYARDS · 4.10.3-live.1')).toHaveClass('hold-holo-source')
+      expect(fetchMock).toHaveBeenCalledWith('/holo/grids/Test.json', expect.objectContaining({ credentials: 'same-origin' }))
+      expect(lastCanvas().hologram).toMatchObject({ source: 'fleetyards', grids: fyEntry.grids, gameVersion: '4.10.3-live.1' })
+      expect(screen.queryByText('ESTIMATED · CALIBRATE IN SETTINGS')).toBeNull()
+      // the bow FleetYards' layout settles: a green FRONT
+      expect(lastCanvas().hold.fore).toEqual({ face: 'z-', known: true })
+    })
+
+    it('settle FRONT with the hologram off too', async () => {
+      localStorage.setItem('bca.hologram', 'off')
+      serve({ ships: {}, overridden: [], models: { Test: 'test-ship' } }, okView)
+      withShip()
+      render(<HoldScreen />)
+      await waitFor(() => expect(lastCanvas().hold.fore).toEqual({ face: 'z-', known: true }))
+      expect(lastCanvas().hologram ?? null).toBeNull()
+      expect(screen.queryByText(/GRIDS: FLEETYARDS/)).toBeNull()
+    })
+
+    it("say how many grids they place when not all; the rest are the estimate's", async () => {
+      const two: ShipHold = { ...ship, bays: [ship.bays[0]!, { ...ship.bays[0]!, id: 'bay2', x: 4 }] }
+      serve({ ships: {}, overridden: [], models: { Test: 'test-ship' } }, { ...okView, gameVersion: null, entry: { ...fyEntry, seed: true }, unmatchedGrids: ['bay2'] })
+      const { stops, hold } = dropThree()
+      mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: two } }) }, { aboard: { 'C1:0': 48 } })
+      render(<HoldScreen />)
+      expect(await screen.findByText('GRIDS: FLEETYARDS (1 OF 2)')).toBeInTheDocument()
+      expect(lastCanvas().hologram).toMatchObject({ source: 'fleetyards', seed: true })
+    })
+
+    it("note, muted, when FleetYards' layout puts the bow where the grid markup does not (the markup's FRONT is kept)", async () => {
+      serve({ ships: {}, overridden: [], models: { Test: 'test-ship' } }, { ...okView, conflict: true })
+      withShip()
+      render(<HoldScreen />)
+      expect(await screen.findByText('FLEETYARDS BOW DIFFERS FROM THE GRID MARKUP · MARKUP KEPT')).toHaveClass('hold-holo-source')
+    })
+
+    it("say why they are not used when the estimate stands in for them (muted beside ESTIMATED)", async () => {
+      serve({ ships: {}, overridden: [], models: { Test: 'test-ship' } }, { ...okView, status: 'unusable', reason: 'folded', entry: null, fore: null, matched: [] })
+      withShip()
+      render(<HoldScreen />)
+      expect(await screen.findByText('FLEETYARDS GRIDS NOT USED · MODEL IN FOLDED FLIGHT POSE')).toHaveClass('hold-holo-source')
+      expect(screen.getByText('ESTIMATED · CALIBRATE IN SETTINGS')).toBeInTheDocument()
+      expect(lastCanvas().hologram).toMatchObject({ source: 'estimate', seed: true })
+    })
+
+    it("yield to the user's own calibration, FRONT included: FleetYards' bow never contradicts the hull drawn", async () => {
+      // the user's hull is turned round: its nose is at the data's z+, FleetYards' layout says z-
+      const mine = { ...entry, source: 'user', model: { scale: 1, rotation: [0, 180, 0], offset: [0, 0, 0] } }
+      serve({ ships: { Test: mine }, overridden: ['Test'] }, okView)
+      withShip()
+      render(<HoldScreen />)
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/holo/grids/Test.json', expect.anything()))
+      await act(async () => {})
+      expect(lastCanvas().hologram).toMatchObject({ source: 'user' })
+      expect(screen.queryByText(/GRIDS: FLEETYARDS/)).toBeNull()
+      expect(screen.queryByText(/FLEETYARDS GRIDS NOT USED/)).toBeNull()
+      // FRONT? (amber) at the drawn hull's nose, not a green FRONT at its tail
+      expect(lastCanvas().hold.fore).toEqual({ face: 'z+', known: false })
+    })
+
+    it("mark FleetYards' green FRONT over the user's calibration when the hull drawn agrees", async () => {
+      serve({ ships: { Test: { ...entry, source: 'user' } }, overridden: ['Test'] }, okView)
+      withShip()
+      render(<HoldScreen />)
+      await waitFor(() => expect(lastCanvas().hold.fore).toEqual({ face: 'z-', known: true }))
+      expect(lastCanvas().hologram).toMatchObject({ source: 'user' })
+    })
   })
 
   it('never credits FleetYards in the hold view (THIRD-PARTY NOTICES does), even with the hologram shown', async () => {

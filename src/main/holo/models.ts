@@ -1,5 +1,6 @@
 // The ship hologram models: a ship's FleetYards holoLite GLB, fetched on demand and cached in userData/holo with its
-// sha256. Never bundled: FleetYards is asked only when a client opens the hold of a calibrated ship.
+// sha256. Never bundled: FleetYards is asked only when a client opens the hold of a ship whose model the shipped
+// holo-calibration.json lists (a calibration, or its `models` map).
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
@@ -14,6 +15,8 @@ const MAX_REDIRECTS = 3
 const REDIRECT = new Set([301, 302, 303, 307, 308])
 /** larger than any holoLite seen (the Ironclad's is 13 MB) */
 const MAX_BYTES = 64 * 1024 * 1024
+/** the model API's JSON answer (a few KB): read no further than this */
+const MAX_API_BYTES = 2 * 1024 * 1024
 /** after a failed fetch, FleetYards is not asked about that ship again for this long */
 const RETRY_MS = 60_000
 const API_TIMEOUT_MS = 30_000
@@ -31,6 +34,19 @@ export interface HoloModels {
   get(slug: string): Promise<HoloModelResult>
 }
 
+/** runs tasks one at a time, in order; a failed task does not stop the next */
+export type Serial = <T>(task: () => Promise<T>) => Promise<T>
+
+/** One queue for every request to FleetYards (models and cargo grids share it): never two at once. */
+export function createSerial(): Serial {
+  let queue: Promise<unknown> = Promise.resolve()
+  return (task) => {
+    const run = queue.then(task)
+    queue = run.catch(() => undefined)
+    return run
+  }
+}
+
 export interface HoloModelsOptions {
   /** userData/holo */
   dir: string
@@ -39,6 +55,8 @@ export interface HoloModelsOptions {
   now?: () => number
   maxBytes?: number
   retryMs?: number
+  /** the queue shared with the other FleetYards requests; a queue of its own otherwise */
+  serial?: Serial
 }
 
 const GLB_MAGIC = 0x46546c67 // 'glTF'
@@ -73,7 +91,7 @@ export function isSelfContainedGlb(b: Uint8Array): boolean {
 }
 
 /** an https URL on one of `hosts` (exact host, default port, no credentials) */
-function allowedUrl(url: string, hosts: readonly string[]): URL | null {
+export function allowedUrl(url: string, hosts: readonly string[]): URL | null {
   try {
     const u = new URL(url)
     return u.protocol === 'https:' && hosts.includes(u.host) && u.username === '' && u.password === '' ? u : null
@@ -83,8 +101,8 @@ function allowedUrl(url: string, hosts: readonly string[]): URL | null {
 }
 
 /** The body, read until it passes `max` bytes at most (a missing or wrong Content-Length never lets more in). */
-async function readCapped(res: Response, max: number): Promise<Uint8Array> {
-  if (Number(res.headers.get('content-length') ?? 0) > max) throw new Error('model too large')
+export async function readCapped(res: Response, max: number): Promise<Uint8Array> {
+  if (Number(res.headers.get('content-length') ?? 0) > max) throw new Error('response too large')
   const reader = res.body?.getReader()
   if (!reader) return new Uint8Array(0)
   const chunks: Uint8Array[] = []
@@ -95,7 +113,7 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array> {
     size += value.length
     if (size > max) {
       await reader.cancel().catch(() => undefined)
-      throw new Error('model too large')
+      throw new Error('response too large')
     }
     chunks.push(value)
   }
@@ -128,7 +146,7 @@ export function createHoloModels(opts: HoloModelsOptions): HoloModels {
   const inflight = new Map<string, Promise<HoloModelResult>>()
   const failedAt = new Map<string, number>()
   /** one request to FleetYards at a time, across every ship */
-  let queue: Promise<unknown> = Promise.resolve()
+  const serial = opts.serial ?? createSerial()
 
   const fileOf = (slug: string): string => join(opts.dir, `${slug}.glb`)
   const sidecarOf = (slug: string): string => join(opts.dir, `${slug}.json`)
@@ -167,7 +185,7 @@ export function createHoloModels(opts: HoloModelsOptions): HoloModels {
   async function download(slug: string): Promise<HoloModel> {
     const api = await fetchFn(API + slug, { headers: { ...headers, Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(API_TIMEOUT_MS) })
     if (!api.ok) throw new Error(`model API ${api.status}`)
-    const info = (await api.json()) as { media?: { holoLite?: { url?: unknown } } } | null
+    const info = JSON.parse(new TextDecoder().decode(await readCapped(api, MAX_API_BYTES))) as { media?: { holoLite?: { url?: unknown } } } | null
     const link = info?.media?.holoLite?.url
     if (typeof link !== 'string') throw new Error('no holoLite model')
     const { res, url } = await fetchModel(link, AbortSignal.timeout(MODEL_TIMEOUT_MS))
@@ -192,10 +210,8 @@ export function createHoloModels(opts: HoloModelsOptions): HoloModels {
     }
     const failed = failedAt.get(slug)
     if (failed !== undefined && now() - failed < retryMs) return { error: HOLO_UNAVAILABLE }
-    const run = queue.then(() => download(slug))
-    queue = run.catch(() => undefined)
     try {
-      const model = await run
+      const model = await serial(() => download(slug))
       known.set(slug, model)
       failedAt.delete(slug)
       return model
