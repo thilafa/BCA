@@ -7,7 +7,7 @@ import css from '../../src/client/theme.css?raw'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
-import { bcaApi } from './bcaFixtures'
+import { bcaApi, OVERLAY_SETTINGS } from './bcaFixtures'
 import { ERROR_BANNER_MS } from '../../src/client/components/banners'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
@@ -32,6 +32,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask', guideShown: false,
+  overlay: OVERLAY_SETTINGS,
   ...over
 })
 
@@ -769,6 +770,69 @@ describe('CAPTURE HOTKEY records the next key combination (Polish 3)', () => {
     expect(field()).toHaveValue('Ctrl+Shift+F9')
     expect(field()).not.toHaveClass('recording')
     expect(within(capture()).getByText(CHANGE_ON_PC)).toBeInTheDocument()
+  })
+})
+
+describe('OVERLAY section', () => {
+  const overlay = (): HTMLElement => section('OVERLAY')
+  const NOTE = 'THE GAME MUST RUN IN BORDERLESS WINDOWED MODE. THE GAME ALSO RECEIVES THESE KEYS: PICK KEYS IT DOES NOT USE.'
+
+  it('shows the OVERLAY section and patches the toggle', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    expect(within(overlay()).getByText(NOTE)).toBeInTheDocument()
+    for (const [label, key] of [['EDIT MODE', 'F6'], ['PREVIOUS STEP', 'F7'], ['NEXT STEP', 'F8'], ['HIDE / SHOW', 'F9']]) {
+      expect(within(overlay()).getByText(label)).toBeInTheDocument()
+      expect(within(overlay()).getByRole('textbox', { name: label })).toHaveValue(key)
+    }
+    const toggle = within(overlay()).getByRole('button', { name: 'IN-GAME OVERLAY · OFF' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(toggle)
+    expect(api.updateSettings).toHaveBeenCalledWith({ overlay: { enabled: true } })
+    await waitFor(() => expect(toggle).toBeEnabled())
+  })
+
+  it('records an overlay hotkey', async () => {
+    const api = mockBca()
+    render(<SettingsScreen />)
+    const field = within(overlay()).getByRole('textbox', { name: 'NEXT STEP' })
+    fireEvent.click(field)
+    fireEvent.keyDown(field, { code: 'F10', key: 'F10' })
+    expect(field).toHaveValue('F10')
+    fireEvent.click(within(overlay()).getByRole('button', { name: 'SAVE NEXT STEP' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ overlay: { hotkeys: { next: 'F10' } } })
+    await waitFor(() => expect(within(overlay()).getByRole('button', { name: 'SAVE NEXT STEP' })).toBeEnabled())
+    // the capture hotkey keeps its own name
+    expect(within(section('CAPTURE')).getByRole('textbox', { name: 'Capture hotkey' })).toBeInTheDocument()
+  })
+
+  it('a refused hotkey shows its error under the row', async () => {
+    mockBca({ updateSettings: vi.fn().mockRejectedValue(new Error('HOTKEY ALREADY USED: F7')) })
+    render(<SettingsScreen />)
+    const field = within(overlay()).getByRole('textbox', { name: 'NEXT STEP' })
+    fireEvent.click(field)
+    fireEvent.keyDown(field, { code: 'F7', key: 'F7' })
+    fireEvent.click(within(overlay()).getByRole('button', { name: 'SAVE NEXT STEP' }))
+    const error = await within(overlay()).findByRole('alert')
+    expect(error).toHaveTextContent('HOTKEY ALREADY USED: F7')
+    // under the NEXT STEP row, before the HIDE / SHOW row
+    const hide = within(overlay()).getByRole('textbox', { name: 'HIDE / SHOW' })
+    expect(field.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(error.compareDocumentPosition(hide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('on a tablet the overlay settings are shown read-only with CHANGE ON THE PC', () => {
+    const api = mockBca({ local: false, settings: settings({ overlay: { ...settings().overlay, enabled: true } }) })
+    render(<SettingsScreen />)
+    const toggle = within(overlay()).getByRole('button', { name: 'IN-GAME OVERLAY · ON' })
+    expect(toggle).toBeDisabled()
+    fireEvent.click(toggle)
+    for (const label of ['EDIT MODE', 'PREVIOUS STEP', 'NEXT STEP', 'HIDE / SHOW']) {
+      expect(within(overlay()).getByRole('textbox', { name: label })).toBeDisabled()
+      expect(within(overlay()).getByRole('button', { name: `SAVE ${label}` })).toBeDisabled()
+    }
+    expect(within(overlay()).getByText(CHANGE_ON_PC)).toBeInTheDocument()
+    expect(api.updateSettings).not.toHaveBeenCalled()
   })
 })
 

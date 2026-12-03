@@ -18,6 +18,7 @@ const deps = () => ({
   restartLog: vi.fn(),
   restartServer: vi.fn(async () => {}),
   captureChanged: vi.fn(),
+  overlayChanged: vi.fn(),
   setKey: vi.fn(async () => {}),
   clearKey: vi.fn(async () => {}),
   broadcastStatus: vi.fn()

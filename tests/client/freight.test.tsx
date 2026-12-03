@@ -9,7 +9,7 @@ import { CalibrateScreen } from '../../src/client/screens/CalibrateScreen'
 import type { Location } from '@core/data/reference'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
-import { bcaApi, contract, LOCATIONS } from './bcaFixtures'
+import { bcaApi, OVERLAY_SETTINGS, contract, LOCATIONS } from './bcaFixtures'
 import { objective } from '../builders'
 import { freightRead, type GroupSpec } from '../core/reader/freight/freightFixtures'
 
@@ -35,7 +35,7 @@ const settings = (autoAddClean: boolean) => ({
   lanPort: 4787,
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask' as const, guideShown: false
+  logConfirm: 'ask' as const, guideShown: false, overlay: OVERLAY_SETTINGS
 })
 
 const freight = (groups: GroupSpec[], id = 'F1', panels: Parameters<typeof freightRead>[1] = {}): ReadResult => ({

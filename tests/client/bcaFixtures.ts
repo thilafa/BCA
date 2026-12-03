@@ -6,6 +6,7 @@ import { emptyState } from '@core/model/types'
 import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { HoldBox, HoldView } from '@core/hold/types'
+import type { OverlaySettings } from '@shared/protocol'
 import type { BcaApi } from '../../src/client/BcaProvider'
 import { objective } from '../builders'
 import { setLocationColors } from '../../src/client/components/locationColors'
@@ -22,6 +23,16 @@ const loc = (id: string, name: string, hasElevator = true): Location => ({
   isGateway: false,
   aliases: []
 })
+
+/** The overlay section of PublicSettings as a fresh install has it (src/main/settings.ts DEFAULT_OVERLAY). */
+export const OVERLAY_SETTINGS: OverlaySettings = {
+  enabled: false,
+  hotkeys: { edit: 'F6', prev: 'F7', next: 'F8', hide: 'F9' },
+  bar: { visible: true, x: 0.5, y: 0.012 },
+  card: { visible: true, x: 0.86, y: 0.55, width: 0.22 },
+  opacity: 0.4,
+  hologram: true
+}
 
 export const LOCATIONS: Location[] = [
   loc('seraphim', 'Seraphim Station'),

@@ -5,7 +5,7 @@ import { DEFAULT_COSTS } from '@core/plan/travel'
 import { App } from '../../src/client/App'
 import { useBca } from '../../src/client/BcaProvider'
 import { GUIDE } from '../../src/client/guide/guideText'
-import { bcaApi, contract } from './bcaFixtures'
+import { bcaApi, OVERLAY_SETTINGS, contract } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
   useBca: vi.fn(),
@@ -23,7 +23,7 @@ const SETTINGS = {
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask' as const,
-  guideShown: false
+  guideShown: false, overlay: OVERLAY_SETTINGS
 }
 const FRESH: Partial<AppState> = { ...emptyState(), contracts: {} }
 

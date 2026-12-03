@@ -165,6 +165,8 @@ async function main(): Promise<void> {
       }
       server?.broadcastStatus()
     },
+    // nothing follows the overlay settings yet: the overlay window and its hotkeys are wired to this later
+    overlayChanged: () => {},
     setKey: (provider, key) => secrets.set(provider, key),
     clearKey: (provider) => secrets.clear(provider),
     broadcastStatus: () => server?.broadcastStatus()

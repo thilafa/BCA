@@ -7,7 +7,7 @@ import { App } from '../../src/client/App'
 import { useBca, type BcaApi } from '../../src/client/BcaProvider'
 import { CaptureShutter } from '../../src/client/components/CaptureShutter'
 import { playShutter } from '../../src/client/shutter'
-import { bcaApi } from './bcaFixtures'
+import { bcaApi, OVERLAY_SETTINGS } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
   useBca: vi.fn(),
@@ -26,7 +26,7 @@ const settings = (shutterSound: boolean): PublicSettings => ({
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound },
   reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask',
-  guideShown: true
+  guideShown: true, overlay: OVERLAY_SETTINGS
 })
 
 const api = (over: Partial<BcaApi>): BcaApi => {

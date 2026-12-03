@@ -25,6 +25,10 @@ export const TOO_LATE_TO_UNDO = 'TOO LATE TO UNDO HERE — USE UNDO'
 export const READ_ALREADY_APPLIED = 'THIS READ WAS ALREADY APPLIED'
 /** The ack error for a capture setting change (crop, display, hotkey, stored captures, auto-add) from a LAN device. */
 export const CAPTURE_SETTINGS_LOCAL_ONLY = 'CAPTURE SETTINGS CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for an in-game overlay setting change (on/off, hotkeys, layout) from a LAN device. */
+export const OVERLAY_SETTINGS_LOCAL_ONLY = 'OVERLAY SETTINGS CAN ONLY BE CHANGED ON THIS PC'
+/** A hotkey refused because the capture hotkey or another overlay action already uses it (compared ignoring case). */
+export const hotkeyTaken = (accelerator: string): string => `HOTKEY ALREADY USED: ${accelerator}`
 /** The ack error for a reader change (provider, models) from a LAN device: it decides where this PC's screen goes. */
 export const READER_LOCAL_ONLY = 'THE READER CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for a log file change (path or install) from a LAN device: it decides which file this PC opens. */
@@ -66,6 +70,31 @@ export interface CaptureSettings {
   autoScanOnAccept: boolean
   /** this PC's window plays a camera-shutter sound when a capture is taken */
   shutterSound: boolean
+}
+
+/** What an overlay hotkey does: EDIT MODE, PREVIOUS STEP, NEXT STEP, HIDE / SHOW. */
+export type OverlayAction = 'edit' | 'prev' | 'next' | 'hide'
+export const OVERLAY_ACTIONS: readonly OverlayAction[] = ['edit', 'prev', 'next', 'hide']
+
+/**
+ * The in-game overlay (this PC only). Positions are fractions of the overlay display: `x` is a piece's centre / the
+ * display width, `y` its top / the display height; the card `width` is a fraction of the display width.
+ */
+export interface OverlaySettings {
+  enabled: boolean
+  /** an Electron accelerator per action; pairwise different, and different from the capture hotkey */
+  hotkeys: Record<OverlayAction, string>
+  bar: { visible: boolean; x: number; y: number }
+  card: { visible: boolean; x: number; y: number; width: number }
+  /** the overlay's opacity while playing, 0.15-1 */
+  opacity: number
+  hologram: boolean
+}
+
+export type OverlayPatch = Partial<Omit<OverlaySettings, 'hotkeys' | 'bar' | 'card'>> & {
+  hotkeys?: Partial<OverlaySettings['hotkeys']>
+  bar?: Partial<OverlaySettings['bar']>
+  card?: Partial<OverlaySettings['card']>
 }
 
 export type ReaderProvider = 'claude' | 'openai' | 'ocr'
@@ -116,6 +145,8 @@ export interface PublicSettings {
   logConfirm: LogConfirmMode
   /** the first-run guide has opened by itself once, on this PC or a second screen */
   guideShown: boolean
+  /** the in-game overlay; changed on this PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
+  overlay: OverlaySettings
 }
 
 /** how a game-log completion confirms its stop part (Polish 2 §1); 'ask' by default */
@@ -126,6 +157,8 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   /** fields to change; the merged result is validated as a whole */
   capture?: Partial<CaptureSettings>
   reader?: Partial<ReaderSettings>
+  /** fields to change; validated by the settings controller. This PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
+  overlay?: OverlayPatch
   /** stores an API key encrypted; the key is never echoed back */
   setKey?: { provider: KeyProvider; key: string }
   clearKey?: KeyProvider

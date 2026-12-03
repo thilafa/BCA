@@ -16,7 +16,7 @@ import { stopWork } from '../core/hold/stopWork'
 import type { Store } from '../core/model/store'
 import { historyForClients } from '../core/model/run'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
@@ -159,7 +159,7 @@ function readTargetOf(raw: unknown): ReadTarget | undefined {
   if (typeof contractId !== 'string' || contractId === '' || !READ_TARGET_MODES.includes(mode as ReadTarget['mode'])) return undefined
   return { contractId, mode: mode as ReadTarget['mode'] }
 }
-const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'logConfirm', 'guideShown']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'logConfirm', 'guideShown', 'overlay']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 /** lanError while LAN is on and its port could not be bound (in use, or reserved by Windows) */
 export const portInUse = (port: number): string => `PORT ${port} IS IN USE — CHOOSE ANOTHER`
@@ -250,7 +250,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v ===
 /**
  * Why a LAN device may not send this patch, or null. These settings decide what this PC does with its screen, its
  * keys, its files and its network: the key setup, the reader (where screen crops are sent, which paid model reads
- * them), the capture (crop, display, stored captures and the capture hotkey), the log file it opens, and the LAN's
+ * them), the capture (crop, display, stored captures and the capture hotkey), the in-game overlay, the log file it opens, and the LAN's
  * HTTPS and port. Checked before the ack cache, so a cached ack can never let one through.
  */
 function localOnlyError(patch: Record<string, unknown>): string | null {
@@ -262,6 +262,7 @@ function localOnlyError(patch: Record<string, unknown>): string | null {
   if ('rotateToken' in patch) return UNPAIR_LOCAL_ONLY
   if ('reader' in patch) return READER_LOCAL_ONLY
   if ('capture' in patch) return CAPTURE_SETTINGS_LOCAL_ONLY
+  if ('overlay' in patch) return OVERLAY_SETTINGS_LOCAL_ONLY
   if ('logPath' in patch || 'channel' in patch) return LOG_LOCAL_ONLY
   return null
 }
@@ -295,6 +296,10 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
   if ('reader' in patch) {
     if (!isPlainObject(patch.reader)) return { error: 'reader must be an object' }
     out.reader = patch.reader as SettingsPatch['reader'] // field values are validated by the settings controller
+  }
+  if ('overlay' in patch) {
+    if (!isPlainObject(patch.overlay)) return { error: 'overlay must be an object' }
+    out.overlay = patch.overlay as SettingsPatch['overlay'] // field values are validated by the settings controller
   }
   if ('setKey' in patch) {
     const k = patch.setKey
@@ -385,7 +390,8 @@ const toPublic = (s: Settings): PublicSettings => ({
   // the workspace id stays on this PC; clients only learn whether one is set
   reader: { provider: s.reader.provider, claudeModel: s.reader.claudeModel, claudeWorkspaceIdSet: s.reader.claudeWorkspaceId !== null, openaiModel: s.reader.openaiModel },
   logConfirm: s.logConfirm,
-  guideShown: s.guide.shown
+  guideShown: s.guide.shown,
+  overlay: s.overlay
 })
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))

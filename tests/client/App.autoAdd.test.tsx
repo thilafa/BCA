@@ -5,7 +5,7 @@ import { useBca, type BcaApi } from '../../src/client/BcaProvider'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import { READ_ALREADY_APPLIED, TOO_LATE_TO_UNDO } from '@shared/protocol'
-import { bcaApi, contract } from './bcaFixtures'
+import { bcaApi, OVERLAY_SETTINGS, contract } from './bcaFixtures'
 import { read } from './readFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
@@ -24,7 +24,7 @@ const settings = (autoAddClean: boolean) => ({
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   // the first-run guide was shown: a shipless state would open it over these reviews
-  logConfirm: 'ask' as const, guideShown: true
+  logConfirm: 'ask' as const, guideShown: true, overlay: OVERLAY_SETTINGS
 })
 
 /** a read of an offer no contract has yet */

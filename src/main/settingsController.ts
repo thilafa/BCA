@@ -1,6 +1,6 @@
 import type { CostSettings } from '../core/plan/travel'
-import type { KeyProvider, SettingsPatch } from '../shared/protocol'
-import { applyCapturePatch, applyReaderPatch, applyCostsPatch, generateCode, generateToken, isLogConfirmMode, type Settings } from './settings'
+import { hotkeyTaken, type KeyProvider, type SettingsPatch } from '../shared/protocol'
+import { applyCapturePatch, applyOverlayPatch, applyReaderPatch, applyCostsPatch, generateCode, generateToken, isLogConfirmMode, type Settings } from './settings'
 
 export interface SettingsControllerDeps {
   save(settings: Settings): Promise<void>
@@ -11,6 +11,8 @@ export interface SettingsControllerDeps {
   restartServer(): Promise<void>
   /** the capture settings changed (already saved); re-register the hotkey for them */
   captureChanged(capture: Settings['capture']): void
+  /** the overlay settings or the capture hotkey changed (already saved); the overlay follows them */
+  overlayChanged(overlay: Settings['overlay'], capture: Settings['capture']): void
   /** stores the key encrypted (it is not part of settings.json); rejects when it cannot */
   setKey(provider: KeyProvider, key: string): Promise<void>
   clearKey(provider: KeyProvider): Promise<void>
@@ -87,18 +89,27 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
       const costs = patch.costs !== undefined ? applyCostsPatch(settings.costs, patch.costs as unknown as Record<string, unknown>) : null
       const capture = patch.capture !== undefined ? applyCapturePatch(settings.capture, patch.capture as Record<string, unknown>) : null
       const reader = patch.reader !== undefined ? applyReaderPatch(settings.reader, patch.reader as Record<string, unknown>) : null
+      const captureHotkey = (capture ?? settings.capture).hotkey
+      const hotkeyChanged = captureHotkey !== settings.capture.hotkey
+      // an overlay patch is checked against the capture hotkey it will live with; a new capture hotkey against the overlay's
+      const overlay = patch.overlay !== undefined ? applyOverlayPatch(settings.overlay, patch.overlay, captureHotkey) : null
+      if (!overlay && hotkeyChanged) {
+        const taken = Object.values(settings.overlay.hotkeys).some((k) => k.toLowerCase() === captureHotkey.toLowerCase())
+        if (taken) throw new Error(hotkeyTaken(captureHotkey))
+      }
       const next: Settings = {
         ...settings,
         ...(costs && { costs }),
         ...(capture && { capture }),
         ...(reader && { reader }),
+        ...(overlay && { overlay }),
         ...('logPath' in patch && { logPath: patch.logPath ?? null }),
         ...(patch.channel !== undefined && { channel: patch.channel }),
         ...(patch.logConfirm !== undefined && { logConfirm: patch.logConfirm }),
         ...(patch.guideShown === true && { guide: { shown: true } })
       }
       const changed =
-        costs !== null || capture !== null || reader !== null || next.logPath !== settings.logPath || next.channel !== settings.channel || next.logConfirm !== settings.logConfirm || next.guide.shown !== settings.guide.shown
+        costs !== null || capture !== null || reader !== null || overlay !== null || next.logPath !== settings.logPath || next.channel !== settings.channel || next.logConfirm !== settings.logConfirm || next.guide.shown !== settings.guide.shown
       const logChanged = next.logPath !== settings.logPath || next.channel !== settings.channel
       try {
         if (changed) {
@@ -106,6 +117,7 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
           settings = next
           if (costs) deps.setCosts(costs)
           if (capture) deps.captureChanged(capture)
+          if (overlay || hotkeyChanged) deps.overlayChanged(next.overlay, next.capture)
           if (logChanged) deps.restartLog()
         }
         if (patch.setKey) await deps.setKey(patch.setKey.provider, patch.setKey.key)
