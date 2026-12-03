@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { FLEETYARDS_BOW_CONFLICT, FLEETYARDS_NOT_USED, HOLO_SOURCE_FLEETYARDS, type FleetyardsGridsView } from '@core/hold/fleetyardsGrids'
 import { HOLO_SOURCE_ESTIMATE, type HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, ShipHold } from '@core/hold/types'
+import { commodityCodes, commodityKey } from '@core/model/commodityCodes'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { normalizeDirection, sameDirection, type CameraDirection } from '@shared/camera'
 import type { AckResult } from '../connection'
 import { useBca } from '../BcaProvider'
 import { ErrorBanner, useDismissed } from '../components/banners'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
+import { CargoChips } from '../components/hold/CargoChips'
 import { DestinationChips } from '../components/hold/DestinationChips'
 import { HeldStopView } from '../components/hold/HeldStopView'
 import { groupByContract, groupByDestination, holdLetters, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
@@ -35,7 +37,7 @@ import { ScuHereCard } from '../components/hold/ScuHereCard'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
 import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, type RowTarget } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
-import { arrivalOf, boxInfo, holdIssues, holdLegend, nextDrop, type BoxInfo } from '../components/hold/stopView'
+import { arrivalOf, boxInfo, holdCargo, holdIssues, holdLegend, nextDrop, type BoxInfo } from '../components/hold/stopView'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 import { overlayScene, overlaySteps } from '../overlay/overlayModel'
 
@@ -213,6 +215,8 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
     setUnticked({ unload: without(listed.unload, next.unload), load: without(listed.load, next.load) })
 
   const info = (id: string): BoxInfo => boxInfo(id, plan.hold, state, locationById)
+  // the run's cargo marks: the same on the box tops, the CARGO chips and the lists
+  const codes = commodityCodes(state)
   // a letter per drop-off, in the order the route drops there, the same on every stop of the route
   const nameOf = (id: string): string => locationById.get(id)?.name ?? id
   const letters = holdLetters(stops, plan.hold.boxes, nameOf)
@@ -332,14 +336,17 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const moveBackRows: ChecklistRow[] = (step?.moveBack ?? []).map((id, i) => ({ ...info(id), badge: String(i + 1) }))
   const offGridShown = step ? (phase === 'before' ? offOnArrival : step.offGrid) : []
 
-  // the boxes a hovered or pinned row or chip stands for: brightened in 3D (the rest faded while one is pinned)
+  // the boxes a hovered or pinned row or chip (destination or cargo) stands for: brightened in 3D (the rest faded while one is pinned)
   const shownBoxes = [...placements, ...offGridShown]
   const groupsOf = { unload: unloadGroups, load: loadGroups }
   const destOf = new Map(plan.hold.boxes.map((b) => [b.id, b.destId]))
+  // a box the view does not list is unknown cargo (the empty key), as holdCargo counts it
+  const cargoOf = new Map(plan.hold.boxes.map((b) => [b.id, commodityKey(b.commodity)]))
   const boxesOf = (f: Focus | null): string[] => {
     if (!f) return []
     if (f.kind === 'box') return [f.boxId]
     if (f.kind === 'dest') return shownBoxes.filter((p) => (destOf.get(p.boxId) ?? null) === f.destId).map((p) => p.boxId)
+    if (f.kind === 'cargo') return shownBoxes.filter((p) => (cargoOf.get(p.boxId) ?? '') === f.commodity).map((p) => p.boxId)
     return (groupsOf[f.side].find((g) => g.key === f.key)?.rows ?? []).map((r) => r.id)
   }
   const bright = [...new Set([...boxesOf(focus.pin), ...boxesOf(focus.hover)])]
@@ -471,6 +478,15 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
               )}
             </div>
             {!preview && plan.hold.hold && canMoveSome && <p className="label hold-hint">{touchOnly ? 'TAP A BOX, THEN ITS NEW SPOT' : 'DRAG A BOX TO WHERE YOU PUT IT'}</p>}
+            {/* what is inside the boxes on view: one line above the 3D view, never over it; none without a ship */}
+            {plan.hold.hold && (
+              <CargoChips
+                entries={holdCargo(shownBoxes, plan.hold.boxes, codes)}
+                pinned={focus.pin?.kind === 'cargo' ? focus.pin.commodity : undefined}
+                onHover={(commodity, on, pointerType) => (on ? focus.hoverOn({ kind: 'cargo', commodity }, pointerType) : focus.hoverOff({ kind: 'cargo', commodity }))}
+                onToggle={(commodity) => focus.togglePin({ kind: 'cargo', commodity })}
+              />
+            )}
             <div className="hold-viewport">
               {plan.hold.hold ? (
                 <>
@@ -479,6 +495,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     placements={placements}
                     offGrid={offGridShown}
                     boxes={plan.hold.boxes}
+                    codes={codes}
                     highlight={highlight}
                     dimOthers
                     selected={selected}
@@ -527,6 +544,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                   key={title}
                   title={title}
                   groups={side === 'unload' ? unloadGroups : loadGroups}
+                  codes={codes}
                   checked={new Set(checks[side])}
                   disabled={preview}
                   selected={selected}
@@ -539,7 +557,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                 />
               )
             })}
-            <OffGridList rows={offGridRows} moveBack={moveBackRows} selected={selected} onSelect={select} toggles={toggles} />
+            <OffGridList rows={offGridRows} moveBack={moveBackRows} codes={codes} selected={selected} onSelect={select} toggles={toggles} />
           </div>
         </div>
       )}

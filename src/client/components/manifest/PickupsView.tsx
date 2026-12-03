@@ -1,10 +1,18 @@
+import { codeOf } from '@core/model/commodityCodes'
+import { CargoMark } from '../CargoMark'
 import { LocationCard } from '../LocationCard'
 import { locationColorVar } from '../locationColors'
 import { ScuAmount } from './ContractsView'
 import { UNMATCHED, type PickupGroupModel } from './manifestModel'
 
+export interface PickupsViewProps {
+  groups: PickupGroupModel[]
+  /** the run's cargo marks (commodityCodes): each row wears its commodity's before the name */
+  codes: ReadonlyMap<string, string>
+}
+
 /** What is still to collect, by pickup location, in the order the route reaches them. */
-export function PickupsView({ groups }: { groups: PickupGroupModel[] }): React.JSX.Element {
+export function PickupsView({ groups, codes }: PickupsViewProps): React.JSX.Element {
   return (
     <div className="manifest-groups">
       {groups.map((g) => {
@@ -34,7 +42,10 @@ export function PickupsView({ groups }: { groups: PickupGroupModel[] }): React.J
                 {g.rows.map((r) => (
                   <tr key={r.legId} aria-label={`${r.contractTitle} ${r.commodity}`}>
                     <td className="mono">{r.contractTitle}</td>
-                    <td>{r.commodity}</td>
+                    <td>
+                      <CargoMark mark={codeOf(codes, r.commodity)} commodity={r.commodity} />
+                      {r.commodity}
+                    </td>
                     <td className="mono">
                       <ScuAmount scu={r.scu} kind={r.kind} />
                     </td>

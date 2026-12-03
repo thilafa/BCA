@@ -377,6 +377,12 @@ const entries = {
       'The game confirmed this stop by itself, so the hold keeps showing it until you arrive somewhere else. NEXT STOP ' +
       "lets it go now and shows the route's next stop, on every screen."
   },
+  'hold.cargo': {
+    title: 'CARGO',
+    body:
+      "A box's colour is where it goes; the two-letter mark on its top is what is inside it. Tap a chip to find that " +
+      "cargo's boxes; tap it again to let go."
+  },
   'manifest.contracts': {
     title: 'CONTRACTS',
     body: 'One card per contract, with its drop-offs and pickups.'

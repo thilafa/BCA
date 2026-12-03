@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { codeOf } from '@core/model/commodityCodes'
+import { CargoMark } from '../CargoMark'
 import { selectOnFocusProps } from '../selectOnFocus'
 import { overTotalMessage } from './contractDetailModel'
 import { locationColorVar } from '../locationColors'
@@ -7,6 +9,8 @@ import { auecText } from './runsModel'
 
 export interface ContractsViewProps {
   cards: ContractCardModel[]
+  /** the run's cargo marks (commodityCodes): each pickup and drop-off row wears its commodity's before the name */
+  codes: ReadonlyMap<string, string>
   /** opens the contract detail panel */
   onEdit: (contractId: string) => void
   /** sends the new amount of one pickup; resolves to the rejection text, or null when accepted */
@@ -63,7 +67,7 @@ export function PlaceName({ name, locationId, unmatched }: { name: string | null
   )
 }
 
-function PickupRow({ row, onSetLegScu }: { row: LegRowModel; onSetLegScu: ContractsViewProps['onSetLegScu'] }): React.JSX.Element {
+function PickupRow({ row, codes, onSetLegScu }: { row: LegRowModel } & Pick<ContractsViewProps, 'codes' | 'onSetLegScu'>): React.JSX.Element {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -100,6 +104,7 @@ function PickupRow({ row, onSetLegScu }: { row: LegRowModel; onSetLegScu: Contra
           {row.unmatched && <span className="status unmatched amber">UNMATCHED</span>}
         </div>
         <div role="cell" className="cr-commodity ellipsis" title={row.commodity}>
+          <CargoMark mark={codeOf(codes, row.commodity)} commodity={row.commodity} />
           {row.commodity}
         </div>
         <div role="cell" className="cr-scu">
@@ -147,13 +152,14 @@ function PickupRow({ row, onSetLegScu }: { row: LegRowModel; onSetLegScu: Contra
   )
 }
 
-function DropRow({ row }: { row: DropRowModel }): React.JSX.Element {
+function DropRow({ row, codes }: { row: DropRowModel } & Pick<ContractsViewProps, 'codes'>): React.JSX.Element {
   return (
     <div role="row" className="contract-row" aria-label={`Drop-off ${placeName(row.name)}`}>
       <div role="cell" className="cr-place">
         <PlaceName name={row.name} locationId={row.destination} unmatched={row.unmatched} />
       </div>
       <div role="cell" className="cr-commodity ellipsis" title={row.commodity}>
+        <CargoMark mark={codeOf(codes, row.commodity)} commodity={row.commodity} />
         {row.commodity}
       </div>
       <div role="cell" className="cr-scu mono">
@@ -177,7 +183,7 @@ interface CardProps extends Omit<ContractsViewProps, 'cards'> {
  * One contract: a header button (chevron, title, its objectives in one line, reward over the status pill) that
  * expands it to its pickups and drop-offs, with EDIT. A contract with no objectives is amber, NEEDS FIX for a pill.
  */
-function Card({ card, onEdit, onSetLegScu, expanded, onToggle }: CardProps): React.JSX.Element {
+function Card({ card, codes, onEdit, onSetLegScu, expanded, onToggle }: CardProps): React.JSX.Element {
   const { contract, status } = card
   const bodyId = useId()
   const summary = contractSummary(contract)
@@ -212,7 +218,7 @@ function Card({ card, onEdit, onSetLegScu, expanded, onToggle }: CardProps): Rea
               <>
                 <div className="contract-section pick-mark label">↑ PICK</div>
                 {card.pickups.map((p) => (
-                  <PickupRow key={p.legId} row={p} onSetLegScu={onSetLegScu} />
+                  <PickupRow key={p.legId} row={p} codes={codes} onSetLegScu={onSetLegScu} />
                 ))}
               </>
             )}
@@ -220,7 +226,7 @@ function Card({ card, onEdit, onSetLegScu, expanded, onToggle }: CardProps): Rea
               <>
                 <div className="contract-section drop-mark label">↓ DROP</div>
                 {card.dropoffs.map((d) => (
-                  <DropRow key={d.objectiveId} row={d} />
+                  <DropRow key={d.objectiveId} row={d} codes={codes} />
                 ))}
               </>
             )}
@@ -235,7 +241,7 @@ function Card({ card, onEdit, onSetLegScu, expanded, onToggle }: CardProps): Rea
  * One collapsible card per active contract, collapsed unless this device expanded it (remembered per contract id;
  * ids of contracts no longer listed are forgotten), with EXPAND ALL / COLLAPSE ALL above.
  */
-export function ContractsView({ cards, onEdit, onSetLegScu }: ContractsViewProps): React.JSX.Element {
+export function ContractsView({ cards, codes, onEdit, onSetLegScu }: ContractsViewProps): React.JSX.Element {
   const [expanded, setExpanded] = useState<Set<string>>(loadExpanded)
   const ids = cards.map((c) => c.contract.id)
   const idsKey = JSON.stringify(ids)
@@ -268,7 +274,7 @@ export function ContractsView({ cards, onEdit, onSetLegScu }: ContractsViewProps
         </div>
       )}
       {cards.map((c) => (
-        <Card key={c.contract.id} card={c} onEdit={onEdit} onSetLegScu={onSetLegScu} expanded={expanded.has(c.contract.id)} onToggle={() => toggle(c.contract.id)} />
+        <Card key={c.contract.id} card={c} codes={codes} onEdit={onEdit} onSetLegScu={onSetLegScu} expanded={expanded.has(c.contract.id)} onToggle={() => toggle(c.contract.id)} />
       ))}
     </div>
   )

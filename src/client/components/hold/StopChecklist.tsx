@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { codeOf } from '@core/model/commodityCodes'
+import { CargoMark } from '../CargoMark'
 import { locationColorVar } from '../locationColors'
 import { groupCheck, type CheckGroup } from './dropGroups'
 import { scuOf, type BoxInfo } from './stopView'
@@ -12,6 +14,8 @@ export interface StopChecklistProps {
   title: 'UNLOAD HERE' | 'LOAD HERE'
   /** the stop's boxes by drop-off (loads) or by contract (unloads), each group collapsed until tapped */
   groups: CheckGroup<ChecklistRow>[]
+  /** the run's cargo marks (commodityCodes): each box row wears its commodity's before the name */
+  codes: ReadonlyMap<string, string>
   checked: Set<string>
   /** preview of a later stop: nothing to tick yet */
   disabled: boolean
@@ -76,13 +80,19 @@ function Destination({ destId, name }: { destId: string | null; name: string | n
   )
 }
 
-/** A row's body: what the box is; tapping it selects the box in 3D. Inside a group the destination is the group's. */
-function RowBody({ row: r, selected, onSelect, destination = true }: { row: ChecklistRow; selected: string | null; onSelect: (boxId: string) => void; destination?: boolean }): React.JSX.Element {
+/**
+ * A row's body: what the box is, its cargo mark before its commodity; tapping it selects the box in 3D. Inside a
+ * group the destination is the group's.
+ */
+function RowBody({ row: r, codes, selected, onSelect, destination = true }: { row: ChecklistRow; codes: ReadonlyMap<string, string>; selected: string | null; onSelect: (boxId: string) => void; destination?: boolean }): React.JSX.Element {
   return (
     <button type="button" className="check-body touch-target" aria-pressed={selected === r.id} onClick={() => onSelect(r.id)}>
       <span className="order-badge mono">{r.badge}</span>
       <span className="size-pill mono">{r.size} SCU</span>
-      <span>· {r.commodity}</span>
+      <span>
+        · <CargoMark mark={codeOf(codes, r.commodity)} commodity={r.commodity} />
+        {r.commodity}
+      </span>
       <span className="mono">· {r.contract}</span>
       {destination && <Destination destId={r.destId} name={r.destination} />}
     </button>
@@ -103,8 +113,9 @@ function GroupCheck({ state, label, disabled, onChange }: { state: 'all' | 'some
 }
 
 /** One box row inside an open group: its check, what it is, its OFF-GRID toggle and its contract button. */
-function BoxRow({ row: r, verb, on, disabled, selected, onToggle, onSelect, onOpenContract, offGrid, onHover }: {
+function BoxRow({ row: r, codes, verb, on, disabled, selected, onToggle, onSelect, onOpenContract, offGrid, onHover }: {
   row: ChecklistRow
+  codes: ReadonlyMap<string, string>
   verb: string
   on: boolean
   disabled: boolean
@@ -124,7 +135,7 @@ function BoxRow({ row: r, verb, on, disabled, selected, onToggle, onSelect, onOp
       <label className="check-hit touch-target">
         <input type="checkbox" className="check-box" checked={on} disabled={disabled} aria-label={`${verb} box ${r.badge} ${r.commodity}`} onChange={() => onToggle(r.id)} />
       </label>
-      <RowBody row={r} selected={selected} onSelect={onSelect} destination={false} />
+      <RowBody row={r} codes={codes} selected={selected} onSelect={onSelect} destination={false} />
       {offGrid && <OffGridToggle row={r} toggles={offGrid} />}
       {onOpenContract && r.contractId !== '' && (
         <button type="button" className="check-contract touch-target" aria-label={`Open contract ${r.contract}`} onClick={() => onOpenContract(r.contractId)}>
@@ -140,6 +151,8 @@ export interface OffGridListProps {
   rows: ChecklistRow[]
   /** off-grid boxes that fit on the grid again after the stop (HoldStep.moveBack) */
   moveBack: ChecklistRow[]
+  /** the run's cargo marks (commodityCodes): each row wears its commodity's before the name */
+  codes: ReadonlyMap<string, string>
   selected: string | null
   onSelect: (boxId: string) => void
   toggles: OffGridToggles
@@ -150,7 +163,7 @@ export interface OffGridListProps {
  * the grid again. A suggestion: a box the owner keeps off the grid goes back with one tap; one off
  * it because the hold was full is placed on the grid by the next plan.
  */
-export function OffGridList({ rows, moveBack, selected, onSelect, toggles }: OffGridListProps): React.JSX.Element {
+export function OffGridList({ rows, moveBack, codes, selected, onSelect, toggles }: OffGridListProps): React.JSX.Element {
   return (
     <>
       {rows.length > 0 && (
@@ -161,7 +174,7 @@ export function OffGridList({ rows, moveBack, selected, onSelect, toggles }: Off
           <ul className="checklist-rows">
             {rows.map((r) => (
               <li key={r.id} className={`check-row${selected === r.id ? ' selected' : ''}`}>
-                <RowBody row={r} selected={selected} onSelect={onSelect} />
+                <RowBody row={r} codes={codes} selected={selected} onSelect={onSelect} />
                 <OffGridToggle row={r} toggles={toggles} />
               </li>
             ))}
@@ -174,7 +187,7 @@ export function OffGridList({ rows, moveBack, selected, onSelect, toggles }: Off
           <ul className="checklist-rows">
             {moveBack.map((r) => (
               <li key={r.id} className={`check-row${selected === r.id ? ' selected' : ''}`}>
-                <RowBody row={r} selected={selected} onSelect={onSelect} />
+                <RowBody row={r} codes={codes} selected={selected} onSelect={onSelect} />
                 {toggles.toggled.has(r.id) && (
                   <button type="button" className="touch-target" disabled={toggles.disabled} onClick={() => toggles.onToggle(r.id, false)}>
                     MOVE BACK TO GRID
@@ -194,7 +207,7 @@ export function OffGridList({ rows, moveBack, selected, onSelect, toggles }: Off
  * destination's color bar and letter, the sizes and one check for the whole group. Tapping the row
  * opens its boxes, each with its own check for partial loading.
  */
-export function StopChecklist({ title, groups, checked, disabled, selected, onToggle, onToggleGroup, onSelect, onOpenContract, offGrid, onGroupOpen, onHover }: StopChecklistProps): React.JSX.Element {
+export function StopChecklist({ title, groups, codes, checked, disabled, selected, onToggle, onToggleGroup, onSelect, onOpenContract, offGrid, onGroupOpen, onHover }: StopChecklistProps): React.JSX.Element {
   const verb = title === 'UNLOAD HERE' ? 'Unloaded' : 'Loaded'
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const flip = (key: string): void => {
@@ -254,6 +267,7 @@ export function StopChecklist({ title, groups, checked, disabled, selected, onTo
                       <BoxRow
                         key={r.id}
                         row={r}
+                        codes={codes}
                         verb={verb}
                         on={checked.has(r.id)}
                         disabled={disabled}

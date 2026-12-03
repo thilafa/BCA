@@ -1,17 +1,21 @@
-// What the hold screen points at in 3D from its lists and destination legend: a hovered row or chip brightens its
-// boxes while the pointer stays; a selected one is pinned (its boxes bright, the rest faded) until unpinned.
+// What the hold screen points at in 3D from its lists, destination legend and cargo chips: a hovered row or chip
+// brightens its boxes while the pointer stays; a selected one is pinned (its boxes bright, the rest faded) until unpinned.
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-/** What a list row or a legend chip stands for: a destination, a list group, or one box. */
+/**
+ * What a list row or a chip stands for: a destination, a commodity (by its `commodityKey`; empty: unknown cargo), a
+ * list group, or one box.
+ */
 export type Focus =
   | { kind: 'dest'; destId: string | null }
+  | { kind: 'cargo'; commodity: string }
   | { kind: 'group'; side: 'unload' | 'load'; key: string }
   | { kind: 'box'; boxId: string }
 
 export const sameFocus = (a: Focus | null, b: Focus | null): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 export interface HoldFocus {
-  /** the one pinned row or chip, shared by the lists and the legend */
+  /** the one pinned row or chip, shared by the lists, the legend and the cargo chips */
   pin: Focus | null
   /** the row or chip under the mouse */
   hover: Focus | null

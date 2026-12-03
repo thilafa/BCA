@@ -446,6 +446,32 @@ describe('topLabelPlane', () => {
   })
 })
 
+describe('topLabelPlane on the smallest tops', () => {
+  const GAP = 0.06
+
+  it('a 1 SCU top gives its mark nearly the whole face: wider than the usual margin leaves, still inside the drawn top', () => {
+    const plane = topLabelPlane(placed({ w: 1, l: 1, h: 1 }), bay(), GAP)
+    expect(plane.width).toBeGreaterThan(0.88)
+    expect(plane.width).toBeLessThan(1 - GAP)
+    expect(plane.width).toBeCloseTo(2 * plane.height)
+  })
+
+  it('a 2 SCU top (1 x 2) is bound by its short side, which the plane nearly fills, in either turn', () => {
+    for (const p of [placed({ w: 1, l: 2, h: 1 }), placed({ w: 2, l: 1, h: 1, rotated: true })]) {
+      const plane = topLabelPlane(p, bay(), GAP)
+      expect(plane.height).toBeGreaterThan(0.88)
+      expect(plane.height).toBeLessThan(1 - GAP)
+      expect(plane.width).toBeLessThan(2 - GAP)
+      expect(plane.width).toBeCloseTo(2 * plane.height)
+    }
+  })
+
+  it('larger tops keep their margin', () => {
+    const plane = topLabelPlane(placed({ w: 2, l: 2, h: 1 }), bay(), GAP)
+    expect(plane.width).toBeCloseTo(0.85 * (2 - GAP))
+  })
+})
+
 describe('badgeOffset', () => {
   it('anchors the order badge at the top-face corner on the exit side and the high across side, clear of the ruler', () => {
     expect(badgeOffset(placed({ w: 2, l: 4, h: 2 }), bay())).toEqual([1, 1, -2])
