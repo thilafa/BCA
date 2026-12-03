@@ -1,3 +1,4 @@
+import type { HoldBox } from '@core/hold/types'
 import type { PlanStop } from '@core/plan/buildPlan'
 import type { BoxInfo } from './stopView'
 
@@ -24,7 +25,12 @@ export function dropLetters(stops: readonly Pick<PlanStop, 'locationId' | 'drops
   return new Map(order.map((id, i) => [id, letterAt(i)]))
 }
 
-export const letterOf = (letters: ReadonlyMap<string, string>, destId: string | null): string =>
+/** The route's letters for the hold: its drop order, then every other destination of a box in the hold, by name. */
+export function holdLetters(stops: readonly Pick<PlanStop, 'locationId' | 'drops'>[], boxes: readonly Pick<HoldBox, 'destId'>[], nameOf: (id: string) => string): Map<string, string> {
+  return dropLetters(stops, boxes.flatMap((b) => (b.destId === null ? [] : [{ id: b.destId, name: nameOf(b.destId) }])))
+}
+
+export const letterOf =(letters: ReadonlyMap<string, string>, destId: string | null): string =>
   destId === null ? UNKNOWN_LETTER : (letters.get(destId) ?? UNKNOWN_LETTER)
 
 /** `4× 24 SCU · 1× 8 · 2× 4 = 110 SCU · 7 BOXES`: boxes per size, largest first, then the total. */
