@@ -10,8 +10,9 @@ import { HELP } from '../../src/client/help/helpText'
 import { objective } from '../builders'
 import { bcaApi, contract, holdViewOf, line, planView } from './bcaFixtures'
 
-// Cargo marks: a second row of chips under the destination chips says what is inside the boxes on view: the
-// commodity's mark, name, SCU and box count. Hover brightens a commodity's boxes; a click pins them.
+// Cargo marks: a one-line strip of chips between the hold toolbar and the 3D view says what is inside the boxes on
+// view: the commodity's mark, name, SCU and box count. Hover brightens a commodity's boxes; a click pins them.
+// The strip never lies over the canvas: when its chips do not fit, it scrolls sideways.
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 const canvas = vi.hoisted(() => ({ props: [] as HoldCanvasProps[] }))
@@ -58,8 +59,10 @@ const AGRICIUM = ['C1:0#0', 'C1:0#1', 'C1:0#2', 'C1:0#3']
 const GOLD = ['C2:0#0', 'C2:0#1', 'C2:0#2', 'C3:0#0']
 const SERAPHIM = [...AGRICIUM, 'C2:0#0', 'C2:0#1', 'C2:0#2'].sort()
 
-function open(phase: 'BEFORE' | 'AFTER LOADING' = 'AFTER LOADING', only1 = false): void {
-  const { stops, hold } = mixedCargo(only1)
+function open(phase: 'BEFORE' | 'AFTER LOADING' = 'AFTER LOADING', only1 = false, shipless = false): void {
+  const mixed = mixedCargo(only1)
+  const stops = mixed.stops
+  const hold = shipless ? { ...mixed.hold, hold: null } : mixed.hold
   vi.mocked(useBca).mockReturnValue(bcaApi({ plan: planView({ stops, nextStop: stops[0]!, hold }) }, { contracts: only1 ? { C1: contracts.C1 } : contracts }))
   render(<HoldScreen />)
   fireEvent.click(screen.getByRole('button', { name: phase }))
@@ -71,7 +74,7 @@ const destination = (name: RegExp): HTMLElement => within(screen.getByRole('navi
 const bright = (): string[] => [...(last().bright ?? [])].sort()
 const mouse = { pointerType: 'mouse' }
 
-describe('CARGO chips over the 3D hold', () => {
+describe('CARGO strip above the 3D hold', () => {
   it('one chip per commodity on view, in mark order: the mark in its badge, the name, the SCU total and the box count; no colour swatch', () => {
     open()
     expect(chips()).toHaveLength(2)
@@ -86,11 +89,31 @@ describe('CARGO chips over the 3D hold', () => {
     expect(cargo().querySelector('.hold-chip-swatch')).toBeNull()
   })
 
-  it('sits under the destination chips, in the same overlay', () => {
+  it('is a strip of its own between the toolbar (and its hint) and the 3D view, never over the canvas', () => {
     open()
-    const rows = cargo().parentElement!
-    expect(rows).toHaveClass('hold-chip-rows')
-    expect([...rows.children].map((n) => n.getAttribute('aria-label'))).toEqual(['Destinations', 'Cargo'])
+    const strip = cargo()
+    expect(strip).toHaveClass('cargo-strip')
+    const stage = strip.parentElement!
+    expect(stage).toHaveClass('hold-stage')
+    const order = [...stage.children].map((n) => n.className.split(' ')[0])
+    expect(order.slice(0, 4)).toEqual(['hold-toolbar', 'label', 'cargo-strip', 'hold-viewport'])
+    const viewport = stage.querySelector('.hold-viewport')!
+    expect(viewport.contains(strip)).toBe(false)
+    expect(viewport.contains(screen.getByTestId('hold-canvas'))).toBe(true)
+  })
+
+  it('leaves the destination chips where they were: their own overlay in the 3D view', () => {
+    open()
+    const destinations = screen.getByRole('navigation', { name: 'Destinations' })
+    expect(destinations.parentElement).toHaveClass('hold-viewport')
+    expect(destinations).toHaveClass('hold-chips')
+    expect(document.querySelector('.hold-chip-rows')).toBeNull()
+  })
+
+  it('is not shown without a ship (checklists only)', () => {
+    open('AFTER LOADING', false, true)
+    expect(screen.getByText('NO SHIP · CHECKLISTS ONLY')).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Cargo' })).toBeNull()
   })
 
   it('is shown with a single commodity too', () => {
@@ -177,11 +200,16 @@ describe('CARGO chips over the 3D hold', () => {
     expect(HELP['hold.cargo'].body).toMatch(/mark/i)
   })
 
-  it('never blocks a drag: only the chips (and the row label) take the pointer; the row wraps', () => {
+  it('one line only: the strip never wraps or grows, it scrolls sideways (by touch too); the destination chips keep their overlay', () => {
     const rule = (sel: string): string => css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`))?.[1] ?? ''
-    expect(rule('.hold-chip-rows')).toMatch(/pointer-events:\s*none/)
+    expect(rule('.cargo-strip')).toMatch(/flex-wrap:\s*nowrap/)
+    expect(rule('.cargo-strip')).toMatch(/overflow-x:\s*auto/)
+    expect(rule('.cargo-strip')).toMatch(/flex:\s*none/)
+    expect(rule('.cargo-strip')).toMatch(/touch-action:\s*pan-x/)
+    // a chip keeps its width: the strip scrolls instead of squeezing it
+    expect(rule('.cargo-strip > \\*')).toMatch(/flex:\s*none/)
+    expect(rule('.hold-chips')).toMatch(/position:\s*absolute/)
     expect(rule('.hold-chips')).toMatch(/pointer-events:\s*none/)
-    expect(rule('.hold-chips.cargo')).toMatch(/flex-wrap:\s*wrap/)
-    expect(rule('.hold-chip')).toMatch(/pointer-events:\s*auto/)
+    expect(css).not.toMatch(/hold-chip-rows/)
   })
 })

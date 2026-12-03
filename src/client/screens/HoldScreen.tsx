@@ -427,6 +427,15 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
               )}
             </div>
             {!preview && plan.hold.hold && canMoveSome && <p className="label hold-hint">{touchOnly ? 'TAP A BOX, THEN ITS NEW SPOT' : 'DRAG A BOX TO WHERE YOU PUT IT'}</p>}
+            {/* what is inside the boxes on view: one line above the 3D view, never over it; none without a ship */}
+            {plan.hold.hold && (
+              <CargoChips
+                entries={holdCargo(shownBoxes, plan.hold.boxes, codes)}
+                pinned={focus.pin?.kind === 'cargo' ? focus.pin.commodity : undefined}
+                onHover={(commodity, on, pointerType) => (on ? focus.hoverOn({ kind: 'cargo', commodity }, pointerType) : focus.hoverOff({ kind: 'cargo', commodity }))}
+                onToggle={(commodity) => focus.togglePin({ kind: 'cargo', commodity })}
+              />
+            )}
             <div className="hold-viewport">
               {plan.hold.hold ? (
                 <>
@@ -448,21 +457,12 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     stays={phase === 'after' ? stays : undefined}
                     hologram={holoDrawn}
                   />
-                  {/* over the 3D view's top-left corner: where the boxes go, then what is inside them */}
-                  <div className="hold-chip-rows">
-                    <DestinationChips
-                      entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, shownIds))}
-                      pinned={focus.pin?.kind === 'dest' ? focus.pin.destId : undefined}
-                      onHover={(destId, on, pointerType) => (on ? focus.hoverOn({ kind: 'dest', destId }, pointerType) : focus.hoverOff({ kind: 'dest', destId }))}
-                      onToggle={(destId) => focus.togglePin({ kind: 'dest', destId })}
-                    />
-                    <CargoChips
-                      entries={holdCargo(shownBoxes, plan.hold.boxes, codes)}
-                      pinned={focus.pin?.kind === 'cargo' ? focus.pin.commodity : undefined}
-                      onHover={(commodity, on, pointerType) => (on ? focus.hoverOn({ kind: 'cargo', commodity }, pointerType) : focus.hoverOff({ kind: 'cargo', commodity }))}
-                      onToggle={(commodity) => focus.togglePin({ kind: 'cargo', commodity })}
-                    />
-                  </div>
+                  <DestinationChips
+                    entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, shownIds))}
+                    pinned={focus.pin?.kind === 'dest' ? focus.pin.destId : undefined}
+                    onHover={(destId, on, pointerType) => (on ? focus.hoverOn({ kind: 'dest', destId }, pointerType) : focus.hoverOff({ kind: 'dest', destId }))}
+                    onToggle={(destId) => focus.togglePin({ kind: 'dest', destId })}
+                  />
                   <HoldLegend />
                 </>
               ) : (

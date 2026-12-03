@@ -14,16 +14,17 @@ export interface CargoChipsProps {
 }
 
 /**
- * What is inside the boxes on view, under the destination chips: a chip per commodity with its cargo mark, name, SCU
- * total and box count. No colour swatch: colour means destination. Hovering a chip brightens its boxes; a click pins
- * them. Only the chips and the row's label take the pointer, as in DestinationChips.
+ * What is inside the boxes on view, as a one-line strip between the hold toolbar and the 3D view (never over the
+ * canvas): a chip per commodity with its cargo mark, name, SCU total and box count. No colour swatch: colour means
+ * destination. Hovering a chip brightens its boxes; a click pins them. Chips that do not fit are reached by
+ * scrolling the strip sideways; it never wraps.
  */
 export function CargoChips({ entries, pinned, onHover, onToggle }: CargoChipsProps): React.JSX.Element | null {
   if (entries.length === 0) return null
   return (
-    <nav className="hold-chips cargo" aria-label="Cargo">
+    <nav className="cargo-strip" aria-label="Cargo">
       <Tip help="hold.cargo">
-        <span className="label hold-chips-label">CARGO</span>
+        <span className="label cargo-strip-label">CARGO</span>
       </Tip>
       {entries.map((e) => {
         const on = pinned === e.key
