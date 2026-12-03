@@ -78,8 +78,10 @@ describe('freight reads in the app', () => {
     const api = mount({ read: CLEAN, undoableRead: 'F1' })
     render(<App />)
     await waitFor(() => expect(api.sendBatch).toHaveBeenCalledTimes(1))
-    const [cmds, readId] = vi.mocked(api.sendBatch).mock.calls[0]!
+    const [cmds, readId, opts] = vi.mocked(api.sendBatch).mock.calls[0]!
     expect(readId).toBe('F1')
+    // applied by BCA on its own, not a tap: the server holds the stop work it moves past
+    expect(opts).toEqual({ auto: true })
     expect(cmds).toEqual([
       expect.objectContaining({ type: 'cargo.pickedUp', objectiveId: 'G:0', legId: 'G:0~p0', scu: 280 }),
       { type: 'leg.setScu', origin: 'user', objectiveId: 'G:0', legId: 'G:0~p0', scu: 280 }

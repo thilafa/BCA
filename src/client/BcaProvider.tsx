@@ -4,13 +4,14 @@ import type { ArchivedRun } from '@core/model/types'
 import type { PlanDiff } from '@core/plan/diff'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
+import type { CameraDirection } from '@shared/camera'
 import type { SettingsPatch } from '@shared/protocol'
 import { BcaConnection, type AckResult, type ConnectionSnapshot, type ReadAck } from './connection'
 
 export interface BcaApi extends ConnectionSnapshot {
   send(cmd: Command): Promise<AckResult>
-  /** `readId`: the batch applies that screen read (once, on any client) */
-  sendBatch(cmds: Command[], readId?: string): Promise<AckResult>
+  /** `readId`: the batch applies that screen read (once, on any client); `auto`: BCA applies it on its own, not a tap */
+  sendBatch(cmds: Command[], readId?: string, opts?: { auto?: boolean }): Promise<AckResult>
   preview(cmds: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }>
   /** one archived run in full, for HISTORY (Polish 4); null when there is no such run */
   historyRun(id: string): Promise<ArchivedRun | null>
@@ -29,6 +30,10 @@ export interface BcaApi extends ConnectionSnapshot {
   /** checks for an update now (Settings › About); only the PC running BCA may */
   checkForUpdate(): Promise<AckResult>
   capturePreview(): Promise<string>
+  /** turns the shared hold camera; every screen follows */
+  setCamera(d: CameraDirection): Promise<AckResult>
+  /** drops the held stop on every screen */
+  releaseHeld(): Promise<AckResult>
   dismissRead(): void
   /** shows an undone read again on this client, to review it */
   restoreRead(read: ReadResult): void
@@ -75,7 +80,7 @@ export function useBca(): BcaApi {
   const actions = useMemo<ConnectionActions>(
     () => ({
       send: (cmd) => conn.send(cmd),
-      sendBatch: (cmds, readId) => conn.sendBatch(cmds, readId),
+      sendBatch: (cmds, readId, opts) => conn.sendBatch(cmds, readId, opts),
       preview: (cmds) => conn.preview(cmds),
       historyRun: (id) => conn.historyRun(id),
       undo: (readId) => conn.undo(readId),
@@ -87,6 +92,8 @@ export function useBca(): BcaApi {
       installUpdate: () => conn.installUpdate(),
       checkForUpdate: () => conn.checkForUpdate(),
       capturePreview: () => conn.capturePreview(),
+      setCamera: (d) => conn.setCamera(d),
+      releaseHeld: () => conn.releaseHeld(),
       dismissRead: () => conn.dismissRead(),
       restoreRead: (read) => conn.restoreRead(read)
     }),

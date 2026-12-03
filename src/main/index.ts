@@ -34,6 +34,7 @@ import { createSettingsController } from './settingsController'
 import { openTls } from './tls'
 import { openPersistentStore } from './stateStore'
 import { createUpdater } from './updater'
+import { createViewStore } from './viewStore'
 
 const SAVE_DEBOUNCE_MS = 250
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -110,6 +111,8 @@ async function main(): Promise<void> {
   const qtStore = createQtStore({ file: join(userData, 'qt-learned.json'), onError: logError('saving the learned QT times failed') })
   const qtLearner = createQtLearner({ ref, store: qtStore, onChange: () => server?.broadcastStatus() })
   let qtSeeding = false
+  // the view every screen shares (hold camera, held stop), in userData; clients get it over the socket
+  const view = createViewStore({ file: join(userData, 'view.json'), onChange: () => server?.broadcastView(), onError: logError('reading or saving the shared view failed') })
   const persistent = openPersistentStore({
     file: stateFile,
     ref,
@@ -289,6 +292,7 @@ async function main(): Promise<void> {
     getKeyStatus: () => keyStatus(secrets),
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
+    view,
     // the ship hologram: FleetYards models and cargo grids cached in userData/holo (one request to FleetYards at a
     // time between them), the calibration with the user's override
     holo: createHoloRoutes({

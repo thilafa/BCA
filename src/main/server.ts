@@ -12,10 +12,11 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { QtView } from '../core/plan/qt'
+import { stopWork } from '../core/hold/stopWork'
 import type { Store } from '../core/model/store'
 import { historyForClients } from '../core/model/run'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
@@ -25,6 +26,7 @@ import { validateKey } from './secrets'
 import { CA_FILE_NAME, setupPage } from './setupPage'
 import { generateCode, type Settings } from './settings'
 import { TLS_FAILED, TlsUnavailableError, type Tls } from './tls'
+import type { ViewStore } from './viewStore'
 
 /**
  * A finished contract read. `error` is set when the read could not run (the capture failed, or "READ FAILED");
@@ -99,6 +101,8 @@ export interface ServerOptions {
   now?: () => number
   /** Extra browser origins allowed to connect (e.g. the Vite dev server), beyond the server's own. */
   allowedOrigins?: string[]
+  /** the shared view (camera, held stop); absent = no view message is sent and view.* messages are refused */
+  view?: ViewStore
 }
 
 export interface ServerHandle {
@@ -115,6 +119,8 @@ export interface ServerHandle {
   /** QR code of lanUrl with the pairing code (`?code=`), which the pairing page submits */
   qrDataUrl(): Promise<string | null>
   broadcastStatus(): void
+  /** sends the shared view to every client (the view store's onChange) */
+  broadcastView(): void
   /** Reads the contract (the hotkey's path) and sends the result to every client; joins a read already running. */
   requestRead(): Promise<ReadOutcome>
 }
@@ -122,7 +128,7 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release']
 /** the ack error for freight.forget from a LAN device */
 export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
 const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
@@ -144,6 +150,7 @@ function updateCheckRefusal(state: UpdateStatus['state']): string {
   }
 }
 const READ_UNAVAILABLE = 'contract reading is not available'
+const VIEW_UNAVAILABLE = 'the shared view is not available'
 
 /** A read request's target as a client sent it; undefined when it is malformed. */
 function readTargetOf(raw: unknown): ReadTarget | undefined {
@@ -623,8 +630,12 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
           const readId: unknown = msg.type === 'batch' ? msg.readId : undefined
           if (readId !== undefined && (typeof readId !== 'string' || readId === '')) return { type: 'ack', requestId, ok: false, error: 'readId must be a non-empty string' }
           if (readId !== undefined && appliedReads.has(readId)) return { type: 'ack', requestId, ok: false, error: READ_ALREADY_APPLIED }
+          const before = stopWork(store.plan)
           const r = typeof readId === 'string' ? store.dispatchAll(checked.commands, readId) : store.dispatchAll(checked.commands)
           if (!r.ok) return { type: 'ack', requestId, ok: false, error: r.error }
+          // BCA's own change (a clean freight read) holds the work it moved past; the owner's settles it
+          if (msg.type === 'batch' && msg.auto === true) opts.view?.afterAuto(before, stopWork(store.plan), new Date(now()).toISOString())
+          else opts.view?.afterManual(checked.commands)
           if (readId !== undefined) {
             appliedReads.add(readId)
             if (appliedReads.size > APPLIED_READS_SIZE) appliedReads.delete(appliedReads.values().next().value as string)
@@ -660,6 +671,13 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         }
         case 'log.resync':
           opts.onResync()
+          return { type: 'ack', requestId, ok: true }
+        case 'view.camera':
+          if (!opts.view) return { type: 'ack', requestId, ok: false, error: VIEW_UNAVAILABLE }
+          return opts.view.setCamera(msg.direction) ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: VIEW_CAMERA_INVALID }
+        case 'view.release':
+          if (!opts.view) return { type: 'ack', requestId, ok: false, error: VIEW_UNAVAILABLE }
+          opts.view.release()
           return { type: 'ack', requestId, ok: true }
         default:
           return { type: 'ack', requestId, ok: false, error: 'unsupported message' }
@@ -1030,6 +1048,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       ws.on('message', (data) => onMessage(ws, data.toString()))
       send(ws, snapshot())
       send(ws, { type: 'session', local: localSockets.has(ws) })
+      if (opts.view) send(ws, { type: 'view', view: opts.view.state })
       sendStatus(ws)
     })
   }
@@ -1211,6 +1230,9 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     lanUrl,
     qrDataUrl: () => qrFor(pairingUrl()),
     broadcastStatus,
+    broadcastView: () => {
+      if (opts.view) broadcast({ type: 'view', view: opts.view.state })
+    },
     requestRead
   }
 }

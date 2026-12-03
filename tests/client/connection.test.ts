@@ -135,6 +135,29 @@ describe('BcaConnection', () => {
     expect(s.sent).toHaveLength(0)
   })
 
+  it('marks an auto batch, keeps the shared view, and sends the camera and the release', async () => {
+    const c = make()
+    c.connect()
+    const s = MockSocket.all[0]
+    s.open()
+    expect(c.getSnapshot().view).toBeNull()
+    void c.sendBatch([{ type: 'y' } as never], 'R1', { auto: true })
+    void c.sendBatch([{ type: 'y' } as never], 'R2')
+    void c.setCamera([0, 0, 1])
+    const release = c.releaseHeld()
+    expect(s.sent.map(({ requestId: _, ...m }) => m)).toEqual([
+      { type: 'batch', commands: [{ type: 'y' }], readId: 'R1', auto: true },
+      { type: 'batch', commands: [{ type: 'y' }], readId: 'R2' },
+      { type: 'view.camera', direction: [0, 0, 1] },
+      { type: 'view.release' }
+    ])
+    s.receive({ type: 'ack', requestId: s.sent[3].requestId, ok: true })
+    expect(await release).toEqual({ ok: true, error: undefined })
+    const view = { camera: [0, 0, 1] as [number, number, number], held: null, arrivedSince: true }
+    s.receive({ type: 'view', view })
+    expect(c.getSnapshot().view).toEqual(view)
+  })
+
   it('resolves preview() with plan and diff', async () => {
     const c = make()
     c.connect()
