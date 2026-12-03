@@ -173,11 +173,29 @@ describe('view store', () => {
     expect(onChange).toHaveBeenCalledTimes(2)
   })
 
-  it('an automatic batch that changes no hold is not restored by undo', () => {
+  it('undo of an automatic batch that moved nothing keeps the hold of the batch before it', () => {
+    // A holds everus; B moves none of the next stop's work
     const { store } = holding('everus')
-    // moved nothing: the hold stays, nothing to restore for it
+    const held = store.state.held
     store.afterAuto(work('everus'), work('everus'), 't1')
-    // the one undo restores what was before the batch that held the stop
+    expect(store.state.held).toBe(held)
+    // UNDO reverts B: A is still applied, so the hold stays
+    store.afterUndo()
+    expect(store.state.held).toBe(held)
+    // UNDO reverts A: nothing held
+    store.afterUndo()
+    expect(store.state.held).toBeNull()
+  })
+
+  it('an automatic batch whose view update throws still counts for undo', () => {
+    let fail = true
+    const onChange = vi.fn(() => {
+      if (fail) throw new Error('broadcast broke')
+    })
+    const store = createViewStore({ file, onChange, onError: vi.fn() })
+    expect(() => store.afterAuto(work('everus'), null, 't1')).toThrow('broadcast broke')
+    expect(store.state.held?.locationId).toBe('everus')
+    fail = false
     store.afterUndo()
     expect(store.state.held).toBeNull()
   })

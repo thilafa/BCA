@@ -18,7 +18,7 @@ export interface ViewStore {
    * batch ends what afterUndo can restore (UNDO now reverts the owner's own batch)
    */
   afterManual(commands: readonly Pick<Command, 'type'>[]): void
-  /** UNDO reverted a batch: the held stop as it was before the latest automatic batch that changed it (none: nothing) */
+  /** UNDO reverted a batch: the held stop as it was before the latest automatic batch (none since a manual one: nothing) */
   afterUndo(): void
   arrived(signal: ArrivalSignal): void
   /** the owner dismissed the held stop */
@@ -74,7 +74,7 @@ export function createViewStore(opts: { file: string; onChange: () => void; onEr
   const loaded = read(opts.file)
   if (loaded.error !== null) opts.onError(loaded.error)
   let state = loaded.state
-  /** the held stop before each automatic batch that changed it, latest last; in memory only (UNDO's own history is too) */
+  /** the held stop before each automatic batch, latest last; in memory only (UNDO's own history is too) */
   let undoable: (HeldStop | null)[] = []
 
   /** applies `next` when it differs: saves it (a failed save is reported, the change holds) and tells the clients */
@@ -102,9 +102,10 @@ export function createViewStore(opts: { file: string; onChange: () => void; onEr
       return true
     },
     afterAuto(before, after, at) {
-      const held = holdAfterAuto(state.held, before, after, at)
-      if (held !== state.held) undoable.push(state.held)
-      commit({ ...state, held })
+      // one entry per automatic batch, whether or not it moves the hold, and before anything can throw: each UNDO of
+      // an automatic batch pops the entry of that batch
+      undoable.push(state.held)
+      commit({ ...state, held: holdAfterAuto(state.held, before, after, at) })
     },
     afterManual(commands) {
       undoable = []

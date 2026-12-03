@@ -193,7 +193,6 @@ export class BcaConnection {
     return this.ack({ type: 'overlay.step', delta })
   }
 
-
   async preview(commands: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }> {
     const msg = await this.request({ type: 'preview', commands })
     if (msg.type === 'ack') throw new Error(msg.error ?? 'request failed')

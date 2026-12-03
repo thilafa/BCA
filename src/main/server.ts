@@ -667,8 +667,15 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
           // BCA's own change (a clean freight read) holds the work it moved past; the owner's settles it. The batch is
           // applied whatever happens to the view: a failure there is logged, never acked as a refusal
           try {
-            if (msg.type === 'batch' && msg.auto === true) opts.view?.afterAuto(before, stopWork(store.plan), new Date(now()).toISOString())
-            else opts.view?.afterManual(checked.commands)
+            if (msg.type === 'batch' && msg.auto === true) {
+              // the view gets every automatic batch (one undo entry each), even when the work after it cannot be read
+              let after = before
+              try {
+                after = stopWork(store.plan)
+              } finally {
+                opts.view?.afterAuto(before, after, new Date(now()).toISOString())
+              }
+            } else opts.view?.afterManual(checked.commands)
           } catch (e) {
             logError('updating the shared view failed', e)
           }

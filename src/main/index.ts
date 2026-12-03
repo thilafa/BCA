@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { loadReferenceData } from '../core/data/load'
-import { stopWork } from '../core/hold/stopWork'
+import { stopWork, type StopWork } from '../core/hold/stopWork'
 import { createAutoScan } from './capture/autoScan'
 import { captureCrops, capturePreview } from './capture/capture'
 import { createHotkey } from './capture/hotkey'
@@ -285,7 +285,18 @@ async function main(): Promise<void> {
       onLiveAcceptedHauling: () => autoScan.accepted(),
       // only the route's next stop: the plan lists the stop the owner is at first, so that is the only stop whose work
       // a confirmation can move past (and hold)
-      onAutoBatch: (before) => view.afterAuto(stopWork(before), stopWork(store.plan), new Date().toISOString()),
+      // the view gets every automatic batch (one undo entry each), even when the work around it cannot be read
+      onAutoBatch: (plan) => {
+        let before: StopWork | null = null
+        let after: StopWork | null = null
+        try {
+          before = stopWork(plan)
+          after = before
+          after = stopWork(store.plan)
+        } finally {
+          view.afterAuto(before, after, new Date().toISOString())
+        }
+      },
       onLiveArrival: (s) => view.arrived(s),
       onSignalError: logError('updating the shared view from the game log failed')
     })
