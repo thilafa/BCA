@@ -1,7 +1,7 @@
 {
   "name": "bca",
   "productName": "BCA",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "license": "MIT",
   "description": "Beskar Cargo Assistant - Star Citizen hauling planner",
   "private": true,
