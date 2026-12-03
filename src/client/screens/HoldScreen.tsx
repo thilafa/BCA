@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { FLEETYARDS_BOW_CONFLICT, FLEETYARDS_NOT_USED, HOLO_SOURCE_FLEETYARDS, type FleetyardsGridsView } from '@core/hold/fleetyardsGrids'
 import { HOLO_SOURCE_ESTIMATE, type HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, ShipHold } from '@core/hold/types'
@@ -115,6 +115,8 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const [unticked, setUnticked] = useState<StopChecks>(NO_CHECKS)
   const [drawer, setDrawer] = useState<'partial' | 'aboard' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** the last camera error put in the banner: a camera turn that goes through clears that one only */
+  const cameraError = useRef<string | null>(null)
   const [busy, setBusy] = useState(false)
   // SCU HERE? amounts typed and not confirmed yet, by leg id, kept app-wide: STOP COMPLETE records them as
   // CONFIRM would (MP-R26, MP-R27)
@@ -155,13 +157,23 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
     )
   }
 
-  /** turns the shared camera; a refusal or a lost connection shows in the error banner (the view stays where it was) */
+  /**
+   * turns the shared camera; a refusal or a lost connection shows in the error banner (the view stays where it was),
+   * and a turn that goes through clears it again (an error the banner shows for something else stays)
+   */
   const turnCamera = (direction: CameraDirection): void => {
+    const shown = (text: string): void => {
+      cameraError.current = text
+      setError(text)
+    }
     setCamera(direction).then(
       (r) => {
-        if (!r.ok) setError(r.error ?? CAMERA_NOT_SHARED)
+        if (!r.ok) return shown(r.error ?? CAMERA_NOT_SHARED)
+        const last = cameraError.current
+        cameraError.current = null
+        if (last !== null) setError((e) => (e === last ? null : e))
       },
-      (e: unknown) => setError(messageOf(e))
+      (e: unknown) => shown(messageOf(e))
     )
   }
 
@@ -362,6 +374,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
           index={index}
           nextIndex={nextIndex}
           locationById={locationById}
+          heldAt={heldStop?.locationId ?? null}
           onSelect={(i) => {
             setOffset(i - nextIndex)
             setError(null)

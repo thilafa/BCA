@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { HeldStop } from '@core/hold/stopWork'
 import type { BoxPlacement, ShipHold } from '@core/hold/types'
+import type { PlanStop } from '@core/plan/buildPlan'
 import type { ViewState } from '@shared/protocol'
 import { HoldScreen } from '../../src/client/screens/HoldScreen'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
@@ -37,11 +38,11 @@ const held: HeldStop = {
   }
 }
 
-/** the route's next stop is Port Tressler (then Seraphim), on a ship with a hold */
-const mockBca = (heldStop: HeldStop | null): ReturnType<typeof bcaApi> => {
-  const stops = planView().stops
+/** the route's next stop is Port Tressler (then Seraphim), on a ship with a hold; or other stops, or no ship */
+const mockBca = (heldStop: HeldStop | null, over: { stops?: PlanStop[]; noShip?: boolean } = {}): ReturnType<typeof bcaApi> => {
+  const stops = over.stops ?? planView().stops
   const view: ViewState = { camera: null, held: heldStop, arrivedSince: false }
-  const api = bcaApi({ plan: planView({ stops, hold: { ...holdViewOf(stops), hold: ship } }), view })
+  const api = bcaApi({ plan: planView({ stops, nextStop: stops[0] ?? null, hold: { ...holdViewOf(stops), hold: over.noShip ? null : ship } }), view })
   vi.mocked(useBca).mockReturnValue(api)
   return api
 }
@@ -102,6 +103,64 @@ describe('HoldScreen with a held stop', () => {
     // back on the first position the held stop shows again
     fireEvent.click(screen.getByRole('button', { name: 'Previous stop' }))
     expect(screen.getByText(BANNER)).toBeTruthy()
+  })
+
+  it('the stop header names the held place first, marked HELD; later stops are unchanged', () => {
+    mockBca(held)
+    const { container } = render(<HoldScreen />)
+    const heading = (): string => container.querySelector('.stop-heading-name')!.textContent!
+    expect(heading()).toBe('Everus Harbor')
+    expect(screen.getByText('HELD')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+    expect(heading()).toBe('Seraphim Station')
+    expect(screen.queryByText('HELD')).toBeNull()
+  })
+
+  it('PARTIAL TURN-IN is disabled while a stop is held', () => {
+    mockBca(held)
+    render(<HoldScreen />)
+    expect((screen.getByRole('button', { name: 'PARTIAL TURN-IN' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows the held stop when no stop is left on the route', () => {
+    mockBca(held, { stops: [] })
+    render(<HoldScreen />)
+    expect(screen.getByText(BANNER)).toBeTruthy()
+    // the held load's step (no route left to letter its destination)
+    expect(screen.getByText(/· SERAPHIM STATION$/)).toBeTruthy()
+    expect(screen.getByText('Gold · 1 × 16 SCU')).toBeTruthy()
+    expect(screen.queryByText('NO ACTIVE CONTRACTS')).toBeNull()
+    expect(screen.queryByRole('button', { name: /STOP COMPLETE/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'PARTIAL TURN-IN' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'NEXT STOP' })).toBeTruthy()
+  })
+
+  it('with no ship selected the held view says so and draws no hold', () => {
+    mockBca(held, { noShip: true })
+    render(<HoldScreen />)
+    expect(screen.getByText(BANNER)).toBeTruthy()
+    expect(screen.getByText('NO SHIP · CHECKLISTS ONLY')).toBeTruthy()
+    expect(canvas.props).toEqual([])
+  })
+
+  it('a camera turn that goes through clears a camera error, not another one', async () => {
+    const api = mockBca(held)
+    vi.mocked(api.setCamera).mockResolvedValueOnce({ ok: false, error: 'CAMERA BROKE' })
+    render(<HoldScreen />)
+    act(() => lastCanvas().onDirection!([1, 0, 0]))
+    expect(await screen.findByText('CAMERA BROKE')).toBeTruthy()
+    act(() => lastCanvas().onDirection!([0, 0, 1]))
+    await waitFor(() => expect(screen.queryByText('CAMERA BROKE')).toBeNull())
+    // an error that is not the camera's stays
+    vi.mocked(api.releaseHeld).mockResolvedValueOnce({ ok: false, error: 'NOTHING HELD' })
+    fireEvent.click(screen.getByRole('button', { name: 'NEXT STOP' }))
+    expect(await screen.findByText('NOTHING HELD')).toBeTruthy()
+    act(() => lastCanvas().onDirection!([0, 1, 1]))
+    await waitFor(() => expect(api.setCamera).toHaveBeenCalledTimes(3))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.getByText('NOTHING HELD')).toBeTruthy()
   })
 
   it('without a hold nothing changes', () => {
