@@ -16,9 +16,9 @@ vi.mock('@react-three/drei', () => ({
   Edges: ({ color }: { color: string }) => <lineSegments name="outline" userData={{ color }} raycast={() => null} />,
   OrbitControls: () => null
 }))
-vi.mock('../../src/client/components/hold/sizeLabel', async () => {
+vi.mock('../../src/client/components/hold/markLabel', async () => {
   const { Texture } = await import('three')
-  return { boxLabelTexture: () => new Texture() }
+  return { markLabelTexture: () => new Texture() }
 })
 
 type Renderer = Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>

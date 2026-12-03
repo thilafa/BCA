@@ -6,7 +6,7 @@ import { BufferGeometry, Float32BufferAttribute } from 'three'
 import type { Bay, BoxPlacement } from '@core/hold/types'
 import { badgeOffset, boxSeamSegments, boxWorldPosition, noRaycast, topLabelPlane } from './holdGeometry'
 import { HoldHtml } from './HoldHtml'
-import { boxLabelTexture } from './sizeLabel'
+import { markLabelTexture } from './markLabel'
 
 /** Gap that keeps neighbouring boxes visibly apart, in cells. */
 const GAP = 0.06
@@ -45,8 +45,8 @@ export interface BoxMeshProps {
 
 /**
  * One flat-shaded block inside its bay's group (the parent positions the group), with a seam at
- * every SCU cell boundary and, printed on its top face, its cargo mark (what is inside) with its size (SCU)
- * beside it. Seams and label are never pick targets; the top face's depth hides the label of a box under or behind another.
+ * every SCU cell boundary and its cargo mark (what is inside) printed on its top face; its shape tells its
+ * size. Seams and label are never pick targets; the top face's depth hides the label of a box under or behind another.
  */
 export function BoxMesh({ placement, bay, color, unknown, mark, badge, selected = false, dimmed, tone, onPointerDown, onPointerUp }: BoxMeshProps): React.JSX.Element {
   const position = boxWorldPosition(placement, bay)
@@ -59,8 +59,6 @@ export function BoxMesh({ placement, bay, color, unknown, mark, badge, selected 
   const fade = tone === 'faded' ? FADE_OPACITY : tone === 'bright' ? 1 : dimmed ? DIM_OPACITY : 1
   const seeThrough = fade < 1
   const label = topLabelPlane(placement, bay, GAP)
-  // every BOX_DIMS size fills its cells exactly, so the volume is the SCU size
-  const size = String(w * l * h)
   return (
     <mesh position={position} onPointerDown={onPointerDown} onPointerUp={onPointerUp} name={`box:${placement.boxId}`}>
       <boxGeometry args={[w - GAP, h - GAP, l - GAP]} />
@@ -68,9 +66,9 @@ export function BoxMesh({ placement, bay, color, unknown, mark, badge, selected 
       <lineSegments geometry={seams} name="seams" raycast={noRaycast}>
         <lineBasicMaterial color={SEAM} transparent opacity={SEAM_OPACITY * fade} depthWrite={false} />
       </lineSegments>
-      <mesh position={label.position} rotation={label.rotation} name="size-label" userData={{ mark, size }} raycast={noRaycast}>
+      <mesh position={label.position} rotation={label.rotation} name="mark-label" userData={{ mark }} raycast={noRaycast}>
         <planeGeometry args={[label.width, label.height]} />
-        <meshBasicMaterial map={boxLabelTexture(mark, size)} transparent opacity={fade} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
+        <meshBasicMaterial map={markLabelTexture(mark)} transparent opacity={fade} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
       </mesh>
       {outline && <Edges color={outline} lineWidth={bright ? 3 : selected || highlighted ? 2 : 1.5} />}
       {highlighted && badge !== '' && (

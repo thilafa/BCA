@@ -11,10 +11,10 @@ vi.hoisted(() => {
 
 // the real drei Html (the DOM it builds is what is under test); only the WebGL-bound parts are stand-ins
 vi.mock('@react-three/drei', async (orig) => ({ ...(await orig<object>()), OrbitControls: () => null }))
-// the size label draws on a 2D canvas, which jsdom lacks
-vi.mock('../../src/client/components/hold/sizeLabel', async () => {
+// the mark label draws on a 2D canvas, which jsdom lacks
+vi.mock('../../src/client/components/hold/markLabel', async () => {
   const { Texture } = await import('three')
-  return { boxLabelTexture: () => new Texture() }
+  return { markLabelTexture: () => new Texture() }
 })
 
 const bay: Bay = {

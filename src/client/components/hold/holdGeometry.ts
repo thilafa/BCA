@@ -606,8 +606,10 @@ export function topFaceOffset(p: BoxPlacement, bay: Bay): Vec3 {
   return out
 }
 
-/** Share of the footprint the top label (mark and size) may cover; the rest is margin. */
+/** Share of the footprint the top label (the cargo mark) may cover; the rest is margin. */
 const LABEL_FILL = 0.85
+/** The same on a top one cell wide (1 and 2 SCU boxes): the mark needs nearly all of so small a face. */
+const LABEL_FILL_NARROW = 0.96
 /** The label floats this far above the drawn top face. */
 const LABEL_LIFT = 0.005
 
@@ -620,9 +622,10 @@ function faceTo(axis: Axis, sign: 1 | -1, textAxis: Axis): Vec3 {
 }
 
 /**
- * Where a box's top label (its cargo mark and size) lies: a 2:1 plane on its drawn top face (the box is
- * drawn `gap` smaller than its cells), facing away from the floor, its text running along the
- * footprint's long side; position is an offset from the box centre.
+ * Where a box's top label (its cargo mark) lies: a 2:1 plane on its drawn top face (the box is drawn
+ * `gap` smaller than its cells), facing away from the floor, its text running along the footprint's
+ * long side; a top one cell wide gives it nearly the whole face. Position is an offset from the box
+ * centre.
  */
 export function topLabelPlane(p: BoxPlacement, bay: Bay, gap: number): { position: Vec3; rotation: Vec3; width: number; height: number } {
   const { up, upFlip } = bayCtx(bay, 0)
@@ -631,7 +634,8 @@ export function topLabelPlane(p: BoxPlacement, bay: Bay, gap: number): { positio
   position[AXIS_INDEX[up]] = sign * ((extOf(p, up) - gap) / 2 + LABEL_LIFT)
   const [a1, a2] = AXES.filter((a) => a !== up) as [Axis, Axis]
   const [long, short] = extOf(p, a2) > extOf(p, a1) ? [a2, a1] : [a1, a2]
-  const width = Math.min(2 * LABEL_FILL * (extOf(p, short) - gap), LABEL_FILL * (extOf(p, long) - gap))
+  const fill = extOf(p, short) <= 1 ? LABEL_FILL_NARROW : LABEL_FILL
+  const width = Math.min(2 * fill * (extOf(p, short) - gap), fill * (extOf(p, long) - gap))
   return { position, rotation: faceTo(up, sign, long), width, height: width / 2 }
 }
 

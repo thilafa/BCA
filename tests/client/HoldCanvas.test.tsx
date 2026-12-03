@@ -30,11 +30,11 @@ vi.mock('@react-three/drei', () => ({
 
 // the box-top label draws on a 2D canvas, which jsdom lacks: a blank texture stands in
 const labels = vi.hoisted(() => ({ texts: [] as string[] }))
-vi.mock('../../src/client/components/hold/sizeLabel', async () => {
+vi.mock('../../src/client/components/hold/markLabel', async () => {
   const { Texture } = await import('three')
   return {
-    boxLabelTexture: (mark: string, size: string) => {
-      labels.texts.push(`${mark}|${size}`)
+    markLabelTexture: (mark: string) => {
+      labels.texts.push(mark)
       return new Texture()
     }
   }
@@ -101,15 +101,17 @@ describe('HoldScene', () => {
     expect(count).toBe(8 * 2)
   })
 
-  it('lays a size label on every box top face', async () => {
+  it('lays a mark label on every box top face', async () => {
     labels.texts = []
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
-    expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'size-label' })).toHaveLength(1)
-    expect(r.scene.findByProps({ name: 'box:b' }).findAllByProps({ name: 'size-label' })).toHaveLength(1)
-    expect(labels.texts).toContain('??|4')
+    expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'mark-label' })).toHaveLength(1)
+    expect(r.scene.findByProps({ name: 'box:b' }).findAllByProps({ name: 'mark-label' })).toHaveLength(1)
+    expect(labels.texts).toContain('??')
+    // the box's shape tells its size: no label names it
+    expect(r.scene.findAllByProps({ name: 'size-label' })).toHaveLength(0)
   })
 
-  it("prints each box's cargo mark beside its size, one label per box: ?? for a box the view does not list or a commodity without a mark", async () => {
+  it("prints each box's cargo mark, one label per box: ?? for a box the view does not list or a commodity without a mark", async () => {
     labels.texts = []
     const codes = new Map([['pressurized ice', 'PI'], ['gold', 'GO']])
     const r = await ReactThreeTestRenderer.create(
@@ -121,16 +123,16 @@ describe('HoldScene', () => {
         codes={codes}
       />
     )
-    const label = (id: string) => r.scene.findByProps({ name: `box:${id}` }).findAllByProps({ name: 'size-label' })
+    const label = (id: string) => r.scene.findByProps({ name: `box:${id}` }).findAllByProps({ name: 'mark-label' })
     for (const id of ['a', 'b', 'c', 'stray', 'pad']) expect(label(id)).toHaveLength(1)
     const mark = (id: string): unknown => label(id)[0]!.props.userData
-    expect(mark('a')).toEqual({ mark: 'PI', size: '4' })
-    expect(mark('b')).toEqual({ mark: 'GO', size: '4' })
-    expect(mark('c')).toEqual({ mark: '??', size: '4' })
-    expect(mark('stray')).toEqual({ mark: '??', size: '4' })
+    expect(mark('a')).toEqual({ mark: 'PI' })
+    expect(mark('b')).toEqual({ mark: 'GO' })
+    expect(mark('c')).toEqual({ mark: '??' })
+    expect(mark('stray')).toEqual({ mark: '??' })
     // an off-grid box wears the same label
-    expect(mark('pad')).toEqual({ mark: 'GO', size: '4' })
-    expect(new Set(labels.texts)).toEqual(new Set(['PI|4', 'GO|4', '??|4']))
+    expect(mark('pad')).toEqual({ mark: 'GO' })
+    expect(new Set(labels.texts)).toEqual(new Set(['PI', 'GO', '??']))
   })
 
   it('never picks a decoration: a ray past seams, floor grid, ruler and labels hits only solid meshes', async () => {
@@ -142,7 +144,7 @@ describe('HoldScene', () => {
     // straight down through box a (bay at the origin: box a spans x -2..0, z -4..-2) and over bare floor
     for (const objects of [hit(-1, -3), hit(1.5, 3.5), hit(-2.4, -4)]) {
       expect(objects.filter((o) => (o as { isLine?: boolean }).isLine).map((o) => o.name)).toEqual([])
-      expect(objects.filter((o) => o.name === 'size-label')).toEqual([])
+      expect(objects.filter((o) => o.name === 'mark-label')).toEqual([])
     }
     expect(hit(-1, -3).some((o) => o.name === 'box:a')).toBe(true)
   })
