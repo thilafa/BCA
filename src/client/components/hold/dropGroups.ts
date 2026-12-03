@@ -30,7 +30,7 @@ export function holdLetters(stops: readonly Pick<PlanStop, 'locationId' | 'drops
   return dropLetters(stops, boxes.flatMap((b) => (b.destId === null ? [] : [{ id: b.destId, name: nameOf(b.destId) }])))
 }
 
-export const letterOf =(letters: ReadonlyMap<string, string>, destId: string | null): string =>
+export const letterOf = (letters: ReadonlyMap<string, string>, destId: string | null): string =>
   destId === null ? UNKNOWN_LETTER : (letters.get(destId) ?? UNKNOWN_LETTER)
 
 /** `4× 24 SCU · 1× 8 · 2× 4 = 110 SCU · 7 BOXES`: boxes per size, largest first, then the total. */

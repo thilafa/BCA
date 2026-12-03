@@ -127,7 +127,8 @@ export interface OverlayMenuProps {
   onBar(on: boolean): void
   onCard(on: boolean): void
   onHologram(on: boolean): void
-  onOpacity(opacity: number): void
+  /** resolves whether the PC took it */
+  onOpacity(opacity: number): Promise<boolean>
   onNextStop(): void
   onDone(): void
 }
@@ -136,12 +137,33 @@ const pctOf = (v: number): string => `${Math.round(v * 100)} %`
 
 /** The edit menu on the corner symbol: the pieces and the hologram on / off, the playing opacity, NEXT STOP, DONE. */
 export function OverlayMenu(p: OverlayMenuProps): React.JSX.Element {
-  // the slider's value while it is moved: sent once, when it is let go
+  // the slider's value while it is moved: sent once, when it is let go (the input's change event, wherever the pointer
+  // is released; a key press changes it at once); a refused save shows the saved value again
   const [opacity, setOpacity] = useState<number | null>(null)
   useEffect(() => setOpacity(null), [p.opacity])
-  const commit = (): void => {
-    if (opacity !== null && opacity !== p.opacity) p.onOpacity(opacity)
+  const sent = useRef<number | null>(null)
+  const slider = useRef<HTMLInputElement | null>(null)
+  const commit = useRef<() => void>(() => undefined)
+  commit.current = (): void => {
+    const value = Number(slider.current?.value)
+    if (!Number.isFinite(value) || value === p.opacity || value === sent.current) return
+    sent.current = value
+    void p.onOpacity(value).then((ok) => {
+      if (ok || sent.current !== value) return
+      sent.current = null
+      setOpacity(null)
+    })
   }
+  useEffect(() => {
+    sent.current = null
+  }, [p.opacity])
+  useEffect(() => {
+    const el = slider.current
+    if (!el) return
+    const change = (): void => commit.current()
+    el.addEventListener('change', change)
+    return () => el.removeEventListener('change', change)
+  }, [])
   const toggle = (label: string, on: boolean, set: (on: boolean) => void): React.JSX.Element => (
     <button type="button" role="menuitemcheckbox" aria-checked={on} className={on ? 'on' : ''} onClick={() => set(!on)}>
       {label} · {on ? 'ON' : 'OFF'}
@@ -162,9 +184,9 @@ export function OverlayMenu(p: OverlayMenuProps): React.JSX.Element {
           max={1}
           step={0.05}
           value={shown}
+          ref={slider}
           onChange={(e) => setOpacity(Number(e.target.value))}
-          onPointerUp={commit}
-          onKeyUp={commit}
+          onBlur={() => commit.current()}
         />
         <span className="mono">{pctOf(shown)}</span>
       </label>

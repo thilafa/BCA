@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AppState } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { CameraDirection } from '@shared/camera'
@@ -35,13 +35,31 @@ export function OverlayApp(): React.JSX.Element {
   return <OverlayPage state={state} plan={plan} layout={settings.overlay} />
 }
 
-/** a piece being dragged or resized: where it is drawn until the saved settings follow */
-interface Drafts {
-  bar?: BarPlace
-  card?: CardPlace
+/** where each piece sits, in fractions of the display */
+interface Places {
+  bar: Pick<OverlaySettings['bar'], 'x' | 'y'>
+  card: Pick<OverlaySettings['card'], 'x' | 'y' | 'width'>
 }
-type BarPlace = Pick<OverlaySettings['bar'], 'x' | 'y'>
-type CardPlace = Pick<OverlaySettings['card'], 'x' | 'y' | 'width'>
+
+/**
+ * A piece being dragged or resized, drawn here instead of its saved place: while the pointer is down (`from`: where
+ * the drag began), then while its save is on the way (`seq`: that save). A saved draft goes once the saved layout
+ * changes (the PC's snapshot), or when its save is refused; an ack alone never drops it, the snapshot comes after.
+ */
+interface Draft<P> {
+  place: P
+  from: P
+  saving: boolean
+  seq: number
+}
+type Drafts = { [K in keyof Places]?: Draft<Places[K]> }
+
+const samePlace = (a: object, b: object): boolean =>
+  Object.entries(a).every(([k, v]) => Math.abs((v as number) - ((b as Record<string, number>)[k] ?? NaN)) < 1e-9)
+const without = (d: Drafts, piece: keyof Places): Drafts => {
+  const { [piece]: _, ...rest } = d
+  return rest
+}
 
 function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView; layout: OverlaySettings }): React.JSX.Element {
   const api = useBca()
@@ -50,14 +68,30 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
   const editing = runtime.mode === 'editing'
 
   const [error, setError] = useState<string | null>(null)
-  /** an overlay request: a refusal or a lost connection shows in edit mode, never as an unhandled rejection */
-  const settle = useCallback((p: Promise<AckResult | void>, done?: () => void): void => {
-    p.then(
-      (r) => setError(r && !r.ok ? (r.error ?? OVERLAY_REFUSED) : null),
-      (e: unknown) => setError(messageOf(e))
-    ).finally(() => done?.())
-  }, [])
-  const save = (overlay: OverlayPatch, done?: () => void): void => settle(updateSettings({ overlay }), done)
+  /**
+   * an overlay request: a refusal or a lost connection shows in edit mode, never as an unhandled rejection; a success
+   * clears the error shown, except a `quiet` one (the symbol's hover, sent as soon as the pointer reaches it).
+   * Resolves whether it went through.
+   */
+  const settle = useCallback(
+    (p: Promise<AckResult | void>, quiet = false): Promise<boolean> =>
+      p.then(
+        (r) => {
+          if (r && !r.ok) {
+            setError(r.error ?? OVERLAY_REFUSED)
+            return false
+          }
+          if (!quiet) setError(null)
+          return true
+        },
+        (e: unknown) => {
+          setError(messageOf(e))
+          return false
+        }
+      ),
+    []
+  )
+  const save = (overlay: OverlayPatch): Promise<boolean> => settle(updateSettings({ overlay }))
 
   const nameById = useMemo(() => new Map(locations.map((l) => [l.id, l.name])), [locations])
   const nameOf = useCallback((id: string): string => nameById.get(id) ?? id, [nameById])
@@ -86,34 +120,66 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
   const [drafts, setDrafts] = useState<Drafts>({})
   const [barSize, measureBar] = usePieceSize()
   const [cardSize, measureCard] = usePieceSize()
-  const barAt = (p: { x: number; y: number }): PieceBox => clampPiece({ x: p.x, y: p.y, ...barSize })
-  const cardAt = (p: { x: number; y: number; width: number }): PieceBox => clampPiece({ ...p, height: cardSize.height }, CARD_MIN, CARD_MAX)
-  // where each piece is drawn: the draft while one is held, else the saved place
-  const barBox = barAt(drafts.bar ?? layout.bar)
-  const cardBox = cardAt(drafts.card ?? layout.card)
-  const forget = (piece: keyof Drafts) => (): void => setDrafts(({ [piece]: _, ...rest }) => rest)
-
-  // a drag moves the piece from its saved place (the drafts only follow it)
-  const barRest = barAt(layout.bar)
-  const cardRest = cardAt(layout.card)
-  const movedBar = (dx: number, dy: number): BarPlace => {
-    const b = barAt({ x: barRest.x + dx, y: barRest.y + dy })
+  const barAt = (p: Places['bar']): Places['bar'] => {
+    const b = clampPiece({ x: p.x, y: p.y, ...barSize })
     return { x: b.x, y: b.y }
   }
-  const movedCard = (dx: number, dy: number): CardPlace => {
-    const b = cardAt({ x: cardRest.x + dx, y: cardRest.y + dy, width: cardRest.width })
+  const cardAt = (p: Places['card']): Places['card'] => {
+    const b = clampPiece({ ...p, height: cardSize.height }, CARD_MIN, CARD_MAX)
     return { x: b.x, y: b.y, width: b.width }
   }
-  // the corner handle: the left edge stays, the width follows the pointer
-  const resizedCard = (dx: number): CardPlace => {
-    const left = cardRest.x - cardRest.width / 2
-    const width = Math.max(CARD_MIN, Math.min(CARD_MAX, cardRest.width + dx))
-    const b = cardAt({ x: left + width / 2, y: cardRest.y, width })
-    return { x: b.x, y: b.y, width: b.width }
+  // a saved draft goes once the saved layout changes: the PC's snapshot carries the place it was saved at
+  const barKey = `${layout.bar.x},${layout.bar.y}`
+  const cardKey = `${layout.card.x},${layout.card.y},${layout.card.width}`
+  useEffect(() => setDrafts((d) => (d.bar?.saving ? without(d, 'bar') : d)), [barKey])
+  useEffect(() => setDrafts((d) => (d.card?.saving ? without(d, 'card') : d)), [cardKey])
+  /** the draft drawn: while held, and while saving unless the saved layout already says the same */
+  const drawn = <K extends keyof Places>(piece: K, saved: Places[K]): Places[K] => {
+    const d = drafts[piece] as Draft<Places[K]> | undefined
+    return d && !(d.saving && samePlace(d.place, saved)) ? d.place : saved
   }
+  // where each piece is drawn, always on the display
+  const barPlace = barAt(drawn('bar', layout.bar))
+  const cardPlace = cardAt(drawn('card', layout.card))
+  const barBox: PieceBox = { ...barPlace, ...barSize }
+  const cardBox: PieceBox = { ...cardPlace, height: cardSize.height }
 
-  const step = (delta: 1 | -1): void => settle(overlayStep(delta))
-  const turnCamera = (direction: CameraDirection): void => settle(setCamera(direction))
+  const saves = useRef(0)
+  /**
+   * A grip's handlers: the piece follows the pointer from where it was drawn when the drag began, and is saved once on
+   * release (`patch`); a refused save puts it back at its saved place.
+   */
+  const grip = <K extends keyof Places>(piece: K, shown: Places[K], to: (from: Places[K], dx: number, dy: number) => Places[K], patch: (p: Places[K]) => OverlayPatch) => {
+    const held = drafts[piece] as Draft<Places[K]> | undefined
+    const from = held && !held.saving ? held.from : shown
+    return {
+      onMove: (dx: number, dy: number): void => setDrafts((d) => ({ ...d, [piece]: { place: to(from, dx, dy), from, saving: false, seq: 0 } })),
+      onEnd: (dx: number, dy: number): void => {
+        const place = to(from, dx, dy)
+        const seq = ++saves.current
+        setDrafts((d) => ({ ...d, [piece]: { place, from, saving: true, seq } }))
+        void save(patch(place)).then((ok) => {
+          if (!ok) setDrafts((d) => (d[piece]?.seq === seq ? without(d, piece) : d))
+        })
+      },
+      onCancel: (): void => setDrafts((d) => without(d, piece))
+    }
+  }
+  const barGrip = grip('bar', barPlace, (f, dx, dy) => barAt({ x: f.x + dx, y: f.y + dy }), (bar) => ({ bar }))
+  const cardGrip = grip('card', cardPlace, (f, dx, dy) => cardAt({ ...f, x: f.x + dx, y: f.y + dy }), (c) => ({ card: { x: c.x, y: c.y } }))
+  // the corner handle: the left edge stays, the width follows the pointer
+  const resizeGrip = grip(
+    'card',
+    cardPlace,
+    (f, dx) => {
+      const width = Math.max(CARD_MIN, Math.min(CARD_MAX, f.width + dx))
+      return cardAt({ x: f.x - f.width / 2 + width / 2, y: f.y, width })
+    },
+    (c) => ({ card: { x: c.x, width: c.width } })
+  )
+
+  const step = (delta: 1 | -1): void => void settle(overlayStep(delta))
+  const turnCamera = (direction: CameraDirection): void => void settle(setCamera(direction))
 
   const shown = !runtime.hidden
   const opacity = editing ? 1 : layout.opacity
@@ -129,17 +195,7 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
           measure={measureBar}
           chrome={
             editing && (
-              <DragHandle
-                label="DRAG"
-                className="overlay-drag"
-                onMove={(dx, dy) => setDrafts((d) => ({ ...d, bar: movedBar(dx, dy) }))}
-                onEnd={(dx, dy) => {
-                  const bar = movedBar(dx, dy)
-                  setDrafts((d) => ({ ...d, bar }))
-                  save({ bar }, forget('bar'))
-                }}
-                onCancel={forget('bar')}
-              >
+              <DragHandle label="DRAG" className="overlay-drag" {...barGrip}>
                 DRAG
               </DragHandle>
             )
@@ -161,31 +217,11 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
           chrome={
             editing && (
               <>
-                <DragHandle
-                  label="DRAG"
-                  className="overlay-drag"
-                  onMove={(dx, dy) => setDrafts((d) => ({ ...d, card: movedCard(dx, dy) }))}
-                  onEnd={(dx, dy) => {
-                    const card = movedCard(dx, dy)
-                    setDrafts((d) => ({ ...d, card }))
-                    save({ card: { x: card.x, y: card.y } }, forget('card'))
-                  }}
-                  onCancel={forget('card')}
-                >
+                <DragHandle label="DRAG" className="overlay-drag" {...cardGrip}>
                   DRAG
                 </DragHandle>
-                <CardSizes width={cardBox.width} onWidth={(width) => save({ card: { width } })} />
-                <DragHandle
-                  label="RESIZE"
-                  className="overlay-resize"
-                  onMove={(dx) => setDrafts((d) => ({ ...d, card: resizedCard(dx) }))}
-                  onEnd={(dx) => {
-                    const card = resizedCard(dx)
-                    setDrafts((d) => ({ ...d, card }))
-                    save({ card: { x: card.x, width: card.width } }, forget('card'))
-                  }}
-                  onCancel={forget('card')}
-                />
+                <CardSizes width={cardBox.width} onWidth={(width) => void save({ card: { width } })} />
+                <DragHandle label="RESIZE" className="overlay-resize" {...resizeGrip} />
               </>
             )
           }
@@ -198,12 +234,12 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
           hologram={layout.hologram}
           opacity={layout.opacity}
           held={!!view?.held}
-          onBar={(visible) => save({ bar: { visible } })}
-          onCard={(visible) => save({ card: { visible } })}
-          onHologram={(on) => save({ hologram: on })}
+          onBar={(visible) => void save({ bar: { visible } })}
+          onCard={(visible) => void save({ card: { visible } })}
+          onHologram={(on) => void save({ hologram: on })}
           onOpacity={(o) => save({ opacity: o })}
-          onNextStop={() => settle(releaseHeld())}
-          onDone={() => settle(overlayMode('playing'))}
+          onNextStop={() => void settle(releaseHeld())}
+          onDone={() => void settle(overlayMode('playing'))}
         />
       )}
       {shown && editing && error && (
@@ -213,8 +249,8 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
       )}
       <CornerSymbol
         editing={editing}
-        onHover={(over) => settle(overlayHover(over))}
-        onClick={() => (editing ? setMenu((m) => !m) : settle(overlayMode('editing')))}
+        onHover={(over) => void settle(overlayHover(over), true)}
+        onClick={() => (editing ? setMenu((m) => !m) : void settle(overlayMode('editing')))}
       />
     </div>
   )

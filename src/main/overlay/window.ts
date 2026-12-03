@@ -70,6 +70,9 @@ export function createOverlayWindow(deps: OverlayWindowDeps): OverlayWindow {
       title: 'BCA OVERLAY',
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false }
     })
+    // Windows clamps a frameless window created larger than the work area to the work area (above the taskbar); set
+    // once more after creation it keeps the whole display, which a borderless game covers too
+    w.setBounds(display.bounds)
     w.setAlwaysOnTop(true, 'screen-saver')
     passThrough(w)
     // never another page: no pop-ups, no navigation away from the overlay's own origin

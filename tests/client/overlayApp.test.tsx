@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { HeldStop } from '@core/hold/stopWork'
 import type { HoldView, ShipHold } from '@core/hold/types'
 import type { PlanStop } from '@core/plan/buildPlan'
@@ -155,6 +155,18 @@ describe('OverlayApp', () => {
     expect(within(card()).getByText('2 / 2')).toBeTruthy()
   })
 
+  it('a stop released where it was held starts on step 1', () => {
+    const held: HeldStop = { locationId: 'everus', at: '2026-12-03T10:00:00.000Z', work: { locationId: 'everus', unload: [], load: [] } }
+    const api = mockBca({ overlay: { ticks: 1 }, view: { held } })
+    const { rerender } = render(<OverlayApp />)
+    expect(within(card()).getByText('2 / 3')).toBeTruthy()
+    // NEXT STOP (or an arrival signal) lets it go at the same place: same location, no longer held
+    vi.mocked(useBca).mockReturnValue({ ...api, view: { ...api.view!, held: null }, overlay: { mode: 'playing', hidden: false, ticks: 4 } })
+    rerender(<OverlayApp />)
+    expect(within(card()).getByText('1 / 3')).toBeTruthy()
+    expect(within(card()).getByText('UNLOAD · 1 BOX')).toBeTruthy()
+  })
+
   it('one step shows no arrows', () => {
     mockBca({ plan: ruinPlan() })
     render(<OverlayApp />)
@@ -254,12 +266,39 @@ describe('OverlayApp', () => {
     expect(slider.max).toBe('1')
     expect(slider.step).toBe('0.05')
     expect(slider.value).toBe('0.4')
-    fireEvent.change(slider, { target: { value: '0.6' } })
-    fireEvent.change(slider, { target: { value: '0.7' } })
+    // moving it fires input events; letting go (wherever the pointer is) fires one change event
+    fireEvent.input(slider, { target: { value: '0.6' } })
+    fireEvent.input(slider, { target: { value: '0.7' } })
+    expect(slider.value).toBe('0.7')
     expect(api.updateSettings).not.toHaveBeenCalled()
-    fireEvent.pointerUp(slider)
+    fireEvent.change(slider, { target: { value: '0.7' } })
     expect(api.updateSettings).toHaveBeenCalledTimes(1)
     expect(api.updateSettings).toHaveBeenCalledWith({ overlay: { opacity: 0.7 } })
+    // leaving the slider afterwards sends nothing more
+    fireEvent.blur(slider)
+    expect(api.updateSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('a value left without a change event is sent when the slider loses focus', () => {
+    const api = mockBca({ overlay: { mode: 'editing' } })
+    render(<OverlayApp />)
+    const slider = within(openMenu()).getByRole('slider', { name: 'OPACITY' }) as HTMLInputElement
+    fireEvent.input(slider, { target: { value: '0.55' } })
+    fireEvent.blur(slider)
+    expect(api.updateSettings).toHaveBeenCalledTimes(1)
+    expect(api.updateSettings).toHaveBeenCalledWith({ overlay: { opacity: 0.55 } })
+  })
+
+  it('a refused opacity shows the saved value again', async () => {
+    const api = mockBca({ overlay: { mode: 'editing' } })
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(new Error('OVERLAY SETTINGS CAN ONLY BE CHANGED ON THIS PC'))
+    render(<OverlayApp />)
+    const slider = within(openMenu()).getByRole('slider', { name: 'OPACITY' }) as HTMLInputElement
+    fireEvent.input(slider, { target: { value: '0.8' } })
+    fireEvent.change(slider, { target: { value: '0.8' } })
+    expect(await screen.findByText('OVERLAY SETTINGS CAN ONLY BE CHANGED ON THIS PC')).toBeTruthy()
+    await waitFor(() => expect(slider.value).toBe('0.4'))
+    expect(screen.getByText('40 %')).toBeTruthy()
   })
 
   it('DONE leaves edit mode', () => {
@@ -297,6 +336,56 @@ describe('OverlayApp', () => {
     const patch = vi.mocked(api.updateSettings).mock.calls[0]![0]
     expect(Object.keys(patch.overlay!)).toEqual(['bar'])
     expect(patch.overlay!.bar).toEqual({ x: expect.closeTo(x, 6), y: expect.closeTo(y, 6) })
+  })
+
+  it('a released piece stays where it was dropped until the saved layout follows', async () => {
+    const api = mockBca({ overlay: { mode: 'editing' } })
+    const { rerender } = render(<OverlayApp />)
+    const drag = within(bar()).getByRole('button', { name: 'DRAG' })
+    fireEvent.pointerDown(drag, { clientX: 512, clientY: 10, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(drag, { clientX: 412, clientY: 87, pointerId: 1 })
+    fireEvent.pointerUp(drag, { clientX: 412, clientY: 87, pointerId: 1 })
+    const x = 0.5 - 100 / 1024
+    const y = 0.012 + 77 / 768
+    // the ack is in (the server acks before it broadcasts the new settings): the bar does not jump back
+    expect(api.updateSettings).toHaveBeenCalledTimes(1)
+    // every promise callback of the save has run
+    await act(() => new Promise((r) => setTimeout(r, 0)))
+    expect(pct(bar().style.left)).toBeCloseTo(x * 100, 4)
+    expect(pct(bar().style.top)).toBeCloseTo(y * 100, 4)
+    // the snapshot with the saved place arrives: drawn from the layout now, same place
+    const settings = (bar: OverlaySettings['bar']) => ({ overlay: { ...OVERLAY_SETTINGS, enabled: true, bar } }) as unknown as BcaApi['settings']
+    vi.mocked(useBca).mockReturnValue({ ...api, settings: settings({ visible: true, x, y }) })
+    rerender(<OverlayApp />)
+    expect(pct(bar().style.left)).toBeCloseTo(x * 100, 4)
+    // a later snapshot that moves the bar (another change) is followed: the draft is gone
+    vi.mocked(useBca).mockReturnValue({ ...api, settings: settings({ visible: true, x: 0.3, y: 0.2 }) })
+    rerender(<OverlayApp />)
+    expect(pct(bar().style.left)).toBeCloseTo(30, 4)
+    expect(pct(bar().style.top)).toBeCloseTo(20, 4)
+  })
+
+  it('a refused save puts the piece back at its saved place; a second drag starts where the piece is drawn', async () => {
+    const api = mockBca({ overlay: { mode: 'editing' } })
+    vi.mocked(api.updateSettings).mockResolvedValueOnce(undefined)
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(new Error('OVERLAY SETTINGS CAN ONLY BE CHANGED ON THIS PC'))
+    render(<OverlayApp />)
+    const drag = within(card()).getByRole('button', { name: 'DRAG' })
+    // a first drag 100 px left, saved (no snapshot yet in this test)
+    fireEvent.pointerDown(drag, { clientX: 900, clientY: 420, pointerId: 1, button: 0 })
+    fireEvent.pointerUp(drag, { clientX: 800, clientY: 420, pointerId: 1 })
+    expect(api.updateSettings).toHaveBeenCalledTimes(1)
+    await vi.mocked(api.updateSettings).mock.results[0]!.value
+    await Promise.resolve()
+    expect(pct(card().style.left)).toBeCloseTo((0.86 - 100 / 1024 - 0.11) * 100, 4)
+    // a second drag starts where the card is drawn, not where the settings still say
+    fireEvent.pointerDown(drag, { clientX: 800, clientY: 420, pointerId: 2, button: 0 })
+    fireEvent.pointerMove(drag, { clientX: 700, clientY: 420, pointerId: 2 })
+    expect(pct(card().style.left)).toBeCloseTo((0.86 - 200 / 1024 - 0.11) * 100, 4)
+    fireEvent.pointerUp(drag, { clientX: 700, clientY: 420, pointerId: 2 })
+    // refused: back at the saved place
+    expect(await screen.findByText('OVERLAY SETTINGS CAN ONLY BE CHANGED ON THIS PC')).toBeTruthy()
+    await waitFor(() => expect(pct(card().style.left)).toBeCloseTo((0.86 - 0.11) * 100, 4))
   })
 
   it('a drag past the edge is saved inside the display', () => {
@@ -346,6 +435,15 @@ describe('OverlayApp', () => {
     expect(await screen.findByText('OVERLAY SETTINGS CAN ONLY BE CHANGED ON THIS PC')).toBeTruthy()
     fireEvent.click(within(card()).getByRole('button', { name: 'NEXT STEP' }))
     expect(await screen.findByText('OVERLAY CONTROL REFUSED')).toBeTruthy()
+    // the symbol's hover (sent as soon as the pointer reaches it) does not clear it
+    fireEvent.pointerEnter(symbol())
+    await waitFor(() => expect(api.overlayHover).toHaveBeenCalledWith(true))
+    await vi.mocked(api.overlayHover).mock.results[0]!.value
+    await Promise.resolve()
+    expect(screen.getByText('OVERLAY CONTROL REFUSED')).toBeTruthy()
+    // the next request that goes through does
+    fireEvent.click(within(card()).getByRole('button', { name: 'NEXT STEP' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 
   it('a saved position off the display is drawn inside it', () => {

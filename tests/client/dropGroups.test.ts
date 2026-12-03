@@ -4,6 +4,7 @@ import {
   groupByContract,
   groupByDestination,
   groupCheck,
+  holdLetters,
   letterAt,
   letterOf,
   sizeSummary,
@@ -25,6 +26,12 @@ describe('letters', () => {
   it('letters destinations in the order the route drops at them; a stop with only pickups gets none; a revisit keeps its first letter', () => {
     const letters = dropLetters([stop('tressler', 0), stop('seraphim', 1), stop('baijini', 2), stop('seraphim', 1)])
     expect([...letters]).toEqual([['seraphim', 'A'], ['baijini', 'B']])
+  })
+
+  it('holdLetters: the route\'s drops, then the other destinations of boxes in the hold by name (a box without one adds none)', () => {
+    const names: Record<string, string> = { zeta: 'Zeta', alpha: 'Alpha', seraphim: 'Seraphim' }
+    const letters = holdLetters([stop('seraphim', 1)], [{ destId: 'zeta' }, { destId: null }, { destId: 'alpha' }, { destId: 'seraphim' }], (id) => names[id]!)
+    expect([...letters]).toEqual([['seraphim', 'A'], ['alpha', 'B'], ['zeta', 'C']])
   })
 
   it('destinations on view the route never drops at follow, by name; an unknown destination is ?', () => {
