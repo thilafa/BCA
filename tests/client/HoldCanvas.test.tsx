@@ -3,7 +3,7 @@ import { useThree } from '@react-three/fiber'
 import { BoxGeometry, FrontSide, Mesh, PerspectiveCamera, Ray, Raycaster, Vector3, type Object3D } from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { holoSeed, type HoloEntry } from '@core/hold/holoCalibration'
-import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
+import { OFFGRID_BAY, type Bay, type BoxPlacement, type HoldBox, type ShipHold } from '@core/hold/types'
 import { CARRIER_NOTE, HoldScene, holoView, LOADING_HOLOGRAM, NO_GRID_DATA, resolveHologram } from '../../src/client/components/hold/HoldCanvas'
 import { boxFill, brightFill, dimmedFill } from '../../src/client/components/hold/holdGeometry'
 import { prepareHull } from '../../src/client/components/hold/holoHull'
@@ -28,13 +28,13 @@ vi.mock('@react-three/drei', () => ({
   OrbitControls: () => null
 }))
 
-// the size label draws on a 2D canvas, which jsdom lacks: a blank texture stands in
+// the box-top label draws on a 2D canvas, which jsdom lacks: a blank texture stands in
 const labels = vi.hoisted(() => ({ texts: [] as string[] }))
 vi.mock('../../src/client/components/hold/sizeLabel', async () => {
   const { Texture } = await import('three')
   return {
-    sizeLabelTexture: (text: string) => {
-      labels.texts.push(text)
+    boxLabelTexture: (mark: string, size: string) => {
+      labels.texts.push(`${mark}|${size}`)
       return new Texture()
     }
   }
@@ -45,7 +45,7 @@ const bay: Bay = {
   autoLoad: true, moduleId: null, exit: { axis: 'z', dir: -1 }, floor: 'y-', rot: [0, 0, 0]
 }
 const hold: ShipHold = { ship: 'Test', totalScu: 128, loadableScu: 128, layout: 'sccargo', anchored: false, bays: [bay] }
-const box = (id: string, destId: string | null): HoldBox => ({ id, size: 4, objectiveId: 'o', contractId: 'c', destId, commodity: 'x' })
+const box = (id: string, destId: string | null, commodity = 'x'): HoldBox => ({ id, size: 4, objectiveId: 'o', contractId: 'c', destId, commodity })
 const place = (boxId: string, x: number): BoxPlacement => ({ boxId, bayId: 'b1', x, y: 0, z: 0, w: 2, l: 2, h: 1, rotated: false })
 
 /** the pointer's ray, straight down through world (x, z), as R3F hands it to a handler */
@@ -106,7 +106,31 @@ describe('HoldScene', () => {
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
     expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'size-label' })).toHaveLength(1)
     expect(r.scene.findByProps({ name: 'box:b' }).findAllByProps({ name: 'size-label' })).toHaveLength(1)
-    expect(labels.texts).toContain('4')
+    expect(labels.texts).toContain('??|4')
+  })
+
+  it("prints each box's cargo mark beside its size, one label per box: ?? for a box the view does not list or a commodity without a mark", async () => {
+    labels.texts = []
+    const codes = new Map([['pressurized ice', 'PI'], ['gold', 'GO']])
+    const r = await ReactThreeTestRenderer.create(
+      <HoldScene
+        {...props}
+        placements={[place('a', 0), place('b', 2), { ...place('c', 0), z: 2 }, { ...place('stray', 2), z: 2 }]}
+        boxes={[box('a', 'seraphim', 'Pressurized Ice'), box('b', null, ' GOLD '), box('c', 'seraphim', 'Scrap'), box('pad', 'seraphim', 'Gold')]}
+        offGrid={[{ boxId: 'pad', bayId: OFFGRID_BAY, x: 0, y: 0, z: 0, w: 2, l: 2, h: 1, rotated: false }]}
+        codes={codes}
+      />
+    )
+    const label = (id: string) => r.scene.findByProps({ name: `box:${id}` }).findAllByProps({ name: 'size-label' })
+    for (const id of ['a', 'b', 'c', 'stray', 'pad']) expect(label(id)).toHaveLength(1)
+    const mark = (id: string): unknown => label(id)[0]!.props.userData
+    expect(mark('a')).toEqual({ mark: 'PI', size: '4' })
+    expect(mark('b')).toEqual({ mark: 'GO', size: '4' })
+    expect(mark('c')).toEqual({ mark: '??', size: '4' })
+    expect(mark('stray')).toEqual({ mark: '??', size: '4' })
+    // an off-grid box wears the same label
+    expect(mark('pad')).toEqual({ mark: 'GO', size: '4' })
+    expect(new Set(labels.texts)).toEqual(new Set(['PI|4', 'GO|4', '??|4']))
   })
 
   it('never picks a decoration: a ray past seams, floor grid, ruler and labels hits only solid meshes', async () => {

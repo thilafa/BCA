@@ -18,7 +18,7 @@ vi.mock('@react-three/drei', () => ({
 }))
 vi.mock('../../src/client/components/hold/sizeLabel', async () => {
   const { Texture } = await import('three')
-  return { sizeLabelTexture: () => new Texture() }
+  return { boxLabelTexture: () => new Texture() }
 })
 
 type Renderer = Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>

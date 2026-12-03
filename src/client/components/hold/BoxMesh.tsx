@@ -6,7 +6,7 @@ import { BufferGeometry, Float32BufferAttribute } from 'three'
 import type { Bay, BoxPlacement } from '@core/hold/types'
 import { badgeOffset, boxSeamSegments, boxWorldPosition, noRaycast, topLabelPlane } from './holdGeometry'
 import { HoldHtml } from './HoldHtml'
-import { sizeLabelTexture } from './sizeLabel'
+import { boxLabelTexture } from './sizeLabel'
 
 /** Gap that keeps neighbouring boxes visibly apart, in cells. */
 const GAP = 0.06
@@ -14,7 +14,7 @@ const BONE = '#dce0d8'
 const AMBER = '#f2a53a'
 const CYAN = '#4fd1d9'
 const SEAM = '#0b0e10'
-/** opacity factor of a dimmed box: its body, seams and size label alike */
+/** opacity factor of a dimmed box: its body, seams and top label alike */
 const DIM_OPACITY = 0.7
 /** opacity factor of a faded box (another destination is pinned): still there for context */
 const FADE_OPACITY = 0.22
@@ -27,6 +27,8 @@ export interface BoxMeshProps {
   color: string
   /** destination unknown: amber outline */
   unknown: boolean
+  /** its commodity's 2-character cargo mark, printed on its top face; `??` when unknown */
+  mark: string
   /** set when this box is highlighted (in play at the stop): its badge text, the pull order; empty for no badge */
   badge?: string
   /** picked in a list: cyan outline */
@@ -43,10 +45,10 @@ export interface BoxMeshProps {
 
 /**
  * One flat-shaded block inside its bay's group (the parent positions the group), with a seam at
- * every SCU cell boundary and its size (SCU) printed on its top face. Seams and label are never pick
- * targets; the top face's depth hides the label of a box under or behind another.
+ * every SCU cell boundary and, printed on its top face, its cargo mark (what is inside) with its size (SCU)
+ * beside it. Seams and label are never pick targets; the top face's depth hides the label of a box under or behind another.
  */
-export function BoxMesh({ placement, bay, color, unknown, badge, selected = false, dimmed, tone, onPointerDown, onPointerUp }: BoxMeshProps): React.JSX.Element {
+export function BoxMesh({ placement, bay, color, unknown, mark, badge, selected = false, dimmed, tone, onPointerDown, onPointerUp }: BoxMeshProps): React.JSX.Element {
   const position = boxWorldPosition(placement, bay)
   const highlighted = badge !== undefined
   const bright = tone === 'bright'
@@ -66,9 +68,9 @@ export function BoxMesh({ placement, bay, color, unknown, badge, selected = fals
       <lineSegments geometry={seams} name="seams" raycast={noRaycast}>
         <lineBasicMaterial color={SEAM} transparent opacity={SEAM_OPACITY * fade} depthWrite={false} />
       </lineSegments>
-      <mesh position={label.position} rotation={label.rotation} name="size-label" raycast={noRaycast}>
+      <mesh position={label.position} rotation={label.rotation} name="size-label" userData={{ mark, size }} raycast={noRaycast}>
         <planeGeometry args={[label.width, label.height]} />
-        <meshBasicMaterial map={sizeLabelTexture(size)} transparent opacity={fade} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
+        <meshBasicMaterial map={boxLabelTexture(mark, size)} transparent opacity={fade} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
       </mesh>
       {outline && <Edges color={outline} lineWidth={bright ? 3 : selected || highlighted ? 2 : 1.5} />}
       {highlighted && badge !== '' && (

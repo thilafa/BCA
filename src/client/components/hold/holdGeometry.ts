@@ -606,7 +606,7 @@ export function topFaceOffset(p: BoxPlacement, bay: Bay): Vec3 {
   return out
 }
 
-/** Share of the footprint the size label may cover; the rest is margin. */
+/** Share of the footprint the top label (mark and size) may cover; the rest is margin. */
 const LABEL_FILL = 0.85
 /** The label floats this far above the drawn top face. */
 const LABEL_LIFT = 0.005
@@ -620,7 +620,7 @@ function faceTo(axis: Axis, sign: 1 | -1, textAxis: Axis): Vec3 {
 }
 
 /**
- * Where a box's size label lies: a 2:1 plane on its drawn top face (the box is drawn `gap` smaller
+ * Where a box's top label (its cargo mark and size) lies: a 2:1 plane on its drawn top face (the box is drawn `gap` smaller
  * than its cells), facing away from the floor, its text running along the footprint's long side;
  * position is an offset from the box centre.
  */

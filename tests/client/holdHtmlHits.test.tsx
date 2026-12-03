@@ -14,7 +14,7 @@ vi.mock('@react-three/drei', async (orig) => ({ ...(await orig<object>()), Orbit
 // the size label draws on a 2D canvas, which jsdom lacks
 vi.mock('../../src/client/components/hold/sizeLabel', async () => {
   const { Texture } = await import('three')
-  return { sizeLabelTexture: () => new Texture() }
+  return { boxLabelTexture: () => new Texture() }
 })
 
 const bay: Bay = {
