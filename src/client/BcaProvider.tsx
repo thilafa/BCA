@@ -5,7 +5,7 @@ import type { PlanDiff } from '@core/plan/diff'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
-import type { SettingsPatch } from '@shared/protocol'
+import type { OverlayRuntime, SettingsPatch } from '@shared/protocol'
 import { BcaConnection, type AckResult, type ConnectionSnapshot, type ReadAck } from './connection'
 
 export interface BcaApi extends ConnectionSnapshot {
@@ -34,6 +34,12 @@ export interface BcaApi extends ConnectionSnapshot {
   setCamera(d: CameraDirection): Promise<AckResult>
   /** drops the held stop on every screen */
   releaseHeld(): Promise<AckResult>
+  /** switches the overlay between playing and editing; only the PC running BCA may */
+  overlayMode(mode: OverlayRuntime['mode']): Promise<AckResult>
+  /** steps the overlay's hold by one, as the previous / next hotkeys do; only the PC running BCA may */
+  overlayStep(delta: 1 | -1): Promise<AckResult>
+  /** the pointer is over a clickable part of the overlay while playing; only the PC running BCA may */
+  overlayHover(over: boolean): Promise<AckResult>
   dismissRead(): void
   /** shows an undone read again on this client, to review it */
   restoreRead(read: ReadResult): void
@@ -94,6 +100,9 @@ export function useBca(): BcaApi {
       capturePreview: () => conn.capturePreview(),
       setCamera: (d) => conn.setCamera(d),
       releaseHeld: () => conn.releaseHeld(),
+      overlayMode: (mode) => conn.overlayMode(mode),
+      overlayStep: (delta) => conn.overlayStep(delta),
+      overlayHover: (over) => conn.overlayHover(over),
       dismissRead: () => conn.dismissRead(),
       restoreRead: (read) => conn.restoreRead(read)
     }),

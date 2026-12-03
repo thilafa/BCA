@@ -16,11 +16,12 @@ import { stopWork } from '../core/hold/stopWork'
 import type { Store } from '../core/model/store'
 import { historyForClients } from '../core/model/run'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
 import type { HoloRoutes } from './holo/routes'
+import type { OverlayEvent } from './overlay/machine'
 import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
 import { CA_FILE_NAME, setupPage } from './setupPage'
@@ -103,6 +104,16 @@ export interface ServerOptions {
   allowedOrigins?: string[]
   /** the shared view (camera, held stop); absent = no view message is sent and view.* messages are refused */
   view?: ViewStore
+  /**
+   * the in-game overlay's runtime (src/main/overlay/machine.ts) and its control; absent = no overlay message is sent and
+   * overlay.* messages are refused with OVERLAY_LOCAL_ONLY, as they are from a LAN device
+   */
+  overlay?: {
+    runtime(): OverlayRuntime
+    event(e: OverlayEvent): void
+    /** the pointer is over a clickable part of the overlay while playing */
+    hover(over: boolean): void
+  }
 }
 
 export interface ServerHandle {
@@ -121,6 +132,8 @@ export interface ServerHandle {
   broadcastStatus(): void
   /** sends the shared view to every client (the view store's onChange) */
   broadcastView(): void
+  /** sends the overlay's runtime to every client (after it changed); nothing without the overlay option */
+  broadcastOverlay(): void
   /** Reads the contract (the hotkey's path) and sends the result to every client; joins a read already running. */
   requestRead(): Promise<ReadOutcome>
 }
@@ -128,7 +141,8 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'overlay.mode', 'overlay.step', 'overlay.hover']
+const OVERLAY_MESSAGES: readonly string[] = ['overlay.mode', 'overlay.step', 'overlay.hover']
 /** the ack error for freight.forget from a LAN device */
 export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
 const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
@@ -685,6 +699,19 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
           if (!opts.view) return { type: 'ack', requestId, ok: false, error: VIEW_UNAVAILABLE }
           opts.view.release()
           return { type: 'ack', requestId, ok: true }
+        // overlay.*: refused before this from a LAN device and without the overlay option (handle)
+        case 'overlay.mode':
+          if (msg.mode !== 'playing' && msg.mode !== 'editing') return { type: 'ack', requestId, ok: false, error: 'mode must be playing or editing' }
+          opts.overlay!.event({ type: 'mode', mode: msg.mode })
+          return { type: 'ack', requestId, ok: true }
+        case 'overlay.step':
+          if (msg.delta !== 1 && msg.delta !== -1) return { type: 'ack', requestId, ok: false, error: 'delta must be 1 or -1' }
+          opts.overlay!.event({ type: 'step', delta: msg.delta })
+          return { type: 'ack', requestId, ok: true }
+        case 'overlay.hover':
+          if (typeof msg.over !== 'boolean') return { type: 'ack', requestId, ok: false, error: 'over must be true or false' }
+          opts.overlay!.hover(msg.over)
+          return { type: 'ack', requestId, ok: true }
         default:
           return { type: 'ack', requestId, ok: false, error: 'unsupported message' }
       }
@@ -815,6 +842,10 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (opts.onUpdateCheck?.()) return send(ws, { type: 'ack', requestId, ok: true })
       const state = opts.getUpdateStatus?.().state ?? 'disabled'
       return send(ws, { type: 'ack', requestId, ok: false, error: updateCheckRefusal(state) })
+    }
+    // the overlay window runs on this PC: a tablet may not drive it
+    if (OVERLAY_MESSAGES.includes(msg.type) && (!localSockets.has(ws) || !opts.overlay)) {
+      return send(ws, { type: 'ack', requestId, ok: false, error: OVERLAY_LOCAL_ONLY })
     }
     if (msg.type === 'settings.update' && isPlainObject(msg.patch) && !localSockets.has(ws)) {
       const error = localOnlyError(msg.patch)
@@ -1055,6 +1086,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       send(ws, snapshot())
       send(ws, { type: 'session', local: localSockets.has(ws) })
       if (opts.view) send(ws, { type: 'view', view: opts.view.state })
+      if (opts.overlay) send(ws, { type: 'overlay', overlay: opts.overlay.runtime() })
       sendStatus(ws)
     })
   }
@@ -1238,6 +1270,9 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     broadcastStatus,
     broadcastView: () => {
       if (opts.view) broadcast({ type: 'view', view: opts.view.state })
+    },
+    broadcastOverlay: () => {
+      if (opts.overlay) broadcast({ type: 'overlay', overlay: opts.overlay.runtime() })
     },
     requestRead
   }

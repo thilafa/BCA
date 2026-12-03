@@ -91,6 +91,20 @@ export interface OverlaySettings {
   hologram: boolean
 }
 
+/**
+ * The overlay's runtime, kept by the main process and never saved: `playing` (click-through) or `editing` (the window
+ * takes focus and the mouse), the pieces hidden by the hide hotkey, and `ticks`, a counter the previous / next hotkeys
+ * and overlay.step move by −1 / +1 (the overlay page steps the hold by the change).
+ */
+export interface OverlayRuntime {
+  mode: 'playing' | 'editing'
+  hidden: boolean
+  ticks: number
+}
+
+/** The ack error for an overlay control message (overlay.mode, overlay.step, overlay.hover) from a LAN device. */
+export const OVERLAY_LOCAL_ONLY = 'THE OVERLAY CAN ONLY BE CONTROLLED ON THIS PC'
+
 export type OverlayPatch = Partial<Omit<OverlaySettings, 'hotkeys' | 'bar' | 'card'>> & {
   hotkeys?: Partial<OverlaySettings['hotkeys']>
   bar?: Partial<OverlaySettings['bar']>
@@ -261,6 +275,12 @@ export type ClientMsg =
   | { type: 'view.camera'; requestId: string; direction: CameraDirection }
   /** drops the held stop (the owner dismissed it); any paired client */
   | { type: 'view.release'; requestId: string }
+  /** switches the overlay between playing and editing; this PC only (OVERLAY_LOCAL_ONLY) */
+  | { type: 'overlay.mode'; requestId: string; mode: 'playing' | 'editing' }
+  /** moves the overlay's step ticks by one, as the previous / next hotkeys do; this PC only */
+  | { type: 'overlay.step'; requestId: string; delta: 1 | -1 }
+  /** the pointer is over a clickable part of the overlay while playing (the corner symbol); this PC only */
+  | { type: 'overlay.hover'; requestId: string; over: boolean }
 
 export interface LogStatus {
   connected: boolean
@@ -299,6 +319,8 @@ export type ServerMsg =
   | { type: 'session'; local: boolean }
   /** the shared view, sent after the session message and on every change */
   | { type: 'view'; view: ViewState }
+  /** the overlay's runtime, sent after the session message and on every change (only when the PC runs the overlay) */
+  | { type: 'overlay'; overlay: OverlayRuntime }
   | { type: 'ack'; requestId: string; ok: boolean; error?: string }
   | { type: 'preview'; requestId: string; plan: PlanView; diff: PlanDiff }
   /** the answer to history.run: the run, or null when there is no such run */

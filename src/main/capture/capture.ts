@@ -13,7 +13,8 @@ const isBlack = (img: NativeImage): boolean => {
   return isMostlyBlack(img.toBitmap(), width, height)
 }
 
-function resolveDisplay(displayId: string): Electron.Display | null {
+/** The display a saved display id names (its bounds key, or Electron's id); null when none matches. */
+export function resolveDisplay(displayId: string): Electron.Display | null {
   return screen.getAllDisplays().find((d) => displayKey(d.bounds) === displayId || String(d.id) === displayId) ?? null
 }
 

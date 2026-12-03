@@ -7,7 +7,7 @@ import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
-import type { ClientMsg, PublicSettings, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
+import type { ClientMsg, OverlayRuntime, PublicSettings, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
 
 export type StatusMsg = ServerMsg & { type: 'status' }
 export type AckResult = { ok: boolean; error?: string }
@@ -44,6 +44,8 @@ export interface ConnectionSnapshot {
   captures: number
   /** the view every screen shares (hold camera, held stop); null until the PC sends it */
   view: ViewState | null
+  /** the in-game overlay's runtime (playing / editing, hidden, step ticks); null until the PC sends it */
+  overlay: OverlayRuntime | null
 }
 
 export interface ConnectionOptions {
@@ -88,7 +90,8 @@ export class BcaConnection {
     historyIndex: [],
     undoableArchive: false,
     captures: 0,
-    view: null
+    view: null,
+    overlay: null
   }
   private listeners = new Set<() => void>()
   private pending = new Map<string, Pending>()
@@ -178,6 +181,21 @@ export class BcaConnection {
   /** Drops the held stop on every screen. */
   releaseHeld(): Promise<AckResult> {
     return this.ack({ type: 'view.release' })
+  }
+
+  /** Switches the overlay between playing and editing (this PC only). */
+  overlayMode(mode: OverlayRuntime['mode']): Promise<AckResult> {
+    return this.ack({ type: 'overlay.mode', mode })
+  }
+
+  /** Steps the overlay's hold by one, as the previous / next hotkeys do (this PC only). */
+  overlayStep(delta: 1 | -1): Promise<AckResult> {
+    return this.ack({ type: 'overlay.step', delta })
+  }
+
+  /** Tells the PC the pointer is over a clickable part of the overlay while playing (this PC only). */
+  overlayHover(over: boolean): Promise<AckResult> {
+    return this.ack({ type: 'overlay.hover', over })
   }
 
   async preview(commands: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }> {
@@ -312,6 +330,9 @@ export class BcaConnection {
         break
       case 'view':
         this.update({ view: msg.view })
+        break
+      case 'overlay':
+        this.update({ overlay: msg.overlay })
         break
       case 'status':
         this.update({ status: msg })

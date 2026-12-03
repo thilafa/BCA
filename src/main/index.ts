@@ -15,6 +15,10 @@ import { createHoloGrids } from './holo/grids'
 import { createHoloModels, createSerial } from './holo/models'
 import { createHoloRoutes } from './holo/routes'
 import { detectInstalls, type DetectedInstall } from './installDetect'
+import { loadWin32Foreground, type Foreground } from './overlay/foreground'
+import { createOverlayHotkeys } from './overlay/hotkeys'
+import { OVERLAY_START, overlayReduce, type OverlayEvent } from './overlay/machine'
+import { createOverlayWindow } from './overlay/window'
 import { createSecretStore, keysUnreadable, keyStatus } from './secrets'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
 import { createQtLearner, createQtStore, seedQtFromBackups } from './qtLearning'
@@ -27,6 +31,7 @@ import { failedRead, readContract, type OrchestratorDeps } from './reader/orches
 import { createFreightTemplateStore } from './reader/freightTemplates'
 import { createPaddleReader, OCR_FILES, type Bitmap } from './reader/paddle'
 import { rememberLastOcr, scanScreen } from './reader/scan'
+import type { CaptureSettings, OverlaySettings } from '../shared/protocol'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
 import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
@@ -145,6 +150,40 @@ async function main(): Promise<void> {
   })
   let registeredHotkey = initialSettings.capture.hotkey
 
+  // the in-game overlay (design §5): its runtime lives here, the window follows it and every client gets it. Disabled
+  // means no window and no overlay hotkeys watched
+  let overlayRuntime = OVERLAY_START
+  let foreground: Foreground | null = null
+  try {
+    foreground = loadWin32Foreground()
+  } catch (e) {
+    console.error(`BCA: the overlay cannot give focus back to the game (${errorText(e).split('\n')[0]}): after edit mode, click the game`)
+  }
+  const overlayWindow = createOverlayWindow({
+    url: () => new URL('/overlay', windowUrl()).toString(),
+    displayId: () => controller.settings.capture.displayId,
+    foreground,
+    onBlur: () => dispatchOverlay({ type: 'blur' }),
+    onError: (what, e) => logError(what)(e)
+  })
+  function dispatchOverlay(e: OverlayEvent): void {
+    const next = overlayReduce(overlayRuntime, e)
+    if (next === overlayRuntime) return
+    overlayRuntime = next
+    overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
+    server?.broadcastOverlay()
+  }
+  const overlayHotkeys = createOverlayHotkeys((action) => dispatchOverlay({ type: 'key', action }), {
+    loadKeyState: () => loadWin32KeyState(),
+    fallback: (onPress) => createHotkey(onPress),
+    log: (message) => console.error(`BCA: ${message}`)
+  })
+  function overlayChanged(overlay: OverlaySettings, capture: CaptureSettings): void {
+    overlayHotkeys.set(overlay.enabled ? overlay.hotkeys : null, [capture.hotkey])
+    if (!overlay.enabled) dispatchOverlay({ type: 'disabled' })
+    overlayWindow.apply(overlay.enabled, overlayRuntime)
+  }
+
   let installs: DetectedInstall[] = []
   let pipeline: LogPipeline | null = null
 
@@ -165,8 +204,7 @@ async function main(): Promise<void> {
       }
       server?.broadcastStatus()
     },
-    // nothing follows the overlay settings yet: the overlay window and its hotkeys are wired to this later
-    overlayChanged: () => {},
+    overlayChanged,
     setKey: (provider, key) => secrets.set(provider, key),
     clearKey: (provider) => secrets.clear(provider),
     broadcastStatus: () => server?.broadcastStatus()
@@ -265,6 +303,8 @@ async function main(): Promise<void> {
   const windowUrl = (): string => devUrl ?? `http://127.0.0.1:${server!.port}/`
   function followServerPort(): void {
     if (!devUrl && mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(windowUrl()).catch(logError('reloading the window failed'))
+    // the overlay window loads its page again from the new port
+    overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
   }
   server = await startServer({
     startedAt,
@@ -298,6 +338,11 @@ async function main(): Promise<void> {
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
     view,
+    overlay: {
+      runtime: () => overlayRuntime,
+      event: dispatchOverlay,
+      hover: (over) => overlayWindow.setHover(over)
+    },
     // the ship hologram: FleetYards models and cargo grids cached in userData/holo (one request to FleetYards at a
     // time between them), the calibration with the user's override
     holo: createHoloRoutes({
@@ -320,10 +365,19 @@ async function main(): Promise<void> {
   if (hotkey.set(controller.settings.capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
   updater.start()
   console.log(`BCA: core server listening on http://127.0.0.1:${server.port}/`)
+  overlayChanged(controller.settings.overlay, controller.settings.capture)
 
-  mainWindow = createWindow(windowUrl())
+  /** this PC's window; closing it closes the overlay too, so BCA quits as before (window-all-closed) */
+  const openMainWindow = (): BrowserWindow => {
+    const win = createWindow(windowUrl())
+    win.on('closed', () => overlayWindow.dispose())
+    return win
+  }
+  mainWindow = openMainWindow()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow(windowUrl())
+    if (BrowserWindow.getAllWindows().length > 0) return
+    mainWindow = openMainWindow()
+    overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
   })
 
   // A configured path needs no detection; otherwise the log starts once the (slow) scan finishes
@@ -350,6 +404,8 @@ async function main(): Promise<void> {
     pipeline?.stop()
     autoScan.dispose()
     hotkey.dispose()
+    overlayHotkeys.dispose()
+    overlayWindow.dispose()
     persistent.stop()
     void (server?.close() ?? Promise.resolve())
       .catch(logError('closing the server failed'))
