@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import type { Command } from '@core/model/commands'
+import { commodityCodes } from '@core/model/commodityCodes'
 import { finishedContracts } from '@core/model/earnings'
 import { qtFor } from '@core/plan/qt'
 import { NOTHING_TO_UNDO } from '@shared/protocol'
@@ -99,6 +100,8 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
   }
 
   const contracts = activeContracts(state)
+  // the run's cargo marks: the same badges as on the box tops in the Hold
+  const codes = commodityCodes(state)
   const groups = groupByDestination(contracts, plan)
   const summary = summarize(contracts, plan)
   const load = plan.nextStop?.loadAfter ?? 0
@@ -323,14 +326,15 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
             </div>
           ))}
         {contracts.length === 0 && <p className="label">NO ACTIVE CONTRACTS · ADD ONE WITH + CONTRACT</p>}
-        {view === 'contracts' && <ContractsView cards={contractsModel(state, plan, locationById)} onEdit={openContractDetail} onSetLegScu={setLegScu} />}
-        {view === 'pickups' && <PickupsView groups={pickupsModel(state, plan, locationById)} />}
+        {view === 'contracts' && <ContractsView cards={contractsModel(state, plan, locationById)} codes={codes} onEdit={openContractDetail} onSetLegScu={setLegScu} />}
+        {view === 'pickups' && <PickupsView groups={pickupsModel(state, plan, locationById)} codes={codes} />}
         {view === 'dropoffs' && (
           <ManifestTable
             groups={groups}
             state={state}
             locations={locationById}
             boxes={boxesByObjective(plan)}
+            codes={codes}
             editing={editing}
             onEditScu={setEditing}
             onCommitScu={(row, v) => void commitScu(row, v)}

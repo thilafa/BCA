@@ -6,6 +6,7 @@ import { bayCtx } from '@core/hold/frame'
 import { CELL_METRES, HOLO_SOURCE_ESTIMATE, HOLO_UNAVAILABLE, type HoloEntry, type HoloModelTransform } from '@core/hold/holoCalibration'
 import { isSupported } from '@core/hold/support'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
+import { codeOf, UNKNOWN_MARK } from '@core/model/commodityCodes'
 import { locationColor } from '../locationColors'
 import { BayShell } from './BayShell'
 import { HoldMarks } from './HoldMarks'
@@ -46,10 +47,15 @@ const DEG = Math.PI / 180
 /** the pad's outline stands this far (cells) clear of its boxes */
 const PAD_MARGIN = 0.6
 
+/** no marks given (the calibration tool draws no boxes) */
+const NO_CODES: ReadonlyMap<string, string> = new Map()
+
 export interface HoldCanvasProps {
   hold: ShipHold
   placements: BoxPlacement[]
   boxes: HoldBox[]
+  /** the run's cargo marks (commodityCodes): each box wears its commodity's on its top face; `??` without one */
+  codes?: ReadonlyMap<string, string>
   /** the boxes in play at the stop, box id -> its badge (the pull order; empty: none): outlined, never dimmed */
   highlight: Record<string, string>
   /** draw every non-highlighted box 30 % dimmer (70 % opacity), its color mixed toward steel */
@@ -254,6 +260,7 @@ export function HoldScene({
   selected = null,
   bright,
   fadeOthers = false,
+  codes = NO_CODES,
   view,
   onMoveBox,
   offGrid,
@@ -541,6 +548,8 @@ export function HoldScene({
         // only the boxes in play keep a saturated destination color
         color={dimmed ? dimmedFill(fill) : fill}
         unknown={!known}
+        // a box the hold view does not list has no commodity to mark
+        mark={box ? codeOf(codes, box.commodity) : UNKNOWN_MARK}
         badge={badge}
         selected={picked}
         dimmed={dimmed}

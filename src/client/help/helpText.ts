@@ -335,6 +335,12 @@ const entries = {
     title: 'AFTER LOADING',
     body: "The hold after this stop's loads. Drag a box (or tap it, then tap a spot) to place it yourself."
   },
+  'hold.cargo': {
+    title: 'CARGO',
+    body:
+      "A box's colour is where it goes; the two-letter mark on its top is what is inside it. Tap a chip to find that " +
+      "cargo's boxes; tap it again to let go."
+  },
   'manifest.contracts': {
     title: 'CONTRACTS',
     body: 'One card per contract, with its drop-offs and pickups.'

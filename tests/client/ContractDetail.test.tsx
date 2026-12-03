@@ -407,6 +407,7 @@ describe('opening the panel from route and hold', () => {
       <StopChecklist
         title="LOAD HERE"
         groups={[{ key: 'seraphim', letter: 'A', destId: 'seraphim', destination: 'Seraphim Station', contract: null, rows: [row], scu: 16, summary: '1× 16 SCU = 16 SCU · 1 BOX' }]}
+        codes={new Map()}
         checked={new Set()}
         disabled={false}
         selected={null}

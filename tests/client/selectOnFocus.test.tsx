@@ -49,7 +49,7 @@ describe('inline SCU editor', () => {
       pickups: [{ objective: o, legId: o.pickups[0]!.id, commodity: 'Agricium', location: null, name: 'Port Tressler', unmatched: false, scu: 300, kind: 'known', collected: 0 }],
       dropoffs: []
     }
-    render(<ContractsView cards={[card]} onEdit={() => {}} onSetLegScu={onSetLegScu} />)
+    render(<ContractsView cards={[card]} codes={new Map()} onEdit={() => {}} onSetLegScu={onSetLegScu} />)
     // every contract starts collapsed
     fireEvent.click(screen.getByRole('button', { name: /^CX-3000/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Edit SCU/ }))
