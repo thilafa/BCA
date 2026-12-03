@@ -335,6 +335,12 @@ const entries = {
     title: 'AFTER LOADING',
     body: "The hold after this stop's loads. Drag a box (or tap it, then tap a spot) to place it yourself."
   },
+  'hold.held': {
+    title: 'NEXT STOP',
+    body:
+      'The game confirmed this stop by itself, so the hold keeps showing it until you arrive somewhere else. NEXT STOP ' +
+      "lets it go now and shows the route's next stop, on every screen."
+  },
   'manifest.contracts': {
     title: 'CONTRACTS',
     body: 'One card per contract, with its drop-offs and pickups.'

@@ -9,6 +9,7 @@ import { useBca } from '../BcaProvider'
 import { ErrorBanner, useDismissed } from '../components/banners'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
 import { DestinationChips } from '../components/hold/DestinationChips'
+import { HeldStopView } from '../components/hold/HeldStopView'
 import { dropLetters, groupByContract, groupByDestination, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
 import { VIEW_DIR, type HoldCameraView } from '../components/hold/holdGeometry'
 import { holoFor, useFleetyardsGrids, useHologramToggle, useHoloCalibration } from '../components/hold/holoClient'
@@ -36,6 +37,7 @@ import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, typ
 import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, boxInfo, holdIssues, holdLegend, nextDrop, type BoxInfo } from '../components/hold/stopView'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
+import { overlayScene, overlaySteps } from '../overlay/overlayModel'
 
 const VIEWS: { id: HoldCameraView; label: string; direction: CameraDirection }[] = (
   [
@@ -51,6 +53,8 @@ const presetOf = (camera: CameraDirection | null): HoldCameraView | null =>
 
 /** shown when the server refuses a camera direction without saying why */
 export const CAMERA_NOT_SHARED = 'CAMERA ANGLE NOT SHARED'
+/** shown when the server refuses NEXT STOP on a held stop without saying why */
+export const HELD_NOT_RELEASED = 'HELD STOP NOT RELEASED'
 
 /** the hold on arrival (this stop's unloads) or after it (this stop's loads in their planned spots) */
 type Phase = 'before' | 'after'
@@ -96,7 +100,7 @@ export interface HoldScreenProps {
  * there, and STOP COMPLETE, which sends what was ticked as one batch.
  */
 export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.Element {
-  const { state, plan, locations, ships, send, sendBatch, openContractDetail, view: shared, setCamera } = useBca()
+  const { state, plan, locations, ships, send, sendBatch, openContractDetail, view: shared, setCamera, releaseHeld } = useBca()
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   // stops after the next one; > 0 is a read-only preview
   const [offset, setOffset] = useState(0)
@@ -169,6 +173,14 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
     )
   }
 
+  /** NEXT STOP on a held stop: lets it go for every client; a refusal or a lost connection shows in the error banner */
+  const release = (): void => {
+    releaseHeld().then(
+      (r) => setError(r.ok ? null : (r.error ?? HELD_NOT_RELEASED)),
+      (e: unknown) => setError(messageOf(e))
+    )
+  }
+
   /** runs a user command, surfacing a rejection's text instead of swallowing it */
   const run = async (action: () => Promise<AckResult>, fallback: string): Promise<void> => {
     setError(null)
@@ -200,6 +212,9 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   // a letter per drop-off, in the order the route drops there, the same on every stop of the route
   const nameOf = (id: string): string => locationById.get(id)?.name ?? id
   const letters = dropLetters(stops, plan.hold.boxes.flatMap((b) => (b.destId === null ? [] : [{ id: b.destId, name: nameOf(b.destId) }])))
+  // a stop the game confirmed on its own stays in place of the next stop until released (§5.7); later stops preview
+  const heldStop = offset === 0 ? (shared?.held ?? null) : null
+  const heldScene = heldStop ? overlayScene(heldStop, plan) : null
   const badged = (groups: CheckGroup[], badge: (r: BoxInfo, i: number, g: CheckGroup) => string): CheckGroup<ChecklistRow>[] =>
     groups.map((g) => ({ ...g, rows: g.rows.map((r, i) => ({ ...r, badge: badge(r, i, g) })) }))
   // unloads by contract, each box with this stop's letter and its pull order (A1, A2…; its 3D badge is the number);
@@ -382,7 +397,16 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
             </button>
           </div>
         ))}
-      {!stop ? (
+      {heldStop && heldScene ? (
+        <HeldStopView
+          key={`${heldStop.locationId}|${heldStop.at}`}
+          scene={heldScene}
+          steps={overlaySteps(heldScene.work, letters, nameOf)}
+          placeName={nameOf(heldStop.locationId)}
+          onRelease={release}
+          canvas={plan.hold.hold ? { hold: shownHold ?? plan.hold.hold, view: preset ?? 'iso', direction: camera, onDirection: turnCamera, hologram: holoDrawn } : null}
+        />
+      ) : !stop ? (
         <section className="panel placeholder" aria-label={emptyText}>
           <p className="label">{emptyText}</p>
         </section>
@@ -516,14 +540,14 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
       )}
       <div className="bottom-bar">
         {stop && (
-          <button type="button" className="touch-target" disabled={preview || !step || unloadRows.length + loadRows.length === 0} onClick={() => setDrawer('partial')}>
+          <button type="button" className="touch-target" disabled={preview || !!heldStop || !step || unloadRows.length + loadRows.length === 0} onClick={() => setDrawer('partial')}>
             PARTIAL TURN-IN
           </button>
         )}
         <button type="button" className="touch-target" onClick={() => setDrawer('aboard')}>
           ADJUST ABOARD
         </button>
-        {stop && !preview && (
+        {stop && !preview && !heldStop && (
           <button type="button" className="primary touch-target stop-complete" disabled={busy} onClick={complete}>
             STOP COMPLETE →
           </button>

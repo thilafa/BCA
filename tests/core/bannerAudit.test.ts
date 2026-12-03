@@ -30,6 +30,10 @@ const INVENTORY: Record<string, { banners: string[]; markers: string[] }> = {
     banners: ['ARCHIVE RUN? (a question: ARCHIVE or CANCEL)', 'RUN ARCHIVED (confirmation: 10 s + ✕)'],
     markers: ['RUN_ARCHIVED_BANNER_MS', 'CANCEL', 'Dismiss notice', 'ErrorBanner']
   },
+  'components/hold/HeldStopView.tsx': {
+    banners: ['HOLDING <PLACE> · CONFIRMED FROM THE GAME (persistent status: while the server holds the stop; NEXT STOP or an arrival elsewhere releases it)'],
+    markers: ['NEXT STOP', 'onRelease']
+  },
   'components/route/RouteHeader.tsx': { banners: ['OFF-GRID — DROP FIRST (pending: DISMISS until it changes)', 'NO ROUTE WITHOUT LOADING OVER THE GRID (pending: DISMISS until it changes)'], markers: ['useDismissed', 'DISMISS'] },
   'screens/HoldScreen.tsx': { banners: ['ENTER SCU HERE FIRST prompt (DISMISS)', 'hold plan warnings (pending: DISMISS until it changes)'], markers: ['useDismissed', 'setAsk(null)', 'ErrorBanner'] },
   'screens/ManifestScreen.tsx': {

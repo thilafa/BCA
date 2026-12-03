@@ -3012,6 +3012,59 @@ button.primary {
   font-weight: 700;
 }
 
+/* a stop the game confirmed, kept on view (display-only): the cyan banner with NEXT STOP, then its steps */
+.banner.held-banner {
+  border-left-color: var(--cyan);
+}
+
+.held-banner button {
+  min-height: var(--touch);
+  padding: 0 24px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.held-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-panel);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.held-step {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 14px 16px;
+  border-left: 6px solid var(--hairline);
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.held-step.on {
+  border-left-color: var(--cyan);
+}
+
+.held-step-title {
+  font-size: 22px;
+  letter-spacing: 0.06em;
+}
+
+.held-step.on .held-step-title {
+  color: var(--cyan);
+}
+
+.held-step-line {
+  font-size: 18px;
+}
+
+.held-none {
+  padding: 14px 16px;
+}
+
 @media (max-width: 1100px) {
   .hold-body {
     grid-template-columns: minmax(0, 1fr);
