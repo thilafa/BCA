@@ -148,6 +148,35 @@ describe('log pipeline: live arrivals release the stop', () => {
     expect(onLiveArrival).not.toHaveBeenCalled()
   })
 
+  it('a listener that throws is reported and the log keeps flowing', async () => {
+    const boom = new Error('view broke')
+    onLiveArrival.mockImplementation(() => {
+      throw boom
+    })
+    const onSignalError = vi.fn<(e: unknown) => void>()
+    pipeline = startLogPipeline({ store, path: file, createWatcher: (p) => new LogWatcher(p, POLL), onLiveArrival, onSignalError })
+    appendFileSync(file, arrival(5) + '\n')
+    await until(() => onSignalError.mock.calls.length > 0)
+    expect(onSignalError).toHaveBeenCalledWith(boom)
+    // the next line is still read and applied
+    appendFileSync(file, inventory('RR_CRU_LEO', 6) + '\n')
+    await until(() => store.state.currentLocation === 'Seraphim')
+    await until(() => onSignalError.mock.calls.length === 2)
+  })
+
+  it('a report that throws too never stops the log', async () => {
+    onLiveArrival.mockImplementation(() => {
+      throw new Error('view broke')
+    })
+    const onSignalError = vi.fn<(e: unknown) => void>(() => {
+      throw new Error('log broke')
+    })
+    pipeline = startLogPipeline({ store, path: file, createWatcher: (p) => new LogWatcher(p, POLL), onLiveArrival, onSignalError })
+    appendFileSync(file, arrival(5) + '\n' + inventory('RR_CRU_LEO', 6) + '\n')
+    await until(() => store.state.currentLocation === 'Seraphim')
+    await until(() => onSignalError.mock.calls.length === 2)
+  })
+
   it('a resync signals nothing', async () => {
     pipeline = start()
     // written and re-read in one synchronous turn: the tail never sees them as live lines

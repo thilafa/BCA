@@ -151,6 +151,58 @@ describe('view store', () => {
     expect(store.state.arrivedSince).toBe(false)
   })
 
+  it('undo after automatic batches restores the hold before each one, step by step', () => {
+    const { store, onChange } = open()
+    store.afterAuto(work('everus'), null, 't1')
+    const first = store.state.held
+    expect(first?.locationId).toBe('everus')
+    store.afterAuto(work('ruin'), null, 't2')
+    expect(store.state.held?.locationId).toBe('ruin')
+    onChange.mockClear()
+
+    store.afterUndo()
+    expect(store.state.held).toBe(first)
+    store.afterUndo()
+    expect(store.state.held).toBeNull()
+    expect(onChange).toHaveBeenCalledTimes(2)
+    // saved as it is now
+    expect(JSON.parse(readFileSync(file, 'utf8')).held).toBeNull()
+    // nothing left to restore
+    store.afterUndo()
+    expect(store.state.held).toBeNull()
+    expect(onChange).toHaveBeenCalledTimes(2)
+  })
+
+  it('an automatic batch that changes no hold is not restored by undo', () => {
+    const { store } = holding('everus')
+    // moved nothing: the hold stays, nothing to restore for it
+    store.afterAuto(work('everus'), work('everus'), 't1')
+    // the one undo restores what was before the batch that held the stop
+    store.afterUndo()
+    expect(store.state.held).toBeNull()
+  })
+
+  it('a manual batch after an automatic one makes undo a no-op for the hold', () => {
+    const { store, onChange } = open()
+    store.afterAuto(work('everus'), null, 't1')
+    const held = store.state.held
+    store.afterManual([{ type: 'field.edit' }])
+    expect(store.state.held).toBe(held)
+    onChange.mockClear()
+    store.afterUndo()
+    expect(store.state.held).toBe(held)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('the undo stack is not saved: a reopened store has nothing to restore', () => {
+    const { store } = open()
+    store.afterAuto(work('everus'), null, 't1')
+    const again = open().store
+    expect(again.state.held?.locationId).toBe('everus')
+    again.afterUndo()
+    expect(again.state.held?.locationId).toBe('everus')
+  })
+
   it('release clears the hold', () => {
     const { store, onChange } = holding('everus')
     store.release()

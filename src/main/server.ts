@@ -104,6 +104,8 @@ export interface ServerOptions {
   allowedOrigins?: string[]
   /** the shared view (camera, held stop); absent = no view message is sent and view.* messages are refused */
   view?: ViewStore
+  /** reports what goes wrong after a change was applied (the client is told it went through); default console.error */
+  logError?: (what: string, e: unknown) => void
   /**
    * the in-game overlay's runtime (src/main/overlay/machine.ts) and its control; absent = no overlay message is sent and
    * overlay.* messages are refused with OVERLAY_LOCAL_ONLY, as they are from a LAN device
@@ -450,6 +452,15 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   let httpsState: { state: LanHttpsStatus['state']; reason: string | null } = { state: 'off', reason: null }
   let tlsTimer: ReturnType<typeof setInterval> | null = null
   const now = opts.now ?? Date.now
+  const logError = opts.logError ?? ((what: string, e: unknown) => console.error(`BCA: ${what}:`, errorText(e)))
+  /** UNDO reverted a batch: the held stop goes back to what it was before an automatic one (viewStore.afterUndo) */
+  const undoView = (): void => {
+    try {
+      opts.view?.afterUndo()
+    } catch (e) {
+      logError('updating the shared view failed', e)
+    }
+  }
   /**
    * The last lockout (too many wrong codes): when its cooldown ends, and why its new code could not be saved. The PC
    * shows it (codeRotation) once the rotation is done.
@@ -650,12 +661,19 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
           const readId: unknown = msg.type === 'batch' ? msg.readId : undefined
           if (readId !== undefined && (typeof readId !== 'string' || readId === '')) return { type: 'ack', requestId, ok: false, error: 'readId must be a non-empty string' }
           if (readId !== undefined && appliedReads.has(readId)) return { type: 'ack', requestId, ok: false, error: READ_ALREADY_APPLIED }
+          // only the route's next stop: the plan lists the stop the owner is at first, so that is the only stop whose
+          // work a batch can move past (and hold)
           const before = stopWork(store.plan)
           const r = typeof readId === 'string' ? store.dispatchAll(checked.commands, readId) : store.dispatchAll(checked.commands)
           if (!r.ok) return { type: 'ack', requestId, ok: false, error: r.error }
-          // BCA's own change (a clean freight read) holds the work it moved past; the owner's settles it
-          if (msg.type === 'batch' && msg.auto === true) opts.view?.afterAuto(before, stopWork(store.plan), new Date(now()).toISOString())
-          else opts.view?.afterManual(checked.commands)
+          // BCA's own change (a clean freight read) holds the work it moved past; the owner's settles it. The batch is
+          // applied whatever happens to the view: a failure there is logged, never acked as a refusal
+          try {
+            if (msg.type === 'batch' && msg.auto === true) opts.view?.afterAuto(before, stopWork(store.plan), new Date(now()).toISOString())
+            else opts.view?.afterManual(checked.commands)
+          } catch (e) {
+            logError('updating the shared view failed', e)
+          }
           if (readId !== undefined) {
             appliedReads.add(readId)
             if (appliedReads.size > APPLIED_READS_SIZE) appliedReads.delete(appliedReads.values().next().value as string)
@@ -665,11 +683,16 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         }
         case 'undo': {
           const readId: unknown = msg.readId
-          if (readId === undefined) return store.undo() ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NOTHING_TO_UNDO }
+          if (readId === undefined) {
+            if (!store.undo()) return { type: 'ack', requestId, ok: false, error: NOTHING_TO_UNDO }
+            undoView()
+            return { type: 'ack', requestId, ok: true }
+          }
           if (typeof readId !== 'string' || readId === '') return { type: 'ack', requestId, ok: false, error: 'readId must be a non-empty string' }
           if (!store.undoRead(readId)) return { type: 'ack', requestId, ok: false, error: TOO_LATE_TO_UNDO }
           // undone, the read can be applied again from its review
           appliedReads.delete(readId)
+          undoView()
           return { type: 'ack', requestId, ok: true }
         }
         case 'settings.update': {

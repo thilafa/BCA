@@ -13,8 +13,13 @@ export interface ViewStore {
   setCamera(direction: unknown): boolean
   /** BCA applied a change on its own (a clean freight read) that moved the next stop's work from `before` to `after` */
   afterAuto(before: StopWork | null, after: StopWork | null, at: string): void
-  /** the owner applied `commands`: a cargo command settles the held stop, a location change the arrival */
+  /**
+   * the owner applied `commands`: a cargo command settles the held stop, a location change the arrival. Any manual
+   * batch ends what afterUndo can restore (UNDO now reverts the owner's own batch)
+   */
   afterManual(commands: readonly Pick<Command, 'type'>[]): void
+  /** UNDO reverted a batch: the held stop as it was before the latest automatic batch that changed it (none: nothing) */
+  afterUndo(): void
   arrived(signal: ArrivalSignal): void
   /** the owner dismissed the held stop */
   release(): void
@@ -69,6 +74,8 @@ export function createViewStore(opts: { file: string; onChange: () => void; onEr
   const loaded = read(opts.file)
   if (loaded.error !== null) opts.onError(loaded.error)
   let state = loaded.state
+  /** the held stop before each automatic batch that changed it, latest last; in memory only (UNDO's own history is too) */
+  let undoable: (HeldStop | null)[] = []
 
   /** applies `next` when it differs: saves it (a failed save is reported, the change holds) and tells the clients */
   const commit = (next: ViewState): void => {
@@ -95,14 +102,21 @@ export function createViewStore(opts: { file: string; onChange: () => void; onEr
       return true
     },
     afterAuto(before, after, at) {
-      commit({ ...state, held: holdAfterAuto(state.held, before, after, at) })
+      const held = holdAfterAuto(state.held, before, after, at)
+      if (held !== state.held) undoable.push(state.held)
+      commit({ ...state, held })
     },
     afterManual(commands) {
+      undoable = []
       commit({
         ...state,
         held: releasesHold(commands) ? null : state.held,
         arrivedSince: commands.some((c) => c.type === 'location.setCurrent') ? false : state.arrivedSince
       })
+    },
+    afterUndo() {
+      if (undoable.length === 0) return
+      commit({ ...state, held: undoable.pop()! })
     },
     arrived(signal) {
       if (signal.kind === 'quantum') return commit({ ...state, held: null, arrivedSince: true })

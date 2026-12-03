@@ -275,8 +275,11 @@ async function main(): Promise<void> {
       autoConfirm: () => controller.settings.logConfirm === 'automatic',
       qt: qtLearner,
       onLiveAcceptedHauling: () => autoScan.accepted(),
+      // only the route's next stop: the plan lists the stop the owner is at first, so that is the only stop whose work
+      // a confirmation can move past (and hold)
       onAutoBatch: (before) => view.afterAuto(stopWork(before), stopWork(store.plan), new Date().toISOString()),
-      onLiveArrival: (s) => view.arrived(s)
+      onLiveArrival: (s) => view.arrived(s),
+      onSignalError: logError('updating the shared view from the game log failed')
     })
     // once per install, in the background: the QT times of the log backups next to the live log (fix round 1)
     if (path !== null && !qtSeeding) {
@@ -339,6 +342,7 @@ async function main(): Promise<void> {
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
     view,
+    logError: (what, e) => logError(what)(e),
     overlay: {
       runtime: () => overlayRuntime,
       event: dispatchOverlay,

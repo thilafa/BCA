@@ -161,7 +161,8 @@ describe('the shared view over the socket', () => {
     // the batch's view change (if any) is sent before its ack: none arrived
     expect(a.views().every((v) => v.held === null)).toBe(true)
 
-    // undone (undo touches no view), the same batch applied by BCA on its own holds the stop
+    // undone (a tap leaves no hold for undo to restore: the view does not change), the same batch applied by BCA on
+    // its own holds the stop
     a.send({ type: 'undo', requestId: 'undo-1' })
     expect(await a.ack('undo-1')).toMatchObject({ ok: true })
     await until(() => snapshots() >= 3)
@@ -193,6 +194,60 @@ describe('the shared view over the socket', () => {
     a.send({ type: 'command', requestId: 'tap-2', command: { type: 'cargo.setAboard', origin: 'user', objectiveId: 'M:0', scu: 32 } })
     expect(await a.ack('tap-2')).toMatchObject({ ok: true })
     await until(() => a.views().at(-1)!.held === null)
+  })
+
+  it('undo right after an automatic batch lets the stop go: the hold is as before the batch', async () => {
+    const a = await Client.open(server!.port)
+    await a.view()
+    a.send({ type: 'batch', requestId: 'auto-u', commands: confirmPickup(), auto: true })
+    await a.view((v) => v.held !== null)
+    a.send({ type: 'undo', requestId: 'undo-u' })
+    expect(await a.ack('undo-u')).toMatchObject({ ok: true })
+    expect(store.plan.nextStop?.locationId).toBe(A)
+    await until(() => a.views().at(-1)!.held === null)
+    expect(a.views().at(-1)).toEqual({ camera: null, held: null, arrivedSince: false })
+  })
+
+  it('undoing an automatic read lets the stop go too', async () => {
+    const a = await Client.open(server!.port)
+    await a.view()
+    a.send({ type: 'batch', requestId: 'auto-r', commands: confirmPickup(), auto: true, readId: 'read-1' })
+    await a.view((v) => v.held !== null)
+    a.send({ type: 'undo', requestId: 'undo-r', readId: 'read-1' })
+    expect(await a.ack('undo-r')).toMatchObject({ ok: true })
+    await until(() => a.views().at(-1)!.held === null)
+  })
+
+  it('a failing view update after an applied batch is logged and the batch still acks ok', async () => {
+    await server!.close()
+    const logged: [string, unknown][] = []
+    const boom = new Error('view broke')
+    const view = createViewStore({ file: join(dir, 'view2.json'), onChange: () => {}, onError: (e) => errors.push(e) })
+    const fail = (): never => {
+      throw boom
+    }
+    const throwing: typeof view = { ...view, afterAuto: fail, afterManual: fail }
+    server = await startServer({
+      store,
+      ref,
+      settings: () => createDefaultSettings(),
+      staticDir: dir,
+      onSettings: async () => {},
+      onResync: () => {},
+      port: 0,
+      view: throwing,
+      logError: (what, e) => logged.push([what, e])
+    })
+    const a = await Client.open(server.port)
+    a.send({ type: 'batch', requestId: 'auto-x', commands: confirmPickup(), auto: true })
+    expect(await a.ack('auto-x')).toEqual({ type: 'ack', requestId: 'auto-x', ok: true })
+    expect(store.plan.nextStop?.locationId).toBe(D)
+    expect(logged).toHaveLength(1)
+    expect(logged[0]![1]).toBe(boom)
+    // the owner's own batch too
+    a.send({ type: 'command', requestId: 'tap-x', command: { type: 'location.setCurrent', origin: 'user', id: A } })
+    expect(await a.ack('tap-x')).toEqual({ type: 'ack', requestId: 'tap-x', ok: true })
+    expect(logged).toHaveLength(2)
   })
 
   it('view.release clears the hold for every client', async () => {

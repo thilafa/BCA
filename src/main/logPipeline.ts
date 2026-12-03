@@ -30,6 +30,8 @@ export interface LogPipelineOptions {
   onAutoBatch?: (before: PlanView) => void
   /** the owner arrived somewhere, from a live line (never the startup pass or a resync) */
   onLiveArrival?: (signal: ArrivalSignal) => void
+  /** onAutoBatch or onLiveArrival threw; the log keeps flowing either way */
+  onSignalError?: (e: unknown) => void
 }
 
 export interface LogPipeline {
@@ -64,12 +66,17 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     }
   }
 
-  /** The shared view's signals are best effort: a listener that throws never stops the log. */
+  /** The shared view's signals are best effort: a listener that throws is reported and never stops the log. */
   const signal = (call: () => void): void => {
     try {
       call()
-    } catch {
+    } catch (e) {
       // the view catches up on the next signal
+      try {
+        opts.onSignalError?.(e)
+      } catch {
+        // nothing more can be done for this signal
+      }
     }
   }
 
