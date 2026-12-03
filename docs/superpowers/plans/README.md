@@ -12,6 +12,7 @@ built as a sequence of plans. Each plan ends with working, testable software.
 | 3c | [3D route map](2026-11-27-route-3d-map.md) | Interactive 3D map of Stanton/Pyro/Nyx on the Route screen: route, waypoint cards, planet focus, all-systems view with jump lanes, 2D fallback ([design](../specs/2026-11-27-route-3d-map-design.md)) | Done — branch `plan-3c-map` |
 | 4 | [Packaging & updates](2026-11-27-plan-4-packaging.md) | Windows installer, auto-update from GitHub Releases, public-repo readiness check | Written |
 | 5 | [In-game overlay](2026-12-03-overlay.md) | Transparent click-through overlay over the game (next-stop bar, 3D hold card, edit mode, `F6`–`F9` hotkeys), held stop after an automatic confirmation on the overlay and the Hold screen, shared hold camera ([design](../specs/2026-12-03-overlay-design.md), [in-game checklist](2026-12-03-overlay-ingame-checklist.md)) | Built — branch `thilafa/overlay-handoff-build-spec`; awaiting the owner's in-game checklist |
+| — | Cargo marks | A 2-character mark per commodity on every box top in the 3D hold, CARGO chips that highlight a commodity's boxes, the same mark badge before the commodity in the Manifest and Hold lists, and (after the overlay merge) on the overlay card and the held stop ([design](../specs/2026-12-03-cargo-marks-design.md); built from the design, no separate plan) | Released in 0.3.9 — branch `thilafa/cargo-marks-box-chips` |
 | — | Later | Planner mode, 5.0 telemetry API | Not designed in detail |
 
 Plans 2–5 are written after the previous plan ships, so they build on real code.

@@ -99,7 +99,9 @@ not change.
 The same mark, as the same bordered badge component (`CargoMark`), sits before the commodity name in:
 
 - Manifest: `ManifestTable`, `ContractsView` (both row kinds), `PickupsView`;
-- Hold: the LOAD / UNLOAD checklist rows and the off-grid / move-back rows (`StopChecklist`).
+- Hold: the LOAD / UNLOAD checklist rows and the off-grid / move-back rows (`StopChecklist`);
+- after the in-game overlay merged in: the step lines of the overlay's hold card (`OverlayCard`) and of the tablet's
+  held stop (`HeldStopView`), whose 3D views print the marks on their boxes too. Neither shows CARGO chips.
 
 The badge is decorative next to the name it repeats: `aria-hidden`, so accessible names and existing
 `getByText` / `aria-label` queries on commodity names keep working. Its `title` is the commodity name.
