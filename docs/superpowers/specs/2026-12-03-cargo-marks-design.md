@@ -16,10 +16,15 @@ is inside it. The owner cannot tell which box is which cargo, in the 3D view or 
 - The same code must be shown **in the 3D Hold and in the Manifest**, so a box, its commodity and its place can be
   matched at a glance.
 - Box colour stays the destination. Nothing about destination colours, letters or chips changes.
+- After seeing the first build (2026-12-03): **the box top shows the mark only, no SCU number.** The box's shape
+  already tells its size.
 
 Controller defaults the owner saw in the mockup and did not object to:
 
 - The code is always shown, also when the run has a single commodity.
+- The CARGO chips sit in a strip of their own above the 3D view, not over it (§3.3). In the first build they lay
+  over the canvas under the destination chips and covered the hold. The owner has not objected to the strip but has
+  not explicitly confirmed it, so it is kept self-contained (`CargoChips` + `.cargo-strip`) and easy to move.
 - Tapping a box or a Manifest row highlighting the commodity + destination pair was shown as an extra. It is **out of
   scope** here (§5).
 
@@ -59,28 +64,35 @@ not change.
 
 ### 3.2 On the box (3D Hold)
 
-- `BoxMesh` gets a `mark: string` prop. The top face label shows the **mark large and the SCU size small**, on the
-  same label plane as today (`topLabelPlane`), in the same ink.
-- `sizeLabel.ts` becomes the box-top label: one cached texture per `mark|size` pair. Layout on the 2:1 card: mark on
-  the left/centre in the large weight, size smaller at the right, baseline-aligned; both must stay legible on a 1 SCU
-  box top at the default camera. Check the smallest top faces (1 SCU, 2 SCU) and the longest (32 SCU) by eye in the
-  running app, not only in tests.
+- `BoxMesh` gets a `mark: string` prop. The top face label shows the **mark alone**, in the same ink as the old size
+  label. No SCU number on any box, on or off the grid: the shape tells the size.
+- `sizeLabel.ts` is replaced by `markLabel.ts` (`markLabelTexture(mark)`): one cached texture per mark. The mark is
+  centred on the 2:1 card and as large as the card takes, with a small margin; a wider fallback font shrinks it to
+  fit. The label mesh is named `mark-label`.
+- `topLabelPlane` gives the label nearly the whole face on a top one cell wide (1 and 2 SCU boxes), so the smallest
+  marks are as large as their top allows; larger tops keep the usual margin. The plane never leaves the drawn top.
+- Check the smallest top faces (1 SCU, 2 SCU) and the longest (32 SCU) by eye in the running app, not only in tests.
 - Off-grid boxes get the same label.
 - A box the hold view does not know (`boxInfo` fallback) shows `??`.
 - Fading and dimming apply to the label as they do today.
 
 ### 3.3 CARGO chips (Hold)
 
-- A second row under the destination chips, same overlay and behaviour, labelled for assistive tech `Cargo`
-  (`<nav aria-label="Cargo">`).
+- A strip of its own between the hold toolbar (ISO / TOP / SIDE, BEFORE / AFTER LOADING, and the move hint) and the
+  3D view: outside the canvas, never over it. Labelled for assistive tech `Cargo` (`<nav aria-label="Cargo">`). It
+  starts with a small `CARGO` label that carries the help tip (§3.5).
+- The destination chips stay where they were: their own overlay column in the 3D view's top-left corner.
 - One chip per commodity among the boxes on view, in code-map order: the mark in a bordered badge, the commodity name,
   the total SCU and the box count (`PI · Pressurized Ice · 41 SCU · 4`). No colour swatch: colour means destination.
+  A commodity without a mark comes after the marked ones as `??`; boxes the hold view does not know are one last
+  chip, `?? · UNKNOWN CARGO`.
 - Hover brightens that commodity's boxes; a click pins it (bright, the rest faded); a second click or Esc unpins.
   This reuses `useHoldFocus` with a new focus kind `{ kind: 'cargo'; commodity: string }`. One pin at a time, shared
   with the destination chips and the lists, as today.
-- The row is shown whenever at least one box is on view (also with one commodity).
-- On a narrow screen the row wraps like the destination chips; the two rows must not cover the hold on the Fire HD 10
-  layout more than the single row does now by more than one chip row.
+- The strip is shown whenever at least one box is on view (also with one commodity). Without a ship
+  (`NO SHIP · CHECKLISTS ONLY`) no box is on view, so there is no strip.
+- One line only, on every screen: the strip never wraps and never grows. When the chips do not fit, it scrolls
+  sideways (touch-scrollable). It takes one chip row of height from the 3D view and covers none of it.
 
 ### 3.4 In the lists
 
@@ -103,9 +115,12 @@ the mark is what is inside it, tap a chip to find its boxes.
   keys, order stability (adding a later contract leaves earlier codes unchanged; ending a contract changes nothing),
   empty name, uniqueness on a property-style sweep over `data/reference/commodities.json` (all 205 names in one map:
   205 unique 2-character codes).
-- Box label: the texture cache key covers mark and size; `BoxMesh` renders one label per box with its mark.
+- Box label: one texture per mark, the mark alone, centred and large on the card, shrunk to fit a wider font;
+  `BoxMesh` renders one label per box with its mark and no size label; the label plane on 1 and 2 SCU tops nearly
+  fills the face and stays inside it.
 - CARGO chips: entries, counts and SCU totals from the boxes on view; hover / pin / unpin; pinning cargo fades the
-  other boxes; a cargo pin replaces a destination pin.
+  other boxes; a cargo pin replaces a destination pin; the strip sits between the toolbar and the 3D view, outside
+  the canvas, on one line that scrolls; the destination chips keep their overlay; no strip without a ship.
 - Lists: each listed component renders the badge with the right code.
 - Existing suites stay green; `npm run typecheck` clean.
 
