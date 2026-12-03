@@ -19,12 +19,20 @@ describe('normalizeDirection', () => {
 
   it('clamps a vertical direction instead of refusing it, and keeps it unit length', () => {
     const up = normalizeDirection([0, 1, 0])!
-    expect(Math.abs(up[1])).toBeLessThanOrEqual(0.9991)
+    expect(up[1]).toBeLessThan(1)
+    expect(Math.abs(up[1])).toBeLessThanOrEqual(0.99999 + 1e-12)
     expect(Math.hypot(...up)).toBeCloseTo(1, 9)
     const down = normalizeDirection([0.001, -5, 0])!
     expect(down[1]).toBeLessThan(0)
-    expect(Math.abs(down[1])).toBeLessThanOrEqual(0.9991)
+    expect(Math.abs(down[1])).toBeLessThanOrEqual(0.99999 + 1e-12)
     expect(Math.hypot(...down)).toBeCloseTo(1, 9)
+  })
+
+  it('keeps the TOP preset within a third of a degree of straight down', () => {
+    // the Hold screen's TOP preset direction (holdGeometry VIEW_DIR.top)
+    const top = normalizeDirection([0, 1, 0.001])!
+    expect(sameDirection(top, [0, 1, 0], 0.3)).toBe(true)
+    expect(top[1]).toBeLessThan(1)
   })
 })
 

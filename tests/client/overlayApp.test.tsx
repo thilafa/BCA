@@ -122,8 +122,11 @@ describe('OverlayApp', () => {
   })
 
   it('follows the step ticks and wraps', () => {
-    const api = mockBca({ overlay: { ticks: 1 } })
+    const api = mockBca()
     const { rerender } = render(<OverlayApp />)
+    expect(within(card()).getByText('1 / 3')).toBeTruthy()
+    vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks: 1 } })
+    rerender(<OverlayApp />)
     expect(within(card()).getByText('2 / 3')).toBeTruthy()
     // the destination dropped last (Seraphim, letter C) is loaded first: its lines and footer
     expect(within(card()).getByText('C · SERAPHIM STATION')).toBeTruthy()
@@ -136,8 +139,10 @@ describe('OverlayApp', () => {
   })
 
   it('a new stop starts on step 1', () => {
-    const api = mockBca({ overlay: { ticks: 1 } })
+    const api = mockBca()
     const { rerender } = render(<OverlayApp />)
+    vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks: 1 } })
+    rerender(<OverlayApp />)
     expect(within(card()).getByText('2 / 3')).toBeTruthy()
     // the route moved on to Ruin Station (one unload, then the loads for Seraphim) while the ticks stood at 5
     const [, drop] = planView().stops as [PlanStop, PlanStop]
@@ -156,16 +161,49 @@ describe('OverlayApp', () => {
     expect(within(card()).getByText('2 / 2')).toBeTruthy()
   })
 
-  it('a stop released where it was held starts on step 1', () => {
+  it('the step stays when the stop is held or released at the same place', () => {
     const held: HeldStop = { locationId: 'everus', at: '2026-12-03T10:00:00.000Z', work: { locationId: 'everus', unload: [], load: [] } }
-    const api = mockBca({ overlay: { ticks: 1 }, view: { held } })
+    const api = mockBca()
     const { rerender } = render(<OverlayApp />)
+    const at = (ticks: number, h: HeldStop | null): void => {
+      vi.mocked(useBca).mockReturnValue({ ...api, view: { ...api.view!, held: h }, overlay: { mode: 'playing', hidden: false, ticks } })
+      rerender(<OverlayApp />)
+    }
+    at(1, null)
     expect(within(card()).getByText('2 / 3')).toBeTruthy()
-    // NEXT STOP (or an arrival signal) lets it go at the same place: same location, no longer held
-    vi.mocked(useBca).mockReturnValue({ ...api, view: { ...api.view!, held: null }, overlay: { mode: 'playing', hidden: false, ticks: 4 } })
+    // the first automatic confirmation holds the stop where the owner is: the card stays on their step
+    at(1, held)
+    expect(within(card()).getByText('2 / 3')).toBeTruthy()
+    expect(within(card()).getByText('C · SERAPHIM STATION')).toBeTruthy()
+    // NEXT STOP (or an arrival signal) lets it go at the same place: still the same step
+    at(1, null)
+    expect(within(card()).getByText('2 / 3')).toBeTruthy()
+    // and the ticks go on from there
+    at(2, null)
+    expect(within(card()).getByText('3 / 3')).toBeTruthy()
+  })
+
+  it('a window made again opens on step 1, whatever the ticks stood at', () => {
+    // the PC's runtime counted 7 steps before this page loaded
+    const api = mockBca({ overlay: { ticks: 7 } })
+    const { rerender } = render(<OverlayApp />)
+    expect(within(card()).getByText('1 / 3')).toBeTruthy()
+    vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks: 8 } })
+    rerender(<OverlayApp />)
+    expect(within(card()).getByText('2 / 3')).toBeTruthy()
+  })
+
+  it('before the PC sends a runtime, the first one it sends is step 1', () => {
+    const api = { ...apiFor(), overlay: null }
+    vi.mocked(useBca).mockReturnValue(api)
+    const { rerender } = render(<OverlayApp />)
+    expect(within(card()).getByText('1 / 3')).toBeTruthy()
+    vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks: 5 } })
     rerender(<OverlayApp />)
     expect(within(card()).getByText('1 / 3')).toBeTruthy()
-    expect(within(card()).getByText('UNLOAD · 1 BOX')).toBeTruthy()
+    vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks: 6 } })
+    rerender(<OverlayApp />)
+    expect(within(card()).getByText('2 / 3')).toBeTruthy()
   })
 
   it('one step shows no arrows', () => {

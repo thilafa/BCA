@@ -76,12 +76,12 @@ export function overlayScene(held: HeldStop | null, plan: Pick<PlanView, 'stops'
   const base = here ? live() : { before: phaseOf(plan.hold.initial), after: phaseOf(plan.hold.initial) }
   const mine = heldWork(held.work, plan.hold.hold)
   const liveWork = here ? stopWork(plan) : null
+  // the live unloads are pulled after the held ones: their pull order goes on from them, so every badge is unique
+  const liveUnload = (liveWork?.unload ?? []).map((b) => ({ ...b, order: b.order + mine.unload.length }))
   return {
     locationId: held.locationId,
     held: true,
-    work: liveWork
-      ? { locationId: held.locationId, unload: [...mine.unload, ...liveWork.unload], load: [...mine.load, ...liveWork.load] }
-      : mine,
+    work: liveWork ? { locationId: held.locationId, unload: [...mine.unload, ...liveUnload], load: [...mine.load, ...liveWork.load] } : mine,
     before: withHeld(base.before, mine.unload),
     after: withHeld(base.after, mine.load),
     boxes: [...plan.hold.boxes, ...mine.unload.map(holdBoxOf), ...mine.load.map(holdBoxOf)]
@@ -204,10 +204,14 @@ export const CARD_MAX = 0.45
 
 const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v))
 
-/** A piece kept fully on the display: its width within bounds, then its centre and top inside. */
+/**
+ * A piece kept fully on the display: its width within bounds, then its centre and top inside. A height that is not a
+ * finite number (not measured) counts as 0.
+ */
 export function clampPiece(piece: PieceBox, minWidth = 0, maxWidth = 1): PieceBox {
   const width = Number.isFinite(piece.width) ? clamp(piece.width, minWidth, maxWidth) : minWidth
+  const height = Number.isFinite(piece.height) ? piece.height : 0
   const x = Number.isFinite(piece.x) ? clamp(piece.x, width / 2, 1 - width / 2) : 0.5
-  const y = Number.isFinite(piece.y) ? clamp(piece.y, 0, Math.max(0, 1 - piece.height)) : 0
-  return { x, y, width, height: piece.height }
+  const y = Number.isFinite(piece.y) ? clamp(piece.y, 0, Math.max(0, 1 - height)) : 0
+  return { x, y, width, height }
 }

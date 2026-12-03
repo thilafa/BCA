@@ -3,8 +3,11 @@
 /** Unit vector from the hold towards the camera. */
 export type CameraDirection = [number, number, number]
 
-/** the most a direction may point straight up or down: the orbit controls cannot look along the vertical */
-const MAX_Y = 0.999
+/**
+ * the most a direction may point straight up or down (about 0.26° off the vertical): the orbit controls and fitCamera
+ * cannot look along the vertical itself
+ */
+const MAX_Y = 0.99999
 
 /**
  * A client's direction as a unit vector; null when it is not three finite numbers or has no length. A direction

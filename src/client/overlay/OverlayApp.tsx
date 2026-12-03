@@ -98,11 +98,13 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
   // the stop shown and its steps (UNLOAD, then one per destination, the one dropped last first)
   const scene = useMemo(() => overlayScene(view?.held ?? null, plan), [view?.held, plan])
   const steps = useMemo(() => overlaySteps(scene.work, holdLetters(plan.stops, plan.hold.boxes, nameOf), nameOf), [scene.work, plan, nameOf])
-  // a new stop (another place, or held / not held) starts on step 1: the ticks counted from where they stood then
-  const sceneKey = `${scene.locationId ?? ''}|${scene.held}`
-  const [anchor, setAnchor] = useState({ key: sceneKey, base: 0 })
-  if (anchor.key !== sceneKey) setAnchor({ key: sceneKey, base: runtime.ticks })
-  const index = stepIndex(runtime.ticks, anchor.key === sceneKey ? anchor.base : runtime.ticks, steps.length)
+  // the ticks count from where they stood on the first runtime this page received (a window made again opens on step
+  // 1), and again from where they stand when the stop moves to another place; a stop held or released where it is
+  // keeps its step (the first automatic confirmation)
+  const sceneKey = scene.locationId ?? ''
+  const [anchor, setAnchor] = useState<{ key: string; base: number } | null>(() => (api.overlay ? { key: sceneKey, base: api.overlay.ticks } : null))
+  if (anchor === null ? api.overlay !== null : anchor.key !== sceneKey) setAnchor({ key: sceneKey, base: runtime.ticks })
+  const index = stepIndex(runtime.ticks, anchor?.key === sceneKey ? anchor.base : runtime.ticks, steps.length)
 
   const places = barPlaces(state, plan, view)
   const text = barText(places.at && nameOf(places.at), places.next && nameOf(places.next))

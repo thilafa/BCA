@@ -99,6 +99,24 @@ describe('overlayScene', () => {
     expect(new Set(spots).size).toBe(spots.length)
   })
 
+  it('held and live unloads at one place number their pull order on from each other: every badge is unique', () => {
+    const plan = shipPlan({ stops: [planView().stops[1]!] })
+    const live = stopWork(plan)!
+    expect(live.locationId).toBe('seraphim')
+    expect(live.unload.length).toBeGreaterThan(0)
+    const h = held('seraphim', {
+      unload: [unload('X#0', 1, { placement: spot('X#0', 6) }), unload('X#1', 2, { placement: spot('X#1', 7) })]
+    })
+    const scene = overlayScene(h, plan)
+    const orders = scene.work!.unload.map((b) => b.order)
+    expect(orders).toEqual([1, 2, ...live.unload.map((b) => b.order + 2)])
+    expect(new Set(orders).size).toBe(orders.length)
+    // the UNLOAD step's badges are those orders
+    const steps = overlaySteps(scene.work, new Map(), nameOf)
+    const badges = Object.values(stepCanvas(scene, steps, 0).highlight)
+    expect(badges).toEqual(orders.map(String))
+  })
+
   it('a held box whose bay no longer exists is dropped from the phases, the work and the boxes; an off-grid one stays', () => {
     const plan = shipPlan({ stops: [planView().stops[1]!] })
     const h = held('tressler', {
@@ -256,6 +274,15 @@ describe('clampPiece', () => {
     expect(p.x).toBeCloseTo(0.89, 10)
     expect(p).toMatchObject({ y: 0, width: 0.22, height: 0.3 })
     expect(clampPiece({ x: 0.5, y: 0.9, width: 0.2, height: 0.3 }).y).toBeCloseTo(0.7, 10)
+  })
+
+  it('a non-finite height counts as 0: the top stays a number', () => {
+    for (const height of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const p = clampPiece({ x: 0.5, y: 0.4, width: 0.22, height })
+      expect(p.y).toBe(0.4)
+      expect(p.height).toBe(0)
+    }
+    expect(clampPiece({ x: 0.5, y: 1.4, width: 0.22, height: Number.NaN }).y).toBe(1)
   })
 
   it('a non-finite position falls back to the centre top', () => {
