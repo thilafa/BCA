@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { acceleratorToKeyCombo, comboState, createEdgeDetector, isComboDown, VK, type KeyCombo } from '../../src/main/capture/keyCombo'
+import { acceleratorToKeyCombo, comboState, createEdgeDetector, isComboDown, looseComboState, VK, type KeyCombo } from '../../src/main/capture/keyCombo'
 import { isValidAccelerator } from '../../src/shared/accelerator'
 
 const combo = (key: number, mods: Partial<KeyCombo> = {}): KeyCombo => ({ key, ctrl: false, shift: false, alt: false, win: false, ...mods })
@@ -171,6 +171,48 @@ describe('comboState', () => {
     expect(comboState(ctrlShiftC, keyboard(VK.CONTROL, VK.SHIFT).isDown)).toBe('up')
     expect(comboState(ctrlShiftC, keyboard(0x43, VK.CONTROL, VK.SHIFT).isDown)).toBe('down')
     expect(comboState(ctrlShiftC, keyboard(0x43, VK.CONTROL).isDown)).toBe('key')
+  })
+})
+
+describe('looseComboState: an overlay key fires with modifiers held, unless that is another BCA hotkey', () => {
+  const VK_F8 = VK.F1 + 7
+  const VK_F9 = VK.F1 + 8
+  const keys = (...down: number[]) => keyboard(...down).isDown
+  const F8 = acceleratorToKeyCombo('F8')!
+  const CAP = acceleratorToKeyCombo('Ctrl+Shift+F9')!
+  const F9 = acceleratorToKeyCombo('F9')!
+
+  it('a bare key is down alone or with any modifier held', () => {
+    expect(looseComboState(F8, keys(VK_F8), [CAP])).toBe('down')
+    // sprinting
+    expect(looseComboState(F8, keys(VK_F8, VK.SHIFT), [CAP])).toBe('down')
+    expect(looseComboState(F9, keys(VK_F9, VK.CONTROL), [CAP])).toBe('down')
+    expect(looseComboState(F8, keys(VK_F8, VK.CONTROL, VK.SHIFT, VK.MENU, VK.LWIN), [])).toBe('down')
+  })
+
+  it('is key, not down, while the full combination pressed is a reserved one', () => {
+    // that is the capture hotkey
+    expect(looseComboState(F9, keys(VK_F9, VK.CONTROL, VK.SHIFT), [CAP])).toBe('key')
+    // a bare key that is exactly a reserved combination never fires
+    expect(looseComboState(F9, keys(VK_F9), [F9])).toBe('key')
+  })
+
+  it('a reserved combination on another key does not block it', () => {
+    const capC = acceleratorToKeyCombo('Ctrl+Shift+C')!
+    expect(looseComboState(F9, keys(VK_F9, 0x43, VK.CONTROL, VK.SHIFT), [capC])).toBe('down')
+  })
+
+  it('a combo with modifiers stays exact', () => {
+    expect(looseComboState(CAP, keys(VK_F9, VK.CONTROL), [])).toBe('key')
+    expect(looseComboState(CAP, keys(VK_F9, VK.CONTROL, VK.SHIFT), [])).toBe('down')
+    expect(looseComboState(CAP, keys(VK_F9, VK.CONTROL, VK.SHIFT, VK.MENU), [])).toBe('key')
+  })
+
+  it('is up with the key up, reading only the key', () => {
+    expect(looseComboState(F8, keys(), [])).toBe('up')
+    const kb = keyboard(VK.CONTROL, VK.SHIFT)
+    expect(looseComboState(F8, kb.isDown, [CAP])).toBe('up')
+    expect(kb.asked).toEqual([VK_F8])
   })
 })
 

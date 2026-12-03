@@ -143,6 +143,19 @@ export function comboState(combo: KeyCombo, isDown: IsKeyDown): ComboState {
 }
 
 /**
+ * Like comboState, but a combo without modifiers is also `down` while modifiers are held — unless a `reserved` combo
+ * is down. The overlay's keys use it: the game receives them too, and the owner may be holding Shift (sprint) or Ctrl
+ * (crouch) when pressing one. A reserved combo is another BCA hotkey: only one on the same key can be what was
+ * pressed, so Ctrl+Shift+F9 (capture) does not also fire a bare F9, and a bare key that is exactly a reserved one
+ * never fires. A combo with modifiers stays exact. The key is read first, the rest only while it is down.
+ */
+export function looseComboState(combo: KeyCombo, isDown: IsKeyDown, reserved: readonly KeyCombo[]): ComboState {
+  if (combo.ctrl || combo.shift || combo.alt || combo.win) return comboState(combo, isDown)
+  if (!isDown(combo.key)) return 'up'
+  return reserved.some((r) => r.key === combo.key && comboState(r, isDown) === 'down') ? 'key' : 'down'
+}
+
+/**
  * A rising-edge detector over polls of the combo: true once on the press, then false until the combo's key has been
  * released — a modifier let go and pressed again while the key is held does not fire a second time. It starts as if
  * the combo were held, so a combo already down when watching starts (the keys just recorded as the new hotkey, say)
