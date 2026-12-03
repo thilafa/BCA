@@ -1,6 +1,8 @@
 import type { Location } from '@core/data/reference'
 import type { AppState } from '@core/model/types'
+import { codeOf } from '@core/model/commodityCodes'
 import { objectivePickup, soleLeg } from '@core/model/legs'
+import { CargoMark } from '../CargoMark'
 import { LocationCard } from '../LocationCard'
 import { locationColorVar } from '../locationColors'
 import { Stepper } from '../Stepper'
@@ -11,6 +13,8 @@ export interface ManifestTableProps {
   state: AppState
   locations: Map<string, Location>
   boxes: Map<string, number[]>
+  /** the run's cargo marks (commodityCodes): each row wears its commodity's before the name */
+  codes: ReadonlyMap<string, string>
   /** objective id whose SCU is being edited inline */
   editing: string | null
   onEditScu: (objectiveId: string | null) => void
@@ -33,7 +37,7 @@ function statusOf(row: ObjectiveRow, state: AppState): { text: string; cls: stri
 
 const colorOf = (id: string): React.CSSProperties => ({ '--tag': locationColorVar(id) }) as React.CSSProperties
 
-function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, onOpenFix, onOpenDetail }: ManifestTableProps & { row: ObjectiveRow }): React.JSX.Element {
+function Row({ row, state, locations, boxes, codes, editing, onEditScu, onCommitScu, onOpenFix, onOpenDetail }: ManifestTableProps & { row: ObjectiveRow }): React.JSX.Element {
   const o = row.objective
   const delivered = state.delivered[o.id] ?? 0
   const moved = delivered + (state.aboard[o.id] ?? 0)
@@ -59,7 +63,10 @@ function Row({ row, state, locations, boxes, editing, onEditScu, onCommitScu, on
         )}
         {row.destinationUnmatched && <div className="mono amber raw">{o.rawDestination}</div>}
       </td>
-      <td className={amberIf('commodity')}>{o.commodity}</td>
+      <td className={amberIf('commodity')}>
+        <CargoMark mark={codeOf(codes, o.commodity)} commodity={o.commodity} />
+        {o.commodity}
+      </td>
       <td>
         {editing === o.id ? (
           <span className="inline-edit">

@@ -491,6 +491,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                   key={title}
                   title={title}
                   groups={side === 'unload' ? unloadGroups : loadGroups}
+                  codes={codes}
                   checked={new Set(checks[side])}
                   disabled={preview}
                   selected={selected}
@@ -503,7 +504,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                 />
               )
             })}
-            <OffGridList rows={offGridRows} moveBack={moveBackRows} selected={selected} onSelect={select} toggles={toggles} />
+            <OffGridList rows={offGridRows} moveBack={moveBackRows} codes={codes} selected={selected} onSelect={select} toggles={toggles} />
           </div>
         </div>
       )}

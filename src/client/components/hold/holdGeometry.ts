@@ -620,9 +620,9 @@ function faceTo(axis: Axis, sign: 1 | -1, textAxis: Axis): Vec3 {
 }
 
 /**
- * Where a box's top label (its cargo mark and size) lies: a 2:1 plane on its drawn top face (the box is drawn `gap` smaller
- * than its cells), facing away from the floor, its text running along the footprint's long side;
- * position is an offset from the box centre.
+ * Where a box's top label (its cargo mark and size) lies: a 2:1 plane on its drawn top face (the box is
+ * drawn `gap` smaller than its cells), facing away from the floor, its text running along the
+ * footprint's long side; position is an offset from the box centre.
  */
 export function topLabelPlane(p: BoxPlacement, bay: Bay, gap: number): { position: Vec3; rotation: Vec3; width: number; height: number } {
   const { up, upFlip } = bayCtx(bay, 0)

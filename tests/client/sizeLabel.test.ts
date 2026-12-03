@@ -31,7 +31,7 @@ beforeEach(() => {
       }
     }
     return g as unknown as CanvasRenderingContext2D
-  } as HTMLCanvasElement['getContext'])
+  } as unknown as HTMLCanvasElement['getContext'])
 })
 afterEach(() => vi.restoreAllMocks())
 
