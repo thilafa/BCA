@@ -3,13 +3,14 @@ import { FLEETYARDS_BOW_CONFLICT, FLEETYARDS_NOT_USED, HOLO_SOURCE_FLEETYARDS, w
 import { HOLO_SOURCE_ESTIMATE, type HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, ShipHold } from '@core/hold/types'
 import type { PlanStop } from '@core/plan/buildPlan'
+import { normalizeDirection, sameDirection, type CameraDirection } from '@shared/camera'
 import type { AckResult } from '../connection'
 import { useBca } from '../BcaProvider'
 import { ErrorBanner, useDismissed } from '../components/banners'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
 import { DestinationChips } from '../components/hold/DestinationChips'
 import { dropLetters, groupByContract, groupByDestination, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
-import type { HoldCameraView } from '../components/hold/holdGeometry'
+import { VIEW_DIR, type HoldCameraView } from '../components/hold/holdGeometry'
 import { holoFor, useFleetyardsGrids, useHologramToggle, useHoloCalibration } from '../components/hold/holoClient'
 import { HoldIssues } from '../components/hold/HoldIssues'
 import { HoldLegend } from '../components/hold/HoldLegend'
@@ -36,11 +37,17 @@ import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, boxInfo, holdIssues, holdLegend, nextDrop, type BoxInfo } from '../components/hold/stopView'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 
-const VIEWS: { id: HoldCameraView; label: string }[] = [
-  { id: 'iso', label: 'ISO' },
-  { id: 'top', label: 'TOP' },
-  { id: 'side', label: 'SIDE' }
-]
+const VIEWS: { id: HoldCameraView; label: string; direction: CameraDirection }[] = (
+  [
+    { id: 'iso', label: 'ISO' },
+    { id: 'top', label: 'TOP' },
+    { id: 'side', label: 'SIDE' }
+  ] as const
+).map((v) => ({ ...v, direction: normalizeDirection(VIEW_DIR[v.id])! }))
+
+/** the preset the shared camera looks from (within 1°): ISO before any is shared, none for a free angle */
+const presetOf = (camera: CameraDirection | null): HoldCameraView | null =>
+  camera ? (VIEWS.find((v) => sameDirection(v.direction, camera))?.id ?? null) : 'iso'
 
 /** the hold on arrival (this stop's unloads) or after it (this stop's loads in their planned spots) */
 type Phase = 'before' | 'after'
@@ -86,11 +93,13 @@ export interface HoldScreenProps {
  * there, and STOP COMPLETE, which sends what was ticked as one batch.
  */
 export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.Element {
-  const { state, plan, locations, ships, send, sendBatch, openContractDetail } = useBca()
+  const { state, plan, locations, ships, send, sendBatch, openContractDetail, view: shared, setCamera } = useBca()
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   // stops after the next one; > 0 is a read-only preview
   const [offset, setOffset] = useState(0)
-  const [view, setView] = useState<HoldCameraView>('iso')
+  // the camera is shared by every client: a preset is marked while the shared direction is its own
+  const camera = shared?.camera ?? null
+  const preset = presetOf(camera)
   const [phase, setPhase] = useState<Phase>('before')
   // the row or chip hovered and the one pinned (a box row pinned is the selected box), shared by lists and legend
   const focus = useHoldFocus()
@@ -370,7 +379,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
             <div className="hold-toolbar">
               <div className="segmented" role="group" aria-label="Camera">
                 {VIEWS.map((v) => (
-                  <button key={v.id} type="button" className={`touch-target ${view === v.id ? 'on' : ''}`} aria-pressed={view === v.id} onClick={() => setView(v.id)}>
+                  <button key={v.id} type="button" className={`touch-target ${preset === v.id ? 'on' : ''}`} aria-pressed={preset === v.id} onClick={() => void setCamera(v.direction)}>
                     {v.label}
                   </button>
                 ))}
@@ -434,7 +443,9 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     bright={bright}
                     fadeOthers={fadeOthers}
                     onDragging={focus.setDragging}
-                    view={view}
+                    view={preset ?? 'iso'}
+                    direction={camera}
+                    onDirection={setCamera}
                     onMoveBox={preview ? undefined : phase === 'before' ? moveBox : moveLoad}
                     movable={phase === 'after' ? (step?.load ?? []) : undefined}
                     stays={phase === 'after' ? stays : undefined}
