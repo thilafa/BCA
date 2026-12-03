@@ -49,6 +49,9 @@ const VIEWS: { id: HoldCameraView; label: string; direction: CameraDirection }[]
 const presetOf = (camera: CameraDirection | null): HoldCameraView | null =>
   camera ? (VIEWS.find((v) => sameDirection(v.direction, camera))?.id ?? null) : 'iso'
 
+/** shown when the server refuses a camera direction without saying why */
+export const CAMERA_NOT_SHARED = 'CAMERA ANGLE NOT SHARED'
+
 /** the hold on arrival (this stop's unloads) or after it (this stop's loads in their planned spots) */
 type Phase = 'before' | 'after'
 
@@ -153,6 +156,16 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
       <section className="panel placeholder" aria-label="HOLD">
         <p className="label">WAITING FOR DATA…</p>
       </section>
+    )
+  }
+
+  /** turns the shared camera; a refusal or a lost connection shows in the error banner (the view stays where it was) */
+  const turnCamera = (direction: CameraDirection): void => {
+    setCamera(direction).then(
+      (r) => {
+        if (!r.ok) setError(r.error ?? CAMERA_NOT_SHARED)
+      },
+      (e: unknown) => setError(messageOf(e))
     )
   }
 
@@ -379,7 +392,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
             <div className="hold-toolbar">
               <div className="segmented" role="group" aria-label="Camera">
                 {VIEWS.map((v) => (
-                  <button key={v.id} type="button" className={`touch-target ${preset === v.id ? 'on' : ''}`} aria-pressed={preset === v.id} onClick={() => void setCamera(v.direction)}>
+                  <button key={v.id} type="button" className={`touch-target ${preset === v.id ? 'on' : ''}`} aria-pressed={preset === v.id} onClick={() => turnCamera(v.direction)}>
                     {v.label}
                   </button>
                 ))}
@@ -445,7 +458,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     onDragging={focus.setDragging}
                     view={preset ?? 'iso'}
                     direction={camera}
-                    onDirection={setCamera}
+                    onDirection={turnCamera}
                     onMoveBox={preview ? undefined : phase === 'before' ? moveBox : moveLoad}
                     movable={phase === 'after' ? (step?.load ?? []) : undefined}
                     stays={phase === 'after' ? stays : undefined}

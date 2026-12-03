@@ -6,7 +6,7 @@ import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
 import type { Command } from '@core/model/commands'
 import type { PlanStop } from '@core/plan/buildPlan'
-import { HoldScreen } from '../../src/client/screens/HoldScreen'
+import { CAMERA_NOT_SHARED, HoldScreen } from '../../src/client/screens/HoldScreen'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
 import { VIEW_DIR } from '../../src/client/components/hold/holdGeometry'
 import { normalizeDirection, sameDirection, type CameraDirection } from '../../src/shared/camera'
@@ -782,6 +782,28 @@ describe('the shared hold camera', () => {
     expect(sameDirection(sent, normalizeDirection(VIEW_DIR.top)!)).toBe(true)
     // normalized: a unit vector the orbit controls can look along
     expect(Math.hypot(...sent)).toBeCloseTo(1)
+  })
+
+  it('a preset the server cannot take shows why', async () => {
+    const api = withCamera(null)
+    vi.mocked(api.setCamera).mockRejectedValueOnce(new Error('NOT CONNECTED'))
+    render(<HoldScreen />)
+    fireEvent.click(preset('TOP'))
+    expect(await screen.findByText('NOT CONNECTED')).toBeInTheDocument()
+    vi.mocked(api.setCamera).mockResolvedValueOnce({ ok: false, error: 'BAD DIRECTION' })
+    fireEvent.click(preset('SIDE'))
+    expect(await screen.findByText('BAD DIRECTION')).toBeInTheDocument()
+    vi.mocked(api.setCamera).mockResolvedValueOnce({ ok: false })
+    fireEvent.click(preset('ISO'))
+    expect(await screen.findByText(CAMERA_NOT_SHARED)).toBeInTheDocument()
+  })
+
+  it('an orbit the server cannot take shows why', async () => {
+    const api = withCamera([1, 0, 0])
+    vi.mocked(api.setCamera).mockRejectedValueOnce(new Error('REQUEST TIMED OUT'))
+    render(<HoldScreen />)
+    act(() => lastCanvas().onDirection?.([0, 0, 1]))
+    expect(await screen.findByText('REQUEST TIMED OUT')).toBeInTheDocument()
   })
 
   it('passes the shared camera to the canvas', () => {

@@ -221,11 +221,14 @@ function CameraRig({ view, direction, bays, anchored, placed, hull, marks }: Cam
   const shared = direction ? normalizeDirection(direction) : null
   const sharedKey = shared ? shared.join(',') : ''
   // what else framed the hold last time: when only the shared direction changed, its echo may be skipped
-  const framedFor = useRef<string | null>(null)
+  const framedFor = useRef<{ others: string; view: HoldCameraView; shared: boolean } | null>(null)
   useEffect(() => {
-    const others = `${shared ? '' : view}|${holdKey}|${ready}|${size.width}x${size.height}`
-    const onlyDirection = framedFor.current === others
-    framedFor.current = others
+    const others = `${holdKey}|${ready}|${size.width}x${size.height}`
+    const last = framedFor.current
+    // the preset counts only while no direction is shared, before and now: the first shared direction (null before,
+    // the owner's first orbit coming back) is a direction change alone
+    const onlyDirection = last !== null && last.others === others && (last.view === view || last.shared || shared !== null)
+    framedFor.current = { others, view, shared: shared !== null }
     if (onlyDirection && shared) {
       const now = lookingFrom(camera, controls)
       if (now && sameDirection(now, shared)) return
@@ -767,7 +770,9 @@ export default function HoldCanvas({ hologram, onHologram, onHologramEntry, onDr
     if (!c || !onDirection) return
     const p = c.object.position
     const d = normalizeDirection([p.x - c.target.x, p.y - c.target.y, p.z - c.target.z])
-    if (d) onDirection(d)
+    // a tap or a wheel zoom ends an orbit too: the shared direction it left unchanged is not sent again
+    const shared = props.direction ? normalizeDirection(props.direction) : null
+    if (d && !(shared && sameDirection(d, shared))) onDirection(d)
   }
   // the HTML labels' one element: set before the canvas renders its scene, never moved
   const wrapper = useRef<HTMLDivElement>(null)

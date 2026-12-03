@@ -69,6 +69,49 @@ describe('the shared hold camera', () => {
     expect(onDirection).not.toHaveBeenCalled()
   })
 
+  it('reports nothing when an orbit ends where the shared camera already looks from (a tap, a wheel zoom)', () => {
+    const onDirection = vi.fn()
+    render(<HoldCanvas {...props} direction={[0, 0, 1]} onDirection={onDirection} />)
+    const target = new Vector3(1, 2, 3)
+    const controls = { enabled: true, target, object: { position: target.clone().add(new Vector3(0, 0, 2)) } }
+    orbit.props!.ref!.current = controls
+    orbit.props!.onEnd!()
+    expect(onDirection).not.toHaveBeenCalled()
+    // a real turn is still reported
+    controls.object.position = target.clone().add(new Vector3(2, 0, 0))
+    orbit.props!.onEnd!()
+    expect(onDirection).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not reframe for the echo of the first orbit, before any camera was shared', async () => {
+    let camera: PerspectiveCamera | null = null
+    const Grab = (): null => {
+      camera = useThree((s) => s.camera) as PerspectiveCamera
+      return null
+    }
+    const scene = (direction: CameraDirection | null): React.JSX.Element => (
+      <>
+        <HoldScene {...props} direction={direction} />
+        <Grab />
+      </>
+    )
+    const r = await ReactThreeTestRenderer.create(scene(null))
+    const cam = camera!
+    // zoomed in on the ISO preset, then the orbit's echo comes back as the first shared direction
+    const from = lookingFrom(cam)
+    cam.position.add(cam.getWorldDirection(new Vector3()).multiplyScalar(3))
+    const zoomed = cam.position.toArray()
+    await r.update(scene(normalizeDirection([from[0], from[1] + 0.005, from[2]])!))
+    expect(cam.position.toArray()).toEqual(zoomed)
+    // another client's angle as the first shared direction is framed
+    const r2 = await ReactThreeTestRenderer.create(scene(null))
+    const cam2 = camera!
+    const before = cam2.position.toArray()
+    await r2.update(scene([1, 0, 0]))
+    expect(cam2.position.toArray()).not.toEqual(before)
+    expect(sameDirection(lookingFrom(cam2), [1, 0, 0])).toBe(true)
+  })
+
   it('frames from the shared direction', async () => {
     let camera: PerspectiveCamera | null = null
     const Grab = (): null => {
