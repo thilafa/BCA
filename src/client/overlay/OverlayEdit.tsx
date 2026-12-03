@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { OVERLAY_SYMBOL } from '@shared/overlaySymbol'
 import { CARD_SIZES } from './overlayModel'
 
 /** A piece's rendered size, in fractions of the display (the overlay window is the display). */
@@ -94,24 +95,20 @@ export function CardSizes({ width, onWidth }: { width: number; onWidth(width: nu
 
 export interface CornerSymbolProps {
   editing: boolean
-  onHover(over: boolean): void
   onClick(): void
 }
 
+/** where the symbol is drawn: the square the PC watches the pointer over (OVERLAY_SYMBOL) */
+const SYMBOL_STYLE = { left: OVERLAY_SYMBOL.left, bottom: OVERLAY_SYMBOL.bottom, width: OVERLAY_SYMBOL.size, height: OVERLAY_SYMBOL.size }
+
 /**
- * The small symbol in the bottom-left corner, always there while the overlay is on: hovering it lets the window take
- * the click (playing); clicking it asks for edit mode, and in edit mode opens the menu.
+ * The small symbol in the bottom-left corner, always there while the overlay is on: while playing, the PC lets the
+ * window take the click only while the pointer is over it; clicking it asks for edit mode, and in edit mode opens the
+ * menu.
  */
-export function CornerSymbol({ editing, onHover, onClick }: CornerSymbolProps): React.JSX.Element {
+export function CornerSymbol({ editing, onClick }: CornerSymbolProps): React.JSX.Element {
   return (
-    <button
-      type="button"
-      className={`overlay-symbol${editing ? ' editing' : ''}`}
-      aria-label="BCA OVERLAY"
-      onPointerEnter={() => onHover(true)}
-      onPointerLeave={() => onHover(false)}
-      onClick={onClick}
-    >
+    <button type="button" className={`overlay-symbol${editing ? ' editing' : ''}`} style={SYMBOL_STYLE} aria-label="BCA OVERLAY" onClick={onClick}>
       <img src="/icon.svg" alt="" draggable={false} />
     </button>
   )

@@ -102,7 +102,7 @@ export interface OverlayRuntime {
   ticks: number
 }
 
-/** The ack error for an overlay control message (overlay.mode, overlay.step, overlay.hover) from a LAN device. */
+/** The ack error for an overlay control message (overlay.mode, overlay.step) from a LAN device. */
 export const OVERLAY_LOCAL_ONLY = 'THE OVERLAY CAN ONLY BE CONTROLLED ON THIS PC'
 
 export type OverlayPatch = Partial<Omit<OverlaySettings, 'hotkeys' | 'bar' | 'card'>> & {
@@ -279,8 +279,6 @@ export type ClientMsg =
   | { type: 'overlay.mode'; requestId: string; mode: 'playing' | 'editing' }
   /** moves the overlay's step ticks by one, as the previous / next hotkeys do; this PC only */
   | { type: 'overlay.step'; requestId: string; delta: 1 | -1 }
-  /** the pointer is over a clickable part of the overlay while playing (the corner symbol); this PC only */
-  | { type: 'overlay.hover'; requestId: string; over: boolean }
 
 export interface LogStatus {
   connected: boolean

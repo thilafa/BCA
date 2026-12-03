@@ -113,8 +113,6 @@ export interface ServerOptions {
   overlay?: {
     runtime(): OverlayRuntime
     event(e: OverlayEvent): void
-    /** the pointer is over a clickable part of the overlay while playing */
-    hover(over: boolean): void
   }
 }
 
@@ -143,8 +141,8 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'overlay.mode', 'overlay.step', 'overlay.hover']
-const OVERLAY_MESSAGES: readonly string[] = ['overlay.mode', 'overlay.step', 'overlay.hover']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'overlay.mode', 'overlay.step']
+const OVERLAY_MESSAGES: readonly string[] = ['overlay.mode', 'overlay.step']
 /** the ack error for freight.forget from a LAN device */
 export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
 const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
@@ -730,10 +728,6 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         case 'overlay.step':
           if (msg.delta !== 1 && msg.delta !== -1) return { type: 'ack', requestId, ok: false, error: 'delta must be 1 or -1' }
           opts.overlay!.event({ type: 'step', delta: msg.delta })
-          return { type: 'ack', requestId, ok: true }
-        case 'overlay.hover':
-          if (typeof msg.over !== 'boolean') return { type: 'ack', requestId, ok: false, error: 'over must be true or false' }
-          opts.overlay!.hover(msg.over)
           return { type: 'ack', requestId, ok: true }
         default:
           return { type: 'ack', requestId, ok: false, error: 'unsupported message' }

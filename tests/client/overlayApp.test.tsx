@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { HeldStop } from '@core/hold/stopWork'
 import type { HoldView, ShipHold } from '@core/hold/types'
 import type { PlanStop } from '@core/plan/buildPlan'
+import { OVERLAY_SYMBOL } from '@shared/overlaySymbol'
 import type { OverlayRuntime, OverlaySettings, ViewState } from '@shared/protocol'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
 import { useBca, type BcaApi } from '../../src/client/BcaProvider'
@@ -435,13 +436,7 @@ describe('OverlayApp', () => {
     expect(await screen.findByText('OVERLAY SETTINGS CAN ONLY BE CHANGED ON THIS PC')).toBeTruthy()
     fireEvent.click(within(card()).getByRole('button', { name: 'NEXT STEP' }))
     expect(await screen.findByText('OVERLAY CONTROL REFUSED')).toBeTruthy()
-    // the symbol's hover (sent as soon as the pointer reaches it) does not clear it
-    fireEvent.pointerEnter(symbol())
-    await waitFor(() => expect(api.overlayHover).toHaveBeenCalledWith(true))
-    await vi.mocked(api.overlayHover).mock.results[0]!.value
-    await Promise.resolve()
-    expect(screen.getByText('OVERLAY CONTROL REFUSED')).toBeTruthy()
-    // the next request that goes through does
+    // the next request that goes through clears it
     fireEvent.click(within(card()).getByRole('button', { name: 'NEXT STEP' }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
@@ -456,13 +451,14 @@ describe('OverlayApp', () => {
     expect(pct(style.top)).toBe(0)
   })
 
-  it('the symbol reports hover and asks for edit mode', () => {
+  it('the symbol sits where the PC hit-tests it and asks for edit mode', () => {
     const api = mockBca()
     render(<OverlayApp />)
-    fireEvent.pointerEnter(symbol())
-    expect(api.overlayHover).toHaveBeenLastCalledWith(true)
-    fireEvent.pointerLeave(symbol())
-    expect(api.overlayHover).toHaveBeenLastCalledWith(false)
+    // the square the main process watches the pointer over (OVERLAY_SYMBOL)
+    expect(symbol().style.left).toBe(`${OVERLAY_SYMBOL.left}px`)
+    expect(symbol().style.bottom).toBe(`${OVERLAY_SYMBOL.bottom}px`)
+    expect(symbol().style.width).toBe(`${OVERLAY_SYMBOL.size}px`)
+    expect(symbol().style.height).toBe(`${OVERLAY_SYMBOL.size}px`)
     fireEvent.click(symbol())
     expect(api.overlayMode).toHaveBeenCalledWith('editing')
     // playing: no menu

@@ -1,5 +1,5 @@
 // The overlay's runtime over the socket: sent on connect and on every change, and the overlay control messages
-// (mode, step, hover) routed to the main process from this PC only.
+// (mode, step) routed to the main process from this PC only.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -72,7 +72,7 @@ const start = (over: Partial<ServerOptions> = {}): Promise<ServerHandle> =>
   })
 
 let runtime: OverlayRuntime
-const overlay = { runtime: () => runtime, event: vi.fn(), hover: vi.fn() }
+const overlay = { runtime: () => runtime, event: vi.fn() }
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'bca-server-overlay-'))
@@ -80,7 +80,6 @@ beforeEach(() => {
   server = null
   runtime = { mode: 'playing', hidden: false, ticks: 0 }
   overlay.event.mockReset()
-  overlay.hover.mockReset()
 })
 afterEach(async () => {
   for (const c of sockets) c.ws.terminate()
@@ -107,7 +106,7 @@ describe('the overlay over the socket', () => {
     expect(a.overlays()).toEqual([])
   })
 
-  it('routes overlay.mode / overlay.step / overlay.hover from this PC', async () => {
+  it('routes overlay.mode / overlay.step from this PC', async () => {
     server = await start({ overlay })
     const a = await Client.open(server.port)
     a.send({ type: 'overlay.mode', requestId: 'm-1', mode: 'editing' })
@@ -119,14 +118,7 @@ describe('the overlay over the socket', () => {
     a.send({ type: 'overlay.step', requestId: 's-2', delta: -1 })
     expect(await a.ack('s-2')).toMatchObject({ ok: true })
     expect(overlay.event).toHaveBeenLastCalledWith({ type: 'step', delta: -1 })
-    a.send({ type: 'overlay.hover', requestId: 'h-1', over: true })
-    expect(await a.ack('h-1')).toMatchObject({ ok: true })
-    expect(overlay.hover).toHaveBeenLastCalledWith(true)
-    a.send({ type: 'overlay.hover', requestId: 'h-2', over: false })
-    expect(await a.ack('h-2')).toMatchObject({ ok: true })
-    expect(overlay.hover).toHaveBeenLastCalledWith(false)
     expect(overlay.event).toHaveBeenCalledTimes(3)
-    expect(overlay.hover).toHaveBeenCalledTimes(2)
   })
 
   it('refuses malformed overlay messages', async () => {
@@ -134,10 +126,16 @@ describe('the overlay over the socket', () => {
     const a = await Client.open(server.port)
     a.send({ type: 'overlay.mode', requestId: 'bad-m', mode: 'flying' } as unknown as ClientMsg)
     a.send({ type: 'overlay.step', requestId: 'bad-s', delta: 2 } as unknown as ClientMsg)
-    a.send({ type: 'overlay.hover', requestId: 'bad-h', over: 'yes' } as unknown as ClientMsg)
-    for (const id of ['bad-m', 'bad-s', 'bad-h']) expect(await a.ack(id)).toMatchObject({ ok: false })
+    for (const id of ['bad-m', 'bad-s']) expect(await a.ack(id)).toMatchObject({ ok: false })
     expect(overlay.event).not.toHaveBeenCalled()
-    expect(overlay.hover).not.toHaveBeenCalled()
+  })
+
+  it('has no hover message: the PC watches the pointer over the symbol itself', async () => {
+    server = await start({ overlay })
+    const a = await Client.open(server.port)
+    a.send({ type: 'overlay.hover', requestId: 'h-1', over: true } as unknown as ClientMsg)
+    expect(await a.ack('h-1')).toEqual({ type: 'ack', requestId: 'h-1', ok: false, error: 'unknown message type: overlay.hover' })
+    expect(overlay.event).not.toHaveBeenCalled()
   })
 
   it('refuses them without an overlay option', async () => {
@@ -145,8 +143,7 @@ describe('the overlay over the socket', () => {
     const a = await Client.open(server.port)
     a.send({ type: 'overlay.mode', requestId: 'm-1', mode: 'editing' })
     a.send({ type: 'overlay.step', requestId: 's-1', delta: 1 })
-    a.send({ type: 'overlay.hover', requestId: 'h-1', over: true })
-    for (const id of ['m-1', 's-1', 'h-1']) expect(await a.ack(id)).toEqual({ type: 'ack', requestId: id, ok: false, error: OVERLAY_LOCAL_ONLY })
+    for (const id of ['m-1', 's-1']) expect(await a.ack(id)).toEqual({ type: 'ack', requestId: id, ok: false, error: OVERLAY_LOCAL_ONLY })
   })
 
   it('broadcastOverlay reaches every client', async () => {

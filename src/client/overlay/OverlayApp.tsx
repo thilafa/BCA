@@ -63,25 +63,24 @@ const without = (d: Drafts, piece: keyof Places): Drafts => {
 
 function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView; layout: OverlaySettings }): React.JSX.Element {
   const api = useBca()
-  const { view, locations, updateSettings, overlayMode, overlayStep, overlayHover, releaseHeld, setCamera } = api
+  const { view, locations, updateSettings, overlayMode, overlayStep, releaseHeld, setCamera } = api
   const runtime = api.overlay ?? PLAYING
   const editing = runtime.mode === 'editing'
 
   const [error, setError] = useState<string | null>(null)
   /**
    * an overlay request: a refusal or a lost connection shows in edit mode, never as an unhandled rejection; a success
-   * clears the error shown, except a `quiet` one (the symbol's hover, sent as soon as the pointer reaches it).
-   * Resolves whether it went through.
+   * clears the error shown. Resolves whether it went through.
    */
   const settle = useCallback(
-    (p: Promise<AckResult | void>, quiet = false): Promise<boolean> =>
+    (p: Promise<AckResult | void>): Promise<boolean> =>
       p.then(
         (r) => {
           if (r && !r.ok) {
             setError(r.error ?? OVERLAY_REFUSED)
             return false
           }
-          if (!quiet) setError(null)
+          setError(null)
           return true
         },
         (e: unknown) => {
@@ -247,11 +246,7 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
           {error}
         </p>
       )}
-      <CornerSymbol
-        editing={editing}
-        onHover={(over) => void settle(overlayHover(over), true)}
-        onClick={() => (editing ? setMenu((m) => !m) : void settle(overlayMode('editing')))}
-      />
+      <CornerSymbol editing={editing} onClick={() => (editing ? setMenu((m) => !m) : void settle(overlayMode('editing')))} />
     </div>
   )
 }

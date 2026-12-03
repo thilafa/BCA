@@ -193,10 +193,6 @@ export class BcaConnection {
     return this.ack({ type: 'overlay.step', delta })
   }
 
-  /** Tells the PC the pointer is over a clickable part of the overlay while playing (this PC only). */
-  overlayHover(over: boolean): Promise<AckResult> {
-    return this.ack({ type: 'overlay.hover', over })
-  }
 
   async preview(commands: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }> {
     const msg = await this.request({ type: 'preview', commands })

@@ -345,8 +345,7 @@ async function main(): Promise<void> {
     logError: (what, e) => logError(what)(e),
     overlay: {
       runtime: () => overlayRuntime,
-      event: dispatchOverlay,
-      hover: (over) => overlayWindow.setHover(over)
+      event: dispatchOverlay
     },
     // the ship hologram: FleetYards models and cargo grids cached in userData/holo (one request to FleetYards at a
     // time between them), the calibration with the user's override
