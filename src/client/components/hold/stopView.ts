@@ -115,8 +115,7 @@ export interface HoldIssue {
   kind: 'unplaced' | ConcessionKind
 }
 
-/** The hold on arrival at stop `i`: the initial hold for the first stop, else the hold stop i - 1 leaves. */
-export const arrivalOf = (view: Pick<HoldView, 'initial' | 'steps'>, i: number): PlannerStep => (i === 0 ? view.initial : (view.steps[i - 1] ?? view.initial))
+export { arrivalOf } from '@core/hold/stopWork'
 
 /** Boxes without a spot and concessions on arrival and after the stop, each box and kind once. */
 export function holdIssues(arrival: PlannerStep, step: HoldStep): HoldIssue[] {
