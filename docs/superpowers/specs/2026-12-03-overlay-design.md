@@ -29,7 +29,8 @@ to the same drop-off comes up together, whatever contracts it belongs to. The ov
 - Syncing the selected group between overlay and tablet. Camera only for now; may be added later. [owner]
 - Driving the selection from the Freight Manager reader or any other automatic source. [owner]
 - A Windows system-tray entry. BCA has no tray today. [call, accepted]
-- Telling commodities apart in 3D inside one destination group. [owner]
+- Telling commodities apart in 3D inside one destination group. [owner] (The cargo marks of 0.3.9 now come with the
+  shared hold rendering; the overlay adds nothing of its own for this, see §5.5.)
 - Changing the capture hotkey's default (`Ctrl+Shift+F9`). The owner noted Ctrl is "go prone" in their bindings; it
   is already configurable. Worth a follow-up, not part of this work. [call]
 - Exclusive-fullscreen support, non-Windows platforms, moving boxes or editing cargo from the overlay.
@@ -194,6 +195,10 @@ the order is only a suggestion built into the list. ◀ ▶ wrap around. [call] 
   size marked; the stop's other pickups as outlines; cargo already aboard dimmed. [owner]
 - UNLOAD selected: the hold as on arrival, the boxes that come off here lit (with the pull order the Hold screen
   shows), the cargo that stays dimmed. [owner: lit / dimmed; call: pull-order badges]
+- Since cargo marks (0.3.9, [design](2026-12-03-cargo-marks-design.md)) merged in: every box top carries its
+  commodity's 2-character mark instead of its size, on the card and the tablet's held stop as on the Hold screen
+  (held boxes too), and each commodity line of a destination step starts with the same mark badge. No CARGO chips on
+  the card or the held stop.
 - Display only: no box moving, no ticking, no selection by click.
 - Playing: the camera does not move. Redraws only on a change of data, step, camera or size (the canvas already
   renders on demand).

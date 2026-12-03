@@ -416,6 +416,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
           steps={overlaySteps(heldScene.work, letters, nameOf)}
           placeName={nameOf(heldStop.locationId)}
           onRelease={release}
+          codes={codes}
           canvas={plan.hold.hold ? { hold: shownHold ?? plan.hold.hold, view: preset ?? 'iso', direction: camera, onDirection: turnCamera, hologram: holoDrawn } : null}
         />
       ) : !stop ? (

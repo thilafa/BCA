@@ -189,15 +189,23 @@ describe('overlaySteps', () => {
 
   it('titles, lines and footers', () => {
     const [u, g, r, n] = overlaySteps(stationWork, letters, nameOf)
-    expect(u).toEqual({ key: 'unload', kind: 'unload', title: 'UNLOAD · 5 BOXES', lines: [], footer: '88 SCU', destId: null, boxIds: ['u1', 'u2', 'u3', 'u4', 'u5'] })
+    expect(u).toEqual({ key: 'unload', kind: 'unload', title: 'UNLOAD · 5 BOXES', lines: [], commodities: [], footer: '88 SCU', destId: null, boxIds: ['u1', 'u2', 'u3', 'u4', 'u5'] })
     expect(g).toEqual({
-      key: 'load:gaslight', kind: 'load', title: 'B · GASLIGHT', lines: ['Titanium · 2 × 32 · 1 × 8 SCU'], footer: '1 CONTRACT · 72 SCU', destId: 'gaslight', boxIds: ['g1', 'g2', 'g3']
+      key: 'load:gaslight', kind: 'load', title: 'B · GASLIGHT', lines: ['Titanium · 2 × 32 · 1 × 8 SCU'], commodities: ['Titanium'], footer: '1 CONTRACT · 72 SCU', destId: 'gaslight',
+      boxIds: ['g1', 'g2', 'g3']
     })
     expect(r).toEqual({
-      key: 'load:ruin', kind: 'load', title: 'A · RUIN STATION', lines: ['Agricium · 4 × 8 SCU', 'Titanium · 2 × 32 SCU'], footer: '3 CONTRACTS · 96 SCU', destId: 'ruin',
-      boxIds: ['a1', 'a2', 'a3', 'a4', 't1', 't2']
+      key: 'load:ruin', kind: 'load', title: 'A · RUIN STATION', lines: ['Agricium · 4 × 8 SCU', 'Titanium · 2 × 32 SCU'], commodities: ['Agricium', 'Titanium'], footer: '3 CONTRACTS · 96 SCU',
+      destId: 'ruin', boxIds: ['a1', 'a2', 'a3', 'a4', 't1', 't2']
     })
-    expect(n).toMatchObject({ key: 'load:', title: '? · UNKNOWN DESTINATION', lines: ['Gold · 1 × 8 SCU'], footer: '1 CONTRACT · 8 SCU', destId: null, boxIds: ['n1'] })
+    expect(n).toMatchObject({ key: 'load:', title: '? · UNKNOWN DESTINATION', lines: ['Gold · 1 × 8 SCU'], commodities: ['Gold'], footer: '1 CONTRACT · 8 SCU', destId: null, boxIds: ['n1'] })
+  })
+
+  it('each line names its commodity beside it, for its cargo mark', () => {
+    for (const s of overlaySteps(stationWork, letters, nameOf)) {
+      expect(s.commodities).toHaveLength(s.lines.length)
+      s.lines.forEach((l, i) => expect(l.startsWith(`${s.commodities[i]} · `)).toBe(true))
+    }
   })
 
   it('one box to pull reads 1 BOX', () => {
