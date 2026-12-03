@@ -16,8 +16,15 @@ open. Nothing here is implemented yet.
   fallback**, behind one `Reader` interface. Which Claude model to use is decided after
   measuring both on real captures.
 
-## Overlay (wanted, later than v1 core)
+## Overlay (built)
 
+- **Status: built** on branch `thilafa/overlay-handoff-build-spec` from the
+  [overlay design](../superpowers/specs/2026-12-03-overlay-design.md) and its
+  [plan](../superpowers/plans/2026-12-03-overlay.md): one transparent, click-through, full-display window with a
+  next-stop bar and a hold card, edit mode on `F6`, steps on `F7` / `F8`, hide on `F9`, the held-stop rule on the
+  overlay and the Hold screen, and one shared hold camera. Focus return, the corner symbol's click and FPS are checked
+  by the owner in game ([checklist](../superpowers/plans/2026-12-03-overlay-ingame-checklist.md)).
+- Original note, kept for history:
 - Purpose: show the **next jump** and **what to drop off there** without alt-tabbing.
 - Proposal: an Electron transparent, always-on-top, click-through window rendering a compact
   route of the same web UI (same state, same API), not a separate interface.

@@ -21,6 +21,7 @@ second screen: any tablet, phone or other device with a browser.
 - [The Manifest screen](#the-manifest-screen)
 - [Pickups with unknown amounts](#pickups-with-unknown-amounts)
 - [Using a second screen](#using-a-second-screen)
+- [In-game overlay](#in-game-overlay)
 - [Privacy and security](#privacy-and-security)
 - [FAQ and troubleshooting](#faq-and-troubleshooting)
 - [For developers](#for-developers)
@@ -207,6 +208,46 @@ settings below are under **TABLET / LAN** in BCA 0.3.0. In short:
 Settings that only make sense on the PC (keys, capture, log, port, HTTPS) are shown on second screens but can
 only be changed on the PC. The full guide, with steps for Fire tablets (Silk), Android (Chrome) and iPad, is in
 [docs/TABLET-SETUP.md](docs/TABLET-SETUP.md).
+
+## In-game overlay
+
+The overlay draws BCA over the game, so you can see where the next boxes go without alt-tabbing. Turn it on with
+**Settings › OVERLAY › IN-GAME OVERLAY** on the PC (it is off by default; off means no overlay window at all). It
+only works with the game in **borderless windowed** mode: exclusive fullscreen hides it.
+
+It shows two pieces, each of which can be turned off:
+
+- the **next-stop bar** (top centre by default): `AT <where you are> · NEXT ▸ <where to fly next>`;
+- the **hold card** (lower right by default): the 3D hold for one stop, as a list of steps you walk with ◀ ▶:
+  **UNLOAD** for what comes off there, then one step per destination of the cargo picked up there (the destination
+  delivered last first), with its commodities, boxes, contracts and SCU, and its boxes lit at their planned spots.
+
+While you play, the overlay is see-through and every click goes to the game. Four hotkeys work while the game has
+focus:
+
+| Default | Action |
+|---|---|
+| `F6` | Edit mode on / off |
+| `F7` | Previous step |
+| `F8` | Next step |
+| `F9` | Hide / show both pieces (a small symbol stays in the bottom-left corner) |
+
+BCA only watches the keys, so **the game receives them too**: pick keys the game does not use. They are changed under
+**Settings › OVERLAY** with the same rule as the capture hotkey, and two BCA hotkeys cannot share a combination. They
+also fire while Shift, Ctrl or Alt is held (sprinting, crouching), unless the combination is another BCA hotkey.
+
+**Edit mode** (`F6`) dims the game and gives the overlay the mouse: drag either piece by its **DRAG** tab, resize the
+hold card by its corner or with **S / M / L**, and drag in the hold to turn the camera. The menu on the corner symbol
+turns the **NEXT-STOP BAR**, the **HOLD** card and the **HOLOGRAM** on or off, sets the **PLAYING OPACITY**, and has
+**DONE**. Press `F6` again, or switch to another window, to leave edit mode. The layout is saved with the settings.
+
+**The hold stays on the stop you are at.** When BCA confirms a stop on its own (**CONFIRM STOPS FROM THE GAME LOG**
+set to **AUTOMATIC**, or a clean Freight terminal scan added automatically), the route and the bar move on, but the
+overlay's hold card and the Hold screen keep showing that stop, with every box's spot, under the banner
+**HOLDING <PLACE> · CONFIRMED FROM THE GAME**. It is let go when you arrive somewhere else (the end of a quantum jump,
+or a terminal opened at another known place), when you confirm cargo by hand, or with **NEXT STOP** (on the Hold
+screen, or in the overlay's edit menu). The hold camera angle is shared: turning the hold on one device turns it on
+the overlay and on every other device.
 
 ## Privacy and security
 
