@@ -10,6 +10,15 @@ export interface Foreground {
   restore(handle: unknown): boolean
 }
 
+/**
+ * On leaving edit mode: brings `handle` forward again only when the overlay still had focus (left by the hotkey or a
+ * client). When the overlay had lost focus the owner went somewhere else (BCA's own window, another app): that is
+ * left alone. True when Windows accepted the request.
+ */
+export function handFocusBack(foreground: Foreground | null, handle: unknown, overlayHadFocus: boolean): boolean {
+  return overlayHadFocus && foreground !== null && foreground.restore(handle)
+}
+
 /** Loads the foreground calls; throws when the platform is not Windows or koffi/user32 cannot be loaded. */
 export function loadWin32Foreground(platform: string = process.platform): Foreground {
   if (platform !== 'win32') throw new Error(`no foreground window calls on ${platform}`)

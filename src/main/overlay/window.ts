@@ -9,7 +9,7 @@
 import { BrowserWindow, screen } from 'electron'
 import type { OverlayRuntime } from '../../shared/protocol'
 import { resolveDisplay } from '../capture/capture'
-import type { Foreground } from './foreground'
+import { handFocusBack, type Foreground } from './foreground'
 
 export interface OverlayWindow {
   /** creates, updates or destroys the window to match */
@@ -44,6 +44,8 @@ export function createOverlayWindow(deps: OverlayWindowDeps): OverlayWindow {
 
   function load(w: BrowserWindow, url: string): void {
     loaded = url
+    // a hover from the page before the reload must not leave the display-sized window taking every click
+    if (mode === 'playing') passThrough(w)
     w.loadURL(url).then(
       () => {
         if (!w.isDestroyed() && !w.isVisible()) w.showInactive()
@@ -110,13 +112,15 @@ export function createOverlayWindow(deps: OverlayWindowDeps): OverlayWindow {
   function leaveEditing(w: BrowserWindow): void {
     // the mode changes first: the blur below is not the owner looking away
     mode = 'playing'
+    // left because the owner went elsewhere (the window lost focus): focus stays where they went
+    const ours = w.isFocused()
     passThrough(w)
     w.blur()
     w.setFocusable(false)
     const handle = previous
     previous = null
     try {
-      deps.foreground?.restore(handle)
+      handFocusBack(deps.foreground, handle, ours)
     } catch (e) {
       deps.onError('giving focus back to the game failed', e)
     }

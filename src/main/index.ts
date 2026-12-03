@@ -17,7 +17,7 @@ import { createHoloRoutes } from './holo/routes'
 import { detectInstalls, type DetectedInstall } from './installDetect'
 import { loadWin32Foreground, type Foreground } from './overlay/foreground'
 import { createOverlayHotkeys } from './overlay/hotkeys'
-import { OVERLAY_START, overlayReduce, type OverlayEvent } from './overlay/machine'
+import { OVERLAY_START, overlayAccepts, overlayReduce, type OverlayEvent } from './overlay/machine'
 import { createOverlayWindow } from './overlay/window'
 import { createSecretStore, keysUnreadable, keyStatus } from './secrets'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
@@ -167,6 +167,7 @@ async function main(): Promise<void> {
     onError: (what, e) => logError(what)(e)
   })
   function dispatchOverlay(e: OverlayEvent): void {
+    if (!overlayAccepts(controller.settings.overlay.enabled, e)) return
     const next = overlayReduce(overlayRuntime, e)
     if (next === overlayRuntime) return
     overlayRuntime = next
@@ -370,7 +371,12 @@ async function main(): Promise<void> {
   /** this PC's window; closing it closes the overlay too, so BCA quits as before (window-all-closed) */
   const openMainWindow = (): BrowserWindow => {
     const win = createWindow(windowUrl())
-    win.on('closed', () => overlayWindow.dispose())
+    win.on('closed', () => {
+      // edit mode ends with the window (blur first, while the overlay window still exists: a later activate opens it
+      // playing), then the window goes so window-all-closed can quit BCA
+      dispatchOverlay({ type: 'blur' })
+      overlayWindow.dispose()
+    })
     return win
   }
   mainWindow = openMainWindow()

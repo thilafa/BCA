@@ -1,6 +1,7 @@
 // The overlay's runtime state (playing / editing, hidden, step ticks): every decision the window follows.
 import { describe, expect, it } from 'vitest'
-import { OVERLAY_START, overlayReduce } from '../../src/main/overlay/machine'
+import { OVERLAY_ACTIONS } from '@shared/protocol'
+import { OVERLAY_START, overlayAccepts, overlayReduce, type OverlayEvent } from '../../src/main/overlay/machine'
 
 const s = OVERLAY_START
 
@@ -38,6 +39,14 @@ describe('overlayReduce', () => {
     expect(overlayReduce({ ...s, mode: 'editing' }, { type: 'blur' }).mode).toBe('playing')
     expect(overlayReduce({ mode: 'editing', hidden: true, ticks: 4 }, { type: 'disabled' })).toEqual({ mode: 'playing', hidden: false, ticks: 4 })
     expect(overlayReduce({ mode: 'playing', hidden: true, ticks: 2 }, { type: 'blur' })).toEqual({ mode: 'playing', hidden: true, ticks: 2 })
+  })
+
+  it('while disabled only blur and disabled are accepted: no editing without a window', () => {
+    const rest: OverlayEvent[] = [{ type: 'blur' }, { type: 'disabled' }]
+    const driving: OverlayEvent[] = [{ type: 'mode', mode: 'editing' }, { type: 'mode', mode: 'playing' }, { type: 'step', delta: 1 }, { type: 'step', delta: -1 }, ...OVERLAY_ACTIONS.map((action) => ({ type: 'key' as const, action }))]
+    for (const e of rest) expect(overlayAccepts(false, e)).toBe(true)
+    for (const e of driving) expect(overlayAccepts(false, e)).toBe(false)
+    for (const e of [...rest, ...driving]) expect(overlayAccepts(true, e)).toBe(true)
   })
 
   it('an event that changes nothing returns the same object', () => {

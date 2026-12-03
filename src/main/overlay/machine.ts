@@ -26,6 +26,14 @@ function changed(state: OverlayRuntime, next: OverlayRuntime): OverlayRuntime {
 const withMode = (state: OverlayRuntime, mode: OverlayRuntime['mode']): OverlayRuntime =>
   mode === 'editing' ? { ...state, mode, hidden: false } : { ...state, mode }
 
+/**
+ * Whether the runtime takes `event` while the overlay is `enabled` or not: while disabled (no window) only `blur` and
+ * `disabled` are taken, so nothing can put it in edit mode with no window to leave it from.
+ */
+export function overlayAccepts(enabled: boolean, event: OverlayEvent): boolean {
+  return enabled || event.type === 'blur' || event.type === 'disabled'
+}
+
 export function overlayReduce(state: OverlayRuntime, event: OverlayEvent): OverlayRuntime {
   switch (event.type) {
     case 'key':
