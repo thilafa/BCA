@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { codeOf } from '@core/model/commodityCodes'
+import { CargoMark } from '../CargoMark'
 import { stepCanvas, type OverlayScene, type OverlayStep } from '../../overlay/overlayModel'
 import { Tip } from '../../help/Tip'
 import type { HoldCanvasProps } from './HoldCanvas'
@@ -11,6 +13,8 @@ export interface HeldStopViewProps {
   placeName: string
   /** NEXT STOP: releases the held stop */
   onRelease: () => void
+  /** the run's cargo marks (commodityCodes): on the box tops and before each step line's commodity */
+  codes: ReadonlyMap<string, string>
   /** the hold and the shared camera; null with no ship (the steps only) */
   canvas: Pick<HoldCanvasProps, 'hold' | 'view' | 'direction' | 'onDirection' | 'hologram'> | null
 }
@@ -20,7 +24,7 @@ export interface HeldStopViewProps {
  * the stop's steps (UNLOAD, then one per destination) and the hold for the step selected. Display-only: nothing to
  * tick, no box to move, no STOP COMPLETE.
  */
-export function HeldStopView({ scene, steps, placeName, onRelease, canvas }: HeldStopViewProps): React.JSX.Element {
+export function HeldStopView({ scene, steps, placeName, onRelease, codes, canvas }: HeldStopViewProps): React.JSX.Element {
   const [picked, setPicked] = useState(0)
   // the steps can shrink under the selection (work confirmed elsewhere): the last one stays selected
   const selected = Math.min(picked, Math.max(0, steps.length - 1))
@@ -44,6 +48,7 @@ export function HeldStopView({ scene, steps, placeName, onRelease, canvas }: Hel
                 placements={drawn.placements}
                 offGrid={drawn.offGrid}
                 boxes={scene.boxes}
+                codes={codes}
                 highlight={drawn.highlight}
                 dimOthers
                 bright={drawn.bright}
@@ -62,11 +67,15 @@ export function HeldStopView({ scene, steps, placeName, onRelease, canvas }: Hel
                 <li key={s.key}>
                   <button type="button" className={`panel held-step ${i === selected ? 'on' : ''}`} aria-pressed={i === selected} onClick={() => setPicked(i)}>
                     <strong className="held-step-title">{s.title}</strong>
-                    {s.lines.map((l) => (
-                      <span key={l} className="held-step-line">
-                        {l}
-                      </span>
-                    ))}
+                    {s.lines.map((l, i) => {
+                      const commodity = s.commodities[i] ?? ''
+                      return (
+                        <span key={l} className="held-step-line">
+                          <CargoMark mark={codeOf(codes, commodity)} commodity={commodity} />
+                          {l}
+                        </span>
+                      )
+                    })}
                     <span className="label held-step-footer">{s.footer}</span>
                   </button>
                 </li>

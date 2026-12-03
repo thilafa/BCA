@@ -94,6 +94,8 @@ export interface OverlayStep {
   kind: 'unload' | 'load'
   title: string
   lines: string[]
+  /** each line's commodity (`commodities[i]` is `lines[i]`'s), for the cargo mark drawn before it */
+  commodities: string[]
   footer: string
   destId: string | null
   boxIds: string[]
@@ -102,18 +104,22 @@ export interface OverlayStep {
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 const scuOf = (boxes: readonly WorkBox[]): number => boxes.reduce((n, b) => n + b.size, 0)
 
-/** `Titanium · 2 × 32 · 1 × 8 SCU`: one line per commodity, in first-appearance order, sizes largest first. */
-function commodityLines(boxes: readonly WorkBox[]): string[] {
+/**
+ * `Titanium · 2 × 32 · 1 × 8 SCU`: one line per commodity, in first-appearance order, sizes largest first; beside
+ * them, each line's commodity.
+ */
+function commodityLines(boxes: readonly WorkBox[]): Pick<OverlayStep, 'lines' | 'commodities'> {
   const sizes = new Map<string, Map<number, number>>()
   for (const b of boxes) {
     const per = sizes.get(b.commodity) ?? new Map<number, number>()
     per.set(b.size, (per.get(b.size) ?? 0) + 1)
     sizes.set(b.commodity, per)
   }
-  return [...sizes].map(([commodity, per]) => {
+  const lines = [...sizes].map(([commodity, per]) => {
     const parts = [...per].sort((a, b) => b[0] - a[0]).map(([size, n]) => `${n} × ${size}`)
     return `${commodity} · ${parts.join(' · ')} SCU`
   })
+  return { lines, commodities: [...sizes.keys()] }
 }
 
 /**
@@ -129,6 +135,7 @@ export function overlaySteps(work: StopWork | null, letters: ReadonlyMap<string,
       kind: 'unload',
       title: `UNLOAD · ${count(work.unload.length, 'BOX', 'BOXES')}`,
       lines: [],
+      commodities: [],
       footer: `${scuOf(work.unload)} SCU`,
       destId: null,
       boxIds: work.unload.map((b) => b.id)
@@ -147,7 +154,7 @@ export function overlaySteps(work: StopWork | null, letters: ReadonlyMap<string,
       key: `load:${key}`,
       kind: 'load',
       title: `${letterOf(letters, destId)} · ${(destId === null ? 'Unknown destination' : nameOf(destId)).toUpperCase()}`,
-      lines: commodityLines(boxes),
+      ...commodityLines(boxes),
       footer: `${count(contracts, 'CONTRACT', 'CONTRACTS')} · ${scuOf(boxes)} SCU`,
       destId,
       boxIds: boxes.map((b) => b.id)

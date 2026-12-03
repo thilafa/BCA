@@ -8,7 +8,9 @@ import type { OverlayRuntime, OverlaySettings, ViewState } from '@shared/protoco
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
 import { useBca, type BcaApi } from '../../src/client/BcaProvider'
 import { OverlayApp } from '../../src/client/overlay/OverlayApp'
-import { bcaApi, holdViewOf, line, LOCATIONS, OVERLAY_SETTINGS, planView } from './bcaFixtures'
+import { codeOf } from '@core/model/commodityCodes'
+import { bcaApi, contract, holdViewOf, line, LOCATIONS, OVERLAY_SETTINGS, planView } from './bcaFixtures'
+import { objective } from '../builders'
 
 vi.mock('../../src/client/BcaProvider', () => ({
   useBca: vi.fn(),
@@ -268,6 +270,32 @@ describe('OverlayApp', () => {
     // playing: the camera does not move from here
     expect(props.onDirection).toBeUndefined()
     expect(props.onMoveBox).toBeUndefined()
+  })
+
+  it('prints the cargo marks on live and held boxes, and before the commodity in the step lines', () => {
+    // C1 (Agricium) was accepted first, then C9 (Gold): AG, then GO
+    const gold = contract({ id: 'C9', acceptedAt: '2026-11-27T10:00:00.000Z', objectives: [objective({ id: 'C9:0', commodity: 'Gold', scuTotal: 8 })] })
+    const held: HeldStop = {
+      locationId: 'everus',
+      at: '2026-12-03T10:00:00.000Z',
+      work: { locationId: 'everus', unload: [], load: [{ id: 'H#0', size: 8, objectiveId: 'C9:0', contractId: 'C9', destId: 'ruin', commodity: 'Gold', placement: null, offGrid: false }] }
+    }
+    const api = apiFor({ view: { held } })
+    const withGold = { ...api, state: { ...api.state!, contracts: { C1: contract(), C9: gold } } }
+    vi.mocked(useBca).mockReturnValue(withGold)
+    const { rerender } = render(<OverlayApp />)
+    vi.mocked(useBca).mockReturnValue({ ...withGold, overlay: { mode: 'playing', hidden: false, ticks: -1 } })
+    rerender(<OverlayApp />)
+    const props = lastCanvas()
+    const markOf = (id: string): string => codeOf(props.codes!, props.boxes.find((b) => b.id === id)!.commodity)
+    expect(markOf('C1:0#0')).toBe('AG')
+    expect(markOf('held:H#0')).toBe('GO')
+    // the last step (Ruin Station): each line wears its commodity's mark before it
+    expect(within(card()).getByText('B · RUIN STATION')).toBeTruthy()
+    expect(within(card()).getByText('Gold · 1 × 8 SCU').querySelector('.cargo-mark')?.textContent).toBe('GO')
+    expect(within(card()).getByText('Agricium · 4 × 16 SCU').querySelector('.cargo-mark')?.textContent).toBe('AG')
+    // no CARGO strip on the card
+    expect(card().querySelector('.cargo-strip')).toBeNull()
   })
 
   it('editing: the arrows step and the orbit turns the shared camera', async () => {

@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { ShipHold } from '@core/hold/types'
+import { codeOf } from '@core/model/commodityCodes'
 import type { CameraDirection } from '@shared/camera'
+import { CargoMark } from '../components/CargoMark'
 import { LazyHoldCanvas } from '../components/hold/LazyHoldCanvas'
 import { locationColorVar } from '../components/locationColors'
 import { stepCanvas, type OverlayScene, type OverlayStep, type PieceBox } from './overlayModel'
@@ -15,6 +17,8 @@ export interface OverlayCardProps {
   box: PieceBox
   editing: boolean
   opacity: number
+  /** the run's cargo marks (commodityCodes): on the box tops and before each line's commodity */
+  codes: ReadonlyMap<string, string>
   /** the ship's hold, the shared camera and the hologram; null with no ship */
   canvas: { hold: ShipHold; direction: CameraDirection | null; hologram: HoloEntry | null } | null
   /** ◀ ▶ (edit mode) */
@@ -34,7 +38,7 @@ const titleColor = (step: OverlayStep): string | undefined => (step.kind === 'lo
  * The hold card (§5.5): the selected step's title with ◀ ▶ and `n / N` (both only with two steps or more), its lines
  * and footer, then the hold in 3D with that step lit. With no steps, only the hold.
  */
-export function OverlayCard({ scene, steps, index, box, editing, opacity, canvas, onStep, onDirection, measure, chrome }: OverlayCardProps): React.JSX.Element {
+export function OverlayCard({ scene, steps, index, box, editing, opacity, codes, canvas, onStep, onDirection, measure, chrome }: OverlayCardProps): React.JSX.Element {
   const step = steps[index]
   const many = steps.length > 1
   const drawn = stepCanvas(scene, steps, index)
@@ -66,11 +70,15 @@ export function OverlayCard({ scene, steps, index, box, editing, opacity, canvas
               </button>
             )}
           </div>
-          {step.lines.map((l) => (
-            <p key={l} className="overlay-card-line">
-              {l}
-            </p>
-          ))}
+          {step.lines.map((l, i) => {
+            const commodity = step.commodities[i] ?? ''
+            return (
+              <p key={l} className="overlay-card-line">
+                <CargoMark mark={codeOf(codes, commodity)} commodity={commodity} />
+                {l}
+              </p>
+            )
+          })}
           <p className="label overlay-card-footer">{step.footer}</p>
         </div>
       )}
@@ -81,6 +89,7 @@ export function OverlayCard({ scene, steps, index, box, editing, opacity, canvas
             placements={drawn.placements}
             offGrid={drawn.offGrid}
             boxes={scene.boxes}
+            codes={codes}
             highlight={drawn.highlight}
             dimOthers
             bright={drawn.bright}

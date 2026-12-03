@@ -7,7 +7,10 @@ import type { ViewState } from '@shared/protocol'
 import { HoldScreen } from '../../src/client/screens/HoldScreen'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
 import { useBca } from '../../src/client/BcaProvider'
-import { bcaApi, holdViewOf, planView } from './bcaFixtures'
+import { codeOf } from '@core/model/commodityCodes'
+import type { AppState } from '@core/model/types'
+import { bcaApi, contract, holdViewOf, planView } from './bcaFixtures'
+import { objective } from '../builders'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
@@ -39,10 +42,10 @@ const held: HeldStop = {
 }
 
 /** the route's next stop is Port Tressler (then Seraphim), on a ship with a hold; or other stops, or no ship */
-const mockBca = (heldStop: HeldStop | null, over: { stops?: PlanStop[]; noShip?: boolean } = {}): ReturnType<typeof bcaApi> => {
+const mockBca = (heldStop: HeldStop | null, over: { stops?: PlanStop[]; noShip?: boolean; state?: Partial<AppState> } = {}): ReturnType<typeof bcaApi> => {
   const stops = over.stops ?? planView().stops
   const view: ViewState = { camera: null, held: heldStop, arrivedSince: false }
-  const api = bcaApi({ plan: planView({ stops, nextStop: stops[0] ?? null, hold: { ...holdViewOf(stops), hold: over.noShip ? null : ship } }), view })
+  const api = bcaApi({ plan: planView({ stops, nextStop: stops[0] ?? null, hold: { ...holdViewOf(stops), hold: over.noShip ? null : ship } }), view }, over.state)
   vi.mocked(useBca).mockReturnValue(api)
   return api
 }
@@ -75,6 +78,37 @@ describe('HoldScreen with a held stop', () => {
     expect(props.boxes.map((b) => b.id)).toContain('held:L1#0')
     expect(props.dimOthers).toBe(true)
     expect(props.onMoveBox).toBeUndefined()
+  })
+
+  it('prints the cargo marks on live and held boxes, and before the commodity in the steps', () => {
+    // C1 (Agricium) was accepted first, then C9 (Gold): AG, then GO
+    const gold = contract({ id: 'C9', acceptedAt: '2026-11-27T10:00:00.000Z', objectives: [objective({ id: 'C9:0', commodity: 'Gold', scuTotal: 16 })] })
+    const api = mockBca(held, { state: { contracts: { C1: contract(), C9: gold } } })
+    const { container } = render(<HoldScreen />)
+    const props = lastCanvas()
+    const markOf = (id: string): string => codeOf(props.codes!, props.boxes.find((b) => b.id === id)!.commodity)
+    expect(api.plan!.hold.boxes.some((b) => b.id === 'C1:0#0')).toBe(true)
+    expect(markOf('C1:0#0')).toBe('AG')
+    expect(markOf('held:L1#0')).toBe('GO')
+    // the step's line wears the same mark before its commodity
+    const line = screen.getByText('Gold · 1 × 16 SCU')
+    expect(line.querySelector('.cargo-mark')?.textContent).toBe('GO')
+    // no CARGO strip over the held view
+    expect(container.querySelector('.cargo-strip')).toBeNull()
+  })
+
+  it('a CARGO chip pinned before the stop was held does not light the held view', () => {
+    const plan = planView()
+    const hold = { ...holdViewOf(plan.stops), hold: ship, initial: { placements: [box16('C1:0#0', 4)], offGrid: [], moveBack: [], unplaced: [], concessions: [] } }
+    const api = bcaApi({ plan: planView({ hold }), view: { camera: null, held: null, arrivedSince: false } })
+    vi.mocked(useBca).mockReturnValue(api)
+    const { container, rerender } = render(<HoldScreen />)
+    fireEvent.click(container.querySelector('.cargo-strip .hold-chip')!)
+    expect(lastCanvas().bright).toEqual(['C1:0#0'])
+    vi.mocked(useBca).mockReturnValue({ ...api, view: { camera: null, held, arrivedSince: false } })
+    rerender(<HoldScreen />)
+    expect(lastCanvas().bright).toEqual(['held:L1#0'])
+    expect(lastCanvas().fadeOthers).toBeUndefined()
   })
 
   it('NEXT STOP releases', async () => {
