@@ -1,5 +1,6 @@
 import type { Location } from '@core/data/reference'
 import type { BoxPlacement, ConcessionKind, HoldBox, HoldStep, HoldView, PlannerStep } from '@core/hold/types'
+import { codeOf, commodityKey } from '@core/model/commodityCodes'
 import type { AppState } from '@core/model/types'
 import { UNKNOWN_LETTER } from './dropGroups'
 
@@ -83,6 +84,42 @@ export function holdLegend(
     .map((key) => entry(key, locationById.get(key)?.name ?? key))
     .sort((a, b) => at(a.key!) - at(b.key!) || a.name.localeCompare(b.name))
   return counts.has(null) ? [...named, entry(null, 'UNKNOWN DESTINATION')] : named
+}
+
+/** One commodity of the cargo chips: its key (`commodityKey`; empty: unknown cargo), mark, name and boxes on view. */
+export interface CargoEntry {
+  key: string
+  /** its 2-character cargo mark; `??` without one */
+  mark: string
+  name: string
+  /** SCU of its boxes on view */
+  scu: number
+  /** its boxes on view */
+  count: number
+}
+
+export const UNKNOWN_CARGO = 'UNKNOWN CARGO'
+
+/**
+ * An entry per commodity of the boxes on view, in the order the marks were handed out (`codes`, from commodityCodes);
+ * a commodity without a mark after them, by name, and last the boxes the view does not list or whose commodity has
+ * no name, as UNKNOWN CARGO.
+ */
+export function holdCargo(placements: BoxPlacement[], boxes: HoldBox[], codes: ReadonlyMap<string, string>): CargoEntry[] {
+  const byId = new Map(boxes.map((b) => [b.id, b]))
+  const entries = new Map<string, CargoEntry>()
+  for (const p of placements) {
+    const box = byId.get(p.boxId)
+    const key = box ? commodityKey(box.commodity) : ''
+    const entry = entries.get(key) ?? { key, mark: codeOf(codes, key), name: key === '' ? UNKNOWN_CARGO : box!.commodity.trim(), scu: 0, count: 0 }
+    // a box the view does not list: its drawn volume is its size
+    entry.scu += box?.size ?? p.w * p.l * p.h
+    entry.count += 1
+    entries.set(key, entry)
+  }
+  const rank = new Map([...codes.keys()].map((key, i) => [key, i]))
+  const at = (e: CargoEntry): number => (e.key === '' ? rank.size + 1 : (rank.get(e.key) ?? rank.size))
+  return [...entries.values()].sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name))
 }
 
 /**

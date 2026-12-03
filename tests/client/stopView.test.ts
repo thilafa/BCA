@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HoldStep } from '@core/hold/types'
 import { emptyState } from '@core/model/types'
-import { achievableScu, arrivalOf, boxesForScu, boxInfo, holdIssues, holdLegend, nextDrop } from '../../src/client/components/hold/stopView'
+import { achievableScu, arrivalOf, boxesForScu, boxInfo, holdCargo, holdIssues, holdLegend, nextDrop } from '../../src/client/components/hold/stopView'
 import { contract, LOCATIONS } from './bcaFixtures'
 
 const boxes = (...sizes: number[]) => sizes.map((size, k) => ({ id: `o#${k}`, size }))
@@ -74,6 +74,35 @@ describe('holdLegend', () => {
   it('lists only boxes in the view and names an unlisted location by its id', () => {
     expect(holdLegend([at('f')], boxes, byId, letters).map((e) => [e.letter, e.name])).toEqual([['?', 'ghost']])
     expect(holdLegend([], boxes, byId, letters)).toEqual([])
+  })
+})
+
+describe('holdCargo', () => {
+  const held = (id: string, commodity: string, size = 16) => ({ id, size, objectiveId: 'o', contractId: 'c', destId: 'seraphim', commodity })
+  const at = (boxId: string) => ({ boxId, bayId: 'b', x: 0, y: 0, z: 0, w: 2, l: 2, h: 1, rotated: false })
+  const boxes = [held('a', 'Pressurized Ice', 32), held('b', 'Gold', 8), held('c', 'pressurized ice ', 1), held('d', 'Scrap', 2), held('e', 'Gold', 16), held('f', '')]
+  // the run's marks, in the order they were handed out
+  const codes = new Map([['gold', 'GO'], ['hydrogen', 'HY'], ['pressurized ice', 'PI']])
+
+  it('one entry per commodity on view, in code-map order: its mark, name, SCU total and box count', () => {
+    expect(holdCargo(['a', 'b', 'c', 'e'].map(at), boxes, codes)).toEqual([
+      { key: 'gold', mark: 'GO', name: 'Gold', scu: 24, count: 2 },
+      { key: 'pressurized ice', mark: 'PI', name: 'Pressurized Ice', scu: 33, count: 2 }
+    ])
+  })
+
+  it('lists only boxes in the view', () => {
+    expect(holdCargo([at('b')], boxes, codes).map((e) => [e.mark, e.scu, e.count])).toEqual([['GO', 8, 1]])
+    expect(holdCargo([], boxes, codes)).toEqual([])
+  })
+
+  it('a commodity without a mark comes after the marked ones as ??; a box the view does not list, or one with no name, is UNKNOWN CARGO, last', () => {
+    expect(holdCargo(['stray', 'd', 'f', 'b'].map(at), boxes, codes)).toEqual([
+      { key: 'gold', mark: 'GO', name: 'Gold', scu: 8, count: 1 },
+      { key: 'scrap', mark: '??', name: 'Scrap', scu: 2, count: 1 },
+      // the stray box: its size is its drawn volume (2 x 2 x 1)
+      { key: '', mark: '??', name: 'UNKNOWN CARGO', scu: 20, count: 2 }
+    ])
   })
 })
 

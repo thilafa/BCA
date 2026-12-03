@@ -2654,13 +2654,22 @@ button.primary {
   letter-spacing: 0.08em;
 }
 
-/* the destination legend: chips over the 3D view's top-left corner; only the chips take the pointer, so a drag
-   that starts or passes beside them reaches the canvas */
-.hold-chips {
+/* the chips over the 3D view's top-left corner: the destination legend, then the CARGO row under it; only the
+   chips take the pointer, so a drag that starts or passes beside them reaches the canvas */
+.hold-chip-rows {
   position: absolute;
   top: 8px;
   left: 8px;
+  right: 8px;
   z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.hold-chips {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -2724,6 +2733,51 @@ button.primary {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.12em;
+}
+
+/* what is inside the boxes: one row that wraps, so it takes one chip row of the view while its chips fit */
+.hold-chips.cargo {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: 100%;
+}
+
+.hold-chips.cargo .hold-chip {
+  max-width: min(260px, 100%);
+}
+
+.hold-chips-label {
+  padding: 0 2px;
+  font-size: 12px;
+  text-shadow: 0 0 4px var(--bg);
+  pointer-events: auto;
+}
+
+.hold-chip-scu {
+  flex: none;
+}
+
+/* a commodity's cargo mark, as printed on its boxes: before the commodity name in the chips and the lists */
+.cargo-mark {
+  display: inline-block;
+  flex: none;
+  min-width: 2ch;
+  margin-right: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--text-2);
+  color: var(--text);
+  font-size: 0.85em;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+  vertical-align: baseline;
+}
+
+.hold-chip .cargo-mark {
+  margin-right: 0;
 }
 
 @media (pointer: coarse) {
