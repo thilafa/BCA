@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { loadReferenceData } from '../core/data/load'
+import { stopWork } from '../core/hold/stopWork'
 import { createAutoScan } from './capture/autoScan'
 import { captureCrops, capturePreview } from './capture/capture'
 import { createHotkey } from './capture/hotkey'
@@ -232,7 +233,9 @@ async function main(): Promise<void> {
       onStatus: () => server?.broadcastStatus(),
       autoConfirm: () => controller.settings.logConfirm === 'automatic',
       qt: qtLearner,
-      onLiveAcceptedHauling: () => autoScan.accepted()
+      onLiveAcceptedHauling: () => autoScan.accepted(),
+      onAutoBatch: (before) => view.afterAuto(stopWork(before), stopWork(store.plan), new Date().toISOString()),
+      onLiveArrival: (s) => view.arrived(s)
     })
     // once per install, in the background: the QT times of the log backups next to the live log (fix round 1)
     if (path !== null && !qtSeeding) {
