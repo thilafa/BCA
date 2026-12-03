@@ -13,6 +13,7 @@ function setup(over: Partial<MockDeps> = {}) {
     restartLog: vi.fn<() => void>(),
     restartServer: vi.fn<() => Promise<void>>(async () => {}),
     captureChanged: vi.fn<SettingsControllerDeps['captureChanged']>(),
+    overlayChanged: vi.fn<SettingsControllerDeps['overlayChanged']>(),
     setKey: vi.fn<SettingsControllerDeps['setKey']>(async () => {}),
     clearKey: vi.fn<SettingsControllerDeps['clearKey']>(async () => {}),
     broadcastStatus: vi.fn<() => void>(),
@@ -170,8 +171,8 @@ describe('settings controller', () => {
 
   it('applies a capture patch: saves, then tells the hotkey owner about the merged settings', async () => {
     const { deps, controller } = setup()
-    await controller.apply({ capture: { hotkey: 'F8', crop: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 } } })
-    const expected = { displayId: null, crop: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 }, freightCrop: null, hotkey: 'F8', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true }
+    await controller.apply({ capture: { hotkey: 'F10', crop: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 } } })
+    const expected = { displayId: null, crop: { x: 0.1, y: 0.1, w: 0.4, h: 0.4 }, freightCrop: null, hotkey: 'F10', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true }
     expect(controller.settings.capture).toEqual(expected)
     expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ capture: expected }))
     expect(deps.captureChanged).toHaveBeenCalledWith(expected)

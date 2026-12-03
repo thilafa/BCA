@@ -6,8 +6,10 @@ import type { HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
 import type { Command } from '@core/model/commands'
 import type { PlanStop } from '@core/plan/buildPlan'
-import { HoldScreen } from '../../src/client/screens/HoldScreen'
+import { CAMERA_NOT_SHARED, HoldScreen } from '../../src/client/screens/HoldScreen'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
+import { VIEW_DIR } from '../../src/client/components/hold/holdGeometry'
+import { normalizeDirection, sameDirection, type CameraDirection } from '../../src/shared/camera'
 import { useBca } from '../../src/client/BcaProvider'
 import { locationColorVar } from '../../src/client/components/locationColors'
 import { objective } from '../builders'
@@ -309,8 +311,9 @@ describe('HoldScreen', () => {
     expect(lastCanvas().highlight).toEqual({ 'C1:0#0': '1', 'C1:0#1': '2', 'C1:0#2': '3' })
     expect(lastCanvas().dimOthers).toBe(true)
     expect(lastCanvas().view).toBe('iso')
+    // a preset is the shared camera's: TOP asks the server, and the view follows when its direction comes back
     fireEvent.click(screen.getByRole('button', { name: 'TOP' }))
-    expect(lastCanvas().view).toBe('top')
+    expect(api.setCamera).toHaveBeenCalledTimes(1)
     // a row body selects its box
     // (each row also has its OFF-GRID toggle)
     openGroups('UNLOAD HERE')
@@ -754,5 +757,77 @@ describe('ship hologram (Polish 2 §3)', () => {
     expect(notices).toMatch(/fetched at runtime/)
     expect(notices).toMatch(/does not redistribute/)
     expect(notices).not.toMatch(/hold legend credits/)
+  })
+})
+
+describe('the shared hold camera', () => {
+  const preset = (name: string): HTMLElement => within(screen.getByRole('group', { name: 'Camera' })).getByRole('button', { name })
+  const pressed = (): string[] =>
+    within(screen.getByRole('group', { name: 'Camera' }))
+      .getAllByRole('button')
+      .filter((b) => b.getAttribute('aria-pressed') === 'true')
+      .map((b) => b.textContent ?? '')
+  /** the next stop with a ship's hold drawn, and the shared view given */
+  const withCamera = (camera: CameraDirection | null): ReturnType<typeof bcaApi> => {
+    const { stops, hold } = dropThree()
+    return mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship } }), view: { camera, held: null, arrivedSince: false } }, { aboard: { 'C1:0': 48 } })
+  }
+
+  it('a preset button sends its direction', () => {
+    const api = withCamera(null)
+    render(<HoldScreen />)
+    fireEvent.click(preset('TOP'))
+    expect(api.setCamera).toHaveBeenCalledTimes(1)
+    const [sent] = vi.mocked(api.setCamera).mock.calls[0]!
+    expect(sameDirection(sent, normalizeDirection(VIEW_DIR.top)!)).toBe(true)
+    // normalized: a unit vector the orbit controls can look along
+    expect(Math.hypot(...sent)).toBeCloseTo(1)
+  })
+
+  it('a preset the server cannot take shows why', async () => {
+    const api = withCamera(null)
+    vi.mocked(api.setCamera).mockRejectedValueOnce(new Error('NOT CONNECTED'))
+    render(<HoldScreen />)
+    fireEvent.click(preset('TOP'))
+    expect(await screen.findByText('NOT CONNECTED')).toBeInTheDocument()
+    vi.mocked(api.setCamera).mockResolvedValueOnce({ ok: false, error: 'BAD DIRECTION' })
+    fireEvent.click(preset('SIDE'))
+    expect(await screen.findByText('BAD DIRECTION')).toBeInTheDocument()
+    vi.mocked(api.setCamera).mockResolvedValueOnce({ ok: false })
+    fireEvent.click(preset('ISO'))
+    expect(await screen.findByText(CAMERA_NOT_SHARED)).toBeInTheDocument()
+  })
+
+  it('an orbit the server cannot take shows why', async () => {
+    const api = withCamera([1, 0, 0])
+    vi.mocked(api.setCamera).mockRejectedValueOnce(new Error('REQUEST TIMED OUT'))
+    render(<HoldScreen />)
+    act(() => lastCanvas().onDirection?.([0, 0, 1]))
+    expect(await screen.findByText('REQUEST TIMED OUT')).toBeInTheDocument()
+  })
+
+  it('passes the shared camera to the canvas', () => {
+    const api = withCamera([1, 0, 0])
+    render(<HoldScreen />)
+    expect(lastCanvas().direction).toEqual([1, 0, 0])
+    // the owner's orbit goes back to the server as the shared direction
+    lastCanvas().onDirection?.([0, 0, 1])
+    expect(api.setCamera).toHaveBeenCalledWith([0, 0, 1])
+  })
+
+  it('marks no preset for a free angle', () => {
+    withCamera(normalizeDirection([0.3, 0.3, -0.9]))
+    const { unmount } = render(<HoldScreen />)
+    expect(pressed()).toEqual([])
+    unmount()
+    // a preset's own direction marks it; no shared camera yet is ISO
+    withCamera(normalizeDirection(VIEW_DIR.side))
+    const side = render(<HoldScreen />)
+    expect(pressed()).toEqual(['SIDE'])
+    side.unmount()
+    withCamera(null)
+    render(<HoldScreen />)
+    expect(pressed()).toEqual(['ISO'])
+    expect(lastCanvas().direction).toBeNull()
   })
 })

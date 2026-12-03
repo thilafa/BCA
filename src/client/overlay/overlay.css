@@ -1,0 +1,222 @@
+/*
+ * The overlay page (/overlay): layout only. Colours, fonts and control shapes come from theme.css.
+ * The window covers the display, so percentages of the page are fractions of the display.
+ */
+
+/* the game shows through everything the pieces do not cover */
+html:has(> body.overlay),
+body.overlay,
+body.overlay #root {
+  background: transparent;
+  overflow: hidden;
+}
+
+body.overlay {
+  user-select: none;
+}
+
+.overlay-root {
+  position: fixed;
+  inset: 0;
+}
+
+/* playing: the window takes no mouse anyway; nothing reacts but the symbol */
+.overlay-root.playing .overlay-piece {
+  pointer-events: none;
+}
+
+.overlay-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.overlay-piece {
+  position: absolute;
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+}
+
+.overlay-piece.editing {
+  border: 1px dashed var(--cyan);
+}
+
+/* the next-stop bar: thin, centred on its x */
+.overlay-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+  padding: 4px 14px;
+  white-space: nowrap;
+}
+
+.overlay-bar-text {
+  margin: 0;
+  font-weight: 600;
+  font-size: 18px;
+  letter-spacing: 0.12em;
+}
+
+/* the hold card: its text over a 4:3 hold */
+.overlay-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.overlay-card-text {
+  padding: 8px 12px 4px;
+}
+
+.overlay-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.overlay-card-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overlay-card-count {
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.overlay-step {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+}
+
+.overlay-card-line {
+  margin: 2px 0 0;
+  font-size: 16px;
+}
+
+.overlay-card-footer {
+  margin-top: 4px;
+}
+
+.overlay-canvas {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  display: grid;
+  place-items: center;
+}
+
+.overlay-canvas .hold-canvas {
+  min-height: 0;
+}
+
+.overlay-none {
+  text-align: center;
+}
+
+/* edit mode: the grips */
+.overlay-drag {
+  align-self: flex-start;
+  padding: 2px 10px;
+  font-size: 13px;
+  cursor: move;
+  touch-action: none;
+}
+
+.overlay-card .overlay-drag {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 1;
+  transform: translate(-50%, -100%);
+}
+
+.overlay-sizes {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  transform: translateY(-100%);
+}
+
+.overlay-sizes button {
+  min-width: 32px;
+  min-height: 28px;
+  padding: 0 8px;
+}
+
+.overlay-resize {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-color: var(--cyan);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+/* the corner symbol, and the menu that opens on it in edit mode */
+.overlay-symbol {
+  /* left, bottom, width and height: OVERLAY_SYMBOL (src/shared/overlaySymbol.ts), the square the PC hit-tests */
+  position: absolute;
+  padding: 3px;
+  opacity: 0.6;
+}
+
+.overlay-symbol.editing {
+  opacity: 1;
+  border-color: var(--cyan);
+}
+
+.overlay-symbol img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.overlay-menu {
+  position: absolute;
+  left: 12px;
+  bottom: 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 240px;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--cyan);
+}
+
+.overlay-menu button {
+  min-height: 40px;
+  text-align: left;
+  padding: 0 12px;
+}
+
+.overlay-opacity {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.overlay-opacity .label {
+  grid-column: 1 / -1;
+}
+
+.overlay-error {
+  position: absolute;
+  left: 60px;
+  bottom: 18px;
+  max-width: 40vw;
+}

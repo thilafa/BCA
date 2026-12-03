@@ -1,8 +1,9 @@
 // The ship hologram's data on the client: the calibration the PC serves, the CALIBRATE HOLOGRAM tool's SAVE and
 // RESET, and the per-client HOLOGRAM · ON/OFF toggle. No three here: the Hold and Settings screens use it.
-import { useCallback, useEffect, useState } from 'react'
-import { parseFleetyardsView, type FleetyardsGridsView } from '@core/hold/fleetyardsGrids'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { parseFleetyardsView, withFleetyardsFore, type FleetyardsGridsView } from '@core/hold/fleetyardsGrids'
 import { holoEntryFor, holoInForce, parseHoloCalibration, parseHoloModels, type HoloCalibration, type HoloEntry, type HoloModelSlugs } from '@core/hold/holoCalibration'
+import type { ShipHold } from '@core/hold/types'
 
 export interface HoloCalibrationView {
   ships: HoloCalibration
@@ -96,6 +97,34 @@ const WAITING: FleetyardsGridsState = Object.freeze({ view: null, settled: false
  */
 export function useFleetyardsGrids(ship: string | null | undefined, enabled: boolean): FleetyardsGridsView | null {
   return useFleetyardsGridsState(ship, enabled).view
+}
+
+/** A ship's hologram as a hold view draws it (useShipHologram). */
+export interface ShipHologram {
+  calibration: HoloCalibrationView | null
+  fleetyards: FleetyardsGridsView | null
+  /** the entry in force by precedence, or the seed of an estimate; null without a model */
+  entry: HoloEntry | null
+  /** `entry` while the hologram is on, else null */
+  drawn: HoloEntry | null
+  /** the hold with the bow FleetYards' grids imply, when they settle it or their hull is drawn; null with no hold */
+  shownHold: ShipHold | null
+}
+
+/**
+ * The hologram of the hold's ship, shared by the Hold screen and the overlay: the calibration the PC serves, FleetYards'
+ * grids (fetched for a ship with a model, with the hologram off too: they can settle FRONT), the entry in force (one
+ * object per ship: the canvas makes it once) and the hold drawn with it.
+ */
+export function useShipHologram(hold: ShipHold | null, on: boolean): ShipHologram {
+  const { calibration } = useHoloCalibration()
+  const ship = hold?.ship ?? null
+  const hasModel = useMemo(() => holoFor(calibration, ship) !== null, [calibration, ship])
+  const fleetyards = useFleetyardsGrids(ship, hasModel)
+  const entry = useMemo(() => holoFor(calibration, ship, fleetyards), [calibration, ship, fleetyards])
+  const drawn = on ? entry : null
+  const shownHold = useMemo(() => (hold ? withFleetyardsFore(hold, fleetyards, drawn) : null), [hold, fleetyards, drawn])
+  return { calibration, fleetyards, entry, drawn, shownHold }
 }
 
 async function change(ship: string, init: RequestInit): Promise<void> {

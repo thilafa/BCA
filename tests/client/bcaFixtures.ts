@@ -6,6 +6,7 @@ import { emptyState } from '@core/model/types'
 import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { HoldBox, HoldView } from '@core/hold/types'
+import type { OverlaySettings } from '@shared/protocol'
 import type { BcaApi } from '../../src/client/BcaProvider'
 import { objective } from '../builders'
 import { setLocationColors } from '../../src/client/components/locationColors'
@@ -22,6 +23,16 @@ const loc = (id: string, name: string, hasElevator = true): Location => ({
   isGateway: false,
   aliases: []
 })
+
+/** The overlay section of PublicSettings as a fresh install has it (src/main/settings.ts DEFAULT_OVERLAY). */
+export const OVERLAY_SETTINGS: OverlaySettings = {
+  enabled: false,
+  hotkeys: { edit: 'F6', prev: 'F7', next: 'F8', hide: 'F9' },
+  bar: { visible: true, x: 0.5, y: 0.012 },
+  card: { visible: true, x: 0.86, y: 0.55, width: 0.22 },
+  opacity: 0.4,
+  hologram: true
+}
 
 export const LOCATIONS: Location[] = [
   loc('seraphim', 'Seraphim Station'),
@@ -173,6 +184,8 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     historyIndex: [],
     undoableArchive: false,
     captures: 0,
+    view: null,
+    overlay: null,
     historyRun: vi.fn().mockResolvedValue(null),
     send: vi.fn().mockResolvedValue({ ok: true }),
     sendBatch: vi.fn().mockResolvedValue({ ok: true }),
@@ -186,6 +199,10 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     installUpdate: vi.fn().mockResolvedValue({ ok: true }),
     checkForUpdate: vi.fn().mockResolvedValue({ ok: true }),
     capturePreview: vi.fn().mockResolvedValue('data:image/png;base64,AAAA'),
+    setCamera: vi.fn().mockResolvedValue({ ok: true }),
+    releaseHeld: vi.fn().mockResolvedValue({ ok: true }),
+    overlayMode: vi.fn().mockResolvedValue({ ok: true }),
+    overlayStep: vi.fn().mockResolvedValue({ ok: true }),
     dismissRead: vi.fn(),
     restoreRead: vi.fn(),
     contractDetailId: null,

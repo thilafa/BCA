@@ -1,0 +1,161 @@
+import ReactThreeTestRenderer from '@react-three/test-renderer'
+import { useThree } from '@react-three/fiber'
+import { render } from '@testing-library/react'
+import { Vector3, type PerspectiveCamera } from 'three'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ShipHold } from '@core/hold/types'
+import { normalizeDirection, sameDirection, type CameraDirection } from '../../src/shared/camera'
+
+// The hold camera's direction is shared by every client: the canvas frames from it and reports where an orbit ends.
+
+vi.hoisted(() => {
+  ;(globalThis as unknown as { process: { noDeprecation: boolean } }).process.noDeprecation = true
+})
+
+// the WebGL Canvas is a stand-in that keeps only the orbit controls' element: its props (onEnd, ref) are recorded
+const orbit = vi.hoisted(() => ({ props: null as null | { onEnd?: () => void; ref?: { current: unknown } } }))
+vi.mock('@react-three/fiber', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Canvas: ({ children }: { children: React.ReactNode }) => {
+    const controls = (Array.isArray(children) ? children : [children]).find((c) => (c as { props?: { makeDefault?: boolean } })?.props?.makeDefault)
+    orbit.props = (controls as { props: typeof orbit.props }).props
+    return <canvas />
+  }
+}))
+vi.mock('@react-three/drei', () => ({ Html: () => null, Edges: () => null, OrbitControls: () => null }))
+// the size label draws on a 2D canvas, which jsdom lacks: a blank texture stands in
+vi.mock('../../src/client/components/hold/sizeLabel', async () => {
+  const { Texture } = await import('three')
+  return { sizeLabelTexture: () => new Texture() }
+})
+
+const { default: HoldCanvas, HoldScene } = await import('../../src/client/components/hold/HoldCanvas')
+
+const hold: ShipHold = {
+  ship: 'Test', totalScu: 128, loadableScu: 128, layout: 'sccargo', anchored: false,
+  bays: [{ id: 'b1', name: 'Bay', x: 0, y: 0, z: 0, w: 4, l: 8, h: 4, scu: 128, maxSize: null, group: 0, autoLoad: true, moduleId: null, exit: { axis: 'z', dir: -1 }, floor: 'y-', rot: [0, 0, 0] }]
+}
+const props = { hold, placements: [], boxes: [], highlight: {}, dimOthers: false, view: 'iso' as const }
+
+/** the direction the camera looks from (toward the camera), as it is drawn */
+const lookingFrom = (camera: PerspectiveCamera): CameraDirection => {
+  const d = camera.getWorldDirection(new Vector3())
+  return normalizeDirection([-d.x, -d.y, -d.z])!
+}
+
+beforeEach(() => {
+  orbit.props = null
+})
+
+describe('the shared hold camera', () => {
+  it('reports the direction when an orbit ends', () => {
+    const onDirection = vi.fn()
+    render(<HoldCanvas {...props} onDirection={onDirection} />)
+    const target = new Vector3(1, 2, 3)
+    orbit.props!.ref!.current = { enabled: true, target, object: { position: target.clone().add(new Vector3(0, 0, 5)) } }
+    orbit.props!.onEnd!()
+    expect(onDirection).toHaveBeenCalledTimes(1)
+    const [sent] = onDirection.mock.calls[0]! as [CameraDirection]
+    expect(sent[0]).toBeCloseTo(0)
+    expect(sent[1]).toBeCloseTo(0)
+    expect(sent[2]).toBeCloseTo(1)
+  })
+
+  it('reports nothing when the camera sits on its target', () => {
+    const onDirection = vi.fn()
+    render(<HoldCanvas {...props} onDirection={onDirection} />)
+    orbit.props!.ref!.current = { enabled: true, target: new Vector3(1, 2, 3), object: { position: new Vector3(1, 2, 3) } }
+    orbit.props!.onEnd!()
+    expect(onDirection).not.toHaveBeenCalled()
+  })
+
+  it('reports nothing when an orbit ends where the shared camera already looks from (a tap, a wheel zoom)', () => {
+    const onDirection = vi.fn()
+    render(<HoldCanvas {...props} direction={[0, 0, 1]} onDirection={onDirection} />)
+    const target = new Vector3(1, 2, 3)
+    const controls = { enabled: true, target, object: { position: target.clone().add(new Vector3(0, 0, 2)) } }
+    orbit.props!.ref!.current = controls
+    orbit.props!.onEnd!()
+    expect(onDirection).not.toHaveBeenCalled()
+    // a real turn is still reported
+    controls.object.position = target.clone().add(new Vector3(2, 0, 0))
+    orbit.props!.onEnd!()
+    expect(onDirection).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not reframe for the echo of the first orbit, before any camera was shared', async () => {
+    let camera: PerspectiveCamera | null = null
+    const Grab = (): null => {
+      camera = useThree((s) => s.camera) as PerspectiveCamera
+      return null
+    }
+    const scene = (direction: CameraDirection | null): React.JSX.Element => (
+      <>
+        <HoldScene {...props} direction={direction} />
+        <Grab />
+      </>
+    )
+    const r = await ReactThreeTestRenderer.create(scene(null))
+    const cam = camera!
+    // zoomed in on the ISO preset, then the orbit's echo comes back as the first shared direction
+    const from = lookingFrom(cam)
+    cam.position.add(cam.getWorldDirection(new Vector3()).multiplyScalar(3))
+    const zoomed = cam.position.toArray()
+    await r.update(scene(normalizeDirection([from[0], from[1] + 0.005, from[2]])!))
+    expect(cam.position.toArray()).toEqual(zoomed)
+    // another client's angle as the first shared direction is framed
+    const r2 = await ReactThreeTestRenderer.create(scene(null))
+    const cam2 = camera!
+    const before = cam2.position.toArray()
+    await r2.update(scene([1, 0, 0]))
+    expect(cam2.position.toArray()).not.toEqual(before)
+    expect(sameDirection(lookingFrom(cam2), [1, 0, 0])).toBe(true)
+  })
+
+  it('frames from the shared direction', async () => {
+    let camera: PerspectiveCamera | null = null
+    const Grab = (): null => {
+      camera = useThree((s) => s.camera) as PerspectiveCamera
+      return null
+    }
+    await ReactThreeTestRenderer.create(
+      <>
+        <HoldScene {...props} direction={[1, 0, 0]} />
+        <Grab />
+      </>
+    )
+    expect(sameDirection(lookingFrom(camera!), [1, 0, 0])).toBe(true)
+    // the preset no longer decides: ISO looks from elsewhere
+    expect(sameDirection(lookingFrom(camera!), normalizeDirection([0.62, 0.55, 0.78])!, 10)).toBe(false)
+  })
+
+  it('does not reframe for its own echo', async () => {
+    let camera: PerspectiveCamera | null = null
+    const Grab = (): null => {
+      camera = useThree((s) => s.camera) as PerspectiveCamera
+      return null
+    }
+    const scene = (direction: CameraDirection): React.JSX.Element => (
+      <>
+        <HoldScene {...props} direction={direction} />
+        <Grab />
+      </>
+    )
+    const r = await ReactThreeTestRenderer.create(scene([1, 0, 0]))
+    // zoomed in: the camera moved closer along the same direction
+    const cam = camera!
+    cam.position.add(cam.getWorldDirection(new Vector3()).multiplyScalar(3))
+    const zoomed = cam.position.clone()
+    await r.update(scene(normalizeDirection([1, 0.005, 0])!))
+    expect(cam.position.toArray()).toEqual(zoomed.toArray())
+    // orbited round to look from +z: the echo of that orbit keeps zoom and pan too
+    cam.position.set(0.5, 0.2, 7)
+    cam.lookAt(0.5, 0.2, 0)
+    await r.update(scene(normalizeDirection([0, 0.004, 1])!))
+    expect(cam.position.toArray()).toEqual([0.5, 0.2, 7])
+    // another client's angle is framed
+    await r.update(scene([0, 1, 1]))
+    expect(sameDirection(lookingFrom(cam), normalizeDirection([0, 1, 1])!)).toBe(true)
+    expect(cam.position.toArray()).not.toEqual([0.5, 0.2, 7])
+  })
+})

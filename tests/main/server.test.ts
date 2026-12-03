@@ -15,7 +15,7 @@ import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import QRCode from 'qrcode'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, READER_LOCAL_ONLY, TOO_LATE_TO_UNDO, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, READER_LOCAL_ONLY, TOO_LATE_TO_UNDO, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
 import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 import { createCa, openTls, TLS_FAILED, TLS_NO_ENCRYPTION, TlsUnavailableError, type Tls } from '../../src/main/tls'
@@ -1503,6 +1503,25 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     await local.waitFor('ack', 2)
     expect(local.of('ack').every((a) => a.ok)).toBe(true)
     expect(onSettings.mock.calls.map(([p]) => p)).toEqual([{ reader: { provider: 'ocr' } }, { lanPort: 4790 }])
+  })
+
+  it('a LAN client cannot patch overlay; this PC can, and every client sees it', async () => {
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    expect((await lan.waitFor('snapshot')).settings.overlay).toEqual(createDefaultSettings().overlay) // seen, read-only
+    lan.send({ type: 'settings.update', requestId: 'o1', patch: { overlay: { enabled: true } } })
+    lan.send({ type: 'settings.update', requestId: 'o2', patch: { costs: { stopCostGm: 1 } as never, overlay: { hotkeys: { next: 'F10' } } } })
+    await lan.waitFor('ack', 2)
+    expect(lan.of('ack').map((a) => [a.ok, a.error])).toEqual([
+      [false, OVERLAY_SETTINGS_LOCAL_ONLY],
+      [false, OVERLAY_SETTINGS_LOCAL_ONLY]
+    ])
+    expect(OVERLAY_SETTINGS_LOCAL_ONLY).toBe('OVERLAY SETTINGS CAN ONLY BE CHANGED ON THIS PC')
+    expect(onSettings).not.toHaveBeenCalled()
+    const local = await Client.open(server.port)
+    await local.waitFor('snapshot')
+    local.send({ type: 'settings.update', requestId: 'o3', patch: { overlay: { enabled: true } } })
+    expect((await local.waitFor('ack')).ok).toBe(true)
+    expect(onSettings).toHaveBeenCalledWith({ overlay: { enabled: true } })
   })
 
   it('LAN HTTPS is turned on or off only on this PC: a paired tablet sees it but cannot change it', async () => {

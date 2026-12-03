@@ -147,6 +147,42 @@ const entries = {
       'size that keeps being misread, then teach it again.'
   },
 
+  // ---- Settings › OVERLAY
+  'overlay.section': {
+    title: 'OVERLAY',
+    body:
+      'Draws the next stop and the 3D hold over the game while you play. It is a window on top of the game, so the ' +
+      'game must run in borderless windowed mode. Move and size its pieces in edit mode.',
+    meta: 'THIS PC ONLY'
+  },
+  'overlay.enabled': {
+    title: 'IN-GAME OVERLAY',
+    body: 'Turns the overlay on or off. When off there is no overlay window, and its hotkeys do nothing.',
+    meta: 'THIS PC ONLY · OFF BY DEFAULT'
+  },
+  'overlay.edit': {
+    title: 'EDIT MODE',
+    body:
+      'Turns edit mode on or off: the overlay takes the mouse so you can move or resize its pieces. Press it again to ' +
+      'give the mouse back to the game.',
+    meta: 'THIS PC ONLY'
+  },
+  'overlay.prev': {
+    title: 'PREVIOUS STEP',
+    body: 'Shows the previous destination group in the overlay hold. The game gets the keypress too, so pick a key it does not use.',
+    meta: 'THIS PC ONLY'
+  },
+  'overlay.next': {
+    title: 'NEXT STEP',
+    body: 'Shows the next destination group in the overlay hold. The game gets the keypress too, so pick a key it does not use.',
+    meta: 'THIS PC ONLY'
+  },
+  'overlay.hide': {
+    title: 'HIDE / SHOW',
+    body: 'Hides both overlay pieces, leaving a small symbol in a corner; press it again to show them.',
+    meta: 'THIS PC ONLY'
+  },
+
   // ---- Settings › ROUTE COSTS
   'costs.section': {
     title: 'ROUTE COSTS',
@@ -334,6 +370,12 @@ const entries = {
   'hold.after': {
     title: 'AFTER LOADING',
     body: "The hold after this stop's loads. Drag a box (or tap it, then tap a spot) to place it yourself."
+  },
+  'hold.held': {
+    title: 'NEXT STOP',
+    body:
+      'The game confirmed this stop by itself, so the hold keeps showing it until you arrive somewhere else. NEXT STOP ' +
+      "lets it go now and shows the route's next stop, on every screen."
   },
   'hold.cargo': {
     title: 'CARGO',

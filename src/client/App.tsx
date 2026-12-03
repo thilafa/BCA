@@ -115,7 +115,7 @@ function Shell(): React.JSX.Element {
       const freight = planFreight(read, bca.state, bca.plan, placeNames)
       if (!freight.clean) return
       setAutoApplying(read.id)
-      sendBatch(freight.commands, read.id)
+      sendBatch(freight.commands, read.id, { auto: true })
         .then(
           (ack) => {
             const contractId = freight.rows[0]!.contractId!

@@ -7,7 +7,7 @@ import { useBca } from '../../src/client/BcaProvider'
 import { GuideDialog } from '../../src/client/guide/GuideDialog'
 import { EXPLAINERS, GUIDE } from '../../src/client/guide/guideText'
 import { HELP } from '../../src/client/help/helpText'
-import { bcaApi, contract } from './bcaFixtures'
+import { bcaApi, OVERLAY_SETTINGS, contract } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
   useBca: vi.fn(),
@@ -24,7 +24,7 @@ const SETTINGS: PublicSettings = {
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask',
-  guideShown: true
+  guideShown: true, overlay: OVERLAY_SETTINGS
 }
 const CROP = { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }
 const LOG_LIVE = { type: 'status', log: { connected: true, path: 'C:/SC/LIVE/Game.log' } } as never

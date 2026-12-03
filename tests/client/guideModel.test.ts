@@ -6,6 +6,7 @@ import type { PublicSettings } from '@shared/protocol'
 import { guideSteps, isFresh, shouldAutoOpen } from '../../src/client/guide/guideModel'
 import { EXPLAINERS, GUIDE } from '../../src/client/guide/guideText'
 import { HELP } from '../../src/client/help/helpText'
+import { OVERLAY_SETTINGS } from './bcaFixtures'
 
 const SETTINGS: PublicSettings = {
   logPath: null,
@@ -17,7 +18,7 @@ const SETTINGS: PublicSettings = {
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask',
-  guideShown: false
+  guideShown: false, overlay: OVERLAY_SETTINGS
 }
 const CROP = { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }
 const withContract = (c: Partial<Contract>): AppState => ({ ...emptyState(), contracts: { c1: { origin: 'log', ...c } as Contract } })

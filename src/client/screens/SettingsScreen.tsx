@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
-import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type KeySource, type LogConfirmMode, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
+import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type OverlayAction, type KeySource, type LogConfirmMode, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import { ErrorBanner } from '../components/banners'
 import type { AckResult, StatusMsg } from '../connection'
@@ -620,11 +620,12 @@ function SavedTextRow({
 export const RECORD_PROMPT = 'PRESS KEYS… (ESC TO CANCEL)'
 
 /**
- * The capture hotkey, recorded: a click or focus listens (the prompt in cyan), the next key with a modifier (or an
- * F-key alone) is shown as its accelerator, a modifier alone keeps listening, Esc restores the last value and
- * Backspace or Delete empties the field. A refused combination says why in amber. SAVE sends it, as before.
+ * A hotkey (the capture hotkey, an overlay action's), recorded: a click or focus listens (the prompt in cyan), the
+ * next key with a modifier (or an F-key alone) is shown as its accelerator, a modifier alone keeps listening, Esc
+ * restores the last value and Backspace or Delete empties the field. A refused combination says why in amber. SAVE
+ * sends it, as before. `label` names the field and its SAVE button.
  */
-function HotkeyRow({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (v: string) => Promise<void> }): React.JSX.Element {
+function HotkeyRow({ label, value, disabled, onSave }: { label: string; value: string; disabled: boolean; onSave: (v: string) => Promise<void> }): React.JSX.Element {
   const [draft, setDraft] = useState(value)
   const [recording, setRecording] = useState(false)
   const [why, setWhy] = useState<string | null>(null)
@@ -661,7 +662,7 @@ function HotkeyRow({ value, disabled, onSave }: { value: string; disabled: boole
           className={`field-input mono hotkey-field${recording ? ' recording' : ''}`}
           type="text"
           readOnly
-          aria-label="Capture hotkey"
+          aria-label={label}
           disabled={disabled}
           placeholder={recording ? RECORD_PROMPT : undefined}
           value={recording ? '' : draft}
@@ -670,7 +671,7 @@ function HotkeyRow({ value, disabled, onSave }: { value: string; disabled: boole
           onBlur={() => recording && stop(true)}
           onKeyDown={onKeyDown}
         />
-        <button type="button" className="touch-target" aria-label="SAVE Capture hotkey" disabled={disabled || recording || draft === '' || draft === value} onClick={() => void onSave(draft)}>
+        <button type="button" className="touch-target" aria-label={`SAVE ${label}`} disabled={disabled || recording || draft === '' || draft === value} onClick={() => void onSave(draft)}>
           SAVE
         </button>
       </div>
@@ -712,7 +713,7 @@ function CaptureSection({
           <span>CAPTURE HOTKEY</span>
         </Tip>
       </h3>
-      <HotkeyRow value={capture.hotkey} disabled={!local} onSave={(v) => patch({ capture: { hotkey: v } })} />
+      <HotkeyRow label="Capture hotkey" value={capture.hotkey} disabled={!local} onSave={(v) => patch({ capture: { hotkey: v } })} />
       {status?.hotkeyError && <p className="label amber">{status.hotkeyError}</p>}
       <Tip help="capture.store" button block>
         <button
@@ -794,6 +795,63 @@ function CaptureSection({
       </div>
       {!local && <p className="label">{CHANGE_ON_PC}</p>}
       <InlineError text={error} />
+    </section>
+  )
+}
+
+const OVERLAY_HOTKEYS: { action: OverlayAction; label: string; help: HelpId }[] = [
+  { action: 'edit', label: 'EDIT MODE', help: 'overlay.edit' },
+  { action: 'prev', label: 'PREVIOUS STEP', help: 'overlay.prev' },
+  { action: 'next', label: 'NEXT STEP', help: 'overlay.next' },
+  { action: 'hide', label: 'HIDE / SHOW', help: 'overlay.hide' }
+]
+
+/** One overlay action's hotkey; a refused one (e.g. HOTKEY ALREADY USED) says why under its row. */
+function OverlayHotkeyRow({ action, label, help, value }: { action: OverlayAction; label: string; help: HelpId; value: string }): React.JSX.Element {
+  const { updateSettings, local } = useBca()
+  const { error, run } = useAction()
+  return (
+    <>
+      <h3 className="label">
+        <Tip help={help}>
+          <span>{label}</span>
+        </Tip>
+      </h3>
+      <HotkeyRow label={label} value={value} disabled={!local} onSave={(v) => run(() => updateSettings({ overlay: { hotkeys: { [action]: v } } }))} />
+      <InlineError text={error} />
+    </>
+  )
+}
+
+/** The in-game overlay: on/off and its four hotkeys; changed on this PC only. Its layout is edited in the overlay. */
+function OverlaySection({ settings }: { settings: PublicSettings }): React.JSX.Element {
+  const { updateSettings, local } = useBca()
+  const { error, busy, run } = useAction()
+  const { overlay } = settings
+  return (
+    <section className="panel settings-section" aria-label="OVERLAY">
+      <h2 className="label">
+        <Tip help="overlay.section">
+          <span>OVERLAY</span>
+        </Tip>
+      </h2>
+      <Tip help="overlay.enabled" button block>
+        <button
+          type="button"
+          className={`touch-target ${overlay.enabled ? 'primary' : ''}`}
+          aria-pressed={overlay.enabled}
+          disabled={!local || busy}
+          onClick={() => void run(() => updateSettings({ overlay: { enabled: !overlay.enabled } }))}
+        >
+          IN-GAME OVERLAY · {overlay.enabled ? 'ON' : 'OFF'}
+        </button>
+      </Tip>
+      <InlineError text={error} />
+      {OVERLAY_HOTKEYS.map(({ action, label, help }) => (
+        <OverlayHotkeyRow key={action} action={action} label={label} help={help} value={overlay.hotkeys[action]} />
+      ))}
+      <p className="label">THE GAME MUST RUN IN BORDERLESS WINDOWED MODE. THE GAME ALSO RECEIVES THESE KEYS: PICK KEYS IT DOES NOT USE.</p>
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
     </section>
   )
 }
@@ -893,6 +951,7 @@ export function SettingsScreen({ onCalibrate, onCalibrateFreight, onCalibrateHol
       <div className="settings-col">
         <ShipSection ships={ships} shipName={state.shipName} focus={focusSection === 'SHIP' ? focusN : 0} onCalibrateHologram={onCalibrateHologram} />
         <CaptureSection settings={settings} status={status} onCalibrate={onCalibrate} onCalibrateFreight={onCalibrateFreight} />
+        <OverlaySection settings={settings} />
       </div>
       <div className="settings-col">
         <CostsSection costs={settings.costs} />

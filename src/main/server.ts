@@ -12,19 +12,22 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import type { ReferenceData } from '../core/data/reference'
 import type { Command } from '../core/model/commands'
 import type { QtView } from '../core/plan/qt'
+import { stopWork } from '../core/hold/stopWork'
 import type { Store } from '../core/model/store'
 import { historyForClients } from '../core/model/run'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
 import type { HoloRoutes } from './holo/routes'
+import type { OverlayEvent } from './overlay/machine'
 import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
 import { CA_FILE_NAME, setupPage } from './setupPage'
 import { generateCode, type Settings } from './settings'
 import { TLS_FAILED, TlsUnavailableError, type Tls } from './tls'
+import type { ViewStore } from './viewStore'
 
 /**
  * A finished contract read. `error` is set when the read could not run (the capture failed, or "READ FAILED");
@@ -99,6 +102,18 @@ export interface ServerOptions {
   now?: () => number
   /** Extra browser origins allowed to connect (e.g. the Vite dev server), beyond the server's own. */
   allowedOrigins?: string[]
+  /** the shared view (camera, held stop); absent = no view message is sent and view.* messages are refused */
+  view?: ViewStore
+  /** reports what goes wrong after a change was applied (the client is told it went through); default console.error */
+  logError?: (what: string, e: unknown) => void
+  /**
+   * the in-game overlay's runtime (src/main/overlay/machine.ts) and its control; absent = no overlay message is sent and
+   * overlay.* messages are refused with OVERLAY_LOCAL_ONLY, as they are from a LAN device
+   */
+  overlay?: {
+    runtime(): OverlayRuntime
+    event(e: OverlayEvent): void
+  }
 }
 
 export interface ServerHandle {
@@ -115,6 +130,10 @@ export interface ServerHandle {
   /** QR code of lanUrl with the pairing code (`?code=`), which the pairing page submits */
   qrDataUrl(): Promise<string | null>
   broadcastStatus(): void
+  /** sends the shared view to every client (the view store's onChange) */
+  broadcastView(): void
+  /** sends the overlay's runtime to every client (after it changed); nothing without the overlay option */
+  broadcastOverlay(): void
   /** Reads the contract (the hotkey's path) and sends the result to every client; joins a read already running. */
   requestRead(): Promise<ReadOutcome>
 }
@@ -122,7 +141,8 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'overlay.mode', 'overlay.step']
+const OVERLAY_MESSAGES: readonly string[] = ['overlay.mode', 'overlay.step']
 /** the ack error for freight.forget from a LAN device */
 export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
 const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
@@ -144,6 +164,7 @@ function updateCheckRefusal(state: UpdateStatus['state']): string {
   }
 }
 const READ_UNAVAILABLE = 'contract reading is not available'
+const VIEW_UNAVAILABLE = 'the shared view is not available'
 
 /** A read request's target as a client sent it; undefined when it is malformed. */
 function readTargetOf(raw: unknown): ReadTarget | undefined {
@@ -152,7 +173,7 @@ function readTargetOf(raw: unknown): ReadTarget | undefined {
   if (typeof contractId !== 'string' || contractId === '' || !READ_TARGET_MODES.includes(mode as ReadTarget['mode'])) return undefined
   return { contractId, mode: mode as ReadTarget['mode'] }
 }
-const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'logConfirm', 'guideShown']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'logConfirm', 'guideShown', 'overlay']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 /** lanError while LAN is on and its port could not be bound (in use, or reserved by Windows) */
 export const portInUse = (port: number): string => `PORT ${port} IS IN USE — CHOOSE ANOTHER`
@@ -243,7 +264,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v ===
 /**
  * Why a LAN device may not send this patch, or null. These settings decide what this PC does with its screen, its
  * keys, its files and its network: the key setup, the reader (where screen crops are sent, which paid model reads
- * them), the capture (crop, display, stored captures and the capture hotkey), the log file it opens, and the LAN's
+ * them), the capture (crop, display, stored captures and the capture hotkey), the in-game overlay, the log file it opens, and the LAN's
  * HTTPS and port. Checked before the ack cache, so a cached ack can never let one through.
  */
 function localOnlyError(patch: Record<string, unknown>): string | null {
@@ -255,6 +276,7 @@ function localOnlyError(patch: Record<string, unknown>): string | null {
   if ('rotateToken' in patch) return UNPAIR_LOCAL_ONLY
   if ('reader' in patch) return READER_LOCAL_ONLY
   if ('capture' in patch) return CAPTURE_SETTINGS_LOCAL_ONLY
+  if ('overlay' in patch) return OVERLAY_SETTINGS_LOCAL_ONLY
   if ('logPath' in patch || 'channel' in patch) return LOG_LOCAL_ONLY
   return null
 }
@@ -288,6 +310,10 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
   if ('reader' in patch) {
     if (!isPlainObject(patch.reader)) return { error: 'reader must be an object' }
     out.reader = patch.reader as SettingsPatch['reader'] // field values are validated by the settings controller
+  }
+  if ('overlay' in patch) {
+    if (!isPlainObject(patch.overlay)) return { error: 'overlay must be an object' }
+    out.overlay = patch.overlay as SettingsPatch['overlay'] // field values are validated by the settings controller
   }
   if ('setKey' in patch) {
     const k = patch.setKey
@@ -378,7 +404,8 @@ const toPublic = (s: Settings): PublicSettings => ({
   // the workspace id stays on this PC; clients only learn whether one is set
   reader: { provider: s.reader.provider, claudeModel: s.reader.claudeModel, claudeWorkspaceIdSet: s.reader.claudeWorkspaceId !== null, openaiModel: s.reader.openaiModel },
   logConfirm: s.logConfirm,
-  guideShown: s.guide.shown
+  guideShown: s.guide.shown,
+  overlay: s.overlay
 })
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -423,6 +450,15 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   let httpsState: { state: LanHttpsStatus['state']; reason: string | null } = { state: 'off', reason: null }
   let tlsTimer: ReturnType<typeof setInterval> | null = null
   const now = opts.now ?? Date.now
+  const logError = opts.logError ?? ((what: string, e: unknown) => console.error(`BCA: ${what}:`, errorText(e)))
+  /** UNDO reverted a batch: the held stop goes back to what it was before an automatic one (viewStore.afterUndo) */
+  const undoView = (): void => {
+    try {
+      opts.view?.afterUndo()
+    } catch (e) {
+      logError('updating the shared view failed', e)
+    }
+  }
   /**
    * The last lockout (too many wrong codes): when its cooldown ends, and why its new code could not be saved. The PC
    * shows it (codeRotation) once the rotation is done.
@@ -623,8 +659,26 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
           const readId: unknown = msg.type === 'batch' ? msg.readId : undefined
           if (readId !== undefined && (typeof readId !== 'string' || readId === '')) return { type: 'ack', requestId, ok: false, error: 'readId must be a non-empty string' }
           if (readId !== undefined && appliedReads.has(readId)) return { type: 'ack', requestId, ok: false, error: READ_ALREADY_APPLIED }
+          // only the route's next stop: the plan lists the stop the owner is at first, so that is the only stop whose
+          // work a batch can move past (and hold)
+          const before = stopWork(store.plan)
           const r = typeof readId === 'string' ? store.dispatchAll(checked.commands, readId) : store.dispatchAll(checked.commands)
           if (!r.ok) return { type: 'ack', requestId, ok: false, error: r.error }
+          // BCA's own change (a clean freight read) holds the work it moved past; the owner's settles it. The batch is
+          // applied whatever happens to the view: a failure there is logged, never acked as a refusal
+          try {
+            if (msg.type === 'batch' && msg.auto === true) {
+              // the view gets every automatic batch (one undo entry each), even when the work after it cannot be read
+              let after = before
+              try {
+                after = stopWork(store.plan)
+              } finally {
+                opts.view?.afterAuto(before, after, new Date(now()).toISOString())
+              }
+            } else opts.view?.afterManual(checked.commands)
+          } catch (e) {
+            logError('updating the shared view failed', e)
+          }
           if (readId !== undefined) {
             appliedReads.add(readId)
             if (appliedReads.size > APPLIED_READS_SIZE) appliedReads.delete(appliedReads.values().next().value as string)
@@ -634,11 +688,16 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         }
         case 'undo': {
           const readId: unknown = msg.readId
-          if (readId === undefined) return store.undo() ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: NOTHING_TO_UNDO }
+          if (readId === undefined) {
+            if (!store.undo()) return { type: 'ack', requestId, ok: false, error: NOTHING_TO_UNDO }
+            undoView()
+            return { type: 'ack', requestId, ok: true }
+          }
           if (typeof readId !== 'string' || readId === '') return { type: 'ack', requestId, ok: false, error: 'readId must be a non-empty string' }
           if (!store.undoRead(readId)) return { type: 'ack', requestId, ok: false, error: TOO_LATE_TO_UNDO }
           // undone, the read can be applied again from its review
           appliedReads.delete(readId)
+          undoView()
           return { type: 'ack', requestId, ok: true }
         }
         case 'settings.update': {
@@ -660,6 +719,22 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         }
         case 'log.resync':
           opts.onResync()
+          return { type: 'ack', requestId, ok: true }
+        case 'view.camera':
+          if (!opts.view) return { type: 'ack', requestId, ok: false, error: VIEW_UNAVAILABLE }
+          return opts.view.setCamera(msg.direction) ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: VIEW_CAMERA_INVALID }
+        case 'view.release':
+          if (!opts.view) return { type: 'ack', requestId, ok: false, error: VIEW_UNAVAILABLE }
+          opts.view.release()
+          return { type: 'ack', requestId, ok: true }
+        // overlay.*: refused before this from a LAN device and without the overlay option (handle)
+        case 'overlay.mode':
+          if (msg.mode !== 'playing' && msg.mode !== 'editing') return { type: 'ack', requestId, ok: false, error: 'mode must be playing or editing' }
+          opts.overlay!.event({ type: 'mode', mode: msg.mode })
+          return { type: 'ack', requestId, ok: true }
+        case 'overlay.step':
+          if (msg.delta !== 1 && msg.delta !== -1) return { type: 'ack', requestId, ok: false, error: 'delta must be 1 or -1' }
+          opts.overlay!.event({ type: 'step', delta: msg.delta })
           return { type: 'ack', requestId, ok: true }
         default:
           return { type: 'ack', requestId, ok: false, error: 'unsupported message' }
@@ -791,6 +866,10 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (opts.onUpdateCheck?.()) return send(ws, { type: 'ack', requestId, ok: true })
       const state = opts.getUpdateStatus?.().state ?? 'disabled'
       return send(ws, { type: 'ack', requestId, ok: false, error: updateCheckRefusal(state) })
+    }
+    // the overlay window runs on this PC: a tablet may not drive it
+    if (OVERLAY_MESSAGES.includes(msg.type) && (!localSockets.has(ws) || !opts.overlay)) {
+      return send(ws, { type: 'ack', requestId, ok: false, error: OVERLAY_LOCAL_ONLY })
     }
     if (msg.type === 'settings.update' && isPlainObject(msg.patch) && !localSockets.has(ws)) {
       const error = localOnlyError(msg.patch)
@@ -1030,6 +1109,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       ws.on('message', (data) => onMessage(ws, data.toString()))
       send(ws, snapshot())
       send(ws, { type: 'session', local: localSockets.has(ws) })
+      if (opts.view) send(ws, { type: 'view', view: opts.view.state })
+      if (opts.overlay) send(ws, { type: 'overlay', overlay: opts.overlay.runtime() })
       sendStatus(ws)
     })
   }
@@ -1211,6 +1292,12 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     lanUrl,
     qrDataUrl: () => qrFor(pairingUrl()),
     broadcastStatus,
+    broadcastView: () => {
+      if (opts.view) broadcast({ type: 'view', view: opts.view.state })
+    },
+    broadcastOverlay: () => {
+      if (opts.overlay) broadcast({ type: 'overlay', overlay: opts.overlay.runtime() })
+    },
     requestRead
   }
 }

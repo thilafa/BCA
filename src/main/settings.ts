@@ -1,5 +1,5 @@
 import * as crypto from 'node:crypto'
-import { LOG_CONFIRM_MODES, type CaptureSettings, type LogConfirmMode, type ReaderSettings } from '../shared/protocol'
+import { hotkeyTaken, LOG_CONFIRM_MODES, OVERLAY_ACTIONS, type CaptureSettings, type LogConfirmMode, type OverlayAction, type OverlaySettings, type ReaderSettings } from '../shared/protocol'
 import { isValidAccelerator, isValidCrop } from './capture/cropMath'
 import { DEFAULT_COSTS, type CostSettings } from '../core/plan/travel'
 import { isObject, quarantine, readIfExists, UnreadableFileError, writeFileAtomic, writeFileAtomicSync } from './persistence'
@@ -21,11 +21,22 @@ export interface Settings {
   logConfirm: LogConfirmMode
   /** first-run guide: `shown` is saved once the guide has opened by itself, so it never does again */
   guide: { shown: boolean }
+  /** the in-game overlay: on/off, its hotkeys and its layout; this PC only */
+  overlay: OverlaySettings
 }
 
 export const isLogConfirmMode = (v: unknown): v is LogConfirmMode => typeof v === 'string' && (LOG_CONFIRM_MODES as readonly string[]).includes(v)
 
 export const DEFAULT_CAPTURE: Readonly<CaptureSettings> = Object.freeze({ displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true })
+
+export const DEFAULT_OVERLAY: Readonly<OverlaySettings> = Object.freeze({
+  enabled: false,
+  hotkeys: Object.freeze({ edit: 'F6', prev: 'F7', next: 'F8', hide: 'F9' }),
+  bar: Object.freeze({ visible: true, x: 0.5, y: 0.012 }),
+  card: Object.freeze({ visible: true, x: 0.86, y: 0.55, width: 0.22 }),
+  opacity: 0.4,
+  hologram: true
+})
 
 export const DEFAULT_READER: Readonly<ReaderSettings> = Object.freeze({ provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceId: null, openaiModel: null })
 
@@ -39,7 +50,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   reader: DEFAULT_READER,
   updates: Object.freeze({ enabled: true }),
   logConfirm: 'ask',
-  guide: Object.freeze({ shown: false })
+  guide: Object.freeze({ shown: false }),
+  overlay: DEFAULT_OVERLAY
 })
 
 export const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
@@ -58,7 +70,8 @@ export function createDefaultSettings(): Settings {
     reader: { ...DEFAULT_READER },
     updates: { ...DEFAULT_SETTINGS.updates },
     logConfirm: DEFAULT_SETTINGS.logConfirm,
-    guide: { ...DEFAULT_SETTINGS.guide }
+    guide: { ...DEFAULT_SETTINGS.guide },
+    overlay: mergeOverlay(DEFAULT_OVERLAY, undefined)
   }
 }
 
@@ -98,6 +111,99 @@ export function applyCapturePatch(current: CaptureSettings, patch: Record<string
   if ('autoScanOnAccept' in patch && typeof patch.autoScanOnAccept !== 'boolean') throw new Error('capture.autoScanOnAccept must be a boolean')
   if ('shutterSound' in patch && typeof patch.shutterSound !== 'boolean') throw new Error('capture.shutterSound must be a boolean')
   return mergeCapture(current, patch)
+}
+
+const OPACITY_MIN = 0.15
+const CARD_WIDTH_MIN = 0.12
+const CARD_WIDTH_MAX = 0.45
+
+const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+/** a finite number clamped to [min, max], else `fallback` */
+const fraction = (v: unknown, fallback: number, min = 0, max = 1): number => (isFiniteNumber(v) ? Math.min(max, Math.max(min, v)) : fallback)
+const flag = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback)
+
+/** Field by field: a missing or invalid field falls back to `base`, so an old settings.json gains the section. */
+function mergeOverlay(base: OverlaySettings, over: unknown): OverlaySettings {
+  const o = isObject(over) ? over : {}
+  const hotkeys = isObject(o.hotkeys) ? o.hotkeys : {}
+  const bar = isObject(o.bar) ? o.bar : {}
+  const card = isObject(o.card) ? o.card : {}
+  return {
+    enabled: flag(o.enabled, base.enabled),
+    hotkeys: Object.fromEntries(OVERLAY_ACTIONS.map((a) => [a, isValidAccelerator(hotkeys[a]) ? hotkeys[a] : base.hotkeys[a]])) as Record<OverlayAction, string>,
+    bar: { visible: flag(bar.visible, base.bar.visible), x: fraction(bar.x, base.bar.x), y: fraction(bar.y, base.bar.y) },
+    card: {
+      visible: flag(card.visible, base.card.visible),
+      x: fraction(card.x, base.card.x),
+      y: fraction(card.y, base.card.y),
+      width: fraction(card.width, base.card.width, CARD_WIDTH_MIN, CARD_WIDTH_MAX)
+    },
+    opacity: fraction(o.opacity, base.opacity, OPACITY_MIN, 1),
+    hologram: flag(o.hologram, base.hologram)
+  }
+}
+
+const OVERLAY_KEYS = ['enabled', 'hotkeys', 'bar', 'card', 'opacity', 'hologram']
+const OVERLAY_PIECE_KEYS = { bar: ['visible', 'x', 'y'], card: ['visible', 'x', 'y', 'width'] } as const
+
+/** Throws unless `value` is a boolean (when `kind` is 'boolean') or a finite number. */
+function checkField(path: string, value: unknown, kind: 'boolean' | 'number'): void {
+  if (kind === 'boolean' ? typeof value !== 'boolean' : !isFiniteNumber(value)) throw new Error(`${path} must be a ${kind === 'boolean' ? 'boolean' : 'finite number'}`)
+}
+
+/**
+ * Throws hotkeyTaken unless the four overlay hotkeys and `captureHotkey` all differ, ignoring case. The ones just
+ * chosen (`chosen`: overlay actions, or the capture hotkey) are checked last, so a clash names one of them when it is
+ * one of the pair.
+ */
+export function checkHotkeyClash(hotkeys: Record<OverlayAction, string>, captureHotkey: string, chosen: { actions?: readonly OverlayAction[]; capture?: boolean } = {}): void {
+  const picked = (a: OverlayAction): boolean => chosen.actions?.includes(a) ?? false
+  const keys = [
+    ...(chosen.capture ? [] : [captureHotkey]),
+    ...OVERLAY_ACTIONS.filter((a) => !picked(a)).map((a) => hotkeys[a]),
+    ...OVERLAY_ACTIONS.filter(picked).map((a) => hotkeys[a]),
+    ...(chosen.capture ? [captureHotkey] : [])
+  ]
+  const used = new Set<string>()
+  for (const key of keys) {
+    if (used.has(key.toLowerCase())) throw new Error(hotkeyTaken(key))
+    used.add(key.toLowerCase())
+  }
+}
+
+/**
+ * Returns `current` with the patch applied; throws when a given field is invalid. Numbers are clamped (opacity
+ * 0.15-1, card width 0.12-0.45, positions 0-1). When the patch touches the hotkeys, turns the overlay on, or comes
+ * with a new capture hotkey (`captureChanged`), the four hotkeys and `captureHotkey` must all differ (checkHotkeyClash);
+ * a layout change or turning the overlay off always passes, even with a clash loaded from an old file.
+ */
+export function applyOverlayPatch(current: OverlaySettings, patch: unknown, captureHotkey: string, captureChanged = false): OverlaySettings {
+  if (!isObject(patch)) throw new Error('overlay must be an object')
+  for (const k of Object.keys(patch)) if (!OVERLAY_KEYS.includes(k)) throw new Error(`unknown overlay setting: ${k}`)
+  if ('enabled' in patch) checkField('overlay.enabled', patch.enabled, 'boolean')
+  if ('hologram' in patch) checkField('overlay.hologram', patch.hologram, 'boolean')
+  if ('opacity' in patch) checkField('overlay.opacity', patch.opacity, 'number')
+  const hotkeys = 'hotkeys' in patch ? patch.hotkeys : {}
+  if (!isObject(hotkeys)) throw new Error('overlay.hotkeys must be an object')
+  for (const [k, v] of Object.entries(hotkeys)) {
+    if (!(OVERLAY_ACTIONS as readonly string[]).includes(k)) throw new Error(`unknown overlay hotkey: ${k}`)
+    if (!isValidAccelerator(v)) throw new Error(`overlay.hotkeys.${k} is not a valid accelerator`)
+  }
+  for (const piece of ['bar', 'card'] as const) {
+    if (!(piece in patch)) continue
+    const p = patch[piece]
+    if (!isObject(p)) throw new Error(`overlay.${piece} must be an object`)
+    const keys: readonly string[] = OVERLAY_PIECE_KEYS[piece]
+    for (const [k, v] of Object.entries(p)) {
+      if (!keys.includes(k)) throw new Error(`unknown overlay.${piece} setting: ${k}`)
+      checkField(`overlay.${piece}.${k}`, v, k === 'visible' ? 'boolean' : 'number')
+    }
+  }
+  const next = mergeOverlay(current, patch)
+  if ('hotkeys' in patch || patch.enabled === true || captureChanged) {
+    checkHotkeyClash(next.hotkeys, captureHotkey, { actions: OVERLAY_ACTIONS.filter((a) => a in hotkeys), capture: captureChanged })
+  }
+  return next
 }
 
 const PROVIDERS = ['claude', 'openai', 'ocr']
@@ -182,7 +288,8 @@ function merge(raw: unknown): Settings {
     reader: mergeReader(base.reader, raw.reader),
     updates: mergeKnown(base.updates, raw.updates),
     logConfirm: isLogConfirmMode(raw.logConfirm) ? raw.logConfirm : base.logConfirm,
-    guide: { shown: isObject(raw.guide) && raw.guide.shown === true }
+    guide: { shown: isObject(raw.guide) && raw.guide.shown === true },
+    overlay: mergeOverlay(base.overlay, raw.overlay)
   }
 }
 

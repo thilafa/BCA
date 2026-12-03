@@ -8,7 +8,7 @@ import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
 import { HELP } from '../../src/client/help/helpText'
 import { OPEN_DELAY_MS } from '../../src/client/help/Tip'
-import { bcaApi } from './bcaFixtures'
+import { bcaApi, OVERLAY_SETTINGS } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
@@ -23,7 +23,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   lanPort: 4787,
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask', guideShown: false,
+  logConfirm: 'ask', guideShown: false, overlay: OVERLAY_SETTINGS,
   ...over
 })
 
@@ -102,7 +102,7 @@ describe('Settings help tips', () => {
     mockBca()
     const { container } = render(<SettingsScreen onCalibrateHologram={() => {}} />)
     await screen.findByRole('button', { name: 'CALIBRATE HOLOGRAM' })
-    const ids = Object.keys(HELP).filter((id) => /^(log|lan|ship|capture|costs|reader)\./.test(id))
+    const ids = Object.keys(HELP).filter((id) => /^(log|lan|ship|capture|costs|reader|overlay)\./.test(id))
     expect(ids.length).toBeGreaterThan(30)
     for (const id of ids) expect(container.querySelector(`[data-help="${id}"]`), id).not.toBeNull()
   })

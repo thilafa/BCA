@@ -390,7 +390,8 @@ export function cameraClip(frame: CameraFrame, bounds: HoldBounds): { near: numb
   }
 }
 
-const VIEW_DIR: Record<HoldCameraView, Vec3> = {
+/** each preset's view direction (toward the camera; not unit length) */
+export const VIEW_DIR: Record<HoldCameraView, Vec3> = {
   iso: [0.62, 0.55, 0.78],
   // a hair off vertical so the orbit controls keep a defined up
   top: [0, 1, 0.001],

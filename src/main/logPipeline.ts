@@ -1,10 +1,12 @@
 import { EPOCH, parseTimestamp } from '../core/log/parser'
+import { parseQtLine } from '../core/log/qtJumps'
 import { autoConfirmBatch } from '../core/log/stopConfirm'
 import { linesToCommands, logContextFor, type LogContext } from '../core/log/toCommands'
 import type { Command } from '../core/model/commands'
 import type { Store } from '../core/model/store'
 import type { AppState } from '../core/model/types'
-import type { LogStatus } from '../shared/protocol'
+import type { PlanView } from '../core/plan/buildPlan'
+import type { ArrivalSignal, LogStatus } from '../shared/protocol'
 import { LogWatcher } from './logWatcher'
 
 export const LOG_NOT_FOUND = 'Game.log not found'
@@ -24,6 +26,12 @@ export interface LogPipelineOptions {
    * never called for the startup pass, a resync, a known contract or one bound to a scanned contract
    */
   onLiveAcceptedHauling?: () => void
+  /** an AUTOMATIC confirmation batch was applied; `before` is the plan just before it. Live lines only. */
+  onAutoBatch?: (before: PlanView) => void
+  /** the owner arrived somewhere, from a live line (never the startup pass or a resync) */
+  onLiveArrival?: (signal: ArrivalSignal) => void
+  /** onAutoBatch or onLiveArrival threw; the log keeps flowing either way */
+  onSignalError?: (e: unknown) => void
 }
 
 export interface LogPipeline {
@@ -58,6 +66,34 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     }
   }
 
+  /** The shared view's signals are best effort: a listener that throws is reported and never stops the log. */
+  const signal = (call: () => void): void => {
+    try {
+      call()
+    } catch (e) {
+      // the view catches up on the next signal
+      try {
+        opts.onSignalError?.(e)
+      } catch {
+        // nothing more can be done for this signal
+      }
+    }
+  }
+
+  /**
+   * Each log location of a live line that the store took as START (an older event, a manual START that wins, or
+   * an unknown place took nothing and signals nothing).
+   */
+  const liveLocations = (commands: Command[]): void => {
+    for (const cmd of commands) {
+      if (cmd.type !== 'location.fromLog') continue
+      const set = store.state.currentLocationSet
+      const locationId = store.state.currentLocation
+      if (set?.origin !== 'log' || set.at !== cmd.at || locationId === null) continue
+      signal(() => opts.onLiveArrival?.({ kind: 'location', locationId, inventory: cmd.code !== undefined }))
+    }
+  }
+
   /**
    * AUTOMATIC: the completions this live line recorded apply their GAME LOG CONFIRM batch, one line at a time
    * (each batch changes the plan), as user entries UNDO reverts like STOP DONE. Only these fresh completions and
@@ -69,8 +105,9 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     while (fresh.size > 0) {
       const batch = autoConfirmBatch(store.state, store.plan, fresh)
       if (!batch) return
+      const plan = store.plan
       // a refused batch stays a line for the owner; either way its completions are not tried again
-      store.dispatchAll(batch)
+      if (store.dispatchAll(batch).ok) signal(() => opts.onAutoBatch?.(plan))
       for (const cmd of batch) if (cmd.type === 'log.completionHandled') fresh.delete(cmd.key)
     }
   }
@@ -101,6 +138,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
 
   watcher.on('line', (line) => {
     learnQt([line], false)
+    if (parseQtLine(line)?.kind === 'arrived') signal(() => opts.onLiveArrival?.({ kind: 'quantum' }))
     const before = store.state.logCompletions
     const contractsBefore = store.state.contracts
     let commands: Command[]
@@ -111,6 +149,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
       warn(line)
       return
     }
+    liveLocations(commands)
     try {
       autoConfirm(before)
     } catch {

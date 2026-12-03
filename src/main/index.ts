@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { loadReferenceData } from '../core/data/load'
+import { stopWork, type StopWork } from '../core/hold/stopWork'
 import { createAutoScan } from './capture/autoScan'
 import { captureCrops, capturePreview } from './capture/capture'
 import { createHotkey } from './capture/hotkey'
@@ -14,6 +15,10 @@ import { createHoloGrids } from './holo/grids'
 import { createHoloModels, createSerial } from './holo/models'
 import { createHoloRoutes } from './holo/routes'
 import { detectInstalls, type DetectedInstall } from './installDetect'
+import { loadWin32Foreground, type Foreground } from './overlay/foreground'
+import { createOverlayHotkeys } from './overlay/hotkeys'
+import { OVERLAY_START, overlayAccepts, overlayReduce, type OverlayEvent } from './overlay/machine'
+import { createOverlayWindow } from './overlay/window'
 import { createSecretStore, keysUnreadable, keyStatus } from './secrets'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
 import { createQtLearner, createQtStore, seedQtFromBackups } from './qtLearning'
@@ -26,6 +31,7 @@ import { failedRead, readContract, type OrchestratorDeps } from './reader/orches
 import { createFreightTemplateStore } from './reader/freightTemplates'
 import { createPaddleReader, OCR_FILES, type Bitmap } from './reader/paddle'
 import { rememberLastOcr, scanScreen } from './reader/scan'
+import type { CaptureSettings, OverlaySettings } from '../shared/protocol'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
 import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
@@ -34,6 +40,7 @@ import { createSettingsController } from './settingsController'
 import { openTls } from './tls'
 import { openPersistentStore } from './stateStore'
 import { createUpdater } from './updater'
+import { createViewStore } from './viewStore'
 
 const SAVE_DEBOUNCE_MS = 250
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -110,6 +117,8 @@ async function main(): Promise<void> {
   const qtStore = createQtStore({ file: join(userData, 'qt-learned.json'), onError: logError('saving the learned QT times failed') })
   const qtLearner = createQtLearner({ ref, store: qtStore, onChange: () => server?.broadcastStatus() })
   let qtSeeding = false
+  // the view every screen shares (hold camera, held stop), in userData; clients get it over the socket
+  const view = createViewStore({ file: join(userData, 'view.json'), onChange: () => server?.broadcastView(), onError: logError('reading or saving the shared view failed') })
   const persistent = openPersistentStore({
     file: stateFile,
     ref,
@@ -141,6 +150,47 @@ async function main(): Promise<void> {
   })
   let registeredHotkey = initialSettings.capture.hotkey
 
+  // the in-game overlay (design §5): its runtime lives here, the window follows it and every client gets it. Disabled
+  // means no window and no overlay hotkeys watched
+  let overlayRuntime = OVERLAY_START
+  let foreground: Foreground | null = null
+  try {
+    foreground = loadWin32Foreground()
+  } catch (e) {
+    console.error(`BCA: the overlay cannot give focus back to the game (${errorText(e).split('\n')[0]}): after edit mode, click the game`)
+  }
+  const overlayWindow = createOverlayWindow({
+    url: () => new URL('/overlay', windowUrl()).toString(),
+    displayId: () => controller.settings.capture.displayId,
+    foreground,
+    onBlur: () => dispatchOverlay({ type: 'blur' }),
+    onError: (what, e) => logError(what)(e)
+  })
+  function dispatchOverlay(e: OverlayEvent): void {
+    if (!overlayAccepts(controller.settings.overlay.enabled, e)) return
+    const next = overlayReduce(overlayRuntime, e)
+    if (next === overlayRuntime) return
+    overlayRuntime = next
+    overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
+    server?.broadcastOverlay()
+  }
+  const overlayHotkeys = createOverlayHotkeys((action) => dispatchOverlay({ type: 'key', action }), {
+    loadKeyState: () => loadWin32KeyState(),
+    fallback: (onPress) => createHotkey(onPress),
+    log: (message) => console.error(`BCA: ${message}`)
+  })
+  /** what the overlay hotkeys were last armed with; a layout save (drag, size, opacity) leaves them armed as they are */
+  let armedHotkeys: string | null = null
+  function overlayChanged(overlay: OverlaySettings, capture: CaptureSettings): void {
+    const armed = overlay.enabled ? JSON.stringify([overlay.hotkeys, capture.hotkey]) : 'off'
+    if (armed !== armedHotkeys) {
+      armedHotkeys = armed
+      overlayHotkeys.set(overlay.enabled ? overlay.hotkeys : null, [capture.hotkey])
+    }
+    if (!overlay.enabled) dispatchOverlay({ type: 'disabled' })
+    overlayWindow.apply(overlay.enabled, overlayRuntime)
+  }
+
   let installs: DetectedInstall[] = []
   let pipeline: LogPipeline | null = null
 
@@ -159,8 +209,11 @@ async function main(): Promise<void> {
         registeredHotkey = capture.hotkey
         if (hotkey.set(capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
       }
+      // the overlay window covers the capture display: made again over a new one (overlayWindow.apply compares)
+      overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
       server?.broadcastStatus()
     },
+    overlayChanged,
     setKey: (provider, key) => secrets.set(provider, key),
     clearKey: (provider) => secrets.clear(provider),
     broadcastStatus: () => server?.broadcastStatus()
@@ -229,7 +282,23 @@ async function main(): Promise<void> {
       onStatus: () => server?.broadcastStatus(),
       autoConfirm: () => controller.settings.logConfirm === 'automatic',
       qt: qtLearner,
-      onLiveAcceptedHauling: () => autoScan.accepted()
+      onLiveAcceptedHauling: () => autoScan.accepted(),
+      // only the route's next stop: the plan lists the stop the owner is at first, so that is the only stop whose work
+      // a confirmation can move past (and hold)
+      // the view gets every automatic batch (one undo entry each), even when the work around it cannot be read
+      onAutoBatch: (plan) => {
+        let before: StopWork | null = null
+        let after: StopWork | null = null
+        try {
+          before = stopWork(plan)
+          after = before
+          after = stopWork(store.plan)
+        } finally {
+          view.afterAuto(before, after, new Date().toISOString())
+        }
+      },
+      onLiveArrival: (s) => view.arrived(s),
+      onSignalError: logError('updating the shared view from the game log failed')
     })
     // once per install, in the background: the QT times of the log backups next to the live log (fix round 1)
     if (path !== null && !qtSeeding) {
@@ -257,6 +326,8 @@ async function main(): Promise<void> {
   const windowUrl = (): string => devUrl ?? `http://127.0.0.1:${server!.port}/`
   function followServerPort(): void {
     if (!devUrl && mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(windowUrl()).catch(logError('reloading the window failed'))
+    // the overlay window loads its page again from the new port
+    overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
   }
   server = await startServer({
     startedAt,
@@ -289,6 +360,12 @@ async function main(): Promise<void> {
     getKeyStatus: () => keyStatus(secrets),
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
+    view,
+    logError: (what, e) => logError(what)(e),
+    overlay: {
+      runtime: () => overlayRuntime,
+      event: dispatchOverlay
+    },
     // the ship hologram: FleetYards models and cargo grids cached in userData/holo (one request to FleetYards at a
     // time between them), the calibration with the user's override
     holo: createHoloRoutes({
@@ -311,10 +388,24 @@ async function main(): Promise<void> {
   if (hotkey.set(controller.settings.capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
   updater.start()
   console.log(`BCA: core server listening on http://127.0.0.1:${server.port}/`)
+  overlayChanged(controller.settings.overlay, controller.settings.capture)
 
-  mainWindow = createWindow(windowUrl())
+  /** this PC's window; closing it closes the overlay too, so BCA quits as before (window-all-closed) */
+  const openMainWindow = (): BrowserWindow => {
+    const win = createWindow(windowUrl())
+    win.on('closed', () => {
+      // edit mode ends with the window (blur first, while the overlay window still exists: a later activate opens it
+      // playing), then the window goes so window-all-closed can quit BCA
+      dispatchOverlay({ type: 'blur' })
+      overlayWindow.dispose()
+    })
+    return win
+  }
+  mainWindow = openMainWindow()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow(windowUrl())
+    if (BrowserWindow.getAllWindows().length > 0) return
+    mainWindow = openMainWindow()
+    overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
   })
 
   // A configured path needs no detection; otherwise the log starts once the (slow) scan finishes
@@ -341,6 +432,8 @@ async function main(): Promise<void> {
     pipeline?.stop()
     autoScan.dispose()
     hotkey.dispose()
+    overlayHotkeys.dispose()
+    overlayWindow.dispose()
     persistent.stop()
     void (server?.close() ?? Promise.resolve())
       .catch(logError('closing the server failed'))

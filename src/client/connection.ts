@@ -6,7 +6,8 @@ import type { AppState, ArchivedRun, RunSummary } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
-import type { ClientMsg, PublicSettings, ServerMsg, SettingsPatch } from '@shared/protocol'
+import type { CameraDirection } from '@shared/camera'
+import type { ClientMsg, OverlayRuntime, PublicSettings, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
 
 export type StatusMsg = ServerMsg & { type: 'status' }
 export type AckResult = { ok: boolean; error?: string }
@@ -41,6 +42,10 @@ export interface ConnectionSnapshot {
   undoableArchive: boolean
   /** how many captures the PC took since this client connected (capture.taken; this PC's connections only) */
   captures: number
+  /** the view every screen shares (hold camera, held stop); null until the PC sends it */
+  view: ViewState | null
+  /** the in-game overlay's runtime (playing / editing, hidden, step ticks); null until the PC sends it */
+  overlay: OverlayRuntime | null
 }
 
 export interface ConnectionOptions {
@@ -84,7 +89,9 @@ export class BcaConnection {
     undoableRead: null,
     historyIndex: [],
     undoableArchive: false,
-    captures: 0
+    captures: 0,
+    view: null,
+    overlay: null
   }
   private listeners = new Set<() => void>()
   private pending = new Map<string, Pending>()
@@ -155,12 +162,35 @@ export class BcaConnection {
     return this.ack({ type: 'command', command })
   }
 
-  /** `readId`: the batch applies that screen read; the server applies a read once and tells every client */
-  sendBatch(commands: Command[], readId?: string): Promise<AckResult> {
+  /**
+   * `readId`: the batch applies that screen read; the server applies a read once and tells every client. `auto`: BCA
+   * applies it on its own (a clean freight read), not the owner's tap
+   */
+  sendBatch(commands: Command[], readId?: string, opts?: { auto?: boolean }): Promise<AckResult> {
     // an empty batch changes nothing yet acks ok: never sent, so a caller that built nothing hears about it (a read's
     // apply, with its readId, still goes: it marks the read applied everywhere)
     if (commands.length === 0 && readId === undefined) return Promise.resolve({ ok: false, error: NOTHING_TO_RECORD })
-    return this.ack(readId === undefined ? { type: 'batch', commands } : { type: 'batch', commands, readId })
+    return this.ack({ type: 'batch', commands, ...(readId === undefined ? {} : { readId }), ...(opts?.auto ? { auto: true as const } : {}) })
+  }
+
+  /** Turns the shared hold camera (every screen follows); the ack refuses a direction with no length. */
+  setCamera(direction: CameraDirection): Promise<AckResult> {
+    return this.ack({ type: 'view.camera', direction })
+  }
+
+  /** Drops the held stop on every screen. */
+  releaseHeld(): Promise<AckResult> {
+    return this.ack({ type: 'view.release' })
+  }
+
+  /** Switches the overlay between playing and editing (this PC only). */
+  overlayMode(mode: OverlayRuntime['mode']): Promise<AckResult> {
+    return this.ack({ type: 'overlay.mode', mode })
+  }
+
+  /** Steps the overlay's hold by one, as the previous / next hotkeys do (this PC only). */
+  overlayStep(delta: 1 | -1): Promise<AckResult> {
+    return this.ack({ type: 'overlay.step', delta })
   }
 
   async preview(commands: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }> {
@@ -292,6 +322,12 @@ export class BcaConnection {
         break
       case 'session':
         this.update({ local: msg.local })
+        break
+      case 'view':
+        this.update({ view: msg.view })
+        break
+      case 'overlay':
+        this.update({ overlay: msg.overlay })
         break
       case 'status':
         this.update({ status: msg })

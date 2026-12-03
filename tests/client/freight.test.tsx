@@ -9,7 +9,7 @@ import { CalibrateScreen } from '../../src/client/screens/CalibrateScreen'
 import type { Location } from '@core/data/reference'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
-import { bcaApi, contract, LOCATIONS } from './bcaFixtures'
+import { bcaApi, OVERLAY_SETTINGS, contract, LOCATIONS } from './bcaFixtures'
 import { objective } from '../builders'
 import { freightRead, type GroupSpec } from '../core/reader/freight/freightFixtures'
 
@@ -35,7 +35,7 @@ const settings = (autoAddClean: boolean) => ({
   lanPort: 4787,
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask' as const, guideShown: false
+  logConfirm: 'ask' as const, guideShown: false, overlay: OVERLAY_SETTINGS
 })
 
 const freight = (groups: GroupSpec[], id = 'F1', panels: Parameters<typeof freightRead>[1] = {}): ReadResult => ({
@@ -78,8 +78,10 @@ describe('freight reads in the app', () => {
     const api = mount({ read: CLEAN, undoableRead: 'F1' })
     render(<App />)
     await waitFor(() => expect(api.sendBatch).toHaveBeenCalledTimes(1))
-    const [cmds, readId] = vi.mocked(api.sendBatch).mock.calls[0]!
+    const [cmds, readId, opts] = vi.mocked(api.sendBatch).mock.calls[0]!
     expect(readId).toBe('F1')
+    // applied by BCA on its own, not a tap: the server holds the stop work it moves past
+    expect(opts).toEqual({ auto: true })
     expect(cmds).toEqual([
       expect.objectContaining({ type: 'cargo.pickedUp', objectiveId: 'G:0', legId: 'G:0~p0', scu: 280 }),
       { type: 'leg.setScu', origin: 'user', objectiveId: 'G:0', legId: 'G:0~p0', scu: 280 }

@@ -7,6 +7,8 @@ import type { PlanDiff } from '@core/plan/diff'
 import type { QtView } from '@core/plan/qt'
 import type { CostSettings } from '@core/plan/travel'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
+import type { HeldStop } from '@core/hold/stopWork'
+import type { CameraDirection } from './camera'
 
 /** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
 /** The ack error for an API key change from a LAN device. */
@@ -23,6 +25,10 @@ export const TOO_LATE_TO_UNDO = 'TOO LATE TO UNDO HERE — USE UNDO'
 export const READ_ALREADY_APPLIED = 'THIS READ WAS ALREADY APPLIED'
 /** The ack error for a capture setting change (crop, display, hotkey, stored captures, auto-add) from a LAN device. */
 export const CAPTURE_SETTINGS_LOCAL_ONLY = 'CAPTURE SETTINGS CAN ONLY BE CHANGED ON THIS PC'
+/** The ack error for an in-game overlay setting change (on/off, hotkeys, layout) from a LAN device. */
+export const OVERLAY_SETTINGS_LOCAL_ONLY = 'OVERLAY SETTINGS CAN ONLY BE CHANGED ON THIS PC'
+/** A hotkey refused because the capture hotkey or another overlay action already uses it (compared ignoring case). */
+export const hotkeyTaken = (accelerator: string): string => `HOTKEY ALREADY USED: ${accelerator}`
 /** The ack error for a reader change (provider, models) from a LAN device: it decides where this PC's screen goes. */
 export const READER_LOCAL_ONLY = 'THE READER CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for a log file change (path or install) from a LAN device: it decides which file this PC opens. */
@@ -64,6 +70,45 @@ export interface CaptureSettings {
   autoScanOnAccept: boolean
   /** this PC's window plays a camera-shutter sound when a capture is taken */
   shutterSound: boolean
+}
+
+/** What an overlay hotkey does: EDIT MODE, PREVIOUS STEP, NEXT STEP, HIDE / SHOW. */
+export type OverlayAction = 'edit' | 'prev' | 'next' | 'hide'
+export const OVERLAY_ACTIONS: readonly OverlayAction[] = ['edit', 'prev', 'next', 'hide']
+
+/**
+ * The in-game overlay (this PC only). Positions are fractions of the overlay display: `x` is a piece's centre / the
+ * display width, `y` its top / the display height; the card `width` is a fraction of the display width.
+ */
+export interface OverlaySettings {
+  enabled: boolean
+  /** an Electron accelerator per action; pairwise different, and different from the capture hotkey */
+  hotkeys: Record<OverlayAction, string>
+  bar: { visible: boolean; x: number; y: number }
+  card: { visible: boolean; x: number; y: number; width: number }
+  /** the overlay's opacity while playing, 0.15-1 */
+  opacity: number
+  hologram: boolean
+}
+
+/**
+ * The overlay's runtime, kept by the main process and never saved: `playing` (click-through) or `editing` (the window
+ * takes focus and the mouse), the pieces hidden by the hide hotkey, and `ticks`, a counter the previous / next hotkeys
+ * and overlay.step move by −1 / +1 (the overlay page steps the hold by the change).
+ */
+export interface OverlayRuntime {
+  mode: 'playing' | 'editing'
+  hidden: boolean
+  ticks: number
+}
+
+/** The ack error for an overlay control message (overlay.mode, overlay.step) from a LAN device. */
+export const OVERLAY_LOCAL_ONLY = 'THE OVERLAY CAN ONLY BE CONTROLLED ON THIS PC'
+
+export type OverlayPatch = Partial<Omit<OverlaySettings, 'hotkeys' | 'bar' | 'card'>> & {
+  hotkeys?: Partial<OverlaySettings['hotkeys']>
+  bar?: Partial<OverlaySettings['bar']>
+  card?: Partial<OverlaySettings['card']>
 }
 
 export type ReaderProvider = 'claude' | 'openai' | 'ocr'
@@ -114,6 +159,8 @@ export interface PublicSettings {
   logConfirm: LogConfirmMode
   /** the first-run guide has opened by itself once, on this PC or a second screen */
   guideShown: boolean
+  /** the in-game overlay; changed on this PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
+  overlay: OverlaySettings
 }
 
 /** how a game-log completion confirms its stop part (Polish 2 §1); 'ask' by default */
@@ -124,6 +171,8 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   /** fields to change; the merged result is validated as a whole */
   capture?: Partial<CaptureSettings>
   reader?: Partial<ReaderSettings>
+  /** fields to change; validated by the settings controller. This PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
+  overlay?: OverlayPatch
   /** stores an API key encrypted; the key is never echoed back */
   setKey?: { provider: KeyProvider; key: string }
   clearKey?: KeyProvider
@@ -176,11 +225,31 @@ export interface UpdateStatus {
 /** The update status error when BCA still runs a few seconds after the owner's RESTART (the installer did not start). */
 export const UPDATE_RESTART_FAILED = 'RESTART FAILED'
 
+/**
+ * The view every screen shares, kept on the PC: the hold camera's direction (null until one is set), the stop whose
+ * work the automatic tracking moved past and nobody confirmed yet, and whether a quantum arrival happened since the
+ * last location was set.
+ */
+export interface ViewState {
+  camera: CameraDirection | null
+  held: HeldStop | null
+  arrivedSince: boolean
+}
+
+/** What the game log says about arriving: a quantum jump ended, or the ship is at a place (with its inventory open). */
+export type ArrivalSignal = { kind: 'quantum' } | { kind: 'location'; locationId: string; inventory: boolean }
+
+/** The ack error for a view.camera whose direction is not three finite numbers with a length. */
+export const VIEW_CAMERA_INVALID = 'CAMERA DIRECTION INVALID'
+
 /** requestIds must be globally unique (use UUIDs): the server dedupes by requestId across all connections. */
 export type ClientMsg =
   | { type: 'command'; requestId: string; command: Command }
-  /** `readId`: the batch applies that screen read (Quick Fix APPLY); a read is applied at most once */
-  | { type: 'batch'; requestId: string; commands: Command[]; readId?: string }
+  /**
+   * `readId`: the batch applies that screen read (Quick Fix APPLY); a read is applied at most once. `auto`: BCA applied
+   * it on its own (a clean freight read), not a tap; work it moves past is held (ViewState.held)
+   */
+  | { type: 'batch'; requestId: string; commands: Command[]; readId?: string; auto?: true }
   | { type: 'preview'; requestId: string; commands: Command[] }
   /** `readId`: revert only the apply of that read, and only while it is the latest user action */
   | { type: 'undo'; requestId: string; readId?: string }
@@ -202,6 +271,14 @@ export type ClientMsg =
   | { type: 'update.check'; requestId: string }
   /** one archived run in full, for the HISTORY panel (Polish 4); read-only, any paired client */
   | { type: 'history.run'; requestId: string; id: string }
+  /** turns the shared hold camera to `direction` (normalized by the PC); any paired client */
+  | { type: 'view.camera'; requestId: string; direction: CameraDirection }
+  /** drops the held stop (the owner dismissed it); any paired client */
+  | { type: 'view.release'; requestId: string }
+  /** switches the overlay between playing and editing; this PC only (OVERLAY_LOCAL_ONLY) */
+  | { type: 'overlay.mode'; requestId: string; mode: 'playing' | 'editing' }
+  /** moves the overlay's step ticks by one, as the previous / next hotkeys do; this PC only */
+  | { type: 'overlay.step'; requestId: string; delta: 1 | -1 }
 
 export interface LogStatus {
   connected: boolean
@@ -238,6 +315,10 @@ export type ServerMsg =
     }
   /** sent once per connection after the snapshot: whether this connection is from this PC (only those may change API keys) */
   | { type: 'session'; local: boolean }
+  /** the shared view, sent after the session message and on every change */
+  | { type: 'view'; view: ViewState }
+  /** the overlay's runtime, sent after the session message and on every change (only when the PC runs the overlay) */
+  | { type: 'overlay'; overlay: OverlayRuntime }
   | { type: 'ack'; requestId: string; ok: boolean; error?: string }
   | { type: 'preview'; requestId: string; plan: PlanView; diff: PlanDiff }
   /** the answer to history.run: the run, or null when there is no such run */

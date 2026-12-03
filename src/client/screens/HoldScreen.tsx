@@ -1,18 +1,20 @@
-import { useEffect, useMemo, useState } from 'react'
-import { FLEETYARDS_BOW_CONFLICT, FLEETYARDS_NOT_USED, HOLO_SOURCE_FLEETYARDS, withFleetyardsFore, type FleetyardsGridsView } from '@core/hold/fleetyardsGrids'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { FLEETYARDS_BOW_CONFLICT, FLEETYARDS_NOT_USED, HOLO_SOURCE_FLEETYARDS, type FleetyardsGridsView } from '@core/hold/fleetyardsGrids'
 import { HOLO_SOURCE_ESTIMATE, type HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, ShipHold } from '@core/hold/types'
 import { commodityCodes, commodityKey } from '@core/model/commodityCodes'
 import type { PlanStop } from '@core/plan/buildPlan'
+import { normalizeDirection, sameDirection, type CameraDirection } from '@shared/camera'
 import type { AckResult } from '../connection'
 import { useBca } from '../BcaProvider'
 import { ErrorBanner, useDismissed } from '../components/banners'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
 import { CargoChips } from '../components/hold/CargoChips'
 import { DestinationChips } from '../components/hold/DestinationChips'
-import { dropLetters, groupByContract, groupByDestination, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
-import type { HoldCameraView } from '../components/hold/holdGeometry'
-import { holoFor, useFleetyardsGrids, useHologramToggle, useHoloCalibration } from '../components/hold/holoClient'
+import { HeldStopView } from '../components/hold/HeldStopView'
+import { groupByContract, groupByDestination, holdLetters, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
+import { VIEW_DIR, type HoldCameraView } from '../components/hold/holdGeometry'
+import { useHologramToggle, useShipHologram } from '../components/hold/holoClient'
 import { HoldIssues } from '../components/hold/HoldIssues'
 import { HoldLegend } from '../components/hold/HoldLegend'
 import {
@@ -37,12 +39,24 @@ import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, typ
 import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, boxInfo, holdCargo, holdIssues, holdLegend, nextDrop, type BoxInfo } from '../components/hold/stopView'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
+import { overlayScene, overlaySteps } from '../overlay/overlayModel'
 
-const VIEWS: { id: HoldCameraView; label: string }[] = [
-  { id: 'iso', label: 'ISO' },
-  { id: 'top', label: 'TOP' },
-  { id: 'side', label: 'SIDE' }
-]
+const VIEWS: { id: HoldCameraView; label: string; direction: CameraDirection }[] = (
+  [
+    { id: 'iso', label: 'ISO' },
+    { id: 'top', label: 'TOP' },
+    { id: 'side', label: 'SIDE' }
+  ] as const
+).map((v) => ({ ...v, direction: normalizeDirection(VIEW_DIR[v.id])! }))
+
+/** the preset the shared camera looks from (within 1°): ISO before any is shared, none for a free angle */
+const presetOf = (camera: CameraDirection | null): HoldCameraView | null =>
+  camera ? (VIEWS.find((v) => sameDirection(v.direction, camera))?.id ?? null) : 'iso'
+
+/** shown when the server refuses a camera direction without saying why */
+export const CAMERA_NOT_SHARED = 'CAMERA ANGLE NOT SHARED'
+/** shown when the server refuses NEXT STOP on a held stop without saying why */
+export const HELD_NOT_RELEASED = 'HELD STOP NOT RELEASED'
 
 /** the hold on arrival (this stop's unloads) or after it (this stop's loads in their planned spots) */
 type Phase = 'before' | 'after'
@@ -88,11 +102,13 @@ export interface HoldScreenProps {
  * there, and STOP COMPLETE, which sends what was ticked as one batch.
  */
 export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.Element {
-  const { state, plan, locations, ships, send, sendBatch, openContractDetail } = useBca()
+  const { state, plan, locations, ships, send, sendBatch, openContractDetail, view: shared, setCamera, releaseHeld } = useBca()
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   // stops after the next one; > 0 is a read-only preview
   const [offset, setOffset] = useState(0)
-  const [view, setView] = useState<HoldCameraView>('iso')
+  // the camera is shared by every client: a preset is marked while the shared direction is its own
+  const camera = shared?.camera ?? null
+  const preset = presetOf(camera)
   const [phase, setPhase] = useState<Phase>('before')
   // the row or chip hovered and the one pinned (a box row pinned is the selected box), shared by lists and legend
   const focus = useHoldFocus()
@@ -101,6 +117,8 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const [unticked, setUnticked] = useState<StopChecks>(NO_CHECKS)
   const [drawer, setDrawer] = useState<'partial' | 'aboard' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** the last camera error put in the banner: a camera turn that goes through clears that one only */
+  const cameraError = useRef<string | null>(null)
   const [busy, setBusy] = useState(false)
   // SCU HERE? amounts typed and not confirmed yet, by leg id, kept app-wide: STOP COMPLETE records them as
   // CONFIRM would (MP-R26, MP-R27)
@@ -111,19 +129,11 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const [ask, setAsk] = useState<{ text: string; n: number; place: string | null } | null>(
     notice ? { text: notice, n: 1, place: plan?.stops[0]?.locationId ?? null } : null
   )
-  // the ship hologram: the calibration the PC serves and this client's ON/OFF
-  const { calibration: holoCalibration } = useHoloCalibration()
+  // the ship hologram: the calibration the PC serves, FleetYards' grids, and this client's ON/OFF
   const [hologramOn, setHologramOn] = useHologramToggle()
-  // FleetYards' grids, matched by the PC, for a ship with a model (with the hologram off too: they can settle FRONT)
-  const holoShip = plan?.hold.hold?.ship ?? null
-  const hasModel = useMemo(() => holoFor(holoCalibration, holoShip) !== null, [holoCalibration, holoShip])
-  const fleetyards = useFleetyardsGrids(holoShip, hasModel)
-  // the entry in force by precedence, or the seed of an estimate (one object per ship: the canvas makes it once)
-  const holoEntry = useMemo(() => holoFor(holoCalibration, holoShip, fleetyards), [holoCalibration, holoShip, fleetyards])
-  const holoDrawn = hologramOn ? holoEntry : null
-  // the bow FleetYards' grids imply, when they settle it or their hull is drawn
   const shipHold = plan?.hold.hold ?? null
-  const shownHold = useMemo(() => (shipHold ? withFleetyardsFore(shipHold, fleetyards, holoDrawn) : null), [shipHold, fleetyards, holoDrawn])
+  const holoShip = shipHold?.ship ?? null
+  const { calibration: holoCalibration, fleetyards, entry: holoEntry, drawn: holoDrawn, shownHold } = useShipHologram(shipHold, hologramOn)
   const holoNote = hologramOn ? fleetyardsNote(holoEntry, fleetyards, !!holoShip && !!holoCalibration?.overridden.includes(holoShip)) : null
 
   // unticks belong to the next stop: forget those whose box it no longer lists (ids are positional
@@ -146,6 +156,34 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
       <section className="panel placeholder" aria-label="HOLD">
         <p className="label">WAITING FOR DATA…</p>
       </section>
+    )
+  }
+
+  /**
+   * turns the shared camera; a refusal or a lost connection shows in the error banner (the view stays where it was),
+   * and a turn that goes through clears it again (an error the banner shows for something else stays)
+   */
+  const turnCamera = (direction: CameraDirection): void => {
+    const shown = (text: string): void => {
+      cameraError.current = text
+      setError(text)
+    }
+    setCamera(direction).then(
+      (r) => {
+        if (!r.ok) return shown(r.error ?? CAMERA_NOT_SHARED)
+        const last = cameraError.current
+        cameraError.current = null
+        if (last !== null) setError((e) => (e === last ? null : e))
+      },
+      (e: unknown) => shown(messageOf(e))
+    )
+  }
+
+  /** NEXT STOP on a held stop: lets it go for every client; a refusal or a lost connection shows in the error banner */
+  const release = (): void => {
+    releaseHeld().then(
+      (r) => setError(r.ok ? null : (r.error ?? HELD_NOT_RELEASED)),
+      (e: unknown) => setError(messageOf(e))
     )
   }
 
@@ -181,7 +219,10 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const codes = commodityCodes(state)
   // a letter per drop-off, in the order the route drops there, the same on every stop of the route
   const nameOf = (id: string): string => locationById.get(id)?.name ?? id
-  const letters = dropLetters(stops, plan.hold.boxes.flatMap((b) => (b.destId === null ? [] : [{ id: b.destId, name: nameOf(b.destId) }])))
+  const letters = holdLetters(stops, plan.hold.boxes, nameOf)
+  // a stop the game confirmed on its own stays in place of the next stop until released (§5.7); later stops preview
+  const heldStop = offset === 0 ? (shared?.held ?? null) : null
+  const heldScene = heldStop ? overlayScene(heldStop, plan) : null
   const badged = (groups: CheckGroup[], badge: (r: BoxInfo, i: number, g: CheckGroup) => string): CheckGroup<ChecklistRow>[] =>
     groups.map((g) => ({ ...g, rows: g.rows.map((r, i) => ({ ...r, badge: badge(r, i, g) })) }))
   // unloads by contract, each box with this stop's letter and its pull order (A1, A2…; its 3D badge is the number);
@@ -340,6 +381,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
           index={index}
           nextIndex={nextIndex}
           locationById={locationById}
+          heldAt={heldStop?.locationId ?? null}
           onSelect={(i) => {
             setOffset(i - nextIndex)
             setError(null)
@@ -367,7 +409,16 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
             </button>
           </div>
         ))}
-      {!stop ? (
+      {heldStop && heldScene ? (
+        <HeldStopView
+          key={`${heldStop.locationId}|${heldStop.at}`}
+          scene={heldScene}
+          steps={overlaySteps(heldScene.work, letters, nameOf)}
+          placeName={nameOf(heldStop.locationId)}
+          onRelease={release}
+          canvas={plan.hold.hold ? { hold: shownHold ?? plan.hold.hold, view: preset ?? 'iso', direction: camera, onDirection: turnCamera, hologram: holoDrawn } : null}
+        />
+      ) : !stop ? (
         <section className="panel placeholder" aria-label={emptyText}>
           <p className="label">{emptyText}</p>
         </section>
@@ -377,7 +428,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
             <div className="hold-toolbar">
               <div className="segmented" role="group" aria-label="Camera">
                 {VIEWS.map((v) => (
-                  <button key={v.id} type="button" className={`touch-target ${view === v.id ? 'on' : ''}`} aria-pressed={view === v.id} onClick={() => setView(v.id)}>
+                  <button key={v.id} type="button" className={`touch-target ${preset === v.id ? 'on' : ''}`} aria-pressed={preset === v.id} onClick={() => turnCamera(v.direction)}>
                     {v.label}
                   </button>
                 ))}
@@ -451,7 +502,9 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     bright={bright}
                     fadeOthers={fadeOthers}
                     onDragging={focus.setDragging}
-                    view={view}
+                    view={preset ?? 'iso'}
+                    direction={camera}
+                    onDirection={turnCamera}
                     onMoveBox={preview ? undefined : phase === 'before' ? moveBox : moveLoad}
                     movable={phase === 'after' ? (step?.load ?? []) : undefined}
                     stays={phase === 'after' ? stays : undefined}
@@ -510,14 +563,14 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
       )}
       <div className="bottom-bar">
         {stop && (
-          <button type="button" className="touch-target" disabled={preview || !step || unloadRows.length + loadRows.length === 0} onClick={() => setDrawer('partial')}>
+          <button type="button" className="touch-target" disabled={preview || !!heldStop || !step || unloadRows.length + loadRows.length === 0} onClick={() => setDrawer('partial')}>
             PARTIAL TURN-IN
           </button>
         )}
         <button type="button" className="touch-target" onClick={() => setDrawer('aboard')}>
           ADJUST ABOARD
         </button>
-        {stop && !preview && (
+        {stop && !preview && !heldStop && (
           <button type="button" className="primary touch-target stop-complete" disabled={busy} onClick={complete}>
             STOP COMPLETE →
           </button>
