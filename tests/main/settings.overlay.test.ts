@@ -54,6 +54,17 @@ describe('overlay settings', () => {
     expect(applyOverlayPatch(DEFAULT_OVERLAY, { hotkeys: { prev: 'F8', next: 'F7' } }, 'Ctrl+Shift+F9').hotkeys).toMatchObject({ prev: 'F8', next: 'F7' })
   })
 
+  it('checks the clash only when the patch touches the hotkeys or turns the overlay on', () => {
+    // an old settings file left two actions on one key
+    const clashing = { ...DEFAULT_OVERLAY, enabled: true, hotkeys: { ...DEFAULT_OVERLAY.hotkeys, next: 'F7' } }
+    expect(applyOverlayPatch(clashing, { card: { x: 0.3 } }, 'Ctrl+Shift+F9').card.x).toBe(0.3)
+    expect(applyOverlayPatch(clashing, { enabled: false }, 'Ctrl+Shift+F9').enabled).toBe(false)
+    expect(() => applyOverlayPatch({ ...clashing, enabled: false }, { enabled: true }, 'Ctrl+Shift+F9')).toThrow('HOTKEY ALREADY USED: F7')
+    expect(() => applyOverlayPatch(clashing, { hotkeys: { hide: 'F10' } }, 'Ctrl+Shift+F9')).toThrow('HOTKEY ALREADY USED: F7')
+    // a new capture hotkey checks the pair too
+    expect(() => applyOverlayPatch(clashing, { card: { x: 0.3 } }, 'Ctrl+Shift+F10', true)).toThrow('HOTKEY ALREADY USED: F7')
+  })
+
   it('refuses an invalid accelerator, an unknown key and a non-boolean', () => {
     expect(() => applyOverlayPatch(DEFAULT_OVERLAY, { hotkeys: { edit: 'A' } }, 'Ctrl+Shift+F9')).toThrow() // needs a modifier
     expect(() => applyOverlayPatch(DEFAULT_OVERLAY, { hotkeys: { jump: 'F10' } }, 'Ctrl+Shift+F9')).toThrow()
@@ -96,6 +107,22 @@ describe('overlay settings', () => {
     // nor an overlay hotkey equal to the capture hotkey
     await expect(controller.apply({ overlay: { hotkeys: { edit: 'Ctrl+Shift+F9' } } })).rejects.toThrow('HOTKEY ALREADY USED: Ctrl+Shift+F9')
     expect(d.save).not.toHaveBeenCalled()
+  })
+
+  it('the controller lets a clash loaded from an old file stand for a layout save or turning off, not for turning on', async () => {
+    const d = deps()
+    const loaded: Settings = { ...createDefaultSettings(), overlay: { ...DEFAULT_OVERLAY, enabled: true, hotkeys: { ...DEFAULT_OVERLAY.hotkeys, next: 'F7' } } }
+    const controller = createSettingsController(loaded, d)
+    await controller.apply({ overlay: { card: { x: 0.3 } } })
+    expect(controller.settings.overlay.card.x).toBe(0.3)
+    await controller.apply({ overlay: { enabled: false } })
+    expect(controller.settings.overlay.enabled).toBe(false)
+    await expect(controller.apply({ overlay: { enabled: true } })).rejects.toThrow('HOTKEY ALREADY USED: F7')
+    expect(controller.settings.overlay.enabled).toBe(false)
+    // a new capture hotkey alone runs the same check
+    await expect(controller.apply({ capture: { hotkey: 'Ctrl+Shift+F10' } })).rejects.toThrow('HOTKEY ALREADY USED: F7')
+    expect(controller.settings.capture.hotkey).toBe('Ctrl+Shift+F9')
+    expect(d.save).toHaveBeenCalledTimes(2)
   })
 
   it('checks a capture hotkey and overlay hotkeys sent together against each other', async () => {

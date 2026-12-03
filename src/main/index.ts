@@ -179,8 +179,14 @@ async function main(): Promise<void> {
     fallback: (onPress) => createHotkey(onPress),
     log: (message) => console.error(`BCA: ${message}`)
   })
+  /** what the overlay hotkeys were last armed with; a layout save (drag, size, opacity) leaves them armed as they are */
+  let armedHotkeys: string | null = null
   function overlayChanged(overlay: OverlaySettings, capture: CaptureSettings): void {
-    overlayHotkeys.set(overlay.enabled ? overlay.hotkeys : null, [capture.hotkey])
+    const armed = overlay.enabled ? JSON.stringify([overlay.hotkeys, capture.hotkey]) : 'off'
+    if (armed !== armedHotkeys) {
+      armedHotkeys = armed
+      overlayHotkeys.set(overlay.enabled ? overlay.hotkeys : null, [capture.hotkey])
+    }
     if (!overlay.enabled) dispatchOverlay({ type: 'disabled' })
     overlayWindow.apply(overlay.enabled, overlayRuntime)
   }
@@ -203,6 +209,8 @@ async function main(): Promise<void> {
         registeredHotkey = capture.hotkey
         if (hotkey.set(capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
       }
+      // the overlay window covers the capture display: made again over a new one (overlayWindow.apply compares)
+      overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
       server?.broadcastStatus()
     },
     overlayChanged,

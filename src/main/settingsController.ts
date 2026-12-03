@@ -1,6 +1,6 @@
 import type { CostSettings } from '../core/plan/travel'
-import { hotkeyTaken, type KeyProvider, type SettingsPatch } from '../shared/protocol'
-import { applyCapturePatch, applyOverlayPatch, applyReaderPatch, applyCostsPatch, generateCode, generateToken, isLogConfirmMode, type Settings } from './settings'
+import type { KeyProvider, SettingsPatch } from '../shared/protocol'
+import { applyCapturePatch, applyOverlayPatch, applyReaderPatch, applyCostsPatch, checkHotkeyClash, generateCode, generateToken, isLogConfirmMode, type Settings } from './settings'
 
 export interface SettingsControllerDeps {
   save(settings: Settings): Promise<void>
@@ -92,11 +92,8 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
       const captureHotkey = (capture ?? settings.capture).hotkey
       const hotkeyChanged = captureHotkey !== settings.capture.hotkey
       // an overlay patch is checked against the capture hotkey it will live with; a new capture hotkey against the overlay's
-      const overlay = patch.overlay !== undefined ? applyOverlayPatch(settings.overlay, patch.overlay, captureHotkey) : null
-      if (!overlay && hotkeyChanged) {
-        const taken = Object.values(settings.overlay.hotkeys).some((k) => k.toLowerCase() === captureHotkey.toLowerCase())
-        if (taken) throw new Error(hotkeyTaken(captureHotkey))
-      }
+      const overlay = patch.overlay !== undefined ? applyOverlayPatch(settings.overlay, patch.overlay, captureHotkey, hotkeyChanged) : null
+      if (!overlay && hotkeyChanged) checkHotkeyClash(settings.overlay.hotkeys, captureHotkey, { capture: true })
       const next: Settings = {
         ...settings,
         ...(costs && { costs }),

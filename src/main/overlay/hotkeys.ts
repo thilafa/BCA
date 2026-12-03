@@ -50,6 +50,15 @@ export function createOverlayHotkeys(onPress: (action: OverlayAction) => void, d
   let fallbacks: [OverlayAction, Hotkey][] | null = null
   let timer: ReturnType<Timers['setInterval']> | null = null
 
+  /** one action: one that throws is logged and never stops the others or escapes the timer (Electron's error dialog) */
+  const press = (action: OverlayAction): void => {
+    try {
+      onPress(action)
+    } catch (e) {
+      deps.log(`overlay ${action} hotkey failed: ${firstLine(e)}`)
+    }
+  }
+
   // the reader loads on the first non-null set(); if it cannot, every later set() goes to the global shortcuts
   const reader = (): IsKeyDown | null => {
     if (isKeyDown === null && fallbacks === null) {
@@ -63,7 +72,7 @@ export function createOverlayHotkeys(onPress: (action: OverlayAction) => void, d
   }
   const useFallback = (why: string): void => {
     isKeyDown = null
-    fallbacks = OVERLAY_ACTIONS.map((action) => [action, deps.fallback(() => onPress(action))])
+    fallbacks = OVERLAY_ACTIONS.map((action) => [action, deps.fallback(() => press(action))])
     deps.log(`${why}: the overlay hotkeys use global shortcuts, which may not fire while the game has focus`)
   }
   const setFallbacks = (hotkeys: Record<OverlayAction, string>): void => {
@@ -106,7 +115,7 @@ export function createOverlayHotkeys(onPress: (action: OverlayAction) => void, d
           setFallbacks(hotkeys)
           return
         }
-        for (const action of fired) onPress(action)
+        for (const action of fired) press(action)
       }, KEY_POLL_MS)
       timer.unref?.()
     },

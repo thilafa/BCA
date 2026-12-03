@@ -8,15 +8,21 @@
 //   editing — the window takes the mouse and focus; leaving gives focus back to the window that was in front
 //             (Foreground.restore), which Windows may refuse (then one click on the game does it).
 // Losing focus while editing is reported (onBlur), so edit mode never keeps the mouse once the owner looks elsewhere.
+// The window follows the display: a new capture.displayId, or a display added, removed or changed (resolution, scale,
+// arrangement) while the overlay is on, re-creates it over the display it should cover when that moved.
 // Not unit-tested (Electron): the owner checks it in game (Task 11's checklist); symbolHit is (tests/shared).
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { symbolHit } from '../../shared/overlaySymbol'
 import type { OverlayRuntime } from '../../shared/protocol'
 import { resolveDisplay } from '../capture/capture'
-import { handFocusBack, type Foreground } from './foreground'
+import { leaveFocus, type Foreground } from './foreground'
 
 /** how often the pointer is checked against the corner symbol while playing */
 const POINTER_POLL_MS = 100
+/** the screen events that can move the display the window should cover */
+const DISPLAY_EVENTS = ['display-added', 'display-removed', 'display-metrics-changed'] as const
+
+const sameBounds = (a: Rectangle, b: Rectangle): boolean => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 
 export interface OverlayWindow {
   /** creates, updates or destroys the window to match */
@@ -48,6 +54,15 @@ export function createOverlayWindow(deps: OverlayWindowDeps): OverlayWindow {
   /** the pointer poll while playing, and whether the pointer was over the symbol at its last check */
   let pointer: ReturnType<typeof setInterval> | null = null
   let overSymbol = false
+  /** the runtime of the last apply while enabled (a display change re-creates the window in it); null while disabled */
+  let current: OverlayRuntime | null = null
+  let watchingDisplays = false
+
+  /** the display the window should cover: the saved one (capture.displayId), else the primary display */
+  const target = (): Electron.Display => {
+    const id = deps.displayId()
+    return (id === null ? null : resolveDisplay(id)) ?? screen.getPrimaryDisplay()
+  }
 
   const alive = (): BrowserWindow | null => (win && !win.isDestroyed() ? win : null)
   const passThrough = (w: BrowserWindow): void => w.setIgnoreMouseEvents(true)
@@ -87,9 +102,7 @@ export function createOverlayWindow(deps: OverlayWindowDeps): OverlayWindow {
     )
   }
 
-  function create(): BrowserWindow {
-    const id = deps.displayId()
-    const display = (id === null ? null : resolveDisplay(id)) ?? screen.getPrimaryDisplay()
+  function create(display: Electron.Display): BrowserWindow {
     const w = new BrowserWindow({
       ...display.bounds,
       transparent: true,
@@ -156,15 +169,16 @@ export function createOverlayWindow(deps: OverlayWindowDeps): OverlayWindow {
     const ours = w.isFocused()
     passThrough(w)
     watchPointer(w)
-    w.blur()
-    w.setFocusable(false)
     const handle = previous
     previous = null
+    // the hand-back first; the window is blurred only when it was not tried or Windows refused it (blurring first
+    // lets Chromium bring another topmost window forward instead of the game)
     try {
-      handFocusBack(deps.foreground, handle, ours)
+      leaveFocus(deps.foreground, handle, ours, () => w.blur())
     } catch (e) {
       deps.onError('giving focus back to the game failed', e)
     }
+    w.setFocusable(false)
   }
 
   function destroy(): void {
@@ -179,16 +193,47 @@ export function createOverlayWindow(deps: OverlayWindowDeps): OverlayWindow {
     w?.destroy()
   }
 
-  return {
-    apply(enabled, runtime) {
-      if (!enabled) return destroy()
-      let w = alive()
-      if (!w) w = win = create()
-      else if (deps.url() !== loaded) load(w, deps.url())
-      if (runtime.mode === mode) return
-      if (runtime.mode === 'editing') enterEditing(w)
-      else leaveEditing(w)
-    },
-    dispose: destroy
+  /** a display came, went or changed: the window moves over the display it should cover when that is another one */
+  const displaysChanged = (): void => {
+    try {
+      if (current && alive()) apply(true, current)
+    } catch (e) {
+      deps.onError('following a display change failed', e)
+    }
   }
+  function watchDisplays(on: boolean): void {
+    if (on === watchingDisplays) return
+    watchingDisplays = on
+    for (const event of DISPLAY_EVENTS) {
+      if (on) screen.on(event as 'display-added', displaysChanged)
+      else screen.removeListener(event as 'display-added', displaysChanged)
+    }
+  }
+
+  /** disabled: no window, and no display events watched */
+  function off(): void {
+    current = null
+    watchDisplays(false)
+    destroy()
+  }
+
+  function apply(enabled: boolean, runtime: OverlayRuntime): void {
+    if (!enabled) return off()
+    current = runtime
+    watchDisplays(true)
+    const display = target()
+    let w = alive()
+    // over another display than the one it should cover (a new capture.displayId, a display changed): made again there
+    if (w && bounds !== null && !sameBounds(bounds, display.bounds)) {
+      destroy()
+      w = null
+    }
+    if (!w) w = win = create(display)
+    else if (deps.url() !== loaded) load(w, deps.url())
+    if (runtime.mode === mode) return
+    if (runtime.mode === 'editing') enterEditing(w)
+    else leaveEditing(w)
+  }
+
+  return { apply, dispose: off }
 }

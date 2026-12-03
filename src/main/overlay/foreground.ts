@@ -19,6 +19,21 @@ export function handFocusBack(foreground: Foreground | null, handle: unknown, ov
   return overlayHadFocus && foreground !== null && foreground.restore(handle)
 }
 
+/**
+ * Leaving edit mode: hands focus back first (handFocusBack), and blurs the overlay only when that was not attempted or
+ * Windows refused it: deactivating the overlay first lets Chromium bring another topmost window forward instead of the
+ * game. A hand-back that throws still blurs, then throws. True when Windows accepted the hand-back.
+ */
+export function leaveFocus(foreground: Foreground | null, handle: unknown, overlayHadFocus: boolean, blur: () => void): boolean {
+  let handed = false
+  try {
+    handed = handFocusBack(foreground, handle, overlayHadFocus)
+  } finally {
+    if (!handed) blur()
+  }
+  return handed
+}
+
 /** Loads the foreground calls; throws when the platform is not Windows or koffi/user32 cannot be loaded. */
 export function loadWin32Foreground(platform: string = process.platform): Foreground {
   if (platform !== 'win32') throw new Error(`no foreground window calls on ${platform}`)

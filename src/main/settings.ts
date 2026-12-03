@@ -152,11 +152,32 @@ function checkField(path: string, value: unknown, kind: 'boolean' | 'number'): v
 }
 
 /**
- * Returns `current` with the patch applied; throws when a given field is invalid. Numbers are clamped (opacity
- * 0.15-1, card width 0.12-0.45, positions 0-1). The four hotkeys and `captureHotkey` must all differ, ignoring case:
- * a clash throws hotkeyTaken, naming a hotkey the patch sets when it is one of the pair.
+ * Throws hotkeyTaken unless the four overlay hotkeys and `captureHotkey` all differ, ignoring case. The ones just
+ * chosen (`chosen`: overlay actions, or the capture hotkey) are checked last, so a clash names one of them when it is
+ * one of the pair.
  */
-export function applyOverlayPatch(current: OverlaySettings, patch: unknown, captureHotkey: string): OverlaySettings {
+export function checkHotkeyClash(hotkeys: Record<OverlayAction, string>, captureHotkey: string, chosen: { actions?: readonly OverlayAction[]; capture?: boolean } = {}): void {
+  const picked = (a: OverlayAction): boolean => chosen.actions?.includes(a) ?? false
+  const keys = [
+    ...(chosen.capture ? [] : [captureHotkey]),
+    ...OVERLAY_ACTIONS.filter((a) => !picked(a)).map((a) => hotkeys[a]),
+    ...OVERLAY_ACTIONS.filter(picked).map((a) => hotkeys[a]),
+    ...(chosen.capture ? [captureHotkey] : [])
+  ]
+  const used = new Set<string>()
+  for (const key of keys) {
+    if (used.has(key.toLowerCase())) throw new Error(hotkeyTaken(key))
+    used.add(key.toLowerCase())
+  }
+}
+
+/**
+ * Returns `current` with the patch applied; throws when a given field is invalid. Numbers are clamped (opacity
+ * 0.15-1, card width 0.12-0.45, positions 0-1). When the patch touches the hotkeys, turns the overlay on, or comes
+ * with a new capture hotkey (`captureChanged`), the four hotkeys and `captureHotkey` must all differ (checkHotkeyClash);
+ * a layout change or turning the overlay off always passes, even with a clash loaded from an old file.
+ */
+export function applyOverlayPatch(current: OverlaySettings, patch: unknown, captureHotkey: string, captureChanged = false): OverlaySettings {
   if (!isObject(patch)) throw new Error('overlay must be an object')
   for (const k of Object.keys(patch)) if (!OVERLAY_KEYS.includes(k)) throw new Error(`unknown overlay setting: ${k}`)
   if ('enabled' in patch) checkField('overlay.enabled', patch.enabled, 'boolean')
@@ -179,13 +200,8 @@ export function applyOverlayPatch(current: OverlaySettings, patch: unknown, capt
     }
   }
   const next = mergeOverlay(current, patch)
-  // the hotkeys the patch sets come last, so a clash names the one just chosen
-  const order = [...OVERLAY_ACTIONS.filter((a) => !(a in hotkeys)), ...OVERLAY_ACTIONS.filter((a) => a in hotkeys)]
-  const used = new Set([captureHotkey.toLowerCase()])
-  for (const a of order) {
-    const key = next.hotkeys[a]
-    if (used.has(key.toLowerCase())) throw new Error(hotkeyTaken(key))
-    used.add(key.toLowerCase())
+  if ('hotkeys' in patch || patch.enabled === true || captureChanged) {
+    checkHotkeyClash(next.hotkeys, captureHotkey, { actions: OVERLAY_ACTIONS.filter((a) => a in hotkeys), capture: captureChanged })
   }
   return next
 }

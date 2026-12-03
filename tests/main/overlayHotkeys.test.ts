@@ -95,6 +95,28 @@ describe('createOverlayHotkeys: key-state polling', () => {
     hotkeys.dispose()
   })
 
+  it('an action that throws is logged and the others pressed in the same poll still fire', () => {
+    const { kb, onPress, log, hotkeys } = setup()
+    onPress.mockImplementation((action) => {
+      if (action === 'prev') throw new Error('prev broke\nstack')
+    })
+    hotkeys.set(DEFAULTS, [CAPTURE])
+    vi.advanceTimersByTime(KEY_POLL_MS)
+    // F7 and F8 seen down in the same poll
+    kb.press(F7, F8)
+    expect(() => vi.advanceTimersByTime(KEY_POLL_MS)).not.toThrow()
+    expect(onPress.mock.calls).toEqual([['prev'], ['next']])
+    expect(log).toHaveBeenCalledWith('overlay prev hotkey failed: prev broke')
+    // the poll goes on
+    kb.release(F7, F8)
+    vi.advanceTimersByTime(KEY_POLL_MS)
+    kb.press(F8)
+    vi.advanceTimersByTime(KEY_POLL_MS)
+    expect(onPress.mock.calls).toEqual([['prev'], ['next'], ['next']])
+    expect(vi.getTimerCount()).toBe(1)
+    hotkeys.dispose()
+  })
+
   it('does not fire a key already held when watching starts', () => {
     const { kb, onPress, hotkeys } = setup()
     kb.press(F8)
@@ -305,6 +327,19 @@ describe('createOverlayHotkeys: the globalShortcut fallback', () => {
     expect(log.mock.calls[0]![0]).toContain('user32 went away')
     hotkeys.dispose()
     expect(fallbacks.made.map((f) => f.active)).toEqual([null, null, null, null])
+  })
+
+  it('a global shortcut whose action throws is logged, never thrown', () => {
+    const { onPress, fallbacks, log, hotkeys } = setup(() => {
+      throw new Error('no key watcher on linux')
+    })
+    onPress.mockImplementation(() => {
+      throw new Error('edit broke')
+    })
+    hotkeys.set(DEFAULTS, [CAPTURE])
+    expect(() => fallbacks.made[0]!.onPress()).not.toThrow()
+    expect(log).toHaveBeenLastCalledWith('overlay edit hotkey failed: edit broke')
+    hotkeys.dispose()
   })
 
   it('logs a global shortcut that cannot register', () => {
