@@ -14,4 +14,4 @@ built as a sequence of plans. Each plan ends with working, testable software.
 | 5 | [In-game overlay](2026-12-03-overlay.md) | Transparent click-through overlay over the game (next-stop bar, 3D hold card, edit mode, `F6`–`F9` hotkeys), held stop after an automatic confirmation on the overlay and the Hold screen, shared hold camera ([design](../specs/2026-12-03-overlay-design.md), [in-game checklist](2026-12-03-overlay-ingame-checklist.md)) | Built — branch `thilafa/overlay-handoff-build-spec`; awaiting the owner's in-game checklist |
 | — | Later | Planner mode, 5.0 telemetry API | Not designed in detail |
 
-Plans 2–4 are written after the previous plan ships, so they build on real code.
+Plans 2–5 are written after the previous plan ships, so they build on real code.

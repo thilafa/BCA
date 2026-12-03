@@ -333,3 +333,14 @@ the settings.
 | Overlay hotkeys fire with modifiers held, unless the combination is another BCA hotkey | designer |
 | Step order is reverse drop order, not measured depth | designer |
 | Overlay off by default; hidden-by-hotkey not saved; hologram toggle in the edit menu | designer |
+
+## 9. Amendments after the build review (2026-12-03)
+
+- UNDO right after an automatic confirmation restores the hold as it was before that batch (in memory only; any
+  manual batch ends it), so the stop is no longer held and its counts are not doubled.
+- The corner symbol is detected by polling the cursor every 100 ms against its square, shared by the page and the
+  main process; the window installs no mouse hook (no `forward` on `setIgnoreMouseEvents`).
+- The step selection is anchored on the stop's place only: it survives the first automatic confirmation (the stop
+  becoming held where the owner is) and NEXT STOP at the same place; a window made again opens on step 1.
+- The hotkey clash check runs only when a change touches the overlay hotkeys or the capture hotkey, or turns the
+  overlay on; a layout change and turning it off always pass, even with a clash loaded from an old settings file.

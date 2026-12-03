@@ -23,8 +23,8 @@ For each item, note PASS, FAIL or what happened instead.
    Expected: the game responds to mouse and keys without a click. If not: note whether one click on the game restores
    it.
 5. **Unverified — the corner symbol.** With the game showing a cursor (mobiGlas or a terminal), click the corner symbol
-   (bottom left).
-   Expected: edit mode starts.
+   (bottom left); then click the game just beside it.
+   Expected: edit mode starts; beside the symbol the click reaches the game.
 6. **Alt-tab while editing.** In edit mode, alt-tab to another window.
    Expected: edit mode ends by itself.
 7. **Hotkeys while playing.** Press `F7` / `F8` while playing, also while sprinting or crouched; press `Ctrl+Shift+F9`
@@ -34,7 +34,7 @@ For each item, note PASS, FAIL or what happened instead.
 8. **Held stop after an automatic log confirmation.** At a pickup, with CONFIRM STOPS FROM THE GAME LOG on AUTOMATIC,
    call the freight elevator.
    Expected: the route and the bar's NEXT move on; the hold card and the tablet's Hold screen stay on this stop with
-   the boxes' spots.
+   the boxes' spots, and the card stays on the step you were on.
 9. **Release on arrival.** Quantum to the next stop.
    Expected: at the arrival the card and the tablet change to the new stop; the bar shows only `NEXT ▸ …` (no AT) until
    a terminal is opened there.
@@ -60,3 +60,9 @@ For each item, note PASS, FAIL or what happened instead.
 17. **Held stop after a freight terminal read.** At a pickup's freight elevator terminal, with AUTO-ADD CLEAN SCANS on,
     press the capture hotkey so a clean read is added on its own.
     Expected: the stop is held as in item 8 (card and Hold screen stay on this stop).
+18. **Mouse feel.** With the overlay ON, aim and look around while BCA processes game-log events (accept a contract,
+    call an elevator).
+    Expected: no stutter or lag in aim.
+19. **UNDO right after an automatic confirmation.** With a stop held (item 8), press UNDO on the tablet at once.
+    Expected: the hold view returns to normal for that stop (the checklists and STOP COMPLETE are back), and the card's
+    counts are not doubled.
