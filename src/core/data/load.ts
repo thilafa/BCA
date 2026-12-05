@@ -3,8 +3,22 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { normalizeLocationCodes, normalizeLocations, normalizeQtDefaults } from './reference'
+import { normalizeShipSpeeds, shipSpeedsByClass } from './shipSpeeds'
 import type { Body } from './bodies'
-import type { Commodity, ReferenceData, Ship } from './reference'
+import type { Commodity, ReferenceData, Ship, ShipSpeeds } from './reference'
+
+/**
+ * ship-speeds.json is optional at startup: missing or unreadable, BCA still starts and the speed dial draws no scale
+ * (as for an unknown ship); the problem is logged once here.
+ */
+function readShipSpeeds(dir: string): ReadonlyMap<string, ShipSpeeds> {
+  try {
+    return shipSpeedsByClass(normalizeShipSpeeds(JSON.parse(readFileSync(join(dir, 'ship-speeds.json'), 'utf8'))))
+  } catch (e) {
+    console.error(`ship-speeds.json could not be read; no ship speed scales: ${e instanceof Error ? e.message : String(e)}`)
+    return new Map()
+  }
+}
 
 function readList(dir: string, file: string, key: string): unknown[] {
   const parsed = JSON.parse(readFileSync(join(dir, file), 'utf8')) as Record<string, unknown>
@@ -30,5 +44,6 @@ export function loadReferenceData(dir: string): ReferenceData {
   const locationById = new Map(locations.map((l) => [l.id, l]))
   const locationCodes = normalizeLocationCodes(readJson('location-codes.json'), locationById)
   const qtDefaults = normalizeQtDefaults(readJson('qt-defaults.json'))
-  return { locations, ships, commodities, bodies, locationById, holdData, locationCodes, qtDefaults }
+  const shipSpeeds = readShipSpeeds(dir)
+  return { locations, ships, commodities, bodies, locationById, holdData, locationCodes, qtDefaults, shipSpeeds }
 }

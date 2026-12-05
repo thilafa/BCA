@@ -1,0 +1,1925 @@
+{
+  "source": "Star Citizen Wiki API, https://api.star-citizen.wiki/api/v2/vehicles (index; credit api.star-citizen.wiki; non-commercial use)",
+  "version": "4.10.3-LIVE.13165946",
+  "fetchedAt": "2026-12-05",
+  "ships": [
+    {
+      "className": "AEGS_Avenger_Stalker",
+      "name": "Avenger Stalker",
+      "scm": 262,
+      "boost": 610,
+      "max": 1425
+    },
+    {
+      "className": "AEGS_Avenger_Stalker_Display",
+      "name": "Avenger Stalker",
+      "scm": 262,
+      "boost": 610,
+      "max": 1425
+    },
+    {
+      "className": "AEGS_Avenger_Titan",
+      "name": "Avenger Titan",
+      "scm": 262,
+      "boost": 610,
+      "max": 1425
+    },
+    {
+      "className": "AEGS_Avenger_Titan_Renegade",
+      "name": "Avenger Titan Renegade",
+      "scm": 262,
+      "boost": 610,
+      "max": 1425
+    },
+    {
+      "className": "AEGS_Avenger_Warlock",
+      "name": "Avenger Warlock",
+      "scm": 262,
+      "boost": 610,
+      "max": 1425
+    },
+    {
+      "className": "AEGS_Eclipse",
+      "name": "Eclipse",
+      "scm": 210,
+      "boost": 510,
+      "max": 1100
+    },
+    {
+      "className": "AEGS_Eclipse_BIS2950",
+      "name": "Eclipse",
+      "scm": 210,
+      "boost": 510,
+      "max": 1100
+    },
+    {
+      "className": "AEGS_Gladius",
+      "name": "Gladius",
+      "scm": 226,
+      "boost": 520,
+      "max": 1193
+    },
+    {
+      "className": "AEGS_Gladius_PIR",
+      "name": "Gladius Pirate",
+      "scm": 226,
+      "boost": 520,
+      "max": 1193
+    },
+    {
+      "className": "AEGS_Gladius_Valiant",
+      "name": "Gladius Valiant",
+      "scm": 226,
+      "boost": 520,
+      "max": 1193
+    },
+    {
+      "className": "AEGS_Hammerhead_GS",
+      "name": "Hammerhead",
+      "scm": 160,
+      "boost": 340,
+      "max": 1000
+    },
+    {
+      "className": "AEGS_Idris_M",
+      "name": "Idris-M",
+      "scm": 110,
+      "boost": 220,
+      "max": 850
+    },
+    {
+      "className": "AEGS_Idris_P",
+      "name": "Idris-P",
+      "scm": 110,
+      "boost": 220,
+      "max": 850
+    },
+    {
+      "className": "AEGS_Idris_P_Collector_Military",
+      "name": "Idris-P Wikelo War Special",
+      "scm": 110,
+      "boost": 220,
+      "max": 850
+    },
+    {
+      "className": "AEGS_Idris_P_FW_25",
+      "name": "Idris-P",
+      "scm": 110,
+      "boost": 220,
+      "max": 850
+    },
+    {
+      "className": "AEGS_Idris_P_TSG",
+      "name": "Idris-P",
+      "scm": 110,
+      "boost": 220,
+      "max": 850
+    },
+    {
+      "className": "AEGS_Javelin",
+      "name": "Javelin",
+      "scm": 50,
+      "boost": 290,
+      "max": 900
+    },
+    {
+      "className": "AEGS_Reclaimer",
+      "name": "Reclaimer",
+      "scm": 110,
+      "boost": 290,
+      "max": 870
+    },
+    {
+      "className": "AEGS_Reclaimer_Showdown",
+      "name": "Reclaimer 2949 Best In Show Edition",
+      "scm": 110,
+      "boost": 290,
+      "max": 870
+    },
+    {
+      "className": "AEGS_Redeemer",
+      "name": "Redeemer",
+      "scm": 203,
+      "boost": 400,
+      "max": 1050
+    },
+    {
+      "className": "AEGS_Retaliator",
+      "name": "Retaliator",
+      "scm": 205,
+      "boost": 400,
+      "max": 1100
+    },
+    {
+      "className": "AEGS_Sabre",
+      "name": "Sabre",
+      "scm": 223,
+      "boost": 480,
+      "max": 1235
+    },
+    {
+      "className": "AEGS_Sabre_Comet",
+      "name": "Sabre Comet",
+      "scm": 223,
+      "boost": 480,
+      "max": 1235
+    },
+    {
+      "className": "AEGS_Sabre_Firebird",
+      "name": "Sabre Firebird",
+      "scm": 240,
+      "boost": 600,
+      "max": 1400
+    },
+    {
+      "className": "AEGS_Sabre_Firebird_Collector_Milt",
+      "name": "Sabre Firebird Wikelo War Special",
+      "scm": 240,
+      "boost": 600,
+      "max": 1400
+    },
+    {
+      "className": "AEGS_Sabre_Peregrine",
+      "name": "Sabre Peregrine",
+      "scm": 267,
+      "boost": 655,
+      "max": 1447
+    },
+    {
+      "className": "AEGS_Sabre_Peregrine_Collector_Competition",
+      "name": "Sabre Peregrine Wikelo Speedy Special",
+      "scm": 267,
+      "boost": 655,
+      "max": 1447
+    },
+    {
+      "className": "AEGS_Sabre_Raven",
+      "name": "Sabre Raven",
+      "scm": 240,
+      "boost": 600,
+      "max": 1400
+    },
+    {
+      "className": "AEGS_Sabre_Raven_EX",
+      "name": "Sabre Raven EX",
+      "scm": 233,
+      "boost": 560,
+      "max": 1320
+    },
+    {
+      "className": "AEGS_Tiburon",
+      "name": "Tiburon",
+      "scm": 150,
+      "boost": 330,
+      "max": 975
+    },
+    {
+      "className": "AEGS_Vanguard",
+      "name": "Vanguard Warden",
+      "scm": 210,
+      "boost": 458,
+      "max": 1075
+    },
+    {
+      "className": "AEGS_Vanguard_Harbinger",
+      "name": "Vanguard Harbinger",
+      "scm": 212,
+      "boost": 462,
+      "max": 1085
+    },
+    {
+      "className": "AEGS_Vanguard_Hoplite",
+      "name": "Vanguard Hoplite",
+      "scm": 209,
+      "boost": 435,
+      "max": 1115
+    },
+    {
+      "className": "AEGS_Vanguard_Sentinel",
+      "name": "Vanguard Sentinel",
+      "scm": 217,
+      "boost": 462,
+      "max": 1075
+    },
+    {
+      "className": "ANVL_Arrow",
+      "name": "Arrow",
+      "scm": 229,
+      "boost": 515,
+      "max": 1215
+    },
+    {
+      "className": "ANVL_Asgard",
+      "name": "Asgard",
+      "scm": 203,
+      "boost": 425,
+      "max": 1075
+    },
+    {
+      "className": "ANVL_Asgard_Collector_Military",
+      "name": "Asgard Wikelo War Special",
+      "scm": 203,
+      "boost": 425,
+      "max": 1075
+    },
+    {
+      "className": "ANVL_C8R_Pisces",
+      "name": "C8R Pisces Rescue",
+      "scm": 220,
+      "boost": 460,
+      "max": 1150
+    },
+    {
+      "className": "ANVL_C8X_Pisces_Expedition",
+      "name": "C8X Pisces Expedition",
+      "scm": 220,
+      "boost": 460,
+      "max": 1150
+    },
+    {
+      "className": "ANVL_C8_Pisces",
+      "name": "C8 Pisces",
+      "scm": 220,
+      "boost": 460,
+      "max": 1150
+    },
+    {
+      "className": "ANVL_Carrack",
+      "name": "Carrack",
+      "scm": 140,
+      "boost": 315,
+      "max": 1050
+    },
+    {
+      "className": "ANVL_Carrack_BIS2950",
+      "name": "Carrack",
+      "scm": 140,
+      "boost": 315,
+      "max": 1050
+    },
+    {
+      "className": "ANVL_Carrack_Expedition",
+      "name": "Carrack Expedition",
+      "scm": 140,
+      "boost": 315,
+      "max": 1050
+    },
+    {
+      "className": "ANVL_Gladiator",
+      "name": "Gladiator",
+      "scm": 210,
+      "boost": 480,
+      "max": 1125
+    },
+    {
+      "className": "ANVL_Hawk",
+      "name": "Hawk",
+      "scm": 225,
+      "boost": 490,
+      "max": 1217
+    },
+    {
+      "className": "ANVL_Hornet_F7A_Mk1",
+      "name": "F7A Hornet Mk I",
+      "scm": 220,
+      "boost": 479,
+      "max": 1146
+    },
+    {
+      "className": "ANVL_Hornet_F7A_Mk2",
+      "name": "F7A Hornet Mk II",
+      "scm": 220,
+      "boost": 479,
+      "max": 1146
+    },
+    {
+      "className": "ANVL_Hornet_F7A_Mk2_Exec_Military",
+      "name": "Hornet F7A Mk II PYAM Exec",
+      "scm": 220,
+      "boost": 479,
+      "max": 1146
+    },
+    {
+      "className": "ANVL_Hornet_F7A_Mk2_Exec_Stealth",
+      "name": "Hornet F7A Mk II PYAM Exec",
+      "scm": 220,
+      "boost": 479,
+      "max": 1146
+    },
+    {
+      "className": "ANVL_Hornet_F7C",
+      "name": "F7C Hornet Mk I",
+      "scm": 220,
+      "boost": 480,
+      "max": 1150
+    },
+    {
+      "className": "ANVL_Hornet_F7CM",
+      "name": "F7C-M Super Hornet Mk I",
+      "scm": 219,
+      "boost": 477,
+      "max": 1142
+    },
+    {
+      "className": "ANVL_Hornet_F7CM_Heartseeker",
+      "name": "F7C-M Hornet Heartseeker Mk I",
+      "scm": 219,
+      "boost": 477,
+      "max": 1142
+    },
+    {
+      "className": "ANVL_Hornet_F7CM_Mk2",
+      "name": "F7C-M Super Hornet Mk II",
+      "scm": 215,
+      "boost": 465,
+      "max": 1125
+    },
+    {
+      "className": "ANVL_Hornet_F7CM_Mk2_Heartseeker",
+      "name": "F7C-M Hornet Heartseeker Mk II",
+      "scm": 215,
+      "boost": 465,
+      "max": 1125
+    },
+    {
+      "className": "ANVL_Hornet_F7CR",
+      "name": "F7C-R Hornet Tracker Mk I",
+      "scm": 219,
+      "boost": 477,
+      "max": 1142
+    },
+    {
+      "className": "ANVL_Hornet_F7CR_Mk2",
+      "name": "F7C-R Hornet Tracker Mk II",
+      "scm": 220,
+      "boost": 480,
+      "max": 1150
+    },
+    {
+      "className": "ANVL_Hornet_F7CS",
+      "name": "F7C-S Hornet Ghost Mk I",
+      "scm": 219,
+      "boost": 477,
+      "max": 1142
+    },
+    {
+      "className": "ANVL_Hornet_F7CS_Mk2",
+      "name": "F7C-S Hornet Ghost Mk II",
+      "scm": 220,
+      "boost": 480,
+      "max": 1150
+    },
+    {
+      "className": "ANVL_Hornet_F7C_Mk2",
+      "name": "F7C Hornet Mk II",
+      "scm": 220,
+      "boost": 480,
+      "max": 1150
+    },
+    {
+      "className": "ANVL_Hornet_F7C_Wildfire",
+      "name": "F7C Hornet Wildfire Mk I",
+      "scm": 220,
+      "boost": 480,
+      "max": 1150
+    },
+    {
+      "className": "ANVL_Hornet_F7_Mk2_Collector_Mod",
+      "name": "F7 Hornet Mk Wikelo",
+      "scm": 215,
+      "boost": 465,
+      "max": 1125
+    },
+    {
+      "className": "ANVL_Hurricane",
+      "name": "Hurricane",
+      "scm": 214,
+      "boost": 480,
+      "max": 1125
+    },
+    {
+      "className": "ANVL_Liberator",
+      "name": "Liberator",
+      "scm": 115,
+      "boost": 270,
+      "max": 950
+    },
+    {
+      "className": "ANVL_Lightning_F8",
+      "name": "F8A Lightning",
+      "scm": 210,
+      "boost": 445,
+      "max": 1075
+    },
+    {
+      "className": "ANVL_Lightning_F8C",
+      "name": "F8C Lightning",
+      "scm": 210,
+      "boost": 445,
+      "max": 1075
+    },
+    {
+      "className": "ANVL_Lightning_F8C_Collector_Military",
+      "name": "F8C Lightning Wikelo War Special",
+      "scm": 210,
+      "boost": 445,
+      "max": 1075
+    },
+    {
+      "className": "ANVL_Lightning_F8C_Collector_Stealth",
+      "name": "F8C Lightning Wikelo Sneak Special",
+      "scm": 210,
+      "boost": 445,
+      "max": 1075
+    },
+    {
+      "className": "ANVL_Lightning_F8C_Exec",
+      "name": "F8C Lightning Executive Edition",
+      "scm": 210,
+      "boost": 445,
+      "max": 1075
+    },
+    {
+      "className": "ANVL_Lightning_F8C_Exec_Military",
+      "name": "F8C Lightning PYAM Exec",
+      "scm": 210,
+      "boost": 445,
+      "max": 1075
+    },
+    {
+      "className": "ANVL_Lightning_F8C_Exec_Stealth",
+      "name": "F8C Lightning PYAM Exec",
+      "scm": 210,
+      "boost": 445,
+      "max": 1075
+    },
+    {
+      "className": "ANVL_Lightning_F8C_Plat",
+      "name": "F8C Lightning",
+      "scm": 210,
+      "boost": 445,
+      "max": 1075
+    },
+    {
+      "className": "ANVL_Paladin",
+      "name": "Paladin",
+      "scm": 175,
+      "boost": 340,
+      "max": 950
+    },
+    {
+      "className": "ANVL_Terrapin",
+      "name": "Terrapin",
+      "scm": 200,
+      "boost": 320,
+      "max": 1150
+    },
+    {
+      "className": "ANVL_Terrapin_Medic",
+      "name": "Terrapin Medic",
+      "scm": 200,
+      "boost": 320,
+      "max": 1150
+    },
+    {
+      "className": "ANVL_Terrapin_Medic_Collector_Medic",
+      "name": "Terrapin Medic Wikelo Savior Special",
+      "scm": 200,
+      "boost": 320,
+      "max": 1150
+    },
+    {
+      "className": "ANVL_Valkyrie",
+      "name": "Valkyrie",
+      "scm": 207,
+      "boost": 431,
+      "max": 1110
+    },
+    {
+      "className": "ANVL_Valkyrie_BIS2950",
+      "name": "Valkyrie",
+      "scm": 207,
+      "boost": 431,
+      "max": 1110
+    },
+    {
+      "className": "ARGO_MOLE",
+      "name": "MOLE",
+      "scm": 140,
+      "boost": 340,
+      "max": 960
+    },
+    {
+      "className": "ARGO_MOLE_BTALA",
+      "name": "MOLE Alliance",
+      "scm": 140,
+      "boost": 340,
+      "max": 960
+    },
+    {
+      "className": "ARGO_MOTH",
+      "name": "MOTH",
+      "scm": 140,
+      "boost": 340,
+      "max": 960
+    },
+    {
+      "className": "ARGO_MPUV",
+      "name": "MPUV Cargo",
+      "scm": 170,
+      "boost": 360,
+      "max": 890
+    },
+    {
+      "className": "ARGO_MPUV_1T",
+      "name": "MPUV Tractor",
+      "scm": 175,
+      "boost": 365,
+      "max": 895
+    },
+    {
+      "className": "ARGO_MPUV_Transport",
+      "name": "MPUV Personnel",
+      "scm": 170,
+      "boost": 360,
+      "max": 890
+    },
+    {
+      "className": "ARGO_RAFT",
+      "name": "RAFT",
+      "scm": 140,
+      "boost": 340,
+      "max": 990
+    },
+    {
+      "className": "ARGO_RAFT_Collector_Indust",
+      "name": "RAFT Wikelo Work Special",
+      "scm": 140,
+      "boost": 340,
+      "max": 990
+    },
+    {
+      "className": "ARGO_SRV",
+      "name": "SRV",
+      "scm": 200,
+      "boost": 460,
+      "max": 1100
+    },
+    {
+      "className": "BANU_Defender",
+      "name": "Defender",
+      "scm": 222,
+      "boost": 480,
+      "max": 1175
+    },
+    {
+      "className": "CNOU_HoverQuad",
+      "name": "HoverQuad",
+      "scm": 200,
+      "boost": 280,
+      "max": 550
+    },
+    {
+      "className": "CNOU_Mustang_Alpha",
+      "name": "Mustang Alpha",
+      "scm": 228,
+      "boost": 500,
+      "max": 1218
+    },
+    {
+      "className": "CNOU_Mustang_Alpha_CitizenCon2018",
+      "name": "Mustang CitizenCon 2948 Edition",
+      "scm": 228,
+      "boost": 500,
+      "max": 1218
+    },
+    {
+      "className": "CNOU_Mustang_Beta",
+      "name": "Mustang Beta",
+      "scm": 228,
+      "boost": 500,
+      "max": 1218
+    },
+    {
+      "className": "CNOU_Mustang_Delta",
+      "name": "Mustang Delta",
+      "scm": 226,
+      "boost": 500,
+      "max": 1195
+    },
+    {
+      "className": "CNOU_Mustang_Gamma",
+      "name": "Mustang Gamma",
+      "scm": 244,
+      "boost": 533,
+      "max": 1230
+    },
+    {
+      "className": "CNOU_Mustang_Omega",
+      "name": "Mustang Omega",
+      "scm": 244,
+      "boost": 533,
+      "max": 1230
+    },
+    {
+      "className": "CNOU_Nomad",
+      "name": "Nomad",
+      "scm": 205,
+      "boost": 450,
+      "max": 1100
+    },
+    {
+      "className": "CRUS_Intrepid",
+      "name": "Intrepid",
+      "scm": 227,
+      "boost": 455,
+      "max": 1225
+    },
+    {
+      "className": "CRUS_Intrepid_Collector_Indust",
+      "name": "Intrepid Wikelo Work Special",
+      "scm": 227,
+      "boost": 455,
+      "max": 1225
+    },
+    {
+      "className": "CRUS_Spirit_A1",
+      "name": "A1 Spirit",
+      "scm": 204,
+      "boost": 405,
+      "max": 1130
+    },
+    {
+      "className": "CRUS_Spirit_C1",
+      "name": "C1 Spirit",
+      "scm": 204,
+      "boost": 405,
+      "max": 1130
+    },
+    {
+      "className": "CRUS_Spirit_C1_Civilian",
+      "name": "C1 Spirit Wikelo Special",
+      "scm": 204,
+      "boost": 405,
+      "max": 1130
+    },
+    {
+      "className": "CRUS_Star_Runner",
+      "name": "Mercury Star Runner",
+      "scm": 217,
+      "boost": 510,
+      "max": 1300
+    },
+    {
+      "className": "CRUS_Starfighter_Inferno",
+      "name": "Ares Star Fighter Inferno",
+      "scm": 205,
+      "boost": 385,
+      "max": 1050
+    },
+    {
+      "className": "CRUS_Starfighter_Inferno_Collector_Military",
+      "name": "Ares Star Fighter Inferno Wikelo War Special",
+      "scm": 205,
+      "boost": 385,
+      "max": 1050
+    },
+    {
+      "className": "CRUS_Starfighter_Ion",
+      "name": "Ares Star Fighter Ion",
+      "scm": 205,
+      "boost": 385,
+      "max": 1050
+    },
+    {
+      "className": "CRUS_Starfighter_Ion_Collector_Stealth",
+      "name": "Ares Star Fighter Ion Wikelo Sneak Special",
+      "scm": 205,
+      "boost": 385,
+      "max": 1050
+    },
+    {
+      "className": "CRUS_Starlifter_A2",
+      "name": "A2 Hercules Starlifter",
+      "scm": 160,
+      "boost": 320,
+      "max": 950
+    },
+    {
+      "className": "CRUS_Starlifter_A2_Collector_Military",
+      "name": "A2 Hercules Starlifter Wikelo War Special",
+      "scm": 160,
+      "boost": 320,
+      "max": 950
+    },
+    {
+      "className": "CRUS_Starlifter_C2",
+      "name": "C2 Hercules Starlifter",
+      "scm": 160,
+      "boost": 320,
+      "max": 950
+    },
+    {
+      "className": "CRUS_Starlifter_M2",
+      "name": "M2 Hercules Starlifter",
+      "scm": 160,
+      "boost": 320,
+      "max": 950
+    },
+    {
+      "className": "DRAK_Buccaneer",
+      "name": "Buccaneer",
+      "scm": 240,
+      "boost": 600,
+      "max": 1400
+    },
+    {
+      "className": "DRAK_Caterpillar",
+      "name": "Caterpillar",
+      "scm": 130,
+      "boost": 300,
+      "max": 900
+    },
+    {
+      "className": "DRAK_Caterpillar_Boarded_ShatteredBlade",
+      "name": "Caterpillar",
+      "scm": 130,
+      "boost": 300,
+      "max": 900
+    },
+    {
+      "className": "DRAK_Caterpillar_Pirate",
+      "name": "Caterpillar Pirate",
+      "scm": 130,
+      "boost": 300,
+      "max": 900
+    },
+    {
+      "className": "DRAK_Clipper",
+      "name": "Clipper",
+      "scm": 205,
+      "boost": 405,
+      "max": 1000
+    },
+    {
+      "className": "DRAK_Clipper_Collector_Military",
+      "name": "Clipper Wikelo War Special",
+      "scm": 205,
+      "boost": 405,
+      "max": 1000
+    },
+    {
+      "className": "DRAK_Command_Module",
+      "name": "Command Module",
+      "scm": 200,
+      "boost": 350,
+      "max": 1100
+    },
+    {
+      "className": "DRAK_Corsair",
+      "name": "Corsair",
+      "scm": 190,
+      "boost": 390,
+      "max": 1025
+    },
+    {
+      "className": "DRAK_Corsair_Exec_Military",
+      "name": "Corsair PYAM Exec",
+      "scm": 190,
+      "boost": 390,
+      "max": 1025
+    },
+    {
+      "className": "DRAK_Corsair_Exec_StealthIndustrial",
+      "name": "Corsair PYAM Exec",
+      "scm": 190,
+      "boost": 390,
+      "max": 1025
+    },
+    {
+      "className": "DRAK_Cutlass_Black",
+      "name": "Cutlass Black",
+      "scm": 217,
+      "boost": 465,
+      "max": 1150
+    },
+    {
+      "className": "DRAK_Cutlass_Black_BIS2950",
+      "name": "Cutlass Black",
+      "scm": 217,
+      "boost": 465,
+      "max": 1150
+    },
+    {
+      "className": "DRAK_Cutlass_Black_Exec_Military",
+      "name": "Cutlass Black PYAM Exec",
+      "scm": 217,
+      "boost": 465,
+      "max": 1150
+    },
+    {
+      "className": "DRAK_Cutlass_Black_Exec_Stealth",
+      "name": "Cutlass Black PYAM Exec",
+      "scm": 217,
+      "boost": 465,
+      "max": 1150
+    },
+    {
+      "className": "DRAK_Cutlass_Blue",
+      "name": "Cutlass Blue",
+      "scm": 220,
+      "boost": 467,
+      "max": 1165
+    },
+    {
+      "className": "DRAK_Cutlass_Blue_BIS2950",
+      "name": "Cutlass Blue",
+      "scm": 220,
+      "boost": 467,
+      "max": 1165
+    },
+    {
+      "className": "DRAK_Cutlass_Red",
+      "name": "Cutlass Red",
+      "scm": 212,
+      "boost": 460,
+      "max": 1125
+    },
+    {
+      "className": "DRAK_Cutlass_Red_BIS2950",
+      "name": "Cutlass Red",
+      "scm": 212,
+      "boost": 460,
+      "max": 1125
+    },
+    {
+      "className": "DRAK_Cutlass_Steel",
+      "name": "Cutlass Steel",
+      "scm": 200,
+      "boost": 420,
+      "max": 1100
+    },
+    {
+      "className": "DRAK_Cutter",
+      "name": "Cutter",
+      "scm": 180,
+      "boost": 380,
+      "max": 1010
+    },
+    {
+      "className": "DRAK_Cutter_Rambler",
+      "name": "Cutter Rambler",
+      "scm": 180,
+      "boost": 380,
+      "max": 1010
+    },
+    {
+      "className": "DRAK_Cutter_Scout",
+      "name": "Cutter Scout",
+      "scm": 180,
+      "boost": 380,
+      "max": 1010
+    },
+    {
+      "className": "DRAK_Dragonfly",
+      "name": "Dragonfly",
+      "scm": 190,
+      "boost": 270,
+      "max": 523
+    },
+    {
+      "className": "DRAK_Dragonfly_Pink",
+      "name": "Dragonfly Star Kitten",
+      "scm": 190,
+      "boost": 270,
+      "max": 523
+    },
+    {
+      "className": "DRAK_Dragonfly_Yellow",
+      "name": "Dragonfly Yellowjacket",
+      "scm": 190,
+      "boost": 270,
+      "max": 523
+    },
+    {
+      "className": "DRAK_Golem",
+      "name": "Golem",
+      "scm": 203,
+      "boost": 280,
+      "max": 1010
+    },
+    {
+      "className": "DRAK_Golem_BTALA",
+      "name": "Golem Alliance",
+      "scm": 203,
+      "boost": 280,
+      "max": 1010
+    },
+    {
+      "className": "DRAK_Golem_Collector_Indust",
+      "name": "Golem Wikelo Work Special",
+      "scm": 203,
+      "boost": 280,
+      "max": 1010
+    },
+    {
+      "className": "DRAK_Golem_OX",
+      "name": "Golem OX",
+      "scm": 200,
+      "boost": 280,
+      "max": 1000
+    },
+    {
+      "className": "DRAK_Herald",
+      "name": "Herald",
+      "scm": 245,
+      "boost": 670,
+      "max": 1450
+    },
+    {
+      "className": "DRAK_Ironclad",
+      "name": "Ironclad",
+      "scm": 110,
+      "boost": 290,
+      "max": 900
+    },
+    {
+      "className": "DRAK_Ironclad_Assault",
+      "name": "Ironclad Assault",
+      "scm": 130,
+      "boost": 320,
+      "max": 940
+    },
+    {
+      "className": "DRAK_Marauder",
+      "name": "Marauder",
+      "scm": 223,
+      "boost": 490,
+      "max": 1220
+    },
+    {
+      "className": "DRAK_Pitbull",
+      "name": "Pitbull",
+      "scm": 232,
+      "boost": 555,
+      "max": 1275
+    },
+    {
+      "className": "DRAK_Vulture",
+      "name": "Vulture",
+      "scm": 200,
+      "boost": 350,
+      "max": 1100
+    },
+    {
+      "className": "ESPR_Prowler",
+      "name": "Prowler",
+      "scm": 212,
+      "boost": 450,
+      "max": 1200
+    },
+    {
+      "className": "ESPR_Prowler_Utility",
+      "name": "Prowler Utility",
+      "scm": 208,
+      "boost": 437,
+      "max": 1110
+    },
+    {
+      "className": "ESPR_Prowler_Utility_Collector_Indust",
+      "name": "Prowler Utility Wikelo Work Special",
+      "scm": 208,
+      "boost": 437,
+      "max": 1110
+    },
+    {
+      "className": "ESPR_Talon",
+      "name": "Talon",
+      "scm": 225,
+      "boost": 500,
+      "max": 1190
+    },
+    {
+      "className": "ESPR_Talon_Shrike",
+      "name": "Talon Shrike",
+      "scm": 225,
+      "boost": 500,
+      "max": 1190
+    },
+    {
+      "className": "GAMA_Hyun",
+      "name": "Hyun",
+      "scm": 160,
+      "boost": 340,
+      "max": 965
+    },
+    {
+      "className": "GAMA_Railen",
+      "name": "Railen",
+      "scm": 170,
+      "boost": 340,
+      "max": 1000
+    },
+    {
+      "className": "GAMA_Syulen",
+      "name": "Syulen",
+      "scm": 225,
+      "boost": 450,
+      "max": 1175
+    },
+    {
+      "className": "GAMA_Syulen_Exec_Military",
+      "name": "Syulen PYAM Exec",
+      "scm": 225,
+      "boost": 450,
+      "max": 1175
+    },
+    {
+      "className": "GAMA_Syulen_Exec_Stealth",
+      "name": "Syulen PYAM Exec",
+      "scm": 225,
+      "boost": 450,
+      "max": 1175
+    },
+    {
+      "className": "GAMA_Tyilui",
+      "name": "Tyilui",
+      "scm": 165,
+      "boost": 335,
+      "max": 980
+    },
+    {
+      "className": "GLSN_Basher",
+      "name": "Basher",
+      "scm": 220,
+      "boost": 500,
+      "max": 1180
+    },
+    {
+      "className": "GLSN_Shiv",
+      "name": "Shiv",
+      "scm": 219,
+      "boost": 479,
+      "max": 1175
+    },
+    {
+      "className": "KRIG_L21_Wolf",
+      "name": "L-21 Wolf",
+      "scm": 230,
+      "boost": 510,
+      "max": 1225
+    },
+    {
+      "className": "KRIG_L21_Wolf_Collector_Military",
+      "name": "L-21 Wolf Wikelo War Special",
+      "scm": 230,
+      "boost": 510,
+      "max": 1225
+    },
+    {
+      "className": "KRIG_L21_Wolf_Collector_Stealth",
+      "name": "L-21 Wolf Wikelo Sneak Special",
+      "scm": 230,
+      "boost": 510,
+      "max": 1225
+    },
+    {
+      "className": "KRIG_L22_AlphaWolf",
+      "name": "L-22 Alpha Wolf",
+      "scm": 225,
+      "boost": 500,
+      "max": 1225
+    },
+    {
+      "className": "KRIG_L22_AlphaWolf_Collector_Military",
+      "name": "L-22 Alpha Wolf Wikelo War Special",
+      "scm": 225,
+      "boost": 500,
+      "max": 1225
+    },
+    {
+      "className": "KRIG_P52_Merlin",
+      "name": "P-52 Merlin",
+      "scm": 275,
+      "boost": 605,
+      "max": 1450
+    },
+    {
+      "className": "KRIG_P72_Archimedes",
+      "name": "P-72 Archimedes",
+      "scm": 270,
+      "boost": 620,
+      "max": 1550
+    },
+    {
+      "className": "KRIG_P72_Archimedes_Emerald",
+      "name": "P-72 Archimedes Emerald",
+      "scm": 270,
+      "boost": 620,
+      "max": 1550
+    },
+    {
+      "className": "KRIG_S65_Stingray",
+      "name": "S-65 Stingray",
+      "scm": 218,
+      "boost": 485,
+      "max": 1200
+    },
+    {
+      "className": "KRIG_S65_Stingray_BALLISTIC",
+      "name": "S-65 Stingray",
+      "scm": 218,
+      "boost": 485,
+      "max": 1200
+    },
+    {
+      "className": "MISC_Fortune",
+      "name": "MISC Fortune",
+      "scm": 143,
+      "boost": 350,
+      "max": 975
+    },
+    {
+      "className": "MISC_Fortune_Collector_Industrial",
+      "name": "MISC Fortune Wikelo Special",
+      "scm": 143,
+      "boost": 350,
+      "max": 975
+    },
+    {
+      "className": "MISC_Freelancer",
+      "name": "MISC Freelancer",
+      "scm": 197,
+      "boost": 400,
+      "max": 1050
+    },
+    {
+      "className": "MISC_Freelancer_DUR",
+      "name": "MISC Freelancer DUR",
+      "scm": 200,
+      "boost": 403,
+      "max": 1100
+    },
+    {
+      "className": "MISC_Freelancer_MAX",
+      "name": "MISC Freelancer MAX",
+      "scm": 195,
+      "boost": 395,
+      "max": 1025
+    },
+    {
+      "className": "MISC_Freelancer_MIS",
+      "name": "MISC Freelancer MIS",
+      "scm": 204,
+      "boost": 410,
+      "max": 1000
+    },
+    {
+      "className": "MISC_Fury",
+      "name": "Fury",
+      "scm": 230,
+      "boost": 550,
+      "max": 1263
+    },
+    {
+      "className": "MISC_Fury_LX",
+      "name": "Fury LX",
+      "scm": 900,
+      "boost": 1280,
+      "max": 1280
+    },
+    {
+      "className": "MISC_Fury_Miru",
+      "name": "Fury MX",
+      "scm": 230,
+      "boost": 550,
+      "max": 1263
+    },
+    {
+      "className": "MISC_Hull_A",
+      "name": "MISC Hull A",
+      "scm": 185,
+      "boost": 385,
+      "max": 1050
+    },
+    {
+      "className": "MISC_Hull_B",
+      "name": "MISC Hull B",
+      "scm": 145,
+      "boost": 340,
+      "max": 960
+    },
+    {
+      "className": "MISC_Hull_C",
+      "name": "MISC Hull C",
+      "scm": 110,
+      "boost": 290,
+      "max": 890
+    },
+    {
+      "className": "MISC_Prospector",
+      "name": "MISC Prospector",
+      "scm": 156,
+      "boost": 371,
+      "max": 994
+    },
+    {
+      "className": "MISC_Prospector_BTALA",
+      "name": "MISC Prospector Alliance",
+      "scm": 156,
+      "boost": 371,
+      "max": 994
+    },
+    {
+      "className": "MISC_Prospector_Collector_Indust",
+      "name": "MISC Prospector Wikelo Work Special",
+      "scm": 156,
+      "boost": 371,
+      "max": 994
+    },
+    {
+      "className": "MISC_Razor",
+      "name": "Razor",
+      "scm": 265,
+      "boost": 595,
+      "max": 1450
+    },
+    {
+      "className": "MISC_Razor_EX",
+      "name": "Razor EX",
+      "scm": 265,
+      "boost": 595,
+      "max": 1450
+    },
+    {
+      "className": "MISC_Razor_LX",
+      "name": "Razor LX",
+      "scm": 275,
+      "boost": 490,
+      "max": 1525
+    },
+    {
+      "className": "MISC_Reliant",
+      "name": "MISC Reliant Kore",
+      "scm": 218,
+      "boost": 480,
+      "max": 1150
+    },
+    {
+      "className": "MISC_Reliant_Mako",
+      "name": "MISC Reliant Mako",
+      "scm": 220,
+      "boost": 480,
+      "max": 1150
+    },
+    {
+      "className": "MISC_Reliant_Sen",
+      "name": "MISC Reliant Sen",
+      "scm": 220,
+      "boost": 480,
+      "max": 1150
+    },
+    {
+      "className": "MISC_Reliant_Tana",
+      "name": "MISC Reliant Tana",
+      "scm": 222,
+      "boost": 480,
+      "max": 1150
+    },
+    {
+      "className": "MISC_Starfarer",
+      "name": "MISC Starfarer",
+      "scm": 106,
+      "boost": 295,
+      "max": 845
+    },
+    {
+      "className": "MISC_Starfarer_Gemini",
+      "name": "MISC Starfarer Gemini",
+      "scm": 106,
+      "boost": 295,
+      "max": 845
+    },
+    {
+      "className": "MISC_Starlancer_Max",
+      "name": "MISC Starlancer MAX",
+      "scm": 160,
+      "boost": 325,
+      "max": 990
+    },
+    {
+      "className": "MISC_Starlancer_Max_Collector_Indust",
+      "name": "MISC Starlancer MAX Wikelo Work Special",
+      "scm": 160,
+      "boost": 325,
+      "max": 990
+    },
+    {
+      "className": "MISC_Starlancer_TAC",
+      "name": "MISC Starlancer TAC",
+      "scm": 150,
+      "boost": 315,
+      "max": 960
+    },
+    {
+      "className": "MISC_Starlancer_TAC_Collector_Military",
+      "name": "MISC Starlancer TAC Wikelo War Special",
+      "scm": 150,
+      "boost": 315,
+      "max": 960
+    },
+    {
+      "className": "MISC_Starlite",
+      "name": "MISC Starlite",
+      "scm": 150,
+      "boost": 340,
+      "max": 970
+    },
+    {
+      "className": "MRAI_Guardian",
+      "name": "Guardian",
+      "scm": 213,
+      "boost": 465,
+      "max": 1125
+    },
+    {
+      "className": "MRAI_Guardian_MX",
+      "name": "Guardian MX",
+      "scm": 208,
+      "boost": 455,
+      "max": 1100
+    },
+    {
+      "className": "MRAI_Guardian_MX_Collector_Military",
+      "name": "Guardian MX Wikelo War Special",
+      "scm": 208,
+      "boost": 455,
+      "max": 1100
+    },
+    {
+      "className": "MRAI_Guardian_Military",
+      "name": "Guardian Wikelo War Special",
+      "scm": 213,
+      "boost": 465,
+      "max": 1125
+    },
+    {
+      "className": "MRAI_Guardian_QI",
+      "name": "Guardian QI",
+      "scm": 210,
+      "boost": 460,
+      "max": 1100
+    },
+    {
+      "className": "MRAI_Guardian_QI_Collector_Indust",
+      "name": "Guardian QI Wikelo Special",
+      "scm": 210,
+      "boost": 460,
+      "max": 1100
+    },
+    {
+      "className": "MRAI_Pulse",
+      "name": "Pulse",
+      "scm": 204,
+      "boost": 284,
+      "max": 561
+    },
+    {
+      "className": "MRAI_Pulse_LX",
+      "name": "Pulse LX",
+      "scm": 218,
+      "boost": 298,
+      "max": 600
+    },
+    {
+      "className": "ORIG_100i",
+      "name": "100i",
+      "scm": 223,
+      "boost": 610,
+      "max": 1230
+    },
+    {
+      "className": "ORIG_125a",
+      "name": "125a",
+      "scm": 230,
+      "boost": 610,
+      "max": 1260
+    },
+    {
+      "className": "ORIG_135c",
+      "name": "135c",
+      "scm": 220,
+      "boost": 610,
+      "max": 1250
+    },
+    {
+      "className": "ORIG_300i",
+      "name": "300i",
+      "scm": 258,
+      "boost": 550,
+      "max": 1440
+    },
+    {
+      "className": "ORIG_315p",
+      "name": "315p",
+      "scm": 258,
+      "boost": 550,
+      "max": 1460
+    },
+    {
+      "className": "ORIG_325a",
+      "name": "325a",
+      "scm": 260,
+      "boost": 600,
+      "max": 1430
+    },
+    {
+      "className": "ORIG_350r",
+      "name": "350r",
+      "scm": 265,
+      "boost": 490,
+      "max": 1500
+    },
+    {
+      "className": "ORIG_400i",
+      "name": "400i",
+      "scm": 215,
+      "boost": 500,
+      "max": 1225
+    },
+    {
+      "className": "ORIG_600i",
+      "name": "600i",
+      "scm": 165,
+      "boost": 325,
+      "max": 975
+    },
+    {
+      "className": "ORIG_600i_BIS2951",
+      "name": "600i 2951 BIS",
+      "scm": 165,
+      "boost": 325,
+      "max": 975
+    },
+    {
+      "className": "ORIG_600i_Executive_Edition",
+      "name": "600i Executive Edition",
+      "scm": 165,
+      "boost": 325,
+      "max": 975
+    },
+    {
+      "className": "ORIG_600i_Touring",
+      "name": "600i Touring",
+      "scm": 165,
+      "boost": 325,
+      "max": 975
+    },
+    {
+      "className": "ORIG_85X",
+      "name": "85X Limited",
+      "scm": 235,
+      "boost": 560,
+      "max": 1250
+    },
+    {
+      "className": "ORIG_890Jump",
+      "name": "890 Jump",
+      "scm": 110,
+      "boost": 280,
+      "max": 915
+    },
+    {
+      "className": "ORIG_X1",
+      "name": "X1",
+      "scm": 207,
+      "boost": 287,
+      "max": 569
+    },
+    {
+      "className": "ORIG_X1_Force",
+      "name": "X1 Force",
+      "scm": 207,
+      "boost": 287,
+      "max": 569
+    },
+    {
+      "className": "ORIG_X1_Velocity",
+      "name": "X1 Velocity",
+      "scm": 222,
+      "boost": 302,
+      "max": 611
+    },
+    {
+      "className": "ORIG_m50",
+      "name": "M50 Interceptor",
+      "scm": 280,
+      "boost": 490,
+      "max": 1575
+    },
+    {
+      "className": "ORIG_m80",
+      "name": "M80",
+      "scm": 225,
+      "boost": 560,
+      "max": 1400
+    },
+    {
+      "className": "RSI_Apollo_Medivac",
+      "name": "Apollo Medivac",
+      "scm": 175,
+      "boost": 340,
+      "max": 1000
+    },
+    {
+      "className": "RSI_Apollo_Triage",
+      "name": "Apollo Triage",
+      "scm": 170,
+      "boost": 345,
+      "max": 1025
+    },
+    {
+      "className": "RSI_Apollo_Triage_Collector_Stealth",
+      "name": "Apollo Triage Wikelo Sneak Special",
+      "scm": 170,
+      "boost": 345,
+      "max": 1025
+    },
+    {
+      "className": "RSI_Aurora_GS_CL",
+      "name": "Aurora Mk I CL",
+      "scm": 220,
+      "boost": 440,
+      "max": 1150
+    },
+    {
+      "className": "RSI_Aurora_GS_ES",
+      "name": "Aurora Mk I ES",
+      "scm": 222,
+      "boost": 440,
+      "max": 1180
+    },
+    {
+      "className": "RSI_Aurora_GS_LN",
+      "name": "Aurora Mk I LN",
+      "scm": 225,
+      "boost": 450,
+      "max": 1200
+    },
+    {
+      "className": "RSI_Aurora_GS_LX",
+      "name": "Aurora Mk I LX",
+      "scm": 222,
+      "boost": 440,
+      "max": 1250
+    },
+    {
+      "className": "RSI_Aurora_GS_MR",
+      "name": "Aurora Mk I MR",
+      "scm": 227,
+      "boost": 470,
+      "max": 1230
+    },
+    {
+      "className": "RSI_Aurora_GS_SE",
+      "name": "Aurora Mk I SE",
+      "scm": 225,
+      "boost": 450,
+      "max": 1200
+    },
+    {
+      "className": "RSI_Aurora_Mk2",
+      "name": "Aurora Mk II",
+      "scm": 225,
+      "boost": 460,
+      "max": 1230
+    },
+    {
+      "className": "RSI_Constellation_Andromeda_GS",
+      "name": "Constellation Mk IV Andromeda",
+      "scm": 190,
+      "boost": 390,
+      "max": 1000
+    },
+    {
+      "className": "RSI_Constellation_Andromeda_GS_Display",
+      "name": "Constellation Mk IV Andromeda",
+      "scm": 190,
+      "boost": 390,
+      "max": 1000
+    },
+    {
+      "className": "RSI_Constellation_Aquila_GS",
+      "name": "Constellation Mk IV Aquila",
+      "scm": 180,
+      "boost": 380,
+      "max": 1075
+    },
+    {
+      "className": "RSI_Constellation_Mk5_Centaurus",
+      "name": "Constellation Mk V Centaurus",
+      "scm": 170,
+      "boost": 365,
+      "max": 1075
+    },
+    {
+      "className": "RSI_Constellation_Mk5_Centaurus_Display",
+      "name": "Constellation Mk V Centaurus",
+      "scm": 170,
+      "boost": 365,
+      "max": 1075
+    },
+    {
+      "className": "RSI_Constellation_Phoenix",
+      "name": "Constellation Mk IV Phoenix",
+      "scm": 185,
+      "boost": 385,
+      "max": 995
+    },
+    {
+      "className": "RSI_Constellation_Phoenix_GS",
+      "name": "Constellation Mk IV Phoenix",
+      "scm": 185,
+      "boost": 385,
+      "max": 995
+    },
+    {
+      "className": "RSI_Constellation_Taurus",
+      "name": "Constellation Mk IV Taurus",
+      "scm": 180,
+      "boost": 380,
+      "max": 950
+    },
+    {
+      "className": "RSI_Constellation_Taurus_GS",
+      "name": "Constellation Mk IV Taurus",
+      "scm": 180,
+      "boost": 380,
+      "max": 950
+    },
+    {
+      "className": "RSI_Constellation_Taurus_GS_Military",
+      "name": "Constellation Mk IV Taurus Wikelo War Special",
+      "scm": 180,
+      "boost": 380,
+      "max": 950
+    },
+    {
+      "className": "RSI_Galaxy",
+      "name": "Galaxy",
+      "scm": 145,
+      "boost": 315,
+      "max": 950
+    },
+    {
+      "className": "RSI_Galaxy_TEMP_Cargo",
+      "name": "Galaxy",
+      "scm": 145,
+      "boost": 315,
+      "max": 950
+    },
+    {
+      "className": "RSI_Galaxy_TEMP_Medical",
+      "name": "Galaxy",
+      "scm": 145,
+      "boost": 315,
+      "max": 950
+    },
+    {
+      "className": "RSI_Hermes",
+      "name": "Hermes",
+      "scm": 180,
+      "boost": 370,
+      "max": 1200
+    },
+    {
+      "className": "RSI_Mantis",
+      "name": "Mantis",
+      "scm": 236,
+      "boost": 605,
+      "max": 1400
+    },
+    {
+      "className": "RSI_Meteor",
+      "name": "Meteor",
+      "scm": 229,
+      "boost": 570,
+      "max": 1405
+    },
+    {
+      "className": "RSI_Meteor_Collector_Military",
+      "name": "Meteor PYAM Exec",
+      "scm": 229,
+      "boost": 570,
+      "max": 1405
+    },
+    {
+      "className": "RSI_Meteor_Collector_Stealth",
+      "name": "Meteor Wikelo Sneak Special",
+      "scm": 229,
+      "boost": 570,
+      "max": 1405
+    },
+    {
+      "className": "RSI_Perseus",
+      "name": "Perseus",
+      "scm": 150,
+      "boost": 350,
+      "max": 1050
+    },
+    {
+      "className": "RSI_Polaris",
+      "name": "Polaris",
+      "scm": 145,
+      "boost": 250,
+      "max": 940
+    },
+    {
+      "className": "RSI_Polaris_Collector_Military",
+      "name": "Polaris",
+      "scm": 145,
+      "boost": 250,
+      "max": 940
+    },
+    {
+      "className": "RSI_Salvation",
+      "name": "Salvation",
+      "scm": 205,
+      "boost": 290,
+      "max": 1150
+    },
+    {
+      "className": "RSI_Scorpius",
+      "name": "Scorpius",
+      "scm": 230,
+      "boost": 590,
+      "max": 1385
+    },
+    {
+      "className": "RSI_Scorpius_Antares",
+      "name": "Scorpius Antares",
+      "scm": 230,
+      "boost": 590,
+      "max": 1385
+    },
+    {
+      "className": "RSI_Scorpius_Stealth",
+      "name": "Scorpius Wikelo Sneak Special",
+      "scm": 230,
+      "boost": 590,
+      "max": 1385
+    },
+    {
+      "className": "RSI_Skylark",
+      "name": "Skylark",
+      "scm": 227,
+      "boost": 535,
+      "max": 1240
+    },
+    {
+      "className": "RSI_Skylark_Display",
+      "name": "Skylark",
+      "scm": 227,
+      "boost": 535,
+      "max": 1240
+    },
+    {
+      "className": "RSI_Zeus_CL",
+      "name": "Zeus Mk II CL",
+      "scm": 200,
+      "boost": 400,
+      "max": 1000
+    },
+    {
+      "className": "RSI_Zeus_CL_Collector_Indust",
+      "name": "Zeus Mk II CL",
+      "scm": 200,
+      "boost": 400,
+      "max": 1000
+    },
+    {
+      "className": "RSI_Zeus_ES",
+      "name": "Zeus Mk II ES",
+      "scm": 205,
+      "boost": 405,
+      "max": 1100
+    },
+    {
+      "className": "RSI_Zeus_ES_Collector_Indust",
+      "name": "Zeus Mk II ES Wikelo Work Special",
+      "scm": 205,
+      "boost": 405,
+      "max": 1100
+    },
+    {
+      "className": "VNCL_Blade",
+      "name": "Blade",
+      "scm": 227,
+      "boost": 500,
+      "max": 1191
+    },
+    {
+      "className": "VNCL_Glaive",
+      "name": "Glaive",
+      "scm": 218,
+      "boost": 480,
+      "max": 1150
+    },
+    {
+      "className": "VNCL_Mauler",
+      "name": "Mauler Destroyer",
+      "scm": 140,
+      "boost": 270,
+      "max": 850
+    },
+    {
+      "className": "VNCL_Scythe",
+      "name": "Vanduul Scythe",
+      "scm": 222,
+      "boost": 480,
+      "max": 1150
+    },
+    {
+      "className": "VNCL_Stinger",
+      "name": "Stinger",
+      "scm": 207,
+      "boost": 440,
+      "max": 1050
+    },
+    {
+      "className": "XIAN_Nox",
+      "name": "Nox",
+      "scm": 225,
+      "boost": 305,
+      "max": 619
+    },
+    {
+      "className": "XIAN_Nox_Collector_Mod",
+      "name": "Nox Wikelo Special",
+      "scm": 225,
+      "boost": 305,
+      "max": 619
+    },
+    {
+      "className": "XIAN_Nox_Kue",
+      "name": "Nox Kue",
+      "scm": 225,
+      "boost": 305,
+      "max": 619
+    },
+    {
+      "className": "XIAN_Scout",
+      "name": "Khartu-al",
+      "scm": 224,
+      "boost": 504,
+      "max": 1183
+    },
+    {
+      "className": "XNAA_SanTokYai",
+      "name": "San'tok.yāi",
+      "scm": 227,
+      "boost": 493,
+      "max": 1161
+    }
+  ]
+}

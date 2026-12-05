@@ -18,6 +18,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "fetch:ocr": "node scripts/fetch-ocr-models.mjs",
+    "fetch:ship-speeds": "node scripts/fetch-ship-speeds.mjs",
     "eval:reader": "node scripts/eval-reader.mjs",
     "gen:icon": "electron scripts/gen-icon.mjs",
     "extract:telemetry": "node scripts/extract-telemetry-schema.mjs",

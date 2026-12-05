@@ -41,7 +41,7 @@ describe('electron-builder.yml', () => {
   it('ships the reference data (bodies included) and the OCR models next to app.asar', () => {
     expect(config).toMatch(/- from: data\/reference\n {4}to: data\/reference/)
     expect(config).toMatch(/- from: resources\/ocr\n {4}to: ocr/)
-    for (const f of ['bodies.json', 'body-parents.json', 'locations.json', 'ships.json', 'commodities.json', 'cargo-grids.json', 'grid-faces.json'])
+    for (const f of ['bodies.json', 'body-parents.json', 'locations.json', 'ships.json', 'commodities.json', 'cargo-grids.json', 'grid-faces.json', 'ship-speeds.json'])
       expect(existsSync(resolve(ROOT, 'data/reference', f)), f).toBe(true)
   })
 

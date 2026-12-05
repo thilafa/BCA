@@ -117,6 +117,24 @@ The owner will ask the maintainer to confirm it in writing (open item).
 `data/reference/body-parents.json` is BCA's own table of which moon orbits which planet. Only facts are recorded (for example, Pyro IV is a
 moon of Pyro V); they were cross-checked on 2026-11-26 against the Star Citizen Wiki pages https://starcitizen.tools/Stanton_system, /Pyro_system and /Nyx_system. No wiki text or data file is copied.
 
+## Ship flight data (data/reference/ship-speeds.json)
+
+Per-ship SCM, boost and NAV speeds and game class names are generated at data-refresh time by
+`scripts/fetch-ship-speeds.mjs` from the Star Citizen Wiki API (https://api.star-citizen.wiki, index endpoint
+`/api/v2/vehicles`), game version 4.10.3-LIVE.13165946, fetched on 2026-12-05. The script runs by hand only, with the
+User-Agent `BCA-data-script`, and the app never calls the API; the derived file carries the game version and the fetch
+date in its header. Credit: api.star-citizen.wiki, maintained by the Star Citizen Wiki community
+(https://starcitizen.tools). API software: MIT, https://github.com/StarCitizenWiki/API. The API's stated usage terms
+are "Please credit api.star-citizen.wiki in public projects. Commercial use is not permitted under the RSI Fandom FAQ"
+(https://api.star-citizen.wiki/developers). BCA is free, open-source and non-commercial and uses this data under those
+terms.
+
+The underlying figures are extracted from Star Citizen game files and are the property of Cloud Imperium Rights LLC.
+This is an unofficial Star Citizen fan project, not affiliated with the Cloud Imperium group of companies. All content
+not authored by its host or users is property of its respective owners. Official site:
+https://robertsspaceindustries.com. Star Citizen(R), Squadron 42(R), Roberts Space Industries(R), and Cloud Imperium(R)
+are registered trademarks of Cloud Imperium Rights LLC.
+
 ## FleetYards.net (ship hologram models)
 
 The ship hologram in the hold view draws the selected ship's "holoLite" 3D model from FleetYards.net

@@ -29,6 +29,16 @@ export interface Commodity {
   code: string
 }
 
+/** one ship's speeds in m/s (data/reference/ship-speeds.json): SCM, boosted forward in SCM mode, NAV maximum */
+export interface ShipSpeeds {
+  /** the game's class name as the API spells it, e.g. `DRAK_Ironclad` */
+  className: string
+  name: string
+  scm: number
+  boost: number
+  max: number
+}
+
 export interface ReferenceData {
   locations: Location[]
   ships: Ship[]
@@ -45,6 +55,8 @@ export interface ReferenceData {
   locationCodes?: Readonly<Record<string, string>>
   /** the quantum travel time default every ship uses until its own jumps are learned (data/reference/qt-defaults.json) */
   qtDefaults?: { overheadS: number; sPerGm: number; gatewayS: number }
+  /** lower-cased class name -> speeds (data/reference/ship-speeds.json); empty when the file is missing or malformed */
+  shipSpeeds: ReadonlyMap<string, ShipSpeeds>
 }
 
 /** qt-defaults.json's numbers; anything missing, negative or not a number is refused (0 is allowed) */
