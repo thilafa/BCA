@@ -26,8 +26,10 @@ function HeadingTicks(): React.JSX.Element {
       if (major) {
         const n = ((d % 360) + 360) % 360
         const cardinal = n % 90 === 0
+        // the prototype asks for 700 on N E S W but loads JetBrains Mono at 400 and 600 only, so they draw at 600;
+        // the app loads a real 700 (other tabs use it), which drew them heavier than the approved prototype
         out.push(
-          <text key={`t${d}`} x={x} y={52} className="ink" fontSize={12} textAnchor="middle" fontWeight={cardinal ? 700 : undefined}>
+          <text key={`t${d}`} x={x} y={52} className="ink" fontSize={12} textAnchor="middle" fontWeight={cardinal ? 600 : undefined}>
             {cardinal ? 'NESW'[n / 90] : pad3(n)}
           </text>
         )

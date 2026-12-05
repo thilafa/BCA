@@ -8,7 +8,7 @@ second screen: any tablet, phone or other device with a browser.
 ![The Route screen: next stop, stop order and the 3D route map](docs/images/readme/route.webp)
 
 > BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or
-> [Roberts Space Industries](https://robertsspaceindustries.com). All screenshots on this page show made-up contracts.
+> Roberts Space Industries. All screenshots on this page show made-up contracts.
 
 ## Contents
 
@@ -415,4 +415,4 @@ Full notices and license texts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 [MIT](LICENSE).
 
 BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or
-[Roberts Space Industries](https://robertsspaceindustries.com).
+Roberts Space Industries.

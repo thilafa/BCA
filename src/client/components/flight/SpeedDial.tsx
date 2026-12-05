@@ -223,7 +223,8 @@ export function SpeedDial(): React.JSX.Element {
         <text ref={number} className={`ink fl-big na${scale ? ' t-only' : ''}`} x={CX} y={CY + 26} fontSize={78} textAnchor="middle" data-testid="spd-value">
           {fmtGrouped(null)}
         </text>
-        <text className={`f-steel${scale ? ' t-only' : ''}`} x={CX} y={CY + 48} fontSize={12} textAnchor="middle" letterSpacing={2}>
+        {/* tiles' M/S has no tracking in the prototype; the 2 px stays only on the scale-less dial (both skins) */}
+        <text className={`f-steel${scale ? ' t-only' : ''}`} x={CX} y={CY + 48} fontSize={12} textAnchor="middle" letterSpacing={scale ? undefined : 2}>
           M/S
         </text>
         {scale && (
