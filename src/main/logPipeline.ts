@@ -1,5 +1,6 @@
 import { EPOCH, parseTimestamp } from '../core/log/parser'
 import { parseQtLine } from '../core/log/qtJumps'
+import { parseProductVersion, parseServicesPort } from '../core/log/servicesLine'
 import { autoConfirmBatch } from '../core/log/stopConfirm'
 import { linesToCommands, logContextFor, type LogContext } from '../core/log/toCommands'
 import type { Command } from '../core/model/commands'
@@ -32,6 +33,8 @@ export interface LogPipelineOptions {
   onLiveArrival?: (signal: ArrivalSignal) => void
   /** onAutoBatch or onLiveArrival threw; the log keeps flowing either way */
   onSignalError?: (e: unknown) => void
+  /** a line named the game build or the telemetry port; every pass (startup, resync, live), in file order, one field per call */
+  onTelemetryInfo?: (info: { port?: number; build?: string }) => void
 }
 
 export interface LogPipeline {
@@ -136,7 +139,16 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     }
   }
 
+  /** Side channel: tells the telemetry reader which game build runs and where its server listens. */
+  const telemetryInfo = (line: string): void => {
+    const build = parseProductVersion(line)
+    if (build !== null) signal(() => opts.onTelemetryInfo?.({ build }))
+    const port = parseServicesPort(line)
+    if (port !== null) signal(() => opts.onTelemetryInfo?.({ port }))
+  }
+
   watcher.on('line', (line) => {
+    telemetryInfo(line)
     learnQt([line], false)
     if (parseQtLine(line)?.kind === 'arrived') signal(() => opts.onLiveArrival?.({ kind: 'quantum' }))
     const before = store.state.logCompletions
@@ -174,6 +186,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     ctx = logContextFor(store.state)
     const { lines, offset } = watcher.readAll()
     learnQt(lines, true)
+    for (const line of lines) telemetryInfo(line)
     try {
       store.dispatchSettled(linesToCommands(lines, ctx))
     } catch (e) {
