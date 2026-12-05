@@ -182,16 +182,19 @@ describe('telemetry reader', () => {
 
   it('reports UNREADABLE FRAMES for garbage stream messages, then retries', async () => {
     const game = await fakeGame()
-    const { r, frames } = make(game.port)
+    const { r, seen, frames } = make(game.port)
     r.start()
     await until(() => game.streams === 1)
     game.pushRaw(new Uint8Array([255, 255, 255, 255]))
-    await until(() => r.status.state === 'error')
-    expect(r.status.error).toBe('UNREADABLE FRAMES')
+    await until(() => seen.some((s) => s.state === 'error')) // recorded, not polled: the state may move on at once
+    expect(seen.find((s) => s.state === 'error')!.error).toBe('UNREADABLE FRAMES')
     expect(frames).toHaveLength(0)
-    await until(() => game.streams === 1) // the dropped stream was reopened
-    game.push(FLYING)
-    await until(() => r.status.state === 'connected')
+    await until(() => game.streams === 0) // the dead call is gone, so streams === 1 below is the reopened one
+    await until(() => game.streams === 1)
+    await until(() => {
+      game.push(FLYING)
+      return r.status.state === 'connected'
+    })
     expect(r.status.error).toBeNull()
   })
 
