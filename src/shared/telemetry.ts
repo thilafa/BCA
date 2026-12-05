@@ -1,0 +1,79 @@
+/** A reading that may be unknown: true, false, or null when the game did not send it. */
+export type Tri = boolean | null
+export type Deploy = 'retracted' | 'deploying' | 'deployed' | 'retracting'
+export type WarnState = 'nominal' | 'off' | 'minor' | 'minorFlashing' | 'major' | 'majorFlashing'
+export const WARNING_IDS = ['pwr', 'wpn', 'thr', 'shld', 'cool', 'qdrv', 'radr', 'prox', 'hit', 'misl'] as const
+export type WarningId = (typeof WARNING_IDS)[number]
+
+export interface ShipFrame {
+  name: string | null
+  className: string | null
+  speed: number | null
+  heading: number | null
+  altitude: number | null
+  radarAltitude: number | null
+  verticalSpeed: number | null
+  g: number | null
+  gMax: number | null
+  hydrogen: number | null
+  quantumFuel: number | null
+  boost: { engaged: boolean; reserves: number } | null
+  landed: Tri
+  gear: Deploy | null
+  vtol: Deploy | null
+  doorsOpen: Tri
+  doorsLocked: Tri
+  lights: Tri
+  power: { all: Tri; shields: Tri; thrusters: Tri; weapons: Tri }
+  assists: { decoupled: Tri; gSafe: Tri; proximity: Tri; esp: Tri }
+  warnings: Record<WarningId, WarnState> | null
+  shields: { level: number; faces: number[] } | null
+  hull: number | null
+  masterMode: 'nav' | 'scm' | 'stealth' | null
+  quantum: {
+    state: 'off' | 'idle' | 'aligning' | 'traveling' | 'cooldown'
+    spool: number
+    calibration: number
+    destination: string | null
+    etaSeconds: number | null
+  } | null
+}
+
+export interface ActorView {
+  locomotion: 'onFoot' | 'eva' | 'seated' | null
+  /** health, oxygen, hunger and thirst are current / max, 0..1 */
+  health: number | null
+  oxygen: number | null
+  hunger: number | null
+  thirst: number | null
+  bodyTemperature: number | null
+  heartRate: number | null
+  intoxication: number | null
+  wallet: number | null
+  crimeStat: number | null
+  outside: {
+    temperature: number | null
+    radiation: number | null
+    breathable: Tri
+    gravity: number | null
+    pressure: number | null
+  }
+  jurisdiction: string | null
+  armistice: Tri
+}
+
+/** `changed` names the message types whose bytes carried field numbers the schema does not declare. */
+export interface TelemetryFrame {
+  ship: ShipFrame | null
+  actor: ActorView | null
+  changed: string[]
+}
+
+export type FlightState = 'off' | 'waiting' | 'connected' | 'schema-mismatch' | 'error'
+export interface FlightStatus {
+  state: FlightState
+  port: number | null
+  build: string | null
+  changed: string[]
+  error: string | null
+}

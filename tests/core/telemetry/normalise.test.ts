@@ -1,0 +1,194 @@
+import { describe, expect, it } from 'vitest'
+import { normalise } from '@core/telemetry/normalise'
+import { FLYING, FLYING_50, encodeFrame, over, withUnknownField } from '../../builders/telemetry'
+
+const INSTRUMENTS = ['vehicle', 'state', 'flight', 'instruments']
+
+describe('normalise', () => {
+  it('maps a flying ship', () => {
+    const f = normalise(encodeFrame(FLYING))
+    expect(f.ship).toMatchObject({
+      className: 'CRUS_Starlifter_C2',
+      speed: 217,
+      heading: 66,
+      gear: 'retracted',
+      lights: true,
+      power: { all: true, shields: true, thrusters: true, weapons: false },
+      assists: { decoupled: false, gSafe: true }
+    })
+    expect(f.ship!.warnings!.thr).toBe('minor')
+    expect(f.ship!.warnings!.hit).toBe('major')
+    expect(f.changed).toEqual([])
+  })
+
+  it('maps the rest of the LIVE readings', () => {
+    const f = normalise(encodeFrame(FLYING))
+    expect(f.ship).toMatchObject({
+      name: 'Starlifter C2',
+      altitude: 1200,
+      radarAltitude: 800,
+      verticalSpeed: -2,
+      g: 1.5,
+      gMax: 12,
+      hydrogen: 0.75,
+      quantumFuel: 0.5,
+      boost: { engaged: false, reserves: 1 },
+      landed: false,
+      vtol: null,
+      doorsOpen: false,
+      doorsLocked: true,
+      assists: { proximity: false, esp: false }
+    })
+    expect(f.ship!.warnings).toMatchObject({ qdrv: 'off', pwr: 'nominal' })
+    expect(f.actor).toBeNull()
+  })
+
+  it('gives null, not zero, for what LIVE does not send', () => {
+    const f = normalise(encodeFrame(FLYING))
+    expect(f.ship).toMatchObject({ shields: null, hull: null, masterMode: null, quantum: null })
+  })
+
+  it('gives null for every reading of an absent sub-message', () => {
+    const f = normalise(encodeFrame({ vehicle: { state: { name: '', class_name: '' } } }))
+    expect(f.ship).toMatchObject({
+      name: null,
+      className: null,
+      speed: null,
+      g: null,
+      boost: null,
+      landed: null,
+      gear: null,
+      vtol: null,
+      doorsOpen: null,
+      doorsLocked: null,
+      lights: false,
+      power: { all: null, shields: null, thrusters: null, weapons: null },
+      assists: { decoupled: null, gSafe: null, proximity: null, esp: null },
+      warnings: null
+    })
+  })
+
+  it('gives null for an assist whose Availability is absent', () => {
+    const f = normalise(encodeFrame({ vehicle: { state: { flight: { settings: { ifcs_esp: { active: true } } } } } }))
+    expect(f.ship!.assists).toEqual({ decoupled: null, gSafe: null, proximity: null, esp: true })
+  })
+
+  it('maps an unspecified lamp of a present annunciator to off', () => {
+    const f = normalise(encodeFrame({ vehicle: { state: { annunciators: { pwr: 'ANNUNCIATOR_STATE_MAJOR_FLASHING' } } } }))
+    expect(f.ship!.warnings).toMatchObject({ pwr: 'majorFlashing', wpn: 'off' })
+  })
+
+  it('treats an unspecified enum as null', () => {
+    const f = normalise(
+      encodeFrame({ vehicle: { state: { doors: { open_state: 'DOOR_OPEN_STATE_OPENED' }, flight: { state: { vtol: 0 } } } } })
+    )
+    expect(f.ship).toMatchObject({ doorsOpen: true, doorsLocked: null, vtol: null })
+  })
+
+  it('nulls a changed message and keeps the rest', () => {
+    const f = normalise(withUnknownField(encodeFrame(FLYING), INSTRUMENTS, 42))
+    expect(f.changed).toEqual(['VehicleFlightInstruments'])
+    expect(f.ship).toMatchObject({ speed: null, heading: null, hydrogen: null, lights: true, gear: 'retracted' })
+  })
+
+  it('nulls only the readings taken directly from a changed container', () => {
+    const f = normalise(withUnknownField(encodeFrame(FLYING), ['vehicle', 'state'], 99))
+    expect(f.changed).toEqual(['VehicleState'])
+    expect(f.ship).toMatchObject({ name: null, className: null, lights: null, speed: 217, gear: 'retracted' })
+  })
+
+  it('nulls the assists when an Availability changed', () => {
+    const f = normalise(withUnknownField(encodeFrame(FLYING), ['vehicle', 'state', 'flight', 'settings', 'ifcs_esp'], 77))
+    expect(f.changed).toEqual(['Availability'])
+    expect(f.ship!.assists).toEqual({ decoupled: null, gSafe: null, proximity: null, esp: null })
+  })
+
+  it('treats sentinels and bad floats as unavailable', () => {
+    const f = normalise(encodeFrame(over(FLYING, { altitude: 3.4e38, radar_altitude: NaN, speed: Infinity })))
+    expect(f.ship).toMatchObject({ altitude: null, radarAltitude: null, speed: null })
+  })
+
+  it('handles a frame with no vehicle and a gauge with max 0', () => {
+    const f = normalise(
+      encodeFrame({
+        actor: {
+          vitals: { health: { current: 5, max: 0 }, oxygen: { current: 80, max: 100 } },
+          state: { locomotion: 1, uec_balance: 1284500 }
+        }
+      })
+    )
+    expect(f.ship).toBeNull()
+    expect(f.actor).toMatchObject({ health: null, oxygen: 0.8, locomotion: 'onFoot', wallet: 1284500, armistice: null, jurisdiction: null })
+  })
+
+  it('clamps vitals and maps the rest of the actor', () => {
+    const f = normalise(
+      encodeFrame({
+        actor: {
+          vitals: {
+            hunger: { current: 150, max: 100 },
+            thirst: { current: -5, max: 100 },
+            body_temperature: { current: 36.5, max: 45 },
+            heart_rate: 72,
+            gravity: 9.5,
+            pressure: 101,
+            intoxication_level: 0
+          },
+          state: {
+            locomotion: 'ACTOR_LOCOMOTION_STATE_SEATED',
+            crime_stat: 2,
+            location: { jurisdiction: { id: 'u', display_name: 'United Empire of Earth' }, armistice_zone: true }
+          },
+          environment: { external_temperature: 21, ambient_radiation_rate: 0.1, breathable_atmosphere: true }
+        }
+      })
+    )
+    expect(f.actor).toEqual({
+      locomotion: 'seated',
+      health: null,
+      oxygen: null,
+      hunger: 1,
+      thirst: 0,
+      bodyTemperature: 36.5,
+      heartRate: 72,
+      intoxication: 0,
+      wallet: 0,
+      crimeStat: 2,
+      outside: { temperature: 21, radiation: 0.1, breathable: true, gravity: 9.5, pressure: 101 },
+      jurisdiction: 'United Empire of Earth',
+      armistice: true
+    })
+  })
+
+  it('reads a crime stat of zero as unknown and an absent location as null', () => {
+    const f = normalise(encodeFrame({ actor: { state: { crime_stat: 0 } } }))
+    expect(f.actor).toMatchObject({ crimeStat: null, jurisdiction: null, armistice: null })
+    expect(f.actor!.outside).toEqual({ temperature: null, radiation: null, breathable: null, gravity: null, pressure: null })
+  })
+
+  it('nulls actor readings of a changed message', () => {
+    const bytes = withUnknownField(
+      encodeFrame({ actor: { vitals: { oxygen: { current: 1, max: 2 }, gravity: 9 }, environment: { breathable_atmosphere: true } } }),
+      ['actor', 'vitals', 'oxygen'],
+      55
+    )
+    const f = normalise(bytes)
+    expect(f.changed).toEqual(['Gauge'])
+    expect(f.actor).toMatchObject({ oxygen: null })
+    expect(f.actor!.outside).toMatchObject({ gravity: 9, breathable: true })
+  })
+
+  it('maps the 5.0 additions', () => {
+    const f = normalise(encodeFrame(FLYING_50))
+    expect(f.ship).toMatchObject({
+      hull: 0.87,
+      masterMode: 'scm',
+      shields: { level: 0.8, faces: [1, 0.86, 1, 0.41] },
+      quantum: { state: 'idle', spool: 0, calibration: 0, destination: 'Everus Harbor', etaSeconds: null }
+    })
+  })
+
+  it('rejects bytes that are not a frame', () => {
+    expect(() => normalise(new Uint8Array([0xff, 0xff, 0xff, 0xff]))).toThrow('NOT A TELEMETRY FRAME')
+  })
+})
