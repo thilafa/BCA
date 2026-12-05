@@ -360,7 +360,8 @@ export class BcaConnection {
   private handle(msg: ServerMsg): void {
     switch (msg.type) {
       case 'telemetry':
-        this.setFrame(msg.frame)
+        // a frame still in flight after the last release must not show as a reading when the tab reopens
+        if (this.telemetryHolders > 0) this.setFrame(msg.frame)
         break
       case 'snapshot':
         this.update({

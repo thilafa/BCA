@@ -53,6 +53,7 @@ describe('BcaConnection telemetry', () => {
     const frames: (HudFrame | null)[] = []
     c.subscribe(snapshotListener)
     c.onTelemetry((f) => frames.push(f))
+    c.subscribeTelemetry()
     for (let i = 1; i <= 5; i++) s.receive({ type: 'telemetry', frame: frame(i) })
     expect(snapshotListener).not.toHaveBeenCalled()
     expect(frames).toHaveLength(5)
@@ -99,9 +100,57 @@ describe('BcaConnection telemetry', () => {
     expect(types(s)).toEqual(['telemetry.subscribe'])
   })
 
+  it('ignores telemetry messages while nothing holds a subscription', () => {
+    const { c, s } = open()
+    const frames: (HudFrame | null)[] = []
+    c.onTelemetry((f) => frames.push(f))
+    s.receive({ type: 'telemetry', frame: frame(1) })
+    expect(c.telemetryFrame).toBeNull()
+    const release = c.subscribeTelemetry()
+    s.receive({ type: 'telemetry', frame: frame(2) })
+    release()
+    s.receive({ type: 'telemetry', frame: frame(3) }) // in flight after the release
+    expect(c.telemetryFrame).toBeNull()
+    c.subscribeTelemetry()
+    expect(c.telemetryFrame).toBeNull()
+    expect(frames).toEqual([frame(2), null])
+  })
+
+  it('releasing the last holder clears the frame; releasing one of two does not', () => {
+    const { c, s } = open()
+    const a = c.subscribeTelemetry()
+    const b = c.subscribeTelemetry()
+    s.receive({ type: 'telemetry', frame: frame(1) })
+    a()
+    expect(c.telemetryFrame).toEqual(frame(1))
+    b()
+    expect(c.telemetryFrame).toBeNull()
+  })
+
+  it('dispose clears the frame', () => {
+    const { c, s } = open()
+    c.subscribeTelemetry()
+    s.receive({ type: 'telemetry', frame: frame(1) })
+    c.dispose()
+    expect(c.telemetryFrame).toBeNull()
+  })
+
+  it('consecutive nulls notify once', () => {
+    const { c, s } = open()
+    c.subscribeTelemetry()
+    const frames: (HudFrame | null)[] = []
+    c.onTelemetry((f) => frames.push(f))
+    s.receive({ type: 'telemetry', frame: frame(1) })
+    s.receive({ type: 'telemetry', frame: null })
+    s.receive({ type: 'telemetry', frame: null })
+    s.close()
+    expect(frames).toEqual([frame(1), null])
+  })
+
   it('socket close clears the frame and tells the listeners', () => {
     const { c, s } = open()
     const frames: (HudFrame | null)[] = []
+    c.subscribeTelemetry()
     c.onTelemetry((f) => frames.push(f))
     s.receive({ type: 'telemetry', frame: frame(3) })
     s.close()

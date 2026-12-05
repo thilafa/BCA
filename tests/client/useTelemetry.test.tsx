@@ -51,6 +51,18 @@ describe('telemetry hooks', () => {
     expect(renders).toBe(after)
   })
 
+  it('useTelemetrySelector follows a new selector when no new frame arrives', () => {
+    const telemetry = setup()
+    telemetry.push({ ship: { speed: 11, heading: 22 } as unknown as ShipFrame, actor: null })
+    function Reading({ field }: { field: 'speed' | 'heading' }): React.JSX.Element {
+      return <p>{useTelemetrySelector((f) => f?.ship?.[field] ?? null)}</p>
+    }
+    const { container, rerender } = render(<Reading field="speed" />)
+    expect(container).toHaveTextContent('11')
+    rerender(<Reading field="heading" />)
+    expect(container).toHaveTextContent('22')
+  })
+
   it('useTelemetryFrame gets the current frame on mount and every frame, without re-rendering', () => {
     const telemetry = setup()
     telemetry.push(frame(1, 'retracted'))

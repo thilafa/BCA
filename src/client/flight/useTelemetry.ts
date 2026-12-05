@@ -15,15 +15,17 @@ export function useTelemetrySelector<T>(select: (f: HudFrame | null) => T, equal
   const equalsRef = useRef(equals)
   selectRef.current = select
   equalsRef.current = equals
-  const last = useRef<{ frame: HudFrame | null; value: T } | null>(null)
+  const last = useRef<{ frame: HudFrame | null; select: (f: HudFrame | null) => T; value: T } | null>(null)
   const getSnapshot = useCallback((): T => {
     const frame = telemetry.telemetryFrame
     const prev = last.current
-    if (prev && prev.frame === frame) return prev.value
-    const next = selectRef.current(frame)
+    const sel = selectRef.current
+    // the cache holds for the same frame and the same selector; a new selector (e.g. a changed prop) recomputes
+    if (prev && prev.frame === frame && prev.select === sel) return prev.value
+    const next = sel(frame)
     // keep the previous reference while the value is equal, so React sees no change
     const value = prev && equalsRef.current(prev.value, next) ? prev.value : next
-    last.current = { frame, value }
+    last.current = { frame, select: sel, value }
     return value
   }, [telemetry])
   return useSyncExternalStore(telemetry.onTelemetry, getSnapshot)
