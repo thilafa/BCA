@@ -44,9 +44,10 @@ export function ShieldsHullFuel(): React.JSX.Element {
   const qt = useRef<MeterHandle>(null)
   useTelemetryFrame((frame) => {
     const ship = frame?.ship ?? null
-    const shields = ship?.shields ?? null
-    ring.current?.classList.toggle('na', shields === null)
-    if (arcs.current) arcs.current.innerHTML = shields ? faceArcs(shields.faces) : ''
+    // shields with no faces are as unavailable as none (R9): there is nothing to draw a sector for
+    const faces = ship?.shields && ship.shields.faces.length > 0 ? ship.shields.faces : null
+    ring.current?.classList.toggle('na', faces === null)
+    if (arcs.current) arcs.current.innerHTML = faces ? faceArcs(faces) : ''
     hull.current?.set(ship?.hull ?? null)
     const hydrogen = ship?.hydrogen ?? null
     h2.current?.set(hydrogen, meterLevel(hydrogen))

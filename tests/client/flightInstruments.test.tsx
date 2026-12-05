@@ -41,8 +41,8 @@ const fullShip = (over: Partial<ShipFrame> = {}): ShipFrame => ({
   ...over
 })
 const frameOf = (ship: ShipFrame): HudFrame => ({ ship, actor: null })
-/** what LIVE sends: no shields, no hull (5.0 fields) */
-const liveShip = (): ShipFrame => fullShip({ shields: null, hull: null })
+/** what LIVE sends: no shields, hull, master mode or quantum (5.0 fields) */
+const liveShip = (): ShipFrame => fullShip({ shields: null, hull: null, masterMode: null, quantum: null })
 
 function setup(initial: HudFrame | null = null, log: LogFlightState | null = null) {
   const telemetry = fakeTelemetry(initial)
@@ -95,10 +95,13 @@ describe('instrument row', () => {
     expect(ring()).not.toHaveClass('na')
   })
 
-  it('a LIVE-shaped frame shows the unavailable hull and shields as such, never as 0', () => {
-    const telemetry = setup()
+  it('a LIVE-shaped frame shows the unavailable hull and shields as such, never as 0; QT ACTIVE follows the log', () => {
+    const log = initialLogFlight()
+    log.quantum.destination = 'Everus Harbor'
+    const telemetry = setup(null, log)
     render(<ShipView />)
     act(() => telemetry.push(frameOf(liveShip())))
+    expect(cell('qtActive')).toHaveAttribute('data-state', 'on')
     expect(meterValue('m-hull')).toBe('—')
     expect(meter('m-hull')).toHaveClass('na')
     expect(lit('m-hull')).toBe(0)
@@ -110,6 +113,16 @@ describe('instrument row', () => {
     const zero = /^[+-]?0(\.0+)?(%|°)?$/
     for (const id of WINDOWS) expect(value(id)).not.toMatch(zero)
     for (const id of ['m-hull', 'm-h2', 'm-qt']) expect(meterValue(id)).not.toMatch(zero)
+  })
+
+  it('shields with no faces are unavailable (R9)', () => {
+    const telemetry = setup(frameOf(fullShip()))
+    render(<ShipView />)
+    expect(ring()).not.toHaveClass('na')
+    act(() => telemetry.push(frameOf(fullShip({ shields: { level: 0.5, faces: [] } }))))
+    expect(ring()).toHaveClass('na')
+    expect(ring().querySelectorAll('[data-face]')).toHaveLength(0)
+    expect(ring().querySelector('path[d*="NaN"]')).toBeNull()
   })
 
   it('a null frame shows every window as unavailable', () => {
@@ -145,6 +158,8 @@ describe('instrument row', () => {
     render(<ShipView />)
     expect(cell('hit')).toHaveAttribute('data-state', 'major')
     expect(cell('hit')).toHaveClass('major')
+    // a warning already lit when the tab opens does not replay the alarm
+    expect(cell('hit')).not.toHaveClass('flash')
     expect(cell('qdrv')).toHaveAttribute('data-state', 'off')
     expect(cell('qdrv')).toHaveClass('off')
     expect(cell('cool')).toHaveAttribute('data-state', 'nominal')
@@ -180,6 +195,8 @@ describe('instrument row', () => {
     render(<ShipView />)
     expect(cell('armistice')).toHaveAttribute('data-state', 'on')
     expect(cell('armistice')).toHaveClass('info')
+    // a cell already on when the tab opens does not bloom
+    expect(cell('armistice')).not.toHaveClass('bloom')
     expect(cell('qtActive')).toHaveAttribute('data-state', 'on')
     expect(cell('landed')).toHaveAttribute('data-state', 'na')
     expect(cell('landed')).not.toHaveClass('bloom')

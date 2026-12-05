@@ -57,7 +57,7 @@ const NO_LOG = initialLogFlight()
 
 /** The prototype's cell look for a state: amber `minor`, red `major`, dimmer `off`, green `info`; dark otherwise. */
 const WARN_CLASS: Record<WarnCell, string> = { nominal: '', na: '', off: 'off', minor: 'minor', minorFlashing: 'minor', major: 'major', majorFlashing: 'major' }
-const litWarning = (s: WarnCell | undefined): boolean => s !== undefined && WARN_CLASS[s] !== '' && s !== 'off'
+const litWarning = (s: WarnCell): boolean => WARN_CLASS[s] !== '' && s !== 'off'
 const statusOf = (t: Tri): StatusCell => (t === null ? 'na' : t ? 'on' : 'off')
 
 /** Same keys with the same values (or both null): the selector keeps its reference and the matrix does not render. */
@@ -70,15 +70,16 @@ function sameRecord<T extends Record<string, unknown>>(a: T | null, b: T | null)
 
 /**
  * Remembers each cell's last state and whether its current state lit it (dark → lit), which plays the one-shot
- * animation; the flag drops when the state changes again or the animation ends.
+ * animation; the flag drops when the state changes again or the animation ends. The state a cell has when first
+ * seen never animates: opening the tab does not replay alarms already lit (the prototype's `booted`).
  */
-function useLit<S extends string>(): (id: string, state: S, lit: (s: S | undefined) => boolean) => boolean {
+function useLit<S extends string>(): (id: string, state: S, lit: (s: S) => boolean) => boolean {
   const prev = useRef<Record<string, S>>({})
   const flags = useRef<Record<string, boolean>>({})
   return (id, state, isLit) => {
     const was = prev.current[id]
     if (was !== state) {
-      flags.current[id] = isLit(state) && !isLit(was)
+      flags.current[id] = was !== undefined && isLit(state) && !isLit(was)
       prev.current[id] = state
     }
     return flags.current[id] === true
