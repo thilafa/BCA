@@ -139,9 +139,11 @@ export function SpeedDial(): React.JSX.Element {
         inferredFor.current = speeds.className
         inferred.current = initialMode()
       }
-      const was = inferred.current.mode
+      // a hold completes on the first frame at or past its mark (≤ 100 ms late at 10 fps), by design: no timer
       inferred.current = stepMode(inferred.current, speed, speeds, Date.now())
-      if (inferred.current.mode !== was) setInferredMode(inferred.current.mode)
+      // compared with the rendered state (not the ref before stepping), so a reset on a ship change reaches React;
+      // while the game reports the mode the inferred one draws nothing, so it waits
+      if (masterMode(ship) === null && inferred.current.mode !== inferredMode) setInferredMode(inferred.current.mode)
     }
     paint(speed)
   })

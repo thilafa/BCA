@@ -91,6 +91,23 @@ describe('the speed dial with the ship speeds known', () => {
     expect(labels()).toEqual(['0', '200', '400', '600', '800', '1000'])
   })
 
+  it('an inferred NAV does not outlive the ship: a new ship whose boost is above the speed shows its SCM scale', () => {
+    vi.useFakeTimers()
+    const telemetry = setup(C2, frameOf({ speed: 330, masterMode: null }))
+    const { rerender } = render(<SpeedDial />)
+    act(() => vi.advanceTimersByTime(1000))
+    act(() => telemetry.push(frameOf({ speed: 330, masterMode: null })))
+    expect(labels()).toEqual(['0', '200', '400', '600', '800', '1000'])
+    // the Gladius boosts to 520: 330 m/s is below it, so its dial starts in SCM (boost 520 → end 600)
+    setup(GLADIUS, telemetry.telemetryFrame)
+    rerender(<SpeedDial />)
+    act(() => telemetry.push(frameOf({ speed: 330, masterMode: null, className: 'AEGS_Gladius' })))
+    expect(labels()).toEqual(['0', '100', '200', '300', '400', '500', '600'])
+    act(() => vi.advanceTimersByTime(SCALE_FADE_MS))
+    act(() => telemetry.push(frameOf({ speed: 330, masterMode: null, className: 'AEGS_Gladius' })))
+    expect(labels()).toEqual(['0', '100', '200', '300', '400', '500', '600'])
+  })
+
   it('keeps the same scale nodes across frames of the same ship and mode', () => {
     const telemetry = setup(C2, frameOf({ speed: 100 }))
     render(<SpeedDial />)
