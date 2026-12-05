@@ -16,8 +16,8 @@ const FLIGHT_KEYS = ['dcpl', 'gsafe', 'prox', 'esp'] as const
 
 /**
  * The ship view: the prototype's panels in its rows (instruments, keys, requests), each with its heading. The
- * instruments are live; every key and button is drawn with the state the game reports and sends nothing (slice 4
- * adds the actions).
+ * instruments are live; every key and button is drawn with the state the game reports and, when main allows it,
+ * sends its press (`flight.action`); inside ON FOOT's mask nothing is pressable.
  */
 export function ShipView(): React.JSX.Element {
   const mode = useTelemetrySelector((f) => masterMode(f?.ship ?? null))
@@ -66,14 +66,14 @@ export function ShipView(): React.JSX.Element {
         <section className="pn">
           <h3>REQUESTS</h3>
           <div className="reqs r3">
-            <RoundButton label="ATC" icon="airplane-landing" />
-            <RoundButton label="DOCKING" icon="crosshair-simple" />
-            <RoundButton label="HAIL" icon="chat-circle-dots" />
+            <RoundButton id="atc" label="ATC" icon="airplane-landing" />
+            <RoundButton id="dock" label="DOCKING" icon="crosshair-simple" />
+            <RoundButton id="hail" label="HAIL" icon="chat-circle-dots" />
           </div>
         </section>
         <section className="pn">
           <h3>RADAR</h3>
-          <RoundButton label="PING" icon="broadcast" face="green" />
+          <RoundButton id="ping" label="PING" icon="broadcast" face="green" />
         </section>
         <section className="pn">
           <h3>QUANTUM</h3>

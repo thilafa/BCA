@@ -294,10 +294,15 @@
 .flight[data-skin="tiles"] .keyslot .legend + button, .flight[data-skin="tiles"] .keyslot button + button { border-top: 1px solid var(--hairline); }
 /* quantum bars without ship.quantum: the slot stays, nothing fills it */
 .flight .qm.na { color: var(--fl-dim); }
+/* actions (slice 4): a split keycap's half sinks while held like a key; a pending split keycap or rocker reads
+   amber and pulses like a pending key (the key itself takes data-s="amber") */
+.flight .keyslot button.down { transform: translateY(2px); }
+.flight[data-skin] .keyslot.pend button, .flight[data-skin] .rock.pend button[data-m] { color: #ffc15a; text-shadow: 0 0 5px rgba(255, 170, 40, 0.9), 0 0 16px rgba(255, 170, 40, 0.5); animation: fl-pulse 0.5s ease-in-out infinite; }
+.flight[data-skin="tiles"] .keyslot.pend button, .flight[data-skin="tiles"] .rock.pend button[data-m] { color: var(--amber); text-shadow: none; }
 
 /* reduced motion: every animation and every transition above is off (§9 "all of it"); the transition list names
    the same selectors as the rules that set them, so it wins by order, not by weight */
 @media (prefers-reduced-motion: reduce) {
-  .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap, .flight .dial .scale.out, .flight .dial .scale.in { animation: none; }
+  .flight[data-skin] .keyslot.pend button, .flight[data-skin] .rock.pend button[data-m], .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap, .flight .dial .scale.out, .flight .dial .scale.in { animation: none; }
   .flight .grd.hold::after, .flight .start, .flight .scope, .flight .scope.charging, .flight[data-skin="keycaps"] .scope, .flight[data-skin="keycaps"] .scope.charging, .flight[data-skin="tiles"] .scope.charging, .flight[data-skin="keycaps"] .key, .flight[data-skin="keycaps"] .req .btn, .flight[data-skin="tiles"] .req .btn, .flight .key .legend, .flight .rock button, .flight .key .cap, .flight .cell, .flight .key .lampbar, .flight .rock button::after, .flight[data-skin="tiles"] .key, .flight[data-skin="tiles"] .rock button, .flight .req .btn, .flight .dial, .flight .qk .legend, .flight[data-skin="keycaps"] .qk .cap, .flight .strip .ctx button { transition: none; }
 }

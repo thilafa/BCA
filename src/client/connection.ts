@@ -7,7 +7,7 @@ import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
-import type { FlightView, HudFrame } from '@shared/telemetry'
+import type { ControlId, FlightView, Half, HudFrame } from '@shared/telemetry'
 import type { ClientMsg, OverlayRuntime, PublicSettings, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
 
 export type StatusMsg = ServerMsg & { type: 'status' }
@@ -232,6 +232,14 @@ export class BcaConnection {
   /** Steps the overlay's hold by one, as the previous / next hotkeys do (this PC only). */
   overlayStep(delta: 1 | -1): Promise<AckResult> {
     return this.ack({ type: 'overlay.step', delta })
+  }
+
+  /**
+   * A press on a FLIGHT control: its id (never an action name), the half it aims at and, for ping, the hold time. The
+   * ack is ok when main queued or sent it, else an ActionError.
+   */
+  flightAction(id: ControlId, half?: Half, holdMs?: number): Promise<AckResult> {
+    return this.ack({ type: 'flight.action', id, ...(half === undefined ? {} : { half }), ...(holdMs === undefined ? {} : { holdMs }) })
   }
 
   async preview(commands: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }> {

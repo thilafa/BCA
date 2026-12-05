@@ -135,6 +135,23 @@ describe('BcaConnection', () => {
     expect(s.sent).toHaveLength(0)
   })
 
+  it('flightAction sends the control id, and the half and hold time only when given; the ack is its answer', async () => {
+    const c = make()
+    c.connect()
+    const s = MockSocket.all[0]
+    s.open()
+    const gear = c.flightAction('gear', 'on')
+    void c.flightAction('ping', undefined, 800)
+    void c.flightAction('atc')
+    expect(s.sent.map(({ requestId: _, ...m }) => m)).toEqual([
+      { type: 'flight.action', id: 'gear', half: 'on' },
+      { type: 'flight.action', id: 'ping', holdMs: 800 },
+      { type: 'flight.action', id: 'atc' }
+    ])
+    s.receive({ type: 'ack', requestId: s.sent[0].requestId, ok: false, error: 'WAITING FOR THE GAME' })
+    expect(await gear).toEqual({ ok: false, error: 'WAITING FOR THE GAME' })
+  })
+
   it('marks an auto batch, keeps the shared view, and sends the camera and the release', async () => {
     const c = make()
     c.connect()

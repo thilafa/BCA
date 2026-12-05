@@ -14,7 +14,7 @@ export function PowerPanel(): React.JSX.Element {
         <i />
       </div>
       <Keys ids={POWER} />
-      <RoundButton label="FLIGHT READY" face="yellow" />
+      <RoundButton id="fltready" label="FLIGHT READY" face="yellow" />
     </div>
   )
 }
