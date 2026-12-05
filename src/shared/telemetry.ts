@@ -94,3 +94,19 @@ export interface FlightView {
   telemetry: FlightStatus
   log: LogFlightState
 }
+
+/** What clients receive of a telemetry frame: the ship and the actor, without the schema bookkeeping. */
+export interface HudFrame {
+  ship: ShipFrame | null
+  actor: ActorView | null
+}
+
+export type FlightSkin = 'keycaps' | 'tiles'
+
+export const KEY_IDS = ['all', 'shld', 'thr', 'wpn', 'gear', 'vtol', 'doors', 'locks', 'lights', 'dcpl', 'gsafe', 'prox', 'esp'] as const
+export type KeyId = (typeof KEY_IDS)[number]
+
+export const CELL_IDS = ['landed', 'gearDown', 'doorsOpen', 'qtActive', 'armistice'] as const
+export type CellId = (typeof CELL_IDS)[number]
+
+export type FlightContext = 'ship' | 'foot'
