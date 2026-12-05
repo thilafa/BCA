@@ -46,6 +46,8 @@ export interface BcaApi extends ConnectionSnapshot {
   /** opens the contract detail panel (from a manifest row, route stop card, hold list or a map) */
   openContractDetail(contractId: string): void
   closeContractDetail(): void
+  /** the live telemetry frames: their own store, outside the snapshot so they never re-render the app (see flight/useTelemetry) */
+  telemetry: Pick<BcaConnection, 'telemetryFrame' | 'onTelemetry' | 'subscribeTelemetry'>
 }
 
 interface ContractDetailState {
@@ -54,7 +56,7 @@ interface ContractDetailState {
   close(): void
 }
 
-type ConnectionActions = Omit<BcaApi, keyof ConnectionSnapshot | 'contractDetailId' | 'openContractDetail' | 'closeContractDetail'>
+type ConnectionActions = Omit<BcaApi, keyof ConnectionSnapshot | 'contractDetailId' | 'openContractDetail' | 'closeContractDetail' | 'telemetry'>
 
 const ConnectionContext = createContext<BcaConnection | null>(null)
 const ContractDetailContext = createContext<ContractDetailState | null>(null)
@@ -106,8 +108,10 @@ export function useBca(): BcaApi {
     [conn]
   )
   const { id: contractDetailId, open, close } = detail
+  // the connection itself: stable, and its frame is read live, not captured
+  const telemetry = conn
   return useMemo(
-    () => ({ ...snap, ...actions, contractDetailId, openContractDetail: open, closeContractDetail: close }),
-    [snap, actions, contractDetailId, open, close]
+    () => ({ ...snap, ...actions, contractDetailId, openContractDetail: open, closeContractDetail: close, telemetry }),
+    [snap, actions, contractDetailId, open, close, telemetry]
   )
 }

@@ -7,6 +7,7 @@ import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { HoldBox, HoldView } from '@core/hold/types'
 import type { OverlaySettings } from '@shared/protocol'
+import type { HudFrame } from '@shared/telemetry'
 import type { BcaApi } from '../../src/client/BcaProvider'
 import { objective } from '../builders'
 import { setLocationColors } from '../../src/client/components/locationColors'
@@ -166,6 +167,43 @@ export const diff = (over: Partial<PlanDiff> = {}): PlanDiff => ({
   ...over
 })
 
+/** A fake telemetry store for BcaApi: `push` delivers a frame; `subscribes` / `unsubscribes` count the first / last holder, `holders` the open ones. */
+export function fakeTelemetry(initial: HudFrame | null = null): BcaApi['telemetry'] & {
+  push(frame: HudFrame | null): void
+  subscribes: number
+  unsubscribes: number
+  holders: number
+} {
+  const listeners = new Set<(f: HudFrame | null) => void>()
+  const store = {
+    frame: initial,
+    subscribes: 0,
+    unsubscribes: 0,
+    holders: 0,
+    get telemetryFrame(): HudFrame | null {
+      return store.frame
+    },
+    onTelemetry(fn: (f: HudFrame | null) => void): () => void {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+    subscribeTelemetry(): () => void {
+      if (++store.holders === 1) store.subscribes++
+      let released = false
+      return () => {
+        if (released) return
+        released = true
+        if (--store.holders === 0) store.unsubscribes++
+      }
+    },
+    push(frame: HudFrame | null): void {
+      store.frame = frame
+      for (const l of listeners) l(frame)
+    }
+  }
+  return store
+}
+
 export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): BcaApi {
   const c = contract()
   const colored = withLocationColors({ ...emptyState(), contracts: { [c.id]: c }, ...state })
@@ -212,6 +250,7 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     contractDetailId: null,
     openContractDetail: vi.fn(),
     closeContractDetail: vi.fn(),
+    telemetry: fakeTelemetry(),
     ...over
   }
 }

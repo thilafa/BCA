@@ -7,7 +7,7 @@ import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
-import type { FlightView } from '@shared/telemetry'
+import type { FlightView, HudFrame } from '@shared/telemetry'
 import type { ClientMsg, OverlayRuntime, PublicSettings, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
 
 export type StatusMsg = ServerMsg & { type: 'status' }
@@ -98,6 +98,11 @@ export class BcaConnection {
     flight: null
   }
   private listeners = new Set<() => void>()
+  /** the latest telemetry frame: its own store, so ten frames a second never notify the snapshot listeners */
+  private frame: HudFrame | null = null
+  private telemetryListeners = new Set<(f: HudFrame | null) => void>()
+  /** how many holders (open FLIGHT views) want frames; the server hears of the first and the last */
+  private telemetryHolders = 0
   private pending = new Map<string, Pending>()
   /** this client's targeted read requests still waiting for their ack, each with the read that answered it */
   private asks: { target: ReadTarget; read: ReadResult | null }[] = []
@@ -132,6 +137,8 @@ export class BcaConnection {
     socket.onopen = () => {
       this.delay = MIN_DELAY_MS
       this.update({ connected: true })
+      // the server drops a subscriber with its socket: ask again on every new one while held
+      if (this.telemetryHolders > 0) this.sendTelemetry('telemetry.subscribe')
     }
     socket.onmessage = (e) => {
       let msg: ServerMsg
@@ -146,6 +153,7 @@ export class BcaConnection {
       if (this.socket !== socket) return
       this.socket = null
       this.rejectAll()
+      this.setFrame(null)
       this.update({ connected: false })
       if (this.disposed) return
       this.timer = setTimeout(() => this.connect(), this.delay)
@@ -160,6 +168,35 @@ export class BcaConnection {
     this.socket = null
     socket?.close()
     this.rejectAll()
+    this.setFrame(null)
+  }
+
+  /** the latest telemetry frame; null = no readings (not subscribed, the stream is down or the socket closed) */
+  get telemetryFrame(): HudFrame | null {
+    return this.frame
+  }
+
+  /** Calls `fn` on every telemetry frame (and on its clearing). Not the snapshot: it never notifies `subscribe` listeners. */
+  onTelemetry = (fn: (f: HudFrame | null) => void): (() => void) => {
+    this.telemetryListeners.add(fn)
+    return () => this.telemetryListeners.delete(fn)
+  }
+
+  /**
+   * Asks the server for telemetry frames while held. Reference-counted: the first holder sends `telemetry.subscribe`,
+   * releasing the last sends `telemetry.unsubscribe`. Returns the release (safe to call twice).
+   */
+  subscribeTelemetry = (): (() => void) => {
+    if (++this.telemetryHolders === 1) this.sendTelemetry('telemetry.subscribe')
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      if (--this.telemetryHolders === 0) {
+        this.sendTelemetry('telemetry.unsubscribe')
+        this.setFrame(null)
+      }
+    }
   }
 
   send(command: Command): Promise<AckResult> {
@@ -309,8 +346,22 @@ export class BcaConnection {
     })
   }
 
+  /** sends a telemetry (un)subscribe on the open socket; the ack is not awaited, and a closed socket needs none (onopen asks again) */
+  private sendTelemetry(type: 'telemetry.subscribe' | 'telemetry.unsubscribe'): void {
+    this.request({ type }).catch(() => undefined)
+  }
+
+  private setFrame(frame: HudFrame | null): void {
+    if (frame === null && this.frame === null) return
+    this.frame = frame
+    for (const l of this.telemetryListeners) l(frame)
+  }
+
   private handle(msg: ServerMsg): void {
     switch (msg.type) {
+      case 'telemetry':
+        this.setFrame(msg.frame)
+        break
       case 'snapshot':
         this.update({
           state: msg.state,
