@@ -112,7 +112,13 @@ export type FlightSkin = 'keycaps' | 'tiles'
 export const KEY_IDS = ['all', 'shld', 'thr', 'wpn', 'gear', 'vtol', 'doors', 'locks', 'lights', 'dcpl', 'gsafe', 'prox', 'esp'] as const
 export type KeyId = (typeof KEY_IDS)[number]
 
-export const CELL_IDS = ['landed', 'gearDown', 'doorsOpen', 'qtActive', 'armistice'] as const
+/** Every control a client may press: the keys, then the mode rocker, the requests, ENGAGE and the guarded pair. */
+export const CONTROL_IDS = [...KEY_IDS, 'mode', 'fltready', 'atc', 'dock', 'hail', 'ping', 'engage', 'eject', 'exit'] as const
+export type ControlId = (typeof CONTROL_IDS)[number]
+/** The half of a split control that was pressed: `on` / `off` on a key, `nav` / `scm` on the mode rocker. */
+export type Half = 'on' | 'off' | 'nav' | 'scm'
+
+export const CELL_IDS =['landed', 'gearDown', 'doorsOpen', 'qtActive', 'armistice'] as const
 export type CellId = (typeof CELL_IDS)[number]
 
 export type FlightContext = 'ship' | 'foot'
