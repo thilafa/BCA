@@ -157,4 +157,14 @@ describe('BcaConnection telemetry', () => {
     expect(c.telemetryFrame).toBeNull()
     expect(frames).toEqual([frame(3), null])
   })
+
+  it('actionLog() asks main for the log and resolves its entries', async () => {
+    const { c, s } = open()
+    const p = c.actionLog()
+    const sent = s.sent[s.sent.length - 1]
+    expect(sent.type).toBe('flight.actionLog')
+    const entries = [{ at: '2026-12-05T14:32:07.000Z', id: 'gear', action: 'v_deploy_landing_system', result: 'OK', from: 'pc' as const }]
+    s.receive({ type: 'flight.actionLog', requestId: sent.requestId as string, entries })
+    expect(await p).toEqual(entries)
+  })
 })

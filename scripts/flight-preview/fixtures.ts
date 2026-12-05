@@ -230,6 +230,7 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
     overlayMode: notInPreview,
     overlayStep: notInPreview,
     flightAction: notInPreview,
+    actionLog: notInPreview,
     dismissRead: notInPreview,
     restoreRead: notInPreview,
     contractDetailId: null,

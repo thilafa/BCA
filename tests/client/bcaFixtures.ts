@@ -279,6 +279,7 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     overlayMode: vi.fn().mockResolvedValue({ ok: true }),
     overlayStep: vi.fn().mockResolvedValue({ ok: true }),
     flightAction: vi.fn().mockResolvedValue({ ok: true }),
+    actionLog: vi.fn().mockResolvedValue([]),
     dismissRead: vi.fn(),
     restoreRead: vi.fn(),
     contractDetailId: null,

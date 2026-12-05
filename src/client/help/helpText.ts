@@ -191,6 +191,13 @@ const entries = {
       'uses the game log only.',
     meta: 'THIS PC ONLY · OFF BY DEFAULT'
   },
+  'flight.allowActions': {
+    title: 'ALLOW BCA TO SEND ACTIONS TO THE GAME',
+    body:
+      'Lets the FLIGHT keys and buttons send their action to the game, one per press. Off, every key still shows ' +
+      'its state but sends nothing. EJECT and EXIT work from this PC only.',
+    meta: 'THIS PC ONLY · OFF BY DEFAULT'
+  },
   'flight.sounds': {
     title: 'FLIGHT SOUNDS',
     body:

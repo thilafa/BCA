@@ -6,7 +6,7 @@ import type { PlanView } from '@core/plan/buildPlan'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
 import type { OverlayRuntime, SettingsPatch } from '@shared/protocol'
-import type { ControlId, Half } from '@shared/telemetry'
+import type { ActionLogEntry, ControlId, Half } from '@shared/telemetry'
 import { BcaConnection, type AckResult, type ConnectionSnapshot, type ReadAck } from './connection'
 
 export interface BcaApi extends ConnectionSnapshot {
@@ -41,6 +41,8 @@ export interface BcaApi extends ConnectionSnapshot {
   overlayStep(delta: 1 | -1): Promise<AckResult>
   /** a press on a FLIGHT control: its id, the half it aims at, a ping's hold time; the ack refuses with an ActionError */
   flightAction(id: ControlId, half?: Half, holdMs?: number): Promise<AckResult>
+  /** the FLIGHT action log, oldest first (Settings › FLIGHT) */
+  actionLog(): Promise<ActionLogEntry[]>
   dismissRead(): void
   /** shows an undone read again on this client, to review it */
   restoreRead(read: ReadResult): void
@@ -106,6 +108,7 @@ export function useBca(): BcaApi {
       overlayMode: (mode) => conn.overlayMode(mode),
       overlayStep: (delta) => conn.overlayStep(delta),
       flightAction: (id, half, holdMs) => conn.flightAction(id, half, holdMs),
+      actionLog: () => conn.actionLog(),
       dismissRead: () => conn.dismissRead(),
       restoreRead: (read) => conn.restoreRead(read)
     }),

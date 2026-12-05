@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
 import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type OverlayAction, type KeySource, type LogConfirmMode, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
@@ -16,7 +16,7 @@ import { useIncrementalList } from '../components/useIncrementalList'
 import { Tip } from '../help/Tip'
 import type { HelpId } from '../help/helpText'
 import type { SettingsSection } from '../guide/guideModel'
-import type { FlightSkin, LogFlightState } from '@shared/telemetry'
+import type { ActionLogEntry, FlightSkin, LogFlightState } from '@shared/telemetry'
 import { telemetryStateText } from '../flight/statusText'
 import { readLocalSound, writeLocalSound } from '../flight/sound'
 
@@ -883,10 +883,12 @@ const FLIGHT_SKIN_LABELS: ReadonlyArray<{ id: FlightSkin; label: string }> = [
 function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.Element {
   const { updateSettings, local, flight } = useBca()
   const telemetry = useAction()
+  const allow = useAction()
   const skin = useAction()
   const sounds = useAction()
   const [localSound, setLocalSound] = useState(readLocalSound)
   const on = settings.flight.telemetry
+  const allowOn = settings.flight.allowActions
   const soundsOn = settings.flight.sounds
   return (
     <section className="panel settings-section" aria-label="FLIGHT">
@@ -905,6 +907,19 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
         </button>
       </Tip>
       <InlineError text={telemetry.error} />
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
+      <Tip help="flight.allowActions" button block>
+        <button
+          type="button"
+          className={`touch-target ${allowOn ? 'primary' : ''}`}
+          aria-pressed={allowOn}
+          disabled={!local || allow.busy}
+          onClick={() => void allow.run(() => updateSettings({ flight: { allowActions: !allowOn } }))}
+        >
+          ALLOW BCA TO SEND ACTIONS TO THE GAME · {allowOn ? 'ON' : 'OFF'}
+        </button>
+      </Tip>
+      <InlineError text={allow.error} />
       {!local && <p className="label">{CHANGE_ON_PC}</p>}
       <h3 className="label">FLIGHT SKIN</h3>
       <div className="segmented" role="group" aria-label="Flight skin">
@@ -951,7 +966,65 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
           <p className="label">{logFlightText(flight.log)}</p>
         </>
       )}
+      <ActionLogView />
     </section>
+  )
+}
+
+/** A local clock time with seconds: `14:32:07`. */
+const clockSeconds = (iso: string): string => {
+  const d = new Date(iso)
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')
+}
+
+/** One action log line: `14:32:07 · GEAR · v_deploy_landing_system · OK · PC` (— when refused before an action was chosen). */
+const actionLogLine = (e: ActionLogEntry): string =>
+  [clockSeconds(e.at), e.id.toUpperCase(), e.action || '—', e.result.toUpperCase(), e.from.toUpperCase()].join(' · ')
+
+/** The FLIGHT action log, newest first: read from main when the section opens and on REFRESH. */
+function ActionLogView(): React.JSX.Element {
+  const { actionLog } = useBca()
+  const [entries, setEntries] = useState<ActionLogEntry[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const mounted = useRef(true)
+  const load = useCallback(async () => {
+    setError(null)
+    setBusy(true)
+    try {
+      const read = await actionLog()
+      if (mounted.current) setEntries(read)
+    } catch (e) {
+      if (mounted.current) setError(messageOf(e))
+    } finally {
+      if (mounted.current) setBusy(false)
+    }
+  }, [actionLog])
+  useEffect(() => {
+    mounted.current = true
+    void load()
+    return () => {
+      mounted.current = false
+    }
+  }, [load])
+  return (
+    <>
+      <div className="settings-row action-log-head">
+        <h3 className="label">ACTION LOG</h3>
+        <button type="button" className="touch-target" disabled={busy} onClick={() => void load()}>
+          REFRESH
+        </button>
+      </div>
+      {entries !== null && entries.length === 0 && <p className="label">NO ACTIONS YET</p>}
+      {entries !== null && entries.length > 0 && (
+        <ul className="action-log mono" aria-label="Action log">
+          {entries
+            .map((e, i) => <li key={i}>{actionLogLine(e)}</li>)
+            .reverse()}
+        </ul>
+      )}
+      <InlineError text={error} />
+    </>
   )
 }
 

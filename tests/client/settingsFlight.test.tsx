@@ -1,9 +1,9 @@
 // Settings › FLIGHT: the GAME TELEMETRY toggle, the telemetry state line and the FROM THE GAME LOG line.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { PublicSettings } from '@shared/protocol'
-import type { FlightStatus, FlightView, LogFlightState } from '@shared/telemetry'
+import type { ActionLogEntry, FlightStatus, FlightView, LogFlightState } from '@shared/telemetry'
 import { initialLogFlight } from '../../src/core/log/flightLog'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
@@ -12,7 +12,7 @@ import { bcaApi, NO_FLIGHT_ACTIONS, OVERLAY_SETTINGS } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
-const settings = (telemetry = false, skin: 'keycaps' | 'tiles' = 'keycaps'): PublicSettings => ({
+const settings = (telemetry = false, skin: 'keycaps' | 'tiles' = 'keycaps', allowActions = false): PublicSettings => ({
   logPath: null,
   channel: 'LIVE',
   costs: { ...DEFAULT_COSTS },
@@ -24,7 +24,7 @@ const settings = (telemetry = false, skin: 'keycaps' | 'tiles' = 'keycaps'): Pub
   logConfirm: 'ask',
   guideShown: false,
   overlay: OVERLAY_SETTINGS,
-  flight: { telemetry, allowActions: false, skin, sounds: true }
+  flight: { telemetry, allowActions, skin, sounds: true }
 })
 
 const status = (over: Partial<FlightStatus> = {}): FlightStatus => ({ state: 'off', port: null, build: null, changed: [], error: null, ...over })
@@ -92,9 +92,10 @@ describe('Settings › FLIGHT', () => {
     expect(screen.getByRole('button', { name: 'GAME TELEMETRY · OFF' })).toBeDisabled()
     const flight = screen.getByRole('region', { name: 'FLIGHT' })
     expect(flight).toHaveTextContent('CHANGE ON THE PC')
-    // the note belongs to the telemetry toggle: it comes before the skin pair, which a tablet may change
-    const note = within(flight).getByText('CHANGE ON THE PC')
-    expect(note.compareDocumentPosition(within(flight).getByText('FLIGHT SKIN')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // the notes belong to the PC-only toggles (telemetry, then ALLOW): they come before the skin pair, which a tablet may change
+    const notes = within(flight).getAllByText('CHANGE ON THE PC')
+    expect(notes).toHaveLength(2)
+    for (const note of notes) expect(note.compareDocumentPosition(within(flight).getByText('FLIGHT SKIN')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('a refused skin change shows its error under the skin pair; a refused toggle under the toggle', async () => {
@@ -185,5 +186,87 @@ describe('Settings › FLIGHT sounds', () => {
     fireEvent.click(local)
     expect(screen.getByRole('button', { name: 'LOCAL SOUND · ON' })).toHaveAttribute('aria-pressed', 'true')
     expect(readLocalSound()).toBe(true)
+  })
+})
+
+describe('Settings › FLIGHT actions', () => {
+  const ALLOW = /ALLOW BCA TO SEND ACTIONS TO THE GAME/
+  // a local time, so the line reads the same in any time zone
+  const at = (h: number, m: number, sec: number): string => new Date(2026, 11, 5, h, m, sec).toISOString()
+  const entry = (over: Partial<ActionLogEntry>): ActionLogEntry => ({ at: at(14, 32, 7), id: 'gear', action: 'v_deploy_landing_system', result: 'OK', from: 'pc', ...over })
+
+  it('ALLOW is off by default and sits right after GAME TELEMETRY', () => {
+    mock(view())
+    render(<SettingsScreen />)
+    const allow = screen.getByRole('button', { name: 'ALLOW BCA TO SEND ACTIONS TO THE GAME · OFF' })
+    expect(allow).toHaveAttribute('aria-pressed', 'false')
+    expect(allow).toBeEnabled()
+    const telemetry = screen.getByRole('button', { name: 'GAME TELEMETRY · OFF' })
+    expect(telemetry.compareDocumentPosition(allow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(allow.compareDocumentPosition(screen.getByText('FLIGHT SKIN')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('pressing ALLOW turns actions on, and off again', () => {
+    const api = mock(view())
+    const { unmount } = render(<SettingsScreen />)
+    fireEvent.click(screen.getByRole('button', { name: ALLOW }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ flight: { allowActions: true } })
+    unmount()
+    const on = mock(view(), { settings: settings(false, 'keycaps', true) })
+    render(<SettingsScreen />)
+    const allow = screen.getByRole('button', { name: 'ALLOW BCA TO SEND ACTIONS TO THE GAME · ON' })
+    expect(allow).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(allow)
+    expect(on.updateSettings).toHaveBeenCalledWith({ flight: { allowActions: false } })
+  })
+
+  it('a second screen sees ALLOW disabled, with the CHANGE ON THE PC note under it', () => {
+    mock(view(), { local: false })
+    render(<SettingsScreen />)
+    const allow = screen.getByRole('button', { name: ALLOW })
+    expect(allow).toBeDisabled()
+    const notes = within(screen.getByRole('region', { name: 'FLIGHT' })).getAllByText('CHANGE ON THE PC')
+    expect(notes.some((n) => allow.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+  })
+
+  it('a refused ALLOW change shows its own error', async () => {
+    mock(view(), { updateSettings: vi.fn().mockRejectedValue(new Error('ALLOW REFUSED')) })
+    render(<SettingsScreen />)
+    fireEvent.click(screen.getByRole('button', { name: ALLOW }))
+    expect(await within(screen.getByRole('region', { name: 'FLIGHT' })).findByRole('alert')).toHaveTextContent('ALLOW REFUSED')
+  })
+
+  it('the ACTION LOG reads the log when the section opens and lists it newest first', async () => {
+    const actionLog = vi.fn().mockResolvedValue([
+      entry({}),
+      entry({ at: at(14, 33, 15), id: 'eject', action: '', result: 'GUARDED FROM THE PC ONLY', from: 'lan' })
+    ])
+    mock(view(), { actionLog })
+    render(<SettingsScreen />)
+    expect(screen.getByText('ACTION LOG')).toBeInTheDocument()
+    const list = await screen.findByRole('list', { name: 'Action log' })
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(2))
+    const lines = within(list).getAllByRole('listitem').map((li) => li.textContent)
+    expect(lines).toEqual(['14:33:15 · EJECT · — · GUARDED FROM THE PC ONLY · LAN', '14:32:07 · GEAR · v_deploy_landing_system · OK · PC'])
+    expect(actionLog).toHaveBeenCalledTimes(1)
+  })
+
+  it('says NO ACTIONS YET when the log is empty, and REFRESH reads it again', async () => {
+    const actionLog = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([entry({ result: 'UNAVAILABLE' })])
+    mock(view(), { actionLog })
+    render(<SettingsScreen />)
+    expect(await screen.findByText('NO ACTIONS YET')).toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'REFRESH' }))
+    })
+    expect(actionLog).toHaveBeenCalledTimes(2)
+    expect(await screen.findByText('14:32:07 · GEAR · v_deploy_landing_system · UNAVAILABLE · PC')).toBeInTheDocument()
+    expect(screen.queryByText('NO ACTIONS YET')).toBeNull()
+  })
+
+  it('a failed read of the log shows its error', async () => {
+    mock(view(), { actionLog: vi.fn().mockRejectedValue(new Error('disconnected')) })
+    render(<SettingsScreen />)
+    expect(await within(screen.getByRole('region', { name: 'FLIGHT' })).findByRole('alert')).toHaveTextContent(/disconnected/i)
   })
 })

@@ -8,7 +8,7 @@ import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
-import type { ControlId, FlightView, Half, HudFrame } from '@shared/telemetry'
+import type { ActionLogEntry, ControlId, FlightView, Half, HudFrame } from '@shared/telemetry'
 import type { ClientMsg, OverlayRuntime, PublicSettings, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
 
 export type StatusMsg = ServerMsg & { type: 'status' }
@@ -262,6 +262,14 @@ export class BcaConnection {
     return msg.run
   }
 
+  /** the FLIGHT action log (Settings), oldest first: the last 200 presses and what became of them */
+  async actionLog(): Promise<ActionLogEntry[]> {
+    const msg = await this.request({ type: 'flight.actionLog' })
+    if (msg.type === 'ack') throw new Error(msg.error ?? 'request failed')
+    if (msg.type !== 'flight.actionLog') throw new Error('unexpected response')
+    return msg.entries
+  }
+
   /** `readId`: revert only the apply of that read, refused once anything else was done since */
   async undo(readId?: string): Promise<void> {
     await this.ackOrThrow(readId === undefined ? { type: 'undo' } : { type: 'undo', readId })
@@ -430,6 +438,7 @@ export class BcaConnection {
       case 'ack':
       case 'preview':
       case 'history.run':
+      case 'flight.actionLog':
       case 'capture.preview': {
         const p = this.pending.get(msg.requestId)
         if (p && (!p.accept || p.accept(msg))) {
