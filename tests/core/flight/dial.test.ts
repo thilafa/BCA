@@ -76,6 +76,27 @@ describe('inferred master mode', () => {
     expect(run(pending, [[200, 500]])).toEqual({ mode: 'scm', candidate: 'scm', since: null })
   })
 
+  it('the thresholds are strict: a speed exactly at boost or at SCM counts as between and resets the candidate', () => {
+    const pendingNav = run(initialMode(), [[330, 0]])
+    expect(run(pendingNav, [[C2.boost, 500]])).toEqual({ mode: 'scm', candidate: 'scm', since: null })
+    expect(stepMode(initialMode(), C2.boost, C2, 0)).toEqual({ mode: 'scm', candidate: 'scm', since: null })
+    const nav: ModeState = { mode: 'nav', candidate: 'nav', since: null }
+    const pendingScm = run(nav, [[150, 0]])
+    expect(pendingScm).toEqual({ mode: 'nav', candidate: 'scm', since: 0 })
+    expect(run(pendingScm, [[C2.scm, 500]])).toEqual({ mode: 'nav', candidate: 'nav', since: null })
+    expect(stepMode(nav, C2.scm, C2, 0)).toEqual({ mode: 'nav', candidate: 'nav', since: null })
+  })
+
+  it('a drop below SCM cancels a pending NAV candidate; the hold starts over when speed climbs again', () => {
+    const pending = run(initialMode(), [[330, 0], [330, 600]])
+    expect(pending).toEqual({ mode: 'scm', candidate: 'nav', since: 0 })
+    const cancelled = run(pending, [[100, 700]])
+    expect(cancelled).toEqual({ mode: 'scm', candidate: 'scm', since: null })
+    const again = run(cancelled, [[330, 800], [330, 1700]])
+    expect(again).toEqual({ mode: 'scm', candidate: 'nav', since: 800 })
+    expect(run(again, [[330, 1800]]).mode).toBe('nav')
+  })
+
   it('a null speed keeps the mode and resets the candidate', () => {
     const nav: ModeState = { mode: 'nav', candidate: 'scm', since: 100 }
     expect(stepMode(nav, null, C2, 900)).toEqual({ mode: 'nav', candidate: 'nav', since: null })

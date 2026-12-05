@@ -8,9 +8,15 @@ import { initialLogFlight } from '@core/log/flightLog'
 import type { HudFrame, ShipFrame } from '@shared/telemetry'
 import { useBca } from '../../src/client/BcaProvider'
 import { SCALE_FADE_MS, SpeedDial } from '../../src/client/components/flight/SpeedDial'
+import { dialScale } from '@core/flight/dial'
 import { bcaApi, fakeTelemetry, shipFrame } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
+// the real dial.ts, with dialScale counted: the scale must be computed only when the ship or the mode changes
+vi.mock('@core/flight/dial', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@core/flight/dial')>()
+  return { ...real, dialScale: vi.fn(real.dialScale) }
+})
 
 /** the CRUS_Starlifter_C2 row of data/reference/ship-speeds.json */
 const C2: ShipSpeeds = { className: 'CRUS_Starlifter_C2', name: 'C2 Hercules Starlifter', scm: 160, boost: 320, max: 950 }
@@ -19,8 +25,9 @@ const GLADIUS: ShipSpeeds = { className: 'AEGS_Gladius', name: 'Gladius', scm: 2
 
 const frameOf = (over: Partial<ShipFrame> = {}): HudFrame => ({ ship: shipFrame({ className: 'CRUS_Starlifter_C2', masterMode: 'scm', ...over }), actor: null })
 
-function setup(speeds: ShipSpeeds | null, initial: HudFrame | null = null) {
-  const telemetry = fakeTelemetry(initial)
+/** the dial's BcaApi: `initial` opens a new telemetry store, a store keeps the subscription (no frame is re-sent) */
+function setup(speeds: ShipSpeeds | null, initial: HudFrame | null | ReturnType<typeof fakeTelemetry> = null) {
+  const telemetry = initial !== null && 'push' in initial ? initial : fakeTelemetry(initial)
   const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log: initialLogFlight(), speeds }
   vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, flight }))
   return telemetry
@@ -34,7 +41,10 @@ const query = (testId: string): Element | null => document.querySelector(`[data-
 /** a part of the scale on show (not of one fading out) */
 const inScale = (testId: string): Element | null => document.querySelector(`[data-testid="spd-scale"] [data-testid="${testId}"]`)
 
-beforeEach(() => vi.mocked(useBca).mockReset())
+beforeEach(() => {
+  vi.mocked(useBca).mockReset()
+  vi.mocked(dialScale).mockClear()
+})
 afterEach(() => vi.useRealTimers())
 
 describe('the speed dial with the ship speeds known', () => {
@@ -106,6 +116,38 @@ describe('the speed dial with the ship speeds known', () => {
     act(() => vi.advanceTimersByTime(SCALE_FADE_MS))
     act(() => telemetry.push(frameOf({ speed: 330, masterMode: null, className: 'AEGS_Gladius' })))
     expect(labels()).toEqual(['0', '100', '200', '300', '400', '500', '600'])
+  })
+
+  it('an inferred NAV is reset when the ship changes through the log with no frame in between', () => {
+    vi.useFakeTimers()
+    const telemetry = setup(C2, frameOf({ speed: 330, masterMode: null }))
+    const { rerender } = render(<SpeedDial />)
+    act(() => vi.advanceTimersByTime(1000))
+    act(() => telemetry.push(frameOf({ speed: 330, masterMode: null })))
+    expect(labels()).toEqual(['0', '200', '400', '600', '800', '1000'])
+    // the speeds change (the log's ship) on the same telemetry store, no frame arriving: the Gladius opens in SCM
+    // (boost 520 → end 600)
+    setup(GLADIUS, telemetry)
+    rerender(<SpeedDial />)
+    expect(labels()).toEqual(['0', '100', '200', '300', '400', '500', '600'])
+  })
+
+  it('a new speeds object for the same ship and mode neither recomputes nor replaces the scale', () => {
+    const telemetry = setup(C2, frameOf({ speed: 100 }))
+    const { rerender } = render(<SpeedDial />)
+    const scale = query('spd-scale')!
+    const firstLabel = scale.querySelector('[data-testid="spd-label"]')!
+    const computed = vi.mocked(dialScale).mock.calls.length
+    expect(computed).toBeGreaterThan(0)
+    // every `flight` message delivers a fresh FlightView, with a fresh speeds object of the same values
+    for (let i = 0; i < 3; i++) {
+      setup({ ...C2 }, telemetry)
+      rerender(<SpeedDial />)
+    }
+    expect(vi.mocked(dialScale).mock.calls.length).toBe(computed)
+    expect(query('spd-scale')).toBe(scale)
+    expect(scale.querySelector('[data-testid="spd-label"]')).toBe(firstLabel)
+    expect(query('spd-scale-out')).toBeNull()
   })
 
   it('keeps the same scale nodes across frames of the same ship and mode', () => {

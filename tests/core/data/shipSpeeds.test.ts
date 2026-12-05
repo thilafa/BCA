@@ -101,6 +101,21 @@ describe('loadReferenceData: ship speeds', () => {
     const ref = loadReferenceData(dir)
     expect(ref.shipSpeeds.size).toBe(0)
     expect(error).toHaveBeenCalledTimes(1)
+    expect(String(error.mock.calls[0][0])).toContain('ship-speeds.json')
+  })
+
+  it('starts with an empty map and one console.error when the file parses but holds no usable ship', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const dir = refWithoutSpeeds()
+    // the wrong shape (no `ships` array) and a right shape with every entry invalid both read as no ships
+    for (const text of ['{ "vehicles": [] }', '{ "ships": [{ "className": "X", "scm": 400, "boost": 300, "max": 900 }, "junk"] }']) {
+      error.mockClear()
+      writeFileSync(join(dir, 'ship-speeds.json'), text)
+      const ref = loadReferenceData(dir)
+      expect(ref.shipSpeeds.size).toBe(0)
+      expect(error).toHaveBeenCalledTimes(1)
+      expect(String(error.mock.calls[0][0])).toContain('ship-speeds.json')
+    }
   })
 })
 

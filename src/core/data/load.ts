@@ -8,12 +8,15 @@ import type { Body } from './bodies'
 import type { Commodity, ReferenceData, Ship, ShipSpeeds } from './reference'
 
 /**
- * ship-speeds.json is optional at startup: missing or unreadable, BCA still starts and the speed dial draws no scale
- * (as for an unknown ship); the problem is logged once here.
+ * ship-speeds.json is optional at startup: missing, unreadable or holding no usable ship (the wrong shape, or every
+ * entry invalid), BCA still starts and the speed dial draws no scale (as for an unknown ship); the problem is
+ * logged once here.
  */
 function readShipSpeeds(dir: string): ReadonlyMap<string, ShipSpeeds> {
   try {
-    return shipSpeedsByClass(normalizeShipSpeeds(JSON.parse(readFileSync(join(dir, 'ship-speeds.json'), 'utf8'))))
+    const ships = normalizeShipSpeeds(JSON.parse(readFileSync(join(dir, 'ship-speeds.json'), 'utf8')))
+    if (ships.length === 0) throw new Error('no usable ship (expected { ships: [{ className, scm, boost, max }] })')
+    return shipSpeedsByClass(ships)
   } catch (e) {
     console.error(`ship-speeds.json could not be read; no ship speed scales: ${e instanceof Error ? e.message : String(e)}`)
     return new Map()

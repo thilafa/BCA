@@ -84,8 +84,13 @@ export function SpeedDial(): React.JSX.Element {
   const reported = useTelemetrySelector((f) => masterMode(f?.ship ?? null))
   const [inferredMode, setInferredMode] = useState<DialMode>('scm')
   const mode = effectiveMode(reported, inferredMode)
-  const scale = useMemo(() => scaleOf(speeds, mode), [speeds, mode])
-  const key = scale ? `${speeds!.className}/${mode}` : ''
+  // keyed on the ship's class and the mode, not on the `speeds` object: every `flight` message delivers a new one
+  const className = speeds?.className ?? null
+  const scaleKey = className === null ? '' : `${className}/${mode}`
+  const scaleMemo = useRef<{ key: string; scale: DialScale | null } | null>(null)
+  if (scaleMemo.current === null || scaleMemo.current.key !== scaleKey) scaleMemo.current = { key: scaleKey, scale: scaleOf(speeds, mode) }
+  const scale = scaleMemo.current.scale
+  const key = scale ? scaleKey : ''
   const scaleEl = useMemo(() => (scale ? <Scale scale={scale} /> : null), [scale])
 
   const number = useRef<SVGTextElement>(null)
@@ -99,6 +104,17 @@ export function SpeedDial(): React.JSX.Element {
   // the inferred mode steps on every frame without a render; it becomes state only when it changes
   const inferred = useRef<ModeState>(initialMode())
   const inferredFor = useRef<string | null>(null)
+  /** the inference starts over for a new ship: its evidence and any pending hold belong to the ship they came from */
+  const resetInferred = (forClass: string | null): void => {
+    inferredFor.current = forClass
+    inferred.current = initialMode()
+    setInferredMode(inferred.current.mode)
+  }
+  // a ship change with no frame in between (the log's ship) must not draw the new ship on the old inferred mode;
+  // the frame path below resets too, for a ship that first shows up in telemetry
+  useLayoutEffect(() => {
+    if (inferredFor.current !== className) resetInferred(className)
+  }, [className])
   const eased = useRef<Eased | null>(null)
   if (eased.current === null) eased.current = new Eased((a) => needle.current?.setAttribute('transform', `rotate(${f(a)} ${CX} ${CY})`))
   useLayoutEffect(() => () => eased.current?.dispose(), [])
@@ -135,10 +151,7 @@ export function SpeedDial(): React.JSX.Element {
     lastSpeed.current = speed
     boost.current?.set(ship?.boost?.reserves ?? null)
     if (speeds !== null) {
-      if (inferredFor.current !== speeds.className) {
-        inferredFor.current = speeds.className
-        inferred.current = initialMode()
-      }
+      if (inferredFor.current !== speeds.className) resetInferred(speeds.className)
       // a hold completes on the first frame at or past its mark (≤ 100 ms late at 10 fps), by design: no timer
       inferred.current = stepMode(inferred.current, speed, speeds, Date.now())
       // compared with the rendered state (not the ref before stepping), so a reset on a ship change reaches React;
