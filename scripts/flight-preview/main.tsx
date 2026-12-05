@@ -1,6 +1,10 @@
 // The dev-only FLIGHT preview: the tab under the app's top band, rendered from a fixture frame instead of a server,
 // so it can be screenshotted against docs/design/flight-hud/prototype.html. Not part of the production build.
-// Query: ?skin=keycaps|tiles&frame=full|live|none|changed&ctx=ship|foot
+// Query: ?skin=keycaps|tiles&frame=full|live|none|changed&ctx=ship|foot&ship=c2|gladius|unknown&mode=scm|nav|inferred
+//        &speed=<m/s>
+// `ship` picks the speeds table row the frame's ship is known as (`unknown`: none, so the dial has no scale), `mode`
+// the master mode the frame reports (`inferred`: none; the frame is then re-sent every 100 ms so the dial can infer
+// it from the speed), `speed` a speed in place of the frame's.
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/barlow-condensed/500.css'
@@ -12,7 +16,7 @@ import '../../src/client/theme.css'
 import type { FlightContext, FlightSkin } from '@shared/telemetry'
 import { TopBand } from '../../src/client/components/TopBand'
 import { FlightScreen } from '../../src/client/screens/FlightScreen'
-import { FRAME_NAMES, previewApi, PreviewApiProvider, type FrameName } from './fixtures'
+import { DEFAULT_OPTIONS, FRAME_NAMES, MODE_NAMES, previewApi, PreviewApiProvider, SHIP_NAMES, type FrameName, type ModeName, type ShipName } from './fixtures'
 
 const query = new URLSearchParams(location.search)
 function pick<T extends string>(name: string, values: readonly T[], fallback: T): T {
@@ -22,7 +26,13 @@ function pick<T extends string>(name: string, values: readonly T[], fallback: T)
 const skin = pick<FlightSkin>('skin', ['keycaps', 'tiles'], 'keycaps')
 const frame = pick<FrameName>('frame', FRAME_NAMES, 'full')
 const ctx = pick<FlightContext>('ctx', ['ship', 'foot'], 'ship')
-const api = previewApi(skin, frame)
+const ship = pick<ShipName>('ship', SHIP_NAMES, DEFAULT_OPTIONS.ship)
+const mode = query.has('mode') ? pick<ModeName>('mode', MODE_NAMES, 'scm') : null
+const speedParam = Number(query.get('speed'))
+const speed = query.has('speed') && Number.isFinite(speedParam) ? speedParam : null
+const api = previewApi(skin, frame, { ship, mode, speed })
+// the inferred mode steps per frame: keep the frames coming, as the game would
+if (mode === 'inferred') setInterval(() => api.telemetry.push(api.telemetry.telemetryFrame), 100)
 
 function Preview(): React.JSX.Element {
   return (
@@ -38,7 +48,7 @@ function Preview(): React.JSX.Element {
   )
 }
 
-document.title = `FLIGHT preview · ${skin} · ${frame} · ${ctx}`
+document.title = `FLIGHT preview · ${skin} · ${frame} · ${ctx} · ${ship}${mode ? ` · ${mode}` : ''}${speed !== null ? ` · ${speed} m/s` : ''}`
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
     <Preview />

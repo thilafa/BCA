@@ -13,6 +13,22 @@ import type { BcaApi } from '../../src/client/BcaProvider'
 
 export const FRAME_NAMES = ['full', 'live', 'none', 'changed'] as const
 export type FrameName = (typeof FRAME_NAMES)[number]
+/** which ship the speeds table knows the frame's ship as: `unknown` gives the dial no scale */
+export const SHIP_NAMES = ['c2', 'gladius', 'unknown'] as const
+export type ShipName = (typeof SHIP_NAMES)[number]
+/** the master mode the frame reports; `inferred` reports none, so the dial infers it from the speed */
+export const MODE_NAMES = ['scm', 'nav', 'inferred'] as const
+export type ModeName = (typeof MODE_NAMES)[number]
+
+/** what the query can change about the frame, beyond its name */
+export interface FrameOptions {
+  ship: ShipName
+  /** `null`: the frame's own master mode (the LIVE frame has none) */
+  mode: ModeName | null
+  /** a speed in m/s in place of the frame's */
+  speed: number | null
+}
+export const DEFAULT_OPTIONS: FrameOptions = { ship: 'c2', mode: null, speed: null }
 
 /** A complete 5.0-shaped ship frame (every field the HUD reads is present), with `over` applied. */
 export const shipFrame = (over: Partial<ShipFrame> = {}): ShipFrame => ({
@@ -73,8 +89,23 @@ export const FRAMES: Record<FrameName, HudFrame | null> = {
   changed: { ship: shipFrame(INSTRUMENTS_MISSING), actor: seated }
 }
 
-/** The preview's ship in the speeds table: the C2 Hercules row of data/reference/ship-speeds.json. */
+/** The preview's ships in the speeds table: the C2 Hercules and Gladius rows of data/reference/ship-speeds.json. */
 export const C2_SPEEDS: FlightView['speeds'] = { className: 'CRUS_Starlifter_C2', name: 'C2 Hercules Starlifter', scm: 160, boost: 320, max: 950 }
+export const GLADIUS_SPEEDS: FlightView['speeds'] = { className: 'AEGS_Gladius', name: 'Gladius', scm: 226, boost: 520, max: 1193 }
+const SPEEDS: Record<ShipName, FlightView['speeds']> = { c2: C2_SPEEDS, gladius: GLADIUS_SPEEDS, unknown: null }
+
+/** `frame` with the options applied to its ship: the chosen ship's name and class, the reported mode, the speed. */
+export function frameWith(frame: HudFrame | null, options: FrameOptions): HudFrame | null {
+  if (frame === null || frame.ship === null) return frame
+  const speeds = SPEEDS[options.ship]
+  const ship: ShipFrame = {
+    ...frame.ship,
+    ...(speeds ? { className: speeds.className, name: speeds.name } : {}),
+    ...(options.mode !== null ? { masterMode: options.mode === 'inferred' ? null : options.mode } : {}),
+    ...(options.speed !== null ? { speed: options.speed } : {})
+  }
+  return { ...frame, ship }
+}
 
 const STATUS: Record<FrameName, FlightView['telemetry']> = {
   full: { state: 'connected', port: 2942, build: '5.0.203.46557', changed: [], error: null },
@@ -148,8 +179,14 @@ const notInPreview = ((): never => {
   throw new Error('the FLIGHT preview sends no command')
 }) as never
 
-/** The BcaApi the preview serves: the frame's telemetry and status, the skin, a plan with a next stop and the log's ship class. */
-export function previewApi(skin: FlightSkin, frame: FrameName): BcaApi {
+/** the preview's BcaApi, whose telemetry store can be fed another frame */
+export type PreviewApi = BcaApi & { telemetry: ReturnType<typeof fakeTelemetry> }
+
+/**
+ * The BcaApi the preview serves: the frame's telemetry and status (with `options` applied), the skin, a plan with a
+ * next stop, the log's ship class and the chosen ship's speeds (none for `unknown`).
+ */
+export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOptions = DEFAULT_OPTIONS): PreviewApi {
   const state: FlightState = STATUS[frame].state
   return {
     connected: true,
@@ -172,7 +209,7 @@ export function previewApi(skin: FlightSkin, frame: FrameName): BcaApi {
     flight: {
       telemetry: { ...STATUS[frame], state },
       log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null },
-      speeds: C2_SPEEDS
+      speeds: SPEEDS[options.ship]
     },
     historyRun: notInPreview,
     send: notInPreview,
@@ -196,7 +233,7 @@ export function previewApi(skin: FlightSkin, frame: FrameName): BcaApi {
     contractDetailId: null,
     openContractDetail: notInPreview,
     closeContractDetail: notInPreview,
-    telemetry: fakeTelemetry(FRAMES[frame])
+    telemetry: fakeTelemetry(frameWith(FRAMES[frame], options))
   }
 }
 

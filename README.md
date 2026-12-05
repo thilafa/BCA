@@ -8,7 +8,7 @@ second screen: any tablet, phone or other device with a browser.
 ![The Route screen: next stop, stop order and the 3D route map](docs/images/readme/route.webp)
 
 > BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or
-> Roberts Space Industries. All screenshots on this page show made-up contracts.
+> [Roberts Space Industries](https://robertsspaceindustries.com). All screenshots on this page show made-up contracts.
 
 ## Contents
 
@@ -189,6 +189,15 @@ are; press one to pin it. **Settings › FLIGHT › FLIGHT SKIN** picks the look
 **TILES** (flat lit tiles), from any device. While GAME TELEMETRY is on, a **TLM** chip in the top band shows the
 connection: green connected, amber waiting for the game, red on an error or changed game data.
 
+The speed dial is scaled to your ship: in SCM the scale runs to the boosted speed, with a red line at the SCM speed
+and a blue band from there to boost; in NAV it runs to the ship's top speed. The speeds come from a per-ship table
+shipped with BCA (`data/reference/ship-speeds.json`), generated from the
+[Star Citizen Wiki API](https://api.star-citizen.wiki) (credit: api.star-citizen.wiki); BCA never calls the API
+while it runs. A ship the table does not know, by its exact game class name, gets no scale: the dial shows the
+number and `M/S` only. When the game does not report the master mode (today's LIVE build), BCA infers it from the
+speed: NAV once the speed has stayed above the boosted speed for a second, SCM once it has stayed below the SCM speed
+for two; the NAV / SCM key still shows only what the game reports.
+
 ## Pickups with unknown amounts
 
 Some contracts collect cargo from several places, and the game often does not say how much waits at each one. BCA
@@ -340,6 +349,9 @@ npm run dist        # build the Windows installer into dist/
   `127.0.0.1:2942` (`-- --live` serves a LIVE 4.10-shaped frame, `-- --replay <file>` plays a recording), so Settings ›
   FLIGHT › GAME TELEMETRY can be tried without Star Citizen. Start BCA with `BCA_FLIGHT_RECORD=<file>` set to record
   every message the real service sends, one JSON line each, for `--replay`; it records only while GAME TELEMETRY is on.
+- **Ship speeds.** `npm run fetch:ship-speeds` regenerates `data/reference/ship-speeds.json` (the FLIGHT dial's
+  per-ship SCM, boost and top speeds) from the Star Citizen Wiki API; run it by hand after a game version changes the
+  speeds, and commit the file. Raw pages are cached under `.cache/`.
 - [docs/RELEASING.md](docs/RELEASING.md): how releases are built and published.
 - [docs/EVALUATING-THE-READER.md](docs/EVALUATING-THE-READER.md): scoring OCR and AI readers on your own labelled
   captures.
@@ -353,6 +365,8 @@ npm run dist        # build the Windows installer into dist/
 - [UEX](https://uexcorp.space): location, ship and commodity data, via SuperCargo.
 - [starmap.space](https://starmap.space): planet, moon and station positions for the 3D map.
 - [FleetYards.net](https://fleetyards.net): the ship hologram models.
+- [Star Citizen Wiki API](https://api.star-citizen.wiki) (api.star-citizen.wiki): the per-ship speeds that scale the
+  FLIGHT tab's speed dial.
 - PaddleOCR models (Apache 2.0) for local OCR, and Lucide for the elevator icon.
 
 Full notices and license texts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), also shown in BCA under
@@ -362,5 +376,5 @@ Full notices and license texts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 [MIT](LICENSE).
 
-BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or Roberts
-Space Industries.
+BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or
+[Roberts Space Industries](https://robertsspaceindustries.com).
