@@ -76,7 +76,7 @@ async function start(): Promise<ServerHandle> {
     onResync: () => {},
     port: 0,
     view,
-    flight: { view: () => flight }
+    flight: { view: () => flight, frame: () => null }
   })
 }
 

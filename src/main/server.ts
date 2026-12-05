@@ -21,7 +21,8 @@ import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
 import type { HoloRoutes } from './holo/routes'
-import type { FlightView } from '../shared/telemetry'
+import type { FlightView, HudFrame } from '../shared/telemetry'
+import { createFanout, type Fanout } from './telemetry/fanout'
 import type { OverlayEvent } from './overlay/machine'
 import { failedRead } from './reader/orchestrator'
 import { validateKey } from './secrets'
@@ -116,7 +117,11 @@ export interface ServerOptions {
     event(e: OverlayEvent): void
   }
   /** the flight data clients show; absent = no flight message is sent */
-  flight?: { view(): FlightView }
+  flight?: {
+    view(): FlightView
+    /** the frame clients show now; null while the stream is not live */
+    frame(): HudFrame | null
+  }
 }
 
 export interface ServerHandle {
@@ -139,6 +144,8 @@ export interface ServerHandle {
   broadcastOverlay(): void
   /** sends the flight view to every client (the telemetry status or the game-log state changed); nothing without the flight option */
   flightChanged(): void
+  /** pushes the current frame into every subscriber's fan-out (a frame arrived or the telemetry status changed) */
+  telemetryFrame(): void
   /** Reads the contract (the hotkey's path) and sends the result to every client; joins a read already running. */
   requestRead(): Promise<ReadOutcome>
 }
@@ -146,7 +153,7 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'overlay.mode', 'overlay.step']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'telemetry.subscribe', 'telemetry.unsubscribe', 'overlay.mode', 'overlay.step']
 const OVERLAY_MESSAGES: readonly string[] = ['overlay.mode', 'overlay.step']
 /** the ack error for freight.forget from a LAN device */
 export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
@@ -439,6 +446,12 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const { store, ref } = opts
   const interfaces = opts.networkInterfaces ?? os.networkInterfaces
   const clients = new Set<WebSocket>()
+  /** clients that asked for telemetry frames, each with its own pacing */
+  const subscribers = new Map<WebSocket, Fanout>()
+  function dropSubscriber(ws: WebSocket): void {
+    subscribers.get(ws)?.dispose()
+    subscribers.delete(ws)
+  }
   const acks = new Map<string, Ack>() // LRU: hits refresh recency
   const pending = new Map<string, Promise<Ack>>()
   /** reads a batch has applied (oldest first): a read is applied once, whichever client sends it */
@@ -878,6 +891,20 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       const state = opts.getUpdateStatus?.().state ?? 'disabled'
       return send(ws, { type: 'ack', requestId, ok: false, error: updateCheckRefusal(state) })
     }
+    if (msg.type === 'telemetry.subscribe' || msg.type === 'telemetry.unsubscribe') {
+      // per connection, so no ack caching: a repeat subscribes again and gets the current frame again
+      if (msg.type === 'telemetry.unsubscribe') {
+        dropSubscriber(ws)
+        return send(ws, { type: 'ack', requestId, ok: true })
+      }
+      if (!opts.flight) return send(ws, { type: 'ack', requestId, ok: false, error: 'telemetry is unavailable' })
+      dropSubscriber(ws)
+      const fanout = createFanout({ send: (frame) => send(ws, { type: 'telemetry', frame }) })
+      subscribers.set(ws, fanout)
+      send(ws, { type: 'ack', requestId, ok: true })
+      fanout.push(opts.flight.frame())
+      return
+    }
     // the overlay window runs on this PC: a tablet may not drive it
     if (OVERLAY_MESSAGES.includes(msg.type) && (!localSockets.has(ws) || !opts.overlay)) {
       return send(ws, { type: 'ack', requestId, ok: false, error: OVERLAY_LOCAL_ONLY })
@@ -1105,7 +1132,10 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       return
     }
     sockets.handleUpgrade(req, socket, head, (ws) => {
-      ws.on('error', () => clients.delete(ws))
+      ws.on('error', () => {
+        clients.delete(ws)
+        dropSubscriber(ws)
+      })
       const reject = (code: number, reason: string): void => {
         ws.close(code, reason)
         setTimeout(() => ws.terminate(), 1000).unref()
@@ -1116,7 +1146,10 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (!authorizedBy(req, url)) return reject(4401, 'Unauthorized')
       clients.add(ws)
       if (isLoopback(req)) localSockets.add(ws)
-      ws.on('close', () => clients.delete(ws))
+      ws.on('close', () => {
+        clients.delete(ws)
+        dropSubscriber(ws)
+      })
       ws.on('message', (data) => onMessage(ws, data.toString()))
       send(ws, snapshot())
       send(ws, { type: 'session', local: localSockets.has(ws) })
@@ -1260,6 +1293,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     if (!front) return
     for (const ws of clients) ws.terminate()
     clients.clear()
+    for (const fanout of subscribers.values()) fanout.dispose()
+    subscribers.clear()
     sockets?.close()
     // stops their request-timeout timers; the connections themselves are the front's sockets
     plainServer?.close()
@@ -1312,6 +1347,11 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     },
     flightChanged: () => {
       if (opts.flight) broadcast({ type: 'flight', flight: opts.flight.view() })
+    },
+    telemetryFrame: () => {
+      if (!opts.flight) return
+      const frame = opts.flight.frame()
+      for (const fanout of subscribers.values()) fanout.push(frame)
     },
     requestRead
   }

@@ -9,7 +9,7 @@ import type { CostSettings } from '@core/plan/travel'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { HeldStop } from '@core/hold/stopWork'
 import type { CameraDirection } from './camera'
-import type { FlightView } from './telemetry'
+import type { FlightView, HudFrame } from './telemetry'
 
 /** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
 /** The ack error for an API key change from a LAN device. */
@@ -282,6 +282,10 @@ export type ClientMsg =
   | { type: 'view.camera'; requestId: string; direction: CameraDirection }
   /** drops the held stop (the owner dismissed it); any paired client */
   | { type: 'view.release'; requestId: string }
+  /** asks for telemetry frames (the FLIGHT tab is open): the current one at once, then each change; any paired client */
+  | { type: 'telemetry.subscribe'; requestId: string }
+  /** stops the frames; any paired client */
+  | { type: 'telemetry.unsubscribe'; requestId: string }
   /** switches the overlay between playing and editing; this PC only (OVERLAY_LOCAL_ONLY) */
   | { type: 'overlay.mode'; requestId: string; mode: 'playing' | 'editing' }
   /** moves the overlay's step ticks by one, as the previous / next hotkeys do; this PC only */
@@ -328,6 +332,8 @@ export type ServerMsg =
   | { type: 'overlay'; overlay: OverlayRuntime }
   /** the telemetry connection and the game-log flight state, sent after the view message and on every change */
   | { type: 'flight'; flight: FlightView }
+  /** a telemetry frame, only to clients that subscribed; `null` = no readings (the stream is down); never part of the snapshot */
+  | { type: 'telemetry'; frame: HudFrame | null }
   | { type: 'ack'; requestId: string; ok: boolean; error?: string }
   | { type: 'preview'; requestId: string; plan: PlanView; diff: PlanDiff }
   /** the answer to history.run: the run, or null when there is no such run */
