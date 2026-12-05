@@ -16,6 +16,14 @@ The capture hotkey reads the keyboard's key state with the Windows `GetAsyncKeyS
 `@koromix/koffi-win32-x64` (MIT). They ship as npm packages, so their license terms are in the generated list described
 above.
 
+## Star Citizen telemetry schema
+
+`src/core/telemetry/sc_telemetry.proto` describes the game's local telemetry service. The LIVE 4.10.3 part was
+extracted by BCA from the game's own executable (`npm run extract:telemetry`). The fields, messages and RPCs marked
+"5.0" in that file come from the MIT-licensed reconstruction by ROBdk97, used under the MIT License. The schema is read
+with `protobufjs` (BSD-3-Clause, protobuf.js authors), which is a build-time dependency until the telemetry reader ships;
+once it ships in the installer its license text appears in the generated list described above.
+
 ## SuperCargo
 
 BCA adapts portions of SuperCargo, used under the MIT License.
