@@ -81,6 +81,8 @@ beforeEach(async () => {
   writeFileSync(join(dir, 'index.html'), '<html>spa</html>')
   writeFileSync(join(dir, 'assets', 'app.js'), 'console.log(1)')
   writeFileSync(join(dir, 'manifest.webmanifest'), '{}')
+  mkdirSync(join(dir, 'sounds'))
+  writeFileSync(join(dir, 'sounds', 'click1.wav'), 'RIFF')
   writeFileSync(join(dir, 'secret.txt'), 'outside')
   sockets = []
   store = new Store(emptyState(), ref, DEFAULT_COSTS)
@@ -784,6 +786,12 @@ describe('server http', () => {
     const res = await fetch(url('/manifest.webmanifest'))
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('application/manifest+json')
+  })
+
+  it('serves the FLIGHT key press sample as audio/wav', async () => {
+    const res = await fetch(url('/sounds/click1.wav'))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('audio/wav')
   })
 
   it('answers HEAD without a body and refuses other methods', async () => {

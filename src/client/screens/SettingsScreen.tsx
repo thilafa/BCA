@@ -18,6 +18,7 @@ import type { HelpId } from '../help/helpText'
 import type { SettingsSection } from '../guide/guideModel'
 import type { FlightSkin, LogFlightState } from '@shared/telemetry'
 import { telemetryStateText } from '../flight/statusText'
+import { readLocalSound, writeLocalSound } from '../flight/sound'
 
 /** Ships whose name contains every word of the query (case-insensitive). */
 export function filterShips(query: string, ships: Ship[]): Ship[] {
@@ -883,7 +884,10 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
   const { updateSettings, local, flight } = useBca()
   const telemetry = useAction()
   const skin = useAction()
+  const sounds = useAction()
+  const [localSound, setLocalSound] = useState(readLocalSound)
   const on = settings.flight.telemetry
+  const soundsOn = settings.flight.sounds
   return (
     <section className="panel settings-section" aria-label="FLIGHT">
       <h2 className="label">
@@ -911,6 +915,34 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
         ))}
       </div>
       <InlineError text={skin.error} />
+      <Tip help="flight.sounds" button block>
+        <button
+          type="button"
+          className={`touch-target ${soundsOn ? 'primary' : ''}`}
+          aria-pressed={soundsOn}
+          disabled={sounds.busy}
+          onClick={() => void sounds.run(() => updateSettings({ flight: { sounds: !soundsOn } }))}
+        >
+          FLIGHT SOUNDS · {soundsOn ? 'ON' : 'OFF'}
+        </button>
+      </Tip>
+      <InlineError text={sounds.error} />
+      {/* main plays the sounds on the PC; a tablet plays its own presses only when this browser says so */}
+      {!local && (
+        <Tip help="flight.localSound" button block>
+          <button
+            type="button"
+            className={`touch-target ${localSound ? 'primary' : ''}`}
+            aria-pressed={localSound}
+            onClick={() => {
+              writeLocalSound(!localSound)
+              setLocalSound(!localSound)
+            }}
+          >
+            LOCAL SOUND · {localSound ? 'ON' : 'OFF'}
+          </button>
+        </Tip>
+      )}
       {flight && (
         <>
           <p className="label">{telemetryStateText(flight.telemetry)}</p>

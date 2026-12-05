@@ -1,4 +1,5 @@
 import { setLocationColors } from './components/locationColors'
+import { flightSound, type FlightSoundPlayer } from './flight/sound'
 import type { Body } from '@core/data/bodies'
 import type { Ship, Location } from '@core/data/reference'
 import type { Command } from '@core/model/commands'
@@ -54,6 +55,8 @@ export interface ConnectionSnapshot {
 export interface ConnectionOptions {
   pageUrl?: string
   WebSocketImpl?: typeof WebSocket
+  /** plays `flight.sound` (default: this page's player, made on the first sound) */
+  sound?: FlightSoundPlayer
 }
 
 /** sendBatch's answer to an empty batch (it is never sent: the server would ack it ok and nothing would change) */
@@ -112,6 +115,7 @@ export class BcaConnection {
   private disposed = false
   private readonly wsUrl: string
   private readonly WS: typeof WebSocket
+  private readonly sound: FlightSoundPlayer | undefined
 
   constructor(options: ConnectionOptions = {}) {
     const page = new URL(options.pageUrl ?? window.location.href)
@@ -121,6 +125,7 @@ export class BcaConnection {
     if (token) url.searchParams.set('token', token)
     this.wsUrl = url.toString()
     this.WS = options.WebSocketImpl ?? WebSocket
+    this.sound = options.sound
   }
 
   getSnapshot = (): ConnectionSnapshot => this.snapshot
@@ -395,6 +400,11 @@ export class BcaConnection {
         break
       case 'flight':
         this.update({ flight: msg.flight })
+        break
+      case 'flight.sound':
+        // played, never stored: a sound does not re-render the app. Main sends it to this PC only; FLIGHT SOUNDS OFF
+        // is checked here too, and a tablet plays only its own presses (LOCAL SOUND, useControl)
+        if (this.snapshot.local && this.snapshot.settings?.flight.sounds !== false) (this.sound ?? flightSound()).play(msg.sound)
         break
       case 'status':
         this.update({ status: msg })

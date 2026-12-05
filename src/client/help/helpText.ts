@@ -191,6 +191,18 @@ const entries = {
       'uses the game log only.',
     meta: 'THIS PC ONLY · OFF BY DEFAULT'
   },
+  'flight.sounds': {
+    title: 'FLIGHT SOUNDS',
+    body:
+      'Plays the FLIGHT sounds on this PC: a click for each key or button press, from any screen, a relay when the ' +
+      'game confirms, a soft tone for a request and a chime for a new warning. Second screens stay silent.',
+    meta: 'SHARED · ON BY DEFAULT'
+  },
+  'flight.localSound': {
+    title: 'LOCAL SOUND',
+    body: "Plays a click on this second screen for each of its own presses, besides the PC's sounds. Remembered by this browser.",
+    meta: 'THIS DEVICE ONLY · OFF BY DEFAULT'
+  },
 
   // ---- Settings › ROUTE COSTS
   'costs.section': {

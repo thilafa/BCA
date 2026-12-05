@@ -7,6 +7,7 @@ import type { FlightStatus, FlightView, LogFlightState } from '@shared/telemetry
 import { initialLogFlight } from '../../src/core/log/flightLog'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
+import { LOCAL_SOUND_KEY, readLocalSound } from '../../src/client/flight/sound'
 import { bcaApi, NO_FLIGHT_ACTIONS, OVERLAY_SETTINGS } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
@@ -147,5 +148,42 @@ describe('Settings › FLIGHT', () => {
     render(<SettingsScreen />)
     expect(screen.getByRole('button', { name: 'GAME TELEMETRY · OFF' })).toBeEnabled()
     expect(screen.queryByText('FROM THE GAME LOG')).toBeNull()
+  })
+})
+
+describe('Settings › FLIGHT sounds', () => {
+  beforeEach(() => localStorage.removeItem(LOCAL_SOUND_KEY))
+
+  it('FLIGHT SOUNDS is a shared toggle any device may change', () => {
+    const api = mock(view(), { local: false })
+    render(<SettingsScreen />)
+    const toggle = screen.getByRole('button', { name: 'FLIGHT SOUNDS · ON' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle).toBeEnabled()
+    fireEvent.click(toggle)
+    expect(api.updateSettings).toHaveBeenCalledWith({ flight: { sounds: false } })
+  })
+
+  it('a refused FLIGHT SOUNDS change shows its own error', async () => {
+    mock(view(), { updateSettings: vi.fn().mockRejectedValue(new Error('SOUNDS REFUSED')) })
+    render(<SettingsScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'FLIGHT SOUNDS · ON' }))
+    expect(await within(screen.getByRole('region', { name: 'FLIGHT' })).findByRole('alert')).toHaveTextContent('SOUNDS REFUSED')
+  })
+
+  it('the PC has no LOCAL SOUND switch (main plays every sound there)', () => {
+    mock(view(), { local: true })
+    render(<SettingsScreen />)
+    expect(screen.queryByRole('button', { name: /LOCAL SOUND/ })).toBeNull()
+  })
+
+  it('a tablet has LOCAL SOUND, off by default, remembered by this browser', () => {
+    mock(view(), { local: false })
+    render(<SettingsScreen />)
+    const local = screen.getByRole('button', { name: 'LOCAL SOUND · OFF' })
+    expect(local).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(local)
+    expect(screen.getByRole('button', { name: 'LOCAL SOUND · ON' })).toHaveAttribute('aria-pressed', 'true')
+    expect(readLocalSound()).toBe(true)
   })
 })

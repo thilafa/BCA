@@ -3,6 +3,7 @@ import { CONTROLS } from '@core/flight/actions'
 import { engageReady } from '@core/flight/hudModel'
 import type { ControlId, Half } from '@shared/telemetry'
 import { useBca } from '../../BcaProvider'
+import { flightSound, readLocalSound } from '../../flight/sound'
 import { TelemetryMask, useTelemetrySelector } from '../../flight/useTelemetry'
 
 export interface ControlPress {
@@ -24,7 +25,7 @@ const guarded = (id: ControlId): boolean => {
 
 /** What a FLIGHT control may do now, from main's view (`flight.actions`). Inside ON FOOT's mask nothing is pressable. */
 export function useControl(id: ControlId): ControlPress {
-  const { flight, local, flightAction } = useBca()
+  const { flight, local, flightAction, settings } = useBca()
   const masked = useContext(TelemetryMask)
   // ENGAGE sends only when the key is green, or in its "state unavailable" form (main checks the same)
   const ready = useTelemetrySelector((f) => id !== 'engage' || engageReady(f?.ship ?? null))
@@ -36,7 +37,10 @@ export function useControl(id: ControlId): ControlPress {
     if (!enabled || pending || awaiting.current) return false
     awaiting.current = true
     try {
-      return (await flightAction(id, half, holdMs)).ok
+      const ok = (await flightAction(id, half, holdMs)).ok
+      // main plays an accepted press on the PC; a tablet plays its own only with LOCAL SOUND on
+      if (ok && !local && settings?.flight.sounds !== false && readLocalSound()) flightSound().play('press')
+      return ok
     } catch {
       return false
     } finally {

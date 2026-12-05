@@ -236,7 +236,8 @@ const CONTENT_TYPES: Record<string, string> = {
   '.webp': 'image/webp',
   '.map': 'application/json; charset=utf-8',
   '.woff': 'font/woff',
-  '.txt': 'text/plain; charset=utf-8'
+  '.txt': 'text/plain; charset=utf-8',
+  '.wav': 'audio/wav'
 }
 
 /** Parses the request target; null when it is not a valid URL (e.g. `//`). */

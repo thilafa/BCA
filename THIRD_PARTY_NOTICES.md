@@ -251,6 +251,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Kenney UI Audio (FLIGHT key press sound)
+
+The FLIGHT tab's key press sound (`src/client/public/sounds/click1.wav`) is `click1` from Kenney's "UI Audio" pack
+(https://kenney.nl/assets/ui-audio), trimmed and converted to WAV for the FLIGHT HUD prototype
+(`docs/design/flight-hud/prototype.html`) and decoded from it unchanged. Kenney's assets are released under Creative
+Commons CC0 1.0 Universal (public domain, https://creativecommons.org/publicdomain/zero/1.0/): no attribution is
+required; BCA credits Kenney (https://kenney.nl) here. The other FLIGHT sounds are synthesised by BCA with Web Audio.
+
 ## Tabler Icons
 
 The FLIGHT HUD prototype (`docs/design/flight-hud/prototype.html`) draws its five on-foot face emotes (mood-cry,
