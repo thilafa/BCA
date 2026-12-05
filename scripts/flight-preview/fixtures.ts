@@ -73,6 +73,9 @@ export const FRAMES: Record<FrameName, HudFrame | null> = {
   changed: { ship: shipFrame(INSTRUMENTS_MISSING), actor: seated }
 }
 
+/** The preview's ship in the speeds table: the C2 Hercules row of data/reference/ship-speeds.json. */
+export const C2_SPEEDS: FlightView['speeds'] = { className: 'CRUS_Starlifter_C2', name: 'C2 Hercules Starlifter', scm: 160, boost: 320, max: 950 }
+
 const STATUS: Record<FrameName, FlightView['telemetry']> = {
   full: { state: 'connected', port: 2942, build: '5.0.203.46557', changed: [], error: null },
   live: { state: 'connected', port: 2942, build: '4.10.201.48085', changed: [], error: null },
@@ -168,7 +171,8 @@ export function previewApi(skin: FlightSkin, frame: FrameName): BcaApi {
     overlay: null,
     flight: {
       telemetry: { ...STATUS[frame], state },
-      log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }
+      log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null },
+      speeds: C2_SPEEDS
     },
     historyRun: notInPreview,
     send: notInPreview,

@@ -206,7 +206,7 @@ describe('FlightScreen', () => {
 
   it('the strip shows the next stop and the ship from the log while telemetry has no name', () => {
     const telemetry = fakeTelemetry()
-    const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null } }
+    const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }, speeds: null }
     vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, settings: settings(), flight }))
     render(<FlightScreen />)
     const strip = document.querySelector('.strip')!
@@ -224,7 +224,7 @@ describe('connection state in the strip (§5.5)', () => {
   function mount(telemetryOn: boolean, over: Partial<FlightStatus>): HTMLElement {
     const s = settings()
     s.flight.telemetry = telemetryOn
-    vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry: fakeTelemetry(), settings: s, flight: { telemetry: status(over), log: { ...initialLogFlight(), shipClass: 'DRAK_Ironclad' } } }))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry: fakeTelemetry(), settings: s, flight: { telemetry: status(over), log: { ...initialLogFlight(), shipClass: 'DRAK_Ironclad' }, speeds: null } }))
     render(<FlightScreen />)
     return document.querySelector('.strip')!
   }
@@ -313,7 +313,7 @@ describe('flight icons', () => {
 
 describe('ON FOOT before slice 5 (R12)', () => {
   const log = { armistice: true, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }
-  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log }
+  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log, speeds: null }
 
   it('shows the ship panels with every telemetry reading unavailable; what the log says stays', () => {
     const telemetry = fakeTelemetry()

@@ -36,6 +36,7 @@ import { createPaddleReader, OCR_FILES, type Bitmap } from './reader/paddle'
 import { rememberLastOcr, scanScreen } from './reader/scan'
 import type { CaptureSettings, OverlaySettings } from '../shared/protocol'
 import { createLiveFrame } from './telemetry/liveFrame'
+import { createFlightSpeeds } from './telemetry/flightSpeeds'
 import type { FlightView, HudFrame, LogFlightState } from '../shared/telemetry'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
@@ -207,10 +208,12 @@ async function main(): Promise<void> {
   const telemetry = createTelemetryReader({
     onFrame: (frame) => {
       live.frame(frame)
+      if (speedsChanged()) server?.flightChanged()
       server?.telemetryFrame()
     },
     onStatus: (status) => {
       live.status(status.state)
+      speedsChanged() // a dropped stream loses the telemetry ship: the log's ship, or none, goes with the status
       server?.flightChanged()
       // subscribers get null the moment the stream drops
       server?.telemetryFrame()
@@ -219,7 +222,11 @@ async function main(): Promise<void> {
   })
   // what the current log pipeline last reported; kept here because a new pipeline reports during its own start, before `pipeline` is assigned
   let logFlight: LogFlightState = initialLogFlight()
-  const flightView = (): FlightView => ({ telemetry: telemetry.status, log: logFlight })
+  // the current ship's speeds (the dial's scale), from the telemetry class first, then the log's; rematched after every
+  // frame, status change and log update, and broadcast only when the ship is another: never per frame
+  const speeds = createFlightSpeeds(ref.shipSpeeds)
+  const speedsChanged = (): boolean => speeds.update(live.current()?.ship?.className ?? null, logFlight.shipClass)
+  const flightView = (): FlightView => ({ telemetry: telemetry.status, log: logFlight, speeds: speeds.current() })
   const hudFrame = (): HudFrame | null => live.current()
 
   const controller = createSettingsController(initialSettings, {
@@ -343,9 +350,11 @@ async function main(): Promise<void> {
       },
       onLogFlight: (state) => {
         logFlight = state
+        speedsChanged()
         server?.flightChanged()
       }
     })
+    speedsChanged() // the new log starts with no ship (or already named one during its start)
     server?.flightChanged() // a log that cannot be opened reports nothing: the clients still drop the old state
     // once per install, in the background: the QT times of the log backups next to the live log (fix round 1)
     if (path !== null && !qtSeeding) {

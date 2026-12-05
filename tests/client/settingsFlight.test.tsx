@@ -27,7 +27,7 @@ const settings = (telemetry = false, skin: 'keycaps' | 'tiles' = 'keycaps'): Pub
 })
 
 const status = (over: Partial<FlightStatus> = {}): FlightStatus => ({ state: 'off', port: null, build: null, changed: [], error: null, ...over })
-const view = (telemetry: Partial<FlightStatus> = {}, log: Partial<LogFlightState> = {}): FlightView => ({ telemetry: status(telemetry), log: { ...initialLogFlight(), ...log } })
+const view = (telemetry: Partial<FlightStatus> = {}, log: Partial<LogFlightState> = {}): FlightView => ({ telemetry: status(telemetry), log: { ...initialLogFlight(), ...log }, speeds: null })
 
 const mock = (flight: FlightView | null, over: Parameters<typeof bcaApi>[0] = {}): ReturnType<typeof bcaApi> => {
   const api = bcaApi({ settings: settings(), flight, ...over })

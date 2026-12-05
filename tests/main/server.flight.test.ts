@@ -63,7 +63,7 @@ async function until(cond: () => boolean, ms = 2000): Promise<void> {
   }
 }
 
-const OFF: FlightView = { telemetry: { state: 'off', port: null, build: null, changed: [], error: null }, log: initialLogFlight() }
+const OFF: FlightView = { telemetry: { state: 'off', port: null, build: null, changed: [], error: null }, log: initialLogFlight(), speeds: null }
 
 async function start(): Promise<ServerHandle> {
   const view = createViewStore({ file: join(dir, 'view.json'), onChange: () => {}, onError: () => {} })
@@ -105,11 +105,11 @@ describe('the flight view over the socket', () => {
     const b = await Client.open(server!.port)
     for (const c of [a, b]) {
       await until(() => c.flights().length === 1)
-      expect(c.flights()[0]).toEqual({ telemetry: { state: 'off', port: null, build: null, changed: [], error: null }, log: initialLogFlight() })
+      expect(c.flights()[0]).toEqual({ telemetry: { state: 'off', port: null, build: null, changed: [], error: null }, log: initialLogFlight(), speeds: null })
       const types = c.messages.map((m) => m.type)
       expect(types.indexOf('flight')).toBeGreaterThan(types.indexOf('view'))
     }
-    flight = { telemetry: { state: 'connected', port: 2942, build: '5.0.1', changed: [], error: null }, log: { ...initialLogFlight(), armistice: true } }
+    flight = { telemetry: { state: 'connected', port: 2942, build: '5.0.1', changed: [], error: null }, log: { ...initialLogFlight(), armistice: true }, speeds: { className: 'DRAK_Ironclad', name: 'Ironclad', scm: 110, boost: 290, max: 900 } }
     server!.flightChanged()
     for (const c of [a, b]) {
       await until(() => c.flights().length === 2)

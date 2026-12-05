@@ -1,3 +1,5 @@
+import type { ShipSpeeds } from '@core/data/reference'
+
 /** A reading that may be unknown: true, false, or null when the game did not send it. */
 export type Tri = boolean | null
 export type Deploy = 'retracted' | 'deploying' | 'deployed' | 'retracting'
@@ -89,10 +91,14 @@ export interface LogFlightState {
   crimeStatRaisedAt: string | null // ISO time of the last "CrimeStat Rating Increased"
 }
 
-/** What clients show of the flight data: the telemetry connection and what Game.log says. */
+/**
+ * What clients show of the flight data: the telemetry connection, what Game.log says, and the current ship's speeds
+ * (null for a ship the table does not know: the dial draws no scale).
+ */
 export interface FlightView {
   telemetry: FlightStatus
   log: LogFlightState
+  speeds: ShipSpeeds | null
 }
 
 /** What clients receive of a telemetry frame: the ship and the actor, without the schema bookkeeping. */

@@ -239,7 +239,8 @@ describe('BcaConnection', () => {
     expect(c.getSnapshot().flight).toBeNull()
     const flight = {
       telemetry: { state: 'waiting', port: 2942, build: null, changed: [], error: null },
-      log: { armistice: true, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }
+      log: { armistice: true, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null },
+      speeds: { className: 'DRAK_Ironclad', name: 'Ironclad', scm: 110, boost: 290, max: 900 }
     }
     sock.receive({ type: 'flight', flight } as unknown as ServerMsg)
     expect(c.getSnapshot().flight).toEqual(flight)
