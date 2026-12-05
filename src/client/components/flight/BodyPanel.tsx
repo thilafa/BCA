@@ -39,7 +39,8 @@ export function BodyPanel(): React.JSX.Element {
       </div>
       <div className="rowin two">
         <Readout label="BODY TEMP" unit="°C" testId="ro-btemp" ref={temp} />
-        <Readout label="WALLET" unit="aUEC" testId="ro-wallet" ref={wallet} />
+        {/* "9 999 999" fits at 24 px in both skins; ten million and up steps down to the base 19 px */}
+        <Readout label="WALLET" unit="aUEC" testId="ro-wallet" long={9} ref={wallet} />
       </div>
     </>
   )

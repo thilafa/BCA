@@ -5,10 +5,11 @@ import '../flight.css'
 import { CONTEXT_HOLD_MS, initialContext, stepContext, type ContextState } from '@core/flight/hudModel'
 import type { FlightContext, HudFrame } from '@shared/telemetry'
 import { useBca } from '../BcaProvider'
+import { FootView } from '../components/flight/FootView'
 import { ShipView } from '../components/flight/ShipView'
 import { flightSound, readLocalSound } from '../flight/sound'
 import { telemetryStateText } from '../flight/statusText'
-import { TelemetryMask, useTelemetryFrame, useTelemetrySelector, useTelemetrySubscription } from '../flight/useTelemetry'
+import { useTelemetryFrame, useTelemetrySelector, useTelemetrySubscription } from '../flight/useTelemetry'
 
 /**
  * The stage's design size: the prototype's 1280x800 without its 52 px stand-in for the app's top band and without
@@ -77,8 +78,8 @@ function useStageScale(): { box: React.RefObject<HTMLDivElement | null>; transfo
 }
 
 /**
- * The FLIGHT tab: the strip at its real size, then the ship view on a 1280-wide stage scaled to the screen. `pin`: a
- * context pinned at mount.
+ * The FLIGHT tab: the strip at its real size, then the shown context's view (SHIP: the ship view, ON FOOT: the on-foot
+ * view) on a 1280-wide stage scaled to the screen. `pin`: a context pinned at mount.
  */
 export function FlightScreen({ pin = null }: { pin?: FlightContext | null } = {}): React.JSX.Element {
   const bca = useBca()
@@ -97,10 +98,7 @@ export function FlightScreen({ pin = null }: { pin?: FlightContext | null } = {}
       <Strip context={context.shown} onContext={context.press} inset={stage.inset} />
       <div className="stage" ref={stage.box}>
         <div className="hud" style={{ transform: stage.transform }}>
-          {/* ON FOOT shows the ship panels with every telemetry reading unavailable until the on-foot screen comes (slice 5, R12) */}
-          <TelemetryMask.Provider value={context.shown === 'foot'}>
-            <ShipView />
-          </TelemetryMask.Provider>
+          {context.shown === 'foot' ? <FootView /> : <ShipView />}
         </div>
       </div>
     </div>

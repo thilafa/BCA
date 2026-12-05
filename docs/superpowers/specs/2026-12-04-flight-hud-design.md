@@ -211,7 +211,8 @@ Each slice is planned and shipped on its own. Order agreed in principle; the own
      of the 65): fine while inert; **owner question for slice 4**: accept halves of that height or enlarge the deck.
      R11 The quantum panel's discrete view carries the formatted ETA, re-rendered once a second, not the raw seconds.
    - R12 ON FOOT masks the telemetry: `ShipView` sees a null frame in the foot context, so every telemetry reading
-     is unavailable while what the log says (ARMISTICE, QT ACTIVE, the destination) stays. R13 A split keycap carries
+     is unavailable while what the log says (ARMISTICE, QT ACTIVE, the destination) stays. (Superseded by slice 5:
+     ON FOOT shows the on-foot view and the mask is gone.) R13 A split keycap carries
      its key's legend as a small label on the bezel above the halves (POWER was four identical ON / OFF keys); the
      group is named after the key, the halves after their actions; single forms are their own legend. R14 A tape
      whose reading is unavailable dims its scale, so ticks resting on N / 0 m do not read as a value. R15 The top
@@ -256,7 +257,31 @@ Each slice is planned and shipped on its own. Order agreed in principle; the own
      held time as `hold_ms`, capped at 2000 (the prototype's `strong` ping threshold).
    - R25 The app's button hover (a cyan border) leaves the FLIGHT tab out: once pressable, EJECT / EXIT, FLIGHT
      READY and PING turned cyan under the pointer, which the prototype does not do.
-5. **On-foot context** and automatic switching.
+5. **On-foot context** and automatic switching. **Built (2026-12-05), awaiting the owner's approval**: ON FOOT
+   shows the on-foot view of §7 in place of the ship view (the slice 2 mask, R12, is removed; each view reads only
+   its own section of the frame), with Health (the 40-segment ring, the pulse trace following the heart rate, `bpm`),
+   Body (oxygen, food, water and sobriety meters; body temperature and wallet), the 6×2 warnings · status matrix,
+   Outside (temperature, gravity, pressure, radiation, air, jurisdiction) and the twenty emotes, which follow every
+   slice 4 rule (the setting, the game's list, pending, the action log, sounds). Automatic switching and pinning are
+   slice 2's, unchanged. Checked at 1280×800 in both skins against the prototype's ON FOOT view with the preview page
+   (`?ctx=foot`, which sends a full on-foot actor; `&frame=none` for no actor; `&actions=on&pending=wave`). The
+   wallet keeps to one line (the prototype's wraps) and steps down to the base size from ten million. Builder calls
+   taken, open to correction:
+   - R28 DOWNED is unavailable (`na`) in this slice: the schema has an ACTOR_DOWNED event but nothing that says when
+     the player is back up, so a lit cell could not be cleared reliably. Verify on 5.0, then light it.
+   - R29 The thresholds of the cells (§7), BCA's own, body temperature assumed in °C (verify on 5.0): EVA when the
+     locomotion is `eva`; ARMISTICE from the actor, else the log; NO AIR (major) when the air is not breathable;
+     RADIATION above 0 minor, from 1 major; TOO HOT from 38.5 °C minor, from 40 major; TOO COLD at or under 35 °C
+     minor, at or under 33 major; LOW OXYGEN, HUNGRY and THIRSTY (oxygen, food and water left) under 25 % minor,
+     under 10 % major; DRUNK from an intoxication of 0.5 (minor). Unknown inputs leave a cell `na`, never off.
+   - R30 WANTED: proto3 cannot tell a crime stat of 0 from a field this build does not send, so the reader reports
+     the crime stat as a number (0 allowed) when the ActorState carries any 5.0-only field (location, player name,
+     tracked contract or operator mode) and as unknown otherwise (LIVE). WANTED (major) follows the telemetry crime
+     stat when there is one (0 clears it, even after a logged increase); else a CrimeStat increase in this session's
+     log; else off with an actor, `na` without one. A 5.0 ActorState with none of those fields falls back to the log.
+   - R31 The emotes keep the prototype's layout, two by two groups of five ("one column grid" read as the HUD's
+     shared column grid; §8 says port the prototype). **Owner question**: one column of four groups instead is one
+     CSS rule. AIR and JURISDICTION use the 15 px label face so NOT BREATHABLE and a long jurisdiction fit.
 
 **Enabled now, log first.** [owner, 2026-12-04, replacing an earlier feature-flag idea] There is no hidden flag. The
 flight system ships enabled with what `Game.log` provides today (§3.1: armistice, jurisdiction, quantum target and

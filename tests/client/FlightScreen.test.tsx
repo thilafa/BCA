@@ -31,8 +31,24 @@ const settings = (skin: FlightSkin = 'keycaps'): PublicSettings => ({
   flight: { telemetry: true, allowActions: false, skin, sounds: true }
 })
 
-const onFoot: HudFrame = { ship: null, actor: { locomotion: 'onFoot' } as ActorView }
-const seated: HudFrame = { ship: shipFrame({ name: null }), actor: { locomotion: 'seated' } as ActorView }
+/** a complete on-foot actor (the prototype's demo values) */
+const full: ActorView = {
+  locomotion: 'onFoot',
+  health: 0.92,
+  oxygen: 1,
+  hunger: 0.71,
+  thirst: 0.24,
+  bodyTemperature: 36.8,
+  heartRate: 78,
+  intoxication: 0,
+  wallet: 1284500,
+  crimeStat: 0,
+  outside: { temperature: 22, radiation: 0, breathable: true, gravity: 1, pressure: 1 },
+  jurisdiction: 'Hurston Dynamics',
+  armistice: true
+}
+const onFoot: HudFrame = { ship: null, actor: full }
+const seated: HudFrame = { ship: shipFrame({ name: null }), actor: { ...full, locomotion: 'seated' } }
 
 function setup(skin: FlightSkin = 'keycaps') {
   const telemetry = fakeTelemetry()
@@ -335,30 +351,62 @@ describe('flight icons', () => {
   })
 })
 
-describe('ON FOOT before slice 5 (R12)', () => {
+describe('ON FOOT shows the on-foot view (slice 5)', () => {
   const log = { armistice: true, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }
   const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log, speeds: null, actions: NO_FLIGHT_ACTIONS }
+  const FOOT_HEADINGS = ['HEALTH', 'BODY', 'WARNINGS · STATUS', 'OUTSIDE', 'EMOTES']
+  const SHIP_ONLY = ['SPEED', 'HEADING · ALTITUDE', 'SHIELDS · HULL · FUEL', 'POWER', 'RADAR', 'QUANTUM']
+  const heading = (name: string): HTMLElement | null => screen.queryByRole('heading', { name })
 
-  it('shows the ship panels with every telemetry reading unavailable; what the log says stays', () => {
+  function mount(): ReturnType<typeof fakeTelemetry> {
     const telemetry = fakeTelemetry()
     vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, settings: settings(), flight }))
     render(<FlightScreen />)
-    act(() => telemetry.push({ ship: shipFrame(), actor: null }))
-    expect(screen.getByTestId('spd-value')).toHaveTextContent('212')
-    expect(document.querySelector('.deck [data-id="gear"]')).toHaveClass('key')
+    return telemetry
+  }
+
+  it('ON FOOT shows Health, Body, Warnings · status, Outside and Emotes and no ship panel; SHIP shows them back', () => {
+    mount()
+    expect(heading('SPEED')).not.toBeNull()
+    expect(heading('HEALTH')).toBeNull()
     fireEvent.click(ctxButton('ON FOOT'))
     expect(root()).toHaveAttribute('data-ctx', 'foot')
-    expect(screen.getByTestId('spd-value')).toHaveTextContent('—')
-    expect(document.querySelector('.deck [data-id="gear"]')).toHaveClass('keyslot')
-    expect(document.querySelector('.cell[data-id="landed"]')).toHaveAttribute('data-state', 'na')
-    expect(document.querySelector('.cell[data-id="armistice"]')).toHaveAttribute('data-state', 'on')
-    // the strip still names the ship (D6)
-    expect(document.querySelector('.strip')).toHaveTextContent('Ironclad Assault')
-    act(() => telemetry.push({ ship: shipFrame({ speed: 300 }), actor: null }))
-    expect(screen.getByTestId('spd-value')).toHaveTextContent('—')
-    fireEvent.click(ctxButton('SHIP'))
-    expect(screen.getByTestId('spd-value')).toHaveTextContent('300')
-    expect(document.querySelector('.deck [data-id="gear"]')).toHaveClass('key')
+    for (const name of FOOT_HEADINGS) expect(heading(name)).not.toBeNull()
+    for (const name of SHIP_ONLY) expect(heading(name)).toBeNull()
+    fireEvent.click(ctxButton('ON FOOT'))
+    expect(heading('SPEED')).not.toBeNull()
+    for (const name of FOOT_HEADINGS.filter((h) => h !== 'WARNINGS · STATUS')) expect(heading(name)).toBeNull()
+  })
+
+  it('a seated → on foot → seated flap inside 2 s never shows the on-foot view (Review Focus 1)', () => {
+    vi.useFakeTimers()
+    const telemetry = mount()
+    act(() => telemetry.push(seated))
+    for (let t = 0; t < 1900; t += 100) {
+      act(() => telemetry.push(onFoot))
+      act(() => vi.advanceTimersByTime(100))
+      expect(heading('HEALTH')).toBeNull()
+    }
+    act(() => telemetry.push(seated))
+    act(() => vi.advanceTimersByTime(5000))
+    expect(heading('HEALTH')).toBeNull()
+    expect(heading('SPEED')).not.toBeNull()
+  })
+
+  it('each view reads only its own section: no ship speed on foot, no vitals in the ship (Review Focus 5)', () => {
+    const telemetry = mount()
+    act(() => telemetry.push({ ship: shipFrame({ speed: 212 }), actor: full }))
+    expect(screen.getByTestId('spd-value')).toHaveTextContent('212')
+    expect(screen.queryByTestId('hp-value')).toBeNull()
+    expect(screen.queryByTestId('bpm-value')).toBeNull()
+    expect(document.querySelector('.flight')).not.toHaveTextContent('Hurston Dynamics')
+    fireEvent.click(ctxButton('ON FOOT'))
+    expect(screen.queryByTestId('spd-value')).toBeNull()
+    expect(screen.getByTestId('hp-value')).toHaveTextContent('92')
+    expect(screen.getByTestId('bpm-value')).toHaveTextContent('78')
+    // the strip names the ship in either context (D6); the stage under it shows no ship reading
+    expect(document.querySelector('.hud')).not.toHaveTextContent('212')
+    expect(document.querySelector('.hud')).not.toHaveTextContent('Ironclad Assault')
   })
 
   it('a pinned context can be given at mount (the preview page)', () => {
@@ -366,6 +414,7 @@ describe('ON FOOT before slice 5 (R12)', () => {
     render(<FlightScreen pin="foot" />)
     expect(root()).toHaveAttribute('data-ctx', 'foot')
     expect(ctxButton('ON FOOT')).toHaveAttribute('aria-pressed', 'true')
+    expect(heading('HEALTH')).not.toBeNull()
     fireEvent.click(ctxButton('ON FOOT'))
     expect(root()).toHaveAttribute('data-ctx', 'ship')
   })

@@ -17,7 +17,7 @@ const FLIGHT_KEYS = ['dcpl', 'gsafe', 'prox', 'esp'] as const
 /**
  * The ship view: the prototype's panels in its rows (instruments, keys, requests), each with its heading. The
  * instruments are live; every key and button is drawn with the state the game reports and, when main allows it,
- * sends its press (`flight.action`); inside ON FOOT's mask nothing is pressable.
+ * sends its press (`flight.action`).
  */
 export function ShipView(): React.JSX.Element {
   const mode = useTelemetrySelector((f) => masterMode(f?.ship ?? null))

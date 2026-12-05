@@ -319,6 +319,9 @@
 .flight .pn.fill > .rowin.two { flex: none; height: 62px; }
 .flight .pn.fill .win { font-size: 24px; }
 .flight .pn.fill .meter .win { font-size: 15px; }
+/* body temp and wallet: the wallet keeps to one line (the prototype's wraps); past 9 999 999 it steps down a size */
+.flight .pn.fill .rowin.two .win { white-space: nowrap; gap: 6px; padding: 0 8px; }
+.flight .pn.fill .rowin.two .win.long { font-size: 19px; }
 .flight .rowin { display: grid; grid-template-columns: repeat(var(--k, 3), 1fr); gap: 10px; }
 .flight .rowin.two { grid-template-columns: 1fr 1.9fr; }
 .flight .rowin .win.sm { font-size: 15px; font-family: var(--font-label); letter-spacing: 1.2px; text-transform: uppercase; font-weight: 600; }

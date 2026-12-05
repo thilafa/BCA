@@ -8,7 +8,7 @@ import { emptyState } from '@core/model/types'
 import type { PlanStop, PlanView } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { PublicSettings } from '@shared/protocol'
-import { CONTROL_IDS, type ActorView, type ControlId, type FlightSkin, type FlightState, type FlightView, type HudFrame, type ShipFrame } from '@shared/telemetry'
+import { CONTROL_IDS, type ActorView, type ControlId, type FlightContext, type FlightSkin, type FlightState, type FlightView, type HudFrame, type ShipFrame } from '@shared/telemetry'
 import type { BcaApi } from '../../src/client/BcaProvider'
 
 export const FRAME_NAMES = ['full', 'live', 'none', 'changed'] as const
@@ -31,8 +31,10 @@ export interface FrameOptions {
   actions: boolean
   /** controls drawn pending (an action in flight); implies `actions` */
   pending: ControlId[]
+  /** `foot`: the frame is the on-foot actor (no ship section); a `none` frame stays null */
+  context: FlightContext
 }
-export const DEFAULT_OPTIONS: FrameOptions = { ship: 'c2', mode: null, speed: null, actions: false, pending: [] }
+export const DEFAULT_OPTIONS: FrameOptions = { ship: 'c2', mode: null, speed: null, actions: false, pending: [], context: 'ship' }
 
 /** `pending=` as control ids; anything that is not one is dropped */
 export function parsePending(value: string | null): ControlId[] {
@@ -92,6 +94,23 @@ const seated: ActorView = {
   armistice: false
 }
 
+/** A complete on-foot actor: the prototype's ON FOOT demo values (5.0-shaped, so crimeStat is 0, not null). */
+export const ON_FOOT: ActorView = {
+  locomotion: 'onFoot',
+  health: 0.92,
+  oxygen: 1,
+  hunger: 0.71,
+  thirst: 0.24,
+  bodyTemperature: 36.8,
+  heartRate: 78,
+  intoxication: 0,
+  wallet: 1_284_500,
+  crimeStat: 0,
+  outside: { temperature: 22, radiation: 0, breathable: true, gravity: 1, pressure: 1 },
+  jurisdiction: 'Hurston Dynamics',
+  armistice: true
+}
+
 /** What LIVE 4.10 does not send: the 5.0 sections. */
 const LIVE_MISSING: Partial<ShipFrame> = { shields: null, hull: null, masterMode: null, quantum: null }
 /** The vehicle instruments, as a frame whose instrument bytes the schema could not read leaves them. */
@@ -110,8 +129,12 @@ export const C2_SPEEDS: FlightView['speeds'] = { className: 'CRUS_Starlifter_C2'
 export const GLADIUS_SPEEDS: FlightView['speeds'] = { className: 'AEGS_Gladius', name: 'Gladius', scm: 226, boost: 520, max: 1193 }
 const SPEEDS: Record<ShipName, FlightView['speeds']> = { c2: C2_SPEEDS, gladius: GLADIUS_SPEEDS, unknown: null }
 
-/** `frame` with the options applied to its ship: the chosen ship's name and class, the reported mode, the speed. */
+/**
+ * `frame` with the options applied: on foot, the on-foot actor and no ship; else to its ship the chosen ship's name
+ * and class, the reported mode, the speed.
+ */
 export function frameWith(frame: HudFrame | null, options: FrameOptions): HudFrame | null {
+  if (frame !== null && options.context === 'foot') return { ship: null, actor: ON_FOOT }
   if (frame === null || frame.ship === null) return frame
   const speeds = SPEEDS[options.ship]
   const ship: ShipFrame = {

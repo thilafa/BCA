@@ -6,7 +6,9 @@
 // the master mode the frame reports (`inferred`: none; the frame is then re-sent every 100 ms so the dial can infer
 // it from the speed), `speed` a speed in place of the frame's. `actions=on` draws ALLOW BCA TO SEND ACTIONS on with
 // every control available (the page is this PC's window, so EJECT / EXIT are pressable: hold one to see its bar fill);
-// a press is accepted and goes nowhere. `pending` draws those controls pending (e.g. `pending=gear`) and implies it.
+// a press is accepted and goes nowhere. `pending` draws those controls pending (e.g. `pending=gear`, `pending=wave`)
+// and implies it. `ctx=foot` pins ON FOOT and sends the on-foot actor (the prototype's demo values) in place of the
+// frame's sections; `frame=none` still sends no frame, so every reading is unavailable.
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/barlow-condensed/500.css'
@@ -34,7 +36,7 @@ const speedParam = Number(query.get('speed'))
 const speed = query.has('speed') && Number.isFinite(speedParam) ? speedParam : null
 const actions = query.get('actions') === 'on'
 const pending = parsePending(query.get('pending'))
-const api = previewApi(skin, frame, { ship, mode, speed, actions, pending })
+const api = previewApi(skin, frame, { ship, mode, speed, actions, pending, context: ctx })
 // the inferred mode steps per frame: keep the frames coming, as the game would
 if (mode === 'inferred') setInterval(() => api.telemetry.push(api.telemetry.telemetryFrame), 100)
 

@@ -188,7 +188,8 @@ service (**Settings › FLIGHT › GAME TELEMETRY**, off by default; the full se
 log says it, from `Game.log` (your ship's class, the quantum target, armistice). Every key and button is drawn with
 the state the game reports. BCA never invents a reading: one the game did not send shows `—`, and a key whose state
 is unknown shows its two actions unlit, so with telemetry off, or on today's LIVE build, that is most of the tab.
-**SHIP / ON FOOT** at the top follows where you are; press one to pin it. **Settings › FLIGHT › FLIGHT SKIN** picks
+**SHIP / ON FOOT** at the top follows where you are (a change shows after it has held for 2 seconds, so a quick
+seat change does not flicker); press one to pin it. **Settings › FLIGHT › FLIGHT SKIN** picks
 the look, **KEYCAPS** (backlit keys) or **TILES** (flat lit tiles), from any device. While GAME TELEMETRY is on, a
 **TLM** chip in the top band shows the connection: green connected, amber waiting for the game, red on an error or
 changed game data.
@@ -205,6 +206,20 @@ Self-destruct is not offered anywhere. **Settings › FLIGHT › ACTION LOG** li
 action, the game's answer, PC or LAN); it lives in memory only and is not shown on the HUD. **FLIGHT SOUNDS** (on by
 default) plays a key click, the game's confirmations and new warnings on the PC, whichever device pressed; a tablet
 plays its own presses only when its **LOCAL SOUND** is on.
+
+**On foot.** ON FOOT shows your character instead of the ship: **HEALTH** (a ring with the percentage, a pulse trace
+that follows your heart rate, and the `bpm`), **BODY** (oxygen, food, water and sobriety meters, body temperature,
+and your wallet in aUEC), **OUTSIDE** (temperature, gravity, pressure, radiation, whether the air is breathable, and
+the jurisdiction, from the game or else from `Game.log`), and twelve cells under **WARNINGS · STATUS**: EVA and
+ARMISTICE (green, status), then NO AIR, RADIATION, TOO HOT, TOO COLD, LOW OXYGEN, HUNGRY, THIRSTY, DRUNK, WANTED and
+DOWNED (amber minor, red major). The game sends the readings; when a cell lights is BCA's own choice (for example
+LOW OXYGEN, HUNGRY and THIRSTY under 25 % minor and under 10 % major, TOO HOT from 38.5 °C), listed in the design
+spec and open to change once 5.0 is out. WANTED follows the game's crime stat on 5.0 and a CrimeStat increase in
+`Game.log` on today's LIVE build. **DOWNED** stays unavailable until it can be checked on 5.0: the game reports
+going down but nothing says when you are back up. As everywhere on the tab, a reading the game did not send shows
+`—` and its cell stays unlit. The twenty **EMOTES** (greetings, signals, reactions, fun) send like the ship's
+buttons: only with **ALLOW BCA TO SEND ACTIONS TO THE GAME** on, only those the game lists, pending until the game
+answers, in the action log, with the same sounds.
 
 The speed dial is scaled to your ship: in SCM the scale runs to the boosted speed, with a red line at the SCM speed
 and a blue band from there to boost; in NAV it runs to the ship's top speed. The speeds come from a per-ship table

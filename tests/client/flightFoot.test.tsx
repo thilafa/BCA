@@ -85,6 +85,19 @@ describe('on-foot readings', () => {
     expect(value('ro-air')).toBe('NOT BREATHABLE')
   })
 
+  it('a wallet of ten million or more steps down to the base size, so it stays on one line in its window', () => {
+    const { telemetry } = setup(frameOf(fullActor()))
+    render(<FootView />)
+    expect(screen.getByTestId('ro-wallet')).not.toHaveClass('long')
+    act(() => telemetry.push(frameOf(fullActor({ wallet: 12_345_678 }))))
+    expect(value('ro-wallet')).toBe('12 345 678')
+    expect(screen.getByTestId('ro-wallet')).toHaveClass('long')
+    act(() => telemetry.push(frameOf(fullActor())))
+    expect(screen.getByTestId('ro-wallet')).not.toHaveClass('long')
+    expect(css).toMatch(/\.flight \.pn\.fill \.rowin\.two \.win \{[^}]*white-space: nowrap/)
+    expect(css).toMatch(/\.flight \.pn\.fill \.rowin\.two \.win\.long \{[^}]*font-size: 19px/)
+  })
+
   it('without an actor every window reads — and no meter or ring segment is lit', () => {
     setup(frameOf(null))
     render(<FootView />)

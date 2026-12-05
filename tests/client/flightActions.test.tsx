@@ -1,13 +1,12 @@
 // Slice 4: the FLIGHT tab's keys and buttons send `flight.action` (a control id, the intended half, a ping's hold),
 // only when main allows them; a pending control is drawn amber and ignores presses; EJECT and EXIT need a 2 s hold on
-// this PC; inside ON FOOT's mask everything stays disabled. Each press carries the half its lamp aimed at (R22).
+// this PC. Each press carries the half its lamp aimed at (R22).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { initialLogFlight } from '@core/log/flightLog'
 import { CONTROL_IDS, type ControlId, type FlightActions, type HudFrame, type ShipFrame } from '@shared/telemetry'
 import { useBca } from '../../src/client/BcaProvider'
 import { ShipView } from '../../src/client/components/flight/ShipView'
-import { TelemetryMask } from '../../src/client/flight/useTelemetry'
 import { bcaApi, fakeTelemetry, shipFrame } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
@@ -123,16 +122,6 @@ describe('what main does not allow stays as slice 2 drew it', () => {
     expect(slot('lights')).toBeEnabled()
     expect(slot('gear')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'ATC' })).toBeDisabled()
-  })
-
-  it('ON FOOT: inside the mask everything stays disabled', () => {
-    setup(frameOf())
-    render(
-      <TelemetryMask.Provider value>
-        <ShipView />
-      </TelemetryMask.Provider>
-    )
-    for (const b of allButtons()) expect(b).toBeDisabled()
   })
 })
 
