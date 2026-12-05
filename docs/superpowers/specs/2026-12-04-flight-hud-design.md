@@ -236,7 +236,26 @@ Each slice is planned and shipped on its own. Order agreed in principle; the own
    - R20 The ship (speeds row) is taken from telemetry's class name first, else the log's ship class; a ship or
      mode change rebuilds the scale with a 300 ms cross-fade of the scale only (the prototype fades the whole dial).
 4. **Actions.** The trigger pipeline, the setting, sound on the PC, the README change. Built and tested against the
-   fake game server.
+   fake game server. **Built (2026-12-05), awaiting the owner's approval**: the action gate in main (§5.6), the two
+   action RPCs, ALLOW BCA TO SEND ACTIONS TO THE GAME (PC only, off by default), the keys and buttons sending their
+   control id, the guarded hold, FLIGHT SOUNDS on the PC, the action log (last 200) in Settings › FLIGHT and the
+   README's rewritten statement; an end-to-end test drives the real gate and unary call against the fake game
+   server; checked at 1280×800 in both skins with the preview page (`?actions=on`, `?pending=gear`; EJECT held mid-way).
+   Builder calls taken, open to correction:
+   - R22 Every press of a state-bearing control carries the half the owner meant, read from the lamp his screen
+     showed: an explicit key the opposite of its shown state, the NAV / SCM rocker the pressed half, ESP with a
+     reading the target on / off. Main requires the half on those controls, sends the half's own action (explicit)
+     or the toggle, and refuses (logged with the pressed half's action) when the reported state already equals the
+     target, so a stale or double press can never undo the first. Requests, and ENGAGE without a reading, carry no
+     half.
+   - R23 Requests and toggles, which no state confirms, stay pending the full 3 s (a ping repeats every 3 s at
+     most). `ListTriggerableActions` is called once on every telemetry connection even with the setting off: it
+     only reads, and the keys light the moment the setting is turned on. A schema-mismatch stream counts as live,
+     as `liveFrame` already counts it.
+   - R24 PING: a press released before 700 ms is a tap (sent without `hold_ms`); held 700 ms or more it sends the
+     held time as `hold_ms`, capped at 2000 (the prototype's `strong` ping threshold).
+   - R25 The app's button hover (a cyan border) leaves the FLIGHT tab out: once pressable, EJECT / EXIT, FLIGHT
+     READY and PING turned cyan under the pointer, which the prototype does not do.
 5. **On-foot context** and automatic switching.
 
 **Enabled now, log first.** [owner, 2026-12-04, replacing an earlier feature-flag idea] There is no hidden flag. The

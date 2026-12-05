@@ -8,7 +8,7 @@ import { emptyState } from '@core/model/types'
 import type { PlanStop, PlanView } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { PublicSettings } from '@shared/protocol'
-import type { ActorView, FlightSkin, FlightState, FlightView, HudFrame, ShipFrame } from '@shared/telemetry'
+import { CONTROL_IDS, type ActorView, type ControlId, type FlightSkin, type FlightState, type FlightView, type HudFrame, type ShipFrame } from '@shared/telemetry'
 import type { BcaApi } from '../../src/client/BcaProvider'
 
 export const FRAME_NAMES = ['full', 'live', 'none', 'changed'] as const
@@ -27,8 +27,24 @@ export interface FrameOptions {
   mode: ModeName | null
   /** a speed in m/s in place of the frame's */
   speed: number | null
+  /** actions allowed with every control available (as if the game listed them all); off: the setting off */
+  actions: boolean
+  /** controls drawn pending (an action in flight); implies `actions` */
+  pending: ControlId[]
 }
-export const DEFAULT_OPTIONS: FrameOptions = { ship: 'c2', mode: null, speed: null }
+export const DEFAULT_OPTIONS: FrameOptions = { ship: 'c2', mode: null, speed: null, actions: false, pending: [] }
+
+/** `pending=` as control ids; anything that is not one is dropped */
+export function parsePending(value: string | null): ControlId[] {
+  if (!value) return []
+  return value.split(',').filter((id): id is ControlId => (CONTROL_IDS as readonly string[]).includes(id))
+}
+
+/** main's view of the actions the options ask for */
+function actionsView(options: FrameOptions): FlightView['actions'] {
+  const allowed = options.actions || options.pending.length > 0
+  return { allowed, available: allowed ? [...CONTROL_IDS] : [], pending: allowed ? options.pending : [] }
+}
 
 /** A complete 5.0-shaped ship frame (every field the HUD reads is present), with `over` applied. */
 export const shipFrame = (over: Partial<ShipFrame> = {}): ShipFrame => ({
@@ -157,7 +173,7 @@ function planView(): PlanView {
   }
 }
 
-function settings(skin: FlightSkin): PublicSettings {
+function settings(skin: FlightSkin, allowActions: boolean): PublicSettings {
   return {
     logPath: 'C:/Program Files/Roberts Space Industries/StarCitizen/LIVE/Game.log',
     channel: 'LIVE',
@@ -170,9 +186,12 @@ function settings(skin: FlightSkin): PublicSettings {
     logConfirm: 'ask',
     guideShown: true,
     overlay: { enabled: false, hotkeys: { edit: 'F6', prev: 'F7', next: 'F8', hide: 'F9' }, bar: { visible: true, x: 0.5, y: 0.012 }, card: { visible: true, x: 0.86, y: 0.55, width: 0.22 }, opacity: 0.4, hologram: true },
-    flight: { telemetry: true, allowActions: false, skin, sounds: true }
+    flight: { telemetry: true, allowActions, skin, sounds: true }
   }
 }
+
+/** A press with actions on: accepted and dropped, so the ring and flash show; the preview sends nothing anywhere. */
+const acceptPress: BcaApi['flightAction'] = () => Promise.resolve({ ok: true })
 
 /** The preview never sends anything: an action called here is a bug in the tab. */
 const notInPreview = ((): never => {
@@ -188,11 +207,12 @@ export type PreviewApi = BcaApi & { telemetry: ReturnType<typeof fakeTelemetry> 
  */
 export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOptions = DEFAULT_OPTIONS): PreviewApi {
   const state: FlightState = STATUS[frame].state
+  const actions = actionsView(options)
   return {
     connected: true,
     state: withLocationColors(emptyState()),
     plan: planView(),
-    settings: settings(skin),
+    settings: settings(skin, actions.allowed),
     ships: [],
     locations: LOCATIONS,
     bodies: [],
@@ -210,7 +230,7 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
       telemetry: { ...STATUS[frame], state },
       log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null },
       speeds: SPEEDS[options.ship],
-      actions: { allowed: false, available: [], pending: [] }
+      actions
     },
     historyRun: notInPreview,
     send: notInPreview,
@@ -229,7 +249,7 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
     releaseHeld: notInPreview,
     overlayMode: notInPreview,
     overlayStep: notInPreview,
-    flightAction: notInPreview,
+    flightAction: actions.allowed ? acceptPress : notInPreview,
     actionLog: notInPreview,
     dismissRead: notInPreview,
     restoreRead: notInPreview,

@@ -7,6 +7,7 @@ import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { PublicSettings } from '@shared/protocol'
 import type { ActorView, FlightSkin, FlightStatus, HudFrame } from '@shared/telemetry'
 import css from '../../src/client/flight.css?raw'
+import themeCss from '../../src/client/theme.css?raw'
 import { initialLogFlight } from '../../src/core/log/flightLog'
 import { useBca } from '../../src/client/BcaProvider'
 import { TopBand } from '../../src/client/components/TopBand'
@@ -281,6 +282,12 @@ describe('flight.css', () => {
       .filter((r) => /transition\s*:\s*none/.test(r.decl))
       .flatMap((r) => r.selectors)
     for (const s of transitioned) expect(off).toContain(s)
+  })
+
+  it("leaves the FLIGHT controls out of the app's hover border: a pressable EJECT keeps its red border (prototype)", () => {
+    const hover = themeCss.match(/^button:hover[^{]*\{[^}]*\}/m)?.[0] ?? ''
+    expect(hover).toContain('border-color: var(--cyan)')
+    expect(hover).toContain(':not(.flight *)')
   })
 
   it('names the skins as the setting does', () => {

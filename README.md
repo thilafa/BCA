@@ -42,8 +42,8 @@ second screen: any tablet, phone or other device with a browser.
 - **Second screen.** Any device with a browser on your home network (a tablet, a phone, another PC) can open BCA
   while you play.
 
-**Read-only toward the game.** BCA never touches the game: no injection, no memory reading. It learns about your
-contracts from three sources only:
+**BCA reads the game; it sends only what you press.** BCA never touches the game: no injection, no memory reading,
+no writes to game files. It learns about your contracts from three sources only:
 
 1. the game's own `Game.log` file, which it reads but never changes;
 2. an optional screen capture of the contract screen, taken only when you press the capture hotkey or **SCAN**,
@@ -51,8 +51,12 @@ contracts from three sources only:
 3. your manual edits.
 
 Separately, BCA can optionally read the game's own local telemetry service on this PC. It is off by default (Settings
-› FLIGHT › GAME TELEMETRY), connects only to your own PC (loopback), only asks the game for its telemetry stream, and sends no commands to the game and nothing to the internet.
-Settings › FLIGHT shows its connection state and what `Game.log` says about your ship and position.
+› FLIGHT › GAME TELEMETRY), connects only to your own PC (loopback) and sends nothing to the internet. While it is on,
+BCA asks the game for its telemetry stream and, once per connection, which actions the game accepts (a read; nothing
+is sent to the game by asking). BCA sends an action to the game only when you press its key on the FLIGHT tab, and
+only while **Settings › FLIGHT › ALLOW BCA TO SEND ACTIONS TO THE GAME** is on (off by default, changed on the PC
+only). It never sends an action you did not press, never sends one twice, and never sends self-destruct. Settings ›
+FLIGHT shows the connection state, what `Game.log` says about your ship and position, and the last actions sent.
 
 ## Download and install
 
@@ -178,16 +182,29 @@ BCA also allows cargo beyond the ship's grids when you need it; those boxes are 
 
 ## The Flight tab
 
-**FLIGHT** is a read-only ship HUD: speed, heading and altitude, G, the warning and status lamps, shields, hull and
-fuel, the POWER, SHIP and FLIGHT keys, the requests and the quantum state. Its readings come from the game's local
-telemetry service (**Settings › FLIGHT › GAME TELEMETRY**, off by default; the full set needs Star Citizen 5.0) and,
-where the log says it, from `Game.log` (your ship's class, the quantum target, armistice). Every key and button is
-drawn with the state the game reports and does nothing yet: actions come in a later version. BCA never invents a
-reading: one the game did not send shows `—`, and a key whose state is unknown shows its two actions unlit, so with
-telemetry off, or on today's LIVE build, that is most of the tab. **SHIP / ON FOOT** at the top follows where you
-are; press one to pin it. **Settings › FLIGHT › FLIGHT SKIN** picks the look, **KEYCAPS** (backlit keys) or
-**TILES** (flat lit tiles), from any device. While GAME TELEMETRY is on, a **TLM** chip in the top band shows the
-connection: green connected, amber waiting for the game, red on an error or changed game data.
+**FLIGHT** is a ship HUD: speed, heading and altitude, G, the warning and status lamps, shields, hull and fuel, the
+POWER, SHIP and FLIGHT keys, the requests and the quantum state. Its readings come from the game's local telemetry
+service (**Settings › FLIGHT › GAME TELEMETRY**, off by default; the full set needs Star Citizen 5.0) and, where the
+log says it, from `Game.log` (your ship's class, the quantum target, armistice). Every key and button is drawn with
+the state the game reports. BCA never invents a reading: one the game did not send shows `—`, and a key whose state
+is unknown shows its two actions unlit, so with telemetry off, or on today's LIVE build, that is most of the tab.
+**SHIP / ON FOOT** at the top follows where you are; press one to pin it. **Settings › FLIGHT › FLIGHT SKIN** picks
+the look, **KEYCAPS** (backlit keys) or **TILES** (flat lit tiles), from any device. While GAME TELEMETRY is on, a
+**TLM** chip in the top band shows the connection: green connected, amber waiting for the game, red on an error or
+changed game data.
+
+**Actions.** With **Settings › FLIGHT › ALLOW BCA TO SEND ACTIONS TO THE GAME** on (PC only, off by default), the
+keys and buttons send their action to the game, from the PC or a paired tablet. Each time the telemetry connects BCA
+asks the game once which actions it accepts (it asks even with the setting off; asking only reads), and only the keys
+whose actions the game lists light up for pressing; with the setting off, on today's LIVE build or with telemetry
+off, every key shows its state and stays unavailable. A key you set (lights, gear, doors, power…) sends the explicit
+ON or OFF the game should go to, not a toggle, and pulses amber until the game reports the new state, for at most 3
+seconds; a second press meanwhile is ignored and nothing is retried. **EJECT** and **EXIT** fire only after a
+2-second hold, and only from the PC. Holding **PING** for 0.7 seconds or more sends a held ping (up to 2 seconds).
+Self-destruct is not offered anywhere. **Settings › FLIGHT › ACTION LOG** lists the last 200 actions (time, key,
+action, the game's answer, PC or LAN); it lives in memory only and is not shown on the HUD. **FLIGHT SOUNDS** (on by
+default) plays a key click, the game's confirmations and new warnings on the PC, whichever device pressed; a tablet
+plays its own presses only when its **LOCAL SOUND** is on.
 
 The speed dial is scaled to your ship: in SCM the scale runs to the boosted speed, with a red line at the SCM speed
 and a blue band from there to boost; in NAV it runs to the ship's top speed. The speeds come from a per-ship table
@@ -281,7 +298,10 @@ the overlay and on every other device.
 - **No telemetry, no accounts.** BCA has no server of its own and sends no usage data anywhere. Your contracts,
   captures and settings stay in `%APPDATA%\BCA` on your PC.
 - **The game's telemetry service is a different thing.** BCA can optionally read the game's own local telemetry service
-  on this PC. It is off by default, connects only to `127.0.0.1`, only asks the game for its telemetry stream, and sends no commands to the game and nothing to the internet.
+  on this PC. It is off by default, connects only to `127.0.0.1` and sends nothing to the internet. It reads the
+  telemetry stream and, once per connection, the list of actions the game accepts. It sends an action to the game
+  only when you press its key, and only while **ALLOW BCA TO SEND ACTIONS TO THE GAME** is on (PC only, off by
+  default); EJECT and EXIT need a 2-second hold on the PC, and self-destruct is never sent.
 - **What goes over the internet**, and only this:
   - **AI reads**, only if you chose CLAUDE or OPENAI and set a key: the scanned area of the screen goes to that
     provider with your key. With **OCR ONLY**, scans never leave the PC.
@@ -293,7 +313,8 @@ the overlay and on every other device.
   code (with limits on wrong tries), and HTTPS uses a local certificate that only works for private network
   addresses and whose private key never leaves the PC.
 - **The game.** BCA reads `Game.log` and, when you ask it to, takes a picture of the calibrated screen area. It
-  never writes to game files, injects anything or reads game memory.
+  never writes to game files, injects anything or reads game memory; the only things it sends to the game are the
+  actions you press, through the game's own local service, with the setting above on.
 
 ## FAQ and troubleshooting
 
@@ -346,9 +367,10 @@ npm run dist        # build the Windows installer into dist/
 ```
 
 - **Flight data without the game.** `npm run fake:game` starts a stand-in for the game's local telemetry service on
-  `127.0.0.1:2942` (`-- --live` serves a LIVE 4.10-shaped frame, `-- --replay <file>` plays a recording), so Settings ›
-  FLIGHT › GAME TELEMETRY can be tried without Star Citizen. Start BCA with `BCA_FLIGHT_RECORD=<file>` set to record
-  every message the real service sends, one JSON line each, for `--replay`; it records only while GAME TELEMETRY is on.
+  `127.0.0.1:2942` (`-- --live` serves a LIVE 4.10-shaped frame and has no action RPCs, `-- --replay <file>` plays a
+  recording), so Settings › FLIGHT › GAME TELEMETRY and the actions can be tried without Star Citizen. Start BCA
+  with `BCA_FLIGHT_RECORD=<file>` set to record every message the real service sends, one JSON line each, for
+  `--replay`; it records only while GAME TELEMETRY is on.
 - **Ship speeds.** `npm run fetch:ship-speeds` regenerates `data/reference/ship-speeds.json` (the FLIGHT dial's
   per-ship SCM, boost and top speeds) from the Star Citizen Wiki API; run it by hand after a game version changes the
   speeds, and commit the file. Raw pages are cached under `.cache/`.

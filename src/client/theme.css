@@ -65,7 +65,8 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled):not([aria-disabled='true']) {
+/* the FLIGHT tab's controls keep the prototype's own borders (a pressable EJECT stays red) */
+button:hover:not(:disabled):not([aria-disabled='true']):not(.flight *) {
   border-color: var(--cyan);
 }
 
