@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALL_ACTIONS, CONTROLS, actionFor, expectedState } from '@core/flight/actions'
+import { ALL_ACTIONS, CONTROLS, actionFor, expectedState, halfTarget } from '@core/flight/actions'
 import { CONTROL_IDS, KEY_IDS } from '@shared/telemetry'
 
 /** Spec §5.6 key table: id → [on action, off action]. */
@@ -60,57 +60,62 @@ describe('the control table', () => {
 })
 
 describe('actionFor', () => {
-  it('sends the explicit action opposite to a known state', () => {
+  it("sends the pressed half's own action on an explicit key, and nothing without a half (R22)", () => {
     for (const [id, [on, off]] of Object.entries(EXPLICIT)) {
-      expect(actionFor(id, true)).toBe(off)
-      expect(actionFor(id, false)).toBe(on)
-    }
-  })
-
-  it('lets the pressed half choose when the state is unknown, and refuses without a half', () => {
-    for (const [id, [on, off]] of Object.entries(EXPLICIT)) {
-      expect(actionFor(id, null, 'on')).toBe(on)
-      expect(actionFor(id, null, 'off')).toBe(off)
-      expect(actionFor(id, null)).toBeNull()
+      expect(actionFor(id, 'on')).toBe(on)
+      expect(actionFor(id, 'off')).toBe(off)
+      expect(actionFor(id)).toBeNull()
     }
     // GEAR DOWN, DOORS OPEN and LOCKS LOCK are the `on` half
-    expect(actionFor('gear', null, 'on')).toBe('v_deploy_landing_system')
-    expect(actionFor('doors', null, 'on')).toBe('v_open_all_doors')
-    expect(actionFor('locks', null, 'on')).toBe('v_lock_all_doors')
+    expect(actionFor('gear', 'on')).toBe('v_deploy_landing_system')
+    expect(actionFor('doors', 'on')).toBe('v_open_all_doors')
+    expect(actionFor('locks', 'on')).toBe('v_lock_all_doors')
   })
 
-  it('ignores a nav/scm half on an explicit key', () => {
-    expect(actionFor('lights', null, 'nav')).toBeNull()
-    expect(actionFor('lights', null, 'scm')).toBeNull()
+  it('refuses a nav/scm half on an explicit key', () => {
+    expect(actionFor('lights', 'nav')).toBeNull()
+    expect(actionFor('lights', 'scm')).toBeNull()
   })
 
-  it('sends the mode of the pressed half whatever the state', () => {
-    expect(actionFor('mode', 'scm', 'nav')).toBe('v_master_mode_set_nav')
-    expect(actionFor('mode', 'nav', 'scm')).toBe('v_master_mode_set_scm')
-    expect(actionFor('mode', null, 'nav')).toBe('v_master_mode_set_nav')
-    expect(actionFor('mode', null, 'scm')).toBe('v_master_mode_set_scm')
-    expect(actionFor('mode', null)).toBeNull()
-    expect(actionFor('mode', null, 'on')).toBeNull()
+  it('sends the mode of the pressed half', () => {
+    expect(actionFor('mode', 'nav')).toBe('v_master_mode_set_nav')
+    expect(actionFor('mode', 'scm')).toBe('v_master_mode_set_scm')
+    expect(actionFor('mode')).toBeNull()
+    expect(actionFor('mode', 'on')).toBeNull()
   })
 
-  it('sends toggles and requests once, whatever the state or half', () => {
-    expect(actionFor('esp', true)).toBe('v_ifcs_toggle_esp')
-    expect(actionFor('esp', null, 'off')).toBe('v_ifcs_toggle_esp')
-    expect(actionFor('engage', null)).toBe('v_toggle_qdrive_engagement')
-    expect(actionFor('ping', null)).toBe('v_invoke_ping')
-    expect(actionFor('eject', null)).toBe('v_eject')
-    expect(actionFor('exit', null)).toBe('v_emergency_exit')
-    expect(actionFor('fltready', null)).toBe('v_flightready')
+  it('sends toggles and requests once, whatever the half', () => {
+    expect(actionFor('esp')).toBe('v_ifcs_toggle_esp')
+    expect(actionFor('esp', 'off')).toBe('v_ifcs_toggle_esp')
+    expect(actionFor('engage')).toBe('v_toggle_qdrive_engagement')
+    expect(actionFor('ping')).toBe('v_invoke_ping')
+    expect(actionFor('eject')).toBe('v_eject')
+    expect(actionFor('exit')).toBe('v_emergency_exit')
+    expect(actionFor('fltready')).toBe('v_flightready')
   })
 
   it('refuses unknown ids, action names as ids and prototype keys', () => {
-    expect(actionFor('self_destruct', null, 'on')).toBeNull()
-    expect(actionFor('v_self_destruct', null, 'on')).toBeNull()
-    expect(actionFor('v_lights_on', null, 'on')).toBeNull()
-    expect(actionFor('__proto__', null, 'on')).toBeNull()
-    expect(actionFor('constructor', null, 'on')).toBeNull()
-    expect(actionFor('toString', null, 'on')).toBeNull()
-    expect(actionFor('', null, 'on')).toBeNull()
+    for (const id of ['self_destruct', 'v_self_destruct', 'v_lights_on', '__proto__', 'constructor', 'toString', '']) expect(actionFor(id, 'on')).toBeNull()
+  })
+})
+
+describe('halfTarget', () => {
+  it('is the state a half aims at: on/off on keys and on ESP, the mode on the rocker', () => {
+    expect(halfTarget('gear', 'on')).toBe(true)
+    expect(halfTarget('gear', 'off')).toBe(false)
+    expect(halfTarget('esp', 'on')).toBe(true)
+    expect(halfTarget('esp', 'off')).toBe(false)
+    expect(halfTarget('mode', 'nav')).toBe('nav')
+    expect(halfTarget('mode', 'scm')).toBe('scm')
+  })
+
+  it('is null for a half that does not belong, no half, requests, ENGAGE and unknown ids', () => {
+    expect(halfTarget('gear', 'nav')).toBeNull()
+    expect(halfTarget('mode', 'on')).toBeNull()
+    expect(halfTarget('gear')).toBeNull()
+    expect(halfTarget('ping', 'on')).toBeNull()
+    expect(halfTarget('engage', 'on')).toBeNull()
+    expect(halfTarget('__proto__', 'on')).toBeNull()
   })
 })
 

@@ -62,7 +62,7 @@ const settle = async (): Promise<void> => {
 describe('the action gate refuses', () => {
   it('everything while the setting is off', async () => {
     await gate.connected()
-    expect(gate.press({ id: 'gear', ...PC }, false, frame())).toBe(ACTIONS_OFF)
+    expect(gate.press({ id: 'gear', half: 'on', ...PC }, false, frame())).toBe(ACTIONS_OFF)
     await vi.advanceTimersByTimeAsync(5000)
     expect(calls).toEqual([])
     expect(gate.view(false)).toEqual({ allowed: false, available: [], pending: [] })
@@ -78,7 +78,7 @@ describe('the action gate refuses', () => {
   })
 
   it('everything before the list arrived', async () => {
-    expect(gate.press({ id: 'gear', ...PC }, true, frame())).toBe(ACTION_UNAVAILABLE)
+    expect(gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())).toBe(ACTION_UNAVAILABLE)
     await vi.advanceTimersByTimeAsync(5000)
     expect(calls).toEqual([])
   })
@@ -86,7 +86,7 @@ describe('the action gate refuses', () => {
   it('a control whose actions the game did not all list', async () => {
     listed = ['v_deploy_landing_system', 'v_master_mode_set_nav', 'v_invoke_ping']
     await gate.connected()
-    expect(gate.press({ id: 'gear', ...PC }, true, frame())).toBe(ACTION_UNAVAILABLE)
+    expect(gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())).toBe(ACTION_UNAVAILABLE)
     expect(gate.press({ id: 'mode', half: 'nav', ...PC }, true, frame())).toBe(ACTION_UNAVAILABLE)
     expect(gate.view(true).available).toEqual(['ping'])
     expect(gate.press({ id: 'ping', ...PC }, true, frame())).toBeNull()
@@ -116,11 +116,42 @@ describe('the action gate refuses', () => {
     await gate.connected()
     expect(gate.press({ id: 'gear', half: 'nav', ...PC }, true, frame({ gear: null }))).toBe(ACTION_UNKNOWN)
     expect(gate.press({ id: 'mode', half: 'on', ...PC }, true, frame())).toBe(ACTION_UNKNOWN)
-    expect(gate.press({ id: 'mode', ...PC }, true, frame())).toBe(ACTION_UNKNOWN)
-    // a split key with no reading needs a half: nothing is guessed
-    expect(gate.press({ id: 'gear', ...PC }, true, frame({ gear: null }))).toBe(ACTION_UNKNOWN)
     await settle()
     expect(calls).toEqual([])
+  })
+
+  it('a state-bearing press without its half (R22): explicit keys, the mode rocker, ESP with a reading', async () => {
+    await gate.connected()
+    expect(gate.press({ id: 'gear', ...PC }, true, frame({ gear: 'retracted' }))).toBe(ACTION_UNAVAILABLE)
+    expect(gate.press({ id: 'gear', ...PC }, true, frame({ gear: null }))).toBe(ACTION_UNAVAILABLE)
+    expect(gate.press({ id: 'mode', ...PC }, true, frame())).toBe(ACTION_UNAVAILABLE)
+    expect(gate.press({ id: 'esp', ...PC }, true, frame())).toBe(ACTION_UNAVAILABLE)
+    await settle()
+    expect(calls).toEqual([])
+    expect(gate.log().map((e) => [e.id, e.result])).toEqual([
+      ['gear', ACTION_UNAVAILABLE],
+      ['gear', ACTION_UNAVAILABLE],
+      ['mode', ACTION_UNAVAILABLE],
+      ['esp', ACTION_UNAVAILABLE]
+    ])
+  })
+
+  it('ESP without a reading is the single request form: no half needed, a half ignored', async () => {
+    await gate.connected()
+    const noEsp = { assists: { decoupled: false, gSafe: true, proximity: false, esp: null } }
+    expect(gate.press({ id: 'esp', ...PC }, true, frame(noEsp))).toBeNull()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(gate.press({ id: 'esp', half: 'on', ...PC }, true, frame(noEsp))).toBeNull()
+    await settle()
+    expect(calls.map((c) => c.action)).toEqual(['v_ifcs_toggle_esp', 'v_ifcs_toggle_esp'])
+  })
+
+  it('a mode half equal to the active mode, logged with the pressed half', async () => {
+    await gate.connected()
+    expect(gate.press({ id: 'mode', half: 'scm', ...PC }, true, frame({ masterMode: 'scm' }))).toBe(ACTION_UNAVAILABLE)
+    await settle()
+    expect(calls).toEqual([])
+    expect(gate.log().at(-1)).toMatchObject({ id: 'mode', action: 'v_master_mode_set_scm', result: ACTION_UNAVAILABLE })
   })
 
   it('a half the reported state already shows: the owner pressed DOWN, the gear is down', async () => {
@@ -128,6 +159,33 @@ describe('the action gate refuses', () => {
     expect(gate.press({ id: 'gear', half: 'on', ...PC }, true, frame({ gear: 'deployed' }))).toBe(ACTION_UNAVAILABLE)
     await settle()
     expect(calls).toEqual([])
+    // the log names what was pressed (deploy), not its opposite
+    expect(gate.log().at(-1)).toMatchObject({ id: 'gear', action: 'v_deploy_landing_system', result: ACTION_UNAVAILABLE })
+  })
+
+  it('a stale second press after the first was confirmed (R22): GEAR', async () => {
+    await gate.connected()
+    expect(gate.press({ id: 'gear', half: 'on', ...PC }, true, frame({ gear: 'retracted' }))).toBeNull()
+    await settle()
+    gate.frame(frame({ gear: 'deploying' })) // confirmed: pending clears
+    expect(gate.view(true).pending).toEqual([])
+    // the tablet still showed the UP lamp, so it means DOWN too
+    expect(gate.press({ id: 'gear', half: 'on', ...LAN }, true, frame({ gear: 'deploying' }))).toBe(ACTION_UNAVAILABLE)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('a stale second press after the first was confirmed (R22): ESP', async () => {
+    await gate.connected()
+    const esp = (on: boolean) => ({ assists: { decoupled: false, gSafe: true, proximity: false, esp: on } })
+    expect(gate.press({ id: 'esp', half: 'on', ...PC }, true, frame(esp(false)))).toBeNull()
+    await settle()
+    gate.frame(frame(esp(true)))
+    expect(gate.view(true).pending).toEqual([])
+    expect(gate.press({ id: 'esp', half: 'on', ...LAN }, true, frame(esp(true)))).toBe(ACTION_UNAVAILABLE)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls).toHaveLength(1)
+    expect(gate.log().at(-1)).toMatchObject({ id: 'esp', action: 'v_ifcs_toggle_esp', result: ACTION_UNAVAILABLE })
   })
 
   it('eject and exit from a LAN device', async () => {
@@ -158,9 +216,9 @@ describe('the action gate refuses', () => {
 })
 
 describe('the action gate sends', () => {
-  it('the explicit action opposite to the reported state, once, with a press sound', async () => {
+  it("the pressed half's own action, once, with a press sound", async () => {
     await gate.connected()
-    expect(gate.press({ id: 'gear', ...LAN }, true, frame({ gear: 'retracted' }))).toBeNull()
+    expect(gate.press({ id: 'gear', half: 'on', ...LAN }, true, frame({ gear: 'retracted' }))).toBeNull()
     await settle()
     expect(calls).toEqual([{ action: 'v_deploy_landing_system', holdMs: null }])
     expect(sounds).toEqual(['press'])
@@ -178,10 +236,10 @@ describe('the action gate sends', () => {
 
   it('a second press while pending is refused: one trigger only (a double tap, or the tablet and the PC together)', async () => {
     await gate.connected()
-    expect(gate.press({ id: 'gear', ...PC }, true, frame())).toBeNull()
-    expect(gate.press({ id: 'gear', ...LAN }, true, frame())).toBe(ACTION_PENDING)
+    expect(gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())).toBeNull()
+    expect(gate.press({ id: 'gear', half: 'on', ...LAN }, true, frame())).toBe(ACTION_PENDING)
     await vi.advanceTimersByTimeAsync(1000)
-    expect(gate.press({ id: 'gear', ...PC }, true, frame())).toBe(ACTION_PENDING)
+    expect(gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())).toBe(ACTION_PENDING)
     await vi.advanceTimersByTimeAsync(1000)
     expect(calls).toHaveLength(1)
     expect(sounds).toEqual(['press'])
@@ -189,7 +247,7 @@ describe('the action gate sends', () => {
 
   it('leaves pending when telemetry reports the new state, with the confirm sound', async () => {
     await gate.connected()
-    gate.press({ id: 'gear', ...PC }, true, frame({ gear: 'retracted' }))
+    gate.press({ id: 'gear', half: 'on', ...PC }, true, frame({ gear: 'retracted' }))
     await settle()
     gate.frame(frame({ gear: 'retracted' }))
     expect(gate.view(true).pending).toEqual(['gear'])
@@ -202,7 +260,7 @@ describe('the action gate sends', () => {
 
   it('a toggle (ESP) leaves pending when its state flips', async () => {
     await gate.connected()
-    gate.press({ id: 'esp', ...PC }, true, frame({ assists: { decoupled: false, gSafe: true, proximity: false, esp: false } }))
+    gate.press({ id: 'esp', half: 'on', ...PC }, true, frame({ assists: { decoupled: false, gSafe: true, proximity: false, esp: false } }))
     await settle()
     expect(calls).toEqual([{ action: 'v_ifcs_toggle_esp', holdMs: null }])
     gate.frame(frame({ assists: { decoupled: false, gSafe: true, proximity: false, esp: true } }))
@@ -212,7 +270,7 @@ describe('the action gate sends', () => {
 
   it('without a confirmation, pending clears at 3 s and nothing is retried', async () => {
     await gate.connected()
-    gate.press({ id: 'doors', ...PC }, true, frame({ doorsOpen: false }))
+    gate.press({ id: 'doors', half: 'on', ...PC }, true, frame({ doorsOpen: false }))
     await vi.advanceTimersByTimeAsync(2999)
     expect(gate.view(true).pending).toEqual(['doors'])
     await vi.advanceTimersByTimeAsync(1)
@@ -220,6 +278,25 @@ describe('the action gate sends', () => {
     await vi.advanceTimersByTimeAsync(30_000)
     expect(calls).toHaveLength(1)
     expect(sounds).toEqual(['press'])
+  })
+
+  it('a late OK after cancel or a disconnect plays no request sound', async () => {
+    answer = null
+    await gate.connected()
+    gate.press({ id: 'atc', ...PC }, true, frame())
+    await settle()
+    gate.cancel()
+    replies[0]!('OK')
+    await settle()
+    expect(sounds).toEqual(['press'])
+    await vi.advanceTimersByTimeAsync(3000)
+    gate.press({ id: 'hail', ...PC }, true, frame())
+    await settle()
+    gate.disconnected()
+    replies[1]!('OK')
+    await settle()
+    expect(sounds).toEqual(['press', 'press'])
+    expect(gate.log().map((e) => e.result)).toEqual(['OK', 'OK'])
   })
 
   it('a request is pending for 3 s too, and its OK plays the request sound', async () => {
@@ -236,9 +313,9 @@ describe('the action gate sends', () => {
 
   it('spaces actions 250 ms apart: two keys 100 ms apart, the second goes at 250 ms', async () => {
     await gate.connected()
-    gate.press({ id: 'gear', ...PC }, true, frame())
+    gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())
     await vi.advanceTimersByTimeAsync(100)
-    gate.press({ id: 'lights', ...PC }, true, frame())
+    gate.press({ id: 'lights', half: 'on', ...PC }, true, frame())
     await vi.advanceTimersByTimeAsync(149)
     expect(calls.map((c) => c.action)).toEqual(['v_deploy_landing_system'])
     expect(gate.view(true).pending).toEqual(['gear', 'lights'])
@@ -248,9 +325,9 @@ describe('the action gate sends', () => {
 
   it('at most four wait: the fifth queued is refused', async () => {
     await gate.connected()
-    expect(gate.press({ id: 'gear', ...PC }, true, frame())).toBeNull() // sent at once
-    for (const id of ['vtol', 'doors', 'locks', 'lights']) expect(gate.press({ id, ...PC }, true, frame())).toBeNull()
-    expect(gate.press({ id: 'dcpl', ...PC }, true, frame())).toBe(ACTION_QUEUE_FULL)
+    expect(gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())).toBeNull() // sent at once
+    for (const id of ['vtol', 'doors', 'locks', 'lights']) expect(gate.press({ id, half: 'on', ...PC }, true, frame())).toBeNull()
+    expect(gate.press({ id: 'dcpl', half: 'on', ...PC }, true, frame())).toBe(ACTION_QUEUE_FULL)
     expect(gate.view(true).pending).not.toContain('dcpl')
     await vi.advanceTimersByTimeAsync(1000)
     expect(calls.map((c) => c.action)).toEqual(['v_deploy_landing_system', 'v_vtol_on', 'v_open_all_doors', 'v_lock_all_doors', 'v_lights_on'])
@@ -258,20 +335,20 @@ describe('the action gate sends', () => {
 
   it('a disconnect drops what is queued (never sent later), clears pending and the list', async () => {
     await gate.connected()
-    gate.press({ id: 'gear', ...PC }, true, frame())
-    gate.press({ id: 'lights', ...PC }, true, frame())
+    gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())
+    gate.press({ id: 'lights', half: 'on', ...PC }, true, frame())
     gate.disconnected()
     expect(gate.view(true)).toEqual({ allowed: true, available: [], pending: [] })
     await vi.advanceTimersByTimeAsync(10_000)
     expect(calls.map((c) => c.action)).toEqual(['v_deploy_landing_system'])
     expect(gate.log().find((e) => e.id === 'lights')).toMatchObject({ action: 'v_lights_on', result: 'DROPPED' })
-    expect(gate.press({ id: 'gear', ...PC }, true, frame())).toBe(ACTION_UNAVAILABLE)
+    expect(gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())).toBe(ACTION_UNAVAILABLE)
   })
 
   it('cancel (the setting turned off) drops the queue and pending but keeps the list', async () => {
     await gate.connected()
-    gate.press({ id: 'gear', ...PC }, true, frame())
-    gate.press({ id: 'lights', ...PC }, true, frame())
+    gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())
+    gate.press({ id: 'lights', half: 'on', ...PC }, true, frame())
     gate.cancel()
     expect(gate.view(true).pending).toEqual([])
     await vi.advanceTimersByTimeAsync(10_000)
@@ -300,7 +377,7 @@ describe('the action gate sends', () => {
   it('a refusal status clears pending at once and is logged', async () => {
     answer = 'RATE_LIMITED'
     await gate.connected()
-    gate.press({ id: 'gear', ...PC }, true, frame())
+    gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())
     await settle()
     expect(gate.view(true).pending).toEqual([])
     expect(gate.log().at(-1)).toMatchObject({ id: 'gear', action: 'v_deploy_landing_system', result: 'RATE_LIMITED', from: 'pc' })
@@ -310,9 +387,9 @@ describe('the action gate sends', () => {
   it('a late reply does not touch a newer press of the same control', async () => {
     answer = null
     await gate.connected()
-    gate.press({ id: 'gear', ...PC }, true, frame())
+    gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())
     await vi.advanceTimersByTimeAsync(3000) // first press times out, its reply still outstanding
-    gate.press({ id: 'gear', ...PC }, true, frame())
+    gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())
     await settle()
     replies[0]!('FAILED')
     await settle()
@@ -322,8 +399,8 @@ describe('the action gate sends', () => {
 
   it('a queued action whose state arrived meanwhile is not sent', async () => {
     await gate.connected()
-    gate.press({ id: 'gear', ...PC }, true, frame())
-    gate.press({ id: 'lights', ...PC }, true, frame({ lights: false }))
+    gate.press({ id: 'gear', half: 'on', ...PC }, true, frame())
+    gate.press({ id: 'lights', half: 'on', ...PC }, true, frame({ lights: false }))
     gate.frame(frame({ lights: true })) // switched on in the game before BCA's turn came
     await vi.advanceTimersByTimeAsync(1000)
     expect(calls.map((c) => c.action)).toEqual(['v_deploy_landing_system'])
@@ -352,7 +429,7 @@ describe('the action gate sends', () => {
     await vi.advanceTimersByTimeAsync(3000)
     gate.press({ id: 'ping', holdMs: 800, ...PC }, true, frame())
     await vi.advanceTimersByTimeAsync(3000)
-    gate.press({ id: 'lights', holdMs: 1500, ...PC }, true, frame())
+    gate.press({ id: 'lights', half: 'on', holdMs: 1500, ...PC }, true, frame())
     await settle()
     expect(calls).toEqual([
       { action: 'v_invoke_ping', holdMs: null },
@@ -374,7 +451,7 @@ describe('the action gate sends', () => {
       onSound: () => {}
     })
     await g.connected()
-    g.press({ id: 'gear', ...PC }, true, frame())
+    g.press({ id: 'gear', half: 'on', ...PC }, true, frame())
     await vi.advanceTimersByTimeAsync(5000)
     expect(list).toHaveBeenCalledTimes(1)
   })

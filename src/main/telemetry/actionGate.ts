@@ -1,7 +1,7 @@
-import { actionFor, controlFor, expectedState, type Control } from '@core/flight/actions'
+import { actionFor, controlFor, halfTarget, type Control } from '@core/flight/actions'
 import { engageReady, keyStates, masterMode } from '@core/flight/hudModel'
 import { ACTIONS_OFF, ACTION_GUARDED_LOCAL_ONLY, ACTION_PENDING, ACTION_QUEUE_FULL, ACTION_UNAVAILABLE, ACTION_UNKNOWN, type ActionError, type FlightSound } from '@shared/protocol'
-import { CONTROL_IDS, KEY_IDS, type ActionLogEntry, type ControlId, type FlightActions, type Half, type HudFrame, type KeyId, type Tri } from '@shared/telemetry'
+import { CONTROL_IDS, KEY_IDS, type ActionLogEntry, type ControlId, type FlightActions, type HudFrame, type KeyId, type Tri } from '@shared/telemetry'
 
 /** a control stays pending this long without the state telemetry should report */
 export const PENDING_MS = 3_000
@@ -85,16 +85,21 @@ function actionsOf(id: ControlId, control: Control): string[] {
     case 'explicit':
       return [control.on, control.off]
     case 'mode':
-      return [actionFor(id, null, 'nav'), actionFor(id, null, 'scm')].filter((a): a is string => a !== null)
+      return [actionFor(id, 'nav'), actionFor(id, 'scm')].filter((a): a is string => a !== null)
     default:
       return [control.action]
   }
 }
 
-/** The halves a control accepts; none for the one-action controls (a half sent to them is ignored). */
-function halvesOf(control: Control): readonly string[] | null {
+/**
+ * The halves a press must carry (R22): `on` / `off` on an explicit key and on a toggle with a reading (ESP), `nav` /
+ * `scm` on the mode rocker. Null for the one-action controls: requests, and a toggle without a reading (the single
+ * request form, ENGAGE); a half sent to them is ignored.
+ */
+function halvesOf(control: Control, state: State): readonly string[] | null {
   if (control.kind === 'explicit') return ['on', 'off']
   if (control.kind === 'mode') return ['nav', 'scm']
+  if (control.kind === 'toggle' && typeof state === 'boolean') return ['on', 'off']
   return null
 }
 
@@ -156,7 +161,8 @@ export function createActionGate(deps: ActionGateDeps): ActionGate {
     const answered = (result: string): void => {
       record({ at: p.at, id: p.id, action: p.action, result, from: p.from })
       if (result === OK) {
-        if (control?.kind === 'request' || control?.kind === 'toggle') deps.onSound('request')
+        // a reply for a press dropped since (cancel, disconnect, a newer press) plays nothing
+        if (pending.get(p.id) === p && (control?.kind === 'request' || control?.kind === 'toggle')) deps.onSound('request')
         return
       }
       // refused or failed: the control returns to the reported state; never retried
@@ -201,21 +207,24 @@ export function createActionGate(deps: ActionGateDeps): ActionGate {
       if (!available(id)) return refuse(id, from, ACTION_UNAVAILABLE)
       if (control.kind === 'request' && control.guarded && !req.local) return refuse(id, from, ACTION_GUARDED_LOCAL_ONLY)
       if (pending.has(id)) return refuse(id, from, ACTION_PENDING)
-      const halves = halvesOf(control)
-      const half = halves ? req.half : undefined
-      if (half !== undefined && !halves!.includes(half)) return refuse(id, from, ACTION_UNKNOWN)
-      if (id === 'engage' && !engageReady(frame?.ship ?? null)) return refuse(id, from, ACTION_UNAVAILABLE)
       const state = stateOf(id, frame)
-      const action = actionFor(id, state, half as Half | undefined)
+      // a state-bearing press carries the half the owner meant, from the lamp his screen showed (R22)
+      const halves = halvesOf(control, state)
+      const half = halves ? req.half : undefined
+      if (halves && half === undefined) return refuse(id, from, ACTION_UNAVAILABLE)
+      if (halves && !halves.includes(half!)) return refuse(id, from, ACTION_UNKNOWN)
+      if (id === 'engage' && !engageReady(frame?.ship ?? null)) return refuse(id, from, ACTION_UNAVAILABLE)
+      const action = actionFor(id, half)
       if (action === null) return refuse(id, from, ACTION_UNKNOWN)
-      // the owner pressed a half the reported state already shows (his screen was behind): sending the opposite
-      // would be an action he did not press
-      if (control.kind === 'explicit' && half !== undefined && action !== (half === 'on' ? control.on : control.off)) return refuse(id, from, ACTION_UNAVAILABLE, action)
+      // the game already shows what the owner pressed for (a stale screen, or a press after the first was
+      // confirmed): sending would undo it. Logged with the pressed half's action
+      const target = halfTarget(id, half)
+      if (target !== null && state === target) return refuse(id, from, ACTION_UNAVAILABLE, action)
       const now = canSendNow()
       if (!now && queue.length >= MAX_WAITING) return refuse(id, from, ACTION_QUEUE_FULL, action)
 
-      let expected = expectedState(id, action)
-      if (expected === null && control.kind === 'toggle' && typeof state === 'boolean') expected = !state
+      // the state that confirms it; null (requests, ENGAGE, ESP without a reading): only time ends it
+      const expected = target
       const p: Pending = {
         id,
         action,

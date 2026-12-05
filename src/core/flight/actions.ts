@@ -1,4 +1,4 @@
-import type { ControlId, Half, Tri } from '@shared/telemetry'
+import type { ControlId, Tri } from '@shared/telemetry'
 
 /**
  * The closed table of controls and their game actions (spec §5.6). Main sends only what it finds here, so an action
@@ -63,17 +63,16 @@ export function controlFor(id: string): Control | null {
 }
 
 /**
- * The action to send for a press: explicit over toggle. With a known state the explicit action opposite to it; with
- * an unknown state the pressed half chooses, and nothing is sent without one. Mode always follows the half pressed.
- * Toggles and requests send their one action. Null means the press is refused.
+ * The action a press sends (R22): a press of a state-bearing control carries the half the owner meant, derived on the
+ * client from the lamp it showed. An explicit key sends the pressed half's own action (never "the opposite of the
+ * state", which a stale screen would turn into the wrong one) and nothing without a half; the mode rocker sends the
+ * pressed half. Toggles and requests send their one action, whatever the half. Null means the press is refused.
  */
-export function actionFor(id: string, state: Tri | 'nav' | 'scm' | null, half?: Half): string | null {
+export function actionFor(id: string, half?: string): string | null {
   const control = controlFor(id)
   if (!control) return null
   switch (control.kind) {
     case 'explicit':
-      if (state === true) return control.off
-      if (state === false) return control.on
       if (half === 'on') return control.on
       if (half === 'off') return control.off
       return null
@@ -82,6 +81,21 @@ export function actionFor(id: string, state: Tri | 'nav' | 'scm' | null, half?: 
     default:
       return control.action
   }
+}
+
+/**
+ * The state a half aims at: `on` / `off` on an explicit key and on the ESP toggle, the mode on the rocker. Null for a
+ * half that does not belong to the control, no half, and the controls without a reading (requests, ENGAGE).
+ */
+export function halfTarget(id: string, half?: string): Tri | 'nav' | 'scm' {
+  const control = controlFor(id)
+  if (!control) return null
+  if (control.kind === 'mode') return half === 'nav' || half === 'scm' ? half : null
+  if (control.kind === 'explicit' || id === 'esp') {
+    if (half === 'on') return true
+    if (half === 'off') return false
+  }
+  return null
 }
 
 /** The state telemetry should report once the action took, used to leave pending; null when nothing is awaited. */
