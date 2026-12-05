@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { normalise } from '@core/telemetry/normalise'
+import { READ_MESSAGES, normalise } from '@core/telemetry/normalise'
+import { messageType } from '@core/telemetry/schema'
 import { FLYING, FLYING_50, encodeFrame, over, withUnknownField } from '../../builders/telemetry'
 
 const INSTRUMENTS = ['vehicle', 'state', 'flight', 'instruments']
@@ -95,6 +96,31 @@ describe('normalise', () => {
     const f = normalise(withUnknownField(encodeFrame(FLYING), ['vehicle', 'state'], 99))
     expect(f.changed).toEqual(['VehicleState'])
     expect(f.ship).toMatchObject({ name: null, className: null, lights: null, speed: 217, gear: 'retracted' })
+  })
+
+  it('keeps the g meter when only its container changed, nulls it when the Gauge itself changed', () => {
+    const container = normalise(withUnknownField(encodeFrame(FLYING), INSTRUMENTS, 42))
+    expect(container.ship).toMatchObject({ g: 1.5, gMax: 12, speed: null })
+    const gauge = normalise(withUnknownField(encodeFrame(FLYING), [...INSTRUMENTS, 'g_meter'], 42))
+    expect(gauge.changed).toEqual(['Gauge'])
+    expect(gauge.ship).toMatchObject({ g: null, gMax: null, speed: 217 })
+  })
+
+  it('ignores unknown fields in messages it does not read', () => {
+    const clean = normalise(encodeFrame(FLYING))
+    for (const path of [['vehicle', 'state', 'flight'], ['vehicle']]) {
+      const f = normalise(withUnknownField(encodeFrame(FLYING), path, 99))
+      expect(f.changed).toEqual([])
+      expect(f.ship).toEqual(clean.ship)
+      expect(f.actor).toEqual(clean.actor)
+    }
+  })
+
+  it('lists only message types that exist in the schema, once each', () => {
+    expect(new Set(READ_MESSAGES).size).toBe(READ_MESSAGES.length)
+    for (const name of READ_MESSAGES) expect(() => messageType(name)).not.toThrow()
+    expect(READ_MESSAGES).toContain('VehicleFlightInstruments')
+    expect(READ_MESSAGES).not.toContain('TelemetryStreamResponse')
   })
 
   it('nulls the assists when an Availability changed', () => {

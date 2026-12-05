@@ -42,7 +42,7 @@ describe('Settings › FLIGHT', () => {
     ['off', { state: 'off' }, 'OFF'],
     ['waiting', { state: 'waiting', port: 2942 }, 'WAITING FOR THE GAME · PORT 2942'],
     ['connected', { state: 'connected', port: 2942 }, 'CONNECTED · PORT 2942'],
-    ['schema-mismatch', { state: 'schema-mismatch', port: 2942, changed: ['ShipInfo', 'ActorInfo'] }, 'CONNECTED · GAME DATA CHANGED: ShipInfo, ActorInfo · THOSE READINGS ARE OFF'],
+    ['schema-mismatch', { state: 'schema-mismatch', port: 2942, changed: ['ShipInfo', 'ActorInfo'] }, 'CONNECTED · GAME DATA CHANGED: SHIPINFO, ACTORINFO · THOSE READINGS ARE OFF'],
     ['error', { state: 'error', port: 2942, error: 'THE TELEMETRY SERVICE ANSWERED WITH AN ERROR' }, 'THE TELEMETRY SERVICE ANSWERED WITH AN ERROR · PORT 2942']
   ])('renders the telemetry state %s', (_state, telemetry, text) => {
     mock(view(telemetry))

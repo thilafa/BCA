@@ -134,6 +134,18 @@ describe('telemetry reader', () => {
     await until(() => frames.length === 2 && r.status.state === 'connected')
   })
 
+  it('stays connected when an unknown field is in a message BCA does not read', async () => {
+    const game = await fakeGame()
+    const { r, frames } = make(game.port)
+    r.start()
+    await until(() => game.streams === 1)
+    game.pushRaw(withUnknownField(encodeFrame(FLYING), ['vehicle', 'state', 'flight'], 99))
+    await until(() => frames.length === 1)
+    expect(r.status).toMatchObject({ state: 'connected', changed: [], error: null })
+    expect(frames[0]!.changed).toEqual([])
+    expect(frames[0]!.ship).toMatchObject({ speed: 217, g: 1.5, lights: true })
+  })
+
   it('reports schema-mismatch, names the message, and keeps delivering', async () => {
     const game = await fakeGame()
     const { r, frames } = make(game.port)

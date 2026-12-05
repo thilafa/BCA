@@ -37,6 +37,33 @@ const LOCOMOTION = {
   ACTOR_LOCOMOTION_STATE_SEATED: 'seated'
 } as const
 
+/**
+ * The message types whose fields `normalise` reads. Only these can make a reading unavailable, so only these are
+ * reported as changed: an unknown field in any other message (the response wrapper, debug info, weapons…) changes no
+ * reading. `Reader.own` takes only these names, so a message read there must be listed here.
+ */
+export const READ_MESSAGES = [
+  'Availability',
+  'ActorEnvironment',
+  'ActorLocation',
+  'ActorState',
+  'ActorVitals',
+  'Gauge',
+  'LocationName',
+  'VehicleAnnunciator',
+  'VehicleDoorState',
+  'VehicleFlightInstruments',
+  'VehicleFlightSettings',
+  'VehicleFlightState',
+  'VehicleMasterModeState',
+  'VehiclePowerState',
+  'VehicleQuantumTravel',
+  'VehicleShields',
+  'VehicleState',
+  'VehicleThrusterBoost'
+] as const
+type ReadMessage = (typeof READ_MESSAGES)[number]
+
 const obj = (v: unknown): Obj | undefined => (typeof v === 'object' && v !== null ? (v as Obj) : undefined)
 const sub = (o: Obj | undefined, key: string): Obj | undefined => (o ? obj(o[key]) : undefined)
 
@@ -57,7 +84,7 @@ class Reader {
   constructor(private readonly changed: ReadonlySet<string>) {}
 
   /** The message, or undefined when it is absent or changed. */
-  own(o: Obj | undefined, type: string): Obj | undefined {
+  own(o: Obj | undefined, type: ReadMessage): Obj | undefined {
     return o && !this.changed.has(type) ? o : undefined
   }
 
@@ -90,7 +117,8 @@ class Reader {
     const own = this.own(state, 'VehicleState')
     const flight = sub(state, 'flight')
     const instruments = this.own(sub(flight, 'instruments'), 'VehicleFlightInstruments')
-    const gauge = this.own(sub(instruments, 'g_meter'), 'Gauge')
+    // A reading is nulled only when the message that directly holds it changed, so both are read from the raw container.
+    const gauge = this.own(sub(sub(flight, 'instruments'), 'g_meter'), 'Gauge')
     const boost = this.own(sub(sub(flight, 'instruments'), 'boost'), 'VehicleThrusterBoost')
     const flightState = this.own(sub(flight, 'state'), 'VehicleFlightState')
     const settings = this.own(sub(flight, 'settings'), 'VehicleFlightSettings')
@@ -209,13 +237,15 @@ class Reader {
   }
 }
 
+let frameType: ReturnType<typeof messageType> | undefined
+
 /**
  * Bytes of one TelemetryStreamResponse to BCA's own frame. A reading the game did not send, or whose message
  * carried unknown field numbers, is null rather than zero. Throws `NOT A TELEMETRY FRAME` for bytes that do not decode.
  */
 export function normalise(bytes: Uint8Array): TelemetryFrame {
-  const type = messageType('TelemetryStreamResponse')
-  const changed = unknownMessages(bytes, type)
+  const type = (frameType ??= messageType('TelemetryStreamResponse'))
+  const changed = unknownMessages(bytes, type).filter((name) => (READ_MESSAGES as readonly string[]).includes(name))
   let decoded: Obj
   try {
     decoded = type.toObject(type.decode(bytes), { defaults: false, enums: String, longs: Number }) as Obj

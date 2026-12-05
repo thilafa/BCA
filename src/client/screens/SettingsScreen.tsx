@@ -868,7 +868,7 @@ export function telemetryStateText(t: FlightStatus): string {
     case 'connected':
       return `CONNECTED${port}`
     case 'schema-mismatch':
-      return `CONNECTED · GAME DATA CHANGED: ${t.changed.join(', ')} · THOSE READINGS ARE OFF`
+      return `CONNECTED · GAME DATA CHANGED: ${t.changed.join(', ').toUpperCase()} · THOSE READINGS ARE OFF`
     case 'error':
       return `${t.error ?? 'ERROR'}${port}`
   }
