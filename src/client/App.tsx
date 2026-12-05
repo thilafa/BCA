@@ -21,6 +21,7 @@ import { GuideDialog } from './guide/GuideDialog'
 import { shouldAutoOpen, type GuideTarget, type SettingsSection } from './guide/guideModel'
 import { TopBand, type ScreenId } from './components/TopBand'
 import { CalibrateScreen } from './screens/CalibrateScreen'
+import { FlightScreen } from './screens/FlightScreen'
 import { HoldScreen } from './screens/HoldScreen'
 import { HoloCalibrateScreen } from './screens/HoloCalibrateScreen'
 import { ManifestScreen } from './screens/ManifestScreen'
@@ -175,6 +176,7 @@ function Shell(): React.JSX.Element {
         update={bca.status?.update ?? null}
         offGrid={bca.plan !== null && (bca.plan.offGridScu > 0 || bca.plan.hold.initial.offGrid.length > 0)}
         onGuide={() => setGuideOpen(true)}
+        telemetry={bca.flight?.telemetry ?? null}
       />
       {bca.status?.update.state === 'ready' && dismissedUpdate?.version !== bca.status.update.version && (
         <UpdateBanner
@@ -238,7 +240,7 @@ function Shell(): React.JSX.Element {
           }}
         />
       )}
-      <main className={screen === 'route' || screen === 'hold' ? 'screen screen-fixed' : 'screen'}>
+      <main className={screen === 'route' || screen === 'hold' || screen === 'flight' ? 'screen screen-fixed' : 'screen'}>
         {screen === 'manifest' ? (
           <ManifestScreen onOpenSettings={() => setScreen('settings')} />
         ) : screen === 'route' ? (
@@ -252,6 +254,8 @@ function Shell(): React.JSX.Element {
           <HoloCalibrateScreen onBack={() => setScreen('settings')} />
         ) : screen === 'hold' ? (
           <HoldScreen />
+        ) : screen === 'flight' ? (
+          <FlightScreen />
         ) : (
           <SettingsScreen
             onCalibrate={() => setScreen('calibrate')}

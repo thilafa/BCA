@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import css from '../../src/client/theme.css?raw'
 import { TopBand, type ScreenId } from '../../src/client/components/TopBand'
 
-const LABELS = ['MANIFEST', 'ROUTE', 'HOLD', 'SETTINGS']
+const LABELS = ['MANIFEST', 'ROUTE', 'HOLD', 'FLIGHT', 'SETTINGS']
 /**
  * the computed styles that give a tab its width or height (jsdom does not resolve border shorthands into
  * widths, so the borders are checked on the rules themselves below)
@@ -44,7 +44,7 @@ describe('top tabs keep their boxes across selections', () => {
       return out
     }
     const reference = boxes('manifest')
-    for (const active of ['route', 'hold', 'settings'] as ScreenId[]) expect(boxes(active)).toEqual(reference)
+    for (const active of ['route', 'hold', 'flight', 'settings'] as ScreenId[]) expect(boxes(active)).toEqual(reference)
     // the active tab's box equals an inactive one's
     expect(reference[0]).toEqual(reference[1])
   })

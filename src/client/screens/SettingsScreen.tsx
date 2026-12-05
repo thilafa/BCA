@@ -16,7 +16,8 @@ import { useIncrementalList } from '../components/useIncrementalList'
 import { Tip } from '../help/Tip'
 import type { HelpId } from '../help/helpText'
 import type { SettingsSection } from '../guide/guideModel'
-import type { FlightSkin, FlightStatus, LogFlightState } from '@shared/telemetry'
+import type { FlightSkin, LogFlightState } from '@shared/telemetry'
+import { telemetryStateText } from '../flight/statusText'
 
 /** Ships whose name contains every word of the query (case-insensitive). */
 export function filterShips(query: string, ships: Ship[]): Ship[] {
@@ -855,23 +856,6 @@ function OverlaySection({ settings }: { settings: PublicSettings }): React.JSX.E
       {!local && <p className="label">{CHANGE_ON_PC}</p>}
     </section>
   )
-}
-
-/** The telemetry state line of the FLIGHT section. */
-export function telemetryStateText(t: FlightStatus): string {
-  const port = t.port === null ? '' : ` · PORT ${t.port}`
-  switch (t.state) {
-    case 'off':
-      return 'OFF'
-    case 'waiting':
-      return `WAITING FOR THE GAME${port}`
-    case 'connected':
-      return `CONNECTED${port}`
-    case 'schema-mismatch':
-      return `CONNECTED · GAME DATA CHANGED: ${t.changed.join(', ').toUpperCase()} · THOSE READINGS ARE OFF`
-    case 'error':
-      return `${t.error ?? 'ERROR'}${port}`
-  }
 }
 
 /** What Game.log says, only what is known, or NOTHING YET. */

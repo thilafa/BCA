@@ -239,7 +239,8 @@ button[aria-disabled='true'] {
   white-space: nowrap;
 }
 
-.top-band .chip-log.ok {
+.top-band .chip-log.ok,
+.top-band .chip-tlm {
   flex: none;
 }
 

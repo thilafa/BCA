@@ -1,16 +1,22 @@
 import type { LogStatus, UpdateStatus } from '@shared/protocol'
+import type { FlightStatus } from '@shared/telemetry'
+import { telemetryStateText } from '../flight/statusText'
 import { Tip } from '../help/Tip'
 import { FullscreenButton } from './FullscreenButton'
 import { UpdateChip } from './UpdateChip'
 
-export type ScreenId = 'manifest' | 'route' | 'hold' | 'settings' | 'calibrate' | 'calibrate-freight' | 'holo-calibrate'
+export type ScreenId = 'manifest' | 'route' | 'hold' | 'flight' | 'settings' | 'calibrate' | 'calibrate-freight' | 'holo-calibrate'
 
 const TABS: { id: ScreenId; label: string }[] = [
   { id: 'manifest', label: 'MANIFEST' },
   { id: 'route', label: 'ROUTE' },
   { id: 'hold', label: 'HOLD' },
+  { id: 'flight', label: 'FLIGHT' },
   { id: 'settings', label: 'SETTINGS' }
 ]
+
+/** the TLM chip: green when connected, amber while waiting for the game, red on an error or changed game data */
+const TLM_CLASS: Record<FlightStatus['state'], string> = { off: '', waiting: 'amber', connected: 'ok', 'schema-mismatch': 'bad', error: 'bad' }
 
 export interface TopBandProps {
   active: ScreenId
@@ -33,11 +39,14 @@ export interface TopBandProps {
   update?: UpdateStatus | null
   /** "?": opens the GETTING STARTED guide */
   onGuide?: () => void
+  /** the game telemetry connection: a TLM chip while GAME TELEMETRY is on (null or OFF: no chip) */
+  telemetry?: FlightStatus | null
 }
 
-export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onShip, onScan, scanning = false, offGrid = false, update = null, onGuide }: TopBandProps): React.JSX.Element {
+export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onShip, onScan, scanning = false, offGrid = false, update = null, onGuide, telemetry = null }: TopBandProps): React.JSX.Element {
   const logOk = log?.connected === true
   const logText = `LOG${!logOk && log?.error ? ` · ${log.error}` : ''}`
+  const tlm = telemetry && telemetry.state !== 'off' ? telemetry : null
   return (
     <header className="top-band">
       <div className="wordmark" role="img" aria-label="BCA">
@@ -95,6 +104,11 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
         <span className={`chip chip-log ${logOk ? 'ok' : 'bad'}`} data-testid="log-chip" title={logText}>
           <i className="dot" /> <span className="ellipsis">{logText}</span>
         </span>
+        {tlm && (
+          <span className={`chip chip-tlm ${TLM_CLASS[tlm.state]}`} data-testid="tlm-chip" title={`TLM · ${telemetryStateText(tlm)}`}>
+            <i className="dot" /> TLM
+          </span>
+        )}
         {/* the name ellipsizes when the band is short of room; the full name is its title */}
         <button
           type="button"

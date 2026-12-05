@@ -26,8 +26,8 @@ export default defineConfig({
           name: 'client',
           environment: 'jsdom',
           include: ['tests/client/**/*.test.{ts,tsx}'],
-          // theme.css is read as text by the style-contract tests
-          css: { include: [/theme\.css/] },
+          // theme.css and flight.css are read as text by the style-contract tests
+          css: { include: [/theme\.css/, /flight\.css/] },
           setupFiles: ['tests/setup/noNetwork.ts', 'tests/client/setup.ts']
         }
       },

@@ -1,0 +1,213 @@
+// The FLIGHT tab: its place in the top band, the TLM chip, the subscription, the skin, the SHIP / ON FOOT context
+// and the panels it shows with no telemetry.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { DEFAULT_COSTS } from '@core/plan/travel'
+import type { PublicSettings } from '@shared/protocol'
+import type { ActorView, FlightSkin, FlightStatus, HudFrame, ShipFrame } from '@shared/telemetry'
+import css from '../../src/client/flight.css?raw'
+import { useBca } from '../../src/client/BcaProvider'
+import { TopBand } from '../../src/client/components/TopBand'
+import { FlightScreen } from '../../src/client/screens/FlightScreen'
+import { bcaApi, fakeTelemetry, OVERLAY_SETTINGS } from './bcaFixtures'
+
+vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
+
+const settings = (skin: FlightSkin = 'keycaps'): PublicSettings => ({
+  logPath: null,
+  channel: 'LIVE',
+  costs: { ...DEFAULT_COSTS },
+  lanEnabled: false,
+  lanHttps: true,
+  lanPort: 4787,
+  capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
+  reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
+  logConfirm: 'ask',
+  guideShown: false,
+  overlay: OVERLAY_SETTINGS,
+  flight: { telemetry: true, skin }
+})
+
+const onFoot: HudFrame = { ship: null, actor: { locomotion: 'onFoot' } as ActorView }
+const seated: HudFrame = { ship: { name: null } as ShipFrame, actor: { locomotion: 'seated' } as ActorView }
+
+function setup(skin: FlightSkin = 'keycaps') {
+  const telemetry = fakeTelemetry()
+  vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, settings: settings(skin) }))
+  return telemetry
+}
+
+const root = (): HTMLElement => document.querySelector<HTMLElement>('.flight')!
+const ctxButton = (name: 'SHIP' | 'ON FOOT'): HTMLElement => screen.getByRole('button', { name })
+
+beforeEach(() => vi.mocked(useBca).mockReset())
+afterEach(() => vi.useRealTimers())
+
+describe('FLIGHT tab in the top band', () => {
+  it('the FLIGHT tab sits between HOLD and SETTINGS', () => {
+    const onSelect = vi.fn()
+    render(<TopBand active="flight" log={null} ship={null} onSelect={onSelect} />)
+    const tabs = within(screen.getByRole('navigation', { name: 'Screens' })).getAllByRole('button')
+    expect(tabs.map((t) => t.textContent)).toEqual(['MANIFEST', 'ROUTE', 'HOLD', 'FLIGHT', 'SETTINGS'])
+    expect(screen.getByRole('button', { name: 'FLIGHT' })).toHaveAttribute('aria-current', 'page')
+    fireEvent.click(screen.getByRole('button', { name: 'FLIGHT' }))
+    expect(onSelect).toHaveBeenCalledWith('flight')
+  })
+
+  const status = (over: Partial<FlightStatus>): FlightStatus => ({ state: 'off', port: null, build: null, changed: [], error: null, ...over })
+
+  it('TLM chip: absent with telemetry off, green when connected, amber while waiting, red on changed game data', () => {
+    const { rerender } = render(<TopBand active="flight" log={null} ship={null} telemetry={null} />)
+    expect(screen.queryByTestId('tlm-chip')).toBeNull()
+    rerender(<TopBand active="flight" log={null} ship={null} telemetry={status({ state: 'off' })} />)
+    expect(screen.queryByTestId('tlm-chip')).toBeNull()
+    rerender(<TopBand active="flight" log={null} ship={null} telemetry={status({ state: 'connected', port: 2942 })} />)
+    expect(screen.getByTestId('tlm-chip')).toHaveClass('ok')
+    expect(screen.getByTestId('tlm-chip')).toHaveAttribute('title', 'TLM · CONNECTED · PORT 2942')
+    rerender(<TopBand active="flight" log={null} ship={null} telemetry={status({ state: 'waiting', port: 2942 })} />)
+    expect(screen.getByTestId('tlm-chip')).toHaveClass('amber')
+    expect(screen.getByTestId('tlm-chip')).toHaveAttribute('title', 'TLM · WAITING FOR THE GAME · PORT 2942')
+    rerender(<TopBand active="flight" log={null} ship={null} telemetry={status({ state: 'schema-mismatch', changed: ['ShipInfo'] })} />)
+    expect(screen.getByTestId('tlm-chip')).toHaveClass('bad')
+    rerender(<TopBand active="flight" log={null} ship={null} telemetry={status({ state: 'error', error: 'NO ANSWER' })} />)
+    expect(screen.getByTestId('tlm-chip')).toHaveClass('bad')
+    expect(screen.getByTestId('tlm-chip')).toHaveTextContent('TLM')
+  })
+})
+
+describe('FlightScreen', () => {
+  it('opening the tab subscribes and leaving it unsubscribes', () => {
+    const telemetry = setup()
+    const { unmount } = render(<FlightScreen />)
+    expect(telemetry.subscribes).toBe(1)
+    expect(telemetry.holders).toBe(1)
+    unmount()
+    expect(telemetry.unsubscribes).toBe(1)
+    expect(telemetry.holders).toBe(0)
+  })
+
+  it('skin follows the setting', () => {
+    setup('tiles')
+    const { unmount } = render(<FlightScreen />)
+    expect(root()).toHaveAttribute('data-skin', 'tiles')
+    unmount()
+    setup('keycaps')
+    render(<FlightScreen />)
+    expect(root()).toHaveAttribute('data-skin', 'keycaps')
+  })
+
+  it('context switches after 2 s of on-foot frames and not before', () => {
+    vi.useFakeTimers()
+    const telemetry = setup()
+    render(<FlightScreen />)
+    expect(root()).toHaveAttribute('data-ctx', 'ship')
+    act(() => telemetry.push(onFoot))
+    act(() => vi.advanceTimersByTime(1000))
+    act(() => telemetry.push(onFoot))
+    act(() => vi.advanceTimersByTime(999))
+    expect(root()).toHaveAttribute('data-ctx', 'ship')
+    expect(ctxButton('SHIP')).toHaveAttribute('aria-pressed', 'true')
+    act(() => vi.advanceTimersByTime(1))
+    expect(root()).toHaveAttribute('data-ctx', 'foot')
+    expect(ctxButton('ON FOOT')).toHaveAttribute('aria-pressed', 'true')
+    expect(ctxButton('SHIP')).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('a seated frame inside the hold restarts it', () => {
+    vi.useFakeTimers()
+    const telemetry = setup()
+    render(<FlightScreen />)
+    act(() => telemetry.push(onFoot))
+    act(() => vi.advanceTimersByTime(1500))
+    act(() => telemetry.push(seated))
+    act(() => vi.advanceTimersByTime(100))
+    act(() => telemetry.push(onFoot))
+    act(() => vi.advanceTimersByTime(1900))
+    expect(root()).toHaveAttribute('data-ctx', 'ship')
+    act(() => vi.advanceTimersByTime(100))
+    expect(root()).toHaveAttribute('data-ctx', 'foot')
+  })
+
+  it('with no frames at all the context stays SHIP', () => {
+    vi.useFakeTimers()
+    setup()
+    render(<FlightScreen />)
+    act(() => vi.advanceTimersByTime(10_000))
+    expect(root()).toHaveAttribute('data-ctx', 'ship')
+  })
+
+  it('pinning: a pressed context stays shown whatever the frames say; pressing it again goes back to automatic', () => {
+    vi.useFakeTimers()
+    const telemetry = setup()
+    render(<FlightScreen />)
+    act(() => telemetry.push(seated))
+    fireEvent.click(ctxButton('ON FOOT'))
+    expect(ctxButton('ON FOOT')).toHaveAttribute('aria-pressed', 'true')
+    expect(root()).toHaveAttribute('data-ctx', 'foot')
+    act(() => telemetry.push(seated))
+    act(() => vi.advanceTimersByTime(5000))
+    act(() => telemetry.push(seated))
+    expect(root()).toHaveAttribute('data-ctx', 'foot')
+    fireEvent.click(ctxButton('ON FOOT'))
+    expect(root()).toHaveAttribute('data-ctx', 'ship')
+    expect(ctxButton('SHIP')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('no telemetry shows the panels, not simulated data', () => {
+    setup()
+    render(<FlightScreen />)
+    for (const name of ['Speed', 'Heading · altitude', 'Warnings · status', 'Shields · hull · fuel', 'Power', 'Ship', 'Flight', 'Requests', 'Radar', 'Quantum', 'Guarded']) {
+      expect(screen.getByRole('heading', { name: name.toUpperCase() })).toBeInTheDocument()
+    }
+  })
+
+  it('the strip shows the next stop and the ship from the log while telemetry has no name', () => {
+    const telemetry = fakeTelemetry()
+    const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null } }
+    vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, settings: settings(), flight }))
+    render(<FlightScreen />)
+    const strip = document.querySelector('.strip')!
+    expect(strip).toHaveTextContent('NEXT STOP')
+    expect(strip).toHaveTextContent('Port Tressler')
+    expect(strip).toHaveTextContent('DRAK_Ironclad')
+    act(() => telemetry.push({ ship: { name: 'Ironclad Assault' } as ShipFrame, actor: null }))
+    expect(strip).toHaveTextContent('Ironclad Assault')
+    expect(strip).not.toHaveTextContent('DRAK_Ironclad')
+  })
+})
+
+describe('flight.css', () => {
+  it('scopes every rule under .flight', () => {
+    const body = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^{]*\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g, '')
+    const selectors = [...body.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap((m) => m[1]!.replace(/@media[^{]*\{/g, '').split(','))
+    expect(selectors.length).toBeGreaterThan(100)
+    for (const s of selectors) expect(s.trim()).toMatch(/^\.flight(\[|\s|$)/)
+  })
+
+  it('names the skins as the setting does', () => {
+    expect(css).toContain('[data-skin="keycaps"]')
+    expect(css).toContain('[data-skin="tiles"]')
+    expect(css).not.toContain('[data-skin="caps"]')
+  })
+})
+
+describe('flight icons', () => {
+  it('has the ship view icons only: 24-grid key icons and filled Phosphor request and radar icons', async () => {
+    const { ICONS, Icon } = await import('../../src/client/components/flight/icons')
+    const keys = ['zap', 'shield', 'flame', 'cross', 'gear', 'vtol', 'door', 'lock', 'bulb', 'split', 'gauge', 'waves', 'target']
+    const phosphor = ['airplane-landing', 'crosshair-simple', 'chat-circle-dots', 'broadcast']
+    expect(Object.keys(ICONS).sort()).toEqual([...keys, ...phosphor].sort())
+    const { container } = render(
+      <>
+        <Icon name="gear" />
+        <Icon name="broadcast" />
+      </>
+    )
+    const [gear, broadcast] = container.querySelectorAll('svg')
+    expect(gear).toHaveAttribute('viewBox', '0 0 24 24')
+    expect(gear!.getAttribute('class')).toBe('ico')
+    expect(broadcast).toHaveAttribute('viewBox', '0 0 256 256')
+    expect(broadcast!.getAttribute('class')).toBe('ico pf')
+    expect(broadcast!.querySelector('path')).not.toBeNull()
+  })
+})
