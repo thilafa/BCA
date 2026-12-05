@@ -38,12 +38,14 @@ export function sobriety(intoxication: number | null): number | null {
 }
 
 /**
- * WANTED: a crime stat on the actor, else a CrimeStat increase in this session's log. The normaliser reads a zero
- * crime stat as null, so with an actor and no increase logged the cell is off; without an actor only a logged
- * increase says anything.
+ * WANTED (R30): the telemetry crime stat when the game sends one (5.0: 0 means clear, even after a logged increase,
+ * since a paid fine leaves the log's line behind); else a CrimeStat increase in this session's log (LIVE); else off
+ * with an actor, unknown without one.
  */
 function wanted(actor: ActorView | null, log: LogFlightState): FootCellState {
-  if ((actor?.crimeStat ?? 0) > 0 || log.crimeStatRaisedAt !== null) return 'major'
+  const crime = actor?.crimeStat ?? null
+  if (crime !== null) return crime > 0 ? 'major' : 'off'
+  if (log.crimeStatRaisedAt !== null) return 'major'
   return actor ? 'off' : 'na'
 }
 

@@ -186,6 +186,21 @@ describe('normalise', () => {
     })
   })
 
+  it('reads the crime stat as a number, 0 included, on a 5.0-shaped state (R30)', () => {
+    const at = (state: Record<string, unknown>) => normalise(encodeFrame({ actor: { state } })).actor!.crimeStat
+    expect(at({ crime_stat: 0, player_name: 'Pilot' })).toBe(0)
+    expect(at({ location: { armistice_zone: false } })).toBe(0)
+    expect(at({ operator_mode: 'ACTOR_OPERATOR_MODE_FLIGHT' })).toBe(0)
+    expect(at({ tracked_contract: {} })).toBe(0)
+    expect(at({ crime_stat: 3, player_name: 'Pilot' })).toBe(3)
+  })
+
+  it('reads the crime stat as unknown on a LIVE-shaped state, whatever it says (R30)', () => {
+    const at = (state: Record<string, unknown>) => normalise(encodeFrame({ actor: { state } })).actor!.crimeStat
+    expect(at({ locomotion: 'ACTOR_LOCOMOTION_STATE_ON_FOOT', uec_balance: 10 })).toBeNull()
+    expect(at({ crime_stat: 3 })).toBeNull()
+  })
+
   it('reads a crime stat of zero as unknown and an absent location as null', () => {
     const f = normalise(encodeFrame({ actor: { state: { crime_stat: 0 } } }))
     expect(f.actor).toMatchObject({ crimeStat: null, jurisdiction: null, armistice: null })

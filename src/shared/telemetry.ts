@@ -52,6 +52,7 @@ export interface ActorView {
   heartRate: number | null
   intoxication: number | null
   wallet: number | null
+  /** 0 or more on a 5.0 ActorState (one carrying location, player_name, tracked_contract or operator_mode); null on LIVE */
   crimeStat: number | null
   outside: {
     temperature: number | null

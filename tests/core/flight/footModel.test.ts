@@ -120,10 +120,16 @@ describe('footCells', () => {
     expect(footCells(actor({ intoxication: null }), log()).drunk).toBe('na')
   })
 
-  it("raises WANTED on a crime stat, else on the log's CrimeStat increase this session", () => {
+  it('follows the telemetry crime stat when it is known (5.0), the log only when it is not (LIVE) (R30)', () => {
+    const raised = log({ crimeStatRaisedAt: '2026-12-05T10:00:00.000Z' })
     expect(footCells(actor({ crimeStat: 2 }), log()).wanted).toBe('major')
+    expect(footCells(actor({ crimeStat: 0 }), log()).wanted).toBe('off')
+    // the fine is paid: telemetry reads 0 while the log keeps the old increase
+    expect(footCells(actor({ crimeStat: 0 }), raised).wanted).toBe('off')
+    expect(footCells(actor({ crimeStat: null }), raised).wanted).toBe('major')
     expect(footCells(actor({ crimeStat: null }), log()).wanted).toBe('off')
-    expect(footCells(actor({ crimeStat: null }), log({ crimeStatRaisedAt: '2026-12-05T10:00:00.000Z' })).wanted).toBe('major')
+    expect(footCells(null, log()).wanted).toBe('na')
+    expect(footCells(null, raised).wanted).toBe('major')
   })
 
   it('shows DOWNED as unavailable, always', () => {

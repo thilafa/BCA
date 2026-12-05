@@ -31,6 +31,9 @@ const QUANTUM = {
   QUANTUM_TRAVEL_STATE_TRAVELING: 'traveling',
   QUANTUM_TRAVEL_STATE_COOLDOWN: 'cooldown'
 } as const
+/** ActorState fields only the 5.0 schema has: their presence marks a 5.0 state (R30). */
+const FIVE_ZERO_STATE = ['location', 'player_name', 'tracked_contract', 'operator_mode'] as const
+
 const LOCOMOTION = {
   ACTOR_LOCOMOTION_STATE_ON_FOOT: 'onFoot',
   ACTOR_LOCOMOTION_STATE_EVA: 'eva',
@@ -212,7 +215,9 @@ class Reader {
     const env = this.own(sub(actor, 'environment'), 'ActorEnvironment')
     const location = this.own(sub(sub(actor, 'state'), 'location'), 'ActorLocation')
     const body = this.own(sub(vitals, 'body_temperature'), 'Gauge')
-    const crime = state ? Number(state.crime_stat ?? 0) : 0
+    // proto3 sends no crime_stat of 0, so 0 and "not in this build" look alike: a state carrying any 5.0-only field
+    // (R30) is a 5.0 state, whose missing crime stat is 0; otherwise (LIVE) the crime stat is unknown
+    const is50 = state !== null && state !== undefined && FIVE_ZERO_STATE.some((k) => state[k] !== undefined)
     return {
       locomotion: lookup(LOCOMOTION, state?.locomotion),
       health: this.ratio(sub(vitals, 'health')),
@@ -223,7 +228,7 @@ class Reader {
       heartRate: this.num(vitals, 'heart_rate'),
       intoxication: vitals ? Number(vitals.intoxication_level ?? 0) : null,
       wallet: state ? Number(state.uec_balance ?? 0) : null,
-      crimeStat: crime > 0 ? crime : null,
+      crimeStat: is50 ? Number(state.crime_stat ?? 0) : null,
       outside: {
         temperature: this.num(env, 'external_temperature'),
         radiation: this.num(env, 'ambient_radiation_rate'),
