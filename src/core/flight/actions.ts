@@ -1,4 +1,4 @@
-import type { ControlId, Tri } from '@shared/telemetry'
+import { EMOTE_IDS, type ControlId, type EmoteId, type Tri } from '@shared/telemetry'
 
 /**
  * The closed table of controls and their game actions (spec §5.6). Main sends only what it finds here, so an action
@@ -7,6 +7,7 @@ import type { ControlId, Tri } from '@shared/telemetry'
  * `explicit`: a pair of set actions; `on` is the half the keycap labels ON, DOWN (gear), OPEN (doors) or LOCK (locks).
  * `mode`: the NAV / SCM rocker, each half its own action. `toggle`: the game offers only a toggle, sent once.
  * `request`: a one-shot request; `holdable` may carry a hold time, `guarded` needs the client's hold and the PC window.
+ * The emotes are plain requests sending `emote_<id>`.
  */
 export type Control =
   | { kind: 'explicit'; on: string; off: string }
@@ -40,7 +41,8 @@ export const CONTROLS: Record<ControlId, Control> = {
   ping: { kind: 'request', action: 'v_invoke_ping', holdable: true },
   engage: { kind: 'toggle', action: 'v_toggle_qdrive_engagement' },
   eject: { kind: 'request', action: 'v_eject', guarded: true },
-  exit: { kind: 'request', action: 'v_emergency_exit', guarded: true }
+  exit: { kind: 'request', action: 'v_emergency_exit', guarded: true },
+  ...(Object.fromEntries(EMOTE_IDS.map((id) => [id, { kind: 'request', action: `emote_${id}` }])) as Record<EmoteId, Control>)
 }
 
 /** Every action name in the table. */

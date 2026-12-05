@@ -138,8 +138,20 @@ export type FlightSkin = 'keycaps' | 'tiles'
 export const KEY_IDS = ['all', 'shld', 'thr', 'wpn', 'gear', 'vtol', 'doors', 'locks', 'lights', 'dcpl', 'gsafe', 'prox', 'esp'] as const
 export type KeyId = (typeof KEY_IDS)[number]
 
-/** Every control a client may press: the keys, then the mode rocker, the requests, ENGAGE and the guarded pair. */
-export const CONTROL_IDS = [...KEY_IDS, 'mode', 'fltready', 'atc', 'dock', 'hail', 'ping', 'engage', 'eject', 'exit'] as const
+/** The on-foot emotes in their four groups of five: Greetings, Signals, Reactions, Fun. Each sends `emote_<id>`. */
+export const EMOTE_IDS = [
+  'wave', 'greet', 'salute', 'bow', 'whistle',
+  'agree', 'disagree', 'come', 'wait', 'point',
+  'cheer', 'clap', 'laugh', 'cry', 'gasp',
+  'dance', 'flex', 'sit', 'sleep', 'taunt'
+] as const
+export type EmoteId = (typeof EMOTE_IDS)[number]
+
+/**
+ * Every control a client may press: the keys, then the mode rocker, the requests, ENGAGE, the guarded pair and the
+ * emotes.
+ */
+export const CONTROL_IDS = [...KEY_IDS, 'mode', 'fltready', 'atc', 'dock', 'hail', 'ping', 'engage', 'eject', 'exit', ...EMOTE_IDS] as const
 export type ControlId = (typeof CONTROL_IDS)[number]
 /** The half of a split control that was pressed: `on` / `off` on a key, `nav` / `scm` on the mode rocker. */
 export type Half = 'on' | 'off' | 'nav' | 'scm'
@@ -148,3 +160,9 @@ export const CELL_IDS = ['landed', 'gearDown', 'doorsOpen', 'qtActive', 'armisti
 export type CellId = (typeof CELL_IDS)[number]
 
 export type FlightContext = 'ship' | 'foot'
+
+/** The on-foot cells, 6×2 in this order: EVA and ARMISTICE are status cells, the rest warnings. */
+export const FOOT_CELL_IDS = ['eva', 'armistice', 'noAir', 'radiation', 'tooHot', 'tooCold', 'lowOxygen', 'hungry', 'thirsty', 'drunk', 'wanted', 'downed'] as const
+export type FootCellId = (typeof FOOT_CELL_IDS)[number]
+/** `on` only for the status cells; `minor` / `major` only for the warnings; `na` when the input is unknown. */
+export type FootCellState = 'off' | 'on' | 'minor' | 'major' | 'na'

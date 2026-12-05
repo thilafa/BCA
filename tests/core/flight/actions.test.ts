@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ALL_ACTIONS, CONTROLS, actionFor, halfTarget } from '@core/flight/actions'
-import { CONTROL_IDS, KEY_IDS } from '@shared/telemetry'
+import { CONTROL_IDS, EMOTE_IDS, KEY_IDS } from '@shared/telemetry'
 
 /** Spec §5.6 key table: id → [on action, off action]. */
 const EXPLICIT: Record<string, [string, string]> = {
@@ -52,10 +52,34 @@ describe('the control table', () => {
       ...Object.values(EXPLICIT).flat(),
       'v_ifcs_toggle_esp', 'v_master_mode_set_nav', 'v_master_mode_set_scm', 'v_flightready', 'v_atc_request',
       'v_toggle_docking_request', 'v_target_hail', 'v_invoke_ping', 'v_toggle_qdrive_engagement', 'v_eject',
-      'v_emergency_exit'
+      'v_emergency_exit',
+      ...EMOTE_IDS.map((id) => `emote_${id}`)
     ]
     expect([...ALL_ACTIONS].sort()).toEqual([...expected].sort())
     for (const a of ALL_ACTIONS) expect(a).not.toContain('self_destruct')
+  })
+})
+
+describe('the emote controls', () => {
+  it('are the twenty emotes in the four groups, after the ship controls', () => {
+    expect(EMOTE_IDS).toEqual([
+      'wave', 'greet', 'salute', 'bow', 'whistle',
+      'agree', 'disagree', 'come', 'wait', 'point',
+      'cheer', 'clap', 'laugh', 'cry', 'gasp',
+      'dance', 'flex', 'sit', 'sleep', 'taunt'
+    ])
+    expect(CONTROL_IDS.slice(-EMOTE_IDS.length)).toEqual([...EMOTE_IDS])
+    expect(new Set(CONTROL_IDS).size).toBe(CONTROL_IDS.length)
+  })
+
+  it('are plain requests sending emote_<id>', () => {
+    for (const id of EMOTE_IDS) {
+      expect(CONTROLS[id]).toEqual({ kind: 'request', action: `emote_${id}` })
+      expect(actionFor(id)).toBe(`emote_${id}`)
+      expect(actionFor(id, 'on')).toBe(`emote_${id}`)
+      expect(halfTarget(id, 'on')).toBeNull()
+      expect(ALL_ACTIONS.has(`emote_${id}`)).toBe(true)
+    }
   })
 })
 
