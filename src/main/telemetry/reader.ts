@@ -161,7 +161,7 @@ export function createTelemetryReader(opts: TelemetryReaderOptions): TelemetryRe
       publish({ state: 'off', changed: [], error: null })
     },
     setPort(next) {
-      if (next === port) return
+      if (!Number.isInteger(next) || next < 1 || next > 65535 || next === port) return
       port = next
       failures = 0
       if (!running) {

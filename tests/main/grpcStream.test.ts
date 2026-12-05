@@ -2,7 +2,7 @@ import http2 from 'node:http2'
 import net from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { RPC } from '@core/telemetry/schema'
-import { openGrpcStream, type GrpcEnd } from '../../src/main/telemetry/grpcStream'
+import { MAX_MESSAGE_BYTES, openGrpcStream, type GrpcEnd } from '../../src/main/telemetry/grpcStream'
 import { startFakeGame } from '../../scripts/fake-game-server.mjs'
 import { encodeFrame, FLYING } from '../builders/telemetry'
 
@@ -231,6 +231,33 @@ describe('openGrpcStream', () => {
     later.send?.()
     await sleep(60)
     expect(r.messages).toEqual([[1]])
+    expect(r.ends).toEqual([])
+  })
+
+  it('ends the stream at once when a message declares a length above the limit', async () => {
+    const server = await rawServer((stream) => {
+      stream.respond(OK_HEADERS)
+      stream.write(Buffer.from([0, 0x7f, 0xff, 0xff, 0xff, 1, 2, 3])) // only the prefix and a few bytes of the "body"
+    })
+    const r = open(server.port)
+    await until(() => r.ends.length === 1)
+    expect(r.ends).toEqual([{ kind: 'bad-message' }])
+    expect(r.messages).toEqual([])
+  })
+
+  it('still passes a large message that is within the limit', async () => {
+    const size = 256 * 1024
+    expect(size).toBeLessThan(MAX_MESSAGE_BYTES)
+    const body = Buffer.alloc(size, 7)
+    const prefix = Buffer.from([0, 0, 0, 0, 0])
+    prefix.writeUInt32BE(size, 1)
+    const server = await rawServer((stream) => {
+      stream.respond(OK_HEADERS)
+      stream.write(Buffer.concat([prefix, body]))
+    })
+    const r = open(server.port)
+    await until(() => r.messages.length === 1)
+    expect(r.messages[0]!.length).toBe(size)
     expect(r.ends).toEqual([])
   })
 })

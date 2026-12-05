@@ -326,6 +326,21 @@ describe('telemetry reader', () => {
     await until(() => a.open() === 0)
   })
 
+  it('ignores a port that is not an integer in 1..65535', async () => {
+    const a = await holdingServer()
+    cleanups.push(a.stop)
+    const { r, seen } = make(a.port)
+    r.start()
+    await until(() => a.opened() === 1)
+    const before = r.status
+    for (const bad of [0, 70000, NaN, -1, 2.5, Infinity]) r.setPort(bad)
+    await sleep(fast.retryMs * 3)
+    expect(r.status).toBe(before)
+    expect(seen).toHaveLength(1)
+    expect(a.opened()).toBe(1)
+    expect(a.open()).toBe(1)
+  })
+
   it('survives callbacks that throw', async () => {
     const game = await fakeGame()
     let frames = 0

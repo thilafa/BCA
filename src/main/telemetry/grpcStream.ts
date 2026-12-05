@@ -15,6 +15,8 @@ export interface GrpcStreamHandlers {
 }
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 2_000
+/** a declared message length above this ends the stream: the peer is not the game */
+export const MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 const EMPTY_MESSAGE = Buffer.alloc(5) // compressed flag 0, length 0
 
 /**
@@ -90,6 +92,10 @@ export function openGrpcStream(
         return
       }
       const length = pending.readUInt32BE(1)
+      if (length > MAX_MESSAGE_BYTES) {
+        end({ kind: 'bad-message' })
+        return
+      }
       if (pending.length < 5 + length) return
       const message = pending.subarray(5, 5 + length)
       pending = pending.subarray(5 + length)
