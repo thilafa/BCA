@@ -1,6 +1,6 @@
 // Settings › FLIGHT: the GAME TELEMETRY toggle, the telemetry state line and the FROM THE GAME LOG line.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { PublicSettings } from '@shared/protocol'
 import type { FlightStatus, FlightView, LogFlightState } from '@shared/telemetry'
@@ -85,11 +85,42 @@ describe('Settings › FLIGHT', () => {
     expect(on.updateSettings).toHaveBeenCalledWith({ flight: { telemetry: false } })
   })
 
-  it('disables the toggle on a second screen and says to change it on the PC', () => {
+  it('disables the toggle on a second screen and says to change it on the PC, next to the toggle', () => {
     mock(view(), { local: false })
     render(<SettingsScreen />)
     expect(screen.getByRole('button', { name: 'GAME TELEMETRY · OFF' })).toBeDisabled()
-    expect(screen.getByRole('region', { name: 'FLIGHT' })).toHaveTextContent('CHANGE ON THE PC')
+    const flight = screen.getByRole('region', { name: 'FLIGHT' })
+    expect(flight).toHaveTextContent('CHANGE ON THE PC')
+    // the note belongs to the telemetry toggle: it comes before the skin pair, which a tablet may change
+    const note = within(flight).getByText('CHANGE ON THE PC')
+    expect(note.compareDocumentPosition(within(flight).getByText('FLIGHT SKIN')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a refused skin change shows its error under the skin pair; a refused toggle under the toggle', async () => {
+    mock(view(), { updateSettings: vi.fn().mockRejectedValue(new Error('SKIN REFUSED')) })
+    const { unmount } = render(<SettingsScreen />)
+    const flight = screen.getByRole('region', { name: 'FLIGHT' })
+    fireEvent.click(screen.getByRole('button', { name: 'TILES' }))
+    const skinError = await within(flight).findByRole('alert')
+    expect(skinError).toHaveTextContent('SKIN REFUSED')
+    expect(within(flight).getByText('FLIGHT SKIN').compareDocumentPosition(skinError) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    unmount()
+    mock(view(), { updateSettings: vi.fn().mockRejectedValue(new Error('TOGGLE REFUSED')) })
+    render(<SettingsScreen />)
+    const again = screen.getByRole('region', { name: 'FLIGHT' })
+    fireEvent.click(screen.getByRole('button', { name: 'GAME TELEMETRY · OFF' }))
+    const toggleError = await within(again).findByRole('alert')
+    expect(toggleError).toHaveTextContent('TOGGLE REFUSED')
+    expect(toggleError.compareDocumentPosition(within(again).getByText('FLIGHT SKIN')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a skin change under way does not hold the telemetry toggle', () => {
+    mock(view(), { updateSettings: vi.fn().mockReturnValue(new Promise(() => {})) })
+    render(<SettingsScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'TILES' }))
+    expect(screen.getByRole('button', { name: 'TILES' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'KEYCAPS' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'GAME TELEMETRY · OFF' })).toBeEnabled()
   })
 
   it('shows FLIGHT SKIN as a KEYCAPS / TILES pair and pressing TILES changes the skin', () => {

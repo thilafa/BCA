@@ -874,10 +874,15 @@ const FLIGHT_SKIN_LABELS: ReadonlyArray<{ id: FlightSkin; label: string }> = [
   { id: 'tiles', label: 'TILES' }
 ]
 
-/** Flight data: the game telemetry on/off (this PC only), its state, and what Game.log says. */
+/**
+ * Flight data: the game telemetry on/off (this PC only) and its state, the FLIGHT SKIN (shared by every client, so a
+ * tablet may change it too, D1), and what Game.log says. The toggle and the skin pair each run their own request,
+ * so a refused skin shows under the pair, not under the toggle.
+ */
 function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.Element {
   const { updateSettings, local, flight } = useBca()
-  const { error, busy, run } = useAction()
+  const telemetry = useAction()
+  const skin = useAction()
   const on = settings.flight.telemetry
   return (
     <section className="panel settings-section" aria-label="FLIGHT">
@@ -889,21 +894,23 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
           type="button"
           className={`touch-target ${on ? 'primary' : ''}`}
           aria-pressed={on}
-          disabled={!local || busy}
-          onClick={() => void run(() => updateSettings({ flight: { telemetry: !on } }))}
+          disabled={!local || telemetry.busy}
+          onClick={() => void telemetry.run(() => updateSettings({ flight: { telemetry: !on } }))}
         >
           GAME TELEMETRY · {on ? 'ON' : 'OFF'}
         </button>
       </Tip>
-      <InlineError text={error} />
+      <InlineError text={telemetry.error} />
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
       <h3 className="label">FLIGHT SKIN</h3>
       <div className="segmented" role="group" aria-label="Flight skin">
         {FLIGHT_SKIN_LABELS.map((k) => (
-          <button key={k.id} type="button" className="touch-target" aria-pressed={settings.flight.skin === k.id} disabled={busy} onClick={() => void run(() => updateSettings({ flight: { skin: k.id } }))}>
+          <button key={k.id} type="button" className="touch-target" aria-pressed={settings.flight.skin === k.id} disabled={skin.busy} onClick={() => void skin.run(() => updateSettings({ flight: { skin: k.id } }))}>
             {k.label}
           </button>
         ))}
       </div>
+      <InlineError text={skin.error} />
       {flight && (
         <>
           <p className="label">{telemetryStateText(flight.telemetry)}</p>
@@ -912,7 +919,6 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
           <p className="label">{logFlightText(flight.log)}</p>
         </>
       )}
-      {!local && <p className="label">{CHANGE_ON_PC}</p>}
     </section>
   )
 }

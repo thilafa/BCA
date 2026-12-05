@@ -36,12 +36,14 @@ function quantumView(frame: HudFrame | null, log: LogFlightState): QuantumView {
   }
 }
 
-/** The ENGAGE key's lamp: cyan `go` while traveling, `amber` while aligning or cooling, `on` when ready, else dark. */
+/**
+ * The ENGAGE key's lamp: cyan `go` while traveling, `amber` while cooling or aligning, `on` once aligned with both
+ * ratios full, else dark (full ratios while idle or off are not "ready").
+ */
 function engageState(v: QuantumView): 'off' | 'amber' | 'on' | 'go' {
   if (v.state === 'traveling') return 'go'
   if (v.state === 'cooldown') return 'amber'
-  if (v.ready) return 'on'
-  if (v.state === 'aligning') return 'amber'
+  if (v.state === 'aligning') return v.ready ? 'on' : 'amber'
   return 'off'
 }
 
@@ -57,7 +59,7 @@ const pct = (ratio: number): string => `${Math.round(Math.max(0, Math.min(1, rat
 /**
  * QUANTUM: the Destination window (telemetry, else what Game.log saw), the Spool and Calib bars and the wide ENGAGE
  * key, drawn with the drive's state and inert. Without `ship.quantum` the bars are unavailable (no fill) and
- * ENGAGE, a toggle-only key, takes its single request-button form (§5.6).
+ * ENGAGE, a toggle-only key, takes its single keycap form (§5.6, R10).
  */
 export function QuantumPanel(): React.JSX.Element {
   const { flight } = useBca()

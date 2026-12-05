@@ -6,7 +6,7 @@
  * `keycaps`, as the FLIGHT SKIN setting names it; its keyframes carry an fl- prefix; its `.big` is `.fl-big`
  * (theme.css has a global .big); its #dial is .dial and its #reqs is .reqs.r3.
  */
-.flight { --fl-steel: #8b959a; --fl-dim: #465055; --fl-bus: #e9c53a; position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.flight { --fl-steel: #8b959a; --fl-dim: #465055; --fl-bus: #e9c53a; position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 
 /* what theme.css's global rules would change inside the HUD (button, button:disabled, .legend): the prototype's
    defaults come back; the keys are disabled (read-only) but keep their look (D5) */
@@ -15,15 +15,22 @@
 .flight button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 .flight .legend { display: inline; margin: 0; padding: 0; gap: normal; font-size: inherit; list-style: none; }
 
-/* the stage: the prototype's 1280x800 HUD without its 52 px fake app band (the app's top band is there instead), so
-   1280x748; the 10 px gap under that band stays as top padding, so every row keeps the prototype's height. It
-   inherits the prototype page's 17 px / 1.6 body text. */
-.flight .hud { width: 1280px; height: 748px; transform-origin: 0 0; background: var(--bg); font-family: var(--font-label); font-size: 17px; font-weight: 400; line-height: 1.6; text-transform: uppercase; display: grid; grid-template-rows: 40px 1fr 134px 108px; gap: 10px; padding: 10px 12px 12px; box-sizing: border-box; position: absolute; left: 0; top: 0; }
-.flight .hud * { box-sizing: border-box; }
-.flight .strip { display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--hairline); padding: 0 14px; font-size: 14px; letter-spacing: 2.2px; color: var(--fl-steel); }
-.flight .strip strong { color: var(--cyan); font-size: 24px; letter-spacing: 1.6px; }
+/* the strip: the prototype's first HUD row (40 px, 10 px under the app's band), drawn outside the scaled stage at its
+   real size so the SHIP / ON FOOT pair keeps its 48 px on any screen (§4). Its side margins follow the scaled
+   panels' edges (FlightScreen sets them). It carries the prototype page's body text itself (the stage's .hud did). */
+.flight .strip { flex: none; height: 40px; margin: 10px 12px 0; display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--hairline); padding: 0 14px; font-family: var(--font-label); font-size: 14px; font-weight: 400; line-height: 1.6; letter-spacing: 2.2px; text-transform: uppercase; color: var(--fl-steel); white-space: nowrap; overflow: hidden; }
+.flight .strip, .flight .strip * { box-sizing: border-box; }
+.flight .strip strong { color: var(--cyan); font-size: 24px; letter-spacing: 1.6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .flight .strip .mono { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0; }
-.flight .strip .ctx { margin-left: auto; display: flex; gap: 6px; }
+/* the connection state (§5.5), after the ship; on a narrow screen it gives way before the pair does */
+.flight .strip .state { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.flight .strip .ctx { margin-left: auto; display: flex; gap: 6px; flex: none; }
+/* the stage: the prototype's 1280x800 HUD without its 52 px fake app band (the app's top band is there instead) and
+   without the strip row and the 10 px gap under it, so 1280x698; that gap stays as top padding, so every row keeps
+   the prototype's height. It inherits the prototype page's 17 px / 1.6 body text. */
+.flight .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.flight .hud { width: 1280px; height: 698px; transform-origin: 0 0; background: var(--bg); font-family: var(--font-label); font-size: 17px; font-weight: 400; line-height: 1.6; text-transform: uppercase; display: grid; grid-template-rows: 1fr 134px 108px; gap: 10px; padding: 10px 12px 12px; box-sizing: border-box; position: absolute; left: 0; top: 0; }
+.flight .hud * { box-sizing: border-box; }
 .flight .row { display: grid; gap: 10px; min-height: 0; }
 .flight .row.inst { grid-template-columns: 318px 326px 1fr; }
 .flight .right { display: grid; grid-template-rows: auto 1fr; gap: 10px; min-height: 0; }
@@ -247,9 +254,10 @@
 .flight .strip .ctx button { font: inherit; text-transform: uppercase; letter-spacing: 2.2px; font-size: 14px; background: none; border: 1px solid var(--hairline); padding: 3px 12px; font-weight: 600; color: var(--fl-dim); cursor: pointer; transition: background 0.2s, color 0.2s; }
 .flight .strip .ctx button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
 /* app additions to the context pair: theme.css paints a hovered button cyan, the prototype does not; the strip is
-   40 px, so each button reaches 48 px tall through an invisible hit area (touch: nothing pressable under 48 px) */
+   40 px and a button 30.4 px, so each reaches 48.4 px tall through an invisible hit area (touch: nothing pressable
+   under 48 px). The hit area is measured from the padding box (28.4 px, the 1 px borders excluded), so 10 px each way */
 .flight .strip .ctx button { position: relative; }
-.flight .strip .ctx button::before { content: ""; position: absolute; inset: -9px -3px; }
+.flight .strip .ctx button::before { content: ""; position: absolute; inset: -10px -3px; }
 .flight .strip .ctx button:hover:not(:disabled) { border-color: var(--hairline); }
 .flight .strip .ctx button[aria-pressed="true"]:hover:not(:disabled) { border-color: var(--text); }
 /* instruments (app): a reading the game did not send is `na` and reads in steel; the matrix sets `flash` once on a
@@ -283,4 +291,9 @@
 /* quantum bars without ship.quantum: the slot stays, nothing fills it */
 .flight .qm.na { color: var(--fl-dim); }
 
-@media (prefers-reduced-motion: reduce) { .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap { animation: none; } .flight .dial { transition: none; } }
+/* reduced motion: every animation and every transition above is off (§9 "all of it"); the transition list names
+   the same selectors as the rules that set them, so it wins by order, not by weight */
+@media (prefers-reduced-motion: reduce) {
+  .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap { animation: none; }
+  .flight .grd.hold::after, .flight .start, .flight .scope, .flight .scope.charging, .flight[data-skin="keycaps"] .scope, .flight[data-skin="keycaps"] .scope.charging, .flight[data-skin="tiles"] .scope.charging, .flight[data-skin="keycaps"] .key, .flight[data-skin="keycaps"] .req .btn, .flight[data-skin="tiles"] .req .btn, .flight .key .legend, .flight .rock button, .flight .key .cap, .flight .cell, .flight .key .lampbar, .flight .rock button::after, .flight[data-skin="tiles"] .key, .flight[data-skin="tiles"] .rock button, .flight .req .btn, .flight .dial, .flight .qk .legend, .flight[data-skin="keycaps"] .qk .cap, .flight .strip .ctx button { transition: none; }
+}

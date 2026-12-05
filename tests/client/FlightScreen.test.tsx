@@ -1,14 +1,16 @@
 // The FLIGHT tab: its place in the top band, the TLM chip, the subscription, the skin, the SHIP / ON FOOT context
 // and the panels it shows with no telemetry.
+import { Profiler } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { PublicSettings } from '@shared/protocol'
 import type { ActorView, FlightSkin, FlightStatus, HudFrame } from '@shared/telemetry'
 import css from '../../src/client/flight.css?raw'
+import { initialLogFlight } from '../../src/core/log/flightLog'
 import { useBca } from '../../src/client/BcaProvider'
 import { TopBand } from '../../src/client/components/TopBand'
-import { FlightScreen } from '../../src/client/screens/FlightScreen'
+import { FlightScreen, STAGE_H } from '../../src/client/screens/FlightScreen'
 import { bcaApi, fakeTelemetry, OVERLAY_SETTINGS, shipFrame } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
@@ -151,6 +153,47 @@ describe('FlightScreen', () => {
     fireEvent.click(ctxButton('ON FOOT'))
     expect(root()).toHaveAttribute('data-ctx', 'ship')
     expect(ctxButton('SHIP')).toHaveAttribute('aria-pressed', 'true')
+    // pinned SHIP while on-foot frames hold for 2 s: the automatic context keeps stepping underneath, so unpinning
+    // shows ON FOOT at once
+    fireEvent.click(ctxButton('SHIP'))
+    act(() => telemetry.push(onFoot))
+    act(() => vi.advanceTimersByTime(1000))
+    act(() => telemetry.push(onFoot))
+    act(() => vi.advanceTimersByTime(1000))
+    expect(root()).toHaveAttribute('data-ctx', 'ship')
+    fireEvent.click(ctxButton('SHIP'))
+    expect(root()).toHaveAttribute('data-ctx', 'foot')
+    expect(ctxButton('ON FOOT')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('frames that do not change the context do not re-render the tab', () => {
+    const telemetry = setup()
+    const onRender = vi.fn()
+    render(
+      <Profiler id="flight" onRender={onRender}>
+        <FlightScreen />
+      </Profiler>
+    )
+    act(() => telemetry.push(seated))
+    const commits = onRender.mock.calls.length
+    // every component of the tab reads useBca() when it renders: a steady count means no render at all
+    const renders = vi.mocked(useBca).mock.calls.length
+    for (let i = 0; i < 10; i++) act(() => telemetry.push({ ...seated }))
+    expect(onRender.mock.calls.length).toBe(commits)
+    expect(vi.mocked(useBca).mock.calls.length).toBe(renders)
+  })
+
+  it('the strip sits outside the scaled stage, so the context pair keeps its 48 px whatever the window (§4)', () => {
+    setup()
+    render(<FlightScreen />)
+    const strip = document.querySelector('.strip')!
+    const hud = document.querySelector('.hud')!
+    expect(root().contains(strip)).toBe(true)
+    expect(hud.contains(strip)).toBe(false)
+    expect(root().contains(hud)).toBe(true)
+    // the stage keeps the panel rows and gives up the strip's 40 px row and the 10 px gap under it
+    expect(hud.querySelector('.row.inst')).not.toBeNull()
+    expect(STAGE_H).toBe(800 - 52 - 40 - 10)
   })
 
   it('no telemetry shows the panels, not simulated data', () => {
@@ -176,12 +219,68 @@ describe('FlightScreen', () => {
   })
 })
 
+describe('connection state in the strip (§5.5)', () => {
+  const status = (over: Partial<FlightStatus>): FlightStatus => ({ state: 'off', port: null, build: null, changed: [], error: null, ...over })
+  function mount(telemetryOn: boolean, over: Partial<FlightStatus>): HTMLElement {
+    const s = settings()
+    s.flight.telemetry = telemetryOn
+    vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry: fakeTelemetry(), settings: s, flight: { telemetry: status(over), log: { ...initialLogFlight(), shipClass: 'DRAK_Ironclad' } } }))
+    render(<FlightScreen />)
+    return document.querySelector('.strip')!
+  }
+
+  it('waiting: the state follows the ship identity, in mono', () => {
+    const strip = mount(true, { state: 'waiting', port: 2942 })
+    const state = screen.getByTestId('strip-state')
+    expect(state).toHaveTextContent('WAITING FOR THE GAME · PORT 2942')
+    expect(state).toHaveClass('mono')
+    expect(strip.contains(state)).toBe(true)
+    // after the ship identity, before the context pair
+    const ship = strip.querySelector('.ship')!
+    expect(ship).toHaveTextContent('DRAK_Ironclad')
+    expect(ship.compareDocumentPosition(state) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(state.compareDocumentPosition(strip.querySelector('.ctx')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('changed game data: the state says so', () => {
+    mount(true, { state: 'schema-mismatch', port: 2942, changed: ['VehicleState'] })
+    expect(screen.getByTestId('strip-state')).toHaveTextContent('CONNECTED · GAME DATA CHANGED: VEHICLESTATE · THOSE READINGS ARE OFF')
+  })
+
+  it('connected: nothing extra', () => {
+    const strip = mount(true, { state: 'connected', port: 2942 })
+    expect(screen.queryByTestId('strip-state')).toBeNull()
+    expect(strip).not.toHaveTextContent('CONNECTED')
+  })
+
+  it('telemetry off: nothing extra', () => {
+    const strip = mount(false, { state: 'off' })
+    expect(screen.queryByTestId('strip-state')).toBeNull()
+    expect(strip).not.toHaveTextContent('OFF')
+  })
+})
+
 describe('flight.css', () => {
   it('scopes every rule under .flight', () => {
     const body = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^{]*\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g, '')
     const selectors = [...body.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap((m) => m[1]!.replace(/@media[^{]*\{/g, '').split(','))
     expect(selectors.length).toBeGreaterThan(100)
     for (const s of selectors) expect(s.trim()).toMatch(/^\.flight(\[|\s|$)/)
+  })
+
+  it('reduced motion turns every transition off too, not only the animations (§9)', () => {
+    const body = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    const at = body.indexOf('@media (prefers-reduced-motion: reduce)')
+    expect(at).toBeGreaterThan(0)
+    const rules = (s: string) => [...s.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selectors: m[1]!.split(',').map((x) => x.trim()), decl: m[2]! }))
+    const transitioned = rules(body.slice(0, at))
+      .filter((r) => /(^|;)\s*transition\s*:/.test(r.decl))
+      .flatMap((r) => r.selectors)
+    expect(transitioned.length).toBeGreaterThan(10)
+    const off = rules(body.slice(at))
+      .filter((r) => /transition\s*:\s*none/.test(r.decl))
+      .flatMap((r) => r.selectors)
+    for (const s of transitioned) expect(off).toContain(s)
   })
 
   it('names the skins as the setting does', () => {

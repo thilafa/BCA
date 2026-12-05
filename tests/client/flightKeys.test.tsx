@@ -1,5 +1,6 @@
 // The key row and bottom row of the FLIGHT tab: every key and button shows the state the game reports and sends
-// nothing (slice 2 is read-only); an unavailable state takes the request-button form, never a guess.
+// nothing (slice 2 is read-only); an unavailable state takes the split keycap form (R10, its legend as a small label
+// on the bezel, R13), never a guess.
 import { Profiler } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
@@ -57,7 +58,7 @@ describe('key row and bottom row', () => {
     expect(slot('gsafe').querySelector('.lampbar')).not.toBeNull()
   })
 
-  it('unavailable keys become pairs of request buttons; ESP a single one', () => {
+  it('unavailable keys become split keycaps, one half per action; ESP a single keycap', () => {
     setup()
     render(<ShipView />)
     const gear = within(slot('gear'))
@@ -111,7 +112,7 @@ describe('key row and bottom row', () => {
     for (const b of rock.getAllByRole('button')) expect(b).toBeDisabled()
   })
 
-  it('quantum from the log: the destination shows, ENGAGE takes its single request form', () => {
+  it('quantum from the log: the destination shows, ENGAGE takes its single keycap form', () => {
     const log = initialLogFlight()
     log.quantum.destination = 'ArcCorp'
     setup(null, log)
@@ -153,6 +154,10 @@ describe('key row and bottom row', () => {
     act(() => telemetry.push(q({ state: 'cooldown', spool: 0, calibration: 0 })))
     expect(engage().querySelector('.legend')).toHaveTextContent('COOLDOWN')
     expect(engage()).toHaveAttribute('data-s', 'amber')
+    // full ratios while idle are not "ready": green only while aligning
+    act(() => telemetry.push(q({ state: 'idle', spool: 1, calibration: 1 })))
+    expect(engage()).toHaveAttribute('data-s', 'off')
+    expect(engage()).toHaveTextContent('ENGAGE')
   })
 
   it('fractional ETAs within the same second do not re-render the quantum panel (R11)', () => {

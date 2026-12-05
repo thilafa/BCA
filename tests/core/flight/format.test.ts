@@ -6,6 +6,20 @@ describe('flight format', () => {
     for (const f of [fmtHeading, fmtGrouped, fmtSigned, fmtPercent]) expect(f(null)).toBe('—')
     expect(fmtFixed(null, 2)).toBe('—')
   })
+  it('a non-finite number is unavailable too, never printed', () => {
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      for (const f of [fmtHeading, fmtGrouped, fmtSigned, fmtPercent, fmtEta]) expect(f(bad)).toBe('—')
+      expect(fmtFixed(bad, 1)).toBe('—')
+      expect(meterLevel(bad)).toBeNull()
+      expect(faceLow(bad)).toBe(false)
+    }
+  })
+  it('clamps ratios to 0..1', () => {
+    expect(fmtPercent(1.2)).toBe('100%')
+    expect(fmtPercent(-0.3)).toBe('0%')
+    expect(meterLevel(1.5)).toBe('ok')
+    expect(meterLevel(-0.2)).toBe('critical')
+  })
   it('formats headings', () => {
     expect(fmtHeading(66)).toBe('066°')
     expect(fmtHeading(0)).toBe('000°')
