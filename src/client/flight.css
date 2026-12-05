@@ -219,6 +219,10 @@
 @keyframes fl-ring { 0% { opacity: 0.9; transform: scale(0.9); } 100% { opacity: 0; transform: scale(1.75); } }
 .flight .req .btn { transition: background 0.5s ease-out, box-shadow 0.5s ease-out, color 0.3s, transform 0.06s; }
 .flight .dial { transition: opacity 0.18s ease-out; } .flight .dial.swap { opacity: 0; }
+/* the dial's scale (app): a ship or mode change cross-fades the old scale out while the new one comes in (the
+   prototype swaps the whole dial through .swap); the fade's length is SCALE_FADE_MS in SpeedDial.tsx */
+.flight .dial .scale.out { animation: fl-dial-out 0.3s ease-out forwards; } .flight .dial .scale.in { animation: fl-dial-in 0.3s ease-out; }
+@keyframes fl-dial-out { to { opacity: 0; } } @keyframes fl-dial-in { from { opacity: 0; } }
 .flight .reqsplit { grid-template-columns: 1fr 150px 436px 200px; }
 .flight .reqs.r3 { grid-template-columns: repeat(3, 1fr); }
 .flight .reqs.r3 .req { grid-template-columns: 54px 1fr; gap: 11px; }
@@ -294,6 +298,6 @@
 /* reduced motion: every animation and every transition above is off (§9 "all of it"); the transition list names
    the same selectors as the rules that set them, so it wins by order, not by weight */
 @media (prefers-reduced-motion: reduce) {
-  .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap { animation: none; }
+  .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap, .flight .dial .scale.out, .flight .dial .scale.in { animation: none; }
   .flight .grd.hold::after, .flight .start, .flight .scope, .flight .scope.charging, .flight[data-skin="keycaps"] .scope, .flight[data-skin="keycaps"] .scope.charging, .flight[data-skin="tiles"] .scope.charging, .flight[data-skin="keycaps"] .key, .flight[data-skin="keycaps"] .req .btn, .flight[data-skin="tiles"] .req .btn, .flight .key .legend, .flight .rock button, .flight .key .cap, .flight .cell, .flight .key .lampbar, .flight .rock button::after, .flight[data-skin="tiles"] .key, .flight[data-skin="tiles"] .rock button, .flight .req .btn, .flight .dial, .flight .qk .legend, .flight[data-skin="keycaps"] .qk .cap, .flight .strip .ctx button { transition: none; }
 }
