@@ -6,8 +6,9 @@
 //     (docs/design/flight-hud/schema-live-4.10.3.txt). Message, field and enum numbers below match that dump.
 //     Nested enum values carry their full conventional names; the dump script shortens them for display.
 //   5.0.203.46557 (PTU 5.0): the additions marked "5.0" come from the MIT-licensed reconstruction by ROBdk97
-//     (https://github.com/ROBdk97), used under the MIT License (copyright ROBdk97). They only add fields,
-//     messages and RPCs; no LIVE number is changed.
+//     (https://github.com/ROBdk97/star-citizen-local-telemetry), used under the MIT License, Copyright (c) 2026
+//     ROBdk97; the full permission notice is in THIRD_PARTY_NOTICES.md. They only add fields, messages and RPCs;
+//     no LIVE number is changed.
 //
 // Unknown fields are skipped by the decoder, so one schema serves both builds.
 syntax = "proto3";
