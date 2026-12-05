@@ -1,4 +1,5 @@
-const NONE = '—'
+/** What a window shows for a reading the game did not send. */
+export const NONE = '—'
 
 /** Compass heading as three digits, 0..359 (360 wraps to 000). */
 export function fmtHeading(deg: number | null): string {

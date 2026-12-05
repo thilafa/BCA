@@ -252,4 +252,11 @@
 .flight .strip .ctx button::before { content: ""; position: absolute; inset: -9px -3px; }
 .flight .strip .ctx button:hover:not(:disabled) { border-color: var(--hairline); }
 .flight .strip .ctx button[aria-pressed="true"]:hover:not(:disabled) { border-color: var(--text); }
-@media (prefers-reduced-motion: reduce) { .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap { animation: none; } .flight .dial { transition: none; } }
+/* instruments (app): a reading the game did not send is `na` and reads in steel; the matrix sets `flash` once on a
+   newly lit warning (the prototype's `alert`), `bloom` once on a status cell that lights (its `soft`), and the
+   game's own FLASHING states keep flashing */
+.flight .win.na, .flight .meter.na .win, .flight text.na { color: var(--fl-steel); fill: var(--fl-steel); }
+.flight .cell.flash { animation: fl-alarm 2.1s steps(1) 1; }
+.flight .cell.bloom { animation: fl-ignite 0.7s ease-out; }
+.flight .cell[data-state$="Flashing"] { animation: fl-alarm 2.1s steps(1) infinite; }
+@media (prefers-reduced-motion: reduce) { .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap { animation: none; } .flight .dial { transition: none; } }
