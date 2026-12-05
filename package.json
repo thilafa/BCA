@@ -20,11 +20,13 @@
     "fetch:ocr": "node scripts/fetch-ocr-models.mjs",
     "eval:reader": "node scripts/eval-reader.mjs",
     "gen:icon": "electron scripts/gen-icon.mjs",
-    "extract:telemetry": "node scripts/extract-telemetry-schema.mjs"
+    "extract:telemetry": "node scripts/extract-telemetry-schema.mjs",
+    "fake:game": "node scripts/fake-game-server.mjs"
   },
   "devDependencies": {
     "@fontsource/barlow-condensed": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
+    "@grpc/grpc-js": "^1.14.7",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@react-three/test-renderer": "^9.1.1",
