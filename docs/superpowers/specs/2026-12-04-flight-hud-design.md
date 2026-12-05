@@ -273,7 +273,10 @@ Each slice is planned and shipped on its own. Order agreed in principle; the own
      locomotion is `eva`; ARMISTICE from the actor, else the log; NO AIR (major) when the air is not breathable;
      RADIATION above 0 minor, from 1 major; TOO HOT from 38.5 °C minor, from 40 major; TOO COLD at or under 35 °C
      minor, at or under 33 major; LOW OXYGEN, HUNGRY and THIRSTY (oxygen, food and water left) under 25 % minor,
-     under 10 % major; DRUNK from an intoxication of 0.5 (minor). Unknown inputs leave a cell `na`, never off.
+     under 10 % major; DRUNK from an intoxication of 0.5 (minor; a level of 50). Unknown inputs leave a cell `na`,
+     never off. Units and ranges assumed, all to verify on 5.0: body temperature in °C; gravity shown as received, in
+     g (the reader's test frames carry 9.5, which would be m/s², so the unit is open); the int32 intoxication level
+     read over an assumed maximum of 100 (`INTOXICATION_MAX`) as a 0..1 ratio, clamped, so Sobriety is 1 − that.
    - R30 WANTED: proto3 cannot tell a crime stat of 0 from a field this build does not send, so the reader reports
      the crime stat as a number (0 allowed) when the ActorState carries any 5.0-only field (location, player name,
      tracked contract or operator mode) and as unknown otherwise (LIVE). WANTED (major) follows the telemetry crime

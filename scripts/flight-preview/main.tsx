@@ -8,7 +8,8 @@
 // every control available (the page is this PC's window, so EJECT / EXIT are pressable: hold one to see its bar fill);
 // a press is accepted and goes nowhere. `pending` draws those controls pending (e.g. `pending=gear`, `pending=wave`)
 // and implies it. `ctx=foot` pins ON FOOT and sends the on-foot actor (the prototype's demo values) in place of the
-// frame's sections; `frame=none` still sends no frame, so every reading is unavailable.
+// frame's sections; `frame=live` sends it LIVE-shaped (no crime stat, jurisdiction or armistice) with the log's in
+// their place; `frame=none` still sends no frame, so every reading is unavailable.
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/barlow-condensed/500.css'

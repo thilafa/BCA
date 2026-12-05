@@ -214,7 +214,8 @@ the jurisdiction, from the game or else from `Game.log`), and twelve cells under
 ARMISTICE (green, status), then NO AIR, RADIATION, TOO HOT, TOO COLD, LOW OXYGEN, HUNGRY, THIRSTY, DRUNK, WANTED and
 DOWNED (amber minor, red major). The game sends the readings; when a cell lights is BCA's own choice (for example
 LOW OXYGEN, HUNGRY and THIRSTY under 25 % minor and under 10 % major, TOO HOT from 38.5 °C), listed in the design
-spec and open to change once 5.0 is out. WANTED follows the game's crime stat on 5.0 and a CrimeStat increase in
+spec and open to change once 5.0 is out. Some units are assumed until 5.0 can be checked: body temperature in °C,
+gravity in g, and an intoxication level out of 100. WANTED follows the game's crime stat on 5.0 and a CrimeStat increase in
 `Game.log` on today's LIVE build. **DOWNED** stays unavailable until it can be checked on 5.0: the game reports
 going down but nothing says when you are back up. As everywhere on the tab, a reading the game did not send shows
 `—` and its cell stays unlit. The twenty **EMOTES** (greetings, signals, reactions, fun) send like the ship's

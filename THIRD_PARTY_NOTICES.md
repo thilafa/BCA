@@ -226,9 +226,10 @@ SOFTWARE.
 
 The FLIGHT tab's request, radar and emote icons (airplane-landing, crosshair-simple, chat-circle-dots, broadcast,
 hand-waving, handshake, medal-military, hands-praying, thumbs-up, thumbs-down, arrows-in, hand-palm, hand-pointing,
-confetti, hands-clapping, music-notes, barbell, armchair, bed; regular weight) in `src/client/components/flight/icons.ts` are Phosphor Icons (https://phosphoricons.com), copied as inline SVG
-paths from the FLIGHT HUD prototype (`docs/design/flight-hud/prototype.html`). No Phosphor package is a dependency of
-BCA. Source: https://github.com/phosphor-icons/core (file `LICENSE`).
+confetti, hands-clapping, music-notes, barbell, armchair, bed; regular weight) in
+`src/client/components/flight/icons.ts` are Phosphor Icons (https://phosphoricons.com), copied as inline SVG paths
+from the FLIGHT HUD prototype (`docs/design/flight-hud/prototype.html`). No Phosphor package is a dependency of BCA.
+Source: https://github.com/phosphor-icons/core (file `LICENSE`).
 
 MIT License
 

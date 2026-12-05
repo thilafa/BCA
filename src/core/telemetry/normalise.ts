@@ -31,6 +31,12 @@ const QUANTUM = {
   QUANTUM_TRAVEL_STATE_TRAVELING: 'traveling',
   QUANTUM_TRAVEL_STATE_COOLDOWN: 'cooldown'
 } as const
+/**
+ * The intoxication level the game sends is an int32 with no stated range; BCA assumes 0..100 and reads it as a 0..1
+ * ratio (R34). An assumption: verify on 5.0.
+ */
+export const INTOXICATION_MAX = 100
+
 /** ActorState fields only the 5.0 schema has: their presence marks a 5.0 state (R30). */
 const FIVE_ZERO_STATE = ['location', 'player_name', 'tracked_contract', 'operator_mode'] as const
 
@@ -226,7 +232,7 @@ class Reader {
       thirst: this.ratio(sub(vitals, 'thirst')),
       bodyTemperature: this.num(body, 'current'),
       heartRate: this.num(vitals, 'heart_rate'),
-      intoxication: vitals ? Number(vitals.intoxication_level ?? 0) : null,
+      intoxication: vitals ? Math.min(1, Math.max(0, Number(vitals.intoxication_level ?? 0) / INTOXICATION_MAX)) : null,
       wallet: state ? Number(state.uec_balance ?? 0) : null,
       crimeStat: is50 ? Number(state.crime_stat ?? 0) : null,
       outside: {

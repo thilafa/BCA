@@ -334,6 +334,8 @@
 .flight .bpm { display: inline-block; animation: fl-thump var(--beat, 0.769s) ease-out infinite; }
 @keyframes fl-thump { 0% { opacity: 1; } 12% { opacity: 0.45; } 30% { opacity: 1; } }
 .flight .pulse.na .beat, .flight .pulse.na .bpm { animation: none; }
+/* R33: with no heart rate the trace is dimmed like an `na` tape scale, so it never reads as a live beat */
+.flight .pulse.na .beat { opacity: 0.35; }
 .flight .emo { grid-row: span 2; }
 .flight .egrid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 12px 36px; }
 .flight .egrp { display: grid; grid-template-rows: auto 1fr; gap: 6px; min-height: 0; }

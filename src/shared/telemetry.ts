@@ -50,6 +50,7 @@ export interface ActorView {
   thirst: number | null
   bodyTemperature: number | null
   heartRate: number | null
+  /** the game's int32 intoxication level over an assumed maximum of 100 (INTOXICATION_MAX, R34; verify on 5.0), 0..1 */
   intoxication: number | null
   wallet: number | null
   /** 0 or more on a 5.0 ActorState (one carrying location, player_name, tracked_contract or operator_mode); null on LIVE */

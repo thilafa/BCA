@@ -33,8 +33,8 @@ const finite = (n: number | null | undefined): n is number => typeof n === 'numb
 
 /**
  * HEALTH: the ring of 40 segments over 270° with the percentage, and the pulse trace beside the `bpm` window. The
- * trace scrolls one beat per heartbeat (`--beat`); without a heart rate it stands still (`na`), as it does under
- * reduced motion (CSS).
+ * trace scrolls one beat per heartbeat (`--beat`); without a heart rate (none, negative or not finite) the `bpm`
+ * reads `—` and the trace stands still and dimmed (`na`, R33); under reduced motion it stands still too (CSS).
  */
 export function HealthPanel(): React.JSX.Element {
   const ring = useRef<SVGGElement>(null)
@@ -49,10 +49,11 @@ export function HealthPanel(): React.JSX.Element {
     ring.current?.childNodes.forEach((seg, i) => (seg as SVGElement).setAttribute('class', i < lit ? 's-ink' : 's-hair'))
     writeText(pct.current, health === null ? NONE : String(Math.round(health * 100)))
     pct.current?.classList.toggle('na', health === null)
-    const rate = actor?.heartRate
-    writeText(bpm.current, finite(rate) ? String(Math.round(rate)) : NONE)
-    bpmWin.current?.classList.toggle('na', !finite(rate))
-    const beating = finite(rate) && rate > 0
+    // a negative or non-finite rate is not a reading: unknown, like a missing one
+    const rate = finite(actor?.heartRate) && actor.heartRate >= 0 ? actor.heartRate : null
+    writeText(bpm.current, rate === null ? NONE : String(Math.round(rate)))
+    bpmWin.current?.classList.toggle('na', rate === null)
+    const beating = rate !== null && rate > 0
     pulse.current?.classList.toggle('na', !beating)
     if (beating) pulse.current?.style.setProperty('--beat', `${Math.round(60000 / rate) / 1000}s`)
     else pulse.current?.style.removeProperty('--beat')

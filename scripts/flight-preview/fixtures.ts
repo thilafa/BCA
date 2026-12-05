@@ -8,7 +8,7 @@ import { emptyState } from '@core/model/types'
 import type { PlanStop, PlanView } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { PublicSettings } from '@shared/protocol'
-import { CONTROL_IDS, type ActorView, type ControlId, type FlightContext, type FlightSkin, type FlightState, type FlightView, type HudFrame, type ShipFrame } from '@shared/telemetry'
+import { CONTROL_IDS, type ActorView, type ControlId, type FlightContext, type FlightSkin, type FlightState, type FlightView, type HudFrame, type LogFlightState, type ShipFrame } from '@shared/telemetry'
 import type { BcaApi } from '../../src/client/BcaProvider'
 
 export const FRAME_NAMES = ['full', 'live', 'none', 'changed'] as const
@@ -111,6 +111,16 @@ export const ON_FOOT: ActorView = {
   armistice: true
 }
 
+/** ON_FOOT as LIVE 4.10 sends it: vitals, but no crime stat, jurisdiction or armistice (those come from the log). */
+const ON_FOOT_LIVE: ActorView = { ...ON_FOOT, crimeStat: null, jurisdiction: null, armistice: null }
+
+/** The log's say on foot on LIVE, so its fallbacks show: armistice, the jurisdiction and a CrimeStat increase (WANTED). */
+const LIVE_FOOT_LOG: Pick<LogFlightState, 'armistice' | 'jurisdiction' | 'crimeStatRaisedAt'> = {
+  armistice: true,
+  jurisdiction: 'Hurston Dynamics',
+  crimeStatRaisedAt: '2026-12-05T18:42:10.000Z'
+}
+
 /** What LIVE 4.10 does not send: the 5.0 sections. */
 const LIVE_MISSING: Partial<ShipFrame> = { shields: null, hull: null, masterMode: null, quantum: null }
 /** The vehicle instruments, as a frame whose instrument bytes the schema could not read leaves them. */
@@ -130,11 +140,12 @@ export const GLADIUS_SPEEDS: FlightView['speeds'] = { className: 'AEGS_Gladius',
 const SPEEDS: Record<ShipName, FlightView['speeds']> = { c2: C2_SPEEDS, gladius: GLADIUS_SPEEDS, unknown: null }
 
 /**
- * `frame` with the options applied: on foot, the on-foot actor and no ship; else to its ship the chosen ship's name
- * and class, the reported mode, the speed.
+ * The named frame with the options applied: on foot, the on-foot actor (LIVE-shaped on `live`) and no ship; else to
+ * its ship the chosen ship's name and class, the reported mode, the speed.
  */
-export function frameWith(frame: HudFrame | null, options: FrameOptions): HudFrame | null {
-  if (frame !== null && options.context === 'foot') return { ship: null, actor: ON_FOOT }
+export function frameWith(name: FrameName, options: FrameOptions): HudFrame | null {
+  const frame = FRAMES[name]
+  if (frame !== null && options.context === 'foot') return { ship: null, actor: name === 'live' ? ON_FOOT_LIVE : ON_FOOT }
   if (frame === null || frame.ship === null) return frame
   const speeds = SPEEDS[options.ship]
   const ship: ShipFrame = {
@@ -226,7 +237,8 @@ export type PreviewApi = BcaApi & { telemetry: ReturnType<typeof fakeTelemetry> 
 
 /**
  * The BcaApi the preview serves: the frame's telemetry and status (with `options` applied), the skin, a plan with a
- * next stop, the log's ship class and the chosen ship's speeds (none for `unknown`).
+ * next stop, the log's ship class (and on foot on `live` its armistice, jurisdiction and CrimeStat increase) and the
+ * chosen ship's speeds (none for `unknown`).
  */
 export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOptions = DEFAULT_OPTIONS): PreviewApi {
   const state: FlightState = STATUS[frame].state
@@ -251,7 +263,16 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
     overlay: null,
     flight: {
       telemetry: { ...STATUS[frame], state },
-      log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null },
+      log: {
+        armistice: null,
+        jurisdiction: null,
+        monitored: null,
+        shipClass: 'DRAK_Ironclad',
+        quantum: { destination: null, calibrating: false, arrivedAt: null },
+        hangarGrantedAt: null,
+        crimeStatRaisedAt: null,
+        ...(frame === 'live' && options.context === 'foot' ? LIVE_FOOT_LOG : {})
+      },
       speeds: SPEEDS[options.ship],
       actions
     },
@@ -279,7 +300,7 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
     contractDetailId: null,
     openContractDetail: notInPreview,
     closeContractDetail: notInPreview,
-    telemetry: fakeTelemetry(frameWith(FRAMES[frame], options))
+    telemetry: fakeTelemetry(frameWith(frame, options))
   }
 }
 

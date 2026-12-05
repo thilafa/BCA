@@ -139,6 +139,27 @@ describe('on-foot readings', () => {
     expect(pulse).not.toHaveClass('na')
     act(() => telemetry.push(frameOf(fullActor({ heartRate: null }))))
     expect(pulse).toHaveClass('na')
+    act(() => telemetry.push(frameOf(null)))
+    expect(pulse).toHaveClass('na')
+    expect(value('bpm-value')).toBe('—')
+  })
+
+  it('a negative or non-finite heart rate is unknown: `—` and a still pulse', () => {
+    const { telemetry } = setup(frameOf(fullActor({ heartRate: -12 })))
+    render(<FootView />)
+    const pulse = screen.getByTestId('pulse')
+    expect(value('bpm-value')).toBe('—')
+    expect(pulse).toHaveClass('na')
+    expect(pulse.querySelector('.win')).toHaveClass('na')
+    act(() => telemetry.push(frameOf(fullActor({ heartRate: Number.POSITIVE_INFINITY }))))
+    expect(value('bpm-value')).toBe('—')
+    expect(pulse).toHaveClass('na')
+  })
+
+  it('without a heart rate the pulse trace is dimmed like other unknown scales (R33)', () => {
+    const body = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    const rule = [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1]!.split(',').map((x) => x.trim()).includes('.flight .pulse.na .beat') && /opacity\s*:/.test(m[2]!))
+    expect(rule?.[2]).toMatch(/opacity\s*:\s*0\.35/)
   })
 
   it('the pulse trace and the bpm thump stand still without a heart rate and under reduced motion', () => {

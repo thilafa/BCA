@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { READ_MESSAGES, normalise } from '@core/telemetry/normalise'
+import { INTOXICATION_MAX, READ_MESSAGES, normalise } from '@core/telemetry/normalise'
 import { messageType } from '@core/telemetry/schema'
 import { FLYING, FLYING_50, encodeFrame, over, withUnknownField } from '../../builders/telemetry'
 
@@ -184,6 +184,16 @@ describe('normalise', () => {
       jurisdiction: 'United Empire of Earth',
       armistice: true
     })
+  })
+
+  it('reads the intoxication level as a ratio of the assumed maximum, clamped; unknown without vitals (R34)', () => {
+    const at = (vitals: Record<string, unknown> | undefined) => normalise(encodeFrame({ actor: { vitals, state: { locomotion: 1 } } })).actor!.intoxication
+    expect(INTOXICATION_MAX).toBe(100)
+    expect(at({ intoxication_level: 0, heart_rate: 70 })).toBe(0)
+    expect(at({ intoxication_level: 50 })).toBe(0.5)
+    expect(at({ intoxication_level: 250 })).toBe(1)
+    expect(at({ intoxication_level: -20 })).toBe(0)
+    expect(at(undefined)).toBeNull()
   })
 
   it('reads the crime stat as a number, 0 included, on a 5.0-shaped state (R30)', () => {
