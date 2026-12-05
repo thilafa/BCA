@@ -1,5 +1,5 @@
-import type { CellId, Deploy, FlightContext, HudFrame, KeyId, LogFlightState, ShipFrame, Tri } from '@shared/telemetry'
-import { KEY_IDS } from '@shared/telemetry'
+import type { CellId, Deploy, FlightContext, HudFrame, KeyId, LogFlightState, ShipFrame, Tri, WarnState } from '@shared/telemetry'
+import { KEY_IDS, WARNING_IDS } from '@shared/telemetry'
 
 export const CONTEXT_HOLD_MS = 2000
 
@@ -38,6 +38,24 @@ export function keyStates(ship: ShipFrame | null): Record<KeyId, Tri> {
 export function masterMode(ship: ShipFrame | null): 'nav' | 'scm' | null {
   const m = ship?.masterMode
   return m === 'nav' || m === 'scm' ? m : null
+}
+
+/**
+ * ENGAGE may be sent: the drive is aligned with spool and calibration full (the green key), or the game sends no
+ * quantum reading, so the key is the single request form and the owner judges (spec §5.6).
+ */
+export function engageReady(ship: ShipFrame | null): boolean {
+  const q = ship?.quantum
+  if (!q) return true
+  return q.state === 'aligning' && q.spool >= 1 && q.calibration >= 1
+}
+
+const QUIET: readonly WarnState[] = ['nominal', 'off']
+
+/** A warning went from nominal or off to minor or major (flashing or not) between two frames: the new-warning chime. */
+export function warningRaised(prev: ShipFrame['warnings'], next: ShipFrame['warnings']): boolean {
+  if (!prev || !next) return false
+  return WARNING_IDS.some((id) => QUIET.includes(prev[id]) && !QUIET.includes(next[id]))
 }
 
 export function quantumDestination(ship: ShipFrame | null, log: LogFlightState): string | null {

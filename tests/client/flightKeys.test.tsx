@@ -9,7 +9,7 @@ import type { HudFrame, LogFlightState, ShipFrame } from '@shared/telemetry'
 import { useBca } from '../../src/client/BcaProvider'
 import { QuantumPanel } from '../../src/client/components/flight/QuantumPanel'
 import { ShipView } from '../../src/client/components/flight/ShipView'
-import { bcaApi, fakeTelemetry, shipFrame } from './bcaFixtures'
+import { bcaApi, fakeTelemetry, NO_FLIGHT_ACTIONS, shipFrame } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
@@ -21,7 +21,7 @@ const liveShip = (): ShipFrame => fullShip({ shields: null, hull: null, masterMo
 
 function setup(initial: HudFrame | null = null, log: LogFlightState | null = null) {
   const telemetry = fakeTelemetry(initial)
-  const flight = log ? { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log, speeds: null } : null
+  const flight = log ? { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log, speeds: null, actions: NO_FLIGHT_ACTIONS } : null
   vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, flight }))
   return telemetry
 }

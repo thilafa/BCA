@@ -61,7 +61,7 @@ async function until(cond: () => boolean, ms = 2000): Promise<void> {
 }
 const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms))
 
-const VIEW: FlightView = { telemetry: { state: 'connected', port: 2942, build: '5.0.1', changed: [], error: null }, log: initialLogFlight(), speeds: null }
+const VIEW: FlightView = { telemetry: { state: 'connected', port: 2942, build: '5.0.1', changed: [], error: null }, log: initialLogFlight(), speeds: null, actions: { allowed: false, available: [], pending: [] } }
 const SHIP: HudFrame = {
   actor: null,
   ship: {

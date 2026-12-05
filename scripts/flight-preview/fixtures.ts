@@ -170,7 +170,7 @@ function settings(skin: FlightSkin): PublicSettings {
     logConfirm: 'ask',
     guideShown: true,
     overlay: { enabled: false, hotkeys: { edit: 'F6', prev: 'F7', next: 'F8', hide: 'F9' }, bar: { visible: true, x: 0.5, y: 0.012 }, card: { visible: true, x: 0.86, y: 0.55, width: 0.22 }, opacity: 0.4, hologram: true },
-    flight: { telemetry: true, skin }
+    flight: { telemetry: true, allowActions: false, skin, sounds: true }
   }
 }
 
@@ -209,7 +209,8 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
     flight: {
       telemetry: { ...STATUS[frame], state },
       log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null },
-      speeds: SPEEDS[options.ship]
+      speeds: SPEEDS[options.ship],
+      actions: { allowed: false, available: [], pending: [] }
     },
     historyRun: notInPreview,
     send: notInPreview,

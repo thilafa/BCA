@@ -7,7 +7,7 @@ import type { FlightStatus, FlightView, LogFlightState } from '@shared/telemetry
 import { initialLogFlight } from '../../src/core/log/flightLog'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
-import { bcaApi, OVERLAY_SETTINGS } from './bcaFixtures'
+import { bcaApi, NO_FLIGHT_ACTIONS, OVERLAY_SETTINGS } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
@@ -23,11 +23,11 @@ const settings = (telemetry = false, skin: 'keycaps' | 'tiles' = 'keycaps'): Pub
   logConfirm: 'ask',
   guideShown: false,
   overlay: OVERLAY_SETTINGS,
-  flight: { telemetry, skin }
+  flight: { telemetry, allowActions: false, skin, sounds: true }
 })
 
 const status = (over: Partial<FlightStatus> = {}): FlightStatus => ({ state: 'off', port: null, build: null, changed: [], error: null, ...over })
-const view = (telemetry: Partial<FlightStatus> = {}, log: Partial<LogFlightState> = {}): FlightView => ({ telemetry: status(telemetry), log: { ...initialLogFlight(), ...log }, speeds: null })
+const view = (telemetry: Partial<FlightStatus> = {}, log: Partial<LogFlightState> = {}): FlightView => ({ telemetry: status(telemetry), log: { ...initialLogFlight(), ...log }, speeds: null, actions: NO_FLIGHT_ACTIONS })
 
 const mock = (flight: FlightView | null, over: Parameters<typeof bcaApi>[0] = {}): ReturnType<typeof bcaApi> => {
   const api = bcaApi({ settings: settings(), flight, ...over })

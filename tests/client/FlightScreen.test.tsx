@@ -11,7 +11,7 @@ import { initialLogFlight } from '../../src/core/log/flightLog'
 import { useBca } from '../../src/client/BcaProvider'
 import { TopBand } from '../../src/client/components/TopBand'
 import { FlightScreen, STAGE_H } from '../../src/client/screens/FlightScreen'
-import { bcaApi, fakeTelemetry, OVERLAY_SETTINGS, shipFrame } from './bcaFixtures'
+import { bcaApi, fakeTelemetry, NO_FLIGHT_ACTIONS, OVERLAY_SETTINGS, shipFrame } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
@@ -27,7 +27,7 @@ const settings = (skin: FlightSkin = 'keycaps'): PublicSettings => ({
   logConfirm: 'ask',
   guideShown: false,
   overlay: OVERLAY_SETTINGS,
-  flight: { telemetry: true, skin }
+  flight: { telemetry: true, allowActions: false, skin, sounds: true }
 })
 
 const onFoot: HudFrame = { ship: null, actor: { locomotion: 'onFoot' } as ActorView }
@@ -206,7 +206,7 @@ describe('FlightScreen', () => {
 
   it('the strip shows the next stop and the ship from the log while telemetry has no name', () => {
     const telemetry = fakeTelemetry()
-    const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }, speeds: null }
+    const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }, speeds: null, actions: NO_FLIGHT_ACTIONS }
     vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, settings: settings(), flight }))
     render(<FlightScreen />)
     const strip = document.querySelector('.strip')!
@@ -224,7 +224,7 @@ describe('connection state in the strip (§5.5)', () => {
   function mount(telemetryOn: boolean, over: Partial<FlightStatus>): HTMLElement {
     const s = settings()
     s.flight.telemetry = telemetryOn
-    vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry: fakeTelemetry(), settings: s, flight: { telemetry: status(over), log: { ...initialLogFlight(), shipClass: 'DRAK_Ironclad' }, speeds: null } }))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry: fakeTelemetry(), settings: s, flight: { telemetry: status(over), log: { ...initialLogFlight(), shipClass: 'DRAK_Ironclad' }, speeds: null, actions: NO_FLIGHT_ACTIONS } }))
     render(<FlightScreen />)
     return document.querySelector('.strip')!
   }
@@ -313,7 +313,7 @@ describe('flight icons', () => {
 
 describe('ON FOOT before slice 5 (R12)', () => {
   const log = { armistice: true, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }
-  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log, speeds: null }
+  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log, speeds: null, actions: NO_FLIGHT_ACTIONS }
 
   it('shows the ship panels with every telemetry reading unavailable; what the log says stays', () => {
     const telemetry = fakeTelemetry()

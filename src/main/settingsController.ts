@@ -13,7 +13,7 @@ export interface SettingsControllerDeps {
   captureChanged(capture: Settings['capture']): void
   /** the overlay settings or the capture hotkey changed (already saved); the overlay follows them */
   overlayChanged(overlay: Settings['overlay'], capture: Settings['capture']): void
-  /** the flight settings changed (already saved); the telemetry reader follows `telemetry` */
+  /** the telemetry or actions setting changed (already saved); the telemetry reader follows `telemetry`, the action gate `allowActions` */
   flightChanged(flight: Settings['flight']): void
   /** stores the key encrypted (it is not part of settings.json); rejects when it cannot */
   setKey(provider: KeyProvider, key: string): Promise<void>
@@ -120,7 +120,7 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
           if (costs) deps.setCosts(costs)
           if (capture) deps.captureChanged(capture)
           if (overlay || hotkeyChanged) deps.overlayChanged(next.overlay, next.capture)
-          if (flight && flight.telemetry !== previousFlight.telemetry) deps.flightChanged(flight)
+          if (flight && (flight.telemetry !== previousFlight.telemetry || flight.allowActions !== previousFlight.allowActions)) deps.flightChanged(flight)
           if (logChanged) deps.restartLog()
         }
         if (patch.setKey) await deps.setKey(patch.setKey.provider, patch.setKey.key)

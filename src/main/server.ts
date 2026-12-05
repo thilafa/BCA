@@ -16,12 +16,13 @@ import { stopWork } from '../core/hold/stopWork'
 import type { Store } from '../core/model/store'
 import { historyForClients } from '../core/model/run'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, FLIGHT_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { ACTION_UNKNOWN, ACTIONS_OFF, CAPTURE_SETTINGS_LOCAL_ONLY, FLIGHT_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type FlightSound, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
 import type { HoloRoutes } from './holo/routes'
-import type { FlightView, HudFrame } from '../shared/telemetry'
+import type { ActionLogEntry, FlightView, HudFrame } from '../shared/telemetry'
+import type { ActionPress } from './telemetry/actionGate'
 import { createFanout, type Fanout } from './telemetry/fanout'
 import type { OverlayEvent } from './overlay/machine'
 import { failedRead } from './reader/orchestrator'
@@ -121,6 +122,10 @@ export interface ServerOptions {
     view(): FlightView
     /** the frame clients show now; null while the stream is not live */
     frame(): HudFrame | null
+    /** a client's press (the action gate): null when queued or sent, else the ActionError; absent = ACTIONS_OFF */
+    action?(req: ActionPress): string | null
+    /** the action log, oldest first */
+    actionLog?(): ActionLogEntry[]
   }
 }
 
@@ -148,6 +153,8 @@ export interface ServerHandle {
   telemetryFrame(): void
   /** how many clients are subscribed to telemetry frames (for tests) */
   telemetrySubscribers(): number
+  /** tells this PC's window to play a FLIGHT sound (spec §9); LAN devices are not told */
+  flightSound(sound: FlightSound): void
   /** Reads the contract (the hotkey's path) and sends the result to every client; joins a read already running. */
   requestRead(): Promise<ReadOutcome>
 }
@@ -155,7 +162,7 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'telemetry.subscribe', 'telemetry.unsubscribe', 'overlay.mode', 'overlay.step']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'telemetry.subscribe', 'telemetry.unsubscribe', 'overlay.mode', 'overlay.step', 'flight.action', 'flight.actionLog']
 const OVERLAY_MESSAGES: readonly string[] = ['overlay.mode', 'overlay.step']
 /** the ack error for freight.forget from a LAN device */
 export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
@@ -278,7 +285,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v ===
 /**
  * Why a LAN device may not send this patch, or null. These settings decide what this PC does with its screen, its
  * keys, its files and its network: the key setup, the reader (where screen crops are sent, which paid model reads
- * them), the capture (crop, display, stored captures and the capture hotkey), the in-game overlay, the flight telemetry (not its skin), the log file it opens, and the LAN's
+ * them), the capture (crop, display, stored captures and the capture hotkey), the in-game overlay, the flight telemetry and actions (not the skin or sounds), the log file it opens, and the LAN's
  * HTTPS and port. Checked before the ack cache, so a cached ack can never let one through.
  */
 function localOnlyError(patch: Record<string, unknown>): string | null {
@@ -291,7 +298,8 @@ function localOnlyError(patch: Record<string, unknown>): string | null {
   if ('reader' in patch) return READER_LOCAL_ONLY
   if ('capture' in patch) return CAPTURE_SETTINGS_LOCAL_ONLY
   if ('overlay' in patch) return OVERLAY_SETTINGS_LOCAL_ONLY
-  if (isPlainObject(patch.flight) && 'telemetry' in patch.flight) return FLIGHT_LOCAL_ONLY // the skin is cosmetic: any device
+  // the skin and sounds are cosmetic: any device; a patch with both kinds is refused whole
+  if (isPlainObject(patch.flight) && ('telemetry' in patch.flight || 'allowActions' in patch.flight)) return FLIGHT_LOCAL_ONLY
   if ('logPath' in patch || 'channel' in patch) return LOG_LOCAL_ONLY
   return null
 }
@@ -808,6 +816,22 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     return reading
   }
 
+  /**
+   * A press on a FLIGHT control, checked for shape only: the action gate decides (src/main/telemetry/actionGate.ts).
+   * `local` comes from the socket, never from the message.
+   */
+  function flightAction(ws: WebSocket, msg: Extract<ClientMsg, { type: 'flight.action' }>): Ack {
+    const requestId = msg.requestId
+    const { id, half, holdMs } = msg as { id: unknown; half: unknown; holdMs: unknown }
+    if (typeof id !== 'string' || (half !== undefined && typeof half !== 'string') || (holdMs !== undefined && typeof holdMs !== 'number')) {
+      return { type: 'ack', requestId, ok: false, error: ACTION_UNKNOWN }
+    }
+    const press = opts.flight?.action
+    if (!press) return { type: 'ack', requestId, ok: false, error: ACTIONS_OFF }
+    const error = press({ id, ...(half !== undefined && { half }), ...(holdMs !== undefined && { holdMs }), local: localSockets.has(ws) })
+    return error === null ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error }
+  }
+
   async function handle(ws: WebSocket, msg: ClientMsg): Promise<void> {
     const requestId = msg.requestId
     if (msg.type === 'history.run') {
@@ -906,6 +930,19 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       send(ws, { type: 'ack', requestId, ok: true })
       fanout.push(opts.flight.frame())
       return
+    }
+    if (msg.type === 'flight.actionLog') {
+      // read-only, any paired client
+      return send(ws, { type: 'flight.actionLog', requestId, entries: opts.flight?.actionLog?.() ?? [] })
+    }
+    if (msg.type === 'flight.action') {
+      // a repeated requestId (a client sending again) gets the first ack: one press reaches the gate once
+      const cachedPress = acks.get(requestId)
+      if (cachedPress) return send(ws, cachedPress)
+      const ack = flightAction(ws, msg)
+      acks.set(requestId, ack)
+      if (acks.size > ACK_CACHE_SIZE) acks.delete(acks.keys().next().value as string)
+      return send(ws, ack)
     }
     // the overlay window runs on this PC: a tablet may not drive it
     if (OVERLAY_MESSAGES.includes(msg.type) && (!localSockets.has(ws) || !opts.overlay)) {
@@ -1356,6 +1393,9 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       for (const fanout of subscribers.values()) fanout.push(frame)
     },
     telemetrySubscribers: () => subscribers.size,
+    flightSound: (sound) => {
+      for (const ws of clients) if (localSockets.has(ws)) send(ws, { type: 'flight.sound', sound })
+    },
     requestRead
   }
 }

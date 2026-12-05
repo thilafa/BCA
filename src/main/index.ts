@@ -37,7 +37,11 @@ import { rememberLastOcr, scanScreen } from './reader/scan'
 import type { CaptureSettings, OverlaySettings } from '../shared/protocol'
 import { createLiveFrame } from './telemetry/liveFrame'
 import { createFlightSpeeds } from './telemetry/flightSpeeds'
-import type { FlightView, HudFrame, LogFlightState } from '../shared/telemetry'
+import { createActionGate } from './telemetry/actionGate'
+import { listTriggerableActions, triggerGameAction } from './telemetry/gameActions'
+import { warningRaised } from '../core/flight/hudModel'
+import type { FlightSound } from '../shared/protocol'
+import type { FlightState, FlightView, HudFrame, LogFlightState, ShipFrame } from '../shared/telemetry'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
 import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
@@ -205,14 +209,51 @@ async function main(): Promise<void> {
   const live = createLiveFrame()
   const recordFile = process.env['BCA_FLIGHT_RECORD']
   const recorder = recordFile ? createRecorder(recordFile) : null
+  // FLIGHT SOUNDS play in this PC's window, whichever client pressed (spec §9)
+  const flightSound = (sound: FlightSound): void => {
+    if (controller.settings.flight.sounds) server?.flightSound(sound)
+  }
+  // the owner's presses to the game (spec §5.6): only through the gate, only to the port the stream is live on
+  const actions = createActionGate({
+    trigger: (action, holdMs) => {
+      const port = telemetry.status.port
+      return port === null ? Promise.resolve('NO PORT') : triggerGameAction(port, action, holdMs)
+    },
+    listActions: () => {
+      const port = telemetry.status.port
+      return port === null ? Promise.resolve(null) : listTriggerableActions(port)
+    },
+    now: () => Date.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (t) => clearTimeout(t),
+    onChange: () => server?.flightChanged(),
+    onSound: flightSound
+  })
+  /** the stream is live (as liveFrame counts it): the action list is asked for once per live connection */
+  const isLive = (state: FlightState): boolean => state === 'connected' || state === 'schema-mismatch'
+  let actionsLive = false
+  /** the last frame's warnings: a warning newly lit plays the chime once */
+  let lastWarnings: ShipFrame['warnings'] = null
   const telemetry = createTelemetryReader({
     onFrame: (frame) => {
       live.frame(frame)
+      const shown = live.current()
+      actions.frame(shown)
+      const warnings = shown?.ship?.warnings ?? null
+      if (warningRaised(lastWarnings, warnings)) flightSound('warning')
+      lastWarnings = warnings
       if (speedsChanged()) server?.flightChanged()
       server?.telemetryFrame()
     },
     onStatus: (status) => {
       live.status(status.state)
+      const nowLive = isLive(status.state)
+      if (nowLive && !actionsLive) actions.connected().catch(logError('asking the game for its actions failed'))
+      if (!nowLive && actionsLive) {
+        actions.disconnected()
+        lastWarnings = null
+      }
+      actionsLive = nowLive
       speedsChanged() // a dropped stream loses the telemetry ship: the log's ship, or none, goes with the status
       server?.flightChanged()
       // subscribers get null the moment the stream drops
@@ -226,7 +267,7 @@ async function main(): Promise<void> {
   // frame, status change and log update, and broadcast only when the ship is another: never per frame
   const speeds = createFlightSpeeds(ref.shipSpeeds)
   const speedsChanged = (): boolean => speeds.update(live.current()?.ship?.className ?? null, logFlight.shipClass)
-  const flightView = (): FlightView => ({ telemetry: telemetry.status, log: logFlight, speeds: speeds.current() })
+  const flightView = (): FlightView => ({ telemetry: telemetry.status, log: logFlight, speeds: speeds.current(), actions: actions.view(controller.settings.flight.allowActions) })
   const hudFrame = (): HudFrame | null => live.current()
 
   const controller = createSettingsController(initialSettings, {
@@ -250,12 +291,15 @@ async function main(): Promise<void> {
     },
     overlayChanged,
     flightChanged: (flight) => {
+      // actions turned off: what is queued is dropped and pending clears before anything else happens
+      if (!flight.allowActions) actions.cancel()
       try {
         if (flight.telemetry) telemetry.start()
         else telemetry.stop()
       } catch (e) {
         logError('switching the telemetry reader failed')(e)
       }
+      server?.flightChanged()
     },
     setKey: (provider, key) => secrets.set(provider, key),
     clearKey: (provider) => secrets.clear(provider),
@@ -417,7 +461,12 @@ async function main(): Promise<void> {
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
     view,
-    flight: { view: flightView, frame: hudFrame },
+    flight: {
+      view: flightView,
+      frame: hudFrame,
+      action: (req) => actions.press(req, controller.settings.flight.allowActions, live.current()),
+      actionLog: () => actions.log()
+    },
     logError: (what, e) => logError(what)(e),
     overlay: {
       runtime: () => overlayRuntime,

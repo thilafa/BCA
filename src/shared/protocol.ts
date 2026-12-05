@@ -9,7 +9,7 @@ import type { CostSettings } from '@core/plan/travel'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { HeldStop } from '@core/hold/stopWork'
 import type { CameraDirection } from './camera'
-import type { FlightSkin, FlightView, HudFrame } from './telemetry'
+import type { ActionLogEntry, FlightSkin, FlightView, HudFrame } from './telemetry'
 
 /** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
 /** The ack error for an API key change from a LAN device. */
@@ -32,6 +32,27 @@ export const OVERLAY_SETTINGS_LOCAL_ONLY = 'OVERLAY SETTINGS CAN ONLY BE CHANGED
 export const hotkeyTaken = (accelerator: string): string => `HOTKEY ALREADY USED: ${accelerator}`
 /** The ack error for a FLIGHT setting change (the game telemetry on/off) from a LAN device: it opens a connection from this PC. */
 export const FLIGHT_LOCAL_ONLY = 'FLIGHT SETTINGS CAN ONLY BE CHANGED ON THIS PC'
+/** flight.action refused: ALLOW BCA TO SEND ACTIONS TO THE GAME is off. */
+export const ACTIONS_OFF = 'SENDING ACTIONS TO THE GAME IS OFF'
+/** flight.action refused: the game did not list this control's action (or no list), or its state forbids it now. */
+export const ACTION_UNAVAILABLE = 'THE GAME DOES NOT ACCEPT THIS ACTION NOW'
+/** flight.action refused: this control already has an action in flight. */
+export const ACTION_PENDING = 'WAITING FOR THE GAME'
+/** flight.action refused: EJECT and EXIT come from this PC's window only. */
+export const ACTION_GUARDED_LOCAL_ONLY = 'EJECT AND EXIT CAN ONLY BE USED ON THIS PC'
+/** flight.action refused: four actions already wait their turn. */
+export const ACTION_QUEUE_FULL = 'TOO MANY ACTIONS AT ONCE'
+/** flight.action refused: the id is not a control, or the press does not name a valid half. */
+export const ACTION_UNKNOWN = 'UNKNOWN ACTION'
+export type ActionError =
+  | typeof ACTIONS_OFF
+  | typeof ACTION_UNAVAILABLE
+  | typeof ACTION_PENDING
+  | typeof ACTION_GUARDED_LOCAL_ONLY
+  | typeof ACTION_QUEUE_FULL
+  | typeof ACTION_UNKNOWN
+/** What main tells this PC's window to play (spec §9): a press, a confirmation, a request sent, a new warning. */
+export type FlightSound = 'press' | 'confirm' | 'request' | 'warning'
 /** The ack error for a reader change (provider, models) from a LAN device: it decides where this PC's screen goes. */
 export const READER_LOCAL_ONLY = 'THE READER CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for a log file change (path or install) from a LAN device: it decides which file this PC opens. */
@@ -164,8 +185,12 @@ export interface PublicSettings {
   guideShown: boolean
   /** the in-game overlay; changed on this PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
   overlay: OverlaySettings
-  /** flight data: whether BCA reads the game's local telemetry service (changed on this PC only, FLIGHT_LOCAL_ONLY), and the FLIGHT tab's skin (any device) */
-  flight: { telemetry: boolean; skin: FlightSkin }
+  /**
+   * flight data: whether BCA reads the game's local telemetry service and whether it may send the owner's presses to
+   * the game (both changed on this PC only, FLIGHT_LOCAL_ONLY; actions off by default), the FLIGHT tab's skin and
+   * FLIGHT SOUNDS (any device)
+   */
+  flight: { telemetry: boolean; allowActions: boolean; skin: FlightSkin; sounds: boolean }
 }
 
 /** how a game-log completion confirms its stop part (Polish 2 §1); 'ask' by default */
@@ -178,8 +203,8 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   reader?: Partial<ReaderSettings>
   /** fields to change; validated by the settings controller. This PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
   overlay?: OverlayPatch
-  /** `telemetry` is this PC only (FLIGHT_LOCAL_ONLY); `skin` may come from any device */
-  flight?: { telemetry?: boolean; skin?: FlightSkin }
+  /** `telemetry` and `allowActions` are this PC only (FLIGHT_LOCAL_ONLY); `skin` and `sounds` may come from any device */
+  flight?: { telemetry?: boolean; allowActions?: boolean; skin?: FlightSkin; sounds?: boolean }
   /** stores an API key encrypted; the key is never echoed back */
   setKey?: { provider: KeyProvider; key: string }
   clearKey?: KeyProvider
@@ -290,6 +315,13 @@ export type ClientMsg =
   | { type: 'overlay.mode'; requestId: string; mode: 'playing' | 'editing' }
   /** moves the overlay's step ticks by one, as the previous / next hotkeys do; this PC only */
   | { type: 'overlay.step'; requestId: string; delta: 1 | -1 }
+  /**
+   * a press on a FLIGHT control: a ControlId, the half pressed (`on` / `off` on a split key, `nav` / `scm` on the mode
+   * rocker) and, for ping, how long it was held. Never an action name. Acked ok when queued or sent, else an ActionError
+   */
+  | { type: 'flight.action'; requestId: string; id: string; half?: string; holdMs?: number }
+  /** the action log (Settings); any paired client */
+  | { type: 'flight.actionLog'; requestId: string }
 
 export interface LogStatus {
   connected: boolean
@@ -332,6 +364,10 @@ export type ServerMsg =
   | { type: 'overlay'; overlay: OverlayRuntime }
   /** the telemetry connection and the game-log flight state, sent after the view message and on every change */
   | { type: 'flight'; flight: FlightView }
+  /** the action log, oldest first: the answer to flight.actionLog */
+  | { type: 'flight.actionLog'; requestId: string; entries: ActionLogEntry[] }
+  /** a sound for this PC's window to play (spec §9); sent to this PC's connections only */
+  | { type: 'flight.sound'; sound: FlightSound }
   /** a telemetry frame, only to clients that subscribed; `null` = no readings (the stream is down); never part of the snapshot */
   | { type: 'telemetry'; frame: HudFrame | null }
   | { type: 'ack'; requestId: string; ok: boolean; error?: string }

@@ -99,6 +99,32 @@ export interface FlightView {
   telemetry: FlightStatus
   log: LogFlightState
   speeds: ShipSpeeds | null
+  actions: FlightActions
+}
+
+/**
+ * What clients may press (spec §5.6). `allowed`: the PC setting ALLOW BCA TO SEND ACTIONS TO THE GAME. `available`:
+ * the controls whose actions the game listed (empty while the setting is off or the list is unknown). `pending`: the
+ * controls with an action in flight, drawn amber until telemetry reports the new state or 3 s pass.
+ */
+export interface FlightActions {
+  allowed: boolean
+  available: ControlId[]
+  pending: ControlId[]
+}
+
+/**
+ * One press in the action log (the last 200, readable in Settings): when it was pressed, the control, the action it
+ * resolved to ('' when refused before one was chosen), the result (the game's status name such as `OK`, a transport
+ * failure, or the refusal), and where it came from. `id` is a ControlId, or the raw id (cut to 40 characters) a
+ * client sent that is not one.
+ */
+export interface ActionLogEntry {
+  at: string
+  id: string
+  action: string
+  result: string
+  from: 'pc' | 'lan'
 }
 
 /** What clients receive of a telemetry frame: the ship and the actor, without the schema bookkeeping. */
@@ -118,7 +144,7 @@ export type ControlId = (typeof CONTROL_IDS)[number]
 /** The half of a split control that was pressed: `on` / `off` on a key, `nav` / `scm` on the mode rocker. */
 export type Half = 'on' | 'off' | 'nav' | 'scm'
 
-export const CELL_IDS =['landed', 'gearDown', 'doorsOpen', 'qtActive', 'armistice'] as const
+export const CELL_IDS = ['landed', 'gearDown', 'doorsOpen', 'qtActive', 'armistice'] as const
 export type CellId = (typeof CELL_IDS)[number]
 
 export type FlightContext = 'ship' | 'foot'

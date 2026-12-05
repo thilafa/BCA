@@ -9,8 +9,9 @@ import { loadReferenceData } from '@core/data/load'
 import { Store } from '@core/model/store'
 import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
-import { FLIGHT_LOCAL_ONLY, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
-import type { FlightView } from '@shared/telemetry'
+import { ACTION_PENDING, ACTION_UNKNOWN, FLIGHT_LOCAL_ONLY, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
+import type { ActionLogEntry, FlightView } from '@shared/telemetry'
+import type { ActionPress } from '../../src/main/telemetry/actionGate'
 import { initialLogFlight } from '../../src/core/log/flightLog'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
 import { pickLanAddress, startServer, type ServerHandle } from '../../src/main/server'
@@ -26,6 +27,8 @@ let sockets: Client[]
 let settings: Settings
 let flight: FlightView
 const onSettings = vi.fn<(patch: SettingsPatch) => Promise<void>>()
+const onAction = vi.fn<(req: ActionPress) => string | null>()
+const LOG: ActionLogEntry[] = [{ at: '2026-12-05T12:00:00.000Z', id: 'gear', action: 'v_deploy_landing_system', result: 'OK', from: 'pc' }]
 
 class Client {
   readonly messages: ServerMsg[] = []
@@ -63,7 +66,8 @@ async function until(cond: () => boolean, ms = 2000): Promise<void> {
   }
 }
 
-const OFF: FlightView = { telemetry: { state: 'off', port: null, build: null, changed: [], error: null }, log: initialLogFlight(), speeds: null }
+const NO_ACTIONS = { allowed: false, available: [], pending: [] }
+const OFF: FlightView = { telemetry: { state: 'off', port: null, build: null, changed: [], error: null }, log: initialLogFlight(), speeds: null, actions: NO_ACTIONS }
 
 async function start(): Promise<ServerHandle> {
   const view = createViewStore({ file: join(dir, 'view.json'), onChange: () => {}, onError: () => {} })
@@ -76,7 +80,7 @@ async function start(): Promise<ServerHandle> {
     onResync: () => {},
     port: 0,
     view,
-    flight: { view: () => flight, frame: () => null }
+    flight: { view: () => flight, frame: () => null, action: (req) => onAction(req), actionLog: () => LOG }
   })
 }
 
@@ -87,9 +91,13 @@ beforeEach(async () => {
   settings.lan.token = TOKEN
   flight = OFF
   onSettings.mockReset()
+  onAction.mockReset()
+  onAction.mockReturnValue(null)
   onSettings.mockImplementation(async (patch) => {
     if (patch.flight?.skin !== undefined) settings = { ...settings, flight: { ...settings.flight, skin: patch.flight.skin } }
     if (patch.flight?.telemetry !== undefined) settings = { ...settings, flight: { ...settings.flight, telemetry: patch.flight.telemetry } }
+    if (patch.flight?.allowActions !== undefined) settings = { ...settings, flight: { ...settings.flight, allowActions: patch.flight.allowActions } }
+    if (patch.flight?.sounds !== undefined) settings = { ...settings, flight: { ...settings.flight, sounds: patch.flight.sounds } }
   })
   server = await start()
 })
@@ -105,11 +113,11 @@ describe('the flight view over the socket', () => {
     const b = await Client.open(server!.port)
     for (const c of [a, b]) {
       await until(() => c.flights().length === 1)
-      expect(c.flights()[0]).toEqual({ telemetry: { state: 'off', port: null, build: null, changed: [], error: null }, log: initialLogFlight(), speeds: null })
+      expect(c.flights()[0]).toEqual({ telemetry: { state: 'off', port: null, build: null, changed: [], error: null }, log: initialLogFlight(), speeds: null, actions: NO_ACTIONS })
       const types = c.messages.map((m) => m.type)
       expect(types.indexOf('flight')).toBeGreaterThan(types.indexOf('view'))
     }
-    flight = { telemetry: { state: 'connected', port: 2942, build: '5.0.1', changed: [], error: null }, log: { ...initialLogFlight(), armistice: true }, speeds: { className: 'DRAK_Ironclad', name: 'Ironclad', scm: 110, boost: 290, max: 900 } }
+    flight = { telemetry: { state: 'connected', port: 2942, build: '5.0.1', changed: [], error: null }, log: { ...initialLogFlight(), armistice: true }, speeds: { className: 'DRAK_Ironclad', name: 'Ironclad', scm: 110, boost: 290, max: 900 }, actions: { allowed: true, available: ['gear'], pending: ['gear'] } }
     server!.flightChanged()
     for (const c of [a, b]) {
       await until(() => c.flights().length === 2)
@@ -139,6 +147,55 @@ describe('the flight view over the socket', () => {
     local.send({ type: 'settings.update', requestId: 'f2', patch: { flight: true as never } })
     expect(await local.ack('f2')).toMatchObject({ ok: false, error: 'flight must be an object' })
     expect(onSettings).not.toHaveBeenCalled()
+  })
+})
+
+describe('flight actions over the socket', () => {
+  it('routes flight.action to the gate with local set, and acks its answer', async () => {
+    const local = await Client.open(server!.port)
+    local.send({ type: 'flight.action', requestId: 'a1', id: 'gear', half: 'on' })
+    expect(await local.ack('a1')).toEqual({ type: 'ack', requestId: 'a1', ok: true })
+    expect(onAction).toHaveBeenLastCalledWith({ id: 'gear', half: 'on', local: true })
+    onAction.mockReturnValue(ACTION_PENDING)
+    local.send({ type: 'flight.action', requestId: 'a2', id: 'ping', holdMs: 800 })
+    expect(await local.ack('a2')).toEqual({ type: 'ack', requestId: 'a2', ok: false, error: ACTION_PENDING })
+    expect(onAction).toHaveBeenLastCalledWith({ id: 'ping', holdMs: 800, local: true })
+  })
+
+  it('a repeated requestId gets the first ack: the press reaches the gate once', async () => {
+    const local = await Client.open(server!.port)
+    local.send({ type: 'flight.action', requestId: 'r1', id: 'gear' })
+    await local.ack('r1')
+    local.send({ type: 'flight.action', requestId: 'r1', id: 'gear' })
+    await until(() => local.messages.filter((m) => m.type === 'ack' && m.requestId === 'r1').length === 2)
+    expect(onAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses a malformed press without reaching the gate', async () => {
+    const local = await Client.open(server!.port)
+    local.send({ type: 'flight.action', requestId: 'm1', id: 5 as never })
+    expect(await local.ack('m1')).toMatchObject({ ok: false, error: ACTION_UNKNOWN })
+    local.send({ type: 'flight.action', requestId: 'm2', id: 'gear', half: 1 as never })
+    expect(await local.ack('m2')).toMatchObject({ ok: false, error: ACTION_UNKNOWN })
+    local.send({ type: 'flight.action', requestId: 'm3', id: 'ping', holdMs: '800' as never })
+    expect(await local.ack('m3')).toMatchObject({ ok: false, error: ACTION_UNKNOWN })
+    expect(onAction).not.toHaveBeenCalled()
+  })
+
+  it('answers flight.actionLog with the entries', async () => {
+    const local = await Client.open(server!.port)
+    local.send({ type: 'flight.actionLog', requestId: 'g1' })
+    await until(() => local.messages.some((m) => m.type === 'flight.actionLog'))
+    expect(local.messages.find((m) => m.type === 'flight.actionLog')).toEqual({ type: 'flight.actionLog', requestId: 'g1', entries: LOG })
+  })
+
+  it('without the flight option a press is refused', async () => {
+    await server!.close()
+    server = await startServer({ store: new Store(emptyState(), ref, DEFAULT_COSTS), ref, settings: () => settings, staticDir: dir, onSettings, onResync: () => {}, port: 0 })
+    const local = await Client.open(server.port)
+    local.send({ type: 'flight.action', requestId: 'n1', id: 'gear' })
+    expect(await local.ack('n1')).toMatchObject({ ok: false })
+    expect(onAction).not.toHaveBeenCalled()
   })
 })
 
@@ -184,5 +241,37 @@ describe.skipIf(!lanIp())('the telemetry setting from the LAN', () => {
     lan.send({ type: 'settings.update', requestId: 's3', patch: { flight: { telemetry: true, skin: 'tiles' } } })
     expect(await lan.ack('s3')).toEqual({ type: 'ack', requestId: 's3', ok: false, error: FLIGHT_LOCAL_ONLY })
     expect(onSettings).not.toHaveBeenCalled()
+  })
+
+  it('a LAN device may not change allowActions, may change sounds, and a patch with both is refused whole', async () => {
+    const lan = await Client.open(server!.port, `?token=${TOKEN}`, ip)
+    lan.send({ type: 'settings.update', requestId: 'x1', patch: { flight: { allowActions: true } } })
+    expect(await lan.ack('x1')).toEqual({ type: 'ack', requestId: 'x1', ok: false, error: FLIGHT_LOCAL_ONLY })
+    lan.send({ type: 'settings.update', requestId: 'x2', patch: { flight: { allowActions: true, sounds: false } } })
+    expect(await lan.ack('x2')).toEqual({ type: 'ack', requestId: 'x2', ok: false, error: FLIGHT_LOCAL_ONLY })
+    expect(onSettings).not.toHaveBeenCalled()
+    lan.send({ type: 'settings.update', requestId: 'x3', patch: { flight: { sounds: false } } })
+    expect(await lan.ack('x3')).toMatchObject({ ok: true })
+    expect(onSettings).toHaveBeenCalledWith({ flight: { sounds: false } })
+  })
+
+  it('a LAN press reaches the gate with local false', async () => {
+    const lan = await Client.open(server!.port, `?token=${TOKEN}`, ip)
+    lan.send({ type: 'flight.action', requestId: 'y1', id: 'eject' })
+    await lan.ack('y1')
+    expect(onAction).toHaveBeenLastCalledWith({ id: 'eject', local: false })
+  })
+
+  it('flight.sound reaches this PC only', async () => {
+    const lan = await Client.open(server!.port, `?token=${TOKEN}`, ip)
+    const local = await Client.open(server!.port)
+    await until(() => lan.flights().length === 1 && local.flights().length === 1)
+    server!.flightSound('warning')
+    await until(() => local.messages.some((m) => m.type === 'flight.sound'))
+    expect(local.messages.filter((m) => m.type === 'flight.sound')).toEqual([{ type: 'flight.sound', sound: 'warning' }])
+    // a later message to both proves the LAN device got nothing in between
+    server!.flightChanged()
+    await until(() => lan.flights().length === 2)
+    expect(lan.messages.some((m) => m.type === 'flight.sound')).toBe(false)
   })
 })

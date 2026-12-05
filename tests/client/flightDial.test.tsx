@@ -9,7 +9,7 @@ import type { HudFrame, ShipFrame } from '@shared/telemetry'
 import { useBca } from '../../src/client/BcaProvider'
 import { SCALE_FADE_MS, SpeedDial } from '../../src/client/components/flight/SpeedDial'
 import { dialScale } from '@core/flight/dial'
-import { bcaApi, fakeTelemetry, shipFrame } from './bcaFixtures'
+import { bcaApi, fakeTelemetry, NO_FLIGHT_ACTIONS, shipFrame } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 // the real dial.ts, with dialScale counted: the scale must be computed only when the ship or the mode changes
@@ -28,7 +28,7 @@ const frameOf = (over: Partial<ShipFrame> = {}): HudFrame => ({ ship: shipFrame(
 /** the dial's BcaApi: `initial` opens a new telemetry store, a store keeps the subscription (no frame is re-sent) */
 function setup(speeds: ShipSpeeds | null, initial: HudFrame | null | ReturnType<typeof fakeTelemetry> = null) {
   const telemetry = initial !== null && 'push' in initial ? initial : fakeTelemetry(initial)
-  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log: initialLogFlight(), speeds }
+  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log: initialLogFlight(), speeds, actions: NO_FLIGHT_ACTIONS }
   vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, flight }))
   return telemetry
 }

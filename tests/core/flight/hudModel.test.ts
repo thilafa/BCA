@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
   discreteSignature,
+  engageReady,
   initialContext,
   keyStates,
   masterMode,
   quantumDestination,
   statusCells,
   stepContext,
-  wantedContext
+  wantedContext,
+  warningRaised
 } from '@core/flight/hudModel'
 import { normalise } from '@core/telemetry/normalise'
 import type { ActorView, HudFrame, LogFlightState, ShipFrame, WarnState } from '@shared/telemetry'
@@ -213,5 +215,38 @@ describe('discreteSignature', () => {
     expect(discreteSignature(seated)).not.toBe(discreteSignature(onFoot))
     expect(discreteSignature(seated)).not.toBe(discreteSignature({ ship: ship({ gear: 'deployed' }), actor: actor() }))
     expect(discreteSignature(null)).not.toBe(discreteSignature(seated))
+  })
+})
+
+describe('engageReady', () => {
+  const q = (state: 'off' | 'idle' | 'aligning' | 'traveling' | 'cooldown', spool: number, calibration: number) => ship({ quantum: { state, spool, calibration, destination: null, etaSeconds: null } })
+  it('is true only aligned with both ratios full (the green key), or without a quantum reading', () => {
+    expect(engageReady(q('aligning', 1, 1))).toBe(true)
+    expect(engageReady(q('aligning', 1, 0.99))).toBe(false)
+    expect(engageReady(q('aligning', 0.5, 1))).toBe(false)
+    expect(engageReady(q('idle', 1, 1))).toBe(false)
+    expect(engageReady(q('traveling', 1, 1))).toBe(false)
+    expect(engageReady(q('cooldown', 1, 1))).toBe(false)
+    expect(engageReady(ship({ quantum: null }))).toBe(true)
+    expect(engageReady(null)).toBe(true)
+  })
+})
+
+describe('warningRaised', () => {
+  const quiet = Object.fromEntries(['pwr', 'wpn', 'thr', 'shld', 'cool', 'qdrv', 'radr', 'prox', 'hit', 'misl'].map((k) => [k, 'nominal'])) as Record<string, WarnState>
+  const w = (over: Record<string, WarnState>) => ({ ...quiet, ...over }) as NonNullable<ShipFrame['warnings']>
+  it('is true when a warning goes from nominal or off to minor or major, flashing or not', () => {
+    for (const to of ['minor', 'minorFlashing', 'major', 'majorFlashing'] as const) {
+      expect(warningRaised(w({}), w({ hit: to }))).toBe(true)
+      expect(warningRaised(w({ hit: 'off' }), w({ hit: to }))).toBe(true)
+    }
+  })
+  it('is false for no change, a warning that stays lit or worsens, one that clears, or a missing side', () => {
+    expect(warningRaised(w({}), w({}))).toBe(false)
+    expect(warningRaised(w({ hit: 'minor' }), w({ hit: 'major' }))).toBe(false)
+    expect(warningRaised(w({ hit: 'major' }), w({ hit: 'majorFlashing' }))).toBe(false)
+    expect(warningRaised(w({ hit: 'major' }), w({}))).toBe(false)
+    expect(warningRaised(null, w({ hit: 'major' }))).toBe(false)
+    expect(warningRaised(w({}), null)).toBe(false)
   })
 })
