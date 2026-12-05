@@ -186,3 +186,21 @@ describe('key row and bottom row', () => {
     for (const g of grds) expect(g).toBeDisabled()
   })
 })
+
+describe('split keycaps keep their names (R13)', () => {
+  it('a split keycap carries its legend above the halves; the group and the halves keep their names', () => {
+    setup()
+    render(<ShipView />)
+    for (const [id, legend] of [['gear', 'GEAR'], ['locks', 'LOCKS'], ['gsafe', 'G-SAFE'], ['all', 'ALL']] as const) {
+      const s = slot(id)
+      expect(s).toHaveClass('keyslot')
+      expect(s).toHaveAttribute('aria-label', legend)
+      expect(s.querySelector('.legend')).toHaveTextContent(legend)
+      expect(s.firstElementChild).toHaveClass('legend')
+    }
+    expect(within(slot('locks')).getAllByRole('button').map((b) => b.textContent)).toEqual(['LOCK', 'UNLOCK'])
+    // the single forms are their own legend
+    expect(slot('esp').querySelector('.legend')).toBeNull()
+    expect(within(slot('esp')).getByRole('button')).toHaveTextContent('ESP')
+  })
+})

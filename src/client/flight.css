@@ -256,24 +256,30 @@
    newly lit warning (the prototype's `alert`), `bloom` once on a status cell that lights (its `soft`), and the
    game's own FLASHING states keep flashing */
 .flight .win.na, .flight .meter.na .win, .flight text.na { color: var(--fl-steel); fill: var(--fl-steel); }
+/* a tape with no reading dims its whole scale (R14): the ticks and numbers rest on N / 0 m, which is not a value */
+.flight .tape .scale.na { opacity: 0.35; }
 .flight .cell.flash { animation: fl-alarm 2.1s steps(1) 1; }
 .flight .cell.bloom { animation: fl-ignite 0.7s ease-out; }
 .flight .cell[data-state$="Flashing"] { animation: fl-alarm 2.1s steps(1) infinite; }
 /* the "state unavailable" form of a key (§5.6, R10; no prototype markup): a split keycap in the key family — the
    key's 65 px bezel and baseline, its two explicit actions as stacked unlit halves (the first on top) drawn like
-   the NAV / SCM rocker's halves in each skin, a thin divider, no lamp; `.single` (ESP, ENGAGE) is one keycap with
-   its legend; ENGAGE's slot is the wide key's size */
-.flight .keyslot { width: 65px; height: 65px; flex: none; display: grid; grid-auto-rows: 1fr; position: relative; }
+   the NAV / SCM rocker's halves in each skin, a thin divider, no lamp, the key's legend as a small label on the
+   bezel above the halves (R13); `.single` (ESP, ENGAGE) is one keycap with its legend; ENGAGE's slot is the wide
+   key's size. The label is 10 px of line: the halves keep the rest (keycaps ~21 px, tiles ~26 px each) */
+.flight .keyslot { width: 65px; height: 65px; flex: none; display: grid; grid-template-rows: auto; grid-auto-rows: 1fr; position: relative; }
 .flight .keyslot button { font-size: 13px; font-weight: 700; letter-spacing: 1px; white-space: nowrap; display: grid; place-items: center; position: relative; }
+.flight .keyslot .legend { display: block; font-size: 10px; line-height: 1; font-weight: 700; letter-spacing: 1px; text-align: center; white-space: nowrap; color: #4d5559; pointer-events: none; }
 .flight .keyslot.single button { font-size: 16px; }
 .flight .qgrid .keyslot { width: 124px; height: 60px; }
 .flight .qgrid .keyslot.single button { font-size: 18px; letter-spacing: 1.6px; }
 .flight[data-skin="keycaps"] .keyslot { border-radius: 7px; background: linear-gradient(#3a4145, #121517); box-shadow: 0 2px 0 #050606, 0 5px 9px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16); padding: 4px; gap: 2px; }
+.flight[data-skin="keycaps"] .keyslot .legend { color: #8b959a; text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6); }
 .flight[data-skin="keycaps"] .keyslot button { color: #4d5559; background: linear-gradient(#1b2023, #090b0c); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -10px 14px rgba(0, 0, 0, 0.55); }
-.flight[data-skin="keycaps"] .keyslot button:first-child { border-radius: 4px 4px 0 0; } .flight[data-skin="keycaps"] .keyslot button:last-child { border-radius: 0 0 4px 4px; } .flight[data-skin="keycaps"] .keyslot.single button { border-radius: 4px; }
+.flight[data-skin="keycaps"] .keyslot button:first-of-type { border-radius: 4px 4px 0 0; } .flight[data-skin="keycaps"] .keyslot button:last-of-type { border-radius: 0 0 4px 4px; } .flight[data-skin="keycaps"] .keyslot.single button { border-radius: 4px; }
 .flight[data-skin="tiles"] .keyslot { border: 1px solid var(--hairline); background: #0e1316; }
+.flight[data-skin="tiles"] .keyslot .legend { color: var(--fl-steel); padding-top: 3px; }
 .flight[data-skin="tiles"] .keyslot button { color: var(--fl-dim); }
-.flight[data-skin="tiles"] .keyslot button + button { border-top: 1px solid var(--hairline); }
+.flight[data-skin="tiles"] .keyslot .legend + button, .flight[data-skin="tiles"] .keyslot button + button { border-top: 1px solid var(--hairline); }
 /* quantum bars without ship.quantum: the slot stays, nothing fills it */
 .flight .qm.na { color: var(--fl-dim); }
 

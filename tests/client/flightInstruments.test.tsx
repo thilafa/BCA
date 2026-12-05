@@ -242,3 +242,20 @@ describe('instrument row', () => {
     expect(cell('pwr')).toHaveAttribute('data-state', 'minor')
   })
 })
+
+describe('tapes with no reading (R14)', () => {
+  it('dim their scale while the reading is unavailable, so a scale centred on N / 0 m does not read as a value', () => {
+    const telemetry = setup(frameOf(fullShip()))
+    render(<ShipView />)
+    expect(screen.getByTestId('hdg-scale')).not.toHaveClass('na')
+    expect(screen.getByTestId('alt-scale')).not.toHaveClass('na')
+    act(() => telemetry.push(frameOf(fullShip({ heading: null }))))
+    expect(screen.getByTestId('hdg-scale')).toHaveClass('na')
+    expect(screen.getByTestId('alt-scale')).not.toHaveClass('na')
+    act(() => telemetry.push(null))
+    expect(screen.getByTestId('hdg-scale')).toHaveClass('na')
+    expect(screen.getByTestId('alt-scale')).toHaveClass('na')
+    act(() => telemetry.push(frameOf(fullShip())))
+    expect(screen.getByTestId('alt-scale')).not.toHaveClass('na')
+  })
+})

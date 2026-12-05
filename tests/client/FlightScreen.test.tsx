@@ -211,3 +211,39 @@ describe('flight icons', () => {
     expect(broadcast!.querySelector('path')).not.toBeNull()
   })
 })
+
+describe('ON FOOT before slice 5 (R12)', () => {
+  const log = { armistice: true, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }
+  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log }
+
+  it('shows the ship panels with every telemetry reading unavailable; what the log says stays', () => {
+    const telemetry = fakeTelemetry()
+    vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, settings: settings(), flight }))
+    render(<FlightScreen />)
+    act(() => telemetry.push({ ship: shipFrame(), actor: null }))
+    expect(screen.getByTestId('spd-value')).toHaveTextContent('212')
+    expect(document.querySelector('.deck [data-id="gear"]')).toHaveClass('key')
+    fireEvent.click(ctxButton('ON FOOT'))
+    expect(root()).toHaveAttribute('data-ctx', 'foot')
+    expect(screen.getByTestId('spd-value')).toHaveTextContent('—')
+    expect(document.querySelector('.deck [data-id="gear"]')).toHaveClass('keyslot')
+    expect(document.querySelector('.cell[data-id="landed"]')).toHaveAttribute('data-state', 'na')
+    expect(document.querySelector('.cell[data-id="armistice"]')).toHaveAttribute('data-state', 'on')
+    // the strip still names the ship (D6)
+    expect(document.querySelector('.strip')).toHaveTextContent('Ironclad Assault')
+    act(() => telemetry.push({ ship: shipFrame({ speed: 300 }), actor: null }))
+    expect(screen.getByTestId('spd-value')).toHaveTextContent('—')
+    fireEvent.click(ctxButton('SHIP'))
+    expect(screen.getByTestId('spd-value')).toHaveTextContent('300')
+    expect(document.querySelector('.deck [data-id="gear"]')).toHaveClass('key')
+  })
+
+  it('a pinned context can be given at mount (the preview page)', () => {
+    setup()
+    render(<FlightScreen pin="foot" />)
+    expect(root()).toHaveAttribute('data-ctx', 'foot')
+    expect(ctxButton('ON FOOT')).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(ctxButton('ON FOOT'))
+    expect(root()).toHaveAttribute('data-ctx', 'ship')
+  })
+})

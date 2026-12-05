@@ -6,7 +6,7 @@ import { CONTEXT_HOLD_MS, initialContext, stepContext, type ContextState } from 
 import type { FlightContext, HudFrame } from '@shared/telemetry'
 import { useBca } from '../BcaProvider'
 import { ShipView } from '../components/flight/ShipView'
-import { useTelemetryFrame, useTelemetrySelector, useTelemetrySubscription } from '../flight/useTelemetry'
+import { TelemetryMask, useTelemetryFrame, useTelemetrySelector, useTelemetrySubscription } from '../flight/useTelemetry'
 
 /** The HUD's design size: the prototype's 1280x800 without its 52 px stand-in for the app's top band. */
 export const STAGE_W = 1280
@@ -14,13 +14,14 @@ export const STAGE_H = 800 - 52
 
 /**
  * The shown context: automatic from the frames (stepContext, a 2 s hold), unless the owner pinned one. A timer
- * finishes a hold when no further frame arrives; with no frames at all the context stays as it is.
+ * finishes a hold when no further frame arrives; with no frames at all the context stays as it is. `pin` is a
+ * context pinned from the start (the preview page).
  */
-function useFlightContext(): { shown: FlightContext; press: (c: FlightContext) => void } {
+function useFlightContext(pin: FlightContext | null): { shown: FlightContext; press: (c: FlightContext) => void } {
   const { telemetry } = useBca()
   const auto = useRef<ContextState>(initialContext())
   const [autoShown, setAutoShown] = useState<FlightContext>(auto.current.shown)
-  const [pinned, setPinned] = useState<FlightContext | null>(null)
+  const [pinned, setPinned] = useState<FlightContext | null>(pin)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const step = (frame: HudFrame | null): void => {
     const s = stepContext(auto.current, frame, Date.now())
@@ -63,19 +64,21 @@ function useStageScale(): { box: React.RefObject<HTMLDivElement | null>; transfo
   return { box, transform: `translate(${x}px, 0) scale(${k})` }
 }
 
-/** The FLIGHT tab: the strip and the ship view on a 1280-wide stage scaled to the screen. */
-export function FlightScreen(): React.JSX.Element {
+/** The FLIGHT tab: the strip and the ship view on a 1280-wide stage scaled to the screen. `pin`: a context pinned at mount. */
+export function FlightScreen({ pin = null }: { pin?: FlightContext | null } = {}): React.JSX.Element {
   const bca = useBca()
   useTelemetrySubscription()
   const skin = bca.settings?.flight.skin ?? 'keycaps'
-  const context = useFlightContext()
+  const context = useFlightContext(pin)
   const stage = useStageScale()
   return (
     <div className="flight" data-skin={skin} data-ctx={context.shown} ref={stage.box}>
       <div className="hud" style={{ transform: stage.transform }}>
         <Strip context={context.shown} onContext={context.press} />
-        {/* ON FOOT shows the ship panels until the on-foot screen comes (slice 5) */}
-        <ShipView />
+        {/* ON FOOT shows the ship panels with every telemetry reading unavailable until the on-foot screen comes (slice 5, R12) */}
+        <TelemetryMask.Provider value={context.shown === 'foot'}>
+          <ShipView />
+        </TelemetryMask.Provider>
       </div>
     </div>
   )

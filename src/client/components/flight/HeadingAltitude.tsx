@@ -99,6 +99,8 @@ export function HeadingAltitude(): React.JSX.Element {
     const heading = ship?.heading ?? null
     writeText(hdgText.current, fmtHeading(heading))
     hdgText.current?.classList.toggle('na', heading === null)
+    // no reading: the scale dims too (R14), so a tape resting on N / 0 m does not read as a value
+    hdgTape.current?.classList.toggle('na', heading === null)
     show(hdgPointer.current, heading !== null)
     if (heading === null) e.hdg.clear()
     else e.hdg.set(((heading % 360) + 360) % 360)
@@ -107,6 +109,7 @@ export function HeadingAltitude(): React.JSX.Element {
     const radar = ship?.radarAltitude ?? null
     writeText(altText.current, fmtGrouped(altitude))
     altText.current?.classList.toggle('na', altitude === null)
+    altTape.current?.classList.toggle('na', altitude === null)
     show(altPointer.current, altitude !== null)
     if (altitude === null) e.alt.clear()
     else e.alt.set(altitude)
@@ -133,7 +136,7 @@ export function HeadingAltitude(): React.JSX.Element {
             <rect x={6} y={32} width={286} height={44} />
           </clipPath>
           <g clipPath="url(#fl-hc)">
-            <g ref={hdgTape} transform={`translate(${HC} 0)`}>
+            <g ref={hdgTape} className="scale na" transform={`translate(${HC} 0)`} data-testid="hdg-scale">
               <HeadingTicks />
             </g>
           </g>
@@ -160,7 +163,7 @@ export function HeadingAltitude(): React.JSX.Element {
               <rect x={0} y={26} width={124} height={230} fill="url(#fl-ag)" />
             </mask>
             <g mask="url(#fl-am)">
-              <g ref={altTape} transform={`translate(0 ${ALC})`}>
+              <g ref={altTape} className="scale na" transform={`translate(0 ${ALC})`} data-testid="alt-scale">
                 <g ref={ground} visibility="hidden" data-testid="alt-ground">
                   <rect ref={groundRect} x={0} y={0} width={124} height={400} fill="var(--amber)" opacity={0.16} />
                   <line ref={groundLine} x1={0} x2={124} y1={0} y2={0} stroke="var(--amber)" strokeWidth={1.5} />

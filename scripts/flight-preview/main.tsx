@@ -1,7 +1,7 @@
 // The dev-only FLIGHT preview: the tab under the app's top band, rendered from a fixture frame instead of a server,
 // so it can be screenshotted against docs/design/flight-hud/prototype.html. Not part of the production build.
 // Query: ?skin=keycaps|tiles&frame=full|live|none|changed&ctx=ship|foot
-import { StrictMode, useEffect, useRef } from 'react'
+import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/barlow-condensed/500.css'
 import '@fontsource/barlow-condensed/600.css'
@@ -25,19 +25,13 @@ const ctx = pick<FlightContext>('ctx', ['ship', 'foot'], 'ship')
 const api = previewApi(skin, frame)
 
 function Preview(): React.JSX.Element {
-  // ON FOOT is shown by pinning it, as a press on the strip does; once, as StrictMode runs the effect twice
-  const pinned = useRef(false)
-  useEffect(() => {
-    if (ctx !== 'foot' || pinned.current) return
-    pinned.current = true
-    document.querySelector<HTMLButtonElement>('.flight .ctx button:last-child')?.click()
-  }, [])
   return (
     <PreviewApiProvider value={api}>
       <div className="shell">
         <TopBand active="flight" log={{ connected: true, path: api.settings?.logPath ?? null }} ship="DRAKE IRONCLAD" telemetry={api.flight?.telemetry ?? null} />
         <main className="screen screen-fixed">
-          <FlightScreen />
+          {/* ON FOOT is pinned at mount, as a press on the strip would */}
+          <FlightScreen pin={ctx === 'foot' ? 'foot' : null} />
         </main>
       </div>
     </PreviewApiProvider>
