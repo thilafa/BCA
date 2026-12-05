@@ -19,7 +19,8 @@ export const PING_HOLD_MAX_MS = 2000
  * beside it, as the prototype's request buttons (`.req .btn`, neutral) and radar scope (`.radar .scope`, muted green,
  * with its two sonar rings). The yellow face is the prototype's Flight ready start button (`.start`): 65 px in the
  * keys row, where its label sits on the face itself, one word per line. Pressable when main allows it (else disabled,
- * same look, D5); it sinks while held, and rings once main accepts the press. The green face is the ping: a tap, or a
+ * same look, D5); it sinks while held, and rings once main accepts the press; while main holds it pending it pulses
+ * amber and ignores presses (R27). The green face is the ping: a tap, or a
  * hold that charges and sends its length.
  */
 export function RoundButton({ id, label, icon, face = 'neutral' }: { id: ControlId; label: string; icon?: IconName; face?: RoundFace }): React.JSX.Element {
@@ -29,14 +30,14 @@ export function RoundButton({ id, label, icon, face = 'neutral' }: { id: Control
 
 function RequestButton({ id, label, icon, yellow }: { id: ControlId; label: string; icon?: IconName; yellow: boolean }): React.JSX.Element {
   const control = useControl(id)
-  const motion = usePressMotion(control.enabled)
+  const motion = usePressMotion(control.enabled && !control.pending)
   const [sent, showSent] = useFlash(SENT_MS)
   const press = async (): Promise<void> => {
     if (await control.press()) showSent('sent')
   }
   if (yellow) {
     return (
-      <button type="button" className={classes('start', motion.down && 'down', sent)} aria-label={label} disabled={!control.enabled} onClick={() => void press()} {...motion.handlers}>
+      <button type="button" className={classes('start', control.pending && 'pend', motion.down && 'down', sent)} aria-label={label} disabled={!control.enabled} onClick={() => void press()} {...motion.handlers}>
         <span>
           {label.split(' ').map((word, i) => (
             <Fragment key={i}>
@@ -49,7 +50,7 @@ function RequestButton({ id, label, icon, yellow }: { id: ControlId; label: stri
     )
   }
   return (
-    <div className={classes('req', sent)}>
+    <div className={classes('req', control.pending && 'pend', sent)}>
       <button type="button" className={classes('btn', motion.down && 'down')} aria-label={label} disabled={!control.enabled} onClick={() => void press()} {...motion.handlers}>
         {icon !== undefined && <Icon name={icon} />}
       </button>
@@ -84,12 +85,12 @@ function PingButton({ label, icon }: { label: string; icon?: IconName }): React.
     const hold = ms >= PING_HOLD_MIN_MS ? Math.min(PING_HOLD_MAX_MS, ms) : undefined
     if (await control.press(undefined, hold)) showFire(hold === undefined ? 'fire' : 'fire strong')
   }
-  const charging = down && control.enabled
+  const charging = down && control.enabled && !control.pending
   return (
     <div className="radar">
       <button
         type="button"
-        className={classes('scope', charging && 'down charging', fire)}
+        className={classes('scope', control.pending && 'pend', charging && 'down charging', fire)}
         aria-label={label}
         disabled={!control.enabled}
         onPointerDown={() => {

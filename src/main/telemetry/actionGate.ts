@@ -161,8 +161,10 @@ export function createActionGate(deps: ActionGateDeps): ActionGate {
     const answered = (result: string): void => {
       record({ at: p.at, id: p.id, action: p.action, result, from: p.from })
       if (result === OK) {
-        // a reply for a press dropped since (cancel, disconnect, a newer press) plays nothing
-        if (pending.get(p.id) === p && (control?.kind === 'request' || control?.kind === 'toggle')) deps.onSound('request')
+        // a reply for a press dropped since (cancel, disconnect, a newer press) plays nothing. A press telemetry will
+        // confirm (a toggle with a reading: ESP) plays only its confirm, so one press makes one result sound
+        const unconfirmed = control?.kind === 'request' || (control?.kind === 'toggle' && p.expected === null)
+        if (pending.get(p.id) === p && unconfirmed) deps.onSound('request')
         return
       }
       // refused or failed: the control returns to the reported state; never retried

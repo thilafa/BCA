@@ -1,9 +1,10 @@
-// End to end: a press goes through the real gate, the real unary call and the fake game, wired as src/main/index.ts
-// wires them (the telemetry reader's status drives connected/disconnected, its frames go through liveFrame to the gate).
+// End to end: a press goes through the real gate, the real unary call and the fake game, wired by the helper
+// src/main/index.ts uses (the telemetry reader's status drives connected/disconnected, its frames go through liveFrame
+// to the gate, the setting turned off cancels).
 import { afterEach, describe, expect, it } from 'vitest'
-import type { FlightState } from '@shared/telemetry'
 import { ACTION_PENDING, ACTION_UNAVAILABLE, ACTIONS_OFF } from '@shared/protocol'
 import { createActionGate, type ActionGate } from '../../src/main/telemetry/actionGate'
+import { createActionWiring, type ActionWiring } from '../../src/main/telemetry/actionWiring'
 import { listTriggerableActions, triggerGameAction } from '../../src/main/telemetry/gameActions'
 import { createLiveFrame, type LiveFrame } from '../../src/main/telemetry/liveFrame'
 import { createTelemetryReader, type TelemetryReader } from '../../src/main/telemetry/reader'
@@ -42,7 +43,10 @@ interface Wired {
   triggers: string[]
   /** ListTriggerableActions calls BCA made */
   lists: number
+  /** ListTriggerableActions answers BCA received */
+  answered: number
   allowed: { on: boolean }
+  wiring: ActionWiring
 }
 
 async function wire(opts: { live410?: boolean; allowed: boolean }): Promise<Wired> {
@@ -50,15 +54,19 @@ async function wire(opts: { live410?: boolean; allowed: boolean }): Promise<Wire
   cleanups.push(() => game.stop())
   const allowed = { on: opts.allowed }
   const live = createLiveFrame()
-  const w = { game, live, triggers: [] as string[], lists: 0, allowed } as Wired
+  const w = { game, live, triggers: [] as string[], lists: 0, answered: 0, allowed } as Wired
   w.gate = createActionGate({
     trigger: (action, holdMs) => {
       w.triggers.push(action)
       return triggerGameAction(game.port, action, holdMs)
     },
-    listActions: () => {
+    listActions: async () => {
       w.lists += 1
-      return listTriggerableActions(game.port)
+      try {
+        return await listTriggerableActions(game.port)
+      } finally {
+        w.answered += 1
+      }
     },
     now: () => Date.now(),
     setTimer: (fn, ms) => setTimeout(fn, ms),
@@ -66,22 +74,18 @@ async function wire(opts: { live410?: boolean; allowed: boolean }): Promise<Wire
     onChange: () => undefined,
     onSound: () => undefined
   })
-  const isLive = (state: FlightState): boolean => state === 'connected' || state === 'schema-mismatch'
-  let actionsLive = false
+  w.wiring = createActionWiring(w.gate, { onWarning: () => undefined, onError: () => undefined })
   w.reader = createTelemetryReader({
     port: game.port,
     retryMs: 30,
     backoffMs: 120,
     onFrame: (frame) => {
       live.frame(frame)
-      w.gate.frame(live.current())
+      w.wiring.frame(live.current())
     },
     onStatus: (status) => {
       live.status(status.state)
-      const nowLive = isLive(status.state)
-      if (nowLive && !actionsLive) void w.gate.connected()
-      if (!nowLive && actionsLive) w.gate.disconnected()
-      actionsLive = nowLive
+      w.wiring.status(status.state)
     }
   })
   cleanups.push(() => w.reader.stop())
@@ -90,8 +94,9 @@ async function wire(opts: { live410?: boolean; allowed: boolean }): Promise<Wire
   game.push(FLYING)
   await until(() => w.reader.status.state === 'connected' && live.current() !== null)
   // the list is asked for once per connection, whatever the setting (R23)
-  await until(() => w.lists === 1)
-  await sleep(50) // the list's answer
+  // the gate takes the answer in the same turn it arrives
+  await until(() => w.answered === 1)
+  expect(w.lists).toBe(1)
   return w
 }
 
@@ -117,6 +122,21 @@ describe('flight actions end to end', () => {
       ['gear', 'v_deploy_landing_system', 'OK', 'pc']
     ])
     expect(w.lists).toBe(1)
+  })
+
+  it('the setting turned off while an action is queued: it is never sent', async () => {
+    const w = await wire({ allowed: true })
+    expect(w.gate.view(true).available).toContain('lights')
+    // the first leaves at once, the second waits its 250 ms turn
+    expect(w.gate.press({ id: 'gear', half: 'on', local: true }, w.allowed.on, w.live.current())).toBeNull()
+    expect(w.gate.press({ id: 'lights', half: 'off', local: true }, w.allowed.on, w.live.current())).toBeNull()
+    w.allowed.on = false
+    w.wiring.allowActions(false)
+    expect(w.gate.view(false).pending).toEqual([])
+    await sleep(600)
+    expect(w.triggers).toEqual(['v_deploy_landing_system'])
+    expect(w.game.triggered.map((t) => t.action)).toEqual(['v_deploy_landing_system'])
+    expect(w.gate.log().map((e) => [e.id, e.result])).toContainEqual(['lights', 'DROPPED'])
   })
 
   it('LIVE 4.10 (UNIMPLEMENTED): no TriggerGameAction is ever made, every key unavailable', async () => {

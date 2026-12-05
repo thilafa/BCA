@@ -52,8 +52,8 @@ no writes to game files. It learns about your contracts from three sources only:
 
 Separately, BCA can optionally read the game's own local telemetry service on this PC. It is off by default (Settings
 › FLIGHT › GAME TELEMETRY), connects only to your own PC (loopback) and sends nothing to the internet. While it is on,
-BCA asks the game for its telemetry stream and, once per connection, which actions the game accepts (a read; nothing
-is sent to the game by asking). BCA sends an action to the game only when you press its key on the FLIGHT tab, and
+BCA asks the game for its telemetry stream and, once per connection, which actions the game accepts (asking sends no
+action to the game). BCA sends an action to the game only when you press its key on the FLIGHT tab, and
 only while **Settings › FLIGHT › ALLOW BCA TO SEND ACTIONS TO THE GAME** is on (off by default, changed on the PC
 only). It never sends an action you did not press, never sends one twice, and never sends self-destruct. Settings ›
 FLIGHT shows the connection state, what `Game.log` says about your ship and position, and the last actions sent.

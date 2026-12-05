@@ -284,6 +284,18 @@ describe('flight.css', () => {
     for (const s of transitioned) expect(off).toContain(s)
   })
 
+  it('reduced motion stops the pending pulse of requests, FLIGHT READY, PING and the guarded keys (R27)', () => {
+    const body = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    const at = body.indexOf('@media (prefers-reduced-motion: reduce)')
+    const off = [...body.slice(at).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => /animation\s*:\s*none/.test(m[2]!))
+      .flatMap((m) => m[1]!.split(',').map((x) => x.trim()))
+    for (const s of ['.flight[data-skin] .req.pend .btn .ico', '.flight[data-skin] .start.pend span', '.flight[data-skin] .scope.pend .ico', '.flight[data-skin] .grd.pend']) {
+      expect(body.slice(0, at)).toContain(s)
+      expect(off).toContain(s)
+    }
+  })
+
   it("leaves the FLIGHT controls out of the app's hover border: a pressable EJECT keeps its red border (prototype)", () => {
     const hover = themeCss.match(/^button:hover[^{]*\{[^}]*\}/m)?.[0] ?? ''
     expect(hover).toContain('border-color: var(--cyan)')

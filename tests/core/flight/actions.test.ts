@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALL_ACTIONS, CONTROLS, actionFor, expectedState, halfTarget } from '@core/flight/actions'
+import { ALL_ACTIONS, CONTROLS, actionFor, halfTarget } from '@core/flight/actions'
 import { CONTROL_IDS, KEY_IDS } from '@shared/telemetry'
 
 /** Spec §5.6 key table: id → [on action, off action]. */
@@ -116,28 +116,5 @@ describe('halfTarget', () => {
     expect(halfTarget('ping', 'on')).toBeNull()
     expect(halfTarget('engage', 'on')).toBeNull()
     expect(halfTarget('__proto__', 'on')).toBeNull()
-  })
-})
-
-describe('expectedState', () => {
-  it('is the state the explicit action sets', () => {
-    expect(expectedState('lights', 'v_lights_on')).toBe(true)
-    expect(expectedState('lights', 'v_lights_off')).toBe(false)
-    expect(expectedState('gear', 'v_deploy_landing_system')).toBe(true)
-    expect(expectedState('locks', 'v_unlock_all_doors')).toBe(false)
-  })
-
-  it('is the mode set', () => {
-    expect(expectedState('mode', 'v_master_mode_set_nav')).toBe('nav')
-    expect(expectedState('mode', 'v_master_mode_set_scm')).toBe('scm')
-  })
-
-  it('is null for toggles, requests, unknown ids and foreign actions', () => {
-    expect(expectedState('esp', 'v_ifcs_toggle_esp')).toBeNull()
-    expect(expectedState('engage', 'v_toggle_qdrive_engagement')).toBeNull()
-    expect(expectedState('ping', 'v_invoke_ping')).toBeNull()
-    expect(expectedState('lights', 'v_deploy_landing_system')).toBeNull()
-    expect(expectedState('__proto__', 'v_lights_on')).toBeNull()
-    expect(expectedState('nope', 'v_lights_on')).toBeNull()
   })
 })

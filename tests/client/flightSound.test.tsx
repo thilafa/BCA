@@ -9,16 +9,23 @@ import type { PublicSettings, ServerMsg } from '@shared/protocol'
 import { BcaConnection } from '../../src/client/connection'
 import { useBca } from '../../src/client/BcaProvider'
 import { ShipView } from '../../src/client/components/flight/ShipView'
+import { FlightScreen } from '../../src/client/screens/FlightScreen'
 import { createFlightSound, LOCAL_SOUND_KEY, readLocalSound, writeLocalSound } from '../../src/client/flight/sound'
 import notices from '../../THIRD_PARTY_NOTICES.md?raw'
 import { bcaApi, fakeTelemetry, FLIGHT_SETTINGS, shipFrame } from './bcaFixtures'
 
-const shared = vi.hoisted(() => ({ played: [] as string[] }))
+const shared = vi.hoisted(() => ({ played: [] as string[], made: 0 }))
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 vi.mock('../../src/client/flight/sound', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/client/flight/sound')>()
   // the app-wide player is a recorder here; createFlightSound stays real
-  return { ...real, flightSound: () => ({ play: (s: string) => shared.played.push(s) }) }
+  return {
+    ...real,
+    flightSound: () => {
+      shared.made++
+      return { play: (s: string) => shared.played.push(s) }
+    }
+  }
 })
 
 /** A Web Audio context that records the nodes it made and the ones that were started. */
@@ -60,6 +67,7 @@ const flush = () => act(async () => undefined)
 
 beforeEach(() => {
   shared.played = []
+  shared.made = 0
   vi.stubGlobal(
     'fetch',
     vi.fn(() => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(16)) }))
@@ -142,9 +150,9 @@ class MockSocket {
   }
 }
 
-function connection(local: boolean, sounds: boolean) {
+function connection(local: boolean, sounds: boolean, inject = true) {
   const play = vi.fn()
-  const c = new BcaConnection({ pageUrl: 'http://localhost:5173/', WebSocketImpl: MockSocket as unknown as typeof WebSocket, sound: { play } })
+  const c = new BcaConnection({ pageUrl: 'http://localhost:5173/', WebSocketImpl: MockSocket as unknown as typeof WebSocket, ...(inject ? { sound: { play } } : {}) })
   c.connect()
   const s = MockSocket.last
   s.readyState = 1
@@ -177,6 +185,43 @@ describe('flight.sound on the connection', () => {
     const { s, play } = connection(false, true)
     s.receive({ type: 'flight.sound', sound: 'request' })
     expect(play).not.toHaveBeenCalled()
+  })
+})
+
+// the first press of a session must not be silent: the player (its sample fetched, its unlock listeners on) is made
+// before any sound is asked for
+describe('the player is made early', () => {
+  it('the PC makes it as soon as it learns FLIGHT SOUNDS is on, before any flight.sound', () => {
+    connection(true, true, false)
+    expect(shared.made).toBeGreaterThan(0)
+    expect(shared.played).toEqual([])
+  })
+
+  it('not with FLIGHT SOUNDS off, nor on a tablet', () => {
+    connection(true, false, false)
+    connection(false, true, false)
+    expect(shared.made).toBe(0)
+  })
+
+  const openTab = (local: boolean, sounds = true) => {
+    const settings = { flight: { ...FLIGHT_SETTINGS, sounds } } as unknown as PublicSettings
+    vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry: fakeTelemetry(null), local, settings }))
+    render(<FlightScreen />)
+  }
+
+  it('a tablet with LOCAL SOUND on makes it when the FLIGHT tab opens', () => {
+    writeLocalSound(true)
+    openTab(false)
+    expect(shared.made).toBeGreaterThan(0)
+    expect(shared.played).toEqual([])
+  })
+
+  it('a tablet without LOCAL SOUND, or with FLIGHT SOUNDS off, does not', () => {
+    openTab(false)
+    cleanup()
+    writeLocalSound(true)
+    openTab(false, false)
+    expect(shared.made).toBe(0)
   })
 })
 

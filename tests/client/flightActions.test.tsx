@@ -157,6 +157,49 @@ describe('pending', () => {
     await settle()
     expect(flightAction).not.toHaveBeenCalled()
   })
+
+  // R27: amber only while waiting for the game covers the requests, FLIGHT READY, PING and the guarded keys too
+  it('pending requests, FLIGHT READY and PING pulse amber (`pend`) and ignore presses', async () => {
+    const { flightAction } = setup(frameOf(), { ...ALL_ON, pending: ['atc', 'dock', 'hail', 'fltready', 'ping'] as ControlId[] })
+    render(<ShipView />)
+    for (const name of ['ATC', 'DOCKING', 'HAIL']) {
+      const button = screen.getByRole('button', { name })
+      expect(button.closest('.req')).toHaveClass('pend')
+      fireEvent.click(button)
+    }
+    expect(screen.getByRole('button', { name: 'FLIGHT READY' })).toHaveClass('pend')
+    fireEvent.click(screen.getByRole('button', { name: 'FLIGHT READY' }))
+    const ping = screen.getByRole('button', { name: 'PING' })
+    expect(ping).toHaveClass('pend')
+    fireEvent.pointerDown(ping)
+    expect(ping).not.toHaveClass('down')
+    fireEvent.pointerUp(ping)
+    fireEvent.click(ping)
+    await settle()
+    expect(flightAction).not.toHaveBeenCalled()
+  })
+
+  it('a request not pending has no `pend`', () => {
+    setup(frameOf(), { ...ALL_ON, pending: ['hail'] as ControlId[] })
+    render(<ShipView />)
+    expect(screen.getByRole('button', { name: 'ATC' }).closest('.req')).not.toHaveClass('pend')
+    expect(screen.getByRole('button', { name: 'EJECT' })).not.toHaveClass('pend')
+  })
+
+  it('pending EJECT and EXIT pulse amber and a 2 s hold sends nothing', async () => {
+    const { flightAction } = setup(frameOf(), { ...ALL_ON, pending: ['eject', 'exit'] as ControlId[] })
+    render(<ShipView />)
+    for (const name of ['EJECT', 'EXIT']) {
+      const button = screen.getByRole('button', { name })
+      expect(button).toHaveClass('pend')
+      fireEvent.pointerDown(button)
+      expect(button).not.toHaveClass('hold')
+      act(() => vi.advanceTimersByTime(2500))
+      fireEvent.pointerUp(button)
+    }
+    await settle()
+    expect(flightAction).not.toHaveBeenCalled()
+  })
 })
 
 describe('requests', () => {

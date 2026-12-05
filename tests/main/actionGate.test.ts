@@ -258,14 +258,23 @@ describe('the action gate sends', () => {
     expect(changes).toBe(before + 1)
   })
 
-  it('a toggle (ESP) leaves pending when its state flips', async () => {
+  it('a toggle (ESP) leaves pending when its state flips; one press, one sound for its result: the confirm only', async () => {
     await gate.connected()
     gate.press({ id: 'esp', half: 'on', ...PC }, true, frame({ assists: { decoupled: false, gSafe: true, proximity: false, esp: false } }))
     await settle()
     expect(calls).toEqual([{ action: 'v_ifcs_toggle_esp', holdMs: null }])
+    expect(sounds).toEqual(['press'])
     gate.frame(frame({ assists: { decoupled: false, gSafe: true, proximity: false, esp: true } }))
     expect(gate.view(true).pending).toEqual([])
-    expect(sounds).toEqual(['press', 'request', 'confirm'])
+    expect(sounds).toEqual(['press', 'confirm'])
+  })
+
+  it('a toggle without a reading (ESP unknown, ENGAGE) plays the request sound on its OK', async () => {
+    await gate.connected()
+    gate.press({ id: 'esp', ...PC }, true, frame({ assists: { decoupled: false, gSafe: true, proximity: false, esp: null } }))
+    await settle()
+    expect(calls).toEqual([{ action: 'v_ifcs_toggle_esp', holdMs: null }])
+    expect(sounds).toEqual(['press', 'request'])
   })
 
   it('without a confirmation, pending clears at 3 s and nothing is retried', async () => {

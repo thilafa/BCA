@@ -97,21 +97,3 @@ export function halfTarget(id: string, half?: string): Tri | 'nav' | 'scm' {
   }
   return null
 }
-
-/** The state telemetry should report once the action took, used to leave pending; null when nothing is awaited. */
-export function expectedState(id: string, action: string): Tri | 'nav' | 'scm' | null {
-  const control = controlFor(id)
-  if (!control) return null
-  switch (control.kind) {
-    case 'explicit':
-      if (action === control.on) return true
-      if (action === control.off) return false
-      return null
-    case 'mode':
-      if (action === MODE_ACTIONS.nav) return 'nav'
-      if (action === MODE_ACTIONS.scm) return 'scm'
-      return null
-    default:
-      return null
-  }
-}

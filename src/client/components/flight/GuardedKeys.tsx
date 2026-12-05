@@ -16,7 +16,7 @@ export function GuardedKeys(): React.JSX.Element {
 
 /**
  * A guarded key: held, its bar fills over 2 s (`.hold`) and the press is sent when it completes; released or left
- * before, nothing is sent. A click (or the keyboard) alone never sends.
+ * before, nothing is sent. A click (or the keyboard) alone never sends. Pending, it pulses amber and no hold starts (R27).
  */
 function GuardedKey({ id, label }: { id: 'eject' | 'exit'; label: string }): React.JSX.Element {
   const control = useControl(id)
@@ -48,7 +48,7 @@ function GuardedKey({ id, label }: { id: 'eject' | 'exit'; label: string }): Rea
   return (
     <button
       type="button"
-      className={classes('grd', holding && control.enabled && 'hold')}
+      className={classes('grd', control.pending && 'pend', holding && control.enabled && !control.pending && 'hold')}
       disabled={!control.enabled}
       onPointerDown={start}
       onPointerUp={cancel}

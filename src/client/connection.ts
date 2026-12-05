@@ -378,6 +378,14 @@ export class BcaConnection {
     for (const l of this.telemetryListeners) l(frame)
   }
 
+  /**
+   * The PC with FLIGHT SOUNDS on makes this page's player as soon as it knows, so the press sample is loaded and the
+   * unlock listeners are on before the first `flight.sound` (else the session's first press is silent).
+   */
+  private prepareSound(): void {
+    if (this.sound === undefined && this.snapshot.local && this.snapshot.settings?.flight.sounds === true) flightSound()
+  }
+
   private handle(msg: ServerMsg): void {
     switch (msg.type) {
       case 'telemetry':
@@ -396,9 +404,11 @@ export class BcaConnection {
           historyIndex: msg.historyIndex ?? [],
           undoableArchive: msg.undoableArchive ?? false
         })
+        this.prepareSound()
         break
       case 'session':
         this.update({ local: msg.local })
+        this.prepareSound()
         break
       case 'view':
         this.update({ view: msg.view })

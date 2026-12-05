@@ -202,7 +202,7 @@ const entries = {
     title: 'FLIGHT SOUNDS',
     body:
       'Plays the FLIGHT sounds on this PC: a click for each key or button press, from any screen, a relay when the ' +
-      'game confirms, a soft tone for a request and a chime for a new warning. Second screens stay silent.',
+      'game confirms, a soft tone for a request and a chime for a new warning. Second screens stay silent unless their LOCAL SOUND is on.',
     meta: 'SHARED · ON BY DEFAULT'
   },
   'flight.localSound': {

@@ -38,10 +38,10 @@ import type { CaptureSettings, OverlaySettings } from '../shared/protocol'
 import { createLiveFrame } from './telemetry/liveFrame'
 import { createFlightSpeeds } from './telemetry/flightSpeeds'
 import { createActionGate } from './telemetry/actionGate'
+import { createActionWiring } from './telemetry/actionWiring'
 import { listTriggerableActions, triggerGameAction } from './telemetry/gameActions'
-import { warningRaised } from '../core/flight/hudModel'
 import type { FlightSound } from '../shared/protocol'
-import type { FlightState, FlightView, HudFrame, LogFlightState, ShipFrame } from '../shared/telemetry'
+import type { FlightView, HudFrame, LogFlightState } from '../shared/telemetry'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
 import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
@@ -229,31 +229,22 @@ async function main(): Promise<void> {
     onChange: () => server?.flightChanged(),
     onSound: flightSound
   })
-  /** the stream is live (as liveFrame counts it): the action list is asked for once per live connection */
-  const isLive = (state: FlightState): boolean => state === 'connected' || state === 'schema-mismatch'
-  let actionsLive = false
-  /** the last frame's warnings: a warning newly lit plays the chime once */
-  let lastWarnings: ShipFrame['warnings'] = null
+  // the list is asked for once per live connection, a drop or the setting turned off cancels, a new warning chimes
+  const actionWiring = createActionWiring(actions, {
+    onWarning: () => flightSound('warning'),
+    onError: logError('asking the game for its actions failed')
+  })
   const telemetry = createTelemetryReader({
     onFrame: (frame) => {
       live.frame(frame)
       const shown = live.current()
-      actions.frame(shown)
-      const warnings = shown?.ship?.warnings ?? null
-      if (warningRaised(lastWarnings, warnings)) flightSound('warning')
-      lastWarnings = warnings
+      actionWiring.frame(shown)
       if (speedsChanged()) server?.flightChanged()
       server?.telemetryFrame()
     },
     onStatus: (status) => {
       live.status(status.state)
-      const nowLive = isLive(status.state)
-      if (nowLive && !actionsLive) actions.connected().catch(logError('asking the game for its actions failed'))
-      if (!nowLive && actionsLive) {
-        actions.disconnected()
-        lastWarnings = null
-      }
-      actionsLive = nowLive
+      actionWiring.status(status.state)
       speedsChanged() // a dropped stream loses the telemetry ship: the log's ship, or none, goes with the status
       server?.flightChanged()
       // subscribers get null the moment the stream drops
@@ -292,7 +283,7 @@ async function main(): Promise<void> {
     overlayChanged,
     flightChanged: (flight) => {
       // actions turned off: what is queued is dropped and pending clears before anything else happens
-      if (!flight.allowActions) actions.cancel()
+      actionWiring.allowActions(flight.allowActions)
       try {
         if (flight.telemetry) telemetry.start()
         else telemetry.stop()

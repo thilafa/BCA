@@ -6,6 +6,7 @@ import { CONTEXT_HOLD_MS, initialContext, stepContext, type ContextState } from 
 import type { FlightContext, HudFrame } from '@shared/telemetry'
 import { useBca } from '../BcaProvider'
 import { ShipView } from '../components/flight/ShipView'
+import { flightSound, readLocalSound } from '../flight/sound'
 import { telemetryStateText } from '../flight/statusText'
 import { TelemetryMask, useTelemetryFrame, useTelemetrySelector, useTelemetrySubscription } from '../flight/useTelemetry'
 
@@ -85,6 +86,12 @@ export function FlightScreen({ pin = null }: { pin?: FlightContext | null } = {}
   const skin = bca.settings?.flight.skin ?? 'keycaps'
   const context = useFlightContext(pin)
   const stage = useStageScale()
+  const sounds = bca.settings?.flight.sounds !== false
+  // a tablet with LOCAL SOUND on makes its player when the tab opens, so its first press is not silent (the
+  // sample is loaded and the unlock listeners are on before it); the PC's is made by the connection
+  useEffect(() => {
+    if (!bca.local && sounds && readLocalSound()) flightSound()
+  }, [bca.local, sounds])
   return (
     <div className="flight" data-skin={skin} data-ctx={context.shown}>
       <Strip context={context.shown} onContext={context.press} inset={stage.inset} />
