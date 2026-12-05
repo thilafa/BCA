@@ -1,25 +1,43 @@
-import { appendFileSync, readFileSync } from 'node:fs'
+import { createWriteStream, readFileSync, type WriteStream } from 'node:fs'
 
 /**
  * Development recorder: one JSON line per stream message, {"t": <ms since the first one>, "b": "<base64>"}.
- * scripts/fake-game-server.mjs --replay reads the same format. A write error stops the recording and never reaches the reader.
+ * scripts/fake-game-server.mjs --replay reads the same format. Lines go through one buffered stream, so a frame never
+ * waits for the disk. A write error stops the recording and never reaches the reader.
  */
-export function createRecorder(file: string): { write(bytes: Uint8Array): void; close(): void } {
+export function createRecorder(file: string): { write(bytes: Uint8Array): void; close(): Promise<void> } {
   let first: number | null = null
-  let open = true
+  let accepting = true
+  let stream: WriteStream | null = null
+  let ended: Promise<void> | null = null
+
+  const open = (): WriteStream => {
+    const s = createWriteStream(file, { flags: 'a' })
+    s.on('error', () => {
+      accepting = false
+    })
+    return s
+  }
+
   return {
     write(bytes) {
-      if (!open) return
+      if (!accepting) return
       const now = Date.now()
       first ??= now
-      try {
-        appendFileSync(file, `${JSON.stringify({ t: now - first, b: Buffer.from(bytes).toString('base64') })}\n`)
-      } catch {
-        open = false
-      }
+      stream ??= open()
+      stream.write(`${JSON.stringify({ t: now - first, b: Buffer.from(bytes).toString('base64') })}\n`)
     },
     close() {
-      open = false
+      accepting = false
+      if (!stream) return Promise.resolve()
+      const s = stream
+      ended ??= new Promise<void>((resolve) => {
+        if (s.destroyed) return resolve()
+        s.once('finish', () => resolve())
+        s.once('error', () => resolve())
+        s.end()
+      })
+      return ended
     }
   }
 }

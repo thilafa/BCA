@@ -472,7 +472,7 @@ async function main(): Promise<void> {
     updater.stop()
     pipeline?.stop()
     telemetry.stop()
-    recorder?.close()
+    void recorder?.close()
     autoScan.dispose()
     hotkey.dispose()
     overlayHotkeys.dispose()
