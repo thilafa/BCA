@@ -193,10 +193,10 @@ Each slice is planned and shipped on its own. Order agreed in principle; the own
 5. **On-foot context** and automatic switching.
 
 **Enabled now, log first.** [owner, 2026-12-04, replacing an earlier feature-flag idea] There is no hidden flag. The
-flight system ships enabled with what  provides today (§3.1: armistice, jurisdiction, quantum target and
+flight system ships enabled with what `Game.log` provides today (§3.1: armistice, jurisdiction, quantum target and
 arrival, ship class, hangar request granted, crime stat raised). Everything that needs telemetry stays unavailable,
 shown as such, until 5.0; that is acceptable. The telemetry connection is a setting, off by default, labelled as
-needing 5.0. The reader keeps a dev-only recorder ().
+needing 5.0. The reader keeps a dev-only recorder (`BCA_FLIGHT_RECORD`).
 
 When 5.0 ships, a first session with the real game checks the open questions of §3 (door state, action replies,
 enabling lines): record a capture and re-extract the schema from the 5.0 exe.
