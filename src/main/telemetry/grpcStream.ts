@@ -1,5 +1,8 @@
 import http2 from 'node:http2'
 import net from 'node:net'
+import { frameMessage, MessageFramer, statusOf } from './grpcWire'
+
+export { MAX_MESSAGE_BYTES } from './grpcWire'
 
 /**
  * How a stream ended. `refused` covers a refused or reset connection, a close before any header and a missed connect
@@ -18,9 +21,6 @@ export interface GrpcStreamHandlers {
 }
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 2_000
-/** a declared message length above this ends the stream: the peer is not the game */
-export const MAX_MESSAGE_BYTES = 4 * 1024 * 1024
-const EMPTY_MESSAGE = Buffer.alloc(5) // compressed flag 0, length 0
 
 /**
  * One server-streaming gRPC call to 127.0.0.1:<port> with an empty request, over cleartext HTTP/2 (prior knowledge).
@@ -36,7 +36,7 @@ export function openGrpcStream(
   let over = false
   let gotHeaders = false
   let trailerStatus: number | null = null
-  let pending: Buffer = Buffer.alloc(0)
+  const framer = new MessageFramer()
 
   // The socket is made here so close() can destroy it directly (a session's own socket is off limits).
   const socket = net.connect(port, '127.0.0.1')
@@ -64,14 +64,8 @@ export function openGrpcStream(
 
   const req = session.request({ ':method': 'POST', ':path': path, 'content-type': 'application/grpc', te: 'trailers' })
   req.on('error', endOnError)
-  req.write(EMPTY_MESSAGE)
-  req.end()
+  req.end(frameMessage(new Uint8Array(0)))
 
-  const statusOf = (headers: http2.IncomingHttpHeaders): number | null => {
-    const raw = headers['grpc-status']
-    const value = Array.isArray(raw) ? raw[0] : raw
-    return value === undefined || value === '' || Number.isNaN(Number(value)) ? null : Number(value)
-  }
   const finishWithStatus = (): void => {
     if (!gotHeaders) return end({ kind: 'refused' })
     end(trailerStatus !== null && trailerStatus !== 0 ? { kind: 'status', grpcStatus: trailerStatus } : { kind: 'ended' })
@@ -93,20 +87,10 @@ export function openGrpcStream(
   })
   req.on('data', (chunk: Buffer) => {
     if (over) return
-    pending = pending.length === 0 ? chunk : Buffer.concat([pending, chunk])
-    while (pending.length >= 5 && !over) {
-      if (pending[0] !== 0) {
-        end({ kind: 'bad-message' })
-        return
-      }
-      const length = pending.readUInt32BE(1)
-      if (length > MAX_MESSAGE_BYTES) {
-        end({ kind: 'bad-message' })
-        return
-      }
-      if (pending.length < 5 + length) return
-      const message = pending.subarray(5, 5 + length)
-      pending = pending.subarray(5 + length)
+    const messages = framer.push(chunk)
+    if (messages === null) return end({ kind: 'bad-message' })
+    for (const message of messages) {
+      if (over) return
       handlers.onMessage(message)
     }
   })
