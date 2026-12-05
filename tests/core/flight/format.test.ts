@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { faceLow, fmtFixed, fmtGrouped, fmtHeading, fmtPercent, fmtSigned, meterLevel } from '@core/flight/format'
+import { faceLow, fmtEta, fmtFixed, fmtGrouped, fmtHeading, fmtPercent, fmtSigned, meterLevel } from '@core/flight/format'
 
 describe('flight format', () => {
   it('shows an unavailable reading as a dash', () => {
@@ -38,5 +38,12 @@ describe('flight format', () => {
     expect(faceLow(0.49)).toBe(true)
     expect(faceLow(0.5)).toBe(false)
     expect(faceLow(null)).toBe(false)
+  })
+  it('formats a time left as m:ss', () => {
+    expect(fmtEta(75)).toBe('1:15')
+    expect(fmtEta(5.4)).toBe('0:05')
+    expect(fmtEta(600)).toBe('10:00')
+    expect(fmtEta(-3)).toBe('0:00')
+    expect(fmtEta(null)).toBe('—')
   })
 })

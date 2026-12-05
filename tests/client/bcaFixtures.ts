@@ -7,7 +7,7 @@ import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { HoldBox, HoldView } from '@core/hold/types'
 import type { OverlaySettings } from '@shared/protocol'
-import type { HudFrame } from '@shared/telemetry'
+import type { HudFrame, ShipFrame } from '@shared/telemetry'
 import type { BcaApi } from '../../src/client/BcaProvider'
 import { objective } from '../builders'
 import { setLocationColors } from '../../src/client/components/locationColors'
@@ -168,6 +168,36 @@ export const diff = (over: Partial<PlanDiff> = {}): PlanDiff => ({
 })
 
 /** A fake telemetry store for BcaApi: `push` delivers a frame; `subscribes` / `unsubscribes` count the first / last holder, `holders` the open ones. */
+/** A complete 5.0-shaped ship frame (every field the HUD reads is present), with `over` applied. */
+export const shipFrame = (over: Partial<ShipFrame> = {}): ShipFrame => ({
+  name: 'Ironclad Assault',
+  className: 'DRAK_Ironclad',
+  speed: 212.4,
+  heading: 66.2,
+  altitude: 1840.3,
+  radarAltitude: 312.2,
+  verticalSpeed: 4.21,
+  g: 1.24,
+  gMax: 2.08,
+  hydrogen: 0.62,
+  quantumFuel: 0.21,
+  boost: { engaged: false, reserves: 0.95 },
+  landed: false,
+  gear: 'retracted',
+  vtol: 'retracted',
+  doorsOpen: false,
+  doorsLocked: true,
+  lights: false,
+  power: { all: true, shields: true, thrusters: true, weapons: true },
+  assists: { decoupled: false, gSafe: true, proximity: true, esp: true },
+  warnings: null,
+  shields: { level: 0.82, faces: [1, 0.86, 1, 0.41] },
+  hull: 0.87,
+  masterMode: 'scm',
+  quantum: { state: 'idle', spool: 0, calibration: 0, destination: null, etaSeconds: null },
+  ...over
+})
+
 export function fakeTelemetry(initial: HudFrame | null = null): BcaApi['telemetry'] & {
   push(frame: HudFrame | null): void
   subscribes: number

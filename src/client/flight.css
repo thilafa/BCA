@@ -259,4 +259,16 @@
 .flight .cell.flash { animation: fl-alarm 2.1s steps(1) 1; }
 .flight .cell.bloom { animation: fl-ignite 0.7s ease-out; }
 .flight .cell[data-state$="Flashing"] { animation: fl-alarm 2.1s steps(1) infinite; }
+/* the "state unavailable" form of a key (§5.6, no prototype markup): the key's slot, at the key's size, holds its
+   explicit actions as two small request buttons (one for a toggle-only key) in the request buttons' palette with a
+   slimmer ring, no lamp; ENGAGE's slot is the wide key's size */
+.flight .keyslot { width: 65px; height: 65px; flex: none; display: grid; grid-auto-rows: 1fr; gap: 6px; padding: 3px; }
+.flight .keyslot .btn { font: inherit; text-transform: uppercase; border: 0; padding: 0 4px; cursor: pointer; background: none; color: inherit; font-size: 11px; font-weight: 700; letter-spacing: 1px; white-space: nowrap; overflow: hidden; border-radius: 13px; display: grid; place-items: center; -webkit-tap-highlight-color: transparent; }
+.flight .qgrid .keyslot { width: 124px; height: 60px; }
+.flight .qgrid .keyslot .btn { font-size: 14px; letter-spacing: 1.4px; border-radius: 27px; }
+.flight[data-skin="keycaps"] .keyslot .btn { color: #e6e8e3; background: radial-gradient(ellipse at 50% 28%, #6b7377, #2a3033 55%, #15181a 100%); box-shadow: 0 0 0 2px #0c0e0f, 0 0 0 3px #474e52, 0 3px 6px rgba(0, 0, 0, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.35), inset 0 -3px 5px rgba(0, 0, 0, 0.5); }
+.flight[data-skin="tiles"] .keyslot .btn { color: var(--text); background: #1b2226; border: 1px solid #55626a; border-radius: 3px; box-shadow: 0 2px 0 #06080a, inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+/* quantum bars without ship.quantum: the slot stays, nothing fills it */
+.flight .qm.na { color: var(--fl-dim); }
+
 @media (prefers-reduced-motion: reduce) { .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap { animation: none; } .flight .dial { transition: none; } }

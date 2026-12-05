@@ -8,6 +8,17 @@ export function useTelemetrySubscription(): void {
   useEffect(() => telemetry.subscribeTelemetry(), [telemetry])
 }
 
+/**
+ * An `equals` for selectors that build a record: same keys with the same values (or both null), so the selector
+ * keeps its reference and the component does not render.
+ */
+export function sameRecord<T extends Record<string, unknown>>(a: T | null, b: T | null): boolean {
+  if (a === b) return true
+  if (a === null || b === null) return false
+  const ka = Object.keys(a)
+  return ka.length === Object.keys(b).length && ka.every((k) => Object.is(a[k], b[k]))
+}
+
 /** The selected part of the latest frame; re-renders only when it changes (`equals`, default `Object.is`). */
 export function useTelemetrySelector<T>(select: (f: HudFrame | null) => T, equals: (a: T, b: T) => boolean = Object.is): T {
   const { telemetry } = useBca()

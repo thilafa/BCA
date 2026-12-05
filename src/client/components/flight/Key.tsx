@@ -1,0 +1,80 @@
+import { keyStates } from '@core/flight/hudModel'
+import type { KeyId, Tri } from '@shared/telemetry'
+import { sameRecord, useTelemetrySelector } from '../../flight/useTelemetry'
+import { Icon, type IconName } from './icons'
+
+export interface KeySpec {
+  id: KeyId
+  icon: IconName
+  legend: string
+  /** The key's two explicit actions, shown when its state is unavailable (§5.6); `null` for a toggle-only key. */
+  pair: [string, string] | null
+}
+
+/** The deck's keys as the prototype draws them, with the pair each takes in its "state unavailable" form. */
+export const KEYS: Record<KeyId, KeySpec> = {
+  all: { id: 'all', icon: 'zap', legend: 'ALL', pair: ['ON', 'OFF'] },
+  shld: { id: 'shld', icon: 'shield', legend: 'SHLD', pair: ['ON', 'OFF'] },
+  thr: { id: 'thr', icon: 'flame', legend: 'THR', pair: ['ON', 'OFF'] },
+  wpn: { id: 'wpn', icon: 'cross', legend: 'WPN', pair: ['ON', 'OFF'] },
+  gear: { id: 'gear', icon: 'gear', legend: 'GEAR', pair: ['UP', 'DOWN'] },
+  vtol: { id: 'vtol', icon: 'vtol', legend: 'VTOL', pair: ['ON', 'OFF'] },
+  doors: { id: 'doors', icon: 'door', legend: 'DOORS', pair: ['OPEN', 'CLOSE'] },
+  locks: { id: 'locks', icon: 'lock', legend: 'LOCKS', pair: ['LOCK', 'UNLOCK'] },
+  lights: { id: 'lights', icon: 'bulb', legend: 'LIGHTS', pair: ['ON', 'OFF'] },
+  dcpl: { id: 'dcpl', icon: 'split', legend: 'DCPL', pair: ['ON', 'OFF'] },
+  gsafe: { id: 'gsafe', icon: 'gauge', legend: 'G-SAFE', pair: ['ON', 'OFF'] },
+  prox: { id: 'prox', icon: 'waves', legend: 'PROX', pair: ['ON', 'OFF'] },
+  esp: { id: 'esp', icon: 'target', legend: 'ESP', pair: null }
+}
+
+/** Every key's reported state; the record keeps its reference while no key changes, so the deck renders only then. */
+export function useKeyStates(): Record<KeyId, Tri> {
+  return useTelemetrySelector((f) => keyStates(f?.ship ?? null), sameRecord)
+}
+
+/**
+ * One keycap drawn with the state the game reports: lit `on`, dark `off`, with the prototype's icon, legend and
+ * lamp bar (the skin decides which show). Inert: disabled, no press motion, nothing sent (slice 4 adds actions).
+ * With `null` the key never guesses: it takes its "state unavailable" form, the pair of request buttons (§5.6).
+ */
+export function Key({ id, state, icon, legend, pair }: { id: KeyId; state: Tri; icon: IconName; legend: string; pair: [string, string] | null }): React.JSX.Element {
+  if (state === null) return <RequestSlot id={id} legend={legend} labels={pair ?? [legend]} />
+  return (
+    <button type="button" className="key" data-id={id} data-s={state ? 'on' : 'off'} aria-pressed={state} disabled>
+      <span className="cap">
+        <Icon name={icon} />
+        <span className="legend">{legend}</span>
+        <i className="lampbar" />
+      </span>
+    </button>
+  )
+}
+
+/**
+ * The "state unavailable" form (§5.6): the key's slot, at the key's size, holding its explicit actions as small
+ * request buttons (one for a toggle-only key), with no lamp. The group is named after the key.
+ */
+export function RequestSlot({ id, legend, labels }: { id: string; legend: string; labels: string[] }): React.JSX.Element {
+  return (
+    <div className="keyslot" data-id={id} role="group" aria-label={legend}>
+      {labels.map((label) => (
+        <button key={label} type="button" className="btn" disabled>
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** The keys of one deck panel in order, each with its reported state. */
+export function Keys({ ids }: { ids: readonly KeyId[] }): React.JSX.Element {
+  const states = useKeyStates()
+  return (
+    <>
+      {ids.map((id) => (
+        <Key key={id} {...KEYS[id]} state={states[id]} />
+      ))}
+    </>
+  )
+}

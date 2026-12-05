@@ -3,7 +3,7 @@ import { statusCells } from '@core/flight/hudModel'
 import { initialLogFlight } from '@core/log/flightLog'
 import type { CellId, Tri, WarningId, WarnState } from '@shared/telemetry'
 import { useBca } from '../../BcaProvider'
-import { useTelemetrySelector } from '../../flight/useTelemetry'
+import { sameRecord, useTelemetrySelector } from '../../flight/useTelemetry'
 
 type WarnCell = WarnState | 'na'
 type StatusCell = 'on' | 'off' | 'na'
@@ -59,14 +59,6 @@ const NO_LOG = initialLogFlight()
 const WARN_CLASS: Record<WarnCell, string> = { nominal: '', na: '', off: 'off', minor: 'minor', minorFlashing: 'minor', major: 'major', majorFlashing: 'major' }
 const litWarning = (s: WarnCell): boolean => WARN_CLASS[s] !== '' && s !== 'off'
 const statusOf = (t: Tri): StatusCell => (t === null ? 'na' : t ? 'on' : 'off')
-
-/** Same keys with the same values (or both null): the selector keeps its reference and the matrix does not render. */
-function sameRecord<T extends Record<string, unknown>>(a: T | null, b: T | null): boolean {
-  if (a === b) return true
-  if (a === null || b === null) return false
-  const ka = Object.keys(a)
-  return ka.length === Object.keys(b).length && ka.every((k) => Object.is(a[k], b[k]))
-}
 
 /**
  * Remembers each cell's last state and whether its current state lit it (dark → lit), which plays the one-shot

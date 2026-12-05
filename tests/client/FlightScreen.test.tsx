@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { PublicSettings } from '@shared/protocol'
-import type { ActorView, FlightSkin, FlightStatus, HudFrame, ShipFrame } from '@shared/telemetry'
+import type { ActorView, FlightSkin, FlightStatus, HudFrame } from '@shared/telemetry'
 import css from '../../src/client/flight.css?raw'
 import { useBca } from '../../src/client/BcaProvider'
 import { TopBand } from '../../src/client/components/TopBand'
 import { FlightScreen } from '../../src/client/screens/FlightScreen'
-import { bcaApi, fakeTelemetry, OVERLAY_SETTINGS } from './bcaFixtures'
+import { bcaApi, fakeTelemetry, OVERLAY_SETTINGS, shipFrame } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
@@ -29,7 +29,7 @@ const settings = (skin: FlightSkin = 'keycaps'): PublicSettings => ({
 })
 
 const onFoot: HudFrame = { ship: null, actor: { locomotion: 'onFoot' } as ActorView }
-const seated: HudFrame = { ship: { name: null } as ShipFrame, actor: { locomotion: 'seated' } as ActorView }
+const seated: HudFrame = { ship: shipFrame({ name: null }), actor: { locomotion: 'seated' } as ActorView }
 
 function setup(skin: FlightSkin = 'keycaps') {
   const telemetry = fakeTelemetry()
@@ -170,7 +170,7 @@ describe('FlightScreen', () => {
     expect(strip).toHaveTextContent('NEXT STOP')
     expect(strip).toHaveTextContent('Port Tressler')
     expect(strip).toHaveTextContent('DRAK_Ironclad')
-    act(() => telemetry.push({ ship: { name: 'Ironclad Assault' } as ShipFrame, actor: null }))
+    act(() => telemetry.push({ ship: shipFrame({ name: 'Ironclad Assault' }), actor: null }))
     expect(strip).toHaveTextContent('Ironclad Assault')
     expect(strip).not.toHaveTextContent('DRAK_Ironclad')
   })

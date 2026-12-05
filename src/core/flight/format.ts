@@ -34,6 +34,13 @@ export function fmtPercent(ratio: number | null): string {
   return `${Math.round(ratio * 100)}%`
 }
 
+/** A time left as `m:ss` (75 → `1:15`). */
+export function fmtEta(seconds: number | null): string {
+  if (seconds === null) return NONE
+  const s = Math.max(0, Math.round(seconds))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
 export type MeterLevel = 'ok' | 'low' | 'critical'
 
 /** Meter colour band: low under 25 %, critical under 10 %. */
