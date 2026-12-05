@@ -3968,7 +3968,7 @@ p.red {
  */
 @media (max-width: 899px) {
   .top-band {
-    gap: 8px;
+    gap: 6px;
   }
   /*
    * no room for UPDATE READY beside a readable ship name: the tablet cannot restart the PC's BCA anyway; the
@@ -3978,22 +3978,32 @@ p.red {
     display: none;
   }
   /*
+   * nor for the TLM chip once the FLIGHT tab is in the band: GAME TELEMETRY is a PC-only setting, and Settings ›
+   * FLIGHT says the connection's state in words; the tab itself shows a lost connection as unavailable readings
+   * (flight slice 2)
+   */
+  .top-band .chip-tlm {
+    display: none;
+  }
+  /*
    * the guide's "?" (56 px + a gap) fits at 800 px: the tabs tighten to 4 px a side (HOLD keeps its 56 px), SCAN to
    * 80 px (READING… still widens it) and the ship's name to 100 px, so a connected LOG chip keeps its full text.
-   * Should the band still run short (READING…, a wider font), LOG gives way only once the ship is at its minimum:
-   * its text ellipsizes (its title has it), never its dot (first-run guide §5, fix round 1)
+   * Should the band still run short (READING…, a wider font), the ship gives way to its minimum and LOG keeps its
+   * full text (flex: none, as above 900 px): a shrink share, however small, took a fraction of a pixel off the LOG
+   * chip whenever the band was short at all and ellipsized it to "L…" (seen in the flight preview at 800 px;
+   * first-run guide §5, fix round 1, revised in flight slice 2)
    */
-  .top-band .chip-log.ok {
-    flex: 0 0.01 auto;
-  }
   .top-band .chip-ship {
     min-width: 100px;
   }
   .top-band .scan-btn {
     min-width: 80px;
   }
+  /* five tabs since the FLIGHT tab (flight slice 2): the type tightens too, so 800 px still holds with ~10 px over */
   .tab {
     padding: 0 4px;
+    font-size: 15px;
+    letter-spacing: 0.04em;
   }
   .route-body {
     grid-template-columns: minmax(0, 1fr);

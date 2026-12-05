@@ -250,17 +250,22 @@ describe('fix round 1: the tablet (800×1280)', () => {
     // a status dot never gives way, and the LOG chip keeps room for it (first-run guide fix round 1)
     expect(decls('.top-band .chip .dot').flex).toBe('none')
     expect(decls('.top-band .chip-log')['min-width']).toBe('44px')
-    // below 900 px a connected LOG chip gives way last: after the ship reaches its minimum
-    expect(decls('.top-band .chip-log.ok', portrait).flex).toBe('0 0.01 auto')
-    // 800 px holds with the guide's "?" (measured at 8 px tabs, SCAN 96, ship 120: wordmark 48, tabs 340, the fixed
-    // items 662 px in all): tabs at 4 px a side ~310 (HOLD held at 56), SCAN and the ship at their minimums, full
-    // screen 56, "?" 56, a full LOG chip ~76 (12 + 1 + dot 10 + 8 + LOG ~32 + 1 + 12), five band gaps of 8, the
-    // chips' gap of 6 and the band's 2 x 10 padding
+    // below 900 px too a connected LOG chip never shrinks: a 0.01 share still cost it a fraction of a pixel and the
+    // ellipsis whenever the band was short at all (flight slice 2)
+    expect(decls('.top-band .chip-log.ok', portrait).flex).toBeUndefined()
+    // 800 px holds with the guide's "?" and the FLIGHT tab (measured in the flight preview at 800 px, 2026-12-05):
+    // wordmark 48, the five tabs at 15 px / 0.04em and 4 px a side ~319 (HOLD held at 56), SCAN and the ship at
+    // their minimums, full screen 56, "?" 56, a full LOG chip ~76 (12 + 1 + dot 10 + 8 + LOG ~32 + 1 + 12), five
+    // band gaps of 6, the chips' gap of 6 and the band's 2 x 10 padding. The TLM chip is not there below 900 px:
+    // GAME TELEMETRY is a PC-only setting and Settings › FLIGHT says its state in words (flight slice 2)
     expect(decls('.tab', portrait).padding).toBe('0 4px')
-    expect(decls('.top-band', portrait).gap).toBe('8px')
+    expect(decls('.tab', portrait)['font-size']).toBe('15px')
+    expect(decls('.tab', portrait)['letter-spacing']).toBe('0.04em')
+    expect(decls('.top-band', portrait).gap).toBe('6px')
+    expect(decls('.top-band .chip-tlm', portrait).display).toBe('none')
     const scan = parseFloat(decls('.top-band .scan-btn', portrait)['min-width']!)
     const ship = parseFloat(decls('.top-band .chip-ship', portrait)['min-width']!)
-    expect(48 + 310 + scan + 56 + 56 + 76 + ship + 5 * 8 + 6 + 2 * 10).toBeLessThanOrEqual(800)
+    expect(48 + 319 + scan + 56 + 56 + 76 + ship + 5 * 6 + 6 + 2 * 10).toBeLessThanOrEqual(800)
   })
 
   it('Manifest: one column, HOLD LOAD and ROUTE AHEAD side by side on top, the earnings cards 3 + 2', () => {

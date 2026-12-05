@@ -186,6 +186,31 @@ Each slice is planned and shipped on its own. Order agreed in principle; the own
    Action keys are drawn and show state but are inert and visibly unavailable when actions are off or unsupported.
    The SHIP / ON FOOT strip and pinning are built here. Until slice 5 exists, the ON FOOT context shows the ship
    panels with every reading unavailable. [call] May start on hand-written fixtures before a real capture exists.
+   **Done (2026-12-05)**, on hand-written fixtures; checked against the prototype at 1280×800 in both skins with the
+   dev-only preview page (`npm run preview:flight`). Builder calls taken, open to correction:
+   - D1 The skin is shared by all clients and changeable from any device; only GAME TELEMETRY stays PC-only.
+   - D2 A `TLM` chip sits by the LOG chip only while GAME TELEMETRY is on: green connected, amber waiting, red on an
+     error or changed game data.
+   - D3 Until slice 3 both skins show the speed as the number and `M/S` only: no needle, ticks, red line or band;
+     Keycaps keeps its bezel and face.
+   - D4 QT ACTIVE lights from the log between "Player Selected Quantum Target" and "Quantum Drive Arrived"; with
+     `quantum` in the frame it follows `state === 'traveling'`.
+   - D5 Inert keys keep the prototype's full look (lamp, legend), with no press motion and a default cursor; nothing
+     dims the deck.
+   - D6 The ship's name (`ship.name`, else the log's ship class) sits in the strip after NEXT STOP, in mono.
+   - R2 The ship view was built as a skeleton of headed sections first, then filled. R3 `telemetryStateText` is a
+     small client helper shared by Settings and the top band. R4 Discrete changes also cover `actor.armistice` and
+     the shown quantum destination. R5 Repeated null frames are not re-sent. R6 The client ignores frames while no
+     FLIGHT view holds a subscription, so a reopened tab never shows a stale reading. R7 `ShipView` lives in
+     `components/flight/`. R8 Icon names are typed, so a typo fails the typecheck. R9 An empty `shields.faces` is
+     unavailable (no NaN path). R10 A key whose state is unavailable is a split keycap in the key family: the 65 px
+     bezel and baseline, its two explicit actions as stacked unlit halves like the NAV / SCM rocker's, no lamp (a
+     toggle-only key is one keycap with its legend); on LIVE with telemetry off every key takes this form. The halves
+     are ~65×31 px: fine while inert; **owner question for slice 4**: accept 31 px halves or enlarge the deck. R11 The
+     quantum panel's discrete view carries the formatted ETA, re-rendered once a second, not the raw seconds.
+   - Top band below 900 px (the tablet): the fifth tab and the TLM chip overflowed 800 px, so there the TLM chip is
+     not shown (GAME TELEMETRY is PC-only; Settings › FLIGHT states the connection) and the tabs' type tightens to
+     15 px. Alternatives measured for the owner are in the slice's Task 9 report.
 3. **Ship speeds.** Reference data and the per-ship, per-mode dial scale. (Until then the dial shows the number with
    no scale, see §6.2.)
 4. **Actions.** The trigger pipeline, the setting, sound on the PC, the README change. Built and tested against the

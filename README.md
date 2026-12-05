@@ -19,6 +19,7 @@ second screen: any tablet, phone or other device with a browser.
 - [The Route screen](#the-route-screen)
 - [The Hold screen](#the-hold-screen)
 - [The Manifest screen](#the-manifest-screen)
+- [The Flight tab](#the-flight-tab)
 - [Pickups with unknown amounts](#pickups-with-unknown-amounts)
 - [Using a second screen](#using-a-second-screen)
 - [In-game overlay](#in-game-overlay)
@@ -174,6 +175,19 @@ BCA also allows cargo beyond the ship's grids when you need it; those boxes are 
   time and distance flown, for **THIS RUN**, **SINCE BCA OPENED**, **TODAY** or **ALL TIME**. A green amount means the
   game log shows the payment; an amber **≈** means it is counted from the contract and the payment has not been seen
   yet. **ARCHIVE RUN** closes the run: finished contracts move to **HISTORY**, active ones stay.
+
+## The Flight tab
+
+**FLIGHT** is a read-only ship HUD: speed, heading and altitude, G, the warning and status lamps, shields, hull and
+fuel, the POWER, SHIP and FLIGHT keys, the requests and the quantum state. Its readings come from the game's local
+telemetry service (**Settings › FLIGHT › GAME TELEMETRY**, off by default; the full set needs Star Citizen 5.0) and,
+where the log says it, from `Game.log` (your ship's class, the quantum target, armistice). Every key and button is
+drawn with the state the game reports and does nothing yet: actions come in a later version. BCA never invents a
+reading: one the game did not send shows `—`, and a key whose state is unknown shows its two actions unlit, so with
+telemetry off, or on today's LIVE build, that is most of the tab. **SHIP / ON FOOT** at the top follows where you
+are; press one to pin it. **Settings › FLIGHT › FLIGHT SKIN** picks the look, **KEYCAPS** (backlit keys) or
+**TILES** (flat lit tiles), from any device. While GAME TELEMETRY is on, a **TLM** chip in the top band shows the
+connection: green connected, amber waiting for the game, red on an error or changed game data.
 
 ## Pickups with unknown amounts
 
