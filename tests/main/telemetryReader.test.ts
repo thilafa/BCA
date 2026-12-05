@@ -17,8 +17,8 @@ async function until(check: () => boolean): Promise<void> {
   }
 }
 
-function listen(server: net.Server): Promise<number> {
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as net.AddressInfo).port)))
+function listen(server: net.Server, at = 0): Promise<number> {
+  return new Promise((resolve) => server.listen(at, '127.0.0.1', () => resolve((server.address() as net.AddressInfo).port)))
 }
 const sockets = new Set<net.Socket>()
 /** closes the server and drops whatever is still connected, so the close cannot wait on a peer */
@@ -41,15 +41,30 @@ async function freePort(): Promise<number> {
 }
 
 /** A TCP server that accepts every connection and destroys it, recording when each one arrived. */
-async function slammingServer(): Promise<{ port: number; times: number[]; stop(): Promise<void> }> {
+async function slammingServer(at = 0): Promise<{ port: number; times: number[]; stop(): Promise<void> }> {
   const times: number[] = []
   const server = net.createServer((s) => {
     times.push(Date.now())
     track(s)
     s.destroy()
   })
-  const port = await listen(server)
+  const port = await listen(server, at)
   return { port, times, stop: () => close(server) }
+}
+
+/** A TCP server that accepts and keeps every connection without answering; counts connections opened and still open. */
+async function holdingServer(): Promise<{ port: number; opened(): number; open(): number; stop(): Promise<void> }> {
+  let opened = 0
+  let open = 0
+  const server = net.createServer((s) => {
+    opened += 1
+    open += 1
+    track(s)
+    s.resume() // read, so the peer closing is noticed
+    s.on('close', () => (open -= 1))
+  })
+  const port = await listen(server)
+  return { port, opened: () => opened, open: () => open, stop: () => close(server) }
 }
 
 const readers: TelemetryReader[] = []
@@ -209,12 +224,158 @@ describe('telemetry reader', () => {
     await until(() => server.times.length >= 1)
     r.stop()
     const count = server.times.length
-    await sleep(fast.retryMs * 3)
+    await sleep(fast.retryMs * 10)
     expect(server.times.length).toBe(count)
     expect(r.status.state).toBe('off')
     r.start()
     await until(() => server.times.length > count)
     expect(r.status.state).toBe('waiting')
+  })
+
+  it('opens no socket after stop: not after a failed attempt, not during one, not when a listener appears later', async () => {
+    // after a failed attempt, with a long watch window
+    const slam = await slammingServer()
+    cleanups.push(slam.stop)
+    const a = make(slam.port)
+    a.r.start()
+    await until(() => slam.times.length >= 1)
+    a.r.stop()
+    const slamCount = slam.times.length
+    await sleep(fast.backoffMs * 3)
+    expect(slam.times.length).toBe(slamCount)
+
+    // during an attempt: the peer holds the connection and never answers
+    const hold = await holdingServer()
+    cleanups.push(hold.stop)
+    const b = make(hold.port)
+    b.r.start()
+    await until(() => hold.opened() === 1)
+    b.r.stop()
+    await until(() => hold.open() === 0) // the connection was closed by the reader
+    await sleep(fast.backoffMs * 3)
+    expect(hold.opened()).toBe(1)
+
+    // a listener that appears on the port after stop never sees a connection
+    const port = await freePort()
+    const c = make(port)
+    c.r.start()
+    await sleep(fast.retryMs * 3)
+    c.r.stop()
+    const late = await slammingServer(port)
+    cleanups.push(late.stop)
+    await sleep(fast.backoffMs * 3)
+    expect(late.times).toEqual([])
+  })
+
+  it('abandons a peer that accepts the connection and never answers, then retries', async () => {
+    const hold = await holdingServer()
+    cleanups.push(hold.stop)
+    const seen: FlightStatus[] = []
+    const r = createTelemetryReader({ port: hold.port, onFrame() {}, onStatus: (s) => seen.push(s), ...fast, connectTimeoutMs: 60 })
+    readers.push(r)
+    r.start()
+    await until(() => hold.opened() >= 2)
+    expect(seen.map((s) => s.state)).toEqual(['waiting'])
+    expect(r.status.error).toBeNull()
+  })
+
+  it('never has two attempts at once when onStatus moves the reader', async () => {
+    const a = await holdingServer()
+    const b = await holdingServer()
+    cleanups.push(a.stop, b.stop)
+    let moved = false
+    const seen: FlightStatus[] = []
+    const r = createTelemetryReader({
+      port: a.port,
+      onFrame() {},
+      onStatus: (s) => {
+        seen.push(s)
+        if (!moved) {
+          moved = true
+          r.setPort(b.port)
+        }
+      },
+      ...fast
+    })
+    readers.push(r)
+    r.start()
+    await until(() => b.opened() >= 1)
+    await sleep(fast.retryMs * 3)
+    expect(a.opened()).toBe(0)
+    expect(b.opened()).toBe(1)
+    expect(b.open()).toBe(1)
+    expect(seen.map((s) => [s.state, s.port])).toEqual([
+      ['waiting', a.port],
+      ['waiting', b.port]
+    ])
+  })
+
+  it('publishes one status when setPort moves a running reader', async () => {
+    const a = await holdingServer()
+    const b = await holdingServer()
+    cleanups.push(a.stop, b.stop)
+    const { r, seen } = make(a.port)
+    r.start()
+    await until(() => a.opened() === 1)
+    r.setPort(b.port)
+    await until(() => b.opened() === 1)
+    expect(seen.map((s) => [s.state, s.port])).toEqual([
+      ['waiting', a.port],
+      ['waiting', b.port]
+    ])
+    await until(() => a.open() === 0)
+  })
+
+  it('survives callbacks that throw', async () => {
+    const game = await fakeGame()
+    let frames = 0
+    let raws = 0
+    let statuses = 0
+    const r = createTelemetryReader({
+      port: game.port,
+      onFrame: () => {
+        frames += 1
+        throw new Error('onFrame')
+      },
+      onStatus: () => {
+        statuses += 1
+        throw new Error('onStatus')
+      },
+      onRaw: () => {
+        raws += 1
+        throw new Error('onRaw')
+      },
+      ...fast
+    })
+    readers.push(r)
+    r.start()
+    await until(() => game.streams === 1)
+    game.push(FLYING)
+    game.push(FLYING)
+    await until(() => frames === 2)
+    expect(raws).toBe(2)
+    expect(statuses).toBeGreaterThanOrEqual(2)
+    expect(r.status.state).toBe('connected')
+  })
+
+  it('does not deliver a frame to onFrame after onStatus stopped the reader', async () => {
+    const game = await fakeGame()
+    let frames = 0
+    const r = createTelemetryReader({
+      port: game.port,
+      onFrame: () => (frames += 1),
+      onStatus: (s) => {
+        if (s.state === 'connected') r.stop()
+      },
+      ...fast
+    })
+    readers.push(r)
+    r.start()
+    await until(() => game.streams === 1)
+    game.push(FLYING)
+    await until(() => r.status.state === 'off')
+    await sleep(40)
+    expect(frames).toBe(0)
   })
 
   it('fires onStatus only when something changed, and carries the build and port', async () => {
