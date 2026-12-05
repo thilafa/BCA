@@ -1,6 +1,6 @@
 // The key row and bottom row of the FLIGHT tab: every key and button shows the state the game reports and sends
-// nothing (slice 2 is read-only); an unavailable state takes the split keycap form (R10, its legend as a small label
-// on the bezel, R13), never a guess.
+// nothing (slice 2 is read-only); an unavailable state is the prototype's off key with a dimmer legend
+// (data-s="na"), inert, never a guess (§5.6).
 import { Profiler } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
@@ -58,30 +58,21 @@ describe('key row and bottom row', () => {
     expect(slot('gsafe').querySelector('.lampbar')).not.toBeNull()
   })
 
-  it('unavailable keys become split keycaps, one half per action; ESP a single keycap', () => {
+  it('unavailable keys stay the single keycap in its na look: legend, icon and lamp bar, no halves', () => {
     setup()
     render(<ShipView />)
-    const gear = within(slot('gear'))
-    expect(gear.getByRole('button', { name: 'UP' })).toBeDisabled()
-    expect(gear.getByRole('button', { name: 'DOWN' })).toBeDisabled()
-    const doors = within(slot('doors'))
-    expect(doors.getByRole('button', { name: 'OPEN' })).toBeInTheDocument()
-    expect(doors.getByRole('button', { name: 'CLOSE' })).toBeInTheDocument()
-    expect(within(slot('locks')).getByRole('button', { name: 'UNLOCK' })).toBeInTheDocument()
-    // a split keycap: the first action of the pair on top, each half a button; a single keycap for ESP
-    expect(slot('gear')).toHaveClass('keyslot')
-    expect(slot('gear')).not.toHaveClass('single')
-    expect(gear.getAllByRole('button').map((b) => b.textContent)).toEqual(['UP', 'DOWN'])
-    expect(within(slot('locks')).getAllByRole('button').map((b) => b.textContent)).toEqual(['LOCK', 'UNLOCK'])
-    const esp = within(slot('esp')).getAllByRole('button')
-    expect(esp).toHaveLength(1)
-    expect(esp[0]).toHaveTextContent('ESP')
-    expect(slot('esp')).toHaveClass('keyslot', 'single')
-    for (const id of ['gear', 'doors', 'esp']) {
-      expect(slot(id).querySelector('.lampbar')).toBeNull()
-      expect(slot(id).hasAttribute('data-s')).toBe(false)
-      expect(slot(id).querySelector('[data-s]')).toBeNull()
+    for (const [id, legend] of [['gear', 'GEAR'], ['doors', 'DOORS'], ['locks', 'LOCKS'], ['gsafe', 'G-SAFE'], ['all', 'ALL'], ['esp', 'ESP']] as const) {
+      const key = slot(id)
+      expect(key.tagName).toBe('BUTTON')
+      expect(key).toHaveClass('key')
+      expect(key).toHaveAttribute('data-s', 'na')
+      expect(key).toBeDisabled()
+      expect(key).not.toHaveAttribute('aria-pressed')
+      expect(key.querySelector('.legend')).toHaveTextContent(legend)
+      expect(key.querySelector('.lampbar')).not.toBeNull()
+      expect(key.querySelectorAll('button')).toHaveLength(0)
     }
+    expect(document.querySelector('.keyslot')).toBeNull()
   })
 
   it('ALL follows its members', () => {
@@ -91,10 +82,8 @@ describe('key row and bottom row', () => {
     act(() => telemetry.push(frameOf(fullShip({ power: { all: true, shields: true, thrusters: false, weapons: true } }))))
     expect(slot('all')).toHaveAttribute('data-s', 'off')
     act(() => telemetry.push(frameOf(fullShip({ power: { all: true, shields: true, thrusters: true, weapons: null } }))))
-    const all = within(slot('all'))
-    expect(all.getByRole('button', { name: 'ON' })).toBeInTheDocument()
-    expect(all.getByRole('button', { name: 'OFF' })).toBeInTheDocument()
-    expect(slot('all').hasAttribute('data-s')).toBe(false)
+    expect(slot('all')).toHaveAttribute('data-s', 'na')
+    expect(slot('all')).toHaveTextContent('ALL')
   })
 
   it('master mode: the reported half is pressed; a LIVE-shaped frame presses neither', () => {
@@ -112,19 +101,17 @@ describe('key row and bottom row', () => {
     for (const b of rock.getAllByRole('button')) expect(b).toBeDisabled()
   })
 
-  it('quantum from the log: the destination shows, ENGAGE takes its single keycap form', () => {
+  it('quantum from the log: the destination shows, ENGAGE is the wide key in its na look, inert', () => {
     const log = initialLogFlight()
     log.quantum.destination = 'ArcCorp'
     setup(null, log)
     render(<ShipView />)
     expect(screen.getByTestId('q-dest')).toHaveTextContent('ArcCorp')
     expect(screen.getByTestId('q-dest')).not.toHaveClass('na')
-    expect(document.querySelector('.qk')).toBeNull()
-    const eng = within(slot('engage')).getAllByRole('button')
-    expect(eng).toHaveLength(1)
-    expect(eng[0]).toHaveTextContent('ENGAGE')
-    expect(eng[0]).toBeDisabled()
-    expect(slot('engage')).toHaveClass('keyslot', 'single')
+    expect(engage()).toHaveAttribute('data-s', 'na')
+    expect(engage().querySelector('.legend')).toHaveTextContent('ENGAGE')
+    expect(engage()).toBeDisabled()
+    expect(document.querySelector('.keyslot')).toBeNull()
     for (const bar of document.querySelectorAll('.qm')) {
       expect(bar).toHaveClass('na')
       expect(bar.querySelector('b')).not.toHaveAttribute('style')
@@ -189,23 +176,5 @@ describe('key row and bottom row', () => {
     const grds = document.querySelectorAll('.grds .grd')
     expect(Array.from(grds, (g) => g.textContent)).toEqual(['EJECT', 'EXIT'])
     for (const g of grds) expect(g).toBeDisabled()
-  })
-})
-
-describe('split keycaps keep their names (R13)', () => {
-  it('a split keycap carries its legend above the halves; the group and the halves keep their names', () => {
-    setup()
-    render(<ShipView />)
-    for (const [id, legend] of [['gear', 'GEAR'], ['locks', 'LOCKS'], ['gsafe', 'G-SAFE'], ['all', 'ALL']] as const) {
-      const s = slot(id)
-      expect(s).toHaveClass('keyslot')
-      expect(s).toHaveAttribute('aria-label', legend)
-      expect(s.querySelector('.legend')).toHaveTextContent(legend)
-      expect(s.firstElementChild).toHaveClass('legend')
-    }
-    expect(within(slot('locks')).getAllByRole('button').map((b) => b.textContent)).toEqual(['LOCK', 'UNLOCK'])
-    // the single forms are their own legend
-    expect(slot('esp').querySelector('.legend')).toBeNull()
-    expect(within(slot('esp')).getByRole('button')).toHaveTextContent('ESP')
   })
 })

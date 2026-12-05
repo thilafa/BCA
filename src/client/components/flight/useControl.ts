@@ -26,7 +26,7 @@ const guarded = (id: ControlId): boolean => {
 /** What a FLIGHT control may do now, from main's view (`flight.actions`). */
 export function useControl(id: ControlId): ControlPress {
   const { flight, local, flightAction, settings } = useBca()
-  // ENGAGE sends only when the key is green, or in its "state unavailable" form (main checks the same)
+  // ENGAGE sends only when the key is green (main checks the same; without quantum data the key itself is inert)
   const ready = useTelemetrySelector((f) => id !== 'engage' || engageReady(f?.ship ?? null))
   const actions = flight?.actions
   const enabled = actions !== undefined && actions.allowed && actions.available.includes(id) && ready && (local || !guarded(id))

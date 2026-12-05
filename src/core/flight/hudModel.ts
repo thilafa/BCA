@@ -42,7 +42,7 @@ export function masterMode(ship: ShipFrame | null): 'nav' | 'scm' | null {
 
 /**
  * ENGAGE may be sent: the drive is aligned with spool and calibration full (the green key), or the game sends no
- * quantum reading, so the key is the single request form and the owner judges (spec §5.6).
+ * quantum reading (main's gate lets that through; the client draws ENGAGE inert then, spec §5.6).
  */
 export function engageReady(ship: ShipFrame | null): boolean {
   const q = ship?.quantum

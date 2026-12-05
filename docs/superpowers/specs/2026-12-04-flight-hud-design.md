@@ -204,18 +204,15 @@ Each slice is planned and shipped on its own. Order agreed in principle; the own
      the shown quantum destination. R5 Repeated null frames are not re-sent. R6 The client ignores frames while no
      FLIGHT view holds a subscription, so a reopened tab never shows a stale reading. R7 `ShipView` lives in
      `components/flight/`. R8 Icon names are typed, so a typo fails the typecheck. R9 An empty `shields.faces` is
-     unavailable (no NaN path). R10 A key whose state is unavailable is a split keycap in the key family: the 65 px
-     bezel and baseline, its two explicit actions as stacked unlit halves like the NAV / SCM rocker's, no lamp (a
-     toggle-only key is one keycap with its legend); on LIVE with telemetry off every key takes this form. Measured
-     at the design size, each half is ~57×21.5 px in Keycaps and ~63×25 px in Tiles (the legend of R13 takes 10 px
-     of the 65): fine while inert; **owner question for slice 4**: accept halves of that height or enlarge the deck.
+     unavailable (no NaN path). R10 (superseded, owner, 2026-12-05: keys stay the prototype's single keycap; unknown
+     state = off look with a dimmer legend, inert; see §5.6 "State unavailable") A key whose state was unavailable
+     was drawn as a split keycap, its two explicit actions as stacked unlit halves.
      R11 The quantum panel's discrete view carries the formatted ETA, re-rendered once a second, not the raw seconds.
    - R12 ON FOOT masks the telemetry: `ShipView` sees a null frame in the foot context, so every telemetry reading
      is unavailable while what the log says (ARMISTICE, QT ACTIVE, the destination) stays. (Superseded by slice 5:
-     ON FOOT shows the on-foot view and the mask is gone.) R13 A split keycap carries
-     its key's legend as a small label on the bezel above the halves (POWER was four identical ON / OFF keys); the
-     group is named after the key, the halves after their actions; single forms are their own legend. R14 A tape
-     whose reading is unavailable dims its scale, so ticks resting on N / 0 m do not read as a value. R15 The top
+     ON FOOT shows the on-foot view and the mask is gone.) R13 (superseded, owner, 2026-12-05: keys stay the
+     prototype's single keycap; unknown state = off look with a dimmer legend, inert) A split keycap carried its
+     key's legend as a small label above its halves. R14 A tape whose reading is unavailable dims its scale, so ticks resting on N / 0 m do not read as a value. R15 The top
      band below 900 px (the tablet): the fifth tab and the TLM chip overflowed 800 px, so there the TLM chip is not
      shown (GAME TELEMETRY is PC-only; Settings › FLIGHT states the connection) and the tabs' type tightens to 15 px
      — kept for now; **owner question**: the alternative is to hide the wordmark on the tablet instead (21 px of
@@ -397,14 +394,21 @@ Key table (id → state field → action):
 | Guarded | EJECT, EXIT | `v_eject`, `v_emergency_exit` |
 | On foot | 20 emotes | `emote_<name>` |
 
-**State unavailable.** [call] A key never guesses. When the reading behind a key is unavailable (not sent by this
-build, changed schema, stream down):
+**State unavailable.** [owner, 2026-12-05, replacing the request-button forms of R10 / R13] A key never guesses, and
+it never changes form: every key stays the prototype's single keycap (icon, legend, lamp bar, in both skins). When
+the reading behind a key is unavailable (not sent by this build, changed schema, stream down):
 
-- a key with explicit actions is drawn as a pair of request buttons with no lamp (GEAR: UP / DOWN; DOORS: OPEN /
-  CLOSE; LOCKS: LOCK / UNLOCK; NAV / SCM: the two halves send their own action; power and assists: ON / OFF);
-- a key with only a toggle (ESP, ENGAGE) is drawn as a single request button with no lamp. For ENGAGE that means the
-  spool and calibration bars and the "only when green" rule are gone and the owner presses it on his own judgement;
-- ALL follows its three members: if any is unavailable it is a pair too.
+- a state key (ALL, SHLD, THR, WPN, GEAR, VTOL, DOORS, LOCKS, LIGHTS, DCPL, G-SAFE, PROX, ESP) shows its off look,
+  lamp off, with its legend a little dimmer than a normal off key (`data-s="na"`), and is inert: disabled, no press
+  motion, no sound, because BCA cannot know which explicit action the owner means. Disabled, it keeps the full
+  keycap look otherwise (D5);
+- the NAV / SCM rocker shows both halves unlit, as in the prototype; each half still sends its own explicit action
+  when actions are allowed and available (it is already a two-sided key);
+- ENGAGE without quantum data is the prototype's ENGAGE key in its off look (`data-s="na"`), inert; the spool and
+  calibration bars are unavailable;
+- ALL follows its three members: if any is unavailable it is unavailable too.
+
+Main's action gate is unchanged: it already refuses a press of a state-bearing control that carries no half.
 
 Per §3.1 this applies, as far as is known, to NAV / SCM and ENGAGE on LIVE only, and to DOORS / LOCKS if the game
 turns out not to fill the door fields. In 5.0 every key has a state field. The same component serves every key, so

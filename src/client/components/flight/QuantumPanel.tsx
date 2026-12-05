@@ -5,7 +5,6 @@ import { initialLogFlight } from '@core/log/flightLog'
 import type { HudFrame, LogFlightState, ShipFrame } from '@shared/telemetry'
 import { useBca } from '../../BcaProvider'
 import { sameRecord, useTelemetryFrame, useTelemetrySelector } from '../../flight/useTelemetry'
-import { RequestSlot } from './Key'
 import { classes, useControl, usePressMotion, type ControlPress } from './useControl'
 
 type QuantumState = NonNullable<ShipFrame['quantum']>['state']
@@ -59,8 +58,8 @@ const pct = (ratio: number): string => `${Math.round(Math.max(0, Math.min(1, rat
 
 /**
  * QUANTUM: the Destination window (telemetry, else what Game.log saw), the Spool and Calib bars and the wide ENGAGE
- * key, drawn with the drive's state. Without `ship.quantum` the bars are unavailable (no fill) and ENGAGE, a
- * toggle-only key, takes its single keycap form (§5.6, R10). ENGAGE is pressable only when green or in that form.
+ * key, drawn with the drive's state. Without `ship.quantum` the bars are unavailable (no fill) and ENGAGE keeps its
+ * off look with a dimmer legend (`data-s="na"`) and is inert (§5.6). ENGAGE is pressable only when green.
  */
 export function QuantumPanel(): React.JSX.Element {
   const { flight } = useBca()
@@ -103,26 +102,28 @@ export function QuantumPanel(): React.JSX.Element {
           </i>
         </div>
       </div>
-      {view.present ? (
-        <EngageKey view={view} control={control} />
-      ) : (
-        <RequestSlot id="engage" legend="ENGAGE" halves={[{ label: 'ENGAGE' }]} control={control} />
-      )}
+      <EngageKey view={view} control={control} />
     </div>
   )
 }
 
-/** The wide ENGAGE key: its lamp and legend from the drive; sends the toggle (no half), sinks while held, amber while pending. */
+/**
+ * The wide ENGAGE key: its lamp and legend from the drive; sends the toggle (no half), sinks while held, amber while
+ * pending. Without quantum data it is the off key with a dimmer legend, never pressable.
+ */
 function EngageKey({ view, control }: { view: QuantumView; control: ControlPress }): React.JSX.Element {
-  const motion = usePressMotion(control.enabled)
+  const enabled = control.enabled && view.present
+  const motion = usePressMotion(enabled)
   return (
     <button
       type="button"
       className={classes('qk', control.pending && 'pend', motion.down && 'down')}
       data-id="engage"
-      data-s={control.pending ? 'amber' : engageState(view)}
-      disabled={!control.enabled}
-      onClick={() => void control.press()}
+      data-s={control.pending ? 'amber' : view.present ? engageState(view) : 'na'}
+      disabled={!enabled}
+      onClick={() => {
+        if (view.present) void control.press()
+      }}
       {...motion.handlers}
     >
       <span className="cap">

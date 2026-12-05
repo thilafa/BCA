@@ -2,8 +2,8 @@ import { classes, useControl, usePressMotion } from './useControl'
 
 /**
  * The NAV / SCM rocker, double width: the reported half is sunk and lit (NAV cyan, SCM green by the skin's CSS).
- * With `null` (unavailable, or stealth) no half is lit: the two halves already are the key's pair (§5.6). Pressable
- * when main allows it: each half sends `{ id: 'mode', half }` (R22); pending, the rocker pulses.
+ * With `null` (unavailable, or stealth) no half is lit, as in the prototype (§5.6). Pressable when main allows it,
+ * whatever the mode shown: each half sends its own action, `{ id: 'mode', half }` (R22); pending, the rocker pulses.
  */
 export function MasterModeKey({ mode }: { mode: 'nav' | 'scm' | null }): React.JSX.Element {
   const control = useControl('mode')

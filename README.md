@@ -198,14 +198,16 @@ changed game data.
 keys and buttons send their action to the game, from the PC or a paired tablet. Each time the telemetry connects BCA
 asks the game once which actions it accepts (it asks even with the setting off; asking only reads), and only the keys
 whose actions the game lists light up for pressing; with the setting off, on today's LIVE build or with telemetry
-off, every key shows its state and stays unavailable. A key you set (lights, gear, doors, power…) sends the explicit
-ON or OFF the game should go to, not a toggle, and pulses amber until the game reports the new state, for at most 3
-seconds; a second press meanwhile is ignored and nothing is retried. **EJECT** and **EXIT** fire only after a
-2-second hold, and only from the PC. Holding **PING** for 0.7 seconds or more sends a held ping (up to 2 seconds).
-Self-destruct is not offered anywhere. **Settings › FLIGHT › ACTION LOG** lists the last 200 actions (time, key,
-action, the game's answer, PC or LAN); it lives in memory only and is not shown on the HUD. **FLIGHT SOUNDS** (on by
-default) plays a key click, the game's confirmations and new warnings on the PC, whichever device pressed; a tablet
-plays its own presses only when its **LOCAL SOUND** is on.
+off, every key shows its state and stays unavailable. A key whose state the game does not report stays dark with a
+dimmer legend and cannot be pressed (BCA could not tell which way to send it); the NAV / SCM halves still send their
+own mode. A key you set (lights, gear, doors, power…) sends the explicit ON or OFF the game should go to, not a
+toggle, and pulses amber until the game reports the new state, for at most 3 seconds; a second press meanwhile is
+ignored and nothing is retried. **EJECT** and **EXIT** fire only after a 2-second hold, and only from the PC. Holding
+**PING** for 0.7 seconds or more sends a held ping (up to 2 seconds). Self-destruct is not offered anywhere.
+**Settings › FLIGHT › ACTION LOG** lists the last 200 actions (time, key, action, the game's answer, PC or LAN); it
+lives in memory only and is not shown on the HUD. **FLIGHT SOUNDS** (on by default) plays a key click, the game's
+confirmations and new warnings on the PC, whichever device pressed; a tablet plays its own presses only when its
+**LOCAL SOUND** is on.
 
 **On foot.** ON FOOT shows your character instead of the ship: **HEALTH** (a ring with the percentage, a pulse trace
 that follows your heart rate, and the `bpm`), **BODY** (oxygen, food, water and sobriety meters, body temperature,

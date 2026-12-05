@@ -58,30 +58,37 @@ describe('keys send their control id and the half their lamp aims at', () => {
     ])
   })
 
-  it('split keycaps send the pressed half: GEAR DOWN is `on`, UP `off`; LOCK `on`, CLOSE `off`', async () => {
+  it('an unknown state: the key is inert even when allowed and available; pressing sends nothing and never sinks', async () => {
     const { flightAction } = setup(null)
     render(<ShipView />)
-    const gear = within(slot('gear'))
-    fireEvent.click(gear.getByRole('button', { name: 'DOWN' }))
+    for (const id of ['gear', 'doors', 'locks', 'all', 'esp']) {
+      const key = slot(id)
+      expect(key).toHaveAttribute('data-s', 'na')
+      expect(key).toBeDisabled()
+      fireEvent.pointerDown(key)
+      expect(key).not.toHaveClass('down')
+      fireEvent.click(key)
+    }
     await settle()
-    expect(flightAction.mock.calls.at(-1)).toEqual(['gear', 'on', undefined])
-    fireEvent.click(gear.getByRole('button', { name: 'UP' }))
-    await settle()
-    expect(flightAction.mock.calls.at(-1)).toEqual(['gear', 'off', undefined])
-    fireEvent.click(within(slot('locks')).getByRole('button', { name: 'LOCK' }))
-    await settle()
-    expect(flightAction.mock.calls.at(-1)).toEqual(['locks', 'on', undefined])
-    fireEvent.click(within(slot('doors')).getByRole('button', { name: 'CLOSE' }))
-    await settle()
-    expect(flightAction.mock.calls.at(-1)).toEqual(['doors', 'off', undefined])
+    expect(flightAction).not.toHaveBeenCalled()
   })
 
-  it('ESP unknown: its single keycap sends no half', async () => {
-    const { flightAction } = setup(null)
+  it('master mode unknown: both rocker halves stay unlit and each sends its own half', async () => {
+    const { flightAction } = setup(frameOf({ masterMode: null }))
     render(<ShipView />)
-    fireEvent.click(within(slot('esp')).getByRole('button', { name: 'ESP' }))
+    const rock = within(screen.getByRole('group', { name: 'MASTER MODE' }))
+    for (const name of ['NAV', 'SCM']) {
+      expect(rock.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false')
+      expect(rock.getByRole('button', { name })).toBeEnabled()
+    }
+    fireEvent.click(rock.getByRole('button', { name: 'NAV' }))
     await settle()
-    expect(flightAction.mock.calls).toEqual([['esp', undefined, undefined]])
+    fireEvent.click(rock.getByRole('button', { name: 'SCM' }))
+    await settle()
+    expect(flightAction.mock.calls).toEqual([
+      ['mode', 'nav', undefined],
+      ['mode', 'scm', undefined]
+    ])
   })
 
   it('the NAV half of the rocker sends `{ id: mode, half: nav }`', async () => {
@@ -136,12 +143,10 @@ describe('pending', () => {
     expect(flightAction).not.toHaveBeenCalled()
   })
 
-  it('a pending split keycap and rocker pulse too, and ignore presses', async () => {
-    const { flightAction } = setup(null, { ...ALL_ON, pending: ['gear', 'mode'] as ControlId[] })
+  it('a pending rocker pulses too, and ignores presses', async () => {
+    const { flightAction } = setup(null, { ...ALL_ON, pending: ['mode'] as ControlId[] })
     render(<ShipView />)
-    expect(slot('gear')).toHaveClass('pend')
     expect(screen.getByRole('group', { name: 'MASTER MODE' })).toHaveClass('pend')
-    fireEvent.click(within(slot('gear')).getByRole('button', { name: 'DOWN' }))
     fireEvent.click(screen.getByRole('button', { name: 'NAV' }))
     await settle()
     expect(flightAction).not.toHaveBeenCalled()
@@ -330,11 +335,16 @@ describe('ENGAGE', () => {
     expect(flightAction.mock.calls).toEqual([['engage', undefined, undefined]])
   })
 
-  it('state unavailable: its single keycap is enabled', async () => {
+  it('no quantum data: the ENGAGE key keeps its off look (na), inert', async () => {
     const { flightAction } = setup(frameOf({ quantum: null }))
     render(<ShipView />)
-    fireEvent.click(within(slot('engage')).getByRole('button', { name: 'ENGAGE' }))
+    expect(engage()).toHaveAttribute('data-s', 'na')
+    expect(engage()).toHaveTextContent('ENGAGE')
+    expect(engage()).toBeDisabled()
+    fireEvent.pointerDown(engage())
+    expect(engage()).not.toHaveClass('down')
+    fireEvent.click(engage())
     await settle()
-    expect(flightAction.mock.calls).toEqual([['engage', undefined, undefined]])
+    expect(flightAction).not.toHaveBeenCalled()
   })
 })
