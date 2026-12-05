@@ -1,0 +1,442 @@
+# Flight tab (game telemetry HUD) — design (2026-12-04)
+
+Status: design agreed with the owner in conversation over a working prototype; awaiting the owner's approval of this
+document. Nothing is built in the app. Each rule is tagged **[owner]** (the owner decided it) or **[call]** (the
+designer's call, open to correction).
+
+Reference material, both in the repo:
+
+- [docs/design/flight-hud/prototype.html](../../design/flight-hud/prototype.html): the working HTML/CSS prototype the
+  owner approved (open it in a browser; simulated data). It is the visual and behavioural reference for §6 to §9.
+  Where this document and the prototype disagree, this document wins.
+- [docs/design/flight-hud/telemetry-catalogue.html](../../design/flight-hud/telemetry-catalogue.html): every field
+  and action the community has documented, with sources.
+
+## 1. Intent
+
+Star Citizen hosts a local service that streams the state of the ship and the character and, in Alpha 5.0, accepts a
+fixed list of actions. The owner wants BCA to grow beyond hauling: a new **FLIGHT** tab that works as a ship HUD he
+leaves on (on the PC, the tablet, later the overlay), showing instruments and warnings and giving quick access to the
+actions he uses on every flight (power, landing gear, doors, ATC, quantum). When he leaves the seat it becomes an
+on-foot screen by itself.
+
+He liked the instrument look of Citadel Companion and chose a physical "backlit keycap" look after several rounds.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+
+- G1. A FLIGHT tab that shows live ship telemetry: speed, heading, altitude, shields, hull, fuel, boost, warnings.
+- G2. One-tap ship actions from that tab, grouped by kind, each showing the state the game reports. [owner]
+- G3. An ON FOOT context that replaces the ship view when the player is not seated, with body readings and emotes.
+  EVA is a state of on-foot, not a third screen. [owner]
+- G4. Two switchable skins on the same components: **Keycaps** (default) and **Tiles**. [owner]
+- G5. Sound and motion feedback for presses and new warnings; sound plays on the PC even for a press on the tablet.
+  [owner]
+- G6. The speed dial's scale is fixed per ship and master mode, so numbers do not move while accelerating. [owner]
+
+**Non-goals (this project)**
+
+- Checking the quantum destination against BCA's next stop. The owner deferred it. [owner]
+- Feeding telemetry into the route/hold planner (location, tracked contract, wallet as payment confirmation). Wanted
+  later; the reader module must not block it. [call]
+- The FLIGHT view inside the in-game overlay. Later. [call]
+- Power distribution and shield-face steering: the game exposes no action for them. [verified from sources]
+- Operator-mode keys (mining, salvage, scanning), remote turrets, weapons, countermeasures, performance readouts.
+- Tracked contract, "ship as you left it", "where you are", "cargo here" panels on the on-foot screen. The owner
+  rejected them. [owner]
+- Any text of instruction, clock, or action feedback on the panels. [owner]
+
+**Anti-goals** — it fails, even if it works technically, when:
+
+- BCA sends an action the owner did not press, or sends one twice;
+- `v_self_destruct` is reachable from any BCA screen;
+- anything on the game side is modified without the owner doing it or explicitly confirming it;
+- a schema change in a game patch shows wrong numbers instead of "unavailable";
+- the FLIGHT tab costs noticeable FPS in the game or lags a second screen;
+- the keycap look survives only in the prototype and the shipped tab looks like a different, flatter thing (the owner
+  named this risk).
+
+## 3. What is known, and how
+
+Three kinds of evidence, in order of strength.
+
+**Read from the owner's own install on 2026-12-04** (LIVE 4.10.3, `StarCitizen.exe` file version 4.10.201.48085; no PTU
+is installed). The telemetry schema is embedded in the exe as protobuf descriptors; a read-only script extracted it.
+The full dump is in [schema-live-4.10.3.txt](../../design/flight-hud/schema-live-4.10.3.txt) and the script in
+[tools/extract-telemetry-schema.js](../../design/flight-hud/tools/extract-telemetry-schema.js).
+
+- Service `sc.game.telemetry.v1.GameTelemetryService` with **one** RPC on LIVE: `TelemetryStream` (empty request,
+  server-streaming). No action RPCs exist in this build.
+- `TelemetryStreamResponse`: `vehicle = 3`, `weapons = 4`, `events = 5`, `actor = 6`, `force_feedback = 7`,
+  `turret = 8`.
+- `VehicleState`: name, class_name, manufacturer, type, lights_enabled, doors (open_state, lock_state),
+  annunciators (10 lamps, 6 states), flight (state: is_landed, gear, vtol, transformation; settings: 12 IFCS
+  `Availability{enabled, active}` items and 7 bools; instruments: speed, hydrogen_fuel, quantum_fuel, g_meter, boost,
+  altitude, radar_altitude, vertical_speed_indicator, atmospheric_density, heading), power (9 bools).
+- `ActorFrame`: vitals (health, oxygen, hunger, thirst, body_temperature, heart_rate, gravity, pressure,
+  intoxication_level), state (locomotion, crew_role, seat_name, uec_balance), environment (external_temperature,
+  ambient_radiation_rate, breathable_atmosphere).
+- `GameEvent` types: ACTOR_SPAWN, ACTOR_DEAD, ACTOR_ENTER_SEAT, ACTOR_LEAVE_SEAT, ACTOR_RESPAWN, ACTOR_DOWNED.
+- **Not in LIVE:** shields, hull health, master mode, quantum travel, location, tracked contract, crime stat, player
+  name, frame header, game/performance frame.
+- The owner's `user.cfg` holds only `g_language`, the `GRPC_CLIENT_SERVER_ENABLED` variable is not set, and his
+  `Game.log` has no "Local services server" line: the service has never run on this PC.
+- His `Game.log` does contain these state-bearing lines today: `Entering/Leaving Armistice Zone`, `Entered <name>
+  Jurisdiction`, `CrimeStat Rating Increased`, `Hangar Request Completed`, `Player Selected Quantum Target`,
+  `Quantum Drive Arrived`, `Vehicle Control Flow` (carries the ship class, for example `DRAK_Ironclad`),
+  `RequestLocationInventory`.
+
+**Reconstructed by the community from a 5.0 exe** (ROBdk97's library, MIT, schema for PTU 5.0.203.46557; not read by
+us from a binary). It keeps every LIVE field number and adds:
+
+- `VehicleState`: `shields = 10` (level, faces[]), `health = 11`, `master_mode = 12` (mode: NAVIGATION / SCM /
+  STEALTH; spooled), `quantum_travel = 13` (state: OFF / IDLE / ALIGNING / TRAVELING / COOLDOWN; spool_ratio;
+  calibration_ratio; destination; eta_seconds; remaining_distance_m).
+- `ActorState`: `operator_mode = 5`, `location = 6` (hierarchy[], jurisdiction, armistice_zone),
+  `tracked_contract = 7`, `crime_stat = 8`, `player_name = 9`.
+- `TelemetryStreamResponse`: `header = 1` (sequence, game time), `game = 9` (state, menu_open, game_mode, debug).
+- RPCs `TriggerGameAction(action_name, optional hold_ms)` and `ListTriggerableActions`, with statuses OK,
+  UNKNOWN_ACTION, MAP_INACTIVE, RATE_LIMITED, FAILED, HOLD_NOT_ALLOWED, FILTERED.
+
+**Reported by community projects, not checked by us:**
+
+- Transport: plaintext HTTP/2 on `127.0.0.1:2942`, no auth, no TLS, no reflection, about 20 frames/s, no filters.
+  `Game.log` prints `Local services server is running on 127.0.0.1:<port>`.
+- Enabling: LIVE by the user environment variable `GRPC_CLIENT_SERVER_ENABLED=true`; 5.0 by
+  `server.game.telemetry.enabled = 1` in `user.cfg` (sources differ on the exact lines).
+- The PTU service did not start from build 5.0.202.35026 (24 Nov 2026) to at least 5.0.203.36261 (2 Dec 2026).
+- Actions: a fixed allow-list of 105 to 112 names; weapons excluded; only `v_invoke_ping` holdable; 200 ms debounce.
+  One source that listed them never fired one in a live game.
+- Zero and false values are not sent (proto3); altitude arrives as a huge sentinel in space.
+- Citadel states that door state "never comes back" although the field exists in both schemas. Whether the game
+  fills it is the main open question about state.
+- Ship speeds are not in the stream. The Star Citizen Wiki API returns `speed.scm`, `speed.boost_forward`,
+  `speed.max` for 311 vehicles (tagged 4.10.3); FleetYards returns the same three. C2 Hercules: 160 / 320 / 950.
+  Gladius: 226 / 520 / 1193. Terms of use not checked.
+
+### 3.1 Where each state comes from
+
+| State shown | LIVE 4.10.3 | 5.0 |
+|---|---|---|
+| Power ALL / SHLD / THR / WPN | `power.powerplants` / `shield_generators` / `engines` / `weapons` | same |
+| GEAR, VTOL | `flight.state.gear`, `.vtol` (with DEPLOYING / RETRACTING) | same |
+| DOORS, LOCKS | `doors.open_state`, `.lock_state` (field exists; filled? open) | same |
+| LIGHTS | `lights_enabled` | same |
+| DCPL, G-SAFE, PROX, ESP | `flight.settings.ifcs_coupled` (inverted), `ifcs_g_safe`, `ifcs_proximity_assist`, `ifcs_esp` (`active`) | same |
+| NAV / SCM | none | `master_mode.mode` |
+| Quantum state, spool, calibration, ETA | none | `quantum_travel.*` |
+| Quantum destination | `Game.log`: Player Selected Quantum Target | `quantum_travel.destination` |
+| Quantum arrival | `Game.log`: Quantum Drive Arrived | `quantum_travel.state` |
+| Warnings (10) | `annunciators.*` | same |
+| LANDED, GEAR DOWN, DOORS OPEN cells | `flight.state.is_landed`, `.gear`, `doors.open_state` | same |
+| QT ACTIVE cell | `Game.log` (selected, then arrived) | `quantum_travel.state` |
+| ARMISTICE cell | `Game.log`: Entering / Leaving Armistice Zone | `location.armistice_zone` |
+| Jurisdiction | `Game.log`: Entered <name> Jurisdiction | `location.jurisdiction` |
+| Shields, hull | none | `shields.*`, `health` |
+| Speed, heading, altitude, G, fuel, boost | `flight.instruments.*` | same |
+| Vitals, wallet, outside readings | `actor.vitals.*`, `actor.state.uec_balance`, `actor.environment.*` | same |
+| WANTED cell | `Game.log`: CrimeStat Rating Increased (rises only) | `actor.state.crime_stat` |
+| Context (ship / on foot / EVA) | `actor.state.locomotion`, seat events | same |
+| Ship identity | `vehicle.state.class_name`, `name` | same |
+| ATC request granted | `Game.log`: Hangar Request Completed | same |
+| Action replies | none (no action RPCs) | `TriggerGameActionResponse.status` |
+
+## 4. Constraints
+
+- **Architecture as it is:** all state in the Electron main process; clients (PC window, tablets) get snapshots over
+  the existing WebSocket; the FLIGHT tab is part of the same React client.
+- **The tablet never talks to the game.** The game's port stays loopback-only; BCA never asks the game to listen on
+  the LAN (`grpc.client.server.external`). A tablet press travels to BCA over the paired connection. [call]
+- **BCA does not write game files in this project.** The Settings screen shows the exact line or command to enable
+  the service, with a copy button and a detected/not-detected state. [call] (Citadel writes `user.cfg` for the user;
+  BCA's README promises it never writes to game files. Changing that promise is the owner's decision and is not
+  assumed here.)
+- **Sending actions changes the README's "read-only toward the game" statement.** It must be rewritten when actions
+  ship: BCA reads, and sends only the actions the owner presses, and only when the setting in §5.6 is on.
+- Repository content and UI copy in English. Touch targets at least 48 px on the HUD (the app's general floor is 56;
+  the owner approved 65 px keys and 52 to 54 px round buttons in the prototype). [owner, via prototype]
+- No new runtime dependency beyond a gRPC client and a protobuf loader. Icons come from Phosphor and Tabler (MIT),
+  bundled as SVG; one sound sample from Kenney's UI Audio pack (CC0). Add all three to `THIRD_PARTY_NOTICES.md`.
+
+## 5. The how, as decided
+
+### 5.1 Approaches
+
+| | Approach | Trade-off |
+|---|---|---|
+| **Chosen** [owner] | **One telemetry module, delivered in slices.** A reader in the main process with recording and replay; the FLIGHT tab built on it; actions, on-foot and ship speeds as later slices. | Instruments arrive first and can be tested on LIVE 4.10 today. Replay lets development and tests run without the game. More up-front structure than a quick tab. |
+| A | Instruments only, wired straight to the tab. | Smallest first release; throws away location, contract and action data and has to be reworked for them. |
+| B | Planner inputs first (location, quantum, contract), dials later. | Biggest gain for hauling, but every field it needs is 5.0-only and the PTU service is off; nothing could be tested. |
+
+For the look, three were compared in code: glass-cockpit tapes, a physical steam-gauge panel, and flat printed
+instruments. The owner first preferred the flat one, then chose the physical **backlit keycap** direction once it was
+drawn well, and asked to keep the flat **tiles** direction as a second skin.
+
+### 5.2 Delivery slices
+
+Each slice is planned and shipped on its own. Order agreed in principle; the owner can reorder.
+
+1. **Flight data layer.** The log-fed flight state, and the telemetry reader: connect, decode, replay. The vendored schema is the descriptor set BCA's own script extracts
+   from the game exe (LIVE today), extended with the 5.0 additions of §3 until a 5.0 exe can be read the same way.
+   **There is no capture from the game**: 5.0 is not out and the owner cannot provide a recording. [owner] Fixtures
+   are frames encoded by tests from the real descriptors, and a small **fake game server** in the repo serves such
+   frames over gRPC for development, including the 5.0 fields and the two action RPCs with every documented status.
+2. **Ship HUD, read-only.** The FLIGHT tab with instruments, warnings/status matrix, meters, both skins, motion.
+   Action keys are drawn and show state but are inert and visibly unavailable when actions are off or unsupported.
+   The SHIP / ON FOOT strip and pinning are built here. Until slice 5 exists, the ON FOOT context shows the ship
+   panels with every reading unavailable. [call] May start on hand-written fixtures before a real capture exists.
+3. **Ship speeds.** Reference data and the per-ship, per-mode dial scale. (Until then the dial shows the number with
+   no scale, see §6.2.)
+4. **Actions.** The trigger pipeline, the setting, sound on the PC, the README change. Built and tested against the
+   fake game server.
+5. **On-foot context** and automatic switching.
+
+**Enabled now, log first.** [owner, 2026-12-04, replacing an earlier feature-flag idea] There is no hidden flag. The
+flight system ships enabled with what  provides today (§3.1: armistice, jurisdiction, quantum target and
+arrival, ship class, hangar request granted, crime stat raised). Everything that needs telemetry stays unavailable,
+shown as such, until 5.0; that is acceptable. The telemetry connection is a setting, off by default, labelled as
+needing 5.0. The reader keeps a dev-only recorder ().
+
+When 5.0 ships, a first session with the real game checks the open questions of §3 (door state, action replies,
+enabling lines): record a capture and re-extract the schema from the 5.0 exe.
+
+### 5.3 The reader (main process)
+
+- A module under `src/main/telemetry/` with a pure decoding/normalising core under `src/core/telemetry/` so it can be
+  unit-tested without Electron. [call]
+- Client: `@grpc/grpc-js` with `@grpc/proto-loader` (pure JS, cleartext HTTP/2). [call]
+- Port: read from the `Game.log` line the log pipeline already sees; fall back to 2942. Connect when that line
+  appears or on a 5 s retry while the game process is running; back off to 30 s after repeated failures; drop and
+  retry when the stream ends. [call]
+- Schema: vendored in the repo as described in slice 1 (own extraction from the exe, plus the MIT-licensed 5.0
+  reconstruction). Never from the GPL or unlicensed reconstructions. The extraction script moves to `scripts/`. Decode with unknown fields ignored and every field optional. A
+  missing section yields "unavailable" for the instruments that need it, never zero. [call]
+- **Detecting a changed schema.** [call] The decoder keeps unknown fields. A message that BCA reads and that arrives
+  with field numbers the vendored schema does not know is treated as changed: every reading taken from that message
+  becomes unavailable and the status is `schema-mismatch`. This is per message, not whole-tab: an unchanged section
+  keeps working. BCA also records the game build from `Game.log` and lists it in Settings next to the builds the
+  schema was checked against, for information only; an unlisted build does not by itself disable anything. A key
+  whose state comes from an unavailable reading follows §5.6 "state unavailable"; it is never treated as off.
+- Normalising: one `TelemetryFrame` type owned by BCA, independent of the wire names, with `null` for unavailable.
+  Sentinels (altitude in space) become `null`. Units are fixed in the type (m/s, m, degrees, 0..1). [call]
+- Fan-out: the game sends about 20 frames/s. The main process keeps the latest frame and sends a trimmed frame to
+  subscribed clients at **10 per second**, only to clients that have the FLIGHT tab open (a `telemetry.subscribe` /
+  `telemetry.unsubscribe` client message). Discrete changes (warning state, key state, context) are sent at once.
+  Telemetry frames travel as their own server message, not inside the state snapshot. [call]
+- Record and replay: a dev-only switch records received frames to a JSON-lines file; a replay source feeds the same
+  pipeline from such a file. Tests and UI development use replay fixtures. [call]
+- Status: `off` (setting off), `waiting` (no service seen), `connected`, `schema-mismatch`, `error`. Shown as the
+  small chip the top band already has for LOG, and in Settings. [call]
+
+### 5.4 Data used, by context
+
+Ship (all optional; "5.0" means not expected on LIVE 4.10):
+
+| Instrument | Field(s) |
+|---|---|
+| Speed, boost bar | `flight.instruments.speed`, `boost.reserves`, `boost.engaged` |
+| Heading, altitude, above ground, vertical speed, G, peak G | `instruments.heading`, `altitude`, `radarAltitude`, `verticalSpeedIndicator`, `gMeter.current/max` |
+| Warnings | `annunciators.{pwr,wpn,thr,shld,cool,qdrv,radr,prox,hit,misl}` |
+| Status cells | `flight.state.isLanded`, `flight.state.gear`, `doors.openState`, `quantumTravel.state` (5.0), `location.armisticeZone` |
+| Shields, hull | `shields.faces[]`, `shields.level`, `health` (5.0) |
+| Fuel | `instruments.hydrogenFuel`, `quantumFuel` |
+| Power keys | `power.{shieldGenerators,engines,weapons}` and all three for ALL |
+| Ship keys | `flight.state.gear`, `.vtol`, `doors.openState`, `doors.lockState`, `lightsEnabled` |
+| Flight keys | `masterMode.mode` (5.0), `flight.settings.{ifcsCoupled,ifcsGSafe,ifcsProximityAssist,ifcsEsp}` |
+| Quantum | `quantumTravel.{state,spoolRatio,calibrationRatio,destination,etaSeconds}` (5.0) |
+| Ship identity | `vehicle.state.name`, `className` |
+
+On foot: `actor.vitals.{health,oxygen,hunger,thirst,bodyTemperature,heartRate,intoxicationLevel}`,
+`actor.environment.{externalTemperature,ambientRadiationRate,breathableAtmosphere}`, `actor.vitals.{gravity,pressure}`,
+`actor.state.{locomotion,uecBalance,crimeStat}`, `location.{jurisdiction,armisticeZone}`.
+
+Context: `actor.state.locomotion` (ON_FOOT, EVA, SEATED) and the presence of the vehicle section.
+
+### 5.5 Context switching
+
+- SHIP when `locomotion` is SEATED and a vehicle section is present; ON FOOT otherwise. A change must hold for **2 s**
+  before the view switches, to ride out seat changes. [owner for the behaviour, call for the 2 s]
+- The strip under the tabs shows SHIP and ON FOOT as two buttons; pressing one pins that context until the owner
+  presses the lit one again (back to automatic). [call]
+- No telemetry at all: the tab shows its panels with every reading unavailable and the connection state; it does not
+  show simulated data. [call]
+
+### 5.6 Actions
+
+- **Setting, PC only, off by default:** *ALLOW BCA TO SEND ACTIONS TO THE GAME*. Tablets see it but cannot change
+  it, like the other PC-only settings. With it off, or when `ListTriggerableActions` is unavailable (LIVE 4.10),
+  every key still shows state but is drawn unavailable and does nothing. [call]
+- On connect in 5.0, BCA calls `ListTriggerableActions` once and enables only the keys whose action names are in the
+  reply. [call]
+- A press travels `client → main (telemetry.action {id})`. Main maps the key id to the action name; clients never
+  send action names. Main refuses anything not in its own key table, so `v_self_destruct` cannot be sent even by a
+  modified client. [call]
+- Explicit over toggle: where the game offers `set on` / `set off` (or deploy / retract, open / close, lock /
+  unlock), main sends the explicit one opposite to the current reported state. Where only a toggle exists
+  (`v_ifcs_toggle_esp`, `v_toggle_qdrive_engagement`) it sends the toggle once. [owner agreed in conversation]
+- One action in flight per key: a key is **pending** (amber) from the press until telemetry reports the new state or
+  3 s pass; presses on a pending key are ignored; main also spaces actions at least 250 ms apart. On timeout or a
+  refusal status the key returns to the reported state. Actions are never retried. [call]
+- Guarded keys (EJECT, EXIT): the client sends the action only after a 2 s hold; main accepts them only from the PC
+  window. [owner for the hold; call for PC-only, following Citadel]
+- Every action and its result goes to an in-memory log of the last 200 entries, readable from Settings. Nothing about
+  it is drawn on the HUD. [owner]
+
+Key table (id → state field → action):
+
+| Group | Key | Action(s) |
+|---|---|---|
+| Power | ALL | `v_power_set_on` / `v_power_set_off` |
+| Power | SHLD, THR, WPN | `v_power_set_shields_on/off`, `v_power_set_thrusters_on/off`, `v_power_set_weapons_on/off` |
+| Power | Flight ready (button) | `v_flightready` |
+| Ship | GEAR, VTOL | `v_deploy_/v_retract_landing_system`, `v_vtol_on/off` |
+| Ship | DOORS, LOCKS | `v_open_/v_close_all_doors`, `v_lock_/v_unlock_all_doors` |
+| Ship | LIGHTS | `v_lights_on/off` |
+| Flight | NAV / SCM | `v_master_mode_set_nav`, `v_master_mode_set_scm` |
+| Flight | DCPL, G-SAFE, PROX | `v_ifcs_vector_decoupling_on/off`, `v_ifcs_gsafe_on/off`, `v_ifcs_proximity_assist_on/off` |
+| Flight | ESP | `v_ifcs_toggle_esp` |
+| Requests | ATC, Docking, Hail | `v_atc_request`, `v_toggle_docking_request`, `v_target_hail` |
+| Radar | Ping | `v_invoke_ping` (with `hold_ms` when held) |
+| Quantum | ENGAGE | `v_toggle_qdrive_engagement` |
+| Guarded | EJECT, EXIT | `v_eject`, `v_emergency_exit` |
+| On foot | 20 emotes | `emote_<name>` |
+
+**State unavailable.** [call] A key never guesses. When the reading behind a key is unavailable (not sent by this
+build, changed schema, stream down):
+
+- a key with explicit actions is drawn as a pair of request buttons with no lamp (GEAR: UP / DOWN; DOORS: OPEN /
+  CLOSE; LOCKS: LOCK / UNLOCK; NAV / SCM: the two halves send their own action; power and assists: ON / OFF);
+- a key with only a toggle (ESP, ENGAGE) is drawn as a single request button with no lamp. For ENGAGE that means the
+  spool and calibration bars and the "only when green" rule are gone and the owner presses it on his own judgement;
+- ALL follows its three members: if any is unavailable it is a pair too.
+
+Per §3.1 this applies, as far as is known, to NAV / SCM and ENGAGE on LIVE only, and to DOORS / LOCKS if the game
+turns out not to fill the door fields. In 5.0 every key has a state field. The same component serves every key, so
+this is a property of the key, not a set of special cases.
+
+**Guarding.** [owner, via prototype] Only EJECT and EXIT are guarded and PC-only. Power off, doors open and locks
+unlock are one tap from any paired device once the setting is on; the owner approved the deck that way. The "hard to
+undo" marks in the catalogue are the designer's notes and do not add guards.
+
+### 5.7 Ship speeds
+
+- Add `scm`, `boost`, `max` (m/s) to the ship reference data, fetched at build/data-refresh time, not at runtime.
+  Source to be chosen in the slice after checking terms: the Wiki API first, FleetYards second. [call]
+- Match the game's `vehicle.state.className` / `name` to the reference ship; when the FLIGHT tab identifies the ship,
+  it may also offer to set BCA's ship (not automatic in this project). [call]
+- No match: the dial shows the number and unit with no scale, limit line or band. No auto-ranging. [owner raised the
+  concern; call for the fallback]
+- **Master mode not reported** (LIVE 4.10.3 has no `master_mode`, verified in §3). [call, not yet seen by the
+  owner] BCA infers the mode from speed with hysteresis: it switches to the NAV scale when speed stays above the
+  boosted speed for 1 s, and back to the SCM scale when speed stays below the SCM speed for 2 s. The scale therefore
+  still changes only at a mode change, never continuously. The NAV / SCM key itself shows no lit half in this case
+  (state unavailable, §5.6).
+
+## 6. Ship screen
+
+Layout at 1280×800, top to bottom, as in the prototype: the app's top band; a strip with NEXT STOP and the context
+buttons; an instrument row; a key row; a bottom row. [owner, via prototype]
+
+### 6.1 Rules that apply everywhere
+
+- **Colour.** On keys: green = on, dark = off, amber only while pending. Warnings keep the game's colours: amber =
+  minor, red = major. Status cells light green. Cyan appears only on pointers and as the brief flash of a sent
+  request. [owner]
+- **Three families that must not look alike.** *Keys* (square, raised, press to flip). *Buttons* (round, raised
+  metal, press to send once). *Cells* (square, flush in one frame, read-only). [owner]
+- **No instruction text.** Panels carry names and values only. [owner]
+- **Framing.** Every reading sits in a recessed window with its name printed above; every bar is a segmented meter in
+  a recessed slot with a tick scale. [owner]
+- **One key size and one baseline** across the key row; group titles top-left of each panel. [owner]
+
+### 6.2 Instrument row
+
+- **Speed.** Round dial, 270° sweep, needle (Keycaps) or pointer with central number (Tiles). Red line at the SCM
+  speed, blue band from SCM to boosted speed; in NAV the scale runs to the maximum speed with the line there. Scale
+  ends at a round number above the top value. The scale is rebuilt only when the ship or the master mode changes,
+  with a short cross-fade; the needle eases to its value. Boost reserve is a segmented meter under the dial, no
+  number. [owner]
+- **Heading · altitude.** Heading tape with a boxed readout. Altitude as a narrow vertical tape that fades at its
+  ends, ground level drawn in amber (altitude minus radar altitude). Beside it, four windows: Above ground, Vertical
+  speed, G load, Peak G. [owner]
+- **Warnings · status.** One 8×2 matrix of square cells: the ten warnings, a gap, then LANDED, GEAR DOWN, DOORS OPEN,
+  QT ACTIVE, ARMISTICE. A cell is dark when normal, dimmer still when the system is off, and the whole cell lights
+  when active. A newly lit warning flashes four times then holds; the game's own FLASHING states keep flashing. A
+  status cell blooms once. [owner]
+- **Shields · hull · fuel.** A large shield ring around a top-down ship glyph (faces in the game's order, a face
+  under 50% in amber), with Hull as the leading meter and Hydrogen and Quantum as two smaller meters (amber under
+  25%, red under 10%). [owner]
+
+### 6.3 Key row
+
+- **Power:** ALL, SHLD, THR, WPN keys and the Flight ready start button at the right. A yellow bus line runs under
+  the keys from ALL to the other three. ALL is lit only when all three are on; pressing ALL switches the three.
+  Flight ready is a round raised button with a muted yellow face and the neutral collar. [owner]
+- **Ship:** GEAR, VTOL, DOORS, LOCKS, LIGHTS. [owner]
+- **Flight:** master mode as one double-width two-sided key (NAV left, SCM right; the active half is sunk and lit,
+  NAV in cyan, SCM in green), then DCPL, G-SAFE, PROX, ESP. [owner]
+
+### 6.4 Bottom row
+
+- **Requests:** ATC, Docking, Hail. Neutral raised round buttons; only the round button is pressable, not its label;
+  a ring leaves the button and its face flashes cyan when sent. [owner]
+- **Radar:** Ping, the same button with a muted green face. A tap sends one ping; a hold sends `hold_ms` equal to the
+  held time, capped at 2 s. [owner for the look; call for the hold mapping, unverified]
+- **Quantum:** Destination window, Spool and Calib bars, and a wide ENGAGE key. Dark outside NAV; amber and pulsing
+  while spooling or calibrating; green when both are full; while travelling it shows the time left in cyan and QT
+  ACTIVE lights; then Cooldown. ENGAGE sends only when green. [owner]
+- **Guarded:** EJECT and EXIT, small red striped keys, 2 s hold with a fill bar. [owner]
+
+## 7. On-foot screen
+
+Same grid. [owner, via prototype]
+
+- **Health:** a ring gauge with the percentage, and the pulse as a running trace whose speed follows the heart rate.
+- **Body:** Oxygen (leading), Food, Water, Sobriety as meters; Body temp and Wallet as windows.
+- **Warnings · status:** a 6×2 matrix: EVA, ARMISTICE, NO AIR, RADIATION, TOO HOT, TOO COLD, LOW OXYGEN, HUNGRY,
+  THIRSTY, DRUNK, WANTED, DOWNED. Most are derived by BCA from thresholds on the readings; thresholds are the
+  builder's to set and list in the plan. [owner for the cells, call for thresholds]
+- **Outside:** Temperature, Gravity, Pressure, Radiation, Air, Jurisdiction as windows.
+- **Emotes:** twenty round buttons in four groups of five, on one column grid:
+  Greetings (Wave, Greet, Salute, Bow, Whistle), Signals (Agree, Disagree, Come, Wait, Point), Reactions (Cheer,
+  Clap, Laugh, Cry, Gasp), Fun (Dance, Flex, Sit, Sleep, Taunt). Icons as in the prototype. [owner]
+
+## 8. Skins
+
+- One component tree; the skin is a `data-skin` attribute on the tab root and a block of CSS per skin. No component
+  branches on the skin except to show or hide an icon or needle. [call]
+- **Keycaps** (default): raised dark keys whose legend glows; panels as gunmetal plates with one screw; recessed
+  black wells. Built from CSS gradients and shadows on ordinary buttons, as in the prototype. No raster assets are
+  required; a brushed-metal texture may be added later. [owner]
+- **Tiles:** flat chamfered panels, keys with an icon, a label and a lamp bar. [owner]
+- A setting, stored with the other settings and shared by all clients: *FLIGHT SKIN: KEYCAPS / TILES*. [call]
+- The prototype's CSS is the starting point and should be ported, not re-imagined; a visual check against the
+  prototype at 1280×800 in both skins is part of the slice's acceptance. [owner's stated concern]
+
+## 9. Sound and motion
+
+- Sounds, chosen by the owner by ear: key press = `click1` (Kenney UI Audio, CC0, trimmed); key release = silent;
+  confirmed by the game = synthesised relay; request button = synthesised soft tone; new warning = synthesised low
+  two-note chime. The synthesised ones use the Web Audio recipes in the prototype. [owner]
+- **Where it plays:** main tells the PC window to play the sound for every accepted press and every new warning,
+  whichever client caused it. A tablet plays nothing by default; a per-client setting can turn local sound on.
+  [owner for PC playback, call for the tablet default]
+- One setting: *FLIGHT SOUNDS: ON / OFF*. [call]
+- Motion as in the prototype: keys sink while held; pending pulses amber; the legend fades to its new state with a
+  short bloom; request buttons emit a ring; dial scale cross-fades. All of it is disabled under
+  `prefers-reduced-motion`. [owner]
+
+## 10. Settings added
+
+Under a new **FLIGHT** section: telemetry on/off and connection state with the enabling instructions for the detected
+channel (§4); ALLOW BCA TO SEND ACTIONS (PC only, §5.6); skin; sounds; the action log viewer. [call]
+
+## 11. Left to the builder
+
+- File layout inside `src/main/telemetry/`, `src/core/telemetry/` and `src/client/screens/` / `components/flight/`.
+- The exact wire shape of the trimmed frame and the new protocol messages, following `src/shared/protocol.ts`.
+- How instruments update without re-rendering React ten times a second (the prototype writes to SVG nodes directly).
+- Thresholds for the derived on-foot cells, and the amber/red limits where this document gives none.
+- Test fixtures: recorded or hand-written frames for each context and for a schema with missing sections.
+- Responsive behaviour below 1280 px wide (the prototype scales the whole stage; a phone layout is not designed).
