@@ -77,7 +77,7 @@ export function wantedContext(frame: HudFrame | null): FlightContext | null {
 /** Switches the shown context only after the other one has been wanted without a break for CONTEXT_HOLD_MS. */
 export function stepContext(s: ContextState, frame: HudFrame | null, nowMs: number): ContextState {
   const wanted = wantedContext(frame)
-  if (wanted === null) return s
+  if (wanted === null) return { ...s, candidate: s.shown, since: nowMs }
   const candidate = wanted
   const since = candidate === s.candidate ? s.since : nowMs
   const shown = candidate !== s.shown && nowMs - since >= CONTEXT_HOLD_MS ? candidate : s.shown
@@ -97,6 +97,8 @@ export function discreteSignature(frame: HudFrame | null): string {
     ship?.doorsOpen ?? null,
     ship?.quantum?.state ?? null,
     frame?.actor?.locomotion ?? null,
-    ship !== null
+    ship !== null,
+    frame?.actor?.armistice ?? null,
+    ship?.quantum?.destination ?? null
   ])
 }

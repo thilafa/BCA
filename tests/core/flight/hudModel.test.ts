@@ -61,6 +61,9 @@ describe('keyStates', () => {
   it('is unavailable when one member is', () => {
     expect(keyStates(ship({ power: { all: true, shields: true, thrusters: true, weapons: null } })).all).toBeNull()
   })
+  it('is unavailable when one member is unavailable and another is off', () => {
+    expect(keyStates(ship({ power: { all: null, shields: false, thrusters: true, weapons: null } })).all).toBeNull()
+  })
   it('maps decoupled to dcpl', () => {
     const assists = { decoupled: true, gSafe: null, proximity: null, esp: null }
     expect(keyStates(ship({ assists }))).toMatchObject({ dcpl: true, gsafe: null })
@@ -161,6 +164,14 @@ describe('context', () => {
     s = stepContext(s, onFoot, 5999)
     expect(stepContext(s, onFoot, 6000).shown).toBe('foot')
   })
+  it('restarts the hold after a gap with no opinion', () => {
+    let s = stepContext(initialContext(), onFoot, 0)
+    s = stepContext(s, { ship: null, actor: null }, 30000)
+    s = stepContext(s, onFoot, 60000)
+    expect(s.shown).toBe('ship')
+    expect(stepContext(s, onFoot, 61999).shown).toBe('ship')
+    expect(stepContext(s, onFoot, 62000).shown).toBe('foot')
+  })
   it('keeps the shown context on a frame with no actor', () => {
     let s = stepContext(stepContext(initialContext(), onFoot, 0), onFoot, 2000)
     expect(s.shown).toBe('foot')
@@ -186,6 +197,17 @@ describe('discreteSignature', () => {
       actor: null
     })
     expect(discreteSignature(w('nominal'))).not.toBe(discreteSignature(w('minor')))
+  })
+  it('notices armistice, master mode and quantum state', () => {
+    const base = discreteSignature(seated)
+    expect(discreteSignature({ ship: ship(), actor: actor({ armistice: true }) })).not.toBe(base)
+    expect(discreteSignature({ ship: ship({ masterMode: 'nav' }), actor: actor() })).not.toBe(base)
+    const q = (state: 'idle' | 'traveling', destination: string | null): HudFrame => ({
+      ship: ship({ quantum: { state, spool: 0, calibration: 0, destination, etaSeconds: null } }),
+      actor: actor()
+    })
+    expect(discreteSignature(q('idle', null))).not.toBe(discreteSignature(q('traveling', null)))
+    expect(discreteSignature(q('idle', null))).not.toBe(discreteSignature(q('idle', 'Yela')))
   })
   it('notices a gear or locomotion change and a missing ship', () => {
     expect(discreteSignature(seated)).not.toBe(discreteSignature(onFoot))
