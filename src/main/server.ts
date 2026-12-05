@@ -278,7 +278,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v ===
 /**
  * Why a LAN device may not send this patch, or null. These settings decide what this PC does with its screen, its
  * keys, its files and its network: the key setup, the reader (where screen crops are sent, which paid model reads
- * them), the capture (crop, display, stored captures and the capture hotkey), the in-game overlay, the flight telemetry, the log file it opens, and the LAN's
+ * them), the capture (crop, display, stored captures and the capture hotkey), the in-game overlay, the flight telemetry (not its skin), the log file it opens, and the LAN's
  * HTTPS and port. Checked before the ack cache, so a cached ack can never let one through.
  */
 function localOnlyError(patch: Record<string, unknown>): string | null {
@@ -291,7 +291,7 @@ function localOnlyError(patch: Record<string, unknown>): string | null {
   if ('reader' in patch) return READER_LOCAL_ONLY
   if ('capture' in patch) return CAPTURE_SETTINGS_LOCAL_ONLY
   if ('overlay' in patch) return OVERLAY_SETTINGS_LOCAL_ONLY
-  if ('flight' in patch) return FLIGHT_LOCAL_ONLY
+  if (isPlainObject(patch.flight) && 'telemetry' in patch.flight) return FLIGHT_LOCAL_ONLY // the skin is cosmetic: any device
   if ('logPath' in patch || 'channel' in patch) return LOG_LOCAL_ONLY
   return null
 }

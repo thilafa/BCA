@@ -9,7 +9,7 @@ import type { CostSettings } from '@core/plan/travel'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { HeldStop } from '@core/hold/stopWork'
 import type { CameraDirection } from './camera'
-import type { FlightView, HudFrame } from './telemetry'
+import type { FlightSkin, FlightView, HudFrame } from './telemetry'
 
 /** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
 /** The ack error for an API key change from a LAN device. */
@@ -164,8 +164,8 @@ export interface PublicSettings {
   guideShown: boolean
   /** the in-game overlay; changed on this PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
   overlay: OverlaySettings
-  /** flight data: whether BCA reads the game's local telemetry service; changed on this PC only (FLIGHT_LOCAL_ONLY) */
-  flight: { telemetry: boolean }
+  /** flight data: whether BCA reads the game's local telemetry service (changed on this PC only, FLIGHT_LOCAL_ONLY), and the FLIGHT tab's skin (any device) */
+  flight: { telemetry: boolean; skin: FlightSkin }
 }
 
 /** how a game-log completion confirms its stop part (Polish 2 §1); 'ask' by default */
@@ -178,8 +178,8 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   reader?: Partial<ReaderSettings>
   /** fields to change; validated by the settings controller. This PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
   overlay?: OverlayPatch
-  /** this PC only (FLIGHT_LOCAL_ONLY) */
-  flight?: { telemetry?: boolean }
+  /** `telemetry` is this PC only (FLIGHT_LOCAL_ONLY); `skin` may come from any device */
+  flight?: { telemetry?: boolean; skin?: FlightSkin }
   /** stores an API key encrypted; the key is never echoed back */
   setKey?: { provider: KeyProvider; key: string }
   clearKey?: KeyProvider

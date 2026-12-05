@@ -11,7 +11,7 @@ import { bcaApi, OVERLAY_SETTINGS } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
-const settings = (telemetry = false): PublicSettings => ({
+const settings = (telemetry = false, skin: 'keycaps' | 'tiles' = 'keycaps'): PublicSettings => ({
   logPath: null,
   channel: 'LIVE',
   costs: { ...DEFAULT_COSTS },
@@ -23,7 +23,7 @@ const settings = (telemetry = false): PublicSettings => ({
   logConfirm: 'ask',
   guideShown: false,
   overlay: OVERLAY_SETTINGS,
-  flight: { telemetry }
+  flight: { telemetry, skin }
 })
 
 const status = (over: Partial<FlightStatus> = {}): FlightStatus => ({ state: 'off', port: null, build: null, changed: [], error: null, ...over })
@@ -90,6 +90,25 @@ describe('Settings › FLIGHT', () => {
     render(<SettingsScreen />)
     expect(screen.getByRole('button', { name: 'GAME TELEMETRY · OFF' })).toBeDisabled()
     expect(screen.getByRole('region', { name: 'FLIGHT' })).toHaveTextContent('CHANGE ON THE PC')
+  })
+
+  it('shows FLIGHT SKIN as a KEYCAPS / TILES pair and pressing TILES changes the skin', () => {
+    const api = mock(view())
+    render(<SettingsScreen />)
+    const flight = screen.getByRole('region', { name: 'FLIGHT' })
+    expect(flight).toHaveTextContent('FLIGHT SKIN')
+    expect(screen.getByRole('button', { name: 'KEYCAPS' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'TILES' })).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'TILES' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ flight: { skin: 'tiles' } })
+  })
+
+  it('presses TILES when the skin is tiles, and the pair stays enabled on a tablet', () => {
+    mock(view(), { settings: settings(false, 'tiles'), local: false })
+    render(<SettingsScreen />)
+    expect(screen.getByRole('button', { name: 'TILES' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'KEYCAPS' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'TILES' })).toBeEnabled()
   })
 
   it('shows the toggle before the flight message has arrived', () => {

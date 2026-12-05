@@ -16,7 +16,7 @@ import { useIncrementalList } from '../components/useIncrementalList'
 import { Tip } from '../help/Tip'
 import type { HelpId } from '../help/helpText'
 import type { SettingsSection } from '../guide/guideModel'
-import type { FlightStatus, LogFlightState } from '@shared/telemetry'
+import type { FlightSkin, FlightStatus, LogFlightState } from '@shared/telemetry'
 
 /** Ships whose name contains every word of the query (case-insensitive). */
 export function filterShips(query: string, ships: Ship[]): Ship[] {
@@ -885,6 +885,11 @@ export function logFlightText(log: LogFlightState): string {
   return parts.length > 0 ? parts.join(' · ') : 'NOTHING YET'
 }
 
+const FLIGHT_SKIN_LABELS: ReadonlyArray<{ id: FlightSkin; label: string }> = [
+  { id: 'keycaps', label: 'KEYCAPS' },
+  { id: 'tiles', label: 'TILES' }
+]
+
 /** Flight data: the game telemetry on/off (this PC only), its state, and what Game.log says. */
 function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.Element {
   const { updateSettings, local, flight } = useBca()
@@ -907,6 +912,14 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
         </button>
       </Tip>
       <InlineError text={error} />
+      <h3 className="label">FLIGHT SKIN</h3>
+      <div className="segmented" role="group" aria-label="Flight skin">
+        {FLIGHT_SKIN_LABELS.map((k) => (
+          <button key={k.id} type="button" className="touch-target" aria-pressed={settings.flight.skin === k.id} disabled={busy} onClick={() => void run(() => updateSettings({ flight: { skin: k.id } }))}>
+            {k.label}
+          </button>
+        ))}
+      </div>
       {flight && (
         <>
           <p className="label">{telemetryStateText(flight.telemetry)}</p>

@@ -88,7 +88,8 @@ beforeEach(async () => {
   flight = OFF
   onSettings.mockReset()
   onSettings.mockImplementation(async (patch) => {
-    if (patch.flight?.telemetry !== undefined) settings = { ...settings, flight: { telemetry: patch.flight.telemetry } }
+    if (patch.flight?.skin !== undefined) settings = { ...settings, flight: { ...settings.flight, skin: patch.flight.skin } }
+    if (patch.flight?.telemetry !== undefined) settings = { ...settings, flight: { ...settings.flight, telemetry: patch.flight.telemetry } }
   })
   server = await start()
 })
@@ -161,5 +162,27 @@ describe.skipIf(!lanIp())('the telemetry setting from the LAN', () => {
     expect(await local.ack('l2')).toMatchObject({ ok: true })
     expect(onSettings).toHaveBeenCalledWith({ flight: { telemetry: true } })
     await until(() => local.messages.some((m) => m.type === 'snapshot' && m.settings.flight.telemetry === true))
+  })
+
+  it('a LAN device may change the skin', async () => {
+    const lan = await Client.open(server!.port, `?token=${TOKEN}`, ip)
+    lan.send({ type: 'settings.update', requestId: 's1', patch: { flight: { skin: 'tiles' } } })
+    expect(await lan.ack('s1')).toMatchObject({ ok: true })
+    expect(onSettings).toHaveBeenCalledWith({ flight: { skin: 'tiles' } })
+    await until(() => lan.messages.some((m) => m.type === 'snapshot' && m.settings.flight.skin === 'tiles'))
+  })
+
+  it('a LAN device may not change telemetry', async () => {
+    const lan = await Client.open(server!.port, `?token=${TOKEN}`, ip)
+    lan.send({ type: 'settings.update', requestId: 's2', patch: { flight: { telemetry: true } } })
+    expect(await lan.ack('s2')).toEqual({ type: 'ack', requestId: 's2', ok: false, error: FLIGHT_LOCAL_ONLY })
+    expect(onSettings).not.toHaveBeenCalled()
+  })
+
+  it('a LAN patch with both fields is refused whole', async () => {
+    const lan = await Client.open(server!.port, `?token=${TOKEN}`, ip)
+    lan.send({ type: 'settings.update', requestId: 's3', patch: { flight: { telemetry: true, skin: 'tiles' } } })
+    expect(await lan.ack('s3')).toEqual({ type: 'ack', requestId: 's3', ok: false, error: FLIGHT_LOCAL_ONLY })
+    expect(onSettings).not.toHaveBeenCalled()
   })
 })
