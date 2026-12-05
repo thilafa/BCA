@@ -7,6 +7,7 @@ import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
+import type { FlightView } from '@shared/telemetry'
 import type { ClientMsg, OverlayRuntime, PublicSettings, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
 
 export type StatusMsg = ServerMsg & { type: 'status' }
@@ -46,6 +47,8 @@ export interface ConnectionSnapshot {
   view: ViewState | null
   /** the in-game overlay's runtime (playing / editing, hidden, step ticks); null until the PC sends it */
   overlay: OverlayRuntime | null
+  /** the game telemetry connection and the game-log flight state; null until the PC sends it */
+  flight: FlightView | null
 }
 
 export interface ConnectionOptions {
@@ -91,7 +94,8 @@ export class BcaConnection {
     undoableArchive: false,
     captures: 0,
     view: null,
-    overlay: null
+    overlay: null,
+    flight: null
   }
   private listeners = new Set<() => void>()
   private pending = new Map<string, Pending>()
@@ -328,6 +332,9 @@ export class BcaConnection {
         break
       case 'overlay':
         this.update({ overlay: msg.overlay })
+        break
+      case 'flight':
+        this.update({ flight: msg.flight })
         break
       case 'status':
         this.update({ status: msg })

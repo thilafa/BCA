@@ -16,6 +16,7 @@ import { useIncrementalList } from '../components/useIncrementalList'
 import { Tip } from '../help/Tip'
 import type { HelpId } from '../help/helpText'
 import type { SettingsSection } from '../guide/guideModel'
+import type { FlightStatus, LogFlightState } from '@shared/telemetry'
 
 /** Ships whose name contains every word of the query (case-insensitive). */
 export function filterShips(query: string, ships: Ship[]): Ship[] {
@@ -856,6 +857,69 @@ function OverlaySection({ settings }: { settings: PublicSettings }): React.JSX.E
   )
 }
 
+/** The telemetry state line of the FLIGHT section. */
+export function telemetryStateText(t: FlightStatus): string {
+  const port = t.port === null ? '' : ` · PORT ${t.port}`
+  switch (t.state) {
+    case 'off':
+      return 'OFF'
+    case 'waiting':
+      return `WAITING FOR THE GAME${port}`
+    case 'connected':
+      return `CONNECTED${port}`
+    case 'schema-mismatch':
+      return `CONNECTED · GAME DATA CHANGED: ${t.changed.join(', ')} · THOSE READINGS ARE OFF`
+    case 'error':
+      return `${t.error ?? 'ERROR'}${port}`
+  }
+}
+
+/** What Game.log says, only what is known, or NOTHING YET. */
+export function logFlightText(log: LogFlightState): string {
+  const parts: string[] = []
+  if (log.shipClass !== null) parts.push(`SHIP ${log.shipClass.toUpperCase()}`)
+  if (log.armistice !== null) parts.push(`ARMISTICE ${log.armistice ? 'YES' : 'NO'}`)
+  if (log.jurisdiction !== null) parts.push(`JURISDICTION ${log.jurisdiction.toUpperCase()}`)
+  if (log.quantum.destination !== null) parts.push(`QUANTUM TO ${log.quantum.destination.toUpperCase()}`)
+  else if (log.quantum.calibrating) parts.push('QUANTUM CALIBRATING')
+  return parts.length > 0 ? parts.join(' · ') : 'NOTHING YET'
+}
+
+/** Flight data: the game telemetry on/off (this PC only), its state, and what Game.log says. */
+function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.Element {
+  const { updateSettings, local, flight } = useBca()
+  const { error, busy, run } = useAction()
+  const on = settings.flight.telemetry
+  return (
+    <section className="panel settings-section" aria-label="FLIGHT">
+      <h2 className="label">
+        <span>FLIGHT</span>
+      </h2>
+      <Tip help="flight.telemetry" button block>
+        <button
+          type="button"
+          className={`touch-target ${on ? 'primary' : ''}`}
+          aria-pressed={on}
+          disabled={!local || busy}
+          onClick={() => void run(() => updateSettings({ flight: { telemetry: !on } }))}
+        >
+          GAME TELEMETRY · {on ? 'ON' : 'OFF'}
+        </button>
+      </Tip>
+      <InlineError text={error} />
+      {flight && (
+        <>
+          <p className="label">{telemetryStateText(flight.telemetry)}</p>
+          {flight.telemetry.build !== null && <p className="label">GAME BUILD {flight.telemetry.build}</p>}
+          <h3 className="label">FROM THE GAME LOG</h3>
+          <p className="label">{logFlightText(flight.log)}</p>
+        </>
+      )}
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
+    </section>
+  )
+}
+
 function ReaderSection({ settings, status }: { settings: PublicSettings; status: StatusMsg | null }): React.JSX.Element {
   // which model reads this PC's screen crops, and its keys: changed on this PC only
   const { updateSettings, local } = useBca()
@@ -952,6 +1016,7 @@ export function SettingsScreen({ onCalibrate, onCalibrateFreight, onCalibrateHol
         <ShipSection ships={ships} shipName={state.shipName} focus={focusSection === 'SHIP' ? focusN : 0} onCalibrateHologram={onCalibrateHologram} />
         <CaptureSection settings={settings} status={status} onCalibrate={onCalibrate} onCalibrateFreight={onCalibrateFreight} />
         <OverlaySection settings={settings} />
+        <FlightSection settings={settings} />
       </div>
       <div className="settings-col">
         <CostsSection costs={settings.costs} />

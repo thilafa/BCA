@@ -88,3 +88,9 @@ export interface LogFlightState {
   hangarGrantedAt: string | null // ISO time of the last "Hangar Request Completed"
   crimeStatRaisedAt: string | null // ISO time of the last "CrimeStat Rating Increased"
 }
+
+/** What clients show of the flight data: the telemetry connection and what Game.log says. */
+export interface FlightView {
+  telemetry: FlightStatus
+  log: LogFlightState
+}

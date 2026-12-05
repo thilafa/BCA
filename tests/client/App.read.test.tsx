@@ -5,7 +5,7 @@ import { useBca } from '../../src/client/BcaProvider'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { CAPTURE_NO_CROP } from '@shared/protocol'
 import { objective } from '../builders'
-import { bcaApi, OVERLAY_SETTINGS, contract } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract } from './bcaFixtures'
 import { read } from './readFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
@@ -23,7 +23,7 @@ const SETTINGS = {
   lanPort: 4787,
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask' as const, guideShown: false, overlay: OVERLAY_SETTINGS
+  logConfirm: 'ask' as const, guideShown: false, overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS
 }
 
 beforeEach(() => vi.mocked(useBca).mockReset())

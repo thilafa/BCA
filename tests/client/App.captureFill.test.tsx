@@ -4,7 +4,7 @@ import { App } from '../../src/client/App'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import { CAPTURE_WINDOW_NOT_FOUND, type ClientMsg, type ServerMsg } from '@shared/protocol'
-import { bcaApi, OVERLAY_SETTINGS, LOCATIONS, planView } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, LOCATIONS, planView } from './bcaFixtures'
 import { read } from './readFixtures'
 
 // App with the real BcaProvider and connection over a fake socket: what one client does when a read.result arrives
@@ -42,7 +42,7 @@ const SETTINGS = {
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: false, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask' as const,
-  guideShown: true, overlay: OVERLAY_SETTINGS
+  guideShown: true, overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS
 }
 
 /** the read under review: the fixture contract C1 with another reward */

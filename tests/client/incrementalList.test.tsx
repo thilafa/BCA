@@ -6,7 +6,7 @@ import { useIncrementalList } from '../../src/client/components/useIncrementalLi
 import { filterLocations } from '../../src/client/components/manifest/manifestModel'
 import { SettingsScreen, filterShips } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
-import { bcaApi, OVERLAY_SETTINGS } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
@@ -101,7 +101,7 @@ describe('useIncrementalList', () => {
 describe('SettingsScreen ship picker', () => {
   it('no longer says SHOWING FIRST and lists more than 12 ships', () => {
     vi.mocked(useBca).mockReturnValue(
-      bcaApi({ ships, settings: { logPath: null, channel: 'LIVE', costs: { ...DEFAULT_COSTS }, lanEnabled: false, lanHttps: true, lanPort: 4787, capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true }, reader: { provider: 'claude', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null }, logConfirm: 'ask', guideShown: false, overlay: OVERLAY_SETTINGS } } as never)
+      bcaApi({ ships, settings: { logPath: null, channel: 'LIVE', costs: { ...DEFAULT_COSTS }, lanEnabled: false, lanHttps: true, lanPort: 4787, capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true }, reader: { provider: 'claude', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null }, logConfirm: 'ask', guideShown: false, overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS } } as never)
     )
     render(<SettingsScreen />)
     expect(screen.queryByText(/SHOWING FIRST/)).toBeNull()

@@ -19,7 +19,10 @@ import { loadWin32Foreground, type Foreground } from './overlay/foreground'
 import { createOverlayHotkeys } from './overlay/hotkeys'
 import { OVERLAY_START, overlayAccepts, overlayReduce, type OverlayEvent } from './overlay/machine'
 import { createOverlayWindow } from './overlay/window'
+import { createRecorder } from './telemetry/recorder'
+import { createTelemetryReader } from './telemetry/reader'
 import { createSecretStore, keysUnreadable, keyStatus } from './secrets'
+import { initialLogFlight } from '../core/log/flightLog'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
 import { createQtLearner, createQtStore, seedQtFromBackups } from './qtLearning'
 import { fitForAi, type ImageCodec } from './reader/aiImage'
@@ -32,6 +35,7 @@ import { createFreightTemplateStore } from './reader/freightTemplates'
 import { createPaddleReader, OCR_FILES, type Bitmap } from './reader/paddle'
 import { rememberLastOcr, scanScreen } from './reader/scan'
 import type { CaptureSettings, OverlaySettings } from '../shared/protocol'
+import type { FlightView, LogFlightState, TelemetryFrame } from '../shared/telemetry'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
 import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
@@ -194,6 +198,22 @@ async function main(): Promise<void> {
   let installs: DetectedInstall[] = []
   let pipeline: LogPipeline | null = null
 
+  // flight data: the game's local telemetry service (off unless the owner turns it on) and what Game.log says. The
+  // frames go nowhere yet: the latest one is kept for the next slice
+  let latestFrame: TelemetryFrame | null = null
+  const recordFile = process.env['BCA_FLIGHT_RECORD']
+  const recorder = recordFile ? createRecorder(recordFile) : null
+  const telemetry = createTelemetryReader({
+    onFrame: (frame) => {
+      latestFrame = frame
+    },
+    onStatus: () => server?.flightChanged(),
+    onRaw: recorder ? (bytes) => recorder.write(bytes) : undefined
+  })
+  // what the current log pipeline last reported; kept here because a new pipeline reports during its own start, before `pipeline` is assigned
+  let logFlight: LogFlightState = initialLogFlight()
+  const flightView = (): FlightView => ({ telemetry: telemetry.status, log: logFlight })
+
   const controller = createSettingsController(initialSettings, {
     save: (s) => (opened.writable ? saveSettings(settingsFile, s) : Promise.reject(new Error(opened.error ?? 'settings not saved'))),
     setCosts: (costs) => store.setCosts(costs),
@@ -214,6 +234,7 @@ async function main(): Promise<void> {
       server?.broadcastStatus()
     },
     overlayChanged,
+    flightChanged: (flight) => (flight.telemetry ? telemetry.start() : telemetry.stop()),
     setKey: (provider, key) => secrets.set(provider, key),
     clearKey: (provider) => secrets.clear(provider),
     broadcastStatus: () => server?.broadcastStatus()
@@ -274,6 +295,7 @@ async function main(): Promise<void> {
 
   function startLog(): void {
     pipeline?.stop()
+    logFlight = initialLogFlight()
     const { logPath, channel } = controller.settings
     const path = logPath ?? installs.find((i) => i.channel === channel)?.logPath ?? null
     pipeline = startLogPipeline({
@@ -298,8 +320,17 @@ async function main(): Promise<void> {
         }
       },
       onLiveArrival: (s) => view.arrived(s),
-      onSignalError: logError('updating the shared view from the game log failed')
+      onSignalError: logError('updating the shared view from the game log failed'),
+      onTelemetryInfo: (info) => {
+        if (info.port !== undefined) telemetry.setPort(info.port)
+        if (info.build !== undefined) telemetry.setBuild(info.build)
+      },
+      onLogFlight: (state) => {
+        logFlight = state
+        server?.flightChanged()
+      }
     })
+    server?.flightChanged() // a log that cannot be opened reports nothing: the clients still drop the old state
     // once per install, in the background: the QT times of the log backups next to the live log (fix round 1)
     if (path !== null && !qtSeeding) {
       qtSeeding = true
@@ -361,6 +392,7 @@ async function main(): Promise<void> {
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
     view,
+    flight: { view: flightView },
     logError: (what, e) => logError(what)(e),
     overlay: {
       runtime: () => overlayRuntime,
@@ -387,6 +419,7 @@ async function main(): Promise<void> {
   })
   if (hotkey.set(controller.settings.capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
   updater.start()
+  if (controller.settings.flight.telemetry) telemetry.start()
   console.log(`BCA: core server listening on http://127.0.0.1:${server.port}/`)
   overlayChanged(controller.settings.overlay, controller.settings.capture)
 
@@ -430,6 +463,8 @@ async function main(): Promise<void> {
     quitting = true
     updater.stop()
     pipeline?.stop()
+    telemetry.stop()
+    recorder?.close()
     autoScan.dispose()
     hotkey.dispose()
     overlayHotkeys.dispose()

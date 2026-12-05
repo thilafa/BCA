@@ -1,6 +1,7 @@
 import * as grpc from '@grpc/grpc-js'
 import net from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
+import { parseProductVersion, parseServicesPort } from '@core/log/servicesLine'
 import type { FlightStatus, TelemetryFrame } from '@shared/telemetry'
 import { BACKOFF_AFTER, createTelemetryReader, type TelemetryReader } from '../../src/main/telemetry/reader'
 import { startFakeGame } from '../../scripts/fake-game-server.mjs'
@@ -411,5 +412,36 @@ describe('telemetry reader', () => {
       ['connected', '5.0.1']
     ])
     expect(seen.every((s) => s.port === game.port)).toBe(true)
+  })
+
+  it('opens no connection while it was never started, even when the log names a port and a build', async () => {
+    const holder = await holdingServer()
+    cleanups.push(() => holder.stop())
+    const { r, seen } = make(holder.port)
+    r.setPort(await freePort())
+    r.setPort(holder.port)
+    r.setBuild('5.0.1')
+    await sleep(fast.retryMs * 3)
+    expect(holder.opened()).toBe(0)
+    expect(r.status).toMatchObject({ state: 'off', port: holder.port, build: '5.0.1' })
+    expect(seen.every((s) => s.state === 'off')).toBe(true)
+  })
+
+  it('connects to the port and build a Game.log line names', async () => {
+    const game = await fakeGame()
+    // the reader starts on a port nothing listens on; the log then says where the game really is
+    const { r, frames } = make(await freePort())
+    r.start()
+    const portLine = `<2026-12-04T19:03:50.332Z> [Notice] <GameTelemetry> Local services server is running on 127.0.0.1:${game.port}`
+    const versionLine = '<2026-12-04T19:03:49.000Z> ProductVersion: 5.0.203.46557'
+    const port = parseServicesPort(portLine)
+    const build = parseProductVersion(versionLine)
+    expect(port).toBe(game.port)
+    r.setBuild(build)
+    r.setPort(port!)
+    await until(() => game.streams === 1)
+    game.push(FLYING)
+    await until(() => r.status.state === 'connected' && frames.length === 1)
+    expect(r.status).toMatchObject({ state: 'connected', port: game.port, build: '5.0.203.46557' })
   })
 })

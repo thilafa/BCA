@@ -8,7 +8,7 @@ import { RouteScreen } from '../../src/client/screens/RouteScreen'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { logClock } from '../../src/client/components/route/routeModel'
 import { useBca } from '../../src/client/BcaProvider'
-import { bcaApi, OVERLAY_SETTINGS, contract, line, planView } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract, line, planView } from './bcaFixtures'
 import { objective } from '../builders'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
@@ -168,7 +168,7 @@ describe('CONFIRM STOPS FROM THE GAME LOG setting', () => {
     logPath: null, channel: 'LIVE', costs: { ...DEFAULT_COSTS }, lanEnabled: false, lanHttps: true, lanPort: 4787,
     capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
     reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-    logConfirm: 'ask', guideShown: false, overlay: OVERLAY_SETTINGS,
+    logConfirm: 'ask', guideShown: false, overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS,
     ...over
   })
 

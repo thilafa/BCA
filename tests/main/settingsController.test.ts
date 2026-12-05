@@ -14,6 +14,7 @@ function setup(over: Partial<MockDeps> = {}) {
     restartServer: vi.fn<() => Promise<void>>(async () => {}),
     captureChanged: vi.fn<SettingsControllerDeps['captureChanged']>(),
     overlayChanged: vi.fn<SettingsControllerDeps['overlayChanged']>(),
+    flightChanged: vi.fn<SettingsControllerDeps['flightChanged']>(),
     setKey: vi.fn<SettingsControllerDeps['setKey']>(async () => {}),
     clearKey: vi.fn<SettingsControllerDeps['clearKey']>(async () => {}),
     broadcastStatus: vi.fn<() => void>(),

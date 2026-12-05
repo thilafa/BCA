@@ -9,6 +9,7 @@ import type { CostSettings } from '@core/plan/travel'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { HeldStop } from '@core/hold/stopWork'
 import type { CameraDirection } from './camera'
+import type { FlightView } from './telemetry'
 
 /** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
 /** The ack error for an API key change from a LAN device. */
@@ -29,6 +30,8 @@ export const CAPTURE_SETTINGS_LOCAL_ONLY = 'CAPTURE SETTINGS CAN ONLY BE CHANGED
 export const OVERLAY_SETTINGS_LOCAL_ONLY = 'OVERLAY SETTINGS CAN ONLY BE CHANGED ON THIS PC'
 /** A hotkey refused because the capture hotkey or another overlay action already uses it (compared ignoring case). */
 export const hotkeyTaken = (accelerator: string): string => `HOTKEY ALREADY USED: ${accelerator}`
+/** The ack error for a FLIGHT setting change (the game telemetry on/off) from a LAN device: it opens a connection from this PC. */
+export const FLIGHT_LOCAL_ONLY = 'FLIGHT SETTINGS CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for a reader change (provider, models) from a LAN device: it decides where this PC's screen goes. */
 export const READER_LOCAL_ONLY = 'THE READER CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for a log file change (path or install) from a LAN device: it decides which file this PC opens. */
@@ -161,6 +164,8 @@ export interface PublicSettings {
   guideShown: boolean
   /** the in-game overlay; changed on this PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
   overlay: OverlaySettings
+  /** flight data: whether BCA reads the game's local telemetry service; changed on this PC only (FLIGHT_LOCAL_ONLY) */
+  flight: { telemetry: boolean }
 }
 
 /** how a game-log completion confirms its stop part (Polish 2 §1); 'ask' by default */
@@ -173,6 +178,8 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   reader?: Partial<ReaderSettings>
   /** fields to change; validated by the settings controller. This PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
   overlay?: OverlayPatch
+  /** this PC only (FLIGHT_LOCAL_ONLY) */
+  flight?: { telemetry?: boolean }
   /** stores an API key encrypted; the key is never echoed back */
   setKey?: { provider: KeyProvider; key: string }
   clearKey?: KeyProvider
@@ -319,6 +326,8 @@ export type ServerMsg =
   | { type: 'view'; view: ViewState }
   /** the overlay's runtime, sent after the session message and on every change (only when the PC runs the overlay) */
   | { type: 'overlay'; overlay: OverlayRuntime }
+  /** the telemetry connection and the game-log flight state, sent after the view message and on every change */
+  | { type: 'flight'; flight: FlightView }
   | { type: 'ack'; requestId: string; ok: boolean; error?: string }
   | { type: 'preview'; requestId: string; plan: PlanView; diff: PlanDiff }
   /** the answer to history.run: the run, or null when there is no such run */

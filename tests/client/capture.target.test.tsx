@@ -10,7 +10,7 @@ import { ManifestScreen } from '../../src/client/screens/ManifestScreen'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import { CAPTURE_WINDOW_NOT_FOUND, READ_BUSY } from '@shared/protocol'
-import { bcaApi, OVERLAY_SETTINGS, contract, LOCATIONS } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract, LOCATIONS } from './bcaFixtures'
 import { read } from './readFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
@@ -28,7 +28,7 @@ const settings = (autoAddClean: boolean) => ({
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask' as const,
-  guideShown: true, overlay: OVERLAY_SETTINGS
+  guideShown: true, overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS
 })
 
 /** the log's contract with no objectives (the game logged none) */

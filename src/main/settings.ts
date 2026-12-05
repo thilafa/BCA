@@ -23,6 +23,8 @@ export interface Settings {
   guide: { shown: boolean }
   /** the in-game overlay: on/off, its hotkeys and its layout; this PC only */
   overlay: OverlaySettings
+  /** flight data: `telemetry` reads the game's local telemetry service (off by default); this PC only */
+  flight: { telemetry: boolean }
 }
 
 export const isLogConfirmMode = (v: unknown): v is LogConfirmMode => typeof v === 'string' && (LOG_CONFIRM_MODES as readonly string[]).includes(v)
@@ -51,7 +53,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   updates: Object.freeze({ enabled: true }),
   logConfirm: 'ask',
   guide: Object.freeze({ shown: false }),
-  overlay: DEFAULT_OVERLAY
+  overlay: DEFAULT_OVERLAY,
+  flight: Object.freeze({ telemetry: false })
 })
 
 export const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
@@ -71,7 +74,8 @@ export function createDefaultSettings(): Settings {
     updates: { ...DEFAULT_SETTINGS.updates },
     logConfirm: DEFAULT_SETTINGS.logConfirm,
     guide: { ...DEFAULT_SETTINGS.guide },
-    overlay: mergeOverlay(DEFAULT_OVERLAY, undefined)
+    overlay: mergeOverlay(DEFAULT_OVERLAY, undefined),
+    flight: { ...DEFAULT_SETTINGS.flight }
   }
 }
 
@@ -206,6 +210,20 @@ export function applyOverlayPatch(current: OverlaySettings, patch: unknown, capt
   return next
 }
 
+function mergeFlight(base: Settings['flight'], over: unknown): Settings['flight'] {
+  return { telemetry: flag(isObject(over) ? over.telemetry : undefined, base.telemetry) }
+}
+
+const FLIGHT_KEYS = ['telemetry']
+
+/** Returns `current` with the patch applied; throws when a given field is invalid. */
+export function applyFlightPatch(current: Settings['flight'], patch: unknown): Settings['flight'] {
+  if (!isObject(patch)) throw new Error('flight must be an object')
+  for (const k of Object.keys(patch)) if (!FLIGHT_KEYS.includes(k)) throw new Error(`unknown flight setting: ${k}`)
+  if ('telemetry' in patch) checkField('flight.telemetry', patch.telemetry, 'boolean')
+  return mergeFlight(current, patch)
+}
+
 const PROVIDERS = ['claude', 'openai', 'ocr']
 const MAX_MODEL_LENGTH = 100
 const modelName = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' && v.trim().length <= MAX_MODEL_LENGTH ? v.trim() : null)
@@ -289,7 +307,8 @@ function merge(raw: unknown): Settings {
     updates: mergeKnown(base.updates, raw.updates),
     logConfirm: isLogConfirmMode(raw.logConfirm) ? raw.logConfirm : base.logConfirm,
     guide: { shown: isObject(raw.guide) && raw.guide.shown === true },
-    overlay: mergeOverlay(base.overlay, raw.overlay)
+    overlay: mergeOverlay(base.overlay, raw.overlay),
+    flight: mergeFlight(base.flight, raw.flight)
   }
 }
 

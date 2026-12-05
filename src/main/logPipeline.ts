@@ -76,17 +76,22 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     }
   }
 
+  /** Reports an error from a best-effort side channel; reporting itself can fail without consequence. */
+  const sideChannelError = (e: unknown): void => {
+    try {
+      opts.onSignalError?.(e)
+    } catch {
+      // nothing more can be done for this signal
+    }
+  }
+
   /** The shared view's signals are best effort: a listener that throws is reported and never stops the log. */
   const signal = (call: () => void): void => {
     try {
       call()
     } catch (e) {
       // the view catches up on the next signal
-      try {
-        opts.onSignalError?.(e)
-      } catch {
-        // nothing more can be done for this signal
-      }
+      sideChannelError(e)
     }
   }
 
@@ -146,17 +151,34 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     }
   }
 
-  /** Side channel: tells the telemetry reader which game build runs and where its server listens. */
+  /**
+   * Side channel: tells the telemetry reader which game build runs and where its server listens. Best effort like
+   * the listener: a line the parsers cannot take costs only its own information.
+   */
   const telemetryInfo = (line: string): void => {
-    const build = parseProductVersion(line)
-    if (build !== null) signal(() => opts.onTelemetryInfo?.({ build }))
-    const port = parseServicesPort(line)
-    if (port !== null) signal(() => opts.onTelemetryInfo?.({ port }))
+    signal(() => {
+      const build = parseProductVersion(line)
+      if (build !== null) opts.onTelemetryInfo?.({ build })
+    })
+    signal(() => {
+      const port = parseServicesPort(line)
+      if (port !== null) opts.onTelemetryInfo?.({ port })
+    })
+  }
+
+  /** Best effort: a line the reducer cannot take leaves the flight state as it was and never stops the log. */
+  const reduceFlight = (state: LogFlightState, line: string): LogFlightState => {
+    try {
+      return reduceLogFlight(state, line)
+    } catch (e) {
+      sideChannelError(e)
+      return state
+    }
   }
 
   watcher.on('line', (line) => {
     telemetryInfo(line)
-    const flight = reduceLogFlight(logFlight, line)
+    const flight = reduceFlight(logFlight, line)
     if (flight !== logFlight) {
       logFlight = flight
       signal(() => opts.onLogFlight?.(flight))
@@ -199,7 +221,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     const { lines, offset } = watcher.readAll()
     learnQt(lines, true)
     for (const line of lines) telemetryInfo(line)
-    logFlight = lines.reduce(reduceLogFlight, initialLogFlight())
+    logFlight = lines.reduce(reduceFlight, initialLogFlight())
     signal(() => opts.onLogFlight?.(logFlight))
     try {
       store.dispatchSettled(linesToCommands(lines, ctx))

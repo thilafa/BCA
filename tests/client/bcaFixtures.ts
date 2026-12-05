@@ -25,6 +25,9 @@ const loc = (id: string, name: string, hasElevator = true): Location => ({
 })
 
 /** The overlay section of PublicSettings as a fresh install has it (src/main/settings.ts DEFAULT_OVERLAY). */
+/** the FLIGHT settings of a PublicSettings: game telemetry off */
+export const FLIGHT_SETTINGS = { telemetry: false }
+
 export const OVERLAY_SETTINGS: OverlaySettings = {
   enabled: false,
   hotkeys: { edit: 'F6', prev: 'F7', next: 'F8', hide: 'F9' },
@@ -186,6 +189,7 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     captures: 0,
     view: null,
     overlay: null,
+    flight: null,
     historyRun: vi.fn().mockResolvedValue(null),
     send: vi.fn().mockResolvedValue({ ok: true }),
     sendBatch: vi.fn().mockResolvedValue({ ok: true }),

@@ -7,7 +7,7 @@ import css from '../../src/client/theme.css?raw'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import type { StatusMsg } from '../../src/client/connection'
-import { bcaApi, OVERLAY_SETTINGS } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS } from './bcaFixtures'
 import { ERROR_BANNER_MS } from '../../src/client/components/banners'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
@@ -32,7 +32,7 @@ const settings = (over: Partial<PublicSettings> = {}): PublicSettings => ({
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'claude', claudeModel: 'claude-opus-5-5', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask', guideShown: false,
-  overlay: OVERLAY_SETTINGS,
+  overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS,
   ...over
 })
 

@@ -183,6 +183,15 @@ const entries = {
     meta: 'THIS PC ONLY'
   },
 
+  // ---- Settings › FLIGHT
+  'flight.telemetry': {
+    title: 'GAME TELEMETRY',
+    body:
+      "Reads the game's local telemetry service. It needs Star Citizen 5.0 with the service enabled; until then BCA " +
+      'uses the game log only.',
+    meta: 'THIS PC ONLY · OFF BY DEFAULT'
+  },
+
   // ---- Settings › ROUTE COSTS
   'costs.section': {
     title: 'ROUTE COSTS',

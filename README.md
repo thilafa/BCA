@@ -49,6 +49,10 @@ contracts from three sources only:
    and read by local OCR or, if you choose, by an AI model (Claude or OpenAI) with your own API key;
 3. your manual edits.
 
+Separately, BCA can optionally read the game's own local telemetry service on this PC. It is off by default (Settings
+› FLIGHT › GAME TELEMETRY), connects only to your own PC (loopback) and sends nothing to the game or to the internet.
+Settings › FLIGHT shows its connection state and what `Game.log` says about your ship and position.
+
 ## Download and install
 
 BCA runs on 64-bit Windows.
@@ -251,8 +255,10 @@ the overlay and on every other device.
 
 ## Privacy and security
 
-- **No telemetry, no accounts.** BCA has no server of its own. Your contracts, captures and settings stay in
-  `%APPDATA%\BCA` on your PC.
+- **No telemetry, no accounts.** BCA has no server of its own and sends no usage data anywhere. Your contracts,
+  captures and settings stay in `%APPDATA%\BCA` on your PC.
+- **The game's telemetry service is a different thing.** BCA can optionally read the game's own local telemetry service
+  on this PC. It is off by default, connects only to `127.0.0.1` and sends nothing to the game or the internet.
 - **What goes over the internet**, and only this:
   - **AI reads**, only if you chose CLAUDE or OPENAI and set a key: the scanned area of the screen goes to that
     provider with your key. With **OCR ONLY**, scans never leave the PC.
@@ -316,6 +322,10 @@ npm run typecheck
 npm run dist        # build the Windows installer into dist/
 ```
 
+- **Flight data without the game.** `npm run fake:game` starts a stand-in for the game's local telemetry service on
+  `127.0.0.1:2942` (`-- --live` serves a LIVE 4.10-shaped frame, `-- --replay <file>` plays a recording), so Settings ›
+  FLIGHT › GAME TELEMETRY can be tried without Star Citizen. Start BCA with `BCA_FLIGHT_RECORD=<file>` set to record
+  every message the real service sends, one JSON line each, for `--replay`.
 - [docs/RELEASING.md](docs/RELEASING.md): how releases are built and published.
 - [docs/EVALUATING-THE-READER.md](docs/EVALUATING-THE-READER.md): scoring OCR and AI readers on your own labelled
   captures.
