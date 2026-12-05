@@ -3,7 +3,10 @@ import { fmtPercent, type MeterLevel } from '@core/flight/format'
 import { writeText } from './instrument'
 
 export interface MeterHandle {
-  /** Lights `ratio` of the segments (none for `null`, which also marks the meter `na`); `level` colours them. */
+  /**
+   * Lights `ratio` of the segments, clamped to 0..1 (none for `null` or a non-number, which also marks the meter
+   * `na`); `level` colours them.
+   */
   set(ratio: number | null, level?: MeterLevel | null): void
 }
 
@@ -34,8 +37,9 @@ export function Meter({
   useImperativeHandle(
     ref,
     () => ({
-      set(ratio, level = null) {
-        const lit = ratio === null ? 0 : Math.max(0, Math.min(segments, Math.round(ratio * segments)))
+      set(raw, level = null) {
+        const ratio = raw !== null && Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : null
+        const lit = ratio === null ? 0 : Math.round(ratio * segments)
         track.current?.childNodes.forEach((seg, i) => (seg as HTMLElement).classList.toggle('on', i < lit))
         const el = root.current
         if (!el) return

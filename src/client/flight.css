@@ -308,9 +308,41 @@
 .flight[data-skin="tiles"] .req.pend .btn, .flight[data-skin="tiles"] .start.pend, .flight[data-skin="tiles"] .scope.pend { color: var(--amber); border-color: var(--amber); }
 .flight[data-skin="tiles"] .grd.pend { color: var(--amber); }
 
+/* on foot (slice 5), the prototype's on-foot rules (lines 296-340): Health, Body, Warnings · status over Outside,
+   then Emotes over the two lower rows. Its #bpm is .bpm; the pulse runs one beat per heartbeat (--beat, set from the
+   heart rate; the prototype's 0.769 s is 78 bpm) and stands still without one (.pulse.na). Its inline styles are
+   rules here (.rowin.two, the word windows .win.sm). */
+.flight .row.foot3 { grid-template-columns: 318px 326px 1fr; }
+.flight .pn.fill { display: flex; flex-direction: column; gap: 12px; }
+.flight .pn.fill > .rowin, .flight .pn.fill > .meters { flex: 1; min-height: 0; }
+.flight .pn.fill > .meters { justify-content: space-between; }
+.flight .pn.fill > .rowin.two { flex: none; height: 62px; }
+.flight .pn.fill .win { font-size: 24px; }
+.flight .pn.fill .meter .win { font-size: 15px; }
+.flight .rowin { display: grid; grid-template-columns: repeat(var(--k, 3), 1fr); gap: 10px; }
+.flight .rowin.two { grid-template-columns: 1fr 1.9fr; }
+.flight .rowin .win.sm { font-size: 15px; font-family: var(--font-label); letter-spacing: 1.2px; text-transform: uppercase; font-weight: 600; }
+.flight .hpw { display: grid; grid-template-rows: 1fr auto; gap: 10px; }
+.flight .pulse { display: grid; grid-template-columns: 1fr 86px; gap: 10px; align-items: stretch; }
+.flight .pulse .well { height: 46px; }
+.flight .matrix.m6 { grid-template-columns: repeat(6, 1fr); }
+.flight .beat { animation: fl-beat var(--beat, 0.769s) linear infinite; }
+@keyframes fl-beat { to { transform: translateX(-64px); } }
+.flight .bpm { display: inline-block; animation: fl-thump var(--beat, 0.769s) ease-out infinite; }
+@keyframes fl-thump { 0% { opacity: 1; } 12% { opacity: 0.45; } 30% { opacity: 1; } }
+.flight .pulse.na .beat, .flight .pulse.na .bpm { animation: none; }
+.flight .emo { grid-row: span 2; }
+.flight .egrid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 12px 36px; }
+.flight .egrp { display: grid; grid-template-rows: auto 1fr; gap: 6px; min-height: 0; }
+.flight .egrp small { font-size: 12px; letter-spacing: 2.2px; color: var(--fl-steel); line-height: 1.2; padding-bottom: 5px; border-bottom: 1px solid var(--hairline); }
+.flight[data-skin="keycaps"] .egrp small { border-color: #101314; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06); }
+.flight .egrp .reqs { grid-template-columns: repeat(5, 1fr); gap: 8px; align-items: center; }
+.flight .egrp .req { grid-template-columns: 48px 1fr; justify-content: start; justify-items: start; gap: 10px; font-size: 14px; letter-spacing: 1.2px; text-align: left; }
+.flight .egrp .req .btn { width: 48px; height: 48px; }
+
 /* reduced motion: every animation and every transition above is off (§9 "all of it"); the transition list names
    the same selectors as the rules that set them, so it wins by order, not by weight */
 @media (prefers-reduced-motion: reduce) {
-  .flight[data-skin] .keyslot.pend button, .flight[data-skin] .rock.pend button[data-m], .flight[data-skin] .req.pend .btn .ico, .flight[data-skin] .start.pend span, .flight[data-skin] .scope.pend .ico, .flight[data-skin] .grd.pend, .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap, .flight .dial .scale.out, .flight .dial .scale.in { animation: none; }
+  .flight[data-skin] .keyslot.pend button, .flight[data-skin] .rock.pend button[data-m], .flight[data-skin] .req.pend .btn .ico, .flight[data-skin] .start.pend span, .flight[data-skin] .scope.pend .ico, .flight[data-skin] .grd.pend, .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap, .flight .dial .scale.out, .flight .dial .scale.in, .flight .beat, .flight .bpm { animation: none; }
   .flight .grd.hold::after, .flight .start, .flight .scope, .flight .scope.charging, .flight[data-skin="keycaps"] .scope, .flight[data-skin="keycaps"] .scope.charging, .flight[data-skin="tiles"] .scope.charging, .flight[data-skin="keycaps"] .key, .flight[data-skin="keycaps"] .req .btn, .flight[data-skin="tiles"] .req .btn, .flight .key .legend, .flight .rock button, .flight .key .cap, .flight .cell, .flight .key .lampbar, .flight .rock button::after, .flight[data-skin="tiles"] .key, .flight[data-skin="tiles"] .rock button, .flight .req .btn, .flight .dial, .flight .qk .legend, .flight[data-skin="keycaps"] .qk .cap, .flight .strip .ctx button { transition: none; }
 }

@@ -224,8 +224,9 @@ SOFTWARE.
 
 ## Phosphor Icons
 
-The FLIGHT tab's request and radar icons (airplane-landing, crosshair-simple, chat-circle-dots, broadcast; regular
-weight) in `src/client/components/flight/icons.ts` are Phosphor Icons (https://phosphoricons.com), copied as inline SVG
+The FLIGHT tab's request, radar and emote icons (airplane-landing, crosshair-simple, chat-circle-dots, broadcast,
+hand-waving, handshake, medal-military, hands-praying, thumbs-up, thumbs-down, arrows-in, hand-palm, hand-pointing,
+confetti, hands-clapping, music-notes, barbell, armchair, bed; regular weight) in `src/client/components/flight/icons.ts` are Phosphor Icons (https://phosphoricons.com), copied as inline SVG
 paths from the FLIGHT HUD prototype (`docs/design/flight-hud/prototype.html`). No Phosphor package is a dependency of
 BCA. Source: https://github.com/phosphor-icons/core (file `LICENSE`).
 
@@ -263,7 +264,8 @@ required; BCA credits Kenney (https://kenney.nl) here. The other FLIGHT sounds a
 
 The FLIGHT HUD prototype (`docs/design/flight-hud/prototype.html`) draws its five on-foot face emotes (mood-cry,
 mood-surprised, mood-tongue, mood-happy, mood-sing; outline) with Tabler Icons (https://tabler.io/icons), copied as
-inline SVG paths; the on-foot screen will use them. No Tabler package is a dependency of BCA. Source:
+inline SVG paths; the on-foot screen's emotes use them (`src/client/components/flight/icons.ts`). No Tabler package
+is a dependency of BCA. Source:
 https://github.com/tabler/tabler-icons (file `LICENSE`).
 
 MIT License

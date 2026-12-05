@@ -310,18 +310,23 @@ describe('flight.css', () => {
 })
 
 describe('flight icons', () => {
-  it('has the ship view icons only: 24-grid key icons and filled Phosphor request and radar icons', async () => {
+  it('has only the icons the views use: 24-grid key icons, filled Phosphor request, radar and emote icons, Tabler faces', async () => {
     const { ICONS, Icon } = await import('../../src/client/components/flight/icons')
     const keys = ['zap', 'shield', 'flame', 'cross', 'gear', 'vtol', 'door', 'lock', 'bulb', 'split', 'gauge', 'waves', 'target']
     const phosphor = ['airplane-landing', 'crosshair-simple', 'chat-circle-dots', 'broadcast']
-    expect(Object.keys(ICONS).sort()).toEqual([...keys, ...phosphor].sort())
+    const emotes = ['hand-waving', 'handshake', 'medal-military', 'hands-praying', 'thumbs-up', 'thumbs-down', 'arrows-in', 'hand-palm', 'hand-pointing', 'confetti', 'hands-clapping', 'music-notes', 'barbell', 'armchair', 'bed']
+    const tabler = ['mood-sing', 'mood-happy', 'mood-cry', 'mood-surprised', 'mood-tongue']
+    expect(Object.keys(ICONS).sort()).toEqual([...keys, ...phosphor, ...emotes, ...tabler].sort())
     const { container } = render(
       <>
         <Icon name="gear" />
         <Icon name="broadcast" />
+        <Icon name="mood-cry" />
       </>
     )
-    const [gear, broadcast] = container.querySelectorAll('svg')
+    const [gear, broadcast, cry] = container.querySelectorAll('svg')
+    expect(cry).toHaveAttribute('viewBox', '0 0 24 24')
+    expect(cry!.getAttribute('class')).toBe('ico tb')
     expect(gear).toHaveAttribute('viewBox', '0 0 24 24')
     expect(gear!.getAttribute('class')).toBe('ico')
     expect(broadcast).toHaveAttribute('viewBox', '0 0 256 256')

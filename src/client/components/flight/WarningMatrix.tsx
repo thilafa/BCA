@@ -1,9 +1,10 @@
-import { useRef, type AnimationEvent, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { statusCells } from '@core/flight/hudModel'
 import { initialLogFlight } from '@core/log/flightLog'
 import type { CellId, Tri, WarningId, WarnState } from '@shared/telemetry'
 import { useBca } from '../../BcaProvider'
 import { sameRecord, useTelemetrySelector } from '../../flight/useTelemetry'
+import { endAnimation, useLit } from './useLit'
 
 type WarnCell = WarnState | 'na'
 type StatusCell = 'on' | 'off' | 'na'
@@ -59,26 +60,6 @@ const NO_LOG = initialLogFlight()
 const WARN_CLASS: Record<WarnCell, string> = { nominal: '', na: '', off: 'off', minor: 'minor', minorFlashing: 'minor', major: 'major', majorFlashing: 'major' }
 const litWarning = (s: WarnCell): boolean => WARN_CLASS[s] !== '' && s !== 'off'
 const statusOf = (t: Tri): StatusCell => (t === null ? 'na' : t ? 'on' : 'off')
-
-/**
- * Remembers each cell's last state and whether its current state lit it (dark → lit), which plays the one-shot
- * animation; the flag drops when the state changes again or the animation ends. The state a cell has when first
- * seen never animates: opening the tab does not replay alarms already lit (the prototype's `booted`).
- */
-function useLit<S extends string>(): (id: string, state: S, lit: (s: S) => boolean) => boolean {
-  const prev = useRef<Record<string, S>>({})
-  const flags = useRef<Record<string, boolean>>({})
-  return (id, state, isLit) => {
-    const was = prev.current[id]
-    if (was !== state) {
-      flags.current[id] = was !== undefined && isLit(state) && !isLit(was)
-      prev.current[id] = state
-    }
-    return flags.current[id] === true
-  }
-}
-
-const endAnimation = (cls: string) => (e: AnimationEvent<HTMLDivElement>) => e.currentTarget.classList.remove(cls)
 
 /**
  * WARNINGS · STATUS: the 8×2 matrix. Warning cells carry the game's state in `data-state` (`*Flashing` keeps
