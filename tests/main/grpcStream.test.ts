@@ -175,7 +175,7 @@ describe('openGrpcStream', () => {
     })
     const a = open((tcp.address() as net.AddressInfo).port)
     await until(() => a.ends.length === 1)
-    expect(['refused', 'not-grpc']).toContain(a.ends[0]!.kind)
+    expect(a.ends).toEqual([{ kind: 'not-grpc' }])
 
     const probe = net.createServer()
     await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve))

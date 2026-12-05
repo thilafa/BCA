@@ -163,8 +163,10 @@ describe('telemetry reader', () => {
     const a = make(httpPort)
     a.r.start()
     await until(() => hits >= 1)
-    await sleep(60)
-    expect(['error', 'waiting']).toContain(a.r.status.state)
+    await until(() => a.r.status.state === 'error')
+    expect(a.r.status).toMatchObject({ state: 'error', error: 'NOT A TELEMETRY SERVICE' })
+    const first = hits
+    await until(() => hits > first) // the reader keeps retrying
     a.r.stop()
 
     const server = new grpc.Server()

@@ -1,7 +1,10 @@
 import http2 from 'node:http2'
 import net from 'node:net'
 
-/** How a stream ended. `refused` covers a refused or reset connection and a missed connect timeout. */
+/**
+ * How a stream ended. `refused` covers a refused or reset connection, a close before any header and a missed connect
+ * timeout. A protocol error before any header (a listener that does not speak HTTP/2) is `not-grpc`.
+ */
 export interface GrpcEnd {
   kind: 'refused' | 'ended' | 'status' | 'not-grpc' | 'bad-message'
   /** the grpc-status of a 'status' end (never 0: a clean end is 'ended') */
@@ -51,11 +54,16 @@ export function openGrpcStream(
     handlers.onEnd(result)
   }
   const timer = setTimeout(() => end({ kind: 'refused' }), opts.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS)
-  session.on('error', () => end({ kind: gotHeaders ? 'ended' : 'refused' }))
+  // Before any header: a protocol error means the peer is not an HTTP/2 server; anything else is a refused connection.
+  const endOnError = (err: NodeJS.ErrnoException): void => {
+    if (gotHeaders) return end({ kind: 'ended' })
+    end({ kind: err.code === 'ERR_HTTP2_ERROR' ? 'not-grpc' : 'refused' })
+  }
+  session.on('error', endOnError)
   session.on('close', () => end({ kind: gotHeaders ? 'ended' : 'refused' }))
 
   const req = session.request({ ':method': 'POST', ':path': path, 'content-type': 'application/grpc', te: 'trailers' })
-  req.on('error', () => end({ kind: gotHeaders ? 'ended' : 'refused' }))
+  req.on('error', endOnError)
   req.write(EMPTY_MESSAGE)
   req.end()
 
