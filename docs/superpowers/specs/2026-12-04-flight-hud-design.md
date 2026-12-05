@@ -64,7 +64,7 @@ Three kinds of evidence, in order of strength.
 **Read from the owner's own install on 2026-12-04** (LIVE 4.10.3, `StarCitizen.exe` file version 4.10.201.48085; no PTU
 is installed). The telemetry schema is embedded in the exe as protobuf descriptors; a read-only script extracted it.
 The full dump is in [schema-live-4.10.3.txt](../../design/flight-hud/schema-live-4.10.3.txt) and the script in
-[tools/extract-telemetry-schema.js](../../design/flight-hud/tools/extract-telemetry-schema.js).
+[scripts/extract-telemetry-schema.mjs](../../../scripts/extract-telemetry-schema.mjs).
 
 - Service `sc.game.telemetry.v1.GameTelemetryService` with **one** RPC on LIVE: `TelemetryStream` (empty request,
   server-streaming). No action RPCs exist in this build.
@@ -205,7 +205,8 @@ enabling lines): record a capture and re-extract the schema from the 5.0 exe.
 
 - A module under `src/main/telemetry/` with a pure decoding/normalising core under `src/core/telemetry/` so it can be
   unit-tested without Electron. [call]
-- Client: `@grpc/grpc-js` with `@grpc/proto-loader` (pure JS, cleartext HTTP/2). [call]
+- Client: BCA's own minimal gRPC-over-HTTP/2 client on `node:http2` (one server-streaming call), with `protobufjs` for
+  decoding. `@grpc/grpc-js` is a devDependency used only by the fake game server and the tests. [call]
 - Port: read from the `Game.log` line the log pipeline already sees; fall back to 2942. Connect when that line
   appears or on a 5 s retry while the game process is running; back off to 30 s after repeated failures; drop and
   retry when the stream ends. [call]

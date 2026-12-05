@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Note (execution):** the reader transport was changed during execution to BCA's own `node:http2` client (`@grpc/grpc-js` stays a devDependency for the fake server and tests) and the feature flag was dropped; the tasks below are kept as originally written.
+
 **Goal:** BCA gains its flight data layer: a flight state read from `Game.log` that works today, and a telemetry reader (off by default until 5.0) that connects to Star Citizen's local service, decodes the stream into BCA's own frame type and reports its connection state; both can be developed and tested without the game.
 
 **Change of 2026-12-04 (owner):** no hidden feature flag. The system ships enabled with what the log provides; what needs telemetry simply stays unavailable until 5.0. See the spec's §5.2.
