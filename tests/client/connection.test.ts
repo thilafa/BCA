@@ -231,6 +231,23 @@ describe('BcaConnection', () => {
     expect(c.getSnapshot().status?.log.connected).toBe(true)
   })
 
+  it('keeps the flight view the PC sends, and starts without one', () => {
+    const c = make()
+    c.connect()
+    const sock = MockSocket.all[0]!
+    sock.open()
+    expect(c.getSnapshot().flight).toBeNull()
+    const flight = {
+      telemetry: { state: 'waiting', port: 2942, build: null, changed: [], error: null },
+      log: { armistice: true, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }
+    }
+    sock.receive({ type: 'flight', flight } as unknown as ServerMsg)
+    expect(c.getSnapshot().flight).toEqual(flight)
+    const next = { ...flight, telemetry: { ...flight.telemetry, state: 'connected' } }
+    sock.receive({ type: 'flight', flight: next } as unknown as ServerMsg)
+    expect(c.getSnapshot().flight).toEqual(next)
+  })
+
   it('does not reconnect after dispose', () => {
     const c = make()
     c.connect()
