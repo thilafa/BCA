@@ -77,3 +77,14 @@ export interface FlightStatus {
   changed: string[]
   error: string | null
 }
+
+/** What Game.log says about the current game session; every field starts unknown. */
+export interface LogFlightState {
+  armistice: Tri // Entering / Leaving Armistice Zone
+  jurisdiction: string | null // "Rough & Ready" from "Entered Rough & Ready Jurisdiction: "
+  monitored: Tri // Entered / Exited Monitored Space
+  shipClass: string | null // "DRAK_Ironclad" from "DRAK_Ironclad_200000000002"
+  quantum: { destination: string | null; calibrating: boolean; arrivedAt: string | null }
+  hangarGrantedAt: string | null // ISO time of the last "Hangar Request Completed"
+  crimeStatRaisedAt: string | null // ISO time of the last "CrimeStat Rating Increased"
+}
