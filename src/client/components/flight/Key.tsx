@@ -52,14 +52,15 @@ export function Key({ id, state, icon, legend, pair }: { id: KeyId; state: Tri; 
 }
 
 /**
- * The "state unavailable" form (§5.6): the key's slot, at the key's size, holding its explicit actions as small
- * request buttons (one for a toggle-only key), with no lamp. The group is named after the key.
+ * The "state unavailable" form (§5.6, R10): a split keycap in the key family, at the key's size and baseline, its
+ * two explicit actions as stacked unlit halves (the first on top) like the NAV / SCM rocker's; a toggle-only key
+ * is a single keycap with its legend. No lamp, no `data-s`. The group is named after the key.
  */
 export function RequestSlot({ id, legend, labels }: { id: string; legend: string; labels: string[] }): React.JSX.Element {
   return (
-    <div className="keyslot" data-id={id} role="group" aria-label={legend}>
+    <div className={`keyslot${labels.length === 1 ? ' single' : ''}`} data-id={id} role="group" aria-label={legend}>
       {labels.map((label) => (
-        <button key={label} type="button" className="btn" disabled>
+        <button key={label} type="button" disabled>
           {label}
         </button>
       ))}

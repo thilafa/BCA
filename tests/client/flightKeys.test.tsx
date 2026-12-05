@@ -1,10 +1,12 @@
 // The key row and bottom row of the FLIGHT tab: every key and button shows the state the game reports and sends
 // nothing (slice 2 is read-only); an unavailable state takes the request-button form, never a guess.
+import { Profiler } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { initialLogFlight } from '@core/log/flightLog'
 import type { HudFrame, LogFlightState, ShipFrame } from '@shared/telemetry'
 import { useBca } from '../../src/client/BcaProvider'
+import { QuantumPanel } from '../../src/client/components/flight/QuantumPanel'
 import { ShipView } from '../../src/client/components/flight/ShipView'
 import { bcaApi, fakeTelemetry, shipFrame } from './bcaFixtures'
 
@@ -65,9 +67,15 @@ describe('key row and bottom row', () => {
     expect(doors.getByRole('button', { name: 'OPEN' })).toBeInTheDocument()
     expect(doors.getByRole('button', { name: 'CLOSE' })).toBeInTheDocument()
     expect(within(slot('locks')).getByRole('button', { name: 'UNLOCK' })).toBeInTheDocument()
+    // a split keycap: the first action of the pair on top, each half a button; a single keycap for ESP
+    expect(slot('gear')).toHaveClass('keyslot')
+    expect(slot('gear')).not.toHaveClass('single')
+    expect(gear.getAllByRole('button').map((b) => b.textContent)).toEqual(['UP', 'DOWN'])
+    expect(within(slot('locks')).getAllByRole('button').map((b) => b.textContent)).toEqual(['LOCK', 'UNLOCK'])
     const esp = within(slot('esp')).getAllByRole('button')
     expect(esp).toHaveLength(1)
     expect(esp[0]).toHaveTextContent('ESP')
+    expect(slot('esp')).toHaveClass('keyslot', 'single')
     for (const id of ['gear', 'doors', 'esp']) {
       expect(slot(id).querySelector('.lampbar')).toBeNull()
       expect(slot(id).hasAttribute('data-s')).toBe(false)
@@ -115,6 +123,7 @@ describe('key row and bottom row', () => {
     expect(eng).toHaveLength(1)
     expect(eng[0]).toHaveTextContent('ENGAGE')
     expect(eng[0]).toBeDisabled()
+    expect(slot('engage')).toHaveClass('keyslot', 'single')
     for (const bar of document.querySelectorAll('.qm')) {
       expect(bar).toHaveClass('na')
       expect(bar.querySelector('b')).not.toHaveAttribute('style')
@@ -144,6 +153,25 @@ describe('key row and bottom row', () => {
     act(() => telemetry.push(q({ state: 'cooldown', spool: 0, calibration: 0 })))
     expect(engage().querySelector('.legend')).toHaveTextContent('COOLDOWN')
     expect(engage()).toHaveAttribute('data-s', 'amber')
+  })
+
+  it('fractional ETAs within the same second do not re-render the quantum panel (R11)', () => {
+    const q = (eta: number) => frameOf(fullShip({ quantum: { state: 'traveling', spool: 1, calibration: 1, destination: 'Everus Harbor', etaSeconds: eta } }))
+    const telemetry = setup(q(75))
+    const onRender = vi.fn()
+    render(
+      <Profiler id="quantum" onRender={onRender}>
+        <QuantumPanel />
+      </Profiler>
+    )
+    const mounts = onRender.mock.calls.length
+    expect(engage().querySelector('.legend')).toHaveTextContent('ETA 1:15')
+    act(() => telemetry.push(q(74.9)))
+    act(() => telemetry.push(q(74.8)))
+    expect(onRender.mock.calls.length).toBe(mounts)
+    act(() => telemetry.push(q(74.4)))
+    expect(onRender.mock.calls.length).toBe(mounts + 1)
+    expect(engage().querySelector('.legend')).toHaveTextContent('ETA 1:14')
   })
 
   it('requests, radar and guarded keys are drawn and inert', () => {

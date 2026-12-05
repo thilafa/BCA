@@ -50,7 +50,7 @@
 .flight .sf { display: grid; grid-template-columns: 150px 1fr; gap: 22px; align-items: center; }
 /* keys */
 .flight .keys { display: flex; gap: 8px; position: relative; }
-.flight .key, .flight .req .btn, .flight .grd, .flight .rock button { font: inherit; text-transform: uppercase; color: inherit; border: 0; padding: 0; cursor: pointer; background: none; -webkit-tap-highlight-color: transparent; }
+.flight .key, .flight .req .btn, .flight .grd, .flight .rock button, .flight .keyslot button { font: inherit; text-transform: uppercase; color: inherit; border: 0; padding: 0; cursor: pointer; background: none; -webkit-tap-highlight-color: transparent; }
 .flight .key { width: 65px; height: 65px; position: relative; flex: none; }
 .flight .key .cap { position: absolute; inset: 0; display: grid; place-items: center; }
 .flight .key .legend { font-size: 16px; font-weight: 700; letter-spacing: 1px; white-space: nowrap; }
@@ -259,15 +259,21 @@
 .flight .cell.flash { animation: fl-alarm 2.1s steps(1) 1; }
 .flight .cell.bloom { animation: fl-ignite 0.7s ease-out; }
 .flight .cell[data-state$="Flashing"] { animation: fl-alarm 2.1s steps(1) infinite; }
-/* the "state unavailable" form of a key (§5.6, no prototype markup): the key's slot, at the key's size, holds its
-   explicit actions as two small request buttons (one for a toggle-only key) in the request buttons' palette with a
-   slimmer ring, no lamp; ENGAGE's slot is the wide key's size */
-.flight .keyslot { width: 65px; height: 65px; flex: none; display: grid; grid-auto-rows: 1fr; gap: 6px; padding: 3px; }
-.flight .keyslot .btn { font: inherit; text-transform: uppercase; border: 0; padding: 0 4px; cursor: pointer; background: none; color: inherit; font-size: 11px; font-weight: 700; letter-spacing: 1px; white-space: nowrap; overflow: hidden; border-radius: 13px; display: grid; place-items: center; -webkit-tap-highlight-color: transparent; }
+/* the "state unavailable" form of a key (§5.6, R10; no prototype markup): a split keycap in the key family — the
+   key's 65 px bezel and baseline, its two explicit actions as stacked unlit halves (the first on top) drawn like
+   the NAV / SCM rocker's halves in each skin, a thin divider, no lamp; `.single` (ESP, ENGAGE) is one keycap with
+   its legend; ENGAGE's slot is the wide key's size */
+.flight .keyslot { width: 65px; height: 65px; flex: none; display: grid; grid-auto-rows: 1fr; position: relative; }
+.flight .keyslot button { font-size: 13px; font-weight: 700; letter-spacing: 1px; white-space: nowrap; display: grid; place-items: center; position: relative; }
+.flight .keyslot.single button { font-size: 16px; }
 .flight .qgrid .keyslot { width: 124px; height: 60px; }
-.flight .qgrid .keyslot .btn { font-size: 14px; letter-spacing: 1.4px; border-radius: 27px; }
-.flight[data-skin="keycaps"] .keyslot .btn { color: #e6e8e3; background: radial-gradient(ellipse at 50% 28%, #6b7377, #2a3033 55%, #15181a 100%); box-shadow: 0 0 0 2px #0c0e0f, 0 0 0 3px #474e52, 0 3px 6px rgba(0, 0, 0, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.35), inset 0 -3px 5px rgba(0, 0, 0, 0.5); }
-.flight[data-skin="tiles"] .keyslot .btn { color: var(--text); background: #1b2226; border: 1px solid #55626a; border-radius: 3px; box-shadow: 0 2px 0 #06080a, inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+.flight .qgrid .keyslot.single button { font-size: 18px; letter-spacing: 1.6px; }
+.flight[data-skin="keycaps"] .keyslot { border-radius: 7px; background: linear-gradient(#3a4145, #121517); box-shadow: 0 2px 0 #050606, 0 5px 9px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16); padding: 4px; gap: 2px; }
+.flight[data-skin="keycaps"] .keyslot button { color: #4d5559; background: linear-gradient(#1b2023, #090b0c); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -10px 14px rgba(0, 0, 0, 0.55); }
+.flight[data-skin="keycaps"] .keyslot button:first-child { border-radius: 4px 4px 0 0; } .flight[data-skin="keycaps"] .keyslot button:last-child { border-radius: 0 0 4px 4px; } .flight[data-skin="keycaps"] .keyslot.single button { border-radius: 4px; }
+.flight[data-skin="tiles"] .keyslot { border: 1px solid var(--hairline); background: #0e1316; }
+.flight[data-skin="tiles"] .keyslot button { color: var(--fl-dim); }
+.flight[data-skin="tiles"] .keyslot button + button { border-top: 1px solid var(--hairline); }
 /* quantum bars without ship.quantum: the slot stays, nothing fills it */
 .flight .qm.na { color: var(--fl-dim); }
 

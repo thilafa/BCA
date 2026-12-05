@@ -17,7 +17,8 @@ type QuantumView = {
   /** both ratios full: the drive could engage */
   ready: boolean
   spooled: boolean
-  eta: number | null
+  /** the ETA already formatted (`m:ss`), so fractional per-frame seconds change the record only once a second */
+  eta: string
 }
 
 const NO_LOG = initialLogFlight()
@@ -31,7 +32,7 @@ function quantumView(frame: HudFrame | null, log: LogFlightState): QuantumView {
     destination: quantumDestination(ship, log),
     ready: q !== null && q.spool >= 1 && q.calibration >= 1,
     spooled: q !== null && q.spool >= 1,
-    eta: q?.etaSeconds ?? null
+    eta: fmtEta(q?.etaSeconds ?? null)
   }
 }
 
@@ -45,7 +46,7 @@ function engageState(v: QuantumView): 'off' | 'amber' | 'on' | 'go' {
 }
 
 function engageLegend(v: QuantumView): string {
-  if (v.state === 'traveling') return `ETA ${fmtEta(v.eta)}`
+  if (v.state === 'traveling') return `ETA ${v.eta}`
   if (v.state === 'cooldown') return 'COOLDOWN'
   if (v.state === 'aligning' && !v.ready) return v.spooled ? 'CALIBRATING' : 'SPOOLING'
   return 'ENGAGE'

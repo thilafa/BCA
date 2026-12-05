@@ -167,7 +167,6 @@ export const diff = (over: Partial<PlanDiff> = {}): PlanDiff => ({
   ...over
 })
 
-/** A fake telemetry store for BcaApi: `push` delivers a frame; `subscribes` / `unsubscribes` count the first / last holder, `holders` the open ones. */
 /** A complete 5.0-shaped ship frame (every field the HUD reads is present), with `over` applied. */
 export const shipFrame = (over: Partial<ShipFrame> = {}): ShipFrame => ({
   name: 'Ironclad Assault',
@@ -198,6 +197,7 @@ export const shipFrame = (over: Partial<ShipFrame> = {}): ShipFrame => ({
   ...over
 })
 
+/** A fake telemetry store for BcaApi: `push` delivers a frame; `subscribes` / `unsubscribes` count the first / last holder, `holders` the open ones. */
 export function fakeTelemetry(initial: HudFrame | null = null): BcaApi['telemetry'] & {
   push(frame: HudFrame | null): void
   subscribes: number
