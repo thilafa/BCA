@@ -146,6 +146,8 @@ export interface ServerHandle {
   flightChanged(): void
   /** pushes the current frame into every subscriber's fan-out (a frame arrived or the telemetry status changed) */
   telemetryFrame(): void
+  /** how many clients are subscribed to telemetry frames (for tests) */
+  telemetrySubscribers(): number
   /** Reads the contract (the hotkey's path) and sends the result to every client; joins a read already running. */
   requestRead(): Promise<ReadOutcome>
 }
@@ -1353,6 +1355,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       const frame = opts.flight.frame()
       for (const fanout of subscribers.values()) fanout.push(frame)
     },
+    telemetrySubscribers: () => subscribers.size,
     requestRead
   }
 }

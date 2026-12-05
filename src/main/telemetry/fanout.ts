@@ -24,6 +24,7 @@ export function createFanout(opts: FanoutOptions): Fanout {
   const clearTimer = opts.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>))
   let lastSentAt: number | null = null
   let lastSignature: string | null = null
+  let lastWasNull = false
   let pending: HudFrame | null = null
   let timer: unknown = null
   let disposed = false
@@ -37,12 +38,17 @@ export function createFanout(opts: FanoutOptions): Fanout {
     cancelTimer()
     lastSentAt = now()
     lastSignature = discreteSignature(frame)
+    lastWasNull = frame === null
     opts.send(frame)
   }
 
   return {
     push(frame) {
       if (disposed) return
+      if (frame === null && lastWasNull) {
+        cancelTimer()
+        return
+      }
       if (frame === null || lastSentAt === null || discreteSignature(frame) !== lastSignature) return emit(frame)
       const wait = interval - (now() - lastSentAt)
       if (wait <= 0) return emit(frame)

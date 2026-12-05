@@ -35,7 +35,8 @@ import { createFreightTemplateStore } from './reader/freightTemplates'
 import { createPaddleReader, OCR_FILES, type Bitmap } from './reader/paddle'
 import { rememberLastOcr, scanScreen } from './reader/scan'
 import type { CaptureSettings, OverlaySettings } from '../shared/protocol'
-import type { FlightView, HudFrame, LogFlightState, TelemetryFrame } from '../shared/telemetry'
+import { createLiveFrame } from './telemetry/liveFrame'
+import type { FlightView, HudFrame, LogFlightState } from '../shared/telemetry'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
 import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
@@ -200,15 +201,16 @@ async function main(): Promise<void> {
 
   // flight data: the game's local telemetry service (off unless the owner turns it on) and what Game.log says. Frames
   // go to the clients that subscribed (server.telemetryFrame), paced per client
-  let latestFrame: TelemetryFrame | null = null
+  const live = createLiveFrame()
   const recordFile = process.env['BCA_FLIGHT_RECORD']
   const recorder = recordFile ? createRecorder(recordFile) : null
   const telemetry = createTelemetryReader({
     onFrame: (frame) => {
-      latestFrame = frame
+      live.frame(frame)
       server?.telemetryFrame()
     },
-    onStatus: () => {
+    onStatus: (status) => {
+      live.status(status.state)
       server?.flightChanged()
       // subscribers get null the moment the stream drops
       server?.telemetryFrame()
@@ -218,11 +220,7 @@ async function main(): Promise<void> {
   // what the current log pipeline last reported; kept here because a new pipeline reports during its own start, before `pipeline` is assigned
   let logFlight: LogFlightState = initialLogFlight()
   const flightView = (): FlightView => ({ telemetry: telemetry.status, log: logFlight })
-  /** readings are shown only while the stream is live: a frame kept from before a drop is never sent */
-  const hudFrame = (): HudFrame | null => {
-    const state = telemetry.status.state
-    return latestFrame && (state === 'connected' || state === 'schema-mismatch') ? { ship: latestFrame.ship, actor: latestFrame.actor } : null
-  }
+  const hudFrame = (): HudFrame | null => live.current()
 
   const controller = createSettingsController(initialSettings, {
     save: (s) => (opened.writable ? saveSettings(settingsFile, s) : Promise.reject(new Error(opened.error ?? 'settings not saved'))),

@@ -151,11 +151,10 @@ describe('telemetry frames over the socket', () => {
     a.send({ type: 'telemetry.subscribe', requestId: 's1' })
     await until(() => a.frames().length === 1)
     a.ws.close()
-    await until(() => a.ws.readyState === WebSocket.CLOSED)
+    await until(() => server!.telemetrySubscribers() === 0)
     current = withGear('deployed')
     expect(() => server!.telemetryFrame()).not.toThrow()
-    await settle()
-    expect(a.frames()).toHaveLength(1)
+    expect(server!.telemetrySubscribers()).toBe(0)
   })
 
   it('two clients subscribe independently', async () => {

@@ -67,6 +67,19 @@ describe('createFanout', () => {
     expect(send).toHaveBeenCalledTimes(2)
   })
 
+  it('a null is not sent again while the last thing sent was null', () => {
+    const send = vi.fn()
+    const f = createFanout({ send })
+    f.push(null)
+    f.push(null)
+    vi.advanceTimersByTime(500)
+    f.push(null)
+    expect(send).toHaveBeenCalledTimes(1)
+    f.push(frame(1))
+    f.push(null)
+    expect(send).toHaveBeenCalledTimes(3)
+  })
+
   it('dispose cancels the pending send', () => {
     const send = vi.fn()
     const f = createFanout({ send })
