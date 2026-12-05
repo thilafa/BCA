@@ -234,7 +234,14 @@ async function main(): Promise<void> {
       server?.broadcastStatus()
     },
     overlayChanged,
-    flightChanged: (flight) => (flight.telemetry ? telemetry.start() : telemetry.stop()),
+    flightChanged: (flight) => {
+      try {
+        if (flight.telemetry) telemetry.start()
+        else telemetry.stop()
+      } catch (e) {
+        logError('switching the telemetry reader failed')(e)
+      }
+    },
     setKey: (provider, key) => secrets.set(provider, key),
     clearKey: (provider) => secrets.clear(provider),
     broadcastStatus: () => server?.broadcastStatus()
@@ -296,6 +303,7 @@ async function main(): Promise<void> {
   function startLog(): void {
     pipeline?.stop()
     logFlight = initialLogFlight()
+    telemetry.setBuild(null) // the previous log's game build is not this log's
     const { logPath, channel } = controller.settings
     const path = logPath ?? installs.find((i) => i.channel === channel)?.logPath ?? null
     pipeline = startLogPipeline({
