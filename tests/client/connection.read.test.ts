@@ -111,7 +111,7 @@ describe('BcaConnection screen reading', () => {
     const p = c.readNow({ contractId: 'C1', mode: 'fill' })
     const fill = { ...result, id: 'R2', target: { contractId: 'C1', mode: 'fill' } }
     sock.receive({ type: 'read.result', result: fill } as unknown as ServerMsg)
-    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true })
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true, readId: 'R2' })
     await expect(p).resolves.toEqual({ ok: true, read: fill })
     // the read under review stays
     expect(c.getSnapshot().read).toMatchObject({ id: 'R1' })
@@ -137,12 +137,40 @@ describe('BcaConnection screen reading', () => {
     const p = c.readNow({ contractId: 'C1', mode: 'apply' })
     const mine = { ...result, id: 'R2', target: { contractId: 'C1', mode: 'apply' } }
     sock.receive({ type: 'read.result', result: mine } as unknown as ServerMsg)
-    expect(c.getSnapshot()).toMatchObject({ read: { id: 'R2' }, ownRead: 'R2' })
-    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true })
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true, readId: 'R2' })
     await expect(p).resolves.toEqual({ ok: true, read: mine })
+    expect(c.getSnapshot()).toMatchObject({ read: { id: 'R2' }, ownRead: 'R2' })
     // the request is answered: a later read for the same target came from another device (it waits behind R2)
     sock.receive({ type: 'read.result', result: { ...mine, id: 'R3' } } as unknown as ServerMsg)
     expect(c.getSnapshot()).toMatchObject({ reads: [{ id: 'R2' }, { id: 'R3' }], read: { id: 'R2' }, ownRead: 'R2' })
+  })
+
+  it('each CAPTURE resolves with the read its ack names, whatever order the reads arrive in', async () => {
+    const { c, sock } = open()
+    const p1 = c.readNow({ contractId: 'C1', mode: 'fill' })
+    const p2 = c.readNow({ contractId: 'C1', mode: 'fill' })
+    const ok = { ...result, id: 'R1', target: { contractId: 'C1', mode: 'fill' } }
+    const failed = { ...ok, id: 'F2', error: 'STAR CITIZEN WINDOW NOT FOUND' }
+    // request 2's capture failed at once, while request 1's shot was still being read
+    sock.receive({ type: 'read.result', result: failed } as unknown as ServerMsg)
+    sock.receive({ type: 'ack', requestId: sock.sent[1]!.requestId, ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND', readId: 'F2' })
+    await expect(p2).resolves.toEqual({ ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND', read: failed })
+    sock.receive({ type: 'read.result', result: ok } as unknown as ServerMsg)
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true, readId: 'R1' })
+    await expect(p1).resolves.toEqual({ ok: true, read: ok })
+  })
+
+  it("another device's read for the same contract never answers this device's CAPTURE", async () => {
+    const { c, sock } = open()
+    const p = c.readNow({ contractId: 'C1', mode: 'apply' })
+    const theirs = { ...result, id: 'T1', target: { contractId: 'C1', mode: 'apply' } }
+    const mine = { ...theirs, id: 'M1' }
+    sock.receive({ type: 'read.result', result: theirs } as unknown as ServerMsg)
+    expect(c.getSnapshot().ownRead).toBeNull()
+    sock.receive({ type: 'read.result', result: mine } as unknown as ServerMsg)
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true, readId: 'M1' })
+    await expect(p).resolves.toEqual({ ok: true, read: mine })
+    expect(c.getSnapshot().ownRead).toBe('M1')
   })
 
   it('keeps the PC reader queue status (readQueue); null until the PC sends it', () => {
@@ -151,20 +179,6 @@ describe('BcaConnection screen reading', () => {
     const queue = { reading: true, waiting: 2, capturedAt: '2026-12-06T10:00:00.000Z', fullAt: null, failed: null }
     sock.receive({ type: 'readQueue', queue })
     expect(c.getSnapshot().readQueue).toEqual(queue)
-  })
-
-  it('two CAPTUREs for one contract each get their own read, in order (reads are queued, never shared)', async () => {
-    const { c, sock } = open()
-    const p1 = c.readNow({ contractId: 'C1', mode: 'apply' })
-    const p2 = c.readNow({ contractId: 'C1', mode: 'apply' })
-    const r2 = { ...result, id: 'R2', target: { contractId: 'C1', mode: 'apply' } }
-    const r3 = { ...r2, id: 'R3' }
-    sock.receive({ type: 'read.result', result: r2 } as unknown as ServerMsg)
-    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true })
-    sock.receive({ type: 'read.result', result: r3 } as unknown as ServerMsg)
-    sock.receive({ type: 'ack', requestId: sock.sent[1]!.requestId, ok: true })
-    await expect(p1).resolves.toEqual({ ok: true, read: r2 })
-    await expect(p2).resolves.toEqual({ ok: true, read: r3 })
   })
 
   it('installUpdate sends update.install and resolves with the ack, also a refusal', async () => {

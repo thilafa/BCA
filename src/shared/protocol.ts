@@ -319,7 +319,11 @@ export type ServerMsg =
   | { type: 'view'; view: ViewState }
   /** the overlay's runtime, sent after the session message and on every change (only when the PC runs the overlay) */
   | { type: 'overlay'; overlay: OverlayRuntime }
-  | { type: 'ack'; requestId: string; ok: boolean; error?: string }
+  /**
+   * `readId`: on a read.request's ack only, the id of the read that answers this request (broadcast just before as
+   * read.result), so the requester binds its own read by identity; absent when nothing was read (a refusal)
+   */
+  | { type: 'ack'; requestId: string; ok: boolean; error?: string; readId?: string }
   | { type: 'preview'; requestId: string; plan: PlanView; diff: PlanDiff }
   /** the answer to history.run: the run, or null when there is no such run */
   | { type: 'history.run'; requestId: string; run: ArchivedRun | null }
@@ -372,6 +376,9 @@ export type ServerMsg =
       /** when BCA started on the PC (ISO): the SINCE BCA OPENED earnings scope (Polish 4) */
       startedAt?: string
     }
+
+/** What clients see when reading or capturing threw: never the exception's own text. */
+export const READ_FAILED = 'READ FAILED'
 
 /** a capture trigger refused because too many captures already wait to be read */
 export const READ_QUEUE_FULL = 'READ QUEUE FULL'

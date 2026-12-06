@@ -17,13 +17,13 @@ import type { Store } from '../core/model/store'
 import { historyForClients } from '../core/model/run'
 import type { AppState } from '../core/model/types'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_FAILED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
 import type { HoloRoutes } from './holo/routes'
 import type { OverlayEvent } from './overlay/machine'
-import { failedRead } from './reader/orchestrator'
+import { engineOrder, failedRead } from './reader/orchestrator'
 import { createReadQueue } from './reader/readQueue'
 import { validateKey } from './secrets'
 import { CA_FILE_NAME, setupPage } from './setupPage'
@@ -40,9 +40,7 @@ export interface ReadOutcome {
   error?: string
 }
 
-/** What clients see when reading threw: never the exception's own text. */
-export const READ_FAILED = 'READ FAILED'
-export { READ_ALREADY_APPLIED, READ_TARGET_UNKNOWN }
+export { READ_ALREADY_APPLIED, READ_FAILED, READ_TARGET_UNKNOWN }
 
 export interface ServerOptions {
   store: Store
@@ -783,7 +781,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       return { result: failedRead(error, { provider: () => provider }), error }
     } catch {
       const fields = { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }
-      return { result: { id: `failed-${Date.now()}`, at: new Date().toISOString(), engine: 'paddle', model: null, ms: 0, fields, matchedContractId: null, error }, error }
+      return { result: { id: `failed-${Date.now()}`, at: new Date().toISOString(), engine: engineOrder(provider)[0]!, model: null, ms: 0, fields, matchedContractId: null, error }, error }
     }
   }
   const IDLE_QUEUE: ReadQueueStatus = { reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null }
@@ -809,8 +807,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
    */
   const requestRead = async (target: ReadTarget | null = null): Promise<ReadOutcome> => {
     let outcome = queue ? await queue.request() : failed(READ_UNAVAILABLE)
-    // a result-less outcome (a failed() that threw inside the queue) is never broadcast or stamped as is
-    if (!outcome?.result) outcome = failed(READ_FAILED)
+    // a result-less outcome (a failed() that threw inside the queue) is never broadcast or stamped as is; its reason stays
+    if (!outcome?.result) outcome = failed(outcome?.error ?? READ_FAILED)
     if (outcome.error === READ_QUEUE_FULL) return outcome
     if (target) outcome = { ...outcome, result: { ...outcome.result, target, matchedContractId: target.contractId } }
     broadcast({ type: 'read.result', result: outcome.result })
@@ -862,7 +860,9 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (target === undefined) return send(ws, { type: 'ack', requestId, ok: false, error: 'target must be { contractId, mode: apply | fill }' })
       if (target !== null && !Object.hasOwn(store.state.contracts, target.contractId)) return send(ws, { type: 'ack', requestId, ok: false, error: READ_TARGET_UNKNOWN })
       const outcome = await requestRead(target)
-      return send(ws, outcome.error === undefined ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: outcome.error })
+      // the ack names this request's own read: results reach every client and do not arrive in request order
+      const readId = outcome.error === READ_QUEUE_FULL ? {} : { readId: outcome.result.id }
+      return send(ws, outcome.error === undefined ? { type: 'ack', requestId, ok: true, ...readId } : { type: 'ack', requestId, ok: false, error: outcome.error, ...readId })
     }
     if (msg.type === 'freight.teach') {
       // allowed from LAN devices too (the review is often on the tablet): it only stores the tile's features

@@ -1,6 +1,5 @@
-import { MAX_QUEUED_CAPTURES, READ_QUEUE_FULL, type ReadQueueStatus } from '../../shared/protocol'
+import { MAX_QUEUED_CAPTURES, READ_FAILED, READ_QUEUE_FULL, type ReadQueueStatus } from '../../shared/protocol'
 import type { ReadOutcome } from '../server'
-import { READ_FAILED } from '../server'
 
 export interface ReadQueueOptions<S> {
   capture(): Promise<{ shot: S } | { error: string }>

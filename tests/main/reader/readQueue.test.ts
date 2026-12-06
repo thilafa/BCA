@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createReadQueue } from '../../../src/main/reader/readQueue'
 import type { ReadOutcome } from '../../../src/main/server'
-import { READ_FAILED } from '../../../src/main/server'
+import { READ_FAILED } from '../../../src/shared/protocol'
 import { MAX_QUEUED_CAPTURES, READ_QUEUE_FULL, type ReadQueueStatus } from '../../../src/shared/protocol'
 
 interface Deferred<T> { promise: Promise<T>; resolve(v: T): void; reject(e: unknown): void }

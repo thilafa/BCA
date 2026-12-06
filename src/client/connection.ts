@@ -106,8 +106,10 @@ export class BcaConnection {
   }
   private listeners = new Set<() => void>()
   private pending = new Map<string, Pending>()
-  /** this client's targeted read requests still waiting for their ack, each with the read that answered it */
-  private asks: { target: ReadTarget; read: ReadResult | null }[] = []
+  /** how many targeted read requests of this client still wait for their ack */
+  private asking = 0
+  /** targeted reads received while this client waits for a targeted request: its ack names which one is its own */
+  private seenReads = new Map<string, ReadResult>()
   private socket: WebSocket | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   private delay = MIN_DELAY_MS
@@ -239,13 +241,23 @@ export class BcaConnection {
    */
   async readNow(target?: ReadTarget): Promise<ReadAck> {
     if (target === undefined) return this.ack({ type: 'read.request' }, READ_TIMEOUT_MS)
-    const ask: (typeof this.asks)[number] = { target, read: null }
-    this.asks.push(ask)
+    this.asking++
+    let readId: string | undefined
     try {
-      const ack = await this.ack({ type: 'read.request', target }, READ_TIMEOUT_MS)
-      return ask.read === null ? ack : { ...ack, read: ask.read }
+      const msg = await this.request({ type: 'read.request', target }, READ_TIMEOUT_MS)
+      if (msg.type !== 'ack') throw new Error('unexpected response')
+      readId = msg.readId
+      const ack: AckResult = { ok: msg.ok, error: msg.error }
+      // bound by the id the server gave this request, never by arrival order or target: reads are queued, and other
+      // devices' reads for the same contract reach this client too
+      const read = readId === undefined ? undefined : this.seenReads.get(readId)
+      if (!read) return ack
+      if (read.target?.mode === 'apply') this.update({ ownRead: read.id })
+      return { ...ack, read }
     } finally {
-      this.asks = this.asks.filter((a) => a !== ask)
+      this.asking--
+      if (readId !== undefined) this.seenReads.delete(readId)
+      if (this.asking === 0) this.seenReads.clear()
     }
   }
 
@@ -365,16 +377,15 @@ export class BcaConnection {
       case 'read.result': {
         const result = msg.result
         const target = result.target
-        // every request gets its own read, in capture order: the oldest unanswered request for this target takes it
-        const mine = target ? this.asks.find((a) => a.read === null && a.target.contractId === target.contractId && a.target.mode === target.mode) : undefined
-        if (mine) mine.read = result
+        // a targeted read may answer one of this client's requests: its ack (just after) names it
+        if (target && this.asking > 0) this.seenReads.set(result.id, result)
         // a CAPTURE FROM SCREEN fills the editor that asked, through its readNow: it never replaces the read under
         // review, here or on any other client (CF-R15)
         if (target?.mode === 'fill') break
         const reads = [...this.snapshot.reads.filter((r) => r.id !== result.id), result].slice(-MAX_READS)
         const shown = this.snapshot.read
         const read = shown && reads.some((r) => r.id === shown.id) ? shown : result
-        this.update(mine ? { reads, read, ownRead: result.id } : { reads, read })
+        this.update({ reads, read })
         break
       }
       case 'read.applied':

@@ -296,7 +296,7 @@ describe('read.request', () => {
     a.send({ type: 'read.request', requestId: 'q1' })
     expect(await a.waitFor('read.result')).toEqual({ type: 'read.result', result: readResult() })
     expect(await b.waitFor('read.result')).toEqual({ type: 'read.result', result: readResult() })
-    expect(a.of('ack')).toEqual([{ type: 'ack', requestId: 'q1', ok: true }])
+    expect(a.of('ack')).toEqual([{ type: 'ack', requestId: 'q1', ok: true, readId: 'r1' }])
     expect(b.of('ack')).toEqual([])
     expect(onReadShot).toHaveBeenCalledWith('png')
   })
@@ -307,8 +307,12 @@ describe('read.request', () => {
     const b = await Client.open(s.port)
     await b.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q2' })
-    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q2', ok: false, error: 'SET THE GAME TO BORDERLESS WINDOWED' })
-    expect((await b.waitFor('read.result')).result.error).toBe('SET THE GAME TO BORDERLESS WINDOWED')
+    const ack = await a.waitFor('ack')
+    expect(ack).toEqual({ type: 'ack', requestId: 'q2', ok: false, error: 'SET THE GAME TO BORDERLESS WINDOWED', readId: expect.any(String) })
+    const failed = (await b.waitFor('read.result')).result
+    expect(failed.error).toBe('SET THE GAME TO BORDERLESS WINDOWED')
+    // the requester's ack names its own read, so it is bound by identity, never by arrival order
+    expect(ack.readId).toBe(failed.id)
     expect(onReadShot).not.toHaveBeenCalled()
   })
 
@@ -328,7 +332,7 @@ describe('read.request', () => {
     await until(() => reads.started() === 1)
     reads.release(readResult({ id: 'second' }))
     expect((await hotkey).result.id).toBe('second')
-    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q3', ok: true })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q3', ok: true, readId: 'first' })
     await a.waitFor('read.result', 2)
     expect(a.of('read.result').map((m) => m.result.id)).toEqual(['first', 'second'])
     expect(onReadShot.mock.calls).toEqual([['png1'], ['png2']])
@@ -354,7 +358,7 @@ describe('read.request', () => {
     const a = await Client.open(s.port)
     await a.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q7' })
-    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q7', ok: false, error: 'READ FAILED' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q7', ok: false, error: 'READ FAILED', readId: expect.any(String) })
   })
 
   it('an outcome without a result is never broadcast as is: it becomes READ FAILED', async () => {
@@ -362,7 +366,7 @@ describe('read.request', () => {
     const a = await Client.open(s.port)
     await a.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q10' })
-    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q10', ok: false, error: 'READ FAILED' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q10', ok: false, error: 'READ FAILED', readId: expect.any(String) })
     expect((await a.waitFor('read.result')).result).toMatchObject({ error: 'READ FAILED', fields: { objectives: [] } })
   })
 
@@ -380,7 +384,7 @@ describe('read.request', () => {
     a.send({ type: 'read.request', requestId: 'q8' })
     expect((await a.waitFor('ack')).ok).toBe(false)
     a.send({ type: 'read.request', requestId: 'q9' })
-    expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'q9', ok: true })
+    expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'q9', ok: true, readId: 'r1' })
     expect(onReadShot).toHaveBeenCalledTimes(2)
   })
 
@@ -393,10 +397,10 @@ describe('read.request', () => {
     a.send({ type: 'read.request', requestId: 'e1' })
     await until(() => reads.started() === 1)
     a.send({ type: 'read.request', requestId: 'e2' })
-    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'e2', ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'e2', ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND', readId: expect.any(String) })
     expect(a.of('read.result').map((m) => m.result.error)).toEqual(['STAR CITIZEN WINDOW NOT FOUND'])
     reads.release(readResult())
-    expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'e1', ok: true })
+    expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'e1', ok: true, readId: 'r1' })
   })
 
   it('a full queue refuses the trigger with READ QUEUE FULL: no capture, no result', async () => {
@@ -449,7 +453,7 @@ describe('read.request', () => {
       const a = await Client.open(reading!.port)
       await a.waitFor('snapshot')
       a.send({ type: 'read.request', requestId: 't1', target: { contractId: 'K1', mode: 'apply' } })
-      expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't1', ok: true })
+      expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't1', ok: true, readId: 'r1' })
       expect((await a.waitFor('read.result')).result).toEqual(readResult({ target: { contractId: 'K1', mode: 'apply' }, matchedContractId: 'K1' }))
     })
 
@@ -459,7 +463,7 @@ describe('read.request', () => {
       const a = await Client.open(s.port)
       await a.waitFor('snapshot')
       a.send({ type: 'read.request', requestId: 't2', target: { contractId: 'K1', mode: 'fill' } })
-      expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't2', ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND' })
+      expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't2', ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND', readId: expect.any(String) })
       expect((await a.waitFor('read.result')).result).toMatchObject({ error: 'STAR CITIZEN WINDOW NOT FOUND', target: { contractId: 'K1', mode: 'fill' } })
     })
 
@@ -500,7 +504,7 @@ describe('read.request', () => {
         reads.release(readResult({ id }))
       }
       await a.waitFor('ack', 4)
-      expect(a.of('ack')).toEqual(['j1', 'j2', 'j3', 'j4'].map((requestId) => ({ type: 'ack', requestId, ok: true })))
+      expect(a.of('ack')).toEqual(['j1', 'j2', 'j3', 'j4'].map((requestId, n) => ({ type: 'ack', requestId, ok: true, readId: ['free', 'k1', 'k2', 'k1again'][n] })))
       expect(a.of('read.result').map((m) => [m.result.id, m.result.target ?? null, m.result.matchedContractId])).toEqual([
         ['free', null, null],
         ['k1', { contractId: 'K1', mode: 'apply' }, 'K1'],
@@ -1357,7 +1361,7 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     // a targeted CAPTURE (the tablet's Manifest banner or contract editor) is gated like SCAN
     expect(store.dispatch({ type: 'contract.accepted', origin: 'log', id: 'K1', title: 'Haul', acceptedAt: '2026-11-30T10:00:00.000Z', rawPickup: null }).ok).toBe(true)
     lan.send({ type: 'read.request', requestId: 'lr2', target: { contractId: 'K1', mode: 'apply' } })
-    expect(await lan.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'lr2', ok: true })
+    expect(await lan.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'lr2', ok: true, readId: 'r' })
     expect((await lan.waitFor('read.result', 2)).result.target).toEqual({ contractId: 'K1', mode: 'apply' })
   })
 
