@@ -78,7 +78,7 @@ export function PadChipLabel({ dests, highlight }: PadChipLabelProps): React.JSX
             </span>
           )}
           <span
-            className={`group-letter mono${d.key === null ? ' unknown' : ''}`}
+            className={`group-letter pad-badge mono${d.key === null ? ' unknown' : ''}`}
             style={{ background: d.key === null ? 'var(--dest-unknown)' : locationColorVar(d.key) }}
           >
             {d.letter === UNKNOWN_LETTER ? '' : d.letter}

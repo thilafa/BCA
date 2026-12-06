@@ -2745,6 +2745,13 @@ button.primary {
   font-weight: 700;
 }
 
+/* RK-R17: the lists' letter square at a compact size, so badges never cover their boxes or each other in TOP view */
+.group-letter.pad-badge {
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
+}
+
 .pad-chip .group-letter.unknown {
   outline: 1px solid var(--amber);
 }

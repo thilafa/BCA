@@ -120,6 +120,13 @@ describe('PadChipLabel', () => {
     // pinned by the stylesheet text (RK-R1): .hold-chip itself takes the pointer, a static one never does
     expect(css).toMatch(/\.pad-chip\.static\s*\{[^}]*pointer-events:\s*none/)
   })
+
+  it('uses the list letter square at a compact 20 px size (RK-R17); the lists keep theirs', () => {
+    const square = label().querySelector('.group-letter')!
+    expect(square).toHaveClass('pad-badge')
+    expect(css).toMatch(/\.group-letter\.pad-badge\s*\{[^}]*width:\s*20px;[^}]*height:\s*20px;[^}]*font-size:\s*12px/)
+    expect(css).toMatch(/\.group-letter\s*\{[^}]*width:\s*36px;[^}]*height:\s*36px/)
+  })
 })
 
 describe('PadChips in the 3D hold', () => {
