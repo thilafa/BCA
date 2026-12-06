@@ -14,6 +14,7 @@ import type { Command } from '../core/model/commands'
 import type { QtView } from '../core/plan/qt'
 import { stopWork } from '../core/hold/stopWork'
 import type { Store } from '../core/model/store'
+import { readLinkTargets } from '../core/model/readLinks'
 import { historyForClients } from '../core/model/run'
 import type { AppState } from '../core/model/types'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
@@ -199,6 +200,10 @@ const COOKIE_NAME = 'bca_token'
 const SECURE_COOKIE_NAME = '__Host-bca_token'
 const ACK_CACHE_SIZE = 1000
 const APPLIED_READS_SIZE = 100
+/** how many read results the server remembers the metadata of, for linking them to contracts when applied */
+const RECENT_READS_SIZE = 100
+/** a read id becomes a capture's file name: letters, digits and dashes only */
+const SAFE_READ_ID = /^[A-Za-z0-9-]+$/
 const MAX_PAYLOAD = 1024 * 1024
 const TLS_CHECK_MS = 60_000
 /** a connection that sends nothing for this long is closed before it reaches either server */
@@ -448,6 +453,25 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const pending = new Map<string, Promise<Ack>>()
   /** reads a batch has applied (oldest first): a read is applied once, whichever client sends it */
   const appliedReads = new Set<string>()
+  /** the last read results (oldest first): what a contract the read is applied to records of it */
+  const recentReads = new Map<string, { engine: ReadResult['engine']; readAt: string; ms: number; freight: boolean }>()
+  const rememberRead = (result: ReadResult): void => {
+    recentReads.delete(result.id)
+    recentReads.set(result.id, { engine: result.engine, readAt: result.at, ms: result.ms, freight: result.freight !== undefined })
+    if (recentReads.size > RECENT_READS_SIZE) recentReads.delete(recentReads.keys().next().value as string)
+  }
+  /**
+   * A batch applying read `readId` with that read linked to every contract it writes to, in the same batch (so UNDO
+   * takes the link back with the values). A freight read fills no contract and links nothing; a read the server no
+   * longer remembers links by id only
+   */
+  const withReadLinks = (commands: Command[], readId: string): Command[] => {
+    const known = recentReads.get(readId)
+    if (known?.freight) return commands
+    const read = known ? { id: readId, engine: known.engine, readAt: known.readAt, ms: known.ms } : { id: readId }
+    const links = readLinkTargets(commands, store.state).map((contractId): Command => ({ type: 'contract.readLinked', origin: 'reader', contractId, read }))
+    return [...commands, ...links]
+  }
   let lastBind = { host: '127.0.0.1', port: 0 }
   /** the listener (it hands each connection to `plainServer` or `secureServer`) and every socket it accepted */
   let frontServer: net.Server | null = null
@@ -674,11 +698,12 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
           if ('error' in checked) return { type: 'ack', requestId, ok: false, error: checked.error }
           const readId: unknown = msg.type === 'batch' ? msg.readId : undefined
           if (readId !== undefined && (typeof readId !== 'string' || readId === '')) return { type: 'ack', requestId, ok: false, error: 'readId must be a non-empty string' }
+          if (readId !== undefined && !SAFE_READ_ID.test(readId)) return { type: 'ack', requestId, ok: false, error: 'readId must be letters, digits and dashes' }
           if (readId !== undefined && appliedReads.has(readId)) return { type: 'ack', requestId, ok: false, error: READ_ALREADY_APPLIED }
           // only the route's next stop: the plan lists the stop the owner is at first, so that is the only stop whose
           // work a batch can move past (and hold)
           const before = stopWork(store.plan)
-          const r = typeof readId === 'string' ? store.dispatchAll(checked.commands, readId) : store.dispatchAll(checked.commands)
+          const r = typeof readId === 'string' ? store.dispatchAll(withReadLinks(checked.commands, readId), readId) : store.dispatchAll(checked.commands)
           if (!r.ok) return { type: 'ack', requestId, ok: false, error: r.error }
           // BCA's own change (a clean freight read) holds the work it moved past; the owner's settles it. The batch is
           // applied whatever happens to the view: a failure there is logged, never acked as a refusal
@@ -813,6 +838,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     if (outcome.error === READ_QUEUE_FULL) return outcome
     if (target) outcome = { ...outcome, result: { ...outcome.result, target, matchedContractId: target.contractId } }
     const { result } = outcome
+    rememberRead(result)
     for (const ws of clients) {
       if (ws.readyState !== ws.OPEN) continue
       ws.send(JSON.stringify(ws === requester?.ws ? { type: 'read.result', result, requestId: requester.requestId } : { type: 'read.result', result }))
