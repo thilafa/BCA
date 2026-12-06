@@ -3492,6 +3492,49 @@ p.red {
   justify-content: flex-end;
 }
 
+/* reader asks §3: CONFIRM MAX BOX — the Manifest row's chip with its size row, and the stop card's panel */
+.max-box-ask {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-bottom: 6px;
+}
+
+.max-box-panel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--amber);
+}
+
+/* a long contract title wraps inside the card at 360 px */
+.max-box-title {
+  min-width: 0;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+}
+
+.max-box-estimate {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+/* the sizes wrap onto more lines on a narrow screen; each button keeps its number inside */
+.max-box-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.max-box-sizes button {
+  flex: none;
+  min-width: var(--touch);
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
 /* EXPAND ALL / COLLAPSE ALL above the list */
 .contract-bulk {
   display: flex;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Location } from '@core/data/reference'
 import type { LogHint } from '@core/log/stopConfirm'
 import type { PlanStop } from '@core/plan/buildPlan'
+import { ConfirmMaxBox } from '../ConfirmMaxBox'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
 import type { QtEstimate } from '@core/plan/qt'
@@ -32,6 +33,8 @@ export interface StopListProps {
   busy?: boolean
   /** each stop's estimated quantum travel time from the stop before it (the first from the START), by index (Polish 3) */
   qt?: (QtEstimate | null)[]
+  /** reader asks §3: whether a contract picked up at a stop still asks CONFIRM MAX BOX there (its card shows the panel) */
+  needsMaxBox?: (contractId: string) => boolean
 }
 
 export function StopList({
@@ -48,7 +51,8 @@ export function StopList({
   logHints = [],
   onConfirmHint,
   busy = false,
-  qt = []
+  qt = [],
+  needsMaxBox
 }: StopListProps): React.JSX.Element {
   const listRef = useRef<HTMLOListElement>(null)
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null)
@@ -93,6 +97,8 @@ export function StopList({
         const key = `${i}-${s.locationId}`
         const open = chooser === key && contractIds.length > 1
         const unplacedHere = unplaced.includes(i + 1)
+        // CONFIRM MAX BOX: each contract picked up here without a max box size, with its planned boxes here
+        const maxBoxAsks = needsMaxBox ? [...new Set(s.picks.map((l) => l.contractId))].filter((id) => needsMaxBox(id)) : []
         const classes = [
           'stop-card',
           i === nextIndex ? 'next' : '',
@@ -114,7 +120,7 @@ export function StopList({
             aria-current={i === selectedIndex ? 'true' : undefined}
             onClick={(e) => {
               // the card's own controls (move, drag, elevator, contracts) do their own thing
-              if (onSelect && !(e.target as Element).closest('button, .elevator-wrap')) onSelect(i)
+              if (onSelect && !(e.target as Element).closest('button, .elevator-wrap, .max-box-panel')) onSelect(i)
             }}
           >
             {/* the large number is the drag handle */}
@@ -185,6 +191,15 @@ export function StopList({
                   {unplacedHere && <span className="stop-note">NO MAP POSITION</span>}
                 </div>
               )}
+              {maxBoxAsks.map((id) => (
+                <ConfirmMaxBox
+                  key={id}
+                  contractId={id}
+                  title={titleOf(id)}
+                  estimate={s.picks.filter((l) => l.contractId === id).flatMap((l) => l.boxes)}
+                  variant="panel"
+                />
+              ))}
               {i === nextIndex && onConfirmHint && <LogHintLines hints={logHints} busy={busy} onConfirm={onConfirmHint} />}
               {/* the chooser: one chip per contract */}
               {open && (

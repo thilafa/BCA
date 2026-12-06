@@ -402,6 +402,12 @@ const entries = {
       'added at once, with UNDO; anything uncertain opens the review.',
     meta: 'SAME CROP AND READER AS SCAN'
   },
+  'contract.confirmMaxBox': {
+    title: 'CONFIRM MAX BOX',
+    body:
+      'The contract screen did not show the largest box size. BCA estimates the boxes largest first (up to 32 SCU) ' +
+      'until you confirm it. The SCU total is right either way.'
+  },
   'fix.capture': {
     title: 'CAPTURE FROM SCREEN',
     body:
