@@ -18,7 +18,7 @@ import { readLinkTargets } from '../core/model/readLinks'
 import { historyForClients } from '../core/model/run'
 import type { AppState } from '../core/model/types'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { CAPTURE_NOT_KEPT, CAPTURES_FOLDER_LOCAL_ONLY, CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_FAILED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_NOT_KEPT, CAPTURES_FOLDER_LOCAL_ONLY, FIREWALL_LOCAL_ONLY, CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_FAILED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type FirewallStatus, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
@@ -125,6 +125,10 @@ export interface ServerOptions {
   getReportedReads?: () => string[]
   /** opens the captures folder on this PC (OPEN FOLDER) */
   onOpenCapturesFolder?: () => Promise<void>
+  /** Windows Firewall for the LAN port, for the status; null = unknown (src/main/firewall/monitor.ts) */
+  getFirewall?: () => FirewallStatus | null
+  /** FIX: runs the elevated firewall fix; the status follows through getFirewall and broadcastStatus */
+  onFirewallFix?: () => Promise<void>
 }
 
 export interface ServerHandle {
@@ -155,7 +159,7 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'overlay.mode', 'overlay.step', 'read.report', 'captures.openFolder']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'overlay.mode', 'overlay.step', 'read.report', 'captures.openFolder', 'firewall.fix']
 const OVERLAY_MESSAGES: readonly string[] = ['overlay.mode', 'overlay.step']
 /** the ack error for freight.forget from a LAN device */
 export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
@@ -674,6 +678,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       qt: opts.getQt?.() ?? null,
       startedAt,
       reportedReads: opts.getReportedReads?.() ?? [],
+      firewall: opts.getFirewall?.() ?? null,
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
     return {
@@ -961,6 +966,13 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         logError('opening the captures folder failed', e)
         return send(ws, { type: 'ack', requestId, ok: false, error: FOLDER_NOT_OPENED })
       }
+      return send(ws, { type: 'ack', requestId, ok: true })
+    }
+    if (msg.type === 'firewall.fix') {
+      // changes this PC's firewall behind a UAC prompt on this PC: a tablet may not
+      if (!localSockets.has(ws) || !opts.onFirewallFix) return send(ws, { type: 'ack', requestId, ok: false, error: FIREWALL_LOCAL_ONLY })
+      // the UAC prompt can stay open for minutes: ack now, the status follows
+      void opts.onFirewallFix().catch((e) => logError('the firewall fix failed', e))
       return send(ws, { type: 'ack', requestId, ok: true })
     }
     if (msg.type === 'update.install') {

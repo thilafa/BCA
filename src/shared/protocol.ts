@@ -48,6 +48,9 @@ export const NOTHING_TO_UNDO = 'NOTHING TO UNDO'
 
 export type NetworkProfile = 'Private' | 'Public' | 'Domain'
 
+/** The ack error for FIX (firewall.fix) from a LAN device: it changes this PC's firewall. */
+export const FIREWALL_LOCAL_ONLY = 'THE FIREWALL CAN ONLY BE FIXED ON THIS PC'
+
 /** Windows Firewall status of the LAN port (PC only; absent while unknown). */
 export interface FirewallStatus {
   state: 'allowed' | 'blocked' | 'fixing'
@@ -287,6 +290,11 @@ export type ClientMsg =
   | { type: 'read.report'; requestId: string; readId: string; contractId: string }
   /** opens the captures folder in the file manager; this PC only (CAPTURES_FOLDER_LOCAL_ONLY) */
   | { type: 'captures.openFolder'; requestId: string }
+  /**
+   * FIX: allows the LAN port through Windows Firewall (an elevated PowerShell behind the UAC prompt); acks at once and
+   * the status' `firewall` follows. This PC only (FIREWALL_LOCAL_ONLY)
+   */
+  | { type: 'firewall.fix'; requestId: string }
   /** restarts BCA into the downloaded update; only when update.state is 'ready', and only from this PC (it closes the app) */
   | { type: 'update.install'; requestId: string }
   /** checks for an update now (Settings › About); only from this PC, and not while checking, downloading or ready */
@@ -403,6 +411,8 @@ export type ServerMsg =
       startedAt?: string
       /** the reads reported with REPORT READ (their captures are kept), oldest first; absent = none */
       reportedReads?: string[]
+      /** Windows Firewall for the LAN port while LAN is on; null = unknown (LAN off, not Windows, the query failed) */
+      firewall?: FirewallStatus | null
     }
 
 /** What clients see when reading or capturing threw: never the exception's own text. */

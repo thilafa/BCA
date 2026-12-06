@@ -36,6 +36,8 @@ import { READ_FAILED, type CaptureSettings, type OverlaySettings } from '../shar
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
 import { startServer, type ReadOutcome, type ServerHandle } from './server'
+import { createFirewallMonitor } from './firewall/monitor'
+import { runPowerShell } from './firewall/powershell'
 import { openSettings, saveSettings } from './settings'
 import { createSettingsController } from './settingsController'
 import { openTls } from './tls'
@@ -120,6 +122,18 @@ async function main(): Promise<void> {
   let qtSeeding = false
   // the view every screen shares (hold camera, held stop), in userData; clients get it over the socket
   const view = createViewStore({ file: join(userData, 'view.json'), onChange: () => server?.broadcastView(), onError: logError('reading or saving the shared view failed') })
+  // Windows Firewall for the LAN port (spec §1): checked when LAN binds and on a slow poll while it is on
+  const firewall = createFirewallMonitor({
+    platform: process.platform,
+    run: runPowerShell,
+    exe: process.execPath,
+    target: () => {
+      const url = server?.lanUrl()
+      // the LAN address is in the URL; the port is the one bound (a URL leaves out 80 and 443)
+      return url && server ? { ip: new URL(url).hostname, port: server.port } : null
+    },
+    onChange: () => server?.broadcastStatus()
+  })
   const persistent = openPersistentStore({
     file: stateFile,
     ref,
@@ -202,7 +216,12 @@ async function main(): Promise<void> {
     restartLog: () => startLog(),
     restartServer: async () => {
       const before = server!.port
-      await server!.restart()
+      try {
+        await server!.restart()
+      } finally {
+        // LAN on or off, another port, or back on the previous address: the firewall is checked for what is bound now
+        void firewall.check()
+      }
       // a new port (the owner's, or a free one when the configured port is busy) takes this PC's window along
       if (server!.port !== before) followServerPort()
     },
@@ -385,6 +404,8 @@ async function main(): Promise<void> {
     getKeyStatus: () => keyStatus(secrets),
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
+    getFirewall: () => firewall.status,
+    onFirewallFix: () => firewall.fix(),
     view,
     logError: (what, e) => logError(what)(e),
     overlay: {
@@ -411,6 +432,7 @@ async function main(): Promise<void> {
     allowedOrigins: devUrl ? [new URL(devUrl).origin] : []
   })
   if (hotkey.set(controller.settings.capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
+  void firewall.check()
   updater.start()
   console.log(`BCA: core server listening on http://127.0.0.1:${server.port}/`)
   overlayChanged(controller.settings.overlay, controller.settings.capture)
@@ -459,6 +481,7 @@ async function main(): Promise<void> {
     hotkey.dispose()
     overlayHotkeys.dispose()
     overlayWindow.dispose()
+    firewall.dispose()
     persistent.stop()
     void (server?.close() ?? Promise.resolve())
       .catch(logError('closing the server failed'))

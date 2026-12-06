@@ -36,7 +36,8 @@ export function queryScript(ip: string, exe: string, port: number): string {
   return [
     "$ErrorActionPreference = 'Stop'",
     "$ProgressPreference = 'SilentlyContinue'",
-    '[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false',
+    // no console (a hidden child process) can make this throw; the JSON below is ASCII either way
+    'try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }',
     `$ip = ${ipLit}`,
     `$exe = ${exeLit}`,
     '$idx = (Get-NetIPAddress -AddressFamily IPv4 -IPAddress $ip | Select-Object -First 1).InterfaceIndex',

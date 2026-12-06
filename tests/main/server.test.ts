@@ -15,7 +15,7 @@ import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import QRCode from 'qrcode'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, MAX_QUEUED_CAPTURES, READ_QUEUE_FULL, READER_LOCAL_ONLY, TOO_LATE_TO_UNDO, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, FIREWALL_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, MAX_QUEUED_CAPTURES, READ_QUEUE_FULL, READER_LOCAL_ONLY, TOO_LATE_TO_UNDO, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
 import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, READ_TARGET_UNKNOWN, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 import { createCa, openTls, TLS_FAILED, TLS_NO_ENCRYPTION, TlsUnavailableError, type Tls } from '../../src/main/tls'
@@ -541,7 +541,7 @@ describe('server websocket', () => {
       type: 'status', log: { connected: false, path: null }, lanUrl: null, pairingCode: null, lanQr: null, codeRotation: null, lanError: null,
       lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false }, installs: [],
       hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [],
-      update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown', taughtSizes: {}, qt: null, startedAt: expect.any(String), reportedReads: []
+      update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown', taughtSizes: {}, qt: null, startedAt: expect.any(String), reportedReads: [], firewall: null
     })
   })
 
@@ -573,6 +573,25 @@ describe('server websocket', () => {
       expect((await c.waitFor('status')).appVersion).toBe('1.2.3')
     } finally {
       await versioned.close()
+    }
+  })
+
+  it('status carries the firewall', async () => {
+    let firewall: { state: 'allowed' | 'blocked' | 'fixing'; profile: 'Private' | 'Public' | 'Domain' } | null = null
+    // FIX from this PC acks at once (the fix waits on UAC); the status follows
+    const fix = vi.fn(() => new Promise<void>(() => {}))
+    const watched = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, getFirewall: () => firewall, onFirewallFix: fix })
+    try {
+      const c = await Client.open(watched.port)
+      expect((await c.waitFor('status')).firewall).toBeNull()
+      firewall = { state: 'blocked', profile: 'Public' }
+      watched.broadcastStatus()
+      expect((await c.waitFor('status', 2)).firewall).toEqual({ state: 'blocked', profile: 'Public' })
+      c.send({ type: 'firewall.fix', requestId: 'fw1' })
+      expect(await c.waitFor('ack')).toEqual({ type: 'ack', requestId: 'fw1', ok: true })
+      expect(fix).toHaveBeenCalledTimes(1)
+    } finally {
+      await watched.close()
     }
   })
 
@@ -1292,6 +1311,18 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect(ok.status).toBe(200)
     expect(ok.body).toBe('notices text')
     expect((await rawGet(ip, server.port, '/notices', { Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
+  })
+
+  it('firewall.fix from a tablet is refused', async () => {
+    await server.close()
+    const fix = vi.fn(async () => {})
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, getFirewall: () => ({ state: 'blocked', profile: 'Private' }), onFirewallFix: fix })
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    expect((await lan.waitFor('status')).firewall).toEqual({ state: 'blocked', profile: 'Private' })
+    lan.send({ type: 'firewall.fix', requestId: 'fw1' })
+    expect(await lan.waitFor('ack')).toEqual({ type: 'ack', requestId: 'fw1', ok: false, error: FIREWALL_LOCAL_ONLY })
+    expect(FIREWALL_LOCAL_ONLY).toBe('THE FIREWALL CAN ONLY BE FIXED ON THIS PC')
+    expect(fix).not.toHaveBeenCalled()
   })
 
   it('/holo/ follows the same pairing rules, and tells the hologram routes the request is not from this PC', async () => {
