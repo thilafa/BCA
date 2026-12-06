@@ -90,6 +90,9 @@ const SCREEN_LABELS: Record<'home' | 'settings' | 'connections', string> = {
   connections: 'CONNECTIONS'
 }
 
+/** the label of the calibration screens, reached from Settings */
+export const CALIBRATE_LABEL = 'SETTINGS › CALIBRATE'
+
 /** the dim MODULE › VIEW label after the BCA key */
 export function viewLabel(v: ViewId, hudContext: HudContext | null): string {
   if (v === 'hud') return `HUD › ${hudContext === 'foot' ? 'ON FOOT' : 'SHIP'}`

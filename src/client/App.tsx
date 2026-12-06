@@ -23,7 +23,7 @@ import { GuideDialog } from './guide/GuideDialog'
 import { shouldAutoOpen, type GuideTarget, type SettingsSection } from './guide/guideModel'
 import { BcaKey } from './nav/BcaKey'
 import { Menu, useMenuHotkey } from './nav/Menu'
-import { initialView, keyLight, loadNav, saveNav, viewLabel, type HudContext, type NavMemory, type ViewId } from './nav/nav'
+import { CALIBRATE_LABEL, initialView, keyLight, loadNav, saveNav, viewLabel, type HudContext, type NavMemory, type ViewId } from './nav/nav'
 import { ViewStrip } from './nav/ViewStrip'
 import { CalibrateScreen } from './screens/CalibrateScreen'
 import { FlightScreen } from './screens/FlightScreen'
@@ -35,8 +35,6 @@ import { SettingsScreen } from './screens/SettingsScreen'
 
 /** a calibration screen, reached from Settings (and a failed read's CALIBRATE); it shows under the Settings view */
 type Calibrating = 'contract' | 'freight' | 'hologram'
-
-const CALIBRATE_LABEL = 'SETTINGS › CALIBRATE'
 
 type NavState = NavMemory & { current: ViewId }
 
@@ -65,6 +63,9 @@ function Shell(): React.JSX.Element {
   const closeMenu = useCallback(() => setMenuOpen(false), [])
   /** the HUD's shown context while it is on screen: the menu lights it, pinned or automatic */
   const [hudShown, setHudShown] = useState<FlightContext | null>(null)
+  useEffect(() => {
+    if (view !== 'hud') setHudShown(null)
+  }, [view])
   const goView = (v: ViewId, hudContext?: HudContext): void => {
     setCalibrating(null)
     go(v, hudContext)
@@ -291,7 +292,7 @@ function Shell(): React.JSX.Element {
         />
       )}
       {view !== 'hud' && <ViewStrip navKey={navKey} label={calibrating !== null ? CALIBRATE_LABEL : viewLabel(view, nav.hudContext)} />}
-      <main className={view === 'cargo/route' || view === 'cargo/hold' || view === 'hud' ? 'screen screen-fixed' : 'screen'}>
+      <main className={view === 'hud' ? 'screen screen-fixed screen-hud' : view === 'cargo/route' || view === 'cargo/hold' ? 'screen screen-fixed' : 'screen'}>
         {view === 'cargo/manifest' ? (
           <ManifestScreen onOpenSettings={() => goView('settings')} />
         ) : view === 'cargo/route' ? (

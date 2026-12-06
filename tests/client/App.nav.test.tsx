@@ -110,6 +110,8 @@ describe('the menu reaches every view', () => {
     const row = document.querySelector('.flight .view-strip-row')!
     expect(row.firstElementChild).toBe(key())
     expect(within(row as HTMLElement).getByTestId('view-label')).toHaveTextContent('HUD › SHIP')
+    // no screen padding: the HUD lays out its own edges (CornerHud: the key at 12, 10)
+    expect(document.querySelector('main')).toHaveClass('screen-hud')
     expect(loadNav().current).toBe('hud')
   })
 

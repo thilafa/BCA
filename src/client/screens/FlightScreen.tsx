@@ -14,13 +14,13 @@ import { viewLabel } from '../nav/nav'
 import { ViewStrip } from '../nav/ViewStrip'
 
 /**
- * The stage's design size: the prototype's 1280x800 without its 52 px stand-in for the app's top band and without
- * the strip's 40 px row and the 10 px gap under it. The strip (now the BCA key's 44 px row) is drawn outside the
- * stage at its real size, so the SHIP / ON FOOT pair keeps its 48 px on any screen (§4); the stage scales the panel
- * rows only, into whatever room the strip leaves.
+ * The stage's design size: the approved CornerHud mockup's 1280x800 without the strip's row (10 px top pad and the
+ * 44 px strip with the BCA key), so 1280x746; the 10 px gap under the strip is the stage's top padding. The strip is
+ * drawn outside the stage at its real size, so the SHIP / ON FOOT pair keeps its 48 px on any screen (§4); the stage
+ * scales the panel rows only.
  */
 export const STAGE_W = 1280
-export const STAGE_H = 800 - 52 - 40 - 10
+export const STAGE_H = 800 - 10 - 44
 /** the stage's horizontal padding at the design size */
 const STAGE_PAD = 12
 

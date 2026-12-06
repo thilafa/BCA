@@ -204,7 +204,7 @@
 .bca-menu-module-label {
   font-size: 14px;
   letter-spacing: 0.18em;
-  color: #8b959a;
+  color: var(--steel);
   padding: 10px 4px 4px;
 }
 
@@ -309,7 +309,7 @@
   font-size: 14px;
   letter-spacing: 2.2px;
   text-transform: uppercase;
-  color: #8b959a;
+  color: var(--steel);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -318,7 +318,7 @@
   flex: none;
   font-size: 12px;
   letter-spacing: 0.16em;
-  color: #465055;
+  color: var(--dim);
 }
 
 .view-strip-sep {

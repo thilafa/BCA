@@ -197,9 +197,10 @@ describe('FlightScreen', () => {
     expect(root().contains(strip)).toBe(true)
     expect(hud.contains(strip)).toBe(false)
     expect(root().contains(hud)).toBe(true)
-    // the stage keeps the panel rows and gives up the strip's 40 px row and the 10 px gap under it
+    // the stage keeps the panel rows: CornerHud's 800 less the strip's row (10 px top pad, 44 px strip)
     expect(hud.querySelector('.row.inst')).not.toBeNull()
-    expect(STAGE_H).toBe(800 - 52 - 40 - 10)
+    expect(STAGE_H).toBe(746)
+    expect(css).toMatch(/\.flight \.hud \{[^}]*height: 746px;/)
   })
 
   it('no telemetry shows the panels, not simulated data', () => {

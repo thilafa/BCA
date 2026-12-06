@@ -9,6 +9,9 @@
   --red: #e5484d;
   --route: #d946ef;
   --green: #5fbf7a;
+  /* the HUD's secondary and dim text, shared by the views' strips and the BCA menu */
+  --steel: #8b959a;
+  --dim: #465055;
   --touch: 56px;
   /* the one height sibling controls share in a bar (a header's actions): never under --touch */
   --control-h: var(--touch);
@@ -1084,6 +1087,11 @@ button.primary {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* the HUD lays out its own edges (CornerHud: the key at 12, 10): its stage gets the window's whole width */
+.screen.screen-hud {
+  padding: 0;
 }
 
 .route-fixed {

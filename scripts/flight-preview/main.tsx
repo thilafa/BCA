@@ -45,7 +45,7 @@ function Preview(): React.JSX.Element {
   return (
     <PreviewApiProvider value={api}>
       <div className="shell">
-        <main className="screen screen-fixed">
+        <main className="screen screen-fixed screen-hud">
           {/* ON FOOT is pinned at mount, as a press on the strip would */}
           <FlightScreen pin={ctx === 'foot' ? 'foot' : null} navKey={<BcaKey light="ok" onOpen={() => {}} />} />
         </main>

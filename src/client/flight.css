@@ -6,7 +6,7 @@
  * `keycaps`, as the FLIGHT SKIN setting names it; its keyframes carry an fl- prefix; its `.big` is `.fl-big`
  * (theme.css has a global .big); its #dial is .dial and its #reqs is .reqs.r3.
  */
-.flight { --fl-steel: #8b959a; --fl-dim: #465055; --fl-bus: #e9c53a; position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.flight { --fl-steel: var(--steel); --fl-dim: var(--dim); --fl-bus: #e9c53a; position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 
 /* what theme.css's global rules would change inside the HUD (button, button:disabled, .legend): the prototype's
    defaults come back; the keys are disabled (read-only) but keep their look (D5) */
@@ -26,11 +26,11 @@
 /* the connection state (§5.5), after the ship; on a narrow screen it gives way before the pair does */
 .flight .strip .state { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .flight .strip .ctx { margin-left: auto; display: flex; gap: 6px; flex: none; }
-/* the stage: the prototype's 1280x800 HUD without its 52 px fake app band and without the strip row and the 10 px
-   gap under it, so 1280x698; that gap stays as top padding, so every row keeps the prototype's height. It inherits
-   the prototype page's 17 px / 1.6 body text. */
+/* the stage: CornerHud's 1280x800 without the strip's row (10 px top pad, 44 px strip), so 1280x746 (STAGE_H); the
+   10 px gap under the strip is its top padding, the 1fr row takes what the prototype's band and 40 px strip used to.
+   It inherits the prototype page's 17 px / 1.6 body text. */
 .flight .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-.flight .hud { width: 1280px; height: 698px; transform-origin: 0 0; background: var(--bg); font-family: var(--font-label); font-size: 17px; font-weight: 400; line-height: 1.6; text-transform: uppercase; display: grid; grid-template-rows: 1fr 134px 108px; gap: 10px; padding: 10px 12px 12px; box-sizing: border-box; position: absolute; left: 0; top: 0; }
+.flight .hud { width: 1280px; height: 746px; transform-origin: 0 0; background: var(--bg); font-family: var(--font-label); font-size: 17px; font-weight: 400; line-height: 1.6; text-transform: uppercase; display: grid; grid-template-rows: 1fr 134px 108px; gap: 10px; padding: 10px 12px 12px; box-sizing: border-box; position: absolute; left: 0; top: 0; }
 .flight .hud * { box-sizing: border-box; }
 .flight .row { display: grid; gap: 10px; min-height: 0; }
 .flight .row.inst { grid-template-columns: 318px 326px 1fr; }
