@@ -16,6 +16,12 @@ export interface FirewallFacts {
     protocol: string
     /** 'Any', '4787' or '4700-4800' */
     localPorts: string[]
+    /** AppContainer / store-app SID the rule is limited to; null or '' = none */
+    package: string | null
+    /** Windows service the rule is limited to; null, '' or 'Any' = none */
+    service: string | null
+    /** false when the rule's port filter could not be read */
+    portsKnown: boolean
   }[]
 }
 
@@ -45,10 +51,18 @@ const coversTcp = (r: Rule): boolean => {
   return v === 'tcp' || v === 'any' || v === '6'
 }
 
-const isAnyProgram = (r: Rule): boolean => r.program === null || r.program.trim().toLowerCase() === 'any'
+/** True when the rule is limited to a store app or a service, so it says nothing about this exe. */
+const isScoped = (r: Rule): boolean =>
+  (r.package !== null && r.package.trim() !== '' && r.package.trim().toLowerCase() !== 'any') ||
+  (r.service !== null && r.service.trim() !== '' && r.service.trim().toLowerCase() !== 'any')
+
+const hasProgram = (r: Rule): boolean =>
+  r.program !== null && r.program.trim() !== '' && r.program.trim().toLowerCase() !== 'any'
+
+const isAnyProgram = (r: Rule): boolean => !hasProgram(r) && !isScoped(r)
 
 const isThisProgram = (r: Rule, exe: string): boolean =>
-  r.program !== null && !isAnyProgram(r) && normPath(r.program) === normPath(exe)
+  r.program !== null && hasProgram(r) && normPath(r.program) === normPath(exe)
 
 /** Allowed when the firewall is off, or an inbound Allow covers this profile/TCP/port/program and no inbound Block for this exe covers the profile. */
 export function judgeFirewall(facts: FirewallFacts, exe: string, port: number): 'allowed' | 'blocked' {
@@ -61,6 +75,8 @@ export function judgeFirewall(facts: FirewallFacts, exe: string, port: number): 
   const allowed = inbound.some(
     (r) =>
       r.action === 'Allow' &&
+      r.portsKnown &&
+      !isScoped(r) &&
       coversProfile(r, facts.profile) &&
       coversTcp(r) &&
       coversPort(r, port) &&
@@ -89,7 +105,9 @@ function parseRule(raw: unknown): Rule | null {
   const r = raw as Record<string, unknown>
   if (r.action !== 'Allow' && r.action !== 'Block') return null
   if (r.direction !== 'Inbound' && r.direction !== 'Outbound') return null
-  if (typeof r.enabled !== 'boolean' || typeof r.protocol !== 'string') return null
+  if (typeof r.enabled !== 'boolean') return null
+  if (r.protocol === null || r.protocol === undefined) r.protocol = ''
+  if (typeof r.protocol !== 'string') return null
   if (r.program !== null && typeof r.program !== 'string') return null
   const profiles = asStrings(r.profiles)
   const localPorts = asStrings(r.localPorts)
@@ -101,7 +119,10 @@ function parseRule(raw: unknown): Rule | null {
     profiles,
     program: r.program as string | null,
     protocol: r.protocol,
-    localPorts
+    localPorts,
+    package: typeof r.package === 'string' ? r.package : null,
+    service: typeof r.service === 'string' ? r.service : null,
+    portsKnown: r.portsKnown !== false
   }
 }
 
@@ -109,7 +130,7 @@ function parseRule(raw: unknown): Rule | null {
 export function parseFacts(stdout: string): FirewallFacts | null {
   let raw: unknown
   try {
-    raw = JSON.parse(stdout)
+    raw = JSON.parse(stdout.replace(/^\uFEFF/, ''))
   } catch {
     return null
   }

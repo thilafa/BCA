@@ -12,6 +12,9 @@ const rule = (over: Partial<Rule> = {}): Rule => ({
   program: EXE,
   protocol: 'TCP',
   localPorts: ['Any'],
+  package: null,
+  service: null,
+  portsKnown: true,
   ...over
 })
 const facts = (rules: Rule[], over: Partial<FirewallFacts> = {}): FirewallFacts => ({
@@ -85,7 +88,54 @@ describe('judgeFirewall', () => {
   })
 })
 
+describe('judgeFirewall on real-world rules', () => {
+  it('does not count a store-app (package) Any/Any/Any allow as any program', () => {
+    const r = rule({ program: 'Any', package: 'S-1-15-2-1234-5678', protocol: 'Any', profiles: ['Any'] })
+    expect(judgeFirewall(facts([r]), EXE, 4787)).toBe('blocked')
+  })
+  it('does not count a service-scoped allow as any program', () => {
+    const r = rule({ program: 'Any', service: 'Spooler', protocol: 'Any', profiles: ['Any'] })
+    expect(judgeFirewall(facts([r]), EXE, 4787)).toBe('blocked')
+  })
+  it('does not count an allow whose port filter could not be read', () => {
+    const r = rule({ portsKnown: false, protocol: '', localPorts: [] })
+    expect(judgeFirewall(facts([r]), EXE, 4787)).toBe('blocked')
+  })
+  it('still counts a Block for this exe whose port filter could not be read', () => {
+    const rules = [rule(), rule({ action: 'Block', portsKnown: false, protocol: '', localPorts: [] })]
+    expect(judgeFirewall(facts(rules), EXE, 4787)).toBe('blocked')
+  })
+  const publicOnly = rule({
+    profiles: ['Public'],
+    program: 'c:\\users\\artemis\\appdata\\local\\programs\\bca\\bca.exe'
+  })
+  const privateRule = rule({ profiles: ['Private'], localPorts: ['4787'] })
+  it('allows with the owner rules on Private, blocks with only the Public one', () => {
+    expect(judgeFirewall(facts([publicOnly, privateRule]), EXE, 4787)).toBe('allowed')
+    expect(judgeFirewall(facts([publicOnly]), EXE, 4787)).toBe('blocked')
+  })
+})
+
 describe('parseFacts', () => {
+  it('reads an accented path from ASCII-escaped JSON (with a BOM) and judges it', () => {
+    const exe = 'C:\\Users\\João\\AppData\\Local\\Programs\\BCA\\BCA.exe'
+    const json = JSON.stringify(facts([rule({ program: exe })])).replace(
+      /[^\x00-\x7F]/g,
+      (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')
+    )
+    expect(json).toContain('\\u00e3')
+    const f = parseFacts('\uFEFF' + json)
+    expect(f && judgeFirewall(f, exe, 4787)).toBe('allowed')
+  })
+  it('defaults missing package, service and portsKnown, and tolerates a null protocol', () => {
+    const raw = {
+      profile: 'Private',
+      firewallOn: true,
+      rules: [{ action: 'Allow', enabled: true, direction: 'Inbound', profiles: ['Any'], program: null, protocol: null, localPorts: [] }]
+    }
+    const f = parseFacts(JSON.stringify(raw))
+    expect(f?.rules[0]).toMatchObject({ package: null, service: null, portsKnown: true, protocol: '' })
+  })
   it('parses the query output', () => {
     const f = facts([rule()])
     expect(parseFacts(JSON.stringify(f))).toEqual(f)

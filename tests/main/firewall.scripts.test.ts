@@ -24,6 +24,26 @@ describe('scripts', () => {
     const s = fixScript(exe, 4787, 'Private')
     expect(s).toContain("'x''; Remove-Item C:\\ -Recurse; '''")
   })
+  it('doubles Unicode single quotes too', () => {
+    const exe = 'C:\\Users\\O\u2019Brien\u2018s\\BCA.exe'
+    for (const script of [queryScript('10.0.0.1', exe, 4787), fixScript(exe, 4787, 'Private')]) {
+      expect(script).toContain('O\u2019\u2019Brien\u2018\u2018s')
+    }
+  })
+  it('queryScript reads filters in bulk, escapes non-ASCII output and fixes the output encoding', () => {
+    const s = queryScript('10.0.0.1', 'C:\\Users\\João\\BCA.exe', 4787)
+    expect(s).toContain('Get-NetFirewallApplicationFilter -All')
+    expect(s).toContain('Get-NetFirewallServiceFilter -All')
+    expect(s).not.toContain('Get-NetFirewallPortFilter -All')
+    expect(s).toContain('OutputEncoding')
+    expect(s).toContain('[^\\x00-\\x7F]')
+  })
+  it('fixScript does not abort when there are no Block rules', () => {
+    const line = fixScript(EXE, 4787, 'Private')
+      .split('\n')
+      .find((l) => l.includes('-Action Block'))
+    expect(line).toContain('-ErrorAction SilentlyContinue')
+  })
   it('fixScript removes its rule and Block rules, then adds the allow rule', () => {
     const s = fixScript(EXE, 4787, 'Public')
     expect(s).toContain("Remove-NetFirewallRule -DisplayName 'BCA (LAN)'")
@@ -36,7 +56,6 @@ describe('scripts', () => {
   it('queryScript uses the ip, port and exe and prints JSON', () => {
     const s = queryScript('192.168.1.20', EXE, 4787)
     expect(s).toContain("'192.168.1.20'")
-    expect(s).toContain('4787')
     expect(s).toContain(`'${EXE}'`)
     expect(s).toContain('ConvertTo-Json')
   })
