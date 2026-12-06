@@ -193,3 +193,86 @@ Spec `docs/superpowers/specs/2026-12-06-lan-capture-contract-design.md`, branch 
   cost if wrong: the app is reachable on a hotel network (still behind pairing).
 - LCC-R3: the HTTP choice is remembered per device by a cookie — why: owner, devices that cannot install a CA must
   not be asked every time — cost if wrong: an unencrypted LAN session continues until the certificate is installed.
+- Ruling LCC-R4: on a Public network the firewall row keeps `FIREWALL · OK / NOT OK` and adds a muted `PUBLIC NETWORK`
+  label (the spec's wording), not the mockup's `PUBLIC NETWORK · NOT OK` — the spec is the later text and keeps one
+  label meaning one thing — cost if wrong: a copy change in the SECOND SCREEN section.
+- Ruling LCC-R5: the read link is written by the server (a `contract.readLinked` command appended to the apply batch,
+  never accepted from clients), and the READ / EDITED tag is derived from `provenance.at === reads[].appliedAt` — read
+  applies are sent as `origin: 'user'` commands, so provenance alone cannot tell a read value from an edit, and the
+  batch shares one clock — cost if wrong: a value edited by hand in the same millisecond as an apply shows READ.
+- Ruling LCC-R6: freight reads are not linked to contracts — a freight capture is a stop's terminal, not the
+  contract's screen; the drawer's READ group would show the wrong picture — cost if wrong: a freight-only contract
+  shows NO READ.
+- Ruling LCC-R7: VIEW opens an in-app full-screen dialog, not a new window — Electron's window-open handler sends http
+  links to the system browser, and a tablet tab would lose the app — cost if wrong: no pinch-zoom beyond the dialog.
+- Ruling LCC-R8: reported read ids travel in the status message (`reportedReads`) — REPORTED must show on every device
+  and survive a restart; the list is small (reports are deliberate) — cost if wrong: a long list grows every status
+  message.
+- Ruling LCC-R9: MAX BOX cannot be cleared from the drawer (no "none" button) — `field.edit` refuses null and no flow
+  needs it — cost if wrong: a wrong max box can only be replaced, not removed.
+- Ruling LCC-R10: the HTTP-choice cookie is `SameSite=Lax`, not HttpOnly, one year — the client must know it chose
+  HTTP only to explain itself, and it carries no secret (LCC-R3) — cost if wrong: none beyond LCC-R3.
+- Ruling LCC-R11: a device paired over HTTPS that then chooses HTTP pairs again with the code — its `__Host-` cookie is
+  Secure and never sent over HTTP (RFC 6265bis) — cost if wrong: one code entry per such device.
+- Ruling LCC-R12: cargo colours are handed out in mark order (`commodityCodes` insertion order: contract `acceptedAt`,
+  then objective order), not in the order boxes are loaded — the spec asks for the marks' lifetime rule, and a
+  derivation from the hold would re-colour boxes as cargo comes and goes — cost if wrong: a commodity accepted first
+  but loaded later takes the earlier colour (no visible harm; the legend names it).
+- Ruling LCC-R13: past 12 commodities in one run the cargo colours repeat (index mod 12) — no new palette (spec), and
+  the mark on every face tells two same-colour commodities apart — cost if wrong: two chips with one swatch in a
+  13+-commodity run.
+- Ruling LCC-R14: LOCATION keeps the earlier screen (cargo chips without swatch above, destination chips overlay as the
+  colour legend); CARGO adds swatches to the cargo chips and hides the destination chips; the switch heads the cargo
+  strip — the mockup's one-legend-per-mode, without removing the 0.3.9 cargo chips from the default mode — cost if
+  wrong: one more row-mate to move if the owner wants the mockup's exact LOCATION row (destination chips in the strip).
+- Ruling LCC-R15: the `fadeOthers` prop keeps its name and now means x-ray; every pin (cargo chip, destination chip,
+  list group, box row, 3D box) x-rays — one look for "pinned", and ~20 test assertions keep their meaning — cost if
+  wrong: a pinned list group looks stronger than the owner wants (a constant in `BoxMesh`).
+- Ruling LCC-R16: x-ray boxes are not pick targets (no drag, no tap) — a ghost in front of the isolated box would
+  swallow the tap meant for it — cost if wrong: to move a ghosted box the owner unpins first.
+- Ruling LCC-R17: on touch, a tap on a movable box both selects it for a move and isolates it; the same box again
+  cancels both — in BEFORE every box is movable, so a pick that excluded movable boxes would never fire on the tablet,
+  and the cyan-selected box already stands out — cost if wrong: a box picked only to look at shows the move ghost
+  path; tapping it again clears it. — superseded 2026-12-06 by LCC-R25: the first tap only isolates
+- Ruling LCC-R18: a tapped box isolates its colour group (its commodity in CARGO, its destination in LOCATION), not the
+  single box — the mockup's "X-RAY ON QU" after "TAP A CHIP OR A BOX", and the matching chip lights so the pin is
+  visible and undoable — cost if wrong: a single-box isolate needs the `box` focus kind (already exists).
+- Ruling LCC-R19: the held view gets the same strip and x-ray with its own pin; the overlay card stays by location with
+  no switch — spec §5 bullet 1 names the held view; bullet 4 keeps the overlay as it is; the overlay page has no room
+  for a switch — cost if wrong: an owner who plays in CARGO sees location colours on the overlay.
+- Ruling LCC-R20 (owner, 2026-12-06, spec §6): the pad letter badges leave the Hold screen's 3D view, the held view and
+  the overlay card; letters stay in the destination chips and the UNLOAD / LOAD lists; supersedes RK-R8, RK-R15,
+  RK-R17 — HTML badges are never occluded, show through the hull and repeat the colour; x-ray on a destination chip
+  finds a destination's boxes — cost if wrong: in TOP view a pad's destination is read from its box colours or by
+  x-ray, not a letter; restoring the file from git is the way back.
+- Ruling LCC-R21: a mouse release within `TAP_SLOP` is a click when there is no ghost, or the ghost is on the box's own
+  spot — a hand that shakes draws the ghost on the box's own cell, and without this a click would commit an unchanged
+  placement (a pin) and never pick — cost if wrong: a deliberate drag of under 10 px onto the same spot picks instead
+  of pinning, which does no harm.
+- Ruling LCC-R22: with a box selected by touch, an illegal tap on another movable box selects that box instead, as
+  before, and does not pick — in practice that box is in the pinned group, because x-ray boxes take no pointer, and a
+  pick there would toggle the group's pin off in the middle of the move — cost if wrong: the pin stays on the first
+  box's group while the second box is selected.
+- Ruling LCC-R23: tap-tap stacking onto an x-ray box needs no change — move targeting is geometric (`targetOf` tests
+  the ray against every standing placement, x-ray boxes included), so the finger's ray passes through the x-ray box to
+  the bay's move plane and `tapSpot` lands the box on its top; pinned by a test — cost if wrong: an illegal tap through
+  an x-ray box shows the red ghost and keeps the selection; it cannot switch the selection to the x-ray box (LCC-R16).
+- Ruling LCC-R24: `dispose={null}` is not set on the mark-label material — in @react-three/fiber 9.8.2 `removeChild`
+  disposes only the removed object, and three's `Material.dispose()` does not touch `map`, so the shared cached label
+  texture is never freed, while `dispose={null}` would leak one material per label on every pin toggle; a test spies
+  on the texture's `dispose` — cost if wrong: if a later R3F version starts disposing material properties, that test
+  fails and flags it.
+- Ruling LCC-R25 (controller): on touch, the first tap on a box only isolates its group; only a second tap on the same
+  box selects it for a move; an empty tap never moves — an accidental move creates a pin (a data change) — cost if
+  wrong: one extra tap to move a box on the tablet; supersedes LCC-R17's one-tap-does-both.
+- Ruling LCC-C1 (controller): the firewall query skips rules with an Owner SID (store-app isolation rules) — Windows'
+  first-run prompt and `New-NetFirewallRule` don't set Owner; a wrong skip errs toward NOT OK, and FIX adds an
+  owner-less rule — cost if wrong: a rare false NOT OK.
+- Ruling LCC-C2 (controller): FIX leaves the owner's hand-made "BCA (LAN tablet)" rule alone; it removes only its own
+  "BCA (LAN)" rule and the Block rules for BCA — an extra Allow rule is harmless — cost if wrong: a stale allow rule
+  stays.
+- Ruling LCC-C3 (controller): the DROP OFF commodity is editable in the contract drawer (spec over mockup B) — the owner
+  asked for every value to be editable — cost if wrong: one input to remove.
+- Ruling LCC-C4 (controller): the per-delivery TOTALS line (TOTAL · KNOWN · ESTIMATED · COLLECTED · DELIVERED) stays
+  removed from the contract drawer — the approved mockup B has none and is binding — cost if wrong: the owner asks to
+  bring it back (a small UI addition).
