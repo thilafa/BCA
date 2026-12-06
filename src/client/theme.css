@@ -3301,9 +3301,161 @@ p.red {
   color: var(--red);
 }
 
-.detail-objective {
-  display: grid;
+/* the contract drawer's groups (mockup B): a hairline box with a heading row on top */
+.drawer-group {
+  min-width: 0;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.group-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--text);
+}
+
+.group-head h3.pick {
+  color: var(--cyan);
+}
+
+.group-head h3.drop {
+  color: var(--text-2);
+}
+
+.group-head .aside {
+  margin-left: auto;
+}
+
+.group-body {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 14px 14px;
+}
+
+/* a labelled value: the label column gives way before the value does on a narrow drawer */
+.group-field {
+  display: grid;
+  grid-template-columns: minmax(0, 110px) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.group-field > .label {
+  font-size: 13px;
+}
+
+.group-unit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.group-unit .group-grow {
+  flex: 1 1 160px;
+  width: auto;
+  min-width: 0;
+}
+
+.group-unit .reward-input {
+  width: 170px;
+  max-width: 100%;
+}
+
+.box-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.box-sizes button {
+  min-width: 48px;
+  padding: 0 8px;
+  font-size: 15px;
+  letter-spacing: 0;
+}
+
+/* where a value came from: READ, LOG, or amber EDITED */
+.src-tag {
+  padding: 1px 5px;
+  border: 1px solid var(--hairline);
+  color: var(--text-2);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+
+.src-tag.amber {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.read-group .capture-thumb {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px;
+  margin: 0;
+}
+
+.read-group .capture-thumb img {
+  width: 200px;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1147 / 661;
+  object-fit: cover;
+}
+
+.capture-thumb-side {
+  display: grid;
+  gap: 8px;
+}
+
+.capture-thumb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.group-cargo {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.group-cargo .drop-commodity {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 240px;
+}
+
+/* the delivery a pickup belongs to, under its location (lined up past the cargo mark) */
+.pick-for {
+  display: block;
+  margin-left: 34px;
+  font-size: 11px;
+}
+
+.group-add {
+  justify-self: start;
+}
+
+.group-choose {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .detail-table {
@@ -3328,10 +3480,6 @@ p.red {
   border: 1px solid var(--amber);
   font-size: 13px;
   letter-spacing: 0.08em;
-}
-
-.detail-totals {
-  margin: 0;
 }
 
 /* the stop card's contract chooser (N CONTRACTS ›): one chip per contract */

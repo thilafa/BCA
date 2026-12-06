@@ -1,3 +1,4 @@
+import css from '../../src/client/theme.css?raw'
 import type { PickupLeg } from '@core/model/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -26,6 +27,21 @@ const typeTotal = (n: number): void => {
 }
 
 beforeEach(() => vi.mocked(useBca).mockReset())
+
+/** the declarations of every top-level rule whose selector list includes exactly `selector`, merged in order (as in polish5Design) */
+function decls(selector: string): Record<string, string> {
+  const source = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@(?:media|container)[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '')
+  const out: Record<string, string> = {}
+  const re = /([^{}]+)\{([^}]*)\}/g
+  for (let m = re.exec(source); m; m = re.exec(source)) {
+    if (!m[1]!.split(',').some((s) => s.trim() === selector)) continue
+    for (const decl of m[2]!.split(';')) {
+      const [prop, ...value] = decl.split(':')
+      if (prop && value.length > 0) out[prop.trim()] = value.join(':').trim()
+    }
+  }
+  return out
+}
 
 const leg = (n: number, scu: number | null = null, over: Partial<PickupLeg> = {}): PickupLeg => ({
   id: `C2:0~p${n}`,
@@ -59,7 +75,8 @@ describe('ContractDetail', () => {
   it('shows the title, the reward and one amber EST row per unknown pickup', () => {
     open()
     expect(screen.getByRole('dialog', { name: /CX-3000/ })).toBeInTheDocument()
-    expect(screen.getByText('480,000 aUEC')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'TITLE' })).toHaveValue('CX-3000')
+    expect(screen.getByRole('textbox', { name: 'REWARD' })).toHaveValue('480,000')
     expect(screen.getAllByRole('row', { name: /^Pickup \d$/ })).toHaveLength(3)
     for (const n of [1, 2, 3]) {
       const badge = within(row(n)).getByText('EST')
@@ -71,9 +88,10 @@ describe('ContractDetail', () => {
 
   it('a contract with no reward shows a muted dash, not a question mark', () => {
     open({ ...multi(), reward: null })
-    const dash = within(screen.getByRole('dialog', { name: /CX-3000/ })).getByText('—')
-    expect(dash).toHaveClass('value-missing')
-    expect(screen.queryByText(/REWARD/)).toBeNull()
+    const reward = screen.getByRole('textbox', { name: 'REWARD' })
+    expect(reward).toHaveValue('')
+    expect(reward).toHaveAttribute('placeholder', '—')
+    expect(screen.queryByText(/\?/)).toBeNull()
   })
 
   it("a place that stands in for the game's location placeholder has a small amber note", () => {
@@ -96,7 +114,7 @@ describe('ContractDetail', () => {
     expect(within(row(1)).getByText('≈ NYX GATEWAY (GAME TEXT PLACEHOLDER)')).toHaveClass('amber')
     // the owner put another place there: no note
     expect(within(row(3)).queryByText(/GAME TEXT PLACEHOLDER/)).toBeNull()
-    expect(within(screen.getByRole('table', { name: 'DROP-OFFS' })).getByText('≈ NYX GATEWAY (GAME TEXT PLACEHOLDER)')).toBeInTheDocument()
+    expect(within(screen.getByRole('table', { name: 'DROP OFF' })).getByText('≈ NYX GATEWAY (GAME TEXT PLACEHOLDER)')).toBeInTheDocument()
   })
 
   it('a placeholder read as where the owner is shows that place and no note', () => {
@@ -306,12 +324,13 @@ describe('ContractDetail', () => {
     const c = multi([leg(0, 100), leg(1), leg(2)])
     c.objectives.push(objective({ id: 'C2:1', commodity: 'Agricium', scuTotal: 40, destination: 'everus', pickup: 'tressler' }))
     open(c, { delivered: { 'C2:0': 20 } })
-    const drops = screen.getByRole('table', { name: 'DROP-OFFS' })
+    const drops = screen.getByRole('table', { name: 'DROP OFF' })
     expect(within(drops).getByText('Seraphim Station')).toBeInTheDocument()
     expect(within(drops).getByText('Everus Harbor')).toBeInTheDocument()
     expect(within(drops).getAllByRole('row')).toHaveLength(3)
-    expect(drops).toHaveTextContent('20')
-    expect(screen.getByLabelText('TOTALS Agricium Seraphim Station')).toHaveTextContent('300 SCU')
+    expect(within(drops).getByRole('row', { name: 'Drop-off 1' })).toHaveTextContent('20')
+    expect(within(drops).getByLabelText('Drop-off 1 SCU')).toHaveValue('300')
+    expect(within(drops).getByLabelText('Drop-off 2 SCU')).toHaveValue('40')
   })
 
   it('says so when the contract is gone', () => {
@@ -515,5 +534,200 @@ describe('ABANDON CONTRACT', () => {
   it('a finished contract shows no ABANDON CONTRACT button', () => {
     open(contract({ id: 'C2', title: 'CX-3000', status: 'abandoned' }))
     expect(screen.queryByRole('button', { name: 'ABANDON CONTRACT' })).toBeNull()
+  })
+})
+
+describe('drawer groups (variant B)', () => {
+  const group = (name: string): HTMLElement => screen.getByRole('region', { name })
+  const local = (h: number, m: number): string => new Date(2026, 11, 6, h, m).toISOString()
+
+  it('shows the groups in order: CONTRACT, READ, ↑ PICK UP, ↓ DROP OFF', () => {
+    open()
+    const heads = [...document.querySelectorAll('.drawer-group .group-head h3')].map((h) => h.textContent)
+    expect(heads).toEqual(['CONTRACT', 'READ', '↑ PICK UP', '↓ DROP OFF'])
+  })
+
+  it('the CONTRACT heading shows the status and the accepted time', () => {
+    open({ ...multi(), acceptedAt: local(14, 2) })
+    expect(within(group('CONTRACT')).getByText('ACTIVE · ACCEPTED 14:02')).toBeInTheDocument()
+  })
+
+  it('editing reward and max box sends both field.edit in one batch on APPLY', async () => {
+    const { api, onClose } = open()
+    fireEvent.change(screen.getByRole('textbox', { name: 'REWARD' }), { target: { value: '500,000' } })
+    expect(screen.getByRole('textbox', { name: 'REWARD' })).toHaveValue('500,000')
+    fireEvent.click(screen.getByRole('button', { name: 'Max box size 8' }))
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    expect(api.sendBatch).toHaveBeenCalledWith([
+      { type: 'field.edit', origin: 'user', contractId: 'C2', objectiveId: null, field: 'reward', value: 500000 },
+      { type: 'field.edit', origin: 'user', contractId: 'C2', objectiveId: null, field: 'maxBoxSize', value: 8 }
+    ])
+  })
+
+  it('editing the title enables APPLY; DISCARD CHANGES restores it', () => {
+    open()
+    fireEvent.change(screen.getByRole('textbox', { name: 'TITLE' }), { target: { value: 'CX-3001' } })
+    expect(screen.getByRole('button', { name: 'APPLY & RECALCULATE' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'DISCARD CHANGES' }))
+    expect(screen.getByRole('textbox', { name: 'TITLE' })).toHaveValue('CX-3000')
+  })
+
+  it('max box 8 is pressed; none set shows no pressed button', () => {
+    const { view } = open({ ...multi(), maxBoxSize: 8 })
+    for (const n of [1, 2, 4, 8, 16, 24, 32]) {
+      const b = screen.getByRole('button', { name: `Max box size ${n}` })
+      expect(b).toHaveAttribute('aria-pressed', String(n === 8))
+      expect(b.classList.contains('primary')).toBe(n === 8)
+    }
+    view.unmount()
+    open({ ...multi(), maxBoxSize: null })
+    expect(screen.queryByRole('button', { pressed: true })).toBeNull()
+    expect(within(group('CONTRACT')).getByText('—')).toHaveClass('value-missing')
+  })
+
+  it('REWARD shows EDITED after a user edit and READ for a read value', () => {
+    const { view } = open({ ...multi(), provenance: { reward: { origin: 'user', at: 't1' }, maxBoxSize: { origin: 'reader', at: 't0' } } })
+    const reward = (): HTMLElement => screen.getByRole('textbox', { name: 'REWARD' }).closest('.group-field') as HTMLElement
+    const maxBox = (): HTMLElement => screen.getByRole('button', { name: 'Max box size 16' }).closest('.group-field') as HTMLElement
+    expect(within(reward()).getByText('EDITED')).toHaveClass('src-tag', 'amber')
+    expect(within(maxBox()).getByText('READ')).toHaveClass('src-tag')
+    expect(within(maxBox()).getByText('READ')).not.toHaveClass('amber')
+    view.unmount()
+    open({ ...multi(), provenance: { reward: { origin: 'reader', at: 't0' } } })
+    expect(within(reward()).getByText('READ')).toHaveClass('src-tag')
+    // typing a new value makes it the owner's
+    fireEvent.change(screen.getByRole('textbox', { name: 'REWARD' }), { target: { value: '1' } })
+    expect(within(reward()).getByText('EDITED')).toHaveClass('amber')
+  })
+
+  it("READ group shows the newest read's engine and seconds", () => {
+    const reads = [
+      { id: 'r1', appliedAt: 't1', engine: 'paddle' as const, readAt: local(13, 0), ms: 900 },
+      { id: 'r2', appliedAt: 't2', engine: 'claude' as const, readAt: local(14, 2), ms: 4800 }
+    ]
+    open({ ...multi(), origin: 'reader', reads })
+    const read = group('READ')
+    expect(within(read).getByText('CLAUDE · 14:02 · 4.8 S')).toBeInTheDocument()
+    expect(read.querySelector('img')).toHaveAttribute('src', '/captures/r2.png')
+    expect(within(read).getByText('THE CAPTURE THIS CONTRACT WAS READ FROM')).toBeInTheDocument()
+    expect(within(read).getByRole('button', { name: 'VIEW' })).toBeInTheDocument()
+  })
+
+  it('a read link without metadata shows no heading aside', () => {
+    open({ ...multi(), reads: [{ id: 'r1', appliedAt: 't1' }] })
+    expect(group('READ').querySelector('.group-head .label')).toBeNull()
+  })
+
+  it('REPORT READ sends read.report and shows REPORTED', async () => {
+    const { api, view } = open({ ...multi(), reads: [{ id: 'r2', appliedAt: 't2' }] })
+    const report = within(group('READ')).getByRole('button', { name: 'REPORT READ' })
+    expect(report).toHaveClass('amber')
+    fireEvent.click(report)
+    await waitFor(() => expect(api.reportRead).toHaveBeenCalledWith('r2', 'C2'))
+    vi.mocked(useBca).mockReturnValue({ ...api, status: { reportedReads: ['r2'] } as never })
+    view.rerender(<ContractDetail contractId="C2" onClose={() => {}} />)
+    expect(within(group('READ')).getByRole('button', { name: 'REPORTED' })).toBeDisabled()
+    expect(within(group('READ')).queryByRole('button', { name: 'REPORT READ' })).toBeNull()
+  })
+
+  it('a refused report says why in the drawer', async () => {
+    open({ ...multi(), reads: [{ id: 'r2', appliedAt: 't2' }] }, {}, { reportRead: vi.fn().mockResolvedValue({ ok: false, error: 'CAPTURE NOT KEPT' }) })
+    fireEvent.click(screen.getByRole('button', { name: 'REPORT READ' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('CAPTURE NOT KEPT')
+  })
+
+  it('a capture that was not kept says CAPTURE NOT KEPT, with no image and no REPORT READ', () => {
+    open({ ...multi(), reads: [{ id: 'r2', appliedAt: 't2' }] })
+    fireEvent.error(group('READ').querySelector('img')!)
+    expect(within(group('READ')).getByText('CAPTURE NOT KEPT')).toBeInTheDocument()
+    expect(group('READ').querySelector('img')).toBeNull()
+    expect(within(group('READ')).queryByRole('button', { name: 'REPORT READ' })).toBeNull()
+    expect(within(group('READ')).queryByRole('button', { name: 'VIEW' })).toBeNull()
+  })
+
+  it('a log contract with no read says FROM THE GAME LOG', () => {
+    const { view } = open({ ...multi(), origin: 'log' })
+    expect(within(group('READ')).getByText('FROM THE GAME LOG')).toBeInTheDocument()
+    expect(group('READ').querySelector('img')).toBeNull()
+    view.unmount()
+    open({ ...multi(), origin: 'user' })
+    expect(within(group('READ')).getByText('NO READ')).toBeInTheDocument()
+  })
+
+  /** Agricium to Seraphim and Tungsten to Everus, both picked up at Port Tressler */
+  const twoDeliveries = () =>
+    contract({
+      id: 'C2',
+      title: 'CX-3000',
+      objectives: [
+        objective({ id: 'C2:0', commodity: 'Agricium', scuTotal: 24, pickup: 'tressler', destination: 'seraphim' }),
+        objective({ id: 'C2:1', commodity: 'Tungsten', scuTotal: 20, pickup: 'tressler', destination: 'everus' })
+      ]
+    })
+
+  it('two deliveries: each pickup says FOR <destination>; + PICKUP asks which one', async () => {
+    const { api } = open(twoDeliveries())
+    expect(within(screen.getByRole('row', { name: 'Pickup 1 · 1' })).getByText('FOR Seraphim Station')).toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: 'Pickup 1 · 2' })).getByText('FOR Everus Harbor')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '+ PICKUP' }))
+    const ask = screen.getByRole('group', { name: 'Add a pickup for' })
+    expect(within(ask).getAllByRole('button').map((b) => b.textContent)).toEqual(['FOR Seraphim Station', 'FOR Everus Harbor'])
+    fireEvent.click(within(ask).getByRole('button', { name: 'FOR Everus Harbor' }))
+    expect(screen.queryByRole('group', { name: 'Add a pickup for' })).toBeNull()
+    expect(screen.getByRole('row', { name: 'Pickup 2 · 2' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledWith([{ type: 'leg.add', origin: 'user', objectiveId: 'C2:1', location: null }])
+  })
+
+  it('one delivery: no FOR line and + PICKUP adds at once', () => {
+    open()
+    expect(screen.queryByText(/^FOR /)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '+ PICKUP' }))
+    expect(screen.getByRole('row', { name: 'Pickup 4' })).toBeInTheDocument()
+  })
+
+  it('each pickup and drop-off row carries its cargo mark', () => {
+    open(twoDeliveries())
+    expect(within(screen.getByRole('row', { name: 'Pickup 1 · 2' })).getByText('TU')).toHaveClass('cargo-mark')
+    expect(within(screen.getByRole('row', { name: 'Drop-off 1' })).getByText('AG')).toHaveClass('cargo-mark')
+  })
+
+  it('editing a destination and a commodity in DROP OFF sends field.edit with the objectiveId', async () => {
+    const { api } = open(twoDeliveries())
+    fireEvent.change(screen.getByRole('textbox', { name: 'Drop-off 2 commodity' }), { target: { value: 'Gold' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Drop-off 2 destination' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Drop-off 2: Port Tressler' }))
+    // the pickups follow the drafted destination
+    expect(within(screen.getByRole('row', { name: 'Pickup 1 · 2' })).getByText('FOR Port Tressler')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledWith([
+      { type: 'field.edit', origin: 'user', contractId: 'C2', objectiveId: 'C2:1', field: 'commodity', value: 'Gold' },
+      { type: 'field.edit', origin: 'user', contractId: 'C2', objectiveId: 'C2:1', field: 'destination', value: 'tressler' }
+    ])
+  })
+
+  it('a drop-off SCU total checks the pickups against the drafted total', async () => {
+    const { api } = open(multi([leg(0, 100), leg(1, 100), leg(2, 100)]))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Drop-off 1 SCU' }), { target: { value: '250' } })
+    expect(screen.getByText('MORE THAN THE CONTRACT TOTAL (250 SCU)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'APPLY & RECALCULATE' })).toBeDisabled()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Drop-off 1 SCU' }), { target: { value: '400' } })
+    fireEvent.click(screen.getByRole('button', { name: 'APPLY & RECALCULATE' }))
+    await waitFor(() => expect(api.sendBatch).toHaveBeenCalled())
+    expect(api.sendBatch).toHaveBeenCalledWith([{ type: 'field.edit', origin: 'user', contractId: 'C2', objectiveId: 'C2:0', field: 'scuTotal', value: 400 }])
+  })
+
+  it('layout at 360 px keeps the max-box buttons inside the drawer (no horizontal overflow)', () => {
+    // jsdom does no layout: pin the rules that let a 360 px drawer wrap instead of scrolling sideways
+    expect(decls('.drawer-group')['min-width']).toBe('0')
+    expect(decls('.group-field')['grid-template-columns']).toBe('minmax(0, 110px) minmax(0, 1fr)')
+    expect(decls('.group-unit')).toMatchObject({ 'flex-wrap': 'wrap', 'min-width': '0' })
+    expect(decls('.box-sizes')).toMatchObject({ display: 'flex', 'flex-wrap': 'wrap' })
+    open()
+    expect(screen.getByRole('button', { name: 'Max box size 32' }).closest('.box-sizes')).not.toBeNull()
   })
 })

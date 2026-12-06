@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { CAPTURE_NOT_KEPT } from '@shared/protocol'
 
@@ -44,9 +44,10 @@ function CaptureDialog({ src, onClose, onLost }: { src: string; onClose: () => v
 
 /**
  * A read's capture: a thumbnail with VIEW (the full-size image). A capture that was pruned or never stored (the route
- * answers 404) says CAPTURE NOT KEPT, with no image element left behind (no broken image icon).
+ * answers 404) says CAPTURE NOT KEPT, with no image element left behind (no broken image icon). A caption and children
+ * (the contract drawer's READ group: REPORT READ) sit beside the image with VIEW, and go with it when it fails.
  */
-export function CaptureThumb({ readId, size = 'small' }: { readId: string; size?: 'small' | 'group' }): React.JSX.Element {
+export function CaptureThumb({ readId, size = 'small', caption, children }: { readId: string; size?: 'small' | 'group'; caption?: string; children?: ReactNode }): React.JSX.Element {
   // the read whose capture failed to load: a new read id tries its own
   const [lostId, setLostId] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
@@ -56,12 +57,25 @@ export function CaptureThumb({ readId, size = 'small' }: { readId: string; size?
     setOpen(false)
     setLostId(readId)
   }
+  const view = (
+    <button type="button" className="touch-target" onClick={() => setOpen(true)}>
+      VIEW
+    </button>
+  )
   return (
     <span className={`capture-thumb capture-thumb-${size}`}>
       <img src={src} alt="Capture" onError={lost} />
-      <button type="button" className="touch-target" onClick={() => setOpen(true)}>
-        VIEW
-      </button>
+      {caption === undefined && children === undefined ? (
+        view
+      ) : (
+        <span className="capture-thumb-side">
+          {caption !== undefined && <span className="label">{caption}</span>}
+          <span className="capture-thumb-actions">
+            {view}
+            {children}
+          </span>
+        </span>
+      )}
       {open && <CaptureDialog src={src} onClose={() => setOpen(false)} onLost={lost} />}
     </span>
   )
