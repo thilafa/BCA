@@ -200,6 +200,27 @@ describe('the review banner of the queue', () => {
     expect(banner()).toHaveTextContent('NEEDS: REWARD')
   })
 
+  it('reads that need the owner, arriving during a review, queue behind it: the review stays on its read', () => {
+    const sock = connectApp()
+    const withReward = (r: ReadResult, reward: number): ReadResult => ({ ...r, fields: { ...r.fields, reward } })
+    sock.receive(result(withReward(unsure('R1', 'reward'), 250000)))
+    fireEvent.click(screen.getByRole('button', { name: 'REVIEW' }))
+    expect(screen.getByLabelText('Reward')).toHaveValue('250000')
+    sock.receive(result(withReward(unsure('R2', 'title'), 260000)))
+    sock.receive(result(withReward(unsure('R3', 'maxBoxSize'), 270000)))
+    // the newest is on show, the review is still R1's
+    expect(banner()).toHaveTextContent('READ 3/3 ·')
+    expect(screen.getByRole('dialog', { name: 'Fix contract CX-2291' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Reward')).toHaveValue('250000')
+    // R1 applied (on any client): its review closes, R2 and R3 still wait
+    sock.receive({ type: 'read.applied', readId: 'R1' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(banner()).toHaveTextContent('READ 2/2 ·')
+    expect(banner()).toHaveTextContent('NEEDS: MAX BOX SIZE')
+    fireEvent.click(screen.getByRole('button', { name: 'Previous read' }))
+    expect(banner()).toHaveTextContent('NEEDS: TITLE')
+  })
+
   it('a fill read of another device never joins the queue', () => {
     const sock = connectApp()
     sock.receive(result(unsure('R1', 'reward')))
