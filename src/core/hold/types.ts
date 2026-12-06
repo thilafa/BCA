@@ -203,4 +203,9 @@ export interface HoldView {
   initial: PlannerStep
   steps: HoldStep[]
   warnings: string[]
+  /**
+   * pins (`AppState.boxPins` keys) of boxes this plan loads that the planner could not honor: counted
+   * in the PLACEMENT(S) NO LONGER VALID warning; the store drops them from the state it commits
+   */
+  droppedPins?: string[]
 }

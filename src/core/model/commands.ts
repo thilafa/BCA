@@ -761,7 +761,8 @@ function setLegScu(state: AppState, cmd: Extract<Command, { type: 'leg.setScu' }
   const next = writeField(c, legPath(objective.id, leg.id, 'scu'), leg.scu, scu, cmd.origin, now, (x) => setLeg(x, objective.id, leg.id, { scu }))
   const written = next === c ? state : withContract(state, next)
   const stored = next.objectives.find((o) => o.id === objective.id)!.pickups.find((l) => l.id === leg.id)!.scu
-  if (scu === null || stored !== scu || collected === 0 || collected === scu) return ok(written)
+  // the leg's waiting boxes split anew: pins follow their physical box (rekeyObjective)
+  if (scu === null || stored !== scu || collected === 0 || collected === scu) return ok(rekeyObjective(state, written, objective.id, ref))
   const delivered = state.delivered[objective.id] ?? 0
   const aboard = Math.min(Math.max(0, (state.aboard[objective.id] ?? 0) + scu - collected), objective.scuTotal - delivered)
   const moved = { ...written, aboard: { ...written.aboard, [objective.id]: aboard }, collected: { ...written.collected, [leg.id]: scu } }

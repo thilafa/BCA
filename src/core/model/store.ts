@@ -194,10 +194,15 @@ export class Store {
 
   /**
    * Builds the plan first, so a state that cannot be planned is never committed (the error propagates).
+   * Pins the plan could not honor (HoldView.droppedPins) leave the committed state.
    * `then` updates the history before the listeners hear of the change.
    */
   private commit(state: AppState, costs: CostSettings = this.costs, then?: () => void): void {
     const plan = buildPlan(state, this.ref, costs)
+    // pins the plan could not honor are dropped now, counted in its warning (spec reader-asks §7.1);
+    // the planner ignored them, so the plan is the same without them
+    const dropped = new Set(plan.hold.droppedPins ?? [])
+    if (dropped.size > 0) state = { ...state, boxPins: Object.fromEntries(Object.entries(state.boxPins).filter(([id]) => !dropped.has(id))) }
     this.current = state
     this.currentPlan = plan
     then?.()
