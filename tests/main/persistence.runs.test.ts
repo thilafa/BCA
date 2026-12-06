@@ -114,6 +114,40 @@ describe('history.json', () => {
   })
 })
 
+describe('planned routes (reader-asks §6)', () => {
+  const snapshot = { at: '2026-11-26T10:30:00.000Z', start: 'a', stops: [{ place: 'p', pick: [], drop: [{ contractId: 'X', scu: 8 }] }] }
+  const malformed = [{ at: 'x', start: 'a', stops: [] }, { at: snapshot.at, start: 5, stops: [] }, { ...snapshot, stops: [{ place: 'p', pick: [{ contractId: 1, scu: 8 }], drop: [] }] }]
+
+  it('a run and an archived run keep their plans through state.json and history.json; malformed ones are dropped', async () => {
+    const s: AppState = {
+      ...emptyState(),
+      contracts: { A: contract('A', 'active', '2026-11-27T08:15:00.000Z') },
+      run: { id: 'r', startedAt: '2026-11-27T08:00:00.000Z', stops: [], contractIds: ['A'], origin: 'p', plans: [snapshot] },
+      history: [{ ...archivedRun, plans: [snapshot] }]
+    }
+    await saveState(file, s)
+    expect(loadState(file, NOW).run).toEqual(s.run)
+    const hf = historyFileOf(file)
+    await saveHistory(hf, s)
+    expect(loadHistory(hf)).toEqual({ history: s.history })
+
+    const saved = JSON.parse(readFileSync(file, 'utf8'))
+    saved.run.plans.push(...malformed)
+    writeFileSync(file, JSON.stringify(saved))
+    expect(loadState(file, NOW).run!.plans).toEqual([snapshot])
+    writeFileSync(hf, JSON.stringify({ version: 1, runs: [{ ...archivedRun, plans: [snapshot, ...malformed] }] }))
+    expect(loadHistory(hf)).toEqual({ history: [{ ...archivedRun, plans: [snapshot] }] })
+  })
+
+  it('a run and a history file without plans load without the field', () => {
+    writeFileSync(file, JSON.stringify({ ...emptyState(), run: { id: 'r', startedAt: '2026-11-27T08:00:00.000Z', stops: [], contractIds: [], origin: null } }))
+    expect(loadState(file, NOW).run).not.toHaveProperty('plans')
+    const hf = historyFileOf(file)
+    writeFileSync(hf, JSON.stringify({ version: 1, runs: [archivedRun] }))
+    expect(loadHistory(hf).history[0]).not.toHaveProperty('plans')
+  })
+})
+
 describe('openPersistentStore with history', () => {
   const open = () => openPersistentStore({ file, ref, costs: DEFAULT_COSTS, debounceMs: 10_000 })
   const a = ref.locations[0]!.id

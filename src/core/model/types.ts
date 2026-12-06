@@ -140,6 +140,20 @@ export interface Run {
   contractIds: string[]
   /** where the ship was when the run started (the first stop's leg starts here when no START differs) */
   origin?: string | null
+  /**
+   * the planned route each time it changed, oldest first, at most 50 (spec reader-asks §6): for diagnosis only,
+   * never shown; absent: none recorded (an older state)
+   */
+  plans?: PlanSnapshot[]
+}
+
+/** one planned route of a run (reader-asks §6): the start, then each stop's place and the contract SCU moved there */
+export interface PlanSnapshot {
+  /** when the plan was committed */
+  at: string
+  /** currentLocation when it was planned */
+  start: string | null
+  stops: { place: string; pick: { contractId: string; scu: number }[]; drop: { contractId: string; scu: number }[] }[]
 }
 
 /** a finished contract as history keeps it: what the history panel shows, nothing more */
@@ -190,6 +204,8 @@ export interface ArchivedRun {
   totals: RunTotals
   /** the systems its stops were in, in first-visit order */
   systems: string[]
+  /** the run's planned routes (Run.plans), for diagnosis only; absent: none recorded */
+  plans?: PlanSnapshot[]
 }
 
 export interface AppState {

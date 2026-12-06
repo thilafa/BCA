@@ -4,6 +4,7 @@ import { diffPlans, type PlanDiff } from '../plan/diff'
 import type { CostSettings } from '../plan/travel'
 import { applyCommand, type ApplyResult, type Command } from './commands'
 import { withLocationColors } from './locationColors'
+import { recordPlan } from './run'
 import type { AppState } from './types'
 
 interface HistoryEntry {
@@ -57,6 +58,19 @@ function settle(state: AppState, dropped: readonly string[]): AppState {
   const { lostPins: _lost, ...rest } = state
   const gone = new Set(dropped)
   return gone.size === 0 ? rest : { ...rest, boxPins: Object.fromEntries(Object.entries(state.boxPins).filter(([id]) => !gone.has(id))) }
+}
+
+/**
+ * `next` with the planned routes `prev` recorded for the same run (Run.plans). The reducer never records them (the
+ * store does, see commit), so a replay from the base (UNDO) would lose them: they come from the committed run, or
+ * from its archived copy when the replay brings back an archived run (UNDO of ARCHIVE RUN).
+ */
+function carryPlans(next: AppState, prev: AppState): AppState {
+  const run = next.run
+  if (!run) return next
+  const plans = prev.run?.id === run.id ? prev.run.plans : prev.history.find((h) => h.id === run.id)?.plans
+  if (plans === undefined || plans === run.plans) return next
+  return { ...next, run: { ...run, plans } }
 }
 
 /** Replays one history entry as its commit kept it (settle), so a pin dropped once stays dropped. */
@@ -211,12 +225,14 @@ export class Store {
    * Builds the plan first, so a state that cannot be planned is never committed (the error propagates).
    * `then` updates the history before the listeners hear of the change. The committed state is settled: the
    * pins the plan could not honor (HoldView.droppedPins) leave it, and are recorded on the latest history entry
-   * (else dropped from the base) so a replay drops them again.
+   * (else dropped from the base) so a replay drops them again. The run keeps the plan when it differs from its last
+   * recorded one (recordPlan; its earlier records carried over, see carryPlans), so a replay that plans the same
+   * route records nothing.
    */
   private commit(state: AppState, costs: CostSettings = this.costs, then?: () => void): void {
     const plan = buildPlan(state, this.ref, costs)
     const dropped = plan.hold.droppedPins ?? []
-    this.current = settle(state, dropped)
+    this.current = recordPlan(carryPlans(settle(state, dropped), this.current), plan, this.clock())
     this.currentPlan = plan
     then?.()
     if (dropped.length > 0) {

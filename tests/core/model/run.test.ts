@@ -14,6 +14,7 @@ import { qtLeg } from '@core/plan/qt'
 import { allChecked, confirmLegCommands, stopCompleteCommands } from '@core/plan/stopCommands'
 import { stopDoneCommands, stopDoneRows } from '@core/plan/stopDone'
 import { DEFAULT_COSTS } from '@core/plan/travel'
+import { withoutPlans } from '../../builders'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
 const locId = (name: string): string => ref.locations.find((l) => l.name === name)!.id
@@ -67,7 +68,7 @@ describe('the run', () => {
     ok(store.dispatch({ type: 'ship.select', origin: 'user', name: SHIP }))
     expect(store.state.run).toBeNull()
     ok(store.dispatch(manual('K', [{ commodity: 'Iron', scuTotal: 32, destination: A, pickups: [leg('K:0~p0', B, 32)] }])))
-    expect(store.state.run).toEqual({ id: `run-${T0}`, startedAt: T0, stops: [], contractIds: ['K'], origin: null })
+    expect(store.state.run).toEqual({ id: `run-${T0}`, startedAt: T0, stops: [], contractIds: ['K'], origin: null, plans: [expect.objectContaining({ at: T0 })] })
     ok(store.dispatch(manual('M', [{ commodity: 'Gold', scuTotal: 8, destination: D, pickups: [leg('M:0~p0', A, 8)] }])))
     expect(store.state.run?.contractIds).toEqual(['K', 'M'])
   })
@@ -176,7 +177,7 @@ describe('recording stops from every completion path', () => {
     ok(store.dispatchAll(stopDoneCommands(ctx(store))))
     expect(store.state.run!.stops).toHaveLength(1)
     expect(store.undo()).toBe(true)
-    expect(store.state).toEqual(before)
+    expect(withoutPlans(store.state)).toEqual(withoutPlans(before))
   })
 })
 
@@ -226,7 +227,7 @@ describe('ARCHIVE RUN', () => {
     // M carries over: its cargo aboard and its remaining stops continue
     expect(s.aboard['M:0']).toBe(before.aboard['M:0'])
     expect(store.plan.stops.map((x) => x.locationId)).toEqual([B, D])
-    expect(s.run).toEqual({ id: `run-2026-11-27T11:00:00.000Z`, startedAt: '2026-11-27T11:00:00.000Z', stops: [], contractIds: ['M'], origin: A })
+    expect(s.run).toEqual({ id: `run-2026-11-27T11:00:00.000Z`, startedAt: '2026-11-27T11:00:00.000Z', stops: [], contractIds: ['M'], origin: A, plans: [expect.objectContaining({ at: '2026-11-27T11:00:00.000Z' })] })
     expect(s.history).toHaveLength(1)
     const h = s.history[0]!
     expect(h).toMatchObject({ id: `run-${T0}`, startedAt: T0, endedAt: '2026-11-27T11:00:00.000Z', systems: ['stanton'] })

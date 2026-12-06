@@ -4,7 +4,7 @@ import type { BoxPlacement } from '../core/hold/types'
 import { legPath, singleLeg } from '../core/model/legs'
 import { sanitizeLocationColors, withLocationColors } from '../core/model/locationColors'
 import { migratedRun } from '../core/model/run'
-import { emptyState, type AppState, type ArchivedRun, type Contract, type Run, type RunTotals, type StopCargo, type StopRecord } from '../core/model/types'
+import { emptyState, type AppState, type ArchivedRun, type Contract, type PlanSnapshot, type Run, type RunTotals, type StopCargo, type StopRecord } from '../core/model/types'
 
 const chains = new Map<string, Promise<void>>()
 
@@ -269,6 +269,16 @@ function stopOf(v: unknown): StopRecord | null {
 
 const stopsOf = (v: unknown): StopRecord[] => (Array.isArray(v) ? v.map(stopOf).filter((s): s is StopRecord => s !== null) : [])
 
+const isPlanCargo = (v: unknown): boolean => Array.isArray(v) && v.every((x) => isObject(x) && typeof x.contractId === 'string' && amount(x.scu))
+const isPlanSnapshot = (v: unknown): v is PlanSnapshot =>
+  isObject(v) &&
+  isTime(v.at) &&
+  (v.start === null || typeof v.start === 'string') &&
+  Array.isArray(v.stops) &&
+  v.stops.every((s) => isObject(s) && typeof s.place === 'string' && isPlanCargo(s.pick) && isPlanCargo(s.drop))
+/** a run's planned routes as saved (reader-asks §6), malformed ones dropped; absent when the file has none */
+const plansOf = (v: unknown): { plans?: PlanSnapshot[] } => (Array.isArray(v) ? { plans: v.filter(isPlanSnapshot) } : {})
+
 /** the saved run (schema v4); undefined when it is malformed (the run is then rebuilt as for a v3 file) */
 function runOf(v: unknown): Run | null | undefined {
   if (v === null) return null
@@ -278,7 +288,8 @@ function runOf(v: unknown): Run | null | undefined {
     startedAt: v.startedAt,
     stops: stopsOf(v.stops),
     contractIds: v.contractIds.filter((id) => typeof id === 'string'),
-    origin: typeof v.origin === 'string' ? v.origin : null
+    origin: typeof v.origin === 'string' ? v.origin : null,
+    ...plansOf(v.plans)
   }
 }
 
@@ -296,7 +307,8 @@ function archivedRunOf(v: unknown): ArchivedRun | null {
     stops: stopsOf(v.stops),
     contracts: contracts as unknown as ArchivedRun['contracts'],
     totals: v.totals,
-    systems: Array.isArray(v.systems) ? v.systems.filter((x) => typeof x === 'string') : []
+    systems: Array.isArray(v.systems) ? v.systems.filter((x) => typeof x === 'string') : [],
+    ...plansOf(v.plans)
   }
 }
 

@@ -1,5 +1,5 @@
 import { singleLeg } from '../src/core/model/legs'
-import type { Objective, PickupLeg } from '../src/core/model/types'
+import type { AppState, Objective, PickupLeg } from '../src/core/model/types'
 
 export interface ObjectiveSpec {
   id: string
@@ -26,4 +26,14 @@ export function objective(spec: ObjectiveSpec): Objective {
     destination: spec.destination ?? null,
     rawDestination: spec.rawDestination ?? null
   }
+}
+
+/**
+ * The state without the run's planned routes (Run.plans, reader-asks §6): the store records one more when an UNDO
+ * plans a different route, and the reducer alone records none, so state comparisons across them leave them out.
+ */
+export function withoutPlans(state: AppState): AppState {
+  if (!state.run || state.run.plans === undefined) return state
+  const { plans: _plans, ...run } = state.run
+  return { ...state, run }
 }
