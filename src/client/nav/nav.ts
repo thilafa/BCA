@@ -5,8 +5,8 @@ export { VIEW_IDS, type ViewId }
 
 export type HudContext = 'ship' | 'foot'
 
-/** the modules on the home screen and in the menu; HUD's two entries are one view with a pinned context */
-export const MODULES: { id: 'cargo' | 'hud'; label: string; views: { id: ViewId; label: string }[] }[] = [
+/** the modules on the home screen and in the menu; HUD's two entries are one view with a pinned context (`hudContext`) */
+export const MODULES: { id: 'cargo' | 'hud'; label: string; views: { id: ViewId; label: string; hudContext?: HudContext }[] }[] = [
   {
     id: 'cargo',
     label: 'CARGO',
@@ -20,8 +20,8 @@ export const MODULES: { id: 'cargo' | 'hud'; label: string; views: { id: ViewId;
     id: 'hud',
     label: 'HUD',
     views: [
-      { id: 'hud', label: 'SHIP' },
-      { id: 'hud', label: 'ON FOOT' }
+      { id: 'hud', label: 'SHIP', hudContext: 'ship' },
+      { id: 'hud', label: 'ON FOOT', hudContext: 'foot' }
     ]
   }
 ]

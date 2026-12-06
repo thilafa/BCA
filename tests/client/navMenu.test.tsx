@@ -1,0 +1,356 @@
+// The BCA key and the menu (spec §6–§7): the key's look and light, the drawer's order, closing, Esc and the status chips
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
+import { useState } from 'react'
+import type { FlightStatus } from '@shared/telemetry'
+import type { UpdateStatus } from '@shared/protocol'
+import { BcaKey } from '../../src/client/nav/BcaKey'
+import { Menu, useMenuHotkey, type MenuProps } from '../../src/client/nav/Menu'
+import { MODULES } from '../../src/client/nav/nav'
+import type { StatusSnapshot } from '../../src/client/components/StatusChips'
+
+const tlm = (over: Partial<FlightStatus>): FlightStatus => ({ state: 'off', port: null, build: null, changed: [], error: null, ...over })
+const update = (state: UpdateStatus['state'], over: Partial<UpdateStatus> = {}): UpdateStatus => ({ state, version: null, error: null, ...over })
+
+const HEALTHY: StatusSnapshot = {
+  log: { connected: true, path: 'p' },
+  ship: 'Caterpillar',
+  connected: true,
+  stateError: null,
+  warnings: [],
+  offGrid: false,
+  update: null,
+  telemetry: null
+}
+
+function renderMenu(over: Partial<MenuProps> = {}, status: Partial<StatusSnapshot> = {}): MenuProps {
+  const props: MenuProps = {
+    open: true,
+    onClose: vi.fn(),
+    current: 'hud',
+    hudContext: 'ship',
+    status: { ...HEALTHY, ...status },
+    onGo: vi.fn(),
+    onGuide: vi.fn(),
+    onShip: vi.fn(),
+    ...over
+  }
+  render(<Menu {...props} />)
+  return props
+}
+
+const menu = (): HTMLElement => screen.getByRole('dialog', { name: 'BCA menu' })
+
+describe('BcaKey', () => {
+  it('is a 96×44 key with the menu icon, the BCA wordmark and a status dot', () => {
+    const onOpen = vi.fn()
+    render(<BcaKey light="ok" onOpen={onOpen} />)
+    const key = screen.getByRole('button', { name: 'Open the BCA menu' })
+    expect(key).toHaveClass('bca-key')
+    expect(key.style.width).toBe('96px')
+    expect(key.style.height).toBe('44px')
+    expect(key.querySelector('svg path')).toHaveAttribute('d', 'M4 7h16M4 12h16M4 17h16')
+    expect(key).toHaveTextContent('BCA')
+    expect(key.querySelector('.bca-key-dot')).toHaveClass('ok')
+    fireEvent.click(key)
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('colors the dot by the light', () => {
+    const { rerender } = render(<BcaKey light="attention" onOpen={() => {}} />)
+    expect(document.querySelector('.bca-key-dot')).toHaveClass('attention')
+    rerender(<BcaKey light="down" onOpen={() => {}} />)
+    expect(document.querySelector('.bca-key-dot')).toHaveClass('down')
+    expect(document.querySelector('.bca-key-dot')).not.toHaveClass('ok')
+  })
+})
+
+describe('MODULES HUD context', () => {
+  it('tags the HUD entries with their pinned context', () => {
+    expect(MODULES[1].views.map((v) => v.hudContext)).toEqual(['ship', 'foot'])
+    expect(MODULES[0].views.every((v) => v.hudContext === undefined)).toBe(true)
+  })
+})
+
+describe('Menu', () => {
+  it('renders nothing while closed', () => {
+    renderMenu({ open: false })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('lists ×, the wordmark, the chips, HOME, the modules and their views, then CONNECTIONS, SETTINGS, FULL SCREEN and ?', () => {
+    Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true })
+    try {
+      renderMenu()
+      const m = menu()
+      const order = Array.from(m.querySelectorAll('[data-menu-part]')).map((el) => el.getAttribute('data-menu-part'))
+      expect(order).toEqual(['head', 'chips', 'home', 'module:cargo', 'module:hud', 'foot'])
+      expect(within(m).getByRole('button', { name: 'Close the menu' })).toBeInTheDocument()
+      const items = within(m)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim())
+      expect(items).toEqual([
+        'Close the menu',
+        'Ship Caterpillar · change in Settings',
+        'HOME',
+        'MANIFEST',
+        'ROUTE',
+        'HOLD',
+        'SHIP',
+        'ON FOOT',
+        'CONNECTIONS',
+        'SETTINGS',
+        'FULL SCREEN',
+        'Getting started'
+      ])
+      expect(within(m).getByText('CARGO')).toBeInTheDocument()
+      expect(within(m).getByText('HUD')).toBeInTheDocument()
+    } finally {
+      delete (document as unknown as Record<string, unknown>).fullscreenEnabled
+    }
+  })
+
+  it('lights the current view only, and its module heading', () => {
+    renderMenu({ current: 'hud', hudContext: 'foot' })
+    const lit = menu().querySelectorAll('[aria-current="page"]')
+    expect(Array.from(lit).map((el) => el.textContent)).toEqual(['ON FOOT'])
+    expect(screen.getByRole('button', { name: 'ON FOOT' })).toHaveClass('lit')
+    expect(screen.getByRole('button', { name: 'SHIP' })).not.toHaveClass('lit')
+    expect(screen.getByText('HUD')).toHaveClass('lit')
+    expect(screen.getByText('CARGO')).not.toHaveClass('lit')
+  })
+
+  it('lights SHIP when the HUD has no pinned context yet', () => {
+    renderMenu({ current: 'hud', hudContext: null })
+    expect(screen.getByRole('button', { name: 'SHIP' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('lights a CARGO view by its id, and its module heading', () => {
+    renderMenu({ current: 'cargo/route' })
+    expect(screen.getByRole('button', { name: 'ROUTE' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('CARGO')).toHaveClass('lit')
+  })
+
+  it('goes to a view and closes; a HUD entry carries its context', () => {
+    const p = renderMenu({ current: 'home' })
+    fireEvent.click(screen.getByRole('button', { name: 'ON FOOT' }))
+    expect(p.onGo).toHaveBeenLastCalledWith('hud', 'foot')
+    fireEvent.click(screen.getByRole('button', { name: 'HOLD' }))
+    expect(p.onGo).toHaveBeenLastCalledWith('cargo/hold', undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'HOME' }))
+    expect(p.onGo).toHaveBeenLastCalledWith('home', undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'CONNECTIONS' }))
+    expect(p.onGo).toHaveBeenLastCalledWith('connections', undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'SETTINGS' }))
+    expect(p.onGo).toHaveBeenLastCalledWith('settings', undefined)
+    expect(p.onClose).toHaveBeenCalledTimes(5)
+  })
+
+  it('? opens the guide and the ship chip opens Settings › SHIP, each closing the menu', () => {
+    const p = renderMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Getting started' }))
+    expect(p.onGuide).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Ship Caterpillar · change in Settings' }))
+    expect(p.onShip).toHaveBeenCalledTimes(1)
+    expect(p.onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('closes on the backdrop and on ×', () => {
+    const p = renderMenu()
+    const closers = screen.getAllByRole('button', { name: 'Close the menu' })
+    // × in the drawer's head, then the backdrop
+    expect(closers).toHaveLength(2)
+    expect(closers[1]).toHaveClass('bca-menu-backdrop')
+    fireEvent.click(closers[0])
+    fireEvent.click(closers[1])
+    expect(p.onClose).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Menu full screen', () => {
+  let fsElement: Element | null
+  const doc = document as unknown as Record<string, unknown>
+  beforeEach(() => {
+    fsElement = null
+    Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true })
+    Object.defineProperty(document, 'fullscreenElement', { get: () => fsElement, configurable: true })
+    document.documentElement.requestFullscreen = vi.fn(() => Promise.resolve()) as never
+    doc.exitFullscreen = vi.fn(() => Promise.resolve())
+  })
+  afterEach(() => {
+    delete doc.fullscreenEnabled
+    delete doc.fullscreenElement
+    delete doc.exitFullscreen
+  })
+
+  it('toggles full screen through the shared control and follows fullscreenchange', () => {
+    renderMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'FULL SCREEN' }))
+    expect(document.documentElement.requestFullscreen).toHaveBeenCalledTimes(1)
+    fsElement = document.documentElement
+    act(() => void document.dispatchEvent(new Event('fullscreenchange')))
+    fireEvent.click(screen.getByRole('button', { name: 'EXIT FULL SCREEN' }))
+    expect(doc.exitFullscreen).toHaveBeenCalledTimes(1)
+  })
+
+  it('has no FULL SCREEN where full screen is unavailable (the Electron window)', () => {
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome/130 Electron/33.0.0 Safari/537.36')
+    renderMenu()
+    expect(screen.queryByRole('button', { name: /FULL SCREEN/ })).toBeNull()
+    ua.mockRestore()
+  })
+})
+
+describe('useMenuHotkey', () => {
+  const esc = (): void => void act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+
+  function mount(initial: boolean): { result: { current: boolean } } {
+    const { result } = renderHook(() => {
+      const [open, setOpen] = useState(initial)
+      useMenuHotkey(open, setOpen)
+      return open
+    })
+    return { result }
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('Esc opens the menu when closed and closes it when open', () => {
+    const { result } = mount(false)
+    esc()
+    expect(result.current).toBe(true)
+    esc()
+    expect(result.current).toBe(false)
+  })
+
+  it('ignores other keys', () => {
+    const { result } = mount(false)
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })))
+    expect(result.current).toBe(false)
+  })
+
+  it('does nothing while a role=dialog is open (the dialog takes the Esc)', () => {
+    const { result } = mount(false)
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.appendChild(dialog)
+    esc()
+    expect(result.current).toBe(false)
+    dialog.remove()
+    esc()
+    expect(result.current).toBe(true)
+  })
+
+  it('does nothing while a <dialog open> is in the document', () => {
+    const { result } = mount(false)
+    const dialog = document.createElement('dialog')
+    dialog.setAttribute('open', '')
+    document.body.appendChild(dialog)
+    esc()
+    expect(result.current).toBe(false)
+  })
+
+  it('still closes the open menu, whose own drawer is a dialog', () => {
+    const p = { open: true, setOpen: vi.fn() }
+    function Harness(): React.JSX.Element {
+      useMenuHotkey(p.open, p.setOpen)
+      return <Menu open onClose={() => {}} current="home" hudContext={null} status={HEALTHY} onGo={() => {}} onGuide={() => {}} onShip={() => {}} />
+    }
+    render(<Harness />)
+    esc()
+    expect(p.setOpen).toHaveBeenCalledWith(false)
+  })
+
+  it('stops listening when unmounted', () => {
+    const setOpen = vi.fn()
+    const { unmount } = renderHook(() => useMenuHotkey(false, setOpen))
+    unmount()
+    esc()
+    expect(setOpen).not.toHaveBeenCalled()
+  })
+})
+
+// ported from TopBand.test.tsx, FlightScreen.test.tsx (TLM), offGridUi.test.tsx and update.test.tsx: the chips
+// behave in the menu exactly as they did in the top band
+describe('Menu status chips', () => {
+  it('shows the log error text and a red NO SHIP chip', () => {
+    renderMenu({}, { log: { connected: false, path: null, error: 'file not found' }, ship: null })
+    expect(screen.getByTestId('log-chip')).toHaveTextContent('file not found')
+    expect(screen.getByTestId('log-chip')).toHaveClass('bad')
+    expect(screen.getByTestId('ship-chip')).toHaveTextContent('NO SHIP')
+    expect(screen.getByTestId('ship-chip')).toHaveClass('bad')
+  })
+
+  it('the ship chip is a touch-size button, with or without a ship', () => {
+    renderMenu({}, { ship: null })
+    expect(screen.getByRole('button', { name: 'No ship · choose one in Settings' })).toHaveClass('touch-target', 'chip-ship')
+  })
+
+  it('shows a healthy log chip and the ship name, and no CONNECTION LOST', () => {
+    renderMenu()
+    expect(screen.getByTestId('log-chip')).toHaveClass('ok')
+    expect(screen.getByTestId('ship-chip')).toHaveTextContent('Caterpillar')
+    expect(screen.queryByText('CONNECTION LOST')).toBeNull()
+  })
+
+  it('shows a red STATE NOT SAVED chip and amber warning chips', () => {
+    renderMenu({}, { stateError: 'STATE NOT SAVED: EACCES', warnings: ['STATE RESET: saved state could not be planned (x); moved to state.json.bad'] })
+    expect(screen.getByTestId('state-chip')).toHaveTextContent('STATE NOT SAVED: EACCES')
+    expect(screen.getByTestId('state-chip')).toHaveClass('bad')
+    expect(screen.getByText(/STATE RESET/)).toHaveClass('amber')
+  })
+
+  it('has no state chip while saves succeed', () => {
+    renderMenu()
+    expect(screen.queryByTestId('state-chip')).toBeNull()
+  })
+
+  it('shows CONNECTION LOST when the socket is down', () => {
+    renderMenu({}, { connected: false })
+    expect(screen.getByRole('status')).toHaveTextContent('CONNECTION LOST')
+  })
+
+  it('shows OFF-GRID in red while cargo is off the grid', () => {
+    renderMenu({}, { offGrid: true })
+    expect(screen.getByText('OFF-GRID')).toHaveClass('chip', 'bad')
+  })
+
+  it('shows the UPDATE READY chip only for a downloaded update', () => {
+    renderMenu({}, { update: update('downloading', { version: '1.2.0' }) })
+    expect(screen.queryByTestId('update-chip')).toBeNull()
+  })
+
+  it('shows UPDATE READY', () => {
+    renderMenu({}, { update: update('ready', { version: '1.2.0' }) })
+    expect(screen.getByTestId('update-chip')).toHaveTextContent('UPDATE READY')
+  })
+
+  it('TELEMETRY chip: absent with telemetry off, green when connected, amber while waiting, red on changed game data', () => {
+    const { rerender } = render(<Menu {...menuProps({ telemetry: null })} />)
+    expect(screen.queryByTestId('tlm-chip')).toBeNull()
+    rerender(<Menu {...menuProps({ telemetry: tlm({ state: 'off' }) })} />)
+    expect(screen.queryByTestId('tlm-chip')).toBeNull()
+    rerender(<Menu {...menuProps({ telemetry: tlm({ state: 'connected', port: 2942 }) })} />)
+    expect(screen.getByTestId('tlm-chip')).toHaveClass('ok')
+    expect(screen.getByTestId('tlm-chip')).toHaveAttribute('title', 'TELEMETRY · CONNECTED · PORT 2942')
+    expect(screen.getByTestId('tlm-chip')).toHaveTextContent('TELEMETRY')
+    rerender(<Menu {...menuProps({ telemetry: tlm({ state: 'waiting', port: 2942 }) })} />)
+    expect(screen.getByTestId('tlm-chip')).toHaveClass('amber')
+    rerender(<Menu {...menuProps({ telemetry: tlm({ state: 'schema-mismatch', changed: ['ShipInfo'] }) })} />)
+    expect(screen.getByTestId('tlm-chip')).toHaveClass('bad')
+    rerender(<Menu {...menuProps({ telemetry: tlm({ state: 'error', error: 'NO ANSWER' }) })} />)
+    expect(screen.getByTestId('tlm-chip')).toHaveClass('bad')
+  })
+
+  it('orders the chips CONNECTION LOST, LOG, TELEMETRY, ship, then the alerts', () => {
+    renderMenu({}, { telemetry: tlm({ state: 'connected' }), update: update('ready'), offGrid: true, stateError: 'STATE NOT SAVED: X', warnings: ['W1'], connected: false })
+    const chips = Array.from(menu().querySelectorAll('.chip')).map((c) => c.getAttribute('data-testid') ?? c.textContent?.trim())
+    expect(chips).toEqual(['CONNECTION LOST', 'log-chip', 'tlm-chip', 'ship-chip', 'update-chip', 'offgrid-chip', 'state-chip', 'W1'])
+  })
+})
+
+function menuProps(status: Partial<StatusSnapshot>): MenuProps {
+  return { open: true, onClose: () => {}, current: 'home', hudContext: null, status: { ...HEALTHY, ...status }, onGo: () => {}, onGuide: () => {}, onShip: () => {} }
+}
