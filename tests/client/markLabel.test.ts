@@ -13,11 +13,14 @@ interface Drawn {
 }
 
 let drawn: Drawn[] = []
+/** every fill in order, with the fillStyle it was drawn in: rectangles and text */
+let fills: { kind: 'rect' | 'text'; style: string; x: number; y: number; w?: number; h?: number }[] = []
 /** a glyph's width in em: 0.6 for the monospace face, more for a wider fallback */
 let glyphEm = 0.6
 
 beforeEach(() => {
   drawn = []
+  fills = []
   glyphEm = 0.6
   // jsdom has no 2D canvas: a recording stand-in
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
@@ -32,6 +35,10 @@ beforeEach(() => {
       },
       fillText(text: string, x: number, y: number) {
         drawn.push({ text, font: g.font, x, y })
+        fills.push({ kind: 'text', style: g.fillStyle, x, y })
+      },
+      fillRect(x: number, y: number, w: number, h: number) {
+        fills.push({ kind: 'rect', style: g.fillStyle, x, y, w, h })
       }
     }
     return g as unknown as CanvasRenderingContext2D
@@ -72,6 +79,35 @@ describe('markLabelTexture', () => {
       expect(m.x + width / 2).toBeCloseTo(canvas.width / 2, 0)
       expect(m.y).toBeLessThan(canvas.height)
     }
+  })
+
+  it('with a plate, a rectangle of that colour is drawn behind the mark, then the mark in ink', () => {
+    const canvas = markLabelTexture('QU', '#c9a227').image as HTMLCanvasElement
+    expect(fills.map((f) => f.kind)).toEqual(['rect', 'text'])
+    const [plate, mark] = fills as [(typeof fills)[0], (typeof fills)[0]]
+    expect(plate.style).toBe('#c9a227')
+    expect(mark.style).not.toBe('#c9a227')
+    const m = drawn[0]!
+    const em = px(m)
+    const width = 2 * glyphEm * em
+    // text width + 0.3 em, 0.95 em tall, centred on the card
+    expect(plate.w).toBeCloseTo(width + 0.3 * em)
+    expect(plate.h).toBeCloseTo(0.95 * em)
+    expect(plate.x + plate.w! / 2).toBeCloseTo(canvas.width / 2)
+    expect(plate.y + plate.h! / 2).toBeCloseTo(canvas.height / 2)
+    expect(plate.x).toBeLessThan(m.x)
+  })
+
+  it('one texture per mark and plate: same pair shared, another plate a new texture', () => {
+    const a = markLabelTexture('PL', '#112233')
+    expect(markLabelTexture('PL', '#112233')).toBe(a)
+    expect(markLabelTexture('PL', '#445566')).not.toBe(a)
+    expect(markLabelTexture('PL')).not.toBe(a)
+  })
+
+  it("without a plate, nothing but the mark is drawn (today's card)", () => {
+    markLabelTexture('NP')
+    expect(fills.map((f) => f.kind)).toEqual(['text'])
   })
 
   it('a wider fallback face shrinks the mark to fit the card with its margin', () => {

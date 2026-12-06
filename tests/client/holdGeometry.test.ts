@@ -11,6 +11,7 @@ import {
   cameraClip,
   cameraFrame,
   dimmedFill,
+  faceLabelPlanes,
   frameBounds,
   floorGridSegments,
   heightRuler,
@@ -399,13 +400,14 @@ describe('topFaceOffset', () => {
   })
 })
 
+const turn = (v: [number, number, number], rotation: [number, number, number]) =>
+  new Vector3(...v).applyEuler(new Euler(...rotation)).toArray().map((c) => Math.round(c * 1e6) / 1e6 + 0)
+const normalOf = (rotation: [number, number, number]) => turn([0, 0, 1], rotation)
+/** the axis the label's text runs along */
+const textAxisOf = (rotation: [number, number, number]) => turn([1, 0, 0], rotation).map(Math.abs)
+
 describe('topLabelPlane', () => {
   const GAP = 0.06
-  const turn = (v: [number, number, number], rotation: [number, number, number]) =>
-    new Vector3(...v).applyEuler(new Euler(...rotation)).toArray().map((c) => Math.round(c * 1e6) / 1e6 + 0)
-  const normalOf = (rotation: [number, number, number]) => turn([0, 0, 1], rotation)
-  /** the axis the label's text runs along */
-  const textAxisOf = (rotation: [number, number, number]) => turn([1, 0, 0], rotation).map(Math.abs)
 
   it('lies on the drawn top face, facing away from the floor, a 2:1 plane inside the footprint', () => {
     const plane = topLabelPlane(placed({ w: 2, l: 8, h: 2 }), bay(), GAP)
@@ -469,6 +471,96 @@ describe('topLabelPlane on the smallest tops', () => {
   it('larger tops keep their margin', () => {
     const plane = topLabelPlane(placed({ w: 2, l: 2, h: 1 }), bay(), GAP)
     expect(plane.width).toBeCloseTo(0.85 * (2 - GAP))
+  })
+})
+
+describe('faceLabelPlanes', () => {
+  const GAP = 0.06
+  const AXIS = { x: 0, y: 1, z: 2 } as const
+  /** the unit vector a side label faces: 'x+' → [1, 0, 0] */
+  const outward = (face: string): number[] => {
+    const v = [0, 0, 0]
+    v[AXIS[face[0] as 'x' | 'y' | 'z']] = face[1] === '+' ? 1 : -1
+    return v
+  }
+  const sides = (labels: ReturnType<typeof faceLabelPlanes>) => labels.filter((l) => l.face !== 'top')
+
+  it('five planes: the top and four sides, never the floor face', () => {
+    const labels = faceLabelPlanes(placed({ w: 2, l: 4, h: 2 }), bay(), GAP)
+    expect(labels).toHaveLength(5)
+    expect(labels.map((l) => l.face).sort()).toEqual(['top', 'x+', 'x-', 'z+', 'z-'])
+  })
+
+  it("each side faces outward and stands upright: its +z is the outward normal, its +y the bay's up axis", () => {
+    for (const l of sides(faceLabelPlanes(placed({ w: 2, l: 4, h: 2 }), bay(), GAP))) {
+      expect(normalOf(l.rotation)).toEqual(outward(l.face))
+      expect(turn([0, 1, 0], l.rotation)).toEqual([0, 1, 0])
+    }
+    // a ceiling-floored bay: up is -y
+    for (const l of sides(faceLabelPlanes(placed({ w: 2, l: 4, h: 2 }), bay({ floor: 'y+' }), GAP))) {
+      expect(normalOf(l.rotation)).toEqual(outward(l.face))
+      expect(turn([0, 1, 0], l.rotation)).toEqual([0, -1, 0])
+    }
+  })
+
+  it('each side lies just outside its drawn face, centred on it', () => {
+    const p = placed({ w: 2, l: 4, h: 2 })
+    const ext = { x: p.w, y: p.h, z: p.l }
+    for (const l of sides(faceLabelPlanes(p, bay(), GAP))) {
+      const a = l.face[0] as 'x' | 'y' | 'z'
+      const s = l.face[1] === '+' ? 1 : -1
+      const face = (ext[a] - GAP) / 2
+      expect(s * l.position[AXIS[a]]).toBeGreaterThan(face)
+      expect(s * l.position[AXIS[a]]).toBeLessThan(face + 0.01)
+      for (const other of (['x', 'y', 'z'] as const).filter((o) => o !== a)) expect(l.position[AXIS[other]]).toBe(0)
+    }
+  })
+
+  it("a side label is a 2:1 plane inside its face with a margin, its text along the face's horizontal side", () => {
+    const labels = sides(faceLabelPlanes(placed({ w: 2, l: 4, h: 2 }), bay(), GAP))
+    for (const l of labels) {
+      expect(l.width).toBeCloseTo(2 * l.height)
+      expect(l.height).toBeLessThan(2 - GAP)
+    }
+    // the long side (x faces, 4 wide along z): bound by its 2-high face, text along z
+    const long = labels.find((l) => l.face === 'x+')!
+    expect(textAxisOf(long.rotation)).toEqual([0, 0, 1])
+    expect(long.width).toBeLessThan(4 - GAP)
+    expect(long.width).toBeCloseTo(2 * 0.85 * (2 - GAP))
+    // the end (z faces, 2 wide along x): bound by its width, text along x
+    const end = labels.find((l) => l.face === 'z-')!
+    expect(textAxisOf(end.rotation)).toEqual([1, 0, 0])
+    expect(end.width).toBeCloseTo(0.85 * (2 - GAP))
+  })
+
+  it('a 1-SCU box (1×1×1) still gets a label on each side, nearly the whole width (the narrow fill)', () => {
+    const labels = sides(faceLabelPlanes(placed({ w: 1, l: 1, h: 1 }), bay(), GAP))
+    expect(labels).toHaveLength(4)
+    for (const l of labels) {
+      expect(l.width).toBeGreaterThan(0.88)
+      expect(l.width).toBeLessThan(1 - GAP)
+      expect(l.width).toBeCloseTo(2 * l.height)
+    }
+  })
+
+  it("a wall-floored bay (floor 'x-'): the top faces +x, the sides stand upright along x, none on the -x face", () => {
+    const labels = faceLabelPlanes(placed({ w: 2, l: 4, h: 2 }), bay({ floor: 'x-' }), GAP)
+    expect(labels.map((l) => l.face).sort()).toEqual(['top', 'y+', 'y-', 'z+', 'z-'])
+    expect(normalOf(labels.find((l) => l.face === 'top')!.rotation)).toEqual([1, 0, 0])
+    for (const l of sides(labels)) {
+      expect(normalOf(l.rotation)).toEqual(outward(l.face))
+      expect(turn([0, 1, 0], l.rotation)).toEqual([1, 0, 0])
+    }
+  })
+
+  it('the top entry equals topLabelPlane', () => {
+    for (const [p, b] of [
+      [placed({ w: 2, l: 4, h: 2 }), bay()],
+      [placed({ w: 1, l: 4, h: 2 }), bay({ floor: 'x-' })]
+    ] as const) {
+      const top = faceLabelPlanes(p, b, GAP).find((l) => l.face === 'top')!
+      expect({ position: top.position, rotation: top.rotation, width: top.width, height: top.height }).toEqual(topLabelPlane(p, b, GAP))
+    }
   })
 })
 
