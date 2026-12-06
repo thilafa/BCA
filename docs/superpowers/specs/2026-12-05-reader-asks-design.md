@@ -117,8 +117,10 @@ the screen read.
 Rule: the placeholder is resolved quietly, with no question and no amber. It is a fix, not a doubt to raise (owner,
 2026-12-05: "don't assume things and make needless noise").
 
-- A place text the game left as the location placeholder resolves to **where the owner is when the read is taken**
-  (`state.currentLocation`, a known location). AUTO-SCAN reads a moment after the accept, so this is the station the
+- A **pickup** place text (single pickup or pickup leg) the game left as the location placeholder resolves to
+  **where the owner is when the read is taken**. A destination is never resolved this way; a destination placeholder
+  keeps today's handling. Cargo is not delivered where it is picked up. Where the owner is means
+  `state.currentLocation`, a known location. AUTO-SCAN reads a moment after the accept, so this is the station the
   contract was accepted at.
 - It counts as a certain place:
   - it is not in `uncertain`;
