@@ -22,10 +22,13 @@ export interface MenuProps {
   onShip: () => void
 }
 
-/** something other than the menu's own drawer takes the Esc: a dialog, an open tip, a pinned or moving item… */
-function escClaimed(): boolean {
-  return Array.from(document.querySelectorAll(ESC_CLAIM_SELECTOR)).some((el) => !el.closest('.bca-menu'))
+/** elements matching `selector` outside the menu's own drawer */
+function outsideMenu(selector: string): boolean {
+  return Array.from(document.querySelectorAll(selector)).some((el) => !el.closest('.bca-menu'))
 }
+
+/** a dialog other than the menu's drawer (contract detail, NEW CONTRACT, the guide…) */
+const DIALOG_SELECTOR = '[role="dialog"], dialog[open]'
 
 /** a field the Esc may be cancelling an edit in */
 function editable(target: EventTarget | null): boolean {
@@ -33,20 +36,34 @@ function editable(target: EventTarget | null): boolean {
 }
 
 /**
- * Esc opens and closes the menu (spec §6), unless it belongs to what is open on screen: a dialog, anything marked
- * `data-esc-claim` (useEscClaim), or a field being edited. That is decided before any handler runs (capture), since
- * the owner's own Esc handler may already have removed it by the time the key bubbles up. An Esc used up
- * (preventDefault) and a held key's repeats are left alone too.
+ * Esc opens and closes the menu (spec §6).
+ *
+ * Open, the menu is the top layer: its Esc closes it and is stopped at the window's capture phase, so the view under
+ * the drawer (a HOLD pin or move, a map card, a tip: their `data-esc-claim`) never sees it. Only a real dialog
+ * outside the menu, or a field being edited, keeps that Esc.
+ *
+ * Closed, the Esc belongs to what is open on screen: a dialog, anything marked `data-esc-claim` (useEscClaim), or a
+ * field being edited. That is decided before any handler runs (capture), since the owner's own Esc handler may
+ * already have removed it by the time the key bubbles up. An Esc used up (preventDefault) and a held key's repeats
+ * are left alone too.
  */
 export function useMenuHotkey(open: boolean, setOpen: (open: boolean) => void): void {
   useEffect(() => {
     let claimedAtStart = false
     const capture = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') claimedAtStart = editable(e.target) || escClaimed()
+      if (e.key !== 'Escape') return
+      if (open) {
+        if (editable(e.target) || outsideMenu(DIALOG_SELECTOR)) return
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        if (!e.repeat) setOpen(false)
+        return
+      }
+      claimedAtStart = editable(e.target) || outsideMenu(ESC_CLAIM_SELECTOR)
     }
     const bubble = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || e.repeat || e.defaultPrevented || claimedAtStart) return
-      setOpen(!open)
+      if (open || e.key !== 'Escape' || e.repeat || e.defaultPrevented || claimedAtStart) return
+      setOpen(true)
     }
     window.addEventListener('keydown', capture, true)
     window.addEventListener('keydown', bubble)

@@ -8,6 +8,7 @@ import { BcaKey } from '../../src/client/nav/BcaKey'
 import { Menu, useMenuHotkey, type MenuProps } from '../../src/client/nav/Menu'
 import { MODULES } from '../../src/client/nav/nav'
 import type { StatusSnapshot } from '../../src/client/components/StatusChips'
+import { useHoldFocus } from '../../src/client/components/hold/holdFocus'
 
 const tlm = (over: Partial<FlightStatus>): FlightStatus => ({ state: 'off', port: null, build: null, changed: [], error: null, ...over })
 const update = (state: UpdateStatus['state'], over: Partial<UpdateStatus> = {}): UpdateStatus => ({ state, version: null, error: null, ...over })
@@ -334,6 +335,57 @@ describe('useMenuHotkey', () => {
     const { result } = mount(false)
     act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat: true })))
     expect(result.current).toBe(false)
+  })
+})
+
+describe('useMenuHotkey with something on screen claiming Esc', () => {
+  const PIN = { kind: 'box', boxId: 'a' } as const
+  const esc = (): void => void act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+
+  function mount(initial: boolean) {
+    return renderHook(() => {
+      const focus = useHoldFocus()
+      const [open, setOpen] = useState(initial)
+      useMenuHotkey(open, setOpen)
+      return { focus, open }
+    })
+  }
+
+  it('an open menu is the top layer: one Esc closes it and the HOLD pin under it stays', () => {
+    const { result } = mount(true)
+    act(() => result.current.focus.setPin(PIN))
+    expect(document.querySelector('[data-esc-claim]')).not.toBeNull()
+    esc()
+    expect(result.current.open).toBe(false)
+    expect(result.current.focus.pin).toEqual(PIN)
+  })
+
+  it('with the menu closed the claim owner keeps its Esc: the pin goes, the menu stays closed', () => {
+    const { result } = mount(false)
+    act(() => result.current.focus.setPin(PIN))
+    esc()
+    expect(result.current.focus.pin).toBeNull()
+    expect(result.current.open).toBe(false)
+  })
+
+  it('an open menu still leaves the Esc to a real dialog outside it', () => {
+    const { result } = mount(true)
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.appendChild(dialog)
+    try {
+      esc()
+      expect(result.current.open).toBe(true)
+    } finally {
+      dialog.remove()
+    }
+  })
+
+  it('a held Esc does not reopen the menu it just closed', () => {
+    const { result } = mount(true)
+    esc()
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat: true })))
+    expect(result.current.open).toBe(false)
   })
 })
 
