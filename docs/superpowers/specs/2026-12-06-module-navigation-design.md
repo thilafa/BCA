@@ -128,8 +128,11 @@ SETTINGS becomes a view reached from the menu or home, with the same sections as
 - Routing and storage keys; how a second PC window is opened and identified; the CARGO strip's exact contents at
   narrow widths; the menu's look in the Tiles skin; which existing tests move.
 
-## 13. Open questions for the owner
+## 13. Answers from the owner (2026-12-06)
 
-1. CONNECTIONS and HOST as the English names.
-2. The SET UP card on the first run, or keep today's guide as it is.
-3. SCAN at the right end of the CARGO strip, or only in the menu.
+1. CONNECTIONS and HOST: approved.
+2. The SET UP card on the first run: approved.
+3. SCAN (the button that captures the game screen and reads the contract, like the capture hotkey) stays at the right
+   end of the CARGO strip and is also in the menu. [call; the owner approved the list and asked what SCAN does]
+
+The app is renamed **Beskar Companion App**; BCA stays the short name, the app id and the installer name. [owner]
