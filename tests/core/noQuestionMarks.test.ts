@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const walk = (dir: string): string[] =>
@@ -10,7 +10,7 @@ const walk = (dir: string): string[] =>
 
 describe('no question marks in place of values', () => {
   it('src has no FRONT?, REWARD ? or MAX BOX ?', () => {
-    const hits = walk('src').filter((f) => /FRONT\?|REWARD \?|MAX BOX \?/.test(readFileSync(f, 'utf8')))
+    const hits = walk(resolve(__dirname, '../../src')).filter((f) => /FRONT\?|REWARD \?|MAX BOX \?/.test(readFileSync(f, 'utf8')))
     expect(hits).toEqual([])
   })
 })

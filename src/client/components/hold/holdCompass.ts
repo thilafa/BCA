@@ -52,7 +52,7 @@ export const RAMP_LABEL = 'RAMP'
 export interface FrontArrow {
   /** the bow side in the scene (the grid data frame) */
   face: HorizontalFace
-  /** the bow comes from the grid markup; false: the convention (the chip reads the same; the arrow is amber) */
+  /** the bow comes from the grid markup; false: the convention (the chip and the arrow look the same) */
   known: boolean
   /** the arrow's centre, on the grids' lowest floor */
   position: Vec3

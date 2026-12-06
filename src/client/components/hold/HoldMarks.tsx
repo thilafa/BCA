@@ -143,7 +143,7 @@ export function HoldMarks({ compass }: { compass: HoldCompassData }): React.JSX.
     },
     [arrow, outline]
   )
-  const color = front.known ? GREEN : AMBER
+  const color = GREEN
   return (
     <group name="hold-compass">
       <group position={[front.position[0], front.position[1] + LIFT, front.position[2]]} rotation={[0, front.yaw, 0]} name={`front:${front.face}`}>

@@ -104,7 +104,7 @@ function Row({ row, state, locations, boxes, codes, editing, onEditScu, onCommit
         {/* the split assumed 32 SCU boxes; the contract never said */}
         {maxBoxUnknown && (
           <span className="box-chip mono amber">
-            MAX BOX <span className="value-missing">—</span>
+            MAX BOX <span className="value-missing" aria-label="NOT KNOWN">—</span>
           </span>
         )}
       </td>
