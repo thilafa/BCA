@@ -219,7 +219,7 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
           editing={editing}
           opacity={opacity}
           codes={codes}
-          canvas={plan.hold.hold ? { hold: hologram.shownHold ?? plan.hold.hold, direction: view?.camera ?? null, hologram: hologram.drawn, pads: { letters, nameOf } } : null}
+          canvas={plan.hold.hold ? { hold: hologram.shownHold ?? plan.hold.hold, direction: view?.camera ?? null, hologram: hologram.drawn } : null}
           onStep={step}
           onDirection={editing ? turnCamera : undefined}
           measure={measureCard}

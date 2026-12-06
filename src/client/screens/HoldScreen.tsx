@@ -366,9 +366,6 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
     }
   })
 
-  // the destination pinned, else hovered, on the destination chips: its pad chips are on
-  const destFocus = focus.pin?.kind === 'dest' ? focus.pin : focus.hover?.kind === 'dest' ? focus.hover : null
-  const padHighlight = destFocus ? destFocus.destId : undefined
   // hovering or pinning a destination chip
   const destinationFocus = {
     onHover: (destId: string | null, on: boolean, pointerType: string): void =>
@@ -427,7 +424,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
           placeName={nameOf(heldStop.locationId)}
           onRelease={release}
           codes={codes}
-          canvas={plan.hold.hold ? { hold: shownHold ?? plan.hold.hold, view: preset ?? 'iso', direction: camera, onDirection: turnCamera, hologram: holoDrawn, pads: { letters, nameOf } } : null}
+          canvas={plan.hold.hold ? { hold: shownHold ?? plan.hold.hold, view: preset ?? 'iso', direction: camera, onDirection: turnCamera, hologram: holoDrawn } : null}
         />
       ) : !stop ? (
         <section className="panel placeholder" aria-label={emptyText}>
@@ -520,7 +517,6 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     movable={phase === 'after' ? (step?.load ?? []) : undefined}
                     stays={phase === 'after' ? stays : undefined}
                     hologram={holoDrawn}
-                    pads={{ letters, nameOf, highlight: padHighlight }}
                   />
                   <DestinationChips
                     entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, shownIds))}

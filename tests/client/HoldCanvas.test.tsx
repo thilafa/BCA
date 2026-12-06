@@ -429,6 +429,18 @@ describe('HoldScene', () => {
     await r.unmount()
   })
 
+  it('draws no letter badge on any pad: no HTML label beyond the ruler, the badges of boxes in play and the OFF-GRID pad', async () => {
+    const count = async (extra: object): Promise<number> => {
+      html.children = []
+      await ReactThreeTestRenderer.create(<HoldScene {...props} {...extra} />)
+      return html.children.length
+    }
+    const before = await count({})
+    // the removed `pads` prop (a source of letters) must change nothing any more
+    const withPads = await count({ pads: { letters: new Map([['seraphim', 'A']]), nameOf: (id: string) => id, highlight: 'seraphim' } })
+    expect(withPads).toBe(before)
+  })
+
   it('draws no pad without boxes off the grid', async () => {
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} offGrid={[]} />)
     expect(r.scene.findAllByProps({ name: 'offgrid-pad' })).toHaveLength(0)

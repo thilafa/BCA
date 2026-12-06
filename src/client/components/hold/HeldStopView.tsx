@@ -16,7 +16,7 @@ export interface HeldStopViewProps {
   /** the run's cargo marks (commodityCodes): on the box tops and before each step line's commodity */
   codes: ReadonlyMap<string, string>
   /** the hold, the shared camera and the pad chips (display-only); null with no ship (the steps only) */
-  canvas: Pick<HoldCanvasProps, 'hold' | 'view' | 'direction' | 'onDirection' | 'hologram' | 'pads'> | null
+  canvas: Pick<HoldCanvasProps, 'hold' | 'view' | 'direction' | 'onDirection' | 'hologram'> | null
 }
 
 /**

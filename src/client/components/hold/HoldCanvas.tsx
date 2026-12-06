@@ -10,8 +10,6 @@ import { codeOf, UNKNOWN_MARK } from '@core/model/commodityCodes'
 import { normalizeDirection, sameDirection, type CameraDirection } from '@shared/camera'
 import { BayShell } from './BayShell'
 import { HoldMarks } from './HoldMarks'
-import { padDestinations } from './holdModel'
-import { padAnchor, PadChips, padDests, type PadChip } from './PadChips'
 import { holdCompass } from './holdCompass'
 import { BoxMesh } from './BoxMesh'
 import { boxColorIndex, type ColorBy } from './colorBy'
@@ -109,18 +107,6 @@ export interface HoldCanvasProps {
   onHologramEntry?: (entry: HoloEntry) => void
   /** a grid drawn in cyan: the calibration tool's selection */
   selectedBay?: string | null
-  /** a letter badge on each pad holding cargo (PadChips); absent: none (the calibration tool) */
-  pads?: PadChipsSource
-}
-
-/** What the pad badges need besides the boxes on view. */
-export interface PadChipsSource {
-  /** each destination's drop letter, in drop order (holdLetters) */
-  letters: ReadonlyMap<string, string>
-  /** a destination's display name */
-  nameOf: (id: string) => string
-  /** the destination pinned or hovered on the destination chips: its pad chips are on (they take no pointer) */
-  highlight?: string | null
 }
 
 /**
@@ -336,7 +322,6 @@ export function HoldScene({
   onNote,
   holo,
   selectedBay = null,
-  pads,
   onPickBox,
   pointerMissed
 }: HoldSceneProps): React.JSX.Element {
@@ -394,16 +379,6 @@ export function HoldScene({
     () => holdCompass(hold.bays, hold.anchored, sceneBays, placed, hold.fore, hullFrame),
     [hold.bays, hold.anchored, sceneBays, placed, hold.fore, hullFrame]
   )
-
-  // a letter badge on each pad holding cargo, its destinations in drop order (the off-grid pad has its own label)
-  const padChips = useMemo((): PadChip[] => {
-    if (!pads) return []
-    return padDestinations({ placements }, boxes, pads.letters.keys()).flatMap(({ bayId, places }) => {
-      const bay = hold.bays.find((b) => b.id === bayId)
-      if (!bay) return []
-      return [{ bayId, dests: padDests(places, pads.letters, pads.nameOf), anchor: padAnchor(bay, bayTransform(bay, hold.anchored, sceneBays, placed)) }]
-    })
-  }, [pads, placements, boxes, hold.bays, hold.anchored, sceneBays, placed])
 
   const noted = useRef(false)
   const begin = (next: Move): void => {
@@ -754,7 +729,6 @@ export function HoldScene({
       <CameraRig view={view} direction={direction} bays={sceneBays} anchored={hold.anchored} placed={placed} hull={hullFrame} marks={compass.corners} />
       {holo?.hull && <HoloHull hull={holo.hull} model={holo.model} />}
       <HoldMarks compass={compass} />
-      {pads && <PadChips pads={padChips} highlight={pads.highlight} />}
       {hold.bays.map((bay) => (
         <BayShell
           key={bay.id}
