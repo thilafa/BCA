@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import type { AppState } from '@core/model/types'
+import { codeOf, commodityCodes, commodityKey } from '@core/model/commodityCodes'
+import type { AppState, Contract } from '@core/model/types'
 import { BOX_SIZES } from '@core/model/types'
+import type { CargoLine } from '@core/plan/buildPlan'
 import { allowedBoxSizes } from '@core/plan/boxes'
 import { useBca } from '../BcaProvider'
 import { Tip } from '../help/Tip'
@@ -18,6 +20,31 @@ export function needsMaxBoxAtPickup(state: AppState, contractId: string): boolea
 }
 
 /**
+ * RK-R16: the panel's estimate, grouped by commodity: each commodity's cargo mark (as on the box tops), then its boxes
+ * largest first; commodities in the order of the contract's objectives, `·` between them. E.g. `AL 16 + 4 · TI 8 + 2`.
+ */
+export function estimateByCommodity(lines: readonly CargoLine[], contract: Contract, codes: ReadonlyMap<string, string>): string {
+  const rank = new Map<string, number>()
+  for (const o of contract.objectives) {
+    const key = commodityKey(o.commodity)
+    if (!rank.has(key)) rank.set(key, rank.size)
+  }
+  const groups = new Map<string, { commodity: string; boxes: number[] }>()
+  for (const l of lines) {
+    const key = commodityKey(l.commodity)
+    const group = groups.get(key) ?? { commodity: l.commodity, boxes: [] }
+    group.boxes.push(...l.boxes)
+    groups.set(key, group)
+  }
+  const at = (key: string): number => rank.get(key) ?? rank.size
+  return [...groups]
+    .filter(([, g]) => g.boxes.length > 0)
+    .sort(([a], [b]) => at(a) - at(b))
+    .map(([, g]) => `${codeOf(codes, g.commodity)} ${[...g.boxes].sort((a, b) => b - a).join(' + ')}`)
+    .join(' · ')
+}
+
+/**
  * CONFIRM MAX BOX for a contract without a max box size: `chip` is the Manifest row's amber chip that opens the size
  * row; `panel` is the pickup stop card's panel with the planned box estimate. A size sends the same `field.edit`
  * (maxBoxSize) the contract editor sends; the answer then makes both disappear.
@@ -30,8 +57,8 @@ export function ConfirmMaxBox({
 }: {
   contractId: string
   title: string
-  /** the planned boxes of this contract's pickup at the stop (panel); null on the chip */
-  estimate: number[] | null
+  /** this contract's pick lines at the stop, whose planned boxes the panel shows (panel); null on the chip */
+  estimate: readonly CargoLine[] | null
   variant: 'chip' | 'panel'
 }): React.JSX.Element {
   const { state, ships, send } = useBca()
@@ -39,6 +66,8 @@ export function ConfirmMaxBox({
   const [error, setError] = useState<string | null>(null)
   const allowed = allowedBoxSizes(ships.find((s) => s.name === state?.shipName) ?? null)
   const sizes = BOX_SIZES.filter((s) => allowed.includes(s))
+  const contract = state?.contracts[contractId]
+  const estimateText = estimate && contract ? estimateByCommodity(estimate, contract, commodityCodes(state)) : ''
 
   const choose = async (value: number): Promise<void> => {
     setError(null)
@@ -84,7 +113,7 @@ export function ConfirmMaxBox({
         {` · ${title}`}
       </div>
       {row}
-      {estimate && estimate.length > 0 && <div className="max-box-estimate mono amber">BOXES ESTIMATED LARGEST FIRST: {estimate.join(' + ')}</div>}
+      {estimateText !== '' && <div className="max-box-estimate mono amber">BOXES ESTIMATED LARGEST FIRST: {estimateText}</div>}
       {problem}
     </div>
   )

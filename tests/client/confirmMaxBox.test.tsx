@@ -7,6 +7,7 @@ import { ConfirmMaxBox } from '../../src/client/components/ConfirmMaxBox'
 import { HELP } from '../../src/client/help/helpText'
 import { useBca } from '../../src/client/BcaProvider'
 import { bcaApi, contract, line, planView } from './bcaFixtures'
+import { objective } from '../builders'
 import css from '../../src/client/theme.css?raw'
 
 // reader asks §3: CONFIRM MAX BOX — a light confirmation for a contract without a max box size
@@ -99,11 +100,44 @@ describe('CONFIRM MAX BOX panel (Route stop card)', () => {
     const panel = all[0]!
     expect(panel.closest('.stop-card')).toHaveTextContent('Port Tressler')
     expect(panel.querySelector('.max-box-title')).toHaveTextContent(`CONFIRM MAX BOX · ${TITLE}`)
-    expect(panel.querySelector('.max-box-estimate')).toHaveTextContent(/^BOXES ESTIMATED LARGEST FIRST: 16 \+ 4$/)
+    expect(panel.querySelector('.max-box-estimate')).toHaveTextContent(/^BOXES ESTIMATED LARGEST FIRST: AG 16 \+ 4$/)
     expect(panel.querySelector('[data-help]')).toHaveAttribute('data-help', 'contract.confirmMaxBox')
     expect(panel.textContent).not.toContain('?')
     fireEvent.click(within(panel).getByRole('button', { name: 'Max box 8 SCU' }))
     expect(api.send).toHaveBeenCalledWith({ type: 'field.edit', origin: 'user', contractId: 'C1', objectiveId: null, field: 'maxBoxSize', value: 8 })
+  })
+
+  it('groups the estimate by commodity (RK-R16): each cargo mark, then its boxes largest first, in objective order', () => {
+    const three = contract({
+      maxBoxSize: null,
+      title: TITLE,
+      objectives: [
+        objective({ id: 'C1:0', commodity: 'Aluminum', scuTotal: 20, pickup: 'tressler', destination: 'seraphim' }),
+        objective({ id: 'C1:1', commodity: 'Titanium', scuTotal: 26, pickup: 'tressler', destination: 'seraphim' }),
+        objective({ id: 'C1:2', commodity: 'Tungsten', scuTotal: 14, pickup: 'tressler', destination: 'seraphim' })
+      ]
+    })
+    const base = planView()
+    const [pick, drop] = base.stops
+    // the pick lines come in another order, and one objective's boxes in two lines: the panel orders and joins them
+    const stops = [
+      {
+        ...pick!,
+        picks: [
+          line({ objectiveId: 'C1:2', commodity: 'Tungsten', scu: 14, boxes: [8, 4, 2] }),
+          line({ objectiveId: 'C1:1', commodity: 'Titanium', scu: 18, boxes: [16, 2] }),
+          line({ objectiveId: 'C1:0', commodity: 'Aluminum', scu: 20, boxes: [16, 4] }),
+          line({ objectiveId: 'C1:1', commodity: 'Titanium', scu: 8, boxes: [8] }),
+          line({ contractId: 'C2', objectiveId: 'C2:0', commodity: 'Gold', scu: 32, boxes: [32] })
+        ]
+      },
+      { ...drop!, drops: [line({ scu: 60, boxes: [16] })] }
+    ]
+    mockBca({ plan: { ...base, stops, nextStop: stops[0]! } }, { contracts: { C1: three } })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(panels()[0]!.querySelector('.max-box-estimate')).toHaveTextContent(
+      /^BOXES ESTIMATED LARGEST FIRST: AL 16 \+ 4 · TI 16 \+ 8 \+ 2 · TU 8 \+ 4 \+ 2$/
+    )
   })
 
   it('once the contract has a value, the panel disappears', () => {

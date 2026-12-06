@@ -196,7 +196,7 @@ export function StopList({
                   key={id}
                   contractId={id}
                   title={titleOf(id)}
-                  estimate={s.picks.filter((l) => l.contractId === id).flatMap((l) => l.boxes)}
+                  estimate={s.picks.filter((l) => l.contractId === id)}
                   variant="panel"
                 />
               ))}
