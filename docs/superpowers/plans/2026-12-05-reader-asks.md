@@ -364,6 +364,36 @@ one client component used in two places. Plan snapshots are written by the store
 - [ ] **Step 4: Run** focused, `npm test` and `npm run typecheck`.
 - [ ] **Step 5: Commit** `feat(hold): a destination chip on each pad`.
 
+### Task 10b: No question marks in place of values (owner, 2026-12-06)
+
+Owner rule: it does not sound professional to ask the player what they are looking at. BCA states what it knows and
+asks only through action cards, for things it cannot know: SCU HERE?, CONFIRM MAX BOX, and WHICH CONTRACT? /
+WHICH PICKUP IS THIS? in reviews. Those stay. A value BCA lacks is shown as `—` in the muted tone, never as `?`.
+
+- `FRONT?` becomes `FRONT`. When the bow comes from the convention rather than the grid markup, the chip looks the
+  same as for a known bow. The arrow keeps pointing where it does today.
+- `REWARD ?` (`src/client/components/manifest/ContractDetail.tsx:241`) and `MAX BOX ?`
+  (`src/client/components/manifest/ManifestTable.tsx:105`) show `—`. Where the label must stay readable, the label
+  stays and only the value becomes `—`.
+
+**Files:**
+- Modify: `src/client/components/hold/holdCompass.ts` (remove `FRONT_GUESS_LABEL`; chips no longer depend on
+  `known` for text or tone); `src/client/theme.css:3722` comment; the code in `src/core/hold/fleetyardsGrids.ts`
+  that says `FRONT?` (lines near 491 and 640)
+- Test: the existing holdCompass tests (update the guess cases)
+
+- Modify also: `ContractDetail.tsx`, `ManifestTable.tsx` and their tests.
+- [ ] **Step 1:** Change the tests:
+  - a convention bow gives a chip whose parts are `[{ text: 'FRONT', tone: 'green' }]`, with a green border, the same
+    as a known bow;
+  - a contract with no reward shows `—` in ContractDetail;
+  - a contract with no max box size shows `—` in ManifestTable;
+  - a grep over `src` for `FRONT?`, `REWARD ?` and `MAX BOX ?` finds nothing.
+- [ ] **Step 2: Run.** Expect FAIL.
+- [ ] **Step 3: Implement.** Keep `FrontArrow.known`; it is still used for the arrow placement logic.
+- [ ] **Step 4: Run** focused, `npm test` and `npm run typecheck`.
+- [ ] **Step 5: Commit** `fix(hold): FRONT without a question mark`.
+
 ### Task 10: Docs and rulings
 
 **Files:**
