@@ -87,12 +87,30 @@ describe('readContract', () => {
     expect(result.fields.uncertain).toContain('maxBoxSize')
   })
 
-  it("resolves the game's location placeholder to where the owner is", async () => {
-    const placeholder: RawRead = { ...RAW, objectives: [{ ...RAW.objectives[0]!, pickup: 'location' }] }
-    const state = { ...emptyState(), currentLocation: 'Everus Harbor' }
-    const result = await readContract(PNG, setup('claude', { claude: fakeEngine('claude', { read: async () => placeholder }) }, state).deps)
+  const placeholder: RawRead = { ...RAW, objectives: [{ ...RAW.objectives[0]!, pickup: 'location' }] }
+  const readPlaceholder = (at: string) => {
+    const state: AppState = { ...emptyState(), currentLocation: 'Everus Harbor', currentLocationSet: { origin: 'log', at } }
+    return readContract(PNG, setup('claude', { claude: fakeEngine('claude', { read: async () => placeholder }) }, state).deps)
+  }
+
+  it("resolves the game's location placeholder to where the owner is, set within 30 minutes of the read", async () => {
+    const result = await readPlaceholder('2026-11-26T09:31:00Z')
     expect(result.fields.objectives[0]).toMatchObject({ pickupId: 'Everus Harbor', rawPickup: 'location' })
     expect(result.fields.uncertain).not.toContain('objectives.0.pickup')
+  })
+
+  it('never resolves the placeholder from a stale location: the read behaves as if the location were unknown', async () => {
+    const stale = await readPlaceholder('2026-11-26T09:29:00Z')
+    const unknown = await readContract(PNG, setup('claude', { claude: fakeEngine('claude', { read: async () => placeholder }) }).deps)
+    expect(stale.fields.objectives[0]!.pickupId).not.toBe('Everus Harbor')
+    expect(stale.fields).toEqual(unknown.fields)
+    expect(stale.error).toEqual(unknown.error)
+  })
+
+  it('a location with no record of when it was set does not resolve the placeholder', async () => {
+    const state: AppState = { ...emptyState(), currentLocation: 'Everus Harbor' }
+    const result = await readContract(PNG, setup('claude', { claude: fakeEngine('claude', { read: async () => placeholder }) }, state).deps)
+    expect(result.fields.objectives[0]!.pickupId).not.toBe('Everus Harbor')
   })
 
   for (const provider of ['claude', 'openai'] as const) {
