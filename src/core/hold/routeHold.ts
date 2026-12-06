@@ -165,22 +165,27 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
   // the excess over the ship's SCU goes off-grid: what the route counts (PlanView.offGridScu)
   const planned = planHold(hold.bays, events, { fixed, pins: Object.values(state.boxPins), offGridPinned: toggled, capacity: ship!.scu }).steps
 
-  // a pin of a box this plan loads that the planner could not honor (its spot is taken, unsupported or
-  // no longer a spot) can no longer apply: counted with the stale placements, and the store drops it.
-  // A pinned box the excess over the ship's SCU sends off the grid keeps its pin: its spot is still legal
+  // a pin of an active objective whose box no longer exists, or whose spot fails a geometric check (bay gone,
+  // size, bounds, maxSize: placementProblem), can never apply again: the store drops it (RK-R12). A pin the
+  // planner could not honor only for this plan (its spot is taken for part of its stay, or not carried for the
+  // whole of it) stays in boxPins and is counted with the stale placements on every plan that leaves it unhonored.
+  // A pinned box the excess over the ship's SCU sends off the grid is honored: its spot is still legal
+  const droppedPins = Object.entries(state.boxPins).flatMap(([id, pin]) =>
+    pin.boxId === id && active.has(parseBoxId(id)?.objectiveId ?? '') && placementProblem(state, pin, ref) !== null ? [id] : []
+  )
+  const dropping = new Set(droppedPins)
   const loadedAt = new Map<string, number>()
   loads.forEach((ids, i) => ids.forEach((id) => loadedAt.set(id, i)))
-  const droppedPins = Object.entries(state.boxPins).flatMap(([id, pin]) => {
+  const unhonored = Object.entries(state.boxPins).filter(([id, pin]) => {
     const i = loadedAt.get(id)
-    if (i === undefined || pin.boxId !== id) return []
+    if (i === undefined || pin.boxId !== id || dropping.has(id)) return false
     const step = planned[i + 1]!
-    if (step.offGrid.some((q) => q.boxId === id)) return []
+    if (step.offGrid.some((q) => q.boxId === id)) return false
     const p = step.placements.find((q) => q.boxId === id)
-    const honored = p !== undefined && p.bayId === pin.bayId && p.x === pin.x && p.y === pin.y && p.z === pin.z
-    return honored ? [] : [id]
-  })
-  // pins the reducer dropped in this batch (their box left its leg without coming aboard)
-  const invalid = stale + droppedPins.length + (state.lostPins?.length ?? 0)
+    return !(p !== undefined && p.bayId === pin.bayId && p.x === pin.x && p.y === pin.y && p.z === pin.z)
+  }).length
+  // and the pins dropped for good: droppedPins and the ones the reducer dropped in this batch (lostPins)
+  const invalid = stale + unhonored + droppedPins.length + (state.lostPins?.length ?? 0)
   if (invalid > 0) warnings.push(plural(invalid, 'PLACEMENT NO LONGER VALID', 'PLACEMENTS NO LONGER VALID'))
 
   const byExit = (i: number): UnloadItem[] => {

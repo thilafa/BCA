@@ -137,21 +137,61 @@ describe('moved boxes survive replanning (§7.1)', () => {
     expect(plannedAt(store.plan.hold, 'o1~p0#0')).toBe(where(pin))
   })
 
-  it('a pin whose spot is no longer legal is counted in the warning and leaves boxPins in the same command', () => {
+  it('a pin unhonored only because a box aboard holds its spot stays, counted on every plan, and applies again once the spot is free', () => {
     // o1 is aboard (to C) without a spot; o2 loads at B (to C), pinned at the front of large-c2
-    const spot = (boxId: string): BoxPlacement => ({ boxId, bayId: 'large-c2', x: 0, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false })
+    const spot = (boxId: string, x = 0): BoxPlacement => ({ boxId, bayId: 'large-c2', x, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false })
     const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 32)]), contract('c2', [obj('o2', 'B', 'C', 32)])], { aboard: { o1: 32 } }))
     dispatch(store, move(spot('o2~p0#0')))
     expect(plannedAt(store.plan.hold, 'o2~p0#0')).toBe(where(spot('x')))
     expect(noLongerValid(store.plan.hold)).toEqual([])
-    // the owner puts o1's real box there: it stays aboard while o2 loads, so the pin can no longer apply
+    // the owner puts o1's real box there: it stays aboard while o2 loads, so the pin cannot apply in this plan
     dispatch(store, move(spot('o1#0')))
     expect(store.state.boxPlacements['o1#0']).toEqual(spot('o1#0'))
     expect(noLongerValid(store.plan.hold)).toEqual(['1 PLACEMENT NO LONGER VALID'])
-    expect(store.state.boxPins).toEqual({})
-    // dropped once: the next command neither counts it again nor brings it back
+    expect(store.state.boxPins).toEqual({ 'o2~p0#0': spot('o2~p0#0') })
+    expect(store.plan.hold.droppedPins).toBeUndefined()
+    // still unhonored on the next plan: counted again, still kept
     dispatch(store, { type: 'location.setCurrent', origin: 'user', id: 'A' })
+    expect(noLongerValid(store.plan.hold)).toEqual(['1 PLACEMENT NO LONGER VALID'])
+    expect(store.state.boxPins).toEqual({ 'o2~p0#0': spot('o2~p0#0') })
+    // o1's box moves away: the pin applies again
+    dispatch(store, move(spot('o1#0', 4)))
+    expect(plannedAt(store.plan.hold, 'o2~p0#0')).toBe(where(spot('x')))
     expect(noLongerValid(store.plan.hold)).toEqual([])
+  })
+
+  it('a pin stacked on a box that drops at C survives a reroute that drops its carrier first, and applies again after a reroute back', () => {
+    // o1's 32 is aboard (to C) on the floor of large-c2; o2's 16 loads at A (to B), pinned on top of it
+    const carrier: BoxPlacement = { boxId: 'o1#0', bayId: 'large-c2', x: 0, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false }
+    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 32)]), contract('c2', [obj('o2', 'A', 'B', 16)])], { aboard: { o1: 32 } }))
+    dispatch(store, move(carrier))
+    expect(store.plan.stops.map((s) => s.locationId)).toEqual(['A', 'B', 'C'])
+    const pin: BoxPlacement = { boxId: 'o2~p0#0', bayId: 'large-c2', x: 0, y: 2, z: 0, w: 2, l: 4, h: 2, rotated: false }
+    dispatch(store, move(pin))
+    expect(plannedAt(store.plan.hold, 'o2~p0#0')).toBe(where(pin))
+    expect(noLongerValid(store.plan.hold)).toEqual([])
+    // A, C, B: the carrier leaves at C while o2 stays aboard until B, so the pin is not carried for its whole stay
+    dispatch(store, { type: 'route.setManualOrder', origin: 'user', order: ['A', 'C', 'B'] })
+    expect(store.plan.stops.map((s) => s.locationId)).toEqual(['A', 'C', 'B'])
+    expect(plannedAt(store.plan.hold, 'o2~p0#0')).not.toBe(where(pin))
+    expect(noLongerValid(store.plan.hold)).toEqual(['1 PLACEMENT NO LONGER VALID'])
+    expect(store.state.boxPins['o2~p0#0']).toEqual(pin)
+    // back to A, B, C: honored again
+    dispatch(store, { type: 'route.setManualOrder', origin: 'user', order: ['A', 'B', 'C'] })
+    expect(plannedAt(store.plan.hold, 'o2~p0#0')).toBe(where(pin))
+    expect(noLongerValid(store.plan.hold)).toEqual([])
+    expect(store.state.boxPins['o2~p0#0']).toEqual(pin)
+  })
+
+  it('a pin whose bay is gone, or whose spot no longer fits its box, leaves boxPins on the next command', () => {
+    // as after a reference-data update: a pin in a bay the ship no longer has, and one at a 16 SCU box's extents for a 32
+    const gone: BoxPlacement = { boxId: 'o1~p0#0', bayId: 'no-such-bay', x: 0, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false }
+    const misfit: BoxPlacement = { boxId: 'o2~p0#0', bayId: 'large-c2', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
+    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 32)]), contract('c2', [obj('o2', 'A', 'B', 32)])], {
+      boxPins: { 'o1~p0#0': gone, 'o2~p0#0': misfit }
+    }))
+    expect([...(store.plan.hold.droppedPins ?? [])].sort()).toEqual(['o1~p0#0', 'o2~p0#0'])
+    dispatch(store, { type: 'location.setElevatorOverride', origin: 'user', id: 'D', value: true })
     expect(store.state.boxPins).toEqual({})
   })
 
@@ -233,18 +273,15 @@ describe('moved boxes survive replanning (§7.1)', () => {
   })
 
   it('UNDO of a later, unrelated command does not bring a dropped pin back', () => {
-    const spot = (boxId: string, x = 0): BoxPlacement => ({ boxId, bayId: 'large-c2', x, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false })
-    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 32)]), contract('c2', [obj('o2', 'B', 'C', 32)])], { aboard: { o1: 32 } }))
-    dispatch(store, move(spot('o2~p0#0')))
-    // N: o1's box takes the pinned spot (the pin is dropped); N+1: o1's box moves away, the spot is free again
-    dispatch(store, move(spot('o1#0')))
+    const gone: BoxPlacement = { boxId: 'o1~p0#0', bayId: 'no-such-bay', x: 0, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false }
+    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 32)])], { boxPins: { 'o1~p0#0': gone } }))
+    // N drops the pin; N+1, unrelated, is undone: N replays
+    dispatch(store, { type: 'location.setCurrent', origin: 'user', id: 'A' })
     expect(store.state.boxPins).toEqual({})
-    dispatch(store, move(spot('o1#0', 4)))
-    // N+2, unrelated, undone: N and N+1 replay
     dispatch(store, { type: 'location.setElevatorOverride', origin: 'user', id: 'D', value: true })
     expect(store.undo()).toBe(true)
-    expect(store.state.boxPlacements['o1#0']).toEqual(spot('o1#0', 4))
     expect(store.state.boxPins).toEqual({})
+    expect(store.plan.hold.droppedPins).toBeUndefined()
     expect(noLongerValid(store.plan.hold)).toEqual([])
   })
 
