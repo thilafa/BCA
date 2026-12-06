@@ -105,7 +105,70 @@ NEEDS: destination of objective 2
 - The queue lives on each client, in memory, as the single read does today. A device that connects later does not see
   earlier reads; that has not changed.
 
-## 5. Out of scope
+## 5. The game's "location" placeholder is where the owner is
+
+Evidence: on 2026-12-02 01:37Z, at the Nyx Gateway (Pyro), the contract "Locationname, Gaslight > Ruin Station" listed
+its pickup at that gateway as the game's placeholder "location". In Stanton the same placeholder has no stand-in at all
+(`placeMatcher` only maps it to the Nyx Gateway in Pyro). The pickup stays unmatched, so it is left out of the route.
+That matches the owner's report that the first pickup at Everus Harbor on 2026-11-30 was skipped and had to be
+entered by hand. The log for that contract (`579ee5e4`) had no "New Objective" lines, so its pickups came only from
+the screen read.
+
+- A place text the game left as the location placeholder resolves to **where the owner is when the read is taken**
+  (`state.currentLocation`, a known location). It is still marked `assumed` (amber, with the game-placeholder note).
+  AUTO-SCAN reads a moment after the accept, so this is the station the contract was accepted at.
+- When BCA does not know where the owner is, the current rule applies (the Nyx Gateway (Pyro) stand-in in Pyro, and
+  otherwise unmatched).
+- `normalizeRead` gets the current location as an input (beside `ship`). The UI uses the same value wherever it
+  explains an assumed place (`ContractDetail`, `PLACEHOLDER_ASSUMED_NOTE`).
+- Ask, don't block (owner rule):
+  - A read whose only doubt is a pickup assumed to be **where the owner is** auto-applies. The pickup is kept and
+    shown amber.
+  - The review never starts with such a pickup unticked (`initialSkips` keeps it).
+  - The stop card at that place asks `PICKUP HERE? · the game showed "location"`, with a tip and two buttons: YES
+    (clears the amber) and NOT HERE (opens the contract's pickup editor).
+  - An assumed place that is not where the owner is (the old Pyro stand-in) keeps today's handling.
+
+## 6. Keep the planned route with the run
+
+The run history keeps only the stops made (`run.stops`), not what BCA planned, so a report like "the route skipped my
+station" cannot be reconstructed afterwards.
+
+- Each time the planned stop order changes, the run records one snapshot in `run.plans`. A snapshot holds the time,
+  the start (`currentLocation`), the ordered stop places, and per stop the contract ids and SCU picked and dropped.
+- At most 50 snapshots are kept per run; the oldest are dropped first. Snapshots are archived with the run into
+  `history.json`.
+- The snapshots are never shown in the UI. They exist for diagnosis only.
+- The state stays at `version: 4`. The field is optional, and an older state without it loads unchanged.
+
+## 7. One pad per destination, and a destination chip on each pad
+
+On ships with many small grids (MISC Hull B: 16 pads of 32 SCU on two sides), the planner keeps filling a pad it has
+already opened before it opens a new one (`placeOnGrid`: `homes` lists open bays, and only then `fresh.slice(0, 1)`).
+A pad that holds 20 SCU for one destination takes the next destination's boxes into its last 12 SCU. The planner
+already plans the whole route: drops are ordered by exit depth (FILO) across every stop. Only the choice of bay mixes
+destinations.
+
+- **Rule.** A unit (one drop stop's boxes loaded at one stop) goes, in order:
+  1. into a bay that already holds cargo for the same drop stop;
+  2. into an **empty** loadable bay, while one exists that fits it whole;
+  3. only then into an open bay that holds other destinations, as today;
+  4. then spill and concessions, as today.
+- **Which empty bay first.** Today's order stays: the final delivery takes the smallest bay that fits whole; other
+  units take the next bay in the ship's list.
+- **Large ships.** On ships with a few large bays (Ironclad, C2) the rule changes little: a destination opens a second
+  bay only when one is free and fits it whole. The existing hold tests must still pass, and the expected placements
+  that change must be reviewed one by one, not just updated.
+- **FILO is unchanged.** Inside a bay the exit-depth order is unchanged. A destination that spans several bays keeps
+  them together where possible ("bays already holding this stop count as home").
+- **Chip on each pad.** In the 3D hold view, each pad that holds cargo shows a small floating label above it:
+  - the destination's location colour and short name, in the existing destination chip style (Polish 3);
+  - `MIXED` when a pad holds more than one destination;
+  - it uses the same hover/pin highlight as the destination chips above the view;
+  - it shows in BEFORE and AFTER LOADING, and on the held stop and the overlay card.
+  This reuses an existing visual form and adds no new one.
+
+## 8. Out of scope
 
 - Correcting an existing contract from another screenshot needs nothing new: a later read of the same contract (the
   hotkey with the contract open in mobiGlas, or CAPTURE on the contract's NO OBJECTIVES banner or in Quick Fix) is
@@ -115,7 +178,7 @@ NEEDS: destination of objective 2
 - Persisting the queue across restarts, or sharing a discard between devices.
 - Reading the max box size from text further down the screen.
 
-## 6. Tests
+## 9. Tests
 
 - `normalizeRead`: absent max box size → not uncertain; present but unreadable → uncertain; truncated "above"
   reference → certain; guessed place → still uncertain.
@@ -125,3 +188,12 @@ NEEDS: destination of objective 2
   a read, and `read.applied` removes it on every client.
 - CONFIRM MAX BOX: the Manifest chip and the stop card panel appear and disappear as specified, and send
   `contract.edit`.
+- Placeholder: with a known current location, "location" resolves there (assumed). This holds in Stanton and in Pyro.
+  Without one, today's rule applies. A read whose only doubt is that pickup auto-applies and keeps it. The review keeps
+  it ticked. PICKUP HERE? appears and clears.
+- Planned route: a route change appends one snapshot; an unchanged plan appends none; at most 50 are kept; they are
+  archived with the run; an old state loads.
+- Hold, on the MISC Hull B with 3 destinations of 20 SCU each: no pad holds two destinations while empty pads remain.
+  With more cargo than pads, mixing still happens and nothing is left homeless that fits today. The Ironclad and C2
+  regression routes from the 2026-11-27 diagnosis still have zero FILO concessions.
+- Pad chip: one chip per pad with cargo, `MIXED` for a mixed pad, and highlight shared with the chips above the view.
