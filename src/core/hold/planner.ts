@@ -158,7 +158,8 @@ function placeOnGrid(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 
   const runPass = (queue: PlanBox[][], shaping: boolean, row = 0): Pass => {
     const slots = seeds.map((s) => ({ ...s }))
     const byBox = new Map(slots.map((s) => [s.box.id, s]))
-    const open: BayCtx[] = []
+    // a seeded bay (fixed or pinned cargo) is occupied: home for its stops, open cargo for the others
+    const open: BayCtx[] = loadable.filter((b) => slots.some((s) => s.bay === b.idx))
     const failedUnits = new Set<string>()
     let homeless = 0
     const concessions: Concession[] = []
@@ -167,27 +168,40 @@ function placeOnGrid(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 
       const drop = dropOf(unit[0]!.id)
       const stop = unit[0]!.dropIndex
       const deep = drop === lastDrop
-      // whole unit clean, then a fresh bay, then spilled, then per-box concessions; bays already holding this stop count as home
+      // one pad per destination while empty pads remain (spec §7): a bay already holding this stop, then an empty bay
+      // that fits the whole unit, then an open bay holding other stops; then spilled, then per-box concessions
       const has = (b: BayCtx): boolean => slots.some((s) => s.bay === b.idx && s.stop === stop)
-      const homes = open
-        .filter(has)
-        .concat(loadable.filter((b) => !open.includes(b) && has(b)))
-        .concat(open.filter((b) => !has(b)))
+      const own = open.filter(has).concat(loadable.filter((b) => !open.includes(b) && has(b)))
       const seat = (cfg: BayCtx[]): Slot[] | null =>
         row && shaping && cfg.length === 1 && cfg[0]!.solo
           ? seatBlock(cfg[0]!, slots, unit, load, drop, row)
           : seatUnit(cfg, slots, unit, load, drop, shaping, deep)
+      const take = (b: BayCtx): void => {
+        if (!open.includes(b)) open.push(b)
+      }
       let placed: Slot[] | null = null
-      for (const b of homes) if ((placed = seat([b]))) break
-      if (!placed) {
-        // final delivery opens the smallest bay that fits whole, else it hogs the big bay's rows a mid-run stop needed
-        const fresh = loadable.filter((b) => !open.includes(b))
-        if (deep) fresh.sort((a, b) => a.cw * a.dl * a.h - b.cw * b.dl * b.h)
-        for (const next of deep ? fresh : fresh.slice(0, 1))
+      for (const b of own) if ((placed = seat([b]))) break
+      // final delivery opens the smallest bay that fits whole, else it hogs the big bay's rows a mid-run stop needed
+      const empty = loadable.filter((b) => !open.includes(b) && !has(b))
+      if (deep) empty.sort((a, b) => a.cw * a.dl * a.h - b.cw * b.dl * b.h)
+      if (!placed)
+        for (const next of empty)
           if ((placed = seat([next]))) {
-            open.push(next)
+            take(next)
             break
           }
+      if (!placed) for (const b of open.filter((b) => !has(b))) if ((placed = seat([b]))) break
+      // too big for any one bay: spread over its own bays and as few empty ones as hold it, before mixing
+      if (!placed && empty.length) {
+        const volume = unit.reduce((n, b) => n + b.size, 0)
+        const room = (b: BayCtx): number => b.cw * b.dl * b.h
+        let cap = own.reduce((n, b) => n + room(b), 0)
+        for (let k = 1; k <= empty.length && !placed; k++) {
+          cap += room(empty[k - 1]!)
+          if (cap < volume || (k === 1 && !own.length)) continue
+          const cfg = own.concat(empty.slice(0, k))
+          if ((placed = seat(cfg))) for (const b of cfg) if (placed.some((s) => s.bay === b.idx)) take(b)
+        }
       }
       if (!placed && open.length) placed = seat(open)
       if (!placed) {
