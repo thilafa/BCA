@@ -7,7 +7,7 @@ import { CAPTURE_NO_CROP, READ_TIMED_OUT } from '@shared/protocol'
 const empty = { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }
 
 describe('ReadBanner', () => {
-  it('shows engine, model, time and the matched contract with REVIEW and DISMISS', () => {
+  it('shows engine, model, time and the matched contract with REVIEW and DISCARD', () => {
     const onReview = vi.fn()
     const onDismiss = vi.fn()
     render(<ReadBanner read={read()} matchedTitle="CX-2291" onReview={onReview} onDismiss={onDismiss} />)
@@ -17,7 +17,7 @@ describe('ReadBanner', () => {
     expect(banner).toHaveTextContent('2.4 s')
     expect(banner).toHaveTextContent('MATCHED CX-2291')
     fireEvent.click(screen.getByRole('button', { name: 'REVIEW' }))
-    fireEvent.click(screen.getByRole('button', { name: 'DISMISS' }))
+    fireEvent.click(screen.getByRole('button', { name: 'DISCARD' }))
     expect(onReview).toHaveBeenCalledTimes(1)
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })

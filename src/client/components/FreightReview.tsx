@@ -4,6 +4,7 @@ import { FREIGHT_BOX_SIZES, type FreightTileRead } from '@core/reader/freight/ty
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
 import { messageOf } from './manifest/manifestModel'
+import { queueCount, ReadQueueNav, type ReadQueuePosition } from './ReadBanner'
 import { ENGINE_LABELS } from './readModel'
 import { Stepper } from './Stepper'
 
@@ -27,10 +28,12 @@ export interface FreightBannerProps {
   read: ReadResult
   onReview: () => void
   onDismiss: () => void
+  /** the read's place among the reads waiting for review */
+  queue?: ReadQueuePosition
 }
 
 /** A freight terminal read that was not applied on its own: what it found, and REVIEW. */
-export function FreightBanner({ read, onReview, onDismiss }: FreightBannerProps): React.JSX.Element {
+export function FreightBanner({ read, onReview, onDismiss, queue }: FreightBannerProps): React.JSX.Element {
   const bca = useBca()
   const places = useMemo(() => bca.locations.map((l) => l.name), [bca.locations])
   const freight = planOf(read, bca, places, {})
@@ -38,7 +41,7 @@ export function FreightBanner({ read, onReview, onDismiss }: FreightBannerProps)
   return (
     <div className="banner read-banner" role="status" aria-label="Freight read">
       <span>
-        FREIGHT READ · {ENGINE_LABELS[read.engine]} · {(read.ms / 1000).toFixed(1)} s · <b>{contracts === 1 ? '1 CONTRACT' : `${contracts} CONTRACTS`}</b>
+        FREIGHT READ{queueCount(queue)} · {ENGINE_LABELS[read.engine]} · {(read.ms / 1000).toFixed(1)} s · <b>{contracts === 1 ? '1 CONTRACT' : `${contracts} CONTRACTS`}</b>
         {freight && freight.totals.mismatches.length > 0 && <small className="read-chain mono amber">{freight.totals.mismatches.join('; ')}</small>}
         {read.error && <small className="read-chain mono amber">{read.error}</small>}
       </span>
@@ -48,6 +51,7 @@ export function FreightBanner({ read, onReview, onDismiss }: FreightBannerProps)
       <button type="button" className="touch-target" onClick={onDismiss}>
         DISMISS
       </button>
+      <ReadQueueNav queue={queue} />
     </div>
   )
 }

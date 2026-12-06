@@ -3135,6 +3135,23 @@ button.primary {
   letter-spacing: 0.12em;
 }
 
+/* a read banner on a narrow screen: the text wraps (a long title breaks anywhere) and its buttons drop to the next
+   line whole, never squeezed */
+.read-banner {
+  flex-wrap: wrap;
+}
+
+.read-banner > span {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.read-banner button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .read-chain {
   display: block;
   margin-top: 4px;

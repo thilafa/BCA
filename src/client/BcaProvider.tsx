@@ -19,7 +19,7 @@ export interface BcaApi extends ConnectionSnapshot {
   undo(readId?: string): Promise<void>
   updateSettings(patch: SettingsPatch): Promise<void>
   resync(): Promise<void>
-  /** SCAN: captures and reads the contract on the PC; the result arrives as `read`. `target`: CAPTURE for one contract, whose read also comes back with the ack (a `fill` one only so) */
+  /** SCAN: captures and reads the contract on the PC; the result joins `reads`. `target`: CAPTURE for one contract, whose read also comes back with the ack (a `fill` one only so) */
   readNow(target?: ReadTarget): Promise<ReadAck>
   /** stores a freight read's tile as a template of `size` (the freight review's size choice) */
   teachFreight(readId: string, tile: number, size: number): Promise<void>
@@ -38,7 +38,10 @@ export interface BcaApi extends ConnectionSnapshot {
   overlayMode(mode: OverlayRuntime['mode']): Promise<AckResult>
   /** steps the overlay's hold by one, as the previous / next hotkeys do; only the PC running BCA may */
   overlayStep(delta: 1 | -1): Promise<AckResult>
-  dismissRead(): void
+  /** drops a read from this client's queue: the one on show, or the read `id` */
+  dismissRead(id?: string): void
+  /** puts a waiting read on show */
+  showRead(id: string): void
   /** shows an undone read again on this client, to review it */
   restoreRead(read: ReadResult): void
   /** the contract whose detail panel is open, if any */
@@ -100,7 +103,8 @@ export function useBca(): BcaApi {
       releaseHeld: () => conn.releaseHeld(),
       overlayMode: (mode) => conn.overlayMode(mode),
       overlayStep: (delta) => conn.overlayStep(delta),
-      dismissRead: () => conn.dismissRead(),
+      dismissRead: (id) => conn.dismissRead(id),
+      showRead: (id) => conn.showRead(id),
       restoreRead: (read) => conn.restoreRead(read)
     }),
     [conn]

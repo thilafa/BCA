@@ -178,6 +178,8 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     bodies: [],
     status: null,
     local: true,
+    // the read on show waits alone, unless the test gives the queue
+    reads: over.reads ?? (over.read ? [over.read] : []),
     read: null,
     ownRead: null,
     undoableRead: null,
@@ -204,6 +206,7 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     overlayMode: vi.fn().mockResolvedValue({ ok: true }),
     overlayStep: vi.fn().mockResolvedValue({ ok: true }),
     dismissRead: vi.fn(),
+    showRead: vi.fn(),
     restoreRead: vi.fn(),
     contractDetailId: null,
     openContractDetail: vi.fn(),
