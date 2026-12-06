@@ -113,6 +113,57 @@ describe('the action wiring', () => {
     expect(onWarning).toHaveBeenCalledTimes(1)
   })
 
+  it('a warning that lights during the power-on mute and stays lit chimes once when the mute ends (T9)', () => {
+    const { onWarning, wiring, clock } = setup()
+    wiring.status('connected')
+    clock.now = 0
+    wiring.frame(withWarnings(quiet, false))
+    clock.now = 5_000
+    wiring.frame(withWarnings(quiet, false))
+    wiring.frame(withWarnings(quiet, true))
+    clock.now = 5_500
+    wiring.frame(withWarnings(lit(), true))
+    clock.now = 7_999
+    wiring.frame(withWarnings(lit(), true))
+    expect(onWarning).not.toHaveBeenCalled()
+    clock.now = 8_000
+    wiring.frame(withWarnings(lit(), true))
+    expect(onWarning).toHaveBeenCalledTimes(1)
+    clock.now = 8_100
+    wiring.frame(withWarnings(lit(), true))
+    expect(onWarning).toHaveBeenCalledTimes(1)
+  })
+
+  it('a power-on transient that goes out before the mute ends never chimes (T9)', () => {
+    const { onWarning, wiring, clock } = setup()
+    wiring.status('connected')
+    wiring.frame(withWarnings(quiet, false))
+    clock.now = 5_000
+    wiring.frame(withWarnings(quiet, true))
+    clock.now = 5_200
+    wiring.frame(withWarnings(lit(), true))
+    clock.now = 7_200
+    wiring.frame(withWarnings(quiet, true))
+    clock.now = 8_000
+    wiring.frame(withWarnings(quiet, true))
+    clock.now = 9_000
+    wiring.frame(withWarnings(quiet, true))
+    expect(onWarning).not.toHaveBeenCalled()
+  })
+
+  it('a ship that appears with a lamp already lit stays a baseline when the mute ends (T9)', () => {
+    const { onWarning, wiring, clock } = setup()
+    wiring.status('connected')
+    wiring.frame({ ship: null, actor: null })
+    clock.now = 10_000
+    wiring.frame(withWarnings(lit()))
+    clock.now = 13_000
+    wiring.frame(withWarnings(lit()))
+    clock.now = 14_000
+    wiring.frame(withWarnings(lit()))
+    expect(onWarning).not.toHaveBeenCalled()
+  })
+
   it("stays silent for 3 s after the ship's power goes from off to on (T6)", () => {
     const { onWarning, wiring, clock } = setup()
     wiring.status('connected')

@@ -10,6 +10,8 @@ const GLITCH_JUMP_M = 200
  * altitude for a frame or two (reported by community projects). Such a reading — within 1 m of the absolute
  * altitude while the last good one was much lower — is replaced by the last good one for up to 1.5 s; still there
  * after that, it is taken as real. A missing reading passes through and forgets the last good one.
+ * Limits: with no previous good reading (the first reading, or the first after a missing one) a glitch passes
+ * through; over terrain less than 200 m above the datum the jump is too small to be recognised.
  */
 export function createRadarHold(): (radar: number | null, altitude: number | null, now: number) => number | null {
   let good: number | null = null

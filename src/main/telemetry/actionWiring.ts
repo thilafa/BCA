@@ -13,7 +13,8 @@ export interface ActionWiringDeps {
 
 /**
  * No warning chime for this long after the vehicle section appears or the ship's power goes from off to on: at
- * power-on the lamps flash MAJOR for about 2 s and then settle (reported by community projects).
+ * power-on the lamps flash MAJOR for about 2 s and then settle (reported by community projects). When the mute ends,
+ * a lamp still lit that was quiet in the frame before the mute chimes once (T9).
  */
 export const SETTLE_MS = 3000
 
@@ -38,6 +39,12 @@ export function createActionWiring(gate: ActionGate, deps: ActionWiringDeps): Ac
   let hadShip = false
   let lastPower: boolean | null = null
   let quietUntil = -Infinity
+  /**
+   * While muted: the warnings of the frame before the mute started (T9). When the mute ends, a lamp lit then and quiet
+   * before it chimes once. Null when the ship section just appeared: that first frame stays a baseline.
+   */
+  let muting = false
+  let beforeMute: ShipFrame['warnings'] = null
   const now = deps.now ?? Date.now
   return {
     status(state) {
@@ -48,6 +55,8 @@ export function createActionWiring(gate: ActionGate, deps: ActionWiringDeps): Ac
         lastWarnings = null
         hadShip = false
         lastPower = null
+        muting = false
+        beforeMute = null
       }
       live = nowLive
     },
@@ -56,11 +65,21 @@ export function createActionWiring(gate: ActionGate, deps: ActionWiringDeps): Ac
       const ship = frame?.ship ?? null
       const power = ship?.power.all ?? null
       const t = now()
-      if ((ship && !hadShip) || (power === true && lastPower === false)) quietUntil = t + SETTLE_MS
+      const appeared = ship !== null && !hadShip
+      if (appeared || (power === true && lastPower === false)) {
+        // a mute already running keeps its earlier baseline, unless the ship section is new
+        if (appeared || !muting) beforeMute = appeared ? null : lastWarnings
+        muting = true
+        quietUntil = t + SETTLE_MS
+      }
       hadShip = ship !== null
       lastPower = power
       const warnings = ship?.warnings ?? null
-      if (warningRaised(lastWarnings, warnings) && t >= quietUntil) deps.onWarning()
+      if (t >= quietUntil) {
+        if (warningRaised(lastWarnings, warnings) || (muting && warningRaised(beforeMute, warnings))) deps.onWarning()
+        muting = false
+        beforeMute = null
+      }
       lastWarnings = warnings
     },
     allowActions(on) {

@@ -124,9 +124,16 @@ us from a binary). It keeps every LIVE field number and adds:
 - Readings: `active` of an IFCS `Availability` drops while the setting stays on (ESP and G-SAFE during a quantum
   jump), so BCA reads `enabled`. `quantum_fuel` never arrives on LIVE. A community copy of CIG's 5.0.202 descriptor
   declares `health` without presence (a hull of 0 is not sent; our vendored schema says `optional`, to verify against
-  our own 5.0 extraction). `external_temperature` is °C and reads −273.15 in vacuum and in the first frames after
-  spawning. Low over a moon `radar_altitude` jumps to the absolute altitude for a frame or two. At power-on THR, SHLD
-  and WPN flash MAJOR for about 2 s, then settle. The stream carries the aUEC balance.
+  our own 5.0 extraction). BCA therefore reads a 5.0-shaped vehicle state (any of `shields`, `health`, `master_mode`,
+  `quantum_travel` present) with no `health` as hull 0: a 5.0 state that carries the other markers but omits health
+  shows HULL 0%. `external_temperature` is °C and reads −273.15 in vacuum and in the first frames after spawning. Low
+  over a moon `radar_altitude` jumps to the absolute altitude for a frame or two; BCA holds the last good reading for
+  up to 1.5 s when a reading lands within 1 m of the absolute altitude at least 200 m above the last good one. That
+  rule misses a glitch over terrain less than 200 m above the datum (the jump is too small) and lets a glitch
+  through when there is no previous good reading. At power-on THR, SHLD and WPN flash MAJOR for about 2 s, then
+  settle; BCA mutes the warning chime for 3 s after the ship section appears or its power goes from off to on, and
+  when the mute ends chimes once for a lamp lit then that was not lit in the frame before the mute (none when the
+  ship section had just appeared). The stream carries the aUEC balance.
 - Sources of the items above, read 2026-12-06: [pinadesignjp/sc-telemetry](https://github.com/pinadesignjp/sc-telemetry)
   @ `90fc9eb` (MIT) and [SpartanWolf723/sc-telemetry-api](https://github.com/SpartanWolf723/sc-telemetry-api) @
   `2e67b1d` (no licence), which credit Mallachi's *Star Citizen Telemetry* skill for Wingman AI
@@ -342,7 +349,8 @@ enabling lines): record a capture and re-extract the schema from the 5.0 exe.
   Telemetry frames travel as their own server message, not inside the state snapshot. [call]
 - Record and replay: a dev-only switch records received frames to a JSON-lines file; a replay source feeds the same
   pipeline from such a file. Tests and UI development use replay fixtures. The recorder drops the aUEC balance
-  (`actor.state.uec_balance`) and writes nothing for bytes that do not decode as a frame. [call]
+  (`actor.state.uec_balance`) and writes nothing for bytes that do not decode as a frame. A replayed recording therefore
+  shows WALLET as 0 aUEC (proto3 reads the missing field as 0); dev-only. [call]
 - Events: the game sends each event (spawn, dead, enter/leave seat, respawn, downed) in **one frame only**. The fan-out
   sends the latest frame at 10/s and normalising does not read events today; whoever first uses an event must latch it
   in main on receipt, never read it from the throttled frame. [call]
@@ -361,7 +369,7 @@ Ship (all optional; "5.0" means not expected on LIVE 4.10):
 | Warnings | `annunciators.{pwr,wpn,thr,shld,cool,qdrv,radr,prox,hit,misl}` |
 | Status cells | `flight.state.isLanded`, `flight.state.gear`, `doors.openState`, `quantumTravel.state` (5.0), `location.armisticeZone` |
 | Shields, hull | `shields.faces[]`, `shields.level`, `health` (5.0) |
-| Fuel | `instruments.hydrogenFuel`, `quantumFuel` |
+| Fuel | `instruments.hydrogenFuel`, `quantumFuel` (5.0; LIVE never sends it, so it is unavailable there) |
 | Power keys | `power.{shieldGenerators,engines,weapons}` and all three for ALL |
 | Ship keys | `flight.state.gear`, `.vtol`, `doors.openState`, `doors.lockState`, `lightsEnabled` |
 | Flight keys | `masterMode.mode` (5.0), `flight.settings.{ifcsCoupled,ifcsGSafe,ifcsProximityAssist,ifcsEsp}` |
