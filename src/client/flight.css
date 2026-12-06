@@ -15,19 +15,20 @@
 .flight button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 .flight .legend { display: inline; margin: 0; padding: 0; gap: normal; font-size: inherit; list-style: none; }
 
-/* the strip: the prototype's first HUD row (40 px, 10 px under the app's band), drawn outside the scaled stage at its
-   real size so the SHIP / ON FOOT pair keeps its 48 px on any screen (§4). Its side margins follow the scaled
-   panels' edges (FlightScreen sets them). It carries the prototype page's body text itself (the stage's .hud did). */
-.flight .strip { flex: none; height: 40px; margin: 10px 12px 0; display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--hairline); padding: 0 14px; font-family: var(--font-label); font-size: 14px; font-weight: 400; line-height: 1.6; letter-spacing: 2.2px; text-transform: uppercase; color: var(--fl-steel); white-space: nowrap; overflow: hidden; }
+/* the strip: the prototype's first HUD row, now the view's top strip after the BCA key (nav/ViewStrip, a 44 px row
+   10 px under the window's top), drawn outside the scaled stage at its real size so the SHIP / ON FOOT pair keeps its
+   48 px on any screen (§4). Its row's side margins follow the scaled panels' edges (FlightScreen sets them). It
+   carries the prototype page's body text itself (the stage's .hud did). */
+.flight .strip { display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--hairline); padding: 0 14px; font-family: var(--font-label); font-size: 14px; font-weight: 400; line-height: 1.6; letter-spacing: 2.2px; text-transform: uppercase; color: var(--fl-steel); white-space: nowrap; overflow: hidden; }
 .flight .strip, .flight .strip * { box-sizing: border-box; }
 .flight .strip strong { color: var(--cyan); font-size: 24px; letter-spacing: 1.6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .flight .strip .mono { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0; }
 /* the connection state (§5.5), after the ship; on a narrow screen it gives way before the pair does */
 .flight .strip .state { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .flight .strip .ctx { margin-left: auto; display: flex; gap: 6px; flex: none; }
-/* the stage: the prototype's 1280x800 HUD without its 52 px fake app band (the app's top band is there instead) and
-   without the strip row and the 10 px gap under it, so 1280x698; that gap stays as top padding, so every row keeps
-   the prototype's height. It inherits the prototype page's 17 px / 1.6 body text. */
+/* the stage: the prototype's 1280x800 HUD without its 52 px fake app band and without the strip row and the 10 px
+   gap under it, so 1280x698; that gap stays as top padding, so every row keeps the prototype's height. It inherits
+   the prototype page's 17 px / 1.6 body text. */
 .flight .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .flight .hud { width: 1280px; height: 698px; transform-origin: 0 0; background: var(--bg); font-family: var(--font-label); font-size: 17px; font-weight: 400; line-height: 1.6; text-transform: uppercase; display: grid; grid-template-rows: 1fr 134px 108px; gap: 10px; padding: 10px 12px 12px; box-sizing: border-box; position: absolute; left: 0; top: 0; }
 .flight .hud * { box-sizing: border-box; }

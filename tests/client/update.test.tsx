@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { UPDATE_RESTART_FAILED, type UpdateStatus } from '@shared/protocol'
 import { App } from '../../src/client/App'
 import { useBca } from '../../src/client/BcaProvider'
-import { TopBand } from '../../src/client/components/TopBand'
+import { UpdateChip } from '../../src/client/components/UpdateChip'
 import { bcaApi } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
@@ -21,28 +21,28 @@ const withUpdate = (u: UpdateStatus, over: Partial<ReturnType<typeof bcaApi>> = 
 
 beforeEach(() => vi.mocked(useBca).mockReset())
 
-describe('TopBand update chip', () => {
+describe('update chip (the BCA menu)', () => {
   const chip = () => screen.queryByTestId('update-chip')
   it('shows nothing while disabled, checking or up to date', () => {
     for (const state of ['disabled', 'checking', 'none'] as const) {
-      const { unmount } = render(<TopBand active="manifest" log={null} ship={null} update={update(state)} />)
+      const { unmount } = render(<UpdateChip update={update(state)} />)
       expect(chip()).toBeNull()
       unmount()
     }
   })
 
-  // Polish 5 fix round 1: the top band shows only the state that asks something of the owner; downloading and
+  // Polish 5 fix round 1: the chip shows only the state that asks something of the owner; downloading and
   // unavailable are passive and SETTINGS > ABOUT says them (About.test.tsx)
   it('shows no chip while an update downloads or updates are unavailable', () => {
     for (const u of [update('downloading', { version: '1.2.0' }), update('unavailable', { error: 'UPDATES UNAVAILABLE' })]) {
-      const { unmount } = render(<TopBand active="manifest" log={null} ship={null} update={u} />)
+      const { unmount } = render(<UpdateChip update={u} />)
       expect(chip()).toBeNull()
       unmount()
     }
   })
 
   it('shows a one-line ready chip (text ellipsized, full text in its title) whose popover says to restart', () => {
-    render(<TopBand active="manifest" log={null} ship={null} update={update('ready', { version: '1.2.0' })} />)
+    render(<UpdateChip update={update('ready', { version: '1.2.0' })} />)
     expect(chip()).toHaveTextContent('UPDATE READY')
     expect(chip()).toHaveClass('ok', 'chip-update')
     expect(chip()).toHaveAttribute('title', 'UPDATE READY')

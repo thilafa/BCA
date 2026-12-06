@@ -76,6 +76,6 @@ export const EXPLAINERS: Record<ExplainerId, Explainer> = {
       'Enter the 6-digit pairing code (SHOW reveals it), or scan the QR code.'
     ],
     terms: [{ help: 'lan.https' }],
-    go: { screen: 'settings', section: 'SECOND SCREEN' }
+    go: { view: 'settings', section: 'SECOND SCREEN' }
   }
 }

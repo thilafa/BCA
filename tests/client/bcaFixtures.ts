@@ -1,4 +1,5 @@
 import { vi } from 'vitest'
+import { fireEvent, screen, within } from '@testing-library/react'
 import type { Location } from '@core/data/reference'
 import type { AppState, Contract } from '@core/model/types'
 import { withLocationColors } from '@core/model/locationColors'
@@ -11,6 +12,7 @@ import type { HudFrame, ShipFrame } from '@shared/telemetry'
 import type { BcaApi } from '../../src/client/BcaProvider'
 import { objective } from '../builders'
 import { setLocationColors } from '../../src/client/components/locationColors'
+import type { ViewId } from '../../src/client/nav/nav'
 
 const loc = (id: string, name: string, hasElevator = true): Location => ({
   id,
@@ -288,4 +290,23 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     telemetry: fakeTelemetry(),
     ...over
   }
+}
+
+/** this screen's stored start view (the BCA menu's memory, src/client/nav/nav.ts): the app opens there */
+export function startAt(view: ViewId): void {
+  localStorage.setItem('bca.nav.v1', JSON.stringify({ current: view, start: view, hudContext: null, lastCargo: null }))
+}
+
+/** the open BCA menu */
+export const menu = (): HTMLElement => screen.getByRole('dialog', { name: 'BCA menu' })
+
+/** opens the BCA menu with the key on the current view */
+export function openMenu(): void {
+  fireEvent.click(screen.getByRole('button', { name: 'Open the BCA menu' }))
+}
+
+/** goes to a view through the BCA menu, by its entry's name (MANIFEST, ROUTE, HOLD, SHIP, ON FOOT, HOME, SETTINGS…) */
+export function goTo(entry: string): void {
+  openMenu()
+  fireEvent.click(within(menu()).getByRole('button', { name: entry === 'HOME' ? /HOME/ : entry }))
 }

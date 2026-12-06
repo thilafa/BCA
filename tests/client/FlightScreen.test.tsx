@@ -1,5 +1,5 @@
-// The FLIGHT tab: its place in the top band, the TLM chip, the subscription, the skin, the SHIP / ON FOOT context
-// and the panels it shows with no telemetry.
+// The HUD: its strip (the BCA key first), the subscription, the skin, the SHIP / ON FOOT context and the panels it
+// shows with no telemetry.
 import { Profiler } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
@@ -10,7 +10,6 @@ import css from '../../src/client/flight.css?raw'
 import themeCss from '../../src/client/theme.css?raw'
 import { initialLogFlight } from '../../src/core/log/flightLog'
 import { useBca } from '../../src/client/BcaProvider'
-import { TopBand } from '../../src/client/components/TopBand'
 import { FlightScreen, STAGE_H } from '../../src/client/screens/FlightScreen'
 import { bcaApi, fakeTelemetry, NO_FLIGHT_ACTIONS, OVERLAY_SETTINGS, shipFrame } from './bcaFixtures'
 
@@ -62,39 +61,29 @@ const ctxButton = (name: 'SHIP' | 'ON FOOT'): HTMLElement => screen.getByRole('b
 beforeEach(() => vi.mocked(useBca).mockReset())
 afterEach(() => vi.useRealTimers())
 
-describe('FLIGHT tab in the top band', () => {
-  it('the FLIGHT tab sits between HOLD and SETTINGS', () => {
-    const onSelect = vi.fn()
-    render(<TopBand active="flight" log={null} ship={null} onSelect={onSelect} />)
-    const tabs = within(screen.getByRole('navigation', { name: 'Screens' })).getAllByRole('button')
-    expect(tabs.map((t) => t.textContent)).toEqual(['MANIFEST', 'ROUTE', 'HOLD', 'FLIGHT', 'SETTINGS'])
-    expect(screen.getByRole('button', { name: 'FLIGHT' })).toHaveAttribute('aria-current', 'page')
-    fireEvent.click(screen.getByRole('button', { name: 'FLIGHT' }))
-    expect(onSelect).toHaveBeenCalledWith('flight')
-  })
-
-  const status = (over: Partial<FlightStatus>): FlightStatus => ({ state: 'off', port: null, build: null, changed: [], error: null, ...over })
-
-  it('TLM chip: absent with telemetry off, green when connected, amber while waiting, red on changed game data', () => {
-    const { rerender } = render(<TopBand active="flight" log={null} ship={null} telemetry={null} />)
-    expect(screen.queryByTestId('tlm-chip')).toBeNull()
-    rerender(<TopBand active="flight" log={null} ship={null} telemetry={status({ state: 'off' })} />)
-    expect(screen.queryByTestId('tlm-chip')).toBeNull()
-    rerender(<TopBand active="flight" log={null} ship={null} telemetry={status({ state: 'connected', port: 2942 })} />)
-    expect(screen.getByTestId('tlm-chip')).toHaveClass('ok')
-    expect(screen.getByTestId('tlm-chip')).toHaveAttribute('title', 'TLM · CONNECTED · PORT 2942')
-    rerender(<TopBand active="flight" log={null} ship={null} telemetry={status({ state: 'waiting', port: 2942 })} />)
-    expect(screen.getByTestId('tlm-chip')).toHaveClass('amber')
-    expect(screen.getByTestId('tlm-chip')).toHaveAttribute('title', 'TLM · WAITING FOR THE GAME · PORT 2942')
-    rerender(<TopBand active="flight" log={null} ship={null} telemetry={status({ state: 'schema-mismatch', changed: ['ShipInfo'] })} />)
-    expect(screen.getByTestId('tlm-chip')).toHaveClass('bad')
-    rerender(<TopBand active="flight" log={null} ship={null} telemetry={status({ state: 'error', error: 'NO ANSWER' })} />)
-    expect(screen.getByTestId('tlm-chip')).toHaveClass('bad')
-    expect(screen.getByTestId('tlm-chip')).toHaveTextContent('TLM')
-  })
-})
-
 describe('FlightScreen', () => {
+  it('the strip starts with the BCA key, then the dim HUD › SHIP|ON FOOT label', () => {
+    setup()
+    render(<FlightScreen navKey={<button type="button" className="bca-key" aria-label="Open the BCA menu" />} />)
+    const row = document.querySelector('.view-strip-row')!
+    expect(row.firstElementChild).toHaveAttribute('aria-label', 'Open the BCA menu')
+    expect(row.querySelector('.strip')!.firstElementChild).toHaveTextContent('HUD › SHIP')
+    fireEvent.click(ctxButton('ON FOOT'))
+    expect(row.querySelector('.strip')!.firstElementChild).toHaveTextContent('HUD › ON FOOT')
+  })
+
+  it('with the shell holding the pin, a press goes to it and its pin is what shows', () => {
+    setup()
+    const onContext = vi.fn()
+    const { rerender } = render(<FlightScreen context={null} onContext={onContext} />)
+    fireEvent.click(ctxButton('ON FOOT'))
+    expect(onContext).toHaveBeenCalledWith('foot')
+    expect(root()).toHaveAttribute('data-ctx', 'ship')
+    rerender(<FlightScreen context="foot" onContext={onContext} />)
+    expect(root()).toHaveAttribute('data-ctx', 'foot')
+    expect(ctxButton('ON FOOT')).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('opening the tab subscribes and leaving it unsubscribes', () => {
     const telemetry = setup()
     const { unmount } = render(<FlightScreen />)

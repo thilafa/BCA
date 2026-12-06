@@ -5,7 +5,7 @@ import { RouteScreen } from '../../src/client/screens/RouteScreen'
 import { HoldTimeline } from '../../src/client/components/route/HoldTimeline'
 import { SystemChart } from '../../src/client/components/route/SystemChart'
 import { StopList } from '../../src/client/components/route/StopList'
-import { TopBand } from '../../src/client/components/TopBand'
+import { ShipChip } from '../../src/client/components/StatusChips'
 import { NoticeText } from '../../src/client/components/manifest/NoticeText'
 import { locationColorVar } from '../../src/client/components/locationColors'
 import { useBca } from '../../src/client/BcaProvider'
@@ -210,9 +210,9 @@ describe('Route accents', () => {
   })
 })
 
-describe('TopBand accents', () => {
+describe('ship chip accents', () => {
   it('marks the ship chip for emphasis', () => {
-    render(<TopBand active="manifest" log={null} ship="C2 HERCULES" />)
+    render(<ShipChip ship="C2 HERCULES" />)
     expect(screen.getByTestId('ship-chip')).toHaveClass('chip-ship')
   })
 })

@@ -110,13 +110,13 @@ describe('GuideDialog checklist', () => {
     const onGo = vi.fn()
     render(<GuideDialog onClose={vi.fn()} onGo={onGo} />)
     fireEvent.click(within(row(GUIDE.steps.ship.title)).getByRole('button', { name: GUIDE.go }))
-    expect(onGo).toHaveBeenLastCalledWith({ screen: 'settings', section: 'SHIP' })
+    expect(onGo).toHaveBeenLastCalledWith({ view: 'settings', section: 'SHIP' })
     fireEvent.click(within(row(GUIDE.steps.log.title)).getByRole('button', { name: GUIDE.go }))
-    expect(onGo).toHaveBeenLastCalledWith({ screen: 'settings', section: 'LOG' })
+    expect(onGo).toHaveBeenLastCalledWith({ view: 'settings', section: 'LOG' })
     fireEvent.click(within(row(GUIDE.steps.scan.title)).getByRole('button', { name: GUIDE.go }))
-    expect(onGo).toHaveBeenLastCalledWith({ screen: 'settings', section: 'CAPTURE' })
+    expect(onGo).toHaveBeenLastCalledWith({ view: 'settings', section: 'CAPTURE' })
     fireEvent.click(within(row(GUIDE.steps.contract.title)).getByRole('button', { name: GUIDE.go }))
-    expect(onGo).toHaveBeenLastCalledWith({ screen: 'manifest' })
+    expect(onGo).toHaveBeenLastCalledWith({ view: 'cargo/manifest' })
     expect(onGo).toHaveBeenCalledTimes(4)
   })
 
@@ -182,7 +182,7 @@ describe('GuideDialog explainers', () => {
     expect(within(d).getByText(HELP['lan.https'].title)).toBeInTheDocument()
     expect(within(d).getByText(HELP['lan.https'].body)).toBeInTheDocument()
     fireEvent.click(within(d).getByRole('button', { name: GUIDE.go }))
-    expect(onGo).toHaveBeenCalledWith({ screen: 'settings', section: 'SECOND SCREEN' })
+    expect(onGo).toHaveBeenCalledWith({ view: 'settings', section: 'SECOND SCREEN' })
   })
 
   it('HOLD and MANIFEST list their catalog terms', () => {

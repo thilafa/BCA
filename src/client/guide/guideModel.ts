@@ -3,7 +3,7 @@ import type { LogStatus, PublicSettings } from '@shared/protocol'
 
 export type GuideStepId = 'ship' | 'log' | 'scan' | 'contract'
 export type SettingsSection = 'SHIP' | 'LOG' | 'CAPTURE' | 'SECOND SCREEN'
-export type GuideTarget = { screen: 'manifest' } | { screen: 'settings'; section: SettingsSection }
+export type GuideTarget = { view: 'cargo/manifest' } | { view: 'settings'; section: SettingsSection }
 
 export interface GuideStep {
   id: GuideStepId
@@ -18,15 +18,15 @@ export interface GuideStep {
 export function guideSteps(state: AppState, settings: PublicSettings, log: LogStatus | null | undefined): GuideStep[] {
   const logDone = log?.connected === true
   return [
-    { id: 'ship', done: state.shipName !== null, value: state.shipName, pcOnly: false, target: { screen: 'settings', section: 'SHIP' } },
-    { id: 'log', done: logDone, value: logDone ? settings.channel : null, pcOnly: true, target: { screen: 'settings', section: 'LOG' } },
-    { id: 'scan', done: settings.capture.crop !== null, value: null, pcOnly: true, target: { screen: 'settings', section: 'CAPTURE' } },
+    { id: 'ship', done: state.shipName !== null, value: state.shipName, pcOnly: false, target: { view: 'settings', section: 'SHIP' } },
+    { id: 'log', done: logDone, value: logDone ? settings.channel : null, pcOnly: true, target: { view: 'settings', section: 'LOG' } },
+    { id: 'scan', done: settings.capture.crop !== null, value: null, pcOnly: true, target: { view: 'settings', section: 'CAPTURE' } },
     {
       id: 'contract',
       done: Object.values(state.contracts).some(scannedOrTyped) || state.history.length > 0,
       value: null,
       pcOnly: false,
-      target: { screen: 'manifest' }
+      target: { view: 'cargo/manifest' }
     }
   ]
 }

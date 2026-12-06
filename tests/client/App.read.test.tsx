@@ -5,7 +5,7 @@ import { useBca } from '../../src/client/BcaProvider'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { CAPTURE_NO_CROP } from '@shared/protocol'
 import { objective } from '../builders'
-import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract, goTo } from './bcaFixtures'
 import { read } from './readFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
@@ -46,12 +46,13 @@ const LOGGED = contract({
 const withContracts = (...cs: ReturnType<typeof contract>[]) => ({ contracts: Object.fromEntries(cs.map((c) => [c.id, c])) })
 
 describe('App read flow', () => {
-  it('SCAN reads once; a result shows the banner and REVIEW opens Quick Fix prefilled; nothing is applied', async () => {
+  // SCAN left with the top band; CAPTURE SCREEN under + CONTRACT takes it back in Task 4 (spec §7a)
+  it.todo('CAPTURE SCREEN reads once (SCAN until the top band went)')
+
+  it('a result shows the banner and REVIEW opens Quick Fix prefilled; nothing is applied', async () => {
     const api = bcaApi({ read: read({ fields: { ...read().fields, reward: 250000 } }) })
     vi.mocked(useBca).mockReturnValue(api)
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'SCAN' }))
-    await waitFor(() => expect(api.readNow).toHaveBeenCalledTimes(1))
     expect(screen.getByRole('status', { name: 'Screen read' })).toHaveTextContent('MATCHED CX-2291')
     fireEvent.click(screen.getByRole('button', { name: 'REVIEW' }))
     expect(await screen.findByRole('dialog', { name: 'Fix contract CX-2291' })).toBeInTheDocument()
@@ -76,17 +77,12 @@ describe('App read flow', () => {
     expect(api.dismissRead).toHaveBeenCalledTimes(1)
   })
 
-  it('a refused scan with no read result shows the reason in red', async () => {
-    vi.mocked(useBca).mockReturnValue(bcaApi({ readNow: vi.fn().mockResolvedValue({ ok: false, error: 'SCREEN READING IS NOT AVAILABLE' }) }))
-    render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'SCAN' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('SCREEN READING IS NOT AVAILABLE')
-  })
+  it.todo('a refused CAPTURE SCREEN with no read result shows the reason in red (SCAN until the top band went; Task 4)')
 
   it('the Settings CALIBRATE button opens the calibration screen (a LAN device is told to use the PC)', async () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ local: false, settings: SETTINGS }))
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'SETTINGS' }))
+    goTo('SETTINGS')
     fireEvent.click(screen.getByRole('button', { name: 'CALIBRATE' }))
     expect(await screen.findByText('CALIBRATE ON THE PC RUNNING BCA')).toBeInTheDocument()
   })

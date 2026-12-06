@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReadResult } from '@core/reader/types'
+import type { FlightContext } from '@shared/telemetry'
 import { READ_ALREADY_APPLIED } from '@shared/protocol'
 import { BcaProvider, useBca } from './BcaProvider'
 import { loadedText, planFreight } from '@core/reader/freight/apply'
@@ -9,6 +10,7 @@ import { CaptureShutter } from './components/CaptureShutter'
 import { FreightBanner, FreightReview } from './components/FreightReview'
 import { planAutoApply } from './components/autoApply'
 import { ReadBanner } from './components/ReadBanner'
+import type { StatusSnapshot } from './components/StatusChips'
 import { ContractDetail } from './components/manifest/ContractDetail'
 import { ReadReview } from './components/ReadReview'
 import { ScuHereDraftsProvider } from './components/hold/scuHereDrafts'
@@ -19,7 +21,10 @@ import { useRecalcNotice } from './components/manifest/useRecalcNotice'
 import { UpdateBanner } from './components/UpdateBanner'
 import { GuideDialog } from './guide/GuideDialog'
 import { shouldAutoOpen, type GuideTarget, type SettingsSection } from './guide/guideModel'
-import { TopBand, type ScreenId } from './components/TopBand'
+import { BcaKey } from './nav/BcaKey'
+import { Menu, useMenuHotkey } from './nav/Menu'
+import { initialView, keyLight, loadNav, saveNav, viewLabel, type HudContext, type NavMemory, type ViewId } from './nav/nav'
+import { ViewStrip } from './nav/ViewStrip'
 import { CalibrateScreen } from './screens/CalibrateScreen'
 import { FlightScreen } from './screens/FlightScreen'
 import { HoldScreen } from './screens/HoldScreen'
@@ -28,9 +33,46 @@ import { ManifestScreen } from './screens/ManifestScreen'
 import { RouteScreen } from './screens/RouteScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 
+/** a calibration screen, reached from Settings (and a failed read's CALIBRATE); it shows under the Settings view */
+type Calibrating = 'contract' | 'freight' | 'hologram'
+
+const CALIBRATE_LABEL = 'SETTINGS › CALIBRATE'
+
+type NavState = NavMemory & { current: ViewId }
+
+/** this screen's navigation, kept in its own browser storage (never shared with other screens, spec §4) */
+function useNavMemory(): { nav: NavState; go: (v: ViewId, hudContext?: HudContext) => void; pressHud: (c: FlightContext) => void } {
+  const [nav, setNav] = useState<NavState>(() => {
+    const stored = loadNav()
+    return { ...stored, current: initialView(stored) }
+  })
+  useEffect(() => saveNav(nav), [nav])
+  const go = useCallback((v: ViewId, hudContext?: HudContext): void => {
+    setNav((n) => ({ ...n, current: v, hudContext: hudContext ?? n.hudContext, lastCargo: v.startsWith('cargo/') ? v : n.lastCargo }))
+  }, [])
+  // the strip's SHIP / ON FOOT: pins it, or goes back to automatic when it is the pinned one
+  const pressHud = useCallback((c: FlightContext): void => setNav((n) => ({ ...n, hudContext: n.hudContext === c ? null : c })), [])
+  return { nav, go, pressHud }
+}
+
 function Shell(): React.JSX.Element {
   const bca = useBca()
-  const [screen, setScreen] = useState<ScreenId>('manifest')
+  const { nav, go, pressHud } = useNavMemory()
+  const view = nav.current
+  const [calibrating, setCalibrating] = useState<Calibrating | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  useMenuHotkey(menuOpen, setMenuOpen)
+  const closeMenu = useCallback(() => setMenuOpen(false), [])
+  /** the HUD's shown context while it is on screen: the menu lights it, pinned or automatic */
+  const [hudShown, setHudShown] = useState<FlightContext | null>(null)
+  const goView = (v: ViewId, hudContext?: HudContext): void => {
+    setCalibrating(null)
+    go(v, hudContext)
+  }
+  const calibrate = (c: Calibrating): void => {
+    go('settings')
+    setCalibrating(c)
+  }
   const shipName = bca.state?.shipName ?? null
   /**
    * a request for Settings to scroll a section into view (SHIP also focuses its search): `n` counts the requests, so
@@ -38,14 +80,14 @@ function Shell(): React.JSX.Element {
    */
   const [settingsFocus, setSettingsFocus] = useState<{ section: SettingsSection; n: number } | undefined>(undefined)
   const openSettingsAt = (section: SettingsSection): void => {
-    setScreen('settings')
+    goView('settings')
     setSettingsFocus((f) => ({ section, n: (f?.n ?? 0) + 1 }))
   }
   const openShip = (): void => openSettingsAt('SHIP')
-  // a request is for one visit: Settings opened again later (its tab, back from CALIBRATE) starts at its top
+  // a request is for one visit: Settings opened again later (from the menu, back from CALIBRATE) starts at its top
   useEffect(() => {
-    if (screen !== 'settings') setSettingsFocus(undefined)
-  }, [screen])
+    if (view !== 'settings' || calibrating !== null) setSettingsFocus(undefined)
+  }, [view, calibrating])
   const [guideOpen, setGuideOpen] = useState(false)
   /** the guide opens by itself at most once per page load: decided on the first snapshot with state and settings */
   const autoDecided = useRef(false)
@@ -61,8 +103,8 @@ function Shell(): React.JSX.Element {
   const closeGuide = (): void => setGuideOpen(false)
   const guideGo = (t: GuideTarget): void => {
     setGuideOpen(false)
-    if (t.screen === 'settings') openSettingsAt(t.section)
-    else setScreen(t.screen)
+    if (t.view === 'settings') openSettingsAt(t.section)
+    else goView(t.view)
   }
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
@@ -74,6 +116,7 @@ function Shell(): React.JSX.Element {
   const readId = useRef<string | null>(null)
   readId.current = bca.read?.id ?? null
 
+  // SCAN left with the top band; Task 4 puts this read behind + CONTRACT › CAPTURE SCREEN (spec §7a)
   const scan = async (): Promise<void> => {
     const before = readId.current
     setScanning(true)
@@ -159,25 +202,32 @@ function Shell(): React.JSX.Element {
   const matchedTitle = choice?.kind === 'contract' ? (bca.state?.contracts[choice.id]?.title ?? null) : null
   const endedContract = choice?.kind === 'restore' ? bca.state?.contracts[choice.id] : choice?.kind === 'completed' ? bca.state?.contracts[choice.ids[0]!] : undefined
   const closeReview = (): void => setReviewing(false)
+  const log = bca.status?.log
+  /** what the top band showed, now in the BCA menu; the key's dot sums it up */
+  const chips: StatusSnapshot = {
+    log,
+    ship: shipName,
+    connected: bca.connected,
+    stateError: bca.status?.stateError ?? null,
+    warnings: bca.status?.warnings ?? [],
+    offGrid: bca.plan !== null && (bca.plan.offGridScu > 0 || bca.plan.hold.initial.offGrid.length > 0),
+    update: bca.status?.update ?? null,
+    telemetry: bca.flight?.telemetry ?? null
+  }
+  const light = keyLight({
+    connected: chips.connected,
+    logOk: log ? log.connected : null,
+    stateError: chips.stateError !== null,
+    telemetry: chips.telemetry?.state ?? null,
+    telemetryOn: bca.settings?.flight.telemetry === true,
+    updateReady: chips.update?.state === 'ready',
+    warnings: chips.warnings.length,
+    offGrid: chips.offGrid
+  })
+  const navKey = <BcaKey light={light} onOpen={() => setMenuOpen(true)} />
   return (
     <div className="shell">
       <CaptureShutter />
-      <TopBand
-        active={screen}
-        log={bca.status?.log}
-        ship={shipName}
-        connected={bca.connected}
-        stateError={bca.status?.stateError ?? null}
-        warnings={bca.status?.warnings ?? []}
-        onSelect={setScreen}
-        onShip={openShip}
-        onScan={() => void scan()}
-        scanning={scanning}
-        update={bca.status?.update ?? null}
-        offGrid={bca.plan !== null && (bca.plan.offGridScu > 0 || bca.plan.hold.initial.offGrid.length > 0)}
-        onGuide={() => setGuideOpen(true)}
-        telemetry={bca.flight?.telemetry ?? null}
-      />
       {bca.status?.update.state === 'ready' && dismissedUpdate?.version !== bca.status.update.version && (
         <UpdateBanner
           version={bca.status.update.version}
@@ -233,43 +283,67 @@ function Shell(): React.JSX.Element {
           choices={choice?.kind === 'pick' ? choice.candidates.length : 0}
           ended={endedContract ? { title: endedContract.title, status: endedContract.status } : null}
           onReview={() => setReviewing(true)}
-          onCalibrate={bca.local ? () => setScreen('calibrate') : undefined}
+          onCalibrate={bca.local ? () => calibrate('contract') : undefined}
           onDismiss={() => {
             closeReview()
             bca.dismissRead()
           }}
         />
       )}
-      <main className={screen === 'route' || screen === 'hold' || screen === 'flight' ? 'screen screen-fixed' : 'screen'}>
-        {screen === 'manifest' ? (
-          <ManifestScreen onOpenSettings={() => setScreen('settings')} />
-        ) : screen === 'route' ? (
+      {view !== 'hud' && <ViewStrip navKey={navKey} label={calibrating !== null ? CALIBRATE_LABEL : viewLabel(view, nav.hudContext)} />}
+      <main className={view === 'cargo/route' || view === 'cargo/hold' || view === 'hud' ? 'screen screen-fixed' : 'screen'}>
+        {view === 'cargo/manifest' ? (
+          <ManifestScreen onOpenSettings={() => goView('settings')} />
+        ) : view === 'cargo/route' ? (
           // STOP DONE and SCU HERE? stay on the Route screen (its STOP DONE panel, Polish 3); the Hold opens on the next stop
-          <RouteScreen onOpenManifest={() => setScreen('manifest')} />
-        ) : screen === 'calibrate' ? (
-          <CalibrateScreen onBack={() => setScreen('settings')} />
-        ) : screen === 'calibrate-freight' ? (
-          <CalibrateScreen target="freight" onBack={() => setScreen('settings')} />
-        ) : screen === 'holo-calibrate' && bca.local ? (
-          <HoloCalibrateScreen onBack={() => setScreen('settings')} />
-        ) : screen === 'hold' ? (
+          <RouteScreen onOpenManifest={() => goView('cargo/manifest')} />
+        ) : view === 'cargo/hold' ? (
           <HoldScreen />
-        ) : screen === 'flight' ? (
-          <FlightScreen />
+        ) : view === 'hud' ? (
+          <FlightScreen navKey={navKey} context={nav.hudContext} onContext={pressHud} onShown={setHudShown} />
+        ) : view === 'home' ? (
+          <Placeholder title="HOME" />
+        ) : view === 'connections' ? (
+          <Placeholder title="CONNECTIONS" />
+        ) : calibrating === 'contract' ? (
+          <CalibrateScreen onBack={() => setCalibrating(null)} />
+        ) : calibrating === 'freight' ? (
+          <CalibrateScreen target="freight" onBack={() => setCalibrating(null)} />
+        ) : calibrating === 'hologram' && bca.local ? (
+          <HoloCalibrateScreen onBack={() => setCalibrating(null)} />
         ) : (
           <SettingsScreen
-            onCalibrate={() => setScreen('calibrate')}
-            onCalibrateFreight={() => setScreen('calibrate-freight')}
-            onCalibrateHologram={() => setScreen('holo-calibrate')}
+            onCalibrate={() => calibrate('contract')}
+            onCalibrateFreight={() => calibrate('freight')}
+            onCalibrateHologram={() => calibrate('hologram')}
             focus={settingsFocus}
           />
         )}
       </main>
+      <Menu
+        open={menuOpen}
+        onClose={closeMenu}
+        current={view}
+        hudContext={view === 'hud' ? (hudShown ?? nav.hudContext) : nav.hudContext}
+        status={chips}
+        onGo={goView}
+        onGuide={() => setGuideOpen(true)}
+        onShip={openShip}
+      />
       {bca.contractDetailId && <ContractDetail key={bca.contractDetailId} contractId={bca.contractDetailId} onClose={bca.closeContractDetail} track={panel.track} />}
       {reviewing && read?.freight && <FreightReview key={read.id} read={read} onClose={closeReview} />}
       {reviewing && read && !read.freight && hasReadData(read) && <ReadReview key={read.id} read={read} onClose={closeReview} />}
       {guideOpen && <GuideDialog onClose={closeGuide} onGo={guideGo} />}
     </div>
+  )
+}
+
+/** a view still to come (Home in Task 5, Connections in Task 6): its name; the BCA menu is the way on */
+function Placeholder({ title }: { title: string }): React.JSX.Element {
+  return (
+    <section className="panel" aria-label={title}>
+      <h2 className="label">{title}</h2>
+    </section>
   )
 }
 

@@ -2,7 +2,7 @@ import css from '../../src/client/theme.css?raw'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import type { StopDoneRow } from '@core/plan/stopDone'
-import { TopBand } from '../../src/client/components/TopBand'
+import { LogChip, ShipChip } from '../../src/client/components/StatusChips'
 import { PathText, pathTailStart } from '../../src/client/components/PathText'
 import { RouteHeader } from '../../src/client/components/route/RouteHeader'
 import { StopDonePanel } from '../../src/client/components/route/StopDonePanel'
@@ -47,20 +47,18 @@ function atBlock(head: string): string {
 
 const locations = new Map(LOCATIONS.map((l) => [l.id, l]))
 
-describe('P1: the top band shares one control height', () => {
+describe('P1: one control height; the status chips ellipsize', () => {
   it('declares one control-height token, never under the touch size', () => {
     expect(decls(':root')['--control-h']).toBe('var(--touch)')
   })
 
-  it('gives every top-band control and status chip that height, so their labels share one baseline', () => {
-    expect(decls('.top-band button').height).toBe('var(--control-h)')
-    expect(decls('.top-band .chip').height).toBe('var(--control-h)')
-    // the short-viewport band is no shorter than its controls
-    expect(decls('.top-band', atBlock('@media (max-height: 820px)'))['min-height']).toBe('var(--control-h)')
-  })
-
   it('ellipsizes the ship and LOG chip text inside the chip (full text in the title), never scrolling it', () => {
-    render(<TopBand active="route" log={{ connected: false, path: null, error: 'Game.log not found' }} ship="Crusader C2 Hercules Starlifter" />)
+    render(
+      <>
+        <LogChip log={{ connected: false, path: null, error: 'Game.log not found' }} />
+        <ShipChip ship="Crusader C2 Hercules Starlifter" />
+      </>
+    )
     const ship = screen.getByTestId('ship-chip')
     expect(ship).toHaveAttribute('title', 'Crusader C2 Hercules Starlifter')
     expect(ship.querySelector('.ellipsis')).toHaveTextContent('Crusader C2 Hercules Starlifter')
@@ -239,34 +237,6 @@ describe('P3: shared tokens and states', () => {
 
 describe('fix round 1: the tablet (800×1280)', () => {
   const portrait = atBlock('@media (max-width: 899px)')
-
-  it('top band: one line per chip, the ship name keeps ~120 px (100 below 900 px), and no UPDATE READY chip below 900 px', () => {
-    expect(decls('.top-band .chip')['white-space']).toBe('nowrap')
-    expect(parseFloat(decls('.top-band .chip-ship')['min-width']!)).toBeGreaterThanOrEqual(120)
-    // only the LOG chip keeps its size; the update chip gives way with the others
-    expect(decls('.top-band .chip-log.ok').flex).toBe('none')
-    expect(decls('.top-band .chip.ok')).toEqual({})
-    expect(decls('.top-band .chip-update', portrait).display).toBe('none')
-    // a status dot never gives way, and the LOG chip keeps room for it (first-run guide fix round 1)
-    expect(decls('.top-band .chip .dot').flex).toBe('none')
-    expect(decls('.top-band .chip-log')['min-width']).toBe('44px')
-    // below 900 px too a connected LOG chip never shrinks: a 0.01 share still cost it a fraction of a pixel and the
-    // ellipsis whenever the band was short at all (flight slice 2)
-    expect(decls('.top-band .chip-log.ok', portrait).flex).toBeUndefined()
-    // 800 px holds with the guide's "?" and the FLIGHT tab (measured in the flight preview at 800 px, 2026-12-05):
-    // wordmark 48, the five tabs at 15 px / 0.04em and 4 px a side ~319 (HOLD held at 56), SCAN and the ship at
-    // their minimums, full screen 56, "?" 56, a full LOG chip ~76 (12 + 1 + dot 10 + 8 + LOG ~32 + 1 + 12), five
-    // band gaps of 6, the chips' gap of 6 and the band's 2 x 10 padding. The TLM chip is not there below 900 px:
-    // GAME TELEMETRY is a PC-only setting and Settings › FLIGHT says its state in words (flight slice 2)
-    expect(decls('.tab', portrait).padding).toBe('0 4px')
-    expect(decls('.tab', portrait)['font-size']).toBe('15px')
-    expect(decls('.tab', portrait)['letter-spacing']).toBe('0.04em')
-    expect(decls('.top-band', portrait).gap).toBe('6px')
-    expect(decls('.top-band .chip-tlm', portrait).display).toBe('none')
-    const scan = parseFloat(decls('.top-band .scan-btn', portrait)['min-width']!)
-    const ship = parseFloat(decls('.top-band .chip-ship', portrait)['min-width']!)
-    expect(48 + 319 + scan + 56 + 56 + 76 + ship + 5 * 6 + 6 + 2 * 10).toBeLessThanOrEqual(800)
-  })
 
   it('Manifest: one column, HOLD LOAD and ROUTE AHEAD side by side on top, the earnings cards 3 + 2', () => {
     expect(decls('.manifest', portrait)['grid-template-columns']).toBe('minmax(0, 1fr)')

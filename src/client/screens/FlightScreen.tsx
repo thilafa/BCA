@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import '@fontsource/barlow-condensed/400.css'
 import '@fontsource/jetbrains-mono/600.css'
 import '../flight.css'
@@ -10,11 +10,14 @@ import { ShipView } from '../components/flight/ShipView'
 import { flightSound, readLocalSound } from '../flight/sound'
 import { telemetryStateText } from '../flight/statusText'
 import { useTelemetryFrame, useTelemetrySelector, useTelemetrySubscription } from '../flight/useTelemetry'
+import { viewLabel } from '../nav/nav'
+import { ViewStrip } from '../nav/ViewStrip'
 
 /**
  * The stage's design size: the prototype's 1280x800 without its 52 px stand-in for the app's top band and without
- * the strip's 40 px row and the 10 px gap under it. The strip is drawn outside the stage at its real size, so the
- * SHIP / ON FOOT pair keeps its 48 px on any screen (§4); the stage scales the panel rows only.
+ * the strip's 40 px row and the 10 px gap under it. The strip (now the BCA key's 44 px row) is drawn outside the
+ * stage at its real size, so the SHIP / ON FOOT pair keeps its 48 px on any screen (§4); the stage scales the panel
+ * rows only, into whatever room the strip leaves.
  */
 export const STAGE_W = 1280
 export const STAGE_H = 800 - 52 - 40 - 10
@@ -24,9 +27,13 @@ const STAGE_PAD = 12
 /**
  * The shown context: automatic from the frames (stepContext, a 2 s hold), unless the owner pinned one. A timer
  * finishes a hold when no further frame arrives; with no frames at all the context stays as it is. `pin` is a
- * context pinned from the start (the preview page).
+ * context pinned from the start (the preview page). `pinned` given, the pin is the shell's (one state with the BCA
+ * menu's SHIP / ON FOOT, spec §7) and a press goes to `onPress`.
  */
-function useFlightContext(pin: FlightContext | null): { shown: FlightContext; press: (c: FlightContext) => void } {
+function useFlightContext(
+  pin: FlightContext | null,
+  control: { pinned: FlightContext | null; onPress: (c: FlightContext) => void } | null
+): { shown: FlightContext; press: (c: FlightContext) => void } {
   const { telemetry } = useBca()
   const auto = useRef<ContextState>(initialContext())
   const [autoShown, setAutoShown] = useState<FlightContext>(auto.current.shown)
@@ -50,8 +57,9 @@ function useFlightContext(pin: FlightContext | null): { shown: FlightContext; pr
     []
   )
   // pressing a context pins it; pressing the pinned one again goes back to automatic
-  const press = (c: FlightContext): void => setPinned((p) => (p === c ? null : c))
-  return { shown: pinned ?? autoShown, press }
+  const ownPress = (c: FlightContext): void => setPinned((p) => (p === c ? null : c))
+  if (control) return { shown: control.pinned ?? autoShown, press: control.onPress }
+  return { shown: pinned ?? autoShown, press: ownPress }
 }
 
 /**
@@ -77,15 +85,29 @@ function useStageScale(): { box: React.RefObject<HTMLDivElement | null>; transfo
   return { box, transform: `translate(${x}px, 0) scale(${k})`, inset: x + STAGE_PAD * k }
 }
 
+export interface FlightScreenProps {
+  /** a context pinned at mount (the preview page) */
+  pin?: FlightContext | null
+  /** the BCA key, first in the strip */
+  navKey?: ReactNode
+  /** the shell's pinned context (null: automatic); with `onContext`, the strip's pair and the menu are one state */
+  context?: FlightContext | null
+  /** a press on SHIP or ON FOOT: pins it, or goes back to automatic when it is the pinned one */
+  onContext?: (c: FlightContext) => void
+  /** the context shown, as it changes (the menu lights it) */
+  onShown?: (c: FlightContext) => void
+}
+
 /**
- * The FLIGHT tab: the strip at its real size, then the shown context's view (SHIP: the ship view, ON FOOT: the on-foot
- * view) on a 1280-wide stage scaled to the screen. `pin`: a context pinned at mount.
+ * The HUD: the strip at its real size, then the shown context's view (SHIP: the ship view, ON FOOT: the on-foot view)
+ * on a 1280-wide stage scaled to the screen.
  */
-export function FlightScreen({ pin = null }: { pin?: FlightContext | null } = {}): React.JSX.Element {
+export function FlightScreen({ pin = null, navKey, context: pinned = null, onContext, onShown }: FlightScreenProps = {}): React.JSX.Element {
   const bca = useBca()
   useTelemetrySubscription()
   const skin = bca.settings?.flight.skin ?? 'keycaps'
-  const context = useFlightContext(pin)
+  const context = useFlightContext(pin, onContext ? { pinned, onPress: onContext } : null)
+  useEffect(() => onShown?.(context.shown), [context.shown, onShown])
   const stage = useStageScale()
   const sounds = bca.settings?.flight.sounds !== false
   // a tablet with LOCAL SOUND on makes its player when the tab opens, so its first press is not silent (the
@@ -95,7 +117,7 @@ export function FlightScreen({ pin = null }: { pin?: FlightContext | null } = {}
   }, [bca.local, sounds])
   return (
     <div className="flight" data-skin={skin} data-ctx={context.shown}>
-      <Strip context={context.shown} onContext={context.press} inset={stage.inset} />
+      <Strip navKey={navKey} context={context.shown} onContext={context.press} inset={stage.inset} />
       <div className="stage" ref={stage.box}>
         <div className="hud" style={{ transform: stage.transform }}>
           {context.shown === 'foot' ? <FootView /> : <ShipView />}
@@ -106,10 +128,21 @@ export function FlightScreen({ pin = null }: { pin?: FlightContext | null } = {}
 }
 
 /**
- * NEXT STOP, the ship, the connection state while GAME TELEMETRY is on and not connected (§5.5; the TLM chip is
- * hidden on a narrow band) and the SHIP / ON FOOT pair. `inset`: its side margins, lined up with the stage's panels.
+ * The BCA key and the dim HUD › SHIP|ON FOOT label, then NEXT STOP, the ship, the connection state while GAME
+ * TELEMETRY is on and not connected (§5.5) and the SHIP / ON FOOT pair. `inset`: its side margins, lined up with the
+ * stage's panels.
  */
-function Strip({ context, onContext, inset }: { context: FlightContext; onContext: (c: FlightContext) => void; inset: number }): React.JSX.Element {
+function Strip({
+  navKey,
+  context,
+  onContext,
+  inset
+}: {
+  navKey: ReactNode
+  context: FlightContext
+  onContext: (c: FlightContext) => void
+  inset: number
+}): React.JSX.Element {
   const { plan, locations, flight, settings } = useBca()
   const next = plan?.nextStop ?? null
   const nextName = next ? (locations.find((l) => l.id === next.locationId)?.name ?? next.locationId) : null
@@ -118,7 +151,7 @@ function Strip({ context, onContext, inset }: { context: FlightContext; onContex
   const ship = shipName ?? flight?.log.shipClass ?? null
   const state = settings?.flight.telemetry && flight && flight.telemetry.state !== 'connected' ? telemetryStateText(flight.telemetry) : null
   return (
-    <div className="strip" style={{ marginLeft: inset, marginRight: inset }}>
+    <ViewStrip navKey={navKey} label={viewLabel('hud', context)} style={{ marginLeft: inset, marginRight: inset }} stripClassName="strip">
       <span>NEXT STOP</span>
       {nextName !== null && <strong>{nextName}</strong>}
       {ship !== null && <span className="mono ship">{ship}</span>}
@@ -135,6 +168,6 @@ function Strip({ context, onContext, inset }: { context: FlightContext; onContex
           ON FOOT
         </button>
       </div>
-    </div>
+    </ViewStrip>
   )
 }

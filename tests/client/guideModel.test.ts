@@ -32,10 +32,10 @@ describe('guideSteps', () => {
     expect(steps.map((s) => s.id)).toEqual(['ship', 'log', 'scan', 'contract'])
     expect(steps.map((s) => s.pcOnly)).toEqual([false, true, true, false])
     expect(steps.map((s) => s.target)).toEqual([
-      { screen: 'settings', section: 'SHIP' },
-      { screen: 'settings', section: 'LOG' },
-      { screen: 'settings', section: 'CAPTURE' },
-      { screen: 'manifest' }
+      { view: 'settings', section: 'SHIP' },
+      { view: 'settings', section: 'LOG' },
+      { view: 'settings', section: 'CAPTURE' },
+      { view: 'cargo/manifest' }
     ])
     expect(steps.every((s) => !s.done && s.value === null)).toBe(true)
   })

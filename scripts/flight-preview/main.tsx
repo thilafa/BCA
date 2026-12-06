@@ -1,4 +1,4 @@
-// The dev-only FLIGHT preview: the tab under the app's top band, rendered from a fixture frame instead of a server,
+// The dev-only FLIGHT preview: the HUD view with its BCA key (the menu does not open here), rendered from a fixture frame instead of a server,
 // so it can be screenshotted against docs/design/flight-hud/prototype.html. Not part of the production build.
 // Query: ?skin=keycaps|tiles&frame=full|live|none|changed&ctx=ship|foot&ship=c2|gladius|unknown&mode=scm|nav|inferred
 //        &speed=<m/s>&actions=on&pending=<control id>[,<control id>…]
@@ -19,7 +19,7 @@ import '@fontsource/jetbrains-mono/400.css'
 import '@fontsource/jetbrains-mono/700.css'
 import '../../src/client/theme.css'
 import type { FlightContext, FlightSkin } from '@shared/telemetry'
-import { TopBand } from '../../src/client/components/TopBand'
+import { BcaKey } from '../../src/client/nav/BcaKey'
 import { FlightScreen } from '../../src/client/screens/FlightScreen'
 import { DEFAULT_OPTIONS, FRAME_NAMES, MODE_NAMES, parsePending, previewApi, PreviewApiProvider, SHIP_NAMES, type FrameName, type ModeName, type ShipName } from './fixtures'
 
@@ -45,10 +45,9 @@ function Preview(): React.JSX.Element {
   return (
     <PreviewApiProvider value={api}>
       <div className="shell">
-        <TopBand active="flight" log={{ connected: true, path: api.settings?.logPath ?? null }} ship="DRAKE IRONCLAD" telemetry={api.flight?.telemetry ?? null} />
         <main className="screen screen-fixed">
           {/* ON FOOT is pinned at mount, as a press on the strip would */}
-          <FlightScreen pin={ctx === 'foot' ? 'foot' : null} />
+          <FlightScreen pin={ctx === 'foot' ? 'foot' : null} navKey={<BcaKey light="ok" onOpen={() => {}} />} />
         </main>
       </div>
     </PreviewApiProvider>

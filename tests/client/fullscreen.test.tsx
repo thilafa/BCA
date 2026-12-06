@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { TopBand } from '../../src/client/components/TopBand'
+import { Menu } from '../../src/client/nav/Menu'
 import indexHtml from '../../src/client/index.html?raw'
 import manifestJson from '../../src/client/public/manifest.webmanifest?raw'
 import iconSvg from '../../src/client/public/icon.svg?raw'
@@ -12,8 +12,11 @@ function setSupport(enabled: boolean | undefined): void {
   Object.defineProperty(document, 'fullscreenEnabled', { value: enabled, configurable: true })
 }
 
+const STATUS = { log: { connected: true, path: 'p' }, ship: 'Caterpillar', connected: true, stateError: null, warnings: [], offGrid: false, update: null, telemetry: null }
+
+/** the BCA menu, open: its FULL SCREEN square is the full-screen control since the top band went */
 function renderBand(): void {
-  render(<TopBand active="manifest" log={{ connected: true, path: 'p' }} ship="Caterpillar" />)
+  render(<Menu open onClose={() => {}} current="home" hudContext={null} status={STATUS} onGo={() => {}} onGuide={() => {}} onShip={() => {}} />)
 }
 
 describe('full-screen button', () => {
@@ -64,10 +67,9 @@ describe('full-screen button', () => {
     ua.mockRestore()
   })
 
-  it('has a touch-sized, icon-only button whose label follows fullscreenchange (e.g. a swipe out)', () => {
+  it('has an icon-only button whose label follows fullscreenchange (e.g. a swipe out)', () => {
     renderBand()
     const btn = screen.getByRole('button', { name: 'FULL SCREEN' })
-    expect(btn).toHaveClass('touch-target')
     expect(btn).toHaveTextContent('⛶')
     fsElement = document.documentElement
     act(() => void document.dispatchEvent(new Event('fullscreenchange')))
@@ -75,12 +77,6 @@ describe('full-screen button', () => {
     fsElement = null
     act(() => void document.dispatchEvent(new Event('fullscreenchange')))
     expect(screen.getByRole('button', { name: 'FULL SCREEN' })).toBeInTheDocument()
-  })
-
-  it('shows the label in the shared popover on tap', () => {
-    renderBand()
-    fireEvent.click(screen.getByRole('button', { name: 'FULL SCREEN' }))
-    expect(screen.getByRole('tooltip')).toHaveTextContent('FULL SCREEN')
   })
 })
 
