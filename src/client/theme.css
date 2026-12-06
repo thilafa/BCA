@@ -4571,6 +4571,24 @@ p.red {
   color: var(--red);
 }
 
+/* both ask buttons (REMOVE sits in a tip anchor) keep their content whole */
+.finished-item.asking > .tip-anchor,
+.finished-item.asking > button {
+  flex: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .finished-item.asking {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .finished-item.asking .finished-ask {
+    flex-basis: 100%;
+  }
+}
+
 @media (max-width: 900px) {
   .finished-earned {
     display: none;
