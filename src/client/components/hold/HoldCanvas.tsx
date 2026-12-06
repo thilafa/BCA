@@ -12,7 +12,7 @@ import { locationColor } from '../locationColors'
 import { BayShell } from './BayShell'
 import { HoldMarks } from './HoldMarks'
 import { padDestinations } from './holdModel'
-import { padAnchor, PadChips, padDest, type PadChip } from './PadChips'
+import { padAnchor, PadChips, padDests, type PadChip } from './PadChips'
 import { holdCompass } from './holdCompass'
 import { BoxMesh } from './BoxMesh'
 import { HoldHtml } from './HoldHtml'
@@ -99,11 +99,11 @@ export interface HoldCanvasProps {
   onHologramEntry?: (entry: HoloEntry) => void
   /** a grid drawn in cyan: the calibration tool's selection */
   selectedBay?: string | null
-  /** a destination chip above each pad holding cargo (PadChips); absent: none (the calibration tool) */
+  /** a letter badge on each pad holding cargo (PadChips); absent: none (the calibration tool) */
   pads?: PadChipsSource
 }
 
-/** What the pad chips need besides the boxes on view. */
+/** What the pad badges need besides the boxes on view. */
 export interface PadChipsSource {
   /** each destination's drop letter, in drop order (holdLetters) */
   letters: ReadonlyMap<string, string>
@@ -352,13 +352,13 @@ export function HoldScene({
     [hold.bays, hold.anchored, sceneBays, placed, hold.fore, hullFrame]
   )
 
-  // a chip above each pad holding cargo, its one destination or MIXED (the off-grid pad has its own label)
+  // a letter badge on each pad holding cargo, its destinations in drop order (the off-grid pad has its own label)
   const padChips = useMemo((): PadChip[] => {
     if (!pads) return []
     return padDestinations({ placements }, boxes, pads.letters.keys()).flatMap(({ bayId, places }) => {
       const bay = hold.bays.find((b) => b.id === bayId)
       if (!bay) return []
-      return [{ bayId, dest: padDest(places, pads.letters, pads.nameOf), ...padAnchor(bay, bayTransform(bay, hold.anchored, sceneBays, placed)) }]
+      return [{ bayId, dests: padDests(places, pads.letters, pads.nameOf), anchor: padAnchor(bay, bayTransform(bay, hold.anchored, sceneBays, placed)) }]
     })
   }, [pads, placements, boxes, hold.bays, hold.anchored, sceneBays, placed])
 

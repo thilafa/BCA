@@ -6,15 +6,15 @@ import css from '../../src/client/theme.css?raw'
 import type { Bay, BoxPlacement, HoldBox, HoldView, ShipHold } from '@core/hold/types'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { HoldScene, type HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
-import { MIXED, padAnchor, PadChipLabel, type PadChipLabelProps } from '../../src/client/components/hold/PadChips'
+import { MIXED, padAnchor, PadChipLabel, PadChips, type PadChipLabelProps } from '../../src/client/components/hold/PadChips'
 import { locationColorVar } from '../../src/client/components/locationColors'
 import { HoldScreen } from '../../src/client/screens/HoldScreen'
 import { useBca } from '../../src/client/BcaProvider'
 import { bcaApi, contract, holdViewOf, line, planView } from './bcaFixtures'
 
-// §7: a destination chip floats above each pad that holds cargo, in the destination chips' own style: the place's
-// colour, letter and name, MIXED when the pad holds more than one destination. Hover and pin are the destination
-// chips' own; a display-only chip never takes the pointer from the boxes under it.
+// §7, RK-R15: a letter badge is pinned on each pad that holds cargo, in the lists' letter square: the drop letter in
+// the place's colour, `A·B` on a mixed pad. Hover and pin are the destination chips' own; a display-only badge never
+// takes the pointer from the boxes under it.
 
 // the test renderer's CJS build require()s three, which logs a one-off deprecation warning
 vi.hoisted(() => {
@@ -22,10 +22,11 @@ vi.hoisted(() => {
 })
 
 // drei's Html needs a real DOM canvas parent: each Html's children are recorded instead
-const html = vi.hoisted(() => ({ children: [] as unknown[] }))
+const html = vi.hoisted(() => ({ children: [] as unknown[], props: [] as Record<string, unknown>[] }))
 vi.mock('@react-three/drei', () => ({
-  Html: ({ children }: { children?: unknown }) => {
+  Html: ({ children, ...props }: { children?: unknown }) => {
     html.children.push(children)
+    html.props.push(props)
     return null
   },
   Edges: () => null,
@@ -50,40 +51,55 @@ beforeEach(() => {
   vi.mocked(useBca).mockReset()
   canvas.props = []
   html.children = []
+  html.props = []
 })
 
 const seraphim = { key: 'seraphim', letter: 'A', name: 'Seraphim Station' }
+const everus = { key: 'everus', letter: 'B', name: 'Everus Harbor' }
 
 describe('PadChipLabel', () => {
   const label = (props: Partial<PadChipLabelProps> = {}): HTMLElement => {
-    render(<PadChipLabel dest={seraphim} {...props} />)
+    render(<PadChipLabel dests={[seraphim]} {...props} />)
     return document.querySelector('.pad-chip') as HTMLElement
   }
 
-  it('shows the place in its location colour, letter and name, in the destination chip style', () => {
+  it('a single-destination pad shows its drop letter in its location colour, in the lists\' letter square (RK-R15)', () => {
     const chip = label()
-    expect(chip).toHaveClass('hold-chip')
-    expect(chip.querySelector('.hold-chip-swatch')).toHaveStyle({ background: locationColorVar('seraphim') })
-    expect(chip.querySelector('.hold-chip-letter')).toHaveTextContent(/^A$/)
-    expect(chip.querySelector('.hold-chip-name')).toHaveTextContent(/^Seraphim Station$/)
-    expect(chip).toHaveAttribute('title', 'A · Seraphim Station')
-    // no box count, no NEXT: the destination chips above the view say those
-    expect(chip.querySelector('.hold-chip-count')).toBeNull()
+    const letters = chip.querySelectorAll('.group-letter')
+    expect(letters).toHaveLength(1)
+    expect(letters[0]).toHaveTextContent(/^A$/)
+    expect(letters[0]).toHaveStyle({ background: locationColorVar('seraphim') })
+    // a badge, not a chip: no frame, no name, no count
+    expect(chip).not.toHaveClass('hold-chip')
+    expect(chip).toHaveTextContent(/^A$/)
+    // the full name is for mouse hover
+    expect(chip).toHaveAttribute('title', 'Seraphim Station')
   })
 
-  it('a pad with more than one destination shows MIXED: no swatch, no letter, no question mark', () => {
-    const chip = label({ dest: null })
-    expect(chip).toHaveTextContent(/^MIXED$/)
-    expect(MIXED).toBe('MIXED')
-    expect(chip.querySelector('.hold-chip-swatch')).toBeNull()
-    expect(chip.textContent).not.toContain('?')
+  it('a mixed pad shows A·B in drop order, each letter in its own colour; no MIXED text; the title names both', () => {
+    const chip = label({ dests: [seraphim, everus] })
+    expect(chip).toHaveTextContent(/^A·B$/)
+    expect(chip.textContent).not.toContain(MIXED)
+    const letters = [...chip.querySelectorAll('.group-letter')]
+    expect(letters.map((l) => l.textContent)).toEqual(['A', 'B'])
+    expect(letters[0]).toHaveStyle({ background: locationColorVar('seraphim') })
+    expect(letters[1]).toHaveStyle({ background: locationColorVar('everus') })
+    expect(chip).toHaveAttribute('title', 'MIXED: Seraphim Station · Everus Harbor')
   })
 
-  it('an unknown destination keeps the legend\'s unknown swatch and name, without a question mark', () => {
-    const chip = label({ dest: { key: null, letter: '?', name: 'UNKNOWN DESTINATION' } })
-    expect(chip.querySelector('.hold-chip-swatch')).toHaveClass('unknown')
-    expect(chip.querySelector('.hold-chip-letter')).toBeNull()
-    expect(chip.textContent).not.toContain('?')
+  it('an unknown destination shows the unknown swatch with no text, never a question mark', () => {
+    const chip = label({ dests: [{ key: null, letter: '?', name: 'UNKNOWN DESTINATION' }] })
+    const square = chip.querySelector('.group-letter')!
+    expect(square).toHaveClass('unknown')
+    expect(square).toHaveStyle({ background: 'var(--dest-unknown)' })
+    expect(chip.textContent).toBe('')
+    expect(chip).toHaveAttribute('title', 'UNKNOWN DESTINATION')
+    document.body.innerHTML = ''
+    // a known place with no letter: its colour, no text
+    const unlettered = label({ dests: [seraphim, { key: 'everus', letter: '?', name: 'Everus Harbor' }] })
+    expect(unlettered.textContent).toBe('A·')
+    expect(unlettered.querySelectorAll('.group-letter')[1]).toHaveStyle({ background: locationColorVar('everus') })
+    expect(unlettered.textContent).not.toContain('?')
   })
 
   it('is always display-only (RK-R8): a span, never a button, that takes no pointer; the destination pinned or hovered on the destination chips lights it', () => {
@@ -96,9 +112,10 @@ describe('PadChipLabel', () => {
     expect(other).toHaveClass('static')
     expect(other).not.toHaveClass('on')
     document.body.innerHTML = ''
-    const mixed = label({ dest: null, highlight: 'seraphim' })
+    const mixed = label({ dests: [seraphim, everus], highlight: 'everus' })
     expect(mixed.tagName).toBe('SPAN')
     expect(mixed).toHaveClass('static')
+    expect(mixed).toHaveClass('on')
     expect(document.querySelector('button')).toBeNull()
     // pinned by the stylesheet text (RK-R1): .hold-chip itself takes the pointer, a static one never does
     expect(css).toMatch(/\.pad-chip\.static\s*\{[^}]*pointer-events:\s*none/)
@@ -118,7 +135,7 @@ describe('PadChips in the 3D hold', () => {
   const drawn = (): PadChipLabelProps[] =>
     html.children.filter((c): c is ReactElement<PadChipLabelProps> => isValidElement(c) && c.type === PadChipLabel).map((c) => c.props)
 
-  it('one chip per pad with cargo, above it: its one destination, or MIXED; an empty pad has none', async () => {
+  it('one badge per pad with cargo: its destinations in drop order; an empty pad has none', async () => {
     await ReactThreeTestRenderer.create(
       <HoldScene
         hold={hold}
@@ -132,20 +149,32 @@ describe('PadChips in the 3D hold', () => {
     )
     const chips = drawn()
     expect(chips).toHaveLength(2)
-    expect(chips.map((c) => c.dest)).toEqual([null, { key: 'everus', letter: 'A', name: 'Everus Harbor' }])
+    expect(chips.map((c) => c.dests)).toEqual([
+      [{ key: 'everus', letter: 'A', name: 'Everus Harbor' }, { key: 'seraphim', letter: 'B', name: 'Seraphim Station' }],
+      [{ key: 'everus', letter: 'A', name: 'Everus Harbor' }]
+    ])
     // the pin is the destination chips' own
     expect(chips.every((c) => c.highlight === 'everus')).toBe(true)
   })
 
-  it('the chip stands above the pad top centre and is pushed off along its up direction, a turned pad included', () => {
+  it('the badge is pinned on the pad top centre: no lift, no outward push, a turned pad included', () => {
     const pad = bayAt('p1', 0)
-    const { anchor, out } = padAnchor(pad, { position: [1, 2, 3], rotation: [0, 0, 0] })
-    expect(anchor.map((v) => +v.toFixed(6))).toEqual([1, 3.3, 3])
-    expect(out.map((v) => +v.toFixed(6))).toEqual([0, 1, 0])
+    expect(padAnchor(pad, { position: [1, 2, 3], rotation: [0, 0, 0] }).map((v) => +v.toFixed(6))).toEqual([1, 3, 3])
     // a pad lying on its side (floor x-): its top faces +x, turned with the pad
     const wall = padAnchor({ ...pad, floor: 'x-' }, { position: [0, 0, 0], rotation: [0, Math.PI / 2, 0] })
-    expect(wall.out.map((v) => +v.toFixed(6) || 0)).toEqual([0, 0, -1])
-    expect(wall.anchor.map((v) => +v.toFixed(6) || 0)).toEqual([0, 0, -1.3])
+    expect(wall.map((v) => +v.toFixed(6) || 0)).toEqual([0, 0, -1])
+  })
+
+  it('the badge is a plain Html anchor centred on that point: never moved off it on screen', async () => {
+    const anchor: [number, number, number] = [1, 3, 3]
+    await ReactThreeTestRenderer.create(<PadChips pads={[{ bayId: 'p1', dests: [seraphim], anchor }]} />)
+    expect(html.props).toHaveLength(1)
+    expect(html.props[0]).toMatchObject({ position: anchor, center: true })
+    expect(html.props[0]).not.toHaveProperty('transform')
+    expect(html.props[0]).not.toHaveProperty('style')
+    // no usePlacedChip: the badge has no ref to push and no inline transform
+    render(<>{html.children[0] as ReactElement}</>)
+    expect((document.querySelector('.pad-chip') as HTMLElement).style.transform).toBe('')
   })
 
   it('no pad chips without a source (the calibration tool)', async () => {

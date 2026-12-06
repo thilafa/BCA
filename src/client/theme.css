@@ -2726,11 +2726,31 @@ button.primary {
   letter-spacing: 0.12em;
 }
 
-/* a destination chip above each pad holding cargo (PadChips): a fixed size on screen, its name cut short; a
-   display-only one (held stop, overlay, MIXED) never takes the pointer from the boxes under it */
+/* a letter badge pinned on each pad holding cargo (PadChips, RK-R15): the lists' letter squares (.group-letter),
+   `·` between them on a mixed pad; display-only, it never takes the pointer from the boxes under it */
 .pad-chip {
-  max-width: 180px;
+  display: inline-flex;
+  align-items: center;
   white-space: nowrap;
+}
+
+.pad-chip-part {
+  display: inline-flex;
+  align-items: center;
+}
+
+.pad-chip-sep {
+  padding: 0 3px;
+  color: var(--text);
+  font-weight: 700;
+}
+
+.pad-chip .group-letter.unknown {
+  outline: 1px solid var(--amber);
+}
+
+.pad-chip.on .group-letter {
+  box-shadow: 0 0 0 2px var(--cyan);
 }
 
 .pad-chip.static {
