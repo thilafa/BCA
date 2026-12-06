@@ -1,0 +1,123 @@
+import { VIEW_IDS, isViewId, type ViewId } from '@shared/nav'
+import type { FlightState } from '@shared/telemetry'
+
+export { VIEW_IDS, type ViewId }
+
+export type HudContext = 'ship' | 'foot'
+
+/** the modules on the home screen and in the menu; HUD's two entries are one view with a pinned context */
+export const MODULES: { id: 'cargo' | 'hud'; label: string; views: { id: ViewId; label: string }[] }[] = [
+  {
+    id: 'cargo',
+    label: 'CARGO',
+    views: [
+      { id: 'cargo/manifest', label: 'MANIFEST' },
+      { id: 'cargo/route', label: 'ROUTE' },
+      { id: 'cargo/hold', label: 'HOLD' }
+    ]
+  },
+  {
+    id: 'hud',
+    label: 'HUD',
+    views: [
+      { id: 'hud', label: 'SHIP' },
+      { id: 'hud', label: 'ON FOOT' }
+    ]
+  }
+]
+
+/** what one screen remembers about its own navigation; never shared with other screens */
+export interface NavMemory {
+  current: ViewId | null
+  start: ViewId | null
+  hudContext: HudContext | null
+  lastCargo: ViewId | null
+}
+
+const NAV_KEY = 'bca.nav.v1'
+
+/** this device's browser storage; reading it can throw (private window, blocked site data) */
+function defaultStorage(): Storage | null {
+  try {
+    return globalThis.localStorage ?? null
+  } catch {
+    return null
+  }
+}
+
+function field<T>(v: unknown, ok: (v: unknown) => v is T): T | null {
+  return ok(v) ? v : null
+}
+
+const isHudContext = (v: unknown): v is HudContext => v === 'ship' || v === 'foot'
+const isCargoView = (v: unknown): v is ViewId => isViewId(v) && v.startsWith('cargo/')
+
+/** the stored memory; anything unreadable or unknown (a view removed by an update) comes back null */
+export function loadNav(storage: Storage | null = defaultStorage()): NavMemory {
+  let raw: unknown = null
+  try {
+    const text = storage?.getItem(NAV_KEY)
+    raw = text ? JSON.parse(text) : null
+  } catch {
+    raw = null
+  }
+  const o = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  return {
+    current: field(o.current, isViewId),
+    start: field(o.start, isViewId),
+    hudContext: field(o.hudContext, isHudContext),
+    lastCargo: field(o.lastCargo, isCargoView)
+  }
+}
+
+/** best effort: without storage the app still works, it just forgets */
+export function saveNav(m: NavMemory, storage: Storage | null = defaultStorage()): void {
+  try {
+    storage?.setItem(NAV_KEY, JSON.stringify(m))
+  } catch {
+    // storage refused: keep going
+  }
+}
+
+/** the view a screen opens on: its start view, or home the first time */
+export function initialView(m: NavMemory): ViewId {
+  return m.start ?? 'home'
+}
+
+const SCREEN_LABELS: Record<'home' | 'settings' | 'connections', string> = {
+  home: 'HOME',
+  settings: 'SETTINGS',
+  connections: 'CONNECTIONS'
+}
+
+/** the dim MODULE › VIEW label after the BCA key */
+export function viewLabel(v: ViewId, hudContext: HudContext | null): string {
+  if (v === 'hud') return `HUD › ${hudContext === 'foot' ? 'ON FOOT' : 'SHIP'}`
+  if (v === 'home' || v === 'settings' || v === 'connections') return SCREEN_LABELS[v]
+  const view = MODULES[0].views.find((x) => x.id === v)
+  return `CARGO › ${view?.label ?? ''}`
+}
+
+export interface KeyLightInput {
+  /** this screen reaches the PC */
+  connected: boolean
+  /** the game log is readable; null while not known yet */
+  logOk: boolean | null
+  /** state is not being saved */
+  stateError: boolean
+  telemetry: FlightState | null
+  /** GAME TELEMETRY is turned on */
+  telemetryOn: boolean
+  updateReady: boolean
+  /** startup warnings */
+  warnings: number
+  /** cargo is aboard off the grid */
+  offGrid: boolean
+}
+
+/** the BCA key's status dot: red when something is broken, amber when something needs a look */
+export function keyLight(input: KeyLightInput): 'ok' | 'attention' | 'down' {
+  if (!input.connected || input.logOk === false || input.stateError) return 'down'
+  if ((input.telemetryOn && input.telemetry !== 'connected') || input.updateReady || input.warnings > 0 || input.offGrid) return 'attention'
+  return 'ok'
+}

@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest'
+import { MODULES, VIEW_IDS, initialView, keyLight, loadNav, saveNav, viewLabel, type NavMemory } from '../../src/client/nav/nav'
+import { VIEW_IDS as SHARED_VIEW_IDS } from '@shared/nav'
+
+const KEY = 'bca.nav.v1'
+
+/** a Map-backed Storage, so tests never touch the real localStorage */
+function memoryStorage(): Storage {
+  const data = new Map<string, string>()
+  return {
+    get length() {
+      return data.size
+    },
+    clear: () => data.clear(),
+    getItem: (k) => data.get(k) ?? null,
+    key: (i) => [...data.keys()][i] ?? null,
+    removeItem: (k) => void data.delete(k),
+    setItem: (k, v) => void data.set(k, String(v))
+  }
+}
+
+function throwingStorage(): Storage {
+  const s = memoryStorage()
+  s.getItem = () => {
+    throw new Error('SecurityError')
+  }
+  s.setItem = () => {
+    throw new Error('QuotaExceededError')
+  }
+  return s
+}
+
+const EMPTY: NavMemory = { current: null, start: null, hudContext: null, lastCargo: null }
+
+describe('view ids and modules', () => {
+  it('re-exports the shared view ids', () => {
+    expect(VIEW_IDS).toBe(SHARED_VIEW_IDS)
+    expect(VIEW_IDS).toEqual(['home', 'cargo/manifest', 'cargo/route', 'cargo/hold', 'hud', 'settings', 'connections'])
+  })
+
+  it('lists CARGO with its three views and HUD with SHIP and ON FOOT', () => {
+    expect(MODULES.map((m) => [m.id, m.label, m.views.map((v) => [v.id, v.label])])).toEqual([
+      ['cargo', 'CARGO', [['cargo/manifest', 'MANIFEST'], ['cargo/route', 'ROUTE'], ['cargo/hold', 'HOLD']]],
+      ['hud', 'HUD', [['hud', 'SHIP'], ['hud', 'ON FOOT']]]
+    ])
+  })
+})
+
+describe('loadNav / saveNav', () => {
+  it('round-trips the memory under one key', () => {
+    const storage = memoryStorage()
+    const m: NavMemory = { current: 'cargo/route', start: 'hud', hudContext: 'foot', lastCargo: 'cargo/hold' }
+    saveNav(m, storage)
+    expect(storage.length).toBe(1)
+    expect(JSON.parse(storage.getItem(KEY) ?? '')).toEqual(m)
+    expect(loadNav(storage)).toEqual(m)
+  })
+
+  it('returns an empty memory when nothing is stored', () => {
+    expect(loadNav(memoryStorage())).toEqual(EMPTY)
+  })
+
+  it('returns an empty memory when storage throws on get', () => {
+    expect(loadNav(throwingStorage())).toEqual(EMPTY)
+  })
+
+  it('does not throw when storage throws on set', () => {
+    expect(() => saveNav({ ...EMPTY, current: 'home' }, throwingStorage())).not.toThrow()
+  })
+
+  it('works without storage at all', () => {
+    expect(loadNav(null)).toEqual(EMPTY)
+    expect(() => saveNav(EMPTY, null)).not.toThrow()
+  })
+
+  it('returns an empty memory for garbage JSON', () => {
+    for (const raw of ['{not json', 'null', '42', '"home"', '[]']) {
+      const storage = memoryStorage()
+      storage.setItem(KEY, raw)
+      expect(loadNav(storage)).toEqual(EMPTY)
+    }
+  })
+
+  it('drops an unknown view id and keeps the other fields', () => {
+    const storage = memoryStorage()
+    storage.setItem(KEY, JSON.stringify({ current: 'flight', start: 'cargo/route', hudContext: 'ship', lastCargo: 'hud' }))
+    expect(loadNav(storage)).toEqual({ current: null, start: 'cargo/route', hudContext: 'ship', lastCargo: null })
+  })
+
+  it('drops an unknown hud context and non-string values', () => {
+    const storage = memoryStorage()
+    storage.setItem(KEY, JSON.stringify({ current: 3, start: {}, hudContext: 'space', lastCargo: 'cargo/manifest' }))
+    expect(loadNav(storage)).toEqual({ ...EMPTY, lastCargo: 'cargo/manifest' })
+  })
+
+  it('does not accept a cargo view that is not a cargo view as the last cargo view', () => {
+    const storage = memoryStorage()
+    storage.setItem(KEY, JSON.stringify({ lastCargo: 'settings' }))
+    expect(loadNav(storage).lastCargo).toBeNull()
+  })
+})
+
+describe('initialView', () => {
+  it('opens the start view when one is set', () => {
+    expect(initialView({ ...EMPTY, start: 'cargo/hold', current: 'settings' })).toBe('cargo/hold')
+  })
+
+  it('opens home when no start view is set, whatever the current view', () => {
+    expect(initialView(EMPTY)).toBe('home')
+    expect(initialView({ ...EMPTY, current: 'cargo/route' })).toBe('home')
+  })
+})
+
+describe('viewLabel', () => {
+  it('names module views MODULE › VIEW and the rest by name', () => {
+    expect(viewLabel('cargo/manifest', null)).toBe('CARGO › MANIFEST')
+    expect(viewLabel('cargo/route', null)).toBe('CARGO › ROUTE')
+    expect(viewLabel('cargo/hold', 'ship')).toBe('CARGO › HOLD')
+    expect(viewLabel('hud', 'ship')).toBe('HUD › SHIP')
+    expect(viewLabel('hud', 'foot')).toBe('HUD › ON FOOT')
+    expect(viewLabel('hud', null)).toBe('HUD › SHIP')
+    expect(viewLabel('home', null)).toBe('HOME')
+    expect(viewLabel('settings', null)).toBe('SETTINGS')
+    expect(viewLabel('connections', 'foot')).toBe('CONNECTIONS')
+  })
+})
+
+describe('keyLight', () => {
+  const OK = {
+    connected: true,
+    logOk: true,
+    stateError: false,
+    telemetry: null,
+    telemetryOn: false,
+    updateReady: false,
+    warnings: 0,
+    offGrid: false
+  } as const
+
+  it('is ok when everything is fine', () => {
+    expect(keyLight(OK)).toBe('ok')
+    expect(keyLight({ ...OK, telemetryOn: true, telemetry: 'connected' })).toBe('ok')
+  })
+
+  it('is ok while the log status is not known yet', () => {
+    expect(keyLight({ ...OK, logOk: null })).toBe('ok')
+  })
+
+  it('is down when the PC is not reachable', () => {
+    expect(keyLight({ ...OK, connected: false })).toBe('down')
+  })
+
+  it('is down when the log is not readable', () => {
+    expect(keyLight({ ...OK, logOk: false })).toBe('down')
+  })
+
+  it('is down when state is not being saved', () => {
+    expect(keyLight({ ...OK, stateError: true })).toBe('down')
+  })
+
+  it('is down over any attention', () => {
+    expect(keyLight({ ...OK, connected: false, updateReady: true, warnings: 2, offGrid: true })).toBe('down')
+  })
+
+  it('needs attention when telemetry is on and not connected', () => {
+    for (const telemetry of ['off', 'waiting', 'schema-mismatch', 'error', null] as const) {
+      expect(keyLight({ ...OK, telemetryOn: true, telemetry })).toBe('attention')
+    }
+  })
+
+  it('ignores telemetry while it is off', () => {
+    expect(keyLight({ ...OK, telemetryOn: false, telemetry: 'error' })).toBe('ok')
+  })
+
+  it('needs attention when an update is ready', () => {
+    expect(keyLight({ ...OK, updateReady: true })).toBe('attention')
+  })
+
+  it('needs attention when there are startup warnings', () => {
+    expect(keyLight({ ...OK, warnings: 1 })).toBe('attention')
+  })
+
+  it('needs attention when cargo is off the grid', () => {
+    expect(keyLight({ ...OK, offGrid: true })).toBe('attention')
+  })
+})
