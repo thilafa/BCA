@@ -1,7 +1,7 @@
 // Fixtures of the dev-only FLIGHT preview (npm run preview:flight): the four frames the page can show and a fake
 // BcaApi handed to the tab through a stand-in `useBca` (vite.config.mts aliases src/client/BcaProvider to this
 // file). A browser-side copy of what tests/client/bcaFixtures.ts builds, without vitest.
-import { createContext, useContext } from 'react'
+import { createContext, createElement, useContext, type ReactNode } from 'react'
 import type { Location } from '@core/data/reference'
 import { withLocationColors } from '@core/model/locationColors'
 import { emptyState } from '@core/model/types'
@@ -311,6 +311,18 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
 
 const PreviewApi = createContext<BcaApi | null>(null)
 export const PreviewApiProvider = PreviewApi.Provider
+
+/** the api the app preview's `<BcaProvider>` serves; app.tsx sets it before rendering `<App />` */
+let appApi: BcaApi | null = null
+export function setAppApi(api: BcaApi): void {
+  appApi = api
+}
+
+/** The stand-in for the real provider, which `<App />` mounts (app.html): serves the api set by `setAppApi`. */
+export function BcaProvider({ children }: { children: ReactNode }): React.JSX.Element {
+  if (!appApi) throw new Error('setAppApi before rendering <App />')
+  return createElement(PreviewApi.Provider, { value: appApi }, children)
+}
 
 /** What the tab's components get for `useBca()` in the preview. */
 export function useBca(): BcaApi {

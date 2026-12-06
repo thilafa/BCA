@@ -1,6 +1,7 @@
 # Module navigation (home, BCA key, menu, connections) — design (2026-12-06)
 
-Status: direction agreed with the owner over mockups; awaiting the owner's review of this document. Nothing is built.
+Status: built (2026-12-06), awaiting the owner's approval. The calls the builder made are in §14; the open owner
+questions are marked there.
 Each rule is tagged **[owner]** (the owner decided it) or **[call]** (the designer's call, open to correction).
 
 Mockups (private to the owner): the design canvas https://claude.ai/artifact/1GcgQD19oc8negVuuDuD2N (pages "Corner
@@ -146,3 +147,33 @@ SETTINGS becomes a view reached from the menu or home, with the same sections as
 3. SCAN is replaced by + CONTRACT → CAPTURE SCREEN / ENTER BY HAND (§7a). [owner]
 
 The app is renamed **Beskar Companion App**; BCA stays the short name, the app id and the installer name. [owner]
+
+## 14. Builder calls (2026-12-06)
+
+Made while building, each open to the owner's correction. **Owner question** marks the ones that need an answer.
+
+- **N1.** The list of view ids lives in `src/shared/nav.ts` (the client re-exports it), because the PC checks the view a
+  screen reports for Connections.
+- **N2.** The key's dot reads the log as "not known yet" (not red) until the first status arrives. The menu and Home
+  tell HUD › SHIP from HUD › ON FOOT by the pinned context, never by the label.
+- **N3.** Esc opens the menu only when nothing else wants it: not from a text field, not while a view has something
+  Esc would cancel (a held box, a drag, an inline edit, an open tip or map card), not on a repeated key. With the menu
+  open, Esc closes the menu, except under a modal dialog, which closes first. The menu takes the focus when it
+  opens and gives it back to the key when it closes (without a focus ring until a key is pressed, as the mockup
+  opens). FULL SCREEN sits in the menu's foot as a square next to "?" (§7 lists it; the mockup has no place for it).
+  **Owner question:** keep FULL SCREEN there?
+- **N4.** The SETTINGS card on Home shows the mockup's chips GAME / SCREENS / ABOUT (descriptive only). SET UP shows
+  on the PC while the guide's steps are not all done and no run has been completed yet, whatever the ship or the
+  log's connection does; finishing the guide dismisses it.
+- **N5.** **Owner questions:** the OPEN THIS AT START ON THIS SCREEN checkbox sits only on the HUD picker (as in the
+  mockup) but opening CARGO from Home also sets the start view; Settings never sets it. SET UP has no pairing step
+  (a client cannot tell that nothing is paired).
+- **N6.** Only the main window on the PC plays BCA's sounds (FLIGHT sounds, the capture shutter); extra windows are
+  silent, so nothing plays twice.
+- **N7.** **Owner questions:** Connections has no "paired but away" rows (BCA keeps no list of paired devices, only
+  the connected ones); a LAN row reads "paired · connected" instead of the mockup's "Wi-Fi · paired"; on the PC,
+  THIS SCREEN tags the host row, not the window's own row (a tablet sees it on its own row).
+- **Narrow CARGO strip** (§12). Below 760 px wide the next stop leaves the strip whole (each CARGO view shows it in
+  its own header), so MANIFEST / ROUTE / HOLD and + CONTRACT stay on screen down to about 600 px. **Owner
+  question:** on a phone (narrower still) the strip cuts its buttons off; the menu still reaches every view and the
+  Manifest keeps its own + CONTRACT, but Route and Hold have no other + CONTRACT there.
