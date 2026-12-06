@@ -150,7 +150,7 @@ export type Command =
 
 export type ApplyResult = { ok: true; state: AppState } | { ok: false; error: string }
 
-const MAX_PARSE_WARNINGS = 50
+export const MAX_PARSE_WARNINGS = 50
 
 /** true when ISO time `a` is strictly later than `b`; an unreadable time is never later */
 const isAfter = (a: string, b: string): boolean => Date.parse(a) > Date.parse(b)

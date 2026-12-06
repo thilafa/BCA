@@ -184,8 +184,8 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     const p = step.placements.find((q) => q.boxId === id)
     return !(p !== undefined && p.bayId === pin.bayId && p.x === pin.x && p.y === pin.y && p.z === pin.z)
   }).length
-  // and the pins dropped for good: droppedPins and the ones the reducer dropped in this batch (lostPins)
-  const invalid = stale + unhonored + droppedPins.length + (state.lostPins?.length ?? 0)
+  // pins dropped for good (droppedPins, the reducer's lostPins) are reported once by the store, in parseWarnings
+  const invalid = stale + unhonored
   if (invalid > 0) warnings.push(plural(invalid, 'PLACEMENT NO LONGER VALID', 'PLACEMENTS NO LONGER VALID'))
 
   const byExit = (i: number): UnloadItem[] => {

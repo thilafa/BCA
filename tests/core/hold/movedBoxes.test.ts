@@ -6,7 +6,7 @@ import type { Location, ReferenceData } from '@core/data/reference'
 import { buildHoldView } from '@core/hold/routeHold'
 import type { BoxPlacement, HoldView } from '@core/hold/types'
 import type { Command, ManualContract } from '@core/model/commands'
-import { Store } from '@core/model/store'
+import { lostSpotLine, Store } from '@core/model/store'
 import { emptyState, type AppState, type Contract, type Objective, type PickupLeg } from '@core/model/types'
 import { buildPlan } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
@@ -82,6 +82,7 @@ function freeSpot(hold: HoldView, boxId: string): BoxPlacement {
 }
 
 const noLongerValid = (hold: HoldView): string[] => hold.warnings.filter((w) => w.includes('NO LONGER VALID'))
+const lostLines = (store: Store): string[] => store.state.parseWarnings.map((w) => w.line).filter((l) => l.includes('LOST THEIR SPOT'))
 
 describe('moved boxes survive replanning (§7.1)', () => {
   it('a pin survives adding a contract', () => {
@@ -183,19 +184,20 @@ describe('moved boxes survive replanning (§7.1)', () => {
     expect(store.state.boxPins['o2~p0#0']).toEqual(pin)
   })
 
-  it('a pin whose bay is gone, or whose spot no longer fits its box, leaves boxPins on the next command', () => {
+  it('a pin whose bay is gone, or whose spot no longer fits its box, leaves boxPins when the store is built, and is reported', () => {
     // as after a reference-data update: a pin in a bay the ship no longer has, and one at a 16 SCU box's extents for a 32
     const gone: BoxPlacement = { boxId: 'o1~p0#0', bayId: 'no-such-bay', x: 0, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false }
     const misfit: BoxPlacement = { boxId: 'o2~p0#0', bayId: 'large-c2', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
     const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 32)]), contract('c2', [obj('o2', 'A', 'B', 32)])], {
       boxPins: { 'o1~p0#0': gone, 'o2~p0#0': misfit }
     }))
-    expect([...(store.plan.hold.droppedPins ?? [])].sort()).toEqual(['o1~p0#0', 'o2~p0#0'])
-    dispatch(store, { type: 'location.setElevatorOverride', origin: 'user', id: 'D', value: true })
     expect(store.state.boxPins).toEqual({})
+    expect(lostLines(store)).toEqual(['2 MOVED BOXES LOST THEIR SPOT'])
+    expect(store.plan.hold.droppedPins).toBeUndefined()
+    expect(noLongerValid(store.plan.hold)).toEqual([])
   })
 
-  it('a pinned box whose leg shrinks below it is counted once and leaves boxPins (never dropped silently)', () => {
+  it('a pinned box whose leg shrinks below it is reported once and leaves boxPins (never dropped silently)', () => {
     // A holds 28 = 24 (~p0#0) + 4 (~p0#1); the 24 is pinned, then only 4 is there: the 24 is gone
     const legs: PickupLeg[] = [
       { id: 'o1~p0', location: 'A', rawLocation: 'A', scu: 28, source: 'user' },
@@ -204,19 +206,20 @@ describe('moved boxes survive replanning (§7.1)', () => {
     const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 40, legs)])]))
     dispatch(store, move(freeSpot(store.plan.hold, 'o1~p0#0')))
     dispatch(store, { type: 'leg.setScu', origin: 'user', objectiveId: 'o1', legId: 'o1~p0', scu: 4 })
-    expect(noLongerValid(store.plan.hold)).toEqual(['1 PLACEMENT NO LONGER VALID'])
+    expect(lostLines(store)).toEqual(['1 MOVED BOX LOST THEIR SPOT'])
+    expect(noLongerValid(store.plan.hold)).toEqual([])
     expect(store.state.boxPins).toEqual({})
     expect(store.state.lostPins).toBeUndefined()
     dispatch(store, { type: 'location.setElevatorOverride', origin: 'user', id: 'D', value: true })
-    expect(noLongerValid(store.plan.hold)).toEqual([])
+    expect(lostLines(store)).toEqual(['1 MOVED BOX LOST THEIR SPOT'])
   })
 
-  it('a pinned box whose size no longer exists in the new split is counted', () => {
+  it('a pinned box whose size no longer exists in the new split is reported', () => {
     // 40 = 32 + 8 (pinned); at 48 = 32 + 16 there is no 8
     const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 40)])]))
     dispatch(store, move(freeSpot(store.plan.hold, 'o1~p0#1')))
     dispatch(store, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'o1', field: 'scuTotal', value: 48 })
-    expect(noLongerValid(store.plan.hold)).toEqual(['1 PLACEMENT NO LONGER VALID'])
+    expect(lostLines(store)).toEqual(['1 MOVED BOX LOST THEIR SPOT'])
     expect(store.state.boxPins).toEqual({})
   })
 
@@ -229,7 +232,7 @@ describe('moved boxes survive replanning (§7.1)', () => {
     expect(noLongerValid(store.plan.hold)).toEqual([])
   })
 
-  it('a pickup at another leg never covers a pinned box whose leg shrank: counted once and removed', () => {
+  it('a pickup at another leg never covers a pinned box whose leg shrank: reported once and removed', () => {
     // 64 = A 32 known + B deduced 32 (~p1#0, pinned); 40 collected at A leaves 24 for B: B's 32 no longer exists
     const legs: PickupLeg[] = [
       { id: 'o1~p0', location: 'A', rawLocation: 'A', scu: 32, source: 'user' },
@@ -240,10 +243,10 @@ describe('moved boxes survive replanning (§7.1)', () => {
     expect(Object.keys(store.state.boxPins)).toEqual(['o1~p1#0'])
     dispatch(store, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'o1', legId: 'o1~p0', scu: 40 })
     expect(store.plan.hold.boxSizes['o1~p1']).toEqual([24])
-    expect(noLongerValid(store.plan.hold)).toEqual(['1 PLACEMENT NO LONGER VALID'])
+    expect(lostLines(store)).toEqual(['1 MOVED BOX LOST THEIR SPOT'])
     expect(store.state.boxPins).toEqual({})
     dispatch(store, { type: 'location.setElevatorOverride', origin: 'user', id: 'D', value: true })
-    expect(noLongerValid(store.plan.hold)).toEqual([])
+    expect(lostLines(store)).toEqual(['1 MOVED BOX LOST THEIR SPOT'])
   })
 
   it('a pin follows its box when a pickup is added (leg.add)', () => {
@@ -273,16 +276,39 @@ describe('moved boxes survive replanning (§7.1)', () => {
   })
 
   it('UNDO of a later, unrelated command does not bring a dropped pin back', () => {
-    const gone: BoxPlacement = { boxId: 'o1~p0#0', bayId: 'no-such-bay', x: 0, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false }
-    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 32)])], { boxPins: { 'o1~p0#0': gone } }))
-    // N drops the pin; N+1, unrelated, is undone: N replays
-    dispatch(store, { type: 'location.setCurrent', origin: 'user', id: 'A' })
+    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 40)])]))
+    dispatch(store, move(freeSpot(store.plan.hold, 'o1~p0#1')))
+    // N drops the pin (40 = 32 + 8, at 48 there is no 8); N+1, unrelated, is undone: N replays
+    dispatch(store, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'o1', field: 'scuTotal', value: 48 })
     expect(store.state.boxPins).toEqual({})
     dispatch(store, { type: 'location.setElevatorOverride', origin: 'user', id: 'D', value: true })
     expect(store.undo()).toBe(true)
     expect(store.state.boxPins).toEqual({})
     expect(store.plan.hold.droppedPins).toBeUndefined()
     expect(noLongerValid(store.plan.hold)).toEqual([])
+  })
+
+  it('a pin dropped for good is a LOG WARNINGS line that stays until DISMISS, once through UNDO and replay', () => {
+    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 40)])]))
+    dispatch(store, move(freeSpot(store.plan.hold, 'o1~p0#1')))
+    dispatch(store, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'o1', field: 'scuTotal', value: 48 })
+    expect(store.state.parseWarnings).toEqual([{ line: lostSpotLine(1), at: NOW }])
+    // the next, unrelated command keeps it; its UNDO replays the drop without adding it twice
+    dispatch(store, { type: 'location.setElevatorOverride', origin: 'user', id: 'D', value: true })
+    expect(lostLines(store)).toEqual(['1 MOVED BOX LOST THEIR SPOT'])
+    expect(store.undo()).toBe(true)
+    expect(lostLines(store)).toEqual(['1 MOVED BOX LOST THEIR SPOT'])
+    // DISMISS clears it, and an UNDO of a later command does not bring it back
+    dispatch(store, { type: 'parse.warnings.dismiss', origin: 'user' })
+    expect(store.state.parseWarnings).toEqual([])
+    dispatch(store, { type: 'location.setElevatorOverride', origin: 'user', id: 'D', value: true })
+    expect(store.undo()).toBe(true)
+    expect(store.state.parseWarnings).toEqual([])
+  })
+
+  it('the line counts every pin a command drops, pluralised', () => {
+    expect(lostSpotLine(1)).toBe('1 MOVED BOX LOST THEIR SPOT')
+    expect(lostSpotLine(3)).toBe('3 MOVED BOXES LOST THEIR SPOT')
   })
 
   it('a pinned box the excess over the ship sends off the grid keeps its pin', () => {

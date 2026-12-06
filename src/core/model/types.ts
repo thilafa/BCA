@@ -248,8 +248,8 @@ export interface AppState {
   boxPins: Record<string, BoxPlacement>
   /**
    * transient, within one store commit: pins the reducer dropped because their box left its leg without coming
-   * aboard (rekeyObjective). The hold view counts them in PLACEMENT(S) NO LONGER VALID; the store clears the field
-   * before it commits, so it is never persisted or sent (spec reader-asks §7.1)
+   * aboard (rekeyObjective). The store reports them in parseWarnings (MOVED BOX(ES) LOST THEIR SPOT) and clears the
+   * field before it commits, so it is never persisted or sent (spec reader-asks §7.1)
    */
   lostPins?: string[]
   /** aboard box ids the owner keeps off the grid */
