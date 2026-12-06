@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Command } from '@core/model/commands'
 import type { Contract } from '@core/model/types'
-import { draftTotals, drawerCommands, emptyFields, initialDrafts, overTotalMessage, sourceTag, type FieldDrafts } from '../../src/client/components/manifest/contractDetailModel'
+import { draftTotals, drawerCommands, emptyFields, fieldProblems, initialDrafts, overTotalMessage, sourceTag, type FieldDrafts } from '../../src/client/components/manifest/contractDetailModel'
 import { contract } from './bcaFixtures'
 
 const AT = '2026-12-06T12:00:00.000Z'
@@ -48,6 +48,24 @@ describe('drawerCommands: objective fields', () => {
   it('unchanged values and a cleared destination send nothing', () => {
     expect(send(c, objFields({ commodity: 'Agricium', scuTotal: 64, destination: SERAPHIM }))).toEqual([])
     expect(send(c, objFields({ destination: null }))).toEqual([])
+  })
+
+  it('never emits a value the reducer refuses: blank title or commodity, an SCU total under 1, NaN, a bad reward', () => {
+    expect(send(c, { objectives: {}, title: '' })).toEqual([])
+    expect(send(c, { objectives: {}, title: '   ' })).toEqual([])
+    expect(send(c, { objectives: {}, reward: Number.NaN })).toEqual([])
+    expect(send(c, objFields({ commodity: '' }))).toEqual([])
+    expect(send(c, objFields({ commodity: '  ' }))).toEqual([])
+    for (const scuTotal of [0, -4, 2.5, Number.NaN]) expect(send(c, objFields({ scuTotal }))).toEqual([])
+  })
+
+  it('names what blocks APPLY: blank title, blank commodity, SCU total under 1', () => {
+    expect(fieldProblems(c, emptyFields())).toEqual({ title: null, objectives: {} })
+    expect(fieldProblems(c, { title: ' ', objectives: { [OBJ]: { commodity: '', scuTotal: Number.NaN } } })).toEqual({
+      title: 'TITLE CANNOT BE EMPTY',
+      objectives: { [OBJ]: { commodity: 'COMMODITY CANNOT BE EMPTY', scuTotal: 'SCU TOTAL MUST BE MORE THAN 0' } }
+    })
+    expect(fieldProblems(c, objFields({ commodity: 'Gold', scuTotal: 0 }))).toEqual({ title: null, objectives: { [OBJ]: { commodity: null, scuTotal: 'SCU TOTAL MUST BE MORE THAN 0' } } })
   })
 
   it('orders contract fields, commodity/destination, scuTotal increases, legs, scuTotal decreases', () => {

@@ -721,6 +721,66 @@ describe('drawer groups (variant B)', () => {
     expect(api.sendBatch).toHaveBeenCalledWith([{ type: 'field.edit', origin: 'user', contractId: 'C2', objectiveId: 'C2:0', field: 'scuTotal', value: 400 }])
   })
 
+  /** APPLY is disabled, the message is shown next to the marked field, and nothing is sent */
+  const blocked = (api: ReturnType<typeof bcaApi>, field: HTMLElement, message: string): void => {
+    const apply = screen.getByRole('button', { name: 'APPLY & RECALCULATE' })
+    expect(apply).toBeDisabled()
+    expect(screen.getByText(message)).toHaveClass('red')
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(field).toHaveClass('amber')
+    fireEvent.click(apply)
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  }
+
+  it('an empty TITLE blocks APPLY with TITLE CANNOT BE EMPTY, even with other edits', () => {
+    const { api } = open()
+    fireEvent.click(screen.getByRole('button', { name: 'Max box size 8' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'TITLE' }), { target: { value: '  ' } })
+    blocked(api, screen.getByRole('textbox', { name: 'TITLE' }), 'TITLE CANNOT BE EMPTY')
+  })
+
+  it('an empty DROP OFF commodity blocks APPLY with COMMODITY CANNOT BE EMPTY', () => {
+    const { api } = open(twoDeliveries())
+    fireEvent.change(screen.getByRole('textbox', { name: 'Drop-off 2 commodity' }), { target: { value: '' } })
+    blocked(api, screen.getByRole('textbox', { name: 'Drop-off 2 commodity' }), 'COMMODITY CANNOT BE EMPTY')
+  })
+
+  it.each(['0', ''])('a DROP OFF SCU total of %j blocks APPLY with SCU TOTAL MUST BE MORE THAN 0', (value) => {
+    const { api } = open(twoDeliveries())
+    const total = screen.getByRole('textbox', { name: 'Drop-off 1 SCU' })
+    fireEvent.change(total, { target: { value } })
+    // an emptied box stays empty while the owner retypes it
+    expect(total).toHaveValue(value)
+    blocked(api, total, 'SCU TOTAL MUST BE MORE THAN 0')
+  })
+
+  it('with several deliveries an over-total alert names its delivery', () => {
+    const c = multi([leg(0, 100), leg(1, 100), leg(2, 100)])
+    c.objectives.push(objective({ id: 'C2:1', commodity: 'Agricium', scuTotal: 40, destination: 'everus', pickup: 'tressler' }))
+    open(c)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Drop-off 1 SCU' }), { target: { value: '250' } })
+    expect(screen.getByText('FOR Seraphim Station: MORE THAN THE CONTRACT TOTAL (250 SCU)')).toBeInTheDocument()
+  })
+
+  it('a cleared REWARD (never sent) shows no EDITED tag', () => {
+    open({ ...multi(), provenance: { reward: { origin: 'reader', at: 't0' } } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'REWARD' }), { target: { value: '' } })
+    const reward = screen.getByRole('textbox', { name: 'REWARD' }).closest('.group-field') as HTMLElement
+    expect(within(reward).queryByText('EDITED')).toBeNull()
+    expect(within(reward).getByText('READ')).toBeInTheDocument()
+  })
+
+  it('remove buttons are named per delivery when there are several', () => {
+    open(twoDeliveries())
+    expect(screen.getByRole('button', { name: 'Remove pickup 1 · 2' })).toBeInTheDocument()
+  })
+
+  it('a report that went through shows REPORTED at once', async () => {
+    open({ ...multi(), reads: [{ id: 'r2', appliedAt: 't2' }] })
+    fireEvent.click(screen.getByRole('button', { name: 'REPORT READ' }))
+    expect(await screen.findByRole('button', { name: 'REPORTED' })).toBeDisabled()
+  })
+
   it('layout at 360 px keeps the max-box buttons inside the drawer (no horizontal overflow)', () => {
     // jsdom does no layout: pin the rules that let a 360 px drawer wrap instead of scrolling sideways
     expect(decls('.drawer-group')['min-width']).toBe('0')

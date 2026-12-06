@@ -8,6 +8,7 @@ export interface FieldDrafts {
   /** null = the owner cleared the box: not sent (the reducer refuses null) */
   reward?: number | null
   maxBoxSize?: number
+  /** scuTotal NaN: the owner emptied the box (APPLY waits, see fieldProblems) */
   objectives: Record<string, { commodity?: string; scuTotal?: number; destination?: string | null }>
 }
 
@@ -157,27 +158,50 @@ export function detailCommands(contract: Contract, state: Pick<AppState, 'collec
   return out
 }
 
+export const TITLE_EMPTY = 'TITLE CANNOT BE EMPTY'
+export const COMMODITY_EMPTY = 'COMMODITY CANNOT BE EMPTY'
+export const SCU_TOTAL_UNDER_ONE = 'SCU TOTAL MUST BE MORE THAN 0'
+
+const filled = (s: string): boolean => s.trim() !== ''
+/** the reducer's rule for a total: a whole number of at least 1 (an emptied box drafts NaN) */
+export const validScuTotal = (n: number): boolean => Number.isInteger(n) && n >= 1
+
+/** What a drafted field holds that the reducer would refuse, per field (null = fine); APPLY waits while any is set. */
+export function fieldProblems(contract: Contract, fields: FieldDrafts): { title: string | null; objectives: Record<string, { commodity: string | null; scuTotal: string | null }> } {
+  const objectives: Record<string, { commodity: string | null; scuTotal: string | null }> = {}
+  for (const o of contract.objectives) {
+    const d = fields.objectives[o.id]
+    if (!d) continue
+    objectives[o.id] = {
+      commodity: d.commodity !== undefined && !filled(d.commodity) ? COMMODITY_EMPTY : null,
+      scuTotal: d.scuTotal !== undefined && !validScuTotal(d.scuTotal) ? SCU_TOTAL_UNDER_ONE : null
+    }
+  }
+  return { title: fields.title !== undefined && !filled(fields.title) ? TITLE_EMPTY : null, objectives }
+}
+
 const userEdit = (contractId: string, objectiveId: string | null, field: EditableField, value: unknown): Command => ({ type: 'field.edit', origin: 'user', contractId, objectiveId, field, value })
 
 /**
  * The drawer's whole batch: contract fields, each objective's commodity and destination, the totals that grow,
  * then the pickup commands, then the totals that shrink (so the known legs never pass the total halfway through).
- * Only values that differ from the live contract are sent; a cleared reward or destination is never sent.
+ * Only values that differ from the live contract are sent; a cleared reward or destination, and any value the reducer
+ * refuses (blank title or commodity, a total under 1 or NaN, see fieldProblems), is never sent.
  */
 export function drawerCommands(contract: Contract, state: Pick<AppState, 'collected'>, legs: LegDrafts, fields: FieldDrafts): Command[] {
   const out: Command[] = []
   const id = contract.id
-  if (fields.title !== undefined && fields.title !== contract.title) out.push(userEdit(id, null, 'title', fields.title))
-  if (typeof fields.reward === 'number' && fields.reward !== contract.reward) out.push(userEdit(id, null, 'reward', fields.reward))
+  if (fields.title !== undefined && filled(fields.title) && fields.title !== contract.title) out.push(userEdit(id, null, 'title', fields.title))
+  if (typeof fields.reward === 'number' && Number.isFinite(fields.reward) && fields.reward >= 0 && fields.reward !== contract.reward) out.push(userEdit(id, null, 'reward', fields.reward))
   if (fields.maxBoxSize !== undefined && fields.maxBoxSize !== contract.maxBoxSize) out.push(userEdit(id, null, 'maxBoxSize', fields.maxBoxSize))
   const grow: Command[] = []
   const shrink: Command[] = []
   for (const o of contract.objectives) {
     const d = fields.objectives[o.id]
     if (!d) continue
-    if (d.commodity !== undefined && d.commodity !== o.commodity) out.push(userEdit(id, o.id, 'commodity', d.commodity))
+    if (d.commodity !== undefined && filled(d.commodity) && d.commodity !== o.commodity) out.push(userEdit(id, o.id, 'commodity', d.commodity))
     if (typeof d.destination === 'string' && d.destination !== o.destination) out.push(userEdit(id, o.id, 'destination', d.destination))
-    if (d.scuTotal !== undefined && d.scuTotal !== o.scuTotal) (d.scuTotal > o.scuTotal ? grow : shrink).push(userEdit(id, o.id, 'scuTotal', d.scuTotal))
+    if (d.scuTotal !== undefined && validScuTotal(d.scuTotal) && d.scuTotal !== o.scuTotal) (d.scuTotal > o.scuTotal ? grow : shrink).push(userEdit(id, o.id, 'scuTotal', d.scuTotal))
   }
   return [...out, ...grow, ...detailCommands(contract, state, legs), ...shrink]
 }

@@ -18,11 +18,13 @@ import {
   drawerCommands,
   emptyDraft,
   emptyFields,
+  fieldProblems,
   initialDrafts,
   overTotalMessage,
   removeDraftLeg,
   shownLegs,
   sourceTag,
+  validScuTotal,
   type FieldDrafts,
   type LegDraft,
   type LegDrafts,
@@ -86,6 +88,8 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
   const [choosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [reporting, setReporting] = useState(false)
+  /** the read reported from this drawer: REPORTED at once, before the status snapshot names it */
+  const [reportedHere, setReportedHere] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pv, setPv] = useState<PreviewState>({ status: 'idle' })
   /** ABANDON CONTRACT asks inline before it sends */
@@ -146,8 +150,12 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
     return nameOf(dest) ?? (dest === o.destination ? o.rawDestination : null) ?? 'NO DESTINATION'
   }
   const legsOf = (o: Objective): LegDraft[] => shownLegs(contract, o.id, drafts[o.id] ?? emptyDraft(), state.collected)
-  const problems = contract.objectives.map((o) => overTotalMessage(o, legsOf(o), drafted(o).scuTotal))
-  const invalid = problems.some((p) => p !== null)
+  /** the total the pickups are checked against: the drafted one once it is a valid total */
+  const checkedTotal = (o: Objective): number => (validScuTotal(drafted(o).scuTotal) ? drafted(o).scuTotal : o.scuTotal)
+  const problems = contract.objectives.map((o) => overTotalMessage(o, legsOf(o), checkedTotal(o)))
+  /** drafted values the reducer would refuse: marked at their field, and APPLY waits */
+  const refused = fieldProblems(contract, fields)
+  const invalid = problems.some((p) => p !== null) || refused.title !== null || Object.values(refused.objectives).some((x) => x.commodity !== null || x.scuTotal !== null)
   const several = contract.objectives.length > 1
 
   const apply = async (): Promise<void> => {
@@ -190,6 +198,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
     try {
       const result = await reportRead(readId, contract.id)
       if (!result.ok) setError(result.error ?? 'The server rejected the report')
+      else setReportedHere(readId)
     } catch (e) {
       setError(messageOf(e))
     } finally {
@@ -209,10 +218,21 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
           TITLE
         </label>
         <div className="group-unit">
-          <input id="drawer-title" className="field-input group-grow" value={title} onChange={(e) => setFields((f) => ({ ...f, title: e.target.value }))} />
+          <input
+            id="drawer-title"
+            className={`field-input group-grow ${refused.title ? 'amber' : ''}`}
+            aria-invalid={refused.title !== null}
+            value={title}
+            onChange={(e) => setFields((f) => ({ ...f, title: e.target.value }))}
+          />
           <SrcTag tag={tagOf('title', title !== contract.title)} />
         </div>
       </div>
+      {refused.title && (
+        <p role="alert" className="red">
+          {refused.title}
+        </p>
+      )}
       <div className="group-field">
         <label className="label" htmlFor="drawer-reward">
           REWARD
@@ -231,7 +251,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
             }}
           />
           <span className="label">aUEC</span>
-          <SrcTag tag={tagOf('reward', reward !== contract.reward)} />
+          <SrcTag tag={tagOf('reward', reward !== null && reward !== contract.reward)} />
         </div>
       </div>
       <div className="group-field">
@@ -265,7 +285,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
 
   // ---- READ ----
   const newest = contract.reads?.at(-1)
-  const reported = newest !== undefined && (status?.reportedReads ?? []).includes(newest.id)
+  const reported = newest !== undefined && (reportedHere === newest.id || (status?.reportedReads ?? []).includes(newest.id))
   const readGroup = (
     <Group title="READ" aside={newest && readAside(newest)} className="read-group">
       {newest ? (
@@ -289,7 +309,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
   // ---- ↑ PICK UP ----
   const pickupRows = (o: Objective, oi: number): React.JSX.Element[] => {
     const legs = legsOf(o)
-    const amounts = draftAmounts(o, legs, drafted(o).scuTotal)
+    const amounts = draftAmounts(o, legs, checkedTotal(o))
     const mark = codeOf(codes, o.commodity)
     return legs.flatMap((l, i) => {
       const tag = several ? `Pickup ${i + 1} · ${oi + 1}` : `Pickup ${i + 1}`
@@ -353,7 +373,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
             <button
               type="button"
               className="touch-target"
-              aria-label={`Remove pickup ${i + 1}`}
+              aria-label={`Remove pickup ${i + 1}${several ? ` · ${oi + 1}` : ''}`}
               disabled={collected > 0 || legs.length === 1}
               onClick={() => edit(o.id, (d) => removeDraftLeg(d, l.id))}
             >
@@ -416,7 +436,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
         (p, i) =>
           p && (
             <p key={contract.objectives[i]!.id} role="alert" className="red">
-              {p}
+              {several ? `FOR ${destinationName(contract.objectives[i]!)}: ${p}` : p}
             </p>
           )
       )}
@@ -428,13 +448,25 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
     const tag = `Drop-off ${oi + 1}`
     const key = `dest/${o.id}`
     const d = drafted(o)
+    const bad = refused.objectives[o.id]
     const row = (
       <tr key={o.id} aria-label={tag}>
         <td>
           <div className="group-cargo">
             <CargoMark mark={codeOf(codes, o.commodity)} commodity={o.commodity} />
-            <input className="field-input drop-commodity" aria-label={`${tag} commodity`} value={d.commodity} onChange={(e) => editObjective(o.id, { commodity: e.target.value })} />
+            <input
+              className={`field-input drop-commodity ${bad?.commodity ? 'amber' : ''}`}
+              aria-label={`${tag} commodity`}
+              aria-invalid={Boolean(bad?.commodity)}
+              value={d.commodity}
+              onChange={(e) => editObjective(o.id, { commodity: e.target.value })}
+            />
           </div>
+          {bad?.commodity && (
+            <p role="alert" className="red">
+              {bad.commodity}
+            </p>
+          )}
           <button
             type="button"
             className={`cell-btn touch-target ${d.destination === null ? 'amber' : ''}`}
@@ -449,16 +481,23 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
         </td>
         <td>
           <input
-            className="field-input mono touch-target"
+            className={`field-input mono touch-target ${bad?.scuTotal ? 'amber' : ''}`}
             inputMode="numeric"
             aria-label={`${tag} SCU`}
+            aria-invalid={Boolean(bad?.scuTotal)}
             {...selectOnFocusProps}
-            value={String(d.scuTotal)}
+            value={Number.isNaN(d.scuTotal) ? '' : String(d.scuTotal)}
             onChange={(e) => {
+              // an emptied box drafts NaN: it stays empty while the owner retypes, and APPLY waits
               const digits = digitsOf(e.target.value).slice(0, 5)
-              editObjective(o.id, { scuTotal: digits === '' ? undefined : Number(digits) })
+              editObjective(o.id, { scuTotal: digits === '' ? Number.NaN : Number(digits) })
             }}
           />
+          {bad?.scuTotal && (
+            <p role="alert" className="red">
+              {bad.scuTotal}
+            </p>
+          )}
         </td>
         <td className="mono">{state.delivered[o.id] ?? 0}</td>
       </tr>
