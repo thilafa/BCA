@@ -155,9 +155,28 @@ show the same thumbnail with VIEW, so "I moved the screen" is obvious at a glanc
 capture exempt from pruning, like a labelled one. The button then reads `REPORTED`. Settings › CAPTURE shows
 `REPORTED READS · <n>` with OPEN FOLDER on the PC. Sending a report anywhere is out of scope.
 
-## 5. Hold: commodity textures and x-ray
+## 5. Hold: COLOR BY switch and x-ray
 
-Pending mockup (owner picked "textures within the destination colour" + "x-ray on highlight").
+Mockup `hold2.html` (approved 2026-12-06). Problem seen in play: boxes of different commodities going to the same
+destination share one colour, the cargo mark sits only on the top face (tiny on a 1 SCU box), and the CARGO-chip
+highlight only dims other boxes to 70 %, so a copper box on top still hides the quartz under it. A first proposal
+(one texture per commodity inside the destination colour) was rejected by the owner as too noisy.
+
+- **COLOR BY · LOCATION | CARGO** — a two-way switch above the hold view (Hold screen and the tablet's held view).
+  LOCATION is today's colouring (one colour per destination) and its chips are the destinations. CARGO gives each
+  commodity on board its own colour and the chips become the cargo legend (mark + name + swatch). Remembered per
+  device (browser storage, wrapped in try/catch); default LOCATION.
+- **Cargo colours** reuse the existing 12-colour location set (`--loc-1…12`), handed out in the order each commodity
+  first appears in the hold, stable while that commodity is aboard or waiting (same lifetime rule as the cargo marks).
+  No new palette. The switch and the legend are always visible so the meaning of a colour is never ambiguous.
+- **Cargo mark on every visible face** (sides as well as top), in both modes, sized to the face, on a small plate of
+  the box's own colour so it stays readable.
+- **X-ray** in both modes: tapping a chip (cargo chip in CARGO, destination chip in LOCATION) or a box isolates it —
+  every other box becomes a faint outline (fill ~6 %, edge lines ~45 %), so a covered box shows whole. Tapping it
+  again, an empty spot, or Esc returns to normal. This replaces today's 70 % dim for cargo highlighting.
+- The overlay card and held view keep their current behaviour except that marks show on the sides too.
+
+Non-goals: textures/patterns; a third colouring mode; changing destination colours elsewhere in the app.
 
 ## Constraints
 
