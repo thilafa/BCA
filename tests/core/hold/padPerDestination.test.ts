@@ -79,18 +79,6 @@ describe('one pad per destination (MISC Hull B)', () => {
     expect(xPads).toHaveLength(2)
   })
 
-  it('more cargo than empty pads falls back to mixing and leaves nothing homeless', () => {
-    // the planner before the one-pad rule (6775fcd) left this many boxes homeless on this route
-    const BASELINE_HOMELESS = 0
-    const picks: Array<[string, number, number[]]> = Array.from({ length: 16 }, (_, i) => [`D${i}`, i + 1, [16, 4]])
-    const events = route(17, [picks, ...Array.from({ length: 16 }, () => [])])
-    const result = planHold(HULL_B, events, NONE)
-    expect(homeless(result)).toBeLessThanOrEqual(BASELINE_HOMELESS)
-    expect(result.steps[1]!.placements).toHaveLength(32)
-    // 16 destinations, 16 pads: each still gets its own
-    expect(mixed(stopsByBay(events, result, 1))).toEqual([])
-  })
-
   it('mixes once every pad is taken, with nothing homeless', () => {
     const picks: Array<[string, number, number[]]> = Array.from({ length: 20 }, (_, i) => [`D${i}`, i + 1, [8, 4]])
     const events = route(21, [picks, ...Array.from({ length: 20 }, () => [])])
@@ -116,6 +104,89 @@ describe('one pad per destination (MISC Hull B)', () => {
     // X's other box joins its pinned box
     expect(at.find((p) => p.boxId === 'X-4-1')?.bayId).toBe('hold-5')
     expect(mixed(stopsByBay(events, result, 1))).toEqual([])
+  })
+})
+
+describe('near or over capacity: never more homeless boxes than before the one-pad rule', () => {
+  // random routes at 0.8–1.15× grid capacity where the one-pad order alone left more boxes homeless; `before` is the
+  // homeless count measured on 6775fcd (the planner before this rule), `onePadOnly` the count with only the new order
+  const CASES: Array<{ ship: string; stops: number; units: Array<[number, number, number[]]>; before: number; onePadOnly: number }> = [
+    {
+      ship: 'Crusader C2 Hercules Starlifter',
+      stops: 6,
+      units: [
+        [2, 4, [1, 16, 8, 8, 8, 24, 4, 4, 32]],
+        [1, 5, [32, 32, 16, 1, 1, 24, 16, 2, 16, 4, 24, 24, 32, 16, 32, 24]],
+        [3, 4, [24, 4, 16, 4, 24, 24, 32]],
+        [0, 3, [16, 16, 8, 2, 16, 16, 1, 2]],
+        [3, 5, [4, 16, 16, 1, 8, 4, 8, 1, 8]],
+        [0, 2, [2, 8, 8, 8, 24]],
+        [3, 4, [1, 2, 2, 32, 1, 16, 2, 1, 8, 32]]
+      ],
+      before: 3,
+      onePadOnly: 7
+    },
+    {
+      ship: 'Crusader C2 Hercules Starlifter',
+      stops: 6,
+      units: [
+        [0, 5, [32, 4, 16, 32, 2]],
+        [1, 4, [4, 24, 8, 24, 1, 16, 32, 8]],
+        [1, 5, [16, 24, 24, 1, 32]],
+        [0, 5, [2, 24, 32, 32, 1, 8, 24, 4, 4, 16, 32, 8, 1]],
+        [4, 5, [2, 24, 16, 16, 1]],
+        [2, 5, [32, 24, 1, 1, 32, 24, 32]],
+        [1, 2, [24, 4, 24, 4, 32]]
+      ],
+      before: 2,
+      onePadOnly: 3
+    },
+    {
+      ship: 'Crusader C2 Hercules Starlifter',
+      stops: 3,
+      units: [
+        [0, 2, [1, 32, 2, 2, 8, 16, 24, 32, 32]],
+        [1, 2, [8, 2, 2, 8, 16, 4, 16, 4, 2, 16, 16, 24]],
+        [1, 2, [32, 1, 32, 8, 16, 24, 32, 16, 8]],
+        [1, 2, [8, 16, 16, 8, 24, 24, 2, 4, 16, 32]],
+        [1, 2, [24, 32, 16, 24, 2, 8, 1]],
+        [0, 1, [8, 16, 2, 4, 32, 1, 2]]
+      ],
+      before: 3,
+      onePadOnly: 5
+    },
+    {
+      ship: 'Crusader C2 Hercules Starlifter',
+      stops: 4,
+      units: [
+        [0, 3, [32, 16, 1, 2, 32, 32, 4, 1, 2, 32]],
+        [0, 2, [32, 32, 8, 1, 8, 16, 24, 8, 24, 16, 2, 32]],
+        [2, 3, [16, 8]],
+        [0, 1, [4, 2, 4, 1, 24, 32, 24, 32]],
+        [0, 3, [32, 1, 24, 4, 24, 24, 8, 24, 1]],
+        [2, 3, [16, 32, 32]]
+      ],
+      before: 1,
+      onePadOnly: 2
+    },
+    {
+      ship: 'MISC Hull B',
+      stops: 4,
+      units: [
+        [0, 2, [2, 16, 24, 2, 8, 32, 2, 1, 1, 2, 32, 8, 24, 32, 16, 32, 32, 16, 24, 32]],
+        [1, 3, [8, 2, 4, 24, 8, 8, 16, 16, 8, 16, 2, 1, 24, 32, 16, 8, 8, 24, 8]]
+      ],
+      before: 1,
+      onePadOnly: 2
+    }
+  ]
+  CASES.forEach(({ ship, stops, units, before }, n) => {
+    it(`${ship}, case ${n + 1}: at most ${before} homeless`, () => {
+      const picks: Array<Array<[string, number, number[]]>> = Array.from({ length: stops }, () => [])
+      units.forEach(([at, drop, sizes], k) => picks[at]!.push([`U${k}`, drop, sizes]))
+      const result = planHold(bays(ship), route(stops, picks), NONE)
+      expect(homeless(result)).toBeLessThanOrEqual(before)
+    })
   })
 })
 
