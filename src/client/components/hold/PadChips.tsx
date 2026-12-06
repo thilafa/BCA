@@ -1,27 +1,22 @@
 // A destination chip floating above each pad that holds cargo (§7): the destination chips' own look (DestinationChips)
 // with the place's colour, letter and name, or MIXED for a pad holding more than one destination. A fixed size on
-// screen, pushed up off its pad as the FRONT and RAMP chips are pushed off their marks (usePlacedChip). Hover and pin
-// are the destination chips' own; without them (the held stop, the overlay) or for MIXED a chip is display-only and
-// never takes the pointer from the boxes under it.
+// screen, pushed up off its pad as the FRONT and RAMP chips are pushed off their marks (usePlacedChip). Always
+// display-only (RK-R8): it never takes the pointer from the boxes under it; it is on while the destination chips
+// pin or hover its destination.
 import { bayCtx } from '@core/hold/frame'
 import type { Bay } from '@core/hold/types'
 import { locationColorVar } from '../locationColors'
-import type { DestinationChipsProps } from './DestinationChips'
 import { UNKNOWN_LETTER } from './dropGroups'
+import { UNKNOWN_DESTINATION } from './stopView'
 import { rotateXYZ, type BayTransform, type Vec3 } from './holdGeometry'
 import { HoldHtml } from './HoldHtml'
 import { usePlacedChip } from './HoldMarks'
 
 /** what a pad holding more than one destination says */
 export const MIXED = 'MIXED'
-/** a pad whose boxes' destination is unknown, as the destination legend names it */
-export const UNKNOWN_DESTINATION = 'UNKNOWN DESTINATION'
 
 /** the chip's anchor stands this far (cells) above the pad's top */
 const LIFT = 0.3
-
-/** the destination chips' own hover and pin handlers */
-export type PadHighlight = Pick<DestinationChipsProps, 'onHover' | 'onToggle'>
 
 /** A pad's one destination: its colour key (null: unknown), drop letter and name. */
 export interface PadDest {
@@ -61,16 +56,18 @@ export function padAnchor(bay: Bay, { position, rotation }: BayTransform): { anc
 export interface PadChipLabelProps {
   /** the pad's one destination; null: MIXED */
   dest: PadDest | null
-  /** the pinned destination, as DestinationChips' `pinned` */
+  /** the destination pinned or hovered on the destination chips: its pad chips are on */
   highlight?: string | null
-  /** hover and pin; absent: display-only */
-  onHighlight?: PadHighlight
   /** the chip's element, for placing it on screen */
   plate?: (el: HTMLElement | null) => void
 }
 
-/** The chip itself, in the destination chip style: swatch, letter and name; MIXED alone. */
-export function PadChipLabel({ dest, highlight, onHighlight, plate }: PadChipLabelProps): React.JSX.Element {
+/**
+ * The chip itself, in the destination chip style: swatch, letter and name; MIXED alone. Always display-only (RK-R8):
+ * it never takes the pointer from the boxes, the drag or the orbit under it; hover and pin live on the destination
+ * chips, and a pad chip of the destination they point at is on.
+ */
+export function PadChipLabel({ dest, highlight, plate }: PadChipLabelProps): React.JSX.Element {
   if (!dest) {
     return (
       <span ref={plate} className="hold-chip pad-chip static" title={MIXED}>
@@ -80,70 +77,40 @@ export function PadChipLabel({ dest, highlight, onHighlight, plate }: PadChipLab
   }
   // an unknown or unlettered destination shows no letter: a chip never asks a question
   const letter = dest.letter === UNKNOWN_LETTER ? null : dest.letter
-  const title = letter ? `${letter} · ${dest.name}` : dest.name
-  const body = (
-    <>
+  const on = highlight !== undefined && highlight === dest.key
+  return (
+    <span ref={plate} className={`hold-chip pad-chip static${on ? ' on' : ''}`} title={letter ? `${letter} · ${dest.name}` : dest.name}>
       <span
         className={`hold-chip-swatch${dest.key === null ? ' unknown' : ''}`}
         style={{ background: dest.key === null ? 'var(--dest-unknown)' : locationColorVar(dest.key) }}
       />
       {letter && <span className="hold-chip-letter mono">{letter}</span>}
       <span className="hold-chip-name">{dest.name}</span>
-    </>
-  )
-  if (!onHighlight) {
-    return (
-      <span ref={plate} className="hold-chip pad-chip static" title={title}>
-        {body}
-      </span>
-    )
-  }
-  const on = highlight !== undefined && highlight === dest.key
-  return (
-    <button
-      ref={plate}
-      type="button"
-      className={`hold-chip pad-chip${on ? ' on' : ''}`}
-      aria-pressed={on}
-      title={title}
-      onPointerEnter={(ev) => onHighlight.onHover(dest.key, true, ev.pointerType)}
-      onPointerLeave={(ev) => onHighlight.onHover(dest.key, false, ev.pointerType)}
-      onClick={() => onHighlight.onToggle(dest.key)}
-    >
-      {body}
-    </button>
+    </span>
   )
 }
 
-interface PlacedPadChipProps {
-  pad: PadChip
-  highlight?: string | null
-  onHighlight?: PadHighlight
-}
-
-function PlacedPadChip({ pad, highlight, onHighlight }: PlacedPadChipProps): React.JSX.Element {
+function PlacedPadChip({ pad, highlight }: { pad: PadChip; highlight?: string | null }): React.JSX.Element {
   const plate = usePlacedChip(pad.anchor, pad.out)
   return (
     <HoldHtml position={pad.anchor} center zIndexRange={[10, 0]}>
-      <PadChipLabel dest={pad.dest} highlight={highlight} onHighlight={onHighlight} plate={plate} />
+      <PadChipLabel dest={pad.dest} highlight={highlight} plate={plate} />
     </HoldHtml>
   )
 }
 
 export interface PadChipsProps {
   pads: PadChip[]
-  /** the pinned destination, as DestinationChips' `pinned` */
+  /** the destination pinned or hovered on the destination chips */
   highlight?: string | null
-  /** the destination chips' hover and pin; absent: display-only */
-  onHighlight?: PadHighlight
 }
 
-/** A chip above every pad that holds cargo. */
-export function PadChips({ pads, highlight, onHighlight }: PadChipsProps): React.JSX.Element {
+/** A display-only chip above every pad that holds cargo. */
+export function PadChips({ pads, highlight }: PadChipsProps): React.JSX.Element {
   return (
     <>
       {pads.map((pad) => (
-        <PlacedPadChip key={pad.bayId} pad={pad} highlight={highlight} onHighlight={onHighlight} />
+        <PlacedPadChip key={pad.bayId} pad={pad} highlight={highlight} />
       ))}
     </>
   )

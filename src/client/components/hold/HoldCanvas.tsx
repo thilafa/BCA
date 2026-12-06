@@ -12,7 +12,7 @@ import { locationColor } from '../locationColors'
 import { BayShell } from './BayShell'
 import { HoldMarks } from './HoldMarks'
 import { padDestinations } from './holdModel'
-import { padAnchor, PadChips, padDest, type PadChip, type PadHighlight } from './PadChips'
+import { padAnchor, PadChips, padDest, type PadChip } from './PadChips'
 import { holdCompass } from './holdCompass'
 import { BoxMesh } from './BoxMesh'
 import { HoldHtml } from './HoldHtml'
@@ -109,10 +109,8 @@ export interface PadChipsSource {
   letters: ReadonlyMap<string, string>
   /** a destination's display name */
   nameOf: (id: string) => string
-  /** the pinned destination, as DestinationChips' `pinned` */
+  /** the destination pinned or hovered on the destination chips: its pad chips are on (they take no pointer) */
   highlight?: string | null
-  /** the destination chips' own hover and pin; absent: display-only (the held stop, the overlay) */
-  onHighlight?: PadHighlight
 }
 
 /**
@@ -645,7 +643,7 @@ export function HoldScene({
       <CameraRig view={view} direction={direction} bays={sceneBays} anchored={hold.anchored} placed={placed} hull={hullFrame} marks={compass.corners} />
       {holo?.hull && <HoloHull hull={holo.hull} model={holo.model} />}
       <HoldMarks compass={compass} />
-      {pads && <PadChips pads={padChips} highlight={pads.highlight} onHighlight={pads.onHighlight} />}
+      {pads && <PadChips pads={padChips} highlight={pads.highlight} />}
       {hold.bays.map((bay) => (
         <BayShell
           key={bay.id}

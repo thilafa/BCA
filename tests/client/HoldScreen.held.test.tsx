@@ -78,9 +78,8 @@ describe('HoldScreen with a held stop', () => {
     expect(props.boxes.map((b) => b.id)).toContain('held:L1#0')
     expect(props.dimOthers).toBe(true)
     expect(props.onMoveBox).toBeUndefined()
-    // a chip above each pad, display-only: nothing to hover or pin in the held view
+    // a chip above each pad (display-only, as everywhere)
     expect(props.pads?.letters).toBeInstanceOf(Map)
-    expect(props.pads?.onHighlight).toBeUndefined()
   })
 
   it('prints the cargo marks on live and held boxes, and before the commodity in the steps', () => {

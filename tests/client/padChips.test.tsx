@@ -1,5 +1,5 @@
 import ReactThreeTestRenderer from '@react-three/test-renderer'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { isValidElement, type ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import css from '../../src/client/theme.css?raw'
@@ -52,7 +52,6 @@ beforeEach(() => {
   html.children = []
 })
 
-const mouse = { pointerType: 'mouse' }
 const seraphim = { key: 'seraphim', letter: 'A', name: 'Seraphim Station' }
 
 describe('PadChipLabel', () => {
@@ -87,29 +86,21 @@ describe('PadChipLabel', () => {
     expect(chip.textContent).not.toContain('?')
   })
 
-  it('hovering or clicking calls the destination chips\' own handlers; pinned, it is on', () => {
-    const onHover = vi.fn()
-    const onToggle = vi.fn()
-    const chip = label({ onHighlight: { onHover, onToggle }, highlight: 'seraphim' })
-    expect(chip.tagName).toBe('BUTTON')
-    expect(chip).toHaveClass('on')
-    expect(chip).toHaveAttribute('aria-pressed', 'true')
-    fireEvent.pointerEnter(chip, mouse)
-    expect(onHover).toHaveBeenCalledWith('seraphim', true, 'mouse')
-    fireEvent.pointerLeave(chip, mouse)
-    expect(onHover).toHaveBeenLastCalledWith('seraphim', false, 'mouse')
-    fireEvent.click(chip)
-    expect(onToggle).toHaveBeenCalledWith('seraphim')
-  })
-
-  it('without handlers (held stop, overlay) or for MIXED it is display-only and never takes the pointer', () => {
-    const shown = label()
-    expect(shown.tagName).toBe('SPAN')
-    expect(shown).toHaveClass('static')
+  it('is always display-only (RK-R8): a span, never a button, that takes no pointer; the destination pinned or hovered on the destination chips lights it', () => {
+    const pinned = label({ highlight: 'seraphim' })
+    expect(pinned.tagName).toBe('SPAN')
+    expect(pinned).toHaveClass('static')
+    expect(pinned).toHaveClass('on')
     document.body.innerHTML = ''
-    const mixed = label({ dest: null, onHighlight: { onHover: vi.fn(), onToggle: vi.fn() } })
+    const other = label({ highlight: 'everus' })
+    expect(other).toHaveClass('static')
+    expect(other).not.toHaveClass('on')
+    document.body.innerHTML = ''
+    const mixed = label({ dest: null, highlight: 'seraphim' })
     expect(mixed.tagName).toBe('SPAN')
     expect(mixed).toHaveClass('static')
+    expect(document.querySelector('button')).toBeNull()
+    // pinned by the stylesheet text (RK-R1): .hold-chip itself takes the pointer, a static one never does
     expect(css).toMatch(/\.pad-chip\.static\s*\{[^}]*pointer-events:\s*none/)
   })
 })
@@ -183,21 +174,28 @@ describe('the Hold screen gives the canvas its pad chips', () => {
   }
   const destination = (): HTMLElement => within(screen.getByRole('navigation', { name: 'Destinations' })).getAllByRole('button')[0]!
 
-  for (const phase of ['BEFORE', 'AFTER LOADING'] as const) {
-    it(`${phase}: the drop letters and names, with the destination chips' hover and pin`, () => {
-      open(phase)
-      const pads = last().pads!
-      expect(pads.letters.get('seraphim')).toBe('A')
-      expect(pads.nameOf('seraphim')).not.toBe('')
-      expect(pads.highlight).toBeUndefined()
-      act(() => pads.onHighlight!.onToggle('seraphim'))
-      // the pin is shared: the destination chip above the view is on, and the pad chips are told
-      expect(last().pads!.highlight).toBe('seraphim')
-      if (phase === 'AFTER LOADING') expect(destination()).toHaveAttribute('aria-pressed', 'true')
-      act(() => last().pads!.onHighlight!.onToggle('seraphim'))
-      expect(last().pads!.highlight).toBeUndefined()
-      act(() => last().pads!.onHighlight!.onHover('seraphim', true, 'mouse'))
-      if (phase === 'AFTER LOADING') expect([...(last().bright ?? [])].sort()).toEqual(['C1:0#0', 'C1:0#1', 'C1:0#2', 'C1:0#3'])
-    })
-  }
+  it('BEFORE and AFTER LOADING: the drop letters and names; the destination pinned, else hovered, on the destination chips lights them', () => {
+    open('AFTER LOADING')
+    const pads = last().pads!
+    expect(pads.letters.get('seraphim')).toBe('A')
+    expect(pads.nameOf('seraphim')).not.toBe('')
+    expect(pads.highlight).toBeUndefined()
+    // the pad chips take no pointer (RK-R8): they get nothing to call
+    expect(Object.keys(pads).sort()).toEqual(['highlight', 'letters', 'nameOf'])
+    fireEvent.click(destination())
+    expect(destination()).toHaveAttribute('aria-pressed', 'true')
+    expect(last().pads!.highlight).toBe('seraphim')
+    // the pin is the screen's: BEFORE gets the pad chips with it too
+    fireEvent.click(screen.getByRole('button', { name: 'BEFORE' }))
+    expect(last().pads!.letters.get('seraphim')).toBe('A')
+    expect(last().pads!.highlight).toBe('seraphim')
+    fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+    fireEvent.click(destination())
+    expect(last().pads!.highlight).toBeUndefined()
+    // a hover lights them while nothing is pinned
+    fireEvent.pointerEnter(destination(), { pointerType: 'mouse' })
+    expect(last().pads!.highlight).toBe('seraphim')
+    fireEvent.pointerLeave(destination(), { pointerType: 'mouse' })
+    expect(last().pads!.highlight).toBeUndefined()
+  })
 })
