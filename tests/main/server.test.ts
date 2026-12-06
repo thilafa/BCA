@@ -2385,10 +2385,10 @@ describe('LAN HTTPS', () => {
       expect([head.status, head.body]).toEqual([200, ''])
     })
 
-    it('assets and POST /pair over LAN HTTP still 308', async () => {
+    it('assets and POST /pair over LAN HTTP still 308, never cached (a cached 308 would outlive the HTTP choice)', async () => {
       for (const path of ['/assets/app.js', '/manifest.webmanifest', '/notices']) {
         const r = await rawGet(ip, server.port, path, { Cookie: `bca_token=${TOKEN}` })
-        expect([r.status, r.headers.location]).toEqual([308, `https://${ip}:${server.port}${path}`])
+        expect([r.status, r.headers.location, r.headers['cache-control']]).toEqual([308, `https://${ip}:${server.port}${path}`, 'no-store'])
       }
       const pair = await postCode(ip, server.port, CODE)
       expect([pair.status, pair.headers.location, pair.headers['set-cookie']]).toEqual([308, `https://${ip}:${server.port}/pair`, undefined])
@@ -2406,7 +2406,7 @@ describe('LAN HTTPS', () => {
     })
 
     it('/use-http?to=//evil.example goes to /', async () => {
-      for (const to of ['//evil.example', '//evil.example/x', '/\\evil.example', 'https://evil.example/', 'evil.example', '/%0d%0aSet-Cookie:x=1', '\\\\evil.example']) {
+      for (const to of ['//evil.example', '//evil.example/x', '/\\evil.example', 'https://evil.example/', 'evil.example', '/%0d%0aSet-Cookie:x=1', '\\\\evil.example', '/.//evil.example', '/a/..//evil.example', '/%2e//evil.example', '/%2f%2fevil.example', '/\\\\evil.example', '/./\\evil.example']) {
         const r = await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=${encodeURIComponent(to)}`)
         expect(r.status).toBe(303)
         const location = r.headers.location!
@@ -2416,7 +2416,11 @@ describe('LAN HTTPS', () => {
         expect(new URL(location, `http://${ip}:${server.port}`).host).toBe(`${ip}:${server.port}`)
         expect(r.headers['set-cookie']).toHaveLength(1)
       }
-      expect((await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=${encodeURIComponent('//evil.example')}`)).headers.location).toBe('/')
+      for (const to of ['//evil.example', '/.//evil.example', '/a/..//evil.example', '/%2e//evil.example', '/./\\evil.example']) {
+        expect((await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=${encodeURIComponent(to)}`)).headers.location).toBe('/')
+      }
+      // an encoded slash stays a path segment on this server
+      expect((await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=${encodeURIComponent('/%2f%2fevil.example')}`)).headers.location).toBe('/%2f%2fevil.example')
       // the Host check still runs first
       expect((await rawGet(ip, server.port, USE_HTTP_PATH, { Host: 'evil.example' })).status).toBe(403)
     })

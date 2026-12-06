@@ -52,6 +52,8 @@ describe('entry page', () => {
   it('touch targets are at least 56 px and it needs no external font', () => {
     const page = entryPage()
     expect(page).toContain('min-height:56px')
+    // never wider than a 320 px screen: the card shrinks with the viewport
+    expect(page).toContain('main{width:min(100%,28rem);min-width:0}')
     expect(page).not.toMatch(/fonts\.googleapis|@import|<link/)
   })
 })

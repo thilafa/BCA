@@ -298,16 +298,20 @@ const hasCookie = (req: http.IncomingMessage, name: string): boolean =>
   (req.headers.cookie ?? '').split(';').some((part) => part.split('=')[0]!.trim() === name)
 
 /**
- * `to` as a path on this server, `/` when it is anything else: it must start with one `/`, and must still name this
- * server once parsed (a browser reads `/\evil.example` as `//evil.example`). Re-serialized, so no control character
- * or raw newline reaches the Location header.
+ * `to` as a path on this server, `/` when it is anything else. Both the input and the path actually sent are checked:
+ * each must start with one `/` (not `//`, not `/\`, which a browser reads as `//`) and name this server once parsed.
+ * The output is checked again because normalizing can make a host of it (`/.//evil.example` and `/a/..//evil.example`
+ * become `//evil.example`). Re-serialized, so no control character or raw newline reaches the Location header.
  */
 function localPath(to: string | null): string {
-  if (!to || !to.startsWith('/') || to.startsWith('//')) return '/'
   const base = 'http://bca.invalid'
+  const samePath = (p: string): boolean => /^\/(?![/\\])/.test(p) && !/[\u0000-\u001f\u007f]/.test(p)
+  if (!to || !samePath(to)) return '/'
   try {
     const parsed = new URL(to, base)
-    return parsed.origin === base ? `${parsed.pathname}${parsed.search}` : '/'
+    if (parsed.origin !== base) return '/'
+    const out = `${parsed.pathname}${parsed.search}`
+    return samePath(out) && new URL(out, base).origin === base ? out : '/'
   } catch {
     return '/'
   }
@@ -1269,7 +1273,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       }
       // the Host is one of this server's own addresses (checked above); a pairing token in the query goes along.
       // No HSTS: the LAN must keep working over HTTP when HTTPS is turned off or unavailable.
-      res.writeHead(308, { Location: `https://${req.headers.host!}${url.pathname}${url.search}` }).end()
+      // Never cached: a browser keeps a 308 for good otherwise, and would skip a later HTTP choice (or HTTPS turned off).
+      res.writeHead(308, { Location: `https://${req.headers.host!}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' }).end()
       return
     }
     const how = authorizedBy(req, url)

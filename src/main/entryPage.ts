@@ -51,8 +51,8 @@ export function entryPage(): string {
 [hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;padding:16px;display:flex;align-items:center;justify-content:center;background:#0b0e10;color:#dce0d8;font:500 18px/1.4 'Barlow Condensed','Arial Narrow',system-ui,sans-serif}
-main{width:100%;max-width:28rem}
-p{margin:0}
+main{width:min(100%,28rem);min-width:0}
+p{margin:0;overflow-wrap:anywhere}
 .label{font-weight:600;font-size:14px;letter-spacing:.16em;text-transform:uppercase;color:#7d878c}
 .wait{text-align:center}
 .card{display:flex;flex-direction:column;gap:14px;padding:17px 21px;background:#151a1d;border:1px solid #2a3236}
