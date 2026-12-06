@@ -20,6 +20,7 @@ import type { AppState } from '../core/model/types'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
 import { CAPTURE_NOT_KEPT, CAPTURES_FOLDER_LOCAL_ONLY, FIREWALL_LOCAL_ONLY, CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_FAILED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type FirewallStatus, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
+import { entryPage, entryPageCsp, HTTP_CHOICE_COOKIE, PROBE_PATH, USE_HTTP_PATH } from './entryPage'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
 import type { HoloRoutes } from './holo/routes'
@@ -295,6 +296,22 @@ export function pairingCookieValues(header: string | undefined): string[] {
 
 const hasCookie = (req: http.IncomingMessage, name: string): boolean =>
   (req.headers.cookie ?? '').split(';').some((part) => part.split('=')[0]!.trim() === name)
+
+/**
+ * `to` as a path on this server, `/` when it is anything else: it must start with one `/`, and must still name this
+ * server once parsed (a browser reads `/\evil.example` as `//evil.example`). Re-serialized, so no control character
+ * or raw newline reaches the Location header.
+ */
+function localPath(to: string | null): string {
+  if (!to || !to.startsWith('/') || to.startsWith('//')) return '/'
+  const base = 'http://bca.invalid'
+  try {
+    const parsed = new URL(to, base)
+    return parsed.origin === base ? `${parsed.pathname}${parsed.search}` : '/'
+  } catch {
+    return '/'
+  }
+}
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
@@ -576,11 +593,13 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     return name === 'localhost' || name === '127.0.0.1' || ca.ips().includes(name)
   }
   /**
-   * plain HTTP from a LAN device while HTTPS runs: it gets only /ca.crt and /setup, everything else goes to HTTPS.
-   * Not for an address the certificate cannot cover (outside the private ranges, e.g. Tailscale, or new and not
-   * re-issued yet): HTTPS could never validate there, so it stays on HTTP as before
+   * plain HTTP from a LAN device while HTTPS runs: it gets only /ca.crt, /setup, the probe, the HTTP choice and the
+   * entry page; everything else goes to HTTPS. Not for an address the certificate cannot cover (outside the private
+   * ranges, e.g. Tailscale, or new and not re-issued yet): HTTPS could never validate there, so it stays on HTTP as
+   * before. Not for a device that chose HTTP (CONTINUE WITHOUT HTTPS): it is served as with HTTPS off
    */
-  const mustUpgrade = (req: http.IncomingMessage): boolean => tlsInUse !== null && !isSecure(req) && !isLoopback(req) && certCovers(tlsInUse, req)
+  const mustUpgrade = (req: http.IncomingMessage): boolean =>
+    tlsInUse !== null && !isSecure(req) && !isLoopback(req) && certCovers(tlsInUse, req) && !hasCookie(req, HTTP_CHOICE_COOKIE)
   const authorizedBy = (req: http.IncomingMessage, url: URL): 'query' | 'cookie' | 'loopback' | null => {
     const addr = req.socket.remoteAddress
     const token = opts.settings().lan.token
@@ -1197,6 +1216,34 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     res.end(req.method === 'HEAD' ? undefined : body)
   }
 
+  /** The entry page over plain HTTP from a LAN device while HTTPS runs (see entryPage.ts); never cached. */
+  function serveEntryPage(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const body = entryPage()
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': Buffer.byteLength(body),
+      // the Host is one of this server's own addresses (checked before)
+      'Content-Security-Policy': entryPageCsp(req.headers.host!),
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY'
+    })
+    res.end(req.method === 'HEAD' ? undefined : body)
+  }
+
+  /**
+   * GET /use-http?to=<path> over plain HTTP: CONTINUE WITHOUT HTTPS. Remembers the choice on this device for a year
+   * and goes on to `to`, a path on this server only (anything else, e.g. `//evil.example`, goes to `/`).
+   */
+  function serveUseHttp(url: URL, res: http.ServerResponse): void {
+    res.writeHead(303, {
+      Location: localPath(url.searchParams.get('to')),
+      'Set-Cookie': `${HTTP_CHOICE_COOKIE}=1; Max-Age=31536000; SameSite=Lax; Path=/`,
+      'Cache-Control': 'no-store'
+    }).end()
+  }
+
   function onRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
     const url = safeUrl(req)
     if (!url) {
@@ -1209,7 +1256,17 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     }
     const ca = tlsInUse
     if (ca && (url.pathname === '/ca.crt' || url.pathname === '/setup')) return serveTabletSetup(req, url, res, ca)
+    if (url.pathname === PROBE_PATH && (req.method === 'GET' || req.method === 'HEAD')) {
+      // public by nature: that it loads over HTTPS is the whole answer
+      res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
+      return
+    }
+    if (url.pathname === USE_HTTP_PATH && req.method === 'GET' && !isSecure(req)) return serveUseHttp(url, res)
     if (mustUpgrade(req)) {
+      // a page: the entry check, which moves a device that trusts the certificate to HTTPS and offers the rest a choice
+      if ((req.method === 'GET' || req.method === 'HEAD') && !path.extname(url.pathname) && url.pathname !== '/notices') {
+        return serveEntryPage(req, res)
+      }
       // the Host is one of this server's own addresses (checked above); a pairing token in the query goes along.
       // No HSTS: the LAN must keep working over HTTP when HTTPS is turned off or unavailable.
       res.writeHead(308, { Location: `https://${req.headers.host!}${url.pathname}${url.search}` }).end()
@@ -1254,7 +1311,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         setTimeout(() => ws.terminate(), 1000).unref()
       }
       if (!hostAndOriginOk(req)) return reject(4403, 'Forbidden')
-      // a LAN page still open over plain HTTP gets nothing: reloading it goes to HTTPS
+      // a LAN page still open over plain HTTP gets nothing (unless its device chose HTTP): reloading it goes to HTTPS
       if (mustUpgrade(req)) return reject(4403, 'HTTPS required')
       if (!authorizedBy(req, url)) return reject(4401, 'Unauthorized')
       clients.add(ws)

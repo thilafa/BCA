@@ -19,6 +19,7 @@ import { CAPTURE_SETTINGS_LOCAL_ONLY, FIREWALL_LOCAL_ONLY, OVERLAY_SETTINGS_LOCA
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
 import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, READ_TARGET_UNKNOWN, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 import { createCa, openTls, TLS_FAILED, TLS_NO_ENCRYPTION, TlsUnavailableError, type Tls } from '../../src/main/tls'
+import { entryPage, entryPageCsp, HTTP_CHOICE_COOKIE, PROBE_PATH, USE_HTTP_PATH } from '../../src/main/entryPage'
 
 const ref = loadReferenceData(resolve(__dirname, '../../data/reference'))
 const TOKEN = 'tok-secret-123'
@@ -2296,7 +2297,7 @@ describe('LAN HTTPS', () => {
       expect(sameName.header(false)).toBe('')
     })
 
-    it('plain HTTP: /ca.crt and /setup are served without pairing, everything else is 308 to HTTPS with the token kept', async () => {
+    it('plain HTTP: /ca.crt and /setup are served without pairing, pages get the entry check, the rest is 308 to HTTPS with the token kept', async () => {
       const ca = await rawGet(ip, server.port, '/ca.crt')
       expect(ca.status).toBe(200)
       expect(ca.headers['content-type']).toBe('application/x-x509-ca-cert')
@@ -2308,10 +2309,16 @@ describe('LAN HTTPS', () => {
       expect(setup.body).toContain(`href="https://${ip}:${server.port}/"`)
       expect(setup.body).not.toContain(TOKEN)
       expect(setup.headers['set-cookie']).toBeUndefined()
-      for (const path of ['/', `/?token=${TOKEN}`, '/assets/app.js?x=1', '/notices']) {
+      for (const path of ['/assets/app.js?x=1', '/notices']) {
         const r = await rawGet(ip, server.port, path)
         expect(r.status).toBe(308)
         expect(r.headers.location).toBe(`https://${ip}:${server.port}${path}`)
+        expect(r.headers['set-cookie']).toBeUndefined()
+      }
+      for (const path of ['/', `/?token=${TOKEN}`]) {
+        const r = await rawGet(ip, server.port, path)
+        expect(r.status).toBe(200)
+        expect(r.body).toBe(entryPage())
         expect(r.headers['set-cookie']).toBeUndefined()
       }
       for (const r of [ca, setup, await rawGet(ip, server.port, '/')]) expect(r.headers['strict-transport-security']).toBeUndefined()
@@ -2332,8 +2339,10 @@ describe('LAN HTTPS', () => {
       expect((await rawGet(ip, server.port, '/assets/app.js', { Host: `${outside}:${server.port}`, Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
       const c = await Client.open(server.port, `?token=${TOKEN}`, { host: ip, headers: { Host: `${outside}:${server.port}` } })
       await c.waitFor('snapshot')
-      // an address the certificate covers still goes to HTTPS
-      expect((await rawGet(ip, server.port, `/?token=${TOKEN}`)).status).toBe(308)
+      // an address the certificate covers still goes to HTTPS (a page through the entry check first)
+      const covered = await rawGet(ip, server.port, `/?token=${TOKEN}`)
+      expect([covered.status, covered.body]).toEqual([200, entryPage()])
+      expect((await rawGet(ip, server.port, '/assets/app.js', { Cookie: `bca_token=${TOKEN}` })).status).toBe(308)
     })
 
     it('HTTPS: the pairing page and the code work over HTTPS and set the Secure cookie; plain HTTP is sent to HTTPS first', async () => {
@@ -2350,11 +2359,137 @@ describe('LAN HTTPS', () => {
       expect((await postCode(ip, server.port, CODE, { ca, headers: { Origin: `http://${ip}:${server.port}` } })).status).toBe(403)
     })
 
-    it('plain HTTP WebSockets from the LAN are refused', async () => {
+    it('plain HTTP WebSockets from the LAN are refused without the HTTP choice', async () => {
       const c = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
       await until(() => c.closeCode !== null)
       expect(c.closeCode).toBe(4403)
       expect(c.messages).toHaveLength(0)
+    })
+
+    it('a page request over LAN HTTP gets the entry page, not a 308; it carries no token, code or LAN address', async () => {
+      for (const path of ['/', `/?token=${TOKEN}`, `/?code=${CODE}`, '/route']) {
+        const r = await rawGet(ip, server.port, path)
+        expect(r.status).toBe(200)
+        expect(r.headers.location).toBeUndefined()
+        expect(r.headers['content-type']).toBe('text/html; charset=utf-8')
+        expect(r.headers['cache-control']).toBe('no-store')
+        expect(r.headers['content-security-policy']).toBe(entryPageCsp(`${ip}:${server.port}`))
+        expect(r.headers['x-frame-options']).toBe('DENY')
+        expect(r.headers['referrer-policy']).toBe('no-referrer')
+        expect(r.headers['set-cookie']).toBeUndefined()
+        expect(r.headers['strict-transport-security']).toBeUndefined()
+        expect(r.body).toBe(entryPage())
+        for (const secret of [TOKEN, CODE, ip]) expect(r.body).not.toContain(secret)
+      }
+      const head = await request(ip, server.port, '/', { method: 'HEAD' })
+      expect([head.status, head.body]).toEqual([200, ''])
+    })
+
+    it('assets and POST /pair over LAN HTTP still 308', async () => {
+      for (const path of ['/assets/app.js', '/manifest.webmanifest', '/notices']) {
+        const r = await rawGet(ip, server.port, path, { Cookie: `bca_token=${TOKEN}` })
+        expect([r.status, r.headers.location]).toEqual([308, `https://${ip}:${server.port}${path}`])
+      }
+      const pair = await postCode(ip, server.port, CODE)
+      expect([pair.status, pair.headers.location, pair.headers['set-cookie']]).toEqual([308, `https://${ip}:${server.port}/pair`, undefined])
+    })
+
+    it('/use-http sets bca_http and 303s to the path with its token query', async () => {
+      const to = `/route?token=${TOKEN}`
+      const r = await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=${encodeURIComponent(to)}`)
+      expect(r.status).toBe(303)
+      expect(r.headers.location).toBe(to)
+      expect(r.headers['set-cookie']).toEqual([`${HTTP_CHOICE_COOKIE}=1; Max-Age=31536000; SameSite=Lax; Path=/`])
+      expect(r.headers['cache-control']).toBe('no-store')
+      // no `to`: the app
+      expect((await rawGet(ip, server.port, USE_HTTP_PATH)).headers.location).toBe('/')
+    })
+
+    it('/use-http?to=//evil.example goes to /', async () => {
+      for (const to of ['//evil.example', '//evil.example/x', '/\\evil.example', 'https://evil.example/', 'evil.example', '/%0d%0aSet-Cookie:x=1', '\\\\evil.example']) {
+        const r = await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=${encodeURIComponent(to)}`)
+        expect(r.status).toBe(303)
+        const location = r.headers.location!
+        expect(location.startsWith('/')).toBe(true)
+        expect(location.startsWith('//')).toBe(false)
+        expect(location).not.toMatch(/[\\\r\n]/)
+        expect(new URL(location, `http://${ip}:${server.port}`).host).toBe(`${ip}:${server.port}`)
+        expect(r.headers['set-cookie']).toHaveLength(1)
+      }
+      expect((await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=${encodeURIComponent('//evil.example')}`)).headers.location).toBe('/')
+      // the Host check still runs first
+      expect((await rawGet(ip, server.port, USE_HTTP_PATH, { Host: 'evil.example' })).status).toBe(403)
+    })
+
+    it('with bca_http the app, pairing and /ws work over HTTP', async () => {
+      const choice = `${HTTP_CHOICE_COOKIE}=1`
+      // unpaired: the code form, then the code pairs over HTTP with the plain cookie
+      const unpaired = await rawGet(ip, server.port, '/', { Cookie: choice })
+      expect([unpaired.status, unpaired.body.includes('ENTER PAIRING CODE')]).toEqual([401, true])
+      const paired = await postCode(ip, server.port, CODE, { headers: { Cookie: choice } })
+      expect(paired.status).toBe(303)
+      expect(paired.headers['set-cookie']).toEqual(pairingCookies(false, TOKEN))
+      const both = `${choice}; bca_token=${TOKEN}`
+      const page = await rawGet(ip, server.port, '/', { Cookie: both })
+      expect([page.status, page.body]).toEqual([200, '<html>spa</html>'])
+      expect((await rawGet(ip, server.port, '/assets/app.js', { Cookie: both })).status).toBe(200)
+      // the query token pairs too
+      expect((await rawGet(ip, server.port, `/?token=${TOKEN}`, { Cookie: choice })).headers['set-cookie']).toEqual(pairingCookies(false, TOKEN))
+      // the choice is a preference, not a credential
+      expect((await rawGet(ip, server.port, '/assets/app.js', { Cookie: choice })).status).toBe(401)
+      const c = await Client.open(server.port, '', { host: ip, headers: { Cookie: both } })
+      await c.waitFor('snapshot')
+      const noAuth = await Client.open(server.port, '', { host: ip, headers: { Cookie: choice } })
+      await until(() => noAuth.closeCode !== null)
+      expect(noAuth.closeCode).toBe(4401)
+    })
+
+    it('without it /ws over LAN HTTP is still 4403', async () => {
+      const c = await Client.open(server.port, '', { host: ip, headers: { Cookie: `bca_token=${TOKEN}; bca_httpx=1` } })
+      await until(() => c.closeCode !== null)
+      expect(c.closeCode).toBe(4403)
+      expect(c.messages).toHaveLength(0)
+    })
+
+    it('/https-probe is 204 over HTTPS without pairing, and 403 with a foreign Host', async () => {
+      const ca = caPem()
+      const r = await httpsGet(ip, server.port, PROBE_PATH, { ca })
+      expect([r.status, r.body, r.headers['cache-control'], r.headers['set-cookie']]).toEqual([204, '', 'no-store', undefined])
+      const head = await request(ip, server.port, PROBE_PATH, { method: 'HEAD', ca })
+      expect(head.status).toBe(204)
+      // over plain HTTP too, and never a redirect
+      expect((await rawGet(ip, server.port, PROBE_PATH)).status).toBe(204)
+      expect((await httpsGet(ip, server.port, PROBE_PATH, { ca, headers: { Host: 'evil.example' } })).status).toBe(403)
+      expect((await rawGet(ip, server.port, PROBE_PATH, { Host: 'evil.example' })).status).toBe(403)
+    })
+
+    it('a tablet holding only bca_token reaches the app over HTTPS and gets the __Host- cookie', async () => {
+      // it chose HTTP and paired there; now its certificate is installed and the probe moves it to HTTPS
+      const ca = caPem()
+      const jar = new CookieJar()
+      jar.store((await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=/`)).headers['set-cookie'], false)
+      jar.store((await rawGet(ip, server.port, `/?token=${TOKEN}`, { Cookie: jar.header(false) })).headers['set-cookie'], false)
+      expect(jar.names().sort()).toEqual(['bca_http', 'bca_token'])
+      const page = await httpsGet(ip, server.port, '/', { ca, headers: { Cookie: jar.header(true) } })
+      expect([page.status, page.body]).toEqual([200, '<html>spa</html>'])
+      expect(page.headers['set-cookie']).toEqual(pairingCookies(true, TOKEN))
+      jar.store(page.headers['set-cookie'], true)
+      expect(jar.names().sort()).toEqual(['__Host-bca_token', 'bca_http'])
+      expect((await httpsGet(ip, server.port, '/assets/app.js', { ca, headers: { Cookie: jar.header(true) } })).status).toBe(200)
+      const ws = new WebSocket(`wss://${ip}:${server.port}/ws`, { ca, headers: { Cookie: jar.header(true) } })
+      const first = await new Promise<string>((res, rej) => {
+        ws.once('message', (d) => res((JSON.parse(d.toString()) as ServerMsg).type))
+        ws.once('error', rej)
+      })
+      ws.terminate()
+      expect(first).toBe('snapshot')
+    })
+
+    it('loopback HTTP is served as before: no entry page, no redirect', async () => {
+      const page = await rawGet('127.0.0.1', server.port, '/')
+      expect([page.status, page.body]).toEqual([200, '<html>spa</html>'])
+      expect((await rawGet('127.0.0.1', server.port, '/assets/app.js')).status).toBe(200)
+      await (await Client.open(server.port)).waitFor('snapshot')
     })
 
     it('HTTPS: pairing works as before, the cookie is Secure, and WebSockets run over wss', async () => {
