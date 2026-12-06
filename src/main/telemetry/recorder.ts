@@ -1,7 +1,24 @@
 import { createWriteStream, readFileSync, type WriteStream } from 'node:fs'
+import { messageType } from '@core/telemetry/schema'
+import { stripField } from '@core/telemetry/stripField'
+
+/** The player's aUEC balance never reaches a recording: recordings become fixtures and get shared. */
+const PRIVATE_FIELD = ['actor', 'state', 'uec_balance'] as const
+
+/** The frame without its private field, or null when the bytes do not decode as a frame (then nothing is written). */
+function scrubbed(bytes: Uint8Array): Uint8Array | null {
+  const type = messageType('TelemetryStreamResponse')
+  try {
+    type.decode(bytes)
+    return stripField(bytes, type, PRIVATE_FIELD)
+  } catch {
+    return null
+  }
+}
 
 /**
- * Development recorder: one JSON line per stream message, {"t": <ms since the first one>, "b": "<base64>"}.
+ * Development recorder: one JSON line per stream message, {"t": <ms since the first one>, "b": "<base64>"}, with the
+ * aUEC balance removed (the rest kept byte for byte); a message that does not decode as a frame is not written.
  * scripts/fake-game-server.mjs --replay reads the same format. Lines go through one buffered stream, so a frame never
  * waits for the disk. A write error stops the recording and never reaches the reader.
  */
@@ -22,10 +39,12 @@ export function createRecorder(file: string): { write(bytes: Uint8Array): void; 
   return {
     write(bytes) {
       if (!accepting) return
+      const clean = scrubbed(bytes)
+      if (!clean) return
       const now = Date.now()
       first ??= now
       stream ??= open()
-      stream.write(`${JSON.stringify({ t: now - first, b: Buffer.from(bytes).toString('base64') })}\n`)
+      stream.write(`${JSON.stringify({ t: now - first, b: Buffer.from(clean).toString('base64') })}\n`)
     },
     close() {
       accepting = false

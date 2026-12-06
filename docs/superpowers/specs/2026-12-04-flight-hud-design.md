@@ -101,13 +101,37 @@ us from a binary). It keeps every LIVE field number and adds:
 
 **Reported by community projects, not checked by us:**
 
-- Transport: plaintext HTTP/2 on `127.0.0.1:2942`, no auth, no TLS, no reflection, about 20 frames/s, no filters.
-  `Game.log` prints `Local services server is running on 127.0.0.1:<port>`.
-- Enabling: LIVE by the user environment variable `GRPC_CLIENT_SERVER_ENABLED=true`; 5.0 by
-  `server.game.telemetry.enabled = 1` in `user.cfg` (sources differ on the exact lines).
+- Transport: plaintext HTTP/2 on `127.0.0.1:2942`, no auth, no TLS, no reflection, no filters (the request is empty).
+  Rate set by `server.game.telemetry.stream.interval.ms` (50 ≈ 20/s); observed **about 14 frames/s on LIVE 4.10.3**
+  and **about 19 frames/s on 5.0.202.10025**. `Game.log` prints `Local services server is running on
+  127.0.0.1:<port>`, reported for 5.0 only, so on LIVE the 2942 fallback is the normal path.
+- Port settings: `grpc.client.server.address` (4.10, 5.0.201) was replaced in 5.0.202 by `grpc.client.server.port`
+  (1024..65535); 5.0.202 adds `grpc.client.server.external`, which binds 0.0.0.0 with no authentication (BCA never asks
+  for it, §4).
+- Enabling, per build: **4.10** by the user environment variable `GRPC_CLIENT_SERVER_ENABLED=true`, then quitting the
+  RSI Launcher completely (tray too) and starting it again: the game inherits the variable from the launcher, and the
+  console command does nothing there. **5.0** by `server.game.telemetry.enabled = 1` in the channel's `USER.cfg`
+  (5.0.202.10025 also ran with no line at all; 5.0.202.205 sent no frames either way); the 4.10 variable is not needed.
+  Actions may also need `server.game.telemetry.trigger.actions.enabled = 1` (unverified).
 - The PTU service did not start from build 5.0.202.35026 (24 Nov 2026) to at least 5.0.203.36261 (2 Dec 2026).
-- Actions: a fixed allow-list of 105 to 112 names; weapons excluded; only `v_invoke_ping` holdable; 200 ms debounce.
-  One source that listed them never fired one in a live game.
+- **Frames come only after spawn**: none in the menus or while loading. "Connected, no frames yet" is a normal state,
+  not an error.
+- Actions: a fixed allow-list; 5.0.202.10025 listed **112 actions in 11 categories**, `player_emotes` 34 of them (the
+  names were not published). Only `v_invoke_ping` is holdable. Debounce is the setting
+  `server.game.telemetry.trigger.debounce.ms`, **per same action** (minimum interval between repeats of one action),
+  default **unknown** (the earlier "200 ms" is unconfirmed). Weapons may not be excluded (a built-in test names
+  `v_fire_weapon_group_1`). No source has fired an action in a live game, so no status has been observed.
+- Readings: `active` of an IFCS `Availability` drops while the setting stays on (ESP and G-SAFE during a quantum
+  jump), so BCA reads `enabled`. `quantum_fuel` never arrives on LIVE. A community copy of CIG's 5.0.202 descriptor
+  declares `health` without presence (a hull of 0 is not sent; our vendored schema says `optional`, to verify against
+  our own 5.0 extraction). `external_temperature` is °C and reads −273.15 in vacuum and in the first frames after
+  spawning. Low over a moon `radar_altitude` jumps to the absolute altitude for a frame or two. At power-on THR, SHLD
+  and WPN flash MAJOR for about 2 s, then settle. The stream carries the aUEC balance.
+- Sources of the items above, read 2026-12-06: [pinadesignjp/sc-telemetry](https://github.com/pinadesignjp/sc-telemetry)
+  @ `90fc9eb` (MIT) and [SpartanWolf723/sc-telemetry-api](https://github.com/SpartanWolf723/sc-telemetry-api) @
+  `2e67b1d` (no licence), which credit Mallachi's *Star Citizen Telemetry* skill for Wingman AI
+  (`Diftic/wingman-skills`) and ShipBit Wingman AI PR #521. Reported by community projects; facts only, no code or
+  schema taken.
 - Zero and false values are not sent (proto3); altitude arrives as a huge sentinel in space.
 - Citadel states that door state "never comes back" although the field exists in both schemas. Whether the game
   fills it is the main open question about state.
@@ -123,7 +147,7 @@ us from a binary). It keeps every LIVE field number and adds:
 | GEAR, VTOL | `flight.state.gear`, `.vtol` (with DEPLOYING / RETRACTING) | same |
 | DOORS, LOCKS | `doors.open_state`, `.lock_state` (field exists; filled? open) | same |
 | LIGHTS | `lights_enabled` | same |
-| DCPL, G-SAFE, PROX, ESP | `flight.settings.ifcs_coupled` (inverted), `ifcs_g_safe`, `ifcs_proximity_assist`, `ifcs_esp` (`active`) | same |
+| DCPL, G-SAFE, PROX, ESP | `flight.settings.ifcs_coupled` (inverted), `ifcs_g_safe`, `ifcs_proximity_assist`, `ifcs_esp` (`enabled`; `active` drops during quantum travel) | same |
 | NAV / SCM | none | `master_mode.mode` |
 | Quantum state, spool, calibration, ETA | none | `quantum_travel.*` |
 | Quantum destination | `Game.log`: Player Selected Quantum Target | `quantum_travel.destination` |
@@ -312,14 +336,19 @@ enabling lines): record a capture and re-extract the schema from the 5.0 exe.
   whose state comes from an unavailable reading follows §5.6 "state unavailable"; it is never treated as off.
 - Normalising: one `TelemetryFrame` type owned by BCA, independent of the wire names, with `null` for unavailable.
   Sentinels (altitude in space) become `null`. Units are fixed in the type (m/s, m, degrees, 0..1). [call]
-- Fan-out: the game sends about 20 frames/s. The main process keeps the latest frame and sends a trimmed frame to
+- Fan-out: the game sends about 14 frames/s on LIVE and 19 on 5.0 (§3). The main process keeps the latest frame and sends a trimmed frame to
   subscribed clients at **10 per second**, only to clients that have the FLIGHT tab open (a `telemetry.subscribe` /
   `telemetry.unsubscribe` client message). Discrete changes (warning state, key state, context) are sent at once.
   Telemetry frames travel as their own server message, not inside the state snapshot. [call]
 - Record and replay: a dev-only switch records received frames to a JSON-lines file; a replay source feeds the same
-  pipeline from such a file. Tests and UI development use replay fixtures. [call]
+  pipeline from such a file. Tests and UI development use replay fixtures. The recorder drops the aUEC balance
+  (`actor.state.uec_balance`) and writes nothing for bytes that do not decode as a frame. [call]
+- Events: the game sends each event (spawn, dead, enter/leave seat, respawn, downed) in **one frame only**. The fan-out
+  sends the latest frame at 10/s and normalising does not read events today; whoever first uses an event must latch it
+  in main on receipt, never read it from the throttled frame. [call]
 - Status: `off` (setting off), `waiting` (no service seen), `connected`, `schema-mismatch`, `error`. Shown as the
-  small chip the top band already has for LOG, and in Settings. [call]
+  small chip the top band already has for LOG, and in Settings. `connected` with no frames yet is normal before the
+  player spawns (§3). [call]
 
 ### 5.4 Data used, by context
 

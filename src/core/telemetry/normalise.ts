@@ -39,6 +39,10 @@ export const INTOXICATION_MAX = 100
 
 /** ActorState fields only the 5.0 schema has: their presence marks a 5.0 state (R30). */
 const FIVE_ZERO_STATE = ['location', 'player_name', 'tracked_contract', 'operator_mode'] as const
+/** VehicleState fields only the 5.0 schema has: their presence marks a 5.0 vehicle state (as R30 does for the actor). */
+const FIVE_ZERO_VEHICLE = ['shields', 'health', 'master_mode', 'quantum_travel'] as const
+/** At or below this the game is not reporting a real outside temperature: it sends −273.15 °C in vacuum and in the first frames after spawning. */
+const NO_TEMPERATURE_C = -273
 
 const LOCOMOTION = {
   ACTOR_LOCOMOTION_STATE_ON_FOOT: 'onFoot',
@@ -107,10 +111,13 @@ class Reader {
     return (key) => (o ? Boolean(o[key]) : null)
   }
 
-  /** `active` of an Availability, or null when it is absent or changed. */
+  /**
+   * `enabled` of an Availability (the setting), or null when it is absent or changed. Not `active`: that drops while
+   * the setting stays on, for example ESP and G-SAFE during a quantum jump (reported by community projects).
+   */
   avail(o: Obj | undefined): Tri {
     const a = this.own(o, 'Availability')
-    return a ? Boolean(a.active) : null
+    return a ? Boolean(a.enabled) : null
   }
 
   /** current / max of a Gauge clamped to 0..1; null when absent, changed, malformed or max <= 0. */
@@ -136,6 +143,9 @@ class Reader {
     const powered = this.flag(power)
     const reserves = this.num(boost, 'reserves')
     const coupled = this.avail(sub(settings, 'ifcs_coupled'))
+    // a state carrying any 5.0-only field is a 5.0 state (as R30 for the crime stat); LIVE sends neither quantum fuel
+    // nor hull, so there a missing value is unknown, not 0
+    const is50 = FIVE_ZERO_VEHICLE.some((k) => state[k] !== undefined)
     return {
       name: own ? text(own.name) : null,
       className: own ? text(own.class_name) : null,
@@ -147,7 +157,7 @@ class Reader {
       g: this.num(gauge, 'current'),
       gMax: this.num(gauge, 'max'),
       hydrogen: this.num(instruments, 'hydrogen_fuel'),
-      quantumFuel: this.num(instruments, 'quantum_fuel'),
+      quantumFuel: is50 ? this.num(instruments, 'quantum_fuel') : null,
       boost: boost && reserves !== null ? { engaged: Boolean(boost.engaged), reserves } : null,
       landed: flightState ? Boolean(flightState.is_landed) : null,
       gear: lookup(DEPLOY, flightState?.gear),
@@ -169,10 +179,19 @@ class Reader {
       },
       warnings: this.warnings(sub(state, 'annunciators')),
       shields: this.shields(sub(state, 'shields')),
-      hull: own && own.health !== undefined ? fl(own.health) : null,
+      hull: own && is50 ? this.hull(own) : null,
       masterMode: lookup(MASTER_MODE, this.own(sub(state, 'master_mode'), 'VehicleMasterModeState')?.mode),
       quantum: this.quantum(sub(state, 'quantum_travel'))
     }
+  }
+
+  /**
+   * The hull of a 5.0 vehicle state. A community copy of CIG's own descriptor declares `health` without presence, so
+   * proto3 never sends a hull of 0: a missing value is 0. To verify against our own 5.0 extraction when a 5.0 exe is
+   * available (the vendored schema says `optional`).
+   */
+  private hull(own: Obj): number | null {
+    return fl(own.health ?? 0)
   }
 
   /** `yes` is true, `no` is false, anything else (unspecified) is null. */
@@ -211,6 +230,12 @@ class Reader {
     }
   }
 
+  /** The outside temperature in °C; the vacuum / first-frames sentinel (−273.15) is unknown. */
+  private temperature(env: Obj | undefined): number | null {
+    const t = this.num(env, 'external_temperature')
+    return t !== null && t <= NO_TEMPERATURE_C ? null : t
+  }
+
   private place(p: Obj | undefined): string | null {
     return text(this.own(p, 'LocationName')?.display_name)
   }
@@ -236,7 +261,7 @@ class Reader {
       wallet: state ? Number(state.uec_balance ?? 0) : null,
       crimeStat: is50 ? Number(state.crime_stat ?? 0) : null,
       outside: {
-        temperature: this.num(env, 'external_temperature'),
+        temperature: this.temperature(env),
         radiation: this.num(env, 'ambient_radiation_rate'),
         breathable: env ? Boolean(env.breathable_atmosphere) : null,
         gravity: this.num(vitals, 'gravity'),

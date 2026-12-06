@@ -7,12 +7,20 @@ export interface ActionWiringDeps {
   onWarning(): void
   /** asking the game for its action list failed */
   onError(e: unknown): void
+  /** the clock, in ms (Date.now when not given) */
+  now?: () => number
 }
+
+/**
+ * No warning chime for this long after the vehicle section appears or the ship's power goes from off to on: at
+ * power-on the lamps flash MAJOR for about 2 s and then settle (reported by community projects).
+ */
+export const SETTLE_MS = 3000
 
 export interface ActionWiring {
   /** the telemetry reader's state: the stream going live asks for the action list once, dropping forgets it */
   status(state: FlightState): void
-  /** a frame as liveFrame shows it: its confirmations go to the gate, a newly lit warning chimes */
+  /** a frame as liveFrame shows it: its confirmations go to the gate, a newly lit warning chimes (after SETTLE_MS) */
   frame(frame: HudFrame | null): void
   /** ALLOW BCA TO SEND ACTIONS TO THE GAME changed: off drops what is queued and clears pending */
   allowActions(on: boolean): void
@@ -26,6 +34,11 @@ export function createActionWiring(gate: ActionGate, deps: ActionWiringDeps): Ac
   let live = false
   /** the last frame's warnings; forgotten on a drop, so a reconnect's first frame is a baseline */
   let lastWarnings: ShipFrame['warnings'] = null
+  /** the last frame's ship (forgotten on a drop) and power; warnings stay silent until `quietUntil` */
+  let hadShip = false
+  let lastPower: boolean | null = null
+  let quietUntil = -Infinity
+  const now = deps.now ?? Date.now
   return {
     status(state) {
       const nowLive = isLive(state)
@@ -33,13 +46,21 @@ export function createActionWiring(gate: ActionGate, deps: ActionWiringDeps): Ac
       if (!nowLive && live) {
         gate.disconnected()
         lastWarnings = null
+        hadShip = false
+        lastPower = null
       }
       live = nowLive
     },
     frame(frame) {
       gate.frame(frame)
-      const warnings = frame?.ship?.warnings ?? null
-      if (warningRaised(lastWarnings, warnings)) deps.onWarning()
+      const ship = frame?.ship ?? null
+      const power = ship?.power.all ?? null
+      const t = now()
+      if ((ship && !hadShip) || (power === true && lastPower === false)) quietUntil = t + SETTLE_MS
+      hadShip = ship !== null
+      lastPower = power
+      const warnings = ship?.warnings ?? null
+      if (warningRaised(lastWarnings, warnings) && t >= quietUntil) deps.onWarning()
       lastWarnings = warnings
     },
     allowActions(on) {

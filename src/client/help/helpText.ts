@@ -186,9 +186,11 @@ const entries = {
   // ---- Settings › FLIGHT
   'flight.telemetry': {
     title: 'GAME TELEMETRY',
+    // enabling as reported by community projects (spec 2026-12-04-flight-hud-design.md §3); the second 5.0 line is unverified
     body:
-      "Reads the game's local telemetry service. It needs Star Citizen 5.0 with the service enabled; until then BCA " +
-      'uses the game log only.',
+      '4.10: set the user variable GRPC_CLIENT_SERVER_ENABLED=true, then quit the RSI Launcher fully and start it again. ' +
+      '5.0: add server.game.telemetry.enabled = 1 to USER.cfg; actions may also need ' +
+      'server.game.telemetry.trigger.actions.enabled = 1 (unverified).',
     meta: 'THIS PC ONLY · OFF BY DEFAULT'
   },
   'flight.allowActions': {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { fmtFixed, fmtGrouped, fmtHeading, fmtSigned } from '@core/flight/format'
+import { createRadarHold } from '@core/flight/radarHold'
 import { useTelemetryFrame } from '../../flight/useTelemetry'
 import { Eased, f, writeText } from './instrument'
 import { Readout, type ReadoutHandle } from './Readout'
@@ -61,7 +62,7 @@ function AltitudeTicks(): React.JSX.Element {
 /**
  * HEADING · ALTITUDE: the heading tape with its boxed readout, the altitude tape with the ground drawn in amber
  * at altitude − radar altitude, and the four windows beside it. Tapes ease to their value; a null reading hides
- * the pointer and shows `—`.
+ * the pointer and shows `—`. The radar altitude goes through the moon-glitch hold first (createRadarHold).
  */
 export function HeadingAltitude(): React.JSX.Element {
   const hdgTape = useRef<SVGGElement>(null)
@@ -75,6 +76,8 @@ export function HeadingAltitude(): React.JSX.Element {
   const groundLine = useRef<SVGLineElement>(null)
   const ro = { ground: useRef<ReadoutHandle>(null), vspeed: useRef<ReadoutHandle>(null), g: useRef<ReadoutHandle>(null), gmax: useRef<ReadoutHandle>(null) }
   const eased = useRef<{ hdg: Eased; alt: Eased } | null>(null)
+  const radarHold = useRef<ReturnType<typeof createRadarHold> | null>(null)
+  radarHold.current ??= createRadarHold()
   if (eased.current === null) {
     eased.current = {
       hdg: new Eased((h) => hdgTape.current?.setAttribute('transform', `translate(${f(HC - h * PPD)} 0)`), 360),
@@ -108,7 +111,7 @@ export function HeadingAltitude(): React.JSX.Element {
     else e.hdg.set(((heading % 360) + 360) % 360)
 
     const altitude = ship?.altitude ?? null
-    const radar = ship?.radarAltitude ?? null
+    const radar = radarHold.current!(ship?.radarAltitude ?? null, altitude, Date.now())
     writeText(altText.current, fmtGrouped(altitude))
     altText.current?.classList.toggle('na', altitude === null)
     altTape.current?.classList.toggle('na', altitude === null)

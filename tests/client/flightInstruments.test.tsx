@@ -41,8 +41,8 @@ const fullShip = (over: Partial<ShipFrame> = {}): ShipFrame => ({
   ...over
 })
 const frameOf = (ship: ShipFrame): HudFrame => ({ ship, actor: null })
-/** what LIVE sends: no shields, hull, master mode or quantum (5.0 fields) */
-const liveShip = (): ShipFrame => fullShip({ shields: null, hull: null, masterMode: null, quantum: null })
+/** what LIVE sends: no shields, hull, master mode or quantum (5.0 fields), and no quantum fuel (T2) */
+const liveShip = (): ShipFrame => fullShip({ shields: null, hull: null, masterMode: null, quantum: null, quantumFuel: null })
 
 function setup(initial: HudFrame | null = null, log: LogFlightState | null = null) {
   const telemetry = fakeTelemetry(initial)
@@ -95,7 +95,7 @@ describe('instrument row', () => {
     expect(ring()).not.toHaveClass('na')
   })
 
-  it('a LIVE-shaped frame shows the unavailable hull and shields as such, never as 0; QT ACTIVE follows the log', () => {
+  it('a LIVE-shaped frame shows the unavailable hull, shields and quantum fuel as such, never as 0; QT ACTIVE follows the log', () => {
     const log = initialLogFlight()
     log.quantum.destination = 'Everus Harbor'
     const telemetry = setup(null, log)
@@ -109,10 +109,35 @@ describe('instrument row', () => {
     expect(ring().querySelectorAll('[data-face]')).toHaveLength(0)
     expect(value('spd-value')).toBe('212')
     expect(meterValue('m-h2')).toBe('62%')
-    expect(meterValue('m-qt')).toBe('21%')
+    expect(meterValue('m-qt')).toBe('—')
+    expect(meter('m-qt')).toHaveClass('na')
     const zero = /^[+-]?0(\.0+)?(%|°)?$/
     for (const id of WINDOWS) expect(value(id)).not.toMatch(zero)
     for (const id of ['m-hull', 'm-h2', 'm-qt']) expect(meterValue(id)).not.toMatch(zero)
+  })
+
+  it('ABOVE GROUND holds the last good radar altitude through the moon glitch, for at most 1.5 s (T5)', () => {
+    const clock = vi.spyOn(Date, 'now')
+    try {
+      const telemetry = setup()
+      render(<ShipView />)
+      const at = (ms: number, radarAltitude: number, altitude = 2400): void => {
+        clock.mockReturnValue(ms)
+        act(() => telemetry.push(frameOf(fullShip({ altitude, radarAltitude }))))
+      }
+      at(0, 40)
+      expect(value('ro-ground')).toBe('40')
+      at(100, 2400.4)
+      expect(value('ro-ground')).toBe('40')
+      // the ground line keeps the held value too: (2 400 − 40) m × 0.09 px/m
+      expect(screen.getByTestId('alt-ground').querySelector('line')).toHaveAttribute('y1', '-212.4')
+      at(1500, 2400)
+      expect(value('ro-ground')).toBe('40')
+      at(1600, 2400)
+      expect(value('ro-ground')).toBe('2 400')
+    } finally {
+      clock.mockRestore()
+    }
   })
 
   it('shields with no faces are unavailable (R9)', () => {

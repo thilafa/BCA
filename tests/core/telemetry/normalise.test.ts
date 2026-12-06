@@ -32,13 +32,13 @@ describe('normalise', () => {
       g: 1.5,
       gMax: 12,
       hydrogen: 0.75,
-      quantumFuel: 0.5,
+      quantumFuel: null,
       boost: { engaged: false, reserves: 1 },
       landed: false,
       vtol: null,
       doorsOpen: false,
       doorsLocked: true,
-      assists: { proximity: false, esp: false }
+      assists: { proximity: true, esp: true }
     })
     expect(f.ship!.warnings).toMatchObject({ qdrv: 'off', pwr: 'nominal' })
     expect(f.actor).toBeNull()
@@ -70,8 +70,58 @@ describe('normalise', () => {
   })
 
   it('gives null for an assist whose Availability is absent', () => {
-    const f = normalise(encodeFrame({ vehicle: { state: { flight: { settings: { ifcs_esp: { active: true } } } } } }))
+    const f = normalise(encodeFrame({ vehicle: { state: { flight: { settings: { ifcs_esp: { enabled: true } } } } } }))
     expect(f.ship!.assists).toEqual({ decoupled: null, gSafe: null, proximity: null, esp: true })
+  })
+
+  it('reads an assist from its setting (enabled), not from active, which drops during quantum travel (T1)', () => {
+    const settings = {
+      ifcs_coupled: { enabled: true, active: false },
+      ifcs_g_safe: { enabled: true, active: false },
+      ifcs_proximity_assist: { enabled: true, active: false },
+      ifcs_esp: { enabled: true, active: false }
+    }
+    const on = normalise(encodeFrame({ vehicle: { state: { flight: { settings } } } }))
+    expect(on.ship!.assists).toEqual({ decoupled: false, gSafe: true, proximity: true, esp: true })
+    const off = Object.fromEntries(Object.keys(settings).map((k) => [k, { enabled: false, active: true }]))
+    const f = normalise(encodeFrame({ vehicle: { state: { flight: { settings: off } } } }))
+    expect(f.ship!.assists).toEqual({ decoupled: true, gSafe: false, proximity: false, esp: false })
+  })
+
+  it('reads quantum fuel only from a 5.0-shaped vehicle state; LIVE never sends it, so it is unknown there (T2)', () => {
+    const fuel = (frame: Record<string, unknown>) => normalise(encodeFrame(frame)).ship!.quantumFuel
+    expect(fuel(FLYING)).toBeNull()
+    expect(fuel(over(FLYING, { quantum_fuel: 0 }))).toBeNull()
+    expect(fuel(FLYING_50)).toBe(0.5)
+    expect(fuel(over(FLYING_50, { quantum_fuel: 0 }))).toBe(0)
+    const state = (FLYING.vehicle as { state: Record<string, unknown> }).state
+    for (const marker of [
+      { shields: { level: 0.5 } },
+      { health: 1 },
+      { master_mode: { mode: 'VEHICLE_MASTER_MODE_NAVIGATION' } },
+      { quantum_travel: { state: 'QUANTUM_TRAVEL_STATE_IDLE' } }
+    ]) {
+      expect(fuel({ vehicle: { state: { ...state, ...marker } } }), Object.keys(marker)[0]).toBe(0.5)
+    }
+  })
+
+  it('reads a missing hull as 0 on a 5.0-shaped vehicle state, unknown on LIVE (T3)', () => {
+    const hull = (frame: Record<string, unknown>) => normalise(encodeFrame(frame)).ship!.hull
+    const state = (FLYING_50.vehicle as { state: Record<string, unknown> }).state
+    const { health: _gone, ...noHealth } = state
+    expect(hull({ vehicle: { state: noHealth } })).toBe(0)
+    expect(hull({ vehicle: { state: { ...state, health: 0 } } })).toBe(0)
+    expect(hull(FLYING_50)).toBe(0.87)
+    expect(hull(FLYING)).toBeNull()
+  })
+
+  it('reads an outside temperature at or below -273 °C (vacuum, first frames) as unknown (T4)', () => {
+    const temp = (external_temperature: number) =>
+      normalise(encodeFrame({ actor: { environment: { external_temperature, breathable_atmosphere: true } } })).actor!.outside.temperature
+    expect(temp(-273.15)).toBeNull()
+    expect(temp(-273)).toBeNull()
+    expect(temp(-272.9)).toBe(-272.9)
+    expect(temp(21)).toBe(21)
   })
 
   it('maps an unspecified lamp of a present annunciator to off', () => {
@@ -233,6 +283,7 @@ describe('normalise', () => {
     const f = normalise(encodeFrame(FLYING_50))
     expect(f.ship).toMatchObject({
       hull: 0.87,
+      quantumFuel: 0.5,
       masterMode: 'scm',
       shields: { level: 0.8, faces: [1, 0.86, 1, 0.41] },
       quantum: { state: 'idle', spool: 0, calibration: 0, destination: 'Everus Harbor', etaSeconds: null }

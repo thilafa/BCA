@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { WARNING_IDS, type HudFrame, type ShipFrame, type WarnState } from '@shared/telemetry'
 import type { ActionGate } from '../../src/main/telemetry/actionGate'
-import { createActionWiring } from '../../src/main/telemetry/actionWiring'
+import { SETTLE_MS, createActionWiring } from '../../src/main/telemetry/actionWiring'
 
 function fakeGate() {
   return {
@@ -15,10 +15,11 @@ function fakeGate() {
   }
 }
 
-/** a frame whose warnings are all nominal, or PWR lit major */
-const withWarnings = (pwr: WarnState): HudFrame => {
+/** a frame whose warnings are all nominal, or PWR lit major; the ship's power as given (default on) */
+const withWarnings = (pwr: WarnState, powered: boolean | null = true): HudFrame => {
   const warnings = Object.fromEntries(WARNING_IDS.map((id) => [id, id === 'pwr' ? pwr : 'nominal'])) as ShipFrame['warnings']
-  return { ship: { warnings } as ShipFrame, actor: null }
+  const power = { all: powered, shields: powered, thrusters: powered, weapons: powered }
+  return { ship: { warnings, power } as ShipFrame, actor: null }
 }
 const quiet = 'nominal'
 const lit = (): WarnState => 'major'
@@ -27,8 +28,9 @@ function setup() {
   const gate = fakeGate()
   const onWarning = vi.fn()
   const onError = vi.fn()
-  const wiring = createActionWiring(gate as unknown as ActionGate, { onWarning, onError })
-  return { gate, onWarning, onError, wiring }
+  const clock = { now: 0 }
+  const wiring = createActionWiring(gate as unknown as ActionGate, { onWarning, onError, now: () => clock.now })
+  return { gate, onWarning, onError, wiring, clock }
 }
 
 describe('the action wiring', () => {
@@ -65,11 +67,12 @@ describe('the action wiring', () => {
   })
 
   it('frames go to the gate; a newly lit warning chimes once, and again only after the stream dropped', () => {
-    const { gate, onWarning, wiring } = setup()
+    const { gate, onWarning, wiring, clock } = setup()
     wiring.status('connected')
     const first = withWarnings(quiet)
     wiring.frame(first)
     expect(gate.frame).toHaveBeenCalledWith(first)
+    clock.now = SETTLE_MS
     wiring.frame(withWarnings(lit()))
     wiring.frame(withWarnings(lit()))
     expect(onWarning).toHaveBeenCalledTimes(1)
@@ -78,8 +81,63 @@ describe('the action wiring', () => {
     // after a drop the first frame is a baseline: a warning already lit does not chime
     wiring.frame(withWarnings(lit()))
     expect(onWarning).toHaveBeenCalledTimes(1)
+    clock.now = 2 * SETTLE_MS
     wiring.frame(withWarnings(quiet))
     wiring.frame(withWarnings(lit()))
     expect(onWarning).toHaveBeenCalledTimes(2)
+  })
+
+  it('stays silent for 3 s after the vehicle section appears: the lamps flash MAJOR at power-on (T6)', () => {
+    const { onWarning, wiring, clock } = setup()
+    wiring.status('connected')
+    wiring.frame({ ship: null, actor: null })
+    clock.now = 10_000
+    wiring.frame(withWarnings(quiet))
+    clock.now = 10_500
+    wiring.frame(withWarnings(lit()))
+    clock.now = 11_000
+    wiring.frame(withWarnings(quiet))
+    clock.now = 12_999
+    wiring.frame(withWarnings(lit()))
+    expect(onWarning).not.toHaveBeenCalled()
+    clock.now = 13_000
+    wiring.frame(withWarnings(quiet))
+    wiring.frame(withWarnings(lit()))
+    expect(onWarning).toHaveBeenCalledTimes(1)
+    // leaving the seat and sitting again: a new vehicle section, a new settle
+    wiring.frame({ ship: null, actor: null })
+    clock.now = 20_000
+    wiring.frame(withWarnings(quiet))
+    clock.now = 21_000
+    wiring.frame(withWarnings(lit()))
+    expect(onWarning).toHaveBeenCalledTimes(1)
+  })
+
+  it("stays silent for 3 s after the ship's power goes from off to on (T6)", () => {
+    const { onWarning, wiring, clock } = setup()
+    wiring.status('connected')
+    wiring.frame(withWarnings(quiet, false))
+    clock.now = 5_000
+    wiring.frame(withWarnings(lit(), false))
+    expect(onWarning).toHaveBeenCalledTimes(1)
+    wiring.frame(withWarnings(quiet, false))
+    clock.now = 6_000
+    wiring.frame(withWarnings(quiet, true))
+    clock.now = 6_100
+    wiring.frame(withWarnings(lit(), true))
+    clock.now = 8_999
+    wiring.frame(withWarnings(quiet, true))
+    wiring.frame(withWarnings(lit(), true))
+    expect(onWarning).toHaveBeenCalledTimes(1)
+    clock.now = 9_000
+    wiring.frame(withWarnings(quiet, true))
+    wiring.frame(withWarnings(lit(), true))
+    expect(onWarning).toHaveBeenCalledTimes(2)
+    // an unknown power state is not "off": unknown to on does not start a settle
+    wiring.frame(withWarnings(quiet, null))
+    clock.now = 9_100
+    wiring.frame(withWarnings(quiet, true))
+    wiring.frame(withWarnings(lit(), true))
+    expect(onWarning).toHaveBeenCalledTimes(3)
   })
 })
