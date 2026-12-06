@@ -112,6 +112,18 @@ describe('OverlayApp', () => {
     expect(document.body.classList.contains('overlay')).toBe(true)
   })
 
+  it('bar shows READING 1/2 under the next stop', () => {
+    const api = apiFor()
+    vi.mocked(useBca).mockReturnValue({ ...api, readQueue: { reading: true, waiting: 1, capturedAt: null, fullAt: null, failed: null } })
+    const { rerender } = render(<OverlayApp />)
+    const lines = bar().querySelectorAll('p')
+    expect([...lines].map((p) => p.textContent)).toEqual([BAR, 'READING 1/2'])
+    // idle: the bar has its one line again
+    vi.mocked(useBca).mockReturnValue({ ...api, readQueue: { reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null } })
+    rerender(<OverlayApp />)
+    expect(bar().querySelectorAll('p')).toHaveLength(1)
+  })
+
   it('shows the bar and the first step', () => {
     mockBca()
     render(<OverlayApp />)

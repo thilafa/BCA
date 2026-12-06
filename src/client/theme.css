@@ -5024,3 +5024,36 @@ p.red {
   color: var(--text-2);
   overflow-wrap: anywhere;
 }
+
+/* a read's capture: a small thumbnail with VIEW (read banners), a wider one in a drawer group; the full size opens in
+   the notices dialog frame */
+.capture-thumb {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.capture-thumb img {
+  display: block;
+  height: var(--touch);
+  max-width: 120px;
+  object-fit: contain;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+
+.capture-thumb-group {
+  margin: 8px 0;
+}
+
+.capture-thumb-group img {
+  height: 96px;
+  max-width: 240px;
+}
+
+.capture-full {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}

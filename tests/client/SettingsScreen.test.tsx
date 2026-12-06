@@ -558,6 +558,25 @@ describe('SCREEN READING section', () => {
     expect(within(capture()).getByRole('group', { name: 'TAUGHT BOX SIZES' })).toHaveTextContent('NONE TAUGHT YET')
   })
 
+  it('REPORTED READS · 2; OPEN FOLDER disabled on a tablet', async () => {
+    const pc = mockBca({ status: status({ reportedReads: ['r1', 'r2'] }), openCapturesFolder: vi.fn().mockResolvedValue({ ok: true }) })
+    const { unmount } = render(<SettingsScreen />)
+    expect(within(capture()).getByText('REPORTED READS · 2')).toBeInTheDocument()
+    fireEvent.click(within(capture()).getByRole('button', { name: 'OPEN FOLDER' }))
+    await waitFor(() => expect(pc.openCapturesFolder).toHaveBeenCalledTimes(1))
+    unmount()
+    mockBca({ local: false, status: status({ reportedReads: ['r1', 'r2'] }) })
+    render(<SettingsScreen />)
+    expect(within(capture()).getByRole('button', { name: 'OPEN FOLDER' })).toBeDisabled()
+    expect(within(capture()).getByText(CHANGE_ON_PC)).toBeInTheDocument()
+  })
+
+  it('REPORTED READS · 0 when none was reported', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    expect(within(capture()).getByText('REPORTED READS · 0')).toBeInTheDocument()
+  })
+
   it('saves the recorded capture hotkey and toggles storeCaptures', async () => {
     const api = mockBca()
     render(<SettingsScreen />)

@@ -44,6 +44,16 @@ describe('QuickFix from a read, matched contract', () => {
     expect(api.sendBatch).not.toHaveBeenCalled()
   })
 
+  it('shows the capture of the read under review under the header; a plain fix shows none', () => {
+    mockBca()
+    const r = read()
+    const { unmount } = render(<QuickFix contractId="C1" read={r} onClose={() => {}} />)
+    expect(screen.getByRole('dialog').querySelector('img')).toHaveAttribute('src', `/captures/${r.id}.png`)
+    unmount()
+    render(<QuickFix contractId="C1" onClose={() => {}} />)
+    expect(screen.getByRole('dialog').querySelector('img')).toBeNull()
+  })
+
   it('APPLY sends one user batch of the differences, none for what already matches', async () => {
     const api = mockBca()
     const onClose = vi.fn()

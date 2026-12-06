@@ -692,7 +692,7 @@ function CaptureSection({
   onCalibrate?: () => void
   onCalibrateFreight?: () => void
 }): React.JSX.Element {
-  const { updateSettings, forgetFreight, local } = useBca()
+  const { updateSettings, forgetFreight, openCapturesFolder, local } = useBca()
   const { error, busy, run } = useAction()
   const { capture } = settings
   const patch = (p: SettingsPatch): Promise<void> => run(() => updateSettings(p))
@@ -793,6 +793,13 @@ function CaptureSection({
           FORGET ALL
         </button>
       </div>
+      {/* the reads kept with REPORT READ (§4); their captures are in the captures folder on this PC */}
+      <p className="taught-size">
+        <span className="label">REPORTED READS · {status?.reportedReads?.length ?? 0}</span>
+        <button type="button" className="touch-target" disabled={!local || busy} onClick={() => void run(() => openCapturesFolder())}>
+          OPEN FOLDER
+        </button>
+      </p>
       {!local && <p className="label">{CHANGE_ON_PC}</p>}
       <InlineError text={error} />
     </section>

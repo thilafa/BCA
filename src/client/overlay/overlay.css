@@ -58,6 +58,14 @@ body.overlay {
   letter-spacing: 0.12em;
 }
 
+/* the PC reader's status (READING 1/2 ...) under the bar text while it is not idle */
+.overlay-bar-status {
+  margin: 4px 0 0;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  opacity: 0.8;
+}
+
 /* the hold card: its text over a 4:3 hold */
 .overlay-card {
   display: flex;

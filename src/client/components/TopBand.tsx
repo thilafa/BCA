@@ -1,7 +1,8 @@
-import type { LogStatus, UpdateStatus } from '@shared/protocol'
+import type { LogStatus, ReadQueueStatus, UpdateStatus } from '@shared/protocol'
 import { Tip } from '../help/Tip'
 import { FullscreenButton } from './FullscreenButton'
 import { UpdateChip } from './UpdateChip'
+import { useReadQueueLine } from './useReadQueueLine'
 
 export type ScreenId = 'manifest' | 'route' | 'hold' | 'settings' | 'calibrate' | 'calibrate-freight' | 'holo-calibrate'
 
@@ -33,11 +34,16 @@ export interface TopBandProps {
   update?: UpdateStatus | null
   /** "?": opens the GETTING STARTED guide */
   onGuide?: () => void
+  /** what the PC's reader is doing: one status chip while it is not idle (spec §3) */
+  readQueue?: ReadQueueStatus | null
 }
 
-export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onShip, onScan, scanning = false, offGrid = false, update = null, onGuide }: TopBandProps): React.JSX.Element {
+export function TopBand({ active, log, ship, connected = true, stateError = null, warnings = [], onSelect, onShip, onScan, scanning = false, offGrid = false, update = null, onGuide, readQueue = null }: TopBandProps): React.JSX.Element {
   const logOk = log?.connected === true
   const logText = `LOG${!logOk && log?.error ? ` · ${log.error}` : ''}`
+  const queueLine = useReadQueueLine(readQueue)
+  // reading is plain; a refused press or a failed capture asks for attention
+  const queueNotice = queueLine !== null && !/^(CAPTURED · )?READING /.test(queueLine)
   return (
     <header className="top-band">
       <div className="wordmark" role="img" aria-label="BCA">
@@ -79,6 +85,11 @@ export function TopBand({ active, log, ship, connected = true, stateError = null
         {stateError && (
           <span className="chip bad" data-testid="state-chip">
             <i className="dot" /> {stateError}
+          </span>
+        )}
+        {queueLine !== null && (
+          <span className={`chip${queueNotice ? ' amber' : ''}`} role="status" aria-label="Read queue" data-testid="read-queue-chip">
+            {queueLine}
           </span>
         )}
         {update && <UpdateChip update={update} />}

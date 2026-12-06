@@ -274,6 +274,16 @@ export class BcaConnection {
     await this.ackOrThrow({ type: 'freight.forget', size })
   }
 
+  /** REPORT READ: keeps read `readId`'s capture with a report naming `contractId`; the ack refuses a capture not kept. */
+  reportRead(readId: string, contractId: string): Promise<AckResult> {
+    return this.ack({ type: 'read.report', readId, contractId })
+  }
+
+  /** Opens the captures folder in the file manager (this PC only). */
+  openCapturesFolder(): Promise<AckResult> {
+    return this.ack({ type: 'captures.openFolder' })
+  }
+
   /** Restarts BCA into the downloaded update (this PC only); resolves with the ack, which refuses when none is ready. */
   installUpdate(): Promise<AckResult> {
     return this.ack({ type: 'update.install' })

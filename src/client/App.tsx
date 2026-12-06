@@ -212,6 +212,7 @@ function Shell(): React.JSX.Element {
         update={bca.status?.update ?? null}
         offGrid={bca.plan !== null && (bca.plan.offGridScu > 0 || bca.plan.hold.initial.offGrid.length > 0)}
         onGuide={() => setGuideOpen(true)}
+        readQueue={bca.readQueue}
       />
       {bca.status?.update.state === 'ready' && dismissedUpdate?.version !== bca.status.update.version && (
         <UpdateBanner

@@ -25,6 +25,10 @@ export interface BcaApi extends ConnectionSnapshot {
   teachFreight(readId: string, tile: number, size: number): Promise<void>
   /** forgets the taught box sizes of one size, or all (null); this PC only */
   forgetFreight(size: number | null): Promise<void>
+  /** REPORT READ: keeps the capture of read `readId` (never pruned) with a report naming `contractId`; any paired device */
+  reportRead(readId: string, contractId: string): Promise<AckResult>
+  /** opens the captures folder in the file manager; only the PC running BCA may */
+  openCapturesFolder(): Promise<AckResult>
   /** restarts BCA into the downloaded update; only the PC running BCA may */
   installUpdate(): Promise<AckResult>
   /** checks for an update now (Settings › About); only the PC running BCA may */
@@ -96,6 +100,8 @@ export function useBca(): BcaApi {
       readNow: (target) => conn.readNow(target),
       teachFreight: (readId, tile, size) => conn.teachFreight(readId, tile, size),
       forgetFreight: (size) => conn.forgetFreight(size),
+      reportRead: (readId, contractId) => conn.reportRead(readId, contractId),
+      openCapturesFolder: () => conn.openCapturesFolder(),
       installUpdate: () => conn.installUpdate(),
       checkForUpdate: () => conn.checkForUpdate(),
       capturePreview: () => conn.capturePreview(),

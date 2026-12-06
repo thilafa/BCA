@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { TopBand } from '../../src/client/components/TopBand'
 
 describe('TopBand', () => {
@@ -79,5 +79,29 @@ describe('TopBand SCAN', () => {
     expect(screen.getByRole('button', { name: 'READING…' })).toBeDisabled()
     rerender(<TopBand active="manifest" log={null} ship={null} onScan={onScan} connected={false} />)
     expect(screen.getByRole('button', { name: 'SCAN' })).toBeDisabled()
+  })
+})
+
+describe('TopBand read queue status', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('shows the line in the status chips, and drops it when the capture notice ages', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    vi.setSystemTime(Date.parse('2026-12-06T12:00:00.000Z'))
+    const readQueue = { reading: true, waiting: 2, capturedAt: new Date().toISOString(), fullAt: null, failed: null }
+    render(<TopBand active="manifest" log={null} ship={null} readQueue={readQueue} />)
+    const chips = screen.getByRole('group', { name: 'Status' })
+    expect(within(chips).getByTestId('read-queue-chip')).toHaveTextContent('CAPTURED · READING 1/3')
+    act(() => vi.advanceTimersByTime(3000))
+    expect(within(chips).getByTestId('read-queue-chip')).toHaveTextContent(/^READING 1\/3$/)
+  })
+
+  it('a full queue is an amber chip; idle shows none', () => {
+    const now = new Date().toISOString()
+    const { rerender } = render(<TopBand active="manifest" log={null} ship={null} readQueue={{ reading: true, waiting: 10, capturedAt: null, fullAt: now, failed: null }} />)
+    expect(screen.getByTestId('read-queue-chip')).toHaveTextContent('READ QUEUE FULL')
+    expect(screen.getByTestId('read-queue-chip')).toHaveClass('amber')
+    rerender(<TopBand active="manifest" log={null} ship={null} readQueue={{ reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null }} />)
+    expect(screen.queryByTestId('read-queue-chip')).toBeNull()
   })
 })
