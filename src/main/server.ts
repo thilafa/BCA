@@ -15,6 +15,7 @@ import type { QtView } from '../core/plan/qt'
 import { stopWork } from '../core/hold/stopWork'
 import type { Store } from '../core/model/store'
 import { historyForClients } from '../core/model/run'
+import type { AppState } from '../core/model/types'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
 import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
@@ -163,6 +164,17 @@ function updateCheckRefusal(state: UpdateStatus['state']): string {
       return 'CANNOT CHECK FOR UPDATES YET'
   }
 }
+/** a run without its planned routes (Run.plans, reader-asks §6): diagnosis only, they stay on the PC */
+function withoutPlans<R extends { plans?: unknown }>(run: R): Omit<R, 'plans'> {
+  const { plans: _plans, ...rest } = run
+  return rest
+}
+
+/** the state clients get: no planned routes on the run or on the archived runs it carries */
+function stateForClients(state: AppState, history: AppState['history']): AppState {
+  return { ...state, run: state.run && withoutPlans(state.run), history: history.map(withoutPlans) }
+}
+
 const READ_UNAVAILABLE = 'contract reading is not available'
 const VIEW_UNAVAILABLE = 'the shared view is not available'
 
@@ -546,7 +558,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     const { recent, index } = historyForClients(store.state.history, now(), Date.parse(startedAt))
     return {
       type: 'snapshot',
-      state: { ...store.state, history: recent },
+      state: stateForClients(store.state, recent),
       plan: store.plan,
       settings: toPublic(opts.settings()),
       ships: ref.ships,
@@ -786,8 +798,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     const requestId = msg.requestId
     if (msg.type === 'history.run') {
       // read-only: one archived run in full for the HISTORY panel (Polish 4)
-      const run = typeof msg.id === 'string' ? (store.state.history.find((r) => r.id === msg.id) ?? null) : null
-      return send(ws, { type: 'history.run', requestId, run })
+      const found = typeof msg.id === 'string' ? store.state.history.find((r) => r.id === msg.id) : undefined
+      return send(ws, { type: 'history.run', requestId, run: found ? withoutPlans(found) : null })
     }
     if (msg.type === 'preview') {
       try {

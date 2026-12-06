@@ -2,11 +2,11 @@
 // (amber when the bow is the convention, not authored) and an amber RAMP strip outside every side cargo comes in by,
 // named by screen-space chips (a fixed size on screen whatever the camera distance). Thick enough that a SIDE view
 // still shows them edge-on; never a pick target, and the chips never take the pointer (.hold-html).
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { BoxGeometry, EdgesGeometry, ExtrudeGeometry, Shape, ShapeGeometry, Vector3 } from 'three'
 import { chipText, placeChip, type HoldCompassData, type MarkChip, type RampMarker } from './holdCompass'
-import { noRaycast } from './holdGeometry'
+import { noRaycast, type Vec3 } from './holdGeometry'
 import { HoldHtml } from './HoldHtml'
 
 const GREEN = '#5fbf7a'
@@ -89,31 +89,53 @@ function Ramp({ ramp }: { ramp: RampMarker }): React.JSX.Element {
 }
 
 /**
- * A mark's name: a fixed-size chip on screen, anchored just beyond its mark and pushed on out (placeChip) every frame
- * the camera moves, so it never covers its mark and stays inside the view.
+ * Keeps a fixed-size chip on screen beside its anchor: pushed on out along `out` (placeChip) every frame the camera
+ * moves, so it never covers what it names and stays inside the view. Returns the ref for the chip's element.
+ * The chip's size is read from the layout once it is mounted and laid out, and again only when `text` (what the chip
+ * says) changes: reading it every frame forces a layout per chip per frame while orbiting (RK-R14).
  */
-function Chip({ chip }: { chip: MarkChip }): React.JSX.Element {
-  const plate = useRef<HTMLSpanElement | null>(null)
+export function usePlacedChip(anchor: Vec3, out: Vec3, text: string): (el: HTMLElement | null) => void {
+  const plate = useRef<HTMLElement | null>(null)
+  const measured = useRef<[number, number] | null>(null)
   const invalidate = useThree((s) => s.invalidate)
-  // the chip mounts in drei's own root after the frame that placed it: ask for one more frame to push it out
-  const mounted = (el: HTMLSpanElement | null): void => {
-    plate.current = el
-    if (el) invalidate()
-  }
   const at = useMemo(() => new Vector3(), [])
   const way = useMemo(() => new Vector3(), [])
+  useEffect(() => {
+    measured.current = null
+    invalidate()
+  }, [text, invalidate])
   useFrame(({ camera, size }) => {
     const el = plate.current
     if (!el) return
     camera.updateMatrixWorld()
-    at.set(...chip.anchor).project(camera)
+    at.set(...anchor).project(camera)
     if (at.z > 1) return
     const ax = ((at.x + 1) / 2) * size.width
     const ay = ((1 - at.y) / 2) * size.height
-    way.set(...chip.out).transformDirection(camera.matrixWorldInverse)
-    const [cx, cy] = placeChip([ax, ay], [way.x, way.y], [el.offsetWidth, el.offsetHeight], [size.width, size.height])
+    way.set(...out).transformDirection(camera.matrixWorldInverse)
+    let box = measured.current
+    if (!box) {
+      box = [el.offsetWidth, el.offsetHeight]
+      // not laid out yet (0 wide): measure again next frame
+      if (box[0] > 0) measured.current = box
+    }
+    const [cx, cy] = placeChip([ax, ay], [way.x, way.y], box, [size.width, size.height])
     el.style.transform = `translate(${(cx - ax).toFixed(1)}px, ${(cy - ay).toFixed(1)}px)`
   })
+  // the chip mounts in drei's own root after the frame that placed it: ask for one more frame to push it out
+  return useCallback(
+    (el: HTMLElement | null) => {
+      if (el !== plate.current) measured.current = null
+      plate.current = el
+      if (el) invalidate()
+    },
+    [invalidate]
+  )
+}
+
+/** A mark's name: a fixed-size chip on screen, anchored just beyond its mark (usePlacedChip). */
+function Chip({ chip }: { chip: MarkChip }): React.JSX.Element {
+  const mounted = usePlacedChip(chip.anchor, chip.out, chipText(chip))
   return (
     <HoldHtml position={chip.anchor} center zIndexRange={[10, 0]}>
       <span ref={mounted} className={`hold-mark-chip ${chip.tone}`} data-mark={chip.key} aria-label={chipText(chip)}>
@@ -138,7 +160,7 @@ export function HoldMarks({ compass }: { compass: HoldCompassData }): React.JSX.
     },
     [arrow, outline]
   )
-  const color = front.known ? GREEN : AMBER
+  const color = GREEN
   return (
     <group name="hold-compass">
       <group position={[front.position[0], front.position[1] + LIFT, front.position[2]]} rotation={[0, front.yaw, 0]} name={`front:${front.face}`}>

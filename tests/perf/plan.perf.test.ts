@@ -137,3 +137,37 @@ describe('buildPlan with the hold performance', () => {
     expect(medianMs(() => buildPlan(state, data, DEFAULT_COSTS))).toBeLessThan(BUDGET_MS)
   })
 })
+
+/** spec reader-asks §7.1: the hold stays on the command path while buildPlan (route + hold) is within this */
+const HOLD_PATH_BUDGET_MS = 150
+
+/** MISC Hull B: 3 contracts of 2 objectives, 6 destinations, all picked up at the start; 8 waiting boxes pinned */
+function hullBRun(): AppState {
+  const [start, ...dests] = pyro.slice(0, 7)
+  const contracts: Contract[] = [0, 1, 2].map((c) => ({
+    id: `c${c}`, title: `c${c}`, status: 'active', origin: 'user', acceptedAt: `2026-12-05T10:0${c}:00Z`,
+    reward: null, maxBoxSize: null, provenance: {}, conflicts: [],
+    objectives: [0, 1].map((k) => {
+      const to = dests[c * 2 + k]!
+      return objective({ id: `o${c}${k}`, scuTotal: 36 + 12 * (c * 2 + k), pickup: start!.id, rawPickup: start!.name, destination: to.id, rawDestination: to.name })
+    })
+  }))
+  const state: AppState = { ...emptyState(), contracts: Object.fromEntries(contracts.map((c) => [c.id, c])), shipName: 'MISC Hull B', currentLocation: start!.id }
+  // the pins: 8 waiting boxes where the plan puts them, the way a drag leaves them
+  const loaded = buildPlan(state, data, DEFAULT_COSTS).hold.steps[0]!
+  const pins = loaded.placements.filter((p) => loaded.load.includes(p.boxId)).filter((_, i) => i % 2 === 0).slice(0, 8)
+  return { ...state, boxPins: Object.fromEntries(pins.map((p) => [p.boxId, p])) }
+}
+
+describe('buildPlan with pinned boxes on a Hull B (reader-asks §7.1)', () => {
+  it(`plans 3 contracts, 6 destinations and 8 pins in < ${HOLD_PATH_BUDGET_MS} ms (median of 20)`, () => {
+    const state = hullBRun()
+    expect(Object.keys(state.boxPins)).toHaveLength(8)
+    const plan = buildPlan(state, data, DEFAULT_COSTS)
+    expect(plan.unfittable).toEqual([])
+    expect(new Set(plan.stops.flatMap((s) => s.drops.map((l) => l.objectiveId))).size).toBe(6)
+    expect(plan.hold.droppedPins).toBeUndefined()
+    expect(plan.hold.warnings).toEqual([])
+    expect(medianMs(() => buildPlan(state, data, DEFAULT_COSTS), 20)).toBeLessThan(HOLD_PATH_BUDGET_MS)
+  })
+})

@@ -713,14 +713,14 @@ describe('FRONT and RAMP marks', () => {
     expect(chips()).toEqual([{ text: 'FRONT · RAMP', className: 'hold-mark-chip green' }])
   })
 
-  it('an unauthored bow reads FRONT? in amber; no exit data, no ramp', async () => {
+  it('an unauthored bow reads FRONT in green, the arrow is green too; no exit data, no ramp', async () => {
     html.children = []
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} hold={{ ...hold, fore: { face: 'z-', known: false } }} />)
     const arrow = r.scene.findByProps({ name: 'front-arrow' }).instance as unknown as { material: { color: { getHexString: () => string } } }
-    expect(arrow.material.color.getHexString()).toBe('f2a53a')
+    expect(arrow.material.color.getHexString()).toBe('5fbf7a')
     expect(r.scene.findAllByProps({ name: 'hold-compass' })).toHaveLength(1)
     expect(r.scene.findAllByProps({ name: 'ramp-fill' })).toHaveLength(0)
-    expect(chips()).toEqual([{ text: 'FRONT?', className: 'hold-mark-chip amber' }])
+    expect(chips()).toEqual([{ text: 'FRONT', className: 'hold-mark-chip green' }])
   })
 
   it('are never a pick target', async () => {

@@ -2726,6 +2726,44 @@ button.primary {
   letter-spacing: 0.12em;
 }
 
+/* a letter badge pinned on each pad holding cargo (PadChips, RK-R15): the lists' letter squares (.group-letter),
+   `·` between them on a mixed pad; display-only, it never takes the pointer from the boxes under it */
+.pad-chip {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.pad-chip-part {
+  display: inline-flex;
+  align-items: center;
+}
+
+.pad-chip-sep {
+  padding: 0 3px;
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* RK-R17: the lists' letter square at a compact size, so badges never cover their boxes or each other in TOP view */
+.group-letter.pad-badge {
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
+}
+
+.pad-chip .group-letter.unknown {
+  outline: 1px solid var(--amber);
+}
+
+.pad-chip.on .group-letter {
+  box-shadow: 0 0 0 2px var(--cyan);
+}
+
+.pad-chip.static {
+  pointer-events: none;
+}
+
 /* what is inside the boxes: the CARGO strip, one line between the hold toolbar and the 3D view (never over the
    canvas). It never wraps or grows: chips that do not fit are reached by scrolling it sideways, by touch too */
 .cargo-strip {
@@ -2987,6 +3025,11 @@ button.primary {
   color: var(--text-2);
 }
 
+/* a value BCA lacks: an em dash, never a question mark */
+.value-missing {
+  color: var(--text-2);
+}
+
 .check-row {
   display: flex;
   align-items: center;
@@ -3133,6 +3176,23 @@ button.primary {
   min-width: 96px;
   font-weight: 700;
   letter-spacing: 0.12em;
+}
+
+/* a read banner on a narrow screen: the text wraps (a long title breaks anywhere) and its buttons drop to the next
+   line whole, never squeezed */
+.read-banner {
+  flex-wrap: wrap;
+}
+
+.read-banner > span {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.read-banner button {
+  flex: none;
+  white-space: nowrap;
 }
 
 .read-chain {
@@ -3475,6 +3535,49 @@ p.red {
   justify-content: flex-end;
 }
 
+/* reader asks §3: CONFIRM MAX BOX — the Manifest row's chip with its size row, and the stop card's panel */
+.max-box-ask {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-bottom: 6px;
+}
+
+.max-box-panel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--amber);
+}
+
+/* a long contract title wraps inside the card at 360 px */
+.max-box-title {
+  min-width: 0;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+}
+
+.max-box-estimate {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+/* the sizes wrap onto more lines on a narrow screen; each button keeps its number inside */
+.max-box-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.max-box-sizes button {
+  flex: none;
+  min-width: var(--touch);
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
 /* EXPAND ALL / COLLAPSE ALL above the list */
 .contract-bulk {
   display: flex;
@@ -3719,7 +3822,7 @@ p.red {
 
 /*
  * The hold's orientation marks' chips (HoldMarks): a fixed size on screen whatever the camera distance, on a dark
- * plate bordered in the chip's colour. FRONT green (amber FRONT? when the bow is the convention); RAMP amber.
+ * plate bordered in the chip's colour. FRONT green (also when the bow is the convention); RAMP amber.
  */
 .hold-mark-chip {
   display: inline-block;
@@ -4509,6 +4612,24 @@ p.red {
 .finished-remove {
   border-color: var(--red);
   color: var(--red);
+}
+
+/* both ask buttons (REMOVE sits in a tip anchor) keep their content whole */
+.finished-item.asking > .tip-anchor,
+.finished-item.asking > button {
+  flex: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .finished-item.asking {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .finished-item.asking .finished-ask {
+    flex-basis: 100%;
+  }
 }
 
 @media (max-width: 900px) {

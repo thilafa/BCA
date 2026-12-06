@@ -11,6 +11,7 @@ import { Store } from '@core/model/store'
 import { emptyState, type PickupLeg } from '@core/model/types'
 import { boxTotal, splitIntoBoxes, stopDoneCommands, stopDoneProblem, stopDoneRows, stopDoneSummary, type StopDoneRow } from '@core/plan/stopDone'
 import { DEFAULT_COSTS } from '@core/plan/travel'
+import { withoutPlans } from '../../builders'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
 const locId = (name: string): string => ref.locations.find((l) => l.name === name)!.id
@@ -87,7 +88,7 @@ describe('CONFIRM STOP', () => {
     expect(store.state.collected['M:0~p0']).toBe(pick.planned)
     expect(store.plan.nextStop?.locationId).toBe(B)
     expect(store.undo()).toBe(true)
-    expect(store.state).toEqual(before)
+    expect(withoutPlans(store.state)).toEqual(withoutPlans(before))
   })
 })
 
@@ -106,7 +107,7 @@ describe('ADJUST SCU', () => {
     expect(store.state.collected['M:0~p0']).toBe(120)
     expect(store.state.aboard['K:0']).toBe(16)
     expect(store.undo()).toBe(true)
-    expect(store.state).toEqual(before)
+    expect(withoutPlans(store.state)).toEqual(withoutPlans(before))
   })
 
   it('by box counts: the counts make the total', () => {

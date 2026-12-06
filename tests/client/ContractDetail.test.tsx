@@ -69,6 +69,13 @@ describe('ContractDetail', () => {
     expect(within(row(1)).getByText('Port Tressler')).toBeInTheDocument()
   })
 
+  it('a contract with no reward shows a muted dash, not a question mark', () => {
+    open({ ...multi(), reward: null })
+    const dash = within(screen.getByRole('dialog', { name: /CX-3000/ })).getByText('—')
+    expect(dash).toHaveClass('value-missing')
+    expect(screen.queryByText(/REWARD/)).toBeNull()
+  })
+
   it("a place that stands in for the game's location placeholder has a small amber note", () => {
     const nyx = { ...LOCATIONS[0]!, id: 'nyx-pyro', name: 'Nyx Gateway (Pyro)', system: 'pyro' as const }
     const c = contract({
@@ -90,6 +97,17 @@ describe('ContractDetail', () => {
     // the owner put another place there: no note
     expect(within(row(3)).queryByText(/GAME TEXT PLACEHOLDER/)).toBeNull()
     expect(within(screen.getByRole('table', { name: 'DROP-OFFS' })).getByText('≈ NYX GATEWAY (GAME TEXT PLACEHOLDER)')).toBeInTheDocument()
+  })
+
+  it('a placeholder read as where the owner is shows that place and no note', () => {
+    const c = contract({
+      id: 'C2',
+      title: 'CX-3000',
+      objectives: [objective({ id: 'C2:0', commodity: 'Agricium', scuTotal: 300, pickups: [leg(0, null, { location: 'everus', rawLocation: 'location' }), leg(1), leg(2)] })]
+    })
+    open(c)
+    expect(within(row(1)).getByText('Everus Harbor')).toBeInTheDocument()
+    expect(within(row(1)).queryByText(/GAME TEXT PLACEHOLDER/)).toBeNull()
   })
 
   it("shows the contract's notes in amber, e.g. that it may duplicate a scanned contract", () => {

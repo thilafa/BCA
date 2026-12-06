@@ -2,6 +2,35 @@ import type { ReadResult } from '@core/reader/types'
 import { CAPTURE_NO_CROP, READ_TIMED_OUT } from '@shared/protocol'
 import { ERROR_BANNER_MS, useAutoHide } from './banners'
 import { ENGINE_LABELS, hasReadData } from './readModel'
+import { needsText } from './readNeeds'
+
+/** where the read on show sits in the queue of reads waiting for review (1-based), and the moves to its neighbours */
+export interface ReadQueuePosition {
+  at: number
+  of: number
+  /** absent on the first read */
+  onPrev?: () => void
+  /** absent on the last read */
+  onNext?: () => void
+}
+
+/** `2/3`: the read's place in the queue; nothing with one read */
+export const queueCount = (queue?: ReadQueuePosition): string => (queue && queue.of > 1 ? ` ${queue.at}/${queue.of}` : '')
+
+/** ‹ › between the reads waiting for review; nothing with one read */
+export function ReadQueueNav({ queue }: { queue?: ReadQueuePosition }): React.JSX.Element | null {
+  if (!queue || queue.of < 2) return null
+  return (
+    <>
+      <button type="button" className="touch-target" aria-label="Previous read" disabled={!queue.onPrev} onClick={queue.onPrev}>
+        ‹
+      </button>
+      <button type="button" className="touch-target" aria-label="Next read" disabled={!queue.onNext} onClick={queue.onNext}>
+        ›
+      </button>
+    </>
+  )
+}
 
 export interface ReadBannerProps {
   read: ReadResult
@@ -15,10 +44,15 @@ export interface ReadBannerProps {
   onDismiss: () => void
   /** opens calibration; given only on the PC running BCA, where a read without a crop can be fixed */
   onCalibrate?: () => void
+  /** the read's place among the reads waiting for review */
+  queue?: ReadQueuePosition
 }
 
-/** The latest screen read: what read it, how long it took and what it belongs to. Nothing is applied from here. */
-export function ReadBanner({ read, matchedTitle, choices = 0, ended = null, onReview, onDismiss, onCalibrate }: ReadBannerProps): React.JSX.Element {
+/**
+ * The screen read on show: what read it, how long it took, what it belongs to and what it still needs; with several
+ * reads waiting, which one of them it is. Nothing is applied from here.
+ */
+export function ReadBanner({ read, matchedTitle, choices = 0, ended = null, onReview, onDismiss, onCalibrate, queue }: ReadBannerProps): React.JSX.Element {
   const engine = ENGINE_LABELS[read.engine]
   // READ FAILED and READ TIMED OUT are errors: they go by themselves; a read to review waits for REVIEW or DISMISS
   useAutoHide(!hasReadData(read), ERROR_BANNER_MS, onDismiss, read.id)
@@ -53,18 +87,23 @@ export function ReadBanner({ read, matchedTitle, choices = 0, ended = null, onRe
     )
   }
   const match = matchedTitle ? `MATCHED ${matchedTitle}` : choices > 1 ? `${choices} POSSIBLE CONTRACTS` : ended ? `${ended.status.toUpperCase()} · ${ended.title}` : 'NEW CONTRACT'
+  const needs = needsText(read.fields)
   return (
     <div className="banner read-banner" role="status" aria-label="Screen read">
       <span>
-        READ · {engine}
+        READ{queueCount(queue)} · {engine}
         {read.model ? ` · ${read.model}` : ''} · {(read.ms / 1000).toFixed(1)} s ·{' '}
         <b className={matchedTitle || choices > 1 || ended ? '' : 'notice-add'}>{match}</b>
+        {needs.length > 0 && <small className="read-chain amber">NEEDS: {needs.join(', ')}</small>}
         {read.error && <small className="read-chain mono amber">{read.error}</small>}
       </span>
       <button type="button" className="touch-target primary" onClick={onReview}>
         REVIEW
       </button>
-      {dismiss}
+      <button type="button" className="touch-target" onClick={onDismiss}>
+        DISCARD
+      </button>
+      <ReadQueueNav queue={queue} />
     </div>
   )
 }

@@ -65,13 +65,15 @@ function Shell(): React.JSX.Element {
   }
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
-  const [reviewing, setReviewing] = useState(false)
+  /** the read whose review is open, by id: a read arriving meanwhile never takes it over */
+  const [reviewing, setReviewing] = useState<string | null>(null)
   /** the update whose banner the owner closed: a newer one shows it again (a tablet stays open across PC restarts) */
   const [dismissedUpdate, setDismissedUpdate] = useState<{ version: string | null } | null>(null)
   /** the route-change notice of an APPLY from the contract panel (screens keep their own for theirs) */
   const panel = useRecalcNotice(bca.plan)
+  /** the newest read waiting: a SCAN whose read arrived changed it */
   const readId = useRef<string | null>(null)
-  readId.current = bca.read?.id ?? null
+  readId.current = bca.reads.at(-1)?.id ?? null
 
   const scan = async (): Promise<void> => {
     const before = readId.current
@@ -87,34 +89,56 @@ function Shell(): React.JSX.Element {
       setScanning(false)
     }
   }
-  const read = bca.read
+  const reads = bca.reads
   const ownRead = bca.ownRead
   const locationMap = useMemo(() => new Map(bca.locations.map((l) => [l.id, l])), [bca.locations])
   const placeNames = useMemo(() => bca.locations.map((l) => l.name), [bca.locations])
   const autoAdd = bca.settings?.capture.autoAddClean === true
   /** reads this client has judged once: a read is auto-applied at most once, whatever snapshots follow */
   const judged = useRef(new Set<string>())
-  /** the read being auto-applied: its review banner is held back until the server answers */
-  const [autoApplying, setAutoApplying] = useState<string | null>(null)
+  /** the reads being auto-applied: their review banners are held back until the server answers */
+  const [autoApplying, setAutoApplying] = useState<ReadonlySet<string>>(() => new Set())
+  const applyingDone = (id: string): void =>
+    setAutoApplying((s) => {
+      const next = new Set(s)
+      next.delete(id)
+      return next
+    })
   /** `own`: this client's batch applied it (another client's banner never offers a second UNDO) */
   const [added, setAdded] = useState<{ read: ReadResult; kind: 'added' | 'updated' | 'loaded'; title: string; contractId: string; own: boolean } | null>(null)
-  const { sendBatch } = bca
-  // a layout effect: a read about to be auto-applied never flashes its review banner
-  useLayoutEffect(() => {
-    if (!read || !bca.state || judged.current.has(read.id)) return
-    judged.current.add(read.id)
-    // a CAPTURE on one contract's banner is applied when clean whatever AUTO-ADD CLEAN SCANS says (CF-R7), by the
-    // client that asked only, so its UNDO is there; other clients just see the change (CF-R16)
+  /**
+   * whether an apply CAPTURE another device asked for was clean when it arrived, decided once per read id as `judged`
+   * is: the store broadcasts the snapshot of its apply before read.applied, and against that there is nothing left to
+   * apply. That device applies it, so this one shows no banner meanwhile (CF-R16)
+   */
+  const cleanOnArrival = useRef(new Map<string, boolean>())
+  const appliedElsewhere = (r: ReadResult): boolean => {
+    if (r.target?.mode !== 'apply' || ownRead === r.id || r.freight || bca.state === null) return false
+    let clean = cleanOnArrival.current.get(r.id)
+    if (clean === undefined) {
+      clean = planAutoApply(r, bca.state, locationMap, new Date().toISOString()).ok
+      cleanOnArrival.current.set(r.id, clean)
+    }
+    return clean
+  }
+  const { sendBatch, showRead } = bca
+  /**
+   * Auto-applies one read when its rules allow (unchanged from a single read); true when its apply started. A CAPTURE
+   * on one contract's banner is applied when clean whatever AUTO-ADD CLEAN SCANS says (CF-R7), by the client that
+   * asked only, so its UNDO is there; other clients just see the change (CF-R16)
+   */
+  const autoApply = (read: ReadResult, state: NonNullable<typeof bca.state>): boolean => {
     if (read.target) {
-      if (read.target.mode !== 'apply' || ownRead !== read.id) return
-    } else if (!autoAdd) return
+      if (read.target.mode !== 'apply' || ownRead !== read.id) return false
+    } else if (!autoAdd) return false
+    const started = (): void => setAutoApplying((s) => new Set(s).add(read.id))
     // a clean freight terminal read records its pickups as SCU HERE? CONFIRM would (Polish 2 §4.5); one a contract's
     // CAPTURE brought is not what the owner asked for, so it waits for the review (CF-R19)
     if (read.freight) {
-      if (read.target) return
-      const freight = planFreight(read, bca.state, bca.plan, placeNames)
-      if (!freight.clean) return
-      setAutoApplying(read.id)
+      if (read.target) return false
+      const freight = planFreight(read, state, bca.plan, placeNames)
+      if (!freight.clean) return false
+      started()
       sendBatch(freight.commands, read.id, { auto: true })
         .then(
           (ack) => {
@@ -123,12 +147,12 @@ function Shell(): React.JSX.Element {
           },
           () => undefined
         )
-        .finally(() => setAutoApplying((id) => (id === read.id ? null : id)))
-      return
+        .finally(() => applyingDone(read.id))
+      return true
     }
-    const plan = planAutoApply(read, bca.state, locationMap, new Date().toISOString())
-    if (!plan.ok) return
-    setAutoApplying(read.id)
+    const plan = planAutoApply(read, state, locationMap, new Date().toISOString())
+    if (!plan.ok) return false
+    started()
     sendBatch(plan.commands, read.id)
       .then(
         (ack) => {
@@ -137,27 +161,40 @@ function Shell(): React.JSX.Element {
         },
         () => undefined
       )
-      .finally(() => setAutoApplying((id) => (id === read.id ? null : id)))
-  }, [read, ownRead, bca.state, bca.plan, autoAdd, locationMap, placeNames, sendBatch])
-  /**
-   * whether an apply CAPTURE was clean when it arrived, decided once per read id as `judged` is: the store broadcasts
-   * the snapshot of its apply before read.applied, and against that there is nothing left to apply
-   */
-  const cleanOnArrival = useRef<{ id: string; clean: boolean } | null>(null)
-  /** a clean CAPTURE another device asked for: that device applies it, so this one shows no banner meanwhile (CF-R16) */
-  const appliedElsewhere = useMemo(() => {
-    if (read === null || read.target?.mode !== 'apply' || ownRead === read.id || read.freight || bca.state === null) return false
-    if (cleanOnArrival.current?.id !== read.id) {
-      cleanOnArrival.current = { id: read.id, clean: planAutoApply(read, bca.state, locationMap, new Date().toISOString()).ok }
+      .finally(() => applyingDone(read.id))
+    return true
+  }
+  // a layout effect: a read about to be auto-applied never flashes its review banner. Every read is judged as it
+  // arrives; one left for the owner goes on show, so a clean read never takes the view from the one being reviewed
+  useLayoutEffect(() => {
+    const state = bca.state
+    if (!state) return
+    for (const r of reads) {
+      if (judged.current.has(r.id)) continue
+      judged.current.add(r.id)
+      if (!autoApply(r, state) && !appliedElsewhere(r)) showRead(r.id)
     }
-    return cleanOnArrival.current.clean
-  }, [read, ownRead, bca.state, locationMap])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- autoApply and appliedElsewhere read this render's values
+  }, [reads, ownRead, bca.state, bca.plan, autoAdd, locationMap, placeNames, sendBatch, showRead])
+  /** the reads waiting for the owner, oldest first: not one being auto-applied, just added, or applied by another device */
+  const waiting = reads.filter((r) => !autoApplying.has(r.id) && added?.read.id !== r.id && !appliedElsewhere(r))
+  const read = waiting.find((r) => r.id === bca.read?.id) ?? waiting.at(-1) ?? null
+  const at = read ? waiting.indexOf(read) : -1
+  const prev = waiting[at - 1]
+  const next = waiting[at + 1]
+  const queue = read ? { at: at + 1, of: waiting.length, onPrev: prev && (() => showRead(prev.id)), onNext: next && (() => showRead(next.id)) } : undefined
   // matched against the contracts as they are now: the log may have created or ended one since the read. What REVIEW
   // goes to (CF-R1 to CF-R4): an active contract, several to pick from, an ended one of the title, or a new one
   const choice = read && bca.state && !read.freight ? readChoice(read, bca.state) : null
   const matchedTitle = choice?.kind === 'contract' ? (bca.state?.contracts[choice.id]?.title ?? null) : null
   const endedContract = choice?.kind === 'restore' ? bca.state?.contracts[choice.id] : choice?.kind === 'completed' ? bca.state?.contracts[choice.ids[0]!] : undefined
-  const closeReview = (): void => setReviewing(false)
+  const review = reviewing === null ? undefined : reads.find((r) => r.id === reviewing)
+  const closeReview = (): void => setReviewing(null)
+  /** DISCARD / DISMISS of the read on show: its review closes with it */
+  const discard = (id: string): void => {
+    setReviewing((r) => (r === id ? null : r))
+    bca.dismissRead(id)
+  }
   return (
     <div className="shell">
       <CaptureShutter />
@@ -214,28 +251,17 @@ function Shell(): React.JSX.Element {
           onDismiss={() => setAdded((a) => (a?.read.id === added.read.id ? null : a))}
         />
       )}
-      {read?.freight && autoApplying !== read.id && added?.read.id !== read.id && (
-        <FreightBanner
-          read={read}
-          onReview={() => setReviewing(true)}
-          onDismiss={() => {
-            closeReview()
-            bca.dismissRead()
-          }}
-        />
-      )}
-      {read && !read.freight && !appliedElsewhere && autoApplying !== read.id && added?.read.id !== read.id && (
+      {read?.freight && <FreightBanner read={read} queue={queue} onReview={() => setReviewing(read.id)} onDismiss={() => discard(read.id)} />}
+      {read && !read.freight && (
         <ReadBanner
           read={read}
           matchedTitle={matchedTitle}
           choices={choice?.kind === 'pick' ? choice.candidates.length : 0}
           ended={endedContract ? { title: endedContract.title, status: endedContract.status } : null}
-          onReview={() => setReviewing(true)}
+          queue={queue}
+          onReview={() => setReviewing(read.id)}
           onCalibrate={bca.local ? () => setScreen('calibrate') : undefined}
-          onDismiss={() => {
-            closeReview()
-            bca.dismissRead()
-          }}
+          onDismiss={() => discard(read.id)}
         />
       )}
       <main className={screen === 'route' || screen === 'hold' ? 'screen screen-fixed' : 'screen'}>
@@ -262,8 +288,8 @@ function Shell(): React.JSX.Element {
         )}
       </main>
       {bca.contractDetailId && <ContractDetail key={bca.contractDetailId} contractId={bca.contractDetailId} onClose={bca.closeContractDetail} track={panel.track} />}
-      {reviewing && read?.freight && <FreightReview key={read.id} read={read} onClose={closeReview} />}
-      {reviewing && read && !read.freight && hasReadData(read) && <ReadReview key={read.id} read={read} onClose={closeReview} />}
+      {review?.freight && <FreightReview key={review.id} read={review} onClose={closeReview} />}
+      {review && !review.freight && hasReadData(review) && <ReadReview key={review.id} read={review} onClose={closeReview} />}
       {guideOpen && <GuideDialog onClose={closeGuide} onGo={guideGo} />}
     </div>
   )

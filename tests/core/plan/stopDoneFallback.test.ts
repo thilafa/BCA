@@ -14,6 +14,7 @@ import type { PlanView } from '@core/plan/buildPlan'
 import { nextStopIndex } from '@core/plan/buildPlan'
 import { stopDoneCommands } from '@core/plan/stopDone'
 import { DEFAULT_COSTS } from '@core/plan/travel'
+import { withoutPlans } from '../../builders'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
 const locId = (name: string): string => ref.locations.find((l) => l.name === name)!.id
@@ -71,7 +72,7 @@ function applyAndCheck(store: Store, batch: Command[], pick = true): void {
   expect(store.plan.nextStop?.locationId).not.toBe(A)
   // UNDO reverts it in one step
   expect(store.undo()).toBe(true)
-  expect(store.state).toEqual(before)
+  expect(withoutPlans(store.state)).toEqual(withoutPlans(before))
 }
 
 describe('nextStopIndex', () => {

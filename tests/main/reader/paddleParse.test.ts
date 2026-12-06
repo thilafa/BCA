@@ -163,7 +163,9 @@ describe('parseOcrLines', () => {
 
     const noisy = normalizeRead(parseOcrLines(NOISY), ref, null)
     expect(noisy.objectives[0]!.scuTotal).toBe(64)
-    expect(noisy.uncertain).toEqual(expect.arrayContaining(['title', 'maxBoxSize', 'objectives.0.scuTotal']))
+    expect(noisy.uncertain).toEqual(expect.arrayContaining(['title', 'objectives.0.scuTotal']))
+    // the max box size label had no value: absent, not a doubt
+    expect(noisy.uncertain).not.toContain('maxBoxSize')
   })
 
   it("reads a real Offers page: tab bar, two-line title with rep tag, bullets OCR'd as letters, a wrapped destination and box size", () => {

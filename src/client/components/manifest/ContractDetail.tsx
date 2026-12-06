@@ -238,7 +238,11 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
         <div>
           <h2>CONTRACT</h2>
           <p className="label mono">{contract.title}</p>
-          <strong className="mono">{contract.reward === null ? 'REWARD ?' : `${auecText(contract.reward)} aUEC`}</strong>
+          {contract.reward === null ? (
+            <strong className="mono value-missing" aria-label="NOT KNOWN">—</strong>
+          ) : (
+            <strong className="mono">{`${auecText(contract.reward)} aUEC`}</strong>
+          )}
         </div>
         <button type="button" className="touch-target" aria-label="Close" onClick={onClose}>
           ✕

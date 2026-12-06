@@ -140,9 +140,9 @@ describe('BcaConnection screen reading', () => {
     expect(c.getSnapshot()).toMatchObject({ read: { id: 'R2' }, ownRead: 'R2' })
     sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true })
     await expect(p).resolves.toEqual({ ok: true, read: mine })
-    // the request is answered: a later read for the same target came from another device
+    // the request is answered: a later read for the same target came from another device (it waits behind R2)
     sock.receive({ type: 'read.result', result: { ...mine, id: 'R3' } } as unknown as ServerMsg)
-    expect(c.getSnapshot()).toMatchObject({ read: { id: 'R3' }, ownRead: 'R2' })
+    expect(c.getSnapshot()).toMatchObject({ reads: [{ id: 'R2' }, { id: 'R3' }], read: { id: 'R2' }, ownRead: 'R2' })
   })
 
   it('installUpdate sends update.install and resolves with the ack, also a refusal', async () => {

@@ -122,10 +122,17 @@ describe('normalizeRead', () => {
     expect(f.uncertain).not.toContain('maxBoxSize')
   })
 
-  it.each(['1 6 SCU', '16 SCU or larger', 'about 16', 'Up to', 'SCU', '', null])('max box %j is null and uncertain', (text) => {
+  it.each(['1 6 SCU', '16 SCU or larger', 'about 16', 'Up to', 'SCU'])('max box %j is null and uncertain', (text) => {
     const f = normalizeRead(raw({ maxBoxSize: text }), ref, ship)
     expect(f.maxBoxSize).toBeNull()
     expect(f.uncertain).toContain('maxBoxSize')
+  })
+
+  // the contract screen often does not show it: absent is expected
+  it.each(['', '  ', null])('max box %j is null and not uncertain', (text) => {
+    const f = normalizeRead(raw({ maxBoxSize: text }), ref, ship)
+    expect(f.maxBoxSize).toBeNull()
+    expect(f.uncertain).not.toContain('maxBoxSize')
   })
 
   it('max box must be allowed for the ship', () => {
@@ -192,8 +199,13 @@ describe('normalizeRead', () => {
     expect(f.uncertain).toContain('objectives.0.scuTotal')
     // no confidence given for these
     expect(f.uncertain).toContain('objectives.0.commodity')
-    expect(f.uncertain).toContain('objectives.0.pickup')
-    expect(f.uncertain).toContain('objectives.0.destination')
+    // a place's name read in full is certain whatever the confidence; one not read in full follows it
+    expect(f.uncertain).not.toContain('objectives.0.pickup')
+    expect(f.uncertain).not.toContain('objectives.0.destination')
+    const partial = normalizeRead(raw({ objectives: [{ commodity, scu: '0/64', pickup: 'Port Tressle', destination: 'Port Tresler' }], confidence: {} }), ref, ship)
+    expect(partial.objectives[0]).toMatchObject({ pickupId: idOf('Port Tressler'), destinationId: idOf('Port Tressler') })
+    expect(partial.uncertain).toContain('objectives.0.pickup')
+    expect(partial.uncertain).toContain('objectives.0.destination')
   })
 
   it('missing title is null and uncertain', () => {
@@ -223,9 +235,9 @@ describe('normalizeRead pickups', () => {
     expect(f.uncertain).toEqual([])
   })
 
-  it('a location nothing matches stays raw text and is uncertain; a low-confidence one is uncertain too', () => {
+  it('a location nothing matches stays raw text and is uncertain; a low-confidence one not read in full is uncertain too', () => {
     const f = normalizeRead(
-      withPickups([{ location: 'Totally Unknown Outpost 999', scu: null }, { location: 'Port Tressler', scu: null }], {
+      withPickups([{ location: 'Totally Unknown Outpost 999', scu: null }, { location: 'Port Tressle', scu: null }], {
         confidence: { ...raw().confidence, 'objectives.0.pickups.0.location': CONF, 'objectives.0.pickups.1.location': 0.4 }
       }),
       ref,

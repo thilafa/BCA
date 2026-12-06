@@ -1,4 +1,5 @@
 import type { Ship } from '@core/data/reference'
+import type { BoxPlacement, HoldBox } from '@core/hold/types'
 import { legAmounts, legsToCollect } from '@core/model/legs'
 import type { AppState } from '@core/model/types'
 import { allowedBoxSizes, maxBoxFor } from '@core/plan/boxes'
@@ -85,3 +86,29 @@ export function legsAwaitingScu(asks: readonly ScuHereLeg[], stop: Pick<PlanStop
 /** the typed amounts of the asked legs: what STOP COMPLETE records as CONFIRM would (MP-R26) */
 export const typedFor = (asks: readonly ScuHereLeg[], typed: Readonly<Record<string, number>>): Record<string, number> =>
   Object.fromEntries(asks.flatMap((l) => (typed[l.legId] !== undefined ? [[l.legId, typed[l.legId]!]] : [])))
+
+/** What one pad (bay) holds, for its chip: its drop places, a null for boxes whose destination is unknown. */
+export interface PadDestinations {
+  bayId: string
+  places: (string | null)[]
+}
+
+/**
+ * One entry per bay holding boxes, in the order the bays first appear in the placements: each bay's distinct drop
+ * places in drop order (`order`: destination ids, the drop letters' order), then places without a letter as they
+ * come, then an unknown destination (or a box the view does not list) last. An empty bay gives no entry.
+ */
+export function padDestinations(step: { placements: readonly BoxPlacement[] }, boxes: readonly HoldBox[], order: Iterable<string> = []): PadDestinations[] {
+  const destOf = new Map(boxes.map((b) => [b.id, b.destId]))
+  const rank = new Map([...order].map((id, i) => [id, i]))
+  const byBay = new Map<string, (string | null)[]>()
+  for (const p of step.placements) {
+    const places = byBay.get(p.bayId) ?? []
+    const place = destOf.get(p.boxId) ?? null
+    if (!places.includes(place)) places.push(place)
+    byBay.set(p.bayId, places)
+  }
+  const at = (place: string | null): number => (place === null ? rank.size + 1 : (rank.get(place) ?? rank.size))
+  // a stable sort keeps first appearance among places of the same rank
+  return [...byBay].map(([bayId, places]) => ({ bayId, places: [...places].sort((a, b) => at(a) - at(b)) }))
+}

@@ -158,6 +158,11 @@ The Hold screen shows one stop at a time; step through the route with ◀ ▶.
 
 BCA also allows cargo beyond the ship's grids when you need it; those boxes are planned to come off first.
 
+- Each box top shows a 2-letter commodity mark, and the **CARGO** chips above the 3D view highlight one commodity.
+- Each pad carries a chip with its destination, so you can see where its boxes go. **MIXED** means the pad holds more
+  than one destination (BCA keeps destinations on separate pads when the hold allows it).
+- Boxes you move in AFTER LOADING are remembered: the next boxes are planned around them.
+
 ## The Manifest screen
 
 ![The Manifest: contracts, hold load, route ahead and next stop](docs/images/readme/manifest.webp)
@@ -185,6 +190,10 @@ plans with what it knows:
 When you reach such a pickup, its stop asks **SCU HERE?** with the estimate filled in. Enter the real amount and
 **CONFIRM** (or **NONE HERE**), and the route and hold plan are recalculated. A scan of the Freight terminal can fill
 in the amounts for you. BCA never records an estimate as a known amount on its own.
+
+**CONFIRM MAX BOX** appears in the Manifest (an amber chip on the contract) and on the stop card when a contract does
+not show its largest box size, which often scrolls out of view on the contract screen. Until you confirm it, BCA
+estimates the boxes largest first, up to 32 SCU. The SCU total is right either way; only the mix of box sizes can differ.
 
 ## Using a second screen
 

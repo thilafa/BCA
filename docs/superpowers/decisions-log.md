@@ -123,3 +123,21 @@ asked.
     (`verified: false`). Check it in game with Settings → SHIP → CALIBRATE HOLOGRAM and EXPORT the corrected values.
   - **Tablets.** The hologram is off by default on tablets until it has been tried on the Fire HD 10.
   - **Galaxy.** The RSI Galaxy has no cargo grid data yet.
+
+## Reader asks (2026-12-05/06)
+
+Owner decisions, in plain words. All of it ships in one package (branch `reader-asks`).
+
+- **A missing value never blocks a contract.** If the game or a read leaves something out (for example the largest
+  box size), BCA plans with a good estimate and asks clearly, when it matters.
+- **The game's "location" placeholder is fixed quietly.** When a pickup says only "location", BCA takes it to be where
+  the owner is. (Controller ruling RK-R4: pickups only.)
+- **No question marks in place of values.** BCA states what it knows and shows "—" for what it does not. Only action
+  cards ask. FRONT never shows "?".
+- **One pad per destination, with a destination chip on each pad.** The chip names the destination (MIXED when a pad
+  holds more than one).
+- **Boxes the owner moved in the 3D hold are the reference** for where the next boxes go.
+- **CONFIRM MAX BOX** is asked in both the Manifest and the stop card, named to say clearly what is asked, with a
+  help tip.
+- **REVIEW — in game and on the Fire HD 10.** Check CONFIRM MAX BOX at 360 px and on the tablet, the pad chips in
+  landscape, and that moved boxes keep their place when the route is recalculated.

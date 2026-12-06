@@ -6,7 +6,7 @@ import { emptyState, type AppState, type Contract, type Objective } from '@core/
 import { buildPlan, type PlanStop } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { objective } from '../builders'
-import { allChecked, stopCompleteCommands, type StopContext } from '../../src/client/components/hold/holdModel'
+import { allChecked, padDestinations, stopCompleteCommands, type StopContext } from '../../src/client/components/hold/holdModel'
 import { stopDoneCommands } from '../../src/client/components/route/routeModel'
 
 // synthetic world: three stations on a line and a ship with one 2x16x2 bay (exit at z = 0)
@@ -350,5 +350,31 @@ describe('stopCompleteCommands and the pins of AFTER LOADING moves (Polish 1 §9
     const after = applyAll(state, stopCompleteCommands(step, plan.stops[0]!, { unload: [], load: step.load }, 'B', ctx(state, plan.hold)))
     expect(after.aboard).toEqual({ o1: 16, o2: 16 })
     expect(after.boxPlacements).toEqual({ 'o1#0': box16('o1#0', 0) })
+  })
+})
+
+describe('padDestinations: what each pad holds, for its chip (§7)', () => {
+  const hb = (id: string, destId: string | null): HoldBox => ({ id, size: 16, objectiveId: id.split('#')[0]!, contractId: 'c', destId, commodity: 'Gold' })
+  const at = (boxId: string, bayId: string): BoxPlacement => ({ boxId, bayId, x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false })
+  const boxes = [hb('o1#0', 'B'), hb('o1#1', 'B'), hb('o2#0', 'C'), hb('o3#0', 'D'), hb('o4#0', null)]
+
+  it('one entry per bay with boxes, each with its distinct drop places in drop order', () => {
+    const step = { placements: [at('o2#0', 'p1'), at('o1#0', 'p1'), at('o1#1', 'p1'), at('o1#0', 'p2'), at('o3#0', 'p3')] }
+    // drop order: B, then C, then D
+    expect(padDestinations(step, boxes, ['B', 'C', 'D'])).toEqual([
+      { bayId: 'p1', places: ['B', 'C'] },
+      { bayId: 'p2', places: ['B'] },
+      { bayId: 'p3', places: ['D'] }
+    ])
+  })
+
+  it('an empty bay gives no entry', () => {
+    expect(padDestinations({ placements: [] }, boxes, [])).toEqual([])
+    expect(padDestinations({ placements: [at('o3#0', 'p3')] }, boxes, ['D']).map((p) => p.bayId)).toEqual(['p3'])
+  })
+
+  it('a destination without a drop letter follows the lettered ones; an unknown one (or a box the view does not list) comes last', () => {
+    const step = { placements: [at('o4#0', 'p1'), at('zz#0', 'p1'), at('o3#0', 'p1'), at('o1#0', 'p1')] }
+    expect(padDestinations(step, boxes, ['B'])).toEqual([{ bayId: 'p1', places: ['B', 'D', null] }])
   })
 })

@@ -41,6 +41,9 @@ export function boxInfo(id: string, view: Pick<HoldView, 'boxes' | 'boxSizes'>, 
   }
 }
 
+/** how the legend (and a pad chip) names boxes whose destination is unknown */
+export const UNKNOWN_DESTINATION = 'UNKNOWN DESTINATION'
+
 /** One destination of the hold legend: its letter, its color key (null = destination unknown), name and boxes on view. */
 export interface LegendEntry {
   key: string | null
@@ -83,7 +86,7 @@ export function holdLegend(
     .filter((k): k is string => k !== null)
     .map((key) => entry(key, locationById.get(key)?.name ?? key))
     .sort((a, b) => at(a.key!) - at(b.key!) || a.name.localeCompare(b.name))
-  return counts.has(null) ? [...named, entry(null, 'UNKNOWN DESTINATION')] : named
+  return counts.has(null) ? [...named, entry(null, UNKNOWN_DESTINATION)] : named
 }
 
 /** One commodity of the cargo chips: its key (`commodityKey`; empty: unknown cargo), mark, name and boxes on view. */

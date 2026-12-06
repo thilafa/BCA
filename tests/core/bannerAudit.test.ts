@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest'
 const INVENTORY: Record<string, { banners: string[]; markers: string[] }> = {
   'App.tsx': { banners: ['route recalculated after a contract panel APPLY (confirmation, useRecalcNotice: 10 s + ✕)'], markers: ['useRecalcNotice', 'Dismiss notice', 'ErrorBanner'] },
   'components/AutoAddBanner.tsx': { banners: ['ADDED / UPDATED / LOADED (confirmation: 10 s + ✕; a refused UNDO: 30 s + DISMISS)'], markers: ['AUTO_ADD_BANNER_MS', 'ERROR_BANNER_MS', 'Dismiss notice', 'DISMISS'] },
-  'components/FreightReview.tsx': { banners: ['FREIGHT READ (a read to review: REVIEW or DISMISS)'], markers: ['DISMISS'] },
+  'components/FreightReview.tsx': { banners: ['FREIGHT READ (a read to review: REVIEW or DISCARD)'], markers: ['DISCARD'] },
   'components/ReadBanner.tsx': {
     banners: ['READ TIMED OUT (error: 30 s + DISMISS)', 'READ FAILED (error: 30 s + DISMISS)', 'READ · MATCHED / NEW CONTRACT (a read to review: REVIEW or DISMISS)'],
     markers: ['ERROR_BANNER_MS', 'DISMISS']

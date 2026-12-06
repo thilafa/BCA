@@ -270,6 +270,8 @@ describe('OverlayApp', () => {
     // playing: the camera does not move from here
     expect(props.onDirection).toBeUndefined()
     expect(props.onMoveBox).toBeUndefined()
+    // a chip above each pad (display-only, as everywhere)
+    expect(props.pads?.letters).toBeInstanceOf(Map)
   })
 
   it('prints the cargo marks on live and held boxes, and before the commodity in the step lines', () => {

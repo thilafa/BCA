@@ -68,12 +68,13 @@ describe('App read flow', () => {
     expect(screen.getByRole('dialog', { name: 'New contract' })).toBeInTheDocument()
   })
 
-  it('DISMISS drops the banner through the connection', () => {
+  it('DISCARD drops the read on show through the connection', () => {
     const api = bcaApi({ read: read() })
     vi.mocked(useBca).mockReturnValue(api)
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'DISMISS' }))
+    fireEvent.click(screen.getByRole('button', { name: 'DISCARD' }))
     expect(api.dismissRead).toHaveBeenCalledTimes(1)
+    expect(api.dismissRead).toHaveBeenCalledWith('R1')
   })
 
   it('a refused scan with no read result shows the reason in red', async () => {
@@ -165,7 +166,7 @@ describe('App read flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'REVIEW' }))
     expect(screen.getByRole('dialog', { name: 'Completed contract' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'APPLY & RECALCULATE' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'DISCARD' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'DISCARD' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(api.sendBatch).not.toHaveBeenCalled()
   })

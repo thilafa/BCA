@@ -1,4 +1,5 @@
 import { locationColorVar } from '../locationColors'
+import { UNKNOWN_LETTER } from './dropGroups'
 import type { LegendEntry } from './stopView'
 
 export interface DestinationChipsProps {
@@ -23,6 +24,8 @@ export function DestinationChips({ entries, pinned, onHover, onToggle }: Destina
     <nav className="hold-chips" aria-label="Destinations">
       {entries.map((e) => {
         const on = pinned !== undefined && pinned === e.key
+        // an unknown or unlettered destination shows no letter, as on the pad chips: a chip never asks a question
+        const letter = e.letter === UNKNOWN_LETTER ? null : e.letter
         const boxes = `${e.count} ${e.count === 1 ? 'BOX' : 'BOXES'}`
         return (
           <button
@@ -30,7 +33,7 @@ export function DestinationChips({ entries, pinned, onHover, onToggle }: Destina
             type="button"
             className={`hold-chip${on ? ' on' : ''}`}
             aria-pressed={on}
-            title={`${e.letter} · ${e.name} · ${boxes}${e.next ? ' · NEXT DROP-OFF' : ''}`}
+            title={`${letter ? `${letter} · ` : ''}${e.name} · ${boxes}${e.next ? ' · NEXT DROP-OFF' : ''}`}
             onPointerEnter={(ev) => onHover(e.key, true, ev.pointerType)}
             onPointerLeave={(ev) => onHover(e.key, false, ev.pointerType)}
             onClick={() => onToggle(e.key)}
@@ -39,7 +42,7 @@ export function DestinationChips({ entries, pinned, onHover, onToggle }: Destina
               className={`hold-chip-swatch${e.key === null ? ' unknown' : ''}`}
               style={{ background: e.key === null ? 'var(--dest-unknown)' : locationColorVar(e.key) }}
             />
-            <span className="hold-chip-letter mono">{e.letter}</span>
+            {letter && <span className="hold-chip-letter mono">{letter}</span>}
             <span className="hold-chip-name">{e.name}</span>
             <span className="hold-chip-count mono">{e.count}</span>
             {e.next && <span className="hold-chip-next">NEXT</span>}

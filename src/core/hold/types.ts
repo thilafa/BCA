@@ -203,4 +203,11 @@ export interface HoldView {
   initial: PlannerStep
   steps: HoldStep[]
   warnings: string[]
+  /**
+   * pins (`AppState.boxPins` keys) of active objectives that can never apply again: their box no longer
+   * exists or their spot fails a geometric check (placementProblem). The store drops them from the state it
+   * commits and reports them in parseWarnings (MOVED BOX(ES) LOST THEIR SPOT); a pin unhonored only for this
+   * plan is not here: it stays and is counted in PLACEMENT(S) NO LONGER VALID
+   */
+  droppedPins?: string[]
 }

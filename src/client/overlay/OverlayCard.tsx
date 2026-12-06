@@ -4,6 +4,7 @@ import type { ShipHold } from '@core/hold/types'
 import { codeOf } from '@core/model/commodityCodes'
 import type { CameraDirection } from '@shared/camera'
 import { CargoMark } from '../components/CargoMark'
+import type { PadChipsSource } from '../components/hold/HoldCanvas'
 import { LazyHoldCanvas } from '../components/hold/LazyHoldCanvas'
 import { locationColorVar } from '../components/locationColors'
 import { stepCanvas, type OverlayScene, type OverlayStep, type PieceBox } from './overlayModel'
@@ -19,8 +20,8 @@ export interface OverlayCardProps {
   opacity: number
   /** the run's cargo marks (commodityCodes): on the box tops and before each line's commodity */
   codes: ReadonlyMap<string, string>
-  /** the ship's hold, the shared camera and the hologram; null with no ship */
-  canvas: { hold: ShipHold; direction: CameraDirection | null; hologram: HoloEntry | null } | null
+  /** the ship's hold, the shared camera, the hologram and the pad chips (display-only); null with no ship */
+  canvas: { hold: ShipHold; direction: CameraDirection | null; hologram: HoloEntry | null; pads?: PadChipsSource } | null
   /** ◀ ▶ (edit mode) */
   onStep(delta: 1 | -1): void
   /** the orbit ended (edit mode only; playing, the camera does not move) */
@@ -97,6 +98,7 @@ export function OverlayCard({ scene, steps, index, box, editing, opacity, codes,
             direction={canvas.direction}
             onDirection={onDirection}
             hologram={canvas.hologram}
+            pads={canvas.pads}
           />
         ) : (
           <p className="label overlay-none">NO SHIP</p>

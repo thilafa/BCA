@@ -201,7 +201,7 @@ function hullAround(c: HoldCompassData): Vec3[] {
 const rearRamp: ShipHold = { ...ship('Drake Ironclad'), bays: [bay('a', { w: 8, l: 16, exits: ['z+'] })], anchored: false, fore: zMinus }
 const layouts: [string, ShipHold][] = [
   ['Ironclad (ramp at the bow)', ship('Drake Ironclad')],
-  ['Hull B (FRONT? and two ramps)', ship('MISC Hull B')],
+  ['Hull B (convention bow and two ramps)', ship('MISC Hull B')],
   ['Hull C (eight side strips)', ship('MISC Hull C')],
   ['a rear ramp', rearRamp],
   ['ramps on both long sides (lined up in SIDE)', { ...rearRamp, bays: [bay('a', { w: 8, l: 16, exits: ['x+', 'x-'] })] }],
@@ -217,16 +217,18 @@ describe('holdCompass: chips', () => {
     expect(c.chips[0]!.tone).toBe('green')
   })
 
-  it('an unauthored bow with a ramp there reads FRONT? · RAMP in amber (Hull B)', () => {
+  it('an unauthored bow reads FRONT in green, like a known bow, with its ramp merged (Hull B)', () => {
     const c = compassOf(ship('MISC Hull B'))
-    expect(texts(c)).toEqual(['FRONT? · RAMP', 'RAMP'])
-    expect(c.chips.every((k) => k.tone === 'amber')).toBe(true)
+    expect(texts(c)).toEqual(['FRONT · RAMP', 'RAMP'])
+    expect(c.chips[0]!.parts[0]).toEqual({ text: 'FRONT', tone: 'green' })
+    expect(c.chips[0]!.tone).toBe('green')
+    expect(c.chips[1]!.tone).toBe('amber')
   })
 
   it('several strips on one side are one chip, RAMP ×n (Hull C: eight side strips, two chips)', () => {
     const c = compassOf(ship('MISC Hull C'))
     expect(c.ramps.filter((r) => r.face[0] === 'x')).toHaveLength(8)
-    expect(texts(c).sort()).toEqual(['FRONT? · RAMP', 'RAMP', 'RAMP ×4', 'RAMP ×4'])
+    expect(texts(c).sort()).toEqual(['FRONT · RAMP', 'RAMP', 'RAMP ×4', 'RAMP ×4'])
   })
 
   it('a rear ramp has its own chip at the far end', () => {

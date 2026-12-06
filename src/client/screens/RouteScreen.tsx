@@ -6,6 +6,7 @@ import { nextStopIndex } from '@core/plan/buildPlan'
 import { stopDoneCommands, stopDoneRows } from '@core/plan/stopDone'
 import { useBca } from '../BcaProvider'
 import { ErrorBanner, useDismissed } from '../components/banners'
+import { needsMaxBoxAtPickup } from '../components/ConfirmMaxBox'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
 import { RouteMap, useRouteMap } from '../components/map/RouteMap'
 import { hasWebGL } from '../components/map/webgl'
@@ -265,6 +266,7 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
                   onConfirmHint={(hint) => openStopDone(hint)}
                   busy={busy}
                   qt={qt?.legs}
+                  needsMaxBox={(id) => needsMaxBoxAtPickup(state, id)}
                   onToggleElevator={(id, has) =>
                     void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')
                   }

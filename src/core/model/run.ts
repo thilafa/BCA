@@ -2,17 +2,20 @@
 // the run's stop records into history and starts the next run. The reducer calls trackRun after every command, so
 // every path that moves cargo records its stop, and UNDO (a replay) takes a record back with its cargo.
 import type { ReferenceData } from '../data/reference'
+import type { CargoLine, PlanView } from '../plan/buildPlan'
 import { allowedBoxSizes, maxBoxFor, parseBoxId, splitIntoBoxes } from '../plan/boxes'
 import { qtLeg } from '../plan/qt'
 import type { Command } from './commands'
 import { soleLeg } from './legs'
 import { findObjective } from './placement'
-import type { AppState, ArchivedContract, ArchivedRun, Contract, Run, RunSummary, RunTotals, StopCargo, StopRecord } from './types'
+import type { AppState, ArchivedContract, ArchivedRun, Contract, PlanSnapshot, Run, RunSummary, RunTotals, StopCargo, StopRecord } from './types'
 
 /** cargo at the same place as the run's last stop within this long joins that stop */
 export const STOP_MERGE_MS = 30 * 60 * 1000
 /** archived runs kept in full; older ones fold into AppState.historyFolded */
 export const MAX_HISTORY_RUNS = 100
+/** planned routes a run keeps (Run.plans); the oldest go first */
+export const MAX_PLAN_SNAPSHOTS = 50
 
 const END_STATUSES: readonly Contract['status'][] = ['completed', 'abandoned', 'failed']
 export const isFinished = (c: Pick<Contract, 'status'>): boolean => END_STATUSES.includes(c.status)
@@ -239,7 +242,8 @@ export function archiveRun(state: AppState, ref: ReferenceData, now: string): Ap
     stops: run.stops,
     contracts: finished.map((c) => archived(c, state)),
     totals: totalsOf(run.stops, finished, ms),
-    systems: systemsOf(run.stops, ref)
+    systems: systemsOf(run.stops, ref),
+    ...(run.plans && { plans: run.plans })
   }
   // the oldest runs beyond the cap fold into one total
   let history = [...state.history, entry]
@@ -256,6 +260,39 @@ export function archiveRun(state: AppState, ref: ReferenceData, now: string): Ap
     .filter((c) => c.status === 'active')
     .map((c) => c.id)
   return { ...next, run: active.length > 0 ? newRun(next, now, active) : null }
+}
+
+/** the SCU per contract of some cargo lines, in first-seen order */
+function perContract(lines: readonly CargoLine[]): { contractId: string; scu: number }[] {
+  const out: { contractId: string; scu: number }[] = []
+  for (const l of lines) {
+    const seen = out.find((x) => x.contractId === l.contractId)
+    if (seen) seen.scu += l.scu
+    else out.push({ contractId: l.contractId, scu: l.scu })
+  }
+  return out
+}
+
+const sameRoute = (a: Omit<PlanSnapshot, 'at'>, b: Omit<PlanSnapshot, 'at'>): boolean =>
+  JSON.stringify([a.start, a.stops]) === JSON.stringify([b.start, b.stops])
+
+/**
+ * The run with the committed plan recorded (spec reader-asks §6, for diagnosis only): a snapshot is appended only
+ * when its start or stops (order and contract SCU) differ from the run's last one, and the oldest beyond
+ * MAX_PLAN_SNAPSHOTS go. Unchanged (the same object) without a run, when nothing differs, and while nothing was
+ * ever planned.
+ */
+export function recordPlan(state: AppState, plan: Pick<PlanView, 'stops'>, at: string): AppState {
+  const run = state.run
+  if (!run) return state
+  const route: Omit<PlanSnapshot, 'at'> = {
+    start: state.currentLocation,
+    stops: plan.stops.map((s) => ({ place: s.locationId, pick: perContract(s.picks), drop: perContract(s.drops) }))
+  }
+  const plans = run.plans ?? []
+  const last = plans[plans.length - 1]
+  if (last ? sameRoute(last, route) : route.stops.length === 0) return state
+  return { ...state, run: { ...run, plans: [...plans, { at, ...route }].slice(-MAX_PLAN_SNAPSHOTS) } }
 }
 
 /**
