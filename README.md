@@ -1,4 +1,4 @@
-# BCA — Beskar Cargo Assistant
+# BCA — Beskar Companion App
 
 A Star Citizen hauling assistant for Windows. Take a stack of hauling contracts and BCA plans the delivery route,
 plans where every box goes in your ship's hold, and keeps a live manifest of what is aboard, so every stop is

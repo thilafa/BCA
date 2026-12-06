@@ -19,7 +19,7 @@ const about = (): HTMLElement => screen.getByRole('region', { name: 'ABOUT' })
 describe('AboutSection', () => {
   it('shows the product, version, license, repository and the unofficial notice verbatim', () => {
     render(<AboutSection appVersion="0.1.0" update={update('none')} />)
-    expect(about()).toHaveTextContent('BCA — Beskar Cargo Assistant')
+    expect(about()).toHaveTextContent('BCA — Beskar Companion App')
     expect(about()).toHaveTextContent('VERSION 0.1.0')
     expect(about()).toHaveTextContent('MIT LICENSE')
     expect(about()).toHaveTextContent('github.com/thilafa/BCA')
