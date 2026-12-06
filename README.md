@@ -161,7 +161,7 @@ BCA also allows cargo beyond the ship's grids when you need it; those boxes are 
 - Each box top shows a 2-letter commodity mark, and the **CARGO** chips above the 3D view highlight one commodity.
 - Each pad carries a chip with its destination, so you can see where its boxes go. **MIXED** means the pad holds more
   than one destination (BCA keeps destinations on separate pads when the hold allows it).
-- Boxes you move in the hologram are remembered: the next boxes are planned around them.
+- Boxes you move in AFTER LOADING are remembered: the next boxes are planned around them.
 
 ## The Manifest screen
 
