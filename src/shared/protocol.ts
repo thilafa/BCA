@@ -332,7 +332,11 @@ export type ServerMsg =
   /** what the PC's reader is doing (captures waiting, reading, full, a failed capture); sent after the session message and on every change */
   | { type: 'readQueue'; queue: ReadQueueStatus }
   /** a contract read, sent to every client; when nothing was read the fields are empty and `error` says why */
-  | { type: 'read.result'; result: ReadResult }
+  /**
+   * `requestId`: only on the copy sent to the client whose read.request this read answers, so that client knows the
+   * read is its own when it arrives (CF-R16: only it auto-applies an `apply` CAPTURE)
+   */
+  | { type: 'read.result'; result: ReadResult; requestId?: string }
   /** a read was applied (by any client): its banner and review are done everywhere */
   | { type: 'read.applied'; readId: string }
   /** this PC took a capture for a read (the shot itself, before the read finishes); sent to this PC's connections only */

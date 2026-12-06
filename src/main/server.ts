@@ -803,15 +803,20 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
 
   /**
    * Captures and queues one read; a targeted read (CAPTURE on one contract) carries its target and is matched to that
-   * contract. The result goes to every client, except a refusal of a full queue: that is only said in the queue status
+   * contract. The result goes to every client, except a refusal of a full queue: that is only said in the queue status.
+   * `requester`: the socket and request id a client's read.request came with; its copy of the result names the request
    */
-  const requestRead = async (target: ReadTarget | null = null): Promise<ReadOutcome> => {
+  const requestRead = async (target: ReadTarget | null = null, requester?: { ws: WebSocket; requestId: string }): Promise<ReadOutcome> => {
     let outcome = queue ? await queue.request() : failed(READ_UNAVAILABLE)
     // a result-less outcome (a failed() that threw inside the queue) is never broadcast or stamped as is; its reason stays
     if (!outcome?.result) outcome = failed(outcome?.error ?? READ_FAILED)
     if (outcome.error === READ_QUEUE_FULL) return outcome
     if (target) outcome = { ...outcome, result: { ...outcome.result, target, matchedContractId: target.contractId } }
-    broadcast({ type: 'read.result', result: outcome.result })
+    const { result } = outcome
+    for (const ws of clients) {
+      if (ws.readyState !== ws.OPEN) continue
+      ws.send(JSON.stringify(ws === requester?.ws ? { type: 'read.result', result, requestId: requester.requestId } : { type: 'read.result', result }))
+    }
     return outcome
   }
 
@@ -859,7 +864,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       const target = raw === undefined ? null : readTargetOf(raw)
       if (target === undefined) return send(ws, { type: 'ack', requestId, ok: false, error: 'target must be { contractId, mode: apply | fill }' })
       if (target !== null && !Object.hasOwn(store.state.contracts, target.contractId)) return send(ws, { type: 'ack', requestId, ok: false, error: READ_TARGET_UNKNOWN })
-      const outcome = await requestRead(target)
+      const outcome = await requestRead(target, { ws, requestId })
       // the ack names this request's own read: results reach every client and do not arrive in request order
       const readId = outcome.error === READ_QUEUE_FULL ? {} : { readId: outcome.result.id }
       return send(ws, outcome.error === undefined ? { type: 'ack', requestId, ok: true, ...readId } : { type: 'ack', requestId, ok: false, error: outcome.error, ...readId })

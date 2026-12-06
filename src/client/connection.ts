@@ -110,6 +110,8 @@ export class BcaConnection {
   private asking = 0
   /** targeted reads received while this client waits for a targeted request: its ack names which one is its own */
   private seenReads = new Map<string, ReadResult>()
+  /** reads an ack named as this client's before the read itself arrived (only if the server sent the ack first) */
+  private ownAhead = new Set<string>()
   private socket: WebSocket | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   private delay = MIN_DELAY_MS
@@ -251,9 +253,10 @@ export class BcaConnection {
       // bound by the id the server gave this request, never by arrival order or target: reads are queued, and other
       // devices' reads for the same contract reach this client too
       const read = readId === undefined ? undefined : this.seenReads.get(readId)
-      if (!read) return ack
-      if (read.target?.mode === 'apply') this.update({ ownRead: read.id })
-      return { ...ack, read }
+      if (read) return { ...ack, read }
+      // the read is still on its way: it is marked this client's own when it arrives
+      if (readId !== undefined && target.mode === 'apply') this.ownAhead = new Set([...this.ownAhead, readId].slice(-MAX_READS))
+      return ack
     } finally {
       this.asking--
       if (readId !== undefined) this.seenReads.delete(readId)
@@ -379,13 +382,16 @@ export class BcaConnection {
         const target = result.target
         // a targeted read may answer one of this client's requests: its ack (just after) names it
         if (target && this.asking > 0) this.seenReads.set(result.id, result)
+        // this client's own read is known as it arrives: its copy names the pending request (or its ack came first), so
+        // `ownRead` changes with `reads` and the app judges the read as its own (CF-R16)
+        const own = target?.mode === 'apply' && ((msg.requestId !== undefined && this.pending.has(msg.requestId)) || this.ownAhead.delete(result.id))
         // a CAPTURE FROM SCREEN fills the editor that asked, through its readNow: it never replaces the read under
         // review, here or on any other client (CF-R15)
         if (target?.mode === 'fill') break
         const reads = [...this.snapshot.reads.filter((r) => r.id !== result.id), result].slice(-MAX_READS)
         const shown = this.snapshot.read
         const read = shown && reads.some((r) => r.id === shown.id) ? shown : result
-        this.update({ reads, read })
+        this.update(own ? { reads, read, ownRead: result.id } : { reads, read })
         break
       }
       case 'read.applied':

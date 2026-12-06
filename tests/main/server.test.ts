@@ -288,13 +288,13 @@ describe('read.request', () => {
   })
   afterEach(() => reading?.close())
 
-  it('acks the requester and broadcasts the result to every client', async () => {
+  it('acks the requester and broadcasts the result to every client; the requester copy names its request', async () => {
     const a = await Client.open(reading!.port)
     const b = await Client.open(reading!.port)
     await a.waitFor('snapshot')
     await b.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q1' })
-    expect(await a.waitFor('read.result')).toEqual({ type: 'read.result', result: readResult() })
+    expect(await a.waitFor('read.result')).toEqual({ type: 'read.result', result: readResult(), requestId: 'q1' })
     expect(await b.waitFor('read.result')).toEqual({ type: 'read.result', result: readResult() })
     expect(a.of('ack')).toEqual([{ type: 'ack', requestId: 'q1', ok: true, readId: 'r1' }])
     expect(b.of('ack')).toEqual([])
