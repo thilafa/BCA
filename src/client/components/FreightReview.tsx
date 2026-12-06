@@ -3,6 +3,7 @@ import { planFreight, SKIP_CONTRACT, type FreightBlock, type FreightChoices, typ
 import { FREIGHT_BOX_SIZES, type FreightTileRead } from '@core/reader/freight/types'
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
+import { useEscClose } from '../nav/escClaim'
 import { messageOf } from './manifest/manifestModel'
 import { ENGINE_LABELS } from './readModel'
 import { Stepper } from './Stepper'
@@ -74,6 +75,8 @@ export function FreightReview({ read, onClose }: FreightReviewProps): React.JSX.
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const freight = planOf(read, bca, places, choices)
+  // shown only when the read has a freight plan (below)
+  useEscClose(onClose, Boolean(freight && read.freight && state))
   if (!freight || !read.freight || !state) return null
 
   const placeName = (id: string | null): string => (id === null ? 'UNKNOWN PLACE' : (locations.find((l) => l.id === id)?.name ?? id))

@@ -3,6 +3,7 @@ import type { Command } from '@core/model/commands'
 import type { Objective } from '@core/model/types'
 import { isLocationPlaceholder, PLACEHOLDER_ASSUMED_NOTE, PLACEHOLDER_LOCATION } from '@core/reader/normalize'
 import { useBca } from '../../BcaProvider'
+import { useEscClose } from '../../nav/escClaim'
 import type { Track } from '../QuickFix'
 import { ImpactPreview, type PreviewState } from './ImpactPreview'
 import { selectOnFocusProps } from '../selectOnFocus'
@@ -27,6 +28,7 @@ const passThrough: Track = (run) => run()
  */
 export function ContractDetail({ contractId, onClose, track = passThrough }: ContractDetailProps): React.JSX.Element {
   const { state, locations, send, sendBatch, preview } = useBca()
+  useEscClose(onClose)
   const contract = state?.contracts[contractId] ?? null
   const [drafts, setDrafts] = useState<LegDrafts>(() => (contract ? initialDrafts(contract) : {}))
   /** the pickup whose location list is open: `objectiveId/legId` */

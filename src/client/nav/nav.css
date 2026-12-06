@@ -338,8 +338,9 @@
   flex: none;
 }
 
+/* never cut to a few letters: below the width that keeps 8ch, the whole next stop leaves (the media query below) */
 .cargo-nav-name {
-  min-width: 0;
+  min-width: 8ch;
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 20px;
@@ -391,10 +392,11 @@
 }
 
 /*
- * too narrow for the stop and the buttons (a small tablet in portrait): the next stop gives way whole, so the views
- * and + CONTRACT stay on screen (the stop is in each view's own header); never a NEXT STOP without its stop
+ * too narrow for the stop at 8ch and the buttons (a tablet in portrait): the next stop gives way whole, so the views
+ * and + CONTRACT stay on screen (the stop is in each view's own header); never a NEXT STOP without its stop. 880:
+ * measured in the preview, CARGO › MANIFEST (the longest label) with the name at 8ch fits from ~840 px
  */
-@media (max-width: 760px) {
+@media (max-width: 880px) {
   .cargo-nav .view-strip-sep,
   .cargo-nav-next,
   .cargo-nav-name,

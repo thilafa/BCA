@@ -370,7 +370,7 @@ function Shell(): React.JSX.Element {
         onShip={openShip}
       />
       {bca.contractDetailId && <ContractDetail key={bca.contractDetailId} contractId={bca.contractDetailId} onClose={bca.closeContractDetail} track={panel.track} />}
-      {addingContract && <AddContract onClose={closeAddContract} onCapture={() => void scan().then(closeAddContract)} capturing={scanning} track={panel.track} />}
+      {addingContract && <AddContract onClose={closeAddContract} onCapture={() => void scan().then(closeAddContract)} capturing={scanning} connected={bca.connected} track={panel.track} />}
       {reviewing && read?.freight && <FreightReview key={read.id} read={read} onClose={closeReview} />}
       {reviewing && read && !read.freight && hasReadData(read) && <ReadReview key={read.id} read={read} onClose={closeReview} />}
       {guideOpen && <GuideDialog onClose={closeGuide} onGo={guideGo} />}

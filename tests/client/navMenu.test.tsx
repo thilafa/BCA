@@ -444,6 +444,31 @@ describe('Menu focus', () => {
     }
   })
 
+  it('keeps Tab inside the open drawer: past the last control to ×, Shift+Tab from × to the last', () => {
+    render(
+      <>
+        <button type="button">UNDER THE MENU</button>
+        <Menu {...menuProps({})} open onClose={() => {}} />
+      </>
+    )
+    const drawer = screen.getByRole('dialog', { name: 'BCA menu' })
+    const close = within(drawer).getByRole('button', { name: 'Close the menu' })
+    const controls = within(drawer).getAllByRole('button')
+    const last = controls.at(-1)!
+    expect(last).toHaveAccessibleName('Getting started')
+    last.focus()
+    fireEvent.keyDown(last, { key: 'Tab' })
+    expect(document.activeElement).toBe(close)
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(last)
+    // between the ends Tab is the browser's own
+    const middle = controls[1]!
+    middle.focus()
+    const e = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    middle.dispatchEvent(e)
+    expect(e.defaultPrevented).toBe(false)
+  })
+
   it('leaves the focus alone when what the menu opened took it (the guide)', () => {
     function Harness(): React.JSX.Element {
       const [open, setOpen] = useState(true)

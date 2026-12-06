@@ -57,6 +57,17 @@ describe('App read flow', () => {
     expect(api.readNow).toHaveBeenCalledTimes(1)
   })
 
+  it('+ CONTRACT › CAPTURE SCREEN is off while the PC is unreachable, as SCAN was; ENTER BY HAND stays on', () => {
+    const api = bcaApi({ connected: false })
+    vi.mocked(useBca).mockReturnValue(api)
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+    expect(screen.getByRole('button', { name: 'CAPTURE SCREEN' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'ENTER BY HAND' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE SCREEN' }))
+    expect(api.readNow).not.toHaveBeenCalled()
+  })
+
   it('a result shows the banner and REVIEW opens Quick Fix prefilled; nothing is applied', async () => {
     const api = bcaApi({ read: read({ fields: { ...read().fields, reward: 250000 } }) })
     vi.mocked(useBca).mockReturnValue(api)

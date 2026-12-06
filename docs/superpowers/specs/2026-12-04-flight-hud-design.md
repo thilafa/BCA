@@ -354,9 +354,9 @@ enabling lines): record a capture and re-extract the schema from the 5.0 exe.
 - Events: the game sends each event (spawn, dead, enter/leave seat, respawn, downed) in **one frame only**. The fan-out
   sends the latest frame at 10/s and normalising does not read events today; whoever first uses an event must latch it
   in main on receipt, never read it from the throttled frame. [call]
-- Status: `off` (setting off), `waiting` (no service seen), `connected`, `schema-mismatch`, `error`. Shown as the
-  small chip the top band already has for LOG, and in Settings. `connected` with no frames yet is normal before the
-  player spawns (§3). [call]
+- Status: `off` (setting off), `waiting` (no service seen), `connected`, `schema-mismatch`, `error`. Shown as a
+  small TELEMETRY chip beside LOG in the BCA menu (the top band is gone, module navigation 2026-12-06), in the BCA
+  key's status dot, and in Settings. `connected` with no frames yet is normal before the player spawns (§3). [call]
 
 ### 5.4 Data used, by context
 

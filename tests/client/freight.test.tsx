@@ -91,6 +91,16 @@ describe('freight reads in the app', () => {
     expect(api.openContractDetail).toHaveBeenCalledWith('G')
   })
 
+  it('Esc closes the freight review as its × does, and does not open the BCA menu', async () => {
+    // the first-run guide (a modal, guideShown false) would take the Esc first
+    mount({ read: CLEAN, settings: { ...settings(true), guideShown: true } }, true, { ...world, currentLocation: 'seraphim' })
+    render(<App />)
+    await review()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Freight review' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'BCA menu' })).toBeNull()
+  })
+
   it('UNDO reverts exactly that read, which comes back to review', async () => {
     const api = mount({ read: CLEAN, undoableRead: 'F1' })
     render(<App />)

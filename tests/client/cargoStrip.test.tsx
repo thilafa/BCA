@@ -1,5 +1,6 @@
 // The CARGO strip and + CONTRACT (spec §6, §7a, Task 4): the key, CARGO › VIEW, the next stop with its pick/drop
 // summary, MANIFEST / ROUTE / HOLD, and + CONTRACT, whose chooser replaces the top band's SCAN.
+import navCss from '../../src/client/nav/nav.css?raw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from '../../src/client/App'
@@ -123,5 +124,25 @@ describe('+ CONTRACT', () => {
       expect(screen.queryByRole('button', { name: 'SCAN' })).toBeNull()
       expect(within(strip()).getByRole('button', { name: '+ CONTRACT' })).toBeInTheDocument()
     }
+  })
+})
+
+describe('the narrow CARGO strip (CSS)', () => {
+  const noComments = navCss.replace(/\/\*[\s\S]*?\*\//g, '')
+  /** the declarations of the first top-level rule for exactly `selector` */
+  const rule = (selector: string): string => {
+    const at = noComments.search(new RegExp(`(^|\\})\\s*${selector.replace(/\./g, '\\.')}\\s*\\{`))
+    if (at < 0) return ''
+    const open = noComments.indexOf('{', at + 1)
+    return noComments.slice(open + 1, noComments.indexOf('}', open))
+  }
+
+  it('never cuts the stop name to a few letters: it keeps 8ch, and the whole next stop drops below 880 px', () => {
+    // measured in the preview: at 8ch, CARGO › MANIFEST overflows the strip by ~40 px at 800 px wide, fits from ~840
+    expect(rule('.cargo-nav-name')).toMatch(/min-width:\s*8ch/)
+    const narrow = /@media \(max-width: (\d+)px\) \{([^@]*)\}\s*\}/.exec(noComments)
+    expect(narrow).not.toBeNull()
+    expect(Number(narrow![1])).toBeGreaterThanOrEqual(880)
+    for (const sel of ['.cargo-nav-next', '.cargo-nav-name', '.cargo-nav-moves']) expect(narrow![2]).toContain(sel)
   })
 })

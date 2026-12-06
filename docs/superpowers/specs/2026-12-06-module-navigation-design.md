@@ -173,7 +173,8 @@ Made while building, each open to the owner's correction. **Owner question** mar
 - **N7.** **Owner questions:** Connections has no "paired but away" rows (BCA keeps no list of paired devices, only
   the connected ones); a LAN row reads "paired · connected" instead of the mockup's "Wi-Fi · paired"; on the PC,
   THIS SCREEN tags the host row, not the window's own row (a tablet sees it on its own row).
-- **Narrow CARGO strip** (§12). Below 760 px wide the next stop leaves the strip whole (each CARGO view shows it in
-  its own header), so MANIFEST / ROUTE / HOLD and + CONTRACT stay on screen down to about 600 px. **Owner
-  question:** on a phone (narrower still) the strip cuts its buttons off; the menu still reaches every view and the
-  Manifest keeps its own + CONTRACT, but Route and Hold have no other + CONTRACT there.
+- **Narrow CARGO strip** (§12). The stop name never shrinks below 8 characters; below 880 px wide the next stop
+  leaves the strip whole (each CARGO view shows it in its own header), so MANIFEST / ROUTE / HOLD and + CONTRACT stay
+  on screen down to about 600 px. **Owner question:** on a phone (narrower still) the strip cuts its buttons off; the
+  menu still reaches every view and the Manifest keeps its own + CONTRACT, but Route and Hold have no
+  other + CONTRACT there.

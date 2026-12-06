@@ -87,6 +87,25 @@ export function useMenuHotkey(open: boolean, setOpen: (open: boolean) => void): 
   }, [open, setOpen])
 }
 
+/** what Tab can reach inside the drawer */
+const TABBABLE = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/** Tab and Shift+Tab stay inside the open drawer (aria-modal): past the last control back to the first, and back */
+function trapTab(e: React.KeyboardEvent<HTMLElement>): void {
+  if (e.key !== 'Tab') return
+  const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(TABBABLE))
+  const first = items[0]
+  const last = items.at(-1)
+  if (!first || !last) return
+  if (e.shiftKey && (document.activeElement === first || !e.currentTarget.contains(document.activeElement))) {
+    e.preventDefault()
+    last.focus()
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault()
+    first.focus()
+  }
+}
+
 const X_ICON = (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
     <path d="M6 6l12 12M18 6L6 18" />
@@ -128,7 +147,7 @@ export function Menu({ open, onClose, current, hudContext, status, onGo, onGuide
   )
   return (
     <div className="bca-menu">
-      <aside className="bca-menu-drawer" role="dialog" aria-modal="true" aria-label="BCA menu">
+      <aside className="bca-menu-drawer" role="dialog" aria-modal="true" aria-label="BCA menu" onKeyDown={trapTab}>
         <div className="bca-menu-head" data-menu-part="head">
           <button ref={closeBtn} type="button" className="bca-menu-close" aria-label="Close the menu" onClick={onClose}>
             {X_ICON}

@@ -104,8 +104,10 @@ Connections. Each view fills the screen; the only navigation on it is the **BCA 
   the game; closing BCA there stops every screen), its windows under it, then the paired tablets and phones. The
   screen you are looking at is tagged **THIS SCREEN**. **PAIR A SCREEN** goes to the pairing settings; on the PC,
   **NEW WINDOW** opens another BCA window, for example to keep the HUD on one monitor and the Route on another.
-- **Each screen keeps its own view.** The PC, every extra window and every tablet remember their own current view and
-  start view; moving on one never moves another. Everything else (contracts, route, hold camera, settings) is shared.
+- **Each screen keeps its own view.** The PC, every extra window and every tablet have their own view and remember
+  their own start view: opening or reloading BCA on a screen shows its start view (Home until one is set), not the
+  last view it was on. Moving on one screen never moves another. Everything else (contracts, route, hold camera,
+  settings) is shared.
 
 ## First setup
 

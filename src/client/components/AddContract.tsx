@@ -7,6 +7,8 @@ export interface AddContractProps {
   onCapture: () => void
   /** a capture is running: CAPTURE SCREEN shows READING… */
   capturing: boolean
+  /** the PC that reads the screen is reachable: CAPTURE SCREEN is off while it is not (as SCAN was) */
+  connected: boolean
   /** the route-change notice of the NEW CONTRACT form's apply */
   track: QuickFixProps['track']
 }
@@ -15,7 +17,7 @@ export interface AddContractProps {
  * + CONTRACT (spec §7a): a small modal chooser with CAPTURE SCREEN and ENTER BY HAND. ENTER BY HAND puts today's NEW
  * CONTRACT form in its place. Esc, the backdrop and × close the chooser; the menu leaves its Esc alone (aria-modal).
  */
-export function AddContract({ onClose, onCapture, capturing, track }: AddContractProps): React.JSX.Element {
+export function AddContract({ onClose, onCapture, capturing, connected, track }: AddContractProps): React.JSX.Element {
   const [byHand, setByHand] = useState(false)
   useEffect(() => {
     if (byHand) return
@@ -41,7 +43,7 @@ export function AddContract({ onClose, onCapture, capturing, track }: AddContrac
           </button>
         </div>
         <div className="add-contract-choices">
-          <button type="button" className="primary" disabled={capturing} onClick={onCapture}>
+          <button type="button" className="primary" disabled={capturing || !connected} onClick={onCapture}>
             {capturing ? 'READING…' : 'CAPTURE SCREEN'}
           </button>
           <button type="button" disabled={capturing} onClick={() => setByHand(true)}>

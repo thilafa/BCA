@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { boxTotal, splitIntoBoxes, stopDoneProblem, stopDoneSummary, type StopDoneRow } from '@core/plan/stopDone'
 import { selectOnFocusProps } from '../selectOnFocus'
+import { useEscClose } from '../../nav/escClaim'
 
 export interface StopDonePanelProps {
   /** the stop's name */
@@ -37,6 +38,7 @@ const valueOf = (entry: RowEntry, mode: Mode): number => (mode === 'total' ? (en
  */
 export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = false, busy, nothingToRecord = false, onConfirm, onCancel }: StopDonePanelProps): React.JSX.Element {
   const [adjusting, setAdjusting] = useState(startAdjusting)
+  useEscClose(onCancel)
   const [mode, setMode] = useState<Mode>('total')
   const [entries, setEntries] = useState<Record<string, RowEntry>>(() =>
     Object.fromEntries(rows.map((r) => [r.key, { total: String(r.initial), counts: splitIntoBoxes(r.initial, r.sizes) }]))

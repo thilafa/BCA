@@ -5,6 +5,7 @@ import { BOX_SIZES, type Objective } from '@core/model/types'
 import { PLACEHOLDER_ASSUMED_NOTE } from '@core/reader/normalize'
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
+import { useEscClose } from '../nav/escClaim'
 import { ConflictList } from './manifest/ConflictList'
 import { ImpactPreview, type PreviewState } from './manifest/ImpactPreview'
 import { LocationPicker } from './manifest/LocationPicker'
@@ -65,6 +66,7 @@ const auecWas = (value: string | null): string => (value !== null && /^\d+$/.tes
 
 export function QuickFix({ contractId, onClose, track = passThrough, read, newContractId, onAddAsNew, beforeApply, notice = null, restore = false }: QuickFixProps): React.JSX.Element {
   const { state, locations, send, sendBatch, preview, openContractDetail, readNow, connected } = useBca()
+  useEscClose(onClose)
   const isNew = contractId === 'new'
   const [newId] = useState(() => newContractId ?? crypto.randomUUID())
   const [acceptedAt] = useState(() => new Date().toISOString())

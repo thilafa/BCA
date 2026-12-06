@@ -164,6 +164,30 @@ describe('the action wiring', () => {
     expect(onWarning).not.toHaveBeenCalled()
   })
 
+  it('a ship that appears powered off and powers on within the mute: a lamp lit at power-on chimes when it ends', () => {
+    const { onWarning, wiring, clock } = setup()
+    wiring.status('connected')
+    wiring.frame({ ship: null, actor: null })
+    clock.now = 10_000
+    // appears powered off, lamps quiet: the appearance's mute runs to 13 000
+    wiring.frame(withWarnings(quiet, false))
+    clock.now = 11_000
+    wiring.frame(withWarnings(quiet, false))
+    // power on inside that mute: the baseline is the last frame before it (quiet), the mute runs on to 14 000
+    wiring.frame(withWarnings(quiet, true))
+    clock.now = 11_500
+    wiring.frame(withWarnings(lit(), true))
+    clock.now = 13_999
+    wiring.frame(withWarnings(lit(), true))
+    expect(onWarning).not.toHaveBeenCalled()
+    clock.now = 14_000
+    wiring.frame(withWarnings(lit(), true))
+    expect(onWarning).toHaveBeenCalledTimes(1)
+    clock.now = 14_100
+    wiring.frame(withWarnings(lit(), true))
+    expect(onWarning).toHaveBeenCalledTimes(1)
+  })
+
   it("stays silent for 3 s after the ship's power goes from off to on (T6)", () => {
     const { onWarning, wiring, clock } = setup()
     wiring.status('connected')

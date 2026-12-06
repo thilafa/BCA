@@ -41,10 +41,13 @@ export function createActionWiring(gate: ActionGate, deps: ActionWiringDeps): Ac
   let quietUntil = -Infinity
   /**
    * While muted: the warnings of the frame before the mute started (T9). When the mute ends, a lamp lit then and quiet
-   * before it chimes once. Null when the ship section just appeared: that first frame stays a baseline.
+   * before it chimes once. Null when the ship section just appeared: that first frame stays a baseline (until a
+   * power-on within that mute, which takes the frame before it).
    */
   let muting = false
   let beforeMute: ShipFrame['warnings'] = null
+  /** the mute running started with the ship section appearing (its baseline is none) */
+  let appearedMute = false
   const now = deps.now ?? Date.now
   return {
     status(state) {
@@ -57,6 +60,7 @@ export function createActionWiring(gate: ActionGate, deps: ActionWiringDeps): Ac
         lastPower = null
         muting = false
         beforeMute = null
+        appearedMute = false
       }
       live = nowLive
     },
@@ -66,9 +70,14 @@ export function createActionWiring(gate: ActionGate, deps: ActionWiringDeps): Ac
       const power = ship?.power.all ?? null
       const t = now()
       const appeared = ship !== null && !hadShip
-      if (appeared || (power === true && lastPower === false)) {
-        // a mute already running keeps its earlier baseline, unless the ship section is new
-        if (appeared || !muting) beforeMute = appeared ? null : lastWarnings
+      const poweredOn = power === true && lastPower === false
+      if (appeared || poweredOn) {
+        // a new ship section is a baseline (null). A power-on takes the frame before it, unless a power-on mute is
+        // already running (it keeps its earlier baseline); a ship that appeared powered off and powers on within its
+        // mute has none yet, so a lamp lit at power-on still chimes when the mute ends
+        if (appeared) beforeMute = null
+        else if (!muting || appearedMute) beforeMute = lastWarnings
+        appearedMute = appeared
         muting = true
         quietUntil = t + SETTLE_MS
       }
@@ -79,6 +88,7 @@ export function createActionWiring(gate: ActionGate, deps: ActionWiringDeps): Ac
         if (warningRaised(lastWarnings, warnings) || (muting && warningRaised(beforeMute, warnings))) deps.onWarning()
         muting = false
         beforeMute = null
+        appearedMute = false
       }
       lastWarnings = warnings
     },
