@@ -27,8 +27,21 @@ function outsideMenu(selector: string): boolean {
   return Array.from(document.querySelectorAll(selector)).some((el) => !el.closest('.bca-menu'))
 }
 
-/** a dialog other than the menu's drawer (contract detail, NEW CONTRACT, the guide…) */
-const DIALOG_SELECTOR = '[role="dialog"], dialog[open]'
+/**
+ * a modal dialog outside the menu, i.e. one opened over it (the guide, the notices); side panels that are
+ * role="dialog" but not modal (HOLD's drawers, contract detail, STOP DONE…) sit under the drawer and do not count
+ */
+function modalOverMenu(): boolean {
+  if (outsideMenu('[aria-modal="true"]')) return true
+  return Array.from(document.querySelectorAll('dialog[open]')).some((el) => {
+    if (el.closest('.bca-menu')) return false
+    try {
+      return el.matches(':modal')
+    } catch {
+      return false // no :modal support: a <dialog> opened without showModal() counts as non-modal
+    }
+  })
+}
 
 /** a field the Esc may be cancelling an edit in */
 function editable(target: EventTarget | null): boolean {
@@ -39,8 +52,8 @@ function editable(target: EventTarget | null): boolean {
  * Esc opens and closes the menu (spec §6).
  *
  * Open, the menu is the top layer: its Esc closes it and is stopped at the window's capture phase, so the view under
- * the drawer (a HOLD pin or move, a map card, a tip: their `data-esc-claim`) never sees it. Only a real dialog
- * outside the menu, or a field being edited, keeps that Esc.
+ * the drawer (a HOLD pin or move, a map card, a tip, a non-modal side panel) never sees it. Only a modal dialog
+ * opened over the menu (aria-modal, or a modal <dialog>), or a field being edited, keeps that Esc.
  *
  * Closed, the Esc belongs to what is open on screen: a dialog, anything marked `data-esc-claim` (useEscClaim), or a
  * field being edited. That is decided before any handler runs (capture), since the owner's own Esc handler may
@@ -53,7 +66,7 @@ export function useMenuHotkey(open: boolean, setOpen: (open: boolean) => void): 
     const capture = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
       if (open) {
-        if (editable(e.target) || outsideMenu(DIALOG_SELECTOR)) return
+        if (editable(e.target) || modalOverMenu()) return
         e.preventDefault()
         e.stopImmediatePropagation()
         if (!e.repeat) setOpen(false)

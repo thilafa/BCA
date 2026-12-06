@@ -368,16 +368,39 @@ describe('useMenuHotkey with something on screen claiming Esc', () => {
     expect(result.current.open).toBe(false)
   })
 
-  it('an open menu still leaves the Esc to a real dialog outside it', () => {
+  it('an open menu leaves the Esc to a modal dialog opened over it (the guide): the dialog gets it, the menu stays', () => {
     const { result } = mount(true)
     const dialog = document.createElement('div')
     dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
     document.body.appendChild(dialog)
+    const got = vi.fn()
+    document.addEventListener('keydown', got)
     try {
       esc()
+      // a window-dispatched event never reaches document; dispatch from the dialog to see it gets through
+      act(() => void dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+      expect(got).toHaveBeenCalledTimes(1)
       expect(result.current.open).toBe(true)
     } finally {
+      document.removeEventListener('keydown', got)
       dialog.remove()
+    }
+  })
+
+  it('an open menu takes the Esc over a non-modal side panel (HOLD ADJUST ABOARD): it closes, the pin stays', () => {
+    const { result } = mount(true)
+    act(() => result.current.focus.setPin(PIN))
+    const panel = document.createElement('aside')
+    panel.setAttribute('role', 'dialog')
+    panel.setAttribute('aria-label', 'Adjust aboard')
+    document.body.appendChild(panel)
+    try {
+      esc()
+      expect(result.current.open).toBe(false)
+      expect(result.current.focus.pin).toEqual(PIN)
+    } finally {
+      panel.remove()
     }
   })
 
