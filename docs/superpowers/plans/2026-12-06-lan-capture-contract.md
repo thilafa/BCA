@@ -16,7 +16,7 @@ HTTP-choice cookie.
 
 **Tech Stack:** TypeScript, Electron 45 main process, React 19, Vitest (projects node/client).
 
-**Spec:** `docs/superpowers/specs/2026-12-06-lan-capture-contract-design.md` (§1–§4; §5 is pending). Read it in full
+**Spec:** `docs/superpowers/specs/2026-12-06-lan-capture-contract-design.md` (§1–§6). Read it in full
 before your task. Mockups (scratch, git-ignored): `.superpowers/brainstorm/firewall-mockup/index.html` (firewall row),
 `entry.html` (entry page), `contract.html` (drawer: the right-hand variant **B** only). Section numbers (§n) refer to
 the spec.
@@ -641,10 +641,451 @@ On a tablet FIX is disabled and `CHANGE ON THE PC` follows (existing `CHANGE_ON_
   window); drawer groups render; Settings shows REPORTED READS.
 - [ ] **Step 3: Commit** `docs: LAN capture contract records`.
 
-### Task group §5 — Hold commodity textures and x-ray
+## Strand E — Hold: COLOR BY switch and x-ray (§5)
 
-Placeholder. §5 of the spec is pending the owner's mockup approval; its tasks will be appended here when §5 is added
-to the spec. Nothing in Tasks 1–15 depends on it.
+Spec §5 and mockup `.superpowers/brainstorm/firewall-mockup/hold2.html` (approved 2026-12-06, binding: switch
+`COLOR BY · LOCATION | CARGO`, the cargo chips as the colour legend in CARGO, the mark on every visible face on a
+plate of the box's own colour, x-ray = every other box at ~6 % fill and ~45 % edge lines in its own colour, the
+isolated boxes outlined in bone). Tasks 16–23 depend on none of Tasks 1–15 and run in this order. Task 20 (pad badges
+out, spec §6) is an owner decision added after the mockup.
+
+Facts the tasks build on (read before starting):
+- `src/core/model/commodityCodes.ts`: marks are handed out by contract `acceptedAt` (then id), objectives in order,
+  over every contract in `state.contracts` until ARCHIVE RUN. The returned `Map` iterates in hand-out order.
+- `src/client/components/hold/HoldCanvas.tsx` `boxMesh()` (≈586–618): `tone` is `bright` (hover/pin), `faded`
+  (`fadeOthers` and not bright), else `dimmed` when `dimOthers` and not in play. Fill comes from
+  `boxFill(locationColor(destId))`; `brightFill` / `fadedFill` / `dimmedFill` in `holdGeometry.ts` tint it.
+- `BoxMesh.tsx`: `DIM_OPACITY 0.7`, `FADE_OPACITY 0.22`; one `mark-label` plane on the top face
+  (`topLabelPlane`), texture `markLabelTexture(mark)` (ink on a transparent 2:1 card, cached per mark). Seams sit
+  `SEAM_LIFT 0.004` outside the faces, the label `LABEL_LIFT 0.005` with `polygonOffset`.
+- `HoldScreen.tsx`: `useHoldFocus()` holds one pin and one hover (`Focus` kinds `dest`, `cargo`, `group`, `box`;
+  Esc unpins). `bright` = boxes of pin ∪ hover; `fadeOthers` = the pin has a box on view. `CargoChips` is the
+  `nav.cargo-strip` between the toolbar and the viewport; `DestinationChips` is the `nav.hold-chips` overlay inside
+  `.hold-viewport`; `PadChips` paint each pad's letters on location-colour squares (removed by Task 20).
+- `HeldStopView` and `OverlayCard` both render `LazyHoldCanvas` with `dimOthers` and the step's `bright`; neither has
+  chips today.
+- Tests capture `LazyHoldCanvas` props by mocking the module (`tests/client/cargoChips.test.tsx`,
+  `holdChips.test.tsx`, `holdFocus.test.tsx`, `HoldScreen.held.test.tsx`, `overlayApp.test.tsx`); the scene is tested
+  with `@react-three/test-renderer` and a mocked `markLabel` module (`tests/client/HoldCanvas.test.tsx`).
+
+### Task 16: Cargo colours and the COLOR BY preference (pure pieces)
+
+Model tier: **sonnet**.
+
+**Files:**
+- Create: `src/core/model/commodityColors.ts`
+- Create: `src/client/components/hold/colorBy.ts`
+- Test: `tests/core/model/commodityColors.test.ts` (create), `tests/client/colorBy.test.ts` (create)
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // src/core/model/commodityColors.ts
+  /**
+   * commodityKey -> location palette index 1..12, in the order the marks were handed out (commodityCodes), so a
+   * colour lives exactly as long as its mark (LCC-R12). Past 12 commodities the colours repeat (LCC-R13).
+   */
+  export function commodityColors(codes: ReadonlyMap<string, string>): ReadonlyMap<string, number>
+  /** the colour index of one commodity (any spelling commodityKey folds); null when it has no mark (unknown cargo) */
+  export function colorOf(colors: ReadonlyMap<string, number>, commodity: string): number | null
+
+  // src/client/components/hold/colorBy.ts
+  export type ColorBy = 'location' | 'cargo'
+  export const COLOR_BY_KEY = 'bca.holdColorBy'
+  /** a stored value, else 'location' (anything else, null, storage refused) */
+  export function parseColorBy(raw: string | null): ColorBy
+  /** COLOR BY for this device: read once with try/catch, written with try/catch (a refusal keeps it for the page) */
+  export function useColorBy(): [ColorBy, (next: ColorBy) => void]
+  /** the palette index a box is painted with: its destination's (locationColor) or its commodity's (colorOf); null = steel */
+  export function boxColorIndex(colorBy: ColorBy, box: Pick<HoldBox, 'destId' | 'commodity'> | undefined, cargoColors: ReadonlyMap<string, number>): number | null
+  /** CSS colour of a commodity's swatch: var(--loc-n), or var(--dest-unknown) without a colour */
+  export function cargoColorVar(cargoColors: ReadonlyMap<string, number>, commodityKey: string): string
+  ```
+  `useColorBy` follows `useHologramToggle` in `holoClient.ts` exactly (lazy `useState(read)`, `useCallback` setter).
+
+- [ ] **Step 1: Write the failing tests.**
+  `tests/core/model/commodityColors.test.ts` (build `codes` with `commodityCodes` over `tests/builders.ts` contracts):
+  - `hands out 1, 2, 3 in mark order: the contract accepted first gets colour 1`
+  - `a contract accepted later never changes a colour already handed out`
+  - `a finished contract keeps its commodity's colour until ARCHIVE RUN (it stays in state.contracts)`
+  - `the 13th commodity wraps to colour 1`
+  - `colorOf folds case and spaces like codeOf; an unknown or empty name is null`
+  `tests/client/colorBy.test.ts`:
+  - `parseColorBy: 'cargo' and 'location' read back; null, '' and 'CARGO ' read as location`
+  - `useColorBy starts at location with empty storage and remembers cargo across a remount`
+  - `useColorBy survives storage that throws on read and on write (stays usable for the page)` (spy
+    `Storage.prototype.getItem/setItem` to throw)
+  - `boxColorIndex: location mode uses the destination's colour, unknown destination null; cargo mode uses the
+    commodity's colour, a box the view does not list null`
+  - `cargoColorVar gives var(--loc-n) and var(--dest-unknown) for no colour`
+- [ ] **Step 2: Run** `npx vitest run tests/core/model/commodityColors.test.ts tests/client/colorBy.test.ts` → FAIL.
+- [ ] **Step 3: Implement.** `commodityColors`: `[...codes.keys()].map((k, i) => [k, (i % LOCATION_COUNT) + 1])`
+  with `LOCATION_COUNT = 12` declared in core (core must not import the client palette; a comment points at
+  `LOCATION_PALETTE`). `boxColorIndex` in location mode calls `locationColor(destId)`.
+- [ ] **Step 4: Run** → PASS; `npm test`, `npm run typecheck` clean.
+- [ ] **Step 5: Commit** `feat(hold): cargo colours follow the cargo marks; COLOR BY remembered per device`.
+
+### Task 17: Mark planes on every visible face, and the mark plate
+
+Model tier: **opus** (rotations and a wall-floored bay).
+
+**Files:**
+- Modify: `src/client/components/hold/holdGeometry.ts` (add `faceLabelPlanes`; `topLabelPlane` unchanged)
+- Modify: `src/client/components/hold/markLabel.ts` (`markLabelTexture(mark, plate?)`)
+- Test: `tests/client/holdGeometry.test.ts` (new `describe('faceLabelPlanes')`), `tests/client/markLabel.test.ts`
+  (extend)
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // holdGeometry.ts
+  export interface FaceLabel {
+    /** 'top' (away from the floor) or the side it faces, in the bay frame: 'x+' | 'x-' | 'y+' | … */
+    face: 'top' | `${Axis}${'+' | '-'}`
+    position: Vec3
+    rotation: Vec3
+    width: number
+    height: number
+  }
+  /**
+   * The mark's planes on a box: the top (topLabelPlane) and the four sides, never the floor face. A side label stands
+   * upright (its +y along the bay's up axis, away from the floor), reads from outside (its +z is the face's outward
+   * normal), lies LABEL_LIFT outside the drawn face, and is a 2:1 plane sized to the face:
+   * width = min(fill × (horizontal extent − gap), 2 × fill × (up extent − gap)), fill as topLabelPlane (NARROW at ≤ 1 cell).
+   */
+  export function faceLabelPlanes(p: BoxPlacement, bay: Bay, gap: number): FaceLabel[]
+
+  // markLabel.ts
+  /**
+   * plate: a #rrggbb drawn as a rectangle behind the mark (mockup hold2.html: text width + 0.3 em, 0.95 em tall,
+   * centred), so seams crossing the face never cut through the mark; absent: today's transparent card.
+   * Cached per mark and plate.
+   */
+  export function markLabelTexture(mark: string, plate?: string): Texture
+  ```
+- [ ] **Step 1: Write the failing tests.**
+  `holdGeometry.test.ts`, `describe('faceLabelPlanes')` (reuse the file's `turn` / `normalOf` helpers):
+  - `five planes: the top and four sides, never the floor face`
+  - `each side faces outward and stands upright: its +z is the outward normal, its +y the bay's up axis`
+  - `each side lies just outside its drawn face, centred on it`
+  - `a side label is a 2:1 plane inside its face with a margin, its text along the face's horizontal side`
+  - `a 1-SCU box (1×1×1) still gets a label on each side, nearly the whole width (the narrow fill)`
+  - `a wall-floored bay (floor 'x-'): the top faces +x, the sides stand upright along x, none on the -x face`
+  - `the top entry equals topLabelPlane`
+  `markLabel.test.ts` (extend the recording 2D-context stand-in with `fillRect` and `fillStyle` history):
+  - `with a plate, a rectangle of that colour is drawn behind the mark, then the mark in ink`
+  - `one texture per mark and plate: same pair shared, another plate a new texture`
+  - `without a plate, nothing but the mark is drawn (today's card)` (the existing tests stay green)
+- [ ] **Step 2: Run** `npx vitest run tests/client/holdGeometry.test.ts tests/client/markLabel.test.ts` → FAIL.
+- [ ] **Step 3: Implement.** Build each side's rotation from a basis (`Matrix4.makeBasis(right, up, normal)` →
+  `Euler.setFromRotationMatrix`), `right = up × normal`, all in the bay group's frame from `bayCtx(bay, 0)` (`up`,
+  `upFlip`). `faceTo` stays for the top. The plate rectangle is drawn before `fillText` with the same fit factor.
+- [ ] **Step 4: Run** → PASS; full suite + typecheck.
+- [ ] **Step 5: Commit** `feat(hold): cargo mark planes on every side of a box, on a plate of its colour`.
+
+### Task 18: Boxes painted by COLOR BY, marks on every face, x-ray instead of the fade
+
+Model tier: **opus**.
+
+**Files:**
+- Modify: `src/client/components/hold/BoxMesh.tsx`
+- Modify: `src/client/components/hold/HoldCanvas.tsx` (`HoldCanvasProps`, `HoldScene.boxMesh`)
+- Modify: `src/client/components/hold/holdGeometry.ts` (drop `fadedFill` / `FADE_DESATURATE` if nothing else uses them)
+- Test: `tests/client/HoldCanvas.test.tsx` (extend; adapt the `markLabel` mock to record `(mark, plate)` and the
+  `Edges` mock to record `opacity`)
+
+**Interfaces:**
+- Consumes: Task 16 (`ColorBy`, `boxColorIndex`), Task 17 (`faceLabelPlanes`, `markLabelTexture(mark, plate)`).
+- Produces:
+  ```ts
+  // HoldCanvasProps additions
+  /** what a box's colour means (COLOR BY); 'location' when absent: the overlay card and the calibration tool */
+  colorBy?: ColorBy
+  /** commodityColors(codes): the commodity colours COLOR BY · CARGO paints with */
+  cargoColors?: ReadonlyMap<string, number>
+  /** (doc change only) something is pinned: every box not bright turns to x-ray (the box being moved never does) */
+  fadeOthers?: boolean
+  // BoxMeshProps: tone 'faded' renamed 'xray'
+  tone?: 'bright' | 'xray'
+  ```
+  The prop keeps the name `fadeOthers` (LCC-R15). `BoxMesh` constants: `XRAY_FILL = 0.06`, `XRAY_EDGE = 0.45`
+  (from the mockup); `FADE_OPACITY` goes.
+- Drawing rules (`BoxMesh`):
+  - Every box, both modes: one `mark-label` plane per `faceLabelPlanes` entry (`name="mark-label"`,
+    `userData={{ mark, face }}`), texture `markLabelTexture(mark, color)` where `color` is the fill the box is drawn
+    with (bright / dimmed tint included), so the plate always matches its face. Dimmed boxes keep `DIM_OPACITY` on
+    labels as today.
+  - `tone === 'xray'`: body `meshBasicMaterial` in the box's base colour, `opacity XRAY_FILL`, `depthWrite false`;
+    `Edges` in the same colour at `XRAY_EDGE`; no seams, no mark labels, no amber/bone outline, no badge; the mesh
+    takes no raycast (`raycast={noRaycast}`) (LCC-R16). An x-ray box keeps its `box:<id>` name.
+  - Bright boxes keep today's look (lighter tint, bone outline width 3): in x-ray they are the isolated ones.
+- `HoldScene.boxMesh`: `base = boxFill(boxColorIndex(colorBy ?? 'location', box, cargoColors ?? NO_COLORS))`;
+  `tone = bright ? 'bright' : fadeOthers && !picked && !moving ? 'xray' : undefined`. The `unknown` amber outline
+  still means destination unknown, in both modes.
+- [ ] **Step 1: Write the failing tests** in `HoldCanvas.test.tsx`:
+  - replace `lays a mark label on every box top face` with `lays the cargo mark on the top and the four sides of
+    every box, never the floor face` (5 `mark-label` per box; `face` values `top`, `x+`, `x-`, `z+`, `z-`)
+  - adapt `prints each box's cargo mark, one label per box…` to `…the same mark on every face of a box` (every label
+    of `a` has `mark: 'PI'`, the off-grid `pad` box too)
+  - `each label's plate is the colour the box is drawn with: its destination colour, its lighter tint when bright`
+  - `COLOR BY · CARGO: a box takes its commodity's colour, two commodities to one destination differ, a box the view
+    does not list is steel`
+  - `COLOR BY absent paints by destination (the overlay card, the calibration tool)`
+  - `COLOR BY · CARGO keeps the amber outline on a box whose destination is unknown`
+  - replace `with a pin, every other box fades strongly…` with `x-ray: with a pin, every other box is a 6 % fill in
+    its own colour with 45 % edges in that colour, no marks, no seams; it stays drawn`
+  - replace `a faded box can still be dragged, and the box being moved shows at full strength` with `an x-ray box is
+    not a pick target: a ray through it reaches the isolated box behind; the box being moved is never x-ray`
+  - `the hover alone (bright without a pin) x-rays nothing`
+  - keep `desaturates dimmed boxes toward steel…` and `dims boxes that are not highlighted…` green.
+- [ ] **Step 2: Run** `npx vitest run tests/client/HoldCanvas.test.tsx` → FAIL.
+- [ ] **Step 3: Implement.** Check `cargoChips.test.tsx`, `holdChips.test.tsx`, `holdFocus.test.tsx` still pass
+  unchanged (they assert `fadeOthers`, whose name is kept).
+- [ ] **Step 4: Run** → PASS; full suite + typecheck.
+- [ ] **Step 5: Commit** `feat(hold): boxes painted by COLOR BY, marks on every face, x-ray for a pin`.
+
+### Task 19: Tapping a box, or an empty spot, in 3D
+
+Model tier: **opus** (pointer paths shared with drag and tap-to-move).
+
+**Files:**
+- Modify: `src/client/components/hold/HoldCanvas.tsx` (`HoldScene` pointer handlers; `HoldCanvas` passes the prop
+  through and gives the `Canvas` an `onPointerMissed`)
+- Test: `tests/client/HoldCanvas.test.tsx` (new `describe('picking a box for x-ray (§5)')`)
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // HoldCanvasProps addition
+  /**
+   * a tap or click on a box that is not a drag: its id; a tap or click on no box: null. Absent: boxes take no
+   * pointer beyond moving (the calibration tool, the overlay card)
+   */
+  onPickBox?: (boxId: string | null) => void
+  ```
+- Rules (LCC-R17):
+  - Mouse, a box that can move: press starts the drag as today; a release within `TAP_SLOP` of the press with no
+    ghost shown → `onPickBox(id)`, nothing committed.
+  - Mouse or touch, a box that cannot move (preview, AFTER LOADING outside `movable`, the OFF-GRID pad, the held view):
+    a tap → `onPickBox(id)`.
+  - Touch, a box that can move: a tap selects it for a move as today **and** calls `onPickBox(id)`; tapping it again
+    cancels the move and calls `onPickBox(id)` again (the screen toggles the pin off).
+  - While a box is selected by touch, a tap on another box still stacks it there when legal (no pick); a tap off
+    every bay cancels the move and calls `onPickBox(null)`.
+  - No move under way: a tap or click that hits no box (`Canvas onPointerMissed`, filtered by the same `TAP_SLOP`
+    press/release check so an orbit drag never counts) → `onPickBox(null)`.
+  - X-ray boxes take no pointer (Task 18), so a tap through one reaches the box behind or counts as empty.
+- [ ] **Step 1: Write the failing tests:**
+  - `mouse: a click on a movable box picks it and moves nothing; a drag does not pick`
+  - `a tap on a box that cannot move picks it (preview: no onMoveBox)`
+  - `touch: a tap on a movable box selects it for a move and picks it; the same box again cancels and picks it again`
+  - `touch: with a box selected, a tap on another box where it fits stacks it and picks nothing`
+  - `a tap off every box picks null; an orbit drag that ends off the boxes picks nothing`
+  - `a box on the OFF-GRID pad can be picked`
+  - `without onPickBox nothing changes: the existing drag and tap-tap tests stay green`
+- [ ] **Step 2: Run** `npx vitest run tests/client/HoldCanvas.test.tsx` → FAIL.
+- [ ] **Step 3: Implement** on the existing `pressed` / `isTap` / `finish` / `tapSpot` paths; every box on view gets
+  `onPointerDown`/`onPointerUp` when `onPickBox` is set.
+- [ ] **Step 4: Run** → PASS; full suite + typecheck.
+- [ ] **Step 5: Commit** `feat(hold): tapping a box or an empty spot reports it to the screen`.
+
+### Task 20: Remove the pad letter badges from the 3D hold (owner decision, spec §6)
+
+Model tier: **sonnet**. Owner, 2026-12-06: the per-pad badges are HTML overlays that are never occluded, show through
+the hull and repeat the colour; letters stay only in the destination chips and the UNLOAD / LOAD lists (A1, A2 pull
+order). X-ray on a destination chip (Tasks 18–19) is how a destination's boxes are found. No mockup needed.
+
+Checked at `9a8cd94`: `PadChipLabel`, `padAnchor`, `padDests`, `PadChip` are used only by `PadChips.tsx` itself and
+`HoldCanvas.tsx`; `padDestinations` (`holdModel.ts`) only by `HoldCanvas.tsx`'s `padChips` memo. Nothing survives, so
+the whole file goes. `.group-letter` (the lists' square) stays; only its `.pad-badge` variant goes.
+
+**Files:**
+- Delete: `src/client/components/hold/PadChips.tsx`, `tests/client/padChips.test.tsx`
+- Modify: `src/client/components/hold/HoldCanvas.tsx` (drop the `PadChips` import, `padDestinations` import,
+  `PadChipsSource`, the `pads` prop, the `padChips` memo and `<PadChips …/>`)
+- Modify: `src/client/components/hold/holdModel.ts` (drop `padDestinations` and its types if nothing else uses them;
+  re-grep first) and `tests/client/holdModel.test.ts` (drop its cases)
+- Modify: `src/client/screens/HoldScreen.tsx` (drop `pads={…}` at ≈523 and in the held `canvas` at ≈430;
+  `destFocus` / `padHighlight` go)
+- Modify: `src/client/components/hold/HeldStopView.tsx` (`canvas` Pick loses `'pads'`)
+- Modify: `src/client/overlay/OverlayCard.tsx` (`canvas.pads` and the `PadChipsSource` import go),
+  `src/client/overlay/OverlayApp.tsx` (≈219: no `pads`)
+- Modify: `src/client/theme.css` (≈2729–2768: `.pad-chip*`, `.group-letter.pad-badge`, `.pad-chip .group-letter.*`)
+- Modify: `docs/superpowers/rulings.md` (append to RK-R8, RK-R15 and RK-R17: `— superseded 2026-12-06 by LCC-R20:
+  pad badges removed`)
+- Test: `tests/client/HoldScreen.held.test.tsx` (≈82), `tests/client/overlayApp.test.tsx` (≈274),
+  `tests/client/HoldCanvas.test.tsx` (new case)
+
+**Interfaces:**
+- Removes: `PadChipsSource`, `HoldCanvasProps.pads`, `PadChips`, `PadChipLabel`, `padAnchor`, `padDests`,
+  `padDestinations`. Produces nothing new.
+
+- [ ] **Step 1: Write the failing tests / adapt:**
+  - `HoldCanvas.test.tsx`: `draws no letter badge on any pad: no HTML label beyond the ruler, the badges of boxes in
+    play and the OFF-GRID pad` (count the mocked `Html` children before/after).
+  - `HoldScreen.held.test.tsx` ≈82 and `overlayApp.test.tsx` ≈274: replace `expect(props.pads?.letters)…` with
+    `expect(props).not.toHaveProperty('pads')`.
+  - `holdChips.test.tsx` and `cargoChips.test.tsx` stay green unchanged (the chips keep their letters).
+- [ ] **Step 2: Run** `npx vitest run tests/client/HoldCanvas.test.tsx tests/client/HoldScreen.held.test.tsx
+  tests/client/overlayApp.test.tsx` → FAIL.
+- [ ] **Step 3: Implement** the removals; `npx tsc` errors are the checklist. `rg "pad-chip|PadChip|padDestinations|
+  pads=" src tests` (Grep tool) returns nothing afterwards.
+- [ ] **Step 4: Run** → PASS; full suite + typecheck.
+- [ ] **Step 5: Commit** `refactor(hold): no letter badges on the pads; the chips and lists keep the letters`.
+
+### Task 21: COLOR BY switch, cargo legend and box x-ray on the Hold screen
+
+Model tier: **sonnet**.
+
+**Files:**
+- Create: `src/client/components/hold/ColorBySwitch.tsx`
+- Modify: `src/client/components/hold/CargoChips.tsx` (switch slot, swatch in CARGO)
+- Modify: `src/client/screens/HoldScreen.tsx` (≈218, 339–377, 492–530)
+- Modify: `src/client/help/helpText.ts` (`hold.cargo` body; new `hold.colorBy`)
+- Modify: `src/client/theme.css` (`.color-by`; reuse `.segmented`, `.hold-chip-swatch`)
+- Test: `tests/client/colorBySwitch.test.tsx` (create), `tests/client/cargoChips.test.tsx`,
+  `tests/client/holdChips.test.tsx` (adapt and extend)
+
+**Interfaces:**
+- Consumes: Task 16 (`useColorBy`, `commodityColors`, `cargoColorVar`), Task 18 (`colorBy`, `cargoColors`), Task 19
+  (`onPickBox`), Task 20 (no pad badges).
+- Produces:
+  ```ts
+  // ColorBySwitch.tsx
+  export interface ColorBySwitchProps { value: ColorBy; onChange: (next: ColorBy) => void }
+  /** `COLOR BY` label (Tip hold.colorBy) + a .segmented pair LOCATION | CARGO, touch-target, aria-pressed */
+  export function ColorBySwitch(props: ColorBySwitchProps): React.JSX.Element
+  // CargoChips: new props
+  colorBy: ColorBy
+  colors: ReadonlyMap<string, number>   // commodityColors
+  onColorBy: (next: ColorBy) => void
+  ```
+- Layout (LCC-R14): the `nav.cargo-strip[aria-label=Cargo]` row is always drawn with a ship and starts with
+  `ColorBySwitch`, then the `CARGO` label and the chips (none while no box is on view).
+  - **LOCATION** (default): today's screen: cargo chips without swatch, `DestinationChips` overlay as the colour
+    legend.
+  - **CARGO**: each cargo chip starts with a `hold-chip-swatch` in `cargoColorVar(colors, key)` (unknown cargo: the
+    `unknown` swatch); `DestinationChips` is not rendered (a colour on screen means one thing).
+  - Switching mode clears the pin (`focus.setPin(null)`).
+- Box picks: `onPickBox={(id) => id === null ? focus.setPin(null) : focus.togglePin(colorBy === 'cargo' ?
+  { kind: 'cargo', commodity: cargoOf.get(id) ?? '' } : { kind: 'dest', destId: destOf.get(id) ?? null })}` — a box
+  isolates its colour group (LCC-R18). Preview stops pass it too (display-only).
+- Help: `hold.cargo` → "In COLOR BY LOCATION a box's colour is where it goes; in CARGO, what is inside it. The
+  two-letter mark on every side is what is inside. Tap a chip or a box to see only that cargo; tap it again, an
+  empty spot or Esc to let go." `hold.colorBy` → title `COLOR BY`, one sentence on what each side paints. Check that no help
+  text mentions pad letters (Task 20).
+- [ ] **Step 1: Write the failing tests** (`colorBySwitch.test.tsx`, fixtures as in `cargoChips.test.tsx`):
+  - `the switch sits first in the strip, LOCATION pressed by default, both buttons at least touch-target`
+  - `CARGO: the canvas gets colorBy cargo and the run's commodity colours; the chips show a swatch in the commodity's
+    colour; the destination chips are gone`
+  - `LOCATION again: the destination chips come back, no swatch on the cargo chips`
+  - `the choice survives a remount (this device), and a storage that throws still switches`
+  - `switching mode drops a pin`
+  - `a box tapped in 3D in CARGO pins its commodity (its chip pressed, the canvas fades the rest); the same box again
+    unpins; an empty spot unpins`
+  - `a box tapped in 3D in LOCATION pins its destination chip`
+  - `with no box on view the strip shows the switch alone (no Cargo chips)`
+  - `the switch and its tip: HELP['hold.colorBy'] is used`
+  Adapt: `cargoChips.test.tsx` `is not shown while no box is on view` → `…shows the switch alone…`; `one chip per
+  commodity … no colour swatch` stays true in LOCATION (rename `…; no colour swatch in COLOR BY LOCATION`); the help
+  test's regexes still hold. `holdChips.test.tsx` unchanged (LOCATION).
+- [ ] **Step 2: Run** the four files → FAIL.
+- [ ] **Step 3: Implement.** `HoldScreen` owns `const [colorBy, setColorBy] = useColorBy()` and
+  `const cargoColors = commodityColors(codes)`; passes both to `LazyHoldCanvas`, `CargoChips` and (Task 22)
+  `HeldStopView`. Screenshot the dev build (port 4799, scratch data) in LOCATION, CARGO and CARGO + x-ray against
+  `hold2.html`, at 1280 px and at 800×1280; judge mark legibility on 1-SCU sides; do not commit screenshots.
+- [ ] **Step 4: Run** → PASS; full suite + typecheck (`helpCoverage` included).
+- [ ] **Step 5: Commit** `feat(hold): COLOR BY LOCATION | CARGO with the cargo legend; a tapped box x-rays the rest`.
+
+### Task 22: The held view gets the switch and x-ray; the overlay card stays by location
+
+Model tier: **sonnet**.
+
+**Files:**
+- Modify: `src/client/components/hold/HeldStopView.tsx`
+- Modify: `src/client/screens/HoldScreen.tsx` (pass `colorBy`, `onColorBy`, `cargoColors` to `HeldStopView`)
+- Test: `tests/client/HoldScreen.held.test.tsx` (extend), `tests/client/overlayApp.test.tsx` (one case)
+
+**Interfaces:**
+- Consumes: Tasks 16, 18, 19, 20, 21 (`ColorBySwitch`, `CargoChips`, `DestinationChips`, `useHoldFocus`, `holdCargo`,
+  `holdLegend`).
+- Produces: `HeldStopViewProps` gains `colorBy: ColorBy`, `onColorBy`, `cargoColors`, plus what the legend needs
+  (`locationById`, `letters`, `nextDrop` input) — or the screen passes ready `cargoEntries` / `legendEntries` (builder's
+  choice within this file's pattern).
+- Rules (LCC-R19): above the held canvas the same strip as the Hold screen (switch + cargo chips, swatches in CARGO)
+  and, in LOCATION, the destination chips overlay. The held view keeps its own `useHoldFocus` (a pin made on the
+  normal view never lights the held view; the existing test stays). Unpinned: today's step highlight
+  (`drawn.bright`, `dimOthers`). Pinned (chip or box tap): `bright` = the pin's boxes only, `fadeOthers` when one is on
+  view. Display-only otherwise: no `onMoveBox`.
+  The overlay card passes no `colorBy` (by location, no switch, no x-ray); its marks reach the sides through
+  `BoxMesh` with no change in `OverlayCard.tsx`.
+- [ ] **Step 1: Write the failing tests:**
+  - `the held view shows COLOR BY and follows the screen's choice (one setting for both)`
+  - `held, CARGO: the cargo chips carry swatches and the canvas gets colorBy cargo`
+  - `held: a cargo chip pinned x-rays the rest; unpinned, the selected step lights as before`
+  - `held: a box tapped in 3D pins its group; an empty spot unpins`
+  - keep `a CARGO chip pinned before the stop was held does not light the held view` (update its
+    `fadeOthers` expectation only if the held view now passes `false` instead of `undefined`)
+  - `overlayApp.test.tsx`: `the overlay card paints by destination: no colorBy, no onPickBox`
+- [ ] **Step 2: Run** `npx vitest run tests/client/HoldScreen.held.test.tsx tests/client/overlayApp.test.tsx` → FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** → PASS; full suite + typecheck.
+- [ ] **Step 5: Commit** `feat(hold): the held view gets COLOR BY and x-ray`.
+
+### Task 23: §5 records and smoke
+
+Model tier: **sonnet** (the controller judges the screenshots).
+
+**Files:**
+- Modify: `docs/superpowers/rulings.md` (LCC-R12..R20), `docs/superpowers/decisions-log.md` (owner REVIEW: side
+  marks readable on 1-SCU boxes on the Fire HD 10; x-ray frame rate on the Fire HD 10 with a full hold; COLOR BY ·
+  CARGO legibility of 12 colours in game light), `README.md` (Hold section: cargo marks on every side, COLOR BY,
+  tap to x-ray; it does not mention cargo marks yet)
+- [ ] **Step 1:** `npm test`, `npm run typecheck`, `node scripts/check-public-ready.mjs` → clean.
+- [ ] **Step 2:** `npm run dist:dir` in the main checkout; smoke `dist/win-unpacked/BCA.exe
+  --user-data-dir=<scratch>` with `"port":4799` (never 4787; LAN stays off): seed two commodities to one destination
+  and one to another; check LOCATION, CARGO, x-ray from a chip, from a box, Esc, an empty-spot tap; the held view;
+  the OVERLAY card unchanged except side marks. Screenshots stay in scratch.
+- [ ] **Step 3: Commit** `docs: hold COLOR BY and x-ray records`.
+
+(If Task 15 has not run yet when Strand E lands, fold Task 23's records into it and keep one smoke.)
+
+---
+
+## Rulings made while planning §5 (append to the plan's list)
+
+- LCC-R12: cargo colours are handed out in mark order (`commodityCodes` insertion order: contract `acceptedAt`, then
+  objective order), not in the order boxes are loaded — why: the spec asks for the marks' lifetime rule, and a
+  derivation from the hold would re-colour boxes as cargo comes and goes — cost if wrong: a commodity accepted first
+  but loaded later takes the earlier colour (no visible harm; the legend names it).
+- LCC-R13: past 12 commodities in one run the cargo colours repeat (index mod 12) — why: no new palette (spec), and
+  the mark on every face tells two same-colour commodities apart — cost if wrong: two chips with one swatch in a
+  13+-commodity run.
+- LCC-R14: LOCATION keeps today's screen (cargo chips without swatch above, destination chips overlay as the colour
+  legend); CARGO adds swatches to the cargo chips and hides the destination chips; the switch heads the cargo strip
+  — why: the mockup's one-legend-per-mode, without removing the 0.3.9 cargo chips from the default mode — cost if
+  wrong: one more row-mate to move if the owner wants the mockup's exact LOCATION row (destination chips in the strip).
+- LCC-R15: the `fadeOthers` prop keeps its name and now means x-ray; every pin (cargo chip, destination chip, list
+  group, box row, 3D box) x-rays — why: one look for "pinned", and ~20 test assertions keep their meaning — cost if
+  wrong: a pinned list group looks stronger than the owner wants (a constant in `BoxMesh`).
+- LCC-R16: x-ray boxes are not pick targets (no drag, no tap) — why: a ghost in front of the isolated box would
+  swallow the tap meant for it — cost if wrong: to move a ghosted box the owner unpins first.
+- LCC-R17: on touch, a tap on a movable box both selects it for a move and isolates it; the same box again cancels
+  both — why: in BEFORE every box is movable, so a pick that excluded movable boxes would never fire on the tablet,
+  and the cyan-selected box already stands out — cost if wrong: a box picked only to look at shows the move ghost
+  path; tapping it again clears it.
+- LCC-R18: a tapped box isolates its colour group (its commodity in CARGO, its destination in LOCATION), not the
+  single box — why: the mockup's "X-RAY ON QU" after "TAP A CHIP OR A BOX", and the matching chip lights so the pin is
+  visible and undoable — cost if wrong: a single-box isolate needs the `box` focus kind (already exists).
+- LCC-R19: the held view gets the same strip and x-ray with its own pin; the overlay card stays by location with no
+  switch — why: spec bullet 1 names the held view; bullet 4 keeps the overlay as it is; the overlay page has no room
+  for a switch — cost if wrong: an owner who plays in CARGO sees location colours on the overlay.
+- LCC-R20 (owner, 2026-12-06, spec §6): the pad letter badges leave the Hold screen's 3D view, the held view and the
+  overlay card;
+  letters stay in the destination chips and the UNLOAD / LOAD lists; supersedes RK-R8, RK-R15, RK-R17 — why: HTML
+  badges are never occluded, show through the hull and repeat the colour; x-ray on a destination chip finds a
+  destination's boxes — cost if wrong: in TOP view a pad's destination is read from its box colours or by x-ray, not
+  a letter; restoring the file from git is the way back.
 
 ---
 
