@@ -129,7 +129,8 @@ describe('scripts/check-ocr-models.mjs', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
-  })
+    // three fresh Node processes: together they can pass 5 s while the whole suite loads the CPU
+  }, 30_000)
 })
 
 describe('release workflow', () => {
