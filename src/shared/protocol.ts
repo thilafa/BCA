@@ -46,6 +46,15 @@ export const CHANGE_ON_PC = 'CHANGE ON THE PC'
 
 export const NOTHING_TO_UNDO = 'NOTHING TO UNDO'
 
+export type NetworkProfile = 'Private' | 'Public' | 'Domain'
+
+/** Windows Firewall status of the LAN port (PC only; absent while unknown). */
+export interface FirewallStatus {
+  state: 'allowed' | 'blocked' | 'fixing'
+  /** the profile of the network carrying the LAN address */
+  profile: NetworkProfile
+}
+
 /** A crop rectangle as fractions (0-1) of the captured frame, so it holds at any resolution. */
 export interface CaptureCrop {
   x: number
