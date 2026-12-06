@@ -4,7 +4,7 @@ import type { BoxPlacement } from '../core/hold/types'
 import { legPath, singleLeg } from '../core/model/legs'
 import { sanitizeLocationColors, withLocationColors } from '../core/model/locationColors'
 import { migratedRun } from '../core/model/run'
-import { emptyState, type AppState, type ArchivedRun, type Contract, type ContractRead, type PlanSnapshot, type Run, type RunTotals, type StopCargo, type StopRecord } from '../core/model/types'
+import { emptyState, MAX_CONTRACT_READS, type AppState, type ArchivedRun, type Contract, type ContractRead, type PlanSnapshot, type Run, type RunTotals, type StopCargo, type StopRecord } from '../core/model/types'
 
 const chains = new Map<string, Promise<void>>()
 
@@ -191,7 +191,7 @@ function withLegs(parsed: AppState): Pick<AppState, 'contracts' | 'collected'> {
 
 const ENGINES = ['claude', 'openai', 'paddle'] as const
 
-/** One contract's saved reads (ContractRead[]); malformed entries are dropped, none left: no key. */
+/** One contract's saved reads (ContractRead[]); malformed entries are dropped, the newest MAX_CONTRACT_READS kept, none left: no key. */
 function contractReadsOf(v: unknown): ContractRead[] | undefined {
   if (!Array.isArray(v)) return undefined
   const kept: ContractRead[] = []
@@ -203,7 +203,7 @@ function contractReadsOf(v: unknown): ContractRead[] | undefined {
     if (amount(r.ms)) read.ms = r.ms
     kept.push(read)
   }
-  return kept.length > 0 ? kept : undefined
+  return kept.length > 0 ? kept.slice(-MAX_CONTRACT_READS) : undefined
 }
 
 /** Every contract with its saved reads sanitized (the key is dropped when none survive). */

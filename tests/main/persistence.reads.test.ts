@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { emptyState, type Contract } from '@core/model/types'
+import { emptyState, MAX_CONTRACT_READS, type Contract } from '@core/model/types'
 import { loadState } from '../../src/main/persistence'
 import { objective } from '../builders'
 
@@ -31,5 +31,14 @@ describe('loadState: Contract.reads', () => {
     const loaded = loadState(file, ISO)
     expect('reads' in loaded.contracts.c1!).toBe(false)
     expect('reads' in loaded.contracts.c2!).toBe(false)
+  })
+
+  it('keeps at most MAX_CONTRACT_READS, the newest (the reducer appends, so the last ones)', () => {
+    const reads = Array.from({ length: MAX_CONTRACT_READS + 3 }, (_, i) => ({ id: `r${i}`, appliedAt: ISO }))
+    writeFileSync(file, JSON.stringify({ ...emptyState(), contracts: { c1: contract('c1', { reads }) } }))
+    const kept = loadState(file, ISO).contracts.c1!.reads!
+    expect(kept).toHaveLength(MAX_CONTRACT_READS)
+    expect(kept[0]!.id).toBe('r3')
+    expect(kept.at(-1)!.id).toBe(`r${MAX_CONTRACT_READS + 2}`)
   })
 })

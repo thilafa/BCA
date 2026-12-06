@@ -75,7 +75,8 @@ tentando ser o firewall dele").
 off for that profile, or an enabled inbound Allow rule covers TCP on the LAN port for this executable
 (`process.execPath`; in dev that is `electron.exe`) or for the port alone, **and** no enabled inbound Block rule for
 this executable covers that profile (Block wins in Windows Firewall). Run it when LAN turns on, when the port
-changes, after FIX, and on a slow poll (about 30 s) while LAN is on, so a network change shows up. A PowerShell
+changes, after FIX, and on a slow poll while LAN is on, so a network change shows up: every 30 s while the status is
+NOT OK, fixing or unknown, every 5 min once OK (LCC-R26). A PowerShell
 `Get-NetFirewall*` query is fine; it must never block the server and must time out.
 
 **FIX** (PC only — loopback-only like every LAN setting; tablets see the status and `CHANGE ON THE PC`): one
@@ -111,7 +112,8 @@ Replaces ruling CF-R6's "one read at a time; the hotkey joins whatever runs".
 
 - Every trigger — hotkey, AUTO-SCAN ON CONTRACT ACCEPT, SCAN, targeted CAPTURE — **captures immediately**, plays the
   shutter (same rule as today: after the frame is taken, PC window only), and puts `{shot, target, at}` in a FIFO.
-  Captures themselves are serialized (they are fast); reading is serialized and runs from the FIFO.
+  Captures run one at a time and each takes about 1–2 s, so the rule is "wait for the shutter, then change the
+  screen"; reading is serialized and runs from the FIFO.
 - Queue cap 10 captures waiting (matches the reads queue). A trigger with the queue full takes no capture and shows
   `READ QUEUE FULL` in the status; no shutter.
 - Auto-scan: each accept schedules its own capture after `AUTO_SCAN_DELAY_MS`; the "one more after the read" logic

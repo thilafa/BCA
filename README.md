@@ -110,9 +110,9 @@ There are three ways in, and you can mix them:
   calibrated area and fills in or checks the contract: reward, largest box size, commodities, amounts and places. A
   clean read is added directly (with UNDO); anything uncertain opens a review first. If a read could belong to more
   than one contract, BCA asks **WHICH CONTRACT?** instead of adding a duplicate. **NOTHING RECOGNIZED — CHECK THE
-  CROP** means the calibrated area missed the panel. Every press takes its picture at once (you hear the shutter) and
-  the reads run one after another, so you can move on as soon as you hear it; the top band shows
-  **READING 1/3** while reads wait, and **READ QUEUE FULL** after 10.
+  CROP** means the calibrated area missed the panel. Every press takes its own picture and the reads run one after
+  another. Each picture takes about 1–2 s and pictures are taken one at a time, so wait for the shutter, then change
+  the screen; the top band shows **READING 1/3** while reads wait, and **READ QUEUE FULL** after 10.
 - **+ CONTRACT** on the Manifest screen opens a form: commodity, destination, pickup, reward and max box size. Press
   **APPLY & RECALCULATE**.
 
