@@ -53,3 +53,12 @@ export function shouldAutoOpen(state: AppState | null, settings: PublicSettings 
   if (!state || !settings) return false
   return !settings.guideShown && isFresh(state)
 }
+
+/**
+ * The home's SET UP card (spec §5.3): the first run on the PC lasts while the guide would still open by itself, or
+ * while a fresh install has not found the game log yet.
+ */
+export function setUpPending(state: AppState | null, settings: PublicSettings | null, log: LogStatus | null | undefined): boolean {
+  if (!state || !settings) return false
+  return shouldAutoOpen(state, settings) || (isFresh(state) && log?.connected !== true)
+}

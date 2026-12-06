@@ -31,6 +31,7 @@ import { CalibrateScreen } from './screens/CalibrateScreen'
 import { FlightScreen } from './screens/FlightScreen'
 import { HoldScreen } from './screens/HoldScreen'
 import { HoloCalibrateScreen } from './screens/HoloCalibrateScreen'
+import { HomeScreen } from './screens/HomeScreen'
 import { ManifestScreen } from './screens/ManifestScreen'
 import { RouteScreen } from './screens/RouteScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
@@ -41,7 +42,12 @@ type Calibrating = 'contract' | 'freight' | 'hologram'
 type NavState = NavMemory & { current: ViewId }
 
 /** this screen's navigation, kept in its own browser storage (never shared with other screens, spec §4) */
-function useNavMemory(): { nav: NavState; go: (v: ViewId, hudContext?: HudContext) => void; pressHud: (c: FlightContext) => void } {
+function useNavMemory(): {
+  nav: NavState
+  go: (v: ViewId, hudContext?: HudContext) => void
+  setStart: (v: ViewId) => void
+  pressHud: (c: FlightContext) => void
+} {
   const [nav, setNav] = useState<NavState>(() => {
     const stored = loadNav()
     return { ...stored, current: initialView(stored) }
@@ -50,14 +56,16 @@ function useNavMemory(): { nav: NavState; go: (v: ViewId, hudContext?: HudContex
   const go = useCallback((v: ViewId, hudContext?: HudContext): void => {
     setNav((n) => ({ ...n, current: v, hudContext: hudContext ?? n.hudContext, lastCargo: v.startsWith('cargo/') ? v : n.lastCargo }))
   }, [])
+  /** Home's OPEN THIS AT START ON THIS SCREEN */
+  const setStart = useCallback((v: ViewId): void => setNav((n) => ({ ...n, start: v })), [])
   // the strip's SHIP / ON FOOT: pins it, or goes back to automatic when it is the pinned one
   const pressHud = useCallback((c: FlightContext): void => setNav((n) => ({ ...n, hudContext: n.hudContext === c ? null : c })), [])
-  return { nav, go, pressHud }
+  return { nav, go, setStart, pressHud }
 }
 
 function Shell(): React.JSX.Element {
   const bca = useBca()
-  const { nav, go, pressHud } = useNavMemory()
+  const { nav, go, setStart, pressHud } = useNavMemory()
   const view = nav.current
   const [calibrating, setCalibrating] = useState<Calibrating | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -302,7 +310,7 @@ function Shell(): React.JSX.Element {
       ) : (
         view !== 'hud' && <ViewStrip navKey={navKey} label={calibrating !== null ? CALIBRATE_LABEL : viewLabel(view, nav.hudContext)} />
       )}
-      <main className={view === 'hud' ? 'screen screen-fixed screen-hud' : view === 'cargo/route' || view === 'cargo/hold' ? 'screen screen-fixed' : 'screen'}>
+      <main className={view === 'hud' ? 'screen screen-fixed screen-hud' : view === 'home' ? 'screen screen-home' : view === 'cargo/route' || view === 'cargo/hold' ? 'screen screen-fixed' : 'screen'}>
         {view === 'cargo/manifest' ? (
           <ManifestScreen onOpenSettings={() => goView('settings')} onAddContract={openAddContract} />
         ) : view === 'cargo/route' ? (
@@ -313,7 +321,14 @@ function Shell(): React.JSX.Element {
         ) : view === 'hud' ? (
           <FlightScreen navKey={navKey} context={nav.hudContext} onContext={pressHud} onShown={setHudShown} />
         ) : view === 'home' ? (
-          <Placeholder title="HOME" />
+          <HomeScreen
+            nav={nav}
+            onOpen={(v, { hudContext, asStart }) => {
+              goView(v, hudContext)
+              if (asStart) setStart(v)
+            }}
+            onSetUp={() => setGuideOpen(true)}
+          />
         ) : view === 'connections' ? (
           <Placeholder title="CONNECTIONS" />
         ) : calibrating === 'contract' ? (
@@ -350,7 +365,7 @@ function Shell(): React.JSX.Element {
   )
 }
 
-/** a view still to come (Home in Task 5, Connections in Task 6): its name; the BCA menu is the way on */
+/** a view still to come (Connections in Task 6): its name; the BCA menu is the way on */
 function Placeholder({ title }: { title: string }): React.JSX.Element {
   return (
     <section className="panel" aria-label={title}>
