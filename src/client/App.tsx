@@ -28,6 +28,9 @@ import { ManifestScreen } from './screens/ManifestScreen'
 import { RouteScreen } from './screens/RouteScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 
+/** SCAN is held at most this long when no capture shows up in the read queue: it never stays stuck */
+export const SCAN_RELEASE_MS = 15_000
+
 function Shell(): React.JSX.Element {
   const bca = useBca()
   useHttpsUpgrade({ local: bca.local, httpsOn: bca.status?.lanHttps?.state === 'on' })
@@ -77,8 +80,26 @@ function Shell(): React.JSX.Element {
   const readId = useRef<string | null>(null)
   readId.current = bca.reads.at(-1)?.id ?? null
 
+  /**
+   * SCAN captures at once and its read arrives later through the reads queue (spec §3): the button is held only until
+   * the read queue shows a capture taken, failed or refused after the press, or SCAN_RELEASE_MS at most
+   */
+  const queueMark = (q: typeof bca.readQueue): string => `${q?.capturedAt ?? ''}|${q?.failed?.at ?? ''}|${q?.fullAt ?? ''}`
+  const markAtPress = useRef('')
+  const press = useRef(0)
+  const queueNow = queueMark(bca.readQueue)
+  useEffect(() => {
+    if (scanning && queueNow !== markAtPress.current) setScanning(false)
+  }, [scanning, queueNow])
+  useEffect(() => {
+    if (!scanning) return
+    const t = setTimeout(() => setScanning(false), SCAN_RELEASE_MS)
+    return () => clearTimeout(t)
+  }, [scanning])
   const scan = async (): Promise<void> => {
     const before = readId.current
+    const mine = ++press.current
+    markAtPress.current = queueNow
     setScanning(true)
     setScanError(null)
     try {
@@ -88,7 +109,8 @@ function Shell(): React.JSX.Element {
     } catch (e) {
       setScanError(messageOf(e))
     } finally {
-      setScanning(false)
+      // a later press holds the button for its own shot
+      if (press.current === mine) setScanning(false)
     }
   }
   const reads = bca.reads
