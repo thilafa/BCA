@@ -116,6 +116,21 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
   const flag = (path: string, confidenceKey: string, ok: boolean): void => {
     if (!ok || (raw.confidence[confidenceKey] ?? 0) < MIN_CONFIDENCE) uncertain.push(path)
   }
+  /**
+   * The place's name part (the text before the first " above "; the rest is only a reference, which the game may cut)
+   * is the matched location's name in full.
+   */
+  const certainName = (text: string, id: string | null): boolean => {
+    const name = id === null ? undefined : ref.locationById.get(id)?.name
+    return name !== undefined && text.split(/\s+above\s+/i)[0]!.trim().toLowerCase() === name.trim().toLowerCase()
+  }
+  // a place nothing matched (or only guessed) is uncertain; a name read in full is certain whatever the engine's
+  // confidence; otherwise the confidence decides
+  const flagPlace = (path: string, confidenceKey: string, text: string, place: { id: string | null; guessed: boolean } | null): void => {
+    const matched = place !== null && place.id !== null && !place.guessed
+    if (matched && certainName(text, place.id)) return
+    flag(path, confidenceKey, matched)
+  }
 
   const title = clean(raw.title)
   flag('title', 'title', title !== null)
@@ -123,8 +138,10 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
   const reward = parseReward(raw.reward)
   flag('reward', 'reward', reward !== null)
 
+  // the contract screen often does not show it (it is further down the details): absent is expected, an unreadable
+  // or unconfident one is not
   const maxBoxSize = parseMaxBox(raw.maxBoxSize, ship)
-  flag('maxBoxSize', 'maxBoxSize', maxBoxSize !== null)
+  if (clean(raw.maxBoxSize) !== null) flag('maxBoxSize', 'maxBoxSize', maxBoxSize !== null)
 
   const objectives = raw.objectives.map((o, i) => {
     const p = `objectives.${i}`
@@ -148,7 +165,7 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
       const locationId = place?.id ?? null
       // a pickup place nothing matched (or only guessed) is flagged; no place at all (only an amount) is the
       // missing field of the list
-      flag(`${at}.location`, `${p}.pickups.${j}.location`, locationId !== null && !place!.guessed)
+      flagPlace(`${at}.location`, `${p}.pickups.${j}.location`, rawLocation ?? '', place)
       // an amount is usually not shown: absent is expected, an unreadable or unconfident one is not
       const scu = parseScu(rawAmount)
       if (rawAmount !== null) flag(`${at}.scu`, `${p}.pickups.${j}.scu`, scu !== null)
@@ -157,8 +174,9 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
     if (pickups.length === 0) {
       const rawLocation = clean(o.pickup)
       if (rawLocation !== null) {
-        const { id: locationId, guessed, assumed } = locate(rawLocation)
-        flag(`${p}.pickup`, `${p}.pickup`, locationId !== null && !guessed)
+        const place = locate(rawLocation)
+        const { id: locationId, assumed } = place
+        flagPlace(`${p}.pickup`, `${p}.pickup`, rawLocation, place)
         pickups.push({ locationId, rawLocation, scu: null, ...(assumed && { assumed: GAME_PLACEHOLDER }) })
       }
     }
@@ -167,7 +185,7 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
     const rawDestination = clean(o.destination)
     const destination = rawDestination === null ? null : locate(rawDestination)
     const destinationId = destination?.id ?? null
-    flag(`${p}.destination`, `${p}.destination`, destinationId !== null && !destination!.guessed)
+    flagPlace(`${p}.destination`, `${p}.destination`, rawDestination ?? '', destination)
 
     return {
       commodity: known?.name ?? text,
