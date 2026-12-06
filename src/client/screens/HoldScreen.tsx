@@ -3,6 +3,7 @@ import { FLEETYARDS_BOW_CONFLICT, FLEETYARDS_NOT_USED, HOLO_SOURCE_FLEETYARDS, t
 import { HOLO_SOURCE_ESTIMATE, type HoloEntry } from '@core/hold/holoCalibration'
 import type { BoxPlacement, ShipHold } from '@core/hold/types'
 import { commodityCodes, commodityKey } from '@core/model/commodityCodes'
+import { commodityColors } from '@core/model/commodityColors'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { normalizeDirection, sameDirection, type CameraDirection } from '@shared/camera'
 import type { AckResult } from '../connection'
@@ -10,6 +11,7 @@ import { useBca } from '../BcaProvider'
 import { ErrorBanner, useDismissed } from '../components/banners'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
 import { CargoChips } from '../components/hold/CargoChips'
+import { useColorBy, type ColorBy } from '../components/hold/colorBy'
 import { DestinationChips } from '../components/hold/DestinationChips'
 import { HeldStopView } from '../components/hold/HeldStopView'
 import { groupByContract, groupByDestination, holdLetters, toggleGroup, type CheckGroup } from '../components/hold/dropGroups'
@@ -112,6 +114,8 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const [phase, setPhase] = useState<Phase>('before')
   // the row or chip hovered and the one pinned (a box row pinned is the selected box), shared by lists and legend
   const focus = useHoldFocus()
+  // what a box's colour means on this device: its destination or its cargo
+  const [colorBy, setColorBy] = useColorBy()
   // rows the owner unticked, by box id: a plan change (a contract accepted mid-stop) keeps them while
   // their boxes are still listed, and new rows start ticked
   const [unticked, setUnticked] = useState<StopChecks>(NO_CHECKS)
@@ -217,6 +221,8 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const info = (id: string): BoxInfo => boxInfo(id, plan.hold, state, locationById)
   // the run's cargo marks: the same on the box tops, the CARGO chips and the lists
   const codes = commodityCodes(state)
+  // a colour per commodity, in mark order: the boxes and the cargo chips in COLOR BY CARGO
+  const cargoColors = commodityColors(codes)
   // a letter per drop-off, in the order the route drops there, the same on every stop of the route
   const nameOf = (id: string): string => locationById.get(id)?.name ?? id
   const letters = holdLetters(stops, plan.hold.boxes, nameOf)
@@ -366,6 +372,19 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
     }
   })
 
+  // a box tapped or clicked in 3D isolates its colour group (LCC-R18): its commodity in CARGO, its destination in
+  // LOCATION; the same box again lets go (togglePin), and an empty spot unpins. A finger's second tap on the
+  // isolated box selects it for a move inside the canvas, without a pick (LCC-R25)
+  const pickBox = (boxId: string | null): void =>
+    boxId === null
+      ? focus.setPin(null)
+      : focus.togglePin(colorBy === 'cargo' ? { kind: 'cargo', commodity: cargoOf.get(boxId) ?? '' } : { kind: 'dest', destId: destOf.get(boxId) ?? null })
+  // a colour on screen means one thing: a pin made in the other mode goes
+  const changeColorBy = (next: ColorBy): void => {
+    if (next !== colorBy) focus.setPin(null)
+    setColorBy(next)
+  }
+
   // hovering or pinning a destination chip
   const destinationFocus = {
     onHover: (destId: string | null, on: boolean, pointerType: string): void =>
@@ -486,13 +505,16 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
               )}
             </div>
             {!preview && plan.hold.hold && canMoveSome && <p className="label hold-hint">{touchOnly ? 'TAP A BOX, THEN ITS NEW SPOT' : 'DRAG A BOX TO WHERE YOU PUT IT'}</p>}
-            {/* what is inside the boxes on view: one line above the 3D view, never over it; none without a ship */}
+            {/* COLOR BY and what is inside the boxes on view: one line above the 3D view, never over it; none without a ship */}
             {plan.hold.hold && (
               <CargoChips
                 entries={holdCargo(shownBoxes, plan.hold.boxes, codes)}
                 pinned={focus.pin?.kind === 'cargo' ? focus.pin.commodity : undefined}
                 onHover={(commodity, on, pointerType) => (on ? focus.hoverOn({ kind: 'cargo', commodity }, pointerType) : focus.hoverOff({ kind: 'cargo', commodity }))}
                 onToggle={(commodity) => focus.togglePin({ kind: 'cargo', commodity })}
+                colorBy={colorBy}
+                colors={cargoColors}
+                onColorBy={changeColorBy}
               />
             )}
             <div className="hold-viewport">
@@ -517,12 +539,18 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     movable={phase === 'after' ? (step?.load ?? []) : undefined}
                     stays={phase === 'after' ? stays : undefined}
                     hologram={holoDrawn}
+                    colorBy={colorBy}
+                    cargoColors={cargoColors}
+                    onPickBox={pickBox}
                   />
-                  <DestinationChips
-                    entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, shownIds))}
-                    pinned={focus.pin?.kind === 'dest' ? focus.pin.destId : undefined}
-                    {...destinationFocus}
-                  />
+                  {/* the destination legend only while colour means destination */}
+                  {colorBy === 'location' && (
+                    <DestinationChips
+                      entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, shownIds))}
+                      pinned={focus.pin?.kind === 'dest' ? focus.pin.destId : undefined}
+                      {...destinationFocus}
+                    />
+                  )}
                   <HoldLegend />
                 </>
               ) : (

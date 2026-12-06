@@ -380,8 +380,12 @@ const entries = {
   'hold.cargo': {
     title: 'CARGO',
     body:
-      "A box's colour is where it goes; the two-letter mark on its top is what is inside it. Tap a chip to find that " +
-      "cargo's boxes; tap it again to let go."
+      "In COLOR BY LOCATION a box's colour is where it goes; in CARGO, what is inside it. The two-letter mark on every " +
+      'side is what is inside. Tap a chip or a box to see only that cargo; tap it again, an empty spot or Esc to let go.'
+  },
+  'hold.colorBy': {
+    title: 'COLOR BY',
+    body: "LOCATION paints each box in its drop-off's colour; CARGO paints it in its commodity's colour, and the CARGO chips become the legend."
   },
   'manifest.contracts': {
     title: 'CONTRACTS',

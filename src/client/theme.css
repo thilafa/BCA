@@ -2756,6 +2756,22 @@ button.primary {
   font-size: 12px;
 }
 
+/* COLOR BY · LOCATION | CARGO, heading the cargo strip */
+.color-by {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+}
+
+.color-by .segmented {
+  flex-wrap: nowrap;
+}
+
+.color-by-label {
+  font-size: 12px;
+}
+
 .hold-chip-scu {
   flex: none;
 }
