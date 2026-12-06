@@ -7,7 +7,7 @@ import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
 import type { OverlayRuntime, SettingsPatch } from '@shared/protocol'
 import type { ActionLogEntry, ControlId, Half } from '@shared/telemetry'
-import { BcaConnection, type AckResult, type ConnectionSnapshot, type ReadAck } from './connection'
+import { BcaConnection, type AckResult, type ConnectionSnapshot, type ReadAck, type ScreenView } from './connection'
 
 export interface BcaApi extends ConnectionSnapshot {
   send(cmd: Command): Promise<AckResult>
@@ -43,6 +43,10 @@ export interface BcaApi extends ConnectionSnapshot {
   flightAction(id: ControlId, half?: Half, holdMs?: number): Promise<AckResult>
   /** the FLIGHT action log, oldest first (Settings › FLIGHT) */
   actionLog(): Promise<ActionLogEntry[]>
+  /** tells the PC what this screen shows (Connections); sent again on every reconnect */
+  setScreenView(v: ScreenView): void
+  /** NEW WINDOW: opens another BCA window on the PC; only the PC running BCA may */
+  openWindow(): Promise<AckResult>
   dismissRead(): void
   /** shows an undone read again on this client, to review it */
   restoreRead(read: ReadResult): void
@@ -109,6 +113,8 @@ export function useBca(): BcaApi {
       overlayStep: (delta) => conn.overlayStep(delta),
       flightAction: (id, half, holdMs) => conn.flightAction(id, half, holdMs),
       actionLog: () => conn.actionLog(),
+      setScreenView: (v) => conn.setScreenView(v),
+      openWindow: () => conn.openWindow(),
       dismissRead: () => conn.dismissRead(),
       restoreRead: (read) => conn.restoreRead(read)
     }),

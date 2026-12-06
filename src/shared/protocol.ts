@@ -9,6 +9,7 @@ import type { CostSettings } from '@core/plan/travel'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { HeldStop } from '@core/hold/stopWork'
 import type { CameraDirection } from './camera'
+import type { ViewId } from './nav'
 import type { ActionLogEntry, FlightSkin, FlightView, HudFrame } from './telemetry'
 
 /** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
@@ -271,6 +272,25 @@ export interface ViewState {
 /** What the game log says about arriving: a quantum jump ended, or the ship is at a place (with its inventory open). */
 export type ArrivalSignal = { kind: 'quantum' } | { kind: 'location'; locationId: string; inventory: boolean }
 
+/** What kind of screen a connection is: a BCA window on the PC, or a LAN device as its browser describes it. */
+export type ScreenKind = 'window' | 'tablet' | 'phone' | 'browser'
+
+/** One screen on the Connections view: what it is and the view it shows (spec §9). Read-only: no screen sets another's. */
+export interface ScreenInfo {
+  id: string
+  /** a connection from this PC (it reads the game) */
+  host: boolean
+  kind: ScreenKind
+  view: ViewId
+  /** the HUD's context while `view` is the HUD (HUD › SHIP / ON FOOT); null otherwise */
+  hud: 'ship' | 'foot' | null
+  /** the screen this message was sent to */
+  you: boolean
+}
+
+/** The ack error for window.open from a LAN device: the window opens on this PC. */
+export const WINDOW_LOCAL_ONLY = 'NEW WINDOWS CAN ONLY BE OPENED ON THIS PC'
+
 /** The ack error for a view.camera whose direction is not three finite numbers with a length. */
 export const VIEW_CAMERA_INVALID = 'CAMERA DIRECTION INVALID'
 
@@ -322,6 +342,13 @@ export type ClientMsg =
   | { type: 'flight.action'; requestId: string; id: string; half?: string; holdMs?: number }
   /** the action log (Settings); any paired client */
   | { type: 'flight.actionLog'; requestId: string }
+  /**
+   * what this screen shows, sent on open and on every change (Connections). `view` must be a VIEW_IDS member, else it
+   * is refused; `hud` is the HUD's context while the view is the HUD. A connection from this PC is always a window
+   */
+  | { type: 'screen.view'; requestId: string; kind: ScreenKind; view: ViewId; hud?: 'ship' | 'foot' }
+  /** opens another BCA window on this PC; this PC only (WINDOW_LOCAL_ONLY) */
+  | { type: 'window.open'; requestId: string }
 
 export interface LogStatus {
   connected: boolean
@@ -356,6 +383,11 @@ export type ServerMsg =
       /** ARCHIVE RUN is the latest user action: its banner UNDO reverts it */
       undoableArchive: boolean
     }
+  /**
+   * the screens connected now (those that said what they show), in the order they first did; sent on connect, and to
+   * everyone when a screen comes, goes or changes its view. `you` is set per recipient. `hostName`: this PC's name
+   */
+  | { type: 'connections'; hostName: string; screens: ScreenInfo[] }
   /** sent once per connection after the snapshot: whether this connection is from this PC (only those may change API keys) */
   | { type: 'session'; local: boolean }
   /** the shared view, sent after the session message and on every change */

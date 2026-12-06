@@ -261,6 +261,7 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
     captures: 0,
     view: null,
     overlay: null,
+    connections: null,
     flight: {
       telemetry: { ...STATUS[frame], state },
       log: {
@@ -295,6 +296,8 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
     overlayStep: notInPreview,
     flightAction: actions.allowed ? acceptPress : notInPreview,
     actionLog: notInPreview,
+    setScreenView: () => {},
+    openWindow: notInPreview,
     dismissRead: notInPreview,
     restoreRead: notInPreview,
     contractDetailId: null,

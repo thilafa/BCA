@@ -62,6 +62,8 @@ const describe = (e: unknown): string => {
 }
 
 let mainWindow: BrowserWindow | null = null
+/** NEW WINDOW's windows (Connections), each with its slot (2, 3…): they come and go without quitting BCA */
+const extraWindows = new Map<BrowserWindow, number>()
 
 /** PNG to raw pixels for the OCR engine (nativeImage bitmaps are BGRA on Windows). */
 function decodeBitmap(png: Uint8Array): Bitmap {
@@ -77,7 +79,11 @@ const nativeCodec: ImageCodec = {
   jpeg: (image, quality) => nativeImage.createFromBuffer(Buffer.from(image)).toJPEG(quality)
 }
 
-function createWindow(url: string): BrowserWindow {
+/**
+ * `partition`: a NEW WINDOW's own storage, so it remembers its own view and start view (spec §4: per screen, never
+ * shared); the main window keeps the default one
+ */
+function createWindow(url: string, partition?: string): BrowserWindow {
   const win = new BrowserWindow({
     width: 1600,
     height: 1000,
@@ -87,7 +93,7 @@ function createWindow(url: string): BrowserWindow {
     backgroundColor: '#0b0e10',
     // the capture shutter sound (Web Audio) plays while the game is in front: no user gesture is needed to start
     // audio. Background throttling stays on (it slows timers and frames, not audio or socket messages)
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, autoplayPolicy: 'no-user-gesture-required' }
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, autoplayPolicy: 'no-user-gesture-required', ...(partition && { partition }) }
   })
   // Keep the title set here instead of letting the page override it.
   win.on('page-title-updated', (e) => e.preventDefault())
@@ -416,7 +422,9 @@ async function main(): Promise<void> {
   /** this PC's window: the core server's page on whichever port it bound (a busy port never stops BCA) */
   const windowUrl = (): string => devUrl ?? `http://127.0.0.1:${server!.port}/`
   function followServerPort(): void {
-    if (!devUrl && mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(windowUrl()).catch(logError('reloading the window failed'))
+    if (!devUrl) {
+      for (const win of [mainWindow, ...extraWindows.keys()]) if (win && !win.isDestroyed()) win.loadURL(windowUrl()).catch(logError('reloading the window failed'))
+    }
     // the overlay window loads its page again from the new port
     overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
   }
@@ -480,7 +488,8 @@ async function main(): Promise<void> {
       stateError: persistent.health.saveError,
       warnings: [persistent.health.warning, persistent.health.historyError, opened.error, secrets.warning].filter((w): w is string => w !== null)
     }),
-    allowedOrigins: devUrl ? [new URL(devUrl).origin] : []
+    allowedOrigins: devUrl ? [new URL(devUrl).origin] : [],
+    onOpenWindow: () => openExtraWindow()
   })
   if (hotkey.set(controller.settings.capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
   updater.start()
@@ -496,8 +505,22 @@ async function main(): Promise<void> {
       // playing), then the window goes so window-all-closed can quit BCA
       dispatchOverlay({ type: 'blur' })
       overlayWindow.dispose()
+      // closing BCA here stops every screen: NEW WINDOW's windows go with it
+      for (const extra of extraWindows.keys()) if (!extra.isDestroyed()) extra.close()
     })
     return win
+  }
+  /**
+   * NEW WINDOW: another window on the same page, never `mainWindow` (quitting and restarting follow that one). Each
+   * takes the lowest free slot, whose storage it reuses, so WINDOW 2 opens where WINDOW 2 was
+   */
+  function openExtraWindow(): void {
+    const used = new Set(extraWindows.values())
+    let slot = 2
+    while (used.has(slot)) slot++
+    const win = createWindow(windowUrl(), `persist:bca-window-${slot}`)
+    extraWindows.set(win, slot)
+    win.on('closed', () => extraWindows.delete(win))
   }
   mainWindow = openMainWindow()
   app.on('activate', () => {

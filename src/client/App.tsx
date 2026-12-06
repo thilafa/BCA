@@ -26,8 +26,10 @@ import { BcaKey } from './nav/BcaKey'
 import { CargoStrip } from './nav/CargoStrip'
 import { Menu, useMenuHotkey } from './nav/Menu'
 import { CALIBRATE_LABEL, initialView, keyLight, loadNav, saveNav, viewLabel, type HudContext, type NavMemory, type ViewId } from './nav/nav'
+import { thisScreenKind } from './nav/screenKind'
 import { ViewStrip } from './nav/ViewStrip'
 import { CalibrateScreen } from './screens/CalibrateScreen'
+import { ConnectionsScreen } from './screens/ConnectionsScreen'
 import { FlightScreen } from './screens/FlightScreen'
 import { HoldScreen } from './screens/HoldScreen'
 import { HoloCalibrateScreen } from './screens/HoloCalibrateScreen'
@@ -76,6 +78,13 @@ function Shell(): React.JSX.Element {
   useEffect(() => {
     if (view !== 'hud') setHudShown(null)
   }, [view])
+  /** the HUD's context as this screen shows it: what the menu lights and what Connections lists */
+  const hudNow = view === 'hud' ? (hudShown ?? nav.hudContext) : nav.hudContext
+  // Connections: the PC hears what this screen shows on open and on every change (it never sets it, spec §9)
+  const { setScreenView, local } = bca
+  useEffect(() => {
+    setScreenView({ kind: thisScreenKind(local), view, hud: view === 'hud' ? hudNow : null })
+  }, [setScreenView, local, view, hudNow])
   /** counts the trips to Home: each one starts Home afresh (HOME from the menu while on Home closes the HUD picker) */
   const [homeVisit, setHomeVisit] = useState(0)
   const goView = (v: ViewId, hudContext?: HudContext): void => {
@@ -313,7 +322,7 @@ function Shell(): React.JSX.Element {
       ) : (
         view !== 'hud' && <ViewStrip navKey={navKey} label={calibrating !== null ? CALIBRATE_LABEL : viewLabel(view, nav.hudContext)} />
       )}
-      <main className={view === 'hud' ? 'screen screen-fixed screen-hud' : view === 'home' ? 'screen screen-home' : view === 'cargo/route' || view === 'cargo/hold' ? 'screen screen-fixed' : 'screen'}>
+      <main className={view === 'hud' ? 'screen screen-fixed screen-hud' : view === 'home' ? 'screen screen-home' : view === 'connections' ? 'screen screen-connections' : view === 'cargo/route' || view === 'cargo/hold' ? 'screen screen-fixed' : 'screen'}>
         {view === 'cargo/manifest' ? (
           <ManifestScreen onOpenSettings={() => goView('settings')} onAddContract={openAddContract} />
         ) : view === 'cargo/route' ? (
@@ -334,7 +343,7 @@ function Shell(): React.JSX.Element {
             onSetUp={() => setGuideOpen(true)}
           />
         ) : view === 'connections' ? (
-          <Placeholder title="CONNECTIONS" />
+          <ConnectionsScreen onPair={() => openSettingsAt('SECOND SCREEN')} />
         ) : calibrating === 'contract' ? (
           <CalibrateScreen onBack={() => setCalibrating(null)} />
         ) : calibrating === 'freight' ? (
@@ -354,7 +363,7 @@ function Shell(): React.JSX.Element {
         open={menuOpen}
         onClose={closeMenu}
         current={view}
-        hudContext={view === 'hud' ? (hudShown ?? nav.hudContext) : nav.hudContext}
+        hudContext={hudNow}
         status={chips}
         onGo={goView}
         onGuide={() => setGuideOpen(true)}
@@ -366,15 +375,6 @@ function Shell(): React.JSX.Element {
       {reviewing && read && !read.freight && hasReadData(read) && <ReadReview key={read.id} read={read} onClose={closeReview} />}
       {guideOpen && <GuideDialog onClose={closeGuide} onGo={guideGo} />}
     </div>
-  )
-}
-
-/** a view still to come (Connections in Task 6): its name; the BCA menu is the way on */
-function Placeholder({ title }: { title: string }): React.JSX.Element {
-  return (
-    <section className="panel" aria-label={title}>
-      <h2 className="label">{title}</h2>
-    </section>
   )
 }
 

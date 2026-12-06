@@ -437,7 +437,7 @@ describe('server websocket', () => {
     const c = await Client.open(server.port)
     const snap = await c.waitFor('snapshot')
     await c.waitFor('status')
-    expect(c.messages.map((m) => m.type)).toEqual(['snapshot', 'session', 'status'])
+    expect(c.messages.map((m) => m.type)).toEqual(['snapshot', 'session', 'connections', 'status'])
     expect(c.of('session')[0]).toEqual({ type: 'session', local: true })
     expect(snap.state).toEqual(store.state)
     expect(snap.ships.length).toBe(ref.ships.length)

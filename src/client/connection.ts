@@ -9,12 +9,19 @@ import type { PlanDiff } from '@core/plan/diff'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
 import type { ActionLogEntry, ControlId, FlightView, Half, HudFrame } from '@shared/telemetry'
-import type { ClientMsg, OverlayRuntime, PublicSettings, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
+import type { ClientMsg, OverlayRuntime, PublicSettings, ScreenInfo, ScreenKind, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
+import type { ViewId } from '@shared/nav'
 
 export type StatusMsg = ServerMsg & { type: 'status' }
 export type AckResult = { ok: boolean; error?: string }
 /** readNow's answer: the ack, and for a targeted request the read it brought (it arrives just before the ack) */
 export type ReadAck = AckResult & { read?: ReadResult }
+/** what this screen shows, for the Connections view: its kind, its view and, on the HUD, its context */
+export interface ScreenView {
+  kind: ScreenKind
+  view: ViewId
+  hud: 'ship' | 'foot' | null
+}
 
 export interface ConnectionSnapshot {
   connected: boolean
@@ -50,6 +57,8 @@ export interface ConnectionSnapshot {
   overlay: OverlayRuntime | null
   /** the game telemetry connection and the game-log flight state; null until the PC sends it */
   flight: FlightView | null
+  /** the screens connected to the PC and what each shows (Connections); null until the PC sends them */
+  connections: { hostName: string; screens: ScreenInfo[] } | null
 }
 
 export interface ConnectionOptions {
@@ -98,7 +107,8 @@ export class BcaConnection {
     captures: 0,
     view: null,
     overlay: null,
-    flight: null
+    flight: null,
+    connections: null
   }
   private listeners = new Set<() => void>()
   /** the latest telemetry frame: its own store, so ten frames a second never notify the snapshot listeners */
@@ -107,6 +117,8 @@ export class BcaConnection {
   /** how many holders (open FLIGHT views) want frames; the server hears of the first and the last */
   private telemetryHolders = 0
   private pending = new Map<string, Pending>()
+  /** what this screen shows; told to the PC on every new socket, since the PC forgets it with the old one */
+  private screenView: ScreenView | null = null
   /** this client's targeted read requests still waiting for their ack, each with the read that answered it */
   private asks: { target: ReadTarget; read: ReadResult | null }[] = []
   private socket: WebSocket | null = null
@@ -144,6 +156,7 @@ export class BcaConnection {
       this.update({ connected: true })
       // the server drops a subscriber with its socket: ask again on every new one while held
       if (this.telemetryHolders > 0) this.sendTelemetry('telemetry.subscribe')
+      if (this.screenView) this.sendScreenView(this.screenView)
     }
     socket.onmessage = (e) => {
       let msg: ServerMsg
@@ -202,6 +215,17 @@ export class BcaConnection {
         this.setFrame(null)
       }
     }
+  }
+
+  /** Tells the PC what this screen shows now (Connections); kept, and told again on every new socket. */
+  setScreenView(v: ScreenView): void {
+    this.screenView = v
+    if (this.socket?.readyState === OPEN) this.sendScreenView(v)
+  }
+
+  /** Opens another BCA window on the PC (NEW WINDOW); the ack refuses it from a LAN device. */
+  openWindow(): Promise<AckResult> {
+    return this.ack({ type: 'window.open' })
   }
 
   send(command: Command): Promise<AckResult> {
@@ -372,6 +396,11 @@ export class BcaConnection {
     this.request({ type }).catch(() => undefined)
   }
 
+  /** the ack is not awaited: a refused view (none of VIEW_IDS) changes nothing, and a closed socket tells it again on open */
+  private sendScreenView({ kind, view, hud }: ScreenView): void {
+    this.request({ type: 'screen.view', kind, view, ...(hud === null ? {} : { hud }) }).catch(() => undefined)
+  }
+
   private setFrame(frame: HudFrame | null): void {
     if (frame === null && this.frame === null) return
     this.frame = frame
@@ -418,6 +447,9 @@ export class BcaConnection {
         break
       case 'flight':
         this.update({ flight: msg.flight })
+        break
+      case 'connections':
+        this.update({ connections: { hostName: msg.hostName, screens: msg.screens } })
         break
       case 'flight.sound':
         // played, never stored: a sound does not re-render the app. Main sends it to this PC only; FLIGHT SOUNDS OFF

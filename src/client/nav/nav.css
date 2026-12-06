@@ -641,3 +641,149 @@
   outline: 2px solid var(--cyan);
   outline-offset: 2px;
 }
+
+/*
+ * CONNECTIONS, from the approved docs/design/navigation/NavConnections.dc.html: PAIR A SCREEN and NEW WINDOW top right,
+ * the host row (HOST, THIS SCREEN, the line), its windows indented, then the LAN screens with their views.
+ */
+.screen.screen-connections {
+  padding: 0;
+}
+
+.conn {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 40px 48px;
+  font-family: var(--font-label);
+  text-transform: uppercase;
+}
+
+.conn-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.conn-title {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.conn-fill {
+  flex-grow: 1;
+}
+
+.conn-action {
+  height: 48px;
+  padding: 0 22px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--hairline);
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.conn-action.lit {
+  border-color: var(--cyan);
+}
+
+.conn-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--hairline);
+}
+
+.conn-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.conn-row:last-child {
+  border-bottom: none;
+}
+
+.conn-row svg {
+  flex: none;
+}
+
+.conn-host {
+  background: var(--panel);
+}
+
+.conn-window {
+  padding: 14px 20px 14px 66px;
+}
+
+.conn-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex-grow: 1;
+  min-width: 0;
+}
+
+.conn-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.conn-name {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.conn-tag {
+  padding: 2px 8px;
+  border: 1px solid var(--hairline);
+  color: var(--steel);
+  font-size: 13px;
+  letter-spacing: 0.16em;
+}
+
+.conn-tag.host {
+  border-color: var(--amber);
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.conn-line {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-transform: none;
+  color: var(--steel);
+}
+
+.conn-count {
+  font-size: 18px;
+  letter-spacing: 0.1em;
+  color: #c3c9c4;
+}
+
+.conn-window-name {
+  flex-grow: 1;
+  font-size: 19px;
+  letter-spacing: 0.1em;
+}
+
+.conn-view {
+  font-size: 17px;
+  letter-spacing: 0.1em;
+  color: var(--steel);
+}
