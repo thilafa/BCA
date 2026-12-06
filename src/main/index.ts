@@ -133,7 +133,8 @@ async function main(): Promise<void> {
   const { store } = persistent
   for (const problem of [persistent.health.saveError, persistent.health.warning]) if (problem) console.error(`BCA: ${problem}`)
 
-  // the hotkey reads like a client's read.request: one read at a time, the result sent to every client. On Windows it
+  // the hotkey reads like a client's read.request: it captures at once and its shot waits its turn to be read (LCC-R1),
+  // the result sent to every client. On Windows it
   // is watched by polling the key state (it fires with the game focused); elsewhere, or if that cannot load, it is a
   // globalShortcut (keyStateHotkey.ts)
   const requestRead = (): void => void server?.requestRead()
@@ -240,17 +241,27 @@ async function main(): Promise<void> {
   }
   const captures = createCaptureStore({ dir: join(userData, 'captures'), enabled: () => controller.settings.capture.storeCaptures })
 
-  /**
-   * Captures the game screen's crops and reads them: a FREIGHT MANAGER terminal as freight (Polish 2 §4), else the
-   * contract. `captured` is called once the screenshot is taken. A capture error becomes a failed result with that
-   * error; anything thrown is logged here and clients only see READ FAILED.
-   */
-  async function performRead(captured: () => void): Promise<ReadOutcome> {
+  /** the game screen's crops, taken by captureShot and read later by readShot */
+  type Shot = { contract: Buffer | null; freight: Buffer | null }
+
+  /** Takes the game screen's crops at once; reading them waits its turn in the server's read queue. */
+  async function captureShot(): Promise<{ shot: Shot } | { error: string }> {
     try {
       const shot = await captureCrops(controller.settings)
-      if ('error' in shot) return { result: failedRead(shot.error, readDeps), error: shot.error }
-      // the shot is taken (contract or freight terminal): this PC's window plays the shutter now, not after the read
-      captured()
+      return 'error' in shot ? shot : { shot }
+    } catch (e) {
+      logError('capturing the game screen failed')(e)
+      return { error: READ_FAILED }
+    }
+  }
+
+  /**
+   * Reads one shot: a FREIGHT MANAGER terminal as freight (Polish 2 §4), else the contract, and stores the capture
+   * before returning (so a thumbnail asked for when the result arrives finds its file). Anything thrown is logged
+   * here and clients only see READ FAILED.
+   */
+  async function readShot(shot: Shot): Promise<ReadOutcome> {
+    try {
       const result = await scanScreen(shot, {
         readContract: (png) => readContract(png, readDeps),
         decode: lastOcr.decode,
@@ -264,7 +275,7 @@ async function main(): Promise<void> {
         onFreightError: logError('reading the freight terminal failed')
       })
       const png = result.freight ? (shot.freight ?? shot.contract) : shot.contract
-      if (png) captures.save(png, result).catch(logError('saving the capture failed'))
+      if (png) await captures.save(png, result).catch(logError('saving the capture failed'))
       return { result }
     } catch (e) {
       logError('reading the contract failed')(e)
@@ -340,7 +351,8 @@ async function main(): Promise<void> {
     getLogStatus: () => pipeline?.status ?? { connected: false, path: null },
     getInstalls: () => installs,
     onCapturePreview: () => capturePreview(controller.settings.capture),
-    onRead: performRead,
+    onCapture: captureShot,
+    onReadShot: (shot) => readShot(shot as Shot),
     onFreightTeach: (readId, tile, size) => freightTemplates.teach(readId, tile, size),
     onFreightForget: (size) => freightTemplates.forget(size),
     getTaughtSizes: () => freightTemplates.counts(),

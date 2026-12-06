@@ -145,6 +145,28 @@ describe('BcaConnection screen reading', () => {
     expect(c.getSnapshot()).toMatchObject({ reads: [{ id: 'R2' }, { id: 'R3' }], read: { id: 'R2' }, ownRead: 'R2' })
   })
 
+  it('keeps the PC reader queue status (readQueue); null until the PC sends it', () => {
+    const { c, sock } = open()
+    expect(c.getSnapshot().readQueue).toBeNull()
+    const queue = { reading: true, waiting: 2, capturedAt: '2026-12-06T10:00:00.000Z', fullAt: null, failed: null }
+    sock.receive({ type: 'readQueue', queue })
+    expect(c.getSnapshot().readQueue).toEqual(queue)
+  })
+
+  it('two CAPTUREs for one contract each get their own read, in order (reads are queued, never shared)', async () => {
+    const { c, sock } = open()
+    const p1 = c.readNow({ contractId: 'C1', mode: 'apply' })
+    const p2 = c.readNow({ contractId: 'C1', mode: 'apply' })
+    const r2 = { ...result, id: 'R2', target: { contractId: 'C1', mode: 'apply' } }
+    const r3 = { ...r2, id: 'R3' }
+    sock.receive({ type: 'read.result', result: r2 } as unknown as ServerMsg)
+    sock.receive({ type: 'ack', requestId: sock.sent[0]!.requestId, ok: true })
+    sock.receive({ type: 'read.result', result: r3 } as unknown as ServerMsg)
+    sock.receive({ type: 'ack', requestId: sock.sent[1]!.requestId, ok: true })
+    await expect(p1).resolves.toEqual({ ok: true, read: r2 })
+    await expect(p2).resolves.toEqual({ ok: true, read: r3 })
+  })
+
   it('installUpdate sends update.install and resolves with the ack, also a refusal', async () => {
     const { c, sock } = open()
     const p = c.installUpdate()

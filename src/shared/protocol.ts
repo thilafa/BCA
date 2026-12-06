@@ -131,8 +131,6 @@ export type PublicReaderSettings = Omit<ReaderSettings, 'claudeWorkspaceId'> & {
 
 /** The ack error for a CAPTURE whose contract is gone (removed, archived) by the time the server gets it. */
 export const READ_TARGET_UNKNOWN = 'THAT CONTRACT IS GONE — NOTHING WAS READ'
-/** The ack error for a read request for another contract (or a free scan) while a read runs: one read at a time. */
-export const READ_BUSY = 'A READ IS ALREADY RUNNING — TRY AGAIN'
 
 /** A SCAN whose OCR worker did not answer in time (it is restarted); shown amber, the owner scans again. */
 export const READ_TIMED_OUT = 'READ TIMED OUT — TRY AGAIN'
@@ -257,8 +255,10 @@ export type ClientMsg =
   | { type: 'log.resync'; requestId: string }
   | { type: 'capture.preview'; requestId: string }
   /**
-   * captures the game screen on this PC and reads the contract; any authorized client may ask (the tablet's SCAN).
-   * `target`: a CAPTURE for one contract, which must exist; the result carries it
+   * captures the game screen on this PC at once and queues the shot for reading (reads run one at a time, in capture
+   * order); any authorized client may ask (the tablet's SCAN). The ack comes with this capture's own result, or fails
+   * with READ_QUEUE_FULL when too many captures wait. `target`: a CAPTURE for one contract, which must exist; the
+   * result carries it
    */
   | { type: 'read.request'; requestId: string; target?: ReadTarget }
   /** teaches the box size of tile `tile` (FreightTileRead.index) of freight read `readId` (Polish 2 §4.3) */
@@ -325,6 +325,8 @@ export type ServerMsg =
   | { type: 'history.run'; requestId: string; run: ArchivedRun | null }
   /** full game frame (at most 1920 px wide) for calibrating the crop; dataUrl is null with an error when it failed */
   | { type: 'capture.preview'; requestId: string; dataUrl: string | null; error?: string }
+  /** what the PC's reader is doing (captures waiting, reading, full, a failed capture); sent after the session message and on every change */
+  | { type: 'readQueue'; queue: ReadQueueStatus }
   /** a contract read, sent to every client; when nothing was read the fields are empty and `error` says why */
   | { type: 'read.result'; result: ReadResult }
   /** a read was applied (by any client): its banner and review are done everywhere */

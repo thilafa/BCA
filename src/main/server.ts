@@ -17,13 +17,14 @@ import type { Store } from '../core/model/store'
 import { historyForClients } from '../core/model/run'
 import type { AppState } from '../core/model/types'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
 import type { HoloRoutes } from './holo/routes'
 import type { OverlayEvent } from './overlay/machine'
 import { failedRead } from './reader/orchestrator'
+import { createReadQueue } from './reader/readQueue'
 import { validateKey } from './secrets'
 import { CA_FILE_NAME, setupPage } from './setupPage'
 import { generateCode, type Settings } from './settings'
@@ -41,7 +42,7 @@ export interface ReadOutcome {
 
 /** What clients see when reading threw: never the exception's own text. */
 export const READ_FAILED = 'READ FAILED'
-export { READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN }
+export { READ_ALREADY_APPLIED, READ_TARGET_UNKNOWN }
 
 export interface ServerOptions {
   store: Store
@@ -58,10 +59,12 @@ export interface ServerOptions {
   /** captures the full game frame for calibration; absent = capture unavailable */
   onCapturePreview?: () => Promise<{ dataUrl: string } | { error: string }>
   /**
-   * captures the contract and reads it; absent = reading unavailable. It calls `captured` once the screenshot is
-   * taken (not when a capture fails), so this PC's window can play the shutter sound before the read finishes
+   * takes the game screen's crops; absent = reading unavailable. Opaque to the server. Once it resolves with a shot,
+   * this PC's window plays the shutter (capture.taken), before the shot is read
    */
-  onRead?: (captured: () => void) => Promise<ReadOutcome>
+  onCapture?: () => Promise<{ shot: unknown } | { error: string }>
+  /** reads one shot taken by onCapture (contract or freight) and stores the capture */
+  onReadShot?: (shot: unknown) => Promise<ReadOutcome>
   /** stores a freight read's tile as a template of `size` (Polish 2 §4.3); resolves to an error text or null */
   onFreightTeach?: (readId: string, tile: number, size: number) => Promise<string | null>
   /** forgets the taught box sizes of one size, or all (null) */
@@ -135,8 +138,11 @@ export interface ServerHandle {
   broadcastView(): void
   /** sends the overlay's runtime to every client (after it changed); nothing without the overlay option */
   broadcastOverlay(): void
-  /** Reads the contract (the hotkey's path) and sends the result to every client; joins a read already running. */
-  requestRead(): Promise<ReadOutcome>
+  /**
+   * Captures the game screen now and queues the shot for reading (the hotkey's and auto-scan's path); the result is
+   * sent to every client. `target`: a CAPTURE for one contract; the result carries it
+   */
+  requestRead(target?: ReadTarget | null): Promise<ReadOutcome>
 }
 
 type Ack = Extract<ServerMsg, { type: 'ack' }>
@@ -765,33 +771,50 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     for (const ws of clients) if (localSockets.has(ws)) send(ws, { type: 'capture.taken' })
   }
 
-  let reading: Promise<ReadOutcome> | null = null
-  /** what the running read was asked for: its target, or null for a free scan */
-  let readingTarget: ReadTarget | null = null
-  const sameTarget = (a: ReadTarget | null, b: ReadTarget | null): boolean => a?.contractId === b?.contractId && a?.mode === b?.mode
+  /** a failed read for every client's banner; total: it never throws (a broken settings read falls back to OCR) */
+  const failed = (error: string): ReadOutcome => {
+    let provider: ReaderProvider = 'ocr'
+    try {
+      provider = opts.settings().reader.provider
+    } catch {
+      // keep the fallback
+    }
+    try {
+      return { result: failedRead(error, { provider: () => provider }), error }
+    } catch {
+      const fields = { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }
+      return { result: { id: `failed-${Date.now()}`, at: new Date().toISOString(), engine: 'paddle', model: null, ms: 0, fields, matchedContractId: null, error }, error }
+    }
+  }
+  const IDLE_QUEUE: ReadQueueStatus = { reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null }
+  const { onCapture, onReadShot } = opts
   /**
-   * One read at a time: a request while one runs gets the same outcome, and the result is broadcast once. A targeted
-   * read (CAPTURE on one contract) carries its target and is matched to that contract; the hotkey joins whatever runs.
+   * Capture now, read in a FIFO (LCC-R1, replacing CF-R6's one-read lock): every trigger takes its own shot at once
+   * and gets its own result, in capture order. Null without a reader
    */
-  const requestRead = (target: ReadTarget | null = null): Promise<ReadOutcome> => {
-    if (reading) return reading
-    readingTarget = target
-    reading = (async (): Promise<ReadOutcome> => {
-      let outcome: ReadOutcome
-      const failed = (error: string): ReadOutcome => ({ result: failedRead(error, { provider: () => opts.settings().reader.provider }), error })
-      try {
-        outcome = opts.onRead ? await opts.onRead(captureTaken) : failed(READ_UNAVAILABLE)
-      } catch {
-        outcome = failed(READ_FAILED)
-      }
-      if (target) outcome = { ...outcome, result: { ...outcome.result, target, matchedContractId: target.contractId } }
-      broadcast({ type: 'read.result', result: outcome.result })
-      return outcome
-    })().finally(() => {
-      reading = null
-      readingTarget = null
-    })
-    return reading
+  const queue =
+    onCapture && onReadShot
+      ? createReadQueue<unknown>({
+          capture: onCapture,
+          read: onReadShot,
+          failed,
+          onTaken: captureTaken,
+          onChange: (status) => broadcast({ type: 'readQueue', queue: status })
+        })
+      : null
+
+  /**
+   * Captures and queues one read; a targeted read (CAPTURE on one contract) carries its target and is matched to that
+   * contract. The result goes to every client, except a refusal of a full queue: that is only said in the queue status
+   */
+  const requestRead = async (target: ReadTarget | null = null): Promise<ReadOutcome> => {
+    let outcome = queue ? await queue.request() : failed(READ_UNAVAILABLE)
+    // a result-less outcome (a failed() that threw inside the queue) is never broadcast or stamped as is
+    if (!outcome?.result) outcome = failed(READ_FAILED)
+    if (outcome.error === READ_QUEUE_FULL) return outcome
+    if (target) outcome = { ...outcome, result: { ...outcome.result, target, matchedContractId: target.contractId } }
+    broadcast({ type: 'read.result', result: outcome.result })
+    return outcome
   }
 
   async function handle(ws: WebSocket, msg: ClientMsg): Promise<void> {
@@ -833,13 +856,11 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     if (msg.type === 'read.request') {
       // allowed from LAN devices too: only the cropped contract is read and clients get structured fields, never
       // the image; a read changes no state, so no ack caching
-      if (!opts.onRead) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
+      if (!queue) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
       const raw: unknown = msg.target
       const target = raw === undefined ? null : readTargetOf(raw)
       if (target === undefined) return send(ws, { type: 'ack', requestId, ok: false, error: 'target must be { contractId, mode: apply | fill }' })
       if (target !== null && !Object.hasOwn(store.state.contracts, target.contractId)) return send(ws, { type: 'ack', requestId, ok: false, error: READ_TARGET_UNKNOWN })
-      // a request for something else than the running read waits for the owner to ask again
-      if (reading && !sameTarget(readingTarget, target)) return send(ws, { type: 'ack', requestId, ok: false, error: READ_BUSY })
       const outcome = await requestRead(target)
       return send(ws, outcome.error === undefined ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: outcome.error })
     }
@@ -1121,6 +1142,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       ws.on('message', (data) => onMessage(ws, data.toString()))
       send(ws, snapshot())
       send(ws, { type: 'session', local: localSockets.has(ws) })
+      send(ws, { type: 'readQueue', queue: queue?.status ?? IDLE_QUEUE })
       if (opts.view) send(ws, { type: 'view', view: opts.view.state })
       if (opts.overlay) send(ws, { type: 'overlay', overlay: opts.overlay.runtime() })
       sendStatus(ws)

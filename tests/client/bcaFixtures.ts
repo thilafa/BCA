@@ -188,6 +188,7 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     captures: 0,
     view: null,
     overlay: null,
+    readQueue: null,
     historyRun: vi.fn().mockResolvedValue(null),
     send: vi.fn().mockResolvedValue({ ok: true }),
     sendBatch: vi.fn().mockResolvedValue({ ok: true }),

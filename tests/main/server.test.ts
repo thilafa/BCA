@@ -15,9 +15,9 @@ import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import QRCode from 'qrcode'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, READER_LOCAL_ONLY, TOO_LATE_TO_UNDO, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, MAX_QUEUED_CAPTURES, READ_QUEUE_FULL, READER_LOCAL_ONLY, TOO_LATE_TO_UNDO, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
-import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
+import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, READ_TARGET_UNKNOWN, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 import { createCa, openTls, TLS_FAILED, TLS_NO_ENCRYPTION, TlsUnavailableError, type Tls } from '../../src/main/tls'
 
 const ref = loadReferenceData(resolve(__dirname, '../../data/reference'))
@@ -263,17 +263,34 @@ describe('read.request', () => {
     matchedContractId: null,
     ...over
   })
-  let reading: ServerHandle
-  let onRead: Mock<() => Promise<ReadOutcome>>
+  type Capture = () => Promise<{ shot: unknown } | { error: string }>
+  let reading: ServerHandle | null
+  let onReadShot: Mock<(shot: unknown) => Promise<ReadOutcome>>
+  /** a server whose reader takes a shot ('png' unless `capture` says otherwise) and reads it with `read` */
+  const reader = async (read: (shot: unknown) => Promise<ReadOutcome>, capture: Capture = async () => ({ shot: 'png' })): Promise<ServerHandle> => {
+    await reading?.close()
+    onReadShot = vi.fn(read)
+    reading = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapture: capture, onReadShot })
+    return reading
+  }
+  /** reads that wait until released, in the order they started */
+  const held = (): { read: (shot: unknown) => Promise<ReadOutcome>; release: (result: ReadResult) => void; started: () => number } => {
+    const waiting: ((o: ReadOutcome) => void)[] = []
+    return {
+      read: () => new Promise((r) => waiting.push(r)),
+      release: (result) => waiting.shift()!({ result }),
+      started: () => waiting.length
+    }
+  }
   beforeEach(async () => {
-    onRead = vi.fn(async (): Promise<ReadOutcome> => ({ result: readResult() }))
-    reading = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onRead })
+    reading = null
+    await reader(async () => ({ result: readResult() }))
   })
-  afterEach(() => reading.close())
+  afterEach(() => reading?.close())
 
   it('acks the requester and broadcasts the result to every client', async () => {
-    const a = await Client.open(reading.port)
-    const b = await Client.open(reading.port)
+    const a = await Client.open(reading!.port)
+    const b = await Client.open(reading!.port)
     await a.waitFor('snapshot')
     await b.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q1' })
@@ -281,51 +298,49 @@ describe('read.request', () => {
     expect(await b.waitFor('read.result')).toEqual({ type: 'read.result', result: readResult() })
     expect(a.of('ack')).toEqual([{ type: 'ack', requestId: 'q1', ok: true }])
     expect(b.of('ack')).toEqual([])
+    expect(onReadShot).toHaveBeenCalledWith('png')
   })
 
   it('a capture error fails the ack and still reaches every client as a result', async () => {
-    const failed = readResult({ fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, error: 'SET THE GAME TO BORDERLESS WINDOWED' })
-    onRead.mockResolvedValue({ result: failed, error: 'SET THE GAME TO BORDERLESS WINDOWED' })
-    const a = await Client.open(reading.port)
-    const b = await Client.open(reading.port)
+    const s = await reader(async () => ({ result: readResult() }), async () => ({ error: 'SET THE GAME TO BORDERLESS WINDOWED' }))
+    const a = await Client.open(s.port)
+    const b = await Client.open(s.port)
     await b.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q2' })
     expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q2', ok: false, error: 'SET THE GAME TO BORDERLESS WINDOWED' })
     expect((await b.waitFor('read.result')).result.error).toBe('SET THE GAME TO BORDERLESS WINDOWED')
+    expect(onReadShot).not.toHaveBeenCalled()
   })
 
-  it('requests during a read share it: one read, one broadcast, an ack each', async () => {
-    let release!: () => void
-    onRead.mockImplementation(() => new Promise((r) => (release = () => r({ result: readResult() }))))
-    const a = await Client.open(reading.port)
-    const b = await Client.open(reading.port)
+  it('a hotkey press during a read takes its own capture and gets its own result', async () => {
+    const reads = held()
+    let shots = 0
+    const s = await reader(reads.read, async () => ({ shot: `png${++shots}` }))
+    const a = await Client.open(s.port)
     await a.waitFor('snapshot')
-    await b.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q3' })
-    b.send({ type: 'read.request', requestId: 'q4' })
-    await settle()
-    const hotkey = reading.requestRead()
-    release()
-    await hotkey
-    await a.waitFor('ack')
-    await b.waitFor('ack')
-    await settle()
-    expect(onRead).toHaveBeenCalledTimes(1)
-    expect(a.of('read.result')).toHaveLength(1)
-    expect(b.of('read.result')).toHaveLength(1)
-    expect(b.of('ack')).toEqual([{ type: 'ack', requestId: 'q4', ok: true }])
-    // the next request reads anew
-    onRead.mockImplementation(async () => ({ result: readResult() }))
-    a.send({ type: 'read.request', requestId: 'q5' })
+    await until(() => reads.started() === 1)
+    const hotkey = s.requestRead()
+    await until(() => shots === 2)
+    // the second shot waits for the first read: reads run one at a time, in capture order
+    expect(onReadShot.mock.calls).toEqual([['png1']])
+    reads.release(readResult({ id: 'first' }))
+    await until(() => reads.started() === 1)
+    reads.release(readResult({ id: 'second' }))
+    expect((await hotkey).result.id).toBe('second')
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q3', ok: true })
     await a.waitFor('read.result', 2)
-    expect(onRead).toHaveBeenCalledTimes(2)
+    expect(a.of('read.result').map((m) => m.result.id)).toEqual(['first', 'second'])
+    expect(onReadShot.mock.calls).toEqual([['png1'], ['png2']])
   })
 
   it('the hotkey path broadcasts without an ack; a throwing read becomes a failed result with a fixed message', async () => {
-    onRead.mockRejectedValue(new Error('boom C:\Users\someone\secret.txt'))
-    const a = await Client.open(reading.port)
+    const s = await reader(async () => {
+      throw new Error('boom C:\Users\someone\secret.txt')
+    })
+    const a = await Client.open(s.port)
     await a.waitFor('snapshot')
-    const outcome = await reading.requestRead()
+    const outcome = await s.requestRead()
     expect(outcome).toMatchObject({ error: 'READ FAILED', result: { error: 'READ FAILED' } })
     expect((await a.waitFor('read.result')).result.error).toBe('READ FAILED')
     expect(JSON.stringify(a.messages)).not.toContain('boom')
@@ -333,22 +348,95 @@ describe('read.request', () => {
   })
 
   it('a thrown read fails the requester ack with the fixed message', async () => {
-    onRead.mockRejectedValue(new Error('boom'))
-    const a = await Client.open(reading.port)
+    const s = await reader(async () => {
+      throw new Error('boom')
+    })
+    const a = await Client.open(s.port)
     await a.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q7' })
     expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q7', ok: false, error: 'READ FAILED' })
   })
 
-  it('a read that fails (a stalled OCR worker) frees the single-flight read: the next SCAN reads anew', async () => {
-    onRead.mockRejectedValueOnce(new Error('OcrTimeout'))
-    const a = await Client.open(reading.port)
+  it('an outcome without a result is never broadcast as is: it becomes READ FAILED', async () => {
+    const s = await reader(async () => ({}) as ReadOutcome)
+    const a = await Client.open(s.port)
+    await a.waitFor('snapshot')
+    a.send({ type: 'read.request', requestId: 'q10' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q10', ok: false, error: 'READ FAILED' })
+    expect((await a.waitFor('read.result')).result).toMatchObject({ error: 'READ FAILED', fields: { objectives: [] } })
+  })
+
+  it('a read that fails (a stalled OCR worker) does not jam the queue: the next SCAN reads anew', async () => {
+    let first = true
+    const s = await reader(async () => {
+      if (first) {
+        first = false
+        throw new Error('OcrTimeout')
+      }
+      return { result: readResult() }
+    })
+    const a = await Client.open(s.port)
     await a.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q8' })
     expect((await a.waitFor('ack')).ok).toBe(false)
     a.send({ type: 'read.request', requestId: 'q9' })
     expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'q9', ok: true })
-    expect(onRead).toHaveBeenCalledTimes(2)
+    expect(onReadShot).toHaveBeenCalledTimes(2)
+  })
+
+  it('a capture error is broadcast at once, before the running read ends', async () => {
+    const reads = held()
+    let shots = 0
+    const s = await reader(reads.read, async () => (++shots === 1 ? { shot: 'png' } : { error: 'STAR CITIZEN WINDOW NOT FOUND' }))
+    const a = await Client.open(s.port)
+    await a.waitFor('snapshot')
+    a.send({ type: 'read.request', requestId: 'e1' })
+    await until(() => reads.started() === 1)
+    a.send({ type: 'read.request', requestId: 'e2' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'e2', ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND' })
+    expect(a.of('read.result').map((m) => m.result.error)).toEqual(['STAR CITIZEN WINDOW NOT FOUND'])
+    reads.release(readResult())
+    expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'e1', ok: true })
+  })
+
+  it('a full queue refuses the trigger with READ QUEUE FULL: no capture, no result', async () => {
+    const reads = held()
+    let shots = 0
+    const s = await reader(reads.read, async () => ({ shot: `png${++shots}` }))
+    const a = await Client.open(s.port)
+    await a.waitFor('snapshot')
+    // one being read and MAX_QUEUED_CAPTURES waiting
+    a.send({ type: 'read.request', requestId: 'f0' })
+    await until(() => reads.started() === 1)
+    for (let n = 1; n <= MAX_QUEUED_CAPTURES; n++) a.send({ type: 'read.request', requestId: `f${n}` })
+    await until(() => shots === MAX_QUEUED_CAPTURES + 1)
+    a.send({ type: 'read.request', requestId: 'full' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'full', ok: false, error: READ_QUEUE_FULL })
+    await settle()
+    expect(shots).toBe(MAX_QUEUED_CAPTURES + 1)
+    expect(a.of('read.result')).toEqual([])
+    expect(a.of('readQueue').at(-1)!.queue).toMatchObject({ reading: true, waiting: MAX_QUEUED_CAPTURES, fullAt: expect.any(String) })
+    for (let n = 0; n <= MAX_QUEUED_CAPTURES; n++) {
+      await until(() => reads.started() === 1)
+      reads.release(readResult({ id: `r${n}` }))
+    }
+    await a.waitFor('ack', MAX_QUEUED_CAPTURES + 2)
+    expect(a.of('read.result').map((m) => m.result.id)).toEqual(Array.from({ length: MAX_QUEUED_CAPTURES + 1 }, (_, n) => `r${n}`))
+  })
+
+  it('a new socket receives readQueue after session', async () => {
+    const reads = held()
+    const s = await reader(reads.read)
+    const idle = await Client.open(s.port)
+    await idle.waitFor('readQueue')
+    const types = idle.messages.map((m) => m.type)
+    expect(types.indexOf('readQueue')).toBeGreaterThan(types.indexOf('session'))
+    expect(idle.of('readQueue')[0]!.queue).toEqual({ reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null })
+    void s.requestRead()
+    await until(() => reads.started() === 1)
+    const late = await Client.open(s.port)
+    expect((await late.waitFor('readQueue')).queue).toMatchObject({ reading: true, waiting: 0, capturedAt: expect.any(String) })
+    reads.release(readResult())
   })
 
   describe('a targeted read (CAPTURE on one contract)', () => {
@@ -358,7 +446,7 @@ describe('read.request', () => {
 
     it('is bound to the contract it names: the result carries the target and is matched to it', async () => {
       accept('K1')
-      const a = await Client.open(reading.port)
+      const a = await Client.open(reading!.port)
       await a.waitFor('snapshot')
       a.send({ type: 'read.request', requestId: 't1', target: { contractId: 'K1', mode: 'apply' } })
       expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't1', ok: true })
@@ -367,9 +455,8 @@ describe('read.request', () => {
 
     it('a failed targeted read still carries its target (the READ FAILED banner shows it)', async () => {
       accept('K1')
-      const failed = readResult({ fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, error: 'STAR CITIZEN WINDOW NOT FOUND' })
-      onRead.mockResolvedValue({ result: failed, error: 'STAR CITIZEN WINDOW NOT FOUND' })
-      const a = await Client.open(reading.port)
+      const s = await reader(async () => ({ result: readResult() }), async () => ({ error: 'STAR CITIZEN WINDOW NOT FOUND' }))
+      const a = await Client.open(s.port)
       await a.waitFor('snapshot')
       a.send({ type: 'read.request', requestId: 't2', target: { contractId: 'K1', mode: 'fill' } })
       expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't2', ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND' })
@@ -377,7 +464,7 @@ describe('read.request', () => {
     })
 
     it('refuses a contract that does not exist, or a malformed target, without reading', async () => {
-      const a = await Client.open(reading.port)
+      const a = await Client.open(reading!.port)
       await a.waitFor('snapshot')
       a.send({ type: 'read.request', requestId: 't3', target: { contractId: 'nope', mode: 'apply' } })
       expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't3', ok: false, error: READ_TARGET_UNKNOWN })
@@ -391,35 +478,37 @@ describe('read.request', () => {
         a.send({ type: 'read.request', requestId: `proto${n}`, target: { contractId, mode: 'apply' } })
         expect(await a.waitFor('ack', n + 6)).toEqual({ type: 'ack', requestId: `proto${n}`, ok: false, error: READ_TARGET_UNKNOWN })
       }
-      expect(onRead).not.toHaveBeenCalled()
+      expect(onReadShot).not.toHaveBeenCalled()
     })
 
-    it('one read at a time: a request for another target while a read runs is refused; the same target joins it', async () => {
+    it('a targeted CAPTURE during a free scan is queued, not refused; each result carries its own target', async () => {
       accept('K1')
       accept('K2')
-      let release!: () => void
-      onRead.mockImplementation(() => new Promise((r) => (release = () => r({ result: readResult() }))))
-      const a = await Client.open(reading.port)
+      const reads = held()
+      const s = await reader(reads.read)
+      const a = await Client.open(s.port)
       await a.waitFor('snapshot')
-      a.send({ type: 'read.request', requestId: 'j1', target: { contractId: 'K1', mode: 'apply' } })
-      await settle()
-      a.send({ type: 'read.request', requestId: 'j2', target: { contractId: 'K2', mode: 'apply' } })
-      a.send({ type: 'read.request', requestId: 'j3' })
+      a.send({ type: 'read.request', requestId: 'j1' })
+      await until(() => reads.started() === 1)
+      a.send({ type: 'read.request', requestId: 'j2', target: { contractId: 'K1', mode: 'apply' } })
+      a.send({ type: 'read.request', requestId: 'j3', target: { contractId: 'K2', mode: 'fill' } })
       a.send({ type: 'read.request', requestId: 'j4', target: { contractId: 'K1', mode: 'apply' } })
-      await a.waitFor('ack', 2)
-      expect(a.of('ack')).toEqual([
-        { type: 'ack', requestId: 'j2', ok: false, error: READ_BUSY },
-        { type: 'ack', requestId: 'j3', ok: false, error: READ_BUSY }
-      ])
-      release()
+      await settle()
+      expect(a.of('ack')).toEqual([])
+      for (const id of ['free', 'k1', 'k2', 'k1again']) {
+        await until(() => reads.started() === 1)
+        reads.release(readResult({ id }))
+      }
       await a.waitFor('ack', 4)
-      expect(a.of('ack').slice(2)).toEqual([
-        { type: 'ack', requestId: 'j1', ok: true },
-        { type: 'ack', requestId: 'j4', ok: true }
+      expect(a.of('ack')).toEqual(['j1', 'j2', 'j3', 'j4'].map((requestId) => ({ type: 'ack', requestId, ok: true })))
+      expect(a.of('read.result').map((m) => [m.result.id, m.result.target ?? null, m.result.matchedContractId])).toEqual([
+        ['free', null, null],
+        ['k1', { contractId: 'K1', mode: 'apply' }, 'K1'],
+        ['k2', { contractId: 'K2', mode: 'fill' }, 'K2'],
+        ['k1again', { contractId: 'K1', mode: 'apply' }, 'K1']
       ])
-      expect(onRead).toHaveBeenCalledTimes(1)
+      expect(onReadShot).toHaveBeenCalledTimes(4)
     })
-
   })
 
   it('without a reader the request is refused', async () => {
@@ -435,7 +524,7 @@ describe('server websocket', () => {
     const c = await Client.open(server.port)
     const snap = await c.waitFor('snapshot')
     await c.waitFor('status')
-    expect(c.messages.map((m) => m.type)).toEqual(['snapshot', 'session', 'status'])
+    expect(c.messages.map((m) => m.type)).toEqual(['snapshot', 'session', 'readQueue', 'status'])
     expect(c.of('session')[0]).toEqual({ type: 'session', local: true })
     expect(snap.state).toEqual(store.state)
     expect(snap.ships.length).toBe(ref.ships.length)
@@ -1257,14 +1346,14 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
 
   it('read.request works from a paired LAN device (the tablet SCAN button)', async () => {
     await server.close()
-    const onRead = vi.fn(async () => ({ result: { id: 'r', at: '2026-11-26T10:00:00.000Z', engine: 'paddle' as const, model: null, ms: 1, fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, matchedContractId: null } }))
-    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onRead })
+    const onReadShot = vi.fn(async () => ({ result: { id: 'r', at: '2026-11-26T10:00:00.000Z', engine: 'paddle' as const, model: null, ms: 1, fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, matchedContractId: null } }))
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapture: async () => ({ shot: 'png' }), onReadShot })
     const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
     await lan.waitFor('snapshot')
     lan.send({ type: 'read.request', requestId: 'lr1' })
     expect((await lan.waitFor('ack')).ok).toBe(true)
     expect((await lan.waitFor('read.result')).result.id).toBe('r')
-    expect(onRead).toHaveBeenCalledTimes(1)
+    expect(onReadShot).toHaveBeenCalledTimes(1)
     // a targeted CAPTURE (the tablet's Manifest banner or contract editor) is gated like SCAN
     expect(store.dispatch({ type: 'contract.accepted', origin: 'log', id: 'K1', title: 'Haul', acceptedAt: '2026-11-30T10:00:00.000Z', rawPickup: null }).ok).toBe(true)
     lan.send({ type: 'read.request', requestId: 'lr2', target: { contractId: 'K1', mode: 'apply' } })
@@ -1276,14 +1365,8 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     await server.close()
     let finish!: () => void
     const result = { id: 'r', at: '2026-11-26T10:00:00.000Z', engine: 'paddle' as const, model: null, ms: 1, fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, matchedContractId: null }
-    const onRead = vi.fn(
-      (captured: () => void): Promise<ReadOutcome> =>
-        new Promise((r) => {
-          captured()
-          finish = () => r({ result })
-        })
-    )
-    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onRead })
+    const onReadShot = vi.fn((): Promise<ReadOutcome> => new Promise((r) => (finish = () => r({ result }))))
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapture: async () => ({ shot: 'png' }), onReadShot })
     const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
     const local = await Client.open(server.port)
     await lan.waitFor('snapshot')
@@ -1295,6 +1378,21 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     await lan.waitFor('read.result')
     await local.waitFor('read.result')
     expect(lan.of('capture.taken')).toEqual([])
+  })
+
+  it('readQueue is broadcast to LAN sockets too', async () => {
+    await server.close()
+    let finish!: () => void
+    const result = { id: 'r', at: '2026-11-26T10:00:00.000Z', engine: 'paddle' as const, model: null, ms: 1, fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, matchedContractId: null }
+    const onReadShot = vi.fn((): Promise<ReadOutcome> => new Promise((r) => (finish = () => r({ result }))))
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapture: async () => ({ shot: 'png' }), onReadShot })
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('readQueue')
+    void server.requestRead()
+    await until(() => lan.of('readQueue').some((m) => m.queue.reading))
+    expect(lan.of('readQueue').at(-1)!.queue).toMatchObject({ reading: true, capturedAt: expect.any(String) })
+    finish()
+    await until(() => lan.of('readQueue').at(-1)!.queue.reading === false)
   })
 
   it('freight.forget drops taught box sizes from this PC only; teaching stays open to a paired device', async () => {
