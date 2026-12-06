@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { holoSeed, type HoloEntry } from '@core/hold/holoCalibration'
 import { OFFGRID_BAY, type Bay, type BoxPlacement, type HoldBox, type ShipHold } from '@core/hold/types'
 import { CARRIER_NOTE, HoldScene, holoView, LOADING_HOLOGRAM, NO_GRID_DATA, resolveHologram } from '../../src/client/components/hold/HoldCanvas'
+import { commodityColors } from '@core/model/commodityColors'
 import { boxFill, brightFill, dimmedFill } from '../../src/client/components/hold/holdGeometry'
 import { prepareHull } from '../../src/client/components/hold/holoHull'
-import { locationColor } from '../../src/client/components/locationColors'
+import { locationColor, setLocationColors } from '../../src/client/components/locationColors'
 
 // the test renderer's CJS build require()s three, which logs a one-off deprecation warning
 vi.hoisted(() => {
@@ -24,18 +25,20 @@ vi.mock('@react-three/drei', () => ({
     return null
   },
   // like drei's own Edges, the outline is never a pick target
-  Edges: ({ color }: { color: string }) => <lineSegments name="outline" userData={{ color }} raycast={() => null} />,
+  Edges: ({ color, opacity }: { color: string; opacity?: number }) => <lineSegments name="outline" userData={{ color, opacity }} raycast={() => null} />,
   OrbitControls: () => null
 }))
 
-// the box-top label draws on a 2D canvas, which jsdom lacks: a blank texture stands in
+// the mark label draws on a 2D canvas, which jsdom lacks: a blank texture stands in, recording its mark and plate
 const labels = vi.hoisted(() => ({ texts: [] as string[] }))
 vi.mock('../../src/client/components/hold/markLabel', async () => {
   const { Texture } = await import('three')
   return {
-    markLabelTexture: (mark: string) => {
+    markLabelTexture: (mark: string, plate?: string) => {
       labels.texts.push(mark)
-      return new Texture()
+      const texture = new Texture()
+      texture.userData = { mark, plate }
+      return texture
     }
   }
 })
@@ -58,7 +61,10 @@ beforeEach(() => {
     return 0
   })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  setLocationColors({})
+})
 
 const props = {
   hold,
@@ -101,17 +107,22 @@ describe('HoldScene', () => {
     expect(count).toBe(8 * 2)
   })
 
-  it('lays a mark label on every box top face', async () => {
+  it('lays the cargo mark on the top and the four sides of every box, never the floor face', async () => {
     labels.texts = []
     const r = await ReactThreeTestRenderer.create(<HoldScene {...props} />)
-    expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'mark-label' })).toHaveLength(1)
-    expect(r.scene.findByProps({ name: 'box:b' }).findAllByProps({ name: 'mark-label' })).toHaveLength(1)
+    for (const id of ['a', 'b']) {
+      const faces = r.scene
+        .findByProps({ name: `box:${id}` })
+        .findAllByProps({ name: 'mark-label' })
+        .map((n) => (n.props.userData as { face: string }).face)
+      expect(faces.sort()).toEqual(['top', 'x+', 'x-', 'z+', 'z-'])
+    }
     expect(labels.texts).toContain('??')
     // the box's shape tells its size: no label names it
     expect(r.scene.findAllByProps({ name: 'size-label' })).toHaveLength(0)
   })
 
-  it("prints each box's cargo mark, one label per box: ?? for a box the view does not list or a commodity without a mark", async () => {
+  it("prints each box's cargo mark, the same mark on every face of a box: ?? for a box the view does not list or a commodity without a mark", async () => {
     labels.texts = []
     const codes = new Map([['pressurized ice', 'PI'], ['gold', 'GO']])
     const r = await ReactThreeTestRenderer.create(
@@ -124,15 +135,79 @@ describe('HoldScene', () => {
       />
     )
     const label = (id: string) => r.scene.findByProps({ name: `box:${id}` }).findAllByProps({ name: 'mark-label' })
-    for (const id of ['a', 'b', 'c', 'stray', 'pad']) expect(label(id)).toHaveLength(1)
-    const mark = (id: string): unknown => label(id)[0]!.props.userData
-    expect(mark('a')).toEqual({ mark: 'PI' })
-    expect(mark('b')).toEqual({ mark: 'GO' })
-    expect(mark('c')).toEqual({ mark: '??' })
-    expect(mark('stray')).toEqual({ mark: '??' })
-    // an off-grid box wears the same label
-    expect(mark('pad')).toEqual({ mark: 'GO' })
+    for (const id of ['a', 'b', 'c', 'stray', 'pad']) expect(label(id)).toHaveLength(5)
+    // every face of a box wears the one mark
+    const marks = (id: string): string[] => [...new Set(label(id).map((n) => (n.props.userData as { mark: string }).mark))]
+    expect(marks('a')).toEqual(['PI'])
+    expect(marks('b')).toEqual(['GO'])
+    expect(marks('c')).toEqual(['??'])
+    expect(marks('stray')).toEqual(['??'])
+    // an off-grid box wears the same labels
+    expect(marks('pad')).toEqual(['GO'])
     expect(new Set(labels.texts)).toEqual(new Set(['PI', 'GO', '??']))
+  })
+
+  /** the plate colours a box's mark labels are drawn on */
+  const platesOf = (r: Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>, id: string): string[] => [
+    ...new Set(
+      r.scene
+        .findByProps({ name: `box:${id}` })
+        .findAllByProps({ name: 'mark-label' })
+        .map((n) => (n.instance as unknown as { material: { map: { userData: { plate?: string } } } }).material.map.userData.plate!)
+    )
+  ]
+  const colorOfBox = (r: Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>, id: string): string =>
+    '#' + (r.scene.findByProps({ name: `box:${id}` }).instance as unknown as { material: { color: { getHexString: () => string } } }).material.color.getHexString()
+
+  it('each label\'s plate is the colour the box is drawn with: its destination colour, its lighter tint when bright', async () => {
+    setLocationColors({ seraphim: 3, tressler: 5 })
+    const two = [box('a', 'seraphim'), box('b', 'tressler')]
+    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} boxes={two} dimOthers={false} highlight={{}} bright={['a']} />)
+    expect(platesOf(r, 'a')).toEqual([brightFill(boxFill(3))])
+    expect(platesOf(r, 'b')).toEqual([boxFill(5)])
+    expect(colorOfBox(r, 'b')).toBe(boxFill(5))
+    // a dimmed box: the plate takes the dimmed tint too
+    const dim = await ReactThreeTestRenderer.create(<HoldScene {...props} boxes={two} />)
+    expect(platesOf(dim, 'b')).toEqual([dimmedFill(boxFill(5))])
+    expect(colorOfBox(dim, 'b')).toBe(dimmedFill(boxFill(5)))
+  })
+
+  describe('COLOR BY', () => {
+    const cargoColors = commodityColors(new Map([['gold', 'GO'], ['iron', 'IR']]))
+    const cargo = {
+      ...props,
+      dimOthers: false,
+      highlight: {},
+      placements: [place('a', 0), place('b', 2), { ...place('stray', 0), z: 2 }],
+      boxes: [box('a', 'seraphim', 'Gold'), box('b', 'seraphim', ' IRON ')],
+      cargoColors
+    }
+
+    it('COLOR BY · CARGO: a box takes its commodity\'s colour, two commodities to one destination differ, a box the view does not list is steel', async () => {
+      setLocationColors({ seraphim: 3 })
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...cargo} colorBy="cargo" />)
+      expect(colorOfBox(r, 'a')).toBe(boxFill(1))
+      expect(colorOfBox(r, 'b')).toBe(boxFill(2))
+      expect(colorOfBox(r, 'a')).not.toBe(colorOfBox(r, 'b'))
+      expect(colorOfBox(r, 'stray')).toBe(boxFill(null))
+      expect(platesOf(r, 'b')).toEqual([boxFill(2)])
+    })
+
+    it('COLOR BY absent paints by destination (the overlay card, the calibration tool)', async () => {
+      setLocationColors({ seraphim: 3 })
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...cargo} />)
+      expect(colorOfBox(r, 'a')).toBe(boxFill(3))
+      expect(colorOfBox(r, 'b')).toBe(boxFill(3))
+      const explicit = await ReactThreeTestRenderer.create(<HoldScene {...cargo} colorBy="location" />)
+      expect(colorOfBox(explicit, 'b')).toBe(boxFill(3))
+    })
+
+    it('COLOR BY · CARGO keeps the amber outline on a box whose destination is unknown', async () => {
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...cargo} boxes={[box('a', 'seraphim', 'Gold'), box('b', null, 'Gold')]} colorBy="cargo" />)
+      expect(colorOfBox(r, 'b')).toBe(boxFill(1))
+      const outlines = r.scene.findByProps({ name: 'box:b' }).findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)
+      expect(outlines).toEqual(['#f2a53a'])
+    })
   })
 
   it('never picks a decoration: a ray past seams, floor grid, ruler and labels hits only solid meshes', async () => {
@@ -199,18 +274,75 @@ describe('HoldScene', () => {
       expect(materialOf(r, 'b').opacity).toBe(materialOf(plain, 'b').opacity)
     })
 
-    it('with a pin, every other box fades strongly (well below the light dim) but stays drawn', async () => {
-      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} bright={['a']} fadeOthers />)
-      expect(materialOf(r, 'a').opacity).toBe(1)
-      expect(materialOf(r, 'b').opacity).toBeLessThan(0.4)
+    const isXray = (r: Renderer, id: string): boolean => {
+      const material = materialOf(r, id) as unknown as { type: string; opacity: number }
+      return material.type === 'MeshBasicMaterial' && material.opacity === 0.06
+    }
+
+    it('x-ray: with a pin, every other box is a 6 % fill in its own colour with 45 % edges in that colour, no marks, no seams; it stays drawn', async () => {
+      setLocationColors({ seraphim: 3, tressler: 5 })
+      html.children = []
+      const r = await ReactThreeTestRenderer.create(
+        <HoldScene
+          {...props}
+          placements={[place('a', 0), place('b', 2), { ...place('c', 0), z: 2 }]}
+          boxes={[box('a', 'seraphim'), box('b', 'tressler'), box('c', null)]}
+          highlight={{ a: '1', b: '2' }}
+          bright={['a']}
+          fadeOthers
+        />
+      )
+      const b = materialOf(r, 'b') as unknown as { type: string; opacity: number; transparent: boolean; depthWrite: boolean; color: { getHexString: () => string } }
+      expect(b.type).toBe('MeshBasicMaterial')
+      expect(b.opacity).toBe(0.06)
+      expect(b.transparent).toBe(true)
+      expect(b.depthWrite).toBe(false)
+      expect('#' + b.color.getHexString()).toBe(boxFill(5))
+      expect(outlineOf(r, 'b').map((n) => n.props.userData)).toEqual([{ color: boxFill(5), opacity: 0.45 }])
+      expect(r.scene.findByProps({ name: 'box:b' }).findAllByProps({ name: 'mark-label' })).toHaveLength(0)
+      expect(r.scene.findByProps({ name: 'box:b' }).findAllByProps({ name: 'seams' })).toHaveLength(0)
       expect(r.scene.findAllByProps({ name: 'box:b' })).toHaveLength(1)
+      // an unknown destination: its own steel edges, no amber outline
+      expect(outlineOf(r, 'c').map((n) => n.props.userData)).toEqual([{ color: boxFill(null), opacity: 0.45 }])
+      // no badge on an x-ray box, whatever the stop says
+      const badges = html.children
+        .filter((c) => (c as { props?: { className?: string } })?.props?.className === 'hold-badge')
+        .map((c) => (c as { props: { children: unknown } }).props.children)
+      expect(badges).toEqual(['1'])
+      // the isolated box keeps today's bright look: lighter tint, bone outline, its marks
+      expect(materialOf(r, 'a').opacity).toBe(1)
+      expect(materialOf(r, 'a').color.getHexString()).toBe(brightFill(boxFill(3)).slice(1))
+      expect(outlineOf(r, 'a').map((n) => (n.props.userData as { color: string }).color)).toEqual(['#dce0d8'])
+      expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'mark-label' })).toHaveLength(5)
     })
 
-    it('a faded box can still be dragged, and the box being moved shows at full strength', async () => {
-      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} bright={['a']} fadeOthers onMoveBox={() => {}} />)
-      await r.fireEvent(r.scene.findByProps({ name: 'box:b' }), 'pointerDown', { stopPropagation: () => {} })
-      expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
-      expect(materialOf(r, 'b').opacity).toBe(1)
+    it('an x-ray box is not a pick target: a ray through it reaches the isolated box behind; the box being moved is never x-ray', async () => {
+      // b stands on a: a ray straight down meets b first
+      const stacked = [place('a', 0), { ...place('b', 0), y: 1 }]
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} placements={stacked} bright={['a']} fadeOthers onMoveBox={() => {}} />)
+      const scene = r.scene.instance as unknown as Object3D
+      scene.updateMatrixWorld(true)
+      const boxesHit = new Raycaster(new Vector3(-1, 10, -3), new Vector3(0, -1, 0))
+        .intersectObject(scene, true)
+        .map((i) => i.object.name)
+        .filter((n) => n.startsWith('box:'))
+      expect(boxesHit[0]).toBe('box:a')
+      expect(boxesHit).not.toContain('box:b')
+      expect(isXray(r, 'b')).toBe(true)
+      // a box being moved shows at full strength, whatever is pinned meanwhile
+      const moving = await ReactThreeTestRenderer.create(<HoldScene {...props} placements={stacked} onMoveBox={() => {}} />)
+      await moving.fireEvent(moving.scene.findByProps({ name: 'box:b' }), 'pointerDown', { stopPropagation: () => {} })
+      expect(moving.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
+      await moving.update(<HoldScene {...props} placements={stacked} bright={['a']} fadeOthers onMoveBox={() => {}} />)
+      expect(isXray(moving, 'b')).toBe(false)
+      expect(materialOf(moving, 'b').opacity).toBe(1)
+    })
+
+    it('the hover alone (bright without a pin) x-rays nothing', async () => {
+      const r = await ReactThreeTestRenderer.create(<HoldScene {...props} bright={['a']} />)
+      expect(isXray(r, 'b')).toBe(false)
+      expect(r.scene.findByProps({ name: 'box:b' }).findAllByProps({ name: 'mark-label' })).toHaveLength(5)
+      expect(r.scene.findByProps({ name: 'box:b' }).findAllByProps({ name: 'seams' })).toHaveLength(1)
     })
   })
 

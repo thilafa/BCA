@@ -494,13 +494,9 @@ export const dimmedFill = (hex: string): string => mix(hex, UNKNOWN_HEX, DIM_DES
 
 /** How far a brightened box's fill (a hovered or pinned group) moves toward white: a stronger tint, same hue. */
 const BRIGHTEN = 0.35
-/** How far a faded box's fill (anything but the pin) moves toward steel grey. */
-const FADE_DESATURATE = 0.6
 
 /** A brightened box's fill (#rrggbb in and out). */
 export const brightFill = (hex: string): string => mix(hex, '#ffffff', BRIGHTEN)
-/** A faded box's fill: most of its colour gone toward steel (#rrggbb in and out). */
-export const fadedFill = (hex: string): string => mix(hex, UNKNOWN_HEX, FADE_DESATURATE)
 
 const AXIS_INDEX: Record<Axis, number> = { x: 0, y: 1, z: 2 }
 

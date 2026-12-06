@@ -8,13 +8,13 @@ import { isSupported } from '@core/hold/support'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { codeOf, UNKNOWN_MARK } from '@core/model/commodityCodes'
 import { normalizeDirection, sameDirection, type CameraDirection } from '@shared/camera'
-import { locationColor } from '../locationColors'
 import { BayShell } from './BayShell'
 import { HoldMarks } from './HoldMarks'
 import { padDestinations } from './holdModel'
 import { padAnchor, PadChips, padDests, type PadChip } from './PadChips'
 import { holdCompass } from './holdCompass'
 import { BoxMesh } from './BoxMesh'
+import { boxColorIndex, type ColorBy } from './colorBy'
 import { HoldHtml } from './HoldHtml'
 import { HtmlTarget } from './htmlTarget'
 import { estimateHoloEntry } from './holoEstimate'
@@ -25,7 +25,6 @@ import {
   boxFill,
   boxWorldPosition,
   brightFill,
-  fadedFill,
   cameraClip,
   cameraFrame,
   fitCamera,
@@ -53,13 +52,19 @@ const PAD_MARGIN = 0.6
 
 /** no marks given (the calibration tool draws no boxes) */
 const NO_CODES: ReadonlyMap<string, string> = new Map()
+/** no commodity colours given: COLOR BY · CARGO paints every box steel */
+const NO_COLORS: ReadonlyMap<string, number> = new Map()
 
 export interface HoldCanvasProps {
   hold: ShipHold
   placements: BoxPlacement[]
   boxes: HoldBox[]
-  /** the run's cargo marks (commodityCodes): each box wears its commodity's on its top face; `??` without one */
+  /** the run's cargo marks (commodityCodes): each box wears its commodity's on its top and four sides; `??` without one */
   codes?: ReadonlyMap<string, string>
+  /** what a box's colour means (COLOR BY); 'location' when absent: the overlay card and the calibration tool */
+  colorBy?: ColorBy
+  /** commodityColors(codes): the commodity colours COLOR BY · CARGO paints with */
+  cargoColors?: ReadonlyMap<string, number>
   /** the boxes in play at the stop, box id -> its badge (the pull order; empty: none): outlined, never dimmed */
   highlight: Record<string, string>
   /** draw every non-highlighted box 30 % dimmer (70 % opacity), its color mixed toward steel */
@@ -68,7 +73,7 @@ export interface HoldCanvasProps {
   selected?: string | null
   /** boxes hovered or pinned in a list or the destination legend: a lighter tint and an outline */
   bright?: readonly string[]
-  /** something is pinned: every box not bright fades strongly (the box being moved never does) */
+  /** something is pinned: every box not bright turns to x-ray (the box being moved never does) */
   fadeOthers?: boolean
   /** told when a mouse drag starts and ends (the lists ignore hovers meanwhile) */
   onDragging?: (dragging: boolean) => void
@@ -306,6 +311,8 @@ export function HoldScene({
   bright,
   fadeOthers = false,
   codes = NO_CODES,
+  colorBy = 'location',
+  cargoColors = NO_COLORS,
   view,
   direction,
   onMoveBox,
@@ -590,10 +597,11 @@ export function HoldScene({
     const picked = p.boxId === selected || (move?.mode === 'tap' && move.boxId === p.boxId)
     // the box being moved shows at full strength, whatever is pinned
     const moving = move?.boxId === p.boxId
-    const tone = brightSet.has(p.boxId) ? 'bright' : fadeOthers && !picked && !moving ? 'faded' : undefined
+    const tone = brightSet.has(p.boxId) ? 'bright' : fadeOthers && !picked && !moving ? 'xray' : undefined
     const dimmed = tone === undefined && dimOthers && badge === undefined && !picked && !moving
-    const base = boxFill(known ? locationColor(box.destId!) : null)
-    const fill = tone === 'bright' ? brightFill(base) : tone === 'faded' ? fadedFill(base) : base
+    // COLOR BY: its destination's colour or its commodity's; an x-ray box keeps its base colour
+    const base = boxFill(boxColorIndex(colorBy, box, cargoColors))
+    const fill = tone === 'bright' ? brightFill(base) : base
     const movableHere = onBay && onMoveBox !== undefined && (canMove === null || canMove.has(p.boxId))
     // while a box is selected by touch, every box on a bay is a spot to stack onto
     const tappable = movableHere || (onBay && move?.mode === 'tap')
