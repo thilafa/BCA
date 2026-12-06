@@ -390,6 +390,19 @@
   font-weight: 600;
 }
 
+/*
+ * too narrow for the stop and the buttons (a small tablet in portrait): the next stop gives way whole, so the views
+ * and + CONTRACT stay on screen (the stop is in each view's own header); never a NEXT STOP without its stop
+ */
+@media (max-width: 760px) {
+  .cargo-nav .view-strip-sep,
+  .cargo-nav-next,
+  .cargo-nav-name,
+  .cargo-nav-moves {
+    display: none;
+  }
+}
+
 .cargo-nav .cargo-nav-views button::before,
 .cargo-nav .cargo-nav-add::before {
   content: '';

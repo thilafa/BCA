@@ -103,10 +103,12 @@ const HOME_ICON = (
 export function Menu({ open, onClose, current, hudContext, status, onGo, onGuide, onShip }: MenuProps): React.JSX.Element | null {
   const fullscreen = useFullscreen()
   const closeBtn = useRef<HTMLButtonElement>(null)
-  // the drawer takes the focus on open; on close it goes back to the BCA key, unless what the menu opened took it
+  // the drawer takes the focus on open; on close it goes back to the BCA key, unless what the menu opened took it.
+  // No focus ring on the × until a key moves the focus (the approved mockup opens without one; Chrome would draw it
+  // after a tap on the key, since this focus comes from a script)
   useEffect(() => {
     if (!open) return
-    closeBtn.current?.focus()
+    closeBtn.current?.focus({ focusVisible: false })
     return () => {
       const at = document.activeElement
       if (at === null || at === document.body || !at.isConnected) document.querySelector<HTMLElement>('.bca-key')?.focus()

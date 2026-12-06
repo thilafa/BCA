@@ -431,6 +431,19 @@ describe('Menu focus', () => {
     expect(document.activeElement).toBe(key)
   })
 
+  it('focuses × without a focus ring, as the approved mockup opens (a tap on the key draws none)', () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    try {
+      render(<Menu {...menuProps({})} open onClose={() => {}} />)
+      const close = screen.getAllByRole('button', { name: 'Close the menu' })[0]
+      const call = focus.mock.instances.findIndex((el) => el === close)
+      expect(call).toBeGreaterThanOrEqual(0)
+      expect(focus.mock.calls[call]![0]).toEqual({ focusVisible: false })
+    } finally {
+      focus.mockRestore()
+    }
+  })
+
   it('leaves the focus alone when what the menu opened took it (the guide)', () => {
     function Harness(): React.JSX.Element {
       const [open, setOpen] = useState(true)
