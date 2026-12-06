@@ -351,6 +351,12 @@ export function HoldScene({
   const dragFrom = useRef<{ x: number; y: number } | null>(null)
   // the latest press anywhere, and whether a move was under way then: the canvas's miss is a tap on no box
   const lastPress = useRef<{ x: number; y: number; moving: boolean } | null>(null)
+  // read through refs: a new callback or placements array each render must not re-add the window listeners mid-drag
+  const pickRef = useRef(onPickBox)
+  pickRef.current = onPickBox
+  const picking = onPickBox !== undefined
+  const placementsRef = useRef(placements)
+  placementsRef.current = placements
   const groups = useRef(new Map<string, Group>())
   const canvas = useThree((s) => s.gl?.domElement)
   const byBox = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes])
@@ -414,8 +420,9 @@ export function HoldScene({
 
   // a click or tap that hit no box (the canvas's onPointerMissed): null, unless it was an orbit drag (its press too far
   // away) or a move was under way at its press (the move's own tap handled it)
+  // (R3F also reports a still right-click or a double-click on nothing as a miss: only a click counts)
   useEffect(() => {
-    if (!onPickBox || !pointerMissed) return
+    if (!picking || !pointerMissed) return
     // capture: seen before any box handler, so `moving` is the state the press found
     const press = (e: PointerEvent): void => {
       lastPress.current = { x: e.clientX, y: e.clientY, moving: moveRef.current !== null }
@@ -424,14 +431,14 @@ export function HoldScene({
     pointerMissed.current = (e: MouseEvent): void => {
       const from = lastPress.current
       lastPress.current = null
-      if (!from || from.moving || moveRef.current) return
-      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP) onPickBox(null)
+      if (e.type !== 'click' || !from || from.moving || moveRef.current) return
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP) pickRef.current?.(null)
     }
     return () => {
       window.removeEventListener('pointerdown', press, true)
       pointerMissed.current = null
     }
-  }, [onPickBox, pointerMissed])
+  }, [picking, pointerMissed])
 
   /**
    * Where a pointer ray first meets a loadable bay: its floor or a box standing in it (never the box being moved),
@@ -557,15 +564,16 @@ export function HoldScene({
       dragFrom.current = null
       // a click: released where it was pressed, the box not taken anywhere (no ghost, or one on its own spot from a
       // shaking hand); nothing is committed and the box is picked
-      const at = placements.find((p) => p.boxId === move.boxId)
+      const pick = pickRef.current
+      const at = placementsRef.current.find((p) => p.boxId === move.boxId)
       const g = ghostRef.current
-      const click = onPickBox && from && Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP && (!g || (at && samePlace(g.placement, at)))
+      const click = pick && from && Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP && (!g || (at && samePlace(g.placement, at)))
       if (!click) {
         finish()
         return
       }
       finish(false)
-      onPickBox(move.boxId)
+      pick(move.boxId)
     }
     const cancel = (): void => finish(false)
     window.addEventListener('pointerup', up)
@@ -583,7 +591,7 @@ export function HoldScene({
       window.removeEventListener('pointercancel', cancel)
       el?.removeEventListener?.('pointerleave', leave)
     }
-  }, [move, finish, snap, canvas, onPickBox, placements])
+  }, [move, finish, snap, canvas])
 
   const pressed = (e: ThreeEvent<PointerEvent>): void => {
     downAt.current = screenAt(e)
@@ -603,7 +611,7 @@ export function HoldScene({
     const hit = targetOf(e.ray, m.boxId)
     if (!hit) {
       finish(false)
-      onPickBox?.(null)
+      pickRef.current?.(null)
       return
     }
     snap(hit, m)
@@ -622,28 +630,31 @@ export function HoldScene({
   }
 
   /**
-   * A release on a box. A drag ends on the window's pointer-up instead; the mouse takes no part in a tap move. With no
-   * move under way a tap picks the box (a finger also selects a movable one for a move); with a box selected by touch, a
-   * tap on it again cancels the move and picks it, a tap on another box on a bay stacks onto it when legal.
+   * A release on a box. A drag ends on the window's pointer-up instead; the mouse takes no part in a tap move.
+   * With onPickBox (LCC-R25): a finger's first tap on a box only picks it (the screen isolates its group); a tap on a
+   * movable box already isolated (bright under a pin) selects it for a move; a tap on the selected box again cancels
+   * the move and keeps the isolate. Without onPickBox a finger's tap selects a movable box at once, as before.
+   * With a box selected, a tap on another box on a bay stacks onto it when legal.
    */
   const boxUp = (p: BoxPlacement, e: ThreeEvent<PointerEvent>, movableHere: boolean, onBay: boolean): void => {
     const m = moveRef.current
     if (m?.mode === 'drag') return
     const touch = isTouch(e)
-    if (!touch && (m || !onPickBox)) return
+    const pick = pickRef.current
+    if (!touch && (m || !pick)) return
     // a box off the bays while one is selected: the catch-all behind it takes the tap (a cancel)
     if (m && !onBay) return
     if (!isTap(e)) return
     e.stopPropagation()
     const select = (): void => begin({ boxId: p.boxId, mode: 'tap', pointerId: null, turned: p.rotated })
     if (!m) {
-      if (touch && movableHere) select()
-      onPickBox?.(p.boxId)
+      const isolated = fadeOthers && brightSet.has(p.boxId)
+      if (touch && movableHere && (!pick || isolated)) select()
+      else pick?.(p.boxId)
       return
     }
     if (m.boxId === p.boxId) {
       finish(false)
-      onPickBox?.(p.boxId)
       return
     }
     // a tap on another box while one is selected: stack onto its top when that is legal, else select the
@@ -668,7 +679,7 @@ export function HoldScene({
     const fill = tone === 'bright' ? brightFill(base) : base
     const movableHere = onBay && onMoveBox !== undefined && (canMove === null || canMove.has(p.boxId))
     // while a box is selected by touch, every box on a bay is a spot to stack onto; with onPickBox, every box is a pick
-    const tappable = movableHere || (onBay && move?.mode === 'tap') || onPickBox !== undefined
+    const tappable = movableHere || (onBay && move?.mode === 'tap') || picking
     return (
       <BoxMesh
         key={p.boxId}

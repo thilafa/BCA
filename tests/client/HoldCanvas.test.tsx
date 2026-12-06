@@ -1,4 +1,5 @@
 import ReactThreeTestRenderer from '@react-three/test-renderer'
+import { useState } from 'react'
 import { useThree } from '@react-three/fiber'
 import { BoxGeometry, FrontSide, Mesh, MeshBasicMaterial, PerspectiveCamera, Ray, Raycaster, Vector3, type Object3D } from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -733,50 +734,110 @@ describe('picking a box for x-ray (§5)', () => {
     expect(picks).toEqual(['a', 'b', 'a'])
   })
 
-  it('touch: a tap on a movable box selects it for a move and picks it; the same box again cancels and picks it again', async () => {
+  /**
+   * The screen's side, as Task 21 wires it: a picked box toggles the pin on its destination (LCC-R18), null unpins;
+   * the pinned destination's boxes are bright and the rest x-ray.
+   */
+  function Screen({ boxes, missed, moved, picks }: { boxes: HoldBox[]; missed?: Missed; moved: BoxPlacement[]; picks: (string | null)[] }) {
+    const [pin, setPin] = useState<string | null>(null)
+    const destOf = (id: string): string => boxes.find((b) => b.id === id)?.destId ?? ''
+    return (
+      <HoldScene
+        {...props}
+        boxes={boxes}
+        bright={pin === null ? [] : boxes.filter((b) => (b.destId ?? '') === pin).map((b) => b.id)}
+        fadeOthers={pin !== null}
+        onMoveBox={(p) => moved.push(p)}
+        onPickBox={(id) => {
+          picks.push(id)
+          setPin((now) => (id === null ? null : now === destOf(id) ? null : destOf(id)))
+        }}
+        pointerMissed={missed}
+      />
+    )
+  }
+  const planes = (r: Renderer): number => r.scene.findAllByProps({ name: 'drag-plane:b1' }).length
+
+  it('touch (LCC-R25): the first tap on a box only isolates it; a tap on an empty spot then clears it and moves nothing', async () => {
     const picks: (string | null)[] = []
     const moved: BoxPlacement[] = []
-    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={(p) => moved.push(p)} onPickBox={(id) => picks.push(id)} />)
+    const missed: Missed = { current: null }
+    const r = await ReactThreeTestRenderer.create(<Screen boxes={props.boxes} missed={missed} moved={moved} picks={picks} />)
     await tapOn(r, 'box:a')
     expect(picks).toEqual(['a'])
-    expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(1)
-    await tapOn(r, 'box:a')
-    expect(picks).toEqual(['a', 'a'])
-    expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+    // isolated, not selected: no move plane, no cyan outline
+    expect(planes(r)).toBe(0)
+    expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)).not.toContain('#4fd1d9')
+    // a tap on the empty bay floor: with no move under way the floor takes no pointer, the canvas reports a miss
+    await missAt(missed, 100, 102)
+    expect(picks).toEqual(['a', null])
     expect(moved).toEqual([])
+    expect(planes(r)).toBe(0)
+  })
+
+  it('touch (LCC-R25): a second tap on the isolated box selects it for a move; a target tap moves it; the selected box again cancels the move and keeps the isolate', async () => {
+    const picks: (string | null)[] = []
+    const moved: BoxPlacement[] = []
+    const r = await ReactThreeTestRenderer.create(<Screen boxes={props.boxes} moved={moved} picks={picks} />)
+    await tapOn(r, 'box:a')
+    await tapOn(r, 'box:a')
+    expect(picks).toEqual(['a'])
+    expect(planes(r)).toBe(1)
+    // the selected box again: the move is cancelled, the isolate stays (no pick)
+    await tapOn(r, 'box:a')
+    expect(planes(r)).toBe(0)
+    expect(picks).toEqual(['a'])
+    expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)).toEqual(['#dce0d8'])
+    // selected again, then a legal floor spot: moved there, no pick
+    await tapOn(r, 'box:a')
+    await tapOn(r, 'drag-plane:b1', 'touch', -1, 1)
+    expect(moved).toEqual([expect.objectContaining({ boxId: 'a', x: 0, z: 4 })])
+    expect(picks).toEqual(['a'])
+    expect(planes(r)).toBe(0)
+  })
+
+  it('touch: a box that cannot move, tapped again while isolated, is picked again (the screen lets go)', async () => {
+    const picks: (string | null)[] = []
+    // preview (no onMoveBox), a's destination already pinned
+    const preview = await ReactThreeTestRenderer.create(<HoldScene {...props} bright={['a']} fadeOthers onPickBox={(id) => picks.push(id)} />)
+    await tapOn(preview, 'box:a')
+    expect(picks).toEqual(['a'])
+    expect(planes(preview)).toBe(0)
   })
 
   it('touch: with a box selected, a tap on another box where it fits stacks it and picks nothing', async () => {
     const picks: (string | null)[] = []
     const moved: BoxPlacement[] = []
-    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={(p) => moved.push(p)} onPickBox={(id) => picks.push(id)} />)
+    // a and b go to one destination: one isolate holds both
+    const one = [box('a', 'seraphim'), box('b', 'seraphim')]
+    const r = await ReactThreeTestRenderer.create(<Screen boxes={one} moved={moved} picks={picks} />)
+    await tapOn(r, 'box:a')
     await tapOn(r, 'box:a')
     await tapOn(r, 'box:b', 'touch', 1, -3)
     expect(moved).toEqual([expect.objectContaining({ boxId: 'a', x: 2, y: 1, z: 0 })])
     expect(picks).toEqual(['a'])
-    // a legal floor spot: moved, no pick either
+    // b is isolated with a: one tap selects it, a legal floor spot moves it, no pick either
     await tapOn(r, 'box:b')
     await tapOn(r, 'drag-plane:b1', 'touch', -1, 1)
     expect(moved).toHaveLength(2)
-    expect(picks).toEqual(['a', 'b'])
+    expect(picks).toEqual(['a'])
   })
 
-  it("touch: the tap that picked a box isolates its group; the other group's boxes turn x-ray, and a tap on one still stacks there (LCC-R16, R17)", async () => {
+  it("touch: the tap that picked a box isolates its group; the other group's boxes turn x-ray, and a tap on one still stacks there (LCC-R16, R23, R25)", async () => {
     setLocationColors({ seraphim: 3, tressler: 5 })
     const two = [box('a', 'seraphim'), box('b', 'tressler')]
     const moved: BoxPlacement[] = []
     const picks: (string | null)[] = []
-    const scene = (pinned: boolean) => (
-      <HoldScene {...props} boxes={two} bright={pinned ? ['a'] : []} fadeOthers={pinned} onMoveBox={(p) => moved.push(p)} onPickBox={(id) => picks.push(id)} />
-    )
-    const r = await ReactThreeTestRenderer.create(scene(false))
+    const r = await ReactThreeTestRenderer.create(<Screen boxes={two} moved={moved} picks={picks} />)
     await tapOn(r, 'box:a')
     expect(picks).toEqual(['a'])
     // the screen pins a's destination: b turns x-ray and takes no pointer
-    await r.update(scene(true))
     const b = r.scene.findByProps({ name: 'box:b' })
     expect((b.instance as unknown as { material: { opacity: number } }).material.opacity).toBe(0.06)
     expect(b.props.onPointerUp).toBeUndefined()
+    // the second tap selects a for a move
+    await tapOn(r, 'box:a')
+    expect(planes(r)).toBe(1)
     // the finger on b's top: the ray passes through the x-ray box to the bay's move plane first
     const root = r.scene.instance as unknown as Object3D
     root.updateMatrixWorld(true)
@@ -791,17 +852,25 @@ describe('picking a box for x-ray (§5)', () => {
     expect(picks).toEqual(['a'])
   })
 
-  it('a tap off every box picks null; an orbit drag that ends off the boxes picks nothing', async () => {
+  it('a tap off every box picks null; an orbit drag that ends off the boxes picks nothing; a right-click is no tap', async () => {
     const picks: (string | null)[] = []
+    const moved: BoxPlacement[] = []
     const missed: Missed = { current: null }
-    const r = await ReactThreeTestRenderer.create(<HoldScene {...props} onMoveBox={() => {}} onPickBox={(id) => picks.push(id)} pointerMissed={missed} />)
+    const r = await ReactThreeTestRenderer.create(<Screen boxes={props.boxes} missed={missed} moved={moved} picks={picks} />)
     await missAt(missed, 100, 104)
     expect(picks).toEqual([null])
     await missAt(missed, 100, 160)
     expect(picks).toEqual([null])
+    await ReactThreeTestRenderer.act(async () => {
+      window.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100 }))
+      missed.current?.(new MouseEvent('contextmenu', { clientX: 100 }))
+    })
+    expect(picks).toEqual([null])
     // with a box selected by touch, a tap off every bay cancels the move and picks null, once
     await tapOn(r, 'box:a')
+    await tapOn(r, 'box:a')
     expect(picks).toEqual([null, 'a'])
+    expect(planes(r)).toBe(1)
     await ReactThreeTestRenderer.act(async () => {
       window.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100 }))
     })
@@ -810,8 +879,10 @@ describe('picking a box for x-ray (§5)', () => {
       missed.current?.(new MouseEvent('click', { clientX: 102 }))
     })
     expect(picks).toEqual([null, 'a', null])
-    expect(r.scene.findAllByProps({ name: 'drag-plane:b1' })).toHaveLength(0)
+    expect(planes(r)).toBe(0)
+    expect(moved).toEqual([])
   })
+
 
   it('a box on the OFF-GRID pad can be picked', async () => {
     const picks: (string | null)[] = []
