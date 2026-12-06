@@ -14,7 +14,7 @@ function deferred<T>(): Deferred<T> {
 const tick = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 const outcome = (tag: string): ReadOutcome => ({ result: { tag } as never })
 
-function setup(max?: number) {
+function setup(max?: number, hooks: { onTaken?: () => void; onChange?: () => void; failed?: () => void } = {}) {
   const captures: Deferred<{ shot: string } | { error: string }>[] = []
   const reads: { shot: string; d: Deferred<ReadOutcome> }[] = []
   const log: string[] = []
@@ -23,9 +23,9 @@ function setup(max?: number) {
   const q = createReadQueue<string>({
     capture: () => { const d = deferred<{ shot: string } | { error: string }>(); captures.push(d); log.push('capture'); return d.promise },
     read: (shot) => { const d = deferred<ReadOutcome>(); reads.push({ shot, d }); log.push(`read:${shot}`); return d.promise },
-    failed: (error) => ({ result: { failed: error } as never, error }),
-    onTaken: () => { log.push('taken') },
-    onChange: (s) => { statuses.push({ ...s }) },
+    failed: (error) => { hooks.failed?.(); return { result: { failed: error } as never, error } },
+    onTaken: () => { log.push('taken'); hooks.onTaken?.() },
+    onChange: (s) => { statuses.push({ ...s }); hooks.onChange?.() },
     now: () => (clock += 1000),
     max,
   })
@@ -142,5 +142,61 @@ describe('readQueue', () => {
     expect(last).toMatchObject({ reading: false, waiting: 0 })
     expect(t.statuses.some((s) => s.reading)).toBe(true)
     expect(t.statuses.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('onTaken throws: the request still resolves and the next capture runs', async () => {
+    let boom = true
+    const t = setup(undefined, { onTaken: () => { if (boom) { boom = false; throw new Error('shutter') } } })
+    const p1 = t.q.request()
+    const p2 = t.q.request()
+    await tick()
+    t.captures[0].resolve({ shot: 'a' })
+    await tick()
+    t.captures[1].resolve({ shot: 'b' })
+    await tick()
+    t.reads[0].d.resolve(outcome('r0'))
+    await tick()
+    t.reads[1].d.resolve(outcome('r1'))
+    expect((await p1).error).toBeUndefined()
+    expect((await p2).error).toBeUndefined()
+    expect(t.q.status).toMatchObject({ reading: false, waiting: 0 })
+  })
+
+  it('onChange throws: reads continue and status ends idle', async () => {
+    const t = setup(undefined, { onChange: () => { throw new Error('broadcast') } })
+    const p1 = t.q.request()
+    const p2 = t.q.request()
+    await tick()
+    t.captures[0].resolve({ shot: 'a' })
+    await tick()
+    t.captures[1].resolve({ shot: 'b' })
+    await tick()
+    t.reads[0].d.resolve(outcome('r0'))
+    await tick()
+    t.reads[1].d.resolve(outcome('r1'))
+    await Promise.all([p1, p2])
+    await tick()
+    expect(t.q.status).toMatchObject({ reading: false, waiting: 0 })
+    const p3 = t.q.request()
+    await tick()
+    t.captures[2].resolve({ shot: 'c' })
+    await tick()
+    t.reads[2].d.resolve(outcome('r2'))
+    expect((await p3).error).toBeUndefined()
+  })
+
+  it('failed throws on a capture error: the request still resolves and the queue keeps working', async () => {
+    let boom = true
+    const t = setup(undefined, { failed: () => { if (boom) { boom = false; throw new Error('failed()') } } })
+    const p1 = t.q.request()
+    await tick()
+    t.captures[0].resolve({ error: 'STAR CITIZEN WINDOW NOT FOUND' })
+    expect((await p1).error).toBe('STAR CITIZEN WINDOW NOT FOUND')
+    const p2 = t.q.request()
+    await tick()
+    t.captures[1].resolve({ shot: 'b' })
+    await tick()
+    t.reads[0].d.resolve(outcome('ok'))
+    expect((await p2).error).toBeUndefined()
   })
 })

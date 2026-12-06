@@ -34,28 +34,43 @@ export function createReadQueue<S>(opts: ReadQueueOptions<S>): ReadQueue {
   let captureChain: Promise<unknown> = Promise.resolve()
   let status: ReadQueueStatus = { reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null }
 
+  // a throwing listener must never corrupt queue state or jam the chain
   const publish = (patch: Partial<ReadQueueStatus> = {}): void => {
     status = { ...status, reading, waiting: fifo.length, ...patch }
-    opts.onChange(status)
+    try {
+      opts.onChange(status)
+    } catch {
+      // ignored
+    }
+  }
+
+  const failedOutcome = (error: string): ReadOutcome => {
+    try {
+      return { ...opts.failed(error), error }
+    } catch {
+      return { result: undefined as never, error }
+    }
   }
 
   const drain = async (): Promise<void> => {
     if (reading) return
     reading = true
-    publish()
-    while (fifo.length > 0) {
-      const next = fifo.shift()!
-      publish()
-      let outcome: ReadOutcome
-      try {
-        outcome = await opts.read(next.shot)
-      } catch {
-        outcome = { ...opts.failed(READ_FAILED), error: READ_FAILED }
+    try {
+      while (fifo.length > 0) {
+        const next = fifo.shift()!
+        publish()
+        let outcome: ReadOutcome
+        try {
+          outcome = await opts.read(next.shot)
+        } catch {
+          outcome = failedOutcome(READ_FAILED)
+        }
+        next.resolve(outcome)
       }
-      next.resolve(outcome)
+    } finally {
+      reading = false
+      publish()
     }
-    reading = false
-    publish()
   }
 
   const takeShot = async (): Promise<{ shot: S } | { error: string }> => {
@@ -66,6 +81,24 @@ export function createReadQueue<S>(opts: ReadQueueOptions<S>): ReadQueue {
     }
   }
 
+  const captureOne = async (resolve: (o: ReadOutcome) => void): Promise<void> => {
+    const taken = await takeShot()
+    inFlight--
+    if ('error' in taken) {
+      publish({ failed: { error: taken.error, at: iso() } })
+      resolve(failedOutcome(taken.error))
+      return
+    }
+    try {
+      opts.onTaken()
+    } catch {
+      // the shutter failing must not lose the capture
+    }
+    fifo.push({ shot: taken.shot, resolve })
+    publish({ capturedAt: iso() })
+    void drain().catch(() => {})
+  }
+
   return {
     get status() {
       return status
@@ -73,23 +106,11 @@ export function createReadQueue<S>(opts: ReadQueueOptions<S>): ReadQueue {
     request(): Promise<ReadOutcome> {
       if (fifo.length + inFlight >= max) {
         publish({ fullAt: iso() })
-        return Promise.resolve({ ...opts.failed(READ_QUEUE_FULL), error: READ_QUEUE_FULL })
+        return Promise.resolve(failedOutcome(READ_QUEUE_FULL))
       }
       inFlight++
       return new Promise<ReadOutcome>((resolve) => {
-        captureChain = captureChain.then(async () => {
-          const taken = await takeShot()
-          inFlight--
-          if ('error' in taken) {
-            publish({ failed: { error: taken.error, at: iso() } })
-            resolve({ ...opts.failed(taken.error), error: taken.error })
-            return
-          }
-          opts.onTaken()
-          fifo.push({ shot: taken.shot, resolve })
-          publish({ capturedAt: iso() })
-          void drain()
-        })
+        captureChain = captureChain.then(() => captureOne(resolve)).catch(() => {})
       })
     },
   }
