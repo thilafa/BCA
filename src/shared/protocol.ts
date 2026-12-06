@@ -281,6 +281,8 @@ export interface ScreenInfo {
   /** a connection from this PC (it reads the game) */
   host: boolean
   kind: ScreenKind
+  /** a BCA window on this PC: its storage slot, which names it (WINDOW 1 is the main window); null for any other screen */
+  slot: number | null
   view: ViewId
   /** the HUD's context while `view` is the HUD (HUD › SHIP / ON FOOT); null otherwise */
   hud: 'ship' | 'foot' | null
@@ -398,7 +400,7 @@ export type ServerMsg =
   | { type: 'flight'; flight: FlightView }
   /** the action log, oldest first: the answer to flight.actionLog */
   | { type: 'flight.actionLog'; requestId: string; entries: ActionLogEntry[] }
-  /** a sound for this PC's window to play (spec §9); sent to this PC's connections only */
+  /** a sound for this PC's window to play (spec §9); sent to the main window's connection only (ruling N6) */
   | { type: 'flight.sound'; sound: FlightSound }
   /** a telemetry frame, only to clients that subscribed; `null` = no readings (the stream is down); never part of the snapshot */
   | { type: 'telemetry'; frame: HudFrame | null }
@@ -412,7 +414,7 @@ export type ServerMsg =
   | { type: 'read.result'; result: ReadResult }
   /** a read was applied (by any client): its banner and review are done everywhere */
   | { type: 'read.applied'; readId: string }
-  /** this PC took a capture for a read (the shot itself, before the read finishes); sent to this PC's connections only */
+  /** this PC took a capture for a read (the shot itself, before the read finishes); sent to the main window's connection only */
   | { type: 'capture.taken' }
   | {
       type: 'status'

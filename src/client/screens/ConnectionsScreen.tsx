@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { ScreenInfo, ScreenKind } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import { viewLabel } from '../nav/nav'
@@ -49,7 +50,17 @@ const ThisScreen = (): React.JSX.Element => <span className="conn-tag">THIS SCRE
 export function ConnectionsScreen({ onPair }: ConnectionsScreenProps): React.JSX.Element {
   const { local, connections, openWindow } = useBca()
   const screens = connections?.screens ?? []
-  const windows = screens.filter((s) => s.host)
+  // a PC window is named by its storage slot (WINDOW 1 is the main window), so a closed one leaves the others named;
+  // a page on this PC that is no BCA window (a browser at 127.0.0.1) comes last, unnumbered
+  const windows = screens.filter((s) => s.host).sort((a, b) => (a.slot ?? Infinity) - (b.slot ?? Infinity))
+  /** why the last NEW WINDOW did not open; null once one did */
+  const [windowError, setWindowError] = useState<string | null>(null)
+  const newWindow = (): void => {
+    openWindow().then(
+      (ack) => setWindowError(ack.ok ? null : (ack.error ?? 'THE WINDOW DID NOT OPEN')),
+      (e: unknown) => setWindowError(e instanceof Error ? e.message : 'THE WINDOW DID NOT OPEN')
+    )
+  }
   const lan = screens.filter((s) => !s.host)
   const count = (kind: ScreenKind): number => lan.filter((s) => s.kind === kind).length
   const seen = new Map<ScreenKind, number>()
@@ -69,11 +80,16 @@ export function ConnectionsScreen({ onPair }: ConnectionsScreenProps): React.JSX
           PAIR A SCREEN
         </button>
         {local && (
-          <button type="button" className="conn-action" onClick={() => void openWindow().catch(() => undefined)}>
+          <button type="button" className="conn-action" onClick={newWindow}>
             NEW WINDOW
           </button>
         )}
       </div>
+      {windowError !== null && (
+        <p className="conn-error red" role="alert">
+          {windowError}
+        </p>
+      )}
 
       <ul className="conn-list" aria-label="Screens">
         <li className="conn-row conn-host" data-row="host">
@@ -90,9 +106,9 @@ export function ConnectionsScreen({ onPair }: ConnectionsScreenProps): React.JSX
             {windows.length} {windows.length === 1 ? 'WINDOW' : 'WINDOWS'}
           </span>
         </li>
-        {windows.map((s, i) => (
+        {windows.map((s) => (
           <li key={s.id} className="conn-row conn-window" data-row="window">
-            <span className="conn-window-name">WINDOW {i + 1}</span>
+            <span className="conn-window-name">{s.slot === null ? 'WINDOW' : `WINDOW ${s.slot}`}</span>
             <span className="conn-view">{shows(s)}</span>
           </li>
         ))}

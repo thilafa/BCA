@@ -135,6 +135,9 @@ export class BcaConnection {
     url.protocol = page.protocol === 'https:' ? 'wss:' : 'ws:'
     const token = page.searchParams.get('token')
     if (token) url.searchParams.set('token', token)
+    // a BCA window on the PC: its storage slot, so the PC knows which window this is (it trusts it from the PC only)
+    const slot = page.searchParams.get('window')
+    if (slot) url.searchParams.set('window', slot)
     this.wsUrl = url.toString()
     this.WS = options.WebSocketImpl ?? WebSocket
     this.sound = options.sound

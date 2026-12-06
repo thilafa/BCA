@@ -64,6 +64,8 @@ const describe = (e: unknown): string => {
 let mainWindow: BrowserWindow | null = null
 /** NEW WINDOW's windows (Connections), each with its slot (2, 3…): they come and go without quitting BCA */
 const extraWindows = new Map<BrowserWindow, number>()
+/** the main window's slot: WINDOW 1, the one that plays sounds */
+const MAIN_SLOT = 1
 
 /** PNG to raw pixels for the OCR engine (nativeImage bitmaps are BGRA on Windows). */
 function decodeBitmap(png: Uint8Array): Bitmap {
@@ -421,9 +423,19 @@ async function main(): Promise<void> {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   /** this PC's window: the core server's page on whichever port it bound (a busy port never stops BCA) */
   const windowUrl = (): string => devUrl ?? `http://127.0.0.1:${server!.port}/`
+  /**
+   * a PC window's page, marked with its storage slot (`?window=N`; the main window is 1). The page passes it to its
+   * socket: the server names the window by it and plays sounds in the main window only (ruling N6)
+   */
+  const slotUrl = (slot: number): string => {
+    const url = new URL(windowUrl())
+    url.searchParams.set('window', String(slot))
+    return url.toString()
+  }
   function followServerPort(): void {
     if (!devUrl) {
-      for (const win of [mainWindow, ...extraWindows.keys()]) if (win && !win.isDestroyed()) win.loadURL(windowUrl()).catch(logError('reloading the window failed'))
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(slotUrl(MAIN_SLOT)).catch(logError('reloading the window failed'))
+      for (const [win, slot] of extraWindows) if (!win.isDestroyed()) win.loadURL(slotUrl(slot)).catch(logError('reloading the window failed'))
     }
     // the overlay window loads its page again from the new port
     overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
@@ -499,7 +511,7 @@ async function main(): Promise<void> {
 
   /** this PC's window; closing it closes the overlay too, so BCA quits as before (window-all-closed) */
   const openMainWindow = (): BrowserWindow => {
-    const win = createWindow(windowUrl())
+    const win = createWindow(slotUrl(MAIN_SLOT))
     win.on('closed', () => {
       // edit mode ends with the window (blur first, while the overlay window still exists: a later activate opens it
       // playing), then the window goes so window-all-closed can quit BCA
@@ -516,9 +528,9 @@ async function main(): Promise<void> {
    */
   function openExtraWindow(): void {
     const used = new Set(extraWindows.values())
-    let slot = 2
+    let slot = MAIN_SLOT + 1
     while (used.has(slot)) slot++
-    const win = createWindow(windowUrl(), `persist:bca-window-${slot}`)
+    const win = createWindow(slotUrl(slot), `persist:bca-window-${slot}`)
     extraWindows.set(win, slot)
     win.on('closed', () => extraWindows.delete(win))
   }

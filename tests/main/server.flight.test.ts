@@ -264,7 +264,7 @@ describe.skipIf(!lanIp())('the telemetry setting from the LAN', () => {
 
   it('flight.sound reaches this PC only', async () => {
     const lan = await Client.open(server!.port, `?token=${TOKEN}`, ip)
-    const local = await Client.open(server!.port)
+    const local = await Client.open(server!.port, '?window=1')
     await until(() => lan.flights().length === 1 && local.flights().length === 1)
     server!.flightSound('warning')
     await until(() => local.messages.some((m) => m.type === 'flight.sound'))

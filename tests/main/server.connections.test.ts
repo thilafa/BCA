@@ -9,6 +9,7 @@ import { loadReferenceData } from '@core/data/load'
 import { Store } from '@core/model/store'
 import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
+import type { ReadOutcome } from '../../src/main/server'
 import { WINDOW_LOCAL_ONLY, type ClientMsg, type ScreenInfo, type ServerMsg } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
 import { pickLanAddress, startServer, type ServerHandle } from '../../src/main/server'
@@ -22,6 +23,8 @@ let server: ServerHandle | null
 let sockets: Client[]
 let settings: Settings
 const onOpenWindow = vi.fn<() => void>()
+/** the read's capture callback: the test takes the shot when it wants */
+let captured: (() => void) | null = null
 
 type Connections = Extract<ServerMsg, { type: 'connections' }>
 
@@ -75,7 +78,11 @@ async function start(): Promise<ServerHandle> {
     onSettings: async () => {},
     onResync: () => {},
     port: 0,
-    onOpenWindow
+    onOpenWindow,
+    onRead: (c) => {
+      captured = c
+      return new Promise<ReadOutcome>(() => {})
+    }
   })
 }
 
@@ -89,6 +96,7 @@ beforeEach(async () => {
   settings = createDefaultSettings()
   settings.lan.token = TOKEN
   onOpenWindow.mockReset()
+  captured = null
   server = await start()
 })
 afterEach(async () => {
@@ -114,8 +122,8 @@ describe('the connections list', () => {
     const seenByA = await a.list((s) => s.length === 2)
     const seenByB = await b.list((s) => s.length === 2)
     expect(seenByA.map(({ id: _id, ...s }) => s)).toEqual([
-      { host: true, kind: 'window', view: 'cargo/route', hud: null, you: true },
-      { host: true, kind: 'window', view: 'hud', hud: 'ship', you: false }
+      { host: true, kind: 'window', slot: null, view: 'cargo/route', hud: null, you: true },
+      { host: true, kind: 'window', slot: null, view: 'hud', hud: 'ship', you: false }
     ])
     expect(seenByB.map((s) => s.you)).toEqual([false, true])
     expect(seenByA.map((s) => s.id)).toEqual(seenByB.map((s) => s.id))
@@ -163,6 +171,62 @@ describe('the connections list', () => {
     expect((await a.list((s) => s.length === 1))[0]).toMatchObject({ host: true, kind: 'window' })
   })
 
+  it('lists a PC window by the storage slot its page was opened with', async () => {
+    const main = await Client.open(server!.port, '?window=1')
+    const extra = await Client.open(server!.port, '?window=3')
+    view(main, 'home')
+    view(extra, 'hud')
+    const seen = await main.list((s) => s.length === 2)
+    expect(seen.map((s) => s.slot)).toEqual([1, 3])
+  })
+
+  it('sends FLIGHT sounds and the capture shutter to the main window only', async () => {
+    const main = await Client.open(server!.port, '?window=1')
+    const extra = await Client.open(server!.port, '?window=2')
+    const plain = await Client.open(server!.port)
+    server!.flightSound('press')
+    await until(() => main.messages.some((m) => m.type === 'flight.sound'))
+    extra.send({ type: 'read.request', requestId: 'r1' })
+    await until(() => captured !== null)
+    captured!()
+    await until(() => main.messages.some((m) => m.type === 'capture.taken'))
+    // a later message to all proves the others got nothing in between
+    view(main, 'home')
+    for (const c of [extra, plain]) {
+      await c.list((s) => s.length === 1)
+      expect(c.messages.some((m) => m.type === 'flight.sound' || m.type === 'capture.taken')).toBe(false)
+    }
+  })
+
+  it('with the main window gone, nobody plays', async () => {
+    const main = await Client.open(server!.port, '?window=1')
+    const extra = await Client.open(server!.port, '?window=2')
+    view(extra, 'home')
+    await extra.list((s) => s.length === 1)
+    main.ws.close()
+    await until(() => main.ws.readyState === WebSocket.CLOSED)
+    server!.flightSound('warning')
+    view(extra, 'settings')
+    await extra.list((s) => s[0]?.view === 'settings')
+    expect(extra.messages.some((m) => m.type === 'flight.sound')).toBe(false)
+  })
+
+  it('refuses NEW WINDOW when this PC opens no windows, or opening one fails', async () => {
+    await server!.close()
+    server = await startServer({ store: new Store(emptyState(), ref, DEFAULT_COSTS), ref, settings: () => settings, staticDir: dir, onSettings: async () => {}, onResync: () => {}, port: 0 })
+    const a = await Client.open(server.port)
+    a.send({ type: 'window.open', requestId: 'u1' })
+    expect(await a.ack('u1')).toEqual({ type: 'ack', requestId: 'u1', ok: false, error: 'NEW WINDOWS ARE NOT AVAILABLE' })
+    await server.close()
+    onOpenWindow.mockImplementation(() => {
+      throw new Error('NO WINDOW FOR YOU')
+    })
+    server = await start()
+    const b = await Client.open(server.port)
+    b.send({ type: 'window.open', requestId: 'u2' })
+    expect(await b.ack('u2')).toEqual({ type: 'ack', requestId: 'u2', ok: false, error: 'NO WINDOW FOR YOU' })
+  })
+
   it('opens a new window from this PC', async () => {
     const a = await Client.open(server!.port)
     a.send({ type: 'window.open', requestId: 'w1' })
@@ -190,10 +254,23 @@ describe.skipIf(!lanIp())('connections from the LAN', () => {
     view(other, 'home', { kind: 'window' })
     const seen = await tablet.list((s) => s.length === 3)
     expect(seen.map(({ id: _id, ...s }) => s)).toEqual([
-      { host: true, kind: 'window', view: 'cargo/route', hud: null, you: false },
-      { host: false, kind: 'tablet', view: 'hud', hud: 'foot', you: true },
-      { host: false, kind: 'browser', view: 'home', hud: null, you: false }
+      { host: true, kind: 'window', slot: null, view: 'cargo/route', hud: null, you: false },
+      { host: false, kind: 'tablet', slot: null, view: 'hud', hud: 'foot', you: true },
+      { host: false, kind: 'browser', slot: null, view: 'home', hud: null, you: false }
     ])
+  })
+
+  it('a LAN device that claims to be the main window gets no sound and no slot', async () => {
+    const lan = await Client.open(server!.port, `?token=${TOKEN}&window=1`, ip)
+    view(lan, 'home', { kind: 'tablet' })
+    expect((await lan.list((s) => s.length === 1))[0]).toMatchObject({ host: false, slot: null })
+    server!.flightSound('press')
+    lan.send({ type: 'read.request', requestId: 'r2' })
+    await until(() => captured !== null)
+    captured!()
+    view(lan, 'settings')
+    await lan.list((s) => s[0]?.view === 'settings')
+    expect(lan.messages.some((m) => m.type === 'flight.sound' || m.type === 'capture.taken')).toBe(false)
   })
 
   it('refuses NEW WINDOW from a LAN device', async () => {

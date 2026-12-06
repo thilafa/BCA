@@ -1293,7 +1293,8 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     )
     server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onRead })
     const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
-    const local = await Client.open(server.port)
+    // the main window: only it plays the shutter
+    const local = await Client.open(server.port, '?window=1')
     await lan.waitFor('snapshot')
     await local.waitFor('snapshot')
     lan.send({ type: 'read.request', requestId: 'ct1' })

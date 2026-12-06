@@ -158,7 +158,7 @@ export interface ServerHandle {
   telemetryFrame(): void
   /** how many clients are subscribed to telemetry frames (for tests) */
   telemetrySubscribers(): number
-  /** tells this PC's window to play a FLIGHT sound (spec §9); LAN devices are not told */
+  /** tells this PC's main window to play a FLIGHT sound (spec §9); LAN devices and NEW WINDOW's windows are not told */
   flightSound(sound: FlightSound): void
   /** Reads the contract (the hotkey's path) and sends the result to every client; joins a read already running. */
   requestRead(): Promise<ReadOutcome>
@@ -169,6 +169,13 @@ type Ack = Extract<ServerMsg, { type: 'ack' }>
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'telemetry.subscribe', 'telemetry.unsubscribe', 'overlay.mode', 'overlay.step', 'flight.action', 'flight.actionLog', 'screen.view', 'window.open']
 const SCREEN_KINDS: readonly string[] = ['window', 'tablet', 'phone', 'browser']
+/** the storage slot of BCA's main window on this PC (src/main/index.ts); NEW WINDOW's take 2, 3… */
+const MAIN_WINDOW_SLOT = 1
+/** a `?window=N` slot: a whole number 1-99, else none */
+function windowSlotOf(raw: string | null): number | null {
+  if (raw === null || !/^[1-9]\d?$/.test(raw)) return null
+  return Number(raw)
+}
 const OVERLAY_MESSAGES: readonly string[] = ['overlay.mode', 'overlay.step']
 /** the ack error for freight.forget from a LAN device */
 export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
@@ -792,13 +799,13 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const localSockets = new WeakSet<WebSocket>()
 
   /** the screens that said what they show (screen.view), in the order they first did; per connection, never saved */
-  const screens = new Map<WebSocket, Omit<ScreenInfo, 'host' | 'you'>>()
+  const screens = new Map<WebSocket, Omit<ScreenInfo, 'host' | 'slot' | 'you'>>()
   let screenIds = 0
   const hostName = opts.hostName ?? os.hostname
   const connectionsFor = (ws: WebSocket): ServerMsg => ({
     type: 'connections',
     hostName: hostName(),
-    screens: [...screens].map(([s, info]) => ({ ...info, host: localSockets.has(s), you: s === ws }))
+    screens: [...screens].map(([s, info]) => ({ ...info, host: localSockets.has(s), slot: windowSlots.get(s) ?? null, you: s === ws }))
   })
   /** every screen gets the list, each with its own row marked `you` */
   const broadcastConnections = (): void => {
@@ -826,9 +833,17 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     return { type: 'ack', requestId, ok: true }
   }
 
-  /** the shutter sound plays in this PC's window only (spec 2026-11-29 §3.2): LAN devices are not told */
+  /**
+   * this PC's windows by their storage slot (`?window=N` on the page, passed on to the socket; the main window is 1).
+   * Trusted from loopback sockets only: a LAN device's claim is ignored
+   */
+  const windowSlots = new WeakMap<WebSocket, number>()
+  /** the main window's sockets (normally one): the only ones that play sounds, so the PC hears each once (ruling N6) */
+  const mainSockets = (): WebSocket[] => [...clients].filter((ws) => windowSlots.get(ws) === MAIN_WINDOW_SLOT)
+
+  /** the shutter sound plays in this PC's main window only (spec 2026-11-29 §3.2): LAN devices are not told */
   const captureTaken = (): void => {
-    for (const ws of clients) if (localSockets.has(ws)) send(ws, { type: 'capture.taken' })
+    for (const ws of mainSockets()) send(ws, { type: 'capture.taken' })
   }
 
   let reading: Promise<ReadOutcome> | null = null
@@ -1244,7 +1259,11 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (mustUpgrade(req)) return reject(4403, 'HTTPS required')
       if (!authorizedBy(req, url)) return reject(4401, 'Unauthorized')
       clients.add(ws)
-      if (isLoopback(req)) localSockets.add(ws)
+      if (isLoopback(req)) {
+        localSockets.add(ws)
+        const slot = windowSlotOf(url.searchParams.get('window'))
+        if (slot !== null) windowSlots.set(ws, slot)
+      }
       ws.on('close', () => {
         clients.delete(ws)
         dropSubscriber(ws)
@@ -1457,7 +1476,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     },
     telemetrySubscribers: () => subscribers.size,
     flightSound: (sound) => {
-      for (const ws of clients) if (localSockets.has(ws)) send(ws, { type: 'flight.sound', sound })
+      for (const ws of mainSockets()) send(ws, { type: 'flight.sound', sound })
     },
     requestRead
   }

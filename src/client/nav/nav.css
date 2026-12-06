@@ -695,6 +695,13 @@
   border-color: var(--cyan);
 }
 
+.conn-error {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-transform: none;
+}
+
 .conn-list {
   display: flex;
   flex-direction: column;
