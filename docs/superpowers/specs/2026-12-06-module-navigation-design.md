@@ -66,8 +66,9 @@ happened on a different screen; the owner cannot find the way back home.
 
 ## 6. The BCA key [owner: top left]
 
-- A keycap in the HUD's key style (raised plate, the BCA wordmark, a status dot), **72×44 px**, at the start of the
-  view's top strip; the strip shortens by 82 px. No other navigation is drawn on a view.
+- A keycap in the HUD's key style (raised plate with, left to right, a menu icon of three lines, the BCA wordmark and
+  a status dot), **96×44 px**, at the start of the view's top strip; the strip shortens by 106 px. The menu icon makes
+  clear that the key opens a menu. [owner] No other navigation is drawn on a view.
 - Right after the key, inside the strip, a small dim label **MODULE › VIEW** (e.g. `HUD › SHIP`). [owner]
 - The dot: green when everything is fine; amber when something needs a look (telemetry waiting, an update ready, a
   startup warning); red when the PC is not reachable, the log is not readable or state is not being saved. [call]
