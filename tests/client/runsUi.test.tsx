@@ -90,7 +90,7 @@ describe('the earnings summary (Manifest)', () => {
       { status: { qt: { defaults: { overheadS: 60, sPerGm: 10, gatewayS: 0 }, ships: {} } } as never },
       { contracts: { C1: contract(), P: paid }, run: now }
     )
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const summary = screen.getByRole('region', { name: 'EARNINGS' })
     expect(within(summary).getByRole('button', { name: 'THIS RUN' })).toHaveAttribute('aria-pressed', 'true')
     const card = (label: string): HTMLElement => within(summary).getByRole('group', { name: label })
@@ -107,7 +107,7 @@ describe('the earnings summary (Manifest)', () => {
 
   it('a completed reward without the log’s payment reads ≈ in amber', () => {
     mockBca({}, { contracts: { C1: contract(), P: paid, Q: unpaid }, run })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const earned = within(screen.getByRole('region', { name: 'EARNINGS' })).getByRole('group', { name: 'EARNED' })
     expect(earned).toHaveTextContent('≈ 20,000 aUEC')
     expect(within(earned).getAllByText('≈', { exact: false })[0]).toHaveClass('amber')
@@ -122,7 +122,7 @@ describe('the earnings summary (Manifest)', () => {
     }
     // ALL TIME counts every archived run from its summary (the snapshot's historyIndex)
     mockBca({ status: { startedAt: new Date(Date.now() - 3_600_000).toISOString() } as never, historyIndex: [runSummary(old)] }, { contracts: { C1: contract(), P: paid }, run, history: [] })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const summary = screen.getByRole('region', { name: 'EARNINGS' })
     const earned = (): HTMLElement => within(summary).getByRole('group', { name: 'EARNED' })
     const time = (): HTMLElement => within(summary).getByRole('group', { name: 'TIME' })
@@ -139,7 +139,7 @@ describe('the earnings summary (Manifest)', () => {
 
   it('ARCHIVE RUN asks inline, sends run.archive, then offers UNDO while the archive is the latest user command', async () => {
     const api = mockBca({ undoableArchive: true }, { contracts: { C1: contract(), P: paid }, run })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'ARCHIVE RUN' }))
     const ask = screen.getByRole('alertdialog', { name: 'ARCHIVE RUN' })
     expect(ask).toHaveTextContent(ARCHIVE_QUESTION)
@@ -154,12 +154,12 @@ describe('the earnings summary (Manifest)', () => {
 
   it('hides the archive banner once something else is the latest user command (its UNDO would revert that)', async () => {
     mockBca({ undoableArchive: true }, { contracts: { C1: contract(), P: paid }, run })
-    const view = render(<ManifestScreen onOpenSettings={() => {}} />)
+    const view = render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'ARCHIVE RUN' }))
     fireEvent.click(screen.getByRole('button', { name: 'ARCHIVE' }))
     await screen.findByText('RUN ARCHIVED')
     mockBca({ undoableArchive: false }, { contracts: { C1: contract(), P: paid }, run })
-    view.rerender(<ManifestScreen onOpenSettings={() => {}} />)
+    view.rerender(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(screen.queryByText('RUN ARCHIVED')).toBeNull()
     expect(screen.queryByRole('button', { name: 'UNDO' })).not.toBeNull() // the bottom bar's UNDO only
     expect(screen.getAllByRole('button', { name: 'UNDO' })).toHaveLength(1)
@@ -171,20 +171,20 @@ describe('the earnings summary (Manifest)', () => {
       totals: { earned: 7_000, earnedEstimated: 0, scu: 40, boxes: 5, ms: 2 * 3_600_000, gm: 12, stops: 3, contracts: 2 }
     }
     mockBca({ historyIndex: [runSummary(last)] }, { contracts: {}, run: null })
-    const view = render(<ManifestScreen onOpenSettings={() => {}} />)
+    const view = render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const summary = screen.getByRole('region', { name: 'EARNINGS' })
     expect(summary).toHaveTextContent('LAST RUN · 26 NOV 2026 · 09:00')
     expect(within(summary).getByRole('group', { name: 'EARNED' })).toHaveTextContent('7,000 aUEC')
     expect(within(summary).getByRole('group', { name: 'DELIVERED' })).toHaveTextContent('40 SCU · 5 BOX')
     view.unmount()
     mockBca({ historyIndex: [] }, { contracts: {}, run: null })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(screen.getByRole('region', { name: 'EARNINGS' })).toHaveTextContent('NO RUN YET')
   })
 
   it('CANCEL sends nothing; a refusal shows its words without the batch index', async () => {
     const api = mockBca({ send: vi.fn().mockResolvedValue({ ok: false, error: '0: NOTHING TO ARCHIVE YET' }) }, { run })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'ARCHIVE RUN' }))
     fireEvent.click(screen.getByRole('button', { name: 'CANCEL' }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
@@ -196,7 +196,7 @@ describe('the earnings summary (Manifest)', () => {
 
   it('the summary’s buttons are touch targets; ARCHIVE RUN is the cyan action', () => {
     mockBca({}, { run })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const summary = screen.getByRole('region', { name: 'EARNINGS' })
     for (const b of within(summary).getAllByRole('button')) expect(b).toHaveClass('touch-target')
     expect(within(summary).getByRole('button', { name: 'ARCHIVE RUN' })).toHaveClass('primary')
@@ -216,7 +216,7 @@ describe('finished contracts (Manifest)', () => {
         }
       }
     )
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const finished = screen.getByRole('region', { name: 'FINISHED CONTRACTS' })
     expect(within(finished).getAllByRole('button', { name: /·/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['DONE-D · DELIVERED ✓', 'FAIL-F · FAILED', 'ABAN-A · ABANDONED'])
     expect(finished).toHaveClass('finished')
@@ -295,7 +295,7 @@ describe('HISTORY', () => {
 
   it('says so when nothing is archived yet; the Manifest opens and closes it from the summary', () => {
     mockBca({ historyIndex: [] }, { history: [] })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'HISTORY' }))
     expect(screen.getByRole('region', { name: 'HISTORY' })).toHaveTextContent('NO ARCHIVED RUNS YET')
     fireEvent.click(screen.getByRole('button', { name: 'Close history' }))

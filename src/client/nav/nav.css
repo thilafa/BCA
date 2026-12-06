@@ -327,3 +327,72 @@
   height: 22px;
   background: var(--hairline);
 }
+
+/*
+ * The CARGO strip (CornerCargo.dc.html): NEXT STOP, the stop in cyan, its pick/drop summary in mono, then
+ * MANIFEST / ROUTE / HOLD pushed right; + CONTRACT (not in the mockup) closes the row in the app's primary button
+ * look. The buttons are drawn small to fit the 44 px strip; each one's hit area reaches 44 px (the HUD's .ctx way).
+ * Named cargo-nav: .cargo-strip is the Hold screen's CARGO chips row.
+ */
+.cargo-nav-next {
+  flex: none;
+}
+
+.cargo-nav-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 20px;
+  letter-spacing: 0.06em;
+  color: var(--cyan);
+}
+
+/* on a narrow screen the summary gives way before the stop's name */
+.cargo-nav-moves {
+  flex-shrink: 20;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+.cargo-nav-views {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+
+.cargo-nav .cargo-nav-views button,
+.cargo-nav .cargo-nav-add {
+  position: relative;
+  flex: none;
+  padding: 4px 12px;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: 1.2;
+  background: none;
+  color: inherit;
+}
+
+.cargo-nav .cargo-nav-views button[aria-pressed='true'] {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.cargo-nav .cargo-nav-add {
+  color: var(--cyan);
+  border-color: var(--cyan);
+  font-weight: 600;
+}
+
+.cargo-nav .cargo-nav-views button::before,
+.cargo-nav .cargo-nav-add::before {
+  content: '';
+  position: absolute;
+  inset: -10px -3px;
+}

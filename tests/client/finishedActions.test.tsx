@@ -147,7 +147,7 @@ describe('ManifestScreen finished actions', () => {
   const mount = () => {
     const api = bcaApi({}, { contracts: { C1: contract(), D: done, A: aban } })
     vi.mocked(useBca).mockReturnValue(api)
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     return api
   }
 

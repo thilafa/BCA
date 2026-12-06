@@ -30,7 +30,7 @@ export const GUIDE = {
     contract: {
       title: 'SCAN YOUR FIRST CONTRACT',
       text: (hotkey: string) =>
-        `Accept a hauling contract in the game, then, with it on screen, press ${hotkey} or SCAN. BCA reads it in full: cargo, amounts, reward and max box size. No scanner? Type it in with + CONTRACT on the Manifest.`
+        `Accept a hauling contract in the game, then, with it on screen, press ${hotkey} or + CONTRACT › CAPTURE SCREEN. BCA reads it in full: cargo, amounts, reward and max box size. No scanner? Type it in with + CONTRACT › ENTER BY HAND.`
     }
   } satisfies Record<GuideStepId, { title: string; text(hotkey: string): string }>
 }

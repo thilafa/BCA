@@ -7,7 +7,7 @@ import { useDismissed } from '../banners'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
 import { LogHintLines } from './LogHintLines'
-import { logNoteText, startSource, sumScu } from './routeModel'
+import { logNoteText, pickDropText, startSource, stopName } from './routeModel'
 import { useNow } from './useNow'
 
 const METHOD_LABEL: Record<PlanView['method'], string> = { exact: 'EXACT', heuristic: 'HEURISTIC', manual: 'MANUAL', empty: '—' }
@@ -73,29 +73,30 @@ export function RouteHeader(props: RouteHeaderProps): React.JSX.Element {
 
 function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, logHints = [], onConfirmHint, logNotes = [], start, onSetStart, qtTotal = null, qtPartial = false }: RouteHeaderProps): React.JSX.Element {
   const next = plan.nextStop
+  const moves = next ? pickDropText(next) : null
   return (
     <header className={`route-header panel${logHints.length + logNotes.length > 0 ? ' has-log' : ''}`}>
       <div className="next-stop">
         <span className="label">NEXT STOP</span>
-        {next ? (
+        {next && moves ? (
           <>
             <span className="next-title">
-              <strong className="next-name" title={locationById.get(next.locationId)?.name ?? next.locationId}>
-                {locationById.get(next.locationId)?.name ?? next.locationId}
+              <strong className="next-name" title={stopName(next, locationById)}>
+                {stopName(next, locationById)}
               </strong>
               {start && start.name !== null && <StartFrom name={start.name} set={start.set} />}
             </span>
             {start && start.name === null && <StartNotSet onSetStart={onSetStart} />}
             <span className="chip-row mono">
-              <span className={`chip-pick ${next.picks.length === 0 ? 'zero' : ''}`.trim()} title={`PICK ${next.picks.length} (${sumScu(next.picks)} SCU)`}>
-                PICK {next.picks.length} ({sumScu(next.picks)} SCU)
+              <span className={`chip-pick ${next.picks.length === 0 ? 'zero' : ''}`.trim()} title={moves.pick}>
+                {moves.pick}
               </span>
               <span
                 className={`chip-drop ${next.drops.length === 0 ? 'zero' : ''}`.trim()}
                 style={next.drops.length > 0 ? ({ '--tag': stopColor(next) } as React.CSSProperties) : undefined}
-                title={`DROP ${next.drops.length} (${sumScu(next.drops)} SCU)`}
+                title={moves.drop}
               >
-                DROP {next.drops.length} ({sumScu(next.drops)} SCU)
+                {moves.drop}
               </span>
             </span>
             <ElevatorBadge has={next.hasElevator} />

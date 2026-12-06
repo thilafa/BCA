@@ -91,7 +91,7 @@ const entries = {
   'capture.section': {
     title: 'CAPTURE',
     body:
-      'Reads contracts from the game screen. On a contract (or the Freight terminal), press the hotkey or SCAN. BCA ' +
+      'Reads contracts from the game screen. On a contract (or the Freight terminal), press the hotkey or + CONTRACT › CAPTURE SCREEN. BCA ' +
       'takes a picture of the calibrated area and reads it.'
   },
   'capture.hotkey': {

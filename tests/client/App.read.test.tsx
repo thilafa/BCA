@@ -46,8 +46,16 @@ const LOGGED = contract({
 const withContracts = (...cs: ReturnType<typeof contract>[]) => ({ contracts: Object.fromEntries(cs.map((c) => [c.id, c])) })
 
 describe('App read flow', () => {
-  // SCAN left with the top band; CAPTURE SCREEN under + CONTRACT takes it back in Task 4 (spec §7a)
-  it.todo('CAPTURE SCREEN reads once (SCAN until the top band went)')
+  it('+ CONTRACT › CAPTURE SCREEN reads once (SCAN until the top band went, spec §7a)', async () => {
+    const api = bcaApi()
+    vi.mocked(useBca).mockReturnValue(api)
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE SCREEN' }))
+    await waitFor(() => expect(api.readNow).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a contract' })).toBeNull())
+    expect(api.readNow).toHaveBeenCalledTimes(1)
+  })
 
   it('a result shows the banner and REVIEW opens Quick Fix prefilled; nothing is applied', async () => {
     const api = bcaApi({ read: read({ fields: { ...read().fields, reward: 250000 } }) })
@@ -77,7 +85,13 @@ describe('App read flow', () => {
     expect(api.dismissRead).toHaveBeenCalledTimes(1)
   })
 
-  it.todo('a refused CAPTURE SCREEN with no read result shows the reason in red (SCAN until the top band went; Task 4)')
+  it('a refused CAPTURE SCREEN with no read result shows the reason in red', async () => {
+    vi.mocked(useBca).mockReturnValue(bcaApi({ readNow: vi.fn().mockResolvedValue({ ok: false, error: 'SCREEN READING IS NOT AVAILABLE' }) }))
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE SCREEN' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('SCREEN READING IS NOT AVAILABLE')
+  })
 
   it('the Settings CALIBRATE button opens the calibration screen (a LAN device is told to use the PC)', async () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ local: false, settings: SETTINGS }))

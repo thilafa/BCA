@@ -52,7 +52,7 @@ afterEach(() => vi.useRealTimers())
 describe('CAPTURE on the NO OBJECTIVES PARSED banner', () => {
   it('sits before FIX as a primary button and asks for a read bound to that contract', async () => {
     const api = mount({}, bareState)
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const row = screen.getByRole('group', { name: /NO OBJECTIVES PARSED/ })
     const buttons = within(row).getAllByRole('button')
     expect(buttons.map((b) => b.textContent)).toEqual(['CAPTURE', 'FIX', 'DISMISS'])
@@ -63,7 +63,7 @@ describe('CAPTURE on the NO OBJECTIVES PARSED banner', () => {
 
   it('a refusal that brings no read (another read running) is shown on the Manifest', async () => {
     mount({ readNow: vi.fn().mockResolvedValue({ ok: false, error: READ_BUSY }) }, bareState)
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     fireEvent.click(within(screen.getByRole('group', { name: /NO OBJECTIVES PARSED/ })).getByRole('button', { name: 'CAPTURE' }))
     expect(await screen.findByText(READ_BUSY)).toBeInTheDocument()
   })

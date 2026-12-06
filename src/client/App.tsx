@@ -4,6 +4,7 @@ import type { FlightContext } from '@shared/telemetry'
 import { READ_ALREADY_APPLIED } from '@shared/protocol'
 import { BcaProvider, useBca } from './BcaProvider'
 import { loadedText, planFreight } from '@core/reader/freight/apply'
+import { AddContract } from './components/AddContract'
 import { AutoAddBanner } from './components/AutoAddBanner'
 import { ErrorBanner } from './components/banners'
 import { CaptureShutter } from './components/CaptureShutter'
@@ -22,6 +23,7 @@ import { UpdateBanner } from './components/UpdateBanner'
 import { GuideDialog } from './guide/GuideDialog'
 import { shouldAutoOpen, type GuideTarget, type SettingsSection } from './guide/guideModel'
 import { BcaKey } from './nav/BcaKey'
+import { CargoStrip } from './nav/CargoStrip'
 import { Menu, useMenuHotkey } from './nav/Menu'
 import { CALIBRATE_LABEL, initialView, keyLight, loadNav, saveNav, viewLabel, type HudContext, type NavMemory, type ViewId } from './nav/nav'
 import { ViewStrip } from './nav/ViewStrip'
@@ -117,7 +119,11 @@ function Shell(): React.JSX.Element {
   const readId = useRef<string | null>(null)
   readId.current = bca.read?.id ?? null
 
-  // SCAN left with the top band; Task 4 puts this read behind + CONTRACT › CAPTURE SCREEN (spec §7a)
+  /** + CONTRACT's chooser is open (the CARGO strip's and the Manifest's: one chooser, spec §7a) */
+  const [addingContract, setAddingContract] = useState(false)
+  const openAddContract = useCallback(() => setAddingContract(true), [])
+  const closeAddContract = useCallback(() => setAddingContract(false), [])
+  /** + CONTRACT › CAPTURE SCREEN: what the top band's SCAN did, a read of the game screen on the PC */
   const scan = async (): Promise<void> => {
     const before = readId.current
     setScanning(true)
@@ -291,10 +297,14 @@ function Shell(): React.JSX.Element {
           }}
         />
       )}
-      {view !== 'hud' && <ViewStrip navKey={navKey} label={calibrating !== null ? CALIBRATE_LABEL : viewLabel(view, nav.hudContext)} />}
+      {view.startsWith('cargo/') ? (
+        <CargoStrip navKey={navKey} view={view} onGo={goView} onAddContract={openAddContract} />
+      ) : (
+        view !== 'hud' && <ViewStrip navKey={navKey} label={calibrating !== null ? CALIBRATE_LABEL : viewLabel(view, nav.hudContext)} />
+      )}
       <main className={view === 'hud' ? 'screen screen-fixed screen-hud' : view === 'cargo/route' || view === 'cargo/hold' ? 'screen screen-fixed' : 'screen'}>
         {view === 'cargo/manifest' ? (
-          <ManifestScreen onOpenSettings={() => goView('settings')} />
+          <ManifestScreen onOpenSettings={() => goView('settings')} onAddContract={openAddContract} />
         ) : view === 'cargo/route' ? (
           // STOP DONE and SCU HERE? stay on the Route screen (its STOP DONE panel, Polish 3); the Hold opens on the next stop
           <RouteScreen onOpenManifest={() => goView('cargo/manifest')} />
@@ -332,6 +342,7 @@ function Shell(): React.JSX.Element {
         onShip={openShip}
       />
       {bca.contractDetailId && <ContractDetail key={bca.contractDetailId} contractId={bca.contractDetailId} onClose={bca.closeContractDetail} track={panel.track} />}
+      {addingContract && <AddContract onClose={closeAddContract} onCapture={() => void scan().then(closeAddContract)} capturing={scanning} track={panel.track} />}
       {reviewing && read?.freight && <FreightReview key={read.id} read={read} onClose={closeReview} />}
       {reviewing && read && !read.freight && hasReadData(read) && <ReadReview key={read.id} read={read} onClose={closeReview} />}
       {guideOpen && <GuideDialog onClose={closeGuide} onGo={guideGo} />}

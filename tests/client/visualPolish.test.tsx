@@ -155,7 +155,7 @@ describe('no NO EXT ELEV text on the screens', () => {
       objectives: [objective({ id: 'C1:0', scuTotal: 64, commodity: 'Agricium', pickup: 'everus-annex', rawPickup: 'Annex', destination: 'seraphim', rawDestination: 'Seraphim Station' })]
     })
     mockBca({ plan: noElevatorStop() }, { contracts: { C1: c } })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     for (const view of ['CONTRACTS', 'PICKUPS', 'DROP-OFFS']) {
       fireEvent.click(screen.getByRole('button', { name: view }))
       expect(screen.queryByText(NOTHING)).toBeNull()
@@ -233,7 +233,7 @@ describe('CONTRACTS grid', () => {
 
   it('shares one grid between pickup and drop-off rows and colors pickup names', () => {
     mockBca()
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const card = screen.getByRole('group', { name: /^CX-2291/ })
     // every contract starts collapsed
     fireEvent.click(within(card).getByRole('button', { name: /^CX-2291/ }))

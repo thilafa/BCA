@@ -3954,6 +3954,49 @@ p.red {
   overflow-wrap: anywhere;
 }
 
+/* + CONTRACT (spec §7a): a small modal chooser over the dimmed app, in the Quick Fix drawer's look: the panel, its
+   heading, and two buttons the size of the drawer's foot buttons (CAPTURE SCREEN in the primary cyan). */
+.add-contract-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 75%);
+}
+
+.add-contract {
+  width: min(520px, 100%);
+  display: grid;
+  gap: 14px;
+}
+
+.add-contract-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.add-contract-head h2 {
+  margin: 0;
+  font-size: 30px;
+  letter-spacing: 0.1em;
+}
+
+.add-contract-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.add-contract-choices button {
+  min-height: 64px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
 /* GETTING STARTED (first-run guide): a modal over the whole app, rendered into <body> like the notices. Centred, at
    most 720 px wide and the viewport's height less the backdrop's padding; only its body scrolls. Every row, button
    and card is at least --touch tall. */
