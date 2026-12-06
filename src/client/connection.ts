@@ -284,6 +284,11 @@ export class BcaConnection {
     return this.ack({ type: 'captures.openFolder' })
   }
 
+  /** FIX: allows the LAN port through Windows Firewall (this PC only); the status' `firewall` follows the ack. */
+  fixFirewall(): Promise<AckResult> {
+    return this.ack({ type: 'firewall.fix' })
+  }
+
   /** Restarts BCA into the downloaded update (this PC only); resolves with the ack, which refuses when none is ready. */
   installUpdate(): Promise<AckResult> {
     return this.ack({ type: 'update.install' })

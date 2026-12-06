@@ -5205,3 +5205,29 @@ p.red {
   max-width: 100%;
   margin: 0 auto;
 }
+
+/* Settings › SECOND SCREEN: the firewall status row under LAN ACCESS */
+.fw-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch);
+}
+
+.fw-row > p {
+  flex: 1 1 auto;
+}
+
+.fw-row > button {
+  flex: none;
+  padding: 0 18px;
+  white-space: nowrap;
+}
+
+.label.green {
+  color: var(--green);
+}
+
+.label.fw-public {
+  color: var(--text-2);
+}

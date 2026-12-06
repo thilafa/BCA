@@ -356,7 +356,7 @@ function PortRow({ port }: { port: number }): React.JSX.Element {
 }
 
 function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; httpsOn: boolean; port: number; status: StatusMsg | null }): React.JSX.Element {
-  const { updateSettings, local } = useBca()
+  const { updateSettings, fixFirewall, local } = useBca()
   const { error, busy, run } = useAction(isExpectedReconnect)
   const [shown, setShown] = useState(false)
   useEffect(() => {
@@ -367,6 +367,7 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
   // only this PC's connections are sent the code
   const code = status?.pairingCode ?? null
   const httpsStatus = status?.lanHttps ?? null
+  const firewall = enabled ? (status?.firewall ?? null) : null
 
   return (
     <section className="panel settings-section" aria-label="SECOND SCREEN">
@@ -387,6 +388,25 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
           LAN ACCESS · {enabled ? 'ON' : 'OFF'}
         </button>
       </Tip>
+      {firewall && (
+        <>
+          <div className="fw-row">
+            <p className={`label ${firewall.state === 'allowed' ? 'green' : 'amber'}`}>FIREWALL · {firewall.state === 'allowed' ? 'OK' : 'NOT OK'}</p>
+            {firewall.state === 'blocked' && (
+              <button type="button" className="touch-target amber" disabled={!local || busy} onClick={() => void run(() => fixFirewall())}>
+                FIX
+              </button>
+            )}
+            {firewall.state === 'fixing' && (
+              <button type="button" className="touch-target amber" disabled>
+                WAITING…
+              </button>
+            )}
+          </div>
+          {firewall.profile === 'Public' && <p className="label fw-public">PUBLIC NETWORK</p>}
+          {!local && firewall.state === 'blocked' && <p className="label">{CHANGE_ON_PC}</p>}
+        </>
+      )}
       {!enabled ? (
         <p className="label">OFF · ONLY THIS PC CAN CONNECT</p>
       ) : url === null ? (
