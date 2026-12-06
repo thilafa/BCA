@@ -816,11 +816,39 @@ describe('picking a box for x-ray (§5)', () => {
     await tapOn(r, 'box:b', 'touch', 1, -3)
     expect(moved).toEqual([expect.objectContaining({ boxId: 'a', x: 2, y: 1, z: 0 })])
     expect(picks).toEqual(['a'])
-    // b is isolated with a: one tap selects it, a legal floor spot moves it, no pick either
+    // b is isolated with a, but its own first tap only picks it: no move selection
     await tapOn(r, 'box:b')
-    await tapOn(r, 'drag-plane:b1', 'touch', -1, 1)
-    expect(moved).toHaveLength(2)
+    expect(picks).toEqual(['a', 'b'])
+    expect(planes(r)).toBe(0)
+  })
+
+  it('touch: a group isolated by a chip: one tap on its box only picks it; an empty-floor tap then moves nothing; the same box tapped twice is selected', async () => {
+    const picks: (string | null)[] = []
+    const moved: BoxPlacement[] = []
+    const missed: Missed = { current: null }
+    const one = [box('a', 'seraphim'), box('b', 'seraphim')]
+    // the chip's pin stays whatever the boxes report: the canvas alone decides what a tap does
+    const r = await ReactThreeTestRenderer.create(
+      <HoldScene {...props} boxes={one} bright={['a', 'b']} fadeOthers onMoveBox={(p) => moved.push(p)} onPickBox={(id) => picks.push(id)} pointerMissed={missed} />
+    )
+    await tapOn(r, 'box:a')
     expect(picks).toEqual(['a'])
+    expect(planes(r)).toBe(0)
+    await missAt(missed, 100, 102)
+    expect(picks).toEqual(['a', null])
+    expect(moved).toEqual([])
+    // the empty tap reset the first tap: a starts over
+    await tapOn(r, 'box:a')
+    expect(planes(r)).toBe(0)
+    // a tap on another box of the group re-picks that one; it is no second tap for a
+    await tapOn(r, 'box:b')
+    await tapOn(r, 'box:a')
+    expect(picks).toEqual(['a', null, 'a', 'b', 'a'])
+    expect(planes(r)).toBe(0)
+    await tapOn(r, 'box:a')
+    expect(picks).toEqual(['a', null, 'a', 'b', 'a'])
+    expect(planes(r)).toBe(1)
+    expect(moved).toEqual([])
   })
 
   it("touch: the tap that picked a box isolates its group; the other group's boxes turn x-ray, and a tap on one still stacks there (LCC-R16, R23, R25)", async () => {

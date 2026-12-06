@@ -352,6 +352,8 @@ export function HoldScene({
   // the latest press anywhere, and whether a move was under way then: the canvas's miss is a tap on no box
   const lastPress = useRef<{ x: number; y: number; moving: boolean } | null>(null)
   // read through refs: a new callback or placements array each render must not re-add the window listeners mid-drag
+  // the box a finger's tap last picked: only a second tap on it selects it for a move (LCC-R25)
+  const lastTapped = useRef<string | null>(null)
   const pickRef = useRef(onPickBox)
   pickRef.current = onPickBox
   const picking = onPickBox !== undefined
@@ -432,7 +434,9 @@ export function HoldScene({
       const from = lastPress.current
       lastPress.current = null
       if (e.type !== 'click' || !from || from.moving || moveRef.current) return
-      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP) pickRef.current?.(null)
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > TAP_SLOP) return
+      lastTapped.current = null
+      pickRef.current?.(null)
     }
     return () => {
       window.removeEventListener('pointerdown', press, true)
@@ -611,6 +615,7 @@ export function HoldScene({
     const hit = targetOf(e.ray, m.boxId)
     if (!hit) {
       finish(false)
+      lastTapped.current = null
       pickRef.current?.(null)
       return
     }
@@ -631,9 +636,9 @@ export function HoldScene({
 
   /**
    * A release on a box. A drag ends on the window's pointer-up instead; the mouse takes no part in a tap move.
-   * With onPickBox (LCC-R25): a finger's first tap on a box only picks it (the screen isolates its group); a tap on a
-   * movable box already isolated (bright under a pin) selects it for a move; a tap on the selected box again cancels
-   * the move and keeps the isolate. Without onPickBox a finger's tap selects a movable box at once, as before.
+   * With onPickBox (LCC-R25): a finger's first tap on a box only picks it (the screen isolates its group); a second
+   * tap on that same movable box, still isolated, selects it for a move (a chip's pin or a tap on another box of the
+   * group does not count as the first tap); a tap on the selected box again cancels the move and keeps the isolate. Without onPickBox a finger's tap selects a movable box at once, as before.
    * With a box selected, a tap on another box on a bay stacks onto it when legal.
    */
   const boxUp = (p: BoxPlacement, e: ThreeEvent<PointerEvent>, movableHere: boolean, onBay: boolean): void => {
@@ -648,9 +653,15 @@ export function HoldScene({
     e.stopPropagation()
     const select = (): void => begin({ boxId: p.boxId, mode: 'tap', pointerId: null, turned: p.rotated })
     if (!m) {
-      const isolated = fadeOthers && brightSet.has(p.boxId)
-      if (touch && movableHere && (!pick || isolated)) select()
-      else pick?.(p.boxId)
+      // the second tap on the box the finger's last tap picked, its group still isolated (a chip's pin is no first tap)
+      const again = fadeOthers && brightSet.has(p.boxId) && lastTapped.current === p.boxId
+      if (touch && movableHere && (!pick || again)) {
+        select()
+        return
+      }
+      // a box that cannot move tapped again lets go (the screen unpins): the next tap on it starts over
+      lastTapped.current = touch && !again ? p.boxId : null
+      pick?.(p.boxId)
       return
     }
     if (m.boxId === p.boxId) {
