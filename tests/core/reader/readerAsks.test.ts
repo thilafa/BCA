@@ -190,6 +190,20 @@ describe('the game\'s location placeholder is where the owner is', () => {
     expect(inStanton.uncertain).toEqual(['objectives.0.pickups.0.location'])
   })
 
+  it('a destination placeholder is never where the owner is: cargo is not delivered where it is picked up', () => {
+    const inStanton = normalizeRead(read({ destination: 'location' }), ref, null, 'Everus Harbor')
+    expect(inStanton.objectives[0]).toMatchObject({ destinationId: null, rawDestination: 'location' })
+    expect(inStanton.objectives[0]!.destinationAssumed).toBeUndefined()
+    expect(inStanton.uncertain).toEqual(['objectives.0.destination'])
+
+    const raw = read({ title: 'Gaslight > Locationname', destination: 'location', pickupLocation: 'Gaslight' })
+    const inPyro = normalizeRead(raw, ref, null, 'Everus Harbor')
+    expect(inPyro.objectives[0]).toMatchObject({ destinationId: NYX, rawDestination: 'location', destinationAssumed: 'game-placeholder' })
+    expect(inPyro).toEqual(normalizeRead(raw, ref, null, null))
+    // the owner at the Nyx Gateway: still the assumed stand-in, not a resolved place
+    expect(normalizeRead(raw, ref, null, NYX)).toEqual(normalizeRead(raw, ref, null, null))
+  })
+
   it('a current location that is not a known location id counts as unknown', () => {
     expect(normalizeRead(pyro(), ref, null, 'Nowhere')).toEqual(normalizeRead(pyro(), ref, null, null))
     expect(normalizeRead(stanton(), ref, null, 'Nowhere')).toEqual(normalizeRead(stanton(), ref, null, null))

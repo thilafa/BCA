@@ -84,9 +84,10 @@ export function readNotes(fields: ReadFields): string[] {
  * Every place of the read through the strict matcher. A name several locations share ("Stanton Gateway" is in
  * Nyx and in Pyro) takes the system of the read's other matched places when they are all in one system, as a
  * guess (`guessed`, shown amber); it stays unmatched otherwise. A placeholder is never matched; the game's location
- * placeholder is where the owner is (`here`, a known location id), else the Nyx Gateway (Pyro) stand-in as below.
+ * placeholder of a pickup is where the owner is (`here`, a known location id); a destination's, or a pickup's when
+ * `here` is unknown, is the Nyx Gateway (Pyro) stand-in as below. Cargo is not delivered where it is picked up.
  */
-function placeMatcher(raw: RawRead, ref: ReferenceData, here: string | null): (text: string) => { id: string | null; guessed: boolean; assumed?: boolean } {
+function placeMatcher(raw: RawRead, ref: ReferenceData, here: string | null): (text: string, pickup?: boolean) => { id: string | null; guessed: boolean; assumed?: boolean } {
   const texts = raw.objectives
     .flatMap((o) => [o.destination, o.pickup, ...(o.pickups ?? []).map((p) => p.location)])
     .flatMap((t) => (t === null || t.trim() === '' || isPlaceholder(t) || isLocationPlaceholder(t) ? [] : [t.trim()]))
@@ -98,13 +99,14 @@ function placeMatcher(raw: RawRead, ref: ReferenceData, here: string | null): (t
     })
   )
   const system = systems.size === 1 ? [...systems][0]! : null
-  // the location placeholder is where the owner is when the read is taken (a known location): a certain place, said nowhere
+  // a pickup's location placeholder is where the owner is when the read is taken (a known location): a certain place,
+  // said nowhere; never a destination's
   const resolved = here !== null && ref.locationById.has(here) ? here : null
   // otherwise it stands for the Nyx Gateway (Pyro) in a Pyro contract, or one whose system is unknown
   const standIn = systems.size === 0 || (systems.size === 1 && systems.has('pyro')) ? (ref.locations.find((l) => l.name === PLACEHOLDER_LOCATION)?.id ?? null) : null
-  return (text) => {
+  return (text, pickup = false) => {
     if (isPlaceholder(text)) return { id: null, guessed: false }
-    if (isLocationPlaceholder(text) && resolved !== null) return { id: resolved, guessed: false }
+    if (isLocationPlaceholder(text) && pickup && resolved !== null) return { id: resolved, guessed: false }
     if (isLocationPlaceholder(text)) return standIn === null ? { id: null, guessed: false } : { id: standIn, guessed: false, assumed: true }
     const read = matchLocation(text, ref.locations)?.id ?? null
     if (read !== null || system === null) return { id: read, guessed: false }
@@ -167,7 +169,7 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
       const rawAmount = clean(rp.scu)
       if (rawLocation === null && rawAmount === null) continue
       const at = `${p}.pickups.${pickups.length}`
-      const place = rawLocation === null ? null : locate(rawLocation)
+      const place = rawLocation === null ? null : locate(rawLocation, true)
       const locationId = place?.id ?? null
       // a pickup place nothing matched (or only guessed) is flagged; no place at all (only an amount) is the
       // missing field of the list
@@ -180,7 +182,7 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
     if (pickups.length === 0) {
       const rawLocation = clean(o.pickup)
       if (rawLocation !== null) {
-        const place = locate(rawLocation)
+        const place = locate(rawLocation, true)
         const { id: locationId, assumed } = place
         flagPlace(`${p}.pickup`, `${p}.pickup`, rawLocation, place)
         pickups.push({ locationId, rawLocation, scu: null, ...(assumed && { assumed: GAME_PLACEHOLDER }) })
