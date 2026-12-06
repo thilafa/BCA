@@ -50,14 +50,22 @@ asks a clear question about exactly what is missing, when it matters.
 
 ## 3. CONFIRM MAX BOX
 
-A contract with no max box size gets a clear question, in two places. Both answers send the existing
-`contract.edit` (field `maxBoxSize`, origin `user`), and both disappear once the contract has a value.
+Without a max box size the plan is already a good estimate: `splitIntoBoxes` fills each amount largest box first, up
+to 32 SCU (a 20 SCU pickup is planned as 16 + 4). The volume is always right; only the box mix can differ, when the
+contract caps boxes lower than the amount needs. So the question is a light confirmation of an estimate, never a
+blocker. It appears in two places. Both answers send the existing `contract.edit` (field `maxBoxSize`, origin `user`),
+and both disappear once the contract has a value.
+
+Where a contract gets its max box size: the game log never carries it; only a read of the contract screen does, when
+the screen shows it. So the question appears on a contract that came in with no read (AUTO-SCAN off, no crop, a missed
+capture) or whose read did not show the value (it scrolled out of view, as in the report).
 
 **Manifest.** An active contract with `maxBoxSize === null` shows an amber chip **CONFIRM MAX BOX** in its row. Tapping
 it opens an inline size picker with the sizes in `BOX_SIZES` (1, 2, 4, 8, 16, 24, 32). The chip has a help tip (new
 `HelpId`, used so `helpCoverage` passes):
 
-> The contract screen did not show the largest box size. BCA plans with 32 SCU boxes until you confirm it.
+> The contract screen did not show the largest box size. BCA estimates the boxes largest first (up to 32 SCU) until
+> you confirm it. The SCU total is right either way.
 
 **Route stop card.** At a pickup stop, for each contract picked up there that has no max box size and nothing collected
 yet, the card shows a panel:
@@ -65,13 +73,12 @@ yet, the card shows a panel:
 ```
 CONFIRM MAX BOX · ARC-L1 > Baijini Point, Everus Harbor   (tip)
 [1] [2] [4] [8] [16] [24] [32]
-planning with 32 for now
+boxes estimated largest first: 16 + 4
 ```
 
 Notes:
 
-- This includes contracts made from the log alone, which never carry a max box size. That is the honest state, and
-  the owner accepted the question there.
+- The estimate line shows the planned box mix for that contract's pickup at this stop.
 - A Freight Manager read does **not** answer it. Its tiles show the boxes on offer, not the largest one allowed.
 - Touch targets are at least 56 px. The amber colour means an estimated value, as elsewhere.
 
@@ -100,7 +107,11 @@ NEEDS: destination of objective 2
 
 ## 5. Out of scope
 
-- The two contracts from the report: the owner fills them by hand through REVIEW or a new CAPTURE.
+- Correcting an existing contract from another screenshot needs nothing new: a later read of the same contract (the
+  hotkey with the contract open in mobiGlas, or CAPTURE on the contract's NO OBJECTIVES banner or in Quick Fix) is
+  matched to it and fills or updates it. In the report it was blocked only by §1 and §2. Once they ship, a new capture
+  of each of the two contracts fills it on its own.
+- Re-running the reads already stored in `userData/captures` automatically.
 - Persisting the queue across restarts, or sharing a discard between devices.
 - Reading the max box size from text further down the screen.
 
