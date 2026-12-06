@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { HeldStop } from '@core/hold/stopWork'
 import type { BoxPlacement, ShipHold } from '@core/hold/types'
 import type { PlanStop } from '@core/plan/buildPlan'
@@ -55,6 +55,7 @@ const BANNER = 'HOLDING EVERUS HARBOR · CONFIRMED FROM THE GAME'
 beforeEach(() => {
   vi.mocked(useBca).mockReset()
   canvas.props = []
+  localStorage.clear()
 })
 
 describe('HoldScreen with a held stop', () => {
@@ -95,8 +96,8 @@ describe('HoldScreen with a held stop', () => {
     // the step's line wears the same mark before its commodity
     const line = screen.getByText('Gold · 1 × 16 SCU')
     expect(line.querySelector('.cargo-mark')?.textContent).toBe('GO')
-    // no CARGO strip over the held view
-    expect(container.querySelector('.cargo-strip')).toBeNull()
+    // the held view has its own CARGO strip, with the same marks
+    expect(container.querySelector('.cargo-strip .cargo-mark')?.textContent).toBe('GO')
   })
 
   it('a CARGO chip pinned before the stop was held does not light the held view', () => {
@@ -110,7 +111,63 @@ describe('HoldScreen with a held stop', () => {
     vi.mocked(useBca).mockReturnValue({ ...api, view: { camera: null, held, arrivedSince: false } })
     rerender(<HoldScreen />)
     expect(lastCanvas().bright).toEqual(['held:L1#0'])
-    expect(lastCanvas().fadeOthers).toBeUndefined()
+    expect(lastCanvas().fadeOthers).toBe(false)
+  })
+
+  describe('COLOR BY and x-ray on the held view (LCC-R19)', () => {
+    const strip = (c: HTMLElement): HTMLElement => c.querySelector('.cargo-strip')!
+    const colorByGroup = (c: HTMLElement): HTMLElement => within(strip(c)).getByRole('group', { name: 'Color by' })
+
+    it("the held view shows COLOR BY and follows the screen's choice (one setting for both)", () => {
+      localStorage.setItem('bca.holdColorBy', 'cargo')
+      mockBca(held)
+      const { container } = render(<HoldScreen />)
+      expect(lastCanvas().colorBy).toBe('cargo')
+      expect(within(colorByGroup(container)).getByRole('button', { name: 'CARGO' }).getAttribute('aria-pressed')).toBe('true')
+      fireEvent.click(within(colorByGroup(container)).getByRole('button', { name: 'LOCATION' }))
+      expect(lastCanvas().colorBy).toBe('location')
+      expect(localStorage.getItem('bca.holdColorBy')).toBe('location')
+    })
+
+    it('held, CARGO: the cargo chips carry swatches and the canvas gets colorBy cargo', () => {
+      mockBca(held)
+      const { container } = render(<HoldScreen />)
+      expect(container.querySelector('.cargo-strip .hold-chip-swatch')).toBeNull()
+      expect(container.querySelector('nav[aria-label="Destinations"]')).not.toBeNull()
+      fireEvent.click(within(colorByGroup(container)).getByRole('button', { name: 'CARGO' }))
+      expect(lastCanvas().colorBy).toBe('cargo')
+      expect(lastCanvas().cargoColors).toBeInstanceOf(Map)
+      expect(container.querySelectorAll('.cargo-strip .hold-chip-swatch').length).toBeGreaterThan(0)
+      // the destination chips are gone while colour means cargo
+      expect(container.querySelector('nav[aria-label="Destinations"]')).toBeNull()
+    })
+
+    it('held: a cargo chip pinned x-rays the rest; unpinned, the selected step lights as before', () => {
+      mockBca(held)
+      const { container } = render(<HoldScreen />)
+      expect(lastCanvas().bright).toEqual(['held:L1#0'])
+      expect(lastCanvas().fadeOthers).toBe(false)
+      const chip = container.querySelector('.cargo-strip .hold-chip') as HTMLElement
+      fireEvent.click(chip)
+      expect(lastCanvas().fadeOthers).toBe(true)
+      expect(lastCanvas().bright).toContain('held:L1#0')
+      expect(lastCanvas().bright).not.toContain('C1:0#0')
+      fireEvent.click(chip)
+      expect(lastCanvas().fadeOthers).toBe(false)
+      expect(lastCanvas().bright).toEqual(['held:L1#0'])
+    })
+
+    it('held: a box tapped in 3D pins its group; an empty spot unpins; the view stays display-only', () => {
+      mockBca(held)
+      const { container } = render(<HoldScreen />)
+      expect(lastCanvas().onMoveBox).toBeUndefined()
+      act(() => lastCanvas().onPickBox!('held:L1#0'))
+      expect(lastCanvas().fadeOthers).toBe(true)
+      expect(container.querySelector('nav[aria-label="Destinations"] .hold-chip.on')).not.toBeNull()
+      act(() => lastCanvas().onPickBox!(null))
+      expect(lastCanvas().fadeOthers).toBe(false)
+      expect(container.querySelector('nav[aria-label="Destinations"] .hold-chip.on')).toBeNull()
+    })
   })
 
   it('NEXT STOP releases', async () => {

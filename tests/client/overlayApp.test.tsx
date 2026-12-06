@@ -286,6 +286,18 @@ describe('OverlayApp', () => {
     expect(props).not.toHaveProperty('pads')
   })
 
+  it('the overlay card paints by destination: no colorBy, no onPickBox', () => {
+    localStorage.setItem('bca.holdColorBy', 'cargo')
+    mockBca({ settings: { hologram: false } })
+    const { container } = render(<OverlayApp />)
+    const props = lastCanvas()
+    expect(props.colorBy).toBeUndefined()
+    expect(props.onPickBox).toBeUndefined()
+    expect(props.fadeOthers).toBeUndefined()
+    expect(container.querySelector('.cargo-strip')).toBeNull()
+    localStorage.clear()
+  })
+
   it('prints the cargo marks on live and held boxes, and before the commodity in the step lines', () => {
     // C1 (Agricium) was accepted first, then C9 (Gold): AG, then GO
     const gold = contract({ id: 'C9', acceptedAt: '2026-11-27T10:00:00.000Z', objectives: [objective({ id: 'C9:0', commodity: 'Gold', scuTotal: 8 })] })

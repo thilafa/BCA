@@ -443,6 +443,11 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
           placeName={nameOf(heldStop.locationId)}
           onRelease={release}
           codes={codes}
+          colorBy={colorBy}
+          onColorBy={changeColorBy}
+          cargoColors={cargoColors}
+          locationById={locationById}
+          letters={letters}
           canvas={plan.hold.hold ? { hold: shownHold ?? plan.hold.hold, view: preset ?? 'iso', direction: camera, onDirection: turnCamera, hologram: holoDrawn } : null}
         />
       ) : !stop ? (
