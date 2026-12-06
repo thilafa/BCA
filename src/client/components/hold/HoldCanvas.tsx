@@ -87,6 +87,11 @@ export interface HoldCanvasProps {
   /** the boxes that can be moved; every box on a bay when absent */
   movable?: readonly string[]
   /**
+   * a tap or click on a box that is not a drag: its id; a tap or click on no box: null. Absent: boxes take no
+   * pointer beyond moving (the calibration tool, the overlay card)
+   */
+  onPickBox?: (boxId: string | null) => void
+  /**
    * per box on view, the index of the stop it leaves at (Infinity: never). When given, a box rests only
    * on carriers listed here that stay aboard at least as long as it does: the planner's rule for a pin
    */
@@ -188,9 +193,12 @@ function carriesOthers(bays: Bay[], placements: BoxPlacement[], boxId: string): 
   })
 }
 
+/** two spots that are the same place, the same way round */
+const samePlace = (a: BoxPlacement, b: BoxPlacement): boolean =>
+  (['bayId', 'x', 'y', 'z', 'w', 'l', 'h', 'rotated'] as const).every((k) => a[k] === b[k])
+
 /** two ghosts that draw the same */
-const sameSnap = (a: SnapResult, b: SnapResult): boolean =>
-  a.legal === b.legal && (['bayId', 'x', 'y', 'z', 'w', 'l', 'h', 'rotated'] as const).every((k) => a.placement[k] === b.placement[k])
+const sameSnap = (a: SnapResult, b: SnapResult): boolean => a.legal === b.legal && samePlace(a.placement, b.placement)
 
 /** what HoldScene reads off a pointer event (R3F copies the DOM event's fields; tests pass them plainly) */
 interface PointerFields {
@@ -291,6 +299,8 @@ export interface HoldSceneProps extends HoldCanvasProps {
   onNote?: (note: string | null) => void
   /** the ship hologram: grids at their calibrated placements, the hull behind them */
   holo?: HoloSceneData
+  /** the canvas's onPointerMissed calls through this (a click or tap that hit no box): set while onPickBox is */
+  pointerMissed?: { current: ((e: MouseEvent) => void) | null }
 }
 
 /** Plane size [w, h] before it is turned to lie across the bay's up axis. */
@@ -326,7 +336,9 @@ export function HoldScene({
   onNote,
   holo,
   selectedBay = null,
-  pads
+  pads,
+  onPickBox,
+  pointerMissed
 }: HoldSceneProps): React.JSX.Element {
   const [move, setMove] = useState<Move | null>(null)
   const [ghost, setGhost] = useState<SnapResult | null>(null)
@@ -335,6 +347,10 @@ export function HoldScene({
   const lastHit = useRef<BayHit | null>(null)
   // where the latest press went down on screen: a release near it is a tap
   const downAt = useRef<{ x: number; y: number } | null>(null)
+  // where the mouse press that started a drag went down: a release near it is a click (a pick), not a move
+  const dragFrom = useRef<{ x: number; y: number } | null>(null)
+  // the latest press anywhere, and whether a move was under way then: the canvas's miss is a tap on no box
+  const lastPress = useRef<{ x: number; y: number; moving: boolean } | null>(null)
   const groups = useRef(new Map<string, Group>())
   const canvas = useThree((s) => s.gl?.domElement)
   const byBox = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes])
@@ -395,6 +411,27 @@ export function HoldScene({
       window.removeEventListener('pointercancel', clear)
     }
   }, [])
+
+  // a click or tap that hit no box (the canvas's onPointerMissed): null, unless it was an orbit drag (its press too far
+  // away) or a move was under way at its press (the move's own tap handled it)
+  useEffect(() => {
+    if (!onPickBox || !pointerMissed) return
+    // capture: seen before any box handler, so `moving` is the state the press found
+    const press = (e: PointerEvent): void => {
+      lastPress.current = { x: e.clientX, y: e.clientY, moving: moveRef.current !== null }
+    }
+    window.addEventListener('pointerdown', press, true)
+    pointerMissed.current = (e: MouseEvent): void => {
+      const from = lastPress.current
+      lastPress.current = null
+      if (!from || from.moving || moveRef.current) return
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP) onPickBox(null)
+    }
+    return () => {
+      window.removeEventListener('pointerdown', press, true)
+      pointerMissed.current = null
+    }
+  }, [onPickBox, pointerMissed])
 
   /**
    * Where a pointer ray first meets a loadable bay: its floor or a box standing in it (never the box being moved),
@@ -515,7 +552,20 @@ export function HoldScene({
     window.addEventListener('keydown', key)
     if (move.mode === 'tap') return () => window.removeEventListener('keydown', key)
     const up = (e: PointerEvent): void => {
-      if (move.pointerId === null || e.pointerId === move.pointerId) finish()
+      if (move.pointerId !== null && e.pointerId !== move.pointerId) return
+      const from = dragFrom.current
+      dragFrom.current = null
+      // a click: released where it was pressed, the box not taken anywhere (no ghost, or one on its own spot from a
+      // shaking hand); nothing is committed and the box is picked
+      const at = placements.find((p) => p.boxId === move.boxId)
+      const g = ghostRef.current
+      const click = onPickBox && from && Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP && (!g || (at && samePlace(g.placement, at)))
+      if (!click) {
+        finish()
+        return
+      }
+      finish(false)
+      onPickBox(move.boxId)
     }
     const cancel = (): void => finish(false)
     window.addEventListener('pointerup', up)
@@ -533,7 +583,7 @@ export function HoldScene({
       window.removeEventListener('pointercancel', cancel)
       el?.removeEventListener?.('pointerleave', leave)
     }
-  }, [move, finish, snap, canvas])
+  }, [move, finish, snap, canvas, onPickBox, placements])
 
   const pressed = (e: ThreeEvent<PointerEvent>): void => {
     downAt.current = screenAt(e)
@@ -553,6 +603,7 @@ export function HoldScene({
     const hit = targetOf(e.ray, m.boxId)
     if (!hit) {
       finish(false)
+      onPickBox?.(null)
       return
     }
     snap(hit, m)
@@ -564,26 +615,39 @@ export function HoldScene({
     // a finger selects on release (a tap) and otherwise turns the view; the mouse drags right away
     if (isTouch(e)) return
     e.stopPropagation()
+    dragFrom.current = screenAt(e)
     const next: Move = { boxId: p.boxId, mode: 'drag', pointerId: e.nativeEvent?.pointerId ?? null, turned: p.rotated }
     begin(next)
     onDragChange?.(true)
   }
 
-  const boxUp = (p: BoxPlacement, e: ThreeEvent<PointerEvent>, movableHere: boolean): void => {
-    if (!isTouch(e) || !isTap(e)) return
-    e.stopPropagation()
+  /**
+   * A release on a box. A drag ends on the window's pointer-up instead; the mouse takes no part in a tap move. With no
+   * move under way a tap picks the box (a finger also selects a movable one for a move); with a box selected by touch, a
+   * tap on it again cancels the move and picks it, a tap on another box on a bay stacks onto it when legal.
+   */
+  const boxUp = (p: BoxPlacement, e: ThreeEvent<PointerEvent>, movableHere: boolean, onBay: boolean): void => {
     const m = moveRef.current
+    if (m?.mode === 'drag') return
+    const touch = isTouch(e)
+    if (!touch && (m || !onPickBox)) return
+    // a box off the bays while one is selected: the catch-all behind it takes the tap (a cancel)
+    if (m && !onBay) return
+    if (!isTap(e)) return
+    e.stopPropagation()
     const select = (): void => begin({ boxId: p.boxId, mode: 'tap', pointerId: null, turned: p.rotated })
-    if (m?.mode === 'tap' && m.boxId === p.boxId) {
-      finish(false)
+    if (!m) {
+      if (touch && movableHere) select()
+      onPickBox?.(p.boxId)
       return
     }
-    if (m?.mode !== 'tap') {
-      if (!m && movableHere) select()
+    if (m.boxId === p.boxId) {
+      finish(false)
+      onPickBox?.(p.boxId)
       return
     }
     // a tap on another box while one is selected: stack onto its top when that is legal, else select the
-    // tapped box instead (one that cannot move keeps the red ghost)
+    // tapped box instead (one that cannot move keeps the red ghost); neither picks: the pin stays as it is
     const hit = targetOf(e.ray, m.boxId)
     if (hit) snap(hit, m)
     if (hit && ghostRef.current?.legal) finish()
@@ -603,8 +667,8 @@ export function HoldScene({
     const base = boxFill(boxColorIndex(colorBy, box, cargoColors))
     const fill = tone === 'bright' ? brightFill(base) : base
     const movableHere = onBay && onMoveBox !== undefined && (canMove === null || canMove.has(p.boxId))
-    // while a box is selected by touch, every box on a bay is a spot to stack onto
-    const tappable = movableHere || (onBay && move?.mode === 'tap')
+    // while a box is selected by touch, every box on a bay is a spot to stack onto; with onPickBox, every box is a pick
+    const tappable = movableHere || (onBay && move?.mode === 'tap') || onPickBox !== undefined
     return (
       <BoxMesh
         key={p.boxId}
@@ -620,7 +684,7 @@ export function HoldScene({
         dimmed={dimmed}
         tone={tone}
         onPointerDown={movableHere ? (e) => boxDown(p, e) : tappable ? pressed : undefined}
-        onPointerUp={tappable ? (e) => boxUp(p, e, movableHere) : undefined}
+        onPointerUp={tappable ? (e) => boxUp(p, e, movableHere, onBay) : undefined}
       />
     )
   }
@@ -819,6 +883,8 @@ export default function HoldCanvas({ hologram, onHologram, onHologramEntry, onDr
   }
   // the HTML labels' one element: set before the canvas renders its scene, never moved
   const wrapper = useRef<HTMLDivElement>(null)
+  // a click or tap that hit no box, handed to the scene (set there while onPickBox is)
+  const missed = useRef<((e: MouseEvent) => void) | null>(null)
   const onDragChange = (d: boolean): void => {
     // switch the controls off at once: the orbit handler already saw this pointer-down
     if (controls.current) controls.current.enabled = !d
@@ -868,6 +934,7 @@ export default function HoldCanvas({ hologram, onHologram, onHologramEntry, onDr
         gl={{ antialias: true }}
         camera={{ fov: FOV, position: [20, 16, 20] }}
         frameloop="demand"
+        onPointerMissed={(e) => missed.current?.(e)}
         onCreated={({ gl }) => {
           glCanvas.current = gl.domElement
           setCanvasEl(gl.domElement)
@@ -883,6 +950,7 @@ export default function HoldCanvas({ hologram, onHologram, onHologramEntry, onDr
           onMoving={onMoving}
           htmlTarget={wrapper}
           onNote={setNote}
+          pointerMissed={missed}
         />
       </Canvas>
       {shown.note && (
