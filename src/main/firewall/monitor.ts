@@ -12,8 +12,10 @@ export interface FirewallMonitorOptions {
   target: () => { ip: string; port: number } | null
   /** server.broadcastStatus */
   onChange: () => void
-  /** default 30_000 */
+  /** the poll while blocked, fixing or unknown; default 30_000 */
   pollMs?: number
+  /** the poll once allowed (LCC-R26); default 300_000 */
+  allowedPollMs?: number
   /** default 20_000 */
   queryTimeoutMs?: number
 }
@@ -40,13 +42,14 @@ const sameTarget = (a: Target | null, b: Target | null): boolean => a?.ip === b?
  */
 export function createFirewallMonitor(opts: FirewallMonitorOptions): FirewallMonitor {
   const pollMs = opts.pollMs ?? 30_000
+  const allowedPollMs = opts.allowedPollMs ?? 300_000
   const queryTimeoutMs = opts.queryTimeoutMs ?? 20_000
   const enabled = opts.platform === 'win32'
   let status: FirewallStatus | null = null
   let fixing = false
   let disposed = false
   let running: Promise<void> | null = null
-  let timer: ReturnType<typeof setInterval> | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
 
   const set = (next: FirewallStatus | null): void => {
     if (next?.state === status?.state && next?.profile === status?.profile) return
@@ -62,15 +65,16 @@ export function createFirewallMonitor(opts: FirewallMonitorOptions): FirewallMon
     }
   }
 
-  /** the poll runs only while there is something to watch */
-  const syncPoll = (on: boolean): void => {
-    if (on && !timer && !disposed) {
-      timer = setInterval(() => void check(), pollMs)
-      timer.unref?.()
-    } else if (!on && timer) {
-      clearInterval(timer)
-      timer = null
-    }
+  /**
+   * The poll runs only while there is something to watch, timed from the last check: every 30 s while the status is
+   * blocked, fixing or unknown, every 5 min once allowed (LCC-R26: the query is a ~5 s PowerShell run)
+   */
+  const schedulePoll = (on: boolean): void => {
+    if (timer) clearTimeout(timer)
+    timer = null
+    if (!on || disposed) return
+    timer = setTimeout(() => void check(), status?.state === 'allowed' ? allowedPollMs : pollMs)
+    timer.unref?.()
   }
 
   const query = async (t: Target): Promise<FirewallStatus | null> => {
@@ -96,8 +100,8 @@ export function createFirewallMonitor(opts: FirewallMonitorOptions): FirewallMon
       next = null
     }
     if (disposed) return
-    syncPoll(t !== null)
     if (!fixing) set(t ? next : null)
+    schedulePoll(t !== null)
   }
 
   function check(): Promise<void> {
@@ -123,9 +127,9 @@ export function createFirewallMonitor(opts: FirewallMonitorOptions): FirewallMon
     } catch {
       // nothing to report
     }
+    // a check that started before the fix ended answers for the old rules: it finishes while 'fixing' still hides it
+    while (running) await running
     fixing = false
-    // a check that started before the fix ended would answer for the old rules
-    if (running) await running
     await check()
   }
 
@@ -137,7 +141,7 @@ export function createFirewallMonitor(opts: FirewallMonitorOptions): FirewallMon
     fix,
     dispose() {
       disposed = true
-      syncPoll(false)
+      schedulePoll(false)
     }
   }
 }

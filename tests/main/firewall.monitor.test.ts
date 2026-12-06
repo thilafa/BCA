@@ -147,35 +147,94 @@ describe('firewall monitor', () => {
     expect(m.status).toEqual({ state: 'blocked', profile: 'Private' })
   })
 
-  it('poll re-checks every 30 s while LAN is on and stops after dispose', async () => {
+  // LCC-R26: 30 s while something needs watching (blocked, fixing, unknown), 5 min once allowed
+  it('poll: every 30 s while blocked or unknown, every 5 min once allowed; stops when LAN goes off and after dispose', async () => {
     vi.useFakeTimers()
     let target: { ip: string; port: number } | null = TARGET
-    const run = vi.fn<RunPowerShell>(async () => ({ code: 0, stdout: facts(true) }))
+    let answer: () => { code: number; stdout: string } = () => ({ code: 0, stdout: facts(false) })
+    const run = vi.fn<RunPowerShell>(async () => answer())
     const m = make(run, { target: () => target })
     await m.check()
+    expect(m.status).toEqual({ state: 'blocked', profile: 'Private' })
     expect(run).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(29_999)
     expect(run).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
     expect(run).toHaveBeenCalledTimes(2)
+    // unknown after a failed query: still 30 s
+    answer = () => ({ code: 1, stdout: '' })
     await vi.advanceTimersByTimeAsync(30_000)
     expect(run).toHaveBeenCalledTimes(3)
+    expect(m.status).toBeNull()
+    answer = () => ({ code: 0, stdout: facts(true) })
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(run).toHaveBeenCalledTimes(4)
+    expect(m.status).toEqual({ state: 'allowed', profile: 'Private' })
+    // allowed: the next poll is 5 min away
+    await vi.advanceTimersByTimeAsync(299_999)
+    expect(run).toHaveBeenCalledTimes(4)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(5)
+    // an explicit check (LAN on, port change, after FIX) still runs at once and restarts the wait
+    await vi.advanceTimersByTimeAsync(100_000)
+    await m.check()
+    expect(run).toHaveBeenCalledTimes(6)
+    await vi.advanceTimersByTimeAsync(299_999)
+    expect(run).toHaveBeenCalledTimes(6)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(7)
     // LAN off: the next poll finds no target, the status goes and the poll stops
     target = null
-    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.advanceTimersByTimeAsync(300_000)
     expect(m.status).toBeNull()
-    await vi.advanceTimersByTimeAsync(90_000)
-    expect(run).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(900_000)
+    expect(run).toHaveBeenCalledTimes(7)
     // LAN on again: a check starts the poll again
     target = TARGET
     await m.check()
-    expect(run).toHaveBeenCalledTimes(4)
-    await vi.advanceTimersByTimeAsync(30_000)
-    expect(run).toHaveBeenCalledTimes(5)
+    expect(run).toHaveBeenCalledTimes(8)
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(run).toHaveBeenCalledTimes(9)
     m.dispose()
-    await vi.advanceTimersByTimeAsync(120_000)
-    expect(run).toHaveBeenCalledTimes(5)
+    await vi.advanceTimersByTimeAsync(900_000)
+    expect(run).toHaveBeenCalledTimes(9)
     await m.check()
-    expect(run).toHaveBeenCalledTimes(5)
+    expect(run).toHaveBeenCalledTimes(9)
+  })
+
+  it('a check in flight during FIX never shows the old rules afterwards: the status after FIX is the fresh query', async () => {
+    let fixed = false
+    let releaseFix!: () => void
+    let releaseOld!: () => void
+    const run = vi.fn<RunPowerShell>((_script, o) => {
+      if (o.elevated)
+        return new Promise((res) => {
+          releaseFix = () => {
+            fixed = true
+            res({ code: 0, stdout: '' })
+          }
+        })
+      // the query started while UAC was open answers for the rules as they were then
+      if (run.mock.calls.length === 3) {
+        const before = fixed
+        return new Promise((res) => (releaseOld = () => res({ code: 0, stdout: facts(before) })))
+      }
+      return Promise.resolve({ code: 0, stdout: facts(fixed) })
+    })
+    const m = make(run)
+    await m.check()
+    const seen: (string | undefined)[] = []
+    onChange.mockImplementation(() => seen.push(m.status?.state))
+    const done = m.fix()
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    const poll = m.check()
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(3))
+    releaseFix()
+    await vi.waitFor(() => expect(releaseOld).toBeTypeOf('function'))
+    await Promise.resolve()
+    releaseOld()
+    await Promise.all([done, poll])
+    expect(m.status).toEqual({ state: 'allowed', profile: 'Private' })
+    expect(seen).toEqual(['fixing', 'allowed'])
   })
 })

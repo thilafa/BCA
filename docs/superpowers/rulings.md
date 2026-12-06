@@ -265,6 +265,10 @@ Spec `docs/superpowers/specs/2026-12-06-lan-capture-contract-design.md`, branch 
 - Ruling LCC-R25 (controller): on touch, the first tap on a box only isolates its group; only a second tap on the same
   box selects it for a move; an empty tap never moves — an accidental move creates a pin (a data change) — cost if
   wrong: one extra tap to move a box on the tablet; supersedes LCC-R17's one-tap-does-both.
+- Ruling LCC-R26: the firewall poll runs every 30 s while the status is blocked, fixing, or unknown after
+  a failed query, and every 5 min once allowed; it still re-checks at once on LAN on, a port change and after FIX —
+  why: a ~5 s PowerShell query every 30 s during play is avoidable — cost if wrong: a network change while OK is
+  noticed up to 5 min late.
 - Ruling LCC-C1 (controller): the firewall query skips rules with an Owner SID (store-app isolation rules) — Windows'
   first-run prompt and `New-NetFirewallRule` don't set Owner; a wrong skip errs toward NOT OK, and FIX adds an
   owner-less rule — cost if wrong: a rare false NOT OK.
