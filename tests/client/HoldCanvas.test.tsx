@@ -668,6 +668,7 @@ describe('moving boxes (Polish 1 §9)', () => {
 describe('picking a box for x-ray (§5)', () => {
   type Renderer = Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>
   type Missed = { current: ((e: MouseEvent) => void) | null }
+  type Chip = { current: ((destId: string | null) => void) | null }
   const mouse = (cx: number, x = 0, z = 0) => ({ stopPropagation: () => {}, pointerType: 'mouse', clientX: cx, clientY: 0, ray: down(x, z) })
   const finger = (cx: number, x = 0, z = 0) => ({ stopPropagation: () => {}, pointerType: 'touch', clientX: cx, clientY: 0, ray: down(x, z) })
   /** a release anywhere: a mouse drag ends on the window's pointer-up */
@@ -738,8 +739,10 @@ describe('picking a box for x-ray (§5)', () => {
    * The screen's side, as Task 21 wires it: a picked box toggles the pin on its destination (LCC-R18), null unpins;
    * the pinned destination's boxes are bright and the rest x-ray.
    */
-  function Screen({ boxes, missed, moved, picks }: { boxes: HoldBox[]; missed?: Missed; moved: BoxPlacement[]; picks: (string | null)[] }) {
+  function Screen({ boxes, missed, moved, picks, chip }: { boxes: HoldBox[]; missed?: Missed; moved: BoxPlacement[]; picks: (string | null)[]; chip?: Chip }) {
     const [pin, setPin] = useState<string | null>(null)
+    // a destination chip pins or unpins from outside the canvas
+    if (chip) chip.current = setPin
     const destOf = (id: string): string => boxes.find((b) => b.id === id)?.destId ?? ''
     return (
       <HoldScene
@@ -788,12 +791,48 @@ describe('picking a box for x-ray (§5)', () => {
     expect(planes(r)).toBe(0)
     expect(picks).toEqual(['a'])
     expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)).toEqual(['#dce0d8'])
-    // selected again, then a legal floor spot: moved there, no pick
+    // a cancel starts over: one tap only picks (the screen lets go), then two taps select, a floor spot moves it
     await tapOn(r, 'box:a')
+    expect(planes(r)).toBe(0)
+    expect(picks).toEqual(['a', 'a'])
+    await tapOn(r, 'box:a')
+    await tapOn(r, 'box:a')
+    expect(planes(r)).toBe(1)
     await tapOn(r, 'drag-plane:b1', 'touch', -1, 1)
     expect(moved).toEqual([expect.objectContaining({ boxId: 'a', x: 0, z: 4 })])
-    expect(picks).toEqual(['a'])
+    expect(picks).toEqual(['a', 'a', 'a'])
     expect(planes(r)).toBe(0)
+  })
+
+  it('touch: after a tap move ends, one tap on the moved box only picks it; an empty-floor tap then moves nothing', async () => {
+    const picks: (string | null)[] = []
+    const moved: BoxPlacement[] = []
+    const missed: Missed = { current: null }
+    const r = await ReactThreeTestRenderer.create(<Screen boxes={props.boxes} missed={missed} moved={moved} picks={picks} />)
+    await tapOn(r, 'box:a')
+    await tapOn(r, 'box:a')
+    await tapOn(r, 'drag-plane:b1', 'touch', -1, 1)
+    expect(moved).toHaveLength(1)
+    // a's destination is still isolated
+    expect(r.scene.findByProps({ name: 'box:a' }).findAllByProps({ name: 'outline' }).map((n) => (n.props.userData as { color: string }).color)).toEqual(['#dce0d8'])
+    await tapOn(r, 'box:a')
+    expect(planes(r)).toBe(0)
+    expect(picks).toEqual(['a', 'a'])
+    await missAt(missed, 100, 102)
+    expect(moved).toHaveLength(1)
+  })
+
+  it('touch: a chip that unpins and re-pins the group in between makes the next tap a first tap', async () => {
+    const picks: (string | null)[] = []
+    const moved: BoxPlacement[] = []
+    const chip: Chip = { current: null }
+    const r = await ReactThreeTestRenderer.create(<Screen boxes={props.boxes} moved={moved} picks={picks} chip={chip} />)
+    await tapOn(r, 'box:a')
+    await ReactThreeTestRenderer.act(async () => chip.current?.(null))
+    await ReactThreeTestRenderer.act(async () => chip.current?.('seraphim'))
+    await tapOn(r, 'box:a')
+    expect(planes(r)).toBe(0)
+    expect(moved).toEqual([])
   })
 
   it('touch: a box that cannot move, tapped again while isolated, is picked again (the screen lets go)', async () => {

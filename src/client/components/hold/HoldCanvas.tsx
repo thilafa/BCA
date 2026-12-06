@@ -351,9 +351,12 @@ export function HoldScene({
   const dragFrom = useRef<{ x: number; y: number } | null>(null)
   // the latest press anywhere, and whether a move was under way then: the canvas's miss is a tap on no box
   const lastPress = useRef<{ x: number; y: number; moving: boolean } | null>(null)
-  // read through refs: a new callback or placements array each render must not re-add the window listeners mid-drag
-  // the box a finger's tap last picked: only a second tap on it selects it for a move (LCC-R25)
+  // the box a finger's tap last picked: only a second tap on it, with nothing changed since, selects it for a move
+  // (LCC-R25). Any move's end and any change of the isolate the canvas did not cause start it over
   const lastTapped = useRef<string | null>(null)
+  // a pick was just reported: the isolate change it brings (the screen pins its group) is the canvas's own
+  const pickPending = useRef(false)
+  // read through refs: a new callback or placements array each render must not re-add the window listeners mid-drag
   const pickRef = useRef(onPickBox)
   pickRef.current = onPickBox
   const picking = onPickBox !== undefined
@@ -364,6 +367,15 @@ export function HoldScene({
   const byBox = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes])
   const canMove = useMemo(() => (movable ? new Set(movable) : null), [movable])
   const brightSet = useMemo(() => new Set(bright ?? []), [bright])
+  // what is isolated now: a chip pinning, unpinning or re-pinning from outside the canvas changes it
+  const isolateKey = fadeOthers ? [...brightSet].sort().join('\n') : ''
+  const seenIsolate = useRef(isolateKey)
+  useEffect(() => {
+    if (seenIsolate.current === isolateKey) return
+    seenIsolate.current = isolateKey
+    if (pickPending.current) pickPending.current = false
+    else lastTapped.current = null
+  }, [isolateKey])
   // one bay numbers its height ruler: the first loadable one
   const rulerBay = hold.bays.find((b) => b.autoLoad) ?? hold.bays[0]
   const pad = useMemo(() => offGridPad(hold.bays, offGrid ?? []), [hold.bays, offGrid])
@@ -538,6 +550,8 @@ export function HoldScene({
     if (commit && pending && m?.mode === 'drag') snap(targetOf(pending.ray, m.boxId), m)
     const g = ghostRef.current
     if (commit && g && g.legal && m) onMoveBox?.(g.placement)
+    // a move committed or cancelled: the next tap on any box is a first tap
+    if (m) lastTapped.current = null
     moveRef.current = null
     ghostRef.current = null
     lastHit.current = null
@@ -651,6 +665,8 @@ export function HoldScene({
     if (m && !onBay) return
     if (!isTap(e)) return
     e.stopPropagation()
+    // the screen answered the last pick before this tap, or never will: a later isolate change is not the canvas's
+    pickPending.current = false
     const select = (): void => begin({ boxId: p.boxId, mode: 'tap', pointerId: null, turned: p.rotated })
     if (!m) {
       // the second tap on the box the finger's last tap picked, its group still isolated (a chip's pin is no first tap)
@@ -661,6 +677,7 @@ export function HoldScene({
       }
       // a box that cannot move tapped again lets go (the screen unpins): the next tap on it starts over
       lastTapped.current = touch && !again ? p.boxId : null
+      pickPending.current = pick !== undefined
       pick?.(p.boxId)
       return
     }
