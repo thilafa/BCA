@@ -87,6 +87,14 @@ describe('readContract', () => {
     expect(result.fields.uncertain).toContain('maxBoxSize')
   })
 
+  it("resolves the game's location placeholder to where the owner is", async () => {
+    const placeholder: RawRead = { ...RAW, objectives: [{ ...RAW.objectives[0]!, pickup: 'location' }] }
+    const state = { ...emptyState(), currentLocation: 'Everus Harbor' }
+    const result = await readContract(PNG, setup('claude', { claude: fakeEngine('claude', { read: async () => placeholder }) }, state).deps)
+    expect(result.fields.objectives[0]).toMatchObject({ pickupId: 'Everus Harbor', rawPickup: 'location' })
+    expect(result.fields.uncertain).not.toContain('objectives.0.pickup')
+  })
+
   for (const provider of ['claude', 'openai'] as const) {
     for (const error of [new ReaderUnavailable('no key'), new ReaderRefused('declined'), new ReaderTimeout('slow'), new ReaderFailed('HTTP 500')]) {
       it(`${provider}: ${error.name} falls back to OCR and is reported by name only`, async () => {

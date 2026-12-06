@@ -92,6 +92,17 @@ describe('ContractDetail', () => {
     expect(within(screen.getByRole('table', { name: 'DROP-OFFS' })).getByText('≈ NYX GATEWAY (GAME TEXT PLACEHOLDER)')).toBeInTheDocument()
   })
 
+  it('a placeholder read as where the owner is shows that place and no note', () => {
+    const c = contract({
+      id: 'C2',
+      title: 'CX-3000',
+      objectives: [objective({ id: 'C2:0', commodity: 'Agricium', scuTotal: 300, pickups: [leg(0, null, { location: 'everus', rawLocation: 'location' }), leg(1), leg(2)] })]
+    })
+    open(c)
+    expect(within(row(1)).getByText('Everus Harbor')).toBeInTheDocument()
+    expect(within(row(1)).queryByText(/GAME TEXT PLACEHOLDER/)).toBeNull()
+  })
+
   it("shows the contract's notes in amber, e.g. that it may duplicate a scanned contract", () => {
     open(contract({ id: 'C2', title: 'CX-3000', notes: ['MAY DUPLICATE A SCANNED CONTRACT — CHECK AND ABANDON ONE'] }))
     expect(screen.getByText('MAY DUPLICATE A SCANNED CONTRACT — CHECK AND ABANDON ONE')).toHaveClass('amber')

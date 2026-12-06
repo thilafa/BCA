@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import { Store } from '@core/model/store'
 import { emptyState } from '@core/model/types'
-import { normalizeRead } from '@core/reader/normalize'
+import { normalizeRead, readNotes } from '@core/reader/normalize'
 import type { RawRead, ReadFields, ReadResult } from '@core/reader/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { planAutoApply } from '../../../src/client/components/autoApply'
@@ -138,5 +138,60 @@ describe('the owner reads of 2026-12-05', () => {
       if (!p.ok) return
       expect(p.commands.filter((c) => c.type === 'objective.added')).toHaveLength(4)
     }
+  })
+})
+
+describe('the game\'s location placeholder is where the owner is', () => {
+  const NYX = idOf('Nyx Gateway (Pyro)')
+  /** a Stanton read whose first pickup the game left as its placeholder */
+  const stanton = (): RawRead => read({ pickupLocation: 'location' })
+  /** a Pyro read whose first pickup the game left as its placeholder */
+  const pyro = (): RawRead => {
+    const raw = read({ title: 'Locationname, Gaslight > Ruin Station', destination: 'Ruin Station', pickupLocation: 'location' })
+    raw.objectives[0]!.pickups!.push({ location: 'Gaslight', scu: null })
+    raw.confidence['objectives.0.pickups.1.location'] = 1
+    return raw
+  }
+
+  it('the placeholder is where the owner is, quietly', () => {
+    const f = normalizeRead(stanton(), ref, null, 'Everus Harbor')
+    expect(f.objectives[0]!.pickups![0]).toEqual({ locationId: 'Everus Harbor', rawLocation: 'location', scu: null })
+    expect(f.uncertain).toEqual([])
+    expect(readNotes(f)).toEqual([])
+    expect(readNotes(f)).toEqual(readNotes(normalizeRead(read({}), ref, null)))
+    // a fix, not a doubt: certain whatever the engine's confidence in the placeholder text
+    const unsure = normalizeRead(read({ pickupLocation: 'location' }, ['objectives.0.pickups.0.location', 'objectives.0.pickup']), ref, null, 'Everus Harbor')
+    expect(unsure.uncertain).toEqual([])
+
+    const store = new Store(emptyState(), ref, DEFAULT_COSTS, () => AT)
+    expect(store.dispatch({ type: 'contract.accepted', origin: 'log', id: 'c1', title: f.title!, acceptedAt: AT, rawPickup: null }).ok).toBe(true)
+    const plan = planAutoApply({ id: 'r1', at: AT, engine: 'claude', model: null, ms: 1, fields: f, matchedContractId: null }, store.state, locations, AT)
+    expect(plan).toMatchObject({ ok: true, contractId: 'c1' })
+    if (!plan.ok) return
+    expect(store.dispatchAll(plan.commands).ok).toBe(true)
+    const legs = store.state.contracts.c1!.objectives[0]!.pickups!
+    expect(legs[0]).toMatchObject({ location: 'Everus Harbor', rawLocation: 'location' })
+  })
+
+  it('in Pyro too', () => {
+    const f = normalizeRead(pyro(), ref, null, NYX)
+    expect(f.objectives[0]!.pickups![0]).toEqual({ locationId: NYX, rawLocation: 'location', scu: null })
+    expect(f.uncertain).toEqual([])
+    expect(readNotes(f)).toEqual([])
+  })
+
+  it("an unknown current location keeps today's rule", () => {
+    const inPyro = normalizeRead(pyro(), ref, null, null)
+    expect(inPyro.objectives[0]!.pickups![0]).toEqual({ locationId: NYX, rawLocation: 'location', scu: null, assumed: 'game-placeholder' })
+    expect(inPyro.uncertain).toEqual([])
+
+    const inStanton = normalizeRead(stanton(), ref, null, null)
+    expect(inStanton.objectives[0]!.pickups![0]).toEqual({ locationId: null, rawLocation: 'location', scu: null })
+    expect(inStanton.uncertain).toEqual(['objectives.0.pickups.0.location'])
+  })
+
+  it('a current location that is not a known location id counts as unknown', () => {
+    expect(normalizeRead(pyro(), ref, null, 'Nowhere')).toEqual(normalizeRead(pyro(), ref, null, null))
+    expect(normalizeRead(stanton(), ref, null, 'Nowhere')).toEqual(normalizeRead(stanton(), ref, null, null))
   })
 })

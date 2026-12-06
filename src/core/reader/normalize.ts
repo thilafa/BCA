@@ -83,9 +83,10 @@ export function readNotes(fields: ReadFields): string[] {
 /**
  * Every place of the read through the strict matcher. A name several locations share ("Stanton Gateway" is in
  * Nyx and in Pyro) takes the system of the read's other matched places when they are all in one system, as a
- * guess (`guessed`, shown amber); it stays unmatched otherwise. A placeholder is never matched.
+ * guess (`guessed`, shown amber); it stays unmatched otherwise. A placeholder is never matched; the game's location
+ * placeholder is where the owner is (`here`, a known location id), else the Nyx Gateway (Pyro) stand-in as below.
  */
-function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => { id: string | null; guessed: boolean; assumed?: boolean } {
+function placeMatcher(raw: RawRead, ref: ReferenceData, here: string | null): (text: string) => { id: string | null; guessed: boolean; assumed?: boolean } {
   const texts = raw.objectives
     .flatMap((o) => [o.destination, o.pickup, ...(o.pickups ?? []).map((p) => p.location)])
     .flatMap((t) => (t === null || t.trim() === '' || isPlaceholder(t) || isLocationPlaceholder(t) ? [] : [t.trim()]))
@@ -97,10 +98,13 @@ function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => { id:
     })
   )
   const system = systems.size === 1 ? [...systems][0]! : null
-  // the location placeholder stands for the Nyx Gateway (Pyro) in a Pyro contract, or one whose system is unknown
+  // the location placeholder is where the owner is when the read is taken (a known location): a certain place, said nowhere
+  const resolved = here !== null && ref.locationById.has(here) ? here : null
+  // otherwise it stands for the Nyx Gateway (Pyro) in a Pyro contract, or one whose system is unknown
   const standIn = systems.size === 0 || (systems.size === 1 && systems.has('pyro')) ? (ref.locations.find((l) => l.name === PLACEHOLDER_LOCATION)?.id ?? null) : null
   return (text) => {
     if (isPlaceholder(text)) return { id: null, guessed: false }
+    if (isLocationPlaceholder(text) && resolved !== null) return { id: resolved, guessed: false }
     if (isLocationPlaceholder(text)) return standIn === null ? { id: null, guessed: false } : { id: standIn, guessed: false, assumed: true }
     const read = matchLocation(text, ref.locations)?.id ?? null
     if (read !== null || system === null) return { id: read, guessed: false }
@@ -109,8 +113,9 @@ function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => { id:
   }
 }
 
-export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | null): ReadFields {
-  const locate = placeMatcher(raw, ref)
+/** `here`: the location id where the owner is when the read is taken, or null when unknown */
+export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | null, here: string | null = null): ReadFields {
+  const locate = placeMatcher(raw, ref, here)
   const uncertain: string[] = []
   // a field is uncertain when its value could not be established or the engine was not confident
   const flag = (path: string, confidenceKey: string, ok: boolean): void => {
@@ -126,9 +131,10 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
   }
   // a place nothing matched (or only guessed) is uncertain; a name read in full is certain whatever the engine's
   // confidence; otherwise the confidence decides
-  const flagPlace = (path: string, confidenceKey: string, text: string, place: { id: string | null; guessed: boolean } | null): void => {
+  // the placeholder resolved to where the owner is is certain too; a stand-in assumed for it never takes either shortcut
+  const flagPlace = (path: string, confidenceKey: string, text: string, place: { id: string | null; guessed: boolean; assumed?: boolean } | null): void => {
     const matched = place !== null && place.id !== null && !place.guessed
-    if (matched && certainName(text, place.id)) return
+    if (matched && !place.assumed && (isLocationPlaceholder(text) || certainName(text, place.id))) return
     flag(path, confidenceKey, matched)
   }
 

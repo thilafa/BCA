@@ -83,7 +83,7 @@ export async function readContract(png: Uint8Array, deps: OrchestratorDeps): Pro
     }
     const state = deps.state()
     const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
-    const fields = normalizeRead(raw, ref, ship)
+    const fields = normalizeRead(raw, ref, ship, state.currentLocation)
     const remarks = [...problems, ...(raw.note ? [raw.note] : []), ...readNotes(fields)]
     return {
       id: (deps.newId ?? randomUUID)(),
