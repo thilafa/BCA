@@ -14,7 +14,7 @@ describe('needsText: what a read still needs, in plain words', () => {
     ['objectives.0.pickup', 'PICKUP OF OBJECTIVE 1'],
     ['objectives.2.destination', 'DESTINATION OF OBJECTIVE 3'],
     ['objectives.1.pickups.0.location', 'PICKUP OF OBJECTIVE 2'],
-    ['objectives.1.pickups.3.scu', 'PICKUP OF OBJECTIVE 2'],
+    ['objectives.1.pickups.3.scu', 'PICKUP SCU OF OBJECTIVE 2'],
     ['objectives', 'OBJECTIVES']
   ])('%s reads %s', (path, text) => {
     expect(needsText(fields([path]))).toEqual([text])
@@ -23,7 +23,7 @@ describe('needsText: what a read still needs, in plain words', () => {
   it('collapses duplicates and keeps the order of uncertain', () => {
     expect(
       needsText(fields(['objectives.1.destination', 'reward', 'objectives.0.pickups.0.location', 'objectives.0.pickups.1.scu', 'objectives.0.pickup', 'reward']))
-    ).toEqual(['DESTINATION OF OBJECTIVE 2', 'REWARD', 'PICKUP OF OBJECTIVE 1'])
+    ).toEqual(['DESTINATION OF OBJECTIVE 2', 'REWARD', 'PICKUP OF OBJECTIVE 1', 'PICKUP SCU OF OBJECTIVE 1'])
   })
 
   it('a clean read needs nothing', () => {

@@ -246,6 +246,23 @@ describe('the review banner of the queue', () => {
     expect(banner()).toHaveTextContent('READ 1/2 ·')
   })
 
+  it('DISCARD on the freight banner drops it from the queue, as on a contract read', async () => {
+    const sock = connectApp()
+    sock.receive(result(unsure('R1', 'reward')))
+    const freight = read({
+      id: 'F1',
+      matchedContractId: null,
+      fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] },
+      freight: freightRead([{ title: 'UNKNOWN > NOWHERE', tiles: [[1, 16]] }])
+    })
+    sock.receive(result(freight))
+    const freightBanner = await screen.findByRole('status', { name: 'Freight read' })
+    expect(within(freightBanner).queryByRole('button', { name: 'DISMISS' })).toBeNull()
+    fireEvent.click(within(freightBanner).getByRole('button', { name: 'DISCARD' }))
+    expect(screen.queryByRole('status', { name: 'Freight read' })).toBeNull()
+    expect(banner()).not.toHaveTextContent('READ 1/')
+  })
+
   // jsdom has no layout (RK-R1): the stylesheet keeps the buttons whole and lets the text wrap on a narrow screen
   it('the banner stylesheet keeps REVIEW and DISCARD whole at any width', () => {
     const css = themeCss.replace(/\s+/g, ' ')

@@ -49,7 +49,7 @@ export function FreightBanner({ read, onReview, onDismiss, queue }: FreightBanne
         REVIEW
       </button>
       <button type="button" className="touch-target" onClick={onDismiss}>
-        DISMISS
+        DISCARD
       </button>
       <ReadQueueNav queue={queue} />
     </div>

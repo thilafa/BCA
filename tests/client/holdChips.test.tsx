@@ -5,6 +5,7 @@ import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { HoldScreen } from '../../src/client/screens/HoldScreen'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
+import { DestinationChips } from '../../src/client/components/hold/DestinationChips'
 import { useBca } from '../../src/client/BcaProvider'
 import { locationColorVar } from '../../src/client/components/locationColors'
 import { objective } from '../builders'
@@ -150,5 +151,16 @@ describe('destination chips over the 3D hold (Polish 3)', () => {
     expect(rule('.hold-chips')).toMatch(/pointer-events:\s*none/)
     expect(rule('.hold-chip')).toMatch(/pointer-events:\s*auto/)
     expect(css).toMatch(/@media \(pointer: coarse\) \{\s*\.hold-chip \{[^}]*min-height:\s*var\(--touch\)/)
+  })
+})
+
+describe('DestinationChips: an unknown destination', () => {
+  it('shows its swatch and name with no question-mark letter, in the chip and its title', () => {
+    render(<DestinationChips entries={[{ key: null, letter: '?', name: 'UNKNOWN DESTINATION', count: 2, next: false }]} onHover={() => {}} onToggle={() => {}} />)
+    const unknown = chips()[0]!
+    expect(unknown.querySelector('.hold-chip-swatch')).toHaveClass('unknown')
+    expect(unknown.querySelector('.hold-chip-letter')).toBeNull()
+    expect(unknown.textContent).not.toContain('?')
+    expect(unknown).toHaveAttribute('title', 'UNKNOWN DESTINATION · 2 BOXES')
   })
 })

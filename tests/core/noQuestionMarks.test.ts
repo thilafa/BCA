@@ -13,4 +13,10 @@ describe('no question marks in place of values', () => {
     const hits = walk(resolve(__dirname, '../../src')).filter((f) => /FRONT\?|REWARD \?|MAX BOX \?/.test(readFileSync(f, 'utf8')))
     expect(hits).toEqual([])
   })
+
+  it('every chip letter is drawn only when the destination has one (no ? for an unknown destination)', () => {
+    const lines = walk(resolve(__dirname, '../../src')).flatMap((f) => readFileSync(f, 'utf8').split(/\r?\n/).filter((l) => l.includes('className="hold-chip-letter')))
+    expect(lines.length).toBeGreaterThan(0)
+    expect(lines.filter((l) => !/\{\w+ && <span className="hold-chip-letter/.test(l))).toEqual([])
+  })
 })

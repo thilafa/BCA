@@ -91,7 +91,7 @@ export function PadChipLabel({ dest, highlight, plate }: PadChipLabelProps): Rea
 }
 
 function PlacedPadChip({ pad, highlight }: { pad: PadChip; highlight?: string | null }): React.JSX.Element {
-  const plate = usePlacedChip(pad.anchor, pad.out)
+  const plate = usePlacedChip(pad.anchor, pad.out, pad.dest ? `${pad.dest.letter} ${pad.dest.name}` : MIXED)
   return (
     <HoldHtml position={pad.anchor} center zIndexRange={[10, 0]}>
       <PadChipLabel dest={pad.dest} highlight={highlight} plate={plate} />
