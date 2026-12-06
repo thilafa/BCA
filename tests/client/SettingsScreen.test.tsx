@@ -1056,3 +1056,25 @@ describe('SHIP → CALIBRATE HOLOGRAM (Polish 2 §3)', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
+
+describe('THIS DEVICE · HTTP', () => {
+  const on = { state: 'on', reason: null, setupUrl: 'http://192.168.1.20:4787/setup', setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false } as const
+  it('shows with INSTALL CERTIFICATE on a non-PC device over http with HTTPS on, and only then', () => {
+    mockBca({ local: false, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, lanHttps: on }) })
+    const { unmount } = render(<SettingsScreen />)
+    const lan = section('SECOND SCREEN')
+    expect(lan).toHaveTextContent('THIS DEVICE · HTTP')
+    const link = within(lan).getByRole('link', { name: 'INSTALL CERTIFICATE' })
+    expect(link).toHaveAttribute('href', '/setup')
+    expect(link).toHaveClass('touch-target')
+    unmount()
+    mockBca({ local: true, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, lanHttps: on }) })
+    render(<SettingsScreen />)
+    expect(section('SECOND SCREEN')).not.toHaveTextContent('THIS DEVICE')
+  })
+  it('is hidden with HTTPS off', () => {
+    mockBca({ local: false, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
+    render(<SettingsScreen />)
+    expect(section('SECOND SCREEN')).not.toHaveTextContent('THIS DEVICE')
+  })
+})

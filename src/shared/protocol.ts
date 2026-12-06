@@ -435,3 +435,11 @@ export interface ReadQueueStatus {
   /** the last capture that failed, with its text (STAR CITIZEN WINDOW NOT FOUND ...) */
   failed: { error: string; at: string } | null
 }
+
+/**
+ * Set by CONTINUE WITHOUT HTTPS: this device chose plain HTTP while LAN HTTPS runs. A preference, never a credential
+ * (pairing is unchanged). Not HttpOnly: the app reads it to show THIS DEVICE · HTTP.
+ */
+export const HTTP_CHOICE_COOKIE = 'bca_http'
+/** A tiny endpoint the entry page fetches over HTTPS: it loads only when the device trusts BCA's certificate. */
+export const PROBE_PATH = '/https-probe'

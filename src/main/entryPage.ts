@@ -1,12 +1,8 @@
 import * as crypto from 'node:crypto'
 
-/**
- * Set by CONTINUE WITHOUT HTTPS: this device chose plain HTTP while LAN HTTPS runs. A preference, never a credential
- * (pairing is unchanged). Not HttpOnly: the app reads it to show THIS DEVICE · HTTP.
- */
-export const HTTP_CHOICE_COOKIE = 'bca_http'
-/** A tiny endpoint the entry page fetches over HTTPS: it loads only when the device trusts BCA's certificate. */
-export const PROBE_PATH = '/https-probe'
+import { HTTP_CHOICE_COOKIE, PROBE_PATH } from '../shared/protocol'
+
+export { HTTP_CHOICE_COOKIE, PROBE_PATH }
 /** Sets HTTP_CHOICE_COOKIE and goes on to `?to=` (a path on this server). */
 export const USE_HTTP_PATH = '/use-http'
 

@@ -16,6 +16,7 @@ import { hasReadData, readChoice } from './components/readModel'
 import { messageOf } from './components/manifest/manifestModel'
 import { NoticeText } from './components/manifest/NoticeText'
 import { useRecalcNotice } from './components/manifest/useRecalcNotice'
+import { useHttpsUpgrade } from './httpsProbe'
 import { UpdateBanner } from './components/UpdateBanner'
 import { GuideDialog } from './guide/GuideDialog'
 import { shouldAutoOpen, type GuideTarget, type SettingsSection } from './guide/guideModel'
@@ -29,6 +30,7 @@ import { SettingsScreen } from './screens/SettingsScreen'
 
 function Shell(): React.JSX.Element {
   const bca = useBca()
+  useHttpsUpgrade({ local: bca.local, httpsOn: bca.status?.lanHttps?.state === 'on' })
   const [screen, setScreen] = useState<ScreenId>('manifest')
   const shipName = bca.state?.shipName ?? null
   /**

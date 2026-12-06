@@ -407,6 +407,14 @@ function LanSection({ enabled, httpsOn, port, status }: { enabled: boolean; http
           {!local && firewall.state === 'blocked' && <p className="label">{CHANGE_ON_PC}</p>}
         </>
       )}
+      {enabled && !local && httpsStatus?.state === 'on' && window.location.protocol === 'http:' && (
+        <div className="fw-row">
+          <p className="label amber">THIS DEVICE · HTTP</p>
+          <a className="touch-target" href="/setup">
+            INSTALL CERTIFICATE
+          </a>
+        </div>
+      )}
       {!enabled ? (
         <p className="label">OFF · ONLY THIS PC CAN CONNECT</p>
       ) : url === null ? (
