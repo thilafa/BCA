@@ -76,8 +76,11 @@ function Shell(): React.JSX.Element {
   useEffect(() => {
     if (view !== 'hud') setHudShown(null)
   }, [view])
+  /** counts the trips to Home: each one starts Home afresh (HOME from the menu while on Home closes the HUD picker) */
+  const [homeVisit, setHomeVisit] = useState(0)
   const goView = (v: ViewId, hudContext?: HudContext): void => {
     setCalibrating(null)
+    if (v === 'home') setHomeVisit((n) => n + 1)
     go(v, hudContext)
   }
   const calibrate = (c: Calibrating): void => {
@@ -322,6 +325,7 @@ function Shell(): React.JSX.Element {
           <FlightScreen navKey={navKey} context={nav.hudContext} onContext={pressHud} onShown={setHudShown} />
         ) : view === 'home' ? (
           <HomeScreen
+            key={homeVisit}
             nav={nav}
             onOpen={(v, { hudContext, asStart }) => {
               goView(v, hudContext)

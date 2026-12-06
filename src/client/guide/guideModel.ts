@@ -55,10 +55,10 @@ export function shouldAutoOpen(state: AppState | null, settings: PublicSettings 
 }
 
 /**
- * The home's SET UP card (spec §5.3): the first run on the PC lasts while the guide would still open by itself, or
- * while a fresh install has not found the game log yet.
+ * The home's SET UP card (spec §5.3, ruling N4): the first run lasts while the guide's steps are not all done and no run
+ * has been completed, whatever the ship or a flickering log connection says.
  */
 export function setUpPending(state: AppState | null, settings: PublicSettings | null, log: LogStatus | null | undefined): boolean {
   if (!state || !settings) return false
-  return shouldAutoOpen(state, settings) || (isFresh(state) && log?.connected !== true)
+  return state.history.length === 0 && !guideSteps(state, settings, log).every((s) => s.done)
 }

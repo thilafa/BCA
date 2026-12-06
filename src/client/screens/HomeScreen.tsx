@@ -5,13 +5,19 @@ import { GUIDE } from '../guide/guideText'
 import { MODULES, viewLabel, type HudContext, type NavMemory, type ViewId } from '../nav/nav'
 import '../nav/nav.css'
 
-/** the Settings sections, as the SETTINGS card's chips */
-const SETTINGS_SECTIONS = ['LOG', 'SECOND SCREEN', 'ABOUT', 'SHIP', 'CAPTURE', 'OVERLAY', 'FLIGHT', 'ROUTE COSTS', 'SCREEN READING']
+/** what Settings holds, as the approved mockup's SETTINGS chips (descriptive only, ruling N4) */
+const SETTINGS_CHIPS = ['GAME', 'SCREENS', 'ABOUT']
 
 /** the guide's steps, short, as the SET UP card's chips */
 const SET_UP_CHIPS = ['SHIP', 'GAME LOG', 'SCANNING', 'FIRST CONTRACT']
 
-const [CARGO, HUD] = MODULES as [(typeof MODULES)[0], (typeof MODULES)[1]]
+function moduleOf(id: (typeof MODULES)[number]['id']): (typeof MODULES)[number] {
+  const m = MODULES.find((x) => x.id === id)
+  if (!m) throw new Error(`no module ${id}`)
+  return m
+}
+const CARGO = moduleOf('cargo')
+const HUD = moduleOf('hud')
 
 export interface HomeScreenProps {
   /** this screen's navigation memory: its start view, the HUD's last context, the last CARGO view */
@@ -41,7 +47,8 @@ function Card({ name, icon, chips, foot, lit, muted, onClick }: {
     <button type="button" className={`home-card${lit ? ' lit' : ''}`} onClick={onClick}>
       {icon}
       <span className={`home-card-name${muted ? ' muted' : ''}`}>{name}</span>
-      <span className="home-chips">
+      {/* the chips describe the card; its name stays the module's */}
+      <span className="home-chips" aria-hidden="true">
         {chips.map((c) => (
           <span key={c} className="home-chip">
             {c}
@@ -128,7 +135,7 @@ export function HomeScreen({ nav, onOpen, onSetUp }: HomeScreenProps): React.JSX
                   }
                 />
               }
-              chips={SETTINGS_SECTIONS}
+              chips={SETTINGS_CHIPS}
               // Settings is somewhere to change things, not a place to start in
               onClick={() => onOpen('settings', { asStart: false })}
             />

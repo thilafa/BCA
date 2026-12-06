@@ -8,7 +8,7 @@ import { App } from '../../src/client/App'
 import { useBca } from '../../src/client/BcaProvider'
 import { GUIDE } from '../../src/client/guide/guideText'
 import { loadNav, type NavMemory } from '../../src/client/nav/nav'
-import { bcaApi, FLIGHT_SETTINGS, goTo, OVERLAY_SETTINGS } from './bcaFixtures'
+import { bcaApi, contract, FLIGHT_SETTINGS, goTo, OVERLAY_SETTINGS } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
   useBca: vi.fn(),
@@ -44,7 +44,8 @@ const status = (logConnected: boolean): ReturnType<typeof bcaApi>['status'] => (
 })
 /** no ship and no history: the first run */
 const FRESH: Partial<AppState> = { contracts: {}, shipName: null, history: [] }
-const USED: Partial<AppState> = { shipName: 'C2 Hercules' }
+/** a run completed: the first run is over */
+const USED: Partial<AppState> = { shipName: 'C2 Hercules', history: [{} as never] }
 
 function storeNav(m: Partial<NavMemory>): void {
   localStorage.setItem('bca.nav.v1', JSON.stringify({ current: 'home', start: null, hudContext: null, lastCargo: null, ...m }))
@@ -67,7 +68,10 @@ describe('home', () => {
     for (const v of ['MANIFEST', 'ROUTE', 'HOLD']) expect(within(cargo).getByText(v)).toBeInTheDocument()
     const hud = card('HUD')
     for (const v of ['SHIP', 'ON FOOT']) expect(within(hud).getByText(v)).toBeInTheDocument()
-    expect(card('SETTINGS')).toBeInTheDocument()
+    // the chips describe the cards; a card's name is its module's (and "last here" when there is one)
+    expect(screen.getByRole('button', { name: 'CARGO' })).toBe(cargo)
+    const settings = screen.getByRole('button', { name: 'SETTINGS' })
+    expect(Array.from(settings.querySelectorAll('.home-chip'), (c) => c.textContent)).toEqual(['GAME', 'SCREENS', 'ABOUT'])
     const later = screen.getByRole('group', { name: 'LATER' })
     expect(within(later).getByText('MARKET')).toBeInTheDocument()
     expect(within(later).getByText('CRAFTING')).toBeInTheDocument()
@@ -100,6 +104,15 @@ describe('home', () => {
     fireEvent.click(card('CARGO'))
     expect(screen.getByText('MANIFEST SCREEN')).toBeInTheDocument()
     expect(loadNav().current).toBe('cargo/manifest')
+  })
+
+  it('HOME from the menu while on Home starts Home afresh: the HUD picker closes', () => {
+    render(<App />)
+    fireEvent.click(card('HUD'))
+    expect(startBox()).toBeInTheDocument()
+    goTo('HOME')
+    expect(card('CARGO')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).toBeNull()
   })
 
   it('HUD shows SHIP and ON FOOT to pick from, with a way back', () => {
@@ -142,35 +155,42 @@ describe('home', () => {
 
 describe('SET UP', () => {
   const setUp = (): HTMLElement | null => screen.queryByRole('button', { name: /^SET UP/ })
+  /** every guide step done: ship, log, capture crop, a contract typed in; no run completed */
+  const ALL_DONE = { ...SETTINGS, capture: { ...SETTINGS.capture, crop: { x: 0, y: 0, w: 0.5, h: 0.5 } } }
+  const allDoneState: Partial<AppState> = { shipName: 'C2 Hercules', history: [], contracts: { C1: contract({ origin: 'user' }) } }
 
   it('comes first on the PC during the first run, and opens the getting-started guide', () => {
-    // the guide was shown once already; the game log is still not found
     vi.mocked(useBca).mockReturnValue(bcaApi({ settings: SETTINGS, status: status(false) }, FRESH))
     render(<App />)
     const cards = screen.getAllByRole('button').filter((b) => b.classList.contains('home-card'))
     expect(cards[0]).toBe(setUp())
+    expect(within(setUp()!).getByText('0 OF 4 DONE')).toBeInTheDocument()
     fireEvent.click(setUp()!)
     expect(screen.getByRole('dialog', { name: GUIDE.title })).toBeInTheDocument()
   })
 
-  it('shows while the guide has not been shown yet, even with the log found', () => {
-    vi.mocked(useBca).mockReturnValue(bcaApi({ settings: { ...SETTINGS, guideShown: false }, status: status(true) }, FRESH))
+  it('stays after the first steps: a ship picked, the log found', () => {
+    vi.mocked(useBca).mockReturnValue(bcaApi({ settings: SETTINGS, status: status(false) }, { ...FRESH, shipName: 'C2 Hercules' }))
+    const { unmount } = render(<App />)
+    expect(within(setUp()!).getByText('1 OF 4 DONE')).toBeInTheDocument()
+    unmount()
+    vi.mocked(useBca).mockReturnValue(bcaApi({ settings: SETTINGS, status: status(true) }, { ...FRESH, shipName: 'C2 Hercules' }))
     render(<App />)
-    expect(setUp()).not.toBeNull()
+    expect(within(setUp()!).getByText('2 OF 4 DONE')).toBeInTheDocument()
   })
 
-  it('is not on a tablet', () => {
-    vi.mocked(useBca).mockReturnValue(bcaApi({ local: false, settings: { ...SETTINGS, guideShown: false }, status: status(false) }, FRESH))
-    render(<App />)
-    expect(setUp()).toBeNull()
-  })
-
-  it('is gone once the first run is over: a ship picked, or the guide shown and the log found', () => {
-    vi.mocked(useBca).mockReturnValue(bcaApi({ settings: { ...SETTINGS, guideShown: false }, status: status(false) }, USED))
+  it('is gone once every step is done, or a run is completed', () => {
+    vi.mocked(useBca).mockReturnValue(bcaApi({ settings: ALL_DONE, status: status(true) }, allDoneState))
     const { unmount } = render(<App />)
     expect(setUp()).toBeNull()
     unmount()
-    vi.mocked(useBca).mockReturnValue(bcaApi({ settings: SETTINGS, status: status(true) }, FRESH))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ settings: SETTINGS, status: status(false) }, { ...FRESH, history: [{} as never] }))
+    render(<App />)
+    expect(setUp()).toBeNull()
+  })
+
+  it('is never on a tablet', () => {
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: false, settings: { ...SETTINGS, guideShown: false }, status: status(false) }, FRESH))
     render(<App />)
     expect(setUp()).toBeNull()
   })
