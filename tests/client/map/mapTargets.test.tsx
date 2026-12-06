@@ -477,9 +477,12 @@ describe('click to open, click again to close (in the order the browser dispatch
     expect(m.wrapper.querySelector('.map-hover-hint')).toBeNull()
     await m.body('pyro-vuur', 'click', 'mouse')
     expect(m.card()).not.toBeNull()
+    // an open card claims the Esc: the BCA menu leaves it alone
+    expect(document.querySelector('[data-esc-claim]')).not.toBeNull()
     fireEvent.keyDown(window, { key: 'Escape' })
     await m.settle()
     expect(m.card()).toBeNull()
+    expect(document.querySelector('[data-esc-claim]')).toBeNull()
   })
 })
 

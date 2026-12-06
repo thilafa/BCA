@@ -270,6 +270,114 @@ describe('useMenuHotkey', () => {
     esc()
     expect(setOpen).not.toHaveBeenCalled()
   })
+  it.each([
+    ['an input', () => document.createElement('input')],
+    ['a textarea', () => document.createElement('textarea')],
+    ['a select', () => document.createElement('select')],
+    [
+      'a contenteditable',
+      () => {
+        const d = document.createElement('div')
+        d.setAttribute('contenteditable', 'true')
+        return d
+      }
+    ]
+  ])('ignores an Esc typed in %s (an inline edit takes it)', (_name, make) => {
+    const { result } = mount(false)
+    const field = make()
+    document.body.appendChild(field)
+    act(() => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(result.current).toBe(false)
+  })
+
+  it('does nothing while something on screen claims the Esc ([data-esc-claim])', () => {
+    const { result } = mount(false)
+    const claim = document.createElement('span')
+    claim.setAttribute('data-esc-claim', '')
+    document.body.appendChild(claim)
+    esc()
+    expect(result.current).toBe(false)
+    claim.remove()
+    esc()
+    expect(result.current).toBe(true)
+  })
+
+  it('does not open the menu when a dialog removes itself in its own Esc handler', () => {
+    const { result } = mount(false)
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.appendChild(dialog)
+    // the dialog's handler runs (and removes it) before the key bubbles up to the window
+    const own = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') dialog.remove()
+    }
+    document.addEventListener('keydown', own)
+    try {
+      act(() => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
+      expect(result.current).toBe(false)
+    } finally {
+      document.removeEventListener('keydown', own)
+    }
+  })
+
+  it('ignores an Esc already used up (defaultPrevented)', () => {
+    const { result } = mount(false)
+    const field = document.createElement('div')
+    document.body.appendChild(field)
+    field.addEventListener('keydown', (e) => e.preventDefault())
+    act(() => void field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(result.current).toBe(false)
+  })
+
+  it('ignores a held Esc (key repeat)', () => {
+    const { result } = mount(false)
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat: true })))
+    expect(result.current).toBe(false)
+  })
+})
+
+describe('Menu focus', () => {
+  it('focuses × on open and gives the focus back to the BCA key on close', () => {
+    function Harness(): React.JSX.Element {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <BcaKey light="ok" onOpen={() => setOpen(true)} />
+          <Menu {...menuProps({})} open={open} onClose={() => setOpen(false)} />
+        </>
+      )
+    }
+    render(<Harness />)
+    const key = screen.getByRole('button', { name: 'Open the BCA menu' })
+    fireEvent.click(key)
+    expect(document.activeElement).toBe(screen.getAllByRole('button', { name: 'Close the menu' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close the menu' })[0])
+    expect(document.activeElement).toBe(key)
+  })
+
+  it('leaves the focus alone when what the menu opened took it (the guide)', () => {
+    function Harness(): React.JSX.Element {
+      const [open, setOpen] = useState(true)
+      const [guide, setGuide] = useState(false)
+      return (
+        <>
+          <BcaKey light="ok" onOpen={() => setOpen(true)} />
+          <Menu {...menuProps({})} open={open} onClose={() => setOpen(false)} onGuide={() => setGuide(true)} />
+          {guide && (
+            <div role="dialog" aria-label="Guide">
+              <button type="button" autoFocus>
+                CLOSE GUIDE
+              </button>
+            </div>
+          )}
+        </>
+      )
+    }
+    render(<Harness />)
+    fireEvent.click(screen.getByRole('button', { name: 'Getting started' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'CLOSE GUIDE' }))
+  })
 })
 
 // ported from TopBand.test.tsx, FlightScreen.test.tsx (TLM), offGridUi.test.tsx and update.test.tsx: the chips

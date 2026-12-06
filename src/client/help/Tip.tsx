@@ -207,6 +207,8 @@ export function Tip({
             role="tooltip"
             id={id}
             className="tip"
+            // Esc closes an open tip: the BCA menu leaves it alone
+            data-esc-claim=""
             data-above={place?.above ? '' : undefined}
             style={style}
             onPointerDown={stop}

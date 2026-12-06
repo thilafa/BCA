@@ -50,6 +50,8 @@ describe('Tip', () => {
     focusVisible(button)
     fireEvent.focus(button)
     expect(tip()).not.toBeNull()
+    // an open tip claims the Esc: the BCA menu leaves it alone
+    expect(tip()).toHaveAttribute('data-esc-claim')
     fireEvent.keyDown(button, { key: 'Escape' })
     expect(tip()).toBeNull()
     fireEvent.blur(button)

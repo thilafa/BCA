@@ -11,6 +11,7 @@ import { FocusGate, TAP_DRIFT_PX, isClick, nearestOnScreen, overlayPlacement, ty
 import { BodyCard, SystemCard } from '../MapTargetCards'
 import { PLANET_BONUS_PX, useScreenPx, useScreenScale, type WorldBody, type WorldMarker } from './kit'
 import { MapHtml } from './MapHtml'
+import { useEscClaim } from '../../../nav/escClaim'
 
 /** what a pick square or sphere reports; `own` is the thing whose handler fired */
 export interface TargetEvents {
@@ -254,6 +255,8 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
 
   // ---- Esc closes the open card (a key already used, e.g. by a field, is left alone)
   const isOpen = state.open !== null
+  // the BCA menu leaves the Esc to the open card
+  useEscClaim(isOpen)
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined') return
     const onKey = (e: KeyboardEvent): void => {

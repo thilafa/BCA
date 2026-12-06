@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useFullscreen } from '../components/fullscreen'
 import { ConnectionChip, LogChip, OffGridChip, ShipChip, StateChip, TelemetryChip, WarningChips, type StatusSnapshot } from '../components/StatusChips'
 import { UpdateChip } from '../components/UpdateChip'
+import { ESC_CLAIM_SELECTOR } from './escClaim'
 import { MODULES, type HudContext, type ViewId } from './nav'
 import './nav.css'
 
@@ -21,24 +22,30 @@ export interface MenuProps {
   onShip: () => void
 }
 
-/** a dialog other than the menu's own drawer (contract detail, NEW CONTRACT, the guide…) */
-function otherDialogOpen(): boolean {
-  return Array.from(document.querySelectorAll('[role="dialog"], dialog[open]')).some((el) => !el.closest('.bca-menu'))
+/** something other than the menu's own drawer takes the Esc: a dialog, an open tip, a pinned or moving item… */
+function escClaimed(): boolean {
+  return Array.from(document.querySelectorAll(ESC_CLAIM_SELECTOR)).some((el) => !el.closest('.bca-menu'))
+}
+
+/** a field the Esc may be cancelling an edit in */
+function editable(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') !== null
 }
 
 /**
- * Esc opens and closes the menu (spec §6), except while another dialog is open: that dialog takes the Esc. The
- * dialog is looked for before any handler runs (capture), since its own Esc handler may already have removed it by
- * the time the key bubbles up; an Esc a field has used up (preventDefault) is left alone too.
+ * Esc opens and closes the menu (spec §6), unless it belongs to what is open on screen: a dialog, anything marked
+ * `data-esc-claim` (useEscClaim), or a field being edited. That is decided before any handler runs (capture), since
+ * the owner's own Esc handler may already have removed it by the time the key bubbles up. An Esc used up
+ * (preventDefault) and a held key's repeats are left alone too.
  */
 export function useMenuHotkey(open: boolean, setOpen: (open: boolean) => void): void {
   useEffect(() => {
-    let dialogAtStart = false
+    let claimedAtStart = false
     const capture = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') dialogAtStart = otherDialogOpen()
+      if (e.key === 'Escape') claimedAtStart = editable(e.target) || escClaimed()
     }
     const bubble = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || e.defaultPrevented || dialogAtStart) return
+      if (e.key !== 'Escape' || e.repeat || e.defaultPrevented || claimedAtStart) return
       setOpen(!open)
     }
     window.addEventListener('keydown', capture, true)
@@ -65,6 +72,16 @@ const HOME_ICON = (
 /** the BCA menu: a drawer from the left over the view, in the order of spec §7 */
 export function Menu({ open, onClose, current, hudContext, status, onGo, onGuide, onShip }: MenuProps): React.JSX.Element | null {
   const fullscreen = useFullscreen()
+  const closeBtn = useRef<HTMLButtonElement>(null)
+  // the drawer takes the focus on open; on close it goes back to the BCA key, unless what the menu opened took it
+  useEffect(() => {
+    if (!open) return
+    closeBtn.current?.focus()
+    return () => {
+      const at = document.activeElement
+      if (at === null || at === document.body || !at.isConnected) document.querySelector<HTMLElement>('.bca-key')?.focus()
+    }
+  }, [open])
   if (!open) return null
   const pinned = hudContext ?? 'ship'
   const isCurrent = (v: { id: ViewId; hudContext?: HudContext }): boolean => v.id === current && (v.hudContext === undefined || v.hudContext === pinned)
@@ -81,7 +98,7 @@ export function Menu({ open, onClose, current, hudContext, status, onGo, onGuide
     <div className="bca-menu">
       <aside className="bca-menu-drawer" role="dialog" aria-modal="true" aria-label="BCA menu">
         <div className="bca-menu-head" data-menu-part="head">
-          <button type="button" className="bca-menu-close" aria-label="Close the menu" onClick={onClose}>
+          <button ref={closeBtn} type="button" className="bca-menu-close" aria-label="Close the menu" onClick={onClose}>
             {X_ICON}
           </button>
           <span className="bca-menu-word">BCA</span>

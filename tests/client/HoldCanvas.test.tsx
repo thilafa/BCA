@@ -338,10 +338,13 @@ describe('HoldScene', () => {
         const moved: BoxPlacement[] = []
         const r = await start((p) => moved.push(p))
         await r.fireEvent(r.scene.findByProps({ name: 'drag-plane:b1' }), 'pointerMove', over(-1, -3))
+        // a move under way claims the Esc: the BCA menu leaves it alone
+        expect(document.querySelector('[data-esc-claim]'), end).not.toBeNull()
         await ReactThreeTestRenderer.act(async () => {
           window.dispatchEvent(end === 'escape' ? new KeyboardEvent('keydown', { key: 'Escape' }) : new Event('pointercancel'))
         })
         await release(r)
+        expect(document.querySelector('[data-esc-claim]'), end).toBeNull()
         expect(moved, end).toEqual([])
         expect(r.scene.findAllByProps({ name: 'box:a' }), end).toHaveLength(1)
       }
