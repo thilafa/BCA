@@ -2726,6 +2726,17 @@ button.primary {
   letter-spacing: 0.12em;
 }
 
+/* a destination chip above each pad holding cargo (PadChips): a fixed size on screen, its name cut short; a
+   display-only one (held stop, overlay, MIXED) never takes the pointer from the boxes under it */
+.pad-chip {
+  max-width: 180px;
+  white-space: nowrap;
+}
+
+.pad-chip.static {
+  pointer-events: none;
+}
+
 /* what is inside the boxes: the CARGO strip, one line between the hold toolbar and the 3D view (never over the
    canvas). It never wraps or grows: chips that do not fit are reached by scrolling it sideways, by touch too */
 .cargo-strip {

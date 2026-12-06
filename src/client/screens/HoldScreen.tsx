@@ -366,6 +366,13 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
     }
   })
 
+  // hovering or pinning a destination: the destination chips' and the pad chips' one highlight
+  const destinationFocus = {
+    onHover: (destId: string | null, on: boolean, pointerType: string): void =>
+      on ? focus.hoverOn({ kind: 'dest', destId }, pointerType) : focus.hoverOff({ kind: 'dest', destId }),
+    onToggle: (destId: string | null): void => focus.togglePin({ kind: 'dest', destId })
+  }
+
   // near full, a box without a planned spot is the layout's packing limit, not an error (MP-R9)
   const aboardNow = activeContracts(state).reduce((n, c) => n + c.objectives.reduce((m, o) => m + (state.aboard[o.id] ?? 0), 0), 0)
   const arrivalLoad = index <= 0 ? aboardNow : (stops[index - 1]?.loadAfter ?? 0)
@@ -417,7 +424,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
           placeName={nameOf(heldStop.locationId)}
           onRelease={release}
           codes={codes}
-          canvas={plan.hold.hold ? { hold: shownHold ?? plan.hold.hold, view: preset ?? 'iso', direction: camera, onDirection: turnCamera, hologram: holoDrawn } : null}
+          canvas={plan.hold.hold ? { hold: shownHold ?? plan.hold.hold, view: preset ?? 'iso', direction: camera, onDirection: turnCamera, hologram: holoDrawn, pads: { letters, nameOf } } : null}
         />
       ) : !stop ? (
         <section className="panel placeholder" aria-label={emptyText}>
@@ -510,12 +517,17 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
                     movable={phase === 'after' ? (step?.load ?? []) : undefined}
                     stays={phase === 'after' ? stays : undefined}
                     hologram={holoDrawn}
+                    pads={{
+                      letters,
+                      nameOf,
+                      highlight: focus.pin?.kind === 'dest' ? focus.pin.destId : undefined,
+                      onHighlight: destinationFocus
+                    }}
                   />
                   <DestinationChips
                     entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, shownIds))}
                     pinned={focus.pin?.kind === 'dest' ? focus.pin.destId : undefined}
-                    onHover={(destId, on, pointerType) => (on ? focus.hoverOn({ kind: 'dest', destId }, pointerType) : focus.hoverOff({ kind: 'dest', destId }))}
-                    onToggle={(destId) => focus.togglePin({ kind: 'dest', destId })}
+                    {...destinationFocus}
                   />
                   <HoldLegend />
                 </>

@@ -100,7 +100,8 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
   const scene = useMemo(() => overlayScene(view?.held ?? null, plan), [view?.held, plan])
   // the run's cargo marks, as the Hold screen prints them: on the box tops (held ones too) and before the step lines
   const codes = useMemo(() => commodityCodes({ contracts: state.contracts }), [state.contracts])
-  const steps = useMemo(() => overlaySteps(scene.work, holdLetters(plan.stops, plan.hold.boxes, nameOf), nameOf), [scene.work, plan, nameOf])
+  const letters = useMemo(() => holdLetters(plan.stops, plan.hold.boxes, nameOf), [plan, nameOf])
+  const steps = useMemo(() => overlaySteps(scene.work, letters, nameOf), [scene.work, letters, nameOf])
   // the ticks count from where they stood on the first runtime this page received (a window made again opens on step
   // 1), and again from where they stand when the stop moves to another place; a stop held or released where it is
   // keeps its step (the first automatic confirmation)
@@ -215,7 +216,7 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
           editing={editing}
           opacity={opacity}
           codes={codes}
-          canvas={plan.hold.hold ? { hold: hologram.shownHold ?? plan.hold.hold, direction: view?.camera ?? null, hologram: hologram.drawn } : null}
+          canvas={plan.hold.hold ? { hold: hologram.shownHold ?? plan.hold.hold, direction: view?.camera ?? null, hologram: hologram.drawn, pads: { letters, nameOf } } : null}
           onStep={step}
           onDirection={editing ? turnCamera : undefined}
           measure={measureCard}
