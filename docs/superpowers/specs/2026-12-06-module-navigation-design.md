@@ -75,7 +75,7 @@ happened on a different screen; the owner cannot find the way back home.
 - Every view gets a top strip that starts with the key:
   - **HUD**: the existing strip (NEXT STOP, ship identity, SHIP / ON FOOT).
   - **CARGO**: a new strip in the same style: the key, `CARGO › ROUTE`, NEXT STOP with its pick/drop summary, then
-    MANIFEST / ROUTE / HOLD as a segmented control, and **SCAN** at the right end. [call]
+    MANIFEST / ROUTE / HOLD as a segmented control, and **+ CONTRACT** at the right end. [call]
   - **Home, Settings, Connections**: a strip with the key and the screen's name. [call]
 - Keyboard on the PC: Esc opens and closes the menu. [call]
 
@@ -90,6 +90,17 @@ Contents, top to bottom: [call for the order]
 3. HOME.
 4. Each module with its views; the current view is lit.
 5. CONNECTIONS, SETTINGS, FULL SCREEN, and "?" (the getting-started guide).
+
+## 7a. Adding a contract [owner]
+
+The top band's SCAN button goes away: its name did not say what it does. Adding a contract is one entry point,
+**+ CONTRACT**, at the right end of the CARGO strip and in place of today's + CONTRACT on the Manifest. It opens a small
+chooser with two buttons:
+
+- **CAPTURE SCREEN**: what SCAN did (BCA captures the game screen on the PC and reads the contract).
+- **ENTER BY HAND**: today's NEW CONTRACT form.
+
+The capture hotkey is unchanged.
 
 In the HUD, picking SHIP or ON FOOT in the menu behaves like pressing that button in the strip (it pins the
 context). [call]
@@ -118,7 +129,7 @@ SETTINGS becomes a view reached from the menu or home, with the same sections as
 ## 11. What changes in today's app
 
 - The top band (wordmark, tabs, SCAN, full screen, ?, chips, ship chip) goes away; its parts move to the BCA key, the
-  menu and the CARGO strip as above.
+  menu and the CARGO strip as above; SCAN becomes CAPTURE SCREEN under + CONTRACT.
 - The FLIGHT tab becomes the HUD module.
 - Each screen stores its current and start view locally (the browser's storage on that device; the Electron window's
   own storage on the PC), never on the host. [owner]
@@ -132,7 +143,6 @@ SETTINGS becomes a view reached from the menu or home, with the same sections as
 
 1. CONNECTIONS and HOST: approved.
 2. The SET UP card on the first run: approved.
-3. SCAN (the button that captures the game screen and reads the contract, like the capture hotkey) stays at the right
-   end of the CARGO strip and is also in the menu. [call; the owner approved the list and asked what SCAN does]
+3. SCAN is replaced by + CONTRACT → CAPTURE SCREEN / ENTER BY HAND (§7a). [owner]
 
 The app is renamed **Beskar Companion App**; BCA stays the short name, the app id and the installer name. [owner]
