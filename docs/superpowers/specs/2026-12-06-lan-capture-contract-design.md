@@ -178,6 +178,16 @@ highlight only dims other boxes to 70 %, so a copper box on top still hides the 
 
 Non-goals: textures/patterns; a third colouring mode; changing destination colours elsewhere in the app.
 
+## 6. Hold: no letter badges in the 3D view
+
+Seen in play: every pad with cargo gets its own destination-letter badge (`PadChips.tsx`, RK-R15), pinned at the pad's
+top centre as an HTML overlay. It is never hidden by the hull or the cargo, so letters from the far side of the hold
+show through, and a hold with six pads for A shows six A's that repeat what the colour already says.
+
+Owner's call (option A, no mockup needed): remove the pad badges from the 3D view. Letters stay where they link a list
+to the hold — the destination chips and the LOAD/UNLOAD lists (A1, A2 pull order). Finding one destination's boxes is
+the x-ray of §5 on its destination chip. Supersedes RK-R15's pad badges.
+
 ## Constraints
 
 - English UI copy and docs; touch targets ≥ 56 px; colours per AGENTS.md §3 (amber = uncertain/attention, cyan =
