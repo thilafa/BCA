@@ -3,10 +3,12 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import type { Location, ReferenceData } from '@core/data/reference'
+import { buildHoldView } from '@core/hold/routeHold'
 import type { BoxPlacement, HoldView } from '@core/hold/types'
 import type { Command, ManualContract } from '@core/model/commands'
 import { Store } from '@core/model/store'
 import { emptyState, type AppState, type Contract, type Objective, type PickupLeg } from '@core/model/types'
+import { buildPlan } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { objective } from '../../builders'
 
@@ -20,7 +22,22 @@ const loc = (id: string, x: number): Location => ({
   hasElevator: true, isCity: false, isGateway: false, aliases: []
 })
 const locations = [loc('A', 0), loc('B', 10), loc('C', 20), loc('D', 30)]
-const ref: ReferenceData = { ...real, locations, locationById: new Map(locations.map((l) => [l.id, l])) }
+/** real ships and grids, plus 'Snug': one 2x4x2 bay, room for a single 16 SCU box */
+const ref: ReferenceData = {
+  ...real,
+  locations,
+  locationById: new Map(locations.map((l) => [l.id, l])),
+  ships: [...real.ships, { name: 'Snug', scu: 16, containerSizes: [16] }],
+  holdData: {
+    grids: {
+      ships: {
+        ...(real.holdData.grids as { ships: Record<string, unknown> }).ships,
+        Snug: { layout: 'sccargo', grids: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, scu: 16 }] }
+      }
+    },
+    faces: real.holdData.faces
+  }
+}
 
 const obj = (id: string, pickup: string, destination: string, scuTotal: number, pickups?: PickupLeg[]): Objective =>
   objective({ id, scuTotal, pickup, rawPickup: pickup, destination, rawDestination: destination, pickups })
@@ -136,5 +153,95 @@ describe('moved boxes survive replanning (§7.1)', () => {
     dispatch(store, { type: 'location.setCurrent', origin: 'user', id: 'A' })
     expect(noLongerValid(store.plan.hold)).toEqual([])
     expect(store.state.boxPins).toEqual({})
+  })
+
+  it('a pinned box whose leg shrinks below it is counted once and leaves boxPins (never dropped silently)', () => {
+    // A holds 28 = 24 (~p0#0) + 4 (~p0#1); the 24 is pinned, then only 4 is there: the 24 is gone
+    const legs: PickupLeg[] = [
+      { id: 'o1~p0', location: 'A', rawLocation: 'A', scu: 28, source: 'user' },
+      { id: 'o1~p1', location: 'B', rawLocation: 'B', scu: null, source: 'user' }
+    ]
+    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 40, legs)])]))
+    dispatch(store, move(freeSpot(store.plan.hold, 'o1~p0#0')))
+    dispatch(store, { type: 'leg.setScu', origin: 'user', objectiveId: 'o1', legId: 'o1~p0', scu: 4 })
+    expect(noLongerValid(store.plan.hold)).toEqual(['1 PLACEMENT NO LONGER VALID'])
+    expect(store.state.boxPins).toEqual({})
+    expect(store.state.lostPins).toBeUndefined()
+    dispatch(store, { type: 'location.setElevatorOverride', origin: 'user', id: 'D', value: true })
+    expect(noLongerValid(store.plan.hold)).toEqual([])
+  })
+
+  it('a pinned box whose size no longer exists in the new split is counted', () => {
+    // 40 = 32 + 8 (pinned); at 48 = 32 + 16 there is no 8
+    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 40)])]))
+    dispatch(store, move(freeSpot(store.plan.hold, 'o1~p0#1')))
+    dispatch(store, { type: 'field.edit', origin: 'user', contractId: 'c1', objectiveId: 'o1', field: 'scuTotal', value: 48 })
+    expect(noLongerValid(store.plan.hold)).toEqual(['1 PLACEMENT NO LONGER VALID'])
+    expect(store.state.boxPins).toEqual({})
+  })
+
+  it('a pinned box that comes aboard is not counted', () => {
+    // 40 = 32 + 8 (pinned); the log picks up 8 without naming boxes: the pinned 8 came aboard
+    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 40)])]))
+    dispatch(store, move(freeSpot(store.plan.hold, 'o1~p0#1')))
+    dispatch(store, { type: 'cargo.pickedUp', origin: 'log', objectiveId: 'o1', scu: 8 })
+    expect(store.state.aboard['o1']).toBe(8)
+    expect(noLongerValid(store.plan.hold)).toEqual([])
+  })
+
+  it('a pin follows its box when a pickup is added (leg.add)', () => {
+    // 64 at A = 32 (~p0#0) + 32 (~p0#1, pinned); with a second pickup A is estimated at 32: the pinned box is ~p0#0
+    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 64)])]))
+    const pin = freeSpot(store.plan.hold, 'o1~p0#1')
+    dispatch(store, move(pin))
+    dispatch(store, { type: 'leg.add', origin: 'user', objectiveId: 'o1', location: 'B' })
+    expect(store.state.boxPins).toEqual({ 'o1~p0#0': { ...pin, boxId: 'o1~p0#0' } })
+    expect(plannedAt(store.plan.hold, 'o1~p0#0')).toBe(where(pin))
+    expect(noLongerValid(store.plan.hold)).toEqual([])
+  })
+
+  it('a pin follows its box when another pickup is removed (leg.remove)', () => {
+    // A 32 known, B deduced 8 (~p1#0, pinned); without A, B holds 40 = 32 + 8: the pinned 8 is ~p1#1
+    const legs: PickupLeg[] = [
+      { id: 'o1~p0', location: 'A', rawLocation: 'A', scu: 32, source: 'user' },
+      { id: 'o1~p1', location: 'B', rawLocation: 'B', scu: null, source: 'user' }
+    ]
+    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 40, legs)])]))
+    const pin = freeSpot(store.plan.hold, 'o1~p1#0')
+    dispatch(store, move(pin))
+    dispatch(store, { type: 'leg.remove', origin: 'user', objectiveId: 'o1', legId: 'o1~p0' })
+    expect(store.state.boxPins).toEqual({ 'o1~p1#1': { ...pin, boxId: 'o1~p1#1' } })
+    expect(plannedAt(store.plan.hold, 'o1~p1#1')).toBe(where(pin))
+    expect(noLongerValid(store.plan.hold)).toEqual([])
+  })
+
+  it('UNDO of a later, unrelated command does not bring a dropped pin back', () => {
+    const spot = (boxId: string, x = 0): BoxPlacement => ({ boxId, bayId: 'large-c2', x, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false })
+    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 32)]), contract('c2', [obj('o2', 'B', 'C', 32)])], { aboard: { o1: 32 } }))
+    dispatch(store, move(spot('o2~p0#0')))
+    // N: o1's box takes the pinned spot (the pin is dropped); N+1: o1's box moves away, the spot is free again
+    dispatch(store, move(spot('o1#0')))
+    expect(store.state.boxPins).toEqual({})
+    dispatch(store, move(spot('o1#0', 4)))
+    // N+2, unrelated, undone: N and N+1 replay
+    dispatch(store, { type: 'location.setElevatorOverride', origin: 'user', id: 'D', value: true })
+    expect(store.undo()).toBe(true)
+    expect(store.state.boxPlacements['o1#0']).toEqual(spot('o1#0', 4))
+    expect(store.state.boxPins).toEqual({})
+    expect(noLongerValid(store.plan.hold)).toEqual([])
+  })
+
+  it('a pinned box the excess over the ship sends off the grid keeps its pin', () => {
+    // the route never loads past the ship's SCU, so the excess comes from a route planned on a C2 replayed on
+    // Snug (16 SCU): o1 (pinned, delivered first) and o2 both load at A, and o1 goes off the grid until B
+    const pinAt: BoxPlacement = { boxId: 'o1~p0#0', bayId: 'bay', x: 0, y: 0, z: 0, w: 2, l: 4, h: 2, rotated: false }
+    const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 16)]), contract('c2', [obj('o2', 'A', 'C', 16)])], { boxPins: { 'o1~p0#0': pinAt } })
+    const route = buildPlan(state, ref, DEFAULT_COSTS)
+    const hold = buildHoldView(route, { ...state, shipName: 'Snug' }, ref)
+    const atA = hold.steps[0]!
+    expect(atA.load).toEqual(['o1~p0#0', 'o2~p0#0'])
+    expect(atA.offGrid.map((p) => p.boxId)).toEqual(['o1~p0#0'])
+    expect(hold.droppedPins).toBeUndefined()
+    expect(noLongerValid(hold)).toEqual([])
   })
 })

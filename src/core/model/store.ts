@@ -15,6 +15,8 @@ interface HistoryEntry {
   settled?: boolean
   /** the screen read this batch applied (see undoRead) */
   readId?: string
+  /** pins the commits after this entry dropped (HoldView.droppedPins): a replay drops them again (see settle) */
+  dropped?: string[]
 }
 
 type Listener = (state: AppState, plan: PlanView) => void
@@ -45,9 +47,22 @@ function applySettled(from: AppState, cmds: Command[], ref: ReferenceData, now: 
   return { state, applied }
 }
 
+/**
+ * The state a commit keeps: without the pins its plan could not honor (`dropped`) and without the reducer's
+ * transient `lostPins`, both already counted in that plan's PLACEMENT(S) NO LONGER VALID warning (spec
+ * reader-asks §7.1). The planner ignored those pins, so the plan is the same without them.
+ */
+function settle(state: AppState, dropped: readonly string[]): AppState {
+  if (dropped.length === 0 && state.lostPins === undefined) return state
+  const { lostPins: _lost, ...rest } = state
+  const gone = new Set(dropped)
+  return gone.size === 0 ? rest : { ...rest, boxPins: Object.fromEntries(Object.entries(state.boxPins).filter(([id]) => !gone.has(id))) }
+}
+
+/** Replays one history entry as its commit kept it (settle), so a pin dropped once stays dropped. */
 function replayEntry(from: AppState, entry: HistoryEntry, ref: ReferenceData): ApplyResult {
-  if (!entry.settled) return applyBatch(from, entry.commands, ref, entry.now)
-  return { ok: true, state: applySettled(from, entry.commands, ref, entry.now).state }
+  const r = entry.settled ? { ok: true as const, state: applySettled(from, entry.commands, ref, entry.now).state } : applyBatch(from, entry.commands, ref, entry.now)
+  return r.ok ? { ok: true, state: settle(r.state, entry.dropped ?? []) } : r
 }
 
 export class Store {
@@ -194,18 +209,21 @@ export class Store {
 
   /**
    * Builds the plan first, so a state that cannot be planned is never committed (the error propagates).
-   * Pins the plan could not honor (HoldView.droppedPins) leave the committed state.
-   * `then` updates the history before the listeners hear of the change.
+   * `then` updates the history before the listeners hear of the change. The committed state is settled: the
+   * pins the plan could not honor (HoldView.droppedPins) leave it, and are recorded on the latest history entry
+   * (else dropped from the base) so a replay drops them again.
    */
   private commit(state: AppState, costs: CostSettings = this.costs, then?: () => void): void {
     const plan = buildPlan(state, this.ref, costs)
-    // pins the plan could not honor are dropped now, counted in its warning (spec reader-asks §7.1);
-    // the planner ignored them, so the plan is the same without them
-    const dropped = new Set(plan.hold.droppedPins ?? [])
-    if (dropped.size > 0) state = { ...state, boxPins: Object.fromEntries(Object.entries(state.boxPins).filter(([id]) => !dropped.has(id))) }
-    this.current = state
+    const dropped = plan.hold.droppedPins ?? []
+    this.current = settle(state, dropped)
     this.currentPlan = plan
     then?.()
+    if (dropped.length > 0) {
+      const last = this.history[this.history.length - 1]
+      if (last) last.dropped = [...(last.dropped ?? []), ...dropped]
+      else this.base = settle(this.base, dropped)
+    }
     for (const fn of [...this.listeners]) {
       try {
         fn(this.current, this.currentPlan)

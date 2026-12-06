@@ -636,7 +636,10 @@ function selectShip(state: AppState, name: string | null, ref: ReferenceData, no
   if (name === state.shipName) return state
   // the new ship's box sizes can split the cargo differently: carry the spots over first
   const objectives = Object.values(state.contracts).flatMap((c) => c.objectives)
-  const moved = objectives.reduce((s, o) => rekeyObjective(state, s, o.id, ref), { ...state, shipName: name })
+  // a pin the new split cannot carry is reported by the PLACEMENTS CLEARED line below, not counted as lost
+  const rekeyed = objectives.reduce((s, o) => rekeyObjective(state, s, o.id, ref), { ...state, shipName: name })
+  const { lostPins: _lost, ...rest } = rekeyed
+  const moved: AppState = state.lostPins ? { ...rest, lostPins: state.lostPins } : rest
   // an entry stays only when it is still a legal spot on the new ship (a bay id can exist on both with another size)
   const stale = (map: Record<string, BoxPlacement>) => (id: string) => placementProblem(moved, map[id]!, ref) !== null
   const next = {
@@ -782,7 +785,8 @@ function addLeg(state: AppState, cmd: Extract<Command, { type: 'leg.add' }>, ref
   const leg: PickupLeg = { id: nextUserLegId(objective.id, objective.pickups.map((l) => l.id)), location: cmd.location, rawLocation: cmd.rawLocation ?? null, scu: null, source: 'user' }
   const provenance = leg.location === null ? c.provenance : { ...c.provenance, [legPath(objective.id, leg.id, 'location')]: { origin: 'user' as const, at: now } }
   const objectives = c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: [...legsAfterAdd(c, objective, state.collected, 'user'), leg] } : o))
-  return ok(withContract(state, { ...c, objectives, provenance }))
+  // the other legs' amounts can turn into estimates and split anew: pins follow their box
+  return ok(rekeyObjective(state, withContract(state, { ...c, objectives, provenance }), objective.id, ref))
 }
 
 /** Drops a pickup nothing was collected at, with its provenance, conflicts and waiting-box pins. */
@@ -800,7 +804,9 @@ function removeLeg(state: AppState, cmd: Extract<Command, { type: 'leg.remove' }
     conflicts: c.conflicts.filter((x) => !x.path.startsWith(prefix))
   }
   const written = { ...withContract(state, next), collected: withoutKeys(state.collected, (id) => id === leg.id) }
-  return ok(releaseBoxes(written, (id) => id.startsWith(`${leg.id}#`), ref))
+  // the removed leg's pins go with it; the other legs' estimates split anew and their pins follow their box
+  const legBox = (id: string): boolean => id.startsWith(`${leg.id}#`)
+  return ok(rekeyObjective(releaseBoxes(state, legBox, ref), releaseBoxes(written, legBox, ref), objective.id, ref))
 }
 
 /**

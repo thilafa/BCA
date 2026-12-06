@@ -166,17 +166,21 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
   const planned = planHold(hold.bays, events, { fixed, pins: Object.values(state.boxPins), offGridPinned: toggled, capacity: ship!.scu }).steps
 
   // a pin of a box this plan loads that the planner could not honor (its spot is taken, unsupported or
-  // no longer a spot) can no longer apply: counted with the stale placements, and the store drops it
+  // no longer a spot) can no longer apply: counted with the stale placements, and the store drops it.
+  // A pinned box the excess over the ship's SCU sends off the grid keeps its pin: its spot is still legal
   const loadedAt = new Map<string, number>()
   loads.forEach((ids, i) => ids.forEach((id) => loadedAt.set(id, i)))
   const droppedPins = Object.entries(state.boxPins).flatMap(([id, pin]) => {
     const i = loadedAt.get(id)
     if (i === undefined || pin.boxId !== id) return []
-    const p = planned[i + 1]!.placements.find((q) => q.boxId === id)
+    const step = planned[i + 1]!
+    if (step.offGrid.some((q) => q.boxId === id)) return []
+    const p = step.placements.find((q) => q.boxId === id)
     const honored = p !== undefined && p.bayId === pin.bayId && p.x === pin.x && p.y === pin.y && p.z === pin.z
     return honored ? [] : [id]
   })
-  const invalid = stale + droppedPins.length
+  // pins the reducer dropped in this batch (their box left its leg without coming aboard)
+  const invalid = stale + droppedPins.length + (state.lostPins?.length ?? 0)
   if (invalid > 0) warnings.push(plural(invalid, 'PLACEMENT NO LONGER VALID', 'PLACEMENTS NO LONGER VALID'))
 
   const byExit = (i: number): UnloadItem[] => {

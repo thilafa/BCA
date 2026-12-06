@@ -145,7 +145,11 @@ function offGridGuess(state: AppState, aboard: Box[], spots: ReadonlyMap<string,
  *    therefore load carriers first.
  * 4. Pins of waiting boxes are carried the same way over each leg's waiting boxes; when a leg's
  *    waiting SCU shrinks (boxes came aboard, or its estimate went down), boxes leave it: the hinted
- *    ones first, else unpinned boxes first.
+ *    ones first, else unpinned boxes first. A pin that cannot follow its box is never dropped
+ *    silently: when no new box of its size is left in the leg, or its box left the leg beyond what
+ *    came aboard (the SCU moved aboard or delivered covers the hinted boxes, then the unpinned ones,
+ *    then the pinned ones in order), its old id is added to `lostPins` (counted in the hold's
+ *    PLACEMENT(S) NO LONGER VALID warning).
  *
  * 5. The confirmed spots are pruned to a support fixpoint (supportFixpoint).
  * 6. Off-grid toggles of the boxes still aboard move to the new aboard ids no spot took, by size
@@ -200,6 +204,11 @@ export function rekeyObjective(before: AppState, after: AppState, objectiveId: s
 
   // 4: pins of the boxes still waiting, leg by leg
   const newPins: Record<string, BoxPlacement> = {}
+  const lost: string[] = []
+  const hinted = new Set(Array.isArray(hints.added) ? hints.added : [])
+  const movedOf = (s: AppState): number => (s.aboard[objectiveId] ?? 0) + (s.delivered[objectiveId] ?? 0)
+  // SCU that came aboard: the boxes that left a leg up to it went aboard, the rest left with a lower amount
+  let cameAboard = Math.max(0, movedOf(after) - movedOf(before))
   for (const [legId, oldWaiting] of oldLegs) {
     const pins = new Map(oldWaiting.flatMap((b) => {
       const p = stored(before.boxPins, b.id)
@@ -211,7 +220,18 @@ export function rekeyObjective(before: AppState, after: AppState, objectiveId: s
     const unpinnedFirst = [...oldWaiting.filter((b) => !pins.has(b.id)), ...oldWaiting.filter((b) => pins.has(b.id))]
     const picked = leaving(oldWaiting, hints.added, waitingLeft, unpinnedFirst)
     const waiting = oldWaiting.filter((b) => !picked.has(b.id) && pins.has(b.id))
-    for (const [from, to] of matchBySize(waiting, newWaiting)) newPins[to.id] = { ...pins.get(from.id)!, boxId: to.id }
+    const carried = new Set<string>()
+    for (const [from, to] of matchBySize(waiting, newWaiting)) {
+      newPins[to.id] = { ...pins.get(from.id)!, boxId: to.id }
+      carried.add(from.id)
+    }
+    lost.push(...waiting.filter((b) => !carried.has(b.id)).map((b) => b.id))
+    const left = oldWaiting.filter((b) => picked.has(b.id))
+    const aboardFirst = [...left.filter((b) => hinted.has(b.id)), ...left.filter((b) => !hinted.has(b.id) && !pins.has(b.id)), ...left.filter((b) => !hinted.has(b.id) && pins.has(b.id))]
+    for (const b of aboardFirst) {
+      if (cameAboard >= b.size) cameAboard -= b.size
+      else if (pins.has(b.id)) lost.push(b.id)
+    }
   }
 
   // 6: off-grid toggles of the boxes still aboard
@@ -223,6 +243,7 @@ export function rekeyObjective(before: AppState, after: AppState, objectiveId: s
     ...after,
     boxPlacements: supportFixpoint(after, { ...others, ...placements }, ref),
     boxPins: { ...othersIn(after.boxPins), ...newPins },
-    boxOffGrid: [...after.boxOffGrid.filter((id) => !mine(id)), ...offIds]
+    boxOffGrid: [...after.boxOffGrid.filter((id) => !mine(id)), ...offIds],
+    ...(lost.length > 0 && { lostPins: [...(after.lostPins ?? []), ...lost] })
   }
 }
