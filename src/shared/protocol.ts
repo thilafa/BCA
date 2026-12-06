@@ -370,3 +370,21 @@ export type ServerMsg =
       /** when BCA started on the PC (ISO): the SINCE BCA OPENED earnings scope (Polish 4) */
       startedAt?: string
     }
+
+/** a capture trigger refused because too many captures already wait to be read */
+export const READ_QUEUE_FULL = 'READ QUEUE FULL'
+/** captures that may wait for the reader at once (taken and not yet read, plus captures in flight) */
+export const MAX_QUEUED_CAPTURES = 10
+
+/** What the PC's reader is doing; idle = reading false, waiting 0, no fresh notice. */
+export interface ReadQueueStatus {
+  reading: boolean
+  /** captures taken and not yet being read */
+  waiting: number
+  /** the last capture taken (ISO), for the short CAPTURED prefix */
+  capturedAt: string | null
+  /** the last trigger refused because the queue was full (ISO) */
+  fullAt: string | null
+  /** the last capture that failed, with its text (STAR CITIZEN WINDOW NOT FOUND ...) */
+  failed: { error: string; at: string } | null
+}
