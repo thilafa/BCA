@@ -208,7 +208,7 @@ describe('fleetyardsHolo', () => {
     expect(got.fore).toEqual({ face: 'x+', known: false })
   })
 
-  it('needs two votes for a known bow: one grid order alone keeps the bow unsettled, FRONT? pointing where FleetYards puts it', () => {
+  it('needs two votes for a known bow: one grid order alone keeps the bow unsettled, the unsettled FRONT pointing where FleetYards puts it', () => {
     const ship = 'Test Lifter'
     // a big grid forward and a small one aft: only their order along the hull tells the turns apart
     const d = data(ship, [
@@ -398,12 +398,12 @@ describe('withFleetyardsFore', () => {
     const hull = (rotY: number, over: object = {}) => ({ slug: SLUG, verified: false, model: { scale: 1, rotation: [0, rotY, 0] as [number, number, number], offset: [0, 0, 0] as [number, number, number] }, grids: {}, source: 'user', ...over })
     // the user's hull, nose at the data's z-: FleetYards' bow agrees, green
     expect(withFleetyardsFore(hold, v, hull(0)).fore).toEqual({ face: 'z-', known: true })
-    // turned round, its nose is at z+: FRONT? follows the hull, amber
+    // turned round, its nose is at z+: the unsettled FRONT follows the hull, amber
     expect(withFleetyardsFore(hold, v, hull(180)).fore).toEqual({ face: 'z+', known: false })
     expect(withFleetyardsFore(hold, v, hull(-180)).fore).toEqual({ face: 'z+', known: false })
     // a verified hand calibration turned -90° (nose x+) agrees with a FleetYards bow at x+
     expect(withFleetyardsFore(hold, view({ face: 'x+', known: true }), hull(-90, { source: 'hand', verified: true })).fore).toEqual({ face: 'x+', known: true })
-    // a hull turned off the quarter turns cannot confirm it: FRONT? where FleetYards puts the bow
+    // a hull turned off the quarter turns cannot confirm it: the unsettled FRONT where FleetYards puts the bow
     expect(withFleetyardsFore(hold, view({ face: 'z+', known: true }), hull(37)).fore).toEqual({ face: 'z+', known: false })
     // with no usable grids the arrow still follows the drawn hull's nose
     expect(withFleetyardsFore(hold, null, hull(90)).fore).toEqual({ face: 'x-', known: false })

@@ -69,6 +69,13 @@ describe('ContractDetail', () => {
     expect(within(row(1)).getByText('Port Tressler')).toBeInTheDocument()
   })
 
+  it('a contract with no reward shows a muted dash, not a question mark', () => {
+    open({ ...multi(), reward: null })
+    const dash = within(screen.getByRole('dialog', { name: /CX-3000/ })).getByText('—')
+    expect(dash).toHaveClass('value-missing')
+    expect(screen.queryByText(/REWARD/)).toBeNull()
+  })
+
   it("a place that stands in for the game's location placeholder has a small amber note", () => {
     const nyx = { ...LOCATIONS[0]!, id: 'nyx-pyro', name: 'Nyx Gateway (Pyro)', system: 'pyro' as const }
     const c = contract({

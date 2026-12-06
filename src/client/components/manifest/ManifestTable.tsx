@@ -102,7 +102,11 @@ function Row({ row, state, locations, boxes, codes, editing, onEditScu, onCommit
           </span>
         ))}
         {/* the split assumed 32 SCU boxes; the contract never said */}
-        {maxBoxUnknown && <span className="box-chip mono amber">MAX BOX ?</span>}
+        {maxBoxUnknown && (
+          <span className="box-chip mono amber">
+            MAX BOX <span className="value-missing">—</span>
+          </span>
+        )}
       </td>
       <td
         className={`mono ${row.pickupUnmatched ? 'amber' : ''} ${amberIf('pickup')} ${pickupColored ? 'pickup-loc' : ''}`}

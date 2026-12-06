@@ -2998,6 +2998,11 @@ button.primary {
   color: var(--text-2);
 }
 
+/* a value BCA lacks: an em dash, never a question mark */
+.value-missing {
+  color: var(--text-2);
+}
+
 .check-row {
   display: flex;
   align-items: center;
@@ -3790,7 +3795,7 @@ p.red {
 
 /*
  * The hold's orientation marks' chips (HoldMarks): a fixed size on screen whatever the camera distance, on a dark
- * plate bordered in the chip's colour. FRONT green (amber FRONT? when the bow is the convention); RAMP amber.
+ * plate bordered in the chip's colour. FRONT green (also when the bow is the convention); RAMP amber.
  */
 .hold-mark-chip {
   display: inline-block;
