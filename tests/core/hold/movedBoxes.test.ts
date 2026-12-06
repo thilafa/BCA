@@ -189,6 +189,23 @@ describe('moved boxes survive replanning (§7.1)', () => {
     expect(noLongerValid(store.plan.hold)).toEqual([])
   })
 
+  it('a pickup at another leg never covers a pinned box whose leg shrank: counted once and removed', () => {
+    // 64 = A 32 known + B deduced 32 (~p1#0, pinned); 40 collected at A leaves 24 for B: B's 32 no longer exists
+    const legs: PickupLeg[] = [
+      { id: 'o1~p0', location: 'A', rawLocation: 'A', scu: 32, source: 'user' },
+      { id: 'o1~p1', location: 'B', rawLocation: 'B', scu: null, source: 'user' }
+    ]
+    const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 64, legs)])]))
+    dispatch(store, move(freeSpot(store.plan.hold, 'o1~p1#0')))
+    expect(Object.keys(store.state.boxPins)).toEqual(['o1~p1#0'])
+    dispatch(store, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'o1', legId: 'o1~p0', scu: 40 })
+    expect(store.plan.hold.boxSizes['o1~p1']).toEqual([24])
+    expect(noLongerValid(store.plan.hold)).toEqual(['1 PLACEMENT NO LONGER VALID'])
+    expect(store.state.boxPins).toEqual({})
+    dispatch(store, { type: 'location.setElevatorOverride', origin: 'user', id: 'D', value: true })
+    expect(noLongerValid(store.plan.hold)).toEqual([])
+  })
+
   it('a pin follows its box when a pickup is added (leg.add)', () => {
     // 64 at A = 32 (~p0#0) + 32 (~p0#1, pinned); with a second pickup A is estimated at 32: the pinned box is ~p0#0
     const store = storeOf(stateOf([contract('c1', [obj('o1', 'A', 'C', 64)])]))

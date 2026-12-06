@@ -147,9 +147,10 @@ function offGridGuess(state: AppState, aboard: Box[], spots: ReadonlyMap<string,
  *    waiting SCU shrinks (boxes came aboard, or its estimate went down), boxes leave it: the hinted
  *    ones first, else unpinned boxes first. A pin that cannot follow its box is never dropped
  *    silently: when no new box of its size is left in the leg, or its box left the leg beyond what
- *    came aboard (the SCU moved aboard or delivered covers the hinted boxes, then the unpinned ones,
- *    then the pinned ones in order), its old id is added to `lostPins` (counted in the hold's
- *    PLACEMENT(S) NO LONGER VALID warning).
+ *    came aboard from that leg, its old id is added to `lostPins` (counted in the hold's
+ *    PLACEMENT(S) NO LONGER VALID warning). A hinted box came aboard; the others are covered only by
+ *    the SCU collected at their own leg (its `collected` delta), unpinned boxes first: a pickup at
+ *    another leg never covers them, nor does an ADJUST ABOARD that leaves `collected` as it was.
  *
  * 5. The confirmed spots are pruned to a support fixpoint (supportFixpoint).
  * 6. Off-grid toggles of the boxes still aboard move to the new aboard ids no spot took, by size
@@ -206,9 +207,6 @@ export function rekeyObjective(before: AppState, after: AppState, objectiveId: s
   const newPins: Record<string, BoxPlacement> = {}
   const lost: string[] = []
   const hinted = new Set(Array.isArray(hints.added) ? hints.added : [])
-  const movedOf = (s: AppState): number => (s.aboard[objectiveId] ?? 0) + (s.delivered[objectiveId] ?? 0)
-  // SCU that came aboard: the boxes that left a leg up to it went aboard, the rest left with a lower amount
-  let cameAboard = Math.max(0, movedOf(after) - movedOf(before))
   for (const [legId, oldWaiting] of oldLegs) {
     const pins = new Map(oldWaiting.flatMap((b) => {
       const p = stored(before.boxPins, b.id)
@@ -227,8 +225,11 @@ export function rekeyObjective(before: AppState, after: AppState, objectiveId: s
     }
     lost.push(...waiting.filter((b) => !carried.has(b.id)).map((b) => b.id))
     const left = oldWaiting.filter((b) => picked.has(b.id))
-    const aboardFirst = [...left.filter((b) => hinted.has(b.id)), ...left.filter((b) => !hinted.has(b.id) && !pins.has(b.id)), ...left.filter((b) => !hinted.has(b.id) && pins.has(b.id))]
-    for (const b of aboardFirst) {
+    // SCU collected at this leg: its boxes that left up to it went aboard, the rest left with a lower amount
+    // (the hinted boxes came aboard: they spend it first)
+    const unhinted = left.filter((b) => !hinted.has(b.id))
+    let cameAboard = Math.max(0, (after.collected[legId] ?? 0) - (before.collected[legId] ?? 0) - sumOf(left.filter((b) => hinted.has(b.id))))
+    for (const b of [...unhinted.filter((b) => !pins.has(b.id)), ...unhinted.filter((b) => pins.has(b.id))]) {
       if (cameAboard >= b.size) cameAboard -= b.size
       else if (pins.has(b.id)) lost.push(b.id)
     }
