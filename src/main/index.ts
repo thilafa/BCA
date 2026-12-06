@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
 import { networkInterfaces } from 'node:os'
 import { dirname, join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
@@ -239,7 +240,8 @@ async function main(): Promise<void> {
     onEngineError: (engine, e) => console.error(`BCA: ${engine} read failed: ${describe(e)}`),
     prepareAiImage: (png) => fitForAi(png, nativeCodec)
   }
-  const captures = createCaptureStore({ dir: join(userData, 'captures'), enabled: () => controller.settings.capture.storeCaptures })
+  const capturesDir = join(userData, 'captures')
+  const captures = createCaptureStore({ dir: capturesDir, enabled: () => controller.settings.capture.storeCaptures })
 
   /** the game screen's crops, taken by captureShot and read later by readShot */
   type Shot = { contract: Buffer | null; freight: Buffer | null }
@@ -340,6 +342,8 @@ async function main(): Promise<void> {
     // the overlay window loads its page again from the new port
     overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
   }
+  // the reads reported before (REPORT READ) are listed in the status from the start
+  await captures.load().catch(logError('reading the read reports failed'))
   server = await startServer({
     startedAt,
     store,
@@ -353,6 +357,15 @@ async function main(): Promise<void> {
     onCapturePreview: () => capturePreview(controller.settings.capture),
     onCapture: captureShot,
     onReadShot: (shot) => readShot(shot as Shot),
+    captureFile: (id) => captures.file(id),
+    onReadReport: (readId, contractId) => captures.report(readId, contractId, new Date().toISOString()),
+    getReportedReads: () => captures.reported(),
+    onOpenCapturesFolder: async () => {
+      await mkdir(capturesDir, { recursive: true })
+      // shell.openPath resolves with an error text, empty when the folder opened
+      const error = await shell.openPath(capturesDir)
+      if (error) throw new Error(error)
+    },
     onFreightTeach: (readId, tile, size) => freightTemplates.teach(readId, tile, size),
     onFreightForget: (size) => freightTemplates.forget(size),
     getTaughtSizes: () => freightTemplates.counts(),

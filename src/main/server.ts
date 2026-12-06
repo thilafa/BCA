@@ -18,7 +18,7 @@ import { readLinkTargets } from '../core/model/readLinks'
 import { historyForClients } from '../core/model/run'
 import type { AppState } from '../core/model/types'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_FAILED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_NOT_KEPT, CAPTURES_FOLDER_LOCAL_ONLY, CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_FAILED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
@@ -117,6 +117,14 @@ export interface ServerOptions {
     runtime(): OverlayRuntime
     event(e: OverlayEvent): void
   }
+  /** where read `id`'s capture (`<id>.png`) would be, or null when `id` is no read id; absent = GET /captures/ is 404 */
+  captureFile?: (id: string) => string | null
+  /** REPORT READ: keeps read `readId`'s capture with a report naming `contractId`; false when it is not kept */
+  onReadReport?: (readId: string, contractId: string) => Promise<boolean>
+  /** the reported read ids, oldest first, for the status; absent = none */
+  getReportedReads?: () => string[]
+  /** opens the captures folder on this PC (OPEN FOLDER) */
+  onOpenCapturesFolder?: () => Promise<void>
 }
 
 export interface ServerHandle {
@@ -147,7 +155,7 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'overlay.mode', 'overlay.step']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'overlay.mode', 'overlay.step', 'read.report', 'captures.openFolder']
 const OVERLAY_MESSAGES: readonly string[] = ['overlay.mode', 'overlay.step']
 /** the ack error for freight.forget from a LAN device */
 export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
@@ -204,6 +212,10 @@ const APPLIED_READS_SIZE = 100
 const RECENT_READS_SIZE = 100
 /** a read id becomes a capture's file name: letters, digits and dashes only */
 const SAFE_READ_ID = /^[A-Za-z0-9-]+$/
+/** GET /captures/<read id>.png, matched on the path as sent (still percent-encoded): a dot or slash is never an id */
+const CAPTURE_PATH = /^\/captures\/([A-Za-z0-9-]+)\.png$/
+const REPORT_NOT_SAVED = 'THE REPORT COULD NOT BE SAVED'
+const FOLDER_NOT_OPENED = 'THE CAPTURES FOLDER COULD NOT BE OPENED'
 const MAX_PAYLOAD = 1024 * 1024
 const TLS_CHECK_MS = 60_000
 /** a connection that sends nothing for this long is closed before it reaches either server */
@@ -661,6 +673,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       taughtSizes: opts.getTaughtSizes?.() ?? {},
       qt: opts.getQt?.() ?? null,
       startedAt,
+      reportedReads: opts.getReportedReads?.() ?? [],
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
     return {
@@ -918,6 +931,38 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (ok) broadcastStatus()
       return send(ws, ok ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: 'THE TAUGHT SIZES COULD NOT BE SAVED' })
     }
+    if (msg.type === 'read.report') {
+      // allowed from LAN devices too: it only keeps a capture that is already on this PC. Not ack-cached: reporting
+      // a read twice changes nothing
+      const { readId, contractId } = msg as { readId: unknown; contractId: unknown }
+      if (typeof readId !== 'string' || readId === '' || typeof contractId !== 'string' || contractId === '') {
+        return send(ws, { type: 'ack', requestId, ok: false, error: 'read.report needs readId and contractId' })
+      }
+      if (!Object.hasOwn(store.state.contracts, contractId)) return send(ws, { type: 'ack', requestId, ok: false, error: READ_TARGET_UNKNOWN })
+      if (!SAFE_READ_ID.test(readId) || !opts.onReadReport) return send(ws, { type: 'ack', requestId, ok: false, error: CAPTURE_NOT_KEPT })
+      let kept: boolean
+      try {
+        kept = await opts.onReadReport(readId, contractId)
+      } catch (e) {
+        logError('saving a read report failed', e)
+        return send(ws, { type: 'ack', requestId, ok: false, error: REPORT_NOT_SAVED })
+      }
+      if (!kept) return send(ws, { type: 'ack', requestId, ok: false, error: CAPTURE_NOT_KEPT })
+      broadcastStatus()
+      return send(ws, { type: 'ack', requestId, ok: true })
+    }
+    if (msg.type === 'captures.openFolder') {
+      // opens a window on this PC: a tablet may not
+      if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: CAPTURES_FOLDER_LOCAL_ONLY })
+      if (!opts.onOpenCapturesFolder) return send(ws, { type: 'ack', requestId, ok: false, error: FOLDER_NOT_OPENED })
+      try {
+        await opts.onOpenCapturesFolder()
+      } catch (e) {
+        logError('opening the captures folder failed', e)
+        return send(ws, { type: 'ack', requestId, ok: false, error: FOLDER_NOT_OPENED })
+      }
+      return send(ws, { type: 'ack', requestId, ok: true })
+    }
     if (msg.type === 'update.install') {
       // restarts the app on this PC, so a tablet may not; no ack caching: a repeat re-checks that an update is ready
       if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: UPDATE_LOCAL_ONLY })
@@ -976,6 +1021,38 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       return send(ws, { type: 'ack', requestId: m.requestId, ok: false, error: `unknown message type: ${String(m.type)}` })
     }
     handle(ws, msg as ClientMsg).catch(() => {})
+  }
+
+  /**
+   * GET /captures/<read id>.png: a read's capture, behind the pairing check. The id must be a read id (letters, digits,
+   * dashes) as sent, so no path can leave the captures folder; a read id never changes, so the image is cached for good.
+   */
+  function serveCapture(req: http.IncomingMessage, url: URL, res: http.ServerResponse): void {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' }).end()
+      return
+    }
+    const id = CAPTURE_PATH.exec(url.pathname)?.[1]
+    const file = id === undefined ? null : (opts.captureFile?.(id) ?? null)
+    if (file === null) {
+      res.writeHead(404).end()
+      return
+    }
+    fs.stat(file, (err, st) => {
+      if (err || !st.isFile()) {
+        res.writeHead(404).end()
+        return
+      }
+      const headers = { 'Content-Type': 'image/png', 'Content-Length': st.size, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' }
+      if (req.method === 'HEAD') {
+        res.writeHead(200, headers).end()
+        return
+      }
+      const body = fs.createReadStream(file)
+      body.on('error', () => (res.headersSent ? res.destroy() : res.writeHead(404).end()))
+      body.on('open', () => res.writeHead(200, headers))
+      body.pipe(res)
+    })
   }
 
   /** GET /notices: the notices text, read fresh on every request (it changes with the app version). */
@@ -1144,6 +1221,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       res.setHeader('Set-Cookie', pairingCookies(secure, opts.settings().lan.token))
     }
     if (url.pathname === '/notices') serveNotices(req, res)
+    else if (url.pathname.startsWith('/captures/')) serveCapture(req, url, res)
     else if (url.pathname.startsWith('/holo/')) {
       if (opts.holo) opts.holo(req, res, url, isLoopback(req))
       else res.writeHead(404).end()

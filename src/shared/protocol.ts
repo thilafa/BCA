@@ -132,6 +132,12 @@ export type PublicReaderSettings = Omit<ReaderSettings, 'claudeWorkspaceId'> & {
 /** The ack error for a CAPTURE whose contract is gone (removed, archived) by the time the server gets it. */
 export const READ_TARGET_UNKNOWN = 'THAT CONTRACT IS GONE — NOTHING WAS READ'
 
+/** REPORT READ of a read whose capture was pruned, never stored, or stored with capture storing off. */
+export const CAPTURE_NOT_KEPT = 'CAPTURE NOT KEPT'
+
+/** The ack error for OPEN FOLDER (Settings › CAPTURE) from a LAN device: the folder is on this PC. */
+export const CAPTURES_FOLDER_LOCAL_ONLY = 'THE CAPTURES FOLDER CAN ONLY BE OPENED ON THIS PC'
+
 /** A SCAN whose OCR worker did not answer in time (it is restarted); shown amber, the owner scans again. */
 export const READ_TIMED_OUT = 'READ TIMED OUT — TRY AGAIN'
 
@@ -265,6 +271,13 @@ export type ClientMsg =
   | { type: 'freight.teach'; requestId: string; readId: string; tile: number; size: number }
   /** forgets the taught box sizes of one size, or all (null); this PC only */
   | { type: 'freight.forget'; requestId: string; size: number | null }
+  /**
+   * REPORT READ: keeps read `readId`'s capture (never pruned) with a report naming `contractId`, which must exist;
+   * any paired client. Fails with CAPTURE_NOT_KEPT when the capture is gone
+   */
+  | { type: 'read.report'; requestId: string; readId: string; contractId: string }
+  /** opens the captures folder in the file manager; this PC only (CAPTURES_FOLDER_LOCAL_ONLY) */
+  | { type: 'captures.openFolder'; requestId: string }
   /** restarts BCA into the downloaded update; only when update.state is 'ready', and only from this PC (it closes the app) */
   | { type: 'update.install'; requestId: string }
   /** checks for an update now (Settings › About); only from this PC, and not while checking, downloading or ready */
@@ -379,6 +392,8 @@ export type ServerMsg =
       qt?: QtView | null
       /** when BCA started on the PC (ISO): the SINCE BCA OPENED earnings scope (Polish 4) */
       startedAt?: string
+      /** the reads reported with REPORT READ (their captures are kept), oldest first; absent = none */
+      reportedReads?: string[]
     }
 
 /** What clients see when reading or capturing threw: never the exception's own text. */
