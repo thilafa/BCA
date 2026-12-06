@@ -114,20 +114,25 @@ That matches the owner's report that the first pickup at Everus Harbor on 2026-1
 entered by hand. The log for that contract (`579ee5e4`) had no "New Objective" lines, so its pickups came only from
 the screen read.
 
+Rule: the placeholder is resolved quietly, with no question and no amber. It is a fix, not a doubt to raise (owner,
+2026-12-05: "don't assume things and make needless noise").
+
 - A place text the game left as the location placeholder resolves to **where the owner is when the read is taken**
-  (`state.currentLocation`, a known location). It is still marked `assumed` (amber, with the game-placeholder note).
-  AUTO-SCAN reads a moment after the accept, so this is the station the contract was accepted at.
-- When BCA does not know where the owner is, the current rule applies (the Nyx Gateway (Pyro) stand-in in Pyro, and
-  otherwise unmatched).
-- `normalizeRead` gets the current location as an input (beside `ship`). The UI uses the same value wherever it
-  explains an assumed place (`ContractDetail`, `PLACEHOLDER_ASSUMED_NOTE`).
-- Ask, don't block (owner rule):
-  - A read whose only doubt is a pickup assumed to be **where the owner is** auto-applies. The pickup is kept and
-    shown amber.
-  - The review never starts with such a pickup unticked (`initialSkips` keeps it).
-  - The stop card at that place asks `PICKUP HERE? · the game showed "location"`, with a tip and two buttons: YES
-    (clears the amber) and NOT HERE (opens the contract's pickup editor).
-  - An assumed place that is not where the owner is (the old Pyro stand-in) keeps today's handling.
+  (`state.currentLocation`, a known location). AUTO-SCAN reads a moment after the accept, so this is the station the
+  contract was accepted at.
+- It counts as a certain place:
+  - it is not in `uncertain`;
+  - it is not `assumed`;
+  - it does not block auto-apply;
+  - it is never unticked in a review.
+- The only trace is the leg's raw text: the leg keeps the game's text as `rawLocation`, and the contract detail shows
+  it as it does for any raw text. The stop card and the route show nothing extra.
+- When BCA does not know where the owner is, the place cannot be resolved:
+  - in Pyro, the current rule applies (the Nyx Gateway (Pyro) stand-in, `assumed`);
+  - elsewhere, the pickup is missing.
+  A read with a missing pickup goes to the review queue (§4), and its NEEDS line names that pickup. That is the only
+  case in which the owner sees it.
+- `normalizeRead` gets the current location as an input, beside `ship`.
 
 ## 6. Keep the planned route with the run
 
@@ -168,6 +173,32 @@ destinations.
   - it shows in BEFORE and AFTER LOADING, and on the held stop and the overlay card.
   This reuses an existing visual form and adds no new one.
 
+### 7.1 Boxes the owner moved are the reference
+
+Today:
+
+- a confirmed placement of a box aboard is fixed (`boxPlacements`);
+- a moved planned box is a pin (`boxPins`);
+- `buildHoldView` plans every other box around both, again on every command.
+
+This package makes the rest explicit:
+
+- **A moved box claims its pad for its destination.** A pad holding a fixed or pinned box of drop stop X is a "home"
+  for X (rule 1 above). For any other destination it is an open bay that already holds other cargo (rule 3), so the
+  next boxes of other destinations go to empty pads first. Moving a box into a pad of another destination makes that
+  pad mixed. The pad chip then shows `MIXED`, and the planner does not undo it.
+- **Moves survive replanning.** A pin or placement survives:
+  - a contract being added or removed;
+  - a reroute;
+  - an amount change that re-keys the box ids (`boxIdentity`).
+  It survives while its box exists and its spot is still legal. A pin that can no longer apply is dropped and counted
+  in the existing `PLACEMENT(S) NO LONGER VALID` warning; it is never dropped silently. This closes deferred item M3
+  for pins.
+- **Recalculation off the command path when needed.** A command still answers at once. If the hold part of the plan
+  takes longer than 150 ms on the perf fixtures, the hold view is recalculated after the moves settle (300 ms after
+  the last one) and then broadcast. The route part stays immediate. While the hold view is being recalculated, the
+  view keeps the previous hold and shows nothing new; the owner's moved box is drawn where it was put at once.
+
 ## 8. Out of scope
 
 - Correcting an existing contract from another screenshot needs nothing new: a later read of the same contract (the
@@ -188,9 +219,13 @@ destinations.
   a read, and `read.applied` removes it on every client.
 - CONFIRM MAX BOX: the Manifest chip and the stop card panel appear and disappear as specified, and send
   `contract.edit`.
-- Placeholder: with a known current location, "location" resolves there (assumed). This holds in Stanton and in Pyro.
-  Without one, today's rule applies. A read whose only doubt is that pickup auto-applies and keeps it. The review keeps
-  it ticked. PICKUP HERE? appears and clears.
+- Placeholder: with a known current location, "location" resolves there as a certain place (not uncertain, not
+  assumed). This holds in Stanton and in Pyro, and such a read auto-applies. Without a current location: Pyro keeps
+  today's stand-in, and elsewhere the pickup is missing and the read waits in the queue with a NEEDS line.
+- Moved boxes: a pin in an empty Hull B pad makes it that destination's pad, so the next units of other destinations
+  avoid it. A pin survives a contract added, a reroute and an amount re-key. A pin that can no longer apply is counted
+  in the warning, never dropped silently. Perf: the Hull B fixture's hold plan time is measured against the 150 ms
+  budget.
 - Planned route: a route change appends one snapshot; an unchanged plan appends none; at most 50 are kept; they are
   archived with the run; an old state loads.
 - Hold, on the MISC Hull B with 3 destinations of 20 SCU each: no pad holds two destinations while empty pads remain.
