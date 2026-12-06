@@ -197,7 +197,7 @@ one client component used in two places. Plan snapshots are written by the store
   number[] | null; variant: 'chip' | 'panel' })`.
   - `chip`: renders the amber `CONFIRM MAX BOX` chip. Tapping it opens the inline size row.
   - `panel`: renders the stop-card panel from §3.
-  - Both send `{ type: 'contract.edit', origin: 'user', contractId, field: 'maxBoxSize', value }` through the existing
+  - Both send `{ type: 'field.edit', origin: 'user', contractId, objectiveId: null, field: 'maxBoxSize', value }` through the existing
     command path that the contract editor uses.
   - The sizes are those in `BOX_SIZES` that `allowedBoxSizes(ship)` allows.
 

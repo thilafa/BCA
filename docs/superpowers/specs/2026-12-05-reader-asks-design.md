@@ -53,7 +53,7 @@ asks a clear question about exactly what is missing, when it matters.
 Without a max box size the plan is already a good estimate: `splitIntoBoxes` fills each amount largest box first, up
 to 32 SCU (a 20 SCU pickup is planned as 16 + 4). The volume is always right; only the box mix can differ, when the
 contract caps boxes lower than the amount needs. So the question is a light confirmation of an estimate, never a
-blocker. It appears in two places. Both answers send the existing `contract.edit` (field `maxBoxSize`, origin `user`),
+blocker. It appears in two places. Both answers send the existing `field.edit` (`objectiveId: null`, field `maxBoxSize`, origin `user`),
 and both disappear once the contract has a value.
 
 Where a contract gets its max box size: the game log never carries it; only a read of the contract screen does, when
