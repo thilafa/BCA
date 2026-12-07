@@ -1,7 +1,7 @@
 import { Fragment, useRef, useState } from 'react'
 import type { ControlId } from '@shared/telemetry'
 import { Icon, type IconName } from './icons'
-import { classes, useControl, useFlash, usePressMotion } from './useControl'
+import { classes, isPressKey, useControl, useFlash, usePressMotion } from './useControl'
 
 export type RoundFace = 'neutral' | 'green' | 'yellow'
 
@@ -61,11 +61,13 @@ function RequestButton({ id, label, icon, yellow }: { id: ControlId; label: stri
 
 /**
  * PING: pressed, it sinks and charges; on release a hold of PING_HOLD_MIN_MS or more sends its length (capped at
- * 2 s) and fires the strong sonar, a shorter press (or the keyboard) is a tap without a hold time.
+ * 2 s) and fires the strong sonar, a shorter press (or the keyboard) is a tap without a hold time. A keyboard press
+ * sinks it while the key is down, without charging.
  */
 function PingButton({ label, icon }: { label: string; icon?: IconName }): React.JSX.Element {
   const control = useControl('ping')
   const [down, setDown] = useState(false)
+  const [keyDown, setKeyDown] = useState(false)
   const [fire, showFire] = useFlash(FIRE_MS)
   const since = useRef<number | null>(null)
   // set on release, read by the click that follows (a touch leaves the button between the two)
@@ -86,11 +88,12 @@ function PingButton({ label, icon }: { label: string; icon?: IconName }): React.
     if (await control.press(undefined, hold)) showFire(hold === undefined ? 'fire' : 'fire strong')
   }
   const charging = down && control.enabled && !control.pending
+  const sunk = keyDown && control.enabled && !control.pending
   return (
     <div className="radar">
       <button
         type="button"
-        className={classes('scope', control.pending && 'pend', charging && 'down charging', fire)}
+        className={classes('scope', control.pending && 'pend', charging ? 'down charging' : sunk && 'down', fire)}
         aria-label={label}
         disabled={!control.enabled}
         onPointerDown={() => {
@@ -102,6 +105,13 @@ function PingButton({ label, icon }: { label: string; icon?: IconName }): React.
         onPointerLeave={leave}
         onPointerCancel={leave}
         onClick={() => void click()}
+        onKeyDown={(e) => {
+          if (isPressKey(e.key)) setKeyDown(true)
+        }}
+        onKeyUp={(e) => {
+          if (isPressKey(e.key)) setKeyDown(false)
+        }}
+        onBlur={() => setKeyDown(false)}
       >
         {icon !== undefined && <Icon name={icon} />}
         <i />

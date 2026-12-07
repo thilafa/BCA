@@ -26,6 +26,12 @@ const slot = (id: string): HTMLElement => document.querySelector<HTMLElement>(`.
 const allButtons = (): HTMLButtonElement[] => Array.from(document.querySelectorAll<HTMLButtonElement>('.deck button, .reqsplit button'))
 /** lets the ack's promise settle */
 const settle = () => act(async () => undefined)
+/** the hinged cover over a guarded key (physicality pass, 2026-12-07) */
+const cover = (name: 'EJECT' | 'EXIT'): HTMLElement => screen.getByRole('button', { name: `Lift the ${name} guard` })
+/** lifts a guarded key's cover, as a tap on it does */
+const lift = (name: 'EJECT' | 'EXIT'): void => {
+  fireEvent.click(cover(name))
+}
 
 beforeEach(() => {
   vi.mocked(useBca).mockReset()
@@ -107,6 +113,35 @@ describe('keys send their control id and the half their lamp aims at', () => {
     fireEvent.pointerUp(slot('gear'))
     expect(slot('gear')).not.toHaveClass('down')
   })
+
+  it('a key travels under the keyboard too: down while Enter or Space is held, up on release or blur', () => {
+    setup(frameOf())
+    render(<ShipView />)
+    for (const key of ['Enter', ' ']) {
+      fireEvent.keyDown(slot('gear'), { key })
+      expect(slot('gear')).toHaveClass('down')
+      fireEvent.keyUp(slot('gear'), { key })
+      expect(slot('gear')).not.toHaveClass('down')
+    }
+    fireEvent.keyDown(slot('gear'), { key: ' ' })
+    fireEvent.blur(slot('gear'))
+    expect(slot('gear')).not.toHaveClass('down')
+    fireEvent.keyDown(slot('gear'), { key: 'a' })
+    expect(slot('gear')).not.toHaveClass('down')
+    const atc = screen.getByRole('button', { name: 'ATC' })
+    fireEvent.keyDown(atc, { key: 'Enter' })
+    expect(atc).toHaveClass('down')
+    fireEvent.keyUp(atc, { key: 'Enter' })
+    expect(atc).not.toHaveClass('down')
+  })
+
+  it('a key that cannot be pressed never travels, by pointer or keyboard', () => {
+    setup(frameOf(), { allowed: false, available: [], pending: [] })
+    render(<ShipView />)
+    fireEvent.pointerDown(slot('gear'))
+    fireEvent.keyDown(slot('gear'), { key: 'Enter' })
+    expect(slot('gear')).not.toHaveClass('down')
+  })
 })
 
 describe('what main does not allow stays as slice 2 drew it', () => {
@@ -183,7 +218,10 @@ describe('pending', () => {
   it('pending EJECT and EXIT pulse amber and a 2 s hold sends nothing', async () => {
     const { flightAction } = setup(frameOf(), { ...ALL_ON, pending: ['eject', 'exit'] as ControlId[] })
     render(<ShipView />)
-    for (const name of ['EJECT', 'EXIT']) {
+    for (const name of ['EJECT', 'EXIT'] as const) {
+      expect(cover(name)).toBeDisabled()
+      lift(name)
+      expect(cover(name)).toHaveAttribute('aria-expanded', 'false')
       const button = screen.getByRole('button', { name })
       expect(button).toHaveClass('pend')
       fireEvent.pointerDown(button)
@@ -285,6 +323,7 @@ describe('guarded keys', () => {
   it('on the PC: 1999 ms of hold sends nothing, 2000 ms sends once; a click never sends', async () => {
     const { flightAction } = setup(frameOf())
     render(<ShipView />)
+    lift('EJECT')
     expect(eject()).toBeEnabled()
     fireEvent.click(eject())
     fireEvent.pointerDown(eject())
@@ -305,6 +344,7 @@ describe('guarded keys', () => {
   it('releasing before 2 s cancels', async () => {
     const { flightAction } = setup(frameOf())
     render(<ShipView />)
+    lift('EXIT')
     fireEvent.pointerDown(screen.getByRole('button', { name: 'EXIT' }))
     act(() => vi.advanceTimersByTime(1500))
     fireEvent.pointerUp(screen.getByRole('button', { name: 'EXIT' }))
@@ -325,6 +365,7 @@ describe('a guarded hold is abandoned when its continuity is lost (I3)', () => {
   it('the window loses focus (Alt-Tab to the game): nothing at 2.1 s', async () => {
     const { flightAction } = setup(frameOf())
     render(<ShipView />)
+    lift('EJECT')
     fireEvent.pointerDown(eject())
     act(() => {
       window.dispatchEvent(new Event('blur'))
@@ -337,6 +378,7 @@ describe('a guarded hold is abandoned when its continuity is lost (I3)', () => {
   it('the document is hidden: nothing at 2.1 s', async () => {
     const { flightAction } = setup(frameOf())
     render(<ShipView />)
+    lift('EJECT')
     fireEvent.pointerDown(eject())
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
     act(() => {
@@ -350,6 +392,7 @@ describe('a guarded hold is abandoned when its continuity is lost (I3)', () => {
   it('the key loses its pointer capture: nothing at 2.1 s', async () => {
     const { flightAction } = setup(frameOf())
     render(<ShipView />)
+    lift('EJECT')
     fireEvent.pointerDown(eject())
     fireEvent.lostPointerCapture(eject())
     await holdPast2s()
@@ -359,6 +402,7 @@ describe('a guarded hold is abandoned when its continuity is lost (I3)', () => {
   it('the key becomes disabled mid-hold: nothing; re-enabled without a new press: still nothing', async () => {
     const { flightAction } = setup(frameOf())
     const { rerender } = render(<ShipView />)
+    lift('EJECT')
     fireEvent.pointerDown(eject())
     act(() => vi.advanceTimersByTime(1000))
     setup(frameOf(), { ...ALL_ON, available: CONTROL_IDS.filter((id) => id !== 'eject') })
@@ -367,12 +411,15 @@ describe('a guarded hold is abandoned when its continuity is lost (I3)', () => {
     act(() => vi.advanceTimersByTime(500))
     const again = setup(frameOf())
     rerender(<ShipView />)
-    expect(eject()).toBeEnabled()
+    // disabled closed the cover: the key stays covered until it is lifted again
+    expect(cover('EJECT')).toHaveAttribute('aria-expanded', 'false')
+    expect(eject()).toBeDisabled()
     expect(eject()).not.toHaveClass('hold')
     await holdPast2s()
     expect(flightAction).not.toHaveBeenCalled()
     expect(again.flightAction).not.toHaveBeenCalled()
-    // a new press starts a new hold
+    // a new lift and a new press start a new hold
+    lift('EJECT')
     fireEvent.pointerDown(eject())
     await holdPast2s()
     expect(again.flightAction.mock.calls).toEqual([['eject', undefined, undefined]])
@@ -381,6 +428,7 @@ describe('a guarded hold is abandoned when its continuity is lost (I3)', () => {
   it('the key goes pending mid-hold (the other screen pressed it): nothing, and not after pending clears', async () => {
     const { flightAction } = setup(frameOf())
     const { rerender } = render(<ShipView />)
+    lift('EJECT')
     fireEvent.pointerDown(eject())
     act(() => vi.advanceTimersByTime(1000))
     setup(frameOf(), { ...ALL_ON, pending: ['eject'] as ControlId[] })
@@ -391,6 +439,140 @@ describe('a guarded hold is abandoned when its continuity is lost (I3)', () => {
     await holdPast2s()
     expect(flightAction).not.toHaveBeenCalled()
     expect(again.flightAction).not.toHaveBeenCalled()
+  })
+})
+
+describe('the guard cover (physicality pass, 2026-12-07)', () => {
+  const eject = (): HTMLElement => screen.getByRole('button', { name: 'EJECT' })
+  const holdPast2s = async (): Promise<void> => {
+    act(() => vi.advanceTimersByTime(2100))
+    await settle()
+  }
+
+  it('starts closed over each guarded key, named for it; the covered key is unreachable', () => {
+    setup(frameOf())
+    render(<ShipView />)
+    for (const name of ['EJECT', 'EXIT'] as const) {
+      expect(cover(name)).toBeEnabled()
+      expect(cover(name)).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+    }
+  })
+
+  it('a hold on the key under a closed cover never sends', async () => {
+    const { flightAction } = setup(frameOf())
+    render(<ShipView />)
+    fireEvent.pointerDown(eject())
+    expect(eject()).not.toHaveClass('hold')
+    await holdPast2s()
+    fireEvent.pointerUp(eject())
+    expect(flightAction).not.toHaveBeenCalled()
+  })
+
+  it('lifting the cover enables the key; the 2 s hold then sends once and the cover closes', async () => {
+    const { flightAction } = setup(frameOf())
+    render(<ShipView />)
+    lift('EJECT')
+    expect(cover('EJECT')).toHaveAttribute('aria-expanded', 'true')
+    expect(eject()).toBeEnabled()
+    // only the lifted cover's key: EXIT stays covered
+    expect(screen.getByRole('button', { name: 'EXIT' })).toBeDisabled()
+    fireEvent.pointerDown(eject())
+    await holdPast2s()
+    expect(flightAction.mock.calls).toEqual([['eject', undefined, undefined]])
+    expect(cover('EJECT')).toHaveAttribute('aria-expanded', 'false')
+    expect(eject()).toBeDisabled()
+  })
+
+  it('the keyboard lifts the cover (Enter or Space on it is a click); a click on a lifted cover closes it', () => {
+    setup(frameOf())
+    render(<ShipView />)
+    // a native button turns Enter / Space into a click; jsdom does not, so the click stands for it
+    lift('EXIT')
+    expect(cover('EXIT')).toHaveAttribute('aria-expanded', 'true')
+    lift('EXIT')
+    expect(cover('EXIT')).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('closes by itself 5 s after it is lifted when no hold starts', () => {
+    setup(frameOf())
+    render(<ShipView />)
+    lift('EJECT')
+    act(() => vi.advanceTimersByTime(4999))
+    expect(cover('EJECT')).toHaveAttribute('aria-expanded', 'true')
+    act(() => vi.advanceTimersByTime(1))
+    expect(cover('EJECT')).toHaveAttribute('aria-expanded', 'false')
+    expect(eject()).toBeDisabled()
+  })
+
+  it('a hold keeps it open past 5 s; released early, the 5 s start again', async () => {
+    const { flightAction } = setup(frameOf())
+    render(<ShipView />)
+    lift('EJECT')
+    act(() => vi.advanceTimersByTime(4000))
+    fireEvent.pointerDown(eject())
+    act(() => vi.advanceTimersByTime(1500))
+    fireEvent.pointerUp(eject())
+    expect(cover('EJECT')).toHaveAttribute('aria-expanded', 'true')
+    act(() => vi.advanceTimersByTime(4999))
+    expect(cover('EJECT')).toHaveAttribute('aria-expanded', 'true')
+    act(() => vi.advanceTimersByTime(1))
+    expect(cover('EJECT')).toHaveAttribute('aria-expanded', 'false')
+    await settle()
+    expect(flightAction).not.toHaveBeenCalled()
+  })
+
+  it('closes when the window loses focus, and the hold under it ends', async () => {
+    const { flightAction } = setup(frameOf())
+    render(<ShipView />)
+    lift('EJECT')
+    fireEvent.pointerDown(eject())
+    act(() => {
+      window.dispatchEvent(new Event('blur'))
+    })
+    expect(cover('EJECT')).toHaveAttribute('aria-expanded', 'false')
+    await holdPast2s()
+    expect(flightAction).not.toHaveBeenCalled()
+  })
+
+  it('closes when the document is hidden', () => {
+    setup(frameOf())
+    render(<ShipView />)
+    lift('EXIT')
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    visibility.mockRestore()
+    expect(cover('EXIT')).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('closes when the key becomes disabled or pending, and cannot be lifted then', () => {
+    setup(frameOf())
+    const { rerender } = render(<ShipView />)
+    lift('EJECT')
+    setup(frameOf(), { ...ALL_ON, pending: ['eject'] as ControlId[] })
+    rerender(<ShipView />)
+    expect(cover('EJECT')).toHaveAttribute('aria-expanded', 'false')
+    expect(cover('EJECT')).toBeDisabled()
+    setup(frameOf())
+    rerender(<ShipView />)
+    lift('EJECT')
+    setup(frameOf(), { ...ALL_ON, available: CONTROL_IDS.filter((id) => id !== 'eject') })
+    rerender(<ShipView />)
+    expect(cover('EJECT')).toHaveAttribute('aria-expanded', 'false')
+    expect(cover('EJECT')).toBeDisabled()
+  })
+
+  it('on a tablet the covers stay closed and cannot be lifted', () => {
+    setup(frameOf(), ALL_ON, false)
+    render(<ShipView />)
+    for (const name of ['EJECT', 'EXIT'] as const) {
+      expect(cover(name)).toBeDisabled()
+      lift(name)
+      expect(cover(name)).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+    }
   })
 })
 

@@ -49,18 +49,37 @@ export function useControl(id: ControlId): ControlPress {
   return { enabled, pending, press }
 }
 
-/** The prototype's `hold`: a pressable control sinks (`.down`) from pointer down until it is released or left. */
+/**
+ * The prototype's `hold`: a pressable control sinks (`.down`) from pointer down until it is released or left, and
+ * from Enter / Space down until the key comes up or focus leaves (the keyboard's press travels too; physicality
+ * pass, 2026-12-07). A control that cannot be pressed never sinks.
+ */
 export function usePressMotion(enabled: boolean): {
   down: boolean
-  handlers: Pick<React.DOMAttributes<HTMLElement>, 'onPointerDown' | 'onPointerUp' | 'onPointerLeave' | 'onPointerCancel'>
+  handlers: Pick<React.DOMAttributes<HTMLElement>, 'onPointerDown' | 'onPointerUp' | 'onPointerLeave' | 'onPointerCancel' | 'onKeyDown' | 'onKeyUp' | 'onBlur'>
 } {
   const [down, setDown] = useState(false)
   const up = (): void => setDown(false)
   return {
     down: down && enabled,
-    handlers: { onPointerDown: () => enabled && setDown(true), onPointerUp: up, onPointerLeave: up, onPointerCancel: up }
+    handlers: {
+      onPointerDown: () => enabled && setDown(true),
+      onPointerUp: up,
+      onPointerLeave: up,
+      onPointerCancel: up,
+      onKeyDown: (e) => {
+        if (enabled && isPressKey(e.key)) setDown(true)
+      },
+      onKeyUp: (e) => {
+        if (isPressKey(e.key)) up()
+      },
+      onBlur: up
+    }
   }
 }
+
+/** the keys that press a focused button */
+export const isPressKey = (key: string): boolean => key === 'Enter' || key === ' '
 
 /** A class name that shows for `ms` after `show()` (the request ring, the ping's sonar), cleared on unmount. */
 export function useFlash(ms: number): [string | null, (cls: string) => void] {

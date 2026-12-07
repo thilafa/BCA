@@ -6,7 +6,7 @@
  * `keycaps`, as the FLIGHT SKIN setting names it; its keyframes carry an fl- prefix; its `.big` is `.fl-big`
  * (theme.css has a global .big); its #dial is .dial and its #reqs is .reqs.r3.
  */
-.flight { --fl-steel: var(--steel); --fl-dim: var(--dim); --fl-bus: #e9c53a; position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.flight { --fl-steel: var(--steel); --fl-dim: var(--dim); --fl-bus: #e9c53a; --fl-travel: 0.08s cubic-bezier(0.3, 1.6, 0.5, 1); position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 
 /* what theme.css's global rules would change inside the HUD (button, button:disabled, .legend): the prototype's
    defaults come back; the keys are disabled (read-only) but keep their look (D5) */
@@ -68,7 +68,7 @@
 .flight .ico.tb { stroke-width: 1.5; }
 .flight .req .ico.tb { width: 32px; height: 32px; }
 .flight .req .ico.pf { width: 27px; height: 27px; }
-.flight .key.pend .legend, .flight .key.pend .lampbar { animation: fl-pulse 0.5s ease-in-out infinite; }
+.flight .key.pend .legend, .flight .key.pend .lampbar { animation: fl-pulse 0.5s steps(1) infinite; }
 @keyframes fl-pulse { 50% { opacity: 0.3; } }
 .flight .bus { position: absolute; left: 32px; width: 219px; top: 71px; height: 12px; border-bottom: 2px solid var(--fl-bus); pointer-events: none; }
 .flight .bus i { position: absolute; bottom: 0; width: 2px; height: 12px; background: var(--fl-bus); }
@@ -87,8 +87,19 @@
 .flight .grd { position: relative; height: 30px; padding: 0 12px; font-size: 13px; font-weight: 700; letter-spacing: 1.4px; color: #ff6a6e; border: 1px solid var(--red); overflow: hidden; background: repeating-linear-gradient(-45deg, rgba(229, 72, 77, 0.22) 0 6px, transparent 6px 12px); }
 .flight .grd::after { content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: var(--red); }
 .flight .grd.hold::after { width: 100%; transition: width 2s linear; }
+/* the guard cover (physicality pass, 2026-12-07): a striped lid hinged on the key's top edge, drawn exactly over
+   it; lifted, it swings up past the vertical and leaves the key free */
+.flight .gslot { position: relative; display: flex; perspective: 260px; }
+.flight .gslot > .grd { flex: 1; }
+.flight .gcov { position: absolute; inset: 0; z-index: 1; font: inherit; text-transform: uppercase; padding: 0; cursor: pointer; display: grid; place-items: center; font-size: 13px; font-weight: 700; letter-spacing: 1.4px; color: #ff8a8d; border: 1px solid var(--red); border-radius: 2px; background: repeating-linear-gradient(-45deg, rgba(229, 72, 77, 0.6) 0 6px, rgba(242, 165, 58, 0.46) 6px 12px), linear-gradient(#2c1517, #140a0b); box-shadow: 0 2px 0 #050606, 0 4px 7px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.14); transform-origin: 50% 0; transition: transform 0.15s cubic-bezier(0.2, 0.8, 0.3, 1); -webkit-tap-highlight-color: transparent; }
+.flight .gcov::before { content: ""; position: absolute; left: 6px; right: 6px; top: -1px; height: 4px; border-radius: 0 0 2px 2px; background: linear-gradient(#7a8084, #2a2f32); pointer-events: none; }
+.flight .gcov span { padding: 0 7px; background: rgba(12, 7, 7, 0.88); border-radius: 2px; line-height: 1.5; }
+.flight .gcov.open { transform: rotateX(-104deg); }
+.flight .gcov.open span { visibility: hidden; }
+.flight .gcov.pend { color: #ffc15a; border-color: var(--amber); background: repeating-linear-gradient(-45deg, rgba(242, 165, 58, 0.45) 0 6px, transparent 6px 12px), linear-gradient(#2a2012, #140f08); }
+.flight .gcov.pend span { animation: fl-pulse 0.5s steps(1) infinite; }
 /* flight ready: start button with the bus colour on its collar */
-.flight .start { font: inherit; text-transform: uppercase; border: 0; padding: 0; cursor: pointer; margin-left: auto; width: 65px; height: 65px; border-radius: 50%; flex: none; position: relative; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; letter-spacing: 1px; line-height: 1.1; -webkit-tap-highlight-color: transparent; transition: transform 0.06s, box-shadow 0.4s ease-out, background 0.4s ease-out; }
+.flight .start { font: inherit; text-transform: uppercase; border: 0; padding: 0; cursor: pointer; margin-left: auto; width: 65px; height: 65px; border-radius: 50%; flex: none; position: relative; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; letter-spacing: 1px; line-height: 1.1; -webkit-tap-highlight-color: transparent; transition: transform var(--fl-travel), box-shadow 0.4s ease-out, background 0.4s ease-out; }
 .flight .start.down { transform: translateY(2px); }
 .flight .start::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid #cdbf86; opacity: 0; pointer-events: none; }
 .flight .start.sent::after { animation: fl-ring 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
@@ -100,20 +111,20 @@
 /* ping: a small radar scope you press and hold */
 .flight .radar { flex: 1; display: grid; padding-left: 8px; grid-template-columns: 52px 1fr; gap: 16px; align-items: center; font-size: 15px; font-weight: 600; letter-spacing: 1.6px; }
 .flight .radar > span { pointer-events: none; user-select: none; }
-.flight .scope { font: inherit; border: 0; padding: 0; cursor: pointer; width: 52px; height: 52px; border-radius: 50%; position: relative; -webkit-tap-highlight-color: transparent; transition: transform 0.06s, box-shadow 0.25s ease-out; }
+.flight .scope { font: inherit; border: 0; padding: 0; cursor: pointer; width: 52px; height: 52px; border-radius: 50%; position: relative; -webkit-tap-highlight-color: transparent; transition: transform var(--fl-travel), box-shadow 0.25s ease-out; }
 .flight .scope { display: grid; place-items: center; }
 .flight .scope .ico { width: 27px; height: 27px; }
 .flight .scope i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid #9fc4ae; opacity: 0; pointer-events: none; }
 .flight .scope.down { transform: translateY(2px); }
-.flight .scope.charging { transition: transform 0.06s, box-shadow 1.2s linear; }
+.flight .scope.charging { transition: transform var(--fl-travel), box-shadow 1.2s linear; }
 .flight .scope.fire i { animation: fl-sonar 0.9s cubic-bezier(0.16, 1, 0.3, 1); }
 .flight .scope.fire i + i { animation-delay: 0.16s; }
 .flight .scope.fire.strong i { animation-name: fl-sonar2; animation-duration: 1.2s; }
 @keyframes fl-sonar { 0% { opacity: 0.9; transform: scale(0.2); } 100% { opacity: 0; transform: scale(1.5); } }
 @keyframes fl-sonar2 { 0% { opacity: 1; transform: scale(0.2); } 100% { opacity: 0; transform: scale(2.3); } }
-.flight[data-skin="keycaps"] .scope { color: #e3ebe5; background: radial-gradient(circle at 50% 28%, #62786b, #26382e 55%, #131c17 100%); box-shadow: 0 0 0 4px #0c0e0f, 0 0 0 5px #474e52, 0 6px 10px rgba(0, 0, 0, 0.65), inset 0 2px 1px rgba(255, 255, 255, 0.3), inset 0 -4px 6px rgba(0, 0, 0, 0.5); transition: transform 0.06s, background 0.3s; }
+.flight[data-skin="keycaps"] .scope { color: #e3ebe5; background: radial-gradient(circle at 50% 28%, #62786b, #26382e 55%, #131c17 100%); box-shadow: 0 0 0 4px #0c0e0f, 0 0 0 5px #474e52, 0 6px 10px rgba(0, 0, 0, 0.65), inset 0 2px 1px rgba(255, 255, 255, 0.3), inset 0 -4px 6px rgba(0, 0, 0, 0.5); transition: transform var(--fl-travel), background 0.3s; }
 .flight[data-skin="keycaps"] .scope.down { box-shadow: 0 0 0 4px #0c0e0f, 0 0 0 5px #474e52, 0 2px 4px rgba(0, 0, 0, 0.6), inset 0 3px 6px rgba(0, 0, 0, 0.6); }
-.flight[data-skin="keycaps"] .scope.charging { background: radial-gradient(circle at 50% 30%, #86a892, #3b5a48 55%, #1c2b22 100%); transition: transform 0.06s, background 1.2s linear; }
+.flight[data-skin="keycaps"] .scope.charging { background: radial-gradient(circle at 50% 30%, #86a892, #3b5a48 55%, #1c2b22 100%); transition: transform var(--fl-travel), background 1.2s linear; }
 .flight[data-skin="tiles"] .scope { color: var(--text); background: #1d2b24; border: 1px solid #55626a; box-shadow: 0 3px 0 #06080a; }
 .flight[data-skin="tiles"] .scope.charging { background: #31503f; transition: background 1.2s linear; }
 /* framed readouts and meters */
@@ -141,9 +152,13 @@
 .flight[data-skin="keycaps"] .pn > h3 { color: #c3c7c0; }
 .flight[data-skin="keycaps"] .ring { background: radial-gradient(circle at 50% 35%, #15191b, #050606 75%); box-shadow: 0 0 0 5px #14181a, 0 0 0 6px #454c50, inset 0 3px 8px #000; }
 .flight[data-skin="keycaps"] .well, .flight[data-skin="keycaps"] .matrix, .flight[data-skin="keycaps"] .win, .flight[data-skin="keycaps"] .slot { background: #050606; border-radius: 4px; box-shadow: inset 0 2px 6px #000, 0 1px 0 rgba(255, 255, 255, 0.08); }
+/* glass (physicality pass, 2026-12-07): the display windows carry faint scanlines and a slight inner vignette, laid
+   over what they show, still; the dial faces draw the same in their SVG (DialGlass) */
+.flight[data-skin="keycaps"] .well, .flight[data-skin="keycaps"] .matrix, .flight[data-skin="keycaps"] .win, .flight[data-skin="keycaps"] .ring { position: relative; }
+.flight[data-skin="keycaps"] .well::after, .flight[data-skin="keycaps"] .matrix::after, .flight[data-skin="keycaps"] .win::after, .flight[data-skin="keycaps"] .ring::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 3px), radial-gradient(ellipse at 50% 45%, transparent 58%, rgba(0, 0, 0, 0.28) 100%); }
 .flight[data-skin="keycaps"] .t-only { display: none; }
-.flight[data-skin="keycaps"] .key { border-radius: 7px; background: linear-gradient(#3a4145, #121517); box-shadow: 0 2px 0 #050606, 0 5px 9px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16); transition: transform 0.06s, box-shadow 0.06s; }
-.flight[data-skin="keycaps"] .key:active { transform: translateY(2px); box-shadow: 0 0 0 #050606, 0 2px 4px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1); }
+.flight[data-skin="keycaps"] .key { border-radius: 7px; background: linear-gradient(#3a4145, #121517); box-shadow: 0 2px 0 #050606, 0 5px 9px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16); transition: transform var(--fl-travel), box-shadow 0.08s; }
+.flight[data-skin="keycaps"] .key:active:not(:disabled), .flight[data-skin="keycaps"] .key.down { transform: translateY(2px); box-shadow: 0 0 0 #050606, 0 2px 4px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 3px 6px rgba(0, 0, 0, 0.65); }
 .flight[data-skin="keycaps"] .key .cap { inset: 4px; border-radius: 4px; background: linear-gradient(#1b2023, #090b0c); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -10px 14px rgba(0, 0, 0, 0.55); }
 .flight[data-skin="keycaps"] .key .ico, .flight[data-skin="keycaps"] .key .lampbar { display: none; }
 .flight[data-skin="keycaps"] .key .legend { color: #4d5559; }
@@ -165,8 +180,8 @@
 .flight[data-skin="keycaps"] .rock button[data-m="nav"][aria-pressed="true"] { color: #8fe9f0; text-shadow: 0 0 5px rgba(79, 209, 217, 0.9), 0 0 16px rgba(79, 209, 217, 0.5); background: radial-gradient(ellipse at 50% 55%, rgba(60, 190, 200, 0.16), transparent 70%), linear-gradient(#14181a, #070909); }
 /* round request buttons: neutral domed metal */
 .flight[data-skin="keycaps"] .req { color: #d5d8d2; }
-.flight[data-skin="keycaps"] .req .btn { color: #e6e8e3; background: radial-gradient(circle at 50% 28%, #6b7377, #2a3033 55%, #15181a 100%); box-shadow: 0 0 0 4px #0c0e0f, 0 0 0 5px #474e52, 0 6px 10px rgba(0, 0, 0, 0.65), inset 0 2px 1px rgba(255, 255, 255, 0.35), inset 0 -4px 6px rgba(0, 0, 0, 0.5); transition: transform 0.06s, box-shadow 0.06s; }
-.flight[data-skin="keycaps"] .req .btn:active { transform: translateY(2px); box-shadow: 0 0 0 4px #0c0e0f, 0 0 0 5px #474e52, 0 2px 4px rgba(0, 0, 0, 0.6), inset 0 3px 6px rgba(0, 0, 0, 0.6); }
+.flight[data-skin="keycaps"] .req .btn { color: #e6e8e3; background: radial-gradient(circle at 50% 28%, #6b7377, #2a3033 55%, #15181a 100%); box-shadow: 0 0 0 4px #0c0e0f, 0 0 0 5px #474e52, 0 6px 10px rgba(0, 0, 0, 0.65), inset 0 2px 1px rgba(255, 255, 255, 0.35), inset 0 -4px 6px rgba(0, 0, 0, 0.5); transition: transform var(--fl-travel), box-shadow 0.08s; }
+.flight[data-skin="keycaps"] .req .btn:active:not(:disabled), .flight[data-skin="keycaps"] .req .btn.down { transform: translateY(2px); box-shadow: 0 0 0 4px #0c0e0f, 0 0 0 5px #474e52, 0 2px 4px rgba(0, 0, 0, 0.6), inset 0 3px 6px rgba(0, 0, 0, 0.6); }
 .flight[data-skin="keycaps"] .req.sent .btn { color: #052326; background: radial-gradient(circle at 50% 30%, #c6fbff, #4fd1d9 70%); box-shadow: 0 0 0 4px #0c0e0f, 0 0 0 5px #4fd1d9, 0 0 18px rgba(79, 209, 217, 0.7); }
 /* ---------- skin 1: lit tiles ---------- */
 .flight[data-skin="tiles"] { --fl-ink: var(--text); }
@@ -174,7 +189,7 @@
 .flight[data-skin="tiles"] .pn > h3::before { content: "// "; color: var(--fl-dim); }
 .flight[data-skin="tiles"] .c-only { display: none; }
 .flight[data-skin="tiles"] .key { background: #0e1316; border: 1px solid var(--hairline); color: var(--fl-steel); }
-.flight[data-skin="tiles"] .key:active, .flight[data-skin="tiles"] .rock button:active { background: #1a2227; }
+.flight[data-skin="tiles"] .key:active:not(:disabled), .flight[data-skin="tiles"] .rock button:active:not(:disabled), .flight[data-skin="tiles"] .rock button.down, .flight[data-skin="tiles"] .qk.down { background: #1a2227; box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6); }
 .flight[data-skin="tiles"] .key .cap { grid-template-rows: 1fr auto 7px; padding: 8px 6px 6px; gap: 3px; }
 .flight[data-skin="tiles"] .key .legend { font-size: 13.5px; letter-spacing: 1.4px; font-weight: 600; }
 .flight[data-skin="tiles"] .key .lampbar { width: 100%; height: 5px; background: #1d2428; display: block; }
@@ -199,18 +214,20 @@
 .flight[data-skin="tiles"] .rock button[aria-pressed="true"]::after { background: var(--green); box-shadow: 0 0 9px rgba(95, 191, 122, 0.8); }
 .flight[data-skin="tiles"] .rock button[data-m="nav"][aria-pressed="true"]::after { background: var(--cyan); box-shadow: 0 0 9px rgba(79, 209, 217, 0.8); }
 .flight[data-skin="tiles"] .req { color: var(--text); }
-.flight[data-skin="tiles"] .req .btn { color: var(--text); background: #1b2226; border: 1px solid #55626a; box-shadow: 0 3px 0 #06080a, inset 0 1px 0 rgba(255, 255, 255, 0.12); transition: transform 0.06s, box-shadow 0.06s; }
-.flight[data-skin="tiles"] .req .btn:active { transform: translateY(3px); box-shadow: 0 0 0 #06080a; }
+.flight[data-skin="tiles"] .req .btn { color: var(--text); background: #1b2226; border: 1px solid #55626a; box-shadow: 0 3px 0 #06080a, inset 0 1px 0 rgba(255, 255, 255, 0.12); transition: transform var(--fl-travel), box-shadow 0.08s; }
+.flight[data-skin="tiles"] .req .btn:active:not(:disabled), .flight[data-skin="tiles"] .req .btn.down { transform: translateY(3px); box-shadow: 0 0 0 #06080a, inset 0 2px 5px rgba(0, 0, 0, 0.6); }
 .flight[data-skin="tiles"] .req.sent .btn { background: var(--cyan); border-color: var(--cyan); color: var(--bg); }
 /* motion */
 .flight .key .legend, .flight .rock button { transition: color 0.24s ease-out, text-shadow 0.24s ease-out; }
-.flight .key .cap, .flight .rock button, .flight .cell { transition: background 0.26s ease-out, box-shadow 0.26s ease-out, color 0.2s; }
+.flight .key .cap, .flight .cell { transition: background 0.26s ease-out, box-shadow 0.26s ease-out, color 0.2s; }
+.flight .rock button { transition: background 0.26s ease-out, box-shadow 0.26s ease-out, color 0.2s, text-shadow 0.24s ease-out, transform var(--fl-travel); }
 .flight .key .lampbar, .flight .rock button::after { transition: background 0.26s ease-out, box-shadow 0.26s ease-out; }
 .flight .key.flash .cap, .flight .rock button.flash { animation: fl-ignite 0.5s ease-out; }
 @keyframes fl-ignite { 0% { filter: brightness(2.3) saturate(1.3); } 100% { filter: none; } }
 .flight .key.down, .flight .rock button.down { transform: translateY(2px); }
-.flight[data-skin="tiles"] .key, .flight[data-skin="tiles"] .rock button { transition: transform 0.06s, background 0.2s, border-color 0.24s, color 0.24s; }
-.flight[data-skin="tiles"] .key.down { background: #1a2227; }
+.flight[data-skin="keycaps"] .rock button.down { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), inset 0 -6px 10px rgba(0, 0, 0, 0.55), inset 0 3px 7px rgba(0, 0, 0, 0.85); }
+.flight[data-skin="tiles"] .key, .flight[data-skin="tiles"] .rock button { transition: transform var(--fl-travel), background 0.2s, border-color 0.24s, color 0.24s; }
+.flight[data-skin="tiles"] .key.down { background: #1a2227; box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6); }
 .flight .cell.alert { animation: fl-alarm 2.1s steps(1) 1; }
 @keyframes fl-alarm { 0%, 28%, 56%, 84% { filter: brightness(1.5); opacity: 1; } 14%, 42%, 70% { opacity: 0.18; } 100% { filter: none; opacity: 1; } }
 .flight .cell.soft { animation: fl-ignite 0.7s ease-out; }
@@ -218,7 +235,7 @@
 .flight .req .btn::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--cyan); opacity: 0; pointer-events: none; }
 .flight .req.sent .btn::after { animation: fl-ring 0.55s cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes fl-ring { 0% { opacity: 0.9; transform: scale(0.9); } 100% { opacity: 0; transform: scale(1.75); } }
-.flight .req .btn { transition: background 0.5s ease-out, box-shadow 0.5s ease-out, color 0.3s, transform 0.06s; }
+.flight .req .btn { transition: background 0.5s ease-out, box-shadow 0.5s ease-out, color 0.3s, transform var(--fl-travel); }
 .flight .dial { transition: opacity 0.18s ease-out; } .flight .dial.swap { opacity: 0; }
 /* the dial's scale (app): a ship or mode change cross-fades the old scale out while the new one comes in (the
    prototype swaps the whole dial through .swap); the fade's length is SCALE_FADE_MS in SpeedDial.tsx */
@@ -236,9 +253,11 @@
 .flight .qk { font: inherit; text-transform: uppercase; border: 0; padding: 0; cursor: pointer; background: none; color: inherit; position: relative; width: 124px; height: 60px; -webkit-tap-highlight-color: transparent; }
 .flight .qk .cap { position: absolute; inset: 0; display: grid; place-items: center; }
 .flight .qk .legend { font-size: 18px; font-weight: 700; letter-spacing: 1.6px; white-space: nowrap; font-variant-numeric: tabular-nums; transition: color 0.24s ease-out, text-shadow 0.24s ease-out; }
-.flight .qk[data-s="amber"] .legend { animation: fl-pulse 0.7s ease-in-out infinite; }
+.flight .qk[data-s="amber"] .legend { animation: fl-pulse 0.7s steps(1) infinite; }
 .flight .qk.flash .cap { animation: fl-ignite 0.5s ease-out; }
+.flight .qk { transition: transform var(--fl-travel), box-shadow 0.08s; }
 .flight .qk.down { transform: translateY(2px); }
+.flight[data-skin="keycaps"] .qk.down { box-shadow: 0 0 0 #050606, 0 2px 4px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 3px 6px rgba(0, 0, 0, 0.65); }
 .flight[data-skin="keycaps"] .qm i { background: #050606; box-shadow: inset 0 1px 3px #000, 0 1px 0 rgba(255, 255, 255, 0.08); padding: 2px; }
 .flight[data-skin="keycaps"] .qk { border-radius: 7px; background: linear-gradient(#3a4145, #121517); box-shadow: 0 2px 0 #050606, 0 5px 9px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
 .flight[data-skin="keycaps"] .qk .cap { inset: 4px; border-radius: 4px; background: linear-gradient(#1b2023, #090b0c); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -10px 14px rgba(0, 0, 0, 0.55); transition: background 0.26s ease-out; }
@@ -255,7 +274,9 @@
 .flight .reqsplit .pn { display: flex; align-items: center; }
 .flight .reqsplit .reqs { flex: 1; }
 .flight .reqsplit .grds { flex: 1; gap: 10px; }
+.flight .reqsplit .gslot { flex: 1; }
 .flight .reqsplit .grd { flex: 1; height: 50px; font-size: 15px; letter-spacing: 1.6px; padding: 0 6px; }
+.flight .reqsplit .gcov { font-size: 15px; letter-spacing: 1.6px; }
 .flight .strip .ctx button { font: inherit; text-transform: uppercase; letter-spacing: 2.2px; font-size: 14px; background: none; border: 1px solid var(--hairline); padding: 3px 12px; font-weight: 600; color: var(--fl-dim); cursor: pointer; transition: background 0.2s, color 0.2s; }
 .flight .strip .ctx button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
 /* app additions to the context pair: theme.css paints a hovered button cyan, the prototype does not; the strip is
@@ -279,12 +300,12 @@
 /* quantum bars without ship.quantum: the slot stays, nothing fills it */
 .flight .qm.na { color: var(--fl-dim); }
 /* actions (slice 4): a pending rocker reads amber and pulses like a pending key (the key itself takes data-s="amber") */
-.flight[data-skin] .rock.pend button[data-m] { color: #ffc15a; text-shadow: 0 0 5px rgba(255, 170, 40, 0.9), 0 0 16px rgba(255, 170, 40, 0.5); animation: fl-pulse 0.5s ease-in-out infinite; }
+.flight[data-skin] .rock.pend button[data-m] { color: #ffc15a; text-shadow: 0 0 5px rgba(255, 170, 40, 0.9), 0 0 16px rgba(255, 170, 40, 0.5); animation: fl-pulse 0.5s steps(1) infinite; }
 .flight[data-skin="tiles"] .rock.pend button[data-m] { color: var(--amber); text-shadow: none; }
 /* requests, FLIGHT READY, PING and the guarded keys while main holds their press (R27): amber ring and face, the
    glyph pulses like a pending key */
 .flight[data-skin] .req.pend .btn, .flight[data-skin] .start.pend, .flight[data-skin] .scope.pend, .flight[data-skin] .grd.pend { color: #ffc15a; }
-.flight[data-skin] .req.pend .btn .ico, .flight[data-skin] .start.pend span, .flight[data-skin] .scope.pend .ico, .flight[data-skin] .grd.pend { animation: fl-pulse 0.5s ease-in-out infinite; }
+.flight[data-skin] .req.pend .btn .ico, .flight[data-skin] .start.pend span, .flight[data-skin] .scope.pend .ico, .flight[data-skin] .grd.pend { animation: fl-pulse 0.5s steps(1) infinite; }
 .flight[data-skin] .grd.pend { border-color: var(--amber); background: repeating-linear-gradient(-45deg, rgba(242, 165, 58, 0.22) 0 6px, transparent 6px 12px); }
 .flight[data-skin="keycaps"] .req.pend .btn, .flight[data-skin="keycaps"] .start.pend, .flight[data-skin="keycaps"] .scope.pend { box-shadow: 0 0 0 4px #0c0e0f, 0 0 0 5px #ffc15a, 0 0 14px rgba(255, 170, 40, 0.45), inset 0 2px 1px rgba(255, 255, 255, 0.3), inset 0 -4px 6px rgba(0, 0, 0, 0.5); }
 .flight[data-skin="tiles"] .req.pend .btn, .flight[data-skin="tiles"] .start.pend, .flight[data-skin="tiles"] .scope.pend { color: var(--amber); border-color: var(--amber); }
@@ -330,6 +351,6 @@
 /* reduced motion: every animation and every transition above is off (§9 "all of it"); the transition list names
    the same selectors as the rules that set them, so it wins by order, not by weight */
 @media (prefers-reduced-motion: reduce) {
-  .flight[data-skin] .rock.pend button[data-m], .flight[data-skin] .req.pend .btn .ico, .flight[data-skin] .start.pend span, .flight[data-skin] .scope.pend .ico, .flight[data-skin] .grd.pend, .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap, .flight .dial .scale.out, .flight .dial .scale.in, .flight .beat, .flight .bpm { animation: none; }
-  .flight .grd.hold::after, .flight .start, .flight .scope, .flight .scope.charging, .flight[data-skin="keycaps"] .scope, .flight[data-skin="keycaps"] .scope.charging, .flight[data-skin="tiles"] .scope.charging, .flight[data-skin="keycaps"] .key, .flight[data-skin="keycaps"] .req .btn, .flight[data-skin="tiles"] .req .btn, .flight .key .legend, .flight .rock button, .flight .key .cap, .flight .cell, .flight .key .lampbar, .flight .rock button::after, .flight[data-skin="tiles"] .key, .flight[data-skin="tiles"] .rock button, .flight .req .btn, .flight .dial, .flight .qk .legend, .flight[data-skin="keycaps"] .qk .cap, .flight .strip .ctx button { transition: none; }
+  .flight[data-skin] .rock.pend button[data-m], .flight[data-skin] .req.pend .btn .ico, .flight[data-skin] .start.pend span, .flight[data-skin] .scope.pend .ico, .flight[data-skin] .grd.pend, .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap, .flight .gcov.pend span, .flight .dial .scale.out, .flight .dial .scale.in, .flight .beat, .flight .bpm { animation: none; }
+  .flight .grd.hold::after, .flight .start, .flight .scope, .flight .scope.charging, .flight[data-skin="keycaps"] .scope, .flight[data-skin="keycaps"] .scope.charging, .flight[data-skin="tiles"] .scope.charging, .flight[data-skin="keycaps"] .key, .flight[data-skin="keycaps"] .req .btn, .flight[data-skin="tiles"] .req .btn, .flight .key .legend, .flight .rock button, .flight .key .cap, .flight .cell, .flight .key .lampbar, .flight .rock button::after, .flight[data-skin="tiles"] .key, .flight[data-skin="tiles"] .rock button, .flight .req .btn, .flight .dial, .flight .qk .legend, .flight[data-skin="keycaps"] .qk .cap, .flight .strip .ctx button, .flight .qk, .flight .gcov { transition: none; }
 }

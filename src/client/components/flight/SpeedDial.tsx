@@ -5,6 +5,7 @@ import { fmtGrouped, NONE } from '@core/flight/format'
 import { masterMode } from '@core/flight/hudModel'
 import { useBca } from '../../BcaProvider'
 import { useTelemetryFrame, useTelemetrySelector } from '../../flight/useTelemetry'
+import { DialGlass } from './DialGlass'
 import { arc, Eased, f, P, reducedMotion, writeText } from './instrument'
 import { Meter, type MeterHandle } from './Meter'
 
@@ -242,6 +243,7 @@ export function SpeedDial(): React.JSX.Element {
             </text>
           </g>
         )}
+        <DialGlass cx={CX} cy={CY} r={R + 10} />
       </svg>
       <Meter nov label="BOOST" segments={20} testId="m-boost" ref={boost} />
     </>

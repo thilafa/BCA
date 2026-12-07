@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { NONE } from '@core/flight/format'
 import { useTelemetryFrame } from '../../flight/useTelemetry'
+import { DialGlass } from './DialGlass'
 import { P, writeText } from './instrument'
 
 // the prototype's health ring: centre, outer radius, 40 segments over 270° from -135°
@@ -75,6 +76,7 @@ export function HealthPanel(): React.JSX.Element {
         <text className="f-steel" x={HX} y={HY + 50} fontSize={12} textAnchor="middle" letterSpacing={2}>
           HEALTH %
         </text>
+        <DialGlass cx={HX} cy={HY} r={HR + 20} />
       </svg>
       <div className="pulse na" ref={pulse} data-testid="pulse">
         <div className="well tape">

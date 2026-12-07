@@ -1,7 +1,7 @@
 // The dev-only FLIGHT preview: the HUD view with its BCA key (the menu does not open here), rendered from a fixture frame instead of a server,
 // so it can be screenshotted against docs/design/flight-hud/prototype.html. Not part of the production build.
 // Query: ?skin=keycaps|tiles&frame=full|live|none|changed&ctx=ship|foot&ship=c2|gladius|unknown&mode=scm|nav|inferred
-//        &speed=<m/s>&actions=on&pending=<control id>[,<control id>…]
+//        &speed=<m/s>&actions=on&pending=<control id>[,<control id>…]&guard=lifted
 // `ship` picks the speeds table row the frame's ship is known as (`unknown`: none, so the dial has no scale), `mode`
 // the master mode the frame reports (`inferred`: none; the frame is then re-sent every 100 ms so the dial can infer
 // it from the speed), `speed` a speed in place of the frame's. `actions=on` draws ALLOW BCA TO SEND ACTIONS on with
@@ -9,7 +9,8 @@
 // a press is accepted and goes nowhere. `pending` draws those controls pending (e.g. `pending=gear`, `pending=wave`)
 // and implies it. `ctx=foot` pins ON FOOT and sends the on-foot actor (the prototype's demo values) in place of the
 // frame's sections; `frame=live` sends it LIVE-shaped (no crime stat, jurisdiction or armistice) with the log's in
-// their place; `frame=none` still sends no frame, so every reading is unavailable.
+// their place; `frame=none` still sends no frame, so every reading is unavailable. `guard=lifted` (with `actions=on`)
+// keeps the EJECT / EXIT guard covers lifted: a lifted cover closes by itself after 5 s, so the preview lifts it again.
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/barlow-condensed/500.css'
@@ -40,6 +41,9 @@ const pending = parsePending(query.get('pending'))
 const api = previewApi(skin, frame, { ship, mode, speed, actions, pending, context: ctx })
 // the inferred mode steps per frame: keep the frames coming, as the game would
 if (mode === 'inferred') setInterval(() => api.telemetry.push(api.telemetry.telemetryFrame), 100)
+if (query.get('guard') === 'lifted') {
+  setInterval(() => document.querySelectorAll<HTMLButtonElement>('.gcov[aria-expanded="false"]:not(:disabled)').forEach((b) => b.click()), 200)
+}
 
 function Preview(): React.JSX.Element {
   return (
@@ -54,7 +58,7 @@ function Preview(): React.JSX.Element {
   )
 }
 
-document.title = `FLIGHT preview · ${skin} · ${frame} · ${ctx} · ${ship}${mode ? ` · ${mode}` : ''}${speed !== null ? ` · ${speed} m/s` : ''}${actions ? ' · actions' : ''}${pending.length ? ` · pending ${pending.join(',')}` : ''}`
+document.title = `FLIGHT preview · ${skin} · ${frame} · ${ctx} · ${ship}${mode ? ` · ${mode}` : ''}${speed !== null ? ` · ${speed} m/s` : ''}${actions ? ' · actions' : ''}${pending.length ? ` · pending ${pending.join(',')}` : ''}${query.get('guard') === 'lifted' ? ' · guard lifted' : ''}`
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
     <Preview />
