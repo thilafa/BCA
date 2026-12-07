@@ -177,7 +177,7 @@ describe('MapScene', () => {
     const flown: MapModel = {
       ...model,
       trail: [{ from: [-20 * GM, 0, 0], to: [10 * GM, 5 * GM, 1 * GM] }],
-      done: [{ locationId: 'checkmate', name: 'Checkmate', pos: [-20 * GM, 0, 0] }]
+      done: [{ locationId: 'checkmate', name: 'Checkmate', pos: [-20 * GM, 0, 0], stops: [0, 2] }]
     }
     const htmlText = (node: unknown): string => {
       if (typeof node === 'string' || typeof node === 'number') return String(node)
@@ -210,6 +210,19 @@ describe('MapScene', () => {
       const span = checks[0]!.children as { props: { className: string; title: string } }
       expect(span.props.className).toBe('map-done-mark')
       expect(span.props.title).toBe('DONE · Checkmate')
+    })
+
+    it('past stops P10: the check of the open done stop gets the cyan ring (still letting the pointer through)', async () => {
+      const classOf = async (openDone: number | null): Promise<string> => {
+        drei.html = []
+        await render({ model: flown, openDone })
+        const check = drei.html.filter((h) => htmlText(h.children) === '✓').at(-1)!
+        return (check.children as { props: { className: string } }).props.className
+      }
+      expect(await classOf(2)).toBe('map-done-mark active')
+      expect(await classOf(0)).toBe('map-done-mark active')
+      expect(await classOf(1)).toBe('map-done-mark')
+      expect(await classOf(null)).toBe('map-done-mark')
     })
 
     it('nothing flown: no trail and no check', async () => {

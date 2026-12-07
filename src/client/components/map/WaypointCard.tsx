@@ -2,7 +2,9 @@ import { useState, type ReactNode } from 'react'
 import type { QtEstimate } from '@core/plan/qt'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { QtTime } from '../route/QtTime'
+import type { DoneRow } from './mapCards'
 import type { CardLine, WaypointCardModel } from './mapModel'
+import { DoneRows } from './MapTargetCards'
 
 export interface WaypointCardProps {
   card: WaypointCardModel
@@ -16,6 +18,9 @@ export interface WaypointCardProps {
   body?: ReactNode
   /** the leg's estimated quantum travel time (Polish 3) */
   qt?: QtEstimate | null
+  /** the run's done stops at this place (past stops P10), after the stop ahead; OPEN opens one in the Route list */
+  done?: DoneRow[]
+  onOpenDone?: (index: number) => void
 }
 
 /** `64 SCU COPPER`, or for an estimate `? SCU COPPER (EST 64)` */
@@ -35,7 +40,7 @@ function Line({ kind, line }: { kind: 'DROP' | 'PICK'; line: CardLine }): React.
  * none), its DROP and PICK lines in destination colors (estimates amber), the leg, OPEN CONTRACTS and,
  * for unknown pickups, SCU HERE?.
  */
-export function WaypointCard({ card, contracts, onOpenContract, onScuHere, onClose, body, qt = null }: WaypointCardProps): React.JSX.Element {
+export function WaypointCard({ card, contracts, onOpenContract, onScuHere, onClose, body, qt = null, done = [], onOpenDone }: WaypointCardProps): React.JSX.Element {
   const [choosing, setChoosing] = useState(false)
   const openContracts = (): void => {
     if (contracts.length === 1) onOpenContract(contracts[0]!.id)
@@ -86,6 +91,7 @@ export function WaypointCard({ card, contracts, onOpenContract, onScuHere, onClo
           ))}
         </div>
       )}
+      {onOpenDone && <DoneRows rows={done} onOpenDone={onOpenDone} />}
       {body}
     </section>
   )

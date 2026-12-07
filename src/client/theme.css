@@ -4896,6 +4896,48 @@ p.red {
   pointer-events: none;
 }
 
+/* past stops P10: the place of the open done stop, ringed in cyan (still letting the pointer through) */
+.map-done-mark.active {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--cyan);
+  border-radius: 50%;
+  color: var(--cyan);
+}
+
+/* past stops P10: the run's done stops at a place, under its row in a place card or a stop's card */
+.map-done-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-done-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--touch);
+  padding: 0 0 0 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.map-done-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-done-open {
+  flex: none;
+  color: var(--cyan);
+}
+
 /* HISTORY: the archived runs, newest first; one opens its contracts and stops */
 .history {
   display: flex;

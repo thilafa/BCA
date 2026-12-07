@@ -419,8 +419,8 @@ describe('Polish 4: the flown trail and the done stops', () => {
       { from: at('free-station'), to: [-20_000_000 * KM, 0, 0] }
     ])
     expect(m.done).toEqual([
-      { locationId: 'ruin-mirror', name: 'Ruin Mirror', pos: [-20_000_000 * KM, 0, 0] },
-      { locationId: 'free-station', name: 'Free Station', pos: at('free-station') }
+      { locationId: 'ruin-mirror', name: 'Ruin Mirror', pos: [-20_000_000 * KM, 0, 0], stops: [0, 2] },
+      { locationId: 'free-station', name: 'Free Station', pos: at('free-station'), stops: [1] }
     ])
     expect(m.routeSegments).toEqual(without.routeSegments)
     expect(m.markers).toEqual(without.markers)
@@ -430,6 +430,14 @@ describe('Polish 4: the flown trail and the done stops', () => {
     const m = buildMapModel(planOf([stop('bloom-orbit')]), LOCATIONS, BODIES, PYRO, COLORS, {}, null, ['ruin-mirror', null, 'free-station'])
     expect(m.trail).toEqual([{ from: [-20_000_000 * KM, 0, 0], to: at('free-station') }])
     expect(m.done!.map((d) => d.locationId)).toEqual(['ruin-mirror', 'free-station'])
+  })
+
+  it('done keeps every run stop index of a place', () => {
+    const m = buildMapModel(planOf([stop('bloom-orbit')]), LOCATIONS, BODIES, PYRO, COLORS, {}, null, ['free-station', 'ruin-mirror', null, 'free-station', 'ruin-mirror'])
+    expect(m.done!.map((d) => [d.locationId, d.stops])).toEqual([
+      ['free-station', [0, 3]],
+      ['ruin-mirror', [1, 4]]
+    ])
   })
 
   it('a trail between systems runs through the gateways; each view checks only its own places', () => {

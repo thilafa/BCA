@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import type { Location } from '@core/data/reference'
+import type { AppState, StopRecord } from '@core/model/types'
 import { useBca } from '../../src/client/BcaProvider'
 import type { MapCanvasProps } from '../../src/client/components/map/MapCanvas'
 import { RouteScreen } from '../../src/client/screens/RouteScreen'
@@ -118,6 +119,55 @@ describe('ALL view', () => {
     act(() => map.props!.onOpenSystem!('nyx'))
     expect(map.props!.view).toEqual({ mode: 'system', system: 'nyx' })
     expect(screen.getByRole('button', { name: 'NYX' })).toHaveAttribute('aria-pressed', 'true')
+  })
+})
+
+describe('past stops P10: the map opens a done stop', () => {
+  const local = (h: number, m: number): string => new Date(2026, 11, 7, h, m).toISOString()
+  const STOPS: StopRecord[] = [
+    { place: 'tressler', at: local(13, 2), cargo: [{ contractId: 'C1', side: 'pick', scu: 64, boxes: 4 }], leg: null },
+    { place: 'seraphim', at: local(13, 21), cargo: [{ contractId: 'C1', side: 'drop', scu: 32, boxes: 2 }], leg: null }
+  ]
+  const withRun = (): Partial<AppState> => ({ run: { id: 'r', startedAt: local(12, 0), stops: STOPS, contractIds: ['C1'] } })
+  const doneItems = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>('.stop-scroll .done-item'))
+  const doneRow = (i: number): HTMLElement => doneItems()[i]!.querySelector<HTMLElement>('.done-row')!
+
+  beforeEach(() => localStorage.clear())
+
+  it('gives the map each done stop’s words and the open one', () => {
+    mockBca({ locations: PLACED }, withRun())
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(map.props!.doneText!(1)).toBe('✓ 13:21 · DROP 32 SCU')
+    // Seraphim, the only placed one, is in Pyro
+    fireEvent.click(screen.getByRole('button', { name: 'PYRO' }))
+    expect(map.props!.model.done!.map((d) => [d.locationId, d.stops])).toEqual([['seraphim', [1]]])
+    expect(map.props!.openDone ?? null).toBeNull()
+  })
+
+  it('OPEN from the map opens the done row in the list and scrolls it into view', () => {
+    // the owner had hidden the done stops: OPEN shows them
+    localStorage.setItem('bca.routeShowDone', 'hidden')
+    mockBca({ locations: PLACED }, withRun())
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(doneItems()).toHaveLength(0)
+    act(() => map.props!.onOpenDone!(1))
+    expect(doneRow(1)).toHaveAttribute('aria-expanded', 'true')
+    expect(doneRow(0)).toHaveAttribute('aria-expanded', 'false')
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1)).toBe(doneItems()[1])
+    // OPEN again on the open stop keeps it open and scrolls to it again
+    vi.mocked(Element.prototype.scrollIntoView).mockClear()
+    act(() => map.props!.onOpenDone!(1))
+    expect(doneRow(1)).toHaveAttribute('aria-expanded', 'true')
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1)).toBe(doneItems()[1])
+  })
+
+  it('opening a done row marks its DoneMark active', () => {
+    mockBca({ locations: PLACED }, withRun())
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    fireEvent.click(doneRow(1))
+    expect(map.props!.openDone).toBe(1)
+    fireEvent.click(doneRow(1))
+    expect(map.props!.openDone ?? null).toBeNull()
   })
 })
 

@@ -15,7 +15,7 @@ describe('fix round 1: card rows', () => {
   })
 
   it("a stop with no location colour gets its kind colour on its badge, as on the map; a station's estimated position shows on its row", () => {
-    const place = { locationId: 'hub', name: 'Hub', kind: 'station' as const, stopNumbers: [4], color: null, hasElevator: null, approx: true }
+    const place = { locationId: 'hub', name: 'Hub', kind: 'station' as const, stopNumbers: [4], color: null, hasElevator: null, approx: true, done: [] }
     const { container } = render(<PlaceRow place={place} elevator={false} onZoomTo={() => {}} onSelectStop={() => {}} />)
     expect((container.querySelector('.map-badge') as HTMLElement).style.background).toBe('rgb(216, 222, 224)')
     expect(container.querySelector('.map-row-est.amber')).not.toBeNull()

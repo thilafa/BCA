@@ -9,6 +9,7 @@ import { BodySection } from './BodySection'
 import { LazyMapCanvas } from './LazyMapCanvas'
 import { LocationTooltip } from './LocationTooltip'
 import type { MapCommands } from './MapCanvas'
+import { doneCardText, doneRowsAt, type DoneText } from './mapCards'
 import { MapControlsBar } from './MapControlsBar'
 import { buildMapModel, stopCard, type MapMarker, type MapModel, type MapView } from './mapModel'
 import { viewForStop } from './mapSync'
@@ -30,14 +31,26 @@ export interface RouteMapSync {
   /** picked on the map: selected (the list scrolls to it) */
   selectFromMap: (stop: number) => void
   clearSelection: () => void
+  /** the open done stop (its run.stops index, past stops P10): its check on the map is ringed */
+  openDone: number | null
+  /** OPEN on a done stop's row on the map: the Route list opens that stop and scrolls to it */
+  openDoneFromMap: (index: number) => void
 }
+
+/** the Route screen's open done stop (per device screen state), as the map reads and opens it */
+export interface RouteMapDone {
+  open: number | null
+  onOpen: (index: number) => void
+}
+
+const NO_DONE: RouteMapDone = { open: null, onOpen: () => {} }
 
 /**
  * The map view and the selected stop for the Route screen. The view opens on the next stop's system;
  * a selection belongs to its stop, so it ends when the plan moves another stop into that position.
  * Without the map (`enabled` false: no WebGL) no model is built.
  */
-export function useRouteMap(plan: PlanView | null, state: AppState | null, locations: Location[], bodies: Body[], enabled = true): RouteMapSync {
+export function useRouteMap(plan: PlanView | null, state: AppState | null, locations: Location[], bodies: Body[], enabled = true, done: RouteMapDone = NO_DONE): RouteMapSync {
   const [picked, setView] = useState<MapView | null>(null)
   const [selected, setSelected] = useState<{ n: number; locationId: string } | null>(null)
   const commands = useRef<MapCommands | null>(null)
@@ -72,7 +85,9 @@ export function useRouteMap(plan: PlanView | null, state: AppState | null, locat
       if (!model.unplaced.includes(n)) commands.current?.frameStop(n)
     },
     selectFromMap: select,
-    clearSelection: () => setSelected(null)
+    clearSelection: () => setSelected(null),
+    openDone: done.open,
+    openDoneFromMap: done.onOpen
   }
 }
 
@@ -96,6 +111,13 @@ export interface RouteMapProps {
 export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract, scuHereStop, onScuHere, onContextLost, qt = [] }: RouteMapProps): React.JSX.Element {
   const { view, model, selectedStop } = sync
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
+  // past stops P10: each done stop's row in the place cards, `✓ 13:21 · DROP 32 SCU`
+  const runStops = state.run?.stops
+  const doneText = useMemo<DoneText>(() => (i) => {
+    const s = runStops?.[i]
+    return s ? doneCardText(s) : ''
+  }, [runStops])
+  const doneRows = (locationId: string) => doneRowsAt(model, locationId, doneText)
 
   // FOCUS (a double click or tap, a FOCUS row): one fluid map, no separate view; the body's system view (picked
   // first when another view shows) flies to the body, framed with its moons and places
@@ -106,7 +128,8 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
     sync.commands.current?.frameBody(id)
   }
   // MC-R15: a station's tooltip and a stop's card lead to the body the place belongs to
-  const bodySection = (id: string | null | undefined): React.ReactNode => {
+  // `openDone`: OPEN on a done stop's row there (the card or tooltip it sits in closes)
+  const bodySection = (id: string | null | undefined, openDone: (index: number) => void): React.ReactNode => {
     const body = id ? model.bodies.find((b) => b.id === id) : undefined
     return body ? (
       <BodySection
@@ -114,8 +137,15 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
         onFocus={() => focusOn(body.id)}
         onZoomTo={(locationId) => sync.commands.current?.zoomToPlace(locationId)}
         onSelectStop={sync.selectFromMap}
+        doneRows={doneRows}
+        onOpenDone={openDone}
       />
     ) : null
+  }
+  /** OPEN in the selected stop's card: the card closes, the Route list opens the done stop */
+  const openDoneFromCard = (index: number): void => {
+    sync.clearSelection()
+    sync.openDoneFromMap(index)
   }
 
   const stop = selectedStop === null ? undefined : plan.stops[selectedStop - 1]
@@ -130,16 +160,25 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
         onScuHere={selectedStop === scuHereStop ? onScuHere : undefined}
         onClose={sync.clearSelection}
         qt={qt[selectedStop - 1] ?? null}
-        body={bodySection(model.markers.find((m) => m.stopNumbers.includes(selectedStop))?.body)}
+        done={doneRows(stop.locationId)}
+        onOpenDone={openDoneFromCard}
+        body={bodySection(model.markers.find((m) => m.stopNumbers.includes(selectedStop))?.body, openDoneFromCard)}
       />
     ) : null
 
-  const placeTooltip = (m: MapMarker): React.ReactNode => {
+  // `openDone` closes the tooltip and opens the done stop in the Route list
+  const placeTooltip = (m: MapMarker, openDone: (index: number) => void): React.ReactNode => {
     const loc = locationById.get(m.locationId)
     if (!loc) return null
     return (
-      <LocationTooltip name={loc.name} hasElevator={state.elevatorOverrides[loc.id] ?? loc.hasElevator} approx={m.approx}>
-        {bodySection(m.body)}
+      <LocationTooltip
+        name={loc.name}
+        hasElevator={state.elevatorOverrides[loc.id] ?? loc.hasElevator}
+        approx={m.approx}
+        done={doneRows(loc.id)}
+        onOpenDone={openDone}
+      >
+        {bodySection(m.body, openDone)}
       </LocationTooltip>
     )
   }
@@ -157,6 +196,9 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
         onContextLost={onContextLost}
         card={card}
         placeTooltip={placeTooltip}
+        openDone={sync.openDone}
+        doneText={doneText}
+        onOpenDone={sync.openDoneFromMap}
       />
       <MapControlsBar
         view={view}

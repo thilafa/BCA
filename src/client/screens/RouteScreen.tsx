@@ -64,7 +64,13 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }:
   // a lost WebGL context ends the 3D map for this screen: the 2D chart and the same list take over
   const [contextLost, setContextLost] = useState(false)
   const webgl = useMemo(hasWebGL, []) && !contextLost
-  const map = useRouteMap(plan, state, locations, bodies, webgl)
+  // P10: OPEN on a done stop's row on the map opens it in the list, which shows and scrolls to it
+  const [doneReveal, setDoneReveal] = useState<{ index: number } | null>(null)
+  const openDoneFromMap = (index: number): void => {
+    setOpenDone(index)
+    setDoneReveal({ index })
+  }
+  const map = useRouteMap(plan, state, locations, bodies, webgl, { open: openDone, onOpen: openDoneFromMap })
   // M2: once another stop is next (this one done elsewhere), its panel is gone for good: a later return there does
   // not reopen it unasked
   const nextAt = plan?.nextStop?.locationId ?? null
@@ -122,6 +128,7 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }:
       view={doneView}
       marks={marks}
       onShowInHold={onShowInHold}
+      reveal={doneReveal}
     />
   )
   const startName = state.currentLocation !== null ? (locationById.get(state.currentLocation)?.name ?? state.currentLocation) : null

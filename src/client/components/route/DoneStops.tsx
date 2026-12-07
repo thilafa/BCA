@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Location } from '@core/data/reference'
 import { codeOf } from '@core/model/commodityCodes'
 import type { PastStopView } from '@core/model/pastStops'
@@ -31,6 +31,11 @@ export interface DoneStopsProps {
   /** the cargo marks (commodityCodes) */
   marks: ReadonlyMap<string, string>
   onShowInHold(view: PastStopView): void
+  /**
+   * OPEN on the map (past stops P10): show the list if it was hidden and scroll that stop's row into view; a new
+   * object for every request
+   */
+  reveal?: { index: number } | null
 }
 
 /**
@@ -39,8 +44,21 @@ export interface DoneStopsProps {
  * Each row is a button that opens the stop in place (past stops §5.1): its movements, what became of the cargo picked
  * up there, and SHOW IN HOLD. Done stops carry no stop number (P8).
  */
-export function DoneStops({ stops, locationById, openIndex, onToggle, view, marks, onShowInHold }: DoneStopsProps): React.JSX.Element | null {
+export function DoneStops({ stops, locationById, openIndex, onToggle, view, marks, onShowInHold, reveal = null }: DoneStopsProps): React.JSX.Element | null {
   const [show, setShow] = useState(storedShow)
+  // P10: a stop opened from the map is shown (this time only, the choice is kept) and scrolled to, once its row is drawn
+  const items = useRef(new Map<number, HTMLLIElement>())
+  const pending = useRef<number | null>(null)
+  useEffect(() => {
+    if (reveal === null) return
+    pending.current = reveal.index
+    setShow(true)
+  }, [reveal])
+  useEffect(() => {
+    if (pending.current === null || !show) return
+    items.current.get(pending.current)?.scrollIntoView?.({ block: 'nearest' })
+    pending.current = null
+  })
   if (stops.length === 0) return null
   const toggle = (): void => {
     const next = !show
@@ -64,7 +82,14 @@ export function DoneStops({ stops, locationById, openIndex, onToggle, view, mark
             const open = openView?.index === i
             const detailId = `done-detail-${i}`
             return (
-              <li key={`${i}-${s.at}`} className="done-item">
+              <li
+                key={`${i}-${s.at}`}
+                className="done-item"
+                ref={(el) => {
+                  if (el) items.current.set(i, el)
+                  else items.current.delete(i)
+                }}
+              >
                 <button
                   type="button"
                   className="done-row touch-target mono"

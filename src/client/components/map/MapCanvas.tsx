@@ -5,6 +5,7 @@ import { SphereGeometry, type Camera, type Scene } from 'three'
 import { HtmlTarget } from '../hold/htmlTarget'
 import { MapLoading } from './MapLoading'
 import { GRID_UNIT, UNIT_M, inflateCap, latLongSegments, neighbourhoodBox, orbitRing, toWorld, worldBounds, type V3 } from './mapGeometry'
+import type { DoneText } from './mapCards'
 import { markerLook } from './mapKinds'
 import { zoomScale, zoomSubjectsOf, zoomToDistance, type ZoomSubject } from './mapZoom'
 import type { MapMarker, MapModel, MapView } from './mapModel'
@@ -36,14 +37,20 @@ export interface MapCanvasProps {
   onFocus?: (bodyId: string) => void
   /** the selected stop's waypoint card (DOM), anchored at its marker */
   card?: ReactNode
-  /** the tooltip of a place without a stop, shown on mouse hover or a tap */
-  placeTooltip?: (marker: MapMarker) => ReactNode
+  /** the tooltip of a place without a stop, shown on a click or tap; `onOpenDone` opens a done stop and closes it */
+  placeTooltip?: (marker: MapMarker, onOpenDone: (index: number) => void) => ReactNode
   /** a system cluster was clicked in ALL view */
   onOpenSystem?: (system: SystemId) => void
   /** the browser took the WebGL context away: the owner shows the 2D chart instead */
   onContextLost?: () => void
   /** the view commands: FIT ROUTE, RESET VIEW, frame a stop, fly to a body */
   ref?: Ref<MapCommands>
+  /** the open done stop (its run.stops index, past stops P10): its place's check gets the cyan ring */
+  openDone?: number | null
+  /** a done stop's words by its run.stops index, for its row in the place cards */
+  doneText?: DoneText
+  /** OPEN on a done stop's row in a place card: the Route list opens that stop */
+  onOpenDone?: (index: number) => void
 }
 
 export type { MapCommands }
@@ -56,7 +63,7 @@ export interface MapSceneProps extends MapCanvasProps {
 const viewKeyOf = (view: MapView): string => (view.mode === 'all' ? 'all' : `system:${view.system}`)
 
 /** Everything inside the canvas: grid, orbits, bodies, markers, route, exits, labels and the controls. */
-export function MapScene({ model, view, selectedStop = null, onSelectStop, onFocus, onOpenSystem, card, placeTooltip, ref, htmlTarget }: MapSceneProps): React.JSX.Element {
+export function MapScene({ model, view, selectedStop = null, onSelectStop, onFocus, onOpenSystem, card, placeTooltip, ref, htmlTarget, openDone = null, doneText, onOpenDone }: MapSceneProps): React.JSX.Element {
   const unit = UNIT_M[view.mode]
   const geometries = sharedBodyGeometries()
 
@@ -132,10 +139,12 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
     // there (frameBody), one path for all of them
     onFocus: (bodyId) => onFocus?.(bodyId),
     onZoomTo: (locationId) => zoomToPlace.current(locationId),
-    placeTooltip: placeTooltip && ((i) => placeTooltip(model.markers[i]!)),
+    placeTooltip: placeTooltip && ((i, open) => placeTooltip(model.markers[i]!, open)),
     stopCardAt: cardMarker?.world ?? null,
     selectedStop,
-    htmlTarget
+    htmlTarget,
+    doneText,
+    onOpenDone
   })
   const { min, max } = useMemo(() => worldBounds(model.bounds, unit), [model.bounds, unit])
   const radius = Math.max(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, 1)
@@ -162,7 +171,7 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
   const fitPoints = useMemo(() => [...route, ...startLeg, ...(startWorld ? [startWorld] : [])], [route, startLeg, startWorld])
   // Polish 4: the flown trail and the done checks (FIT ROUTE frames the route ahead, not the trail)
   const trail = useMemo(() => (model.trail ?? []).flatMap((s) => [toWorld(s.from, unit), toWorld(s.to, unit)]), [model.trail, unit])
-  const done = useMemo(() => (model.done ?? []).map((d) => ({ id: d.locationId, world: toWorld(d.pos, unit), name: d.name })), [model.done, unit])
+  const done = useMemo(() => (model.done ?? []).map((d) => ({ id: d.locationId, world: toWorld(d.pos, unit), name: d.name, stops: d.stops })), [model.done, unit])
   // §11: what a wheel or pinch zoom closes in on: every body (its true radius), every station and gateway
   const zoomSubjects = useMemo(() => zoomSubjectsOf(bodies, markers), [bodies, markers])
   const guards = useMemo(() => zoomSubjects.filter((s) => s.r > 0), [zoomSubjects])
@@ -198,7 +207,7 @@ export function MapScene({ model, view, selectedStop = null, onSelectStop, onFoc
       <Markers markers={markers} selectedStop={selectedStop} card={card} events={targets.events} origin={origin} />
       {startWorld && model.start && <StartBadge world={startWorld} name={model.start.name} />}
       {done.map((d) => (
-        <DoneMark key={d.id} world={d.world} name={d.name} />
+        <DoneMark key={d.id} world={d.world} name={d.name} active={openDone !== null && d.stops.includes(openDone)} />
       ))}
       {exits.map((x) => (
         <ExitArrow key={x.id} id={x.id} world={x.world} star={nearestStar(x.world) ?? [0, 0, 0]} />

@@ -74,6 +74,15 @@ export interface MapCluster {
   summary: string
 }
 
+/** a place of the run's done stops (Polish 4), checked once however often the run stopped there */
+export interface MapDone {
+  locationId: string
+  name: string
+  pos: V3
+  /** the run.stops indices at this place, in completion order */
+  stops: number[]
+}
+
 /** where the route starts (AppState.currentLocation), drawn as the START badge (Polish 3) */
 export interface MapStart {
   locationId: string
@@ -88,8 +97,9 @@ export interface MapModel {
   startSegments?: { from: V3; to: V3 }[]
   /** Polish 4: the path the run has flown between its done stops (through gateways like the route): a faded trail */
   trail?: { from: V3; to: V3 }[]
-  /** Polish 4: the run's done stops the view shows, each place once: a small check */
-  done?: { locationId: string; name: string; pos: V3 }[]
+  /** Polish 4: the run's done stops the view shows, each place once: a small check; `stops` are the run.stops indices
+   * at that place, in completion order (past stops P10: its card rows) */
+  done?: MapDone[]
   markers: MapMarker[]
   bodies: MapBody[]
   routeSegments: MapSegment[]
@@ -363,15 +373,23 @@ export function buildMapModel(
   const startSegments = startPlaced && first ? legOf(startPlaced, first.p).lines.map(([from, to]) => ({ from, to })) : []
 
   // ---- the flown trail and the done checks (Polish 4): the run's done stops in completion order
-  const flownPlaced = flown.flatMap((id) => {
+  const flownPlaced = flown.flatMap((id, index) => {
     const p = id === null ? undefined : placedById.get(id)
-    return p ? [p] : []
+    return p ? [{ p, index }] : []
   })
   const trail: { from: V3; to: V3 }[] = []
   for (let i = 0; i + 1 < flownPlaced.length; i++) {
-    for (const [from, to] of legOf(flownPlaced[i]!, flownPlaced[i + 1]!).lines) trail.push({ from, to })
+    for (const [from, to] of legOf(flownPlaced[i]!.p, flownPlaced[i + 1]!.p).lines) trail.push({ from, to })
   }
-  const done = [...new Map(flownPlaced.filter(inScope).map((p) => [p.loc.id, { locationId: p.loc.id, name: p.loc.name, pos: transform(p.system, p.pos) }])).values()]
+  // each place once, with every run stop made there (past stops P10)
+  const doneByPlace = new Map<string, MapDone>()
+  for (const { p, index } of flownPlaced) {
+    if (!inScope(p)) continue
+    const seen = doneByPlace.get(p.loc.id)
+    if (seen) seen.stops.push(index)
+    else doneByPlace.set(p.loc.id, { locationId: p.loc.id, name: p.loc.name, pos: transform(p.system, p.pos), stops: [index] })
+  }
+  const done = [...doneByPlace.values()]
 
   // ---- lanes between the clusters (ALL)
   let lanes: { from: V3; to: V3 }[] | undefined

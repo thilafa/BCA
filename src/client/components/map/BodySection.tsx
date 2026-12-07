@@ -1,3 +1,4 @@
+import type { DoneRow } from './mapCards'
 import type { MapBody } from './mapModel'
 import { BodyRow, PlaceRow } from './MapTargetCards'
 
@@ -7,6 +8,9 @@ export interface BodySectionActions {
   onZoomTo: (locationId: string) => void
   /** a surface stop's row also selects that stop (its card opens) */
   onSelectStop: (stop: number) => void
+  /** the run's done stops at a surface place (past stops P10), and OPEN on one; without them no done rows */
+  doneRows?: (locationId: string) => DoneRow[]
+  onOpenDone?: (index: number) => void
 }
 
 /**
@@ -15,7 +19,7 @@ export interface BodySectionActions {
  * cards' (fix round 1): it zooms the map to the place (at its body), a stop's also selects it. A plain
  * function (no hooks): the body section of a station's tooltip or a stop's card (MC-R15) uses it.
  */
-export function bodyPlaces(body: Pick<MapBody, 'id' | 'name' | 'kind' | 'approx' | 'outposts'>, { onFocus, onZoomTo, onSelectStop }: BodySectionActions): React.JSX.Element {
+export function bodyPlaces(body: Pick<MapBody, 'id' | 'name' | 'kind' | 'approx' | 'outposts'>, { onFocus, onZoomTo, onSelectStop, doneRows, onOpenDone }: BodySectionActions): React.JSX.Element {
   return (
     <>
       <BodyRow body={body} onFocus={onFocus} />
@@ -23,7 +27,13 @@ export function bodyPlaces(body: Pick<MapBody, 'id' | 'name' | 'kind' | 'approx'
         <ul className="map-target-places" aria-label={`${body.name} surface places`}>
           {body.outposts.map((o) => (
             <li key={o.locationId}>
-              <PlaceRow place={{ ...o, kind: 'surface', approx: false }} elevator onZoomTo={onZoomTo} onSelectStop={onSelectStop} />
+              <PlaceRow
+                place={{ ...o, kind: 'surface', approx: false, done: doneRows?.(o.locationId) ?? [] }}
+                elevator
+                onZoomTo={onZoomTo}
+                onSelectStop={onSelectStop}
+                onOpenDone={onOpenDone}
+              />
             </li>
           ))}
         </ul>
