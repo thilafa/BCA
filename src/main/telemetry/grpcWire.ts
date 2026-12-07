@@ -44,4 +44,9 @@ export class MessageFramer {
     }
     return messages
   }
+
+  /** bytes of an unfinished message are waiting: the stream ended mid-frame */
+  get partial(): boolean {
+    return this.pending.length > 0
+  }
 }

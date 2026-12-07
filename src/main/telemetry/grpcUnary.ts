@@ -13,7 +13,8 @@ export type GrpcUnaryResult = { ok: true; response: Uint8Array } | { ok: false; 
  * One unary gRPC call to 127.0.0.1:<port> over cleartext HTTP/2 (prior knowledge). Never throws.
  * `refused`: the connection was refused, reset or closed before an answer. `timeout`: no answer within `timeoutMs`.
  * `unimplemented`: grpc-status 12 (the game has no such RPC, as LIVE 4.10). `protocol`: anything else that is not
- * exactly one gRPC message with status OK (another status, a non-gRPC answer, a bad frame, no message or several).
+ * exactly one complete gRPC message with an explicit grpc-status 0 (another status or none, a non-gRPC answer, a bad
+ * or truncated frame, no message or several).
  */
 export function callGrpcUnary(opts: { port: number; path: string; request: Uint8Array; timeoutMs?: number }): Promise<GrpcUnaryResult> {
   return new Promise((resolve) => {
@@ -72,7 +73,9 @@ export function callGrpcUnary(opts: { port: number; path: string; request: Uint8
       if (over) return
       if (!gotHeaders) return fail('refused', 'the connection closed before any answer')
       if (status === GRPC_UNIMPLEMENTED) return fail('unimplemented', 'the game has no such RPC')
-      if (status !== null && status !== 0) return fail('protocol', `grpc-status ${status}`)
+      if (status === null) return fail('protocol', 'no grpc-status in the answer')
+      if (status !== 0) return fail('protocol', `grpc-status ${status}`)
+      if (framer.partial) return fail('protocol', 'the answer ends inside a message')
       if (messages.length !== 1) return fail('protocol', `${messages.length} messages in the answer`)
       finish({ ok: true, response: Uint8Array.from(messages[0]!) })
     }

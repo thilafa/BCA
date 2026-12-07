@@ -3,6 +3,7 @@ import net from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { messageType, RPC } from '@core/telemetry/schema'
 import { callGrpcUnary } from '../../src/main/telemetry/grpcUnary'
+import { frameMessage } from '../../src/main/telemetry/grpcWire'
 import { startFakeGame } from '../../scripts/fake-game-server.mjs'
 
 const cleanups: (() => Promise<void> | void)[] = []
@@ -137,5 +138,34 @@ describe('callGrpcUnary', () => {
 
     const notGrpc = await rawServer((stream) => stream.respond({ ':status': 404, 'content-type': 'text/plain' }, { endStream: true }))
     expect(await callGrpcUnary({ port: notGrpc.port, path: RPC.list, request: new Uint8Array(0) })).toMatchObject({ ok: false, error: 'protocol' })
+  })
+
+  it('answers protocol for one complete message without any grpc-status (M2)', async () => {
+    const peer = await rawServer((stream) => {
+      stream.respond({ ':status': 200, 'content-type': 'application/grpc' })
+      stream.end(frameMessage(new Uint8Array([8, 1])))
+    })
+    expect(await callGrpcUnary({ port: peer.port, path: RPC.trigger, request: triggerRequest('v_lights_on') })).toMatchObject({ ok: false, error: 'protocol' })
+  })
+
+  it('answers protocol for one message with status OK followed by a truncated frame (M2)', async () => {
+    const peer = await rawServer((stream) => {
+      stream.respond({ ':status': 200, 'content-type': 'application/grpc' }, { waitForTrailers: true })
+      stream.on('wantTrailers', () => stream.sendTrailers({ 'grpc-status': '0' }))
+      const whole = frameMessage(new Uint8Array([8, 1]))
+      const cut = frameMessage(new Uint8Array([8, 1, 8, 1])).subarray(0, 7)
+      stream.end(Buffer.concat([whole, cut]))
+    })
+    expect(await callGrpcUnary({ port: peer.port, path: RPC.trigger, request: triggerRequest('v_lights_on') })).toMatchObject({ ok: false, error: 'protocol' })
+  })
+
+  it('accepts one complete message with an explicit grpc-status 0 in the trailers', async () => {
+    const peer = await rawServer((stream) => {
+      stream.respond({ ':status': 200, 'content-type': 'application/grpc' }, { waitForTrailers: true })
+      stream.on('wantTrailers', () => stream.sendTrailers({ 'grpc-status': '0' }))
+      stream.end(frameMessage(new Uint8Array([8, 1])))
+    })
+    const result = await callGrpcUnary({ port: peer.port, path: RPC.trigger, request: triggerRequest('v_lights_on') })
+    expect(result).toEqual({ ok: true, response: Uint8Array.from([8, 1]) })
   })
 })
