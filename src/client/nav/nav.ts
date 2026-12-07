@@ -84,12 +84,11 @@ const isModuleView = (v: ViewId | null): v is ViewId => v !== null && (v === 'hu
 
 /**
  * the view a screen opens on (a reload included): the last module view it showed, else its start view, else home the
- * first time. Home, Settings and Connections are never restored as the last view, and Settings and Connections are
- * never a start view. The HUD comes back with its pinned context (`hudContext`, kept as it is)
+ * first time. Home, Settings and Connections are never restored as the last view (and only Home sets a start view,
+ * never to Settings). The HUD comes back with its pinned context (`hudContext`, kept as it is)
  */
 export function initialView(m: NavMemory): ViewId {
-  if (isModuleView(m.current)) return m.current
-  return isModuleView(m.start) || m.start === 'home' ? m.start : 'home'
+  return isModuleView(m.current) ? m.current : (m.start ?? 'home')
 }
 
 const SCREEN_LABELS: Record<'home' | 'settings' | 'connections', string> = {

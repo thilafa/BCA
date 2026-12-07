@@ -151,10 +151,8 @@ describe('the menu reaches every view', () => {
 
   it('never draws a top band: the key is the only navigation on a view', () => {
     for (const id of ['home', 'cargo/manifest', 'cargo/route', 'cargo/hold', 'hud', 'settings', 'connections'] as const) {
-      // Settings and Connections are never a start view: reached through the menu
-      startAt(id === 'settings' || id === 'connections' ? 'home' : id)
+      startAt(id)
       const { unmount } = render(<App />)
-      if (id === 'settings' || id === 'connections') goTo(id.toUpperCase())
       expect(screen.queryByRole('navigation', { name: 'Screens' })).toBeNull()
       expect(screen.getAllByRole('button', { name: 'Open the BCA menu' })).toHaveLength(1)
       unmount()

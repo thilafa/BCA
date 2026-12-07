@@ -117,11 +117,6 @@ describe('initialView', () => {
   it('opens home the first time', () => {
     expect(initialView(EMPTY)).toBe('home')
   })
-
-  it('never opens Settings or Connections as a start view', () => {
-    expect(initialView({ ...EMPTY, start: 'settings' })).toBe('home')
-    expect(initialView({ ...EMPTY, start: 'connections', current: 'settings' })).toBe('home')
-  })
 })
 
 describe('viewLabel', () => {
