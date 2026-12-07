@@ -5046,6 +5046,8 @@ p.red {
 
 .action-log > li {
   overflow-wrap: anywhere;
+}
+
 /* a read's capture: a small thumbnail with VIEW (read banners), a wider one in a drawer group; the full size opens in
    the notices dialog frame */
 .capture-thumb {
