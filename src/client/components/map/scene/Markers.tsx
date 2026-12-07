@@ -40,11 +40,14 @@ export function StartBadge({ world, name }: { world: V3; name: string }): React.
   )
 }
 
-/** a done stop of the run (Polish 4): a small check beside its place, letting the pointer through */
-export function DoneMark({ world, name }: { world: V3; name: string }): React.JSX.Element {
+/**
+ * a done stop of the run (Polish 4): a small check beside its place, letting the pointer through; `active` (the place
+ * of the open done stop, past stops P10) rings it in cyan
+ */
+export function DoneMark({ world, name, active = false }: { world: V3; name: string; active?: boolean }): React.JSX.Element {
   return (
     <MapHtml position={world} center zIndexRange={[24, 14]}>
-      <span className="map-done-mark" title={`DONE · ${name}`}>
+      <span className={`map-done-mark${active ? ' active' : ''}`} title={`DONE · ${name}`}>
         ✓
       </span>
     </MapHtml>

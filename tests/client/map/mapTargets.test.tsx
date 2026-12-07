@@ -2,7 +2,7 @@
 // click or tap opens at each level, the hover hint, clicks inside a card, and the FOCUS flight.
 import { useThree } from '@react-three/fiber'
 import ReactThreeTestRenderer from '@react-three/test-renderer'
-import { fireEvent } from '@testing-library/react'
+import { fireEvent, render } from '@testing-library/react'
 import { createRef } from 'react'
 import { Matrix4, Vector3, type InstancedMesh, type PerspectiveCamera } from 'three'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -12,6 +12,7 @@ import { MapScene, type MapCommands } from '../../../src/client/components/map/M
 import { neighbourhoodFrame } from '../../../src/client/components/map/mapGeometry'
 import { FLY_MS } from '../../../src/client/components/map/scene/Camera'
 import { FOV, VIEW_DIR } from '../../../src/client/components/map/scene/kit'
+import { WaypointCard } from '../../../src/client/components/map/WaypointCard'
 
 // the test renderer's CJS build require()s three, which logs a one-off deprecation warning
 vi.hoisted(() => {
@@ -272,6 +273,84 @@ describe('nearer: one target per body; close: each place', () => {
     expect(m.card()).toBeNull()
     await m.body('pyro-v', 'click', 'mouse')
     expect(m.card()!.getAttribute('aria-label')).toBe('PYRO V')
+  })
+})
+
+describe('past stops P10: done stops in the place cards', () => {
+  /** Hub (stop 1 ahead) was also run stop 0; Quiet Post, no stop ahead, was run stops 1 and 3; Ashland run stop 2 */
+  const withDone = (): MapModel => {
+    const m = nearModel(15)
+    return {
+      ...m,
+      done: [
+        { locationId: 'hub', name: 'Hub', pos: m.markers[0]!.pos, stops: [0] },
+        { locationId: 'quiet', name: 'Quiet Post', pos: m.markers[1]!.pos, stops: [1, 3] },
+        { locationId: 'ashland', name: 'Ashland', pos: m.markers[2]!.pos, stops: [2] }
+      ]
+    }
+  }
+  const TEXTS = ['✓ 13:02 · PICK 64 SCU', '✓ 13:21 · DROP 32 SCU', '✓ 13:30 · PICK 8 SCU', '✓ 13:44 · DROP 64 SCU']
+  const doneText = (i: number): string => TEXTS[i]!
+  const doneRows = (el: Element): string[] => [...el.querySelectorAll('.map-done-row .map-done-text')].map((e) => e.textContent!)
+
+  it('a body card lists done stops of its places with OPEN', async () => {
+    const onOpenDone = vi.fn()
+    const m = await mountNear(15, { model: withDone(), doneText, onOpenDone })
+    await m.body('pyro-v', 'click', 'mouse')
+    const card = m.card()!
+    expect(doneRows(card)).toEqual([TEXTS[0], TEXTS[1], TEXTS[3]])
+    const opens = [...card.querySelectorAll<HTMLButtonElement>('.map-done-row button')]
+    expect(opens.map((b) => b.textContent)).toEqual(['OPEN', 'OPEN', 'OPEN'])
+    for (const b of opens) expect(b).toHaveClass('touch-target')
+    // no stop number on a done row (P8)
+    expect(card.querySelectorAll('.map-done-row .map-badge')).toHaveLength(0)
+    await m.body('pyro-vuur', 'click', 'mouse')
+    expect(doneRows(m.card()!)).toEqual([TEXTS[2]])
+  })
+
+  it('OPEN calls onOpenDone with the stop index', async () => {
+    const onOpenDone = vi.fn()
+    const m = await mountNear(15, { model: withDone(), doneText, onOpenDone })
+    await m.body('pyro-v', 'click', 'mouse')
+    fireEvent.click(button(m.card()!, `OPEN ${TEXTS[3]}`))
+    await m.settle()
+    expect(onOpenDone.mock.calls).toEqual([[3]])
+    // like a stop row, it closes the card; nothing else is selected
+    expect(m.card()).toBeNull()
+    expect(m.onSelectStop).not.toHaveBeenCalled()
+  })
+
+  it('a place both done and ahead lists the remaining stop first, then the done row', async () => {
+    const m = await mountNear(15, { model: withDone(), doneText, onOpenDone: () => {} })
+    await m.body('pyro-v', 'click', 'mouse')
+    const hub = [...m.card()!.querySelectorAll('.map-target-places > li')][0]!
+    expect(hub.children[0]).toHaveClass('map-row', 'stop')
+    expect(hub.children[0]!.querySelector('.map-badge')!.textContent).toBe('1')
+    expect(hub.children[1]).toHaveClass('map-done-rows')
+    expect(doneRows(hub)).toEqual([TEXTS[0]])
+  })
+
+  it('without the done words a card lists no done rows', async () => {
+    const m = await mountNear(15, { model: withDone() })
+    await m.body('pyro-v', 'click', 'mouse')
+    expect(m.card()!.querySelectorAll('.map-done-row')).toHaveLength(0)
+  })
+
+  it('a waypoint card of a stop ahead also lists done stops at the same place', () => {
+    const onOpenDone = vi.fn()
+    const { container } = render(
+      <WaypointCard
+        card={{ number: 1, locationId: 'hub', title: 'Hub', hasElevator: true, legGm: 1, drops: [], picks: [], unknownLegs: [], mayNotFit: false, loadRange: { min: 0, max: 0 } }}
+        contracts={[]}
+        onOpenContract={() => {}}
+        onClose={() => {}}
+        done={[{ index: 0, text: TEXTS[0]! }]}
+        onOpenDone={onOpenDone}
+      />
+    )
+    expect(doneRows(container)).toEqual([TEXTS[0]])
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.map-done-row button')!)
+    expect(onOpenDone.mock.calls).toEqual([[0]])
   })
 })
 

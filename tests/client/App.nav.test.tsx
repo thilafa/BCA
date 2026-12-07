@@ -10,14 +10,29 @@ import { loadNav } from '../../src/client/nav/nav'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { bcaApi, FLIGHT_SETTINGS, goTo, menu, openMenu, OVERLAY_SETTINGS, startAt } from './bcaFixtures'
 import { read } from './readFixtures'
+import type { PastStopRef, PastStopView } from '@core/model/pastStops'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
   useBca: vi.fn(),
   BcaProvider: ({ children }: { children: React.ReactNode }) => children
 }))
 vi.mock('../../src/client/screens/ManifestScreen', () => ({ ManifestScreen: () => <div>MANIFEST SCREEN</div> }))
-vi.mock('../../src/client/screens/RouteScreen', () => ({ RouteScreen: () => <div>ROUTE SCREEN</div> }))
-vi.mock('../../src/client/screens/HoldScreen', () => ({ HoldScreen: () => <div>HOLD SCREEN</div> }))
+vi.mock('../../src/client/screens/RouteScreen', () => ({
+  RouteScreen: ({ onShowInHold }: { onShowInHold?: (stop: PastStopView) => void }) => (
+    <div>
+      <span>ROUTE SCREEN</span>
+      <button onClick={() => onShowInHold?.({ index: 2, place: null, at: '2026-12-07T10:00:00.000Z', lines: [] } as unknown as PastStopView)}>SHOW IN HOLD</button>
+    </div>
+  )
+}))
+vi.mock('../../src/client/screens/HoldScreen', () => ({
+  HoldScreen: ({ pastStop }: { pastStop?: PastStopRef | null }) => (
+    <div>
+      <span>HOLD SCREEN</span>
+      {pastStop && <span>{`PAST STOP ${pastStop.index} ${pastStop.at}`}</span>}
+    </div>
+  )
+}))
 vi.mock('../../src/client/screens/SettingsScreen', () => ({ SettingsScreen: () => <div>SETTINGS SCREEN</div> }))
 
 const label = (): string | null => screen.getByTestId('view-label').textContent
@@ -105,6 +120,18 @@ describe('the view a screen opens on (no start view: the last module view, else 
     render(<App />)
     expect(label()).toBe('CARGO › ROUTE')
     expect(screen.getByText('ROUTE SCREEN')).toBeInTheDocument()
+  })
+
+  it("SHOW IN HOLD on a done stop opens CARGO › HOLD with that stop, for that visit only", () => {
+    startAt('cargo/route')
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'SHOW IN HOLD' }))
+    expect(label()).toBe('CARGO › HOLD')
+    expect(screen.getByText('PAST STOP 2 2026-12-07T10:00:00.000Z')).toBeInTheDocument()
+    goTo('ROUTE')
+    goTo('HOLD')
+    expect(screen.getByText('HOLD SCREEN')).toBeInTheDocument()
+    expect(screen.queryByText(/PAST STOP/)).not.toBeInTheDocument()
   })
 })
 

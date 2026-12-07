@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { logHints, logNotes, type LogHint } from '@core/log/stopConfirm'
 import { ALREADY_CONFIRMED } from '@core/model/commands'
+import { commodityCodes } from '@core/model/commodityCodes'
+import { livePastStopView, type PastStopRef, type PastStopView } from '@core/model/pastStops'
 import { qtFor, routeQt } from '@core/plan/qt'
 import { nextStopIndex } from '@core/plan/buildPlan'
 import { stopDoneCommands, stopDoneRows } from '@core/plan/stopDone'
@@ -25,7 +27,11 @@ import { SystemChart } from '../components/route/SystemChart'
 export interface RouteScreenProps {
   /** opens the MANIFEST screen (used by the NOT ROUTED banner) */
   onOpenManifest: () => void
+  /** SHOW IN HOLD on an open done stop: the Hold lights the boxes loaded there (past stops §5.3) */
+  onShowInHold?: (view: PastStopView) => void
 }
+
+const ignoreShowInHold = (): void => {}
 
 /** the STOP DONE panel: the whole next stop or a GAME LOG line's part, opened on its summary or its ADJUST SCU list */
 interface StopDoneOpen {
@@ -35,7 +41,7 @@ interface StopDoneOpen {
   at: string
 }
 
-export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Element {
+export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }: RouteScreenProps): React.JSX.Element {
   const { state, plan, locations, bodies, ships, send, sendBatch, openContractDetail, status } = useBca()
   const drafts = useScuHereDrafts(state)
   const { notice, dismiss, track } = useRecalcNotice(plan)
@@ -46,11 +52,36 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
   // Polish 3: STOP DONE, a GAME LOG line and the map card's SCU HERE? open the STOP DONE panel here (never the Hold)
   const [stopDoneOpen, setStopDoneOpen] = useState<StopDoneOpen | null>(null)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
+  // past stops: the open done stop (its position in run.stops and its time), per device screen state, never sent or
+  // persisted. The time keeps a shifted position (a contract removed) from naming another stop
+  const [openDone, setOpenDone] = useState<PastStopRef | null>(null)
+  const doneView = useMemo(() => livePastStopView(state, openDone), [state, openDone])
+  const openIndex = doneView?.index ?? null
+  /** the done stop at that position now, as a held identity; null when there is none */
+  const refAt = (index: number): PastStopRef | null => {
+    const at = state?.run?.stops[index]?.at
+    return at === undefined ? null : { index, at }
+  }
+  // P7: an open stop that disappears (UNDO) or is replaced at its position closes, and its coming back does not
+  // reopen it
+  useEffect(() => {
+    if (openDone !== null && doneView === null) setOpenDone(null)
+  }, [openDone, doneView])
+  const marks = useMemo(() => (state ? commodityCodes(state) : new Map<string, string>()), [state])
   // the 3D map and the stop list share the view and the selected stop
   // a lost WebGL context ends the 3D map for this screen: the 2D chart and the same list take over
   const [contextLost, setContextLost] = useState(false)
   const webgl = useMemo(hasWebGL, []) && !contextLost
-  const map = useRouteMap(plan, state, locations, bodies, webgl)
+  // P10: OPEN on a done stop's row on the map opens it in the list, which shows and scrolls to it
+  // it is used once (DoneStops calls onRevealed): a later remount of the list never re-reveals over HIDE or re-scrolls
+  const [doneReveal, setDoneReveal] = useState<{ index: number } | null>(null)
+  const openDoneFromMap = (index: number): void => {
+    const ref = refAt(index)
+    if (ref === null) return
+    setOpenDone(ref)
+    setDoneReveal({ index })
+  }
+  const map = useRouteMap(plan, state, locations, bodies, webgl, { open: openIndex, onOpen: openDoneFromMap })
   // M2: once another stop is next (this one done elsewhere), its panel is gone for good: a later return there does
   // not reopen it unasked
   const nextAt = plan?.nextStop?.locationId ?? null
@@ -99,7 +130,19 @@ export function RouteScreen({ onOpenManifest }: RouteScreenProps): React.JSX.Ele
     <StartRow current={state.currentLocation} locations={locations} onChange={setStart} set={startSet} open={startOpen} onOpenChange={setStartOpen} />
   )
   // Polish 4: the run's completed stops stay visible, above the START and the remaining stops
-  const doneStops = <DoneStops stops={state.run?.stops ?? []} locationById={locationById} />
+  const doneStops = (
+    <DoneStops
+      stops={state.run?.stops ?? []}
+      locationById={locationById}
+      openIndex={openIndex}
+      onToggle={(i) => setOpenDone(openIndex === i ? null : refAt(i))}
+      view={doneView}
+      marks={marks}
+      onShowInHold={onShowInHold}
+      reveal={doneReveal}
+      onRevealed={() => setDoneReveal(null)}
+    />
+  )
   const startName = state.currentLocation !== null ? (locationById.get(state.currentLocation)?.name ?? state.currentLocation) : null
 
   // Polish 3: each leg's quantum travel time and the remaining route's, for the selected ship (once the PC sent them)

@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { HoldScreen } from '../../src/client/screens/HoldScreen'
+import { useHoldFocus, type Focus } from '../../src/client/components/hold/holdFocus'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
 import { useBca } from '../../src/client/BcaProvider'
 import { objective } from '../builders'
@@ -141,5 +142,22 @@ describe('a list group brightens its boxes in 3D (Polish 3)', () => {
     open()
     expect(group('A').querySelector('.group-letter')).toHaveTextContent('A')
     expect(group('B').querySelector('.group-letter')).toHaveTextContent('B')
+  })
+})
+
+describe('useHoldFocus pins (past stops §5.3)', () => {
+  it('stop pins toggle like other kinds', () => {
+    const { result } = renderHook(() => useHoldFocus())
+    const stop: Focus = { kind: 'stop', objectiveIds: ['C1:0', 'C2:0'] }
+    act(() => result.current.togglePin(stop))
+    expect(result.current.pin).toEqual(stop)
+    act(() => result.current.togglePin({ kind: 'stop', objectiveIds: ['C1:0', 'C2:0'] }))
+    expect(result.current.pin).toBeNull()
+    act(() => result.current.togglePin(stop))
+    act(() => result.current.togglePin({ kind: 'dest', destId: 'everus' }))
+    expect(result.current.pin).toEqual({ kind: 'dest', destId: 'everus' })
+    act(() => result.current.setPin(stop))
+    act(() => void fireEvent.keyDown(window, { key: 'Escape' }))
+    expect(result.current.pin).toBeNull()
   })
 })

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { PastStopRef, PastStopView } from '@core/model/pastStops'
 import type { ReadResult } from '@core/reader/types'
 import type { FlightContext } from '@shared/telemetry'
 import { READ_ALREADY_APPLIED } from '@shared/protocol'
@@ -121,6 +122,16 @@ function Shell(): React.JSX.Element {
   useEffect(() => {
     if (view !== 'settings' || calibrating !== null) setSettingsFocus(undefined)
   }, [view, calibrating])
+  // SHOW IN HOLD on a done stop (past stops §5.3): the Hold lights its boxes; per device, and only for that visit. Held
+  // by identity: the Hold reads the stop live, so later snapshots (a delivery, UNDO) update or end it
+  const [pastStop, setPastStop] = useState<PastStopRef | null>(null)
+  const showInHold = (stop: PastStopView): void => {
+    setPastStop({ index: stop.index, at: stop.at })
+    goView('cargo/hold')
+  }
+  useEffect(() => {
+    if (view !== 'cargo/hold') setPastStop(null)
+  }, [view])
   const [guideOpen, setGuideOpen] = useState(false)
   /** the guide opens by itself at most once per page load: decided on the first snapshot with state and settings */
   const autoDecided = useRef(false)
@@ -393,9 +404,9 @@ function Shell(): React.JSX.Element {
           <ManifestScreen onOpenSettings={() => goView('settings')} onAddContract={openAddContract} />
         ) : view === 'cargo/route' ? (
           // STOP DONE and SCU HERE? stay on the Route screen (its STOP DONE panel, Polish 3); the Hold opens on the next stop
-          <RouteScreen onOpenManifest={() => goView('cargo/manifest')} />
+          <RouteScreen onOpenManifest={() => goView('cargo/manifest')} onShowInHold={showInHold} />
         ) : view === 'cargo/hold' ? (
-          <HoldScreen />
+          <HoldScreen pastStop={pastStop} onClearPastStop={() => setPastStop(null)} />
         ) : view === 'hud' ? (
           <FlightScreen navKey={navKey} context={nav.hudContext} onContext={pressHud} onShown={setHudShown} />
         ) : view === 'home' ? (

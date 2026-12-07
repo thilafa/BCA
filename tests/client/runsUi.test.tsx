@@ -38,34 +38,39 @@ const STOPS: StopRecord[] = [
   { place: 'seraphim', at: local(13, 40), cargo: [{ contractId: 'C1', side: 'drop', scu: 64, boxes: 4 }, { contractId: 'C2', side: 'pick', scu: 8, boxes: 1 }], leg: { jumpsGm: [8.5], gateways: 0 } }
 ]
 
+/** DoneStops with no stop open (past stops: the open stop belongs to the Route screen) */
+const closed = { openIndex: null, onToggle: () => {}, view: null, marks: new Map<string, string>(), onShowInHold: () => {} }
+
 describe('DoneStops (Route)', () => {
   it('lists the done stops in completion order as compact rows', () => {
-    render(<DoneStops stops={STOPS} locationById={byId} />)
+    render(<DoneStops stops={STOPS} locationById={byId} {...closed} />)
     const rows = within(screen.getByRole('region', { name: 'DONE STOPS' })).getAllByRole('listitem')
-    expect(rows.map((r) => r.textContent)).toEqual(['✓ 13:02 · PORT TRESSLER — PICK 149 SCU', '✓ 13:40 · SERAPHIM STATION — DROP 64 SCU · PICK 8 SCU'])
-    expect(rows[0]).toHaveClass('done-row')
-    expect(rows[0]!.querySelector('.done-text')).not.toBeNull()
+    // the row's chevron is an aria-hidden span beside its text
+    expect(rows.map((r) => r.querySelector('.done-text')!.textContent)).toEqual(['✓ 13:02 · PORT TRESSLER — PICK 149 SCU', '✓ 13:40 · SERAPHIM STATION — DROP 64 SCU · PICK 8 SCU'])
+    const row = rows[0]!.querySelector('.done-row')!
+    expect(row.tagName).toBe('BUTTON')
+    expect(row.querySelector('.done-text')).not.toBeNull()
   })
 
   it('collapses behind SHOW DONE (n), and this device remembers it', () => {
-    const { unmount } = render(<DoneStops stops={STOPS} locationById={byId} />)
+    const { unmount } = render(<DoneStops stops={STOPS} locationById={byId} {...closed} />)
     fireEvent.click(screen.getByRole('button', { name: 'HIDE DONE (2)' }))
     expect(screen.queryAllByRole('listitem')).toHaveLength(0)
     expect(screen.getByRole('button', { name: 'SHOW DONE (2)' })).toHaveAttribute('aria-expanded', 'false')
     unmount()
-    render(<DoneStops stops={STOPS} locationById={byId} />)
+    render(<DoneStops stops={STOPS} locationById={byId} {...closed} />)
     expect(screen.getByRole('button', { name: 'SHOW DONE (2)' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'SHOW DONE (2)' }))
     expect(screen.getAllByRole('listitem')).toHaveLength(2)
   })
 
   it('a stop whose place is unknown reads UNKNOWN PLACE', () => {
-    render(<DoneStops stops={[{ place: null, at: local(14, 5), cargo: [{ contractId: 'C1', side: 'drop', scu: 8, boxes: 1 }], leg: null }]} locationById={byId} />)
+    render(<DoneStops stops={[{ place: null, at: local(14, 5), cargo: [{ contractId: 'C1', side: 'drop', scu: 8, boxes: 1 }], leg: null }]} locationById={byId} {...closed} />)
     expect(screen.getByRole('listitem')).toHaveTextContent('✓ 14:05 · UNKNOWN PLACE — DROP 8 SCU')
   })
 
   it('shows nothing without done stops', () => {
-    const { container } = render(<DoneStops stops={[]} locationById={byId} />)
+    const { container } = render(<DoneStops stops={[]} locationById={byId} {...closed} />)
     expect(container).toBeEmptyDOMElement()
   })
 

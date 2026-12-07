@@ -35,7 +35,14 @@ const INVENTORY: Record<string, { banners: string[]; markers: string[] }> = {
     markers: ['NEXT STOP', 'onRelease']
   },
   'components/route/RouteHeader.tsx': { banners: ['OFF-GRID — DROP FIRST (pending: DISMISS until it changes)', 'NO ROUTE WITHOUT LOADING OVER THE GRID (pending: DISMISS until it changes)'], markers: ['useDismissed', 'DISMISS'] },
-  'screens/HoldScreen.tsx': { banners: ['ENTER SCU HERE FIRST prompt (DISMISS)', 'hold plan warnings (pending: DISMISS until it changes)'], markers: ['useDismissed', 'setAsk(null)', 'ErrorBanner'] },
+  'screens/HoldScreen.tsx': {
+    banners: [
+      'ENTER SCU HERE FIRST prompt (DISMISS)',
+      'hold plan warnings (pending: DISMISS until it changes)',
+      'BOXES LOADED AT <PLACE> · <HH:MM> (SHOW IN HOLD status: CLEAR, any other focus choice, or leaving the Hold ends it)'
+    ],
+    markers: ['useDismissed', 'setAsk(null)', 'ErrorBanner', 'CLEAR']
+  },
   'screens/ManifestScreen.tsx': {
     banners: [
       'NO SHIP SELECTED (pending: DISMISS until a ship is chosen)',
