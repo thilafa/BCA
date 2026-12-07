@@ -341,6 +341,18 @@ npm run typecheck
 npm run dist        # build the Windows installer into dist/
 ```
 
+**Git worktrees.** A worktree must be a complete, independent copy. Create it, then set it up from inside it:
+
+```
+git worktree add ../BCA-my-branch -b my-branch
+cd ../BCA-my-branch
+npm run setup:worktree   # npm ci + copies the OCR models (and .cache/holo, AGENTS.md) from the main checkout
+```
+
+Tests and `npm run dist:dir` then work there. Never give a worktree a `node_modules` junction or symlink to the main
+checkout: electron-builder packs an incomplete app from it, and `git worktree remove --force` can delete the main
+checkout's `node_modules` through it. `npm run setup:worktree -- --check` reports whether a worktree is ready.
+
 - [docs/RELEASING.md](docs/RELEASING.md): how releases are built and published.
 - [docs/EVALUATING-THE-READER.md](docs/EVALUATING-THE-READER.md): scoring OCR and AI readers on your own labelled
   captures.

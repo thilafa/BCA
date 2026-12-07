@@ -18,7 +18,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "fetch:ocr": "node scripts/fetch-ocr-models.mjs",
-    "eval:reader": "node scripts/eval-reader.mjs",
+    "setup:worktree": "node scripts/setup-worktree.mjs",
+    "eval:reader":"node scripts/eval-reader.mjs",
     "gen:icon": "electron scripts/gen-icon.mjs"
   },
   "devDependencies": {
