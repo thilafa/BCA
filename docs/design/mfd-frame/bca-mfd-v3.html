@@ -1,0 +1,1341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BCA MFD V3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Whole-app study on the V3 soft-key MFD with the BLANK transition. Base: cargo-mfd.html (V3 parts), BCA tokens
+   from src/client/theme.css, HUD look from src/client/flight.css. Mockup only; all data is made up. */
+:root {
+  --bg: #0b0e10; --panel: #151a1d; --hairline: #2a3236; --text: #dce0d8; --text-2: #7d878c;
+  --cyan: #4fd1d9; --amber: #f2a53a; --red: #e5484d; --route: #d946ef; --green: #5fbf7a;
+  --steel: #8b959a; --dim: #465055; --bus: #e9c53a;
+  --font-label: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --cA: #4fd1d9; --cB: #d946ef; --cC: #f2a53a; --cD: #a78bfa; --cE: #5fbf7a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  min-height: 100vh; overflow-x: hidden;
+  background: #07090a; color: var(--text);
+  font-family: var(--font-label); font-weight: 500; font-size: 18px;
+  -webkit-tap-highlight-color: transparent;
+}
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+
+/* ---------- mockup chrome (not part of BCA) ---------- */
+.chrome {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px;
+  padding: 8px 16px; background: #e9e5db; color: #23292c;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 13px;
+  border-bottom: 2px dashed #9b8f72;
+}
+.chrome .tag { font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; font-size: 11px; color: #6d6148; }
+.chrome .grp { display: flex; align-items: center; gap: 8px; }
+.chrome .grp > span { font-weight: 600; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #5b5f60; }
+.seg { display: flex; border: 1px solid #9aa0a2; border-radius: 6px; overflow: hidden; }
+.seg button {
+  min-height: 36px; padding: 0 11px; border: 0; border-right: 1px solid #b9bdbe;
+  background: #f7f5ef; color: #23292c; font: 600 13px system-ui, sans-serif; cursor: pointer;
+}
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: #23292c; color: #f7f5ef; }
+.chrome select { min-height: 40px; font: 600 14px system-ui, sans-serif; padding: 0 6px; border-radius: 6px; border: 1px solid #9aa0a2; background: #f7f5ef; color: #23292c; }
+.chrome .narrow { display: none; }
+.chrome .note { color: #8a3b12; font-weight: 600; }
+@media (max-width: 900px) {
+  .chrome { gap: 6px; padding: 6px 10px; }
+  .chrome .wide { display: none; }
+  .chrome .narrow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; flex: 1; }
+  .chrome .narrow select { min-width: 0; width: 100%; }
+}
+
+/* ---------- stage ---------- */
+.stage { display: flex; flex-direction: column; align-items: center; padding: 14px 12px 28px; gap: 14px; }
+.fit { position: relative; flex: none; }
+.caption { max-width: 680px; font-size: 15px; line-height: 1.4; color: #b9c0bd; font-family: system-ui, sans-serif; margin: 0; }
+.caption b { font-family: var(--font-label); font-size: 17px; letter-spacing: 0.12em; color: var(--text); text-transform: uppercase; }
+.caption .s { color: var(--green); } .caption .c { color: var(--amber); }
+.caption p { margin: 0 0 10px; }
+
+/* ---------- the device ---------- */
+.device {
+  position: absolute; top: 0; left: 0; transform-origin: 0 0;
+  display: grid; overflow: hidden; user-select: none;
+  background: linear-gradient(#262c2f, #171b1d 40%, #121517);
+  box-shadow: 0 0 0 1px #000, 0 0 0 3px #2f373b, 0 0 0 4px #0a0c0d, 0 24px 60px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.09), inset 0 -2px 0 rgba(0,0,0,0.5);
+  text-transform: uppercase;
+}
+.device.tablet { width: 1280px; height: 800px; border-radius: 22px; grid-template-columns: 100px 1fr 100px; grid-template-rows: 76px 1fr 30px; grid-template-areas: "top top top" "lk glass rk" ". . ."; }
+.device.phone { width: 390px; height: 844px; border-radius: 36px; grid-template-columns: 12px 1fr 12px; grid-template-rows: 66px 1fr auto; grid-template-areas: "top top top" ". glass ." ". bot ."; }
+.device::before { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,0.012) 0 1px, transparent 1px 3px); }
+
+.top { grid-area: top; display: flex; align-items: center; gap: 14px; padding: 0 20px; position: relative; min-width: 0; }
+.phone .top { padding: 8px 14px 0; gap: 8px; }
+.engrave { font-size: 13px; font-weight: 700; letter-spacing: 0.3em; color: #5d676c; text-shadow: 0 1px 0 rgba(255,255,255,0.06), 0 -1px 0 #000; white-space: nowrap; }
+.top .grow { flex: 1; }
+.screw { width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #6a7074, #0e1011 70%); box-shadow: 0 1px 0 rgba(255,255,255,0.08); flex: none; }
+.led { display: flex; align-items: center; gap: 7px; font-size: 12px; letter-spacing: 0.2em; color: #5d676c; }
+.led i { width: 7px; height: 7px; background: var(--green); box-shadow: 0 0 6px var(--green); }
+.phone .top.busy .engrave, .phone .top.busy .led, .phone .top.busy .screw { display: none; }
+.topx { display: flex; align-items: center; gap: 10px; }
+.topx .brk { display: flex; align-items: center; gap: 8px; }
+.topx .brk > .engrave { font-size: 11px; letter-spacing: 0.22em; }
+.phone .topx { gap: 8px; }
+.phone .topx .brk > .engrave { display: none; }
+
+/* BCA key (docs/design/navigation, 96×44) */
+.bca-key { all: unset; cursor: pointer; flex: none; box-sizing: border-box; width: 96px; height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text);
+  font-family: var(--font-label); background: linear-gradient(#262d31, #14181b); border: 1px solid #343e43; border-radius: 3px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 2px 0 #040506; }
+.bca-key:active, .bca-key[aria-expanded="true"] { transform: translateY(2px); box-shadow: inset 0 2px 4px rgba(0,0,0,0.6), 0 0 0 #040506; }
+.bca-key:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.bca-key b { font-size: 17px; font-weight: 700; letter-spacing: 0.2em; }
+.bca-key i { width: 6px; height: 6px; background: var(--green); box-shadow: 0 0 6px var(--green); }
+
+.lk { grid-area: lk; } .rk { grid-area: rk; } .bot { grid-area: bot; }
+.lk, .rk { display: grid; grid-template-rows: repeat(5, 1fr); justify-items: center; align-items: center; }
+
+/* ---------- bezel keys: the FLIGHT keycaps skin with a lamp bar ---------- */
+.k { all: unset; box-sizing: border-box; cursor: pointer; position: relative; flex: none; border-radius: 9px; padding: 4px;
+  background: #07090a; box-shadow: inset 0 2px 5px #000, 0 1px 0 rgba(255,255,255,0.07); touch-action: manipulation; }
+.k:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+.k .cap { position: absolute; inset: 4px; border-radius: 6px; display: grid; grid-template-rows: 6px 1fr; padding: 6px 7px 6px;
+  background: linear-gradient(#3a4145, #121517);
+  box-shadow: 0 2px 0 #050606, 0 5px 9px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.16);
+  transition: transform 0.06s, box-shadow 0.06s; }
+.k .face { display: grid; place-items: center; border-radius: 4px; background: linear-gradient(#1b2023, #090b0c);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), inset 0 -10px 14px rgba(0,0,0,0.55); text-align: center; padding: 0 4px; position: relative; overflow: hidden; }
+.k .lamp { display: block; height: 4px; margin: 0 6px 2px; border-radius: 1px; background: #1d2428; box-shadow: inset 0 1px 1px #000; transition: background 0.04s, box-shadow 0.04s; }
+.k .lg { font-size: 15px; font-weight: 700; letter-spacing: 0.08em; line-height: 1.05; color: #aab1ad; }
+.k:active .cap, .k.down .cap, .k[aria-pressed="true"] .cap {
+  transform: translateY(2px);
+  box-shadow: 0 0 0 #050606, 0 2px 3px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.08), inset 0 3px 6px rgba(0,0,0,0.65); }
+.k[aria-pressed="true"] .lamp { background: var(--cyan); box-shadow: 0 0 8px rgba(79,209,217,0.85), 0 0 2px #c6fbff inset; }
+.k[aria-pressed="true"] .lg { color: #e9f6f5; }
+/* a HUD state key: its lamp is the state (lit = on), it does not stay sunk */
+.k.st.on .lamp { background: var(--green); box-shadow: 0 0 8px rgba(95,191,122,0.85), 0 0 2px #d4ffe0 inset; }
+.k.flash .lamp, .k.st.flash .lamp { background: var(--amber); box-shadow: 0 0 8px rgba(242,165,58,0.85); }
+.k.blank .face::after { content: ""; width: 40%; height: 2px; background: #2b3236; box-shadow: 0 1px 0 rgba(255,255,255,0.05); }
+.k[aria-disabled="true"] { cursor: default; }
+.k[aria-disabled="true"] .cap { opacity: 0.55; }
+.tablet .lk .k, .tablet .rk .k { width: 68px; height: 68px; }
+
+/* top-bezel keys (HUD only): printed legends, like the app's SHIP / ON FOOT pair */
+.k.tk { width: 92px; height: 52px; }
+.k.tk .cap { padding: 5px 6px; grid-template-rows: 5px 1fr; }
+.k.tk .lg { font-size: 14px; }
+.phone .k.tk { width: 60px; height: 48px; }
+.phone .k.tk .lg { font-size: 13px; letter-spacing: 0.02em; }
+
+/* guarded keys: the red striped key under a hinged striped cover (flight.css .gslot/.gcov) */
+.gslot { position: relative; perspective: 260px; flex: none; display: grid; }
+.gslot > .k { width: 100%; height: 100%; }
+.k.grd .face { background: repeating-linear-gradient(-45deg, rgba(229,72,77,0.25) 0 6px, transparent 6px 12px), linear-gradient(#1f1214, #0c0708); }
+.k.grd .lg { color: #ff6a6e; }
+.k.grd .bar { position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: var(--red); }
+.k.grd.hold .bar { width: 100%; transition: width 2s linear; }
+.k.grd.hold .lamp { background: var(--red); box-shadow: 0 0 8px rgba(229,72,77,0.9); }
+.gcov { all: unset; box-sizing: border-box; position: absolute; inset: 0; z-index: 2; cursor: pointer; display: grid; place-items: center;
+  font-family: var(--font-label); font-size: 13px; font-weight: 700; letter-spacing: 0.1em; color: #ff8a8d; border: 1px solid var(--red); border-radius: 8px;
+  background: repeating-linear-gradient(-45deg, rgba(229,72,77,0.6) 0 6px, rgba(242,165,58,0.46) 6px 12px), linear-gradient(#2c1517, #140a0b);
+  box-shadow: 0 2px 0 #050606, 0 4px 7px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.14);
+  transform-origin: 50% 0; transition: transform 0.15s cubic-bezier(0.2, 0.8, 0.3, 1); touch-action: manipulation; }
+.gcov::before { content: ""; position: absolute; left: 8px; right: 8px; top: -1px; height: 4px; border-radius: 0 0 2px 2px; background: linear-gradient(#7a8084, #2a2f32); }
+.gcov span { padding: 0 6px; background: rgba(12,7,7,0.88); border-radius: 2px; line-height: 1.5; }
+.gcov:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.gslot.open .gcov { transform: rotateX(-104deg); }
+.gslot.open .gcov span { visibility: hidden; }
+.tablet .topx .gslot { width: 84px; height: 52px; }
+.phone .topx .gslot { width: 56px; height: 48px; }
+.tablet .rk .gslot { width: 68px; height: 68px; }
+.phone .row6 .gslot { height: 52px; }
+
+/* phone bottom bezel: one row of six (V3) */
+.phone .bot { display: grid; gap: 8px; padding: 12px 0 22px; }
+.phone .row6 { display: grid; grid-template-columns: repeat(3, 1fr) 10px repeat(3, 1fr); gap: 6px; }
+.phone .row6 .k { width: auto; height: 52px; }
+.phone .k .cap { padding: 5px 5px 5px; }
+
+/* ---------- the glass ---------- */
+.glass { grid-area: glass; position: relative; overflow: hidden; border-radius: 6px;
+  background: radial-gradient(ellipse at 50% 40%, #0e1416, #080b0c 75%);
+  box-shadow: 0 0 0 2px #000, 0 0 0 3px #30393d, inset 0 0 0 1px rgba(79,209,217,0.06); }
+.glass .tex { position: absolute; inset: 0; pointer-events: none; z-index: 5;
+  background:
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.022) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 45%, transparent 60%, rgba(0,0,0,0.45) 100%);
+  box-shadow: inset 0 0 30px rgba(0,0,0,0.6); }
+.pages { position: absolute; inset: 0; }
+.page { position: absolute; inset: 0; padding: 22px 128px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+.phone .page > * { flex-shrink: 0; }
+.phone .hudg, .phone .sgrid, .phone .emg, .phone .ovw, .phone .cards, .phone .rgrid { flex: none; }
+.phone .page { padding: 14px 12px 54px; gap: 12px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #2a3236 transparent; }
+
+/* BLANK transition */
+.fx-blank { position: absolute; inset: 0; z-index: 4; background: #020304; display: none; }
+.fx-blank i { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: rgba(79,209,217,0.35); box-shadow: 0 0 8px rgba(79,209,217,0.4); animation: scan 90ms linear forwards; }
+.glass.blanking .fx-blank { display: block; }
+@keyframes scan { from { top: 0; } to { top: 100%; } }
+
+/* soft-key labels drawn on the glass */
+.sl-col { position: absolute; top: 0; bottom: 0; width: 118px; z-index: 3; display: grid; grid-template-rows: repeat(5, 1fr); align-items: center; pointer-events: none; }
+.sl-col.l { left: 0; } .sl-col.r { right: 0; }
+.sl { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 700; letter-spacing: 0.12em; color: var(--text); min-width: 0; }
+.sl-col.r .sl { flex-direction: row-reverse; text-align: right; }
+.sl::before { content: ""; width: 12px; height: 2px; background: #4a555a; flex: none; }
+.sl span { padding: 3px 6px; line-height: 1.05; min-width: 0; }
+.sl span small { display: block; font-size: 12px; letter-spacing: 0.12em; color: var(--text-2); font-weight: 600; margin-top: 2px; }
+.sl.tight span { letter-spacing: 0.02em; }
+.sl.on span { background: var(--text); color: #0b0e10; }
+.sl.on span small { color: #33393c; }
+.sl.act span { color: var(--cyan); }
+.sl.act.lit span { color: #0b0e10; background: var(--amber); }
+.sl.st span { color: var(--text); }
+.sl.son span small { color: var(--green); }
+.sl.st.lit span { color: #0b0e10; background: var(--amber); }
+.sl.st.lit span small { color: #33393c; }
+.sl.grd span { color: #ff6a6e; }
+.sl.menu span { color: var(--amber); }
+.sl.menu.on span { background: var(--amber); color: #0b0e10; }
+.sl.more span { color: var(--steel); }
+.sl.none { visibility: hidden; }
+.sl-strip { position: absolute; left: 0; right: 0; bottom: 0; height: 46px; z-index: 3; display: grid; grid-template-columns: repeat(3, 1fr) 10px repeat(3, 1fr); gap: 6px; align-items: end; pointer-events: none; padding: 0 0 5px;
+  background: linear-gradient(transparent, rgba(5,7,8,0.92) 30%); }
+.sl-strip .sl { flex-direction: column-reverse; gap: 3px; font-size: 13px; letter-spacing: 0.01em; text-align: center; justify-content: flex-end; }
+.sl-strip .sl::before { width: 2px; height: 6px; }
+.sl-strip .sl span { padding: 2px 1px; }
+.sl-strip .sl span small { font-size: 10px; letter-spacing: 0.04em; margin-top: 0; }
+.sl-strip .div { height: 30px; width: 1px; background: #2a3236; justify-self: center; }
+
+.toast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 6; padding: 7px 14px; border: 1px solid var(--amber); color: var(--amber); background: rgba(8,10,11,0.94);
+  font-size: 15px; letter-spacing: 0.14em; white-space: nowrap; opacity: 0; transition: opacity 0.12s; pointer-events: none; }
+.toast.show { opacity: 1; }
+.phone .toast { white-space: normal; width: calc(100% - 24px); text-align: center; font-size: 14px; bottom: 60px; }
+
+/* ---------- the BCA drawer (docs/design/navigation CornerHud menu) ---------- */
+.drawer { position: absolute; inset: 0; z-index: 20; display: none; }
+.drawer.open { display: flex; }
+.drawer aside { width: 300px; height: 100%; background: #101416; border-right: 1px solid var(--hairline); display: flex; flex-direction: column; padding: 16px 0; gap: 4px; box-shadow: 8px 0 30px rgba(0,0,0,0.6); }
+.phone .drawer aside { width: 286px; padding-top: 14px; }
+.drawer .scrim { all: unset; flex: 1; background: rgba(0,0,0,0.5); cursor: pointer; }
+.drawer .dh { display: flex; align-items: center; gap: 12px; padding: 0 16px 10px; }
+.drawer .x { all: unset; cursor: pointer; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--hairline); background: var(--panel); }
+.drawer .dh b { font-size: 20px; letter-spacing: 0.2em; }
+.drawer .stat { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0 16px 12px; border-bottom: 1px solid var(--hairline); font-size: 13px; letter-spacing: 0.14em; color: var(--steel); }
+.drawer .stat i { display: inline-block; width: 7px; height: 7px; background: var(--green); margin-right: 6px; box-shadow: 0 0 6px var(--green); }
+.drawer .grp { font-size: 12px; letter-spacing: 0.2em; color: var(--dim); padding: 10px 16px 2px; }
+.drawer .it { all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 28px; font-size: 18px; letter-spacing: 0.12em; color: var(--text); }
+.drawer .it.top { padding-left: 16px; }
+.drawer .it.on { background: rgba(79,209,217,0.10); box-shadow: inset 3px 0 0 var(--cyan); color: var(--cyan); }
+.drawer .it:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+.drawer .sp { flex: 1; }
+.drawer .foot { display: flex; gap: 6px; padding: 10px 16px 0; border-top: 1px solid var(--hairline); flex-wrap: wrap; }
+.drawer .foot .it { padding: 0 10px; border: 1px solid var(--hairline); font-size: 15px; }
+.drawer .note { padding: 8px 16px; font-size: 13px; letter-spacing: 0.1em; color: var(--text-2); text-transform: none; font-family: system-ui, sans-serif; line-height: 1.35; }
+
+/* ---------- page content (shared) ---------- */
+.hd { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--hairline); flex: none; }
+.hd h2 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: 0.18em; }
+.hd .m { font-size: 14px; color: var(--steel); }
+.hd .sort { margin-left: auto; font-size: 13px; letter-spacing: 0.16em; color: var(--dim); }
+.phone .hd { gap: 4px 10px; padding-bottom: 8px; }
+.phone .hd h2 { font-size: 21px; }
+.phone .hd .m { font-size: 12px; }
+.phone .hd .sort { margin-left: 0; font-size: 12px; }
+.lbl { font-size: 13px; font-weight: 600; letter-spacing: 0.16em; color: var(--text-2); }
+.chip { width: 10px; height: 10px; flex: none; display: inline-block; }
+.pn { position: relative; border: 1px solid var(--hairline); background: rgba(21,26,29,0.55); padding: 30px 14px 12px; min-width: 0; min-height: 0; }
+.pn > h3 { position: absolute; left: 12px; top: 7px; margin: 0; font-size: 13px; font-weight: 500; letter-spacing: 0.2em; color: var(--steel); }
+.phone .pn { padding: 26px 10px 10px; }
+.phone .pn > h3 { left: 10px; top: 6px; font-size: 12px; }
+.win { font-family: var(--font-mono); font-size: 20px; padding: 4px 10px; background: #050707; border: 1px solid #23292c; color: var(--text); }
+.ro small { display: block; font-size: 12px; letter-spacing: 0.16em; color: var(--steel); margin-bottom: 3px; }
+.cyan { color: var(--cyan); } .amber { color: var(--amber); } .green { color: var(--green); } .red { color: var(--red); } .steel { color: var(--steel); }
+
+/* HOME */
+.cards { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; align-content: center; }
+.card { display: flex; flex-direction: column; gap: 14px; height: 300px; padding: 22px; background: var(--panel); border: 1px solid var(--hairline); box-shadow: inset 0 1px 0 rgba(255,255,255,0.05); cursor: pointer; }
+.card.lit { border-color: var(--cyan); box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 0 0 1px rgba(79,209,217,0.25); }
+.card .nm { font-size: 36px; font-weight: 700; letter-spacing: 0.14em; line-height: 1.1; }
+.card .nm.muted { color: #c3c9c4; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips span { font-size: 13px; letter-spacing: 0.14em; color: var(--steel); border: 1px solid var(--hairline); padding: 2px 7px; }
+.card .fill { flex: 1; }
+.card .ft { font-size: 13px; letter-spacing: 0.14em; color: var(--cyan); }
+.keyhint { font-size: 13px; letter-spacing: 0.16em; color: var(--dim); text-align: center; flex: none; }
+.phone .cards { grid-template-columns: 1fr; align-content: start; gap: 10px; }
+.phone .card { height: auto; min-height: 0; padding: 14px; gap: 8px; display: grid; grid-template-columns: 40px 1fr; column-gap: 12px; }
+.phone .card svg { grid-row: 1 / span 3; width: 36px; height: 36px; }
+.phone .card .nm { font-size: 26px; }
+.phone .card .fill { display: none; }
+
+/* M2 module overview */
+.ovw { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 12px; }
+.ovw .t { position: relative; border: 1px solid var(--hairline); background: rgba(21,26,29,0.6); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.ovw .t.cur { border-color: var(--cyan); }
+.ovw .t b { font-size: 28px; letter-spacing: 0.14em; }
+.ovw .t .ln { font-size: 14px; letter-spacing: 0.1em; color: var(--steel); }
+.ovw .t .ln.mono { font-size: 13px; }
+.ovw .t .wk { position: absolute; top: 12px; right: 14px; font-size: 12px; letter-spacing: 0.18em; color: var(--dim); }
+.ovw .t.cur .wk { color: var(--cyan); }
+.phone .ovw { grid-template-columns: 1fr; grid-auto-rows: auto; gap: 8px; }
+.phone .ovw .t { padding: 10px 12px; }
+.phone .ovw .t b { font-size: 22px; }
+
+/* CARGO (from cargo-mfd.html) */
+.mt { display: grid; grid-template-columns: 30px minmax(0,1.5fr) minmax(0,2fr) 98px 122px 112px; align-items: stretch; }
+.mt > .r { display: contents; }
+.mt .c { display: flex; flex-direction: column; justify-content: center; padding: 12px 14px 12px 0; border-bottom: 1px solid #1a2023; font-size: 18px; }
+.mt .c.num { align-items: flex-end; }
+.mt .c.stc { align-items: flex-start; }
+.mt .th { font-size: 13px; letter-spacing: 0.16em; color: var(--text-2); padding: 4px 14px 8px 0; font-weight: 600; }
+.mt .nm { font-weight: 600; letter-spacing: 0.06em; }
+.mt .nm small { display: block; font-size: 13px; letter-spacing: 0.12em; color: var(--steel); font-weight: 500; }
+.mt .c.rt { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; align-items: center; align-content: center; color: var(--steel); letter-spacing: 0.05em; }
+.mt .rt em { font-style: normal; color: var(--dim); padding: 0 4px; }
+.mt .num { text-align: right; font-size: 16px; }
+.stt { font-size: 14px; letter-spacing: 0.14em; font-weight: 700; padding: 3px 8px; border: 1px solid; justify-self: start; }
+.stt.ld { color: var(--green); border-color: rgba(95,191,122,0.5); }
+.stt.pk { color: var(--amber); border-color: rgba(242,165,58,0.5); }
+.sumrow { display: flex; gap: 28px; margin-top: auto; font-size: 14px; letter-spacing: 0.14em; color: var(--text-2); }
+.sumrow b { color: var(--text); font-weight: 600; }
+.phone .mt { display: flex; flex-direction: column; gap: 8px; }
+.phone .mt > .r.thr { display: none; }
+.phone .mt .c.cc { display: contents; }
+.phone .mt > .r { display: grid; grid-template-columns: 10px 1fr auto; column-gap: 10px; row-gap: 2px; padding: 7px 10px; background: rgba(21,26,29,0.7); border: 1px solid #1d2427; }
+.phone .mt .c { padding: 0; border: 0; font-size: 16px; }
+.phone .mt .c.num { align-items: flex-start; }
+.phone .mt .c.rew { align-items: flex-end; }
+.phone .mt .chip { grid-row: 1 / span 3; align-self: stretch; width: 4px; height: auto; }
+.phone .mt .rt { grid-column: 2 / span 2; font-size: 14px; }
+.phone .mt .num { text-align: left; font-size: 13px; }
+.phone .mt .scu { grid-column: 2; } .phone .mt .rew { grid-column: 3; text-align: right; }
+.phone .mt .c.stc { grid-column: 3; grid-row: 1; justify-content: flex-start; }
+.phone .mt .stt { font-size: 12px; padding: 1px 6px; justify-self: end; }
+.phone .sumrow { flex-wrap: wrap; gap: 6px 16px; font-size: 12px; margin-top: 0; }
+.rgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; }
+.next { padding: 14px 16px; border: 1px solid var(--hairline); background: rgba(21,26,29,0.6); display: grid; gap: 6px; }
+.next strong { font-size: 34px; letter-spacing: 0.06em; color: var(--cyan); line-height: 1; }
+.next .mono { font-size: 14px; color: var(--steel); text-transform: none; }
+.stops { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.stops li { display: grid; grid-template-columns: 30px 1fr; column-gap: 10px; padding: 9px 4px; border-bottom: 1px solid #1a2023; }
+.stops .n { font-family: var(--font-mono); font-size: 14px; color: var(--dim); padding-top: 3px; }
+.stops .p { font-size: 20px; letter-spacing: 0.06em; font-weight: 600; }
+.stops .ops { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px 14px; font-family: var(--font-mono); font-size: 13px; color: var(--steel); text-transform: none; }
+.stops .ops span { display: inline-flex; align-items: center; gap: 5px; }
+.stops .ops .chip { width: 8px; height: 8px; }
+.stops li.done { opacity: 0.42; }
+.stops li.done .p::after { content: " · done"; font-size: 13px; letter-spacing: 0.16em; color: var(--green); }
+.stops li.cur { background: linear-gradient(90deg, rgba(79,209,217,0.10), transparent 70%); box-shadow: inset 3px 0 0 var(--cyan); }
+.stops li.cur .p { color: var(--cyan); }
+.stops li.sel { box-shadow: inset 3px 0 0 var(--amber); }
+.mapbox { border: 1px solid var(--hairline); background: rgba(5,7,8,0.5); position: relative; min-height: 0; }
+.mapbox .lbl { position: absolute; top: 10px; left: 12px; }
+.mapbox svg { width: 100%; height: 100%; display: block; }
+.route-left { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.nomap .rgrid { grid-template-columns: 1fr; }
+.nomap .mapbox { display: none; }
+.phone .rgrid { grid-template-columns: 1fr; }
+.phone .mapbox { display: none; }
+.phone .showmap .mapbox { display: block; height: 300px; }
+.phone .showmap .stops { display: none; }
+.phone .next strong { font-size: 26px; }
+.phone .next .mono { font-size: 12px; }
+.phone .stops .p { font-size: 17px; }
+.phone .stops .ops { font-size: 12px; }
+.phone .stops li { padding: 7px 2px; }
+.hgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 22px; }
+.holdview { min-height: 0; display: grid; place-items: center; }
+.holdview svg { width: 100%; height: 100%; max-height: 100%; }
+.legend { display: grid; align-content: start; gap: 10px; }
+.legend .it { display: grid; grid-template-columns: 12px 1fr auto; column-gap: 10px; align-items: center; font-size: 17px; letter-spacing: 0.06em; }
+.legend .it .mono { font-size: 14px; color: var(--steel); }
+.legend .it small { grid-column: 2 / span 2; font-size: 13px; color: var(--text-2); letter-spacing: 0.12em; }
+.cap-bar { height: 8px; background: #1a2023; position: relative; margin-top: 6px; }
+.cap-bar i { position: absolute; inset: 0 50% 0 0; background: var(--cyan); }
+.phone .hgrid { grid-template-columns: 1fr; grid-template-rows: 300px auto; gap: 10px; }
+.phone .legend { grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+.phone .legend .it { font-size: 14px; }
+.phone .legend .it .mono { font-size: 12px; }
+.phone .legend .it small { display: none; }
+.phone .legend .lbl, .phone .legend .cap-wrap { grid-column: 1 / -1; }
+
+/* ---------- HUD pages (H1) ---------- */
+.hudg { flex: 1; min-height: 0; display: grid; gap: 12px; }
+.hudg.fl { grid-template-columns: 300px 1fr; grid-template-rows: auto 1fr; }
+.hudg.fl .spdp { grid-row: 1 / span 2; display: grid; grid-template-rows: 1fr auto; }
+.hudg.two { grid-template-columns: 1fr 1fr; }
+.hudg.pw { grid-template-columns: 1fr 260px; }
+.dialsvg { width: 100%; height: 100%; min-height: 0; display: block; }
+.mx { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; padding: 3px; background: #050707; border: 1px solid #1d2427; }
+.mx.m6 { grid-template-columns: repeat(6, 1fr); }
+.mx.m4 { grid-template-columns: repeat(4, 1fr); }
+.mx .cl { min-height: 40px; display: grid; place-items: center; text-align: center; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; line-height: 1.05; background: #101416; color: #3a4448; padding: 3px 2px; }
+.mx .cl.minor { background: #3a2a10; color: var(--amber); box-shadow: inset 0 0 0 1px rgba(242,165,58,0.5); }
+.mx .cl.major { background: #3a1214; color: #ff6a6e; box-shadow: inset 0 0 0 1px rgba(229,72,77,0.6); }
+.mx .cl.info { background: #12301d; color: var(--green); box-shadow: inset 0 0 0 1px rgba(95,191,122,0.45); }
+.mx .cl.off { color: #5a6468; }
+.bars { display: grid; gap: 9px; }
+.bar { display: grid; grid-template-columns: 92px 1fr 52px; align-items: center; gap: 10px; font-size: 14px; letter-spacing: 0.14em; color: var(--steel); }
+.bar i { height: 10px; background: #1a2023; position: relative; display: block; }
+.bar i b { position: absolute; inset: 0 auto 0 0; background: var(--cyan); }
+.bar i b.g { background: var(--green); } .bar i b.a { background: var(--amber); } .bar i b.r { background: var(--red); }
+.bar .mono { font-size: 14px; color: var(--text); text-align: right; }
+.ha { display: grid; gap: 10px; }
+.ha .rds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.ha .win { font-size: 22px; }
+.ha .win em { font-style: normal; font-size: 12px; color: var(--steel); margin-left: 4px; }
+.tape { height: 64px; background: #050707; border: 1px solid #1d2427; }
+.tape svg { width: 100%; height: 100%; display: block; }
+.statusrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.pill { font-size: 14px; letter-spacing: 0.14em; padding: 4px 10px; border: 1px solid #2a3236; color: #4f5a5f; font-weight: 700; }
+.pill.on { color: var(--green); border-color: rgba(95,191,122,0.55); background: rgba(95,191,122,0.08); }
+.pill.am { color: var(--amber); border-color: rgba(242,165,58,0.55); }
+.statelist { display: grid; gap: 6px; }
+.statelist div { display: grid; grid-template-columns: 1fr auto; font-size: 18px; letter-spacing: 0.1em; padding: 6px 0; border-bottom: 1px solid #1a2023; }
+.statelist b { font-size: 15px; letter-spacing: 0.14em; color: #57636a; }
+.statelist b.on { color: var(--green); }
+.qt { display: grid; gap: 12px; align-content: start; }
+.qt .win { font-size: 22px; }
+.qt .eng { display: flex; align-items: center; gap: 12px; font-size: 26px; letter-spacing: 0.16em; font-weight: 700; padding: 10px 14px; border: 1px solid; }
+.qt .eng i { width: 12px; height: 12px; flex: none; }
+.qt .eng.ready { color: var(--green); border-color: rgba(95,191,122,0.6); } .qt .eng.ready i { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.qt .eng.go { color: var(--cyan); border-color: rgba(79,209,217,0.6); } .qt .eng.go i { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+.reqlist { display: grid; gap: 4px; }
+.reqlist div { display: grid; grid-template-columns: 1fr auto; font-size: 18px; letter-spacing: 0.1em; padding: 7px 0; border-bottom: 1px solid #1a2023; }
+.reqlist span.mono { font-size: 13px; color: var(--steel); }
+.meters { display: grid; gap: 10px; }
+.emg { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.emg .pn.cur { border-color: var(--cyan); }
+.emg .pn.cur > h3 { color: var(--cyan); }
+.emg ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.emg li { font-size: 18px; letter-spacing: 0.1em; padding: 6px 0; border-bottom: 1px solid #1a2023; color: var(--steel); }
+.emg .cur li { color: var(--text); }
+.emg .cur li::after { content: " ▸"; color: var(--cyan); float: right; }
+.phone .hudg.fl, .phone .hudg.two, .phone .hudg.pw { grid-template-columns: 1fr; grid-template-rows: none; }
+.phone .hudg.fl .spdp { grid-row: auto; height: 250px; }
+.phone .emg { grid-template-columns: 1fr 1fr; }
+.phone .mx .cl { min-height: 34px; font-size: 11px; }
+.phone .bar { grid-template-columns: 74px 1fr 44px; font-size: 12px; }
+.phone .ha .rds { grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.phone .ha .win { font-size: 16px; padding: 4px 6px; }
+.phone .statelist div, .phone .reqlist div { font-size: 16px; }
+.phone .emg li { font-size: 15px; }
+
+/* ---------- H2: the HUD's single screen inside the glass (flight.css proportions) ---------- */
+.hudfit { flex: 1; min-height: 0; position: relative; }
+.hudstage { position: absolute; left: 0; top: 0; width: 1280px; height: 746px; transform-origin: 0 0; display: grid; gap: 10px; padding: 10px 12px 12px; background: var(--bg); font-size: 17px; }
+.hudstage.ship { grid-template-rows: 1fr 134px 108px; }
+.hudstage.foot { grid-template-rows: 1fr 214px; }
+.hudstage .row { display: grid; gap: 10px; min-height: 0; }
+.hudstage .row.inst { grid-template-columns: 318px 326px 1fr; }
+.hudstage .row.deck { grid-template-columns: 392px 385px 1fr; }
+.hudstage .row.req { grid-template-columns: 1.6fr 0.7fr 1.5fr 0.8fr; }
+.hudstage .row.foot3 { grid-template-columns: 330px 1fr 520px; }
+.hudstage .rcol { display: grid; grid-template-rows: auto 1fr; gap: 10px; min-height: 0; }
+.hudstage .pn { background: var(--panel); }
+.hudstage .mx { grid-template-columns: repeat(8, 1fr); }
+.hudstage .mx.m6 { grid-template-columns: repeat(6, 1fr); }
+.hk { all: unset; box-sizing: border-box; cursor: pointer; width: 65px; height: 65px; flex: none; border-radius: 7px; display: grid; grid-template-rows: 1fr auto 6px; place-items: center; padding: 7px 4px 6px;
+  background: linear-gradient(#353c40, #15191b); box-shadow: 0 3px 0 #050606, inset 0 1px 0 rgba(255,255,255,0.14); color: #aab1ad; font-size: 14px; font-weight: 700; letter-spacing: 0.06em; }
+.hk svg { width: 24px; height: 24px; }
+.hk i { width: 70%; height: 4px; background: #1d2428; border-radius: 1px; }
+.hk.on { color: #e9f6f5; } .hk.on i { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.hk.wide { width: 138px; }
+.keysrow { display: flex; gap: 8px; align-items: center; }
+.rb { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; letter-spacing: 0.12em; }
+.rb b { width: 54px; height: 54px; border-radius: 50%; flex: none; display: grid; place-items: center; background: radial-gradient(circle at 50% 30%, #3b4246, #15191b); box-shadow: 0 0 0 3px #0c0e0f, 0 0 0 4px #3a4246, 0 4px 7px rgba(0,0,0,0.6); }
+.rb b.y { background: radial-gradient(circle at 50% 28%, #7d7654, #3a3622 55%, #1c1a10); color: #efe8cf; font-size: 10px; letter-spacing: 0.04em; text-align: center; line-height: 1.1; }
+.rb b.g { background: radial-gradient(circle at 50% 30%, #2f5a3c, #12241a); }
+.rb b svg { width: 24px; height: 24px; }
+.bezelnote { display: grid; place-items: center; text-align: center; font-size: 14px; letter-spacing: 0.16em; color: var(--steel); border: 1px dashed #3a4246; height: 100%; }
+.bezelnote b { color: #ff6a6e; }
+.phone .hudfit { flex: none; }
+
+/* ---------- SETTINGS ---------- */
+.sgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); gap: 12px; }
+.sgrid .pn { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.tg { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border: 1px solid #2f383c; background: #101416; font-size: 15px; letter-spacing: 0.12em; color: var(--text); }
+.tg i { width: 9px; height: 9px; background: #2a3236; flex: none; }
+.tg.on { border-color: rgba(79,209,217,0.45); }
+.tg.on i { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+.tg b { margin-left: auto; font-weight: 700; color: var(--steel); }
+.tg.on b { color: var(--cyan); }
+.segc { display: flex; }
+.segc button { all: unset; box-sizing: border-box; cursor: pointer; flex: 1; min-height: 40px; display: grid; place-items: center; border: 1px solid #2f383c; margin-left: -1px; background: #101416; font-size: 14px; letter-spacing: 0.12em; color: var(--steel); padding: 0 8px; }
+.segc button[aria-pressed="true"] { background: #1c3437; color: var(--cyan); border-color: rgba(79,209,217,0.45); position: relative; }
+.fld { display: flex; align-items: center; min-height: 40px; padding: 0 10px; border: 1px solid #2f383c; background: #050707; font-family: var(--font-mono); font-size: 14px; color: var(--text); text-transform: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fld.ph { color: var(--dim); }
+.srow { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; font-size: 15px; letter-spacing: 0.1em; }
+.stp { display: flex; align-items: center; }
+.stp button { all: unset; cursor: pointer; width: 40px; height: 34px; display: grid; place-items: center; border: 1px solid #2f383c; background: #101416; font-size: 18px; color: var(--text); }
+.stp span { min-width: 52px; text-align: center; font-family: var(--font-mono); font-size: 15px; }
+.sn { font-size: 13px; letter-spacing: 0.1em; color: var(--text-2); line-height: 1.3; }
+.code { font-family: var(--font-mono); font-size: 34px; letter-spacing: 0.08em; color: var(--cyan); }
+.about { display: grid; gap: 14px; align-content: start; max-width: 640px; }
+.about p { margin: 0; font-size: 18px; letter-spacing: 0.08em; }
+.about .sn { font-size: 15px; text-transform: none; font-family: system-ui, sans-serif; letter-spacing: 0; line-height: 1.4; }
+.phone .sgrid { grid-template-columns: 1fr; grid-auto-rows: auto; }
+.phone .sgrid .pn { overflow: visible; }
+.phone .sgrid .pn > *, .phone .pn > * { flex-shrink: 0; }
+.phone .tg { font-size: 14px; min-height: 44px; }
+.phone .segc button { min-height: 44px; font-size: 13px; }
+
+/* ---------- CONNECTIONS ---------- */
+.cl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; align-content: start; }
+.crow { display: flex; align-items: center; gap: 16px; padding: 14px 18px; background: var(--panel); border: 1px solid var(--hairline); }
+.crow.win { margin-left: 46px; padding: 10px 18px; background: rgba(21,26,29,0.5); }
+.crow.away { opacity: 0.55; }
+.crow.sel { box-shadow: inset 3px 0 0 var(--amber); opacity: 1; }
+.crow .main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.crow .nr { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.crow .nm { font-size: 22px; font-weight: 700; letter-spacing: 0.12em; }
+.crow .ln { font-size: 13px; letter-spacing: 0.06em; color: var(--steel); text-transform: none; font-family: system-ui, sans-serif; }
+.crow .vw { font-size: 15px; letter-spacing: 0.14em; color: var(--cyan); white-space: nowrap; }
+.crow .cnt { font-size: 14px; letter-spacing: 0.14em; color: var(--steel); }
+.ctag { padding: 2px 8px; border: 1px solid var(--hairline); color: var(--steel); font-size: 13px; letter-spacing: 0.14em; }
+.ctag.host { border-color: var(--amber); color: var(--amber); font-weight: 600; }
+.ctag.you { border-color: rgba(79,209,217,0.5); color: var(--cyan); }
+.phone .crow { padding: 10px 12px; gap: 10px; flex-wrap: wrap; }
+.phone .crow.win { margin-left: 22px; }
+.phone .crow .nm { font-size: 18px; }
+.phone .crow .vw { font-size: 13px; width: 100%; padding-left: 40px; }
+.phone .crow.win .vw { padding-left: 0; }
+</style>
+</head>
+<body>
+
+<div class="chrome" role="toolbar" aria-label="Mockup controls">
+  <span class="tag wide">Mockup · not part of BCA · V3 soft keys + BLANK</span>
+  <div class="grp wide"><span>Module switch</span><div class="seg" data-k="m">
+    <button data-val="m1">M1 BCA key</button><button data-val="m2">M2 MENU soft key</button></div></div>
+  <div class="grp wide"><span>HUD</span><div class="seg" data-k="h">
+    <button data-val="h1">H1 Paged</button><button data-val="h2">H2 Whole</button></div></div>
+  <div class="grp wide"><span>Screen</span><div class="seg" data-k="s">
+    <button data-val="tablet">Tablet</button><button data-val="phone">Phone</button></div></div>
+  <div class="grp wide"><span>Go to</span><select data-k="go" aria-label="Go to"></select></div>
+  <div class="narrow">
+    <select data-k="m" aria-label="Module switch"><option value="m1">M1 BCA key</option><option value="m2">M2 MENU key</option></select>
+    <select data-k="h" aria-label="HUD density"><option value="h1">H1 Paged</option><option value="h2">H2 Whole</option></select>
+    <select data-k="s" aria-label="Screen"><option value="tablet">Tablet</option><option value="phone">Phone</option></select>
+    <select data-k="go" aria-label="Go to"></select>
+  </div>
+  <span class="note" id="rm" hidden>Reduced motion: the BLANK transition plays as a cut</span>
+</div>
+
+<div class="stage">
+  <div class="fit" id="fit">
+    <div class="device" id="dev">
+      <div class="top" id="top">
+        <button class="bca-key" type="button" aria-label="Open the BCA menu" aria-expanded="false" id="bca">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#dce0d8" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><b>BCA</b><i></i>
+        </button>
+        <span class="engrave" id="eng">HOME</span>
+        <span class="grow"></span>
+        <div class="topx" id="topx"></div>
+        <span class="led"><i></i>LINK</span>
+        <span class="screw"></span>
+      </div>
+      <div class="lk" id="lk"></div>
+      <div class="glass" id="glass">
+        <div class="pages" id="pages"></div>
+        <div id="softl"></div>
+        <div class="fx-blank"><i></i></div>
+        <div class="toast" id="toast"></div>
+        <div class="tex"></div>
+      </div>
+      <div class="rk" id="rk"></div>
+      <div class="bot" id="bot"></div>
+      <div class="drawer" id="drawer"></div>
+    </div>
+  </div>
+  <div class="caption" id="caption"></div>
+</div>
+
+<script>
+(() => {
+  // ================= fake data (made up; no player data) =================
+  const C = {
+    A: { co: 'Kestrel Freight', what: 'Processed food', from: 'HUR-L2', to: 'Port Tressler', scu: 128, aUEC: 61200, st: 'ld' },
+    C: { co: 'Tarn Salvage', what: 'Recycled material', from: 'Everus Harbor', to: 'Seraphim Station', scu: 96, aUEC: 44800, st: 'ld' },
+    E: { co: 'Orrin & Daughters', what: 'Fuel cells', from: 'Everus Harbor', to: 'Seraphim Station', scu: 64, aUEC: 38250, st: 'ld' },
+    B: { co: 'Halcyon Medical', what: 'Medical supplies', from: 'Seraphim Station', to: 'HUR-L2', scu: 64, aUEC: 52900, st: 'pk' },
+    D: { co: 'Vey Agricultural', what: 'Grain', from: 'Seraphim Station', to: 'Port Tressler', scu: 120, aUEC: 47600, st: 'pk' }
+  };
+  const DEST = { 'Port Tressler': '#4fd1d9', 'Seraphim Station': '#f2a53a', 'HUR-L2': '#5fbf7a' };
+  const STOPS = [
+    { p: 'HUR-L2', ops: [['pick', 'A']] },
+    { p: 'Everus Harbor', ops: [['pick', 'C'], ['pick', 'E']] },
+    { p: 'Seraphim Station', ops: [['drop', 'C'], ['drop', 'E'], ['pick', 'B'], ['pick', 'D']] },
+    { p: 'Port Tressler', ops: [['drop', 'A'], ['drop', 'D']] },
+    { p: 'HUR-L2', ops: [['drop', 'B']] }
+  ];
+  const EMOTES = [
+    ['GREETINGS', ['WAVE', 'GREET', 'SALUTE', 'BOW', 'WHISTLE']],
+    ['SIGNALS', ['AGREE', 'DISAGREE', 'COME', 'WAIT', 'POINT']],
+    ['REACTIONS', ['CHEER', 'CLAP', 'LAUGH', 'CRY', 'GASP']],
+    ['FUN', ['DANCE', 'FLEX', 'SIT', 'SLEEP', 'TAUNT']]
+  ];
+
+  // ================= modules and their pages =================
+  const MOD_NAMES = { home: 'HOME', cargo: 'CARGO', hud: 'HUD', settings: 'SETTINGS', conn: 'CONNECTIONS' };
+  const PAGES = {
+    cargo: [['manifest', 'MANIFEST'], ['route', 'ROUTE'], ['hold', 'HOLD']],
+    ship: [['flight', 'FLIGHT'], ['power', 'POWER'], ['systems', 'SYSTEMS'], ['qtcomms', 'QT · COMMS', 'QT·COMMS']],
+    foot: [['vitals', 'VITALS'], ['outside', 'OUTSIDE'], ['emotes', 'EMOTES']],
+    settings: [['game', 'GAME'], ['screens', 'SCREENS'], ['about', 'ABOUT']],
+    conn: [['list', 'ALL SCREENS', 'ALL<br>SCREENS']]
+  };
+
+  // ================= state =================
+  const q = new URLSearchParams(location.search);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const pick = (v, ok, d) => (ok.includes(v) ? v : d);
+  const S = {
+    m: pick(q.get('m'), ['m1', 'm2'], 'm1'),
+    h: pick(q.get('h'), ['h1', 'h2'], 'h1'),
+    s: q.get('s') === 'phone' ? 'phone' : 'tablet',
+    mod: 'home', ctx: 'ship', menu: false, drawer: false,
+    pg: { cargo: 'route', ship: 'flight', foot: 'vitals', settings: 'game', conn: 'list' },
+    offL: 0, offR: 0,
+    // cargo
+    cur: 2, sel: null, sortBy: 'contract', showMap: true, phoneMap: false, colorBy: 'contract', xray: false,
+    // hud
+    hs: { gear: true, vtol: false, doors: false, locks: true, lights: false, mode: 'scm', dcpl: false, gsafe: true, prox: true, esp: true, all: true, shld: true, thr: true, wpn: false },
+    qt: 'ready', emo: 0,
+    // settings (the glass's own form controls)
+    t: { confirm: 'ask', telemetry: true, allow: true, skin: 'keycaps', sounds: true, store: true, autoAdd: true, autoScan: false, shutter: true, provider: 'claude', overlay: false, lan: true, https: true, showCode: false, firewall: 'blocked', code: '482913' },
+    // connections
+    away: true, windows: 2
+  };
+  // ?v=cargo/route, hud/ship, hud/foot, settings/game, menu ...
+  (function applyView(v) {
+    if (!v) return;
+    const [m, p] = v.split('/');
+    if (m === 'menu') { S.mod = 'cargo'; S.menu = true; return; }
+    if (!MOD_NAMES[m]) return;
+    S.mod = m;
+    if (m === 'hud') { if (p === 'foot' || p === 'ship') S.ctx = p; const hp = q.get('hp'); const list = PAGES[S.ctx]; if (list.some((x) => x[0] === hp)) S.pg[S.ctx] = hp; }
+    else if (p && PAGES[m] && PAGES[m].some((x) => x[0] === p)) S.pg[m] = p;
+  })(q.get('v'));
+  if (q.get('drawer')) S.drawer = true;
+  if (q.get('emo')) S.emo = Math.min(3, Number(q.get('emo')) || 0);
+
+  const $ = (id) => document.getElementById(id);
+  const dev = $('dev'), fit = $('fit'), glass = $('glass'), pagesEl = $('pages');
+  const phone = () => S.s === 'phone';
+  const fmt = (n) => n.toLocaleString('en-US');
+
+  // ================= soft-key items =================
+  // kinds: page, mod, ctx, menu, more, act, st (HUD state: lamp = on), grd (guarded)
+  const it = (kind, id, label, extra = {}) => ({ kind, id, label, ...extra });
+  function curPages() { return S.mod === 'hud' ? PAGES[S.ctx] : PAGES[S.mod] || []; }
+  function curPage() { return S.mod === 'hud' ? S.pg[S.ctx] : S.pg[S.mod]; }
+
+  function stKey(id) {
+    const h = S.hs;
+    const words = { gear: h.gear ? 'DOWN' : 'UP', vtol: h.vtol ? 'ON' : 'OFF', doors: h.doors ? 'OPEN' : 'SHUT', locks: h.locks ? 'LOCKED' : 'FREE', lights: h.lights ? 'ON' : 'OFF',
+      dcpl: h.dcpl ? 'ON' : 'OFF', gsafe: h.gsafe ? 'ON' : 'OFF', prox: h.prox ? 'ON' : 'OFF', esp: h.esp ? 'ON' : 'OFF', all: h.all ? 'ON' : 'OFF', shld: h.shld ? 'ON' : 'OFF', thr: h.thr ? 'ON' : 'OFF', wpn: h.wpn ? 'ON' : 'OFF' };
+    const names = { gear: 'GEAR', vtol: 'VTOL', doors: 'DOORS', locks: 'LOCKS', lights: 'LIGHTS', dcpl: 'DCPL', gsafe: 'G-SAFE', prox: 'PROX', esp: 'ESP', all: 'ALL', shld: 'SHLD', thr: 'THR', wpn: 'WPN' };
+    return it('st', id, names[id], { sub: words[id], on: !!h[id] });
+  }
+  const modeKey = () => it('st', 'mode', 'MODE', { sub: S.hs.mode.toUpperCase(), on: true });
+  const engageKey = () => it('act', 'engage', S.qt === 'traveling' ? 'ETA 1:42' : 'ENGAGE', { st: S.qt === 'ready' || S.qt === 'traveling', sub: S.qt === 'ready' ? 'READY' : S.qt === 'traveling' ? 'IN QT' : '' });
+
+  function leftItems() {
+    if (S.menu) return ['home', 'cargo', 'hud', 'settings', 'conn'].map((m) => it('mod', m, MOD_NAMES[m], { on: m === S.mod, short: m === 'conn' ? 'CONN' : m === 'settings' ? 'SET' : null }));
+    if (S.mod === 'home') return [it('mod', 'cargo', 'CARGO', { on: false }), it('mod', 'hud', 'HUD'), it('mod', 'settings', 'SETTINGS', { short: 'SETTINGS' })];
+    if (S.mod === 'hud' && S.h === 'h2') return [it('ctx', 'ship', 'SHIP', { on: S.ctx === 'ship' }), it('ctx', 'foot', 'ON FOOT', { on: S.ctx === 'foot', short: 'ON<br>FOOT' })];
+    return curPages().map(([id, l, sh]) => it('page', id, l, { on: id === curPage(), short: sh || null, sub: id === 'emotes' && S.pg.foot === 'emotes' ? `${S.emo + 1}/4 · AGAIN ▸` : null, subPhone: id === 'emotes' && S.pg.foot === 'emotes' ? `${S.emo + 1}/4` : null }));
+  }
+  function rightItems() {
+    const p = curPage();
+    if (S.menu) return [];
+    switch (S.mod) {
+      case 'home': return [it('act', 'open-ship', 'SHIP', { sub: 'HUD' }), it('act', 'open-foot', 'ON FOOT', { sub: 'HUD', short: 'ON<br>FOOT' }), it('act', 'resume', 'RESUME', { sub: 'ROUTE' })];
+      case 'cargo': return {
+        manifest: [it('act', 'add', '+ CONTRACT', { short: '+ CON-<br>TRACT' }), it('act', 'sort', 'SORT')],
+        route: [it('act', 'next', 'NEXT STOP', { short: 'NEXT<br>STOP' }), it('act', 'done', 'STOP DONE', { short: 'STOP<br>DONE' }), it('act', 'map', 'MAP')],
+        hold: [it('act', 'color', 'COLOR BY', { short: 'COLOR<br>BY' }), it('act', 'xray', 'X-RAY')]
+      }[p];
+      case 'hud':
+        if (S.h === 'h2') {
+          const g = S.ctx === 'ship' ? [it('grd', 'eject', 'EJECT'), it('grd', 'exit', 'EXIT')] : [];
+          if (phone()) return S.ctx === 'ship' ? [engageKey(), ...g] : [it('act', 'emo-WAVE', 'WAVE'), it('act', 'emo-AGREE', 'AGREE')];
+          return S.ctx === 'ship' ? [stKey('gear'), stKey('lights'), engageKey(), ...g] : [it('act', 'emo-WAVE', 'WAVE'), it('act', 'emo-AGREE', 'AGREE'), it('act', 'emo-SIT', 'SIT')];
+        }
+        return {
+          flight: [modeKey(), stKey('dcpl'), stKey('gsafe'), stKey('prox'), stKey('esp')],
+          power: [it('act', 'fltready', 'FLT READY', { short: 'FLT<br>READY' }), stKey('all'), stKey('shld'), stKey('thr'), stKey('wpn')],
+          systems: [stKey('gear'), stKey('vtol'), stKey('doors'), stKey('locks'), stKey('lights')],
+          qtcomms: [engageKey(), it('act', 'atc', 'ATC'), it('act', 'dock', 'DOCKING', { short: 'DOCK' }), it('act', 'hail', 'HAIL'), it('act', 'ping', 'PING')],
+          vitals: [], outside: [],
+          emotes: EMOTES[S.emo][1].map((e) => it('act', 'emo-' + e, e, { short: e.length > 6 ? e.slice(0, 5) + '-<br>' + e.slice(5) : null }))
+        }[p];
+      case 'settings': return {
+        game: [it('act', 'resync', 'RESYNC LOG', { short: 'RESYNC' }), it('act', 'usepath', 'USE PATH', { short: 'USE<br>PATH' }), it('act', 'holo', 'CALIBRATE', { sub: 'HOLOGRAM', short: 'CALIB<br>HOLO' }), it('act', 'resetcosts', 'RESET', { sub: 'COSTS', short: 'RESET<br>COSTS' })],
+        screens: [it('act', 'pair', S.t.showCode ? 'HIDE CODE' : 'PAIR', { sub: S.t.showCode ? '' : 'SHOW CODE', short: S.t.showCode ? 'HIDE<br>CODE' : 'PAIR' }), it('act', 'fixfw', 'FIX', { sub: 'FIREWALL', short: 'FIX<br>FW' }), it('act', 'calib', 'CALIBRATE', { sub: 'CAPTURE', short: 'CALIB' }), it('act', 'rotate', 'ROTATE', { sub: 'CODE', short: 'ROTATE' }), it('act', 'unpair', 'UNPAIR', { sub: 'ALL', short: 'UNPAIR' })],
+        about: [it('act', 'update', 'CHECK', { sub: 'UPDATES', short: 'UPDATE' }), it('act', 'notices', 'NOTICES')]
+      }[p];
+      case 'conn': return [it('act', 'pair', 'PAIR', { sub: 'A SCREEN' }), it('act', 'newwin', 'NEW', { sub: 'WINDOW', short: 'NEW<br>WINDOW' }), ...(S.away ? [it('act', 'forget', 'FORGET', { sub: 'PHONE' })] : [])];
+    }
+    return [];
+  }
+
+  /** fits items into n slots; MORE pages through what does not fit */
+  function fitSlots(items, n, off) {
+    if (items.length <= n) return { slots: [...items, ...Array(n - items.length).fill(null)], off: 0 };
+    const per = n - 1, pages = Math.ceil(items.length / per);
+    const o = ((off % pages) + pages) % pages;
+    const win = items.slice(o * per, o * per + per);
+    while (win.length < per) win.push(null);
+    return { slots: [...win, it('more', 'more', 'MORE', { sub: `${o + 1}/${pages}` })], off: o };
+  }
+  /** keeps the lit item in view when the window changes under it */
+  function offFor(items, n) {
+    if (items.length <= n) return 0;
+    const i = items.findIndex((x) => x.on);
+    return i < 0 ? 0 : Math.floor(i / (n - 1));
+  }
+
+  function layoutKeys() {
+    const n = phone() ? 3 : 5;
+    const menuKey = S.m === 'm2' ? it('menu', 'menu', S.menu ? 'RTN' : 'MENU', { on: S.menu }) : null;
+    let L = leftItems(), R = rightItems() || [];
+    if (S.menu) {
+      // M2: the menu turns the left column into the module list; what does not fit goes on to the right column
+      const nl = n - 1;
+      R = L.slice(nl); L = L.slice(0, nl);
+    }
+    const nL = menuKey ? n - 1 : n;
+    const left = fitSlots(L, nL, S.offL); S.offL = left.off;
+    const right = fitSlots(R, n, S.offR); S.offR = right.off;
+    let ls = left.slots;
+    if (menuKey) ls = phone() ? [menuKey, ...ls] : [...ls, menuKey];
+    return { left: ls, right: right.slots };
+  }
+
+  // ================= keys =================
+  function keyEl(x, cls = '') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'k blank' + (cls ? ' ' + cls : '');
+    if (!x) { b.setAttribute('aria-disabled', 'true'); b.tabIndex = -1; b.setAttribute('aria-label', 'unused key'); }
+    else {
+      b.dataset.kind = x.kind; b.dataset.id = x.id;
+      b.setAttribute('aria-label', (x.label + (x.sub ? ' ' + x.sub : '')).replace(/<br>/g, ' '));
+      if (['page', 'mod', 'ctx', 'menu'].includes(x.kind)) b.setAttribute('aria-pressed', String(!!x.on));
+      if (x.kind === 'st') { b.classList.add('st'); if (x.on) b.classList.add('on'); }
+      if (x.kind === 'act' && x.st) b.classList.add('st', 'on');
+    }
+    b.innerHTML = '<span class="cap"><i class="lamp"></i><span class="face"></span></span>';
+    if (x && x.kind === 'grd') return guardEl(x.id, x.label, b);
+    return b;
+  }
+  function guardEl(id, label, k) {
+    const slot = document.createElement('div');
+    slot.className = 'gslot'; slot.dataset.g = id;
+    k = k || keyEl(null);
+    k.classList.add('grd'); k.classList.remove('blank');
+    k.dataset.kind = 'grd'; k.dataset.id = id; k.removeAttribute('aria-disabled'); k.tabIndex = 0;
+    k.setAttribute('aria-label', `${label}: hold 2 s`);
+    k.querySelector('.face').innerHTML = `<span class="lg">${label}</span><i class="bar"></i>`;
+    const cov = document.createElement('button');
+    cov.type = 'button'; cov.className = 'gcov'; cov.setAttribute('aria-label', `Lift the ${label} guard`); cov.setAttribute('aria-expanded', 'false');
+    cov.innerHTML = `<span>${label}</span>`;
+    slot.append(k, cov);
+    return slot;
+  }
+  function labelEl(x, strip) {
+    if (!x) return `<div class="sl none"><span>-</span></div>`;
+    const cls = { page: x.on ? 'on' : '', mod: x.on ? 'on' : '', ctx: x.on ? 'on' : '', menu: 'menu' + (x.on ? ' on' : ''), more: 'more', act: 'act' + (x.st ? ' son' : ''), st: 'st' + (x.on ? ' son' : ''), grd: 'grd' }[x.kind];
+    let txt = strip ? (x.short || x.label) : x.label;
+    const sub = strip ? (x.subPhone !== undefined && x.subPhone !== null ? x.subPhone : (x.kind === 'st' || x.kind === 'more' ? x.sub : (x.short ? '' : x.sub))) : x.sub;
+    const tight = !strip && x.label.replace(/<br>/g, '').length > 9 && !x.label.includes(' ') ? ' tight' : '';
+    return `<div class="sl ${cls}${tight}" data-a="${x.kind}:${x.id}"><span>${txt}${sub ? `<small>${sub}</small>` : ''}</span></div>`;
+  }
+
+  function buildKeys() {
+    const lk = $('lk'), rk = $('rk'), bot = $('bot'), soft = $('softl');
+    lk.innerHTML = rk.innerHTML = bot.innerHTML = soft.innerHTML = '';
+    const { left, right } = layoutKeys();
+    if (!phone()) {
+      left.forEach((x) => lk.append(keyEl(x)));
+      right.forEach((x) => rk.append(keyEl(x)));
+      soft.innerHTML = `<div class="sl-col l">${left.map((x) => labelEl(x)).join('')}</div><div class="sl-col r">${right.map((x) => labelEl(x)).join('')}</div>`;
+    } else {
+      const r6 = document.createElement('div'); r6.className = 'row6';
+      left.forEach((x) => r6.append(keyEl(x)));
+      r6.append(document.createElement('span'));
+      right.forEach((x) => r6.append(keyEl(x)));
+      bot.append(r6);
+      soft.innerHTML = `<div class="sl-strip">${left.map((x) => labelEl(x, true)).join('')}<span class="div"></span>${right.map((x) => labelEl(x, true)).join('')}</div>`;
+    }
+    buildTop();
+  }
+
+  /** the top bezel: the module's engraving; on the HUD (H1) the SHIP / ON FOOT pair and, in SHIP, the guarded keys */
+  function buildTop() {
+    const topx = $('topx'); topx.innerHTML = '';
+    const pg = curPages().find((p) => p[0] === curPage());
+    $('eng').textContent = S.menu ? 'MENU' : MOD_NAMES[S.mod] + (S.mod === 'hud' ? ' › ' + (S.ctx === 'ship' ? 'SHIP' : 'ON FOOT') : '');
+    const busy = S.mod === 'hud' && S.h === 'h1' && !S.menu;
+    $('top').classList.toggle('busy', busy);
+    if (!busy) return;
+    const pair = document.createElement('div'); pair.className = 'brk';
+    for (const [c, l] of [['ship', 'SHIP'], ['foot', phone() ? 'FOOT' : 'ON FOOT']]) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'k tk';
+      b.dataset.kind = 'ctx'; b.dataset.id = c; b.setAttribute('aria-pressed', String(S.ctx === c)); b.setAttribute('aria-label', c === 'ship' ? 'SHIP' : 'ON FOOT');
+      b.innerHTML = `<span class="cap"><i class="lamp"></i><span class="face"><span class="lg">${l}</span></span></span>`;
+      pair.append(b);
+    }
+    topx.append(pair);
+    if (S.ctx === 'ship') {
+      const g = document.createElement('div'); g.className = 'brk';
+      g.innerHTML = '<span class="engrave">GUARDED</span>';
+      g.append(guardEl('eject', 'EJECT'), guardEl('exit', 'EXIT'));
+      topx.append(g);
+    }
+  }
+
+  // ================= drawer (the BCA key) =================
+  function buildDrawer() {
+    const d = $('drawer');
+    d.classList.toggle('open', S.drawer);
+    $('bca').setAttribute('aria-expanded', String(S.drawer));
+    if (!S.drawer) { d.innerHTML = ''; return; }
+    const on = (v) => {
+      const [m, p] = v.split('/');
+      if (m !== S.mod || S.menu) return '';
+      if (m === 'hud') return p === S.ctx ? ' on' : '';
+      return !p || p === S.pg[m] ? ' on' : '';
+    };
+    const item = (v, l, top) => `<button type="button" class="it${top ? ' top' : ''}${on(v)}" data-nav="${v}">${l}</button>`;
+    const status = `<div class="stat"><span><i></i>LOG</span><span><i></i>TELEMETRY</span><span>DRAKE CATERPILLAR</span></div>`;
+    const extras = `<div class="grp">THIS SCREEN</div><button type="button" class="it top" data-x="full">FULL SCREEN</button><button type="button" class="it top" data-x="newwin">NEW WINDOW</button>`;
+    let body;
+    if (S.m === 'm1') {
+      body = `${item('home', 'HOME', true)}<div class="grp">CARGO</div>${item('cargo/manifest', 'MANIFEST')}${item('cargo/route', 'ROUTE')}${item('cargo/hold', 'HOLD')}
+        <div class="grp">HUD</div>${item('hud/ship', 'SHIP')}${item('hud/foot', 'ON FOOT')}${extras}<span class="sp"></span>
+        <div class="foot">${item('conn', 'CONNECTIONS')}${item('settings', 'SETTINGS')}<button type="button" class="it" data-x="help">?</button></div>`;
+    } else {
+      body = `${extras}<div class="grp">HELP</div><button type="button" class="it top" data-x="help">GETTING STARTED</button>
+        <p class="note">Modules live on the MENU soft key (bottom left). This drawer keeps only what belongs to the screen itself.</p><span class="sp"></span>`;
+    }
+    d.innerHTML = `<aside aria-label="BCA menu"><div class="dh"><button type="button" class="x" data-x="close" aria-label="Close the menu"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#dce0d8" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><b>BCA</b></div>${status}${body}</aside><button type="button" class="scrim" data-x="close" aria-label="Close the menu"></button>`;
+  }
+
+  // ================= drawing helpers =================
+  const P = (cx, cy, r, a) => [cx + r * Math.sin(a * Math.PI / 180), cy - r * Math.cos(a * Math.PI / 180)];
+  const arc = (cx, cy, r, a0, a1) => { const p0 = P(cx, cy, r, a0), p1 = P(cx, cy, r, a1); return `M${p0[0].toFixed(1)},${p0[1].toFixed(1)} A${r},${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${p1[0].toFixed(1)},${p1[1].toFixed(1)}`; };
+  function speedDial() {
+    const v = S.qt === 'traveling' ? 0 : 214, max = 300, cx = 130, cy = 128, r = 100;
+    let ticks = '';
+    for (let i = 0; i <= 12; i++) { const a = -135 + 22.5 * i, o = P(cx, cy, r, a), n = P(cx, cy, r - (i % 2 ? 8 : 14), a); ticks += `<line x1="${o[0]}" y1="${o[1]}" x2="${n[0]}" y2="${n[1]}" stroke="#8b959a" stroke-width="${i % 2 ? 1 : 2}"/>`; }
+    for (let i = 0; i <= 6; i += 2) { const a = -135 + 45 * i, t = P(cx, cy, r - 28, a); ticks += `<text x="${t[0]}" y="${t[1] + 5}" text-anchor="middle" font-size="12" fill="#8b959a">${i * 50}</text>`; }
+    const a1 = -135 + 270 * v / max;
+    return `<svg class="dialsvg" viewBox="0 0 260 250" preserveAspectRatio="xMidYMid meet">
+      <circle cx="${cx}" cy="${cy}" r="${r + 14}" fill="#060707" stroke="#454c50"/>
+      <path d="${arc(cx, cy, r, -135, 135)}" fill="none" stroke="#1d2428" stroke-width="6"/>
+      <path d="${arc(cx, cy, r, -135, a1)}" fill="none" stroke="#4fd1d9" stroke-width="6"/>
+      <path d="${arc(cx, cy, r + 8, 95, 135)}" fill="none" stroke="#f2a53a" stroke-width="3"/>
+      ${ticks}
+      <text x="${cx}" y="${cy + 18}" text-anchor="middle" font-family="Barlow Condensed" font-weight="600" font-size="64" fill="#dce0d8">${v}</text>
+      <text x="${cx}" y="${cy + 40}" text-anchor="middle" font-size="12" letter-spacing="2" fill="#8b959a">M/S · ${S.hs.mode.toUpperCase()}</text>
+      <text x="${cx}" y="${cy + 92}" text-anchor="middle" font-size="12" letter-spacing="2" fill="#4fd1d9">${S.hs.mode === 'scm' ? 'SCM MAX 240' : 'NAV MAX 1,180'}</text>
+    </svg>`;
+  }
+  function headingTape(hdg = 274) {
+    let s = '';
+    for (let d = hdg - 45; d <= hdg + 45; d++) {
+      if (d % 5) continue;
+      const x = 160 + (d - hdg) * 3.4, big = d % 15 === 0;
+      s += `<line x1="${x}" y1="64" x2="${x}" y2="${big ? 44 : 52}" stroke="#8b959a" stroke-width="${big ? 1.6 : 1}"/>`;
+      if (big) s += `<text x="${x}" y="36" text-anchor="middle" font-size="12" fill="#7d878c">${String((d + 360) % 360).padStart(3, '0')}</text>`;
+    }
+    return `<div class="tape"><svg viewBox="0 0 320 64" preserveAspectRatio="none">${s}<rect x="136" y="2" width="48" height="24" fill="#050707" stroke="#4fd1d9"/><text x="160" y="20" text-anchor="middle" font-size="16" fill="#4fd1d9">${hdg}°</text></svg></div>`;
+  }
+  const WARN = [['PWR', ''], ['THR', ''], ['SHLD', ''], ['WPN', 'off'], ['COOL', 'minor'], ['QDRV', ''], ['RADR', ''], ['PROX', ''], ['HIT', ''], ['MISL', '']];
+  function statusCells() {
+    const h = S.hs;
+    return [['LANDED', ''], ['GEAR<br>DOWN', h.gear ? 'info' : ''], ['DOORS<br>OPEN', h.doors ? 'info' : ''], ['QT<br>ACTIVE', S.qt === 'traveling' ? 'info' : ''], ['ARMI-<br>STICE', '']];
+  }
+  const mx = (cells, cls = '') => `<div class="mx ${cls}">${cells.map(([l, c]) => `<div class="cl ${c}">${l}</div>`).join('')}</div>`;
+  function shf() {
+    return `<div class="bars">
+      <div class="bar">SHIELDS<i><b style="width:100%"></b></i><span class="mono">100%</span></div>
+      <div class="bar">HULL<i><b class="g" style="width:92%"></b></i><span class="mono">92%</span></div>
+      <div class="bar">H2 FUEL<i><b class="g" style="width:78%"></b></i><span class="mono">78%</span></div>
+      <div class="bar">QT FUEL<i><b class="a" style="width:${S.qt === 'traveling' ? 51 : 64}%"></b></i><span class="mono">${S.qt === 'traveling' ? 51 : 64}%</span></div></div>`;
+  }
+  function healthRing(pct = 86) {
+    const lit = Math.round(pct / 100 * 40);
+    let segs = '';
+    for (let i = 0; i < 40; i++) { const a = -135 + 270 * (i + 0.5) / 40, o = P(145, 130, 96, a), n = P(145, 130, 76, a); segs += `<line x1="${o[0].toFixed(1)}" y1="${o[1].toFixed(1)}" x2="${n[0].toFixed(1)}" y2="${n[1].toFixed(1)}" stroke="${i < lit ? '#dce0d8' : '#2a3236'}" stroke-width="6"/>`; }
+    return `<svg class="dialsvg" viewBox="0 0 290 250" preserveAspectRatio="xMidYMid meet"><circle cx="145" cy="130" r="116" fill="#060707" stroke="#454c50"/>${segs}
+      <text x="145" y="156" text-anchor="middle" font-family="Barlow Condensed" font-weight="600" font-size="82" fill="#dce0d8">${pct}</text>
+      <text x="145" y="180" text-anchor="middle" font-size="12" letter-spacing="2" fill="#8b959a">HEALTH %</text></svg>`;
+  }
+  function pulse() {
+    const pts = [];
+    for (let x = 0; x <= 258; x += 2) { const ph = (x % 64) / 64; let y = 26; if (ph > 0.42 && ph < 0.47) y = 32; else if (ph >= 0.47 && ph < 0.53) y = 6; else if (ph >= 0.53 && ph < 0.59) y = 40; else if (ph > 0.72 && ph < 0.84) y = 21; pts.push(`${x},${y}`); }
+    return `<div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center"><div class="tape" style="height:48px"><svg viewBox="0 0 258 46" preserveAspectRatio="none"><polyline points="${pts.join(' ')}" fill="none" stroke="#dce0d8" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg></div><div class="win">72 <em style="font-style:normal;font-size:12px;color:#8b959a">BPM</em></div></div>`;
+  }
+  function bodyMeters() {
+    const m = (l, v, c) => `<div class="bar">${l}<i><b class="${c}" style="width:${v}%"></b></i><span class="mono">${v}%</span></div>`;
+    return `<div class="bars">${m('OXYGEN', 94, 'g')}${m('FOOD', 61, 'g')}${m('WATER', 22, 'a')}${m('SOBRIETY', 100, 'g')}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px"><div class="ro"><small>BODY TEMP</small><div class="win">36.9 <em style="font-style:normal;font-size:12px;color:#8b959a">°C</em></div></div><div class="ro"><small>WALLET</small><div class="win">182,450</div></div></div>`;
+  }
+  const FOOT = [['EVA', ''], ['ARMISTICE', 'info'], ['NO AIR', ''], ['RADIA-<br>TION', ''], ['TOO<br>HOT', ''], ['TOO<br>COLD', 'minor'], ['LOW<br>OXYGEN', ''], ['HUNGRY', ''], ['THIRSTY', 'minor'], ['DRUNK', ''], ['WANTED', ''], ['DOWNED', '']];
+  function outsideRo() {
+    const r = (l, v, u) => `<div class="ro"><small>${l}</small><div class="win">${v}${u ? ` <em style="font-style:normal;font-size:12px;color:#8b959a">${u}</em>` : ''}</div></div>`;
+    return `<div style="display:grid;grid-template-columns:repeat(${phone() ? 2 : 3},1fr);gap:10px">${r('TEMPERATURE', '−12', '°C')}${r('GRAVITY', '0.9', 'g')}${r('PRESSURE', '0.8')}${r('RADIATION', '0.1')}${r('AIR', '<span style="font-size:15px">BREATHABLE</span>')}${r('JURISDICTION', '<span style="font-size:15px">HURSTON</span>')}</div>`;
+  }
+  const ICON = {
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
+    bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/>',
+    door: '<path d="M5 21V3h14v18M5 21h14M15 12h.01"/>',
+    lock: '<rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    vtol: '<path d="M12 20V6M7 11l5-5 5 5M4 21h16"/>',
+    zap: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>', shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>', flame: '<path d="M12 3c3 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3 0-5 0-7z"/>', cross: '<path d="M12 3v18M3 12h18M7 7l10 10"/>',
+    split: '<path d="M12 3v7M12 10l-6 10M12 10l6 10"/>', gauge: '<path d="M4 16a8 8 0 1 1 16 0M12 16l4-5"/>', waves: '<path d="M3 9c3-3 6 3 9 0s6 3 9 0M3 15c3-3 6 3 9 0s6 3 9 0"/>', target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
+    radio: '<path d="M4 18l4-12h8l4 12M8 12h8"/>', chat: '<path d="M4 5h16v11H9l-5 4z"/>', ping: '<path d="M12 12l6-6M5 12a7 7 0 0 1 7-7M8.5 12A3.5 3.5 0 0 1 12 8.5"/><circle cx="12" cy="12" r="1.5"/>', dock: '<circle cx="12" cy="12" r="7"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>'
+  };
+  const svgI = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
+  const hk = (id, icon, l) => `<button type="button" class="hk${S.hs[id] ? ' on' : ''}" data-hk="${id}">${svgI(icon)}<span>${l}</span><i></i></button>`;
+
+  // ================= pages =================
+  const chip = (id) => `<i class="chip" style="background:var(--c${id})"></i>`;
+  function home() {
+    const ic = (d, st = 'var(--cyan)') => `<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="${st}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+    const card = (go, name, icon, chips, foot, lit, muted) => `<div class="card${lit ? ' lit' : ''}" data-go="${go}">${icon}<span class="nm${muted ? ' muted' : ''}">${name}</span><span class="chips">${chips.map((c) => `<span>${c}</span>`).join('')}</span><span class="fill"></span>${foot ? `<span class="ft">${foot}</span>` : ''}</div>`;
+    return `<div class="cards">
+      ${card('cargo', 'CARGO', ic('<path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8"/>'), ['MANIFEST', 'ROUTE', 'HOLD'], 'LAST HERE: ROUTE', true)}
+      ${card('hud', 'HUD', ic('<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4M7 17h10"/>'), ['SHIP', 'ON FOOT'], 'LAST HERE: SHIP')}
+      ${card('settings', 'SETTINGS', ic('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>', 'var(--steel)'), ['GAME', 'SCREENS', 'ABOUT'], null, false, true)}
+    </div><div class="keyhint">${phone() ? 'THE KEYS BELOW OPEN EACH CARD' : '◂ OPEN A CARD · OPEN THE HUD IN A CONTEXT ▸'}</div>`;
+  }
+  function menuOverview() {
+    const wk = (m) => { const { left, right } = layoutKeys(); const li = left.findIndex((x) => x && x.id === m); if (li >= 0) return phone() ? 'KEY ' + (li + 1) : '◂ L' + (li + 1); const ri = right.findIndex((x) => x && x.id === m); return phone() ? 'KEY ' + (ri + 4) : 'R' + (ri + 1) + ' ▸'; };
+    const t = (m, b, lines) => `<div class="t${m === S.mod ? ' cur' : ''}" data-go="${m}"><span class="wk">${wk(m)}</span><b>${b}</b>${lines.map((l) => `<span class="ln${l[1] ? ' mono' : ''}">${l[0]}</span>`).join('')}</div>`;
+    return `<div class="hd"><h2>MODULES</h2><span class="m mono">PRESS A KEY · RTN GOES BACK TO ${MOD_NAMES[S.mod]}</span></div><div class="ovw">
+      ${t('home', 'HOME', [['CARGO · HUD · SETTINGS'], ['LAST HERE: CARGO › ROUTE']])}
+      ${t('cargo', 'CARGO', [['STOP 3 OF 5 · NEXT SERAPHIM STATION'], ['288 / 576 SCU · 5 CONTRACTS', 1]])}
+      ${t('hud', 'HUD', [['SHIP · DRAKE CATERPILLAR'], [`${S.hs.mode.toUpperCase()} 214 M/S · QT ${S.qt === 'ready' ? 'READY' : 'IN TRAVEL'}`, 1]])}
+      ${t('settings', 'SETTINGS', [['GAME · SCREENS · ABOUT'], ['FIREWALL NOT OK', 1]])}
+      ${t('conn', 'CONNECTIONS', [['PC HOST · 2 WINDOWS · TABLET'], [S.away ? 'PHONE PAIRED · AWAY' : 'NO DEVICE AWAY', 1]])}
+    </div>`;
+  }
+  function manifest() {
+    let ids = Object.keys(C);
+    if (S.sortBy === 'reward') ids = ids.sort((a, b) => C[b].aUEC - C[a].aUEC);
+    const rows = ids.map((id) => { const c = C[id]; return `<div class="r"><div class="c cc">${chip(id)}</div><div class="c nm">${c.what}<small>${c.co}</small></div><div class="c rt">${c.from}<em>→</em>${c.to}</div>
+      <div class="c num mono scu">${c.scu} SCU</div><div class="c num mono rew">${fmt(c.aUEC)}</div><div class="c stc"><span class="stt ${c.st}">${c.st === 'ld' ? 'LOADED' : 'PICK UP'}</span></div></div>`; }).join('');
+    return `<div class="hd"><h2>MANIFEST</h2><span class="m mono">5 CONTRACTS · 288 / 576 SCU LOADED</span><span class="sort">SORTED BY ${S.sortBy.toUpperCase()}</span></div>
+      <div class="mt"><div class="r thr"><span></span><span class="th">CONTRACT</span><span class="th">FROM → TO</span><span class="th" style="text-align:right">SCU</span><span class="th" style="text-align:right">AUEC</span><span class="th">STATUS</span></div>${rows}</div>
+      <div class="sumrow"><span>REWARD <b class="mono">${fmt(Object.values(C).reduce((s, c) => s + c.aUEC, 0))}</b> AUEC</span><span>TO PICK UP <b class="mono">184</b> SCU</span><span>FREE <b class="mono">288</b> SCU</span></div>`;
+  }
+  function routeMap() {
+    const pts = [[70, 250], [190, 90], [330, 190], [450, 70], [520, 260]];
+    const seg = pts.map((p, i) => i ? `<line x1="${pts[i - 1][0]}" y1="${pts[i - 1][1]}" x2="${p[0]}" y2="${p[1]}" stroke="${i <= S.cur ? '#465055' : '#d946ef'}" stroke-width="3" ${i <= S.cur ? 'stroke-dasharray="6 6"' : ''}/>` : '').join('');
+    const nodes = pts.map((p, i) => { const cur = i === S.cur, done = i < S.cur; return `<g>${cur ? `<circle cx="${p[0]}" cy="${p[1]}" r="16" fill="none" stroke="#4fd1d9" stroke-width="2"/>` : ''}<circle cx="${p[0]}" cy="${p[1]}" r="7" fill="${cur ? '#4fd1d9' : done ? '#465055' : '#0b0e10'}" stroke="${done ? '#465055' : cur ? '#4fd1d9' : '#d946ef'}" stroke-width="2"/>
+      <text x="${p[0]}" y="${p[1] + (i % 2 ? -26 : 34)}" text-anchor="middle" fill="${cur ? '#4fd1d9' : done ? '#465055' : '#dce0d8'}" font-family="Barlow Condensed" font-size="17" font-weight="600" letter-spacing="1.5">${i + 1} · ${STOPS[i].p.toUpperCase()}</text></g>`; }).join('');
+    return `<div class="mapbox"><span class="lbl">ROUTE MAP · SCHEMATIC</span><svg viewBox="0 0 590 330" preserveAspectRatio="xMidYMid meet">${seg}${nodes}</svg></div>`;
+  }
+  function route() {
+    const n = STOPS[S.cur];
+    const drops = n ? n.ops.filter((o) => o[0] === 'drop') : [], picks = n ? n.ops.filter((o) => o[0] === 'pick') : [];
+    const sum = (a) => a.reduce((s, o) => s + C[o[1]].scu, 0);
+    const list = STOPS.map((s, i) => `<li class="${i < S.cur ? 'done' : ''}${i === S.cur ? ' cur' : ''}${i === S.sel ? ' sel' : ''}"><span class="n">${String(i + 1).padStart(2, '0')}</span><span class="p">${s.p}</span><span class="ops">${s.ops.map(([k, id]) => `<span>${chip(id)}${k} ${C[id].scu}</span>`).join('')}</span></li>`).join('');
+    const nextHtml = n ? `<div class="next"><span class="lbl">NEXT STOP</span><strong>${n.p}</strong><span class="mono">drop ${drops.length} (${sum(drops)} SCU) · pick ${picks.length} (${sum(picks)} SCU)</span></div>` : '<div class="next"><span class="lbl">ROUTE</span><strong>ALL STOPS DONE</strong></div>';
+    return `<div class="hd"><h2>ROUTE</h2><span class="m mono">STOP ${Math.min(S.cur + 1, STOPS.length)} OF ${STOPS.length} · 5 CONTRACTS</span></div>
+      <div class="${S.showMap ? '' : 'nomap'} ${S.phoneMap ? 'showmap' : ''}" style="flex:1;min-height:0;display:flex;flex-direction:column">
+      <div class="rgrid"><div class="route-left">${nextHtml}<ol class="stops">${list}</ol>${phone() ? routeMap() : ''}</div>${phone() ? '' : routeMap()}</div></div>`;
+  }
+  function hold() {
+    const s = 34, cx = s * 0.866, hy = s * 0.5, X = 8, Y = 5;
+    const cell = (x, y) => { if (x <= 2) return ['A', (x + y) % 3 === 0 ? 3 : 2]; if (x <= 4) return ['C', y < 4 ? 2 : 1]; if (x === 5) return ['E', y < 3 ? 2 : 1]; return null; };
+    const Pp = (x, y, z) => [(x - y) * cx, (x + y) * hy - z * s];
+    const poly = (pts) => pts.map((p) => Pp(...p).map((v) => v.toFixed(1)).join(',')).join(' ');
+    const cubes = [];
+    for (let x = 0; x < X; x++) for (let y = 0; y < Y; y++) { const c = cell(x, y); if (c) for (let z = 0; z < c[1]; z++) cubes.push([x, y, z, c[0]]); }
+    cubes.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
+    const col = (id) => S.colorBy === 'contract' ? getComputedStyle(document.documentElement).getPropertyValue('--c' + id).trim() : DEST[C[id].to];
+    const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); return `rgb(${Math.round(((n >> 16) & 255) * f)},${Math.round(((n >> 8) & 255) * f)},${Math.round((n & 255) * f)})`; };
+    let floor = '';
+    for (let i = 0; i <= X; i++) floor += `<line x1="${Pp(i, 0, 0)[0]}" y1="${Pp(i, 0, 0)[1]}" x2="${Pp(i, Y, 0)[0]}" y2="${Pp(i, Y, 0)[1]}"/>`;
+    for (let j = 0; j <= Y; j++) floor += `<line x1="${Pp(0, j, 0)[0]}" y1="${Pp(0, j, 0)[1]}" x2="${Pp(X, j, 0)[0]}" y2="${Pp(X, j, 0)[1]}"/>`;
+    const op = S.xray ? 0.16 : 1, sw = S.xray ? 1.2 : 0.8;
+    const boxes = cubes.map(([x, y, z, id]) => { const c = col(id), st = S.xray ? c : '#050708'; return `<polygon points="${poly([[x + 1, y, z], [x + 1, y + 1, z], [x + 1, y + 1, z + 1], [x + 1, y, z + 1]])}" fill="${shade(c, 0.42)}" fill-opacity="${op}" stroke="${st}" stroke-width="${sw}"/><polygon points="${poly([[x, y + 1, z], [x + 1, y + 1, z], [x + 1, y + 1, z + 1], [x, y + 1, z + 1]])}" fill="${shade(c, 0.62)}" fill-opacity="${op}" stroke="${st}" stroke-width="${sw}"/><polygon points="${poly([[x, y, z + 1], [x + 1, y, z + 1], [x + 1, y + 1, z + 1], [x, y + 1, z + 1]])}" fill="${shade(c, 0.9)}" fill-opacity="${op}" stroke="${st}" stroke-width="${sw}"/>`; }).join('');
+    const minX = Pp(0, Y, 0)[0] - 6, maxX = Pp(X, 0, 0)[0] + 6, minY = Pp(0, 0, 3)[1] - 6, maxY = Pp(X, Y, 0)[1] + 6;
+    const items = S.colorBy === 'contract'
+      ? ['A', 'C', 'E'].map((id) => `<div class="it">${chip(id)}<span>${C[id].what}</span><span class="mono">${C[id].scu}</span><small>to ${C[id].to}</small></div>`).join('')
+      : Object.entries(DEST).map(([d, c]) => { const scu = Object.values(C).filter((k) => k.st === 'ld' && k.to === d).reduce((s2, k) => s2 + k.scu, 0); return scu ? `<div class="it"><i class="chip" style="background:${c}"></i><span>${d}</span><span class="mono">${scu}</span></div>` : ''; }).join('');
+    return `<div class="hd"><h2>HOLD</h2><span class="m mono">288 / 576 SCU · 3 CONTRACTS ABOARD</span><span class="sort">COLOR BY ${S.colorBy.toUpperCase()}${S.xray ? ' · X-RAY' : ''}</span></div>
+      <div class="hgrid"><div class="holdview"><svg viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}" preserveAspectRatio="xMidYMid meet"><g stroke="#2a3236" stroke-width="1">${floor}</g>${boxes}</svg></div>
+      <div class="legend"><span class="lbl">${S.colorBy === 'contract' ? 'BY CONTRACT' : 'BY DESTINATION'}</span>${items}<div class="cap-wrap"><span class="lbl">CAPACITY 288 / 576 SCU</span><div class="cap-bar"><i></i></div></div></div></div>`;
+  }
+
+  // ---- HUD, H1 pages ----
+  const hudHd = (t, m) => `<div class="hd"><h2>${t}</h2><span class="m mono">${m}</span></div>`;
+  function flight() {
+    return `${hudHd('FLIGHT', `DRAKE CATERPILLAR · ${S.hs.mode.toUpperCase()} · NEXT STOP SERAPHIM STATION`)}<div class="hudg fl">
+      <section class="pn spdp"><h3>SPEED</h3>${speedDial()}</section>
+      <section class="pn"><h3>HEADING · ALTITUDE</h3><div class="ha">${headingTape()}<div class="rds"><div class="ro"><small>ALTITUDE</small><div class="win">12,480<em>M</em></div></div><div class="ro"><small>V/S</small><div class="win">+4<em>M/S</em></div></div><div class="ro"><small>PITCH</small><div class="win">−2°</div></div></div></div></section>
+      <div style="display:grid;grid-template-columns:${phone() ? '1fr' : '1fr 1fr'};gap:12px;min-height:0">
+        <section class="pn"><h3>WARNINGS · STATUS</h3>${mx(WARN)}<div style="height:6px"></div>${mx(statusCells())}</section>
+        <section class="pn"><h3>SHIELDS · HULL · FUEL</h3>${shf()}</section></div></div>`;
+  }
+  function power() {
+    const h = S.hs;
+    const node = (x, y, l, on) => `<g><rect x="${x - 44}" y="${y - 22}" width="88" height="44" rx="4" fill="${on ? '#12301d' : '#101416'}" stroke="${on ? '#5fbf7a' : '#2a3236'}"/><text x="${x}" y="${y + 6}" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="18" letter-spacing="1.5" fill="${on ? '#5fbf7a' : '#5a6468'}">${l}</text></g>`;
+    const line = (x1, y1, x2, y2, on) => `<path d="M${x1},${y1} V${(y1 + y2) / 2} H${x2} V${y2}" fill="none" stroke="${on ? '#e9c53a' : '#2a3236'}" stroke-width="2"/>`;
+    const bus = `<svg class="dialsvg" viewBox="0 0 480 300" preserveAspectRatio="xMidYMid meet">
+      ${line(240, 62, 240, 128, h.all)}${line(240, 172, 100, 238, h.all && h.shld)}${line(240, 172, 240, 238, h.all && h.thr)}${line(240, 172, 380, 238, h.all && h.wpn)}
+      <g><circle cx="240" cy="40" r="26" fill="#3a3622" stroke="#cdbf86"/><text x="240" y="37" text-anchor="middle" font-size="10" fill="#efe8cf" font-family="Barlow Condensed" font-weight="700">FLIGHT</text><text x="240" y="49" text-anchor="middle" font-size="10" fill="#efe8cf" font-family="Barlow Condensed" font-weight="700">READY</text></g>
+      ${node(240, 150, 'ALL', h.all)}${node(100, 260, 'SHLD', h.all && h.shld)}${node(240, 260, 'THR', h.all && h.thr)}${node(380, 260, 'WPN', h.all && h.wpn)}</svg>`;
+    return `${hudHd('POWER', 'BUS · START-UP')}<div class="hudg pw">
+      <section class="pn"><h3>POWER BUS</h3>${bus}</section>
+      <div style="display:grid;gap:12px;align-content:start"><section class="pn"><h3>WARNINGS</h3>${mx([['PWR', ''], ['THR', ''], ['SHLD', ''], ['WPN', h.wpn ? '' : 'off'], ['COOL', 'minor']], phone() ? '' : 'm4')}</section>
+      <section class="pn"><h3>SHIELDS · HULL · FUEL</h3>${shf()}</section></div></div>`;
+  }
+  function systems() {
+    const h = S.hs;
+    const ship = `<svg class="dialsvg" viewBox="0 0 300 340" preserveAspectRatio="xMidYMid meet">
+      <path d="M150 18 L196 70 L204 250 L236 300 L64 300 L96 250 L104 70 Z" fill="#101416" stroke="#465055" stroke-width="2"/>
+      <rect x="118" y="110" width="64" height="120" fill="none" stroke="#2a3236"/><text x="150" y="176" text-anchor="middle" font-size="11" fill="#465055" letter-spacing="2">HOLD</text>
+      ${[[150, 60], [110, 270], [190, 270]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="9" fill="${h.gear ? '#5fbf7a' : '#1d2428'}" stroke="#0b0e10" stroke-width="2"/>`).join('')}
+      <rect x="128" y="296" width="44" height="${h.doors ? 30 : 6}" fill="${h.doors ? '#12301d' : '#1d2428'}" stroke="${h.doors ? '#5fbf7a' : '#465055'}"/>
+      ${h.lights ? '<path d="M150 18 L120 -10 L180 -10 Z" fill="rgba(242,197,58,0.25)"/>' : ''}
+      ${h.locks ? '<text x="150" y="250" text-anchor="middle" font-size="12" fill="#5fbf7a" letter-spacing="2">LOCKED</text>' : '<text x="150" y="250" text-anchor="middle" font-size="12" fill="#f2a53a" letter-spacing="2">UNLOCKED</text>'}
+    </svg>`;
+    const row = (l, on, w) => `<div><span>${l}</span><b class="${on ? 'on' : ''}">${w}</b></div>`;
+    return `${hudHd('SYSTEMS', 'DRAKE CATERPILLAR · LANDED · HURSTON')}<div class="hudg two">
+      <section class="pn"><h3>SHIP</h3>${ship}</section>
+      <div style="display:grid;gap:12px;align-content:start"><section class="pn"><h3>STATUS</h3><div class="statusrow"><span class="pill on">LANDED</span><span class="pill ${h.gear ? 'on' : ''}">GEAR DOWN</span><span class="pill ${h.doors ? 'on' : ''}">DOORS OPEN</span><span class="pill">ARMISTICE</span></div></section>
+      <section class="pn"><h3>SHIP KEYS</h3><div class="statelist">${row('GEAR', h.gear, h.gear ? 'DOWN' : 'UP')}${row('VTOL', h.vtol, h.vtol ? 'ON' : 'OFF')}${row('DOORS', h.doors, h.doors ? 'OPEN' : 'SHUT')}${row('LOCKS', h.locks, h.locks ? 'LOCKED' : 'FREE')}${row('LIGHTS', h.lights, h.lights ? 'ON' : 'OFF')}</div></section></div></div>`;
+  }
+  function qtcomms() {
+    const tr = S.qt === 'traveling';
+    return `${hudHd('QT · COMMS', 'QUANTUM, THEN THE ARRIVAL CALLS')}<div class="hudg two">
+      <section class="pn"><h3>QUANTUM</h3><div class="qt"><div class="ro"><small>DESTINATION</small><div class="win">SERAPHIM STATION</div></div>
+        <div class="bars"><div class="bar">SPOOL<i><b style="width:100%"></b></i><span class="mono">100%</span></div><div class="bar">CALIB<i><b style="width:100%"></b></i><span class="mono">100%</span></div></div>
+        <div class="eng ${tr ? 'go' : 'ready'}"><i></i>${tr ? 'IN TRAVEL · ETA 1:42' : 'READY · ENGAGE ▸'}</div><div class="bar">QT FUEL<i><b class="a" style="width:${tr ? 51 : 64}%"></b></i><span class="mono">${tr ? 51 : 64}%</span></div></div></section>
+      <section class="pn"><h3>REQUESTS · RADAR</h3><div class="reqlist"><div><span>ATC</span><span class="mono">—</span></div><div><span>DOCKING</span><span class="mono">—</span></div><div><span>HAIL</span><span class="mono">—</span></div><div><span>PING</span><span class="mono">READY</span></div></div>
+        <p class="sn" style="margin:12px 0 0">EACH REQUEST IS ITS KEY ON THE RIGHT ▸</p></section></div>`;
+  }
+  function vitals() {
+    return `${hudHd('VITALS', 'ON FOOT · HURSTON')}<div class="hudg two">
+      <section class="pn" style="display:grid;grid-template-rows:${phone() ? '230px' : '1fr'} auto;gap:10px"><h3>HEALTH</h3>${healthRing()}${pulse()}</section>
+      <section class="pn"><h3>BODY</h3><div class="meters">${bodyMeters()}</div></section></div>`;
+  }
+  function outside() {
+    return `${hudHd('OUTSIDE', 'ON FOOT · WARNINGS AND THE WORLD AROUND')}<div class="hudg" style="grid-template-rows:auto 1fr">
+      <section class="pn"><h3>WARNINGS · STATUS</h3>${mx(FOOT, 'm6')}</section>
+      <section class="pn"><h3>OUTSIDE</h3>${outsideRo()}</section></div>`;
+  }
+  function emotes() {
+    return `${hudHd('EMOTES', `GROUP ${S.emo + 1} OF 4 · ${EMOTES[S.emo][0]} · PRESS EMOTES AGAIN FOR THE NEXT`)}<div class="emg">
+      ${EMOTES.map(([g, es], i) => `<section class="pn${i === S.emo ? ' cur' : ''}"><h3>${g}</h3><ul>${es.map((e) => `<li>${e}</li>`).join('')}</ul></section>`).join('')}</div>`;
+  }
+
+  // ---- HUD, H2: the whole screen ----
+  function hudWhole() {
+    if (S.ctx === 'foot') {
+      return `<div class="hudfit" id="hudfit"><div class="hudstage foot" id="hudstage">
+        <div class="row foot3"><section class="pn" style="display:grid;grid-template-rows:1fr auto;gap:8px"><h3>HEALTH</h3>${healthRing()}${pulse()}</section>
+        <section class="pn"><h3>BODY</h3><div class="meters">${bodyMeters()}</div></section>
+        <div class="rcol"><section class="pn"><h3>WARNINGS · STATUS</h3>${mx(FOOT, 'm6')}</section><section class="pn"><h3>OUTSIDE</h3>${outsideRo()}</section></div></div>
+        <section class="pn"><h3>EMOTES</h3><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px">${EMOTES.map(([g, es]) => `<div><div class="lbl" style="margin-bottom:6px">${g}</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${es.map((e) => `<span class="rb" style="font-size:12px;gap:6px"><b style="width:36px;height:36px"></b>${e}</span>`).join('')}</div></div>`).join('')}</div></section>
+      </div></div>`;
+    }
+    const tr = S.qt === 'traveling';
+    return `<div class="hudfit" id="hudfit"><div class="hudstage ship" id="hudstage">
+      <div class="row inst"><section class="pn" style="display:grid"><h3>SPEED</h3>${speedDial()}</section>
+        <section class="pn"><h3>HEADING · ALTITUDE</h3><div class="ha">${headingTape()}<div class="rds"><div class="ro"><small>ALTITUDE</small><div class="win">12,480<em>M</em></div></div><div class="ro"><small>V/S</small><div class="win">+4<em>M/S</em></div></div><div class="ro"><small>PITCH</small><div class="win">−2°</div></div></div></div></section>
+        <div class="rcol"><section class="pn"><h3>WARNINGS · STATUS</h3>${mx([...WARN, ['', 'none'], ...statusCells()].map(([l, c]) => [l, c === 'none' ? '' : c]))}</section><section class="pn"><h3>SHIELDS · HULL · FUEL</h3>${shf()}</section></div></div>
+      <div class="row deck"><section class="pn"><h3>POWER</h3><div class="keysrow">${hk('all', 'zap', 'ALL')}${hk('shld', 'shield', 'SHLD')}${hk('thr', 'flame', 'THR')}${hk('wpn', 'cross', 'WPN')}<span class="rb" style="margin-left:auto"><b class="y">FLIGHT<br>READY</b></span></div></section>
+        <section class="pn"><h3>SHIP</h3><div class="keysrow">${hk('gear', 'gear', 'GEAR')}${hk('vtol', 'vtol', 'VTOL')}${hk('doors', 'door', 'DOORS')}${hk('locks', 'lock', 'LOCKS')}${hk('lights', 'bulb', 'LIGHTS')}</div></section>
+        <section class="pn"><h3>FLIGHT</h3><div class="keysrow"><button type="button" class="hk wide on" data-hk="mode"><span style="font-size:18px;letter-spacing:2px">NAV | SCM</span><span>${S.hs.mode.toUpperCase()}</span><i></i></button>${hk('dcpl', 'split', 'DCPL')}${hk('gsafe', 'gauge', 'G-SAFE')}${hk('prox', 'waves', 'PROX')}${hk('esp', 'target', 'ESP')}</div></section></div>
+      <div class="row req"><section class="pn"><h3>REQUESTS</h3><div class="keysrow" style="gap:22px"><span class="rb"><b>${svgI('radio')}</b>ATC</span><span class="rb"><b>${svgI('dock')}</b>DOCKING</span><span class="rb"><b>${svgI('chat')}</b>HAIL</span></div></section>
+        <section class="pn"><h3>RADAR</h3><span class="rb"><b class="g">${svgI('ping')}</b>PING</span></section>
+        <section class="pn"><h3>QUANTUM</h3><div style="display:grid;grid-template-columns:1fr 90px 120px;gap:10px;align-items:center"><div class="win" style="font-size:15px">SERAPHIM STATION</div><div class="bars" style="gap:4px"><div class="bar" style="grid-template-columns:40px 1fr;font-size:11px">SPL<i><b style="width:100%"></b></i></div><div class="bar" style="grid-template-columns:40px 1fr;font-size:11px">CAL<i><b style="width:100%"></b></i></div></div><div class="qt"><div class="eng ${tr ? 'go' : 'ready'}" style="font-size:15px;padding:6px 8px"><i></i>${tr ? 'ETA 1:42' : 'ENGAGE'}</div></div></div></section>
+        <section class="pn"><h3>GUARDED</h3><div class="bezelnote"><span><b>EJECT · EXIT</b><br>ON THE BEZEL ▸</span></div></section></div>
+    </div></div>`;
+  }
+
+  // ---- SETTINGS ----
+  const tg = (key, label, on, onW = 'ON', offW = 'OFF') => `<button type="button" class="tg${on ? ' on' : ''}" data-tg="${key}"><i></i>${label}<b>${on ? onW : offW}</b></button>`;
+  const segc = (key, opts) => `<div class="segc">${opts.map(([v, l]) => `<button type="button" data-seg="${key}:${v}" aria-pressed="${S.t[key] === v}">${l}</button>`).join('')}</div>`;
+  const stp = (l, v) => `<div class="srow">${l}<span class="stp"><button type="button" aria-label="less">−</button><span>${v}</span><button type="button" aria-label="more">+</button></span></div>`;
+  function game() {
+    const t = S.t;
+    return `<div class="hd"><h2>GAME</h2><span class="m mono">LOG · FLIGHT · SHIP · ROUTE COSTS</span></div><div class="sgrid">
+      <section class="pn"><h3>LOG</h3><div class="srow">GAME LOG<span class="green">● CONNECTED</span></div><div class="fld">C:\\Games\\StarCitizen\\LIVE\\Game.log</div>
+        <span class="lbl">CONFIRM STOPS FROM THE GAME LOG</span>${segc('confirm', [['ask', 'ASK'], ['automatic', 'AUTOMATIC']])}<span class="sn">${t.confirm === 'ask' ? 'THE STOP CARD ASKS BEFORE ANYTHING CHANGES' : 'A PART THE LOG REPORTS DONE IS CONFIRMED ON ITS OWN'}</span></section>
+      <section class="pn"><h3>FLIGHT</h3>${tg('telemetry', 'GAME TELEMETRY', t.telemetry)}${tg('allow', 'SEND ACTIONS TO THE GAME', t.allow)}<span class="lbl">FLIGHT SKIN</span>${segc('skin', [['keycaps', 'KEYCAPS'], ['tiles', 'TILES']])}${tg('sounds', 'FLIGHT SOUNDS', t.sounds)}</section>
+      <section class="pn"><h3>SHIP</h3><div class="fld ph">SEARCH SHIPS…</div><div class="srow" style="font-size:20px">DRAKE CATERPILLAR<span class="mono steel" style="font-size:14px">576 SCU</span></div><span class="sn">HOLD 4 × 6 GRID · ELEVATOR AT THE RAMP · HOLOGRAM CALIBRATED 2 DEC</span></section>
+      <section class="pn"><h3>ROUTE COSTS</h3>${stp('STOP COST (GM)', 20)}${stp('CITY EXTRA (GM)', 15)}${stp('NO-ELEVATOR EXTRA (GM)', 10)}${stp('GATE HOP (GM)', 40)}${stp('NEAR-FULL %', 90)}</section></div>`;
+  }
+  function screens() {
+    const t = S.t;
+    const code = `${t.code.slice(0, 3)} ${t.code.slice(3)}`;
+    return `<div class="hd"><h2>SCREENS</h2><span class="m mono">CAPTURE · SCREEN READING · OVERLAY · SECOND SCREEN</span></div><div class="sgrid">
+      <section class="pn"><h3>CAPTURE</h3><div class="srow">CAPTURE HOTKEY<span class="fld" style="min-height:34px">F9</span></div>${tg('store', 'STORE CAPTURES', t.store)}${tg('autoAdd', 'AUTO-ADD CLEAN SCANS', t.autoAdd)}${tg('autoScan', 'AUTO-SCAN ON ACCEPT', t.autoScan)}<span class="sn">FREIGHT TERMINAL · SET</span></section>
+      <section class="pn"><h3>SCREEN READING</h3>${segc('provider', [['claude', 'CLAUDE'], ['openai', 'OPENAI'], ['ocr', 'OCR ONLY']])}<div class="srow">CLAUDE KEY<span class="green" style="font-size:14px">KEY SET · IN APP</span></div><div class="fld ph">PASTE A NEW KEY…</div><span class="sn">KEYS ARE ENCRYPTED ON THIS PC AND NEVER SHOWN AGAIN</span></section>
+      <section class="pn"><h3>OVERLAY</h3>${tg('overlay', 'IN-GAME OVERLAY', t.overlay)}<div class="srow">EDIT MODE<span class="fld" style="min-height:34px">CTRL+F8</span></div><div class="srow">NEXT STEP<span class="fld" style="min-height:34px">CTRL+]</span></div><span class="sn">THE GAME MUST RUN IN BORDERLESS WINDOWED MODE</span></section>
+      <section class="pn"><h3>SECOND SCREEN · LAN</h3>${tg('lan', 'LAN ACCESS', t.lan)}<div class="srow">FIREWALL<span class="${t.firewall === 'allowed' ? 'green' : 'amber'}">${t.firewall === 'allowed' ? 'OK' : 'NOT OK'}</span></div>
+        ${t.showCode ? `<div class="srow"><span class="code">${code}</span><span class="mono steel" style="font-size:13px;text-transform:none">https://192.168.1.20:47770</span></div>` : '<span class="sn">PAIR SHOWS THE CODE TO ENTER ON THE OTHER DEVICE</span>'}${tg('https', 'LAN HTTPS', t.https)}</section></div>`;
+  }
+  function about() {
+    return `<div class="hd"><h2>ABOUT</h2><span class="m mono">VERSION 0.3.13</span></div><div class="about">
+      <p>BCA — BESKAR COMPANION APP</p><span class="lbl">VERSION 0.3.13 · UP TO DATE</span><span class="lbl">MIT LICENSE</span>
+      <p class="sn">BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or Roberts Space Industries.</p></div>`;
+  }
+  // ---- CONNECTIONS ----
+  function connList() {
+    const mon = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12"/><path d="M8 20h8M12 16v4"/></svg>';
+    const tab = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M11 18h2"/></svg>';
+    const ph = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="1"/><path d="M11 19h2"/></svg>';
+    const wins = [['WINDOW 1', 'CARGO › ROUTE'], ['WINDOW 2', 'HUD › SHIP'], ['WINDOW 3', 'HOME']].slice(0, S.windows);
+    return `<div class="hd"><h2>CONNECTIONS</h2><span class="m mono">${2 + S.windows - 1 + (S.away ? 1 : 0)} SCREENS · READ-ONLY</span></div><ul class="cl-list">
+      <li class="crow">${mon}<div class="main"><div class="nr"><span class="nm">GARAGE-PC</span><span class="ctag host">HOST</span></div><span class="ln">reads the game · closing BCA here stops every screen</span></div><span class="cnt">${S.windows} WINDOWS</span></li>
+      ${wins.map(([n, v]) => `<li class="crow win"><div class="main"><div class="nr"><span class="nm" style="font-size:17px">${n}</span></div></div><span class="vw">${v}</span></li>`).join('')}
+      <li class="crow">${tab}<div class="main"><div class="nr"><span class="nm">TABLET</span><span class="ctag you">THIS SCREEN</span></div><span class="ln">paired · connected</span></div><span class="vw">${S.menu ? 'MENU' : MOD_NAMES[S.mod]}</span></li>
+      ${S.away ? `<li class="crow away">${ph}<div class="main"><div class="nr"><span class="nm">PHONE</span></div><span class="ln">paired · not connected now · last seen 21:14</span></div><span class="vw">HUD › ON FOOT</span></li>` : ''}</ul>`;
+  }
+
+  const RENDER = { cargo: { manifest, route, hold }, settings: { game, screens, about }, conn: { list: connList }, ship: { flight, power, systems, qtcomms }, foot: { vitals, outside, emotes } };
+  function pageHtml() {
+    if (S.menu) return menuOverview();
+    if (S.mod === 'home') return home();
+    if (S.mod === 'hud') return S.h === 'h2' ? hudWhole() : RENDER[S.ctx][S.pg[S.ctx]]();
+    return RENDER[S.mod][S.pg[S.mod]]();
+  }
+  function renderNow() {
+    pagesEl.innerHTML = '';
+    const d = document.createElement('div'); d.className = 'page'; d.innerHTML = pageHtml();
+    pagesEl.append(d);
+    fitHud();
+  }
+  /** H2: scales the 1280×746 HUD stage into the glass, as FlightScreen scales its stage to the window */
+  function fitHud() {
+    const f = $('hudfit'), st = $('hudstage');
+    if (!f || !st) return;
+    const w = f.clientWidth, h = phone() ? 9999 : f.clientHeight;
+    const k = Math.min(w / 1280, h / 746);
+    st.style.transform = `scale(${k})`;
+    if (phone()) f.style.height = 746 * k + 'px';
+    else { st.style.left = Math.max(0, (w - 1280 * k) / 2) + 'px'; st.style.top = Math.max(0, (h - 746 * k) / 2) + 'px'; }
+  }
+
+  // ================= changes, with the BLANK transition =================
+  let busy = null;
+  function change(mut) {
+    mut();
+    S.drawer = false; buildDrawer();
+    buildKeys();
+    clearTimeout(busy); glass.classList.remove('blanking');
+    if (reduced.matches) { renderNow(); return; }
+    glass.classList.add('blanking');
+    const i = glass.querySelector('.fx-blank i'); i.style.animation = 'none'; void i.offsetWidth; i.style.animation = '';
+    busy = setTimeout(() => { renderNow(); glass.classList.remove('blanking'); }, 90);
+  }
+  const refresh = () => { buildKeys(); renderNow(); };
+  function goMod(m, opts = {}) {
+    change(() => {
+      S.menu = false; S.mod = m; S.offL = 0; S.offR = 0;
+      if (opts.ctx) S.ctx = opts.ctx;
+      if (opts.page) { if (m === 'hud') S.pg[S.ctx] = opts.page; else S.pg[m] = opts.page; }
+      S.offL = offFor(leftItems(), phone() ? 3 - (S.m === 'm2' ? 1 : 0) : 5 - (S.m === 'm2' ? 1 : 0));
+    });
+  }
+  function goPage(p) {
+    if (p === curPage()) {
+      // the lit page key pressed again: EMOTES steps its group (the page's sub-pages)
+      if (S.mod === 'hud' && S.ctx === 'foot' && p === 'emotes') change(() => { S.emo = (S.emo + 1) % 4; S.offR = 0; });
+      return;
+    }
+    change(() => { if (S.mod === 'hud') S.pg[S.ctx] = p; else S.pg[S.mod] = p; S.offR = 0; });
+  }
+  function setCtx(c) { if (c === S.ctx) return; change(() => { S.ctx = c; S.offR = 0; S.offL = 0; }); }
+
+  // ================= actions =================
+  let toastT;
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1700); }
+  function flashLabel(kind, id) {
+    const lab = glass.querySelector(`.sl[data-a="${kind}:${id}"]`);
+    if (lab) { lab.classList.add('lit'); setTimeout(() => lab.classList.remove('lit'), 220); }
+  }
+  function act(a, btn) {
+    btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 220);
+    flashLabel('act', a);
+    if (a.startsWith('emo-')) { toast(a.slice(4) + ' · SENT'); return; }
+    const later = () => setTimeout(refresh, 230);
+    switch (a) {
+      case 'open-ship': goMod('hud', { ctx: 'ship' }); return;
+      case 'open-foot': goMod('hud', { ctx: 'foot' }); return;
+      case 'resume': goMod('cargo', { page: 'route' }); return;
+      case 'add': toast('+ CONTRACT · CAPTURE OR ENTER BY HAND'); return;
+      case 'sort': S.sortBy = S.sortBy === 'contract' ? 'reward' : 'contract'; break;
+      case 'next': S.sel = S.sel === null ? Math.min(S.cur + 1, STOPS.length - 1) : (S.sel + 1) % STOPS.length; break;
+      case 'done': S.cur = S.cur >= STOPS.length ? 0 : S.cur + 1; S.sel = null; toast(S.cur >= STOPS.length ? 'ROUTE COMPLETE' : 'STOP DONE'); break;
+      case 'map': if (phone()) S.phoneMap = !S.phoneMap; else S.showMap = !S.showMap; break;
+      case 'color': S.colorBy = S.colorBy === 'contract' ? 'destination' : 'contract'; break;
+      case 'xray': S.xray = !S.xray; break;
+      case 'engage': S.qt = S.qt === 'ready' ? 'traveling' : 'ready'; toast(S.qt === 'traveling' ? 'ENGAGE · SENT' : 'QT EXIT · SENT'); later(); return;
+      case 'fltready': toast('FLIGHT READY · SENT'); return;
+      case 'atc': toast('ATC REQUEST · SENT'); return;
+      case 'dock': toast('DOCKING REQUEST · SENT'); return;
+      case 'hail': toast('HAIL · SENT'); return;
+      case 'ping': toast('PING · SENT'); return;
+      case 'resync': toast('RESYNC LOG · READING FROM THE START'); return;
+      case 'usepath': toast('USE PATH · THE TYPED PATH IS IN USE'); return;
+      case 'holo': toast('CALIBRATE HOLOGRAM · OPENS ON THIS PC'); return;
+      case 'resetcosts': toast('ROUTE COSTS · DEFAULTS BACK'); return;
+      case 'pair':
+        if (S.mod === 'conn') { goMod('settings', { page: 'screens' }); S.t.showCode = true; return; }
+        S.t.showCode = !S.t.showCode; later(); return;
+      case 'fixfw': S.t.firewall = 'allowed'; toast('FIREWALL · FIXED'); later(); return;
+      case 'calib': toast('CALIBRATE · OPENS THE CAPTURE CALIBRATION'); return;
+      case 'rotate': S.t.code = String(100000 + Math.floor(Math.random() * 900000)); S.t.showCode = true; toast('NEW PAIRING CODE'); later(); return;
+      case 'unpair': toast('UNPAIR ALL · NEEDS A SECOND PRESS (MOCKUP)'); return;
+      case 'update': toast('CHECKING FOR UPDATES… UP TO DATE'); return;
+      case 'notices': toast('THIRD-PARTY NOTICES · OPENS'); return;
+      case 'newwin': S.windows = Math.min(3, S.windows + 1); toast('NEW WINDOW · OPENED ON THE PC'); later(); return;
+      case 'forget': S.away = false; toast('PHONE · FORGOTTEN'); later(); return;
+    }
+    setTimeout(renderNow, 0);
+  }
+  function toggleState(id, btn) {
+    btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 200);
+    flashLabel('st', id);
+    if (id === 'mode') S.hs.mode = S.hs.mode === 'scm' ? 'nav' : 'scm';
+    else S.hs[id] = !S.hs[id];
+    setTimeout(refresh, 210);
+  }
+
+  // ---- guarded keys: tap lifts the cover; then hold 2 s; the cover closes by itself after 5 s ----
+  const guard = { t: null, close: {} };
+  function lift(slot) {
+    const id = slot.dataset.g, open = !slot.classList.contains('open');
+    slot.classList.toggle('open', open);
+    slot.querySelector('.gcov').setAttribute('aria-expanded', String(open));
+    clearTimeout(guard.close[id]);
+    if (open) guard.close[id] = setTimeout(() => { slot.classList.remove('open'); slot.querySelector('.gcov').setAttribute('aria-expanded', 'false'); }, 5000);
+  }
+  function holdStart(k) {
+    const slot = k.closest('.gslot');
+    if (!slot || !slot.classList.contains('open') || guard.t) return;
+    k.classList.add('hold');
+    clearTimeout(guard.close[slot.dataset.g]);
+    guard.t = setTimeout(() => { guard.t = null; k.classList.remove('hold'); slot.classList.remove('open'); toast(`${k.dataset.id.toUpperCase()} · SENT (MOCKUP)`); }, 2000);
+  }
+  function holdEnd() {
+    if (!guard.t) return;
+    clearTimeout(guard.t); guard.t = null;
+    dev.querySelectorAll('.k.grd.hold').forEach((k) => { k.classList.remove('hold'); const s = k.closest('.gslot'); if (s && s.classList.contains('open')) guard.close[s.dataset.g] = setTimeout(() => s.classList.remove('open'), 5000); });
+  }
+
+  // ---- input ----
+  dev.addEventListener('pointerdown', (e) => {
+    const k = e.target.closest('.k');
+    if (!k || k.getAttribute('aria-disabled') === 'true') return;
+    k.classList.add('down');
+    if (k.classList.contains('grd')) holdStart(k);
+  });
+  const up = () => { dev.querySelectorAll('.k.down').forEach((k) => k.classList.remove('down')); holdEnd(); };
+  addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  dev.addEventListener('pointerleave', holdEnd);
+  dev.addEventListener('click', (e) => {
+    const cov = e.target.closest('.gcov'); if (cov) { lift(cov.closest('.gslot')); return; }
+    const nav = e.target.closest('[data-nav]');
+    if (nav) { const [m, p] = nav.dataset.nav.split('/'); if (m === 'hud') goMod('hud', { ctx: p }); else goMod(m, p ? { page: p } : {}); return; }
+    const x = e.target.closest('[data-x]');
+    if (x) {
+      const a = x.dataset.x;
+      if (a === 'close') { S.drawer = false; buildDrawer(); }
+      else { S.drawer = false; buildDrawer(); toast(a === 'full' ? 'FULL SCREEN' : a === 'newwin' ? 'NEW WINDOW · OPENED ON THE PC' : 'GETTING STARTED · THE GUIDE'); }
+      return;
+    }
+    const tgb = e.target.closest('[data-tg]'); if (tgb) { S.t[tgb.dataset.tg] = !S.t[tgb.dataset.tg]; renderNow(); return; }
+    const sg = e.target.closest('[data-seg]'); if (sg) { const [key, v] = sg.dataset.seg.split(':'); S.t[key] = v; renderNow(); return; }
+    const hkb = e.target.closest('[data-hk]'); if (hkb) { const id = hkb.dataset.hk; if (id === 'mode') S.hs.mode = S.hs.mode === 'scm' ? 'nav' : 'scm'; else S.hs[id] = !S.hs[id]; refresh(); return; }
+    const go = e.target.closest('[data-go]');
+    if (go) { const m = go.dataset.go; if (m === 'hud' && S.mod === 'home' && !S.menu) goMod('hud'); else goMod(m); return; }
+    const k = e.target.closest('.k');
+    if (!k || k.getAttribute('aria-disabled') === 'true') return;
+    const { kind, id } = k.dataset;
+    if (kind === 'page') goPage(id);
+    else if (kind === 'mod') { if (id === S.mod && S.menu) change(() => { S.menu = false; }); else goMod(id); }
+    else if (kind === 'ctx') setCtx(id);
+    else if (kind === 'menu') change(() => { S.menu = !S.menu; S.offL = 0; S.offR = 0; });
+    else if (kind === 'more') { k.classList.add('flash'); setTimeout(() => k.classList.remove('flash'), 200); const inLeft = !!k.closest('#lk') || [...k.parentElement.children].indexOf(k) < 3; if (inLeft) S.offL++; else S.offR++; buildKeys(); }
+    else if (kind === 'act') act(id, k);
+    else if (kind === 'st') toggleState(id, k);
+  });
+  $('bca').addEventListener('click', () => { S.drawer = !S.drawer; buildDrawer(); });
+
+  // ================= chrome + layout =================
+  const GO = [['home', 'HOME'], ['cargo/manifest', 'CARGO · MANIFEST'], ['cargo/route', 'CARGO · ROUTE'], ['cargo/hold', 'CARGO · HOLD'], ['hud/ship', 'HUD · SHIP'], ['hud/foot', 'HUD · ON FOOT'], ['settings/game', 'SETTINGS · GAME'], ['settings/screens', 'SETTINGS · SCREENS'], ['settings/about', 'SETTINGS · ABOUT'], ['conn', 'CONNECTIONS'], ['menu', 'M2 · MENU (module list)']];
+  document.querySelectorAll('select[data-k="go"]').forEach((s) => { s.innerHTML = '<option value="">Go to…</option>' + GO.map(([v, l]) => `<option value="${v}">${l}</option>`).join(''); });
+  const CAP = {
+    m1: ['M1 · BCA key switches modules', 'the side keys only ever hold pages and actions, so every slot works for the module, and the drawer already exists in the approved navigation.', 'a module change is always two presses (BCA, then the item), and the drawer is a touch list on the glass, not a bezel key.'],
+    m2: ['M2 · MENU soft key switches modules', 'a module change happens on the bezel like an aircraft MFD (MENU, then the key), and the module list doubles as a live overview.', 'one left key is lost on every page (4 page slots on the tablet, 2 on the phone), and five modules plus RTN do not fit one column: CONNECTIONS goes to the right column.'],
+    h1: ['H1 · HUD paged', 'each page is readable at full size and every HUD key is a bezel key: FLIGHT (instruments + flight keys), POWER (start-up), SYSTEMS (ship keys), QT · COMMS (travel then arrival calls); EJECT / EXIT sit under covers on the top bezel.', 'you see one page at a time: a warning lit on FLIGHT is not on POWER, and on the phone five keys per page need MORE.'],
+    h2: ['H2 · HUD whole', 'everything at once, as today: one glance covers speed, warnings and every key, and the side keys keep only SHIP / ON FOOT and the guarded and most-used keys.', 'the glass shrinks it to about 64% on the tablet and about 27% on the phone (unreadable), and its keys are touch targets again, not bezel keys.']
+  };
+  function syncChrome() {
+    document.querySelectorAll('.seg').forEach((seg) => seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(S[seg.dataset.k] === b.dataset.val))));
+    document.querySelectorAll('.narrow select:not([data-k="go"])').forEach((s) => { s.value = S[s.dataset.k]; });
+    $('rm').hidden = !reduced.matches;
+    const p = (c) => `<p><b>${c[0]}</b><br><span class="s">Saves:</span> ${c[1]}<br><span class="c">Costs:</span> ${c[2]}</p>`;
+    $('caption').innerHTML = p(CAP[S.m]) + p(CAP[S.h]);
+  }
+  function layout() {
+    dev.className = `device ${S.s}`;
+    const W = phone() ? 390 : 1280, H = phone() ? 844 : 800;
+    const chromeH = document.querySelector('.chrome').offsetHeight;
+    const availW = document.documentElement.clientWidth - 24 - 8, availH = innerHeight - chromeH - 28 - 10;
+    const k = Math.min(availW / W, availH / H, 1);
+    dev.style.transform = `scale(${k})`;
+    fit.style.width = W * k + 'px'; fit.style.height = H * k + 'px';
+    $('caption').style.width = Math.max(W * k, Math.min(620, availW)) + 'px';
+    fitHud();
+  }
+  function setState(k, v) {
+    if (k === 'go') {
+      if (!v) return;
+      const [m, p] = v.split('/');
+      if (m === 'menu') { if (S.m !== 'm2') { S.m = 'm2'; syncChrome(); } change(() => { S.menu = true; S.offL = 0; S.offR = 0; }); }
+      else if (m === 'hud') goMod('hud', { ctx: p });
+      else goMod(m, p ? { page: p } : {});
+      document.querySelectorAll('select[data-k="go"]').forEach((s) => { s.value = ''; });
+      return;
+    }
+    if (S[k] === v) return;
+    S[k] = v; S.offL = 0; S.offR = 0;
+    if (k === 's') S.phoneMap = false;
+    if (k === 'm' && v === 'm1') S.menu = false;
+    full();
+  }
+  function full() { syncChrome(); layout(); buildKeys(); buildDrawer(); renderNow(); }
+  document.querySelectorAll('.seg').forEach((seg) => seg.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setState(seg.dataset.k, b.dataset.val); }));
+  document.querySelectorAll('.chrome select').forEach((s) => s.addEventListener('change', () => setState(s.dataset.k, s.value)));
+  addEventListener('resize', layout);
+  reduced.addEventListener?.('change', syncChrome);
+  if (S.menu && S.m !== 'm2') S.m = 'm2';
+  full();
+  document.fonts?.ready.then(() => { layout(); });
+})();
+</script>
+</body>
+</html>
