@@ -94,11 +94,13 @@ describe('device store', () => {
     expect(open().away(new Set()).map((d) => d.kind)).toEqual(['tablet'])
   })
 
-  it(`keeps the ${DEVICES_KEEP} last seen, dropping the oldest`, async () => {
+  it(`keeps the ${DEVICES_KEEP} last seen, dropping the oldest of those away`, async () => {
     const a = open()
     for (let i = 0; i < DEVICES_KEEP + 3; i++) {
       clock += 1000
-      a.seen(`device-${String(i).padStart(4, '0')}`, { kind: 'tablet', view: 'home', hud: null })
+      const id = `device-${String(i).padStart(4, '0')}`
+      a.seen(id, { kind: 'tablet', view: 'home', hud: null })
+      a.left(id)
     }
     expect(a.away(new Set())).toHaveLength(DEVICES_KEEP)
     await a.flush()
@@ -106,6 +108,46 @@ describe('device store', () => {
     expect(saved.devices).toHaveLength(DEVICES_KEEP)
     expect(saved.devices.map((d) => d.id)).not.toContain('device-0000')
     expect(saved.devices.map((d) => d.id)).toContain(`device-${String(DEVICES_KEEP + 2).padStart(4, '0')}`)
+  })
+
+  it('never drops a device that is connected now, however long ago it was last seen', async () => {
+    const a = open()
+    a.seen(PHONE, { kind: 'phone', view: 'hud', hud: 'ship' }) // connected all along, the oldest last seen
+    for (let i = 0; i < DEVICES_KEEP + 3; i++) {
+      clock += 1000
+      const id = `device-${String(i).padStart(4, '0')}`
+      a.seen(id, { kind: 'tablet', view: 'home', hud: null })
+      a.left(id)
+    }
+    const all = a.away(new Set())
+    expect(all).toHaveLength(DEVICES_KEEP)
+    expect(a.away(new Set([PHONE]))).toHaveLength(DEVICES_KEEP - 1)
+    await a.flush()
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as { devices: { id: string }[] }
+    expect(saved.devices.map((d) => d.id)).toContain(PHONE)
+    // the away devices made room instead: the oldest of them went
+    expect(saved.devices.map((d) => d.id)).not.toContain('device-0003')
+    expect(saved.devices.map((d) => d.id)).toContain('device-0004')
+  })
+
+  it('with every device connected the list may pass the cap; the next device seen makes room only from the away ones', async () => {
+    const a = open()
+    for (let i = 0; i < DEVICES_KEEP + 1; i++) {
+      clock += 1000
+      a.seen(`device-${String(i).padStart(4, '0')}`, { kind: 'tablet', view: 'home', hud: null }) // all connected
+    }
+    expect(a.away(new Set())).toHaveLength(DEVICES_KEEP + 1)
+    clock += 1000
+    a.left('device-0007')
+    clock += 1000
+    a.seen(TABLET, { kind: 'tablet', view: 'cargo/route', hud: null })
+    expect(a.away(new Set())).toHaveLength(DEVICES_KEEP + 1)
+    await a.flush()
+    const saved = (JSON.parse(readFileSync(file, 'utf8')) as { devices: { id: string }[] }).devices.map((d) => d.id)
+    // device-0007, the only one away, went; the connected device-0000, older, stayed
+    expect(saved).not.toContain('device-0007')
+    expect(saved).toContain('device-0000')
+    expect(saved).toContain(TABLET)
   })
 
   it('drops malformed entries one by one, and starts empty from a file that is no JSON (kept aside as .bad)', () => {

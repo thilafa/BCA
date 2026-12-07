@@ -6,7 +6,7 @@ import { isViewId, type ViewId } from '../shared/nav'
 import type { AwayDevice, ScreenKind } from '../shared/protocol'
 import { debouncedSaver, isObject, quarantine, readIfExists, writeFileAtomic } from './persistence'
 
-/** the devices kept, last seen first: an older one is dropped */
+/** the devices kept, last seen first: an older one is dropped, never one connected now (the list may pass it then) */
 export const DEVICES_KEEP = 50
 
 type DeviceKind = Exclude<ScreenKind, 'window'>
@@ -89,6 +89,8 @@ export function createDeviceStore(opts: { file: string; debounceMs: number; onEr
   const loaded = read(opts.file)
   if (loaded.error !== null) opts.onError(loaded.error)
   const devices = loaded.devices
+  /** the devices connected now: seen and not left since (the server calls left once its last screen closed) */
+  const connected = new Set<string>()
   const save = (): Promise<void> =>
     loaded.writable ? writeFileAtomic(opts.file, JSON.stringify({ version: 1, devices: [...devices.values()].sort(byLastSeen) })) : Promise.resolve()
   const saver = debouncedSaver(save, opts.debounceMs, opts.onError)
@@ -97,13 +99,17 @@ export function createDeviceStore(opts: { file: string; debounceMs: number; onEr
     seen(id, { kind, view, hud }) {
       const at = now().toISOString()
       devices.set(id, { id, kind, view, hud, firstSeen: devices.get(id)?.firstSeen ?? at, lastSeen: at })
-      if (devices.size > DEVICES_KEEP) {
-        const oldest = [...devices.values()].sort(byLastSeen).slice(DEVICES_KEEP)
-        for (const d of oldest) devices.delete(d.id)
+      connected.add(id)
+      // room is made from the oldest away devices only: a device connected now is never dropped
+      const over = devices.size - DEVICES_KEEP
+      if (over > 0) {
+        const oldestAway = [...devices.values()].filter((d) => !connected.has(d.id)).sort(byLastSeen).reverse().slice(0, over)
+        for (const d of oldestAway) devices.delete(d.id)
       }
       saver.schedule()
     },
     left(id) {
+      connected.delete(id)
       const d = devices.get(id)
       if (!d) return
       d.lastSeen = now().toISOString()
