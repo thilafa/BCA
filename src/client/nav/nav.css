@@ -798,8 +798,15 @@
   color: #c3c9c4;
 }
 
-.conn-window-name {
+.conn-window-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
   flex-grow: 1;
+}
+
+.conn-window-name {
   font-size: 19px;
   letter-spacing: 0.1em;
 }

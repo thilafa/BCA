@@ -144,7 +144,9 @@ describe('the CONNECTIONS view', () => {
     const host = rows[0]!
     expect(host).toHaveTextContent('gaming-pc')
     expect(within(host).getByText('HOST')).toBeInTheDocument()
-    expect(within(host).getByText('THIS SCREEN')).toBeInTheDocument()
+    // on the PC, THIS SCREEN tags the window this is, not the host row
+    expect(within(host).queryByText('THIS SCREEN')).toBeNull()
+    expect(within(rows[1]!).getByText('THIS SCREEN')).toBeInTheDocument()
     expect(host).toHaveTextContent('reads the game · closing BCA here stops every screen')
     expect(host).toHaveTextContent('2 WINDOWS')
     expect(rows[1]).toHaveTextContent('WINDOW 1')
@@ -155,6 +157,17 @@ describe('the CONNECTIONS view', () => {
     expect(rows[3]).toHaveTextContent('HUD › SHIP')
     expect(rows[4]).toHaveTextContent('PHONE')
     expect(rows[4]).toHaveTextContent('CARGO › HOLD')
+    expect(screen.getAllByText('THIS SCREEN')).toHaveLength(1)
+  })
+
+  it('in another PC window, tags that window THIS SCREEN and keeps HOST on the host row', () => {
+    const mine = LIST.map((s) => ({ ...s, you: s.id === 'c' }))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, connections: { hostName: 'pc', screens: mine } }))
+    render(<ConnectionsScreen onPair={() => {}} />)
+    const rows = screen.getAllByRole('listitem')
+    expect(within(rows[0]!).getByText('HOST')).toBeInTheDocument()
+    expect(rows[2]).toHaveTextContent('WINDOW 2')
+    expect(within(rows[2]!).getByText('THIS SCREEN')).toBeInTheDocument()
     expect(screen.getAllByText('THIS SCREEN')).toHaveLength(1)
   })
 

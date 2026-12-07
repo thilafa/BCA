@@ -44,7 +44,8 @@ const ThisScreen = (): React.JSX.Element => <span className="conn-tag">THIS SCRE
 
 /**
  * CONNECTIONS (spec §9), from the approved docs/design/navigation/NavConnections.dc.html: the host first, tagged HOST,
- * its windows indented with the view each shows, then the LAN screens; the screen this is tagged THIS SCREEN.
+ * its windows indented with the view each shows, then the LAN screens; the screen this is tagged THIS SCREEN (on the
+ * PC, the window's own row: the server marks the socket it sends to, so each window knows its row).
  * Read-only: no screen sets another's view. NEW WINDOW is the PC's alone.
  */
 export function ConnectionsScreen({ onPair }: ConnectionsScreenProps): React.JSX.Element {
@@ -98,7 +99,6 @@ export function ConnectionsScreen({ onPair }: ConnectionsScreenProps): React.JSX
             <div className="conn-name-row">
               <span className="conn-name">{connections?.hostName || 'PC'}</span>
               <span className="conn-tag host">HOST</span>
-              {windows.some((s) => s.you) && <ThisScreen />}
             </div>
             <span className="conn-line">reads the game · closing BCA here stops every screen</span>
           </div>
@@ -108,7 +108,10 @@ export function ConnectionsScreen({ onPair }: ConnectionsScreenProps): React.JSX
         </li>
         {windows.map((s) => (
           <li key={s.id} className="conn-row conn-window" data-row="window">
-            <span className="conn-window-name">{s.slot === null ? 'WINDOW' : `WINDOW ${s.slot}`}</span>
+            <div className="conn-window-main">
+              <span className="conn-window-name">{s.slot === null ? 'WINDOW' : `WINDOW ${s.slot}`}</span>
+              {s.you && <ThisScreen />}
+            </div>
             <span className="conn-view">{shows(s)}</span>
           </li>
         ))}
