@@ -33,7 +33,8 @@ may follow. The owner wants:
 - G1. A home screen to choose a module and view. [owner]
 - G2. A small **BCA key** in the top-left corner of every view, the only navigation drawn on a view. [owner]
 - G3. The BCA key opens a **menu** with every view, the status that the top band shows today, and the app actions.
-- G4. Each screen remembers which view it opens at start. [owner]
+- G4. Each screen remembers the last view it showed and opens on it (the last module view; there is no start view).
+  [owner, 2026-12-07]
 - G5. A **Connections** screen listing the screens, with the host marked. [owner for marking the host]
 - G6. More windows on the PC, for more monitors. [owner]
 
@@ -50,20 +51,21 @@ happened on a different screen; the owner cannot find the way back home.
 
 - Shared through the host, as today: game, cargo, hold and HUD state, settings, the hold camera direction (turning the
   hold on the tablet turns it in the overlay). [owner]
-- Per screen, never shared: the current module and view, the start view, the drawer state, the HUD's pinned context.
-  [owner] The last module view (a CARGO view or the HUD) is kept too: a reload comes back to it (§5.1). [owner]
+- Per screen, never shared: the current module and view, the drawer state, the HUD's pinned context. [owner] The last
+  module view (a CARGO view or the HUD) is kept too: a reload comes back to it (§5.1). [owner] There is no start view
+  (owner, 2026-12-07: "tira a caixa, que não faz sentido mesmo"); a start view stored by an older build is ignored.
 
 ## 5. Flow
 
 1. **Opening BCA on any screen**, a reload included, shows the last module view that screen showed (a CARGO view or
    the HUD, with its pinned context), edge to edge, even when Home, Settings or Connections were shown after it; a
-   screen that never showed a module view shows its start view instead. Only Home sets a start view. [owner: "o
-   telefone sempre é o HUD do piloto; recarregar a página deve abrir direto aquela tela"]
-2. **No start view yet** (first time on that screen): the **home** screen. [owner]
+   screen that never showed a module view shows Home instead. [owner: "o telefone sempre é o HUD do piloto;
+   recarregar a página deve abrir direto aquela tela"]
+2. **No module view yet** (first time on that screen): the **home** screen. [owner]
 3. **First run on the host** (no game log found, nothing paired): home shows a SET UP card first (game log, pairing),
    reusing today's first-run guide. [call]
-4. **Home → module → view.** CARGO opens its last view; HUD shows SHIP and ON FOOT to pick from. A checkbox
-   *OPEN THIS AT START ON THIS SCREEN* (on by default) sets the start view. [call for the default]
+4. **Home → module → view.** CARGO opens its last view; HUD shows SHIP and ON FOOT to pick from. No checkbox: the
+   view opened becomes the screen's last module view like any other. [owner, 2026-12-07]
 5. **Leaving a view**: always through the menu: another view (one tap) or HOME. [owner]
 6. **The host goes away**: other screens keep their view, the BCA key's dot turns red, and the existing CONNECTION
    LOST state shows in the menu; screens reconnect by themselves as today. [call]
@@ -90,7 +92,8 @@ Contents, top to bottom: [call for the order]
 
 1. × and the BCA wordmark.
 2. Status chips, as the top band has them today: LOG, TELEMETRY (only while game telemetry is on), the current ship,
-   and, when present, UPDATE, OFF-GRID, STATE NOT SAVED and startup warnings.
+   and, when present, UPDATE, OFF-GRID, STATE NOT SAVED, the read queue (READING 1/3, READ QUEUE FULL, a failed
+   capture; merged from main 2026-12-07) and startup warnings.
 3. HOME.
 4. Each module with its views; the current view is lit.
 5. CONNECTIONS, SETTINGS, FULL SCREEN, and "?" (the getting-started guide).
@@ -112,7 +115,9 @@ context). [call]
 ## 8. Home
 
 - A strip with the BCA key and HOME, then one card per module: icon, name, its views as chips, and "last here".
-  MARKET and CRAFTING sit under LATER, dashed and inert. SETTINGS is also a card. [call]
+  MARKET and CRAFTING sit under LATER, dashed and inert. SETTINGS is also a card. [call] The card of the module the
+  screen reopens in (its last module view) is lit; there is no "opens at start" line and no start-view checkbox on
+  the HUD picker. [owner, 2026-12-07]
 - At 1280×800 the cards sit in a row of three; they wrap on narrower screens. [call]
 
 ## 9. Connections
@@ -142,7 +147,7 @@ SETTINGS becomes a view reached from the menu or home, with the same sections as
 - The top band (wordmark, tabs, SCAN, full screen, ?, chips, ship chip) goes away; its parts move to the BCA key, the
   menu and the CARGO strip as above; SCAN becomes CAPTURE SCREEN under + CONTRACT.
 - The FLIGHT tab becomes the HUD module.
-- Each screen stores its current and start view locally (the browser's storage on that device; the Electron window's
+- Each screen stores its current and last module view locally (the browser's storage on that device; the Electron window's
   own storage on the PC), never on the host. [owner]
 
 ## 12. Left to the builder
@@ -157,8 +162,8 @@ SETTINGS becomes a view reached from the menu or home, with the same sections as
 3. SCAN is replaced by + CONTRACT → CAPTURE SCREEN / ENTER BY HAND (§7a). [owner]
 4. FULL SCREEN stays in the menu, in its foot as a square next to "?" (N3). [owner]
 5. A reload opens the screen's last module view (§5.1): "o telefone sempre é o HUD do piloto; recarregar a página
-   deve abrir direto aquela tela", also after a visit to Settings, Connections or Home. Only Home sets a start
-   view. [owner]
+   deve abrir direto aquela tela", also after a visit to Settings, Connections or Home. [owner] (2026-12-07) There is
+   no start view and no OPEN THIS AT START checkbox: "tira a caixa, que não faz sentido mesmo". [owner]
 6. Connections remembers paired devices and lists the away ones (§9); THIS SCREEN tags the PC window you are in.
    [owner]
 
@@ -181,9 +186,8 @@ Made while building, each open to the owner's correction. **Owner question** mar
 - **N4.** The SETTINGS card on Home shows the mockup's chips GAME / SCREENS / ABOUT (descriptive only). SET UP shows
   on the PC while the guide's steps are not all done and no run has been completed yet, whatever the ship or the
   log's connection does; finishing the guide dismisses it.
-- **N5.** **Owner questions:** the OPEN THIS AT START ON THIS SCREEN checkbox sits only on the HUD picker (as in the
-  mockup) but opening CARGO from Home also sets the start view; Settings never sets it. SET UP has no pairing step
-  (a client cannot tell that nothing is paired).
+- **N5.** The OPEN THIS AT START ON THIS SCREEN checkbox and the start view are gone (owner, 2026-12-07, §13.5).
+  SET UP has no pairing step (a client cannot tell that nothing is paired).
 - **N6.** Only the main window on the PC plays BCA's sounds (FLIGHT sounds, the capture shutter); extra windows are
   silent, so nothing plays twice.
 - **N7.** A LAN row reads "paired · connected" instead of the mockup's "Wi-Fi · paired". Answered by the owner

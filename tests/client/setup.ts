@@ -18,5 +18,5 @@ beforeEach(() => {
   localStorage.setItem('bca.manifestView', 'dropoffs')
   localStorage.setItem('bca.earnCollapsed', '0')
   localStorage.removeItem('bca.contractsExpanded')
-  localStorage.setItem('bca.nav.v1', JSON.stringify({ current: 'cargo/manifest', start: 'cargo/manifest', hudContext: null, lastCargo: null }))
+  localStorage.setItem('bca.nav.v1', JSON.stringify({ current: 'cargo/manifest', hudContext: null, lastCargo: null, lastModule: 'cargo/manifest' }))
 })

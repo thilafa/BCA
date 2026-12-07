@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useBca } from '../BcaProvider'
 import { guideSteps, setUpPending } from '../guide/guideModel'
 import { GUIDE } from '../guide/guideText'
-import { MODULES, viewLabel, type HudContext, type NavMemory, type ViewId } from '../nav/nav'
+import { MODULES, type HudContext, type NavMemory, type ViewId } from '../nav/nav'
 import '../nav/nav.css'
 
 /** what Settings holds, as the approved mockup's SETTINGS chips (descriptive only, ruling N4) */
@@ -20,10 +20,10 @@ const CARGO = moduleOf('cargo')
 const HUD = moduleOf('hud')
 
 export interface HomeScreenProps {
-  /** this screen's navigation memory: its start view, the HUD's last context, the last CARGO view */
-  nav: Pick<NavMemory, 'start' | 'hudContext' | 'lastCargo'>
-  /** opens a view; `asStart` also makes it this screen's start view */
-  onOpen: (v: ViewId, opts: { hudContext?: HudContext; asStart: boolean }) => void
+  /** this screen's navigation memory: its last module view (where it reopens), the HUD's last context, the last CARGO view */
+  nav: Pick<NavMemory, 'lastModule' | 'hudContext' | 'lastCargo'>
+  /** opens a view (the HUD with the context picked) */
+  onOpen: (v: ViewId, hudContext?: HudContext) => void
   /** SET UP: the getting-started guide */
   onSetUp: () => void
 }
@@ -69,19 +69,17 @@ function Card({ name, icon, chips, foot, lit, muted, onClick }: {
 export function HomeScreen({ nav, onOpen, onSetUp }: HomeScreenProps): React.JSX.Element {
   const { local, state, settings, status } = useBca()
   const [picking, setPicking] = useState(false)
-  /** OPEN THIS AT START ON THIS SCREEN: on by default, for this visit of Home */
-  const [asStart, setAsStart] = useState(true)
   const setUp = local && setUpPending(state, settings, status?.log)
   const steps = setUp && state && settings ? guideSteps(state, settings, status?.log) : null
   const lastCargo = CARGO.views.find((v) => v.id === nav.lastCargo)
   const lastHud = HUD.views.find((v) => v.hudContext === nav.hudContext)
-  const startModule = nav.start === 'hud' ? 'hud' : nav.start?.startsWith('cargo/') ? 'cargo' : null
+  /** the module this screen reopens in (its last module view): its card is lit */
+  const lastModule = nav.lastModule === 'hud' ? 'hud' : nav.lastModule?.startsWith('cargo/') ? 'cargo' : null
 
   return (
     <div className="home">
       <div className="home-head">
         <h1 className="home-title">OPEN ON THIS SCREEN</h1>
-        {nav.start && <span className="home-foot">this screen opens at start: {viewLabel(nav.start, nav.hudContext)}</span>}
       </div>
 
       {!picking ? (
@@ -101,8 +99,8 @@ export function HomeScreen({ nav, onOpen, onSetUp }: HomeScreenProps): React.JSX
               icon={<Icon d={<path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8" />} />}
               chips={CARGO.views.map((v) => v.label)}
               foot={lastCargo && `last here: ${lastCargo.label}`}
-              lit={startModule === 'cargo'}
-              onClick={() => onOpen(lastCargo?.id ?? 'cargo/manifest', { asStart })}
+              lit={lastModule === 'cargo'}
+              onClick={() => onOpen(lastCargo?.id ?? 'cargo/manifest')}
             />
             <Card
               name={HUD.label}
@@ -118,7 +116,7 @@ export function HomeScreen({ nav, onOpen, onSetUp }: HomeScreenProps): React.JSX
               }
               chips={HUD.views.map((v) => v.label)}
               foot={lastHud && `last here: ${lastHud.label}`}
-              lit={startModule === 'hud'}
+              lit={lastModule === 'hud'}
               onClick={() => setPicking(true)}
             />
             <Card
@@ -136,8 +134,7 @@ export function HomeScreen({ nav, onOpen, onSetUp }: HomeScreenProps): React.JSX
                 />
               }
               chips={SETTINGS_CHIPS}
-              // Settings is somewhere to change things, not a place to start in
-              onClick={() => onOpen('settings', { asStart: false })}
+              onClick={() => onOpen('settings')}
             />
           </div>
 
@@ -173,7 +170,7 @@ export function HomeScreen({ nav, onOpen, onSetUp }: HomeScreenProps): React.JSX
                 type="button"
                 className={`home-tile${v.hudContext === nav.hudContext ? ' lit' : ''}`}
                 aria-label={v.label}
-                onClick={() => onOpen('hud', { hudContext: v.hudContext, asStart })}
+                onClick={() => onOpen('hud', v.hudContext)}
               >
                 {/* a sketch of the view's layout: the SHIP HUD has two bands under its panels, ON FOOT one */}
                 <span className={`home-sketch ${v.hudContext === 'foot' ? 'foot' : 'ship'}`} aria-hidden="true">
@@ -187,10 +184,6 @@ export function HomeScreen({ nav, onOpen, onSetUp }: HomeScreenProps): React.JSX
               </button>
             ))}
           </div>
-          <label className="home-start">
-            <input type="checkbox" checked={asStart} onChange={(e) => setAsStart(e.target.checked)} />
-            OPEN THIS AT START ON THIS SCREEN
-          </label>
         </div>
       )}
     </div>

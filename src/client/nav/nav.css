@@ -451,10 +451,6 @@
   color: var(--steel);
 }
 
-.home-head .home-foot {
-  font-size: 13px;
-}
-
 .home-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -630,24 +626,6 @@
 
 .home-sketch > .wide {
   grid-column: 1 / 4;
-}
-
-.home-start {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  font-size: 17px;
-  letter-spacing: 0.12em;
-  color: #c3c9c4;
-  cursor: pointer;
-}
-
-.home-start input {
-  width: 22px;
-  height: 22px;
-  margin: 0;
-  accent-color: var(--cyan);
 }
 
 .home-card:focus-visible,

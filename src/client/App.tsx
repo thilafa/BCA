@@ -49,7 +49,6 @@ type NavState = NavMemory & { current: ViewId }
 function useNavMemory(): {
   nav: NavState
   go: (v: ViewId, hudContext?: HudContext) => void
-  setStart: (v: ViewId) => void
   pressHud: (c: FlightContext) => void
 } {
   const [nav, setNav] = useState<NavState>(() => {
@@ -67,11 +66,9 @@ function useNavMemory(): {
       lastModule: isModuleView(v) ? v : n.lastModule
     }))
   }, [])
-  /** Home's OPEN THIS AT START ON THIS SCREEN */
-  const setStart = useCallback((v: ViewId): void => setNav((n) => ({ ...n, start: v })), [])
   // the strip's SHIP / ON FOOT: pins it, or goes back to automatic when it is the pinned one
   const pressHud = useCallback((c: FlightContext): void => setNav((n) => ({ ...n, hudContext: n.hudContext === c ? null : c })), [])
-  return { nav, go, setStart, pressHud }
+  return { nav, go, pressHud }
 }
 
 /** SCAN is held at most this long when no capture shows up in the read queue: it never stays stuck */
@@ -80,7 +77,7 @@ export const SCAN_RELEASE_MS = 15_000
 function Shell(): React.JSX.Element {
   const bca = useBca()
   useHttpsUpgrade({ local: bca.local, httpsOn: bca.status?.lanHttps?.state === 'on' })
-  const { nav, go, setStart, pressHud } = useNavMemory()
+  const { nav, go, pressHud } = useNavMemory()
   const view = nav.current
   const [calibrating, setCalibrating] = useState<Calibrating | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -405,10 +402,7 @@ function Shell(): React.JSX.Element {
           <HomeScreen
             key={homeVisit}
             nav={nav}
-            onOpen={(v, { hudContext, asStart }) => {
-              goView(v, hudContext)
-              if (asStart) setStart(v)
-            }}
+            onOpen={(v, hudContext) => goView(v, hudContext)}
             onSetUp={() => setGuideOpen(true)}
           />
         ) : view === 'connections' ? (

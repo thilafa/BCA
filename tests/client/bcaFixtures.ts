@@ -303,9 +303,13 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
   }
 }
 
-/** this screen's stored start view (the BCA menu's memory, src/client/nav/nav.ts): the app opens there */
+/**
+ * this screen's stored memory (src/client/nav/nav.ts) as if it last showed `view`: a CARGO view or the HUD is its last
+ * module view and the app reopens there; Home, Settings or Connections are never reopened, so the app opens Home
+ */
 export function startAt(view: ViewId): void {
-  localStorage.setItem('bca.nav.v1', JSON.stringify({ current: view, start: view, hudContext: null, lastCargo: null }))
+  const moduleView = view === 'hud' || view.startsWith('cargo/')
+  localStorage.setItem('bca.nav.v1', JSON.stringify({ current: view, hudContext: null, lastCargo: null, lastModule: moduleView ? view : null }))
 }
 
 /** the open BCA menu */

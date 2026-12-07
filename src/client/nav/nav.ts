@@ -26,10 +26,12 @@ export const MODULES: { id: 'cargo' | 'hud'; label: string; views: { id: ViewId;
   }
 ]
 
-/** what one screen remembers about its own navigation; never shared with other screens */
+/**
+ * what one screen remembers about its own navigation; never shared with other screens. There is no start view: a
+ * screen reopens its last module view (memory stored with an old `start` field loads without it)
+ */
 export interface NavMemory {
   current: ViewId | null
-  start: ViewId | null
   hudContext: HudContext | null
   lastCargo: ViewId | null
   /** the last module view (a CARGO view or the HUD) this screen showed; Home, Settings and Connections never set it */
@@ -68,7 +70,6 @@ export function loadNav(storage: Storage | null = defaultStorage()): NavMemory {
   const o = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
   return {
     current: field(o.current, isViewId),
-    start: field(o.start, isViewId),
     hudContext: field(o.hudContext, isHudContext),
     lastCargo: field(o.lastCargo, isCargoView),
     lastModule: field(o.lastModule, isModuleView)
@@ -86,12 +87,12 @@ export function saveNav(m: NavMemory, storage: Storage | null = defaultStorage()
 
 /**
  * the view a screen opens on (a reload included): the last module view it showed, even when Home, Settings or
- * Connections were shown since; else its start view (only Home sets one); else home the first time. Home, Settings and
- * Connections are never restored as the last view. A memory stored before `lastModule` existed falls back to its
- * `current` when that is a module view. The HUD comes back with its pinned context (`hudContext`, kept as it is)
+ * Connections were shown since; else home (the first time). Home, Settings and Connections are never restored as the
+ * last view. A memory stored before `lastModule` existed falls back to its `current` when that is a module view. The
+ * HUD comes back with its pinned context (`hudContext`, kept as it is)
  */
 export function initialView(m: NavMemory): ViewId {
-  return m.lastModule ?? (isModuleView(m.current) ? m.current : null) ?? m.start ?? 'home'
+  return m.lastModule ?? (isModuleView(m.current) ? m.current : null) ?? 'home'
 }
 
 const SCREEN_LABELS: Record<'home' | 'settings' | 'connections', string> = {

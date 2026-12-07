@@ -1,5 +1,6 @@
 // Home (spec §5 and §8, Task 5): a card per module with its views and "last here", LATER below, the HUD's SHIP / ON FOOT
-// picker, OPEN THIS AT START ON THIS SCREEN, and the SET UP card on the PC while the first run lasts.
+// picker (no start-view checkbox: a screen reopens its last module view), and the SET UP card on the PC while the first
+// run lasts.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { AppState } from '@core/model/types'
@@ -48,11 +49,10 @@ const FRESH: Partial<AppState> = { contracts: {}, shipName: null, history: [] }
 const USED: Partial<AppState> = { shipName: 'C2 Hercules', history: [{} as never] }
 
 function storeNav(m: Partial<NavMemory>): void {
-  localStorage.setItem('bca.nav.v1', JSON.stringify({ current: 'home', start: null, hudContext: null, lastCargo: null, ...m }))
+  localStorage.setItem('bca.nav.v1', JSON.stringify({ current: 'home', hudContext: null, lastCargo: null, ...m }))
 }
 const label = (): string | null => screen.getByTestId('view-label').textContent
 const card = (name: string): HTMLElement => screen.getByRole('button', { name: new RegExp(`^${name}`) })
-const startBox = (): HTMLElement => screen.getByRole('checkbox', { name: 'OPEN THIS AT START ON THIS SCREEN' })
 
 beforeEach(() => {
   localStorage.clear()
@@ -78,12 +78,20 @@ describe('home', () => {
     expect(within(later).queryAllByRole('button')).toHaveLength(0)
   })
 
-  it('says where this screen opens at start, and where each module was last', () => {
-    storeNav({ start: null, hudContext: 'foot', lastCargo: 'cargo/hold' })
+  it('says where each module was last, and nothing about a start view', () => {
+    storeNav({ hudContext: 'foot', lastCargo: 'cargo/hold' })
     render(<App />)
     expect(within(card('CARGO')).getByText('last here: HOLD')).toBeInTheDocument()
     expect(within(card('HUD')).getByText('last here: ON FOOT')).toBeInTheDocument()
-    expect(screen.queryByText(/this screen opens at start/)).toBeNull()
+    expect(screen.queryByText(/opens at start/i)).toBeNull()
+  })
+
+  it('lights the card of the module this screen reopens in (its last module view)', () => {
+    storeNav({ lastCargo: 'cargo/route', lastModule: 'cargo/route', hudContext: 'ship' })
+    render(<App />)
+    goTo('HOME')
+    expect(card('CARGO')).toHaveClass('lit')
+    expect(card('HUD')).not.toHaveClass('lit')
   })
 
   it('shows no "last here" for a module this screen has not been to', () => {
@@ -91,12 +99,13 @@ describe('home', () => {
     expect(screen.queryByText(/last here/)).toBeNull()
   })
 
-  it('CARGO opens its last view and makes it the start view', () => {
+  it('CARGO opens its last view, which the screen then reopens in', () => {
     storeNav({ lastCargo: 'cargo/hold' })
     render(<App />)
     fireEvent.click(card('CARGO'))
     expect(screen.getByText('HOLD SCREEN')).toBeInTheDocument()
-    expect(loadNav()).toMatchObject({ current: 'cargo/hold', start: 'cargo/hold' })
+    expect(loadNav()).toMatchObject({ current: 'cargo/hold', lastModule: 'cargo/hold' })
+    expect(loadNav()).not.toHaveProperty('start')
   })
 
   it('CARGO opens MANIFEST when this screen has not been to CARGO', () => {
@@ -109,10 +118,10 @@ describe('home', () => {
   it('HOME from the menu while on Home starts Home afresh: the HUD picker closes', () => {
     render(<App />)
     fireEvent.click(card('HUD'))
-    expect(startBox()).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'ON FOOT' })).toBeInTheDocument()
     goTo('HOME')
     expect(card('CARGO')).toBeInTheDocument()
-    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'ON FOOT' })).toBeNull()
   })
 
   it('HUD shows SHIP and ON FOOT to pick from, with a way back', () => {
@@ -120,36 +129,35 @@ describe('home', () => {
     fireEvent.click(card('HUD'))
     expect(screen.getByRole('button', { name: 'SHIP' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'ON FOOT' })).toBeInTheDocument()
-    expect(startBox()).toBeChecked()
+    // no OPEN THIS AT START checkbox any more (owner, 2026-12-07)
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByText(/AT START/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Back to the modules' }))
     expect(card('CARGO')).toBeInTheDocument()
     expect(loadNav().current).toBe('home')
   })
 
-  it('the HUD picker opens the HUD with the chosen context, pinned, as the start view', () => {
+  it('the HUD picker opens the HUD with the chosen context, pinned; the screen then reopens in it', () => {
     render(<App />)
     fireEvent.click(card('HUD'))
     fireEvent.click(screen.getByRole('button', { name: 'ON FOOT' }))
     expect(screen.getByText('HUD SCREEN foot')).toBeInTheDocument()
-    expect(loadNav()).toMatchObject({ current: 'hud', start: 'hud', hudContext: 'foot' })
+    expect(loadNav()).toMatchObject({ current: 'hud', lastModule: 'hud', hudContext: 'foot' })
   })
 
-  it('with OPEN THIS AT START unticked, the start view stays as it was', () => {
-    storeNav({ start: 'cargo/route' })
+  it('an old stored start view is ignored: the screen reopens its last module view, else home', () => {
+    localStorage.setItem('bca.nav.v1', JSON.stringify({ current: 'home', start: 'cargo/route', hudContext: null, lastCargo: null, lastModule: null }))
+    render(<App />)
+    expect(label()).toBe('HOME')
+  })
+
+  it('SETTINGS opens Settings and leaves the last module view alone', () => {
+    storeNav({ lastModule: 'cargo/route' })
     render(<App />)
     goTo('HOME')
-    expect(screen.getByText('this screen opens at start: CARGO › ROUTE')).toBeInTheDocument()
-    fireEvent.click(card('HUD'))
-    fireEvent.click(startBox())
-    fireEvent.click(screen.getByRole('button', { name: 'SHIP' }))
-    expect(loadNav()).toMatchObject({ current: 'hud', start: 'cargo/route', hudContext: 'ship' })
-  })
-
-  it('SETTINGS opens Settings and leaves the start view alone', () => {
-    render(<App />)
     fireEvent.click(card('SETTINGS'))
     expect(screen.getByText('SETTINGS SCREEN')).toBeInTheDocument()
-    expect(loadNav()).toMatchObject({ current: 'settings', start: null })
+    expect(loadNav()).toMatchObject({ current: 'settings', lastModule: 'cargo/route' })
   })
 })
 

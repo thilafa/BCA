@@ -2,7 +2,9 @@
 // BCA key, menu and every view) over a fake BcaApi, so the navigation can be screenshotted against
 // docs/design/navigation/. Not part of the production build.
 // Query: ?view=<view id>   the view this screen opens on (home, cargo/manifest, cargo/route, cargo/hold, hud,
-//                          settings, connections), written as this screen's start view before the app loads
+//                          settings, connections): a CARGO view or the HUD is written as this screen's last module
+//                          view before the app loads; Settings and Connections are reached through the menu, as
+//                          a screen reopens only module views
 //        &menu=open        opens the BCA menu (a press on the key)
 //        &chooser=open     opens + CONTRACT's chooser (a CARGO view only: a press on the strip's + CONTRACT)
 //        &local=0|1        this screen is a tablet on the LAN (0) or a window on the PC (1, the default)
@@ -44,7 +46,8 @@ const actions = query.get('actions') === 'on'
 const pending = parsePending(query.get('pending'))
 
 // this screen's own memory, as the Shell reads it at load: opens on `view`
-saveNav({ current: view, start: view, hudContext: hud, lastCargo: view.startsWith('cargo/') ? view : 'cargo/route', lastModule: null })
+const moduleView = view === 'hud' || view.startsWith('cargo/')
+saveNav({ current: view, hudContext: hud, lastCargo: view.startsWith('cargo/') ? view : 'cargo/route', lastModule: moduleView ? view : null })
 setAppApi(appApi(local, view, frame, { ship, mode, speed, actions, pending, context: ctx }, query.get('setup') === '1'))
 
 document.title = `BCA preview · ${view} · ${local ? 'PC' : 'tablet'}${query.get('menu') === 'open' ? ' · menu' : ''}`
@@ -54,15 +57,28 @@ createRoot(document.getElementById('root') as HTMLElement).render(
   </StrictMode>
 )
 
-/** presses a button once the app has drawn it */
-function press(find: () => HTMLElement | null | undefined): void {
+/** presses a button once the app has drawn it, then runs `then` */
+function press(find: () => HTMLElement | null | undefined, then?: () => void): void {
   const started = Date.now()
   const tick = (): void => {
     const el = find()
-    if (el) el.click()
-    else if (Date.now() - started < 5000) setTimeout(tick, 50)
+    if (el) {
+      el.click()
+      then?.()
+    } else if (Date.now() - started < 5000) setTimeout(tick, 50)
   }
   tick()
 }
-if (query.get('menu') === 'open') press(() => document.querySelector<HTMLElement>('.bca-key'))
+const openMenu = (then?: () => void): void => press(() => document.querySelector<HTMLElement>('.bca-key'), then)
+const menuOpen = query.get('menu') === 'open'
+// Settings and Connections: through the menu, as on a real screen (a screen never reopens on them)
+const menuLabel = view === 'settings' ? 'SETTINGS' : view === 'connections' ? 'CONNECTIONS' : null
+if (menuLabel !== null) {
+  openMenu(() =>
+    press(
+      () => [...document.querySelectorAll<HTMLElement>('.bca-menu-foot-btn')].find((b) => b.textContent === menuLabel),
+      () => menuOpen && setTimeout(() => openMenu(), 100)
+    )
+  )
+} else if (menuOpen) openMenu()
 if (query.get('chooser') === 'open') press(() => document.querySelector<HTMLElement>('.cargo-nav-add'))

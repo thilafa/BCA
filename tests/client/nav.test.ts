@@ -30,7 +30,7 @@ function throwingStorage(): Storage {
   return s
 }
 
-const EMPTY: NavMemory = { current: null, start: null, hudContext: null, lastCargo: null, lastModule: null }
+const EMPTY: NavMemory = { current: null, hudContext: null, lastCargo: null, lastModule: null }
 
 describe('view ids and modules', () => {
   it('re-exports the shared view ids', () => {
@@ -49,7 +49,7 @@ describe('view ids and modules', () => {
 describe('loadNav / saveNav', () => {
   it('round-trips the memory under one key', () => {
     const storage = memoryStorage()
-    const m: NavMemory = { current: 'cargo/route', start: 'hud', hudContext: 'foot', lastCargo: 'cargo/hold', lastModule: 'cargo/route' }
+    const m: NavMemory = { current: 'cargo/route', hudContext: 'foot', lastCargo: 'cargo/hold', lastModule: 'cargo/route' }
     saveNav(m, storage)
     expect(storage.length).toBe(1)
     expect(JSON.parse(storage.getItem(KEY) ?? '')).toEqual(m)
@@ -84,7 +84,16 @@ describe('loadNav / saveNav', () => {
   it('drops an unknown view id and keeps the other fields', () => {
     const storage = memoryStorage()
     storage.setItem(KEY, JSON.stringify({ current: 'flight', start: 'cargo/route', hudContext: 'ship', lastCargo: 'hud' }))
-    expect(loadNav(storage)).toEqual({ current: null, start: 'cargo/route', hudContext: 'ship', lastCargo: null, lastModule: null })
+    expect(loadNav(storage)).toEqual({ current: null, hudContext: 'ship', lastCargo: null, lastModule: null })
+  })
+
+  it('ignores a start view stored by an older version: there is no start view any more', () => {
+    const storage = memoryStorage()
+    storage.setItem(KEY, JSON.stringify({ current: 'home', start: 'hud', hudContext: null, lastCargo: null, lastModule: 'cargo/hold' }))
+    const m = loadNav(storage)
+    expect(m).toEqual({ ...EMPTY, current: 'home', lastModule: 'cargo/hold' })
+    expect(m).not.toHaveProperty('start')
+    expect(initialView(m)).toBe('cargo/hold')
   })
 
   it('drops an unknown hud context and non-string values', () => {
@@ -111,21 +120,20 @@ describe('loadNav / saveNav', () => {
 describe('initialView', () => {
   it('opens the last module view this screen showed: a reload comes back to it', () => {
     expect(initialView({ ...EMPTY, current: 'cargo/route' })).toBe('cargo/route')
-    expect(initialView({ ...EMPTY, current: 'hud', hudContext: 'foot', start: 'cargo/hold' })).toBe('hud')
-    expect(initialView({ ...EMPTY, current: 'cargo/manifest', start: 'hud' })).toBe('cargo/manifest')
+    expect(initialView({ ...EMPTY, current: 'hud', hudContext: 'foot' })).toBe('hud')
+    expect(initialView({ ...EMPTY, current: 'cargo/manifest' })).toBe('cargo/manifest')
   })
 
   it('opens the last module view even after Home, Settings or Connections were shown since (owner)', () => {
-    expect(initialView({ ...EMPTY, current: 'settings', lastModule: 'cargo/route', start: 'cargo/hold' })).toBe('cargo/route')
+    expect(initialView({ ...EMPTY, current: 'settings', lastModule: 'cargo/route' })).toBe('cargo/route')
     expect(initialView({ ...EMPTY, current: 'connections', lastModule: 'hud' })).toBe('hud')
-    expect(initialView({ ...EMPTY, current: 'home', lastModule: 'cargo/hold', start: 'hud' })).toBe('cargo/hold')
+    expect(initialView({ ...EMPTY, current: 'home', lastModule: 'cargo/hold' })).toBe('cargo/hold')
   })
 
-  it('never restores Home, Settings or Connections as the last view: without a module view shown, the start view, else home', () => {
-    expect(initialView({ ...EMPTY, start: 'cargo/hold', current: 'settings' })).toBe('cargo/hold')
-    expect(initialView({ ...EMPTY, start: 'hud', current: 'connections' })).toBe('hud')
-    expect(initialView({ ...EMPTY, start: 'cargo/route', current: 'home' })).toBe('cargo/route')
+  it('never restores Home, Settings or Connections as the last view: without a module view shown, home', () => {
     expect(initialView({ ...EMPTY, current: 'settings' })).toBe('home')
+    expect(initialView({ ...EMPTY, current: 'connections' })).toBe('home')
+    expect(initialView({ ...EMPTY, current: 'home' })).toBe('home')
   })
 
   it('opens home the first time', () => {

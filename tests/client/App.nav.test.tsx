@@ -47,7 +47,7 @@ beforeEach(() => {
   vi.mocked(useBca).mockReturnValue(bcaApi())
 })
 
-describe('the start view', () => {
+describe('the view a screen opens on (no start view: the last module view, else Home)', () => {
   it('opens Home when this screen has nothing stored', () => {
     localStorage.removeItem('bca.nav.v1')
     render(<App />)
@@ -87,7 +87,7 @@ describe('the start view', () => {
     expect(within(document.querySelector('.flight .view-strip-row') as HTMLElement).getByTestId('view-label')).toHaveTextContent('HUD › ON FOOT')
   })
 
-  it('a reload on Settings or Connections opens the start view instead', () => {
+  it('a reload on Settings or Connections opens the last module view instead', () => {
     startAt('cargo/hold')
     const first = render(<App />)
     goTo('SETTINGS')
@@ -100,7 +100,7 @@ describe('the start view', () => {
     expect(label()).toBe('CARGO › HOLD')
   })
 
-  it('opens the stored start view', () => {
+  it('opens the stored last module view', () => {
     startAt('cargo/route')
     render(<App />)
     expect(label()).toBe('CARGO › ROUTE')
@@ -119,7 +119,7 @@ describe('the menu reaches every view', () => {
   ]
   for (const [item, strip, content, id] of views) {
     it(`${item}: shows the view with its strip label, lights it in the menu and remembers it on this screen`, () => {
-      startAt(id === 'home' ? 'settings' : 'home')
+      startAt(id === 'home' ? 'cargo/route' : 'home')
       render(<App />)
       goTo(item)
       expect(screen.queryByRole('dialog', { name: 'BCA menu' })).toBeNull()
@@ -172,6 +172,9 @@ describe('the menu reaches every view', () => {
     for (const id of ['home', 'cargo/manifest', 'cargo/route', 'cargo/hold', 'hud', 'settings', 'connections'] as const) {
       startAt(id)
       const { unmount } = render(<App />)
+      // Settings and Connections are never reopened: reach them through the menu
+      if (id === 'settings') goTo('SETTINGS')
+      if (id === 'connections') goTo('CONNECTIONS')
       expect(document.querySelector('.top-band')).toBeNull()
       expect(screen.queryByRole('navigation', { name: 'Screens' })).toBeNull()
       expect(screen.getAllByRole('button', { name: 'Open the BCA menu' })).toHaveLength(1)

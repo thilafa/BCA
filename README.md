@@ -86,18 +86,18 @@ BCA has two modules, **CARGO** (Manifest, Route and Hold) and the **HUD** (Ship 
 Connections. Each view fills the screen; the only navigation on it is the **BCA key** at the top left.
 
 - **Home.** The first time BCA opens on a screen it shows Home: one card per module with its views and where you were
-  last, and **SETTINGS**. CARGO opens its last view; HUD asks **SHIP** or **ON FOOT**. Opening a module from Home also
-  makes it the view this screen opens on next time (untick **OPEN THIS AT START ON THIS SCREEN** on the HUD picker
-  to keep the old one). On the PC, until the first run is done, a **SET UP** card opens the getting-started guide.
+  last, and **SETTINGS**. CARGO opens its last view; HUD asks **SHIP** or **ON FOOT**. The card of the module this
+  screen comes back to is lit. On the PC, until the first run is done, a **SET UP** card opens the getting-started
+  guide.
 - **The BCA key** opens the menu. Its dot sums up BCA's state: green all fine, amber something needs a look
-  (telemetry waiting, an update ready, a startup warning, cargo off the grid), red when the PC is not reachable, the
-  game log cannot be read or changes are not being saved. A dim label after the key says where you are
-  (`CARGO › ROUTE`, `HUD › SHIP`).
+  (telemetry waiting, an update ready, a startup warning, cargo off the grid, a full read queue or a failed capture),
+  red when the PC is not reachable, the game log cannot be read or changes are not being saved. A dim label after the
+  key says where you are (`CARGO › ROUTE`, `HUD › SHIP`).
 - **The menu** slides in from the left: the status chips (**LOG**, **TELEMETRY** while game telemetry is on, your
-  ship, and when present the update, off-grid, state and startup warnings), **HOME**, each module's views (the one
-  on screen is lit), then **CONNECTIONS**, **SETTINGS**, full screen and **?** (the getting-started guide). Press the
-  ship chip to change ship. Tap outside the menu or **×** to close it. With a keyboard, **Esc** opens and closes it;
-  in a dialog, Esc closes the dialog first.
+  ship, and when present the update, off-grid, state, the read queue and startup warnings), **HOME**, each module's
+  views (the one on screen is lit), then **CONNECTIONS**, **SETTINGS**, full screen and **?** (the getting-started
+  guide). Press the ship chip to change ship. Tap outside the menu or **×** to close it. With a keyboard, **Esc** opens
+  and closes it; in a dialog, Esc closes the dialog first.
 - **The CARGO strip** at the top of Manifest, Route and Hold shows the next stop with what to pick and drop, switches
   between **MANIFEST**, **ROUTE** and **HOLD**, and ends with **+ CONTRACT** (see [Adding contracts](#adding-contracts)).
 - **Connections** lists every screen showing BCA and the view each one is on: the PC first, tagged **HOST** (it reads
@@ -111,8 +111,8 @@ Connections. Each view fills the screen; the only navigation on it is the **BCA 
 - **Each screen keeps its own view.** The PC, every extra window and every tablet have their own view and remember
   it: opening or reloading BCA on a screen comes back to the last CARGO or HUD view it showed (the HUD with its
   SHIP or ON FOOT pin), even after a visit to Home, Settings or Connections, so a phone kept as the pilot's HUD
-  reloads straight into it. A screen that never showed a CARGO or HUD view opens its start view (only Home sets one;
-  Home until then). Moving on one screen never moves another.
+  reloads straight into it. A screen that never showed a CARGO or HUD view opens Home. There is no separate start
+  view to set. Moving on one screen never moves another.
   Everything else (contracts, route, hold camera, settings) is shared.
 
 ## First setup
