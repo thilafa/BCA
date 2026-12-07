@@ -149,10 +149,30 @@ describe('the menu reaches every view', () => {
     expect(loadNav().lastCargo).toBe('cargo/hold')
   })
 
+  it('a reload after Settings, Connections or Home opens the last module view this screen showed (owner)', () => {
+    localStorage.removeItem('bca.nav.v1')
+    const first = render(<App />)
+    goTo('HOLD')
+    goTo('ROUTE')
+    goTo('SETTINGS')
+    expect(loadNav()).toMatchObject({ current: 'settings', lastModule: 'cargo/route' })
+    first.unmount()
+    const second = render(<App />)
+    expect(label()).toBe('CARGO › ROUTE')
+    goTo('SHIP')
+    goTo('CONNECTIONS')
+    goTo('HOME')
+    expect(loadNav().lastModule).toBe('hud')
+    second.unmount()
+    render(<App />)
+    expect(label()).toBe('HUD › SHIP')
+  })
+
   it('never draws a top band: the key is the only navigation on a view', () => {
     for (const id of ['home', 'cargo/manifest', 'cargo/route', 'cargo/hold', 'hud', 'settings', 'connections'] as const) {
       startAt(id)
       const { unmount } = render(<App />)
+      expect(document.querySelector('.top-band')).toBeNull()
       expect(screen.queryByRole('navigation', { name: 'Screens' })).toBeNull()
       expect(screen.getAllByRole('button', { name: 'Open the BCA menu' })).toHaveLength(1)
       unmount()

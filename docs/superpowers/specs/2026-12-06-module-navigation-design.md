@@ -56,9 +56,9 @@ happened on a different screen; the owner cannot find the way back home.
 ## 5. Flow
 
 1. **Opening BCA on any screen**, a reload included, shows the last module view that screen showed (a CARGO view or
-   the HUD, with its pinned context), edge to edge; a screen last on Home, Settings or Connections shows its start
-   view instead. Settings and Connections are never a start view. [owner: "o telefone sempre é o HUD do piloto;
-   recarregar a página deve abrir direto aquela tela"]
+   the HUD, with its pinned context), edge to edge, even when Home, Settings or Connections were shown after it; a
+   screen that never showed a module view shows its start view instead. Only Home sets a start view. [owner: "o
+   telefone sempre é o HUD do piloto; recarregar a página deve abrir direto aquela tela"]
 2. **No start view yet** (first time on that screen): the **home** screen. [owner]
 3. **First run on the host** (no game log found, nothing paired): home shows a SET UP card first (game log, pairing),
    reusing today's first-run guide. [call]
@@ -157,7 +157,8 @@ SETTINGS becomes a view reached from the menu or home, with the same sections as
 3. SCAN is replaced by + CONTRACT → CAPTURE SCREEN / ENTER BY HAND (§7a). [owner]
 4. FULL SCREEN stays in the menu, in its foot as a square next to "?" (N3). [owner]
 5. A reload opens the screen's last module view (§5.1): "o telefone sempre é o HUD do piloto; recarregar a página
-   deve abrir direto aquela tela". Settings is never a start view. [owner]
+   deve abrir direto aquela tela", also after a visit to Settings, Connections or Home. Only Home sets a start
+   view. [owner]
 6. Connections remembers paired devices and lists the away ones (§9); THIS SCREEN tags the PC window you are in.
    [owner]
 

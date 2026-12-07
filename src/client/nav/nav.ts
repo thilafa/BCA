@@ -32,6 +32,8 @@ export interface NavMemory {
   start: ViewId | null
   hudContext: HudContext | null
   lastCargo: ViewId | null
+  /** the last module view (a CARGO view or the HUD) this screen showed; Home, Settings and Connections never set it */
+  lastModule: ViewId | null
 }
 
 const NAV_KEY = 'bca.nav.v1'
@@ -51,6 +53,8 @@ function field<T>(v: unknown, ok: (v: unknown) => v is T): T | null {
 
 const isHudContext = (v: unknown): v is HudContext => v === 'ship' || v === 'foot'
 const isCargoView = (v: unknown): v is ViewId => isViewId(v) && v.startsWith('cargo/')
+/** a view of a module (CARGO's views, the HUD): Home, Settings and Connections are not */
+export const isModuleView = (v: unknown): v is ViewId => isViewId(v) && (v === 'hud' || v.startsWith('cargo/'))
 
 /** the stored memory; anything unreadable or unknown (a view removed by an update) comes back null */
 export function loadNav(storage: Storage | null = defaultStorage()): NavMemory {
@@ -66,7 +70,8 @@ export function loadNav(storage: Storage | null = defaultStorage()): NavMemory {
     current: field(o.current, isViewId),
     start: field(o.start, isViewId),
     hudContext: field(o.hudContext, isHudContext),
-    lastCargo: field(o.lastCargo, isCargoView)
+    lastCargo: field(o.lastCargo, isCargoView),
+    lastModule: field(o.lastModule, isModuleView)
   }
 }
 
@@ -79,16 +84,14 @@ export function saveNav(m: NavMemory, storage: Storage | null = defaultStorage()
   }
 }
 
-/** a view of a module (CARGO's views, the HUD): Home, Settings and Connections are not */
-const isModuleView = (v: ViewId | null): v is ViewId => v !== null && (v === 'hud' || v.startsWith('cargo/'))
-
 /**
- * the view a screen opens on (a reload included): the last module view it showed, else its start view, else home the
- * first time. Home, Settings and Connections are never restored as the last view (and only Home sets a start view,
- * never to Settings). The HUD comes back with its pinned context (`hudContext`, kept as it is)
+ * the view a screen opens on (a reload included): the last module view it showed, even when Home, Settings or
+ * Connections were shown since; else its start view (only Home sets one); else home the first time. Home, Settings and
+ * Connections are never restored as the last view. A memory stored before `lastModule` existed falls back to its
+ * `current` when that is a module view. The HUD comes back with its pinned context (`hudContext`, kept as it is)
  */
 export function initialView(m: NavMemory): ViewId {
-  return isModuleView(m.current) ? m.current : (m.start ?? 'home')
+  return m.lastModule ?? (isModuleView(m.current) ? m.current : null) ?? m.start ?? 'home'
 }
 
 const SCREEN_LABELS: Record<'home' | 'settings' | 'connections', string> = {

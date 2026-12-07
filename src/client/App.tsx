@@ -25,7 +25,7 @@ import { shouldAutoOpen, type GuideTarget, type SettingsSection } from './guide/
 import { BcaKey } from './nav/BcaKey'
 import { CargoStrip } from './nav/CargoStrip'
 import { Menu, useMenuHotkey } from './nav/Menu'
-import { CALIBRATE_LABEL, initialView, keyLight, loadNav, saveNav, viewLabel, type HudContext, type NavMemory, type ViewId } from './nav/nav'
+import { CALIBRATE_LABEL, initialView, isModuleView, keyLight, loadNav, saveNav, viewLabel, type HudContext, type NavMemory, type ViewId } from './nav/nav'
 import { thisScreenKind } from './nav/screenKind'
 import { ViewStrip } from './nav/ViewStrip'
 import { CalibrateScreen } from './screens/CalibrateScreen'
@@ -52,11 +52,18 @@ function useNavMemory(): {
 } {
   const [nav, setNav] = useState<NavState>(() => {
     const stored = loadNav()
-    return { ...stored, current: initialView(stored) }
+    const current = initialView(stored)
+    return { ...stored, current, lastModule: isModuleView(current) ? current : stored.lastModule }
   })
   useEffect(() => saveNav(nav), [nav])
   const go = useCallback((v: ViewId, hudContext?: HudContext): void => {
-    setNav((n) => ({ ...n, current: v, hudContext: hudContext ?? n.hudContext, lastCargo: v.startsWith('cargo/') ? v : n.lastCargo }))
+    setNav((n) => ({
+      ...n,
+      current: v,
+      hudContext: hudContext ?? n.hudContext,
+      lastCargo: v.startsWith('cargo/') ? v : n.lastCargo,
+      lastModule: isModuleView(v) ? v : n.lastModule
+    }))
   }, [])
   /** Home's OPEN THIS AT START ON THIS SCREEN */
   const setStart = useCallback((v: ViewId): void => setNav((n) => ({ ...n, start: v })), [])

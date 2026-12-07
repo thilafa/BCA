@@ -44,7 +44,7 @@ const actions = query.get('actions') === 'on'
 const pending = parsePending(query.get('pending'))
 
 // this screen's own memory, as the Shell reads it at load: opens on `view`
-saveNav({ current: view, start: view, hudContext: hud, lastCargo: view.startsWith('cargo/') ? view : 'cargo/route' })
+saveNav({ current: view, start: view, hudContext: hud, lastCargo: view.startsWith('cargo/') ? view : 'cargo/route', lastModule: null })
 setAppApi(appApi(local, view, frame, { ship, mode, speed, actions, pending, context: ctx }, query.get('setup') === '1'))
 
 document.title = `BCA preview · ${view} · ${local ? 'PC' : 'tablet'}${query.get('menu') === 'open' ? ' · menu' : ''}`

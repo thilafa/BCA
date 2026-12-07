@@ -30,7 +30,7 @@ function throwingStorage(): Storage {
   return s
 }
 
-const EMPTY: NavMemory = { current: null, start: null, hudContext: null, lastCargo: null }
+const EMPTY: NavMemory = { current: null, start: null, hudContext: null, lastCargo: null, lastModule: null }
 
 describe('view ids and modules', () => {
   it('re-exports the shared view ids', () => {
@@ -49,7 +49,7 @@ describe('view ids and modules', () => {
 describe('loadNav / saveNav', () => {
   it('round-trips the memory under one key', () => {
     const storage = memoryStorage()
-    const m: NavMemory = { current: 'cargo/route', start: 'hud', hudContext: 'foot', lastCargo: 'cargo/hold' }
+    const m: NavMemory = { current: 'cargo/route', start: 'hud', hudContext: 'foot', lastCargo: 'cargo/hold', lastModule: 'cargo/route' }
     saveNav(m, storage)
     expect(storage.length).toBe(1)
     expect(JSON.parse(storage.getItem(KEY) ?? '')).toEqual(m)
@@ -84,7 +84,7 @@ describe('loadNav / saveNav', () => {
   it('drops an unknown view id and keeps the other fields', () => {
     const storage = memoryStorage()
     storage.setItem(KEY, JSON.stringify({ current: 'flight', start: 'cargo/route', hudContext: 'ship', lastCargo: 'hud' }))
-    expect(loadNav(storage)).toEqual({ current: null, start: 'cargo/route', hudContext: 'ship', lastCargo: null })
+    expect(loadNav(storage)).toEqual({ current: null, start: 'cargo/route', hudContext: 'ship', lastCargo: null, lastModule: null })
   })
 
   it('drops an unknown hud context and non-string values', () => {
@@ -98,6 +98,14 @@ describe('loadNav / saveNav', () => {
     storage.setItem(KEY, JSON.stringify({ lastCargo: 'settings' }))
     expect(loadNav(storage).lastCargo).toBeNull()
   })
+
+  it('accepts only a module view (a CARGO view or the HUD) as the last module view', () => {
+    for (const [stored, read] of [['cargo/route', 'cargo/route'], ['hud', 'hud'], ['settings', null], ['home', null], ['connections', null], ['flight', null]]) {
+      const storage = memoryStorage()
+      storage.setItem(KEY, JSON.stringify({ lastModule: stored }))
+      expect(loadNav(storage).lastModule).toBe(read)
+    }
+  })
 })
 
 describe('initialView', () => {
@@ -107,7 +115,13 @@ describe('initialView', () => {
     expect(initialView({ ...EMPTY, current: 'cargo/manifest', start: 'hud' })).toBe('cargo/manifest')
   })
 
-  it('never restores Home, Settings or Connections as the last view: the start view, else home', () => {
+  it('opens the last module view even after Home, Settings or Connections were shown since (owner)', () => {
+    expect(initialView({ ...EMPTY, current: 'settings', lastModule: 'cargo/route', start: 'cargo/hold' })).toBe('cargo/route')
+    expect(initialView({ ...EMPTY, current: 'connections', lastModule: 'hud' })).toBe('hud')
+    expect(initialView({ ...EMPTY, current: 'home', lastModule: 'cargo/hold', start: 'hud' })).toBe('cargo/hold')
+  })
+
+  it('never restores Home, Settings or Connections as the last view: without a module view shown, the start view, else home', () => {
     expect(initialView({ ...EMPTY, start: 'cargo/hold', current: 'settings' })).toBe('cargo/hold')
     expect(initialView({ ...EMPTY, start: 'hud', current: 'connections' })).toBe('hud')
     expect(initialView({ ...EMPTY, start: 'cargo/route', current: 'home' })).toBe('cargo/route')
