@@ -4801,17 +4801,88 @@ p.red {
   gap: 2px;
 }
 
+/* each done stop is a button that opens it in place (past stops §5.1): one open at a time, a cyan edge while open */
 .done-row {
-  padding: 3px 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 10px;
   font-size: 13px;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
   color: var(--text-2);
+  background: transparent;
+  border: 1px solid transparent;
   border-left: 3px solid var(--hairline);
   overflow-wrap: anywhere;
+}
+
+.done-row::after {
+  content: '›';
+  margin-left: auto;
+  color: var(--text-2);
+}
+
+.done-row[aria-expanded='true'] {
+  color: var(--text);
+  border-color: var(--cyan);
+}
+
+.done-row[aria-expanded='true']::after {
+  content: '⌄';
 }
 
 .done-text {
   text-decoration: line-through;
   text-decoration-color: rgb(125 135 140 / 0.7);
+}
+
+.done-row[aria-expanded='true'] .done-text {
+  text-decoration: none;
+}
+
+.done-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 10px 13px;
+  border: 1px solid var(--cyan);
+  border-top: none;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.done-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.done-line .cargo-mark {
+  margin-right: 0;
+}
+
+.done-side {
+  flex: none;
+  width: 40px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.done-after {
+  margin: 6px 0 0;
+  color: var(--text-2);
+}
+
+.done-show {
+  align-self: flex-start;
+  margin-top: 8px;
+  padding: 0 14px;
+  color: var(--cyan);
+  border-color: var(--cyan);
 }
 
 /* the map's check on a done stop, beside its place */

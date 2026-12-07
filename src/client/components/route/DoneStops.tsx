@@ -1,7 +1,11 @@
 import { useState } from 'react'
 import type { Location } from '@core/data/reference'
+import { codeOf } from '@core/model/commodityCodes'
+import type { PastStopView } from '@core/model/pastStops'
 import type { StopRecord } from '@core/model/types'
+import { CargoMark } from '../CargoMark'
 import { doneStopText } from '../manifest/runsModel'
+import { afterText, lineText } from './pastStopText'
 
 const SHOW_KEY = 'bca.routeShowDone'
 
@@ -18,13 +22,24 @@ export interface DoneStopsProps {
   /** the run's completed stops, in completion order */
   stops: StopRecord[]
   locationById: ReadonlyMap<string, Location>
+  /** the open done stop (its position in run.stops), per device screen state; null: none */
+  openIndex: number | null
+  /** opens that done stop, or closes it when it is the open one */
+  onToggle(index: number): void
+  /** the open stop's view (pastStopView of openIndex); null: nothing to show */
+  view: PastStopView | null
+  /** the cargo marks (commodityCodes) */
+  marks: ReadonlyMap<string, string>
+  onShowInHold(view: PastStopView): void
 }
 
 /**
  * The run's completed stops above the remaining ones (Polish 4): compact, muted, struck-through rows in completion
  * order, `✓ 13:02 · RAT'S NEST — PICK 149 SCU`, under a HIDE DONE (n) / SHOW DONE (n) toggle remembered per device.
+ * Each row is a button that opens the stop in place (past stops §5.1): its movements, what became of the cargo picked
+ * up there, and SHOW IN HOLD. Done stops carry no stop number (P8).
  */
-export function DoneStops({ stops, locationById }: DoneStopsProps): React.JSX.Element | null {
+export function DoneStops({ stops, locationById, openIndex, onToggle, view, marks, onShowInHold }: DoneStopsProps): React.JSX.Element | null {
   const [show, setShow] = useState(storedShow)
   if (stops.length === 0) return null
   const toggle = (): void => {
@@ -36,6 +51,8 @@ export function DoneStops({ stops, locationById }: DoneStopsProps): React.JSX.El
       // the choice then lasts until the screen closes
     }
   }
+  // a row is open only while its view exists: a stop gone after UNDO shows closed until the screen drops it
+  const openView = view !== null && view.index === openIndex ? view : null
   return (
     <section className="done-stops" aria-label="DONE STOPS">
       <button type="button" className="done-toggle touch-target" aria-expanded={show} onClick={toggle}>
@@ -43,13 +60,56 @@ export function DoneStops({ stops, locationById }: DoneStopsProps): React.JSX.El
       </button>
       {show && (
         <ol className="done-list">
-          {stops.map((s, i) => (
-            <li key={`${i}-${s.at}`} className="done-row mono">
-              <span className="done-text">{doneStopText(s, locationById)}</span>
-            </li>
-          ))}
+          {stops.map((s, i) => {
+            const open = openView?.index === i
+            const detailId = `done-detail-${i}`
+            return (
+              <li key={`${i}-${s.at}`} className="done-item">
+                <button
+                  type="button"
+                  className="done-row touch-target mono"
+                  aria-expanded={open}
+                  aria-controls={open ? detailId : undefined}
+                  onClick={() => onToggle(i)}
+                >
+                  <span className="done-text">{doneStopText(s, locationById)}</span>
+                </button>
+                {open && openView && <DoneDetail id={detailId} view={openView} locationById={locationById} marks={marks} onShowInHold={onShowInHold} />}
+              </li>
+            )
+          })}
         </ol>
       )}
     </section>
+  )
+}
+
+interface DoneDetailProps {
+  id: string
+  view: PastStopView
+  locationById: ReadonlyMap<string, Location>
+  marks: ReadonlyMap<string, string>
+  onShowInHold(view: PastStopView): void
+}
+
+/** an open done stop: one line per movement, the AFTER line, then SHOW IN HOLD when the stop loaded known objectives */
+function DoneDetail({ id, view, locationById, marks, onShowInHold }: DoneDetailProps): React.JSX.Element {
+  const after = view.after.map((a) => afterText(a, codeOf(marks, a.commodity), locationById)).filter((t) => t !== '')
+  return (
+    <div id={id} className="done-detail">
+      {view.lines.map((l, k) => (
+        <div key={k} className="done-line">
+          <span className="done-side label">{l.side === 'pick' ? 'PICK' : 'DROP'}</span>
+          {l.commodity !== null && <CargoMark mark={codeOf(marks, l.commodity)} commodity={l.commodity} />}
+          <span className="mono">{lineText(l, locationById)}</span>
+        </div>
+      ))}
+      {after.length > 0 && <p className="done-after mono">AFTER: {after.join(' · ')}</p>}
+      {view.objectiveIds.length > 0 && (
+        <button type="button" className="done-show touch-target" onClick={() => onShowInHold(view)}>
+          SHOW IN HOLD
+        </button>
+      )}
+    </div>
   )
 }
