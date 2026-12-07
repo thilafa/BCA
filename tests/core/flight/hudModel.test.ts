@@ -249,4 +249,11 @@ describe('warningRaised', () => {
     expect(warningRaised(null, w({ hit: 'major' }))).toBe(false)
     expect(warningRaised(w({}), null)).toBe(false)
   })
+
+  it('treats an unavailable lamp as unknown: no chime into or out of it (I4)', () => {
+    const na = (id: string) => ({ ...w({}), [id]: null }) as NonNullable<ShipFrame['warnings']>
+    expect(warningRaised(na('hit'), w({ hit: 'major' }))).toBe(false)
+    expect(warningRaised(w({}), na('hit'))).toBe(false)
+    expect(warningRaised(na('hit'), w({ pwr: 'major' }))).toBe(true)
+  })
 })

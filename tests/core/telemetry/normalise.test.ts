@@ -124,9 +124,28 @@ describe('normalise', () => {
     expect(temp(21)).toBe(21)
   })
 
-  it('maps an unspecified lamp of a present annunciator to off', () => {
-    const f = normalise(encodeFrame({ vehicle: { state: { annunciators: { pwr: 'ANNUNCIATOR_STATE_MAJOR_FLASHING' } } } }))
-    expect(f.ship!.warnings).toMatchObject({ pwr: 'majorFlashing', wpn: 'off' })
+  it('reads an unspecified or absent lamp of a present annunciator as unavailable, never off (I4)', () => {
+    const f = normalise(encodeFrame({ vehicle: { state: { annunciators: { pwr: 'ANNUNCIATOR_STATE_MAJOR_FLASHING', wpn: 'ANNUNCIATOR_STATE_UNSPECIFIED', qdrv: 'ANNUNCIATOR_STATE_OFF' } } } }))
+    expect(f.ship!.warnings).toMatchObject({ pwr: 'majorFlashing', wpn: null, thr: null, qdrv: 'off' })
+    expect(f.changed).toEqual([])
+  })
+
+  it('reads an unknown annunciator value as unavailable for that lamp and reports the message as changed (I4)', () => {
+    const f = normalise(encodeFrame({ vehicle: { state: { annunciators: { pwr: 99, hit: 'ANNUNCIATOR_STATE_MAJOR_ON', qdrv: 'ANNUNCIATOR_STATE_OFF' } } } }))
+    expect(f.ship!.warnings).toMatchObject({ pwr: null, hit: 'major', qdrv: 'off' })
+    expect(f.changed).toEqual(['VehicleAnnunciator'])
+  })
+
+  it('reports an unknown annunciator value alongside other changed messages, sorted and once', () => {
+    const bytes = withUnknownField(encodeFrame(over(FLYING, {})), INSTRUMENTS, 99)
+    const state = normalise(bytes)
+    expect(state.changed).toEqual(['VehicleFlightInstruments'])
+    const both = structuredClone(FLYING) as { vehicle: { state: { annunciators: Record<string, unknown> } } }
+    both.vehicle.state.annunciators.pwr = 99
+    both.vehicle.state.annunciators.cool = 42
+    const f = normalise(withUnknownField(encodeFrame(both as unknown as Record<string, unknown>), INSTRUMENTS, 99))
+    expect(f.changed).toEqual(['VehicleAnnunciator', 'VehicleFlightInstruments'])
+    expect(f.ship!.warnings).toMatchObject({ pwr: null, cool: null, thr: 'minor' })
   })
 
   it('treats an unspecified enum as null', () => {

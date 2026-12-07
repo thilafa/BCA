@@ -204,6 +204,15 @@ describe('instrument row', () => {
     expect(cell('cool')).not.toHaveClass('major')
   })
 
+  it('an unavailable warning lamp is drawn like the other unavailable cells, the rest keep their state (I4)', () => {
+    const warnings = { ...fullShip().warnings!, pwr: null }
+    setup(frameOf(fullShip({ warnings })))
+    render(<ShipView />)
+    expect(cell('pwr')).toHaveAttribute('data-state', 'na')
+    expect(cell('pwr')).not.toHaveClass('off')
+    expect(cell('hit')).toHaveAttribute('data-state', 'major')
+  })
+
   it('the matrix lays out the ten warnings, a gap and the five status cells', () => {
     setup()
     render(<ShipView />)

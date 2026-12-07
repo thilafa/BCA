@@ -94,6 +94,9 @@ const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ?
 
 /** Reads of one decoded frame; `changed` holds the message types that arrived with unknown field numbers. */
 class Reader {
+  /** message types read here that carried an enum value the schema does not declare (a schema change too) */
+  readonly unknownEnums = new Set<ReadMessage>()
+
   constructor(private readonly changed: ReadonlySet<string>) {}
 
   /** The message, or undefined when it is absent or changed. */
@@ -199,11 +202,19 @@ class Reader {
     return v === yes ? true : v === no ? false : null
   }
 
-  private warnings(a: Obj | undefined): Record<WarningId, WarnState> | null {
+  /**
+   * The lamps of an annunciator. Only the OFF value reads as off: an unspecified (or absent, the proto3 default) lamp
+   * is unavailable, and so is a value the schema does not declare, which also reports the message as changed (I4).
+   */
+  private warnings(a: Obj | undefined): Record<WarningId, WarnState | null> | null {
     const lamps = this.own(a, 'VehicleAnnunciator')
     if (!lamps) return null
-    const out = {} as Record<WarningId, WarnState>
-    for (const id of WARNING_IDS) out[id] = lookup(WARN, lamps[id]) ?? 'off'
+    const out = {} as Record<WarningId, WarnState | null>
+    for (const id of WARNING_IDS) {
+      // with `enums: String`, protobufjs leaves a value the schema does not declare as its number
+      if (typeof lamps[id] === 'number') this.unknownEnums.add('VehicleAnnunciator')
+      out[id] = lookup(WARN, lamps[id])
+    }
     return out
   }
 
@@ -291,5 +302,7 @@ export function normalise(bytes: Uint8Array): TelemetryFrame {
   const reader = new Reader(new Set(changed))
   const state = sub(sub(decoded, 'vehicle'), 'state')
   const actor = sub(decoded, 'actor')
-  return { ship: state ? reader.ship(state) : null, actor: actor ? reader.actor(actor) : null, changed }
+  const ship = state ? reader.ship(state) : null
+  const actorView = actor ? reader.actor(actor) : null
+  return { ship, actor: actorView, changed: [...new Set([...changed, ...reader.unknownEnums])].sort() }
 }

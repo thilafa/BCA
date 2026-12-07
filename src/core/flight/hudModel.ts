@@ -52,10 +52,17 @@ export function engageReady(ship: ShipFrame | null): boolean {
 
 const QUIET: readonly WarnState[] = ['nominal', 'off']
 
-/** A warning went from nominal or off to minor or major (flashing or not) between two frames: the new-warning chime. */
+/**
+ * A warning went from nominal or off to minor or major (flashing or not) between two frames: the new-warning chime.
+ * An unavailable lamp (null) is unknown on either side, so it never chimes (I4).
+ */
 export function warningRaised(prev: ShipFrame['warnings'], next: ShipFrame['warnings']): boolean {
   if (!prev || !next) return false
-  return WARNING_IDS.some((id) => QUIET.includes(prev[id]) && !QUIET.includes(next[id]))
+  return WARNING_IDS.some((id) => {
+    const was = prev[id]
+    const now = next[id]
+    return was !== null && now !== null && QUIET.includes(was) && !QUIET.includes(now)
+  })
 }
 
 export function quantumDestination(ship: ShipFrame | null, log: LogFlightState): string | null {

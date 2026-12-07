@@ -28,7 +28,8 @@ export interface ShipFrame {
   lights: Tri
   power: { all: Tri; shields: Tri; thrusters: Tri; weapons: Tri }
   assists: { decoupled: Tri; gSafe: Tri; proximity: Tri; esp: Tri }
-  warnings: Record<WarningId, WarnState> | null
+  /** null when the annunciator is absent or changed; a lamp is null when its value is unspecified or unknown (I4) */
+  warnings: Record<WarningId, WarnState | null> | null
   shields: { level: number; faces: number[] } | null
   hull: number | null
   masterMode: 'nav' | 'scm' | 'stealth' | null
