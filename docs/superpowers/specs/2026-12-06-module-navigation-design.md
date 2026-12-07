@@ -121,8 +121,15 @@ Name: **CONNECTIONS**, reached from the menu. [owner proposed "conexões"; call 
 
 - One row per device: the host first, tagged **HOST** with the line "reads the game · closing BCA here stops every
   screen", then its windows indented (WINDOW 1, WINDOW 2) each with the view it shows, then paired tablets and phones
-  with their state (connected, paired but away) and view. The row of the screen you are on is tagged THIS SCREEN.
-  [owner for the host tag; call for "HOST"]
+  with their state (connected, paired but away) and view. The row of the screen you are on is tagged THIS SCREEN:
+  on the PC, the WINDOW n row of the window you are in (HOST stays on the host row). [owner for the host tag and
+  THIS SCREEN on the window; call for "HOST"]
+- Paired but away [owner]: the PC remembers paired devices in a local file next to settings (`devices.json` in
+  userData, no database): each device keeps a stable random id in its own browser storage and sends it with what it
+  shows; the PC keeps, per device, its kind, last view, first seen and last seen (LAN devices only; PC windows are not
+  devices), the 50 last seen. A remembered device not connected now is a dimmed row, as the mockup's PHONE row:
+  "paired · not connected now · last seen …" and its last view. On the PC each has FORGET; a LAN device may not
+  forget. A device whose browser storage is refused gets a new id on each load, so it shows as a new device.
 - Actions: PAIR A SCREEN (today's pairing), and on the host only, NEW WINDOW. [owner for new windows]
 - Read-only: no screen sets another's view.
 
@@ -148,6 +155,11 @@ SETTINGS becomes a view reached from the menu or home, with the same sections as
 1. CONNECTIONS and HOST: approved.
 2. The SET UP card on the first run: approved.
 3. SCAN is replaced by + CONTRACT → CAPTURE SCREEN / ENTER BY HAND (§7a). [owner]
+4. FULL SCREEN stays in the menu, in its foot as a square next to "?" (N3). [owner]
+5. A reload opens the screen's last module view (§5.1): "o telefone sempre é o HUD do piloto; recarregar a página
+   deve abrir direto aquela tela". Settings is never a start view. [owner]
+6. Connections remembers paired devices and lists the away ones (§9); THIS SCREEN tags the PC window you are in.
+   [owner]
 
 The app is renamed **Beskar Companion App**; BCA stays the short name, the app id and the installer name. [owner]
 
@@ -164,7 +176,7 @@ Made while building, each open to the owner's correction. **Owner question** mar
   open, Esc closes the menu, except under a modal dialog, which closes first. The menu takes the focus when it
   opens and gives it back to the key when it closes (without a focus ring until a key is pressed, as the mockup
   opens). FULL SCREEN sits in the menu's foot as a square next to "?" (§7 lists it; the mockup has no place for it).
-  **Owner question:** keep FULL SCREEN there?
+  The owner keeps it there (§13.4).
 - **N4.** The SETTINGS card on Home shows the mockup's chips GAME / SCREENS / ABOUT (descriptive only). SET UP shows
   on the PC while the guide's steps are not all done and no run has been completed yet, whatever the ship or the
   log's connection does; finishing the guide dismisses it.
@@ -173,9 +185,16 @@ Made while building, each open to the owner's correction. **Owner question** mar
   (a client cannot tell that nothing is paired).
 - **N6.** Only the main window on the PC plays BCA's sounds (FLIGHT sounds, the capture shutter); extra windows are
   silent, so nothing plays twice.
-- **N7.** **Owner questions:** Connections has no "paired but away" rows (BCA keeps no list of paired devices, only
-  the connected ones); a LAN row reads "paired · connected" instead of the mockup's "Wi-Fi · paired"; on the PC,
-  THIS SCREEN tags the host row, not the window's own row (a tablet sees it on its own row).
+- **N7.** A LAN row reads "paired · connected" instead of the mockup's "Wi-Fi · paired". Answered by the owner
+  (§13.6): paired-but-away rows now come from the devices the PC remembers (§9), and on the PC THIS SCREEN tags the
+  window's own row. An away row shows its last view in the mockup's dim "—" place, and "last seen" after its line;
+  FORGET (PC only) uses the screen's action-button style.
+- **NEXT STOP twice on Route.** NEXT STOP shows twice on Route (the CARGO strip and the Route's own header). Known:
+  NEXT STOP and the current stop are being redesigned in another branch, which takes this up; nothing changes here.
+  [owner]
+- **HOLD drawers and Esc** (parked ruling N9). A HOLD drawer (ADJUST ABOARD, PARTIAL TURN-IN) closes on Esc as the
+  other side panels do (newest only): with a contract detail open under it, one Esc closes the drawer, the next the
+  detail.
 - **Narrow CARGO strip** (§12). The stop name never shrinks below 8 characters; below 880 px wide the next stop
   leaves the strip whole (each CARGO view shows it in its own header), so MANIFEST / ROUTE / HOLD and + CONTRACT stay
   on screen down to about 600 px. **Owner question:** on a phone (narrower still) the strip cuts its buttons off; the

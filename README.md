@@ -76,8 +76,8 @@ background, and shows **UPDATE READY — RESTART TO APPLY**. It never restarts b
 interrupted. To check right away, use **Settings › About › CHECK FOR UPDATES** on the PC. Your contracts and settings
 are kept across updates.
 
-Your data lives in `%APPDATA%\BCA` (settings, the current run, history, stored captures and the
-second-screen certificate). To remove BCA, uninstall it from Windows Settings › Apps, and delete that folder too if you want
+Your data lives in `%APPDATA%\BCA` (settings, the current run, history, stored captures, the paired screens
+Connections remembers and the second-screen certificate). To remove BCA, uninstall it from Windows Settings › Apps, and delete that folder too if you want
 nothing left behind.
 
 ## Getting around
@@ -102,8 +102,12 @@ Connections. Each view fills the screen; the only navigation on it is the **BCA 
   between **MANIFEST**, **ROUTE** and **HOLD**, and ends with **+ CONTRACT** (see [Adding contracts](#adding-contracts)).
 - **Connections** lists every screen showing BCA and the view each one is on: the PC first, tagged **HOST** (it reads
   the game; closing BCA there stops every screen), its windows under it, then the paired tablets and phones. The
-  screen you are looking at is tagged **THIS SCREEN**. **PAIR A SCREEN** goes to the pairing settings; on the PC,
-  **NEW WINDOW** opens another BCA window, for example to keep the HUD on one monitor and the Route on another.
+  screen you are looking at is tagged **THIS SCREEN** (on the PC, the window you are in). Tablets and phones that
+  have connected before but are not connected now stay listed, dimmed, as "paired · not connected now" with the view
+  they were last on and when they were last seen; on the PC, **FORGET** removes one from the list (the PC keeps
+  the list in `devices.json`; a device that cannot keep browser storage, such as a private window, shows up as a new
+  one each time). **PAIR A SCREEN** goes to the pairing settings; on the PC, **NEW WINDOW** opens another BCA
+  window, for example to keep the HUD on one monitor and the Route on another.
 - **Each screen keeps its own view.** The PC, every extra window and every tablet have their own view and remember
   it: opening or reloading BCA on a screen comes back to the last CARGO or HUD view it showed (the HUD with its
   SHIP or ON FOOT pin), so a phone kept as the pilot's HUD reloads straight into it. A screen last on Home, Settings
@@ -302,7 +306,7 @@ settings below are under **TABLET / LAN** in BCA 0.3.0. In short:
    plain HTTP.
 
 Each second screen opens on its own view and keeps it, whatever the PC shows; **CONNECTIONS** in the BCA menu lists
-every connected screen and its view. Settings that only make sense on the PC (keys, capture, log, port, HTTPS) are
+every connected screen and its view, and the paired devices that are away. Settings that only make sense on the PC (keys, capture, log, port, HTTPS) are
 shown on second screens but can only be changed on the PC. The full guide, with steps for Fire tablets (Silk), Android (Chrome) and iPad, is in
 [docs/TABLET-SETUP.md](docs/TABLET-SETUP.md).
 
