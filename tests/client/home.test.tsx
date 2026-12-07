@@ -1,4 +1,4 @@
-// Home (spec §5 and §8, Task 5): a card per module with its views and "last here", LATER below, the HUD's SHIP / ON FOOT
+// Home (spec §5 and §8, Task 5): only the cards, a card per module with its views and "last here", the HUD's SHIP / ON FOOT
 // picker (no start-view checkbox: a screen reopens its last module view), and the SET UP card on the PC while the first
 // run lasts.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -61,7 +61,7 @@ beforeEach(() => {
 })
 
 describe('home', () => {
-  it('shows the strip, a card per module with its views, SETTINGS, and MARKET and CRAFTING under LATER, inert', () => {
+  it('shows the strip, a card per module with its views and SETTINGS: only the cards, in a named group', () => {
     render(<App />)
     expect(label()).toBe('HOME')
     const cargo = card('CARGO')
@@ -72,10 +72,11 @@ describe('home', () => {
     expect(screen.getByRole('button', { name: 'CARGO' })).toBe(cargo)
     const settings = screen.getByRole('button', { name: 'SETTINGS' })
     expect(Array.from(settings.querySelectorAll('.home-chip'), (c) => c.textContent)).toEqual(['GAME', 'SCREENS', 'ABOUT'])
-    const later = screen.getByRole('group', { name: 'LATER' })
-    expect(within(later).getByText('MARKET')).toBeInTheDocument()
-    expect(within(later).getByText('CRAFTING')).toBeInTheDocument()
-    expect(within(later).queryAllByRole('button')).toHaveLength(0)
+    // owner ruling 2026-12-07: no visible title and no LATER area; a module gets its card once it exists
+    const group = screen.getByRole('group', { name: 'MODULES' })
+    expect(within(group).getAllByRole('button')).toHaveLength(3)
+    for (const gone of ['OPEN ON THIS SCREEN', 'LATER', 'MARKET', 'CRAFTING']) expect(screen.queryByText(gone)).toBeNull()
+    expect(screen.queryByRole('heading')).toBeNull()
   })
 
   it('says where each module was last, and nothing about a start view', () => {

@@ -414,7 +414,8 @@
 
 /*
  * HOME, from the approved launcher docs/design/navigation/Main.dc.html (its header band became the view strip): the
- * module cards in a row of three at 1280 wide (wrapping when narrower), LATER below, and the HUD's SHIP / ON FOOT picker.
+ * module cards in a row of three at 1280 wide (wrapping when narrower), and the HUD's SHIP / ON FOOT picker. No title
+ * and no LATER area (owner ruling 2026-12-07).
  */
 .screen.screen-home {
   padding: 0;
@@ -427,20 +428,6 @@
   padding: 36px 48px 40px;
   font-family: var(--font-label);
   text-transform: uppercase;
-}
-
-.home-head {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 18px;
-}
-
-.home-title {
-  margin: 0;
-  font-size: 34px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
 }
 
 .home-foot {
@@ -509,36 +496,6 @@
 
 .home-card-fill {
   flex-grow: 1;
-}
-
-.home-later-rule {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 6px;
-  font-size: 15px;
-  letter-spacing: 0.18em;
-  color: var(--dim);
-}
-
-.home-later-line {
-  flex-grow: 1;
-  height: 1px;
-  background: var(--hairline);
-}
-
-.home-later {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  height: 76px;
-  box-sizing: border-box;
-  padding: 0 22px;
-  border: 1px dashed var(--hairline);
-  color: var(--dim);
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
 }
 
 .home-picker {

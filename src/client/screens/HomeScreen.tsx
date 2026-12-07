@@ -62,9 +62,10 @@ function Card({ name, icon, chips, foot, lit, muted, onClick }: {
 }
 
 /**
- * HOME (spec §5, §8), from the approved launcher (docs/design/navigation/Main.dc.html): a card per module with its views
- * and where this screen was last, SETTINGS, MARKET and CRAFTING under LATER; HUD opens a SHIP / ON FOOT picker. On the
- * PC, during the first run, a SET UP card comes first and opens the getting-started guide.
+ * HOME (spec §5, §8), from the approved launcher (docs/design/navigation/Main.dc.html): only the cards, one per module
+ * with its views and where this screen was last, and SETTINGS; HUD opens a SHIP / ON FOOT picker. On the PC, during the
+ * first run, a SET UP card comes first and opens the getting-started guide. No title and no LATER area (owner ruling
+ * 2026-12-07): a new module adds its card once it exists.
  */
 export function HomeScreen({ nav, onOpen, onSetUp }: HomeScreenProps): React.JSX.Element {
   const { local, state, settings, status } = useBca()
@@ -78,81 +79,61 @@ export function HomeScreen({ nav, onOpen, onSetUp }: HomeScreenProps): React.JSX
 
   return (
     <div className="home">
-      <div className="home-head">
-        <h1 className="home-title">OPEN ON THIS SCREEN</h1>
-      </div>
-
       {!picking ? (
-        <>
-          <div className="home-grid">
-            {setUp && (
-              <Card
-                name={GUIDE.setUp}
-                icon={<Icon d={<path d="M4 6h10M4 12h10M4 18h6M15 17l2 2 4-4" />} />}
-                chips={SET_UP_CHIPS}
-                foot={steps ? GUIDE.done(steps.filter((s) => s.done).length, steps.length) : null}
-                onClick={onSetUp}
+        /* no visible title (owner ruling 2026-12-07): the group carries the name */
+        <div className="home-grid" role="group" aria-label="MODULES">
+          {setUp && (
+            <Card
+              name={GUIDE.setUp}
+              icon={<Icon d={<path d="M4 6h10M4 12h10M4 18h6M15 17l2 2 4-4" />} />}
+              chips={SET_UP_CHIPS}
+              foot={steps ? GUIDE.done(steps.filter((s) => s.done).length, steps.length) : null}
+              onClick={onSetUp}
+            />
+          )}
+          <Card
+            name={CARGO.label}
+            icon={<Icon d={<path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8" />} />}
+            chips={CARGO.views.map((v) => v.label)}
+            foot={lastCargo && `last here: ${lastCargo.label}`}
+            lit={lastModule === 'cargo'}
+            onClick={() => onOpen(lastCargo?.id ?? 'cargo/manifest')}
+          />
+          <Card
+            name={HUD.label}
+            icon={
+              <Icon
+                d={
+                  <>
+                    <circle cx="12" cy="13" r="8" />
+                    <path d="M12 13l4-4M7 17h10" />
+                  </>
+                }
               />
-            )}
-            <Card
-              name={CARGO.label}
-              icon={<Icon d={<path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8" />} />}
-              chips={CARGO.views.map((v) => v.label)}
-              foot={lastCargo && `last here: ${lastCargo.label}`}
-              lit={lastModule === 'cargo'}
-              onClick={() => onOpen(lastCargo?.id ?? 'cargo/manifest')}
-            />
-            <Card
-              name={HUD.label}
-              icon={
-                <Icon
-                  d={
-                    <>
-                      <circle cx="12" cy="13" r="8" />
-                      <path d="M12 13l4-4M7 17h10" />
-                    </>
-                  }
-                />
-              }
-              chips={HUD.views.map((v) => v.label)}
-              foot={lastHud && `last here: ${lastHud.label}`}
-              lit={lastModule === 'hud'}
-              onClick={() => setPicking(true)}
-            />
-            <Card
-              name="SETTINGS"
-              muted
-              icon={
-                <Icon
-                  stroke="var(--steel)"
-                  d={
-                    <>
-                      <circle cx="12" cy="12" r="3" />
-                      <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" />
-                    </>
-                  }
-                />
-              }
-              chips={SETTINGS_CHIPS}
-              onClick={() => onOpen('settings')}
-            />
-          </div>
-
-          <div className="home-later-rule">
-            <span>LATER</span>
-            <span className="home-later-line" />
-          </div>
-          <div className="home-grid" role="group" aria-label="LATER">
-            <div className="home-later">
-              <Icon size={26} stroke="var(--dim)" d={<path d="M14 4l6 6-9 9H5v-6zM12 6l6 6" />} />
-              <span>MARKET</span>
-            </div>
-            <div className="home-later">
-              <Icon size={26} stroke="var(--dim)" d={<path d="M4 20l7-7M14 4l6 6-3 3-6-6zM9 9l6 6" />} />
-              <span>CRAFTING</span>
-            </div>
-          </div>
-        </>
+            }
+            chips={HUD.views.map((v) => v.label)}
+            foot={lastHud && `last here: ${lastHud.label}`}
+            lit={lastModule === 'hud'}
+            onClick={() => setPicking(true)}
+          />
+          <Card
+            name="SETTINGS"
+            muted
+            icon={
+              <Icon
+                stroke="var(--steel)"
+                d={
+                  <>
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" />
+                  </>
+                }
+              />
+            }
+            chips={SETTINGS_CHIPS}
+            onClick={() => onOpen('settings')}
+          />
+        </div>
       ) : (
         <div className="home-picker">
           <div className="home-picker-head">

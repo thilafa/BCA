@@ -41,7 +41,7 @@ may follow. The owner wants:
 **Non-goals (this project)**
 
 - A portrait/phone layout of the views. Wanted; designed separately. [owner]
-- MARKET and CRAFTING. Shown on the home screen as "later". [call]
+- MARKET and CRAFTING. Not shown on the home screen until they exist (owner ruling 2026-12-07; was shown as "later").
 - Assigning a screen's view from another screen. Views are never synced or pushed. [owner]
 
 **Anti-goals**: a view loses space to navigation beyond the BCA key; a screen jumps to another view because something
@@ -114,8 +114,9 @@ context). [call]
 
 ## 8. Home
 
-- A strip with the BCA key and HOME, then one card per module: icon, name, its views as chips, and "last here".
-  MARKET and CRAFTING sit under LATER, dashed and inert. SETTINGS is also a card. [call] The card of the module the
+- A strip with the BCA key and HOME, then only the cards: one per module, with icon, name, its views as chips, and
+  "last here". SETTINGS is also a card. [call] No visible title and no LATER area (MARKET and CRAFTING are not shown);
+  a new module adds its card once it exists; the card group keeps an accessible name. [owner ruling, 2026-12-07] The card of the module the
   screen reopens in (its last module view) is lit; there is no "opens at start" line and no start-view checkbox on
   the HUD picker. [owner, 2026-12-07]
 - At 1280×800 the cards sit in a row of three; they wrap on narrower screens. [call]
