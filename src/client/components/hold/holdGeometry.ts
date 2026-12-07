@@ -494,13 +494,9 @@ export const dimmedFill = (hex: string): string => mix(hex, UNKNOWN_HEX, DIM_DES
 
 /** How far a brightened box's fill (a hovered or pinned group) moves toward white: a stronger tint, same hue. */
 const BRIGHTEN = 0.35
-/** How far a faded box's fill (anything but the pin) moves toward steel grey. */
-const FADE_DESATURATE = 0.6
 
 /** A brightened box's fill (#rrggbb in and out). */
 export const brightFill = (hex: string): string => mix(hex, '#ffffff', BRIGHTEN)
-/** A faded box's fill: most of its colour gone toward steel (#rrggbb in and out). */
-export const fadedFill = (hex: string): string => mix(hex, UNKNOWN_HEX, FADE_DESATURATE)
 
 const AXIS_INDEX: Record<Axis, number> = { x: 0, y: 1, z: 2 }
 
@@ -638,6 +634,61 @@ export function topLabelPlane(p: BoxPlacement, bay: Bay, gap: number): { positio
   const fill = extOf(p, short) <= 1 ? LABEL_FILL_NARROW : LABEL_FILL
   const width = Math.min(2 * fill * (extOf(p, short) - gap), fill * (extOf(p, long) - gap))
   return { position, rotation: faceTo(up, sign, long), width, height: width / 2 }
+}
+
+/** A mark plane on one face of a box (box-centred offset, euler radians in three's XYZ order). */
+export interface FaceLabel {
+  /** 'top' (away from the floor) or the side it faces, in the bay frame: 'x+' | 'x-' | 'y+' | … */
+  face: 'top' | `${Axis}${'+' | '-'}`
+  position: Vec3
+  rotation: Vec3
+  width: number
+  height: number
+}
+
+/**
+ * The XYZ euler (three's order) of the rotation whose columns are `right`, `up`, `normal` (an orthonormal, right-handed
+ * basis): a plane's +x, +y and +z land on them. Computed here, not with three's Matrix4, so this module stays free of three.
+ */
+function eulerOfBasis(right: Vec3, up: Vec3, normal: Vec3): Vec3 {
+  const m13 = normal[0]
+  const y = Math.asin(Math.max(-1, Math.min(1, m13)))
+  if (Math.abs(m13) < 0.9999999) return [Math.atan2(-normal[1], normal[2]), y, Math.atan2(-up[0], right[0])]
+  return [Math.atan2(up[2], up[1]), y, 0]
+}
+
+/**
+ * The mark's planes on a box: the top (topLabelPlane) and the four sides, never the floor face. A side label stands
+ * upright (its +y along the bay's up axis, away from the floor), reads from outside (its +z is the face's outward
+ * normal), lies LABEL_LIFT outside the drawn face, and is a 2:1 plane sized to the face:
+ * width = min(fill × (horizontal extent − gap), 2 × fill × (up extent − gap)), fill as topLabelPlane (NARROW at ≤ 1 cell).
+ */
+export function faceLabelPlanes(p: BoxPlacement, bay: Bay, gap: number): FaceLabel[] {
+  const { up, upFlip } = bayCtx(bay, 0)
+  const upVec: Vec3 = [0, 0, 0]
+  upVec[AXIS_INDEX[up]] = upFlip ? -1 : 1
+  const upExt = extOf(p, up)
+  const labels: FaceLabel[] = [{ face: 'top', ...topLabelPlane(p, bay, gap) }]
+  for (const axis of AXES.filter((a) => a !== up)) {
+    const across = AXES.find((a) => a !== up && a !== axis)!
+    const horizontal = extOf(p, across)
+    const fill = Math.min(horizontal, upExt) <= 1 ? LABEL_FILL_NARROW : LABEL_FILL
+    const width = Math.min(fill * (horizontal - gap), 2 * fill * (upExt - gap))
+    for (const sign of [1, -1] as const) {
+      const normal: Vec3 = [0, 0, 0]
+      normal[AXIS_INDEX[axis]] = sign
+      const position: Vec3 = [0, 0, 0]
+      position[AXIS_INDEX[axis]] = sign * ((extOf(p, axis) - gap) / 2 + LABEL_LIFT)
+      labels.push({
+        face: `${axis}${sign === 1 ? '+' : '-'}`,
+        position,
+        rotation: eulerOfBasis(cross3(upVec, normal), upVec, normal),
+        width,
+        height: width / 2
+      })
+    }
+  }
+  return labels
 }
 
 /**

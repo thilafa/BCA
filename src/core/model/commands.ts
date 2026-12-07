@@ -11,7 +11,7 @@ import { contractSystemHint, matchLocation, normalize } from '../data/match'
 import { completionStop } from '../log/completionParts'
 import { archiveRun, awardArchived, findArchived, removeContract, trackRun } from './run'
 import { titleKey } from '../reader/titleKey'
-import { BOX_SIZES, completionKey, type AppState, type Contract, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
+import { BOX_SIZES, MAX_CONTRACT_READS, completionKey, type AppState, type Contract, type ContractRead, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
 export { placementProblem } from './placement'
 
@@ -86,6 +86,8 @@ export type Command =
   /** RESTORE on an abandoned contract, or a screen read applied to an abandoned or failed one: active again (a user-owned status) */
   | { type: 'contract.restore'; origin: 'user'; id: string }
   | { type: 'contract.manual'; origin: 'user'; contract: ManualContract }
+  /** server-only (never from a client): a screen read was applied to this contract; appliedAt is the store's clock */
+  | { type: 'contract.readLinked'; origin: 'reader'; contractId: string; read: Omit<ContractRead, 'appliedAt'> }
   /** `rawText`: for a pickup or destination, the read text the place stands in for (the game's location placeholder) */
   | { type: 'field.edit'; origin: Origin; contractId: string; objectiveId: string | null; field: EditableField; value: unknown; rawText?: string }
   | {
@@ -1034,6 +1036,12 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       const edited = writeField(c, 'status', c.status, 'active', 'user', now, ({ endedAt: _ended, ...x }) => ({ ...x, status: 'active' }))
       // the log's abandon the owner overrides is seen: a resync replaying it raises no conflict
       return ok(withContract(state, fromLog ? rememberIncoming(edited, 'status', c.status) : edited))
+    }
+    case 'contract.readLinked': {
+      const c = state.contracts[cmd.contractId]
+      if (!c) return fail(`unknown contract ${cmd.contractId}`)
+      const reads = [...(c.reads ?? []).filter((r) => r.id !== cmd.read.id), { ...cmd.read, appliedAt: now }].slice(-MAX_CONTRACT_READS)
+      return ok(withContract(state, { ...c, reads }))
     }
     case 'contract.manual':
       return addManual(state, cmd.contract, ref, now)

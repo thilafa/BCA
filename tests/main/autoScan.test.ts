@@ -46,57 +46,49 @@ describe('auto-scan', () => {
     expect(read).not.toHaveBeenCalled()
   })
 
-  it('accepts before the scan starts share it', async () => {
+  it('three accepts in 200 ms schedule three reads, each ~400 ms after its own accept', async () => {
     const s = scan()
     s.accepted()
     await vi.advanceTimersByTimeAsync(100)
     s.accepted()
-    await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS * 2)
+    await vi.advanceTimersByTimeAsync(100)
+    s.accepted()
+    await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS - 200 - 1)
+    expect(read).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
     expect(read).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(read).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(read).toHaveBeenCalledTimes(3)
   })
 
-  it('accepts during a quick read are serialized: at most one more read waits, and it starts after the first ends', async () => {
+  it('an accept during a read is not held back by it', async () => {
     const s = scan()
     s.accepted()
     await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS)
     expect(read).toHaveBeenCalledTimes(1)
     s.accepted()
-    s.accepted()
-    s.accepted()
-    await vi.advanceTimersByTimeAsync(300)
-    expect(read).toHaveBeenCalledTimes(1)
-    // an OCR read ends quickly: the screen of the latest accept is still showing
-    release[0]!()
-    await flush()
     await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS)
-    expect(read).toHaveBeenCalledTimes(2)
-    release[1]!()
-    await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS * 5)
     expect(read).toHaveBeenCalledTimes(2)
   })
 
-  it('a scan that would start too long after its accept is dropped: the screen may show another offer by then', async () => {
+  it('a timer that fires later than AUTO_SCAN_MAX_AGE_MS after its accept is dropped: the screen may show another offer', async () => {
     expect(AUTO_SCAN_MAX_AGE_MS).toBeGreaterThan(AUTO_SCAN_DELAY_MS)
     expect(AUTO_SCAN_MAX_AGE_MS).toBeLessThanOrEqual(2000)
     const s = scan()
     s.accepted()
+    // a stalled event loop: the clock jumps before the timer can fire
+    vi.setSystemTime(Date.now() + AUTO_SCAN_MAX_AGE_MS + 1)
     await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS)
-    expect(read).toHaveBeenCalledTimes(1)
-    // a second accept one second into an AI read that takes 5 s
-    await vi.advanceTimersByTimeAsync(1000)
-    s.accepted()
-    await vi.advanceTimersByTimeAsync(4000)
-    release[0]!()
-    await flush()
-    await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS * 5)
-    expect(read).toHaveBeenCalledTimes(1)
+    expect(read).not.toHaveBeenCalled()
     // the next accept scans as usual
     s.accepted()
     await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS)
-    expect(read).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenCalledTimes(1)
   })
 
-  it('a failed read frees the next scan', async () => {
+  it('a failed read does not stop the next scan', async () => {
     read.mockImplementationOnce(() => Promise.reject(new Error('boom')))
     const s = scan()
     s.accepted()
@@ -107,8 +99,10 @@ describe('auto-scan', () => {
     expect(read).toHaveBeenCalledTimes(2)
   })
 
-  it('dispose cancels a scan that has not started', async () => {
+  it('dispose cancels every pending scan', async () => {
     const s = scan()
+    s.accepted()
+    s.accepted()
     s.accepted()
     s.dispose()
     await vi.advanceTimersByTimeAsync(AUTO_SCAN_DELAY_MS * 2)

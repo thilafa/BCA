@@ -2726,44 +2726,6 @@ button.primary {
   letter-spacing: 0.12em;
 }
 
-/* a letter badge pinned on each pad holding cargo (PadChips, RK-R15): the lists' letter squares (.group-letter),
-   `·` between them on a mixed pad; display-only, it never takes the pointer from the boxes under it */
-.pad-chip {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-
-.pad-chip-part {
-  display: inline-flex;
-  align-items: center;
-}
-
-.pad-chip-sep {
-  padding: 0 3px;
-  color: var(--text);
-  font-weight: 700;
-}
-
-/* RK-R17: the lists' letter square at a compact size, so badges never cover their boxes or each other in TOP view */
-.group-letter.pad-badge {
-  width: 20px;
-  height: 20px;
-  font-size: 12px;
-}
-
-.pad-chip .group-letter.unknown {
-  outline: 1px solid var(--amber);
-}
-
-.pad-chip.on .group-letter {
-  box-shadow: 0 0 0 2px var(--cyan);
-}
-
-.pad-chip.static {
-  pointer-events: none;
-}
-
 /* what is inside the boxes: the CARGO strip, one line between the hold toolbar and the 3D view (never over the
    canvas). It never wraps or grows: chips that do not fit are reached by scrolling it sideways, by touch too */
 .cargo-strip {
@@ -2791,6 +2753,22 @@ button.primary {
 
 .cargo-strip-label {
   padding: 0 2px;
+  font-size: 12px;
+}
+
+/* COLOR BY · LOCATION | CARGO, heading the cargo strip */
+.color-by {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+}
+
+.color-by .segmented {
+  flex-wrap: nowrap;
+}
+
+.color-by-label {
   font-size: 12px;
 }
 
@@ -3301,9 +3279,161 @@ p.red {
   color: var(--red);
 }
 
-.detail-objective {
-  display: grid;
+/* the contract drawer's groups (mockup B): a hairline box with a heading row on top */
+.drawer-group {
+  min-width: 0;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.group-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--text);
+}
+
+.group-head h3.pick {
+  color: var(--cyan);
+}
+
+.group-head h3.drop {
+  color: var(--text-2);
+}
+
+.group-head .aside {
+  margin-left: auto;
+}
+
+.group-body {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 14px 14px;
+}
+
+/* a labelled value: the label column gives way before the value does on a narrow drawer */
+.group-field {
+  display: grid;
+  grid-template-columns: minmax(0, 110px) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.group-field > .label {
+  font-size: 13px;
+}
+
+.group-unit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.group-unit .group-grow {
+  flex: 1 1 160px;
+  width: auto;
+  min-width: 0;
+}
+
+.group-unit .reward-input {
+  width: 170px;
+  max-width: 100%;
+}
+
+.box-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.box-sizes button {
+  min-width: 48px;
+  padding: 0 8px;
+  font-size: 15px;
+  letter-spacing: 0;
+}
+
+/* where a value came from: READ, LOG, or amber EDITED */
+.src-tag {
+  padding: 1px 5px;
+  border: 1px solid var(--hairline);
+  color: var(--text-2);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+
+.src-tag.amber {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.read-group .capture-thumb {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px;
+  margin: 0;
+}
+
+.read-group .capture-thumb img {
+  width: 200px;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1147 / 661;
+  object-fit: cover;
+}
+
+.capture-thumb-side {
+  display: grid;
+  gap: 8px;
+}
+
+.capture-thumb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.group-cargo {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.group-cargo .drop-commodity {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 240px;
+}
+
+/* the delivery a pickup belongs to, under its location (lined up past the cargo mark) */
+.pick-for {
+  display: block;
+  margin-left: 34px;
+  font-size: 11px;
+}
+
+.group-add {
+  justify-self: start;
+}
+
+.group-choose {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .detail-table {
@@ -3328,10 +3458,6 @@ p.red {
   border: 1px solid var(--amber);
   font-size: 13px;
   letter-spacing: 0.08em;
-}
-
-.detail-totals {
-  margin: 0;
 }
 
 /* the stop card's contract chooser (N CONTRACTS ›): one chip per contract */
@@ -5023,4 +5149,63 @@ p.red {
   align-self: center;
   color: var(--text-2);
   overflow-wrap: anywhere;
+}
+
+/* a read's capture: a small thumbnail with VIEW (read banners), a wider one in a drawer group; the full size opens in
+   the notices dialog frame */
+.capture-thumb {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.capture-thumb img {
+  display: block;
+  height: var(--touch);
+  max-width: 120px;
+  object-fit: contain;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+
+.capture-thumb-group {
+  margin: 8px 0;
+}
+
+.capture-thumb-group img {
+  height: 96px;
+  max-width: 240px;
+}
+
+.capture-full {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+/* Settings › SECOND SCREEN: the firewall status row under LAN ACCESS */
+.fw-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch);
+}
+
+.fw-row > p {
+  flex: 1 1 auto;
+}
+
+.fw-row > button {
+  flex: none;
+  padding: 0 18px;
+  white-space: nowrap;
+}
+
+.label.green {
+  color: var(--green);
+}
+
+.label.fw-public {
+  color: var(--text-2);
 }

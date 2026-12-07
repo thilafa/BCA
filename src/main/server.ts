@@ -14,16 +14,19 @@ import type { Command } from '../core/model/commands'
 import type { QtView } from '../core/plan/qt'
 import { stopWork } from '../core/hold/stopWork'
 import type { Store } from '../core/model/store'
+import { readLinkTargets } from '../core/model/readLinks'
 import { historyForClients } from '../core/model/run'
 import type { AppState } from '../core/model/types'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { CAPTURE_NOT_KEPT, CAPTURES_FOLDER_LOCAL_ONLY, FIREWALL_LOCAL_ONLY, CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_FAILED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type FirewallStatus, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { parseClientCommand } from './clientCommand'
+import { entryPage, entryPageCsp, HTTP_CHOICE_COOKIE, PROBE_PATH, USE_HTTP_PATH } from './entryPage'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
 import type { HoloRoutes } from './holo/routes'
 import type { OverlayEvent } from './overlay/machine'
-import { failedRead } from './reader/orchestrator'
+import { engineOrder, failedRead } from './reader/orchestrator'
+import { createReadQueue } from './reader/readQueue'
 import { validateKey } from './secrets'
 import { CA_FILE_NAME, setupPage } from './setupPage'
 import { generateCode, type Settings } from './settings'
@@ -39,9 +42,7 @@ export interface ReadOutcome {
   error?: string
 }
 
-/** What clients see when reading threw: never the exception's own text. */
-export const READ_FAILED = 'READ FAILED'
-export { READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN }
+export { READ_ALREADY_APPLIED, READ_FAILED, READ_TARGET_UNKNOWN }
 
 export interface ServerOptions {
   store: Store
@@ -58,10 +59,12 @@ export interface ServerOptions {
   /** captures the full game frame for calibration; absent = capture unavailable */
   onCapturePreview?: () => Promise<{ dataUrl: string } | { error: string }>
   /**
-   * captures the contract and reads it; absent = reading unavailable. It calls `captured` once the screenshot is
-   * taken (not when a capture fails), so this PC's window can play the shutter sound before the read finishes
+   * takes the game screen's crops; absent = reading unavailable. Opaque to the server. Once it resolves with a shot,
+   * this PC's window plays the shutter (capture.taken), before the shot is read
    */
-  onRead?: (captured: () => void) => Promise<ReadOutcome>
+  onCapture?: () => Promise<{ shot: unknown } | { error: string }>
+  /** reads one shot taken by onCapture (contract or freight) and stores the capture */
+  onReadShot?: (shot: unknown) => Promise<ReadOutcome>
   /** stores a freight read's tile as a template of `size` (Polish 2 §4.3); resolves to an error text or null */
   onFreightTeach?: (readId: string, tile: number, size: number) => Promise<string | null>
   /** forgets the taught box sizes of one size, or all (null) */
@@ -115,6 +118,18 @@ export interface ServerOptions {
     runtime(): OverlayRuntime
     event(e: OverlayEvent): void
   }
+  /** where read `id`'s capture (`<id>.png`) would be, or null when `id` is no read id; absent = GET /captures/ is 404 */
+  captureFile?: (id: string) => string | null
+  /** REPORT READ: keeps read `readId`'s capture with a report naming `contractId`; false when it is not kept */
+  onReadReport?: (readId: string, contractId: string) => Promise<boolean>
+  /** the reported read ids, oldest first, for the status; absent = none */
+  getReportedReads?: () => string[]
+  /** opens the captures folder on this PC (OPEN FOLDER) */
+  onOpenCapturesFolder?: () => Promise<void>
+  /** Windows Firewall for the LAN port, for the status; null = unknown (src/main/firewall/monitor.ts) */
+  getFirewall?: () => FirewallStatus | null
+  /** FIX: runs the elevated firewall fix; the status follows through getFirewall and broadcastStatus */
+  onFirewallFix?: () => Promise<void>
 }
 
 export interface ServerHandle {
@@ -135,14 +150,17 @@ export interface ServerHandle {
   broadcastView(): void
   /** sends the overlay's runtime to every client (after it changed); nothing without the overlay option */
   broadcastOverlay(): void
-  /** Reads the contract (the hotkey's path) and sends the result to every client; joins a read already running. */
-  requestRead(): Promise<ReadOutcome>
+  /**
+   * Captures the game screen now and queues the shot for reading (the hotkey's and auto-scan's path); the result is
+   * sent to every client. `target`: a CAPTURE for one contract; the result carries it
+   */
+  requestRead(target?: ReadTarget | null): Promise<ReadOutcome>
 }
 
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'overlay.mode', 'overlay.step']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'overlay.mode', 'overlay.step', 'read.report', 'captures.openFolder', 'firewall.fix']
 const OVERLAY_MESSAGES: readonly string[] = ['overlay.mode', 'overlay.step']
 /** the ack error for freight.forget from a LAN device */
 export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
@@ -195,6 +213,14 @@ const COOKIE_NAME = 'bca_token'
 const SECURE_COOKIE_NAME = '__Host-bca_token'
 const ACK_CACHE_SIZE = 1000
 const APPLIED_READS_SIZE = 100
+/** how many read results the server remembers the metadata of, for linking them to contracts when applied */
+const RECENT_READS_SIZE = 100
+/** a read id becomes a capture's file name: letters, digits and dashes only */
+const SAFE_READ_ID = /^[A-Za-z0-9-]+$/
+/** GET /captures/<read id>.png, matched on the path as sent (still percent-encoded): a dot or slash is never an id */
+const CAPTURE_PATH = /^\/captures\/([A-Za-z0-9-]+)\.png$/
+const REPORT_NOT_SAVED = 'THE REPORT COULD NOT BE SAVED'
+const FOLDER_NOT_OPENED = 'THE CAPTURES FOLDER COULD NOT BE OPENED'
 const MAX_PAYLOAD = 1024 * 1024
 const TLS_CHECK_MS = 60_000
 /** a connection that sends nothing for this long is closed before it reaches either server */
@@ -270,6 +296,26 @@ export function pairingCookieValues(header: string | undefined): string[] {
 
 const hasCookie = (req: http.IncomingMessage, name: string): boolean =>
   (req.headers.cookie ?? '').split(';').some((part) => part.split('=')[0]!.trim() === name)
+
+/**
+ * `to` as a path on this server, `/` when it is anything else. Both the input and the path actually sent are checked:
+ * each must start with one `/` (not `//`, not `/\`, which a browser reads as `//`) and name this server once parsed.
+ * The output is checked again because normalizing can make a host of it (`/.//evil.example` and `/a/..//evil.example`
+ * become `//evil.example`). Re-serialized, so no control character or raw newline reaches the Location header.
+ */
+function localPath(to: string | null): string {
+  const base = 'http://bca.invalid'
+  const samePath = (p: string): boolean => /^\/(?![/\\])/.test(p) && !/[\u0000-\u001f\u007f]/.test(p)
+  if (!to || !samePath(to)) return '/'
+  try {
+    const parsed = new URL(to, base)
+    if (parsed.origin !== base) return '/'
+    const out = `${parsed.pathname}${parsed.search}`
+    return samePath(out) && new URL(out, base).origin === base ? out : '/'
+  } catch {
+    return '/'
+  }
+}
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
@@ -444,6 +490,25 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const pending = new Map<string, Promise<Ack>>()
   /** reads a batch has applied (oldest first): a read is applied once, whichever client sends it */
   const appliedReads = new Set<string>()
+  /** the last read results (oldest first): what a contract the read is applied to records of it */
+  const recentReads = new Map<string, { engine: ReadResult['engine']; readAt: string; ms: number; freight: boolean }>()
+  const rememberRead = (result: ReadResult): void => {
+    recentReads.delete(result.id)
+    recentReads.set(result.id, { engine: result.engine, readAt: result.at, ms: result.ms, freight: result.freight !== undefined })
+    if (recentReads.size > RECENT_READS_SIZE) recentReads.delete(recentReads.keys().next().value as string)
+  }
+  /**
+   * A batch applying read `readId` with that read linked to every contract it writes to, in the same batch (so UNDO
+   * takes the link back with the values). A freight read fills no contract and links nothing; a read the server no
+   * longer remembers links by id only
+   */
+  const withReadLinks = (commands: Command[], readId: string): Command[] => {
+    const known = recentReads.get(readId)
+    if (known?.freight) return commands
+    const read = known ? { id: readId, engine: known.engine, readAt: known.readAt, ms: known.ms } : { id: readId }
+    const links = readLinkTargets(commands, store.state).map((contractId): Command => ({ type: 'contract.readLinked', origin: 'reader', contractId, read }))
+    return [...commands, ...links]
+  }
   let lastBind = { host: '127.0.0.1', port: 0 }
   /** the listener (it hands each connection to `plainServer` or `secureServer`) and every socket it accepted */
   let frontServer: net.Server | null = null
@@ -532,11 +597,13 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     return name === 'localhost' || name === '127.0.0.1' || ca.ips().includes(name)
   }
   /**
-   * plain HTTP from a LAN device while HTTPS runs: it gets only /ca.crt and /setup, everything else goes to HTTPS.
-   * Not for an address the certificate cannot cover (outside the private ranges, e.g. Tailscale, or new and not
-   * re-issued yet): HTTPS could never validate there, so it stays on HTTP as before
+   * plain HTTP from a LAN device while HTTPS runs: it gets only /ca.crt, /setup, the probe, the HTTP choice and the
+   * entry page; everything else goes to HTTPS. Not for an address the certificate cannot cover (outside the private
+   * ranges, e.g. Tailscale, or new and not re-issued yet): HTTPS could never validate there, so it stays on HTTP as
+   * before. Not for a device that chose HTTP (CONTINUE WITHOUT HTTPS): it is served as with HTTPS off
    */
-  const mustUpgrade = (req: http.IncomingMessage): boolean => tlsInUse !== null && !isSecure(req) && !isLoopback(req) && certCovers(tlsInUse, req)
+  const mustUpgrade = (req: http.IncomingMessage): boolean =>
+    tlsInUse !== null && !isSecure(req) && !isLoopback(req) && certCovers(tlsInUse, req) && !hasCookie(req, HTTP_CHOICE_COOKIE)
   const authorizedBy = (req: http.IncomingMessage, url: URL): 'query' | 'cookie' | 'loopback' | null => {
     const addr = req.socket.remoteAddress
     const token = opts.settings().lan.token
@@ -633,6 +700,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       taughtSizes: opts.getTaughtSizes?.() ?? {},
       qt: opts.getQt?.() ?? null,
       startedAt,
+      reportedReads: opts.getReportedReads?.() ?? [],
+      firewall: opts.getFirewall?.() ?? null,
       ...(opts.getNotices?.() ?? { stateError: null, warnings: [] })
     }
     return {
@@ -670,11 +739,12 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
           if ('error' in checked) return { type: 'ack', requestId, ok: false, error: checked.error }
           const readId: unknown = msg.type === 'batch' ? msg.readId : undefined
           if (readId !== undefined && (typeof readId !== 'string' || readId === '')) return { type: 'ack', requestId, ok: false, error: 'readId must be a non-empty string' }
+          if (readId !== undefined && !SAFE_READ_ID.test(readId)) return { type: 'ack', requestId, ok: false, error: 'readId must be letters, digits and dashes' }
           if (readId !== undefined && appliedReads.has(readId)) return { type: 'ack', requestId, ok: false, error: READ_ALREADY_APPLIED }
           // only the route's next stop: the plan lists the stop the owner is at first, so that is the only stop whose
           // work a batch can move past (and hold)
           const before = stopWork(store.plan)
-          const r = typeof readId === 'string' ? store.dispatchAll(checked.commands, readId) : store.dispatchAll(checked.commands)
+          const r = typeof readId === 'string' ? store.dispatchAll(withReadLinks(checked.commands, readId), readId) : store.dispatchAll(checked.commands)
           if (!r.ok) return { type: 'ack', requestId, ok: false, error: r.error }
           // BCA's own change (a clean freight read) holds the work it moved past; the owner's settles it. The batch is
           // applied whatever happens to the view: a failure there is logged, never acked as a refusal
@@ -765,33 +835,56 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     for (const ws of clients) if (localSockets.has(ws)) send(ws, { type: 'capture.taken' })
   }
 
-  let reading: Promise<ReadOutcome> | null = null
-  /** what the running read was asked for: its target, or null for a free scan */
-  let readingTarget: ReadTarget | null = null
-  const sameTarget = (a: ReadTarget | null, b: ReadTarget | null): boolean => a?.contractId === b?.contractId && a?.mode === b?.mode
+  /** a failed read for every client's banner; total: it never throws (a broken settings read falls back to OCR) */
+  const failed = (error: string): ReadOutcome => {
+    let provider: ReaderProvider = 'ocr'
+    try {
+      provider = opts.settings().reader.provider
+    } catch {
+      // keep the fallback
+    }
+    try {
+      return { result: failedRead(error, { provider: () => provider }), error }
+    } catch {
+      const fields = { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }
+      return { result: { id: `failed-${Date.now()}`, at: new Date().toISOString(), engine: engineOrder(provider)[0]!, model: null, ms: 0, fields, matchedContractId: null, error }, error }
+    }
+  }
+  const IDLE_QUEUE: ReadQueueStatus = { reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null }
+  const { onCapture, onReadShot } = opts
   /**
-   * One read at a time: a request while one runs gets the same outcome, and the result is broadcast once. A targeted
-   * read (CAPTURE on one contract) carries its target and is matched to that contract; the hotkey joins whatever runs.
+   * Capture now, read in a FIFO (LCC-R1, replacing CF-R6's one-read lock): every trigger takes its own shot at once
+   * and gets its own result, in capture order. Null without a reader
    */
-  const requestRead = (target: ReadTarget | null = null): Promise<ReadOutcome> => {
-    if (reading) return reading
-    readingTarget = target
-    reading = (async (): Promise<ReadOutcome> => {
-      let outcome: ReadOutcome
-      const failed = (error: string): ReadOutcome => ({ result: failedRead(error, { provider: () => opts.settings().reader.provider }), error })
-      try {
-        outcome = opts.onRead ? await opts.onRead(captureTaken) : failed(READ_UNAVAILABLE)
-      } catch {
-        outcome = failed(READ_FAILED)
-      }
-      if (target) outcome = { ...outcome, result: { ...outcome.result, target, matchedContractId: target.contractId } }
-      broadcast({ type: 'read.result', result: outcome.result })
-      return outcome
-    })().finally(() => {
-      reading = null
-      readingTarget = null
-    })
-    return reading
+  const queue =
+    onCapture && onReadShot
+      ? createReadQueue<unknown>({
+          capture: onCapture,
+          read: onReadShot,
+          failed,
+          onTaken: captureTaken,
+          onChange: (status) => broadcast({ type: 'readQueue', queue: status })
+        })
+      : null
+
+  /**
+   * Captures and queues one read; a targeted read (CAPTURE on one contract) carries its target and is matched to that
+   * contract. The result goes to every client, except a refusal of a full queue: that is only said in the queue status.
+   * `requester`: the socket and request id a client's read.request came with; its copy of the result names the request
+   */
+  const requestRead = async (target: ReadTarget | null = null, requester?: { ws: WebSocket; requestId: string }): Promise<ReadOutcome> => {
+    let outcome = queue ? await queue.request() : failed(READ_UNAVAILABLE)
+    // a result-less outcome (a failed() that threw inside the queue) is never broadcast or stamped as is; its reason stays
+    if (!outcome?.result) outcome = failed(outcome?.error ?? READ_FAILED)
+    if (outcome.error === READ_QUEUE_FULL) return outcome
+    if (target) outcome = { ...outcome, result: { ...outcome.result, target, matchedContractId: target.contractId } }
+    const { result } = outcome
+    rememberRead(result)
+    for (const ws of clients) {
+      if (ws.readyState !== ws.OPEN) continue
+      ws.send(JSON.stringify(ws === requester?.ws ? { type: 'read.result', result, requestId: requester.requestId } : { type: 'read.result', result }))
+    }
+    return outcome
   }
 
   async function handle(ws: WebSocket, msg: ClientMsg): Promise<void> {
@@ -833,15 +926,15 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     if (msg.type === 'read.request') {
       // allowed from LAN devices too: only the cropped contract is read and clients get structured fields, never
       // the image; a read changes no state, so no ack caching
-      if (!opts.onRead) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
+      if (!queue) return send(ws, { type: 'ack', requestId, ok: false, error: READ_UNAVAILABLE })
       const raw: unknown = msg.target
       const target = raw === undefined ? null : readTargetOf(raw)
       if (target === undefined) return send(ws, { type: 'ack', requestId, ok: false, error: 'target must be { contractId, mode: apply | fill }' })
       if (target !== null && !Object.hasOwn(store.state.contracts, target.contractId)) return send(ws, { type: 'ack', requestId, ok: false, error: READ_TARGET_UNKNOWN })
-      // a request for something else than the running read waits for the owner to ask again
-      if (reading && !sameTarget(readingTarget, target)) return send(ws, { type: 'ack', requestId, ok: false, error: READ_BUSY })
-      const outcome = await requestRead(target)
-      return send(ws, outcome.error === undefined ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: outcome.error })
+      const outcome = await requestRead(target, { ws, requestId })
+      // the ack names this request's own read: results reach every client and do not arrive in request order
+      const readId = outcome.error === READ_QUEUE_FULL ? {} : { readId: outcome.result.id }
+      return send(ws, outcome.error === undefined ? { type: 'ack', requestId, ok: true, ...readId } : { type: 'ack', requestId, ok: false, error: outcome.error, ...readId })
     }
     if (msg.type === 'freight.teach') {
       // allowed from LAN devices too (the review is often on the tablet): it only stores the tile's features
@@ -865,6 +958,45 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       )
       if (ok) broadcastStatus()
       return send(ws, ok ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error: 'THE TAUGHT SIZES COULD NOT BE SAVED' })
+    }
+    if (msg.type === 'read.report') {
+      // allowed from LAN devices too: it only keeps a capture that is already on this PC. Not ack-cached: reporting
+      // a read twice changes nothing
+      const { readId, contractId } = msg as { readId: unknown; contractId: unknown }
+      if (typeof readId !== 'string' || readId === '' || typeof contractId !== 'string' || contractId === '') {
+        return send(ws, { type: 'ack', requestId, ok: false, error: 'read.report needs readId and contractId' })
+      }
+      if (!Object.hasOwn(store.state.contracts, contractId)) return send(ws, { type: 'ack', requestId, ok: false, error: READ_TARGET_UNKNOWN })
+      if (!SAFE_READ_ID.test(readId) || !opts.onReadReport) return send(ws, { type: 'ack', requestId, ok: false, error: CAPTURE_NOT_KEPT })
+      let kept: boolean
+      try {
+        kept = await opts.onReadReport(readId, contractId)
+      } catch (e) {
+        logError('saving a read report failed', e)
+        return send(ws, { type: 'ack', requestId, ok: false, error: REPORT_NOT_SAVED })
+      }
+      if (!kept) return send(ws, { type: 'ack', requestId, ok: false, error: CAPTURE_NOT_KEPT })
+      broadcastStatus()
+      return send(ws, { type: 'ack', requestId, ok: true })
+    }
+    if (msg.type === 'captures.openFolder') {
+      // opens a window on this PC: a tablet may not
+      if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: CAPTURES_FOLDER_LOCAL_ONLY })
+      if (!opts.onOpenCapturesFolder) return send(ws, { type: 'ack', requestId, ok: false, error: FOLDER_NOT_OPENED })
+      try {
+        await opts.onOpenCapturesFolder()
+      } catch (e) {
+        logError('opening the captures folder failed', e)
+        return send(ws, { type: 'ack', requestId, ok: false, error: FOLDER_NOT_OPENED })
+      }
+      return send(ws, { type: 'ack', requestId, ok: true })
+    }
+    if (msg.type === 'firewall.fix') {
+      // changes this PC's firewall behind a UAC prompt on this PC: a tablet may not
+      if (!localSockets.has(ws) || !opts.onFirewallFix) return send(ws, { type: 'ack', requestId, ok: false, error: FIREWALL_LOCAL_ONLY })
+      // the UAC prompt can stay open for minutes: ack now, the status follows
+      void opts.onFirewallFix().catch((e) => logError('the firewall fix failed', e))
+      return send(ws, { type: 'ack', requestId, ok: true })
     }
     if (msg.type === 'update.install') {
       // restarts the app on this PC, so a tablet may not; no ack caching: a repeat re-checks that an update is ready
@@ -924,6 +1056,38 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       return send(ws, { type: 'ack', requestId: m.requestId, ok: false, error: `unknown message type: ${String(m.type)}` })
     }
     handle(ws, msg as ClientMsg).catch(() => {})
+  }
+
+  /**
+   * GET /captures/<read id>.png: a read's capture, behind the pairing check. The id must be a read id (letters, digits,
+   * dashes) as sent, so no path can leave the captures folder; a read id never changes, so the image is cached for good.
+   */
+  function serveCapture(req: http.IncomingMessage, url: URL, res: http.ServerResponse): void {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' }).end()
+      return
+    }
+    const id = CAPTURE_PATH.exec(url.pathname)?.[1]
+    const file = id === undefined ? null : (opts.captureFile?.(id) ?? null)
+    if (file === null) {
+      res.writeHead(404).end()
+      return
+    }
+    fs.stat(file, (err, st) => {
+      if (err || !st.isFile()) {
+        res.writeHead(404).end()
+        return
+      }
+      const headers = { 'Content-Type': 'image/png', 'Content-Length': st.size, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' }
+      if (req.method === 'HEAD') {
+        res.writeHead(200, headers).end()
+        return
+      }
+      const body = fs.createReadStream(file)
+      body.on('error', () => (res.headersSent ? res.destroy() : res.writeHead(404).end()))
+      body.on('open', () => res.writeHead(200, headers))
+      body.pipe(res)
+    })
   }
 
   /** GET /notices: the notices text, read fresh on every request (it changes with the app version). */
@@ -1056,6 +1220,34 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     res.end(req.method === 'HEAD' ? undefined : body)
   }
 
+  /** The entry page over plain HTTP from a LAN device while HTTPS runs (see entryPage.ts); never cached. */
+  function serveEntryPage(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const body = entryPage()
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': Buffer.byteLength(body),
+      // the Host is one of this server's own addresses (checked before)
+      'Content-Security-Policy': entryPageCsp(req.headers.host!),
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY'
+    })
+    res.end(req.method === 'HEAD' ? undefined : body)
+  }
+
+  /**
+   * GET /use-http?to=<path> over plain HTTP: CONTINUE WITHOUT HTTPS. Remembers the choice on this device for a year
+   * and goes on to `to`, a path on this server only (anything else, e.g. `//evil.example`, goes to `/`).
+   */
+  function serveUseHttp(url: URL, res: http.ServerResponse): void {
+    res.writeHead(303, {
+      Location: localPath(url.searchParams.get('to')),
+      'Set-Cookie': `${HTTP_CHOICE_COOKIE}=1; Max-Age=31536000; SameSite=Lax; Path=/`,
+      'Cache-Control': 'no-store'
+    }).end()
+  }
+
   function onRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
     const url = safeUrl(req)
     if (!url) {
@@ -1068,10 +1260,21 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     }
     const ca = tlsInUse
     if (ca && (url.pathname === '/ca.crt' || url.pathname === '/setup')) return serveTabletSetup(req, url, res, ca)
+    if (url.pathname === PROBE_PATH && (req.method === 'GET' || req.method === 'HEAD')) {
+      // public by nature: that it loads over HTTPS is the whole answer
+      res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
+      return
+    }
+    if (url.pathname === USE_HTTP_PATH && req.method === 'GET' && !isSecure(req)) return serveUseHttp(url, res)
     if (mustUpgrade(req)) {
+      // a page: the entry check, which moves a device that trusts the certificate to HTTPS and offers the rest a choice
+      if ((req.method === 'GET' || req.method === 'HEAD') && !path.extname(url.pathname) && url.pathname !== '/notices') {
+        return serveEntryPage(req, res)
+      }
       // the Host is one of this server's own addresses (checked above); a pairing token in the query goes along.
       // No HSTS: the LAN must keep working over HTTP when HTTPS is turned off or unavailable.
-      res.writeHead(308, { Location: `https://${req.headers.host!}${url.pathname}${url.search}` }).end()
+      // Never cached: a browser keeps a 308 for good otherwise, and would skip a later HTTP choice (or HTTPS turned off).
+      res.writeHead(308, { Location: `https://${req.headers.host!}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' }).end()
       return
     }
     const how = authorizedBy(req, url)
@@ -1092,6 +1295,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       res.setHeader('Set-Cookie', pairingCookies(secure, opts.settings().lan.token))
     }
     if (url.pathname === '/notices') serveNotices(req, res)
+    else if (url.pathname.startsWith('/captures/')) serveCapture(req, url, res)
     else if (url.pathname.startsWith('/holo/')) {
       if (opts.holo) opts.holo(req, res, url, isLoopback(req))
       else res.writeHead(404).end()
@@ -1112,7 +1316,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
         setTimeout(() => ws.terminate(), 1000).unref()
       }
       if (!hostAndOriginOk(req)) return reject(4403, 'Forbidden')
-      // a LAN page still open over plain HTTP gets nothing: reloading it goes to HTTPS
+      // a LAN page still open over plain HTTP gets nothing (unless its device chose HTTP): reloading it goes to HTTPS
       if (mustUpgrade(req)) return reject(4403, 'HTTPS required')
       if (!authorizedBy(req, url)) return reject(4401, 'Unauthorized')
       clients.add(ws)
@@ -1121,6 +1325,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       ws.on('message', (data) => onMessage(ws, data.toString()))
       send(ws, snapshot())
       send(ws, { type: 'session', local: localSockets.has(ws) })
+      send(ws, { type: 'readQueue', queue: queue?.status ?? IDLE_QUEUE })
       if (opts.view) send(ws, { type: 'view', view: opts.view.state })
       if (opts.overlay) send(ws, { type: 'overlay', overlay: opts.overlay.runtime() })
       sendStatus(ws)

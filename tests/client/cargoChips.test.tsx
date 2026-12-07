@@ -68,14 +68,15 @@ function open(phase: 'BEFORE' | 'AFTER LOADING' = 'AFTER LOADING', only1 = false
   fireEvent.click(screen.getByRole('button', { name: phase }))
 }
 const cargo = (): HTMLElement => screen.getByRole('navigation', { name: 'Cargo' })
-const chips = (): HTMLElement[] => within(cargo()).getAllByRole('button')
-const chip = (name: RegExp): HTMLElement => within(cargo()).getByRole('button', { name })
+// the commodity chips (the COLOR BY switch heads the strip)
+const chips = (): HTMLElement[] => [...cargo().querySelectorAll<HTMLElement>('.hold-chip')]
+const chip = (name: RegExp): HTMLElement => chips().find((c) => name.test(c.textContent ?? ''))!
 const destination = (name: RegExp): HTMLElement => within(screen.getByRole('navigation', { name: 'Destinations' })).getByRole('button', { name })
 const bright = (): string[] => [...(last().bright ?? [])].sort()
 const mouse = { pointerType: 'mouse' }
 
 describe('CARGO strip above the 3D hold', () => {
-  it('one chip per commodity on view, in mark order: the mark in its badge, the name, the SCU total and the box count; no colour swatch', () => {
+  it('one chip per commodity on view, in mark order: the mark in its badge, the name, the SCU total and the box count; no colour swatch in COLOR BY LOCATION', () => {
     open()
     expect(chips()).toHaveLength(2)
     const [gold, agricium] = chips() as [HTMLElement, HTMLElement]
@@ -122,10 +123,11 @@ describe('CARGO strip above the 3D hold', () => {
     expect(chips()[0]).toHaveAttribute('title', 'AG · Agricium · 64 SCU · 4 BOXES')
   })
 
-  it('is not shown while no box is on view', () => {
+  it('shows the switch alone while no box is on view', () => {
     open('BEFORE')
     // BEFORE: the loads are not aboard yet
-    expect(screen.queryByRole('navigation', { name: 'Cargo' })).toBeNull()
+    expect(chips()).toHaveLength(0)
+    expect(within(cargo()).getByRole('group', { name: 'Color by' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
     expect(chips()).toHaveLength(2)
   })
@@ -194,7 +196,7 @@ describe('CARGO strip above the 3D hold', () => {
 
   it('carries one help tip: colour is where a box goes, the mark is what is inside it', () => {
     open()
-    expect(within(cargo()).getByText('CARGO')).toBeInTheDocument()
+    expect(within(cargo()).getByText('CARGO', { selector: '.cargo-strip-label' })).toBeInTheDocument()
     expect(HELP['hold.cargo'].title).toBe('CARGO')
     expect(HELP['hold.cargo'].body).toMatch(/colour/i)
     expect(HELP['hold.cargo'].body).toMatch(/mark/i)

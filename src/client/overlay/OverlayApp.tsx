@@ -9,6 +9,7 @@ import type { AckResult } from '../connection'
 import { holdLetters } from '../components/hold/dropGroups'
 import { useShipHologram } from '../components/hold/holoClient'
 import { messageOf } from '../components/manifest/manifestModel'
+import { useReadQueueLine } from '../components/useReadQueueLine'
 import { OverlayBar } from './OverlayBar'
 import { OverlayCard } from './OverlayCard'
 import { CardSizes, CornerSymbol, DragHandle, OverlayMenu, usePieceSize } from './OverlayEdit'
@@ -112,6 +113,7 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
 
   const places = barPlaces(state, plan, view)
   const text = barText(places.at && nameOf(places.at), places.next && nameOf(places.next))
+  const readStatus = useReadQueueLine(api.readQueue)
 
   const hologram = useShipHologram(plan.hold.hold, layout.hologram)
 
@@ -194,6 +196,7 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
       {shown && layout.bar.visible && (
         <OverlayBar
           text={text}
+          status={readStatus}
           box={barBox}
           editing={editing}
           opacity={opacity}
@@ -216,7 +219,7 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
           editing={editing}
           opacity={opacity}
           codes={codes}
-          canvas={plan.hold.hold ? { hold: hologram.shownHold ?? plan.hold.hold, direction: view?.camera ?? null, hologram: hologram.drawn, pads: { letters, nameOf } } : null}
+          canvas={plan.hold.hold ? { hold: hologram.shownHold ?? plan.hold.hold, direction: view?.camera ?? null, hologram: hologram.drawn } : null}
           onStep={step}
           onDirection={editing ? turnCamera : undefined}
           measure={measureCard}

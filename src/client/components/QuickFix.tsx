@@ -16,6 +16,7 @@ import { Tip } from '../help/Tip'
 import { auecText } from './manifest/runsModel'
 import { selectOnFocusProps } from './selectOnFocus'
 import { Stepper } from './Stepper'
+import { CaptureThumb } from './CaptureThumb'
 
 /** a user end is an ordinary undoable command */
 const END_ACTIONS = [
@@ -333,6 +334,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
       </button>
     </Tip>
   )
+  const shownRead = read ?? source
   return (
     <aside className="drawer panel" role="dialog" aria-label={isNew ? 'New contract' : `Fix contract ${contract?.title ?? ''}`}>
       <header className="drawer-head">
@@ -351,6 +353,8 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
           ✕
         </button>
       </header>
+      {/* the capture of the read under review, else of CAPTURE FROM SCREEN's read */}
+      {shownRead && <CaptureThumb readId={shownRead.id} size="group" />}
 
       {captured ? (
         <p className="label amber">FROM SCREEN CAPTURE · AMBER = FROM THE CAPTURE · NOTHING IS SAVED BEFORE APPLY</p>

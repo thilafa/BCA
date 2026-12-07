@@ -315,6 +315,78 @@ describe('SettingsScreen', () => {
     expect(within(section('SECOND SCREEN')).queryByRole('button', { name: 'LAN HTTPS' })).toBeNull()
   })
 
+  describe('firewall row', () => {
+    const lanOn = (fw: StatusMsg['firewall'], over: Parameters<typeof mockBca>[0] = {}): ReturnType<typeof mockBca> =>
+      mockBca({ settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, firewall: fw }), ...over })
+
+    it('allowed: a green FIREWALL · OK and no FIX', () => {
+      lanOn({ state: 'allowed', profile: 'Private' })
+      render(<SettingsScreen />)
+      const lan = section('SECOND SCREEN')
+      expect(within(lan).getByText('FIREWALL · OK')).toHaveClass('green')
+      expect(within(lan).queryByRole('button', { name: 'FIX' })).toBeNull()
+      expect(within(lan).queryByText('PUBLIC NETWORK')).toBeNull()
+    })
+
+    it('blocked: an amber FIREWALL · NOT OK with an amber FIX that calls fixFirewall', async () => {
+      const api = lanOn({ state: 'blocked', profile: 'Private' })
+      render(<SettingsScreen />)
+      const lan = section('SECOND SCREEN')
+      expect(within(lan).getByText('FIREWALL · NOT OK')).toHaveClass('amber')
+      const fix = within(lan).getByRole('button', { name: 'FIX' })
+      expect(fix).toHaveClass('amber')
+      expect(fix).toBeEnabled()
+      fireEvent.click(fix)
+      expect(api.fixFirewall).toHaveBeenCalledTimes(1)
+      await within(lan).findByRole('button', { name: 'FIX' })
+    })
+
+    it('fixing: the same label and a disabled WAITING…', () => {
+      lanOn({ state: 'fixing', profile: 'Private' })
+      render(<SettingsScreen />)
+      const lan = section('SECOND SCREEN')
+      expect(within(lan).getByText('FIREWALL · NOT OK')).toHaveClass('amber')
+      expect(within(lan).getByRole('button', { name: 'WAITING…' })).toBeDisabled()
+      expect(within(lan).queryByRole('button', { name: 'FIX' })).toBeNull()
+    })
+
+    it('a public network adds a muted PUBLIC NETWORK label and keeps FIREWALL · NOT OK', () => {
+      lanOn({ state: 'blocked', profile: 'Public' })
+      render(<SettingsScreen />)
+      const lan = section('SECOND SCREEN')
+      expect(within(lan).getByText('FIREWALL · NOT OK')).toBeInTheDocument()
+      expect(within(lan).getByText('PUBLIC NETWORK')).toBeInTheDocument()
+    })
+
+    it('on a tablet the status shows, FIX is disabled and CHANGE ON THE PC follows', () => {
+      const api = lanOn({ state: 'blocked', profile: 'Private' }, { local: false })
+      render(<SettingsScreen />)
+      const lan = section('SECOND SCREEN')
+      expect(within(lan).getByText('FIREWALL · NOT OK')).toBeInTheDocument()
+      const fix = within(lan).getByRole('button', { name: 'FIX' })
+      expect(fix).toBeDisabled()
+      fireEvent.click(fix)
+      expect(api.fixFirewall).not.toHaveBeenCalled()
+      expect(fix.closest('.fw-row')!.nextElementSibling).toHaveTextContent(CHANGE_ON_PC)
+    })
+
+    it('an unknown status (null or absent) shows no row', () => {
+      lanOn(null)
+      const { unmount } = render(<SettingsScreen />)
+      expect(within(section('SECOND SCREEN')).queryByText(/FIREWALL/)).toBeNull()
+      unmount()
+      lanOn(undefined)
+      render(<SettingsScreen />)
+      expect(within(section('SECOND SCREEN')).queryByText(/FIREWALL/)).toBeNull()
+    })
+
+    it('LAN off shows no row even when a status is present', () => {
+      mockBca({ settings: settings({ lanEnabled: false }), status: status({ firewall: { state: 'blocked', profile: 'Private' } }) })
+      render(<SettingsScreen />)
+      expect(within(section('SECOND SCREEN')).queryByText(/FIREWALL/)).toBeNull()
+    })
+  })
+
   it('on a tablet the HTTPS state is shown read-only: only this PC turns it on or off', () => {
     const api = mockBca({ local: false, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
     render(<SettingsScreen />)
@@ -556,6 +628,25 @@ describe('SCREEN READING section', () => {
     mockBca()
     render(<SettingsScreen />)
     expect(within(capture()).getByRole('group', { name: 'TAUGHT BOX SIZES' })).toHaveTextContent('NONE TAUGHT YET')
+  })
+
+  it('REPORTED READS · 2; OPEN FOLDER disabled on a tablet', async () => {
+    const pc = mockBca({ status: status({ reportedReads: ['r1', 'r2'] }), openCapturesFolder: vi.fn().mockResolvedValue({ ok: true }) })
+    const { unmount } = render(<SettingsScreen />)
+    expect(within(capture()).getByText('REPORTED READS · 2')).toBeInTheDocument()
+    fireEvent.click(within(capture()).getByRole('button', { name: 'OPEN FOLDER' }))
+    await waitFor(() => expect(pc.openCapturesFolder).toHaveBeenCalledTimes(1))
+    unmount()
+    mockBca({ local: false, status: status({ reportedReads: ['r1', 'r2'] }) })
+    render(<SettingsScreen />)
+    expect(within(capture()).getByRole('button', { name: 'OPEN FOLDER' })).toBeDisabled()
+    expect(within(capture()).getByText(CHANGE_ON_PC)).toBeInTheDocument()
+  })
+
+  it('REPORTED READS · 0 when none was reported', () => {
+    mockBca()
+    render(<SettingsScreen />)
+    expect(within(capture()).getByText('REPORTED READS · 0')).toBeInTheDocument()
   })
 
   it('saves the recorded capture hotkey and toggles storeCaptures', async () => {
@@ -963,5 +1054,27 @@ describe('SHIP → CALIBRATE HOLOGRAM (Polish 2 §3)', () => {
     await act(async () => {})
     expect(screen.queryByRole('button', { name: 'CALIBRATE HOLOGRAM' })).toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('THIS DEVICE · HTTP', () => {
+  const on = { state: 'on', reason: null, setupUrl: 'http://192.168.1.20:4787/setup', setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false } as const
+  it('shows with INSTALL CERTIFICATE on a non-PC device over http with HTTPS on, and only then', () => {
+    mockBca({ local: false, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, lanHttps: on }) })
+    const { unmount } = render(<SettingsScreen />)
+    const lan = section('SECOND SCREEN')
+    expect(lan).toHaveTextContent('THIS DEVICE · HTTP')
+    const link = within(lan).getByRole('link', { name: 'INSTALL CERTIFICATE' })
+    expect(link).toHaveAttribute('href', '/setup')
+    expect(link).toHaveClass('touch-target')
+    unmount()
+    mockBca({ local: true, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL, lanHttps: on }) })
+    render(<SettingsScreen />)
+    expect(section('SECOND SCREEN')).not.toHaveTextContent('THIS DEVICE')
+  })
+  it('is hidden with HTTPS off', () => {
+    mockBca({ local: false, settings: settings({ lanEnabled: true }), status: status({ lanUrl: LAN_URL }) })
+    render(<SettingsScreen />)
+    expect(section('SECOND SCREEN')).not.toHaveTextContent('THIS DEVICE')
   })
 })

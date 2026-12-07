@@ -4,7 +4,7 @@ import type { BoxPlacement } from '../core/hold/types'
 import { legPath, singleLeg } from '../core/model/legs'
 import { sanitizeLocationColors, withLocationColors } from '../core/model/locationColors'
 import { migratedRun } from '../core/model/run'
-import { emptyState, type AppState, type ArchivedRun, type Contract, type PlanSnapshot, type Run, type RunTotals, type StopCargo, type StopRecord } from '../core/model/types'
+import { emptyState, MAX_CONTRACT_READS, type AppState, type ArchivedRun, type Contract, type ContractRead, type PlanSnapshot, type Run, type RunTotals, type StopCargo, type StopRecord } from '../core/model/types'
 
 const chains = new Map<string, Promise<void>>()
 
@@ -187,6 +187,35 @@ function withLegs(parsed: AppState): Pick<AppState, 'contracts' | 'collected'> {
     contracts[id] = { ...c, objectives, provenance, conflicts }
   }
   return { contracts, collected }
+}
+
+const ENGINES = ['claude', 'openai', 'paddle'] as const
+
+/** One contract's saved reads (ContractRead[]); malformed entries are dropped, the newest MAX_CONTRACT_READS kept, none left: no key. */
+function contractReadsOf(v: unknown): ContractRead[] | undefined {
+  if (!Array.isArray(v)) return undefined
+  const kept: ContractRead[] = []
+  for (const r of v) {
+    if (!isObject(r) || typeof r.id !== 'string' || !/^[A-Za-z0-9-]+$/.test(r.id) || !isTime(r.appliedAt)) continue
+    const read: ContractRead = { id: r.id, appliedAt: r.appliedAt }
+    if (ENGINES.includes(r.engine as (typeof ENGINES)[number])) read.engine = r.engine as ContractRead['engine']
+    if (isTime(r.readAt)) read.readAt = r.readAt
+    if (amount(r.ms)) read.ms = r.ms
+    kept.push(read)
+  }
+  return kept.length > 0 ? kept.slice(-MAX_CONTRACT_READS) : undefined
+}
+
+/** Every contract with its saved reads sanitized (the key is dropped when none survive). */
+function sanitizedReads(contracts: AppState['contracts']): AppState['contracts'] {
+  return Object.fromEntries(
+    Object.entries(contracts).map(([id, c]) => {
+      if (!isObject(c)) return [id, c]
+      const { reads, ...rest } = c as Contract
+      const kept = contractReadsOf(reads)
+      return [id, kept ? { ...rest, reads: kept } : rest]
+    })
+  )
 }
 
 /** Who set the start (AppState.currentLocationSet) as saved; anything malformed reads as never set. */
@@ -412,6 +441,7 @@ export function loadState(file: string, now: string = new Date().toISOString()):
         ...legs,
         version: 4,
         ...copy,
+        contracts: sanitizedReads((legs as Partial<AppState>).contracts ?? parsed.contracts),
         run: run === undefined ? migratedRun({ contracts: parsed.contracts, history: [], currentLocation: parsed.currentLocation }, now) : run,
         boxPlacements: placements.map,
         boxPins: pins.map,

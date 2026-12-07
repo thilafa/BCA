@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
 import { networkInterfaces } from 'node:os'
 import { dirname, join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
@@ -31,10 +32,12 @@ import { failedRead, readContract, type OrchestratorDeps } from './reader/orches
 import { createFreightTemplateStore } from './reader/freightTemplates'
 import { createPaddleReader, OCR_FILES, type Bitmap } from './reader/paddle'
 import { rememberLastOcr, scanScreen } from './reader/scan'
-import type { CaptureSettings, OverlaySettings } from '../shared/protocol'
+import { READ_FAILED, type CaptureSettings, type OverlaySettings } from '../shared/protocol'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
-import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
+import { startServer, type ReadOutcome, type ServerHandle } from './server'
+import { createFirewallMonitor } from './firewall/monitor'
+import { runPowerShell } from './firewall/powershell'
 import { openSettings, saveSettings } from './settings'
 import { createSettingsController } from './settingsController'
 import { openTls } from './tls'
@@ -119,6 +122,18 @@ async function main(): Promise<void> {
   let qtSeeding = false
   // the view every screen shares (hold camera, held stop), in userData; clients get it over the socket
   const view = createViewStore({ file: join(userData, 'view.json'), onChange: () => server?.broadcastView(), onError: logError('reading or saving the shared view failed') })
+  // Windows Firewall for the LAN port (spec §1): checked when LAN binds and on a slow poll while it is on
+  const firewall = createFirewallMonitor({
+    platform: process.platform,
+    run: runPowerShell,
+    exe: process.execPath,
+    target: () => {
+      const url = server?.lanUrl()
+      // the LAN address is in the URL; the port is the one bound (a URL leaves out 80 and 443)
+      return url && server ? { ip: new URL(url).hostname, port: server.port } : null
+    },
+    onChange: () => server?.broadcastStatus()
+  })
   const persistent = openPersistentStore({
     file: stateFile,
     ref,
@@ -133,7 +148,8 @@ async function main(): Promise<void> {
   const { store } = persistent
   for (const problem of [persistent.health.saveError, persistent.health.warning]) if (problem) console.error(`BCA: ${problem}`)
 
-  // the hotkey reads like a client's read.request: one read at a time, the result sent to every client. On Windows it
+  // the hotkey reads like a client's read.request: it captures at once and its shot waits its turn to be read (LCC-R1),
+  // the result sent to every client. On Windows it
   // is watched by polling the key state (it fires with the game focused); elsewhere, or if that cannot load, it is a
   // globalShortcut (keyStateHotkey.ts)
   const requestRead = (): void => void server?.requestRead()
@@ -200,7 +216,12 @@ async function main(): Promise<void> {
     restartLog: () => startLog(),
     restartServer: async () => {
       const before = server!.port
-      await server!.restart()
+      try {
+        await server!.restart()
+      } finally {
+        // LAN on or off, another port, or back on the previous address: the firewall is checked for what is bound now
+        void firewall.check()
+      }
       // a new port (the owner's, or a free one when the configured port is busy) takes this PC's window along
       if (server!.port !== before) followServerPort()
     },
@@ -238,19 +259,30 @@ async function main(): Promise<void> {
     onEngineError: (engine, e) => console.error(`BCA: ${engine} read failed: ${describe(e)}`),
     prepareAiImage: (png) => fitForAi(png, nativeCodec)
   }
-  const captures = createCaptureStore({ dir: join(userData, 'captures'), enabled: () => controller.settings.capture.storeCaptures })
+  const capturesDir = join(userData, 'captures')
+  const captures = createCaptureStore({ dir: capturesDir, enabled: () => controller.settings.capture.storeCaptures })
 
-  /**
-   * Captures the game screen's crops and reads them: a FREIGHT MANAGER terminal as freight (Polish 2 §4), else the
-   * contract. `captured` is called once the screenshot is taken. A capture error becomes a failed result with that
-   * error; anything thrown is logged here and clients only see READ FAILED.
-   */
-  async function performRead(captured: () => void): Promise<ReadOutcome> {
+  /** the game screen's crops, taken by captureShot and read later by readShot */
+  type Shot = { contract: Buffer | null; freight: Buffer | null }
+
+  /** Takes the game screen's crops at once; reading them waits its turn in the server's read queue. */
+  async function captureShot(): Promise<{ shot: Shot } | { error: string }> {
     try {
       const shot = await captureCrops(controller.settings)
-      if ('error' in shot) return { result: failedRead(shot.error, readDeps), error: shot.error }
-      // the shot is taken (contract or freight terminal): this PC's window plays the shutter now, not after the read
-      captured()
+      return 'error' in shot ? shot : { shot }
+    } catch (e) {
+      logError('capturing the game screen failed')(e)
+      return { error: READ_FAILED }
+    }
+  }
+
+  /**
+   * Reads one shot: a FREIGHT MANAGER terminal as freight (Polish 2 §4), else the contract, and stores the capture
+   * before returning (so a thumbnail asked for when the result arrives finds its file). Anything thrown is logged
+   * here and clients only see READ FAILED.
+   */
+  async function readShot(shot: Shot): Promise<ReadOutcome> {
+    try {
       const result = await scanScreen(shot, {
         readContract: (png) => readContract(png, readDeps),
         decode: lastOcr.decode,
@@ -264,7 +296,7 @@ async function main(): Promise<void> {
         onFreightError: logError('reading the freight terminal failed')
       })
       const png = result.freight ? (shot.freight ?? shot.contract) : shot.contract
-      if (png) captures.save(png, result).catch(logError('saving the capture failed'))
+      if (png) await captures.save(png, result).catch(logError('saving the capture failed'))
       return { result }
     } catch (e) {
       logError('reading the contract failed')(e)
@@ -329,6 +361,8 @@ async function main(): Promise<void> {
     // the overlay window loads its page again from the new port
     overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
   }
+  // the reads reported before (REPORT READ) are listed in the status from the start
+  await captures.load().catch(logError('reading the read reports failed'))
   server = await startServer({
     startedAt,
     store,
@@ -340,7 +374,17 @@ async function main(): Promise<void> {
     getLogStatus: () => pipeline?.status ?? { connected: false, path: null },
     getInstalls: () => installs,
     onCapturePreview: () => capturePreview(controller.settings.capture),
-    onRead: performRead,
+    onCapture: captureShot,
+    onReadShot: (shot) => readShot(shot as Shot),
+    captureFile: (id) => captures.file(id),
+    onReadReport: (readId, contractId) => captures.report(readId, contractId, new Date().toISOString()),
+    getReportedReads: () => captures.reported(),
+    onOpenCapturesFolder: async () => {
+      await mkdir(capturesDir, { recursive: true })
+      // shell.openPath resolves with an error text, empty when the folder opened
+      const error = await shell.openPath(capturesDir)
+      if (error) throw new Error(error)
+    },
     onFreightTeach: (readId, tile, size) => freightTemplates.teach(readId, tile, size),
     onFreightForget: (size) => freightTemplates.forget(size),
     getTaughtSizes: () => freightTemplates.counts(),
@@ -360,6 +404,8 @@ async function main(): Promise<void> {
     getKeyStatus: () => keyStatus(secrets),
     getKeysUnreadable: () => keysUnreadable(secrets),
     getLanError: () => controller.lanError,
+    getFirewall: () => firewall.status,
+    onFirewallFix: () => firewall.fix(),
     view,
     logError: (what, e) => logError(what)(e),
     overlay: {
@@ -386,6 +432,7 @@ async function main(): Promise<void> {
     allowedOrigins: devUrl ? [new URL(devUrl).origin] : []
   })
   if (hotkey.set(controller.settings.capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
+  void firewall.check()
   updater.start()
   console.log(`BCA: core server listening on http://127.0.0.1:${server.port}/`)
   overlayChanged(controller.settings.overlay, controller.settings.capture)
@@ -434,6 +481,7 @@ async function main(): Promise<void> {
     hotkey.dispose()
     overlayHotkeys.dispose()
     overlayWindow.dispose()
+    firewall.dispose()
     persistent.stop()
     void (server?.close() ?? Promise.resolve())
       .catch(logError('closing the server failed'))

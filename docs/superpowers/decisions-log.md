@@ -141,3 +141,39 @@ Owner decisions, in plain words. All of it ships in one package (branch `reader-
   help tip.
 - **REVIEW — in game and on the Fire HD 10.** Check CONFIRM MAX BOX at 360 px and on the tablet, the pad chips in
   landscape, and that moved boxes keep their place when the route is recalculated.
+
+## LAN reachability, capture queue, contract drawer, hold COLOR BY (2026-12-06)
+
+Owner decisions, in plain words. Spec `docs/superpowers/specs/2026-12-06-lan-capture-contract-design.md`, branch
+`lan-capture-contract`; rulings LCC-R1..R25 and LCC-C1..C4 in `rulings.md`.
+
+- **BCA finds a blocked firewall and offers FIX** (Settings › SECOND SCREEN). It never refuses a Public network; it
+  only says PUBLIC NETWORK. FIX leaves the owner's hand-made "BCA (LAN tablet)" rule alone.
+- **A device without the certificate is asked, not sent to a warning page.** It can install the certificate or
+  CONTINUE WITHOUT HTTPS, and the device remembers the choice.
+- **The shutter means "captured, move on".** Every press captures at once; reads run one after another, up to 10
+  waiting.
+- **Every value of a contract is editable in its drawer**, in PICK UP and DROP OFF groups (mockup B), with the
+  capture it was read from and REPORT READ. The per-delivery TOTALS line is not in the drawer (mockup B has none).
+- **COLOR BY · LOCATION | CARGO** in the hold, the cargo mark on every face, and x-ray instead of dimming. No pad
+  letters in the 3D view.
+- **REVIEW — FIX on the real PC.** With a Block rule or no rule for BCA, press FIX: the UAC prompt must come to the
+  front. Accept it: the row turns `FIREWALL · OK`. Decline it: it stays `FIREWALL · NOT OK` with no error banner.
+  (FIX's elevated path has only been tested with a fake PowerShell.)
+- **REVIEW — entry page on the Fire HD 10 / Silk.** Without the BCA certificate: `http://<pc-ip>:4787` shows
+  CERTIFICATE NOT INSTALLED with INSTALL CERTIFICATE and CONTINUE WITHOUT HTTPS. With the certificate: it moves to
+  HTTPS by itself. A device that opened BCA with an older version may have cached the old permanent redirect (308)
+  for "/": clear Silk's cache once on that device.
+- **REVIEW — CONTINUE WITHOUT HTTPS.** Choose it on a device that was paired over HTTPS: it asks for the pairing code
+  once more (LCC-R11), then stays paired over HTTP. Installing the certificate later moves it back to HTTPS on its own.
+- **REVIEW — REPORT READ from the tablet.** Open a read contract's drawer on the tablet, press REPORT READ: the button
+  reads REPORTED on every device, and Settings › CAPTURE on the PC counts it under REPORTED READS.
+- **REVIEW — capture queue in game.** Press the capture hotkey five times quickly on five contracts: five shutters,
+  the status shows `READING 1/n`, and five reads arrive in press order.
+- **REVIEW — COLOR BY and x-ray on the tablet, with real finger taps.** Tap a chip and a box: the group is x-rayed.
+  The first tap on a box only isolates its group; a second tap on the same box selects it for a move (LCC-R25); an
+  empty tap never moves a box. Also check the x-ray frame rate with a full hold.
+- **REVIEW — side marks on 1-SCU boxes.** Check that the 2-letter mark on the sides of a 1-SCU box is readable on the
+  Fire HD 10, and that the 12 cargo colours in COLOR BY · CARGO tell apart in game light.
+- **REVIEW — contract drawer on the Fire HD 10.** Groups, MAX BOX buttons, the capture thumbnail and VIEW in
+  landscape and portrait.

@@ -86,6 +86,20 @@ export interface LogCompletion {
 /** The key of a log completion in AppState.logCompletions. */
 export const completionKey = (missionId: string, side: LogCompletion['side'], index: number): string => `${missionId}/${side}/${index}`
 
+/** one screen read applied to a contract (LAN capture, §4): the link its drawer follows back to the read */
+export interface ContractRead {
+  id: string
+  /** the store's clock for the batch that applied it: equal to provenance.at of every value that batch wrote */
+  appliedAt: string
+  /** the read's own metadata when the server still knew it; absent after a restart */
+  engine?: 'claude' | 'openai' | 'paddle'
+  readAt?: string
+  ms?: number
+}
+
+/** how many applied reads a contract remembers */
+export const MAX_CONTRACT_READS = 10
+
 export interface Contract {
   id: string
   title: string
@@ -108,6 +122,8 @@ export interface Contract {
   awarded?: { amount: number; at: string }
   /** when it ended (completed, abandoned or failed); absent while active, or on contracts ended before it existed */
   endedAt?: string
+  /** the reads applied to it, oldest first, newest last */
+  reads?: ContractRead[]
 }
 
 /** what moved for one contract at a stop (Polish 4) */

@@ -1,6 +1,7 @@
 import type { ReadResult } from '@core/reader/types'
-import { CAPTURE_NO_CROP, READ_TIMED_OUT } from '@shared/protocol'
+import { CAPTURE_BLACK_FRAME, CAPTURE_NO_CROP, CAPTURE_WINDOW_NOT_FOUND, READ_TIMED_OUT } from '@shared/protocol'
 import { ERROR_BANNER_MS, useAutoHide } from './banners'
+import { CaptureThumb } from './CaptureThumb'
 import { ENGINE_LABELS, hasReadData } from './readModel'
 import { needsText } from './readNeeds'
 
@@ -13,6 +14,9 @@ export interface ReadQueuePosition {
   /** absent on the last read */
   onNext?: () => void
 }
+
+/** a read that failed before a frame was taken: there is no capture to show */
+const CAPTURE_ERRORS: ReadonlySet<string> = new Set([CAPTURE_WINDOW_NOT_FOUND, CAPTURE_BLACK_FRAME, CAPTURE_NO_CROP])
 
 /** `2/3`: the read's place in the queue; nothing with one read */
 export const queueCount = (queue?: ReadQueuePosition): string => (queue && queue.of > 1 ? ` ${queue.at}/${queue.of}` : '')
@@ -73,6 +77,7 @@ export function ReadBanner({ read, matchedTitle, choices = 0, ended = null, onRe
   if (!hasReadData(read)) {
     return (
       <div className="banner red" role="alert" aria-label="Screen read failed">
+        {!CAPTURE_ERRORS.has(read.error ?? '') && <CaptureThumb readId={read.id} />}
         <span>
           READ FAILED · {engine}
           <small className="read-chain mono">{read.error ?? 'NOTHING RECOGNIZED — CHECK THE CROP'}</small>
@@ -90,6 +95,7 @@ export function ReadBanner({ read, matchedTitle, choices = 0, ended = null, onRe
   const needs = needsText(read.fields)
   return (
     <div className="banner read-banner" role="status" aria-label="Screen read">
+      <CaptureThumb readId={read.id} />
       <span>
         READ{queueCount(queue)} · {engine}
         {read.model ? ` · ${read.model}` : ''} · {(read.ms / 1000).toFixed(1)} s ·{' '}

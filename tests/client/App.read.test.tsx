@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { App } from '../../src/client/App'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { App, SCAN_RELEASE_MS } from '../../src/client/App'
 import { useBca } from '../../src/client/BcaProvider'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { CAPTURE_NO_CROP } from '@shared/protocol'
@@ -82,6 +82,48 @@ describe('App read flow', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'SCAN' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('SCREEN READING IS NOT AVAILABLE')
+  })
+
+  // spec §3: SCAN captures at once; the read arrives later through the reads queue, so SCAN is free once its shot is taken
+  describe('SCAN is released when its shot is taken, not when its read ends', () => {
+    const IDLE = { reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null }
+    const pending = () => vi.fn(() => new Promise<never>(() => undefined))
+
+    it('a new capture (or a failed one, or a full queue) after the press releases SCAN', () => {
+      for (const after of [
+        { ...IDLE, reading: true, capturedAt: '2026-12-06T10:00:05.000Z' },
+        { ...IDLE, failed: { error: 'STAR CITIZEN WINDOW NOT FOUND', at: '2026-12-06T10:00:05.000Z' } },
+        { ...IDLE, fullAt: '2026-12-06T10:00:05.000Z' }
+      ]) {
+        const api = bcaApi({ readNow: pending(), readQueue: { ...IDLE, capturedAt: '2026-12-06T10:00:00.000Z' } })
+        vi.mocked(useBca).mockReturnValue(api)
+        const { rerender, unmount } = render(<App />)
+        fireEvent.click(screen.getByRole('button', { name: 'SCAN' }))
+        expect(screen.getByRole('button', { name: 'READING…' })).toBeDisabled()
+        // reading goes on, nothing new was taken: still held
+        vi.mocked(useBca).mockReturnValue({ ...api, readQueue: { ...IDLE, reading: true, capturedAt: '2026-12-06T10:00:00.000Z' } })
+        rerender(<App />)
+        expect(screen.getByRole('button', { name: 'READING…' })).toBeDisabled()
+        vi.mocked(useBca).mockReturnValue({ ...api, readQueue: after })
+        rerender(<App />)
+        expect(screen.getByRole('button', { name: 'SCAN' })).toBeEnabled()
+        unmount()
+      }
+    })
+
+    it('SCAN can never stay stuck: it is released after a timeout when no capture shows up', () => {
+      vi.useFakeTimers()
+      try {
+        vi.mocked(useBca).mockReturnValue(bcaApi({ readNow: pending() }))
+        render(<App />)
+        fireEvent.click(screen.getByRole('button', { name: 'SCAN' }))
+        expect(screen.getByRole('button', { name: 'READING…' })).toBeDisabled()
+        act(() => vi.advanceTimersByTime(SCAN_RELEASE_MS))
+        expect(screen.getByRole('button', { name: 'SCAN' })).toBeEnabled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   it('the Settings CALIBRATE button opens the calibration screen (a LAN device is told to use the PC)', async () => {

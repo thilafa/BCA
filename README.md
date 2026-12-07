@@ -110,7 +110,9 @@ There are three ways in, and you can mix them:
   calibrated area and fills in or checks the contract: reward, largest box size, commodities, amounts and places. A
   clean read is added directly (with UNDO); anything uncertain opens a review first. If a read could belong to more
   than one contract, BCA asks **WHICH CONTRACT?** instead of adding a duplicate. **NOTHING RECOGNIZED — CHECK THE
-  CROP** means the calibrated area missed the panel.
+  CROP** means the calibrated area missed the panel. Every press takes its own picture and the reads run one after
+  another. Each picture takes about 1–2 s and pictures are taken one at a time, so wait for the shutter, then change
+  the screen; the top band shows **READING 1/3** while reads wait, and **READ QUEUE FULL** after 10.
 - **+ CONTRACT** on the Manifest screen opens a form: commodity, destination, pickup, reward and max box size. Press
   **APPLY & RECALCULATE**.
 
@@ -158,9 +160,15 @@ The Hold screen shows one stop at a time; step through the route with ◀ ▶.
 
 BCA also allows cargo beyond the ship's grids when you need it; those boxes are planned to come off first.
 
-- Each box top shows a 2-letter commodity mark, and the **CARGO** chips above the 3D view highlight one commodity.
-- Each pad carries a chip with its destination, so you can see where its boxes go. **MIXED** means the pad holds more
-  than one destination (BCA keeps destinations on separate pads when the hold allows it).
+- **COLOR BY · LOCATION | CARGO** (above the 3D view) chooses what a box's colour means: where it goes (the
+  destination chips are the legend) or what is inside it (the cargo chips get a colour swatch and become the legend).
+  Each device remembers its choice.
+- Every visible side of a box shows its 2-letter commodity mark, on a small plate of the box's colour.
+- Tap a chip or a box to **x-ray** its group: every other box turns into a faint outline, so a covered box shows
+  whole. Tap it again, tap an empty spot or press **Esc** to go back. On a touch screen the first tap on a box only
+  x-rays; tap the same box again to pick it up and move it.
+- BCA keeps destinations on separate pads when the hold allows it. The pads carry no letters in the 3D view; the
+  letters are in the destination chips and the UNLOAD / LOAD lists.
 - Boxes you move in AFTER LOADING are remembered: the next boxes are planned around them.
 
 ## The Manifest screen
@@ -203,20 +211,24 @@ estimates the boxes largest first, up to 32 SCU. The SCU total is right either w
 </p>
 
 BCA runs on the PC; any device with a browser on the same home network can open it as a second screen. The
-settings below are under **TABLET / LAN** in BCA 0.3.0. In short:
+settings below are under **Settings › SECOND SCREEN**. In short:
 
-1. On the PC, turn on **Settings › TABLET / LAN › LAN ACCESS**. The first time, Windows may ask to let BCA through the
-   firewall.
+1. On the PC, turn on **Settings › SECOND SCREEN › LAN ACCESS**. The first time, Windows may ask to let BCA through
+   the firewall. Under LAN ACCESS, BCA then shows **FIREWALL · OK**, or **FIREWALL · NOT OK** when Windows Firewall
+   blocks other devices on this network: press **FIX** on the PC and accept the Windows prompt. **PUBLIC NETWORK**
+   only notes that Windows treats this network as public; BCA still works there.
 2. Press **SHOW** to see a six-digit **pairing code**, a QR code and the address to open
    (port **4787** by default).
 3. Open the address on the device and type the code, or scan the QR code. A paired device stays paired.
 4. Optional but recommended: with **HTTPS** on (the default), install BCA's local certificate on each device once,
-   from the **TABLET SETUP** page (`/setup`) whose QR code BCA shows. If HTTPS is unavailable, devices fall back to
-   plain HTTP.
+   from the **SECOND SCREEN SETUP** page (`/setup`) whose QR code BCA shows. A device without the certificate shows
+   **CERTIFICATE NOT INSTALLED** with **INSTALL CERTIFICATE** and **CONTINUE WITHOUT HTTPS**; the second works the
+   same over plain HTTP, and the device remembers the choice. A device paired over HTTPS asks for the pairing code
+   once more after that choice. If HTTPS is unavailable, devices fall back to plain HTTP.
 
-Settings that only make sense on the PC (keys, capture, log, port, HTTPS) are shown on second screens but can
-only be changed on the PC. The full guide, with steps for Fire tablets (Silk), Android (Chrome) and iPad, is in
-[docs/TABLET-SETUP.md](docs/TABLET-SETUP.md).
+Settings that only make sense on the PC (keys, capture, log, port, HTTPS, firewall FIX) are shown on second screens
+but can only be changed on the PC. The full guide, with steps for Fire tablets (Silk), Android (Chrome) and iPad, is
+in [docs/SECOND-SCREEN-SETUP.md](docs/SECOND-SCREEN-SETUP.md).
 
 ## In-game overlay
 
@@ -300,9 +312,10 @@ Check **Settings › LOG**: pick the right install (LIVE, PTU…) or set a **MAN
 **RESYNC LOG** reads the whole log again to catch anything missed; it is safe at any time.
 
 **My second screen cannot connect.**
-Check that **LAN ACCESS** is on, that the device is on the same network, and that Windows Firewall allowed BCA. If
-Settings shows **PORT 4787 IS IN USE — CHOOSE ANOTHER**, set another port under **TABLET / LAN › PORT** and open the
-new address on the device. More in [docs/TABLET-SETUP.md](docs/TABLET-SETUP.md).
+Check that **LAN ACCESS** is on, that the device is on the same network, and that Settings shows **FIREWALL · OK**
+(press **FIX** on the PC if it says NOT OK). If Settings shows **PORT 4787 IS IN USE — CHOOSE ANOTHER**, set another
+port under **SECOND SCREEN › PORT** and open the new address on the device. More in
+[docs/SECOND-SCREEN-SETUP.md](docs/SECOND-SCREEN-SETUP.md).
 
 **A second screen shows an old version after an update.**
 Reload the page on that device.
