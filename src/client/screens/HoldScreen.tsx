@@ -4,6 +4,7 @@ import { HOLO_SOURCE_ESTIMATE, type HoloEntry } from '@core/hold/holoCalibration
 import type { BoxPlacement, ShipHold } from '@core/hold/types'
 import { commodityCodes, commodityKey } from '@core/model/commodityCodes'
 import { commodityColors } from '@core/model/commodityColors'
+import type { PastStopView } from '@core/model/pastStops'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { normalizeDirection, sameDirection, type CameraDirection } from '@shared/camera'
 import type { AckResult } from '../connection'
@@ -37,6 +38,8 @@ import { PartialTurnIn } from '../components/hold/PartialTurnIn'
 import { Tip } from '../help/Tip'
 import { ScuHereCard } from '../components/hold/ScuHereCard'
 import { useScuHereDrafts } from '../components/hold/scuHereDrafts'
+import { PastStopPanel } from '../components/hold/PastStopPanel'
+import { loadedAtText } from '../components/route/pastStopText'
 import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, type RowTarget } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, boxInfo, holdCargo, holdIssues, holdLegend, nextDrop, type BoxInfo } from '../components/hold/stopView'
@@ -97,13 +100,20 @@ const kept = (ids: string[], listed: string[]): string[] => ids.filter((id) => l
 export interface HoldScreenProps {
   /** opened by another screen's STOP button that needs SCU HERE? first: shown, and the card focused */
   notice?: string | null
+  /**
+   * SHOW IN HOLD on a done stop (past stops §5.3, P9): the next stop BEFORE LOADING, the boxes it loaded lit, a bar and
+   * a side panel; per device, never sent
+   */
+  pastStop?: PastStopView | null
+  /** the stop highlight ended (CLEAR, or another focus choice) */
+  onClearPastStop?: () => void
 }
 
 /**
  * The stop view kept open while unloading: the selected stop's hold in 3D, what to pull and load
  * there, and STOP COMPLETE, which sends what was ticked as one batch.
  */
-export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.Element {
+export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: HoldScreenProps = {}): React.JSX.Element {
   const { state, plan, locations, ships, send, sendBatch, openContractDetail, view: shared, setCamera, releaseHeld } = useBca()
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   // stops after the next one; > 0 is a read-only preview
@@ -114,6 +124,26 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const [phase, setPhase] = useState<Phase>('before')
   // the row or chip hovered and the one pinned (a box row pinned is the selected box), shared by lists and legend
   const focus = useHoldFocus()
+  // SHOW IN HOLD (P9): a done stop given opens the hold as it is now (the next stop, BEFORE LOADING) with its boxes pinned
+  const pastStopKey = pastStop ? `${pastStop.index}|${pastStop.at}` : ''
+  useEffect(() => {
+    if (!pastStop) return
+    setOffset(0)
+    setPhase('before')
+    focus.setPin({ kind: 'stop', objectiveIds: pastStop.objectiveIds })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pastStopKey stands for the done stop given
+  }, [pastStopKey])
+  // the stop pin ends with CLEAR or any other focus choice (a row, a chip, a box, Esc): the opener is told once
+  const stopPinned = useRef(false)
+  const clearPastStop = useRef(onClearPastStop)
+  clearPastStop.current = onClearPastStop
+  useEffect(() => {
+    if (focus.pin?.kind === 'stop') stopPinned.current = true
+    else if (stopPinned.current) {
+      stopPinned.current = false
+      clearPastStop.current?.()
+    }
+  }, [focus.pin])
   // what a box's colour means on this device: its destination or its cargo
   const [colorBy, setColorBy] = useColorBy()
   // rows the owner unticked, by box id: a plan change (a contract accepted mid-stop) keeps them while
@@ -348,11 +378,14 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
   const destOf = new Map(plan.hold.boxes.map((b) => [b.id, b.destId]))
   // a box the view does not list is unknown cargo (the empty key), as holdCargo counts it
   const cargoOf = new Map(plan.hold.boxes.map((b) => [b.id, commodityKey(b.commodity)]))
+  // P2: a box aboard belongs to a done stop when its objective was picked up there
+  const objectiveOf = new Map(plan.hold.boxes.map((b) => [b.id, b.objectiveId]))
   const boxesOf = (f: Focus | null): string[] => {
     if (!f) return []
     if (f.kind === 'box') return [f.boxId]
     if (f.kind === 'dest') return shownBoxes.filter((p) => (destOf.get(p.boxId) ?? null) === f.destId).map((p) => p.boxId)
     if (f.kind === 'cargo') return shownBoxes.filter((p) => (cargoOf.get(p.boxId) ?? '') === f.commodity).map((p) => p.boxId)
+    if (f.kind === 'stop') return shownBoxes.filter((p) => f.objectiveIds.includes(objectiveOf.get(p.boxId) ?? '')).map((p) => p.boxId)
     return (groupsOf[f.side].find((g) => g.key === f.key)?.rows ?? []).map((r) => r.id)
   }
   const bright = [...new Set([...boxesOf(focus.pin), ...boxesOf(focus.hover)])]
@@ -399,6 +432,17 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
 
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
 
+  // SHOW IN HOLD: the bar and the side panel while the done stop's pin holds
+  const shownPastStop = pastStop && focus.pin?.kind === 'stop' ? pastStop : null
+  const boxesAboard = new Map<string, number>()
+  for (const id of toggles.aboard) {
+    const objectiveId = objectiveOf.get(id)
+    if (objectiveId !== undefined) boxesAboard.set(objectiveId, (boxesAboard.get(objectiveId) ?? 0) + 1)
+  }
+  const pastStopPanel = shownPastStop && (
+    <PastStopPanel view={shownPastStop} boxesAboard={boxesAboard} contracts={state.contracts} codes={codes} locationById={locationById} />
+  )
+
   return (
     <div className="hold-screen hold-fixed">
       {stop && (
@@ -411,12 +455,21 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
           onSelect={(i) => {
             setOffset(i - nextIndex)
             setError(null)
-            focus.setPin(null)
+            // a done stop's pin stays while browsing (P9): it lights what is still on view
+            if (focus.pin?.kind !== 'stop') focus.setPin(null)
             setPhase('before')
           }}
         />
       )}
       <ErrorBanner text={error} onDismiss={() => setError(null)} />
+      {shownPastStop && (
+        <div className="banner amber past-stop-bar" role="status">
+          <span>{loadedAtText(shownPastStop, locationById)}</span>
+          <button type="button" className="touch-target" onClick={() => focus.setPin(null)}>
+            CLEAR
+          </button>
+        </div>
+      )}
       {asking && (
         <div className="banner amber" role="alert">
           <span>{asking.text}</span>
@@ -451,9 +504,12 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
           canvas={plan.hold.hold ? { hold: shownHold ?? plan.hold.hold, view: preset ?? 'iso', direction: camera, onDirection: turnCamera, hologram: holoDrawn } : null}
         />
       ) : !stop ? (
-        <section className="panel placeholder" aria-label={emptyText}>
-          <p className="label">{emptyText}</p>
-        </section>
+        <>
+          <section className="panel placeholder" aria-label={emptyText}>
+            <p className="label">{emptyText}</p>
+          </section>
+          {pastStopPanel}
+        </>
       ) : (
         <div className="hold-body">
           <div className="hold-stage panel">
@@ -565,6 +621,7 @@ export function HoldScreen({ notice = null }: HoldScreenProps = {}): React.JSX.E
             {step && arrival && <HoldIssues issues={holdIssues(arrival, step)} info={info} nearFull={nearFull} />}
           </div>
           <div className="hold-side">
+            {pastStopPanel}
             {asks.map((leg) => (
               <ScuHereCard
                 key={leg.legId}

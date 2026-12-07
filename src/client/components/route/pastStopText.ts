@@ -1,7 +1,8 @@
 // Words for an open done stop on the Route screen (spec 2026-12-07-past-stops §5.1, P8): its movement lines and what
-// became of the cargo picked up there. Pure; done stops carry no stop number, only their place and clock.
+// became of the cargo picked up there; and for SHOW IN HOLD's bar and side panel (§5.3). Pure; done stops carry no
+// stop number, only their place and clock.
 import type { Location } from '@core/data/reference'
-import type { PastAfter, PastLine } from '@core/model/pastStops'
+import type { PastAfter, PastDelivery, PastLine, PastStopView } from '@core/model/pastStops'
 import { logClock } from './routeModel'
 
 const placeName = (id: string | null, locationById: ReadonlyMap<string, Location>): string =>
@@ -30,3 +31,19 @@ export function afterText(after: PastAfter, mark: string, locationById: Readonly
     })
     .join(' · ')
 }
+
+/** the Hold's SHOW IN HOLD bar (P8: place and clock, no stop number): `BOXES LOADED AT HDMS-EDMOND · 13:21` */
+export const loadedAtText = (view: Pick<PastStopView, 'place' | 'at'>, locationById: ReadonlyMap<string, Location>): string =>
+  `BOXES LOADED AT ${placeName(view.place, locationById)} · ${logClock(view.at)}`
+
+/** a SHOW IN HOLD side panel line for boxes still aboard: `4 BOXES ABOARD → BAIJINI POINT` */
+export const aboardText = (boxes: number, destination: string | null, locationById: ReadonlyMap<string, Location>): string =>
+  `${boxesText(boxes)} ABOARD → ${placeName(destination, locationById)}`
+
+/** an objective picked up at more than one stop (P2): `PART LOADED HERE (32 OF 64 SCU)`; empty when it all came from here */
+export const partText = (after: PastAfter): string =>
+  after.pickedTotalScu > after.pickedHereScu ? `PART LOADED HERE (${after.pickedHereScu} OF ${after.pickedTotalScu} SCU)` : ''
+
+/** a SHOW IN HOLD side panel line for boxes gone: `2 BOXES · DELIVERED AT PORT TRESSLER 13:44` */
+export const deliveredText = (d: PastDelivery, locationById: ReadonlyMap<string, Location>): string =>
+  `${boxesText(d.boxes)} · DELIVERED AT ${placeName(d.place, locationById)} ${logClock(d.at)}`

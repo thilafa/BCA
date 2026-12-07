@@ -1,0 +1,154 @@
+// SHOW IN HOLD (spec 2026-12-07-past-stops §5.3, P8, P9): the Hold opens on the next stop BEFORE LOADING with the boxes
+// loaded at a done stop lit, a bar naming the stop by place and clock (no stop number) with CLEAR, and a side panel.
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Location } from '@core/data/reference'
+import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
+import type { PastStopView } from '@core/model/pastStops'
+import type { PlanStop } from '@core/plan/buildPlan'
+import { HoldScreen } from '../../src/client/screens/HoldScreen'
+import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
+import { useBca } from '../../src/client/BcaProvider'
+import { objective } from '../builders'
+import { bcaApi, contract, holdViewOf, line, LOCATIONS, planView } from './bcaFixtures'
+
+vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
+const canvas = vi.hoisted(() => ({ props: [] as HoldCanvasProps[] }))
+vi.mock('../../src/client/components/hold/LazyHoldCanvas', () => ({
+  LazyHoldCanvas: (props: HoldCanvasProps) => {
+    canvas.props.push(props)
+    return <div data-testid="hold-canvas" />
+  }
+}))
+const last = (): HoldCanvasProps => canvas.props[canvas.props.length - 1]!
+const bright = (): string[] => [...(last().bright ?? [])].sort()
+
+beforeEach(() => {
+  vi.mocked(useBca).mockReset()
+  canvas.props = []
+  localStorage.clear()
+})
+
+const local = (h: number, m: number): string => new Date(2026, 11, 7, h, m).toISOString()
+
+const place = (id: string, name: string): Location => ({ ...LOCATIONS[0]!, id, name })
+const locations = [...LOCATIONS, place('hdms-edmond', 'HDMS-Edmond'), place('baijini', 'Baijini Point')]
+
+const ship: ShipHold = {
+  ship: 'Test', totalScu: 256, loadableScu: 256, layout: 'sccargo', anchored: false,
+  bays: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 8, l: 16, h: 4, scu: 256, maxSize: null, group: 0, autoLoad: true, moduleId: null, exit: { axis: 'z', dir: -1 }, floor: 'y-', rot: [0, 0, 0] }]
+}
+const at = (boxId: string, i: number): BoxPlacement => ({ boxId, bayId: 'bay', x: (i % 4) * 2, y: 0, z: Math.floor(i / 4) * 4, w: 2, l: 4, h: 2, rotated: false })
+
+const C2 = contract({ id: 'C2', title: 'CX-3300', objectives: [objective({ id: 'C2:0', commodity: 'Stims', scuTotal: 64, destination: 'baijini' })] })
+const C3 = contract({ id: 'C3', title: 'CX-4400', objectives: [objective({ id: 'C3:0', commodity: 'Gold', scuTotal: 16, destination: 'everus' })] })
+const stims = line({ contractId: 'C2', objectiveId: 'C2:0', commodity: 'Stims', scu: 32, boxes: [8, 8, 8, 8] })
+const gold = line({ contractId: 'C3', objectiveId: 'C3:0', commodity: 'Gold', scu: 16, boxes: [8, 8] })
+const STIMS = ['C2:0#0', 'C2:0#1', 'C2:0#2', 'C2:0#3']
+
+/** aboard now: 4 Stims boxes for Baijini Point (the next stop) and 2 Gold boxes for Everus Harbor (the one after) */
+function aboard(): { stops: PlanStop[]; hold: HoldView } {
+  const [first] = planView().stops as [PlanStop]
+  const stops: PlanStop[] = [
+    { ...first, locationId: 'baijini', picks: [], drops: [stims] },
+    { ...first, locationId: 'everus', picks: [], drops: [gold] }
+  ]
+  const view = holdViewOf(stops)
+  const ids = view.boxes.map((b) => b.id)
+  const hold: HoldView = {
+    ...view,
+    hold: ship,
+    initial: { ...view.initial, placements: ids.map(at) },
+    steps: view.steps.map((s, i) => ({ ...s, placements: ids.slice(i === 0 ? 4 : 6).map(at) })),
+    boxes: view.boxes.map((b) => ({ ...b, destId: b.objectiveId === 'C2:0' ? 'baijini' : 'everus' }))
+  }
+  return { stops, hold }
+}
+
+/** loaded at HDMS-Edmond 13:21: Stims (half of the objective, still aboard) and Agricium (delivered at 13:44) */
+const VIEW: PastStopView = {
+  index: 1,
+  place: 'hdms-edmond',
+  at: local(13, 21),
+  lines: [],
+  objectiveIds: ['C2:0', 'C1:0'],
+  after: [
+    { objectiveId: 'C2:0', commodity: 'Stims', pickedHereScu: 32, pickedTotalScu: 64, delivered: [], aboardScu: 32 },
+    { objectiveId: 'C1:0', commodity: 'Agricium', pickedHereScu: 64, pickedTotalScu: 64, delivered: [{ place: 'tressler', at: local(13, 44), scu: 64, boxes: 2 }], aboardScu: 0 }
+  ]
+}
+
+const api = (stops: PlanStop[], hold: HoldView): ReturnType<typeof bcaApi> =>
+  bcaApi({ locations, plan: planView({ stops, nextStop: stops[0] ?? null, hold }) }, { contracts: { C1: contract(), C2, C3 }, aboard: { 'C2:0': 32, 'C3:0': 16 } })
+
+function mount(pastStop: PastStopView | null = VIEW, onClearPastStop = vi.fn()): ReturnType<typeof render> & { onClearPastStop: typeof onClearPastStop } {
+  const { stops, hold } = aboard()
+  vi.mocked(useBca).mockReturnValue(api(stops, hold))
+  return { ...render(<HoldScreen pastStop={pastStop} onClearPastStop={onClearPastStop} />), onClearPastStop }
+}
+
+const bar = (): HTMLElement => screen.getByText(/^BOXES LOADED AT /).closest('.banner') as HTMLElement
+const panel = (): HTMLElement => screen.getByRole('region', { name: 'LOADED HERE' })
+
+describe('SHOW IN HOLD', () => {
+  it('opens on the next stop BEFORE LOADING', () => {
+    const clear = vi.fn()
+    const { rerender } = mount(null, clear)
+    fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+    fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+    expect(screen.getByRole('button', { name: 'AFTER LOADING' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Previous stop' })).not.toBeDisabled()
+    rerender(<HoldScreen pastStop={VIEW} onClearPastStop={clear} />)
+    expect(screen.getByRole('button', { name: 'BEFORE' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Previous stop' })).toBeDisabled()
+    expect(bright()).toEqual(STIMS)
+  })
+
+  it("lights the boxes of the stop's objectives and dims the rest", () => {
+    mount()
+    expect(bright()).toEqual(STIMS)
+    expect(last().fadeOthers).toBe(true)
+  })
+
+  it('bar reads BOXES LOADED AT HDMS-EDMOND · 13:21 and CLEAR ends the highlight', () => {
+    const { onClearPastStop } = mount()
+    expect(bar()).toHaveTextContent('BOXES LOADED AT HDMS-EDMOND · 13:21')
+    expect(bar()).not.toHaveTextContent(/STOP \d/)
+    fireEvent.click(within(bar()).getByRole('button', { name: 'CLEAR' }))
+    expect(onClearPastStop).toHaveBeenCalledTimes(1)
+    expect(bright()).toEqual([])
+    expect(last().fadeOthers).toBe(false)
+  })
+
+  it('side panel lists LOADED HERE and ALREADY DELIVERED', () => {
+    mount()
+    const loaded = panel()
+    const aboardLine = within(loaded).getByText('4 BOXES ABOARD → BAIJINI POINT').closest('li')!
+    expect(aboardLine.querySelector('.cargo-mark')?.textContent).toMatch(/^\S{2}$/)
+    expect(within(aboardLine).getByText('PART LOADED HERE (32 OF 64 SCU)')).toBeInTheDocument()
+    const delivered = screen.getByRole('region', { name: 'ALREADY DELIVERED' })
+    const deliveredLine = within(delivered).getByText('2 BOXES · DELIVERED AT PORT TRESSLER 13:44').closest('li')!
+    expect(deliveredLine.querySelector('.cargo-mark')?.textContent).toMatch(/^\S{2}$/)
+  })
+
+  it('with no remaining stops the panel still renders', () => {
+    const { hold } = aboard()
+    const empty: HoldView = { ...hold, initial: { ...hold.initial, placements: [] }, steps: [] }
+    vi.mocked(useBca).mockReturnValue(api([], empty))
+    const done: PastStopView = { ...VIEW, objectiveIds: ['C1:0'], after: [VIEW.after[1]!] }
+    render(<HoldScreen pastStop={done} onClearPastStop={vi.fn()} />)
+    expect(bar()).toHaveTextContent('BOXES LOADED AT HDMS-EDMOND · 13:21')
+    expect(within(screen.getByRole('region', { name: 'ALREADY DELIVERED' })).getByText('2 BOXES · DELIVERED AT PORT TRESSLER 13:44')).toBeInTheDocument()
+    expect(within(panel()).getByText('—')).toBeInTheDocument()
+  })
+
+  it('another focus choice ends the stop highlight', () => {
+    const { onClearPastStop } = mount()
+    const chips = screen.getByRole('navigation', { name: 'Destinations' })
+    const everus = within(chips).getAllByRole('button').find((b) => /EVERUS/i.test(b.textContent ?? ''))!
+    fireEvent.click(everus)
+    expect(onClearPastStop).toHaveBeenCalledTimes(1)
+    expect(bright()).toEqual(['C3:0#0', 'C3:0#1'])
+    expect(screen.queryByText(/^BOXES LOADED AT /)).toBeNull()
+  })
+})
