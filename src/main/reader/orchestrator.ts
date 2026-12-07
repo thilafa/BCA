@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ReferenceData } from '../../core/data/reference'
 import type { AppState } from '../../core/model/types'
+import { LOCATION_FRESH_MS } from '../../core/reader/freight/apply'
 import { matchReadToContract, normalizeRead, readNotes } from '../../core/reader/normalize'
 import type { RawRead, ReadFields, ReadResult, Reader } from '../../core/reader/types'
 import type { ReaderProvider } from '../../shared/protocol'
@@ -50,6 +51,17 @@ export function failedRead(error: string, deps: Pick<OrchestratorDeps, 'provider
 }
 
 /**
+ * Where the owner is at `readAt`: the current location when it was set (START or the log) within LOCATION_FRESH_MS
+ * of the read, else null. A late read (a hotkey hours later, a CAPTURE after flying on) never resolves the game's
+ * location placeholder to a place the owner has left.
+ */
+function freshLocation(state: AppState, readAt: string): string | null {
+  const set = state.currentLocationSet
+  if (state.currentLocation === null || !set) return null
+  return Date.parse(readAt) - Date.parse(set.at) <= LOCATION_FRESH_MS ? state.currentLocation : null
+}
+
+/**
  * Reads the contract in `png` with the first engine that is available and succeeds. `error` is the banner text:
  * every engine tried before it that failed or was skipped, as "<engine>: <ErrorName>" (never the error's
  * message; a skipped engine is "ReaderUnavailable", so the owner sees the AI did not run) except a setup the
@@ -83,11 +95,12 @@ export async function readContract(png: Uint8Array, deps: OrchestratorDeps): Pro
     }
     const state = deps.state()
     const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
-    const fields = normalizeRead(raw, ref, ship)
+    const at = (deps.clock?.() ?? new Date()).toISOString()
+    const fields = normalizeRead(raw, ref, ship, freshLocation(state, at))
     const remarks = [...problems, ...(raw.note ? [raw.note] : []), ...readNotes(fields)]
     return {
       id: (deps.newId ?? randomUUID)(),
-      at: (deps.clock?.() ?? new Date()).toISOString(),
+      at,
       engine: id,
       model: raw.model ?? null,
       ms: Math.round(now() - started),

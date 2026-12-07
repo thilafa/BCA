@@ -11,7 +11,7 @@ import { contractSystemHint, matchLocation, normalize } from '../data/match'
 import { completionStop } from '../log/completionParts'
 import { archiveRun, awardArchived, findArchived, removeContract, trackRun } from './run'
 import { titleKey } from '../reader/titleKey'
-import { BOX_SIZES, completionKey, type AppState, type Contract, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
+import { BOX_SIZES, MAX_CONTRACT_READS, completionKey, type AppState, type Contract, type ContractRead, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
 export { placementProblem } from './placement'
 
@@ -86,6 +86,8 @@ export type Command =
   /** RESTORE on an abandoned contract, or a screen read applied to an abandoned or failed one: active again (a user-owned status) */
   | { type: 'contract.restore'; origin: 'user'; id: string }
   | { type: 'contract.manual'; origin: 'user'; contract: ManualContract }
+  /** server-only (never from a client): a screen read was applied to this contract; appliedAt is the store's clock */
+  | { type: 'contract.readLinked'; origin: 'reader'; contractId: string; read: Omit<ContractRead, 'appliedAt'> }
   /** `rawText`: for a pickup or destination, the read text the place stands in for (the game's location placeholder) */
   | { type: 'field.edit'; origin: Origin; contractId: string; objectiveId: string | null; field: EditableField; value: unknown; rawText?: string }
   | {
@@ -150,7 +152,7 @@ export type Command =
 
 export type ApplyResult = { ok: true; state: AppState } | { ok: false; error: string }
 
-const MAX_PARSE_WARNINGS = 50
+export const MAX_PARSE_WARNINGS = 50
 
 /** true when ISO time `a` is strictly later than `b`; an unreadable time is never later */
 const isAfter = (a: string, b: string): boolean => Date.parse(a) > Date.parse(b)
@@ -636,7 +638,10 @@ function selectShip(state: AppState, name: string | null, ref: ReferenceData, no
   if (name === state.shipName) return state
   // the new ship's box sizes can split the cargo differently: carry the spots over first
   const objectives = Object.values(state.contracts).flatMap((c) => c.objectives)
-  const moved = objectives.reduce((s, o) => rekeyObjective(state, s, o.id, ref), { ...state, shipName: name })
+  // a pin the new split cannot carry is reported by the PLACEMENTS CLEARED line below, not counted as lost
+  const rekeyed = objectives.reduce((s, o) => rekeyObjective(state, s, o.id, ref), { ...state, shipName: name })
+  const { lostPins: _lost, ...rest } = rekeyed
+  const moved: AppState = state.lostPins ? { ...rest, lostPins: state.lostPins } : rest
   // an entry stays only when it is still a legal spot on the new ship (a bay id can exist on both with another size)
   const stale = (map: Record<string, BoxPlacement>) => (id: string) => placementProblem(moved, map[id]!, ref) !== null
   const next = {
@@ -761,7 +766,8 @@ function setLegScu(state: AppState, cmd: Extract<Command, { type: 'leg.setScu' }
   const next = writeField(c, legPath(objective.id, leg.id, 'scu'), leg.scu, scu, cmd.origin, now, (x) => setLeg(x, objective.id, leg.id, { scu }))
   const written = next === c ? state : withContract(state, next)
   const stored = next.objectives.find((o) => o.id === objective.id)!.pickups.find((l) => l.id === leg.id)!.scu
-  if (scu === null || stored !== scu || collected === 0 || collected === scu) return ok(written)
+  // the leg's waiting boxes split anew: pins follow their physical box (rekeyObjective)
+  if (scu === null || stored !== scu || collected === 0 || collected === scu) return ok(rekeyObjective(state, written, objective.id, ref))
   const delivered = state.delivered[objective.id] ?? 0
   const aboard = Math.min(Math.max(0, (state.aboard[objective.id] ?? 0) + scu - collected), objective.scuTotal - delivered)
   const moved = { ...written, aboard: { ...written.aboard, [objective.id]: aboard }, collected: { ...written.collected, [leg.id]: scu } }
@@ -781,7 +787,8 @@ function addLeg(state: AppState, cmd: Extract<Command, { type: 'leg.add' }>, ref
   const leg: PickupLeg = { id: nextUserLegId(objective.id, objective.pickups.map((l) => l.id)), location: cmd.location, rawLocation: cmd.rawLocation ?? null, scu: null, source: 'user' }
   const provenance = leg.location === null ? c.provenance : { ...c.provenance, [legPath(objective.id, leg.id, 'location')]: { origin: 'user' as const, at: now } }
   const objectives = c.objectives.map((o) => (o.id === objective.id ? { ...o, pickups: [...legsAfterAdd(c, objective, state.collected, 'user'), leg] } : o))
-  return ok(withContract(state, { ...c, objectives, provenance }))
+  // the other legs' amounts can turn into estimates and split anew: pins follow their box
+  return ok(rekeyObjective(state, withContract(state, { ...c, objectives, provenance }), objective.id, ref))
 }
 
 /** Drops a pickup nothing was collected at, with its provenance, conflicts and waiting-box pins. */
@@ -799,7 +806,9 @@ function removeLeg(state: AppState, cmd: Extract<Command, { type: 'leg.remove' }
     conflicts: c.conflicts.filter((x) => !x.path.startsWith(prefix))
   }
   const written = { ...withContract(state, next), collected: withoutKeys(state.collected, (id) => id === leg.id) }
-  return ok(releaseBoxes(written, (id) => id.startsWith(`${leg.id}#`), ref))
+  // the removed leg's pins go with it; the other legs' estimates split anew and their pins follow their box
+  const legBox = (id: string): boolean => id.startsWith(`${leg.id}#`)
+  return ok(rekeyObjective(releaseBoxes(state, legBox, ref), releaseBoxes(written, legBox, ref), objective.id, ref))
 }
 
 /**
@@ -1027,6 +1036,12 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       const edited = writeField(c, 'status', c.status, 'active', 'user', now, ({ endedAt: _ended, ...x }) => ({ ...x, status: 'active' }))
       // the log's abandon the owner overrides is seen: a resync replaying it raises no conflict
       return ok(withContract(state, fromLog ? rememberIncoming(edited, 'status', c.status) : edited))
+    }
+    case 'contract.readLinked': {
+      const c = state.contracts[cmd.contractId]
+      if (!c) return fail(`unknown contract ${cmd.contractId}`)
+      const reads = [...(c.reads ?? []).filter((r) => r.id !== cmd.read.id), { ...cmd.read, appliedAt: now }].slice(-MAX_CONTRACT_READS)
+      return ok(withContract(state, { ...c, reads }))
     }
     case 'contract.manual':
       return addManual(state, cmd.contract, ref, now)

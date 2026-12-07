@@ -88,6 +88,22 @@ describe('snapshots and the history', () => {
     expect(await c.waitFor('history.run', 2)).toEqual({ type: 'history.run', requestId: 'h2', run: null })
   })
 
+  it('the planned-route snapshots (Run.plans, reader-asks §6) stay on the PC: neither a snapshot nor history.run carries them', async () => {
+    const plans = [{ at: new Date(NOW).toISOString(), start: 'a', stops: [{ place: 'p', pick: [], drop: [{ contractId: 'X', scu: 8 }] }] }]
+    const recent = { ...heavyRun(0, 0), plans }
+    const run = { id: 'r', startedAt: new Date(NOW).toISOString(), stops: [], contractIds: [], origin: null, plans }
+    const store = new Store({ ...emptyState(), history: [recent], run }, ref, DEFAULT_COSTS)
+    const c = await open(store)
+    const snap = await c.waitFor('snapshot')
+    expect(snap.state.run).toEqual({ id: 'r', startedAt: run.startedAt, stops: [], contractIds: [], origin: null })
+    expect(snap.state.history).toEqual([heavyRun(0, 0)])
+    c.send({ type: 'history.run', requestId: 'h1', id: 'run-0' })
+    expect(await c.waitFor('history.run')).toEqual({ type: 'history.run', requestId: 'h1', run: heavyRun(0, 0) })
+    // the store keeps them
+    expect(store.state.run!.plans).toEqual(plans)
+    expect(store.state.history[0]!.plans).toEqual(plans)
+  })
+
   it('says whether the archive is still the latest user command (its banner UNDO)', async () => {
     const store = new Store(emptyState(), ref, DEFAULT_COSTS)
     const a = ref.locations[0]!.id

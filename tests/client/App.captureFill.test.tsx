@@ -88,9 +88,9 @@ describe('CAPTURE FROM SCREEN inside a read review (CF-R15)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
     const [request] = sentOf(sock, 'read.request')
     expect(request).toMatchObject({ target: { contractId: 'C1', mode: 'fill' } })
-    // the server broadcasts the result, then acks the request
+    // the server broadcasts the result, then acks the request naming it
     sock.receive({ type: 'read.result', result: R2() })
-    sock.receive({ type: 'ack', requestId: request!.requestId, ok: true })
+    sock.receive({ type: 'ack', requestId: request!.requestId, ok: true, readId: 'R2' })
     expect(await screen.findByText(/FROM SCREEN CAPTURE/)).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'Fix contract CX-2291' })).toBeInTheDocument()
     expect(screen.getByLabelText('Reward')).toHaveValue('300000')
@@ -107,7 +107,7 @@ describe('CAPTURE FROM SCREEN inside a read review (CF-R15)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
     const [request] = sentOf(sock, 'read.request')
     sock.receive({ type: 'read.result', result: FAILED })
-    sock.receive({ type: 'ack', requestId: request!.requestId, ok: false, error: CAPTURE_WINDOW_NOT_FOUND })
+    sock.receive({ type: 'ack', requestId: request!.requestId, ok: false, error: CAPTURE_WINDOW_NOT_FOUND, readId: FAILED.id })
     const dialog = await screen.findByRole('dialog', { name: 'Fix contract CX-2291' })
     await waitFor(() => expect(dialog).toHaveTextContent(`READ FAILED · ${CAPTURE_WINDOW_NOT_FOUND}`))
     expect(screen.getByText(/FROM SCREEN READ/)).toBeInTheDocument()

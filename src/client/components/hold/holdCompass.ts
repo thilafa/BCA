@@ -47,13 +47,12 @@ const MERGE_GAP = 4
 const EPS = 0.01
 
 export const FRONT_LABEL = 'FRONT'
-export const FRONT_GUESS_LABEL = 'FRONT?'
 export const RAMP_LABEL = 'RAMP'
 
 export interface FrontArrow {
   /** the bow side in the scene (the grid data frame) */
   face: HorizontalFace
-  /** the bow comes from the grid markup; false: the convention (shown FRONT?) */
+  /** the bow comes from the grid markup; false: the convention (the chip and the arrow look the same) */
   known: boolean
   /** the arrow's centre, on the grids' lowest floor */
   position: Vec3
@@ -323,16 +322,15 @@ export function holdCompass(
     other.across = mid - labelSep / 2
   }
 
-  const frontTone = bow.known ? 'green' : 'amber'
   const chips: MarkChip[] = [
     {
       key: 'front',
       face: bow.face,
       parts: [
-        { text: bow.known ? FRONT_LABEL : FRONT_GUESS_LABEL, tone: frontTone },
+        { text: FRONT_LABEL, tone: 'green' },
         ...(bowRamps > 0 ? [{ text: ` · ${RAMP_LABEL}${times(bowRamps)}`, tone: 'amber' as const }] : [])
       ],
-      tone: frontTone,
+      tone: 'green',
       anchor: at(bow.face, bowEnd, tail + length + labelOut, frontAcross, lo[1] + thick),
       out: NORMAL[bow.face]
     },

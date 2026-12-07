@@ -34,6 +34,10 @@ describe('parseClientCommand', () => {
     expect(err({ type: 'contract.restore' })).toBe('id must be a string')
   })
 
+  it('contract.readLinked from a client is refused', () => {
+    expect(err({ type: 'contract.readLinked', contractId: 'c1', read: { id: 'r1' } })).toMatch(/unknown command type/)
+  })
+
   it('keeps only the known fields of each command type', () => {
     expect(ok({ type: 'location.setCurrent', origin: 'user', id: 'a', extra: 1 })).toEqual({ type: 'location.setCurrent', origin: 'user', id: 'a' })
     expect(ok({ type: 'field.edit', contractId: 'c', objectiveId: null, field: 'reward', value: 5 })).toEqual({

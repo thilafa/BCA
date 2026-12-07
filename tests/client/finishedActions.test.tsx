@@ -4,7 +4,10 @@ import type { Contract } from '@core/model/types'
 import { useBca } from '../../src/client/BcaProvider'
 import { FinishedContracts } from '../../src/client/components/manifest/FinishedContracts'
 import { ManifestScreen } from '../../src/client/screens/ManifestScreen'
+import rawCss from '../../src/client/theme.css?raw'
 import { bcaApi, contract } from './bcaFixtures'
+
+const css = rawCss.replace(/\r\n/g, '\n')
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
@@ -178,5 +181,32 @@ describe('ManifestScreen finished actions', () => {
     fireEvent.click(within(rowD()).getByRole('button', { name: 'REMOVE' }))
     fireEvent.click(within(rowD()).getByRole('button', { name: 'REMOVE' }))
     expect(await screen.findByText('unknown contract D')).toBeInTheDocument()
+  })
+})
+
+describe('REMOVE confirmation at 360 px', () => {
+  // jsdom has no layout and vitest does not apply CSS (RK-R1): the rules are checked in the stylesheet text
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`${selector} {`)
+    expect(at, `${selector} rule`).toBeGreaterThanOrEqual(0)
+    return css.slice(at, css.indexOf('}', at))
+  }
+
+  it('both buttons keep their content and the ask text can shrink and wrap', () => {
+    const buttons = rule('.finished-item.asking > .tip-anchor,\n.finished-item.asking > button')
+    expect(buttons).toMatch(/flex:\s*none/)
+    expect(buttons).toMatch(/white-space:\s*nowrap/)
+    const ask = rule('.finished-ask')
+    expect(ask).toMatch(/flex:\s*1 1 auto/)
+    expect(ask).toMatch(/min-width:\s*0/)
+  })
+
+  it('below 480 px the row wraps with the buttons on their own line, at the end', () => {
+    const at = css.search(/@media \(max-width: 480px\) \{\s*\.finished-item\.asking \{/)
+    expect(at, 'narrow asking rule').toBeGreaterThanOrEqual(0)
+    const block = css.slice(at, css.indexOf('}\n}', at))
+    expect(block).toMatch(/flex-wrap:\s*wrap/)
+    expect(block).toMatch(/\.finished-ask\s*{[^}]*flex-basis:\s*100%/)
+    expect(block).toMatch(/justify-content:\s*flex-end/)
   })
 })

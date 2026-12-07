@@ -20,12 +20,18 @@ export interface BcaApi extends ConnectionSnapshot {
   undo(readId?: string): Promise<void>
   updateSettings(patch: SettingsPatch): Promise<void>
   resync(): Promise<void>
-  /** SCAN: captures and reads the contract on the PC; the result arrives as `read`. `target`: CAPTURE for one contract, whose read also comes back with the ack (a `fill` one only so) */
+  /** SCAN: captures and reads the contract on the PC; the result joins `reads`. `target`: CAPTURE for one contract, whose read also comes back with the ack (a `fill` one only so) */
   readNow(target?: ReadTarget): Promise<ReadAck>
   /** stores a freight read's tile as a template of `size` (the freight review's size choice) */
   teachFreight(readId: string, tile: number, size: number): Promise<void>
   /** forgets the taught box sizes of one size, or all (null); this PC only */
   forgetFreight(size: number | null): Promise<void>
+  /** REPORT READ: keeps the capture of read `readId` (never pruned) with a report naming `contractId`; any paired device */
+  reportRead(readId: string, contractId: string): Promise<AckResult>
+  /** opens the captures folder in the file manager; only the PC running BCA may */
+  openCapturesFolder(): Promise<AckResult>
+  /** FIX: allows the LAN port through Windows Firewall; only the PC running BCA may */
+  fixFirewall(): Promise<AckResult>
   /** restarts BCA into the downloaded update; only the PC running BCA may */
   installUpdate(): Promise<AckResult>
   /** checks for an update now (Settings › About); only the PC running BCA may */
@@ -49,7 +55,10 @@ export interface BcaApi extends ConnectionSnapshot {
   openWindow(): Promise<AckResult>
   /** FORGET on an away device (Connections); only the PC running BCA may */
   forgetDevice(id: string): Promise<AckResult>
-  dismissRead(): void
+  /** drops a read from this client's queue: the one on show, or the read `id` */
+  dismissRead(id?: string): void
+  /** puts a waiting read on show */
+  showRead(id: string): void
   /** shows an undone read again on this client, to review it */
   restoreRead(read: ReadResult): void
   /** the contract whose detail panel is open, if any */
@@ -106,6 +115,9 @@ export function useBca(): BcaApi {
       readNow: (target) => conn.readNow(target),
       teachFreight: (readId, tile, size) => conn.teachFreight(readId, tile, size),
       forgetFreight: (size) => conn.forgetFreight(size),
+      reportRead: (readId, contractId) => conn.reportRead(readId, contractId),
+      openCapturesFolder: () => conn.openCapturesFolder(),
+      fixFirewall: () => conn.fixFirewall(),
       installUpdate: () => conn.installUpdate(),
       checkForUpdate: () => conn.checkForUpdate(),
       capturePreview: () => conn.capturePreview(),
@@ -118,7 +130,8 @@ export function useBca(): BcaApi {
       setScreenView: (v) => conn.setScreenView(v),
       openWindow: () => conn.openWindow(),
       forgetDevice: (id) => conn.forgetDevice(id),
-      dismissRead: () => conn.dismissRead(),
+      dismissRead: (id) => conn.dismissRead(id),
+      showRead: (id) => conn.showRead(id),
       restoreRead: (read) => conn.restoreRead(read)
     }),
     [conn]

@@ -19,7 +19,7 @@ export interface OverlayCardProps {
   opacity: number
   /** the run's cargo marks (commodityCodes): on the box tops and before each line's commodity */
   codes: ReadonlyMap<string, string>
-  /** the ship's hold, the shared camera and the hologram; null with no ship */
+  /** the ship's hold, the shared camera, the hologram and the pad chips (display-only); null with no ship */
   canvas: { hold: ShipHold; direction: CameraDirection | null; hologram: HoloEntry | null } | null
   /** ◀ ▶ (edit mode) */
   onStep(delta: 1 | -1): void

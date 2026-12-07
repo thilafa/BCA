@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { codeOf } from '@core/model/commodityCodes'
 import { CargoMark } from '../CargoMark'
+import { ConfirmMaxBox } from '../ConfirmMaxBox'
 import { selectOnFocusProps } from '../selectOnFocus'
 import { overTotalMessage } from './contractDetailModel'
 import { locationColorVar } from '../locationColors'
@@ -206,6 +207,9 @@ function Card({ card, codes, onEdit, onSetLegScu, expanded, onToggle }: CardProp
           <span className={`status ${pill.cls}`}>{pill.text}</span>
         </span>
       </button>
+      {contract.status === 'active' && contract.maxBoxSize === null && (
+        <ConfirmMaxBox contractId={contract.id} title={contract.title} estimate={null} variant="chip" />
+      )}
       {expanded && (
         <div id={bodyId} className="card-body">
           <div className="card-actions">

@@ -9,7 +9,7 @@ import type { PlanDiff } from '@core/plan/diff'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
 import type { ActionLogEntry, ControlId, FlightView, Half, HudFrame } from '@shared/telemetry'
-import type { AwayDevice, ClientMsg, OverlayRuntime, PublicSettings, ScreenInfo, ScreenKind, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
+import type { AwayDevice, ClientMsg, OverlayRuntime, PublicSettings, ReadQueueStatus, ScreenInfo, ScreenKind, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
 import type { ViewId } from '@shared/nav'
 import { deviceId } from './nav/deviceId'
 
@@ -37,9 +37,14 @@ export interface ConnectionSnapshot {
   /** this connection is from the PC running BCA (API keys can only be changed there) */
   local: boolean
   /**
-   * the latest contract read (from this client's SCAN, another client's or the hotkey); null until one arrives, after
-   * DISMISS or once any client applied it. A CAPTURE FROM SCREEN (`fill`) is never here: only the editor that asked
-   * gets it, from its readNow (CF-R15)
+   * every contract read still waiting (from this client's SCAN, another client's or the hotkey), oldest first, at most
+   * MAX_READS (the oldest goes). A read leaves when any client applied it or it is discarded here. A CAPTURE FROM
+   * SCREEN (`fill`) is never here: only the editor that asked gets it, from its readNow (CF-R15)
+   */
+  reads: ReadResult[]
+  /**
+   * the read on show, one of `reads`; null when none waits. A new read goes on show only when none is: the app puts a
+   * read it does not apply on its own on show (showRead), so a clean read never takes the view
    */
   read: ReadResult | null
   /** the latest read this client asked for with a targeted CAPTURE (`apply`): only this client auto-applies it (CF-R16) */
@@ -60,6 +65,8 @@ export interface ConnectionSnapshot {
   flight: FlightView | null
   /** the screens connected to the PC and what each shows, and the paired devices away (Connections); null until the PC sends them */
   connections: { hostName: string; screens: ScreenInfo[]; away: AwayDevice[] } | null
+  /** what the PC's reader is doing (captures waiting, reading, full, a failed capture); null until the PC sends it */
+  readQueue: ReadQueueStatus | null
 }
 
 export interface ConnectionOptions {
@@ -76,6 +83,8 @@ const MIN_DELAY_MS = 500
 const MAX_DELAY_MS = 5000
 const OPEN = 1
 const REQUEST_TIMEOUT_MS = 15000
+/** how many reads wait for review at most, per client */
+export const MAX_READS = 10
 /** a read waits for the capture and an AI call, which may fall back to OCR */
 const READ_TIMEOUT_MS = 120000
 
@@ -100,6 +109,7 @@ export class BcaConnection {
     bodies: [],
     status: null,
     local: false,
+    reads: [],
     read: null,
     ownRead: null,
     undoableRead: null,
@@ -109,7 +119,8 @@ export class BcaConnection {
     view: null,
     overlay: null,
     flight: null,
-    connections: null
+    connections: null,
+    readQueue: null
   }
   private listeners = new Set<() => void>()
   /** the latest telemetry frame: its own store, so ten frames a second never notify the snapshot listeners */
@@ -122,8 +133,12 @@ export class BcaConnection {
   private screenView: ScreenView | null = null
   /** this screen's device id (its own storage), read on the first screen.view and kept for the page's life */
   private device: string | null = null
-  /** this client's targeted read requests still waiting for their ack, each with the read that answered it */
-  private asks: { target: ReadTarget; read: ReadResult | null }[] = []
+  /** how many targeted read requests of this client still wait for their ack */
+  private asking = 0
+  /** targeted reads received while this client waits for a targeted request: its ack names which one is its own */
+  private seenReads = new Map<string, ReadResult>()
+  /** reads an ack named as this client's before the read itself arrived (only if the server sent the ack first) */
+  private ownAhead = new Set<string>()
   private socket: WebSocket | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   private delay = MIN_DELAY_MS
@@ -319,19 +334,30 @@ export class BcaConnection {
   }
 
   /**
-   * Captures and reads the contract on the PC. The result arrives as `read` (also for the hotkey); the ack says if it
+   * Captures and reads the contract on the PC. The result arrives in `reads` (also for the hotkey); the ack says if it
    * worked. `target`: a CAPTURE for one contract; the result carries it and comes back with the ack as `read` too. A
    * `fill` result comes back only that way (CF-R15).
    */
   async readNow(target?: ReadTarget): Promise<ReadAck> {
     if (target === undefined) return this.ack({ type: 'read.request' }, READ_TIMEOUT_MS)
-    const ask: (typeof this.asks)[number] = { target, read: null }
-    this.asks.push(ask)
+    this.asking++
+    let readId: string | undefined
     try {
-      const ack = await this.ack({ type: 'read.request', target }, READ_TIMEOUT_MS)
-      return ask.read === null ? ack : { ...ack, read: ask.read }
+      const msg = await this.request({ type: 'read.request', target }, READ_TIMEOUT_MS)
+      if (msg.type !== 'ack') throw new Error('unexpected response')
+      readId = msg.readId
+      const ack: AckResult = { ok: msg.ok, error: msg.error }
+      // bound by the id the server gave this request, never by arrival order or target: reads are queued, and other
+      // devices' reads for the same contract reach this client too
+      const read = readId === undefined ? undefined : this.seenReads.get(readId)
+      if (read) return { ...ack, read }
+      // the read is still on its way: it is marked this client's own when it arrives
+      if (readId !== undefined && target.mode === 'apply') this.ownAhead = new Set([...this.ownAhead, readId].slice(-MAX_READS))
+      return ack
     } finally {
-      this.asks = this.asks.filter((a) => a !== ask)
+      this.asking--
+      if (readId !== undefined) this.seenReads.delete(readId)
+      if (this.asking === 0) this.seenReads.clear()
     }
   }
 
@@ -343,6 +369,21 @@ export class BcaConnection {
   /** Forgets the taught box sizes of one size, or all (null); this PC only. */
   async forgetFreight(size: number | null): Promise<void> {
     await this.ackOrThrow({ type: 'freight.forget', size })
+  }
+
+  /** REPORT READ: keeps read `readId`'s capture with a report naming `contractId`; the ack refuses a capture not kept. */
+  reportRead(readId: string, contractId: string): Promise<AckResult> {
+    return this.ack({ type: 'read.report', readId, contractId })
+  }
+
+  /** Opens the captures folder in the file manager (this PC only). */
+  openCapturesFolder(): Promise<AckResult> {
+    return this.ack({ type: 'captures.openFolder' })
+  }
+
+  /** FIX: allows the LAN port through Windows Firewall (this PC only); the status' `firewall` follows the ack. */
+  fixFirewall(): Promise<AckResult> {
+    return this.ack({ type: 'firewall.fix' })
   }
 
   /** Restarts BCA into the downloaded update (this PC only); resolves with the ack, which refuses when none is ready. */
@@ -364,13 +405,29 @@ export class BcaConnection {
     return msg.dataUrl
   }
 
-  dismissRead(): void {
-    this.update({ read: null })
+  /** Drops a read from this client's queue: the one on show, or the read `id`; the next one waiting shows. */
+  dismissRead(id: string | undefined = this.snapshot.read?.id): void {
+    if (id !== undefined) this.removeRead(id)
+  }
+
+  /** Puts a waiting read on show. */
+  showRead(id: string): void {
+    const read = this.snapshot.reads.find((r) => r.id === id)
+    if (read && read !== this.snapshot.read) this.update({ read })
   }
 
   /** Shows a read again on this client (its auto-apply was undone), to review it. */
   restoreRead(read: ReadResult): void {
-    this.update({ read })
+    this.update({ reads: [...this.snapshot.reads.filter((r) => r.id !== read.id), read].slice(-MAX_READS), read })
+  }
+
+  /** the read on show leaves for the one after it, else the one before it */
+  private removeRead(id: string): void {
+    const { reads, read } = this.snapshot
+    const i = reads.findIndex((r) => r.id === id)
+    if (i < 0) return
+    const rest = reads.filter((r) => r.id !== id)
+    this.update({ reads: rest, read: read?.id === id ? (rest[i] ?? rest[i - 1] ?? null) : read })
   }
 
   private async ackOrThrow(body: DistributiveOmit<ClientMsg, 'requestId'>): Promise<void> {
@@ -468,23 +525,31 @@ export class BcaConnection {
         // is checked here too, and a tablet plays only its own presses (LOCAL SOUND, useControl)
         if (this.snapshot.local && this.snapshot.settings?.flight.sounds !== false) (this.sound ?? flightSound()).play(msg.sound)
         break
+      case 'readQueue':
+        this.update({ readQueue: msg.queue })
+        break
       case 'status':
         this.update({ status: msg })
         break
       case 'read.result': {
         const result = msg.result
         const target = result.target
-        // the server answers every request for the running target with this one read (a second request joins it)
-        const mine = target ? this.asks.filter((a) => a.read === null && a.target.contractId === target.contractId && a.target.mode === target.mode) : []
-        for (const a of mine) a.read = result
+        // a targeted read may answer one of this client's requests: its ack (just after) names it
+        if (target && this.asking > 0) this.seenReads.set(result.id, result)
+        // this client's own read is known as it arrives: its copy names the pending request (or its ack came first), so
+        // `ownRead` changes with `reads` and the app judges the read as its own (CF-R16)
+        const own = target?.mode === 'apply' && ((msg.requestId !== undefined && this.pending.has(msg.requestId)) || this.ownAhead.delete(result.id))
         // a CAPTURE FROM SCREEN fills the editor that asked, through its readNow: it never replaces the read under
         // review, here or on any other client (CF-R15)
         if (target?.mode === 'fill') break
-        this.update(mine.length > 0 ? { read: result, ownRead: result.id } : { read: result })
+        const reads = [...this.snapshot.reads.filter((r) => r.id !== result.id), result].slice(-MAX_READS)
+        const shown = this.snapshot.read
+        const read = shown && reads.some((r) => r.id === shown.id) ? shown : result
+        this.update(own ? { reads, read, ownRead: result.id } : { reads, read })
         break
       }
       case 'read.applied':
-        if (this.snapshot.read?.id === msg.readId) this.update({ read: null })
+        this.removeRead(msg.readId)
         break
       case 'capture.taken':
         this.update({ captures: this.snapshot.captures + 1 })

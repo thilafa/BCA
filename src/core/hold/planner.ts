@@ -155,10 +155,12 @@ function placeOnGrid(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 
   const ordered = [...units.values()].sort((a, b) => dropOf(a[0]!.id) - dropOf(b[0]!.id) || loadOf(a[0]!.id) - loadOf(b[0]!.id))
   const lastDrop = ordered.length ? dropOf(ordered[ordered.length - 1]![0]!.id) : -1
 
-  const runPass = (queue: PlanBox[][], shaping: boolean, row = 0): Pass => {
+  // onePad: the §7 bay order; off, the earlier order (open bays before a fresh one), kept as a never-worse fallback
+  const runPass = (queue: PlanBox[][], shaping: boolean, row: number, onePad: boolean): Pass => {
     const slots = seeds.map((s) => ({ ...s }))
     const byBox = new Map(slots.map((s) => [s.box.id, s]))
-    const open: BayCtx[] = []
+    // a seeded bay (fixed or pinned cargo) is occupied: home for its stops, open cargo for the others
+    const open: BayCtx[] = onePad ? loadable.filter((b) => slots.some((s) => s.bay === b.idx)) : []
     const failedUnits = new Set<string>()
     let homeless = 0
     const concessions: Concession[] = []
@@ -167,27 +169,53 @@ function placeOnGrid(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 
       const drop = dropOf(unit[0]!.id)
       const stop = unit[0]!.dropIndex
       const deep = drop === lastDrop
-      // whole unit clean, then a fresh bay, then spilled, then per-box concessions; bays already holding this stop count as home
+      // one pad per destination while empty pads remain (spec §7): a bay already holding this stop, then an empty bay
+      // that fits the whole unit, then an open bay holding other stops; then spilled, then per-box concessions.
+      // Without onePad: home, then any open bay, then the first fresh bay (the smallest for the final delivery)
       const has = (b: BayCtx): boolean => slots.some((s) => s.bay === b.idx && s.stop === stop)
-      const homes = open
-        .filter(has)
-        .concat(loadable.filter((b) => !open.includes(b) && has(b)))
-        .concat(open.filter((b) => !has(b)))
+      const own = open.filter(has).concat(loadable.filter((b) => !open.includes(b) && has(b)))
       const seat = (cfg: BayCtx[]): Slot[] | null =>
         row && shaping && cfg.length === 1 && cfg[0]!.solo
           ? seatBlock(cfg[0]!, slots, unit, load, drop, row)
           : seatUnit(cfg, slots, unit, load, drop, shaping, deep)
+      const take = (b: BayCtx): void => {
+        if (!open.includes(b)) open.push(b)
+      }
       let placed: Slot[] | null = null
-      for (const b of homes) if ((placed = seat([b]))) break
-      if (!placed) {
-        // final delivery opens the smallest bay that fits whole, else it hogs the big bay's rows a mid-run stop needed
-        const fresh = loadable.filter((b) => !open.includes(b))
-        if (deep) fresh.sort((a, b) => a.cw * a.dl * a.h - b.cw * b.dl * b.h)
-        for (const next of deep ? fresh : fresh.slice(0, 1))
+      for (const b of own) if ((placed = seat([b]))) break
+      if (!onePad) {
+        if (!placed) for (const b of open.filter((b) => !has(b))) if ((placed = seat([b]))) break
+        if (!placed) {
+          const fresh = loadable.filter((b) => !open.includes(b))
+          if (deep) fresh.sort((a, b) => a.cw * a.dl * a.h - b.cw * b.dl * b.h)
+          for (const next of deep ? fresh : fresh.slice(0, 1))
+            if ((placed = seat([next]))) {
+              take(next)
+              break
+            }
+        }
+      }
+      // final delivery opens the smallest bay that fits whole, else it hogs the big bay's rows a mid-run stop needed
+      const empty = loadable.filter((b) => !open.includes(b) && !has(b))
+      if (deep) empty.sort((a, b) => a.cw * a.dl * a.h - b.cw * b.dl * b.h)
+      if (!placed && onePad)
+        for (const next of empty)
           if ((placed = seat([next]))) {
-            open.push(next)
+            take(next)
             break
           }
+      if (!placed && onePad) for (const b of open.filter((b) => !has(b))) if ((placed = seat([b]))) break
+      // too big for any one bay: spread over its own bays and as few empty ones as hold it, before mixing
+      if (!placed && onePad && empty.length) {
+        const volume = unit.reduce((n, b) => n + b.size, 0)
+        const room = (b: BayCtx): number => b.cw * b.dl * b.h
+        let cap = own.reduce((n, b) => n + room(b), 0)
+        for (let k = 1; k <= empty.length && !placed; k++) {
+          cap += room(empty[k - 1]!)
+          if (cap < volume || (k === 1 && !own.length)) continue
+          const cfg = own.concat(empty.slice(0, k))
+          if ((placed = seat(cfg))) for (const b of cfg) if (placed.some((s) => s.bay === b.idx)) take(b)
+        }
       }
       if (!placed && open.length) placed = seat(open)
       if (!placed) {
@@ -205,17 +233,6 @@ function placeOnGrid(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 
     return { slots, byBox, failedUnits, homeless, concessions }
   }
 
-  // the most window-constrained cargo shouldn't go last; on homeless boxes, retry with their units placed first
-  const solve = (shaping: boolean, row = 0): Pass => {
-    const pass = runPass(ordered, shaping, row)
-    if (!pass.homeless) return pass
-    const failed = (u: PlanBox[]): boolean => pass.failedUnits.has(unitKey(u[0]!))
-    const retry = runPass(ordered.filter(failed).concat(ordered.filter((u) => !failed(u))), shaping, row)
-    const better =
-      retry.homeless < pass.homeless || (retry.homeless === pass.homeless && retry.concessions.length < pass.concessions.length)
-    return better ? retry : pass
-  }
-
   // blocks win unless they cost boxes
   const soloDepth = (p: Pass): number => Math.max(0, ...p.slots.filter((s) => all[s.bay]!.solo).map((s) => s.d + s.dl))
   const stuck = (p: Pass): number => {
@@ -228,6 +245,25 @@ function placeOnGrid(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 
     return n
   }
   const grade = (p: Pass): number[] => [p.homeless, stuck(p), p.concessions.length]
+  // the most window-constrained cargo shouldn't go last; on homeless boxes, retry with their units placed first
+  const solveWith = (shaping: boolean, row: number, onePad: boolean): Pass => {
+    const pass = runPass(ordered, shaping, row, onePad)
+    if (!pass.homeless) return pass
+    const failed = (u: PlanBox[]): boolean => pass.failedUnits.has(unitKey(u[0]!))
+    const retry = runPass(ordered.filter(failed).concat(ordered.filter((u) => !failed(u))), shaping, row, onePad)
+    const better =
+      retry.homeless < pass.homeless || (retry.homeless === pass.homeless && retry.concessions.length < pass.concessions.length)
+    return better ? retry : pass
+  }
+  // one pad per destination (§7) unless it packs worse than the earlier bay order
+  const solve = (shaping: boolean, row = 0): Pass => {
+    const pad = solveWith(shaping, row, true)
+    const padGrade = grade(pad)
+    // nothing beats a clean pass
+    if (padGrade.every((n) => n === 0)) return pad
+    const before = solveWith(shaping, row, false)
+    return beats(grade(before), padGrade) ? before : pad
+  }
   let pass = solve(true)
   if (loadable.some((b) => b.solo)) {
     const sides = new Set<number>()

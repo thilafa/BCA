@@ -89,10 +89,9 @@ async function start(): Promise<ServerHandle> {
     port: 0,
     onOpenWindow,
     devices,
-    onRead: (c) => {
-      captured = c
-      return new Promise<ReadOutcome>(() => {})
-    }
+    // the shot is taken when the test calls captured(); its read never ends
+    onCapture: () => new Promise<{ shot: unknown }>((r) => (captured = () => r({ shot: 'png' }))),
+    onReadShot: () => new Promise<ReadOutcome>(() => {})
   })
 }
 

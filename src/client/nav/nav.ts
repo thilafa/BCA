@@ -126,11 +126,13 @@ export interface KeyLightInput {
   warnings: number
   /** cargo is aboard off the grid */
   offGrid: boolean
+  /** the read queue refused a press (full) or a capture failed, for the few seconds its chip says so */
+  readQueueNotice?: boolean
 }
 
 /** the BCA key's status dot: red when something is broken, amber when something needs a look */
 export function keyLight(input: KeyLightInput): 'ok' | 'attention' | 'down' {
   if (!input.connected || input.logOk === false || input.stateError) return 'down'
-  if ((input.telemetryOn && input.telemetry !== 'connected') || input.updateReady || input.warnings > 0 || input.offGrid) return 'attention'
+  if ((input.telemetryOn && input.telemetry !== 'connected') || input.updateReady || input.warnings > 0 || input.offGrid || input.readQueueNotice === true) return 'attention'
   return 'ok'
 }

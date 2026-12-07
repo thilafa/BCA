@@ -4,7 +4,7 @@ import { QuickFix, type QuickFixProps } from './QuickFix'
 
 export interface AddContractProps {
   onClose: () => void
-  /** CAPTURE SCREEN: the shell's read of the game screen (what the top band's SCAN did); the shell closes this after */
+  /** CAPTURE SCREEN: the shell's read of the game screen (what the top band's SCAN did); the shell closes this once the shot is taken */
   onCapture: () => void
   /** a capture is running: CAPTURE SCREEN shows READING… */
   capturing: boolean

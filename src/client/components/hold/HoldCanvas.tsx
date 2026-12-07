@@ -8,11 +8,11 @@ import { isSupported } from '@core/hold/support'
 import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
 import { codeOf, UNKNOWN_MARK } from '@core/model/commodityCodes'
 import { normalizeDirection, sameDirection, type CameraDirection } from '@shared/camera'
-import { locationColor } from '../locationColors'
 import { BayShell } from './BayShell'
 import { HoldMarks } from './HoldMarks'
 import { holdCompass } from './holdCompass'
 import { BoxMesh } from './BoxMesh'
+import { boxColorIndex, type ColorBy } from './colorBy'
 import { HoldHtml } from './HoldHtml'
 import { HtmlTarget } from './htmlTarget'
 import { useEscClaim } from '../../nav/escClaim'
@@ -24,7 +24,6 @@ import {
   boxFill,
   boxWorldPosition,
   brightFill,
-  fadedFill,
   cameraClip,
   cameraFrame,
   fitCamera,
@@ -52,13 +51,19 @@ const PAD_MARGIN = 0.6
 
 /** no marks given (the calibration tool draws no boxes) */
 const NO_CODES: ReadonlyMap<string, string> = new Map()
+/** no commodity colours given: COLOR BY · CARGO paints every box steel */
+const NO_COLORS: ReadonlyMap<string, number> = new Map()
 
 export interface HoldCanvasProps {
   hold: ShipHold
   placements: BoxPlacement[]
   boxes: HoldBox[]
-  /** the run's cargo marks (commodityCodes): each box wears its commodity's on its top face; `??` without one */
+  /** the run's cargo marks (commodityCodes): each box wears its commodity's on its top and four sides; `??` without one */
   codes?: ReadonlyMap<string, string>
+  /** what a box's colour means (COLOR BY); 'location' when absent: the overlay card and the calibration tool */
+  colorBy?: ColorBy
+  /** commodityColors(codes): the commodity colours COLOR BY · CARGO paints with */
+  cargoColors?: ReadonlyMap<string, number>
   /** the boxes in play at the stop, box id -> its badge (the pull order; empty: none): outlined, never dimmed */
   highlight: Record<string, string>
   /** draw every non-highlighted box 30 % dimmer (70 % opacity), its color mixed toward steel */
@@ -67,7 +72,7 @@ export interface HoldCanvasProps {
   selected?: string | null
   /** boxes hovered or pinned in a list or the destination legend: a lighter tint and an outline */
   bright?: readonly string[]
-  /** something is pinned: every box not bright fades strongly (the box being moved never does) */
+  /** something is pinned: every box not bright turns to x-ray (the box being moved never does) */
   fadeOthers?: boolean
   /** told when a mouse drag starts and ends (the lists ignore hovers meanwhile) */
   onDragging?: (dragging: boolean) => void
@@ -80,6 +85,11 @@ export interface HoldCanvasProps {
   onMoveBox?: (placement: BoxPlacement) => void
   /** the boxes that can be moved; every box on a bay when absent */
   movable?: readonly string[]
+  /**
+   * a tap or click on a box that is not a drag: its id; a tap or click on no box: null. Absent: boxes take no
+   * pointer beyond moving (the calibration tool, the overlay card)
+   */
+  onPickBox?: (boxId: string | null) => void
   /**
    * per box on view, the index of the stop it leaves at (Infinity: never). When given, a box rests only
    * on carriers listed here that stay aboard at least as long as it does: the planner's rule for a pin
@@ -170,9 +180,12 @@ function carriesOthers(bays: Bay[], placements: BoxPlacement[], boxId: string): 
   })
 }
 
+/** two spots that are the same place, the same way round */
+const samePlace = (a: BoxPlacement, b: BoxPlacement): boolean =>
+  (['bayId', 'x', 'y', 'z', 'w', 'l', 'h', 'rotated'] as const).every((k) => a[k] === b[k])
+
 /** two ghosts that draw the same */
-const sameSnap = (a: SnapResult, b: SnapResult): boolean =>
-  a.legal === b.legal && (['bayId', 'x', 'y', 'z', 'w', 'l', 'h', 'rotated'] as const).every((k) => a.placement[k] === b.placement[k])
+const sameSnap = (a: SnapResult, b: SnapResult): boolean => a.legal === b.legal && samePlace(a.placement, b.placement)
 
 /** what HoldScene reads off a pointer event (R3F copies the DOM event's fields; tests pass them plainly) */
 interface PointerFields {
@@ -273,6 +286,8 @@ export interface HoldSceneProps extends HoldCanvasProps {
   onNote?: (note: string | null) => void
   /** the ship hologram: grids at their calibrated placements, the hull behind them */
   holo?: HoloSceneData
+  /** the canvas's onPointerMissed calls through this (a click or tap that hit no box): set while onPickBox is */
+  pointerMissed?: { current: ((e: MouseEvent) => void) | null }
 }
 
 /** Plane size [w, h] before it is turned to lie across the bay's up axis. */
@@ -293,6 +308,8 @@ export function HoldScene({
   bright,
   fadeOthers = false,
   codes = NO_CODES,
+  colorBy = 'location',
+  cargoColors = NO_COLORS,
   view,
   direction,
   onMoveBox,
@@ -305,7 +322,9 @@ export function HoldScene({
   htmlTarget,
   onNote,
   holo,
-  selectedBay = null
+  selectedBay = null,
+  onPickBox,
+  pointerMissed
 }: HoldSceneProps): React.JSX.Element {
   const [move, setMove] = useState<Move | null>(null)
   const [ghost, setGhost] = useState<SnapResult | null>(null)
@@ -314,11 +333,35 @@ export function HoldScene({
   const lastHit = useRef<BayHit | null>(null)
   // where the latest press went down on screen: a release near it is a tap
   const downAt = useRef<{ x: number; y: number } | null>(null)
+  // where the mouse press that started a drag went down: a release near it is a click (a pick), not a move
+  const dragFrom = useRef<{ x: number; y: number } | null>(null)
+  // the latest press anywhere, and whether a move was under way then: the canvas's miss is a tap on no box
+  const lastPress = useRef<{ x: number; y: number; moving: boolean } | null>(null)
+  // the box a finger's tap last picked: only a second tap on it, with nothing changed since, selects it for a move
+  // (LCC-R25). Any move's end and any change of the isolate the canvas did not cause start it over
+  const lastTapped = useRef<string | null>(null)
+  // a pick was just reported: the isolate change it brings (the screen pins its group) is the canvas's own
+  const pickPending = useRef(false)
+  // read through refs: a new callback or placements array each render must not re-add the window listeners mid-drag
+  const pickRef = useRef(onPickBox)
+  pickRef.current = onPickBox
+  const picking = onPickBox !== undefined
+  const placementsRef = useRef(placements)
+  placementsRef.current = placements
   const groups = useRef(new Map<string, Group>())
   const canvas = useThree((s) => s.gl?.domElement)
   const byBox = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes])
   const canMove = useMemo(() => (movable ? new Set(movable) : null), [movable])
   const brightSet = useMemo(() => new Set(bright ?? []), [bright])
+  // what is isolated now: a chip pinning, unpinning or re-pinning from outside the canvas changes it
+  const isolateKey = fadeOthers ? [...brightSet].sort().join('\n') : ''
+  const seenIsolate = useRef(isolateKey)
+  useEffect(() => {
+    if (seenIsolate.current === isolateKey) return
+    seenIsolate.current = isolateKey
+    if (pickPending.current) pickPending.current = false
+    else lastTapped.current = null
+  }, [isolateKey])
   // one bay numbers its height ruler: the first loadable one
   const rulerBay = hold.bays.find((b) => b.autoLoad) ?? hold.bays[0]
   const pad = useMemo(() => offGridPad(hold.bays, offGrid ?? []), [hold.bays, offGrid])
@@ -364,6 +407,30 @@ export function HoldScene({
       window.removeEventListener('pointercancel', clear)
     }
   }, [])
+
+  // a click or tap that hit no box (the canvas's onPointerMissed): null, unless it was an orbit drag (its press too far
+  // away) or a move was under way at its press (the move's own tap handled it)
+  // (R3F also reports a still right-click or a double-click on nothing as a miss: only a click counts)
+  useEffect(() => {
+    if (!picking || !pointerMissed) return
+    // capture: seen before any box handler, so `moving` is the state the press found
+    const press = (e: PointerEvent): void => {
+      lastPress.current = { x: e.clientX, y: e.clientY, moving: moveRef.current !== null }
+    }
+    window.addEventListener('pointerdown', press, true)
+    pointerMissed.current = (e: MouseEvent): void => {
+      const from = lastPress.current
+      lastPress.current = null
+      if (e.type !== 'click' || !from || from.moving || moveRef.current) return
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > TAP_SLOP) return
+      lastTapped.current = null
+      pickRef.current?.(null)
+    }
+    return () => {
+      window.removeEventListener('pointerdown', press, true)
+      pointerMissed.current = null
+    }
+  }, [picking, pointerMissed])
 
   /**
    * Where a pointer ray first meets a loadable bay: its floor or a box standing in it (never the box being moved),
@@ -459,6 +526,8 @@ export function HoldScene({
     if (commit && pending && m?.mode === 'drag') snap(targetOf(pending.ray, m.boxId), m)
     const g = ghostRef.current
     if (commit && g && g.legal && m) onMoveBox?.(g.placement)
+    // a move committed or cancelled: the next tap on any box is a first tap
+    if (m) lastTapped.current = null
     moveRef.current = null
     ghostRef.current = null
     lastHit.current = null
@@ -486,7 +555,21 @@ export function HoldScene({
     window.addEventListener('keydown', key)
     if (move.mode === 'tap') return () => window.removeEventListener('keydown', key)
     const up = (e: PointerEvent): void => {
-      if (move.pointerId === null || e.pointerId === move.pointerId) finish()
+      if (move.pointerId !== null && e.pointerId !== move.pointerId) return
+      const from = dragFrom.current
+      dragFrom.current = null
+      // a click: released where it was pressed, the box not taken anywhere (no ghost, or one on its own spot from a
+      // shaking hand); nothing is committed and the box is picked
+      const pick = pickRef.current
+      const at = placementsRef.current.find((p) => p.boxId === move.boxId)
+      const g = ghostRef.current
+      const click = pick && from && Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP && (!g || (at && samePlace(g.placement, at)))
+      if (!click) {
+        finish()
+        return
+      }
+      finish(false)
+      pick(move.boxId)
     }
     const cancel = (): void => finish(false)
     window.addEventListener('pointerup', up)
@@ -524,6 +607,8 @@ export function HoldScene({
     const hit = targetOf(e.ray, m.boxId)
     if (!hit) {
       finish(false)
+      lastTapped.current = null
+      pickRef.current?.(null)
       return
     }
     snap(hit, m)
@@ -535,26 +620,51 @@ export function HoldScene({
     // a finger selects on release (a tap) and otherwise turns the view; the mouse drags right away
     if (isTouch(e)) return
     e.stopPropagation()
+    dragFrom.current = screenAt(e)
     const next: Move = { boxId: p.boxId, mode: 'drag', pointerId: e.nativeEvent?.pointerId ?? null, turned: p.rotated }
     begin(next)
     onDragChange?.(true)
   }
 
-  const boxUp = (p: BoxPlacement, e: ThreeEvent<PointerEvent>, movableHere: boolean): void => {
-    if (!isTouch(e) || !isTap(e)) return
-    e.stopPropagation()
+  /**
+   * A release on a box. A drag ends on the window's pointer-up instead; the mouse takes no part in a tap move.
+   * With onPickBox (LCC-R25): a finger's first tap on a box only picks it (the screen isolates its group); a second
+   * tap on that same movable box, still isolated, selects it for a move (a chip's pin or a tap on another box of the
+   * group does not count as the first tap); a tap on the selected box again cancels the move and keeps the isolate. Without onPickBox a finger's tap selects a movable box at once, as before.
+   * With a box selected, a tap on another box on a bay stacks onto it when legal.
+   */
+  const boxUp = (p: BoxPlacement, e: ThreeEvent<PointerEvent>, movableHere: boolean, onBay: boolean): void => {
     const m = moveRef.current
+    if (m?.mode === 'drag') return
+    const touch = isTouch(e)
+    const pick = pickRef.current
+    if (!touch && (m || !pick)) return
+    // a box off the bays while one is selected: the catch-all behind it takes the tap (a cancel)
+    if (m && !onBay) return
+    if (!isTap(e)) return
+    e.stopPropagation()
+    // the screen answered the last pick before this tap, or never will: a later isolate change is not the canvas's
+    pickPending.current = false
     const select = (): void => begin({ boxId: p.boxId, mode: 'tap', pointerId: null, turned: p.rotated })
-    if (m?.mode === 'tap' && m.boxId === p.boxId) {
+    if (!m) {
+      // the second tap on the box the finger's last tap picked, its group still isolated (a chip's pin is no first tap)
+      const again = fadeOthers && brightSet.has(p.boxId) && lastTapped.current === p.boxId
+      if (touch && movableHere && (!pick || again)) {
+        select()
+        return
+      }
+      // a box that cannot move tapped again lets go (the screen unpins): the next tap on it starts over
+      lastTapped.current = touch && !again ? p.boxId : null
+      pickPending.current = pick !== undefined
+      pick?.(p.boxId)
+      return
+    }
+    if (m.boxId === p.boxId) {
       finish(false)
       return
     }
-    if (m?.mode !== 'tap') {
-      if (!m && movableHere) select()
-      return
-    }
     // a tap on another box while one is selected: stack onto its top when that is legal, else select the
-    // tapped box instead (one that cannot move keeps the red ghost)
+    // tapped box instead (one that cannot move keeps the red ghost); neither picks: the pin stays as it is
     const hit = targetOf(e.ray, m.boxId)
     if (hit) snap(hit, m)
     if (hit && ghostRef.current?.legal) finish()
@@ -568,13 +678,14 @@ export function HoldScene({
     const picked = p.boxId === selected || (move?.mode === 'tap' && move.boxId === p.boxId)
     // the box being moved shows at full strength, whatever is pinned
     const moving = move?.boxId === p.boxId
-    const tone = brightSet.has(p.boxId) ? 'bright' : fadeOthers && !picked && !moving ? 'faded' : undefined
+    const tone = brightSet.has(p.boxId) ? 'bright' : fadeOthers && !picked && !moving ? 'xray' : undefined
     const dimmed = tone === undefined && dimOthers && badge === undefined && !picked && !moving
-    const base = boxFill(known ? locationColor(box.destId!) : null)
-    const fill = tone === 'bright' ? brightFill(base) : tone === 'faded' ? fadedFill(base) : base
+    // COLOR BY: its destination's colour or its commodity's; an x-ray box keeps its base colour
+    const base = boxFill(boxColorIndex(colorBy, box, cargoColors))
+    const fill = tone === 'bright' ? brightFill(base) : base
     const movableHere = onBay && onMoveBox !== undefined && (canMove === null || canMove.has(p.boxId))
-    // while a box is selected by touch, every box on a bay is a spot to stack onto
-    const tappable = movableHere || (onBay && move?.mode === 'tap')
+    // while a box is selected by touch, every box on a bay is a spot to stack onto; with onPickBox, every box is a pick
+    const tappable = movableHere || (onBay && move?.mode === 'tap') || picking
     return (
       <BoxMesh
         key={p.boxId}
@@ -590,7 +701,7 @@ export function HoldScene({
         dimmed={dimmed}
         tone={tone}
         onPointerDown={movableHere ? (e) => boxDown(p, e) : tappable ? pressed : undefined}
-        onPointerUp={tappable ? (e) => boxUp(p, e, movableHere) : undefined}
+        onPointerUp={tappable ? (e) => boxUp(p, e, movableHere, onBay) : undefined}
       />
     )
   }
@@ -788,6 +899,8 @@ export default function HoldCanvas({ hologram, onHologram, onHologramEntry, onDr
   }
   // the HTML labels' one element: set before the canvas renders its scene, never moved
   const wrapper = useRef<HTMLDivElement>(null)
+  // a click or tap that hit no box, handed to the scene (set there while onPickBox is)
+  const missed = useRef<((e: MouseEvent) => void) | null>(null)
   const onDragChange = (d: boolean): void => {
     // switch the controls off at once: the orbit handler already saw this pointer-down
     if (controls.current) controls.current.enabled = !d
@@ -837,6 +950,7 @@ export default function HoldCanvas({ hologram, onHologram, onHologramEntry, onDr
         gl={{ antialias: true }}
         camera={{ fov: FOV, position: [20, 16, 20] }}
         frameloop="demand"
+        onPointerMissed={(e) => missed.current?.(e)}
         onCreated={({ gl }) => {
           glCanvas.current = gl.domElement
           setCanvasEl(gl.domElement)
@@ -852,6 +966,7 @@ export default function HoldCanvas({ hologram, onHologram, onHologramEntry, onDr
           onMoving={onMoving}
           htmlTarget={wrapper}
           onNote={setNote}
+          pointerMissed={missed}
         />
       </Canvas>
       {shown.note && (

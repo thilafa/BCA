@@ -15,10 +15,11 @@ import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import QRCode from 'qrcode'
-import { CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, READER_LOCAL_ONLY, TOO_LATE_TO_UNDO, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
+import { CAPTURE_SETTINGS_LOCAL_ONLY, FIREWALL_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, PAIRING_CODE_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, MAX_QUEUED_CAPTURES, READ_QUEUE_FULL, READER_LOCAL_ONLY, TOO_LATE_TO_UNDO, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
-import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
+import { HTTPS_NOT_SET_UP, isAuthorized, pairingCookies, pairingCookieValues, pickLanAddress, READ_ALREADY_APPLIED, READ_TARGET_UNKNOWN, startServer, type InterfaceMap, type ReadOutcome, type ServerHandle } from '../../src/main/server'
 import { createCa, openTls, TLS_FAILED, TLS_NO_ENCRYPTION, TlsUnavailableError, type Tls } from '../../src/main/tls'
+import { entryPage, entryPageCsp, HTTP_CHOICE_COOKIE, PROBE_PATH, USE_HTTP_PATH } from '../../src/main/entryPage'
 
 const ref = loadReferenceData(resolve(__dirname, '../../data/reference'))
 const TOKEN = 'tok-secret-123'
@@ -265,69 +266,88 @@ describe('read.request', () => {
     matchedContractId: null,
     ...over
   })
-  let reading: ServerHandle
-  let onRead: Mock<() => Promise<ReadOutcome>>
+  type Capture = () => Promise<{ shot: unknown } | { error: string }>
+  let reading: ServerHandle | null
+  let onReadShot: Mock<(shot: unknown) => Promise<ReadOutcome>>
+  /** a server whose reader takes a shot ('png' unless `capture` says otherwise) and reads it with `read` */
+  const reader = async (read: (shot: unknown) => Promise<ReadOutcome>, capture: Capture = async () => ({ shot: 'png' })): Promise<ServerHandle> => {
+    await reading?.close()
+    onReadShot = vi.fn(read)
+    reading = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapture: capture, onReadShot })
+    return reading
+  }
+  /** reads that wait until released, in the order they started */
+  const held = (): { read: (shot: unknown) => Promise<ReadOutcome>; release: (result: ReadResult) => void; started: () => number } => {
+    const waiting: ((o: ReadOutcome) => void)[] = []
+    return {
+      read: () => new Promise((r) => waiting.push(r)),
+      release: (result) => waiting.shift()!({ result }),
+      started: () => waiting.length
+    }
+  }
   beforeEach(async () => {
-    onRead = vi.fn(async (): Promise<ReadOutcome> => ({ result: readResult() }))
-    reading = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onRead })
+    reading = null
+    await reader(async () => ({ result: readResult() }))
   })
-  afterEach(() => reading.close())
+  afterEach(() => reading?.close())
 
-  it('acks the requester and broadcasts the result to every client', async () => {
-    const a = await Client.open(reading.port)
-    const b = await Client.open(reading.port)
+  it('acks the requester and broadcasts the result to every client; the requester copy names its request', async () => {
+    const a = await Client.open(reading!.port)
+    const b = await Client.open(reading!.port)
     await a.waitFor('snapshot')
     await b.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q1' })
-    expect(await a.waitFor('read.result')).toEqual({ type: 'read.result', result: readResult() })
+    expect(await a.waitFor('read.result')).toEqual({ type: 'read.result', result: readResult(), requestId: 'q1' })
     expect(await b.waitFor('read.result')).toEqual({ type: 'read.result', result: readResult() })
-    expect(a.of('ack')).toEqual([{ type: 'ack', requestId: 'q1', ok: true }])
+    expect(a.of('ack')).toEqual([{ type: 'ack', requestId: 'q1', ok: true, readId: 'r1' }])
     expect(b.of('ack')).toEqual([])
+    expect(onReadShot).toHaveBeenCalledWith('png')
   })
 
   it('a capture error fails the ack and still reaches every client as a result', async () => {
-    const failed = readResult({ fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, error: 'SET THE GAME TO BORDERLESS WINDOWED' })
-    onRead.mockResolvedValue({ result: failed, error: 'SET THE GAME TO BORDERLESS WINDOWED' })
-    const a = await Client.open(reading.port)
-    const b = await Client.open(reading.port)
+    const s = await reader(async () => ({ result: readResult() }), async () => ({ error: 'SET THE GAME TO BORDERLESS WINDOWED' }))
+    const a = await Client.open(s.port)
+    const b = await Client.open(s.port)
     await b.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q2' })
-    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q2', ok: false, error: 'SET THE GAME TO BORDERLESS WINDOWED' })
-    expect((await b.waitFor('read.result')).result.error).toBe('SET THE GAME TO BORDERLESS WINDOWED')
+    const ack = await a.waitFor('ack')
+    expect(ack).toEqual({ type: 'ack', requestId: 'q2', ok: false, error: 'SET THE GAME TO BORDERLESS WINDOWED', readId: expect.any(String) })
+    const failed = (await b.waitFor('read.result')).result
+    expect(failed.error).toBe('SET THE GAME TO BORDERLESS WINDOWED')
+    // the requester's ack names its own read, so it is bound by identity, never by arrival order
+    expect(ack.readId).toBe(failed.id)
+    expect(onReadShot).not.toHaveBeenCalled()
   })
 
-  it('requests during a read share it: one read, one broadcast, an ack each', async () => {
-    let release!: () => void
-    onRead.mockImplementation(() => new Promise((r) => (release = () => r({ result: readResult() }))))
-    const a = await Client.open(reading.port)
-    const b = await Client.open(reading.port)
+  it('a hotkey press during a read takes its own capture and gets its own result', async () => {
+    const reads = held()
+    let shots = 0
+    const s = await reader(reads.read, async () => ({ shot: `png${++shots}` }))
+    const a = await Client.open(s.port)
     await a.waitFor('snapshot')
-    await b.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q3' })
-    b.send({ type: 'read.request', requestId: 'q4' })
-    await settle()
-    const hotkey = reading.requestRead()
-    release()
-    await hotkey
-    await a.waitFor('ack')
-    await b.waitFor('ack')
-    await settle()
-    expect(onRead).toHaveBeenCalledTimes(1)
-    expect(a.of('read.result')).toHaveLength(1)
-    expect(b.of('read.result')).toHaveLength(1)
-    expect(b.of('ack')).toEqual([{ type: 'ack', requestId: 'q4', ok: true }])
-    // the next request reads anew
-    onRead.mockImplementation(async () => ({ result: readResult() }))
-    a.send({ type: 'read.request', requestId: 'q5' })
+    await until(() => reads.started() === 1)
+    const hotkey = s.requestRead()
+    await until(() => shots === 2)
+    // the second shot waits for the first read: reads run one at a time, in capture order
+    expect(onReadShot.mock.calls).toEqual([['png1']])
+    reads.release(readResult({ id: 'first' }))
+    await until(() => reads.started() === 1)
+    reads.release(readResult({ id: 'second' }))
+    expect((await hotkey).result.id).toBe('second')
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q3', ok: true, readId: 'first' })
     await a.waitFor('read.result', 2)
-    expect(onRead).toHaveBeenCalledTimes(2)
+    expect(a.of('read.result').map((m) => m.result.id)).toEqual(['first', 'second'])
+    expect(onReadShot.mock.calls).toEqual([['png1'], ['png2']])
   })
 
   it('the hotkey path broadcasts without an ack; a throwing read becomes a failed result with a fixed message', async () => {
-    onRead.mockRejectedValue(new Error('boom C:\Users\someone\secret.txt'))
-    const a = await Client.open(reading.port)
+    const s = await reader(async () => {
+      throw new Error('boom C:\Users\someone\secret.txt')
+    })
+    const a = await Client.open(s.port)
     await a.waitFor('snapshot')
-    const outcome = await reading.requestRead()
+    const outcome = await s.requestRead()
     expect(outcome).toMatchObject({ error: 'READ FAILED', result: { error: 'READ FAILED' } })
     expect((await a.waitFor('read.result')).result.error).toBe('READ FAILED')
     expect(JSON.stringify(a.messages)).not.toContain('boom')
@@ -335,22 +355,95 @@ describe('read.request', () => {
   })
 
   it('a thrown read fails the requester ack with the fixed message', async () => {
-    onRead.mockRejectedValue(new Error('boom'))
-    const a = await Client.open(reading.port)
+    const s = await reader(async () => {
+      throw new Error('boom')
+    })
+    const a = await Client.open(s.port)
     await a.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q7' })
-    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q7', ok: false, error: 'READ FAILED' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q7', ok: false, error: 'READ FAILED', readId: expect.any(String) })
   })
 
-  it('a read that fails (a stalled OCR worker) frees the single-flight read: the next SCAN reads anew', async () => {
-    onRead.mockRejectedValueOnce(new Error('OcrTimeout'))
-    const a = await Client.open(reading.port)
+  it('an outcome without a result is never broadcast as is: it becomes READ FAILED', async () => {
+    const s = await reader(async () => ({}) as ReadOutcome)
+    const a = await Client.open(s.port)
+    await a.waitFor('snapshot')
+    a.send({ type: 'read.request', requestId: 'q10' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'q10', ok: false, error: 'READ FAILED', readId: expect.any(String) })
+    expect((await a.waitFor('read.result')).result).toMatchObject({ error: 'READ FAILED', fields: { objectives: [] } })
+  })
+
+  it('a read that fails (a stalled OCR worker) does not jam the queue: the next SCAN reads anew', async () => {
+    let first = true
+    const s = await reader(async () => {
+      if (first) {
+        first = false
+        throw new Error('OcrTimeout')
+      }
+      return { result: readResult() }
+    })
+    const a = await Client.open(s.port)
     await a.waitFor('snapshot')
     a.send({ type: 'read.request', requestId: 'q8' })
     expect((await a.waitFor('ack')).ok).toBe(false)
     a.send({ type: 'read.request', requestId: 'q9' })
-    expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'q9', ok: true })
-    expect(onRead).toHaveBeenCalledTimes(2)
+    expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'q9', ok: true, readId: 'r1' })
+    expect(onReadShot).toHaveBeenCalledTimes(2)
+  })
+
+  it('a capture error is broadcast at once, before the running read ends', async () => {
+    const reads = held()
+    let shots = 0
+    const s = await reader(reads.read, async () => (++shots === 1 ? { shot: 'png' } : { error: 'STAR CITIZEN WINDOW NOT FOUND' }))
+    const a = await Client.open(s.port)
+    await a.waitFor('snapshot')
+    a.send({ type: 'read.request', requestId: 'e1' })
+    await until(() => reads.started() === 1)
+    a.send({ type: 'read.request', requestId: 'e2' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'e2', ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND', readId: expect.any(String) })
+    expect(a.of('read.result').map((m) => m.result.error)).toEqual(['STAR CITIZEN WINDOW NOT FOUND'])
+    reads.release(readResult())
+    expect(await a.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'e1', ok: true, readId: 'r1' })
+  })
+
+  it('a full queue refuses the trigger with READ QUEUE FULL: no capture, no result', async () => {
+    const reads = held()
+    let shots = 0
+    const s = await reader(reads.read, async () => ({ shot: `png${++shots}` }))
+    const a = await Client.open(s.port)
+    await a.waitFor('snapshot')
+    // one being read and MAX_QUEUED_CAPTURES waiting
+    a.send({ type: 'read.request', requestId: 'f0' })
+    await until(() => reads.started() === 1)
+    for (let n = 1; n <= MAX_QUEUED_CAPTURES; n++) a.send({ type: 'read.request', requestId: `f${n}` })
+    await until(() => shots === MAX_QUEUED_CAPTURES + 1)
+    a.send({ type: 'read.request', requestId: 'full' })
+    expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 'full', ok: false, error: READ_QUEUE_FULL })
+    await settle()
+    expect(shots).toBe(MAX_QUEUED_CAPTURES + 1)
+    expect(a.of('read.result')).toEqual([])
+    expect(a.of('readQueue').at(-1)!.queue).toMatchObject({ reading: true, waiting: MAX_QUEUED_CAPTURES, fullAt: expect.any(String) })
+    for (let n = 0; n <= MAX_QUEUED_CAPTURES; n++) {
+      await until(() => reads.started() === 1)
+      reads.release(readResult({ id: `r${n}` }))
+    }
+    await a.waitFor('ack', MAX_QUEUED_CAPTURES + 2)
+    expect(a.of('read.result').map((m) => m.result.id)).toEqual(Array.from({ length: MAX_QUEUED_CAPTURES + 1 }, (_, n) => `r${n}`))
+  })
+
+  it('a new socket receives readQueue after session', async () => {
+    const reads = held()
+    const s = await reader(reads.read)
+    const idle = await Client.open(s.port)
+    await idle.waitFor('readQueue')
+    const types = idle.messages.map((m) => m.type)
+    expect(types.indexOf('readQueue')).toBeGreaterThan(types.indexOf('session'))
+    expect(idle.of('readQueue')[0]!.queue).toEqual({ reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null })
+    void s.requestRead()
+    await until(() => reads.started() === 1)
+    const late = await Client.open(s.port)
+    expect((await late.waitFor('readQueue')).queue).toMatchObject({ reading: true, waiting: 0, capturedAt: expect.any(String) })
+    reads.release(readResult())
   })
 
   describe('a targeted read (CAPTURE on one contract)', () => {
@@ -360,26 +453,25 @@ describe('read.request', () => {
 
     it('is bound to the contract it names: the result carries the target and is matched to it', async () => {
       accept('K1')
-      const a = await Client.open(reading.port)
+      const a = await Client.open(reading!.port)
       await a.waitFor('snapshot')
       a.send({ type: 'read.request', requestId: 't1', target: { contractId: 'K1', mode: 'apply' } })
-      expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't1', ok: true })
+      expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't1', ok: true, readId: 'r1' })
       expect((await a.waitFor('read.result')).result).toEqual(readResult({ target: { contractId: 'K1', mode: 'apply' }, matchedContractId: 'K1' }))
     })
 
     it('a failed targeted read still carries its target (the READ FAILED banner shows it)', async () => {
       accept('K1')
-      const failed = readResult({ fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, error: 'STAR CITIZEN WINDOW NOT FOUND' })
-      onRead.mockResolvedValue({ result: failed, error: 'STAR CITIZEN WINDOW NOT FOUND' })
-      const a = await Client.open(reading.port)
+      const s = await reader(async () => ({ result: readResult() }), async () => ({ error: 'STAR CITIZEN WINDOW NOT FOUND' }))
+      const a = await Client.open(s.port)
       await a.waitFor('snapshot')
       a.send({ type: 'read.request', requestId: 't2', target: { contractId: 'K1', mode: 'fill' } })
-      expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't2', ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND' })
+      expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't2', ok: false, error: 'STAR CITIZEN WINDOW NOT FOUND', readId: expect.any(String) })
       expect((await a.waitFor('read.result')).result).toMatchObject({ error: 'STAR CITIZEN WINDOW NOT FOUND', target: { contractId: 'K1', mode: 'fill' } })
     })
 
     it('refuses a contract that does not exist, or a malformed target, without reading', async () => {
-      const a = await Client.open(reading.port)
+      const a = await Client.open(reading!.port)
       await a.waitFor('snapshot')
       a.send({ type: 'read.request', requestId: 't3', target: { contractId: 'nope', mode: 'apply' } })
       expect(await a.waitFor('ack')).toEqual({ type: 'ack', requestId: 't3', ok: false, error: READ_TARGET_UNKNOWN })
@@ -393,35 +485,37 @@ describe('read.request', () => {
         a.send({ type: 'read.request', requestId: `proto${n}`, target: { contractId, mode: 'apply' } })
         expect(await a.waitFor('ack', n + 6)).toEqual({ type: 'ack', requestId: `proto${n}`, ok: false, error: READ_TARGET_UNKNOWN })
       }
-      expect(onRead).not.toHaveBeenCalled()
+      expect(onReadShot).not.toHaveBeenCalled()
     })
 
-    it('one read at a time: a request for another target while a read runs is refused; the same target joins it', async () => {
+    it('a targeted CAPTURE during a free scan is queued, not refused; each result carries its own target', async () => {
       accept('K1')
       accept('K2')
-      let release!: () => void
-      onRead.mockImplementation(() => new Promise((r) => (release = () => r({ result: readResult() }))))
-      const a = await Client.open(reading.port)
+      const reads = held()
+      const s = await reader(reads.read)
+      const a = await Client.open(s.port)
       await a.waitFor('snapshot')
-      a.send({ type: 'read.request', requestId: 'j1', target: { contractId: 'K1', mode: 'apply' } })
-      await settle()
-      a.send({ type: 'read.request', requestId: 'j2', target: { contractId: 'K2', mode: 'apply' } })
-      a.send({ type: 'read.request', requestId: 'j3' })
+      a.send({ type: 'read.request', requestId: 'j1' })
+      await until(() => reads.started() === 1)
+      a.send({ type: 'read.request', requestId: 'j2', target: { contractId: 'K1', mode: 'apply' } })
+      a.send({ type: 'read.request', requestId: 'j3', target: { contractId: 'K2', mode: 'fill' } })
       a.send({ type: 'read.request', requestId: 'j4', target: { contractId: 'K1', mode: 'apply' } })
-      await a.waitFor('ack', 2)
-      expect(a.of('ack')).toEqual([
-        { type: 'ack', requestId: 'j2', ok: false, error: READ_BUSY },
-        { type: 'ack', requestId: 'j3', ok: false, error: READ_BUSY }
-      ])
-      release()
+      await settle()
+      expect(a.of('ack')).toEqual([])
+      for (const id of ['free', 'k1', 'k2', 'k1again']) {
+        await until(() => reads.started() === 1)
+        reads.release(readResult({ id }))
+      }
       await a.waitFor('ack', 4)
-      expect(a.of('ack').slice(2)).toEqual([
-        { type: 'ack', requestId: 'j1', ok: true },
-        { type: 'ack', requestId: 'j4', ok: true }
+      expect(a.of('ack')).toEqual(['j1', 'j2', 'j3', 'j4'].map((requestId, n) => ({ type: 'ack', requestId, ok: true, readId: ['free', 'k1', 'k2', 'k1again'][n] })))
+      expect(a.of('read.result').map((m) => [m.result.id, m.result.target ?? null, m.result.matchedContractId])).toEqual([
+        ['free', null, null],
+        ['k1', { contractId: 'K1', mode: 'apply' }, 'K1'],
+        ['k2', { contractId: 'K2', mode: 'fill' }, 'K2'],
+        ['k1again', { contractId: 'K1', mode: 'apply' }, 'K1']
       ])
-      expect(onRead).toHaveBeenCalledTimes(1)
+      expect(onReadShot).toHaveBeenCalledTimes(4)
     })
-
   })
 
   it('without a reader the request is refused', async () => {
@@ -437,7 +531,7 @@ describe('server websocket', () => {
     const c = await Client.open(server.port)
     const snap = await c.waitFor('snapshot')
     await c.waitFor('status')
-    expect(c.messages.map((m) => m.type)).toEqual(['snapshot', 'session', 'connections', 'status'])
+    expect(c.messages.map((m) => m.type)).toEqual(['snapshot', 'session', 'readQueue', 'connections', 'status'])
     expect(c.of('session')[0]).toEqual({ type: 'session', local: true })
     expect(snap.state).toEqual(store.state)
     expect(snap.ships.length).toBe(ref.ships.length)
@@ -450,7 +544,7 @@ describe('server websocket', () => {
       type: 'status', log: { connected: false, path: null }, lanUrl: null, pairingCode: null, lanQr: null, codeRotation: null, lanError: null,
       lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false }, installs: [],
       hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [],
-      update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown', taughtSizes: {}, qt: null, startedAt: expect.any(String)
+      update: { state: 'disabled', version: null, error: null }, appVersion: 'unknown', taughtSizes: {}, qt: null, startedAt: expect.any(String), reportedReads: [], firewall: null
     })
   })
 
@@ -482,6 +576,25 @@ describe('server websocket', () => {
       expect((await c.waitFor('status')).appVersion).toBe('1.2.3')
     } finally {
       await versioned.close()
+    }
+  })
+
+  it('status carries the firewall', async () => {
+    let firewall: { state: 'allowed' | 'blocked' | 'fixing'; profile: 'Private' | 'Public' | 'Domain' } | null = null
+    // FIX from this PC acks at once (the fix waits on UAC); the status follows
+    const fix = vi.fn(() => new Promise<void>(() => {}))
+    const watched = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, getFirewall: () => firewall, onFirewallFix: fix })
+    try {
+      const c = await Client.open(watched.port)
+      expect((await c.waitFor('status')).firewall).toBeNull()
+      firewall = { state: 'blocked', profile: 'Public' }
+      watched.broadcastStatus()
+      expect((await c.waitFor('status', 2)).firewall).toEqual({ state: 'blocked', profile: 'Public' })
+      c.send({ type: 'firewall.fix', requestId: 'fw1' })
+      expect(await c.waitFor('ack')).toEqual({ type: 'ack', requestId: 'fw1', ok: true })
+      expect(fix).toHaveBeenCalledTimes(1)
+    } finally {
+      await watched.close()
     }
   })
 
@@ -1209,6 +1322,18 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     expect((await rawGet(ip, server.port, '/notices', { Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
   })
 
+  it('firewall.fix from a tablet is refused', async () => {
+    await server.close()
+    const fix = vi.fn(async () => {})
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, getFirewall: () => ({ state: 'blocked', profile: 'Private' }), onFirewallFix: fix })
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    expect((await lan.waitFor('status')).firewall).toEqual({ state: 'blocked', profile: 'Private' })
+    lan.send({ type: 'firewall.fix', requestId: 'fw1' })
+    expect(await lan.waitFor('ack')).toEqual({ type: 'ack', requestId: 'fw1', ok: false, error: FIREWALL_LOCAL_ONLY })
+    expect(FIREWALL_LOCAL_ONLY).toBe('THE FIREWALL CAN ONLY BE FIXED ON THIS PC')
+    expect(fix).not.toHaveBeenCalled()
+  })
+
   it('/holo/ follows the same pairing rules, and tells the hologram routes the request is not from this PC', async () => {
     await server.close()
     const holo = vi.fn((_req: http.IncomingMessage, res: http.ServerResponse, _url: URL, _local: boolean) => void res.writeHead(200).end('holo'))
@@ -1265,18 +1390,18 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
 
   it('read.request works from a paired LAN device (the tablet SCAN button)', async () => {
     await server.close()
-    const onRead = vi.fn(async () => ({ result: { id: 'r', at: '2026-11-26T10:00:00.000Z', engine: 'paddle' as const, model: null, ms: 1, fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, matchedContractId: null } }))
-    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onRead })
+    const onReadShot = vi.fn(async () => ({ result: { id: 'r', at: '2026-11-26T10:00:00.000Z', engine: 'paddle' as const, model: null, ms: 1, fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, matchedContractId: null } }))
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapture: async () => ({ shot: 'png' }), onReadShot })
     const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
     await lan.waitFor('snapshot')
     lan.send({ type: 'read.request', requestId: 'lr1' })
     expect((await lan.waitFor('ack')).ok).toBe(true)
     expect((await lan.waitFor('read.result')).result.id).toBe('r')
-    expect(onRead).toHaveBeenCalledTimes(1)
+    expect(onReadShot).toHaveBeenCalledTimes(1)
     // a targeted CAPTURE (the tablet's Manifest banner or contract editor) is gated like SCAN
     expect(store.dispatch({ type: 'contract.accepted', origin: 'log', id: 'K1', title: 'Haul', acceptedAt: '2026-11-30T10:00:00.000Z', rawPickup: null }).ok).toBe(true)
     lan.send({ type: 'read.request', requestId: 'lr2', target: { contractId: 'K1', mode: 'apply' } })
-    expect(await lan.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'lr2', ok: true })
+    expect(await lan.waitFor('ack', 2)).toEqual({ type: 'ack', requestId: 'lr2', ok: true, readId: 'r' })
     expect((await lan.waitFor('read.result', 2)).result.target).toEqual({ contractId: 'K1', mode: 'apply' })
   })
 
@@ -1284,14 +1409,8 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     await server.close()
     let finish!: () => void
     const result = { id: 'r', at: '2026-11-26T10:00:00.000Z', engine: 'paddle' as const, model: null, ms: 1, fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, matchedContractId: null }
-    const onRead = vi.fn(
-      (captured: () => void): Promise<ReadOutcome> =>
-        new Promise((r) => {
-          captured()
-          finish = () => r({ result })
-        })
-    )
-    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onRead })
+    const onReadShot = vi.fn((): Promise<ReadOutcome> => new Promise((r) => (finish = () => r({ result }))))
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapture: async () => ({ shot: 'png' }), onReadShot })
     const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
     // the main window: only it plays the shutter
     const local = await Client.open(server.port, '?window=1')
@@ -1304,6 +1423,21 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     await lan.waitFor('read.result')
     await local.waitFor('read.result')
     expect(lan.of('capture.taken')).toEqual([])
+  })
+
+  it('readQueue is broadcast to LAN sockets too', async () => {
+    await server.close()
+    let finish!: () => void
+    const result = { id: 'r', at: '2026-11-26T10:00:00.000Z', engine: 'paddle' as const, model: null, ms: 1, fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, matchedContractId: null }
+    const onReadShot = vi.fn((): Promise<ReadOutcome> => new Promise((r) => (finish = () => r({ result }))))
+    server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapture: async () => ({ shot: 'png' }), onReadShot })
+    const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
+    await lan.waitFor('readQueue')
+    void server.requestRead()
+    await until(() => lan.of('readQueue').some((m) => m.queue.reading))
+    expect(lan.of('readQueue').at(-1)!.queue).toMatchObject({ reading: true, capturedAt: expect.any(String) })
+    finish()
+    await until(() => lan.of('readQueue').at(-1)!.queue.reading === false)
   })
 
   it('freight.forget drops taught box sizes from this PC only; teaching stays open to a paired device', async () => {
@@ -2172,7 +2306,7 @@ describe('LAN HTTPS', () => {
       expect(sameName.header(false)).toBe('')
     })
 
-    it('plain HTTP: /ca.crt and /setup are served without pairing, everything else is 308 to HTTPS with the token kept', async () => {
+    it('plain HTTP: /ca.crt and /setup are served without pairing, pages get the entry check, the rest is 308 to HTTPS with the token kept', async () => {
       const ca = await rawGet(ip, server.port, '/ca.crt')
       expect(ca.status).toBe(200)
       expect(ca.headers['content-type']).toBe('application/x-x509-ca-cert')
@@ -2184,10 +2318,16 @@ describe('LAN HTTPS', () => {
       expect(setup.body).toContain(`href="https://${ip}:${server.port}/"`)
       expect(setup.body).not.toContain(TOKEN)
       expect(setup.headers['set-cookie']).toBeUndefined()
-      for (const path of ['/', `/?token=${TOKEN}`, '/assets/app.js?x=1', '/notices']) {
+      for (const path of ['/assets/app.js?x=1', '/notices']) {
         const r = await rawGet(ip, server.port, path)
         expect(r.status).toBe(308)
         expect(r.headers.location).toBe(`https://${ip}:${server.port}${path}`)
+        expect(r.headers['set-cookie']).toBeUndefined()
+      }
+      for (const path of ['/', `/?token=${TOKEN}`]) {
+        const r = await rawGet(ip, server.port, path)
+        expect(r.status).toBe(200)
+        expect(r.body).toBe(entryPage())
         expect(r.headers['set-cookie']).toBeUndefined()
       }
       for (const r of [ca, setup, await rawGet(ip, server.port, '/')]) expect(r.headers['strict-transport-security']).toBeUndefined()
@@ -2208,8 +2348,10 @@ describe('LAN HTTPS', () => {
       expect((await rawGet(ip, server.port, '/assets/app.js', { Host: `${outside}:${server.port}`, Cookie: `bca_token=${TOKEN}` })).status).toBe(200)
       const c = await Client.open(server.port, `?token=${TOKEN}`, { host: ip, headers: { Host: `${outside}:${server.port}` } })
       await c.waitFor('snapshot')
-      // an address the certificate covers still goes to HTTPS
-      expect((await rawGet(ip, server.port, `/?token=${TOKEN}`)).status).toBe(308)
+      // an address the certificate covers still goes to HTTPS (a page through the entry check first)
+      const covered = await rawGet(ip, server.port, `/?token=${TOKEN}`)
+      expect([covered.status, covered.body]).toEqual([200, entryPage()])
+      expect((await rawGet(ip, server.port, '/assets/app.js', { Cookie: `bca_token=${TOKEN}` })).status).toBe(308)
     })
 
     it('HTTPS: the pairing page and the code work over HTTPS and set the Secure cookie; plain HTTP is sent to HTTPS first', async () => {
@@ -2226,11 +2368,141 @@ describe('LAN HTTPS', () => {
       expect((await postCode(ip, server.port, CODE, { ca, headers: { Origin: `http://${ip}:${server.port}` } })).status).toBe(403)
     })
 
-    it('plain HTTP WebSockets from the LAN are refused', async () => {
+    it('plain HTTP WebSockets from the LAN are refused without the HTTP choice', async () => {
       const c = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
       await until(() => c.closeCode !== null)
       expect(c.closeCode).toBe(4403)
       expect(c.messages).toHaveLength(0)
+    })
+
+    it('a page request over LAN HTTP gets the entry page, not a 308; it carries no token, code or LAN address', async () => {
+      for (const path of ['/', `/?token=${TOKEN}`, `/?code=${CODE}`, '/route']) {
+        const r = await rawGet(ip, server.port, path)
+        expect(r.status).toBe(200)
+        expect(r.headers.location).toBeUndefined()
+        expect(r.headers['content-type']).toBe('text/html; charset=utf-8')
+        expect(r.headers['cache-control']).toBe('no-store')
+        expect(r.headers['content-security-policy']).toBe(entryPageCsp(`${ip}:${server.port}`))
+        expect(r.headers['x-frame-options']).toBe('DENY')
+        expect(r.headers['referrer-policy']).toBe('no-referrer')
+        expect(r.headers['set-cookie']).toBeUndefined()
+        expect(r.headers['strict-transport-security']).toBeUndefined()
+        expect(r.body).toBe(entryPage())
+        for (const secret of [TOKEN, CODE, ip]) expect(r.body).not.toContain(secret)
+      }
+      const head = await request(ip, server.port, '/', { method: 'HEAD' })
+      expect([head.status, head.body]).toEqual([200, ''])
+    })
+
+    it('assets and POST /pair over LAN HTTP still 308, never cached (a cached 308 would outlive the HTTP choice)', async () => {
+      for (const path of ['/assets/app.js', '/manifest.webmanifest', '/notices']) {
+        const r = await rawGet(ip, server.port, path, { Cookie: `bca_token=${TOKEN}` })
+        expect([r.status, r.headers.location, r.headers['cache-control']]).toEqual([308, `https://${ip}:${server.port}${path}`, 'no-store'])
+      }
+      const pair = await postCode(ip, server.port, CODE)
+      expect([pair.status, pair.headers.location, pair.headers['set-cookie']]).toEqual([308, `https://${ip}:${server.port}/pair`, undefined])
+    })
+
+    it('/use-http sets bca_http and 303s to the path with its token query', async () => {
+      const to = `/route?token=${TOKEN}`
+      const r = await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=${encodeURIComponent(to)}`)
+      expect(r.status).toBe(303)
+      expect(r.headers.location).toBe(to)
+      expect(r.headers['set-cookie']).toEqual([`${HTTP_CHOICE_COOKIE}=1; Max-Age=31536000; SameSite=Lax; Path=/`])
+      expect(r.headers['cache-control']).toBe('no-store')
+      // no `to`: the app
+      expect((await rawGet(ip, server.port, USE_HTTP_PATH)).headers.location).toBe('/')
+    })
+
+    it('/use-http?to=//evil.example goes to /', async () => {
+      for (const to of ['//evil.example', '//evil.example/x', '/\\evil.example', 'https://evil.example/', 'evil.example', '/%0d%0aSet-Cookie:x=1', '\\\\evil.example', '/.//evil.example', '/a/..//evil.example', '/%2e//evil.example', '/%2f%2fevil.example', '/\\\\evil.example', '/./\\evil.example']) {
+        const r = await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=${encodeURIComponent(to)}`)
+        expect(r.status).toBe(303)
+        const location = r.headers.location!
+        expect(location.startsWith('/')).toBe(true)
+        expect(location.startsWith('//')).toBe(false)
+        expect(location).not.toMatch(/[\\\r\n]/)
+        expect(new URL(location, `http://${ip}:${server.port}`).host).toBe(`${ip}:${server.port}`)
+        expect(r.headers['set-cookie']).toHaveLength(1)
+      }
+      for (const to of ['//evil.example', '/.//evil.example', '/a/..//evil.example', '/%2e//evil.example', '/./\\evil.example']) {
+        expect((await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=${encodeURIComponent(to)}`)).headers.location).toBe('/')
+      }
+      // an encoded slash stays a path segment on this server
+      expect((await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=${encodeURIComponent('/%2f%2fevil.example')}`)).headers.location).toBe('/%2f%2fevil.example')
+      // the Host check still runs first
+      expect((await rawGet(ip, server.port, USE_HTTP_PATH, { Host: 'evil.example' })).status).toBe(403)
+    })
+
+    it('with bca_http the app, pairing and /ws work over HTTP', async () => {
+      const choice = `${HTTP_CHOICE_COOKIE}=1`
+      // unpaired: the code form, then the code pairs over HTTP with the plain cookie
+      const unpaired = await rawGet(ip, server.port, '/', { Cookie: choice })
+      expect([unpaired.status, unpaired.body.includes('ENTER PAIRING CODE')]).toEqual([401, true])
+      const paired = await postCode(ip, server.port, CODE, { headers: { Cookie: choice } })
+      expect(paired.status).toBe(303)
+      expect(paired.headers['set-cookie']).toEqual(pairingCookies(false, TOKEN))
+      const both = `${choice}; bca_token=${TOKEN}`
+      const page = await rawGet(ip, server.port, '/', { Cookie: both })
+      expect([page.status, page.body]).toEqual([200, '<html>spa</html>'])
+      expect((await rawGet(ip, server.port, '/assets/app.js', { Cookie: both })).status).toBe(200)
+      // the query token pairs too
+      expect((await rawGet(ip, server.port, `/?token=${TOKEN}`, { Cookie: choice })).headers['set-cookie']).toEqual(pairingCookies(false, TOKEN))
+      // the choice is a preference, not a credential
+      expect((await rawGet(ip, server.port, '/assets/app.js', { Cookie: choice })).status).toBe(401)
+      const c = await Client.open(server.port, '', { host: ip, headers: { Cookie: both } })
+      await c.waitFor('snapshot')
+      const noAuth = await Client.open(server.port, '', { host: ip, headers: { Cookie: choice } })
+      await until(() => noAuth.closeCode !== null)
+      expect(noAuth.closeCode).toBe(4401)
+    })
+
+    it('without it /ws over LAN HTTP is still 4403', async () => {
+      const c = await Client.open(server.port, '', { host: ip, headers: { Cookie: `bca_token=${TOKEN}; bca_httpx=1` } })
+      await until(() => c.closeCode !== null)
+      expect(c.closeCode).toBe(4403)
+      expect(c.messages).toHaveLength(0)
+    })
+
+    it('/https-probe is 204 over HTTPS without pairing, and 403 with a foreign Host', async () => {
+      const ca = caPem()
+      const r = await httpsGet(ip, server.port, PROBE_PATH, { ca })
+      expect([r.status, r.body, r.headers['cache-control'], r.headers['set-cookie']]).toEqual([204, '', 'no-store', undefined])
+      const head = await request(ip, server.port, PROBE_PATH, { method: 'HEAD', ca })
+      expect(head.status).toBe(204)
+      // over plain HTTP too, and never a redirect
+      expect((await rawGet(ip, server.port, PROBE_PATH)).status).toBe(204)
+      expect((await httpsGet(ip, server.port, PROBE_PATH, { ca, headers: { Host: 'evil.example' } })).status).toBe(403)
+      expect((await rawGet(ip, server.port, PROBE_PATH, { Host: 'evil.example' })).status).toBe(403)
+    })
+
+    it('a tablet holding only bca_token reaches the app over HTTPS and gets the __Host- cookie', async () => {
+      // it chose HTTP and paired there; now its certificate is installed and the probe moves it to HTTPS
+      const ca = caPem()
+      const jar = new CookieJar()
+      jar.store((await rawGet(ip, server.port, `${USE_HTTP_PATH}?to=/`)).headers['set-cookie'], false)
+      jar.store((await rawGet(ip, server.port, `/?token=${TOKEN}`, { Cookie: jar.header(false) })).headers['set-cookie'], false)
+      expect(jar.names().sort()).toEqual(['bca_http', 'bca_token'])
+      const page = await httpsGet(ip, server.port, '/', { ca, headers: { Cookie: jar.header(true) } })
+      expect([page.status, page.body]).toEqual([200, '<html>spa</html>'])
+      expect(page.headers['set-cookie']).toEqual(pairingCookies(true, TOKEN))
+      jar.store(page.headers['set-cookie'], true)
+      expect(jar.names().sort()).toEqual(['__Host-bca_token', 'bca_http'])
+      expect((await httpsGet(ip, server.port, '/assets/app.js', { ca, headers: { Cookie: jar.header(true) } })).status).toBe(200)
+      const ws = new WebSocket(`wss://${ip}:${server.port}/ws`, { ca, headers: { Cookie: jar.header(true) } })
+      const first = await new Promise<string>((res, rej) => {
+        ws.once('message', (d) => res((JSON.parse(d.toString()) as ServerMsg).type))
+        ws.once('error', rej)
+      })
+      ws.terminate()
+      expect(first).toBe('snapshot')
+    })
+
+    it('loopback HTTP is served as before: no entry page, no redirect', async () => {
+      const page = await rawGet('127.0.0.1', server.port, '/')
+      expect([page.status, page.body]).toEqual([200, '<html>spa</html>'])
+      expect((await rawGet('127.0.0.1', server.port, '/assets/app.js')).status).toBe(200)
+      await (await Client.open(server.port)).waitFor('snapshot')
     })
 
     it('HTTPS: pairing works as before, the cookie is Secure, and WebSockets run over wss', async () => {

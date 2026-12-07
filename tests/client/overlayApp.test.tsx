@@ -112,6 +112,18 @@ describe('OverlayApp', () => {
     expect(document.body.classList.contains('overlay')).toBe(true)
   })
 
+  it('bar shows READING 1/2 under the next stop', () => {
+    const api = apiFor()
+    vi.mocked(useBca).mockReturnValue({ ...api, readQueue: { reading: true, waiting: 1, capturedAt: null, fullAt: null, failed: null } })
+    const { rerender } = render(<OverlayApp />)
+    const lines = bar().querySelectorAll('p')
+    expect([...lines].map((p) => p.textContent)).toEqual([BAR, 'READING 1/2'])
+    // idle: the bar has its one line again
+    vi.mocked(useBca).mockReturnValue({ ...api, readQueue: { reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null } })
+    rerender(<OverlayApp />)
+    expect(bar().querySelectorAll('p')).toHaveLength(1)
+  })
+
   it('shows the bar and the first step', () => {
     mockBca()
     render(<OverlayApp />)
@@ -270,6 +282,20 @@ describe('OverlayApp', () => {
     // playing: the camera does not move from here
     expect(props.onDirection).toBeUndefined()
     expect(props.onMoveBox).toBeUndefined()
+    // no letter badge on the pads (LCC-R20)
+    expect(props).not.toHaveProperty('pads')
+  })
+
+  it('the overlay card paints by destination: no colorBy, no onPickBox', () => {
+    localStorage.setItem('bca.holdColorBy', 'cargo')
+    mockBca({ settings: { hologram: false } })
+    const { container } = render(<OverlayApp />)
+    const props = lastCanvas()
+    expect(props.colorBy).toBeUndefined()
+    expect(props.onPickBox).toBeUndefined()
+    expect(props.fadeOthers).toBeUndefined()
+    expect(container.querySelector('.cargo-strip')).toBeNull()
+    localStorage.clear()
   })
 
   it('prints the cargo marks on live and held boxes, and before the commodity in the step lines', () => {

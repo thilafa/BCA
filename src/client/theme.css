@@ -2651,6 +2651,22 @@ button.primary {
   font-size: 12px;
 }
 
+/* COLOR BY · LOCATION | CARGO, heading the cargo strip */
+.color-by {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+}
+
+.color-by .segmented {
+  flex-wrap: nowrap;
+}
+
+.color-by-label {
+  font-size: 12px;
+}
+
 .hold-chip-scu {
   flex: none;
 }
@@ -2882,6 +2898,11 @@ button.primary {
   color: var(--text-2);
 }
 
+/* a value BCA lacks: an em dash, never a question mark */
+.value-missing {
+  color: var(--text-2);
+}
+
 .check-row {
   display: flex;
   align-items: center;
@@ -3024,6 +3045,29 @@ button.primary {
 }
 
 /* Screen reading */
+.scan-btn {
+  min-width: 96px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+/* a read banner on a narrow screen: the text wraps (a long title breaks anywhere) and its buttons drop to the next
+   line whole, never squeezed */
+.read-banner {
+  flex-wrap: wrap;
+}
+
+.read-banner > span {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.read-banner button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .read-chain {
   display: block;
   margin-top: 4px;
@@ -3130,9 +3174,161 @@ p.red {
   color: var(--red);
 }
 
-.detail-objective {
-  display: grid;
+/* the contract drawer's groups (mockup B): a hairline box with a heading row on top */
+.drawer-group {
+  min-width: 0;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.group-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--text);
+}
+
+.group-head h3.pick {
+  color: var(--cyan);
+}
+
+.group-head h3.drop {
+  color: var(--text-2);
+}
+
+.group-head .aside {
+  margin-left: auto;
+}
+
+.group-body {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 14px 14px;
+}
+
+/* a labelled value: the label column gives way before the value does on a narrow drawer */
+.group-field {
+  display: grid;
+  grid-template-columns: minmax(0, 110px) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.group-field > .label {
+  font-size: 13px;
+}
+
+.group-unit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.group-unit .group-grow {
+  flex: 1 1 160px;
+  width: auto;
+  min-width: 0;
+}
+
+.group-unit .reward-input {
+  width: 170px;
+  max-width: 100%;
+}
+
+.box-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.box-sizes button {
+  min-width: 48px;
+  padding: 0 8px;
+  font-size: 15px;
+  letter-spacing: 0;
+}
+
+/* where a value came from: READ, LOG, or amber EDITED */
+.src-tag {
+  padding: 1px 5px;
+  border: 1px solid var(--hairline);
+  color: var(--text-2);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+
+.src-tag.amber {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.read-group .capture-thumb {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px;
+  margin: 0;
+}
+
+.read-group .capture-thumb img {
+  width: 200px;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1147 / 661;
+  object-fit: cover;
+}
+
+.capture-thumb-side {
+  display: grid;
+  gap: 8px;
+}
+
+.capture-thumb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.group-cargo {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.group-cargo .drop-commodity {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 240px;
+}
+
+/* the delivery a pickup belongs to, under its location (lined up past the cargo mark) */
+.pick-for {
+  display: block;
+  margin-left: 34px;
+  font-size: 11px;
+}
+
+.group-add {
+  justify-self: start;
+}
+
+.group-choose {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .detail-table {
@@ -3157,10 +3353,6 @@ p.red {
   border: 1px solid var(--amber);
   font-size: 13px;
   letter-spacing: 0.08em;
-}
-
-.detail-totals {
-  margin: 0;
 }
 
 /* the stop card's contract chooser (N CONTRACTS ›): one chip per contract */
@@ -3362,6 +3554,49 @@ p.red {
 .card-actions {
   display: flex;
   justify-content: flex-end;
+}
+
+/* reader asks §3: CONFIRM MAX BOX — the Manifest row's chip with its size row, and the stop card's panel */
+.max-box-ask {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-bottom: 6px;
+}
+
+.max-box-panel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--amber);
+}
+
+/* a long contract title wraps inside the card at 360 px */
+.max-box-title {
+  min-width: 0;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+}
+
+.max-box-estimate {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+/* the sizes wrap onto more lines on a narrow screen; each button keeps its number inside */
+.max-box-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.max-box-sizes button {
+  flex: none;
+  min-width: var(--touch);
+  padding: 0 8px;
+  white-space: nowrap;
 }
 
 /* EXPAND ALL / COLLAPSE ALL above the list */
@@ -3608,7 +3843,7 @@ p.red {
 
 /*
  * The hold's orientation marks' chips (HoldMarks): a fixed size on screen whatever the camera distance, on a dark
- * plate bordered in the chip's colour. FRONT green (amber FRONT? when the bow is the convention); RAMP amber.
+ * plate bordered in the chip's colour. FRONT green (also when the bow is the convention); RAMP amber.
  */
 .hold-mark-chip {
   display: inline-block;
@@ -4379,6 +4614,24 @@ p.red {
   color: var(--red);
 }
 
+/* both ask buttons (REMOVE sits in a tip anchor) keep their content whole */
+.finished-item.asking > .tip-anchor,
+.finished-item.asking > button {
+  flex: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .finished-item.asking {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .finished-item.asking .finished-ask {
+    flex-basis: 100%;
+  }
+}
+
 @media (max-width: 900px) {
   .finished-earned {
     display: none;
@@ -4793,4 +5046,61 @@ p.red {
 
 .action-log > li {
   overflow-wrap: anywhere;
+/* a read's capture: a small thumbnail with VIEW (read banners), a wider one in a drawer group; the full size opens in
+   the notices dialog frame */
+.capture-thumb {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.capture-thumb img {
+  display: block;
+  height: var(--touch);
+  max-width: 120px;
+  object-fit: contain;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+
+.capture-thumb-group {
+  margin: 8px 0;
+}
+
+.capture-thumb-group img {
+  height: 96px;
+  max-width: 240px;
+}
+
+.capture-full {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+/* Settings › SECOND SCREEN: the firewall status row under LAN ACCESS */
+.fw-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch);
+}
+
+.fw-row > p {
+  flex: 1 1 auto;
+}
+
+.fw-row > button {
+  flex: none;
+  padding: 0 18px;
+  white-space: nowrap;
+}
+
+.label.green {
+  color: var(--green);
+}
+
+.label.fw-public {
+  color: var(--text-2);
 }

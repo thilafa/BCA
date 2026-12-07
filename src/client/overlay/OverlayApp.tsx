@@ -9,6 +9,7 @@ import type { AckResult } from '../connection'
 import { holdLetters } from '../components/hold/dropGroups'
 import { useShipHologram } from '../components/hold/holoClient'
 import { messageOf } from '../components/manifest/manifestModel'
+import { useReadQueueLine } from '../components/useReadQueueLine'
 import { OverlayBar } from './OverlayBar'
 import { OverlayCard } from './OverlayCard'
 import { CardSizes, CornerSymbol, DragHandle, OverlayMenu, usePieceSize } from './OverlayEdit'
@@ -100,7 +101,8 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
   const scene = useMemo(() => overlayScene(view?.held ?? null, plan), [view?.held, plan])
   // the run's cargo marks, as the Hold screen prints them: on the box tops (held ones too) and before the step lines
   const codes = useMemo(() => commodityCodes({ contracts: state.contracts }), [state.contracts])
-  const steps = useMemo(() => overlaySteps(scene.work, holdLetters(plan.stops, plan.hold.boxes, nameOf), nameOf), [scene.work, plan, nameOf])
+  const letters = useMemo(() => holdLetters(plan.stops, plan.hold.boxes, nameOf), [plan, nameOf])
+  const steps = useMemo(() => overlaySteps(scene.work, letters, nameOf), [scene.work, letters, nameOf])
   // the ticks count from where they stood on the first runtime this page received (a window made again opens on step
   // 1), and again from where they stand when the stop moves to another place; a stop held or released where it is
   // keeps its step (the first automatic confirmation)
@@ -111,6 +113,7 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
 
   const places = barPlaces(state, plan, view)
   const text = barText(places.at && nameOf(places.at), places.next && nameOf(places.next))
+  const readStatus = useReadQueueLine(api.readQueue)
 
   const hologram = useShipHologram(plan.hold.hold, layout.hologram)
 
@@ -193,6 +196,7 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
       {shown && layout.bar.visible && (
         <OverlayBar
           text={text}
+          status={readStatus}
           box={barBox}
           editing={editing}
           opacity={opacity}

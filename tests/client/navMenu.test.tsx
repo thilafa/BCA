@@ -8,6 +8,9 @@ import { BcaKey } from '../../src/client/nav/BcaKey'
 import { Menu, useMenuHotkey, type MenuProps } from '../../src/client/nav/Menu'
 import { MODULES } from '../../src/client/nav/nav'
 import type { StatusSnapshot } from '../../src/client/components/StatusChips'
+import { isReadQueueNotice } from '../../src/client/components/StatusChips'
+import { useReadQueueLine } from '../../src/client/components/useReadQueueLine'
+import type { ReadQueueStatus } from '@shared/protocol'
 import { useHoldFocus } from '../../src/client/components/hold/holdFocus'
 
 const tlm = (over: Partial<FlightStatus>): FlightStatus => ({ state: 'off', port: null, build: null, changed: [], error: null, ...over })
@@ -569,6 +572,40 @@ describe('Menu status chips', () => {
     renderMenu({}, { telemetry: tlm({ state: 'connected' }), update: update('ready'), offGrid: true, stateError: 'STATE NOT SAVED: X', warnings: ['W1'], connected: false })
     const chips = Array.from(menu().querySelectorAll('.chip')).map((c) => c.getAttribute('data-testid') ?? c.textContent?.trim())
     expect(chips).toEqual(['CONNECTION LOST', 'log-chip', 'tlm-chip', 'ship-chip', 'update-chip', 'offgrid-chip', 'state-chip', 'W1'])
+  })
+})
+
+// the top band's read queue chip (spec 2026-12-05 §3), ported from TopBand.test.tsx: it is a menu status chip now
+describe('Menu read queue status', () => {
+  afterEach(() => vi.useRealTimers())
+
+  /** the shell's path: the queue's line through useReadQueueLine, into the menu's status */
+  function QueueMenu({ q }: { q: ReadQueueStatus }): React.JSX.Element {
+    const line = useReadQueueLine(q)
+    return <Menu {...menuProps({ readQueue: line })} />
+  }
+
+  it('shows the line in the status chips, and drops the CAPTURED prefix when the capture notice ages', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    vi.setSystemTime(Date.parse('2026-12-06T12:00:00.000Z'))
+    const q = { reading: true, waiting: 2, capturedAt: new Date().toISOString(), fullAt: null, failed: null }
+    render(<QueueMenu q={q} />)
+    const chips = within(menu()).getByRole('group', { name: 'Status' })
+    expect(within(chips).getByTestId('read-queue-chip')).toHaveTextContent('CAPTURED · READING 1/3')
+    expect(within(chips).getByTestId('read-queue-chip')).not.toHaveClass('amber')
+    act(() => vi.advanceTimersByTime(3000))
+    expect(within(chips).getByTestId('read-queue-chip')).toHaveTextContent(/^READING 1\/3$/)
+  })
+
+  it('a full queue is an amber chip (and a notice for the key); idle shows none', () => {
+    const now = new Date().toISOString()
+    const { rerender } = render(<QueueMenu q={{ reading: true, waiting: 10, capturedAt: null, fullAt: now, failed: null }} />)
+    expect(screen.getByTestId('read-queue-chip')).toHaveTextContent('READ QUEUE FULL')
+    expect(screen.getByTestId('read-queue-chip')).toHaveClass('amber')
+    expect(isReadQueueNotice('READ QUEUE FULL')).toBe(true)
+    expect(isReadQueueNotice('CAPTURED · READING 1/2')).toBe(false)
+    rerender(<QueueMenu q={{ reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null }} />)
+    expect(screen.queryByTestId('read-queue-chip')).toBeNull()
   })
 })
 

@@ -71,6 +71,18 @@ export const CHANGE_ON_PC = 'CHANGE ON THE PC'
 
 export const NOTHING_TO_UNDO = 'NOTHING TO UNDO'
 
+export type NetworkProfile = 'Private' | 'Public' | 'Domain'
+
+/** The ack error for FIX (firewall.fix) from a LAN device: it changes this PC's firewall. */
+export const FIREWALL_LOCAL_ONLY = 'THE FIREWALL CAN ONLY BE FIXED ON THIS PC'
+
+/** Windows Firewall status of the LAN port (PC only; absent while unknown). */
+export interface FirewallStatus {
+  state: 'allowed' | 'blocked' | 'fixing'
+  /** the profile of the network carrying the LAN address */
+  profile: NetworkProfile
+}
+
 /** A crop rectangle as fractions (0-1) of the captured frame, so it holds at any resolution. */
 export interface CaptureCrop {
   x: number
@@ -156,8 +168,12 @@ export type PublicReaderSettings = Omit<ReaderSettings, 'claudeWorkspaceId'> & {
 
 /** The ack error for a CAPTURE whose contract is gone (removed, archived) by the time the server gets it. */
 export const READ_TARGET_UNKNOWN = 'THAT CONTRACT IS GONE — NOTHING WAS READ'
-/** The ack error for a read request for another contract (or a free scan) while a read runs: one read at a time. */
-export const READ_BUSY = 'A READ IS ALREADY RUNNING — TRY AGAIN'
+
+/** REPORT READ of a read whose capture was pruned, never stored, or stored with capture storing off. */
+export const CAPTURE_NOT_KEPT = 'CAPTURE NOT KEPT'
+
+/** The ack error for OPEN FOLDER (Settings › CAPTURE) from a LAN device: the folder is on this PC. */
+export const CAPTURES_FOLDER_LOCAL_ONLY = 'THE CAPTURES FOLDER CAN ONLY BE OPENED ON THIS PC'
 
 /** A SCAN whose OCR worker did not answer in time (it is restarted); shown amber, the owner scans again. */
 export const READ_TIMED_OUT = 'READ TIMED OUT — TRY AGAIN'
@@ -328,14 +344,28 @@ export type ClientMsg =
   | { type: 'log.resync'; requestId: string }
   | { type: 'capture.preview'; requestId: string }
   /**
-   * captures the game screen on this PC and reads the contract; any authorized client may ask (the tablet's SCAN).
-   * `target`: a CAPTURE for one contract, which must exist; the result carries it
+   * captures the game screen on this PC at once and queues the shot for reading (reads run one at a time, in capture
+   * order); any authorized client may ask (the tablet's SCAN). The ack comes with this capture's own result, or fails
+   * with READ_QUEUE_FULL when too many captures wait. `target`: a CAPTURE for one contract, which must exist; the
+   * result carries it
    */
   | { type: 'read.request'; requestId: string; target?: ReadTarget }
   /** teaches the box size of tile `tile` (FreightTileRead.index) of freight read `readId` (Polish 2 §4.3) */
   | { type: 'freight.teach'; requestId: string; readId: string; tile: number; size: number }
   /** forgets the taught box sizes of one size, or all (null); this PC only */
   | { type: 'freight.forget'; requestId: string; size: number | null }
+  /**
+   * REPORT READ: keeps read `readId`'s capture (never pruned) with a report naming `contractId`, which must exist;
+   * any paired client. Fails with CAPTURE_NOT_KEPT when the capture is gone
+   */
+  | { type: 'read.report'; requestId: string; readId: string; contractId: string }
+  /** opens the captures folder in the file manager; this PC only (CAPTURES_FOLDER_LOCAL_ONLY) */
+  | { type: 'captures.openFolder'; requestId: string }
+  /**
+   * FIX: allows the LAN port through Windows Firewall (an elevated PowerShell behind the UAC prompt); acks at once and
+   * the status' `firewall` follows. This PC only (FIREWALL_LOCAL_ONLY)
+   */
+  | { type: 'firewall.fix'; requestId: string }
   /** restarts BCA into the downloaded update; only when update.state is 'ready', and only from this PC (it closes the app) */
   | { type: 'update.install'; requestId: string }
   /** checks for an update now (Settings › About); only from this PC, and not while checking, downloading or ready */
@@ -426,14 +456,24 @@ export type ServerMsg =
   | { type: 'flight.sound'; sound: FlightSound }
   /** a telemetry frame, only to clients that subscribed; `null` = no readings (the stream is down); never part of the snapshot */
   | { type: 'telemetry'; frame: HudFrame | null }
-  | { type: 'ack'; requestId: string; ok: boolean; error?: string }
+  /**
+   * `readId`: on a read.request's ack only, the id of the read that answers this request (broadcast just before as
+   * read.result), so the requester binds its own read by identity; absent when nothing was read (a refusal)
+   */
+  | { type: 'ack'; requestId: string; ok: boolean; error?: string; readId?: string }
   | { type: 'preview'; requestId: string; plan: PlanView; diff: PlanDiff }
   /** the answer to history.run: the run, or null when there is no such run */
   | { type: 'history.run'; requestId: string; run: ArchivedRun | null }
   /** full game frame (at most 1920 px wide) for calibrating the crop; dataUrl is null with an error when it failed */
   | { type: 'capture.preview'; requestId: string; dataUrl: string | null; error?: string }
+  /** what the PC's reader is doing (captures waiting, reading, full, a failed capture); sent after the session message and on every change */
+  | { type: 'readQueue'; queue: ReadQueueStatus }
   /** a contract read, sent to every client; when nothing was read the fields are empty and `error` says why */
-  | { type: 'read.result'; result: ReadResult }
+  /**
+   * `requestId`: only on the copy sent to the client whose read.request this read answers, so that client knows the
+   * read is its own when it arrives (CF-R16: only it auto-applies an `apply` CAPTURE)
+   */
+  | { type: 'read.result'; result: ReadResult; requestId?: string }
   /** a read was applied (by any client): its banner and review are done everywhere */
   | { type: 'read.applied'; readId: string }
   /** this PC took a capture for a read (the shot itself, before the read finishes); sent to the main window's connection only */
@@ -476,4 +516,37 @@ export type ServerMsg =
       qt?: QtView | null
       /** when BCA started on the PC (ISO): the SINCE BCA OPENED earnings scope (Polish 4) */
       startedAt?: string
+      /** the reads reported with REPORT READ (their captures are kept), oldest first; absent = none */
+      reportedReads?: string[]
+      /** Windows Firewall for the LAN port while LAN is on; null = unknown (LAN off, not Windows, the query failed) */
+      firewall?: FirewallStatus | null
     }
+
+/** What clients see when reading or capturing threw: never the exception's own text. */
+export const READ_FAILED = 'READ FAILED'
+
+/** a capture trigger refused because too many captures already wait to be read */
+export const READ_QUEUE_FULL = 'READ QUEUE FULL'
+/** captures that may wait for the reader at once (taken and not yet read, plus captures in flight) */
+export const MAX_QUEUED_CAPTURES = 10
+
+/** What the PC's reader is doing; idle = reading false, waiting 0, no fresh notice. */
+export interface ReadQueueStatus {
+  reading: boolean
+  /** captures taken and not yet being read */
+  waiting: number
+  /** the last capture taken (ISO), for the short CAPTURED prefix */
+  capturedAt: string | null
+  /** the last trigger refused because the queue was full (ISO) */
+  fullAt: string | null
+  /** the last capture that failed, with its text (STAR CITIZEN WINDOW NOT FOUND ...) */
+  failed: { error: string; at: string } | null
+}
+
+/**
+ * Set by CONTINUE WITHOUT HTTPS: this device chose plain HTTP while LAN HTTPS runs. A preference, never a credential
+ * (pairing is unchanged). Not HttpOnly: the app reads it to show THIS DEVICE · HTTP.
+ */
+export const HTTP_CHOICE_COOKIE = 'bca_http'
+/** A tiny endpoint the entry page fetches over HTTPS: it loads only when the device trusts BCA's certificate. */
+export const PROBE_PATH = '/https-probe'

@@ -205,4 +205,10 @@ describe('keyLight', () => {
   it('needs attention when cargo is off the grid', () => {
     expect(keyLight({ ...OK, offGrid: true })).toBe('attention')
   })
+
+  // the top band's amber read queue chip (main, spec 2026-12-05 §3) moved to the menu; the key carries its attention
+  it('needs attention while the read queue chip is a notice (READ QUEUE FULL, a failed capture), not while reading', () => {
+    expect(keyLight({ ...OK, readQueueNotice: true })).toBe('attention')
+    expect(keyLight({ ...OK, readQueueNotice: false })).toBe('ok')
+  })
 })

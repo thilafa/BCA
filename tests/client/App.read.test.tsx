@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { App } from '../../src/client/App'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { App, SCAN_RELEASE_MS } from '../../src/client/App'
 import { useBca } from '../../src/client/BcaProvider'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { CAPTURE_NO_CROP } from '@shared/protocol'
@@ -88,12 +88,13 @@ describe('App read flow', () => {
     expect(screen.getByRole('dialog', { name: 'New contract' })).toBeInTheDocument()
   })
 
-  it('DISMISS drops the banner through the connection', () => {
+  it('DISCARD drops the read on show through the connection', () => {
     const api = bcaApi({ read: read() })
     vi.mocked(useBca).mockReturnValue(api)
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'DISMISS' }))
+    fireEvent.click(screen.getByRole('button', { name: 'DISCARD' }))
     expect(api.dismissRead).toHaveBeenCalledTimes(1)
+    expect(api.dismissRead).toHaveBeenCalledWith('R1')
   })
 
   it('a refused CAPTURE SCREEN with no read result shows the reason in red', async () => {
@@ -102,6 +103,58 @@ describe('App read flow', () => {
     fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
     fireEvent.click(screen.getByRole('button', { name: 'CAPTURE SCREEN' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('SCREEN READING IS NOT AVAILABLE')
+  })
+
+  // spec §3: CAPTURE SCREEN (the old SCAN) captures at once; the read arrives later through the reads queue, so it is
+  // free once its shot is taken, and the chooser closes then
+  describe('CAPTURE SCREEN is released when its shot is taken, not when its read ends', () => {
+    const IDLE = { reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null }
+    const pending = () => vi.fn(() => new Promise<never>(() => undefined))
+    const chooser = () => screen.queryByRole('dialog', { name: 'Add a contract' })
+    const capture = (): void => {
+      fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+      fireEvent.click(within(chooser()!).getByRole('button', { name: 'CAPTURE SCREEN' }))
+    }
+
+    it('a new capture (or a failed one, or a full queue) after the press releases CAPTURE SCREEN and closes the chooser', () => {
+      for (const after of [
+        { ...IDLE, reading: true, capturedAt: '2026-12-06T10:00:05.000Z' },
+        { ...IDLE, failed: { error: 'STAR CITIZEN WINDOW NOT FOUND', at: '2026-12-06T10:00:05.000Z' } },
+        { ...IDLE, fullAt: '2026-12-06T10:00:05.000Z' }
+      ]) {
+        const api = bcaApi({ readNow: pending(), readQueue: { ...IDLE, capturedAt: '2026-12-06T10:00:00.000Z' } })
+        vi.mocked(useBca).mockReturnValue(api)
+        const { rerender, unmount } = render(<App />)
+        capture()
+        expect(within(chooser()!).getByRole('button', { name: 'READING…' })).toBeDisabled()
+        // reading goes on, nothing new was taken: still held
+        vi.mocked(useBca).mockReturnValue({ ...api, readQueue: { ...IDLE, reading: true, capturedAt: '2026-12-06T10:00:00.000Z' } })
+        rerender(<App />)
+        expect(within(chooser()!).getByRole('button', { name: 'READING…' })).toBeDisabled()
+        vi.mocked(useBca).mockReturnValue({ ...api, readQueue: after })
+        rerender(<App />)
+        expect(chooser()).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+        expect(within(chooser()!).getByRole('button', { name: 'CAPTURE SCREEN' })).toBeEnabled()
+        unmount()
+      }
+    })
+
+    it('CAPTURE SCREEN can never stay stuck: it is released after a timeout when no capture shows up', () => {
+      vi.useFakeTimers()
+      try {
+        vi.mocked(useBca).mockReturnValue(bcaApi({ readNow: pending() }))
+        render(<App />)
+        capture()
+        expect(within(chooser()!).getByRole('button', { name: 'READING…' })).toBeDisabled()
+        act(() => vi.advanceTimersByTime(SCAN_RELEASE_MS))
+        expect(chooser()).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+        expect(within(chooser()!).getByRole('button', { name: 'CAPTURE SCREEN' })).toBeEnabled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   it('the Settings CALIBRATE button opens the calibration screen (a LAN device is told to use the PC)', async () => {
@@ -186,7 +239,7 @@ describe('App read flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'REVIEW' }))
     expect(screen.getByRole('dialog', { name: 'Completed contract' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'APPLY & RECALCULATE' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'DISCARD' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'DISCARD' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(api.sendBatch).not.toHaveBeenCalled()
   })

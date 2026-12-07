@@ -11,10 +11,12 @@ export interface OverlayBarProps {
   measure: (el: HTMLElement | null) => void
   /** the edit-mode grip (DRAG), null while playing */
   chrome: ReactNode
+  /** the PC reader's status line (READING 1/2 ...), under the text while it is not idle */
+  status?: string | null
 }
 
 /** The next-stop bar (§5.6): `AT EVERUS HARBOR · NEXT ▸ RUIN STATION`, centred on its `x`. */
-export function OverlayBar({ text, box, editing, opacity, measure, chrome }: OverlayBarProps): React.JSX.Element {
+export function OverlayBar({ text, box, editing, opacity, measure, chrome, status = null }: OverlayBarProps): React.JSX.Element {
   return (
     <section
       ref={measure}
@@ -24,6 +26,7 @@ export function OverlayBar({ text, box, editing, opacity, measure, chrome }: Ove
     >
       {chrome}
       <p className="overlay-bar-text">{text}</p>
+      {status !== null && <p className="overlay-bar-status">{status}</p>}
     </section>
   )
 }

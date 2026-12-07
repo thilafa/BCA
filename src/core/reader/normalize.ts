@@ -83,9 +83,11 @@ export function readNotes(fields: ReadFields): string[] {
 /**
  * Every place of the read through the strict matcher. A name several locations share ("Stanton Gateway" is in
  * Nyx and in Pyro) takes the system of the read's other matched places when they are all in one system, as a
- * guess (`guessed`, shown amber); it stays unmatched otherwise. A placeholder is never matched.
+ * guess (`guessed`, shown amber); it stays unmatched otherwise. A placeholder is never matched; the game's location
+ * placeholder of a pickup is where the owner is (`here`, a known location id); a destination's, or a pickup's when
+ * `here` is unknown, is the Nyx Gateway (Pyro) stand-in as below. Cargo is not delivered where it is picked up.
  */
-function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => { id: string | null; guessed: boolean; assumed?: boolean } {
+function placeMatcher(raw: RawRead, ref: ReferenceData, here: string | null): (text: string, pickup?: boolean) => { id: string | null; guessed: boolean; assumed?: boolean } {
   const texts = raw.objectives
     .flatMap((o) => [o.destination, o.pickup, ...(o.pickups ?? []).map((p) => p.location)])
     .flatMap((t) => (t === null || t.trim() === '' || isPlaceholder(t) || isLocationPlaceholder(t) ? [] : [t.trim()]))
@@ -97,10 +99,14 @@ function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => { id:
     })
   )
   const system = systems.size === 1 ? [...systems][0]! : null
-  // the location placeholder stands for the Nyx Gateway (Pyro) in a Pyro contract, or one whose system is unknown
+  // a pickup's location placeholder is where the owner is when the read is taken (a known location): a certain place,
+  // said nowhere; never a destination's
+  const resolved = here !== null && ref.locationById.has(here) ? here : null
+  // otherwise it stands for the Nyx Gateway (Pyro) in a Pyro contract, or one whose system is unknown
   const standIn = systems.size === 0 || (systems.size === 1 && systems.has('pyro')) ? (ref.locations.find((l) => l.name === PLACEHOLDER_LOCATION)?.id ?? null) : null
-  return (text) => {
+  return (text, pickup = false) => {
     if (isPlaceholder(text)) return { id: null, guessed: false }
+    if (isLocationPlaceholder(text) && pickup && resolved !== null) return { id: resolved, guessed: false }
     if (isLocationPlaceholder(text)) return standIn === null ? { id: null, guessed: false } : { id: standIn, guessed: false, assumed: true }
     const read = matchLocation(text, ref.locations)?.id ?? null
     if (read !== null || system === null) return { id: read, guessed: false }
@@ -109,12 +115,29 @@ function placeMatcher(raw: RawRead, ref: ReferenceData): (text: string) => { id:
   }
 }
 
-export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | null): ReadFields {
-  const locate = placeMatcher(raw, ref)
+/** `here`: the location id where the owner is when the read is taken, or null when unknown */
+export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | null, here: string | null = null): ReadFields {
+  const locate = placeMatcher(raw, ref, here)
   const uncertain: string[] = []
   // a field is uncertain when its value could not be established or the engine was not confident
   const flag = (path: string, confidenceKey: string, ok: boolean): void => {
     if (!ok || (raw.confidence[confidenceKey] ?? 0) < MIN_CONFIDENCE) uncertain.push(path)
+  }
+  /**
+   * The place's name part (the text before the first " above "; the rest is only a reference, which the game may cut)
+   * is the matched location's name in full.
+   */
+  const certainName = (text: string, id: string | null): boolean => {
+    const name = id === null ? undefined : ref.locationById.get(id)?.name
+    return name !== undefined && text.split(/\s+above\s+/i)[0]!.trim().toLowerCase() === name.trim().toLowerCase()
+  }
+  // a place nothing matched (or only guessed) is uncertain; a name read in full is certain whatever the engine's
+  // confidence; otherwise the confidence decides
+  // the placeholder resolved to where the owner is is certain too; a stand-in assumed for it never takes either shortcut
+  const flagPlace = (path: string, confidenceKey: string, text: string, place: { id: string | null; guessed: boolean; assumed?: boolean } | null): void => {
+    const matched = place !== null && place.id !== null && !place.guessed
+    if (matched && !place.assumed && (isLocationPlaceholder(text) || certainName(text, place.id))) return
+    flag(path, confidenceKey, matched)
   }
 
   const title = clean(raw.title)
@@ -123,8 +146,10 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
   const reward = parseReward(raw.reward)
   flag('reward', 'reward', reward !== null)
 
+  // the contract screen often does not show it (it is further down the details): absent is expected, an unreadable
+  // or unconfident one is not
   const maxBoxSize = parseMaxBox(raw.maxBoxSize, ship)
-  flag('maxBoxSize', 'maxBoxSize', maxBoxSize !== null)
+  if (clean(raw.maxBoxSize) !== null) flag('maxBoxSize', 'maxBoxSize', maxBoxSize !== null)
 
   const objectives = raw.objectives.map((o, i) => {
     const p = `objectives.${i}`
@@ -144,11 +169,11 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
       const rawAmount = clean(rp.scu)
       if (rawLocation === null && rawAmount === null) continue
       const at = `${p}.pickups.${pickups.length}`
-      const place = rawLocation === null ? null : locate(rawLocation)
+      const place = rawLocation === null ? null : locate(rawLocation, true)
       const locationId = place?.id ?? null
       // a pickup place nothing matched (or only guessed) is flagged; no place at all (only an amount) is the
       // missing field of the list
-      flag(`${at}.location`, `${p}.pickups.${j}.location`, locationId !== null && !place!.guessed)
+      flagPlace(`${at}.location`, `${p}.pickups.${j}.location`, rawLocation ?? '', place)
       // an amount is usually not shown: absent is expected, an unreadable or unconfident one is not
       const scu = parseScu(rawAmount)
       if (rawAmount !== null) flag(`${at}.scu`, `${p}.pickups.${j}.scu`, scu !== null)
@@ -157,8 +182,9 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
     if (pickups.length === 0) {
       const rawLocation = clean(o.pickup)
       if (rawLocation !== null) {
-        const { id: locationId, guessed, assumed } = locate(rawLocation)
-        flag(`${p}.pickup`, `${p}.pickup`, locationId !== null && !guessed)
+        const place = locate(rawLocation, true)
+        const { id: locationId, assumed } = place
+        flagPlace(`${p}.pickup`, `${p}.pickup`, rawLocation, place)
         pickups.push({ locationId, rawLocation, scu: null, ...(assumed && { assumed: GAME_PLACEHOLDER }) })
       }
     }
@@ -167,7 +193,7 @@ export function normalizeRead(raw: RawRead, ref: ReferenceData, ship: Ship | nul
     const rawDestination = clean(o.destination)
     const destination = rawDestination === null ? null : locate(rawDestination)
     const destinationId = destination?.id ?? null
-    flag(`${p}.destination`, `${p}.destination`, destinationId !== null && !destination!.guessed)
+    flagPlace(`${p}.destination`, `${p}.destination`, rawDestination ?? '', destination)
 
     return {
       commodity: known?.name ?? text,

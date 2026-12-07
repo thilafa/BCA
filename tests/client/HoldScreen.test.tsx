@@ -726,7 +726,7 @@ describe('ship hologram (Polish 2 §3)', () => {
       expect(lastCanvas().hologram).toMatchObject({ source: 'user' })
       expect(screen.queryByText(/GRIDS: FLEETYARDS/)).toBeNull()
       expect(screen.queryByText(/FLEETYARDS GRIDS NOT USED/)).toBeNull()
-      // FRONT? (amber) at the drawn hull's nose, not a green FRONT at its tail
+      // the unsettled FRONT at the drawn hull's nose, not a green FRONT at its tail
       expect(lastCanvas().hold.fore).toEqual({ face: 'z+', known: false })
     })
 

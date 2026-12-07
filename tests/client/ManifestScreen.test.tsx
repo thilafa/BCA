@@ -201,11 +201,14 @@ describe('ManifestScreen', () => {
     expect(screen.getByRole('dialog', { name: /Fix contract Rookie Hauler Needed/ })).toBeInTheDocument()
   })
 
-  it('marks the box chips amber with MAX BOX ? when the max box size is unknown', () => {
+  it('marks the box chips amber with MAX BOX — when the max box size is unknown', () => {
     mockBca({}, { contracts: { C1: contract({ maxBoxSize: null }) } })
     render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const group = screen.getByRole('region', { name: /Seraphim Station/ })
-    expect(within(group).getByText('MAX BOX ?')).toHaveClass('amber')
+    const chip = within(group).getByText(/^MAX BOX/)
+    expect(chip).toHaveClass('amber')
+    expect(chip).toHaveTextContent('MAX BOX —')
+    expect(within(chip).getByText('—')).toHaveClass('value-missing')
     expect(within(group).getByText('4×16')).toHaveClass('amber')
   })
 

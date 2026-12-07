@@ -1,4 +1,5 @@
 import type { Ship } from '@core/data/reference'
+import type { BoxPlacement, HoldBox } from '@core/hold/types'
 import { legAmounts, legsToCollect } from '@core/model/legs'
 import type { AppState } from '@core/model/types'
 import { allowedBoxSizes, maxBoxFor } from '@core/plan/boxes'

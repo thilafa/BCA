@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useFullscreen } from '../components/fullscreen'
-import { ConnectionChip, LogChip, OffGridChip, ShipChip, StateChip, TelemetryChip, WarningChips, type StatusSnapshot } from '../components/StatusChips'
+import { ConnectionChip, LogChip, OffGridChip, ReadQueueChip, ShipChip, StateChip, TelemetryChip, WarningChips, type StatusSnapshot } from '../components/StatusChips'
 import { UpdateChip } from '../components/UpdateChip'
 import { ESC_CLAIM_SELECTOR } from './escClaim'
 import { trapTab, useModalFocus } from './modalFocus'
@@ -147,6 +147,7 @@ export function Menu({ open, onClose, current, hudContext, status, onGo, onGuide
           {status.update && <UpdateChip update={status.update} />}
           <OffGridChip offGrid={status.offGrid} />
           <StateChip stateError={status.stateError} />
+          <ReadQueueChip line={status.readQueue} />
           <WarningChips warnings={status.warnings} />
         </div>
         <button type="button" className="bca-menu-home" data-menu-part="home" aria-current={current === 'home' ? 'page' : undefined} onClick={() => go('home')}>

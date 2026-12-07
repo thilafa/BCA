@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { ReadBanner } from '../../src/client/components/ReadBanner'
 import { read } from './readFixtures'
-import { CAPTURE_NO_CROP, READ_TIMED_OUT } from '@shared/protocol'
+import { CAPTURE_BLACK_FRAME, CAPTURE_NO_CROP, CAPTURE_WINDOW_NOT_FOUND, READ_TIMED_OUT } from '@shared/protocol'
 
 const empty = { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }
 
 describe('ReadBanner', () => {
-  it('shows engine, model, time and the matched contract with REVIEW and DISMISS', () => {
+  it('shows engine, model, time and the matched contract with REVIEW and DISCARD', () => {
     const onReview = vi.fn()
     const onDismiss = vi.fn()
     render(<ReadBanner read={read()} matchedTitle="CX-2291" onReview={onReview} onDismiss={onDismiss} />)
@@ -17,7 +17,7 @@ describe('ReadBanner', () => {
     expect(banner).toHaveTextContent('2.4 s')
     expect(banner).toHaveTextContent('MATCHED CX-2291')
     fireEvent.click(screen.getByRole('button', { name: 'REVIEW' }))
-    fireEvent.click(screen.getByRole('button', { name: 'DISMISS' }))
+    fireEvent.click(screen.getByRole('button', { name: 'DISCARD' }))
     expect(onReview).toHaveBeenCalledTimes(1)
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
@@ -77,6 +77,26 @@ describe('ReadBanner', () => {
     render(<ReadBanner read={read({ fields: empty, error: CAPTURE_NO_CROP })} matchedTitle={null} onReview={() => {}} onDismiss={() => {}} />)
     expect(screen.getByRole('alert', { name: 'Screen read failed' })).toHaveTextContent('SET THE CONTRACT CROP FIRST')
     expect(screen.queryByRole('button', { name: 'CALIBRATE' })).toBeNull()
+  })
+
+  it('a review banner shows the capture thumbnail', () => {
+    const r = read()
+    render(<ReadBanner read={r} matchedTitle={null} onReview={() => {}} onDismiss={() => {}} />)
+    const banner = screen.getByRole('status', { name: 'Screen read' })
+    expect(banner.querySelector('img')).toHaveAttribute('src', `/captures/${r.id}.png`)
+    expect(within(banner).getByRole('button', { name: 'VIEW' })).toBeInTheDocument()
+  })
+
+  it('READ FAILED with a capture (nothing recognized) shows its thumbnail', () => {
+    const r = read({ fields: empty, error: 'NOTHING RECOGNIZED — CHECK THE CROP' })
+    render(<ReadBanner read={r} matchedTitle={null} onReview={() => {}} onDismiss={() => {}} />)
+    expect(screen.getByRole('alert', { name: 'Screen read failed' }).querySelector('img')).toHaveAttribute('src', `/captures/${r.id}.png`)
+  })
+
+  it.each([CAPTURE_NO_CROP, CAPTURE_WINDOW_NOT_FOUND, CAPTURE_BLACK_FRAME])('READ FAILED from a capture error has none (%s)', (error) => {
+    render(<ReadBanner read={read({ fields: empty, error })} matchedTitle={null} onReview={() => {}} onDismiss={() => {}} />)
+    expect(screen.getByRole('alert', { name: 'Screen read failed' }).querySelector('img')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'VIEW' })).toBeNull()
   })
 
   it('CALIBRATE is only offered for the missing crop, not for other failures', () => {

@@ -2,8 +2,9 @@ import type { ReferenceData } from '../data/reference'
 import { buildPlan, type PlanView } from '../plan/buildPlan'
 import { diffPlans, type PlanDiff } from '../plan/diff'
 import type { CostSettings } from '../plan/travel'
-import { applyCommand, type ApplyResult, type Command } from './commands'
+import { applyCommand, MAX_PARSE_WARNINGS, type ApplyResult, type Command } from './commands'
 import { withLocationColors } from './locationColors'
+import { recordPlan } from './run'
 import type { AppState } from './types'
 
 interface HistoryEntry {
@@ -15,6 +16,8 @@ interface HistoryEntry {
   settled?: boolean
   /** the screen read this batch applied (see undoRead) */
   readId?: string
+  /** pins the commits after this entry dropped (HoldView.droppedPins): a replay drops them again (see settle) */
+  dropped?: string[]
 }
 
 type Listener = (state: AppState, plan: PlanView) => void
@@ -45,9 +48,41 @@ function applySettled(from: AppState, cmds: Command[], ref: ReferenceData, now: 
   return { state, applied }
 }
 
+/** The LOG WARNINGS line for pins dropped for good; it stays until DISMISS (spec reader-asks §7.1, RK-R13). */
+export const lostSpotLine = (n: number): string => `${n} MOVED ${n === 1 ? 'BOX' : 'BOXES'} LOST THEIR SPOT`
+
+/**
+ * The state a commit keeps: without the pins its plan dropped for good (`dropped`, HoldView.droppedPins) and without
+ * the reducer's transient `lostPins`. The pins that actually leave are reported once by a parseWarnings line stamped
+ * `at`, which stays until the LOG WARNINGS chip's DISMISS; a replay rebuilds the state from the commands, so it adds
+ * the line again only where the commit did. The planner ignored those pins, so the plan is the same without them.
+ */
+function settle(state: AppState, dropped: readonly string[], at: string): AppState {
+  if (dropped.length === 0 && state.lostPins === undefined) return state
+  const { lostPins, ...rest } = state
+  const gone = new Set(dropped.filter((id) => id in state.boxPins))
+  const n = gone.size + (lostPins?.length ?? 0)
+  const pins = gone.size === 0 ? rest : { ...rest, boxPins: Object.fromEntries(Object.entries(state.boxPins).filter(([id]) => !gone.has(id))) }
+  return n === 0 ? pins : { ...pins, parseWarnings: [...pins.parseWarnings, { line: lostSpotLine(n), at }].slice(-MAX_PARSE_WARNINGS) }
+}
+
+/**
+ * `next` with the planned routes `prev` recorded for the same run (Run.plans). The reducer never records them (the
+ * store does, see commit), so a replay from the base (UNDO) would lose them: they come from the committed run, or
+ * from its archived copy when the replay brings back an archived run (UNDO of ARCHIVE RUN).
+ */
+function carryPlans(next: AppState, prev: AppState): AppState {
+  const run = next.run
+  if (!run) return next
+  const plans = prev.run?.id === run.id ? prev.run.plans : prev.history.find((h) => h.id === run.id)?.plans
+  if (plans === undefined || plans === run.plans) return next
+  return { ...next, run: { ...run, plans } }
+}
+
+/** Replays one history entry as its commit kept it (settle), so a pin dropped once stays dropped. */
 function replayEntry(from: AppState, entry: HistoryEntry, ref: ReferenceData): ApplyResult {
-  if (!entry.settled) return applyBatch(from, entry.commands, ref, entry.now)
-  return { ok: true, state: applySettled(from, entry.commands, ref, entry.now).state }
+  const r = entry.settled ? { ok: true as const, state: applySettled(from, entry.commands, ref, entry.now).state } : applyBatch(from, entry.commands, ref, entry.now)
+  return r.ok ? { ok: true, state: settle(r.state, entry.dropped ?? [], entry.now) } : r
 }
 
 export class Store {
@@ -67,9 +102,12 @@ export class Store {
     private readonly clock: () => string = () => new Date().toISOString()
   ) {
     const colored = withLocationColors(initial)
-    this.base = colored
-    this.current = colored
-    this.currentPlan = buildPlan(colored, ref, costs)
+    const plan = buildPlan(colored, ref, costs)
+    // pins that can no longer apply (e.g. after a reference-data update) leave at once, reported like any other drop
+    const settled = settle(colored, plan.hold.droppedPins ?? [], clock())
+    this.base = settled
+    this.current = settled
+    this.currentPlan = settled === colored ? plan : buildPlan(settled, ref, costs)
   }
 
   get state(): AppState {
@@ -194,13 +232,24 @@ export class Store {
 
   /**
    * Builds the plan first, so a state that cannot be planned is never committed (the error propagates).
-   * `then` updates the history before the listeners hear of the change.
+   * `then` updates the history before the listeners hear of the change. The committed state is settled: the
+   * pins the plan dropped for good (HoldView.droppedPins) leave it, and are recorded on the latest history entry
+   * (else dropped from the base) so a replay drops them again. The run keeps the plan when it differs from its last
+   * recorded one (recordPlan; its earlier records carried over, see carryPlans), so a replay that plans the same
+   * route records nothing.
    */
   private commit(state: AppState, costs: CostSettings = this.costs, then?: () => void): void {
     const plan = buildPlan(state, this.ref, costs)
-    this.current = state
+    const dropped = plan.hold.droppedPins ?? []
+    const at = this.clock()
+    this.current = recordPlan(carryPlans(settle(state, dropped, at), this.current), plan, at)
     this.currentPlan = plan
     then?.()
+    if (dropped.length > 0) {
+      const last = this.history[this.history.length - 1]
+      if (last) last.dropped = [...(last.dropped ?? []), ...dropped]
+      else this.base = settle(this.base, dropped, at)
+    }
     for (const fn of [...this.listeners]) {
       try {
         fn(this.current, this.currentPlan)

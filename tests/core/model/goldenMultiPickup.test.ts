@@ -7,6 +7,7 @@ import { Store } from '@core/model/store'
 import { emptyState, type AppState, type PickupLeg } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
+import { withoutPlans } from '../../builders'
 import { allChecked, confirmLegCommands, stopCompleteCommands } from '../../../src/client/components/hold/holdModel'
 import { Cycle, NOW, accept, aboardIds, locId, ref, spotKey } from '../hold/cycleHarness'
 
@@ -160,9 +161,9 @@ describe('golden multi-pickup cycle on the C2', () => {
       const store = new Store(beforeFirst, ref, DEFAULT_COSTS, () => NOW)
       const planBefore = store.plan
       expect(store.dispatchAll(confirm150).ok).toBe(true)
-      expect(store.state).toEqual(c.state)
+      expect(withoutPlans(store.state)).toEqual(c.state)
       expect(store.undo()).toBe(true)
-      expect(store.state).toEqual(beforeFirst)
+      expect(withoutPlans(store.state)).toEqual(beforeFirst)
       expect(store.state.contracts.M!.objectives[0]!.pickups.map((l) => l.scu)).toEqual([null, null, null])
       expect(store.plan.hold).toEqual(planBefore.hold)
       expect(legAtNextStop(store.plan, 'M:0')).toEqual({ legId: 'M:0~p0', scu: 100, estimated: true })
@@ -203,13 +204,13 @@ describe('golden multi-pickup cycle on the C2', () => {
     {
       const store = new Store(beforeSecond, ref, DEFAULT_COSTS, () => NOW)
       expect(store.dispatchAll(second).ok).toBe(true)
-      expect(store.state).toEqual(c.state)
+      expect(withoutPlans(store.state)).toEqual(c.state)
       expect(store.undo()).toBe(true)
-      expect(store.state).toEqual(beforeSecond)
+      expect(withoutPlans(store.state)).toEqual(beforeSecond)
       expect(store.state.contracts.M!.objectives[0]!.pickups.map((l) => l.scu)).toEqual([150, null, null])
       expect(store.state.collected[next.legId]).toBeUndefined()
       expect(store.dispatchAll(second).ok).toBe(true)
-      expect(store.state).toEqual(c.state)
+      expect(withoutPlans(store.state)).toEqual(c.state)
       expect(store.plan.hold).toEqual(c.plan().hold)
     }
 

@@ -1,0 +1,471 @@
+{
+  "note": "Text fields of three real contract-screen reads (2026-12-05, Covalex): the stored fields and a hand-built RawRead for each. No image.",
+  "reads": [
+    {
+      "id": "22c7c630-815d-4fb4-917d-2b1c44b28f5c",
+      "fields": {
+        "title": "CRU-L1 Ambitious Dream Station > Port Tressler, Baijini Point | Member - M [BP?]",
+        "reward": 79250,
+        "maxBoxSize": null,
+        "objectives": [
+          {
+            "commodity": "Aluminum",
+            "scuTotal": 21,
+            "pickupId": "CRU-L1",
+            "rawPickup": "CRU-L1 Ambitious Dream Station",
+            "pickups": [
+              {
+                "locationId": "CRU-L1",
+                "rawLocation": "CRU-L1 Ambitious Dream Station",
+                "scu": null
+              }
+            ],
+            "destinationId": "Port Tressler",
+            "rawDestination": "Port Tressler above microTech"
+          },
+          {
+            "commodity": "Aluminum",
+            "scuTotal": 26,
+            "pickupId": "CRU-L1",
+            "rawPickup": "CRU-L1 Ambitious Dream Station",
+            "pickups": [
+              {
+                "locationId": "CRU-L1",
+                "rawLocation": "CRU-L1 Ambitious Dream Station",
+                "scu": null
+              }
+            ],
+            "destinationId": "Baijini Point",
+            "rawDestination": "Baijini Point above ArcCorp"
+          },
+          {
+            "commodity": "Titanium",
+            "scuTotal": 27,
+            "pickupId": "CRU-L1",
+            "rawPickup": "CRU-L1 Ambitious Dream Station",
+            "pickups": [
+              {
+                "locationId": "CRU-L1",
+                "rawLocation": "CRU-L1 Ambitious Dream Station",
+                "scu": null
+              }
+            ],
+            "destinationId": "Port Tressler",
+            "rawDestination": "Port Tressler above microTech"
+          },
+          {
+            "commodity": "Titanium",
+            "scuTotal": 24,
+            "pickupId": "CRU-L1",
+            "rawPickup": "CRU-L1 Ambitious Dream Station",
+            "pickups": [
+              {
+                "locationId": "CRU-L1",
+                "rawLocation": "CRU-L1 Ambitious Dream Station",
+                "scu": null
+              }
+            ],
+            "destinationId": "Baijini Point",
+            "rawDestination": "Baijini Point above ArcCorp"
+          }
+        ],
+        "uncertain": [
+          "maxBoxSize"
+        ]
+      },
+      "matchedContractId": "98eeb7a4-8e6b-40bd-9ac8-aaab251913bd",
+      "raw": {
+        "title": "CRU-L1 Ambitious Dream Station > Port Tressler, Baijini Point | Member - M [BP?]",
+        "issuer": null,
+        "reward": "79,250",
+        "maxBoxSize": null,
+        "objectives": [
+          {
+            "commodity": "Aluminum",
+            "scu": "21",
+            "pickup": "CRU-L1 Ambitious Dream Station",
+            "pickups": [
+              {
+                "location": "CRU-L1 Ambitious Dream Station",
+                "scu": null
+              }
+            ],
+            "destination": "Port Tressler above microTech"
+          },
+          {
+            "commodity": "Aluminum",
+            "scu": "26",
+            "pickup": "CRU-L1 Ambitious Dream Station",
+            "pickups": [
+              {
+                "location": "CRU-L1 Ambitious Dream Station",
+                "scu": null
+              }
+            ],
+            "destination": "Baijini Point above ArcCorp"
+          },
+          {
+            "commodity": "Titanium",
+            "scu": "27",
+            "pickup": "CRU-L1 Ambitious Dream Station",
+            "pickups": [
+              {
+                "location": "CRU-L1 Ambitious Dream Station",
+                "scu": null
+              }
+            ],
+            "destination": "Port Tressler above microTech"
+          },
+          {
+            "commodity": "Titanium",
+            "scu": "24",
+            "pickup": "CRU-L1 Ambitious Dream Station",
+            "pickups": [
+              {
+                "location": "CRU-L1 Ambitious Dream Station",
+                "scu": null
+              }
+            ],
+            "destination": "Baijini Point above ArcCorp"
+          }
+        ],
+        "confidence": {
+          "title": 1,
+          "reward": 1,
+          "objectives.0.commodity": 1,
+          "objectives.0.scu": 1,
+          "objectives.0.pickup": 1,
+          "objectives.0.destination": 1,
+          "objectives.0.pickups.0.location": 1,
+          "objectives.1.commodity": 1,
+          "objectives.1.scu": 1,
+          "objectives.1.pickup": 1,
+          "objectives.1.destination": 1,
+          "objectives.1.pickups.0.location": 1,
+          "objectives.2.commodity": 1,
+          "objectives.2.scu": 1,
+          "objectives.2.pickup": 1,
+          "objectives.2.destination": 1,
+          "objectives.2.pickups.0.location": 1,
+          "objectives.3.commodity": 1,
+          "objectives.3.scu": 1,
+          "objectives.3.pickup": 1,
+          "objectives.3.destination": 1,
+          "objectives.3.pickups.0.location": 1
+        }
+      }
+    },
+    {
+      "id": "8dc4b407-d0bc-4a0a-ba1e-d7a9aec70b6c",
+      "fields": {
+        "title": "ARC-L1 Wide Forest Station > Baijini Point, Everus Harbor | Member - M [BP?] [50-8,000",
+        "reward": 76000,
+        "maxBoxSize": null,
+        "objectives": [
+          {
+            "commodity": "Aluminum",
+            "scuTotal": 27,
+            "pickupId": "ARC-L1",
+            "rawPickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "locationId": "ARC-L1",
+                "rawLocation": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destinationId": "Baijini Point",
+            "rawDestination": "Baijini Point above ArcCorp"
+          },
+          {
+            "commodity": "Aluminum",
+            "scuTotal": 24,
+            "pickupId": "ARC-L1",
+            "rawPickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "locationId": "ARC-L1",
+                "rawLocation": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destinationId": "Everus Harbor",
+            "rawDestination": "Everus Harbor above Hurston"
+          },
+          {
+            "commodity": "Tungsten",
+            "scuTotal": 24,
+            "pickupId": "ARC-L1",
+            "rawPickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "locationId": "ARC-L1",
+                "rawLocation": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destinationId": "Baijini Point",
+            "rawDestination": "Baijini Point above ArcCorp"
+          },
+          {
+            "commodity": "Tungsten",
+            "scuTotal": 23,
+            "pickupId": "ARC-L1",
+            "rawPickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "locationId": "ARC-L1",
+                "rawLocation": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destinationId": "Everus Harbor",
+            "rawDestination": "Everus Harbor above Hurston"
+          }
+        ],
+        "uncertain": [
+          "maxBoxSize"
+        ]
+      },
+      "matchedContractId": "599c5c33-cf1b-45a8-b237-c7893e422fee",
+      "raw": {
+        "title": "ARC-L1 Wide Forest Station > Baijini Point, Everus Harbor | Member - M [BP?] [50-8,000",
+        "issuer": null,
+        "reward": "76,000",
+        "maxBoxSize": null,
+        "objectives": [
+          {
+            "commodity": "Aluminum",
+            "scu": "27",
+            "pickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "location": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destination": "Baijini Point above ArcCorp"
+          },
+          {
+            "commodity": "Aluminum",
+            "scu": "24",
+            "pickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "location": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destination": "Everus Harbor above Hurston"
+          },
+          {
+            "commodity": "Tungsten",
+            "scu": "24",
+            "pickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "location": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destination": "Baijini Point above ArcCorp"
+          },
+          {
+            "commodity": "Tungsten",
+            "scu": "23",
+            "pickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "location": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destination": "Everus Harbor above Hurston"
+          }
+        ],
+        "confidence": {
+          "title": 1,
+          "reward": 1,
+          "objectives.0.commodity": 1,
+          "objectives.0.scu": 1,
+          "objectives.0.pickup": 1,
+          "objectives.0.destination": 1,
+          "objectives.0.pickups.0.location": 1,
+          "objectives.1.commodity": 1,
+          "objectives.1.scu": 1,
+          "objectives.1.pickup": 1,
+          "objectives.1.destination": 1,
+          "objectives.1.pickups.0.location": 1,
+          "objectives.2.commodity": 1,
+          "objectives.2.scu": 1,
+          "objectives.2.pickup": 1,
+          "objectives.2.destination": 1,
+          "objectives.2.pickups.0.location": 1,
+          "objectives.3.commodity": 1,
+          "objectives.3.scu": 1,
+          "objectives.3.pickup": 1,
+          "objectives.3.destination": 1,
+          "objectives.3.pickups.0.location": 1
+        }
+      }
+    },
+    {
+      "id": "02a7c5ea-9b7f-4d8c-84c1-4f464c868c0b",
+      "fields": {
+        "title": "ARC-L1 Wide Forest Station > Port Tressler, Seraphim Station | Member - M [BP?]",
+        "reward": 77500,
+        "maxBoxSize": null,
+        "objectives": [
+          {
+            "commodity": "Aluminum",
+            "scuTotal": 26,
+            "pickupId": "ARC-L1",
+            "rawPickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "locationId": "ARC-L1",
+                "rawLocation": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destinationId": "Port Tressler",
+            "rawDestination": "Port Tressler above micr"
+          },
+          {
+            "commodity": "Aluminum",
+            "scuTotal": 23,
+            "pickupId": "ARC-L1",
+            "rawPickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "locationId": "ARC-L1",
+                "rawLocation": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destinationId": "Seraphim",
+            "rawDestination": "Seraphim Station above C"
+          },
+          {
+            "commodity": "Tungsten",
+            "scuTotal": 21,
+            "pickupId": "ARC-L1",
+            "rawPickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "locationId": "ARC-L1",
+                "rawLocation": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destinationId": "Port Tressler",
+            "rawDestination": "Port Tressler above micr"
+          },
+          {
+            "commodity": "Tungsten",
+            "scuTotal": 24,
+            "pickupId": "ARC-L1",
+            "rawPickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "locationId": "ARC-L1",
+                "rawLocation": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destinationId": "Seraphim",
+            "rawDestination": "Seraphim Station above C"
+          }
+        ],
+        "uncertain": [
+          "maxBoxSize",
+          "objectives.0.destination",
+          "objectives.1.destination",
+          "objectives.2.destination",
+          "objectives.3.destination"
+        ]
+      },
+      "matchedContractId": "9f2a48e5-96c8-4fc3-8799-83af50b0839e",
+      "raw": {
+        "title": "ARC-L1 Wide Forest Station > Port Tressler, Seraphim Station | Member - M [BP?]",
+        "issuer": null,
+        "reward": "77,500",
+        "maxBoxSize": null,
+        "objectives": [
+          {
+            "commodity": "Aluminum",
+            "scu": "26",
+            "pickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "location": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destination": "Port Tressler above micr"
+          },
+          {
+            "commodity": "Aluminum",
+            "scu": "23",
+            "pickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "location": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destination": "Seraphim Station above C"
+          },
+          {
+            "commodity": "Tungsten",
+            "scu": "21",
+            "pickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "location": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destination": "Port Tressler above micr"
+          },
+          {
+            "commodity": "Tungsten",
+            "scu": "24",
+            "pickup": "ARC-L1 Wide Forest Station",
+            "pickups": [
+              {
+                "location": "ARC-L1 Wide Forest Station",
+                "scu": null
+              }
+            ],
+            "destination": "Seraphim Station above C"
+          }
+        ],
+        "confidence": {
+          "title": 1,
+          "reward": 1,
+          "objectives.0.commodity": 1,
+          "objectives.0.scu": 1,
+          "objectives.0.pickup": 1,
+          "objectives.0.destination": 0.5,
+          "objectives.0.pickups.0.location": 1,
+          "objectives.1.commodity": 1,
+          "objectives.1.scu": 1,
+          "objectives.1.pickup": 1,
+          "objectives.1.destination": 0.5,
+          "objectives.1.pickups.0.location": 1,
+          "objectives.2.commodity": 1,
+          "objectives.2.scu": 1,
+          "objectives.2.pickup": 1,
+          "objectives.2.destination": 0.5,
+          "objectives.2.pickups.0.location": 1,
+          "objectives.3.commodity": 1,
+          "objectives.3.scu": 1,
+          "objectives.3.pickup": 1,
+          "objectives.3.destination": 0.5,
+          "objectives.3.pickups.0.location": 1
+        }
+      }
+    }
+  ]
+}

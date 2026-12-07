@@ -86,6 +86,20 @@ export interface LogCompletion {
 /** The key of a log completion in AppState.logCompletions. */
 export const completionKey = (missionId: string, side: LogCompletion['side'], index: number): string => `${missionId}/${side}/${index}`
 
+/** one screen read applied to a contract (LAN capture, §4): the link its drawer follows back to the read */
+export interface ContractRead {
+  id: string
+  /** the store's clock for the batch that applied it: equal to provenance.at of every value that batch wrote */
+  appliedAt: string
+  /** the read's own metadata when the server still knew it; absent after a restart */
+  engine?: 'claude' | 'openai' | 'paddle'
+  readAt?: string
+  ms?: number
+}
+
+/** how many applied reads a contract remembers */
+export const MAX_CONTRACT_READS = 10
+
 export interface Contract {
   id: string
   title: string
@@ -108,6 +122,8 @@ export interface Contract {
   awarded?: { amount: number; at: string }
   /** when it ended (completed, abandoned or failed); absent while active, or on contracts ended before it existed */
   endedAt?: string
+  /** the reads applied to it, oldest first, newest last */
+  reads?: ContractRead[]
 }
 
 /** what moved for one contract at a stop (Polish 4) */
@@ -140,6 +156,20 @@ export interface Run {
   contractIds: string[]
   /** where the ship was when the run started (the first stop's leg starts here when no START differs) */
   origin?: string | null
+  /**
+   * the planned route each time it changed, oldest first, at most 50 (spec reader-asks §6): for diagnosis only,
+   * never shown; absent: none recorded (an older state)
+   */
+  plans?: PlanSnapshot[]
+}
+
+/** one planned route of a run (reader-asks §6): the start, then each stop's place and the contract SCU moved there */
+export interface PlanSnapshot {
+  /** when the plan was committed */
+  at: string
+  /** currentLocation when it was planned */
+  start: string | null
+  stops: { place: string; pick: { contractId: string; scu: number }[]; drop: { contractId: string; scu: number }[] }[]
 }
 
 /** a finished contract as history keeps it: what the history panel shows, nothing more */
@@ -190,6 +220,8 @@ export interface ArchivedRun {
   totals: RunTotals
   /** the systems its stops were in, in first-visit order */
   systems: string[]
+  /** the run's planned routes (Run.plans), for diagnosis only; absent: none recorded */
+  plans?: PlanSnapshot[]
 }
 
 export interface AppState {
@@ -230,6 +262,12 @@ export interface AppState {
   boxPlacements: Record<string, BoxPlacement>
   /** user-dragged targets for boxes not yet loaded, keyed by box id */
   boxPins: Record<string, BoxPlacement>
+  /**
+   * transient, within one store commit: pins the reducer dropped because their box left its leg without coming
+   * aboard (rekeyObjective). The store reports them in parseWarnings (MOVED BOX(ES) LOST THEIR SPOT) and clears the
+   * field before it commits, so it is never persisted or sent (spec reader-asks §7.1)
+   */
+  lostPins?: string[]
   /** aboard box ids the owner keeps off the grid */
   boxOffGrid: string[]
   /** the current run; null until a contract becomes active (Polish 4) */

@@ -1,6 +1,29 @@
-import type { Command } from '@core/model/commands'
+import type { Command, EditableField } from '@core/model/commands'
 import { legAmounts, legPath, nextUserLegId, type LegAmount } from '@core/model/legs'
 import type { AppState, Contract, Objective, PickupLeg } from '@core/model/types'
+
+/** What the owner typed into the drawer's contract and objective boxes; absent = untouched. */
+export interface FieldDrafts {
+  title?: string
+  /** null = the owner cleared the box: not sent (the reducer refuses null) */
+  reward?: number | null
+  maxBoxSize?: number
+  /** scuTotal NaN: the owner emptied the box (APPLY waits, see fieldProblems) */
+  objectives: Record<string, { commodity?: string; scuTotal?: number; destination?: string | null }>
+}
+
+export const emptyFields = (): FieldDrafts => ({ objectives: {} })
+
+export type SourceTag = 'READ' | 'LOG' | 'EDITED'
+
+/** Where a value came from: log → LOG; reader → READ; user stamped at a linked read's appliedAt → READ; user → EDITED; none → null. */
+export function sourceTag(contract: Contract, path: string): SourceTag | null {
+  const p = contract.provenance[path]
+  if (!p) return null
+  if (p.origin === 'log') return 'LOG'
+  if (p.origin === 'reader') return 'READ'
+  return (contract.reads ?? []).some((r) => r.appliedAt === p.at) ? 'READ' : 'EDITED'
+}
 
 /** A pickup as the panel edits it; a leg added in the panel has no id yet (`new:N`) until APPLY. */
 export interface LegDraft {
@@ -68,23 +91,24 @@ export function shownLegs(contract: Contract, objectiveId: string, draft: Object
   return draft.legs.map((l) => (l.scuEdited ? l : turned.get(l.id)!))
 }
 
-const withLegs = (o: Objective, legs: readonly LegDraft[]): Objective => ({
+const withLegs = (o: Objective, legs: readonly LegDraft[], scuTotal?: number): Objective => ({
   ...o,
+  scuTotal: scuTotal ?? o.scuTotal,
   pickups: legs.map(({ id, location, rawLocation, scu, source }) => ({ id, location, rawLocation, scu, source }))
 })
 
 /** The SCU of each leg, in order (the same estimates the planner makes). */
-export const draftAmounts = (o: Objective, legs: readonly LegDraft[]): LegAmount[] => legAmounts(withLegs(o, legs))
+export const draftAmounts = (o: Objective, legs: readonly LegDraft[], scuTotal?: number): LegAmount[] => legAmounts(withLegs(o, legs, scuTotal))
 
 const knownSum = (legs: readonly { scu: number | null }[]): number => legs.reduce((sum, l) => sum + (l.scu ?? 0), 0)
 
-/** The reducer's rejection text for amounts that add up past the contract total, or null. */
-export const overTotalMessage = (o: Objective, legs: readonly { scu: number | null }[]): string | null =>
-  knownSum(legs) > o.scuTotal ? `MORE THAN THE CONTRACT TOTAL (${o.scuTotal} SCU)` : null
+/** The reducer's rejection text for amounts that add up past the contract total (the drafted one when given), or null. */
+export const overTotalMessage = (o: Objective, legs: readonly { scu: number | null }[], scuTotal: number = o.scuTotal): string | null =>
+  knownSum(legs) > scuTotal ? `MORE THAN THE CONTRACT TOTAL (${scuTotal} SCU)` : null
 
 /** What is known, estimated, collected and delivered of an objective's draft. */
-export function draftTotals(o: Objective, legs: readonly LegDraft[], state: Pick<AppState, 'collected' | 'delivered'>): { known: number; estimated: number; collected: number; delivered: number } {
-  const amounts = draftAmounts(o, legs)
+export function draftTotals(o: Objective, legs: readonly LegDraft[], state: Pick<AppState, 'collected' | 'delivered'>, scuTotal?: number): { known: number; estimated: number; collected: number; delivered: number } {
+  const amounts = draftAmounts(o, legs, scuTotal)
   return {
     known: amounts.filter((a) => a.kind === 'known').reduce((sum, a) => sum + a.scu, 0),
     estimated: amounts.filter((a) => a.kind !== 'known').reduce((sum, a) => sum + a.scu, 0),
@@ -132,4 +156,52 @@ export function detailCommands(contract: Contract, state: Pick<AppState, 'collec
     for (const a of amounts) out.push({ type: 'leg.setScu', origin: 'user', objectiveId: o.id, legId: a.legId, scu: a.scu })
   }
   return out
+}
+
+export const TITLE_EMPTY = 'TITLE CANNOT BE EMPTY'
+export const COMMODITY_EMPTY = 'COMMODITY CANNOT BE EMPTY'
+export const SCU_TOTAL_UNDER_ONE = 'SCU TOTAL MUST BE MORE THAN 0'
+
+const filled = (s: string): boolean => s.trim() !== ''
+/** the reducer's rule for a total: a whole number of at least 1 (an emptied box drafts NaN) */
+export const validScuTotal = (n: number): boolean => Number.isInteger(n) && n >= 1
+
+/** What a drafted field holds that the reducer would refuse, per field (null = fine); APPLY waits while any is set. */
+export function fieldProblems(contract: Contract, fields: FieldDrafts): { title: string | null; objectives: Record<string, { commodity: string | null; scuTotal: string | null }> } {
+  const objectives: Record<string, { commodity: string | null; scuTotal: string | null }> = {}
+  for (const o of contract.objectives) {
+    const d = fields.objectives[o.id]
+    if (!d) continue
+    objectives[o.id] = {
+      commodity: d.commodity !== undefined && !filled(d.commodity) ? COMMODITY_EMPTY : null,
+      scuTotal: d.scuTotal !== undefined && !validScuTotal(d.scuTotal) ? SCU_TOTAL_UNDER_ONE : null
+    }
+  }
+  return { title: fields.title !== undefined && !filled(fields.title) ? TITLE_EMPTY : null, objectives }
+}
+
+const userEdit = (contractId: string, objectiveId: string | null, field: EditableField, value: unknown): Command => ({ type: 'field.edit', origin: 'user', contractId, objectiveId, field, value })
+
+/**
+ * The drawer's whole batch: contract fields, each objective's commodity and destination, the totals that grow,
+ * then the pickup commands, then the totals that shrink (so the known legs never pass the total halfway through).
+ * Only values that differ from the live contract are sent; a cleared reward or destination, and any value the reducer
+ * refuses (blank title or commodity, a total under 1 or NaN, see fieldProblems), is never sent.
+ */
+export function drawerCommands(contract: Contract, state: Pick<AppState, 'collected'>, legs: LegDrafts, fields: FieldDrafts): Command[] {
+  const out: Command[] = []
+  const id = contract.id
+  if (fields.title !== undefined && filled(fields.title) && fields.title !== contract.title) out.push(userEdit(id, null, 'title', fields.title))
+  if (typeof fields.reward === 'number' && Number.isFinite(fields.reward) && fields.reward >= 0 && fields.reward !== contract.reward) out.push(userEdit(id, null, 'reward', fields.reward))
+  if (fields.maxBoxSize !== undefined && fields.maxBoxSize !== contract.maxBoxSize) out.push(userEdit(id, null, 'maxBoxSize', fields.maxBoxSize))
+  const grow: Command[] = []
+  const shrink: Command[] = []
+  for (const o of contract.objectives) {
+    const d = fields.objectives[o.id]
+    if (!d) continue
+    if (d.commodity !== undefined && filled(d.commodity) && d.commodity !== o.commodity) out.push(userEdit(id, o.id, 'commodity', d.commodity))
+    if (typeof d.destination === 'string' && d.destination !== o.destination) out.push(userEdit(id, o.id, 'destination', d.destination))
+    if (d.scuTotal !== undefined && validScuTotal(d.scuTotal) && d.scuTotal !== o.scuTotal) (d.scuTotal > o.scuTotal ? grow : shrink).push(userEdit(id, o.id, 'scuTotal', d.scuTotal))
+  }
+  return [...out, ...grow, ...detailCommands(contract, state, legs), ...shrink]
 }

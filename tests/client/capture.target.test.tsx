@@ -9,7 +9,7 @@ import { FILL_GOT_FREIGHT, QuickFix } from '../../src/client/components/QuickFix
 import { ManifestScreen } from '../../src/client/screens/ManifestScreen'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
-import { CAPTURE_WINDOW_NOT_FOUND, READ_BUSY } from '@shared/protocol'
+import { CAPTURE_WINDOW_NOT_FOUND, READ_QUEUE_FULL } from '@shared/protocol'
 import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract, LOCATIONS } from './bcaFixtures'
 import { read } from './readFixtures'
 
@@ -61,11 +61,11 @@ describe('CAPTURE on the NO OBJECTIVES PARSED banner', () => {
     await waitFor(() => expect(api.readNow).toHaveBeenCalledWith({ contractId: 'M-1', mode: 'apply' }))
   })
 
-  it('a refusal that brings no read (another read running) is shown on the Manifest', async () => {
-    mount({ readNow: vi.fn().mockResolvedValue({ ok: false, error: READ_BUSY }) }, bareState)
+  it('a refusal that brings no read (the read queue is full) is shown on the Manifest', async () => {
+    mount({ readNow: vi.fn().mockResolvedValue({ ok: false, error: READ_QUEUE_FULL }) }, bareState)
     render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     fireEvent.click(within(screen.getByRole('group', { name: /NO OBJECTIVES PARSED/ })).getByRole('button', { name: 'CAPTURE' }))
-    expect(await screen.findByText(READ_BUSY)).toBeInTheDocument()
+    expect(await screen.findByText(READ_QUEUE_FULL)).toBeInTheDocument()
   })
 })
 
@@ -191,7 +191,7 @@ describe('CAPTURE FROM SCREEN in the contract editor', () => {
 
   it('a refusal, a failed read or a freight terminal read leaves the fields alone and is said in the editor', async () => {
     const answers = [
-      { ok: false, error: READ_BUSY },
+      { ok: false, error: READ_QUEUE_FULL },
       { ok: false, error: CAPTURE_WINDOW_NOT_FOUND, read: FAILED('fill') },
       { ok: true, read: targeted('fill', { fields: { title: null, reward: null, maxBoxSize: null, objectives: [], uncertain: [] }, freight: {} as never }) }
     ]
@@ -199,7 +199,7 @@ describe('CAPTURE FROM SCREEN in the contract editor', () => {
     for (const a of answers) readNow.mockResolvedValueOnce(a)
     const api = mount({ readNow }, bareState)
     const { rerender } = render(<QuickFix contractId="M-1" onClose={() => {}} />)
-    for (const text of [READ_BUSY, `READ FAILED · ${CAPTURE_WINDOW_NOT_FOUND}`, FILL_GOT_FREIGHT]) {
+    for (const text of [READ_QUEUE_FULL, `READ FAILED · ${CAPTURE_WINDOW_NOT_FOUND}`, FILL_GOT_FREIGHT]) {
       fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
       expect(await screen.findByText(text)).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' })).toBeEnabled()

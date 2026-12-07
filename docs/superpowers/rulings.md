@@ -123,7 +123,7 @@ Owner rule: a capture never duplicates a contract with the same title; it update
 - Ruling CF-R3: `contract.restore` now accepts a failed contract too, for CF-R2; FINISHED's RESTORE button stays on abandoned rows (RA-R3), and a restored contract still ends from the game (RA-R6) — cost if wrong: a failed contract restored by a read can be failed again by a log resync it has not seen.
 - Ruling CF-R4: only completed contracts with the title: they are never changed (history and earnings); the review opens an ALREADY COMPLETED prompt with ADD AS NEW CONTRACT or DISCARD, and nothing is created silently — cost if wrong: one extra tap for a real repeat offer.
 - Ruling CF-R5: no contract with the title at all (or no title read) → a new contract, as before, including the objective-set fallback for a read without a title — cost if wrong: none new.
-- Ruling CF-R6: a targeted CAPTURE (`read.request` with `target: { contractId, mode }`) is bound by the server: it checks the contract exists (`THAT CONTRACT IS GONE — NOTHING WAS READ`), stamps the target on the result (also a failed one) and sets `matchedContractId` to it. One read at a time stays: a request for the same target joins the running read, any other request (another contract or a free scan) is refused with `A READ IS ALREADY RUNNING — TRY AGAIN`; the hotkey joins whatever runs. Gated like SCAN (paired LAN devices may ask) — cost if wrong: a tablet SCAN pressed during a PC CAPTURE has to be pressed again.
+- Ruling CF-R6 (its one-read lock is superseded by LCC-R1: every request captures at once and gets its own read, in capture order; the target binding stands): a targeted CAPTURE (`read.request` with `target: { contractId, mode }`) is bound by the server: it checks the contract exists (`THAT CONTRACT IS GONE — NOTHING WAS READ`), stamps the target on the result (also a failed one) and sets `matchedContractId` to it. One read at a time stays: a request for the same target joins the running read, any other request (another contract or a free scan) is refused with `A READ IS ALREADY RUNNING — TRY AGAIN`; the hotkey joins whatever runs (superseded by LCC-R1). Gated like SCAN (paired LAN devices may ask) — cost if wrong: a tablet SCAN pressed during a PC CAPTURE has to be pressed again.
 - Ruling CF-R7: the banner's CAPTURE (`mode: 'apply'`) applies a clean read to its contract even when AUTO-ADD CLEAN SCANS is off — the owner asked for that contract to be filled, and the per-read UNDO stays; an uncertain read opens that contract's review; a target that ended goes through CF-R2/CF-R4 — cost if wrong: an owner who wants every read reviewed has to UNDO a banner CAPTURE.
 - Ruling CF-R8: the editor's CAPTURE FROM SCREEN (`mode: 'fill'`) fills only the editor of the client that asked (no banner, never auto-applied anywhere); the captured values stay amber until changed or applied, APPLY names the read, DISCARD CHANGES drops the capture and keeps the drawer open; a new-contract draft has no CAPTURE FROM SCREEN (nothing to bind to). The editor is Quick Fix (the FIX drawer), since only it edits commodity, destination, SCU, reward and box size — cost if wrong: the button moves to the contract panel later.
 - Ruling CF-R9 (owner rule: banners always go away): confirmations (ADDED / UPDATED / LOADED, RUN ARCHIVED, ROUTE RECALCULATED, NOTHING TO UNDO) hide after 10 s and have ✕; errors (READ FAILED, READ TIMED OUT, a refused scan, change, archive, update check or restart) hide after 30 s and have DISMISS; one shared timer (`useAutoHide`, RUN ARCHIVED's) and one `ErrorBanner` in `src/client/components/banners.tsx` — cost if wrong: a 30 s error can be missed when the owner is in game (the action can be repeated).
@@ -160,3 +160,123 @@ Owner goal: every ship shows where its front is in the Hold view, and every ship
 - Ruling HF-R15: FRONT from data. R takes one data side to the model's nose (−z); that side is the bow, known when R beats every other turn by at least 2 (`MARGIN`: two votes among grid orders, quarter turns, walls and side words; one vote is not enough, since a single pair's order flips with a mirrored layout: the C2's two grids mirrored in z came out a known z+ with a margin of 1), or when the markup authors a bow (the markup's bow always stands; a FleetYards layout that disagrees is reported as `conflict`, shown muted in the Hold view as `FLEETYARDS BOW DIFFERS FROM THE GRID MARKUP · MARKUP KEPT`, and none does today). A known FleetYards bow marks a green FRONT in every hologram state for a ship whose markup authors none; while FleetYards' entry is the hologram drawn, FRONT follows the drawn hull's nose, amber `FRONT?` when the data could not settle it (FleetYards' best turn is the guess, a tie going to no turn); while a hull calibrated by hand or by the user is drawn, FleetYards' known bow is green only where that hull's nose (its model's quarter turn about y, `holoNose`) agrees, and otherwise `FRONT?` points at the hull's nose (at FleetYards' bow when the hull is turned off the quarter turns), so a green FRONT never contradicts the hull on screen; otherwise an unsettled bow changes nothing (z−, the convention). On the local research data (`loadout-preview` answers for 32 ships, the model API's cargo holds for the rest), 12 ships gain a known bow (Aegis Reclaimer, Anvil Carrack and Carrack Expedition, Crusader Mercury Star Runner, Drake Caterpillar, MISC Starfarer, Starfarer Gemini and Starlancer MAX, Origin 600i Explorer and 600i Touring, RSI Galaxy and Zeus Mk II CL); 4 keep their markup bow, which the data confirms (Ironclad, Ironclad Assault, RAFT, Golem Ox); 65 match with the bow unsettled (mostly one grid; the margin of 2 unsettles 11 that one vote had settled: Crusader C2 and M2, Drake Cutlass Black, Blue and Red, MISC Freelancer, DUR, MAX and MIS, Origin 315p, RSI Constellation Taurus); 15 are unusable (3 folded, 3 overlapping, 3 tilted, 4 with no grids, 2 matching nothing: Hammerhead, Syulen). The Mercury and 600i Explorer come out bow z+, the 600i Touring x+ — cost if wrong: a schematic layout whose order is not the ship's shows a confident FRONT at the wrong end.
 - Ruling HF-R16: the Hold view tags. `ESTIMATED · CALIBRATE IN SETTINGS` (amber) shows only for an estimate; a FleetYards placement shows a muted `GRIDS: FLEETYARDS · <game version>`, with `(k OF n)` when it places k of the n main grids (the rest estimated); when the estimate or an unverified hand calibration stands in because FleetYards' grids cannot be had or used, a muted `FLEETYARDS GRIDS NOT USED · <why>` (FLEETYARDS UNREACHABLE, NONE LISTED FOR THIS SHIP, TILTED, MODEL IN FOLDED FLIGHT POSE, OVERLAPPING GRIDS, NO GRID MATCHES). These say where the placement comes from; they are not a credit (the credit stays in THIRD-PARTY NOTICES). The user's calibration still overrides everything; CALIBRATE HOLOGRAM starts from what is in force, FleetYards' placement included (`FROM FLEETYARDS`), and EXPORT writes it as `source: hand` without the game version — cost if wrong: cosmetic.
 - Ruling HF-R17: no FleetYards data is committed: no generated calibration and no captured answers as fixtures. Tests use small synthetic grids shaped like the API, with made-up names, positions, sizes and capacities (never a ship's real FleetYards values). FleetYards' data has no stated terms and its API code is GPL-3.0; BCA uses the grids at runtime only, credited in THIRD-PARTY NOTICES — cost if wrong: FleetYards asks BCA to stop, and the hologram falls back to the hand calibrations and the estimate.
+
+## Reader asks (2026-12-05)
+
+Owner goal: a value the game or a read does not give never blocks a contract; BCA states what it knows and asks only when asking matters. Spec `docs/superpowers/specs/2026-12-05-reader-asks-design.md`, branch `reader-asks`.
+
+- Ruling RK-R1: the narrow-screen checks (Tasks 3, 4, 5, 9) are pinned by tests that read the relevant stylesheet text and assert the rule (`flex: none` on the buttons, `min-width: 0` on the text, wrap below 480 px, `pointer-events: none` on static pad chips), not by jsdom layout; the real rendering at 360 px is checked in a browser at the end — jsdom has no layout engine — cost if wrong: a CSS regression that another rule overrides goes unseen until the browser check.
+- Ruling RK-R2: a convention bow (no authored `frame.fore`) shows a plain green FRONT, with no question mark; the arrow is unchanged — the owner asked to drop "FRONT?" and the rule is that BCA states what it knows, with no doubt noise — cost if wrong: on a ship whose conventional bow is wrong, FRONT points the wrong way with no hint (the hologram hull still shows the nose).
+- Ruling RK-R3: a pickup resolved to the current place when the owner is at the Nyx Gateway (Pyro) still shows the faint amber "NYX GATEWAY (GAME TEXT PLACEHOLDER)" note — the note names the right station, and telling the two cases apart needs a persisted marker on the leg — cost if wrong: one small amber note on a correct place, at the Nyx Gateway only.
+- Ruling RK-R4: the "location" placeholder → where the owner is rule covers pickups only, never destinations (spec §5 amended) — cargo is not delivered where it is loaded, so resolving a destination to the station the owner is at would invent a place — cost if wrong: a destination placeholder stays unmatched, as before.
+- Ruling RK-R5: "nothing collected yet" for CONFIRM MAX BOX is per contract: once any leg is collected the stop card's panel goes, and the Manifest chip stays until answered — the first pickup is where the owner sees the boxes — cost if wrong: later pickup stops of a multi-pickup contract do not repeat the ask.
+- Ruling RK-R6: one pad per destination, with a fallback — `solve()` also runs a pass in today's bay order and keeps the one-pad pass only when its [homeless, stuck, concessions] grade is no worse; a unit bigger than any one bay spills across its own bays plus the fewest leading empty bays, never into another destination's open bay — this states the owner's guarantee exactly (separate when possible, never worse at packing) — cost if wrong: two passes per plan, and on a tight hold a destination may still share a pad (the chip then reads MIXED).
+- Ruling RK-R7: hold recalculation after a moved box stays on the command path — `buildPlan` median 1.5 ms on the Hull B fixture against a 150 ms budget — cost if wrong: a much slower ship or PC could stutter on a move.
+- Ruling RK-R8: pad chips are display-only (`pointer-events: none`); hover and pin highlighting stay on the DestinationChips strip — this keeps boxes draggable on the Fire HD 10 and avoids sub-56 px targets — cost if wrong: no hover-to-highlight from the pad chip itself with a mouse. — superseded 2026-12-06 by LCC-R20: pad badges removed
+- Ruling RK-R9: the FRONT arrow is green for every bow, like its chip; `known` only affects placement — the owner's rule is to state what BCA knows, with no doubt noise — cost if wrong: same as RK-R2.
+- Ruling RK-R10 (Task 7, implementer): a moved box's pin that the planner itself pushes off the grid (excess load) keeps its pin and raises no "placement no longer valid" warning (off-grid exemption in `routeHold.ts`) — the box was not invalidated by the owner's edit, the hold was simply over capacity — cost if wrong: an off-grid box keeps a pin that applies again if capacity returns; it applies only to planner-forced off-grid (cargo over the ship's SCU, e.g. overloading on purpose), not to boxes the owner puts off the grid.
+- Ruling RK-R11 (final review): the game's "location" placeholder resolves to where the owner is only when `currentLocationSet` is fresh (`LOCATION_FRESH_MS`) relative to the read time; otherwise today's rule applies — never invent a place from a stale position — cost if wrong: a late CAPTURE far from the accept station leaves the pickup missing (a NEEDS line) instead of resolving quietly.
+- Ruling RK-R12 (final review): only a geometric failure (bay gone, size, bounds, `maxSize`) or a box that no longer exists deletes a pin; a time-window or support clash after a reroute keeps the pin, unhonored and counted in `PLACEMENT(S) NO LONGER VALID` while it stays unhonored — §7.1 "survives a reroute while its spot is still legal" — cost if wrong: a pin that cannot apply for a long time keeps the warning up until the owner moves the box.
+- Ruling RK-R13 (final review): a deleted pin latches a LOG WARNINGS line "<n> MOVED BOX(ES) LOST THEIR SPOT" until DISMISS, as "PLACEMENTS CLEARED" does — a warning that lasts one commit is a silent drop in practice — cost if wrong: one more dismissible line.
+- Ruling RK-R14 (final review): before merge also: DISCARD on the freight banner, "PICKUP SCU OF OBJECTIVE n" in NEEDS, no "?" letter in the destination strip, and the chip size cached in `usePlacedChip` — cheap and visible on the tablet — cost if wrong: none.
+- Ruling RK-R15 (controller visual check): pad chips are the destination's letter badge in its location colour, pinned on the pad top with no outward push; a mixed pad shows its letters joined ("A·B"); the full name is in the title — the approved mockup showed short codes on the pads, and full names on 16 small Hull B pads piled up at the view edge — cost if wrong: the name is not on the pad itself (it is in the strip and the list beside it). — superseded 2026-12-06 by LCC-R20: pad badges removed
+- Ruling RK-R16 (controller visual check): the CONFIRM MAX BOX estimate groups boxes by commodity mark ("AL 16 + 4 · TI 16 + 8 + 2") — one long sum was unreadable — cost if wrong: none.
+- Ruling RK-R17 (controller visual check): pad badges are a compact 20 px variant of the list letter square (`.group-letter.pad-badge`); list squares stay 36 px — 36 px badges covered the boxes in TOP view — cost if wrong: none. — superseded 2026-12-06 by LCC-R20: pad badges removed
+
+## LAN reachability, capture queue, contract drawer (2026-12-06)
+
+Spec `docs/superpowers/specs/2026-12-06-lan-capture-contract-design.md`, branch `lan-capture-contract`.
+
+- LCC-R1: CF-R6's read lock is replaced by capture-now / read-in-a-FIFO — why: captures were lost during reads —
+  cost if wrong: more paid reads queued when the owner presses repeatedly (capped at 10).
+- LCC-R2: FIX allows the current profile even when it is Public — why: owner, BCA is not the player's firewall —
+  cost if wrong: the app is reachable on a hotel network (still behind pairing).
+- LCC-R3: the HTTP choice is remembered per device by a cookie — why: owner, devices that cannot install a CA must
+  not be asked every time — cost if wrong: an unencrypted LAN session continues until the certificate is installed.
+- Ruling LCC-R4: on a Public network the firewall row keeps `FIREWALL · OK / NOT OK` and adds a muted `PUBLIC NETWORK`
+  label (the spec's wording), not the mockup's `PUBLIC NETWORK · NOT OK` — the spec is the later text and keeps one
+  label meaning one thing — cost if wrong: a copy change in the SECOND SCREEN section.
+- Ruling LCC-R5: the read link is written by the server (a `contract.readLinked` command appended to the apply batch,
+  never accepted from clients), and the READ / EDITED tag is derived from `provenance.at === reads[].appliedAt` — read
+  applies are sent as `origin: 'user'` commands, so provenance alone cannot tell a read value from an edit, and the
+  batch shares one clock — cost if wrong: a value edited by hand in the same millisecond as an apply shows READ.
+- Ruling LCC-R6: freight reads are not linked to contracts — a freight capture is a stop's terminal, not the
+  contract's screen; the drawer's READ group would show the wrong picture — cost if wrong: a freight-only contract
+  shows NO READ.
+- Ruling LCC-R7: VIEW opens an in-app full-screen dialog, not a new window — Electron's window-open handler sends http
+  links to the system browser, and a tablet tab would lose the app — cost if wrong: no pinch-zoom beyond the dialog.
+- Ruling LCC-R8: reported read ids travel in the status message (`reportedReads`) — REPORTED must show on every device
+  and survive a restart; the list is small (reports are deliberate) — cost if wrong: a long list grows every status
+  message.
+- Ruling LCC-R9: MAX BOX cannot be cleared from the drawer (no "none" button) — `field.edit` refuses null and no flow
+  needs it — cost if wrong: a wrong max box can only be replaced, not removed.
+- Ruling LCC-R10: the HTTP-choice cookie is `SameSite=Lax`, not HttpOnly, one year — the client must know it chose
+  HTTP only to explain itself, and it carries no secret (LCC-R3) — cost if wrong: none beyond LCC-R3.
+- Ruling LCC-R11: a device paired over HTTPS that then chooses HTTP pairs again with the code — its `__Host-` cookie is
+  Secure and never sent over HTTP (RFC 6265bis) — cost if wrong: one code entry per such device.
+- Ruling LCC-R12: cargo colours are handed out in mark order (`commodityCodes` insertion order: contract `acceptedAt`,
+  then objective order), not in the order boxes are loaded — the spec asks for the marks' lifetime rule, and a
+  derivation from the hold would re-colour boxes as cargo comes and goes — cost if wrong: a commodity accepted first
+  but loaded later takes the earlier colour (no visible harm; the legend names it).
+- Ruling LCC-R13: past 12 commodities in one run the cargo colours repeat (index mod 12) — no new palette (spec), and
+  the mark on every face tells two same-colour commodities apart — cost if wrong: two chips with one swatch in a
+  13+-commodity run.
+- Ruling LCC-R14: LOCATION keeps the earlier screen (cargo chips without swatch above, destination chips overlay as the
+  colour legend); CARGO adds swatches to the cargo chips and hides the destination chips; the switch heads the cargo
+  strip — the mockup's one-legend-per-mode, without removing the 0.3.9 cargo chips from the default mode — cost if
+  wrong: one more row-mate to move if the owner wants the mockup's exact LOCATION row (destination chips in the strip).
+- Ruling LCC-R15: the `fadeOthers` prop keeps its name and now means x-ray; every pin (cargo chip, destination chip,
+  list group, box row, 3D box) x-rays — one look for "pinned", and ~20 test assertions keep their meaning — cost if
+  wrong: a pinned list group looks stronger than the owner wants (a constant in `BoxMesh`).
+- Ruling LCC-R16: x-ray boxes are not pick targets (no drag, no tap) — a ghost in front of the isolated box would
+  swallow the tap meant for it — cost if wrong: to move a ghosted box the owner unpins first.
+- Ruling LCC-R17: on touch, a tap on a movable box both selects it for a move and isolates it; the same box again
+  cancels both — in BEFORE every box is movable, so a pick that excluded movable boxes would never fire on the tablet,
+  and the cyan-selected box already stands out — cost if wrong: a box picked only to look at shows the move ghost
+  path; tapping it again clears it. — superseded 2026-12-06 by LCC-R25: the first tap only isolates
+- Ruling LCC-R18: a tapped box isolates its colour group (its commodity in CARGO, its destination in LOCATION), not the
+  single box — the mockup's "X-RAY ON QU" after "TAP A CHIP OR A BOX", and the matching chip lights so the pin is
+  visible and undoable — cost if wrong: a single-box isolate needs the `box` focus kind (already exists).
+- Ruling LCC-R19: the held view gets the same strip and x-ray with its own pin; the overlay card stays by location with
+  no switch — spec §5 bullet 1 names the held view; bullet 4 keeps the overlay as it is; the overlay page has no room
+  for a switch — cost if wrong: an owner who plays in CARGO sees location colours on the overlay.
+- Ruling LCC-R20 (owner, 2026-12-06, spec §6): the pad letter badges leave the Hold screen's 3D view, the held view and
+  the overlay card; letters stay in the destination chips and the UNLOAD / LOAD lists; supersedes RK-R8, RK-R15,
+  RK-R17 — HTML badges are never occluded, show through the hull and repeat the colour; x-ray on a destination chip
+  finds a destination's boxes — cost if wrong: in TOP view a pad's destination is read from its box colours or by
+  x-ray, not a letter; restoring the file from git is the way back.
+- Ruling LCC-R21: a mouse release within `TAP_SLOP` is a click when there is no ghost, or the ghost is on the box's own
+  spot — a hand that shakes draws the ghost on the box's own cell, and without this a click would commit an unchanged
+  placement (a pin) and never pick — cost if wrong: a deliberate drag of under 10 px onto the same spot picks instead
+  of pinning, which does no harm.
+- Ruling LCC-R22: with a box selected by touch, an illegal tap on another movable box selects that box instead, as
+  before, and does not pick — in practice that box is in the pinned group, because x-ray boxes take no pointer, and a
+  pick there would toggle the group's pin off in the middle of the move — cost if wrong: the pin stays on the first
+  box's group while the second box is selected.
+- Ruling LCC-R23: tap-tap stacking onto an x-ray box needs no change — move targeting is geometric (`targetOf` tests
+  the ray against every standing placement, x-ray boxes included), so the finger's ray passes through the x-ray box to
+  the bay's move plane and `tapSpot` lands the box on its top; pinned by a test — cost if wrong: an illegal tap through
+  an x-ray box shows the red ghost and keeps the selection; it cannot switch the selection to the x-ray box (LCC-R16).
+- Ruling LCC-R24: `dispose={null}` is not set on the mark-label material — in @react-three/fiber 9.8.2 `removeChild`
+  disposes only the removed object, and three's `Material.dispose()` does not touch `map`, so the shared cached label
+  texture is never freed, while `dispose={null}` would leak one material per label on every pin toggle; a test spies
+  on the texture's `dispose` — cost if wrong: if a later R3F version starts disposing material properties, that test
+  fails and flags it.
+- Ruling LCC-R25 (controller): on touch, the first tap on a box only isolates its group; only a second tap on the same
+  box selects it for a move; an empty tap never moves — an accidental move creates a pin (a data change) — cost if
+  wrong: one extra tap to move a box on the tablet; supersedes LCC-R17's one-tap-does-both.
+- Ruling LCC-R26: the firewall poll runs every 30 s while the status is blocked, fixing, or unknown after
+  a failed query, and every 5 min once allowed; it still re-checks at once on LAN on, a port change and after FIX —
+  why: a ~5 s PowerShell query every 30 s during play is avoidable — cost if wrong: a network change while OK is
+  noticed up to 5 min late.
+- Ruling LCC-C1 (controller): the firewall query skips rules with an Owner SID (store-app isolation rules) — Windows'
+  first-run prompt and `New-NetFirewallRule` don't set Owner; a wrong skip errs toward NOT OK, and FIX adds an
+  owner-less rule — cost if wrong: a rare false NOT OK.
+- Ruling LCC-C2 (controller): FIX leaves the owner's hand-made "BCA (LAN tablet)" rule alone; it removes only its own
+  "BCA (LAN)" rule and the Block rules for BCA — an extra Allow rule is harmless — cost if wrong: a stale allow rule
+  stays.
+- Ruling LCC-C3 (controller): the DROP OFF commodity is editable in the contract drawer (spec over mockup B) — the owner
+  asked for every value to be editable — cost if wrong: one input to remove.
+- Ruling LCC-C4 (controller): the per-delivery TOTALS line (TOTAL · KNOWN · ESTIMATED · COLLECTED · DELIVERED) stays
+  removed from the contract drawer — the approved mockup B has none and is binding — cost if wrong: the owner asks to
+  bring it back (a small UI addition).

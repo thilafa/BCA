@@ -488,7 +488,7 @@ export function fleetyardsHolo(slug: string, hold: ShipHold, data: HoldData, all
   if (top.count === 0) return { status: 'unusable', reason: 'no-match', skipped }
 
   // R is known when it beats every other turn by MARGIN; the markup's bow, when authored, wins. Unknown, the best
-  // turn still places the grids (a tie goes to no turn): its bow is FRONT?'s direction while that hull is drawn
+  // turn still places the grids (a tie goes to no turn): its bow is the unsettled FRONT's direction while that hull is drawn
   const known = tries.every((t) => t === top || t.count < top.count || t.score >= top.score + MARGIN)
   const markup = hold.fore?.known ? hold.fore.face : null
   const tied = tries.filter((t) => t.count === top.count && t.score === top.score)
@@ -637,7 +637,7 @@ const withFore = (hold: ShipHold, fore: ShipFore): ShipHold => (hold.fore?.face 
  * The hold with the bow FleetYards' grids imply (HF-R15), never against the hull drawn. The markup's own bow always
  * stands. While FleetYards' entry is the hologram drawn, the bow is the side its turn takes to the model's nose, known
  * or not. While a hull calibrated by hand or by the user is drawn, FleetYards' known bow counts only where that hull's
- * nose agrees; otherwise FRONT? (unknown) points at the hull's nose, or at FleetYards' bow when the hull is turned off
+ * nose agrees; otherwise the unsettled FRONT points at the hull's nose, or at FleetYards' bow when the hull is turned off
  * the quarter turns. Otherwise (hologram off, an estimate) FleetYards' bow counts when it is known.
  */
 export function withFleetyardsFore(hold: ShipHold, view: FleetyardsGridsView | null, drawn: HoloEntry | null): ShipHold {

@@ -17,6 +17,8 @@ export interface StatusSnapshot {
   update: UpdateStatus | null
   /** the game telemetry connection: a chip while GAME TELEMETRY is on (null or OFF: no chip) */
   telemetry: FlightStatus | null
+  /** the PC reader's one-line status (useReadQueueLine): a chip while it is not idle; absent or null: no chip */
+  readQueue?: string | null
 }
 
 /** the TLM chip: green when connected, amber while waiting for the game, red on an error or changed game data */
@@ -95,5 +97,20 @@ export function ShipChip({ ship, onShip }: { ship: string | null; onShip?: () =>
     >
       <span className="ellipsis">{ship ?? 'NO SHIP'}</span>
     </button>
+  )
+}
+
+/** reading is plain; a refused press (READ QUEUE FULL) or a failed capture asks for attention */
+export function isReadQueueNotice(line: string | null | undefined): boolean {
+  return line != null && !/^(CAPTURED · )?READING /.test(line)
+}
+
+/** the read queue chip (spec §3): READING 1/3 while reads wait, amber for READ QUEUE FULL or a failed capture */
+export function ReadQueueChip({ line }: { line: string | null | undefined }): React.JSX.Element | null {
+  if (line == null) return null
+  return (
+    <span className={`chip${isReadQueueNotice(line) ? ' amber' : ''}`} role="status" aria-label="Read queue" data-testid="read-queue-chip">
+      {line}
+    </span>
   )
 }
