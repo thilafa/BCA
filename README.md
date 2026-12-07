@@ -132,6 +132,9 @@ many stops to check every order, so a very good one was found.
   station's inventory; set it by hand with **SET** / **CHANGE** if it is wrong.
 - Each stop card lists the boxes to pick and drop and the contracts involved. A small boxes icon marks a place with
   an external freight elevator.
+- Done stops stay in the list as `✓ <time> · <place>`. Open one to see what moved there and what happened to it
+  afterwards; **SHOW IN HOLD** lights that stop's boxes in today's hold. The map's place card lists a place's done
+  stops too, with **OPEN**.
 - **HOLD AFTER EACH STOP** shows how full the hold will be after every stop, and marks stops that come out near full
   or near empty.
 - **Settings › ROUTE COSTS** tunes how the planner weighs stops (per-stop cost, cities, places without an elevator,
