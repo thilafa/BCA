@@ -315,6 +315,85 @@ describe('guarded keys', () => {
   })
 })
 
+describe('a guarded hold is abandoned when its continuity is lost (I3)', () => {
+  const eject = (): HTMLElement => screen.getByRole('button', { name: 'EJECT' })
+  const holdPast2s = async (): Promise<void> => {
+    act(() => vi.advanceTimersByTime(2100))
+    await settle()
+  }
+
+  it('the window loses focus (Alt-Tab to the game): nothing at 2.1 s', async () => {
+    const { flightAction } = setup(frameOf())
+    render(<ShipView />)
+    fireEvent.pointerDown(eject())
+    act(() => {
+      window.dispatchEvent(new Event('blur'))
+    })
+    expect(eject()).not.toHaveClass('hold')
+    await holdPast2s()
+    expect(flightAction).not.toHaveBeenCalled()
+  })
+
+  it('the document is hidden: nothing at 2.1 s', async () => {
+    const { flightAction } = setup(frameOf())
+    render(<ShipView />)
+    fireEvent.pointerDown(eject())
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    visibility.mockRestore()
+    await holdPast2s()
+    expect(flightAction).not.toHaveBeenCalled()
+  })
+
+  it('the key loses its pointer capture: nothing at 2.1 s', async () => {
+    const { flightAction } = setup(frameOf())
+    render(<ShipView />)
+    fireEvent.pointerDown(eject())
+    fireEvent.lostPointerCapture(eject())
+    await holdPast2s()
+    expect(flightAction).not.toHaveBeenCalled()
+  })
+
+  it('the key becomes disabled mid-hold: nothing; re-enabled without a new press: still nothing', async () => {
+    const { flightAction } = setup(frameOf())
+    const { rerender } = render(<ShipView />)
+    fireEvent.pointerDown(eject())
+    act(() => vi.advanceTimersByTime(1000))
+    setup(frameOf(), { ...ALL_ON, available: CONTROL_IDS.filter((id) => id !== 'eject') })
+    rerender(<ShipView />)
+    expect(eject()).toBeDisabled()
+    act(() => vi.advanceTimersByTime(500))
+    const again = setup(frameOf())
+    rerender(<ShipView />)
+    expect(eject()).toBeEnabled()
+    expect(eject()).not.toHaveClass('hold')
+    await holdPast2s()
+    expect(flightAction).not.toHaveBeenCalled()
+    expect(again.flightAction).not.toHaveBeenCalled()
+    // a new press starts a new hold
+    fireEvent.pointerDown(eject())
+    await holdPast2s()
+    expect(again.flightAction.mock.calls).toEqual([['eject', undefined, undefined]])
+  })
+
+  it('the key goes pending mid-hold (the other screen pressed it): nothing, and not after pending clears', async () => {
+    const { flightAction } = setup(frameOf())
+    const { rerender } = render(<ShipView />)
+    fireEvent.pointerDown(eject())
+    act(() => vi.advanceTimersByTime(1000))
+    setup(frameOf(), { ...ALL_ON, pending: ['eject'] as ControlId[] })
+    rerender(<ShipView />)
+    act(() => vi.advanceTimersByTime(500))
+    const again = setup(frameOf())
+    rerender(<ShipView />)
+    await holdPast2s()
+    expect(flightAction).not.toHaveBeenCalled()
+    expect(again.flightAction).not.toHaveBeenCalled()
+  })
+})
+
 describe('ENGAGE', () => {
   const q = (over: Partial<NonNullable<ShipFrame['quantum']>>) => frameOf({ quantum: { state: 'aligning', spool: 1, calibration: 1, destination: null, etaSeconds: null, ...over } })
   const engage = (): HTMLElement => document.querySelector<HTMLElement>('.qk')!
