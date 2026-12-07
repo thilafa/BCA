@@ -8,7 +8,7 @@ import { qtLeg } from '../plan/qt'
 import type { Command } from './commands'
 import { soleLeg } from './legs'
 import { findObjective } from './placement'
-import type { AppState, ArchivedContract, ArchivedRun, Contract, PlanSnapshot, Run, RunSummary, RunTotals, StopCargo, StopRecord } from './types'
+import type { AppState, ArchivedContract, ArchivedRun, Contract, PlanSnapshot, Run, RunSummary, RunTotals, StopCargo, StopMove, StopRecord } from './types'
 
 /** cargo at the same place as the run's last stop within this long joins that stop */
 export const STOP_MERGE_MS = 30 * 60 * 1000
@@ -86,7 +86,7 @@ export function awardArchived(state: AppState, contractId: string, amount: numbe
 }
 
 /** what a cargo command moved, and where: the leg's place for a pickup, the destination for a delivery */
-function cargoOf(before: AppState, cmd: Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' }>, ref: ReferenceData): { place: string | null; cargo: StopCargo } | null {
+function cargoOf(before: AppState, cmd: Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' }>, ref: ReferenceData): { place: string | null; cargo: StopCargo; move: StopMove } | null {
   const found = findObjective(before, cmd.objectiveId)
   if (!found) return null
   const { contract, objective } = found
@@ -99,7 +99,12 @@ function cargoOf(before: AppState, cmd: Extract<Command, { type: 'cargo.pickedUp
   const ship = ref.ships.find((s) => s.name === before.shipName) ?? null
   const allowed = allowedBoxSizes(ship)
   const boxes = named > 0 ? named : splitIntoBoxes(cmd.scu, maxBoxFor(contract, allowed), allowed).length
-  return { place, cargo: { contractId: contract.id, side: pick ? 'pick' : 'drop', scu: cmd.scu, boxes } }
+  const side = pick ? 'pick' : 'drop'
+  return {
+    place,
+    cargo: { contractId: contract.id, side, scu: cmd.scu, boxes },
+    move: { objectiveId: objective.id, legId, side, scu: cmd.scu, boxes }
+  }
 }
 
 /** adds `cargo` to a stop's list, joining the entry of the same contract and side */
@@ -109,17 +114,25 @@ function withCargo(list: StopCargo[], cargo: StopCargo): StopCargo[] {
   return list.map((c, i) => (i === at ? { ...c, scu: c.scu + cargo.scu, boxes: c.boxes + cargo.boxes } : c))
 }
 
+/** adds `move` to a stop's list, joining the entry of the same objective, leg and side */
+function withMove(list: StopMove[], move: StopMove): StopMove[] {
+  const at = list.findIndex((m) => m.objectiveId === move.objectiveId && m.legId === move.legId && m.side === move.side)
+  if (at < 0) return [...list, move]
+  return list.map((m, i) => (i === at ? { ...m, scu: m.scu + move.scu, boxes: m.boxes + move.boxes } : m))
+}
+
 /** records the stop a cargo command belongs to: the run's last stop when it is the same place and recent, else a new one */
-function recordStop(run: Run, before: AppState, place: string | null, cargo: StopCargo, ref: ReferenceData, now: string): Run {
+function recordStop(run: Run, before: AppState, place: string | null, cargo: StopCargo, move: StopMove, ref: ReferenceData, now: string): Run {
   const last = run.stops[run.stops.length - 1]
   if (last && last.place === place && Date.parse(now) - Date.parse(last.at) <= STOP_MERGE_MS) {
-    return { ...run, stops: [...run.stops.slice(0, -1), { ...last, cargo: withCargo(last.cargo, cargo) }] }
+    const merged: StopRecord = { ...last, cargo: withCargo(last.cargo, cargo), moves: withMove(last.moves ?? [], move) }
+    return { ...run, stops: [...run.stops.slice(0, -1), merged] }
   }
   // the leg flown to it: from the stop before, else from where the run started or the START, whichever differs;
   // none to or from an unknown place
   const from = last ? last.place : ([run.origin, before.currentLocation].find((id) => id != null && id !== place) ?? null)
   const leg = from !== null && place !== null ? qtLeg(ref.locationById.get(from), ref.locationById.get(place), ref.locations) : null
-  const record: StopRecord = { place, at: now, cargo: [cargo], leg }
+  const record: StopRecord = { place, at: now, cargo: [cargo], moves: [move], leg }
   return { ...run, stops: [...run.stops, record] }
 }
 
@@ -139,7 +152,7 @@ export function trackRun(before: AppState, after: AppState, cmd: Command, ref: R
   }
   if (cmd.type === 'cargo.pickedUp' || cmd.type === 'cargo.delivered') {
     const moved = cargoOf(before, cmd, ref)
-    if (moved) run = recordStop(run, before, moved.place, moved.cargo, ref, now)
+    if (moved) run = recordStop(run, before, moved.place, moved.cargo, moved.move, ref, now)
   }
   return run === after.run ? after : { ...after, run }
 }
@@ -302,6 +315,8 @@ export function recordPlan(state: AppState, plan: Pick<PlanView, 'stops'>, at: s
  * contract and no stop goes: THIS RUN reads between runs until a contract is next active.
  */
 export function removeContract(state: AppState, id: string): AppState {
+  // its objectives, read before it leaves the state: their moves go with it
+  const objectives = new Set((state.contracts[id]?.objectives ?? []).map((o) => o.id))
   const next = withoutContracts(state, new Set([id]))
   const removedContracts = [...(state.removedContracts ?? []).filter((x) => x !== id), id]
   const run = state.run
@@ -310,7 +325,8 @@ export function removeContract(state: AppState, id: string): AppState {
   const stops = run.stops.flatMap((s) => {
     if (!s.cargo.some((c) => c.contractId === id)) return [s]
     const cargo = s.cargo.filter((c) => c.contractId !== id)
-    return cargo.length > 0 ? [{ ...s, cargo }] : []
+    if (cargo.length === 0) return []
+    return [s.moves ? { ...s, cargo, moves: s.moves.filter((m) => !objectives.has(m.objectiveId)) } : { ...s, cargo }]
   })
   const kept: Run | null = contractIds.length === 0 && stops.length === 0 ? null : { ...run, contractIds, stops }
   return { ...next, removedContracts, run: kept }

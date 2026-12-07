@@ -4,7 +4,7 @@ import type { BoxPlacement } from '../core/hold/types'
 import { legPath, singleLeg } from '../core/model/legs'
 import { sanitizeLocationColors, withLocationColors } from '../core/model/locationColors'
 import { migratedRun } from '../core/model/run'
-import { emptyState, MAX_CONTRACT_READS, type AppState, type ArchivedRun, type Contract, type ContractRead, type PlanSnapshot, type Run, type RunTotals, type StopCargo, type StopRecord } from '../core/model/types'
+import { emptyState, MAX_CONTRACT_READS, type AppState, type ArchivedRun, type Contract, type ContractRead, type PlanSnapshot, type Run, type RunTotals, type StopCargo, type StopMove, type StopRecord } from '../core/model/types'
 
 const chains = new Map<string, Promise<void>>()
 
@@ -264,6 +264,15 @@ const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number
 const isCargo = (v: unknown): v is StopCargo =>
   isObject(v) && typeof v.contractId === 'string' && (v.side === 'pick' || v.side === 'drop') && isCount(v.scu) && isCount(v.boxes)
 
+const isMove = (v: unknown): v is StopMove =>
+  isObject(v) &&
+  typeof v.objectiveId === 'string' &&
+  (v.legId === null || typeof v.legId === 'string') &&
+  (v.side === 'pick' || v.side === 'drop') &&
+  Number.isFinite(v.scu) &&
+  (v.scu as number) >= 0 &&
+  isCount(v.boxes)
+
 const isStatus = (v: unknown): boolean => v === 'completed' || v === 'abandoned' || v === 'failed'
 const isAwarded = (v: unknown): boolean => v === null || v === undefined || (isObject(v) && amount(v.amount) && isTime(v.at))
 const isArchivedObjective = (v: unknown): boolean =>
@@ -290,10 +299,16 @@ const isArchivedContract = (c: unknown): boolean =>
 const isLeg = (v: unknown): boolean =>
   v === null || (isObject(v) && Array.isArray(v.jumpsGm) && v.jumpsGm.every((g) => amount(g)) && isCount(v.gateways))
 
-/** a stop record as saved; malformed cargo entries dropped, a malformed record dropped whole */
+/** a stop record as saved; malformed cargo entries and moves dropped, a malformed record dropped whole; no moves on stops saved before them */
 function stopOf(v: unknown): StopRecord | null {
   if (!isObject(v) || !(typeof v.place === 'string' || v.place === null) || !isTime(v.at) || !Array.isArray(v.cargo) || !isLeg(v.leg ?? null)) return null
-  return { place: v.place, at: v.at, cargo: v.cargo.filter(isCargo), leg: (v.leg ?? null) as StopRecord['leg'] }
+  return {
+    place: v.place,
+    at: v.at,
+    cargo: v.cargo.filter(isCargo),
+    ...(Array.isArray(v.moves) && { moves: v.moves.filter(isMove) }),
+    leg: (v.leg ?? null) as StopRecord['leg']
+  }
 }
 
 const stopsOf = (v: unknown): StopRecord[] => (Array.isArray(v) ? v.map(stopOf).filter((s): s is StopRecord => s !== null) : [])

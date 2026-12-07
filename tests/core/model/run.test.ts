@@ -96,6 +96,10 @@ describe('recording stops from every completion path', () => {
         { contractId: 'K', side: 'drop', scu: 32, boxes: 2 },
         { contractId: 'M', side: 'pick', scu: pick.planned, boxes: pick.boxes.length }
       ],
+      moves: [
+        { objectiveId: 'K:0', legId: null, side: 'drop', scu: 32, boxes: 2 },
+        { objectiveId: 'M:0', legId: 'M:0~p0', side: 'pick', scu: pick.planned, boxes: pick.boxes.length }
+      ],
       leg: qtLeg(ref.locationById.get(B), ref.locationById.get(A), ref.locations)
     })
     expect(stops[0]!.leg!.jumpsGm[0]).toBeGreaterThan(0)
@@ -178,6 +182,56 @@ describe('recording stops from every completion path', () => {
     expect(store.state.run!.stops).toHaveLength(1)
     expect(store.undo()).toBe(true)
     expect(withoutPlans(store.state)).toEqual(withoutPlans(before))
+  })
+})
+
+describe('stop moves (past stops)', () => {
+  it('records the objective and leg of a pickup', () => {
+    const { store } = setup()
+    ok(store.dispatch({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 48 }))
+    const stop = store.state.run!.stops[0]!
+    const cargo = stop.cargo.find((c) => c.contractId === 'M' && c.side === 'pick')!
+    expect(stop.moves).toEqual([{ objectiveId: 'M:0', legId: 'M:0~p0', side: 'pick', scu: 48, boxes: cargo.boxes }])
+  })
+
+  it('a delivery records legId null', () => {
+    const { store } = setup()
+    ok(store.dispatch({ type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 8 }))
+    expect(store.state.run!.stops[0]!.moves).toEqual([{ objectiveId: 'K:0', legId: null, side: 'drop', scu: 8, boxes: 1 }])
+  })
+
+  it('merges moves of the same objective, leg and side within one stop', () => {
+    const { store, at } = clocked()
+    ok(
+      store.dispatchAll([
+        { type: 'ship.select', origin: 'user', name: SHIP },
+        manual('N', [
+          { commodity: 'Iron', scuTotal: 64, destination: D, pickups: [leg('N:0~p0', A, 64)] },
+          { commodity: 'Gold', scuTotal: 32, destination: D, pickups: [leg('N:1~p0', A, 32)] }
+        ])
+      ])
+    )
+    ok(store.dispatch({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'N:0', legId: 'N:0~p0', scu: 16 }))
+    at(5)
+    ok(store.dispatch({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'N:0', legId: 'N:0~p0', scu: 16 }))
+    ok(store.dispatch({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'N:1', legId: 'N:1~p0', scu: 16 }))
+    const stops = store.state.run!.stops
+    expect(stops).toHaveLength(1)
+    expect(stops[0]!.cargo).toEqual([{ contractId: 'N', side: 'pick', scu: 48, boxes: 3 }])
+    expect(stops[0]!.moves).toEqual([
+      { objectiveId: 'N:0', legId: 'N:0~p0', side: 'pick', scu: 32, boxes: 2 },
+      { objectiveId: 'N:1', legId: 'N:1~p0', side: 'pick', scu: 16, boxes: 1 }
+    ])
+  })
+
+  it('removeContract drops its moves', () => {
+    const { store } = setup()
+    ok(store.dispatchAll(stopDoneCommands(ctx(store))))
+    expect(store.state.run!.stops[0]!.moves!.map((m) => m.objectiveId)).toEqual(['K:0', 'M:0'])
+    ok(store.dispatch({ type: 'contract.ended', origin: 'user', id: 'K', status: 'completed' }))
+    ok(store.dispatch({ type: 'contract.remove', origin: 'user', id: 'K' }))
+    const moves = store.state.run!.stops.flatMap((s) => s.moves ?? [])
+    expect(moves.map((m) => m.objectiveId)).toEqual(['M:0'])
   })
 })
 
