@@ -86,8 +86,8 @@ const nativeCodec: ImageCodec = {
 }
 
 /**
- * `partition`: a NEW WINDOW's own storage, so it remembers its own view and start view (spec §4: per screen, never
- * shared); the main window keeps the default one
+ * `partition`: a NEW WINDOW's own storage, so it remembers its own view (spec §4: per screen, never shared); the main
+ * window keeps the default one
  */
 function createWindow(url: string, partition?: string): BrowserWindow {
   const win = new BrowserWindow({

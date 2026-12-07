@@ -3044,13 +3044,6 @@ button.primary {
   }
 }
 
-/* Screen reading */
-.scan-btn {
-  min-width: 96px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
-
 /* a read banner on a narrow screen: the text wraps (a long title breaks anywhere) and its buttons drop to the next
    line whole, never squeezed */
 .read-banner {

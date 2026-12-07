@@ -207,7 +207,7 @@ describe('narrow viewports (max-width: 1100px): no horizontal page scroll down t
 describe('touch targets stay 56 px in the compact layouts', () => {
   it('no compact rule sets a height on a touch target', () => {
     for (const block of [short, narrow, narrowest]) {
-      for (const sel of ['.touch-target', '.tab', '.stop-done', '.scan-btn', '.map-row', '.map-controls button', '.stop-number', '.stop-move', '.stop-contracts .chip', '.elevator-badge']) {
+      for (const sel of ['.touch-target', '.tab', '.stop-done', '.map-row', '.map-controls button', '.stop-number', '.stop-move', '.stop-contracts .chip', '.elevator-badge']) {
         const r = rule(block, sel)
         expect(r['min-height'], sel).toBeUndefined()
         expect(r.height, sel).toBeUndefined()
