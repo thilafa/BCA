@@ -10,6 +10,7 @@
 //        &local=0|1        this screen is a tablet on the LAN (0) or a window on the PC (1, the default)
 //        &hud=ship|foot    the HUD's pinned context
 //        &setup=1          a first run: no past run, so Home shows SET UP on the PC
+//        &reading=<n>      the PC is reading 1 of n captures (READING 1/n): the BCA key's dot blinks, the menu shows the chip
 // plus the FLIGHT preview's frame switches for the HUD: frame=, ctx=, ship=, mode=, speed=, actions=on, pending=
 // The screen has been on the Route before (Home's CARGO card says `last here: ROUTE`) unless `view` is another CARGO view.
 import { StrictMode } from 'react'
@@ -48,7 +49,9 @@ const pending = parsePending(query.get('pending'))
 // this screen's own memory, as the Shell reads it at load: opens on `view`
 const moduleView = view === 'hud' || view.startsWith('cargo/')
 saveNav({ current: view, hudContext: hud, lastCargo: view.startsWith('cargo/') ? view : 'cargo/route', lastModule: moduleView ? view : null })
-setAppApi(appApi(local, view, frame, { ship, mode, speed, actions, pending, context: ctx }, query.get('setup') === '1'))
+const readingParam = Number(query.get('reading'))
+const readQueue = Number.isInteger(readingParam) && readingParam >= 1 ? { reading: true, waiting: readingParam - 1, capturedAt: null, fullAt: null, failed: null } : null
+setAppApi({ ...appApi(local, view, frame, { ship, mode, speed, actions, pending, context: ctx }, query.get('setup') === '1'), readQueue })
 
 document.title = `BCA preview · ${view} · ${local ? 'PC' : 'tablet'}${query.get('menu') === 'open' ? ' · menu' : ''}`
 createRoot(document.getElementById('root') as HTMLElement).render(

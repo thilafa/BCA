@@ -1,5 +1,6 @@
 import { VIEW_IDS, isViewId, type ViewId } from '@shared/nav'
 import type { FlightState } from '@shared/telemetry'
+import { isReadQueueNotice, readingDescription } from '../components/readQueueLine'
 
 export { VIEW_IDS, type ViewId }
 
@@ -127,13 +128,21 @@ export interface KeyLightInput {
   warnings: number
   /** cargo is aboard off the grid */
   offGrid: boolean
-  /** the read queue refused a press (full) or a capture failed, for the few seconds its chip says so */
-  readQueueNotice?: boolean
 }
 
 /** the BCA key's status dot: red when something is broken, amber when something needs a look */
 export function keyLight(input: KeyLightInput): 'ok' | 'attention' | 'down' {
   if (!input.connected || input.logOk === false || input.stateError) return 'down'
-  if ((input.telemetryOn && input.telemetry !== 'connected') || input.updateReady || input.warnings > 0 || input.offGrid || input.readQueueNotice === true) return 'attention'
+  if ((input.telemetryOn && input.telemetry !== 'connected') || input.updateReady || input.warnings > 0 || input.offGrid) return 'attention'
   return 'ok'
+}
+
+/**
+ * the read queue's part of the key (owner ruling 2026-12-07), applied by the key itself as its line ticks: a notice
+ * (READ QUEUE FULL, a failed capture, for the few seconds its chip says so) turns a green key amber, steady; while a
+ * read is in progress the dot keeps its colour and blinks, and `reading` says what it reads (`Reading 1 of 3`)
+ */
+export function keyWithReadQueue(light: 'ok' | 'attention' | 'down', line: string | null): { light: 'ok' | 'attention' | 'down'; reading: string | null } {
+  if (isReadQueueNotice(line)) return { light: light === 'ok' ? 'attention' : light, reading: null }
+  return { light, reading: readingDescription(line) }
 }

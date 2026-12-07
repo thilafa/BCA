@@ -12,8 +12,7 @@ import { CaptureShutter } from './components/CaptureShutter'
 import { FreightBanner, FreightReview } from './components/FreightReview'
 import { planAutoApply } from './components/autoApply'
 import { ReadBanner } from './components/ReadBanner'
-import { isReadQueueNotice, type StatusSnapshot } from './components/StatusChips'
-import { useReadQueueLine } from './components/useReadQueueLine'
+import type { StatusSnapshot } from './components/StatusChips'
 import { ContractDetail } from './components/manifest/ContractDetail'
 import { ReadReview } from './components/ReadReview'
 import { ScuHereDraftsProvider } from './components/hold/scuHereDrafts'
@@ -164,8 +163,16 @@ function Shell(): React.JSX.Element {
 
   /** + CONTRACT's chooser is open (the CARGO strip's and the Manifest's: one chooser, spec §7a) */
   const [addingContract, setAddingContract] = useState(false)
+  /**
+   * counts the chooser's closings: from one closing to the next is one session (one open chooser), so a capture closes
+   * only the chooser it was pressed in
+   */
+  const chooserSession = useRef(0)
   const openAddContract = useCallback(() => setAddingContract(true), [])
-  const closeAddContract = useCallback(() => setAddingContract(false), [])
+  const closeAddContract = useCallback(() => {
+    chooserSession.current++
+    setAddingContract(false)
+  }, [])
   /**
    * + CONTRACT › CAPTURE SCREEN (what the top band's SCAN did, a read of the game screen on the PC) captures at once
    * and its read arrives later through the reads queue (spec §3): CAPTURE SCREEN is held only until the read queue
@@ -183,12 +190,17 @@ function Shell(): React.JSX.Element {
     const t = setTimeout(() => setScanning(false), SCAN_RELEASE_MS)
     return () => clearTimeout(t)
   }, [scanning])
-  /** CAPTURE SCREEN was pressed in the chooser: it closes once the shot is taken (the read arrives later) */
-  const capturingFromChooser = useRef(false)
+  /**
+   * the chooser session in which CAPTURE SCREEN was pressed: that chooser closes once the shot is taken (the read
+   * arrives later). A chooser closed and opened again meanwhile is another session and stays open, its CAPTURE SCREEN
+   * busy until the release (owner ruling 2026-12-07, review L4)
+   */
+  const capturingIn = useRef<number | null>(null)
   useEffect(() => {
-    if (scanning || !capturingFromChooser.current) return
-    capturingFromChooser.current = false
-    closeAddContract()
+    if (scanning || capturingIn.current === null) return
+    const session = capturingIn.current
+    capturingIn.current = null
+    if (session === chooserSession.current) closeAddContract()
   }, [scanning, closeAddContract])
   const scan = async (): Promise<void> => {
     const before = readId.current
@@ -314,8 +326,6 @@ function Shell(): React.JSX.Element {
     bca.dismissRead(id)
   }
   const log = bca.status?.log
-  /** what the PC's reader is doing, one line while it is not idle (spec §3): the top band's chip, now in the menu */
-  const queueLine = useReadQueueLine(bca.readQueue)
   /** what the top band showed, now in the BCA menu; the key's dot sums it up */
   const chips: StatusSnapshot = {
     log,
@@ -326,7 +336,9 @@ function Shell(): React.JSX.Element {
     offGrid: bca.plan !== null && (bca.plan.offGridScu > 0 || bca.plan.hold.initial.offGrid.length > 0),
     update: bca.status?.update ?? null,
     telemetry: bca.flight?.telemetry ?? null,
-    readQueue: queueLine
+    // what the PC's reader is doing (spec §3), the top band's chip now in the menu: the chip and the key read its line
+    // themselves, each ticking on its own, so this shell never re-renders every second for it (review L3)
+    readQueue: bca.readQueue
   }
   const light = keyLight({
     connected: chips.connected,
@@ -336,10 +348,9 @@ function Shell(): React.JSX.Element {
     telemetryOn: bca.settings?.flight.telemetry === true,
     updateReady: chips.update?.state === 'ready',
     warnings: chips.warnings.length,
-    offGrid: chips.offGrid,
-    readQueueNotice: isReadQueueNotice(queueLine)
+    offGrid: chips.offGrid
   })
-  const navKey = <BcaKey light={light} onOpen={() => setMenuOpen(true)} />
+  const navKey = <BcaKey light={light} readQueue={bca.readQueue} onOpen={() => setMenuOpen(true)} />
   return (
     <div className="shell">
       <CaptureShutter />
@@ -448,7 +459,7 @@ function Shell(): React.JSX.Element {
         <AddContract
           onClose={closeAddContract}
           onCapture={() => {
-            capturingFromChooser.current = true
+            capturingIn.current = chooserSession.current
             void scan()
           }}
           capturing={scanning}

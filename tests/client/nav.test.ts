@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MODULES, VIEW_IDS, initialView, keyLight, loadNav, saveNav, viewLabel, type NavMemory } from '../../src/client/nav/nav'
+import { MODULES, VIEW_IDS, initialView, keyLight, keyWithReadQueue, loadNav, saveNav, viewLabel, type NavMemory } from '../../src/client/nav/nav'
 import { VIEW_IDS as SHARED_VIEW_IDS } from '@shared/nav'
 
 const KEY = 'bca.nav.v1'
@@ -214,9 +214,19 @@ describe('keyLight', () => {
     expect(keyLight({ ...OK, offGrid: true })).toBe('attention')
   })
 
-  // the top band's amber read queue chip (main, spec 2026-12-05 §3) moved to the menu; the key carries its attention
-  it('needs attention while the read queue chip is a notice (READ QUEUE FULL, a failed capture), not while reading', () => {
-    expect(keyLight({ ...OK, readQueueNotice: true })).toBe('attention')
-    expect(keyLight({ ...OK, readQueueNotice: false })).toBe('ok')
+  // the top band's amber read queue chip (main, spec 2026-12-05 §3) moved to the menu; the key carries its attention,
+  // and blinks while a read is in progress (owner ruling 2026-12-07). The key itself applies the queue's line
+  it('a read queue notice (READ QUEUE FULL, a failed capture) turns a green key amber, steady; red stays red', () => {
+    expect(keyWithReadQueue('ok', 'READ QUEUE FULL')).toEqual({ light: 'attention', reading: null })
+    expect(keyWithReadQueue('ok', 'STAR CITIZEN WINDOW NOT FOUND')).toEqual({ light: 'attention', reading: null })
+    expect(keyWithReadQueue('down', 'READ QUEUE FULL')).toEqual({ light: 'down', reading: null })
+  })
+
+  it('reading keeps the colour of the key and says what it reads; idle changes nothing', () => {
+    expect(keyWithReadQueue('ok', 'READING 1/3')).toEqual({ light: 'ok', reading: 'Reading 1 of 3' })
+    expect(keyWithReadQueue('ok', 'CAPTURED · READING 1/1')).toEqual({ light: 'ok', reading: 'Reading 1 of 1' })
+    expect(keyWithReadQueue('attention', 'READING 1/2')).toEqual({ light: 'attention', reading: 'Reading 1 of 2' })
+    expect(keyWithReadQueue('ok', null)).toEqual({ light: 'ok', reading: null })
+    expect(keyWithReadQueue('down', null)).toEqual({ light: 'down', reading: null })
   })
 })

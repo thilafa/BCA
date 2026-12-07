@@ -20,3 +20,14 @@ export function readQueueLine(q: ReadQueueStatus | null, nowMs: number): string 
   if (q.reading) return `${within(q.capturedAt, CAPTURED_NOTICE_MS, nowMs) ? 'CAPTURED · ' : ''}READING 1/${1 + q.waiting}`
   return null
 }
+
+/** reading is plain; a refused press (READ QUEUE FULL) or a failed capture asks for attention */
+export function isReadQueueNotice(line: string | null | undefined): boolean {
+  return line != null && !/^(CAPTURED · )?READING /.test(line)
+}
+
+/** the line `READING 1/3` (CAPTURED prefix or not) in words, `Reading 1 of 3`, for the BCA key; null for anything else */
+export function readingDescription(line: string | null | undefined): string | null {
+  const m = /^(?:CAPTURED · )?READING 1\/(\d+)$/.exec(line ?? '')
+  return m ? `Reading 1 of ${m[1]}` : null
+}

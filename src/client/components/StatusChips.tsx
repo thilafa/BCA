@@ -1,6 +1,10 @@
-import type { LogStatus, UpdateStatus } from '@shared/protocol'
+import type { LogStatus, ReadQueueStatus, UpdateStatus } from '@shared/protocol'
 import type { FlightStatus } from '@shared/telemetry'
 import { telemetryStateText } from '../flight/statusText'
+import { isReadQueueNotice } from './readQueueLine'
+import { useReadQueueLine } from './useReadQueueLine'
+
+export { isReadQueueNotice }
 
 /** what the status chips show; the top band and the BCA menu read the same snapshot */
 export interface StatusSnapshot {
@@ -17,8 +21,11 @@ export interface StatusSnapshot {
   update: UpdateStatus | null
   /** the game telemetry connection: a chip while GAME TELEMETRY is on (null or OFF: no chip) */
   telemetry: FlightStatus | null
-  /** the PC reader's one-line status (useReadQueueLine): a chip while it is not idle; absent or null: no chip */
-  readQueue?: string | null
+  /**
+   * the PC reader's queue as the PC sent it; its chip works out the line (useReadQueueLine) and ticks by itself, so the
+   * shell does not re-render every second. A chip while it is not idle; absent or null: no chip
+   */
+  readQueue?: ReadQueueStatus | null
 }
 
 /** the TLM chip: green when connected, amber while waiting for the game, red on an error or changed game data */
@@ -100,13 +107,12 @@ export function ShipChip({ ship, onShip }: { ship: string | null; onShip?: () =>
   )
 }
 
-/** reading is plain; a refused press (READ QUEUE FULL) or a failed capture asks for attention */
-export function isReadQueueNotice(line: string | null | undefined): boolean {
-  return line != null && !/^(CAPTURED · )?READING /.test(line)
-}
-
-/** the read queue chip (spec §3): READING 1/3 while reads wait, amber for READ QUEUE FULL or a failed capture */
-export function ReadQueueChip({ line }: { line: string | null | undefined }): React.JSX.Element | null {
+/**
+ * the read queue chip (spec §3): READING 1/3 while reads wait, amber for READ QUEUE FULL or a failed capture. It reads
+ * the line itself, re-read every second while one shows, so only the chip re-renders for its timed notices
+ */
+export function ReadQueueChip({ queue }: { queue: ReadQueueStatus | null | undefined }): React.JSX.Element | null {
+  const line = useReadQueueLine(queue)
   if (line == null) return null
   return (
     <span className={`chip${isReadQueueNotice(line) ? ' amber' : ''}`} role="status" aria-label="Read queue" data-testid="read-queue-chip">

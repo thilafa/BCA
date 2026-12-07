@@ -4,12 +4,12 @@ import { act, fireEvent, render, renderHook, screen, within } from '@testing-lib
 import { useState } from 'react'
 import type { FlightStatus } from '@shared/telemetry'
 import type { UpdateStatus } from '@shared/protocol'
+import navCss from '../../src/client/nav/nav.css?raw'
 import { BcaKey } from '../../src/client/nav/BcaKey'
 import { Menu, useMenuHotkey, type MenuProps } from '../../src/client/nav/Menu'
 import { MODULES } from '../../src/client/nav/nav'
 import type { StatusSnapshot } from '../../src/client/components/StatusChips'
 import { isReadQueueNotice } from '../../src/client/components/StatusChips'
-import { useReadQueueLine } from '../../src/client/components/useReadQueueLine'
 import type { ReadQueueStatus } from '@shared/protocol'
 import { useHoldFocus } from '../../src/client/components/hold/holdFocus'
 
@@ -66,6 +66,49 @@ describe('BcaKey', () => {
     rerender(<BcaKey light="down" onOpen={() => {}} />)
     expect(document.querySelector('.bca-key-dot')).toHaveClass('down')
     expect(document.querySelector('.bca-key-dot')).not.toHaveClass('ok')
+  })
+
+  // owner ruling 2026-12-07: while a read is in progress the dot blinks slowly in its own colour, and the key says so
+  describe('while the read queue reads', () => {
+    afterEach(() => vi.useRealTimers())
+    const IDLE: ReadQueueStatus = { reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null }
+    const dot = (): Element => document.querySelector('.bca-key-dot')!
+    const key = (): HTMLElement => screen.getByRole('button', { name: 'Open the BCA menu' })
+
+    it('blinks the dot in its colour and describes the read (not colour or motion only)', () => {
+      render(<BcaKey light="ok" onOpen={() => {}} readQueue={{ ...IDLE, reading: true, waiting: 2 }} />)
+      expect(dot()).toHaveClass('ok')
+      expect(dot()).toHaveClass('reading')
+      expect(key()).toHaveAccessibleDescription('Reading 1 of 3')
+      expect(key()).toHaveAttribute('title', 'Reading 1 of 3')
+    })
+
+    it('a notice wins: amber and steady; idle: as before', () => {
+      const { rerender } = render(<BcaKey light="ok" onOpen={() => {}} readQueue={{ ...IDLE, reading: true, waiting: 9, fullAt: new Date().toISOString() }} />)
+      expect(dot()).toHaveClass('attention')
+      expect(dot()).not.toHaveClass('reading')
+      expect(key()).not.toHaveAttribute('title')
+      rerender(<BcaKey light="ok" onOpen={() => {}} readQueue={IDLE} />)
+      expect(dot()).toHaveClass('ok')
+      expect(dot()).not.toHaveClass('reading')
+      expect(key()).not.toHaveAccessibleDescription()
+    })
+
+    it('ticks on its own: an aged notice gives way to the blink', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+      vi.setSystemTime(Date.parse('2026-12-07T12:00:00.000Z'))
+      render(<BcaKey light="ok" onOpen={() => {}} readQueue={{ ...IDLE, reading: true, fullAt: new Date().toISOString() }} />)
+      expect(dot()).toHaveClass('attention')
+      act(() => vi.advanceTimersByTime(5000))
+      expect(dot()).toHaveClass('ok')
+      expect(dot()).toHaveClass('reading')
+    })
+
+    it('stops blinking under prefers-reduced-motion (nav.css)', () => {
+      const css = navCss
+      expect(css).toMatch(/\.bca-key-dot\.reading\s*\{[^}]*animation:[^;]*steps\(/)
+      expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.bca-key-dot\.reading\s*\{\s*animation: none/)
+    })
   })
 })
 
@@ -579,10 +622,9 @@ describe('Menu status chips', () => {
 describe('Menu read queue status', () => {
   afterEach(() => vi.useRealTimers())
 
-  /** the shell's path: the queue's line through useReadQueueLine, into the menu's status */
+  /** the shell's path: the raw queue into the menu's status; the chip ticks on its own */
   function QueueMenu({ q }: { q: ReadQueueStatus }): React.JSX.Element {
-    const line = useReadQueueLine(q)
-    return <Menu {...menuProps({ readQueue: line })} />
+    return <Menu {...menuProps({ readQueue: q })} />
   }
 
   it('shows the line in the status chips, and drops the CAPTURED prefix when the capture notice ages', () => {

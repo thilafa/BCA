@@ -78,6 +78,14 @@ happened on a different screen; the owner cannot find the way back home.
 - Right after the key, inside the strip, a small dim label **MODULE › VIEW** (e.g. `HUD › SHIP`). [owner]
 - The dot: green when everything is fine; amber when something needs a look (telemetry waiting, an update ready, a
   startup warning); red when the PC is not reachable, the log is not readable or state is not being saved. [call]
+  Merged from main (2026-12-07): amber also for cargo off the grid and for the read queue's notices (READ QUEUE FULL, a
+  failed capture, for the few seconds the chip shows them).
+- [owner ruling, 2026-12-07] While the read queue is reading (READING n/m, no notice), the dot blinks slowly in its
+  normal colour: about 1.2 s per cycle, two states like an LED (`steps()`), never a smooth fade. A read queue notice
+  (amber) wins over the blink: amber and steady. Idle: as before. With `prefers-reduced-motion` the dot stays steady.
+  While it blinks the key's accessible description and title say what it reads (`Reading 1 of 3`), so the state is
+  not colour or motion only. The menu keeps its READING chip. The key and the chip each re-read the queue's line every
+  second on their own; the shell around them does not re-render for it.
 - Every view gets a top strip that starts with the key:
   - **HUD**: the existing strip (NEXT STOP, ship identity, SHIP / ON FOOT).
   - **CARGO**: a new strip in the same style: the key, `CARGO › ROUTE`, NEXT STOP with its pick/drop summary, then
@@ -108,6 +116,10 @@ chooser with two buttons:
 - **ENTER BY HAND**: today's NEW CONTRACT form.
 
 The capture hotkey is unchanged.
+
+[owner ruling, 2026-12-07] The chooser closes on its own when CAPTURE SCREEN's shot is taken (or fails, is refused, or
+times out); the read arrives later. That applies only to the chooser in which CAPTURE SCREEN was pressed: a chooser
+closed and opened again while the shot is pending stays open, its CAPTURE SCREEN busy (READING…) until the release.
 
 In the HUD, picking SHIP or ON FOOT in the menu behaves like pressing that button in the strip (it pins the
 context). [call]

@@ -56,6 +56,25 @@
   box-shadow: 0 0 6px var(--red);
 }
 
+/* a read in progress (owner ruling 2026-12-07): the dot blinks slowly in its colour, two-state like an LED; a read
+   queue notice is amber and steady, and reduced motion keeps it steady */
+.bca-key-dot.reading {
+  animation: bca-key-blink 1.2s steps(1) infinite;
+}
+
+@keyframes bca-key-blink {
+  50% {
+    opacity: 0.25;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bca-key-dot.reading {
+    animation: none;
+  }
+}
+
 /* the menu: a 330 px drawer from the left over the view, the rest dimmed */
 .bca-menu {
   position: fixed;

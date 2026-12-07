@@ -91,7 +91,8 @@ Connections. Each view fills the screen; the only navigation on it is the **BCA 
   guide.
 - **The BCA key** opens the menu. Its dot sums up BCA's state: green all fine, amber something needs a look
   (telemetry waiting, an update ready, a startup warning, cargo off the grid, a full read queue or a failed capture),
-  red when the PC is not reachable, the game log cannot be read or changes are not being saved. A dim label after the
+  red when the PC is not reachable, the game log cannot be read or changes are not being saved. While a capture is
+  being read the dot blinks slowly (steady with reduced motion; hover or a screen reader says `Reading 1 of 3`). A dim label after the
   key says where you are (`CARGO › ROUTE`, `HUD › SHIP`).
 - **The menu** slides in from the left: the status chips (**LOG**, **TELEMETRY** while game telemetry is on, your
   ship, and when present the update, off-grid, state, the read queue and startup warnings), **HOME**, each module's
@@ -161,7 +162,9 @@ There are three ways in, and you can mix them:
   CROP** means the calibrated area missed the panel. Every press takes its own picture and the reads run one after
   another. Each picture takes about 1–2 s and pictures are taken one at a time, so wait for the shutter, then change
   the screen; **CAPTURE SCREEN** is free again as soon as its picture is taken. The BCA menu's status chips show
-  **READING 1/3** while reads wait, and **READ QUEUE FULL** after 10 (the BCA key's light turns amber for that).
+  **READING 1/3** while reads wait (the BCA key's dot blinks slowly meanwhile), and **READ QUEUE FULL** after 10 (the
+  BCA key's light turns amber for that, steady). If you close the + CONTRACT chooser before the picture is taken and open
+  it again, it stays open; only the chooser you pressed CAPTURE SCREEN in closes by itself.
 - **ENTER BY HAND.** **+ CONTRACT** (at the right end of the CARGO strip, or on the Manifest) then **ENTER BY HAND**
   opens a form: commodity, destination, pickup, reward and max box size. Press **APPLY & RECALCULATE**.
 
@@ -463,7 +466,7 @@ npm run dist        # build the Windows installer into dist/
   `--replay`; it records only while GAME TELEMETRY is on.
 - **Views without a server.** `npm run preview:flight` serves fixture pages for visual checks: `/` is the HUD alone
   (its query switches are listed in `scripts/flight-preview/main.tsx`), `/app.html` the whole app with the BCA key and
-  menu (`?view=home|cargo/route|hud|connections…`, `menu=open`, `chooser=open`, `local=0` for a tablet; see
+  menu (`?view=home|cargo/route|hud|connections…`, `menu=open`, `chooser=open`, `local=0` for a tablet, `reading=3` for a read in progress; see
   `scripts/flight-preview/app.tsx`).
 - **Ship speeds.** `npm run fetch:ship-speeds` regenerates `data/reference/ship-speeds.json` (the FLIGHT dial's
   per-ship SCM, boost and top speeds) from the Star Citizen Wiki API; run it by hand after a game version changes the

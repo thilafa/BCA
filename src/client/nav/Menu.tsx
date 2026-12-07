@@ -147,7 +147,7 @@ export function Menu({ open, onClose, current, hudContext, status, onGo, onGuide
           {status.update && <UpdateChip update={status.update} />}
           <OffGridChip offGrid={status.offGrid} />
           <StateChip stateError={status.stateError} />
-          <ReadQueueChip line={status.readQueue} />
+          <ReadQueueChip queue={status.readQueue} />
           <WarningChips warnings={status.warnings} />
         </div>
         <button type="button" className="bca-menu-home" data-menu-part="home" aria-current={current === 'home' ? 'page' : undefined} onClick={() => go('home')}>

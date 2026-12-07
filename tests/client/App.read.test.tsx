@@ -5,14 +5,21 @@ import { useBca } from '../../src/client/BcaProvider'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { CAPTURE_NO_CROP } from '@shared/protocol'
 import { objective } from '../builders'
-import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract, goTo } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract, goTo, startAt } from './bcaFixtures'
 import { read } from './readFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
   useBca: vi.fn(),
   BcaProvider: ({ children }: { children: React.ReactNode }) => children
 }))
-vi.mock('../../src/client/screens/ManifestScreen', () => ({ ManifestScreen: () => <div>MANIFEST SCREEN</div> }))
+/** how many times the (mocked) Manifest screen rendered: the shell must not re-render every second for the read queue */
+const manifestRenders = vi.hoisted(() => ({ n: 0 }))
+vi.mock('../../src/client/screens/ManifestScreen', () => ({
+  ManifestScreen: () => {
+    manifestRenders.n++
+    return <div>MANIFEST SCREEN</div>
+  }
+}))
 
 const SETTINGS = {
   logPath: null,
@@ -140,6 +147,23 @@ describe('App read flow', () => {
       }
     })
 
+    // review L4, owner ruling 2026-12-07: the chooser closes when the shot is taken, but only the chooser in which
+    // CAPTURE SCREEN was pressed; one opened after it stays open, its CAPTURE SCREEN busy until the release
+    it('a chooser reopened while the shot is pending stays open when the shot is taken', () => {
+      const api = bcaApi({ readNow: pending(), readQueue: { ...IDLE, capturedAt: '2026-12-06T10:00:00.000Z' } })
+      vi.mocked(useBca).mockReturnValue(api)
+      const { rerender } = render(<App />)
+      capture()
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(chooser()).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+      expect(within(chooser()!).getByRole('button', { name: 'READING…' })).toBeDisabled()
+      vi.mocked(useBca).mockReturnValue({ ...api, readQueue: { ...IDLE, reading: true, capturedAt: '2026-12-06T10:00:05.000Z' } })
+      rerender(<App />)
+      expect(chooser()).not.toBeNull()
+      expect(within(chooser()!).getByRole('button', { name: 'CAPTURE SCREEN' })).toBeEnabled()
+    })
+
     it('CAPTURE SCREEN can never stay stuck: it is released after a timeout when no capture shows up', () => {
       vi.useFakeTimers()
       try {
@@ -155,6 +179,32 @@ describe('App read flow', () => {
         vi.useRealTimers()
       }
     })
+  })
+
+  // review L3: the read queue line ticks once a second inside the BCA key and the menu's chip, never in the shell
+  it('a reading queue blinks the BCA key and ticks without re-rendering the current screen', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    try {
+      vi.setSystemTime(Date.parse('2026-12-07T12:00:00.000Z'))
+      startAt('cargo/manifest')
+      const fullAt = new Date().toISOString()
+      vi.mocked(useBca).mockReturnValue(bcaApi({ readQueue: { reading: true, waiting: 2, capturedAt: fullAt, fullAt, failed: null } }))
+      render(<App />)
+      expect(screen.getByText('MANIFEST SCREEN')).toBeInTheDocument()
+      const key = screen.getByRole('button', { name: 'Open the BCA menu' })
+      // READ QUEUE FULL first: amber, steady
+      expect(key.querySelector('.bca-key-dot')).toHaveClass('attention')
+      expect(key.querySelector('.bca-key-dot')).not.toHaveClass('reading')
+      const before = manifestRenders.n
+      act(() => vi.advanceTimersByTime(5000))
+      // the notice aged out: READING 1/3, blinking in the key's own colour
+      expect(key.querySelector('.bca-key-dot')).toHaveClass('ok')
+      expect(key.querySelector('.bca-key-dot')).toHaveClass('reading')
+      expect(key).toHaveAccessibleDescription('Reading 1 of 3')
+      expect(manifestRenders.n).toBe(before)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('the Settings CALIBRATE button opens the calibration screen (a LAN device is told to use the PC)', async () => {
