@@ -87,17 +87,6 @@
 .flight .grd { position: relative; height: 30px; padding: 0 12px; font-size: 13px; font-weight: 700; letter-spacing: 1.4px; color: #ff6a6e; border: 1px solid var(--red); overflow: hidden; background: repeating-linear-gradient(-45deg, rgba(229, 72, 77, 0.22) 0 6px, transparent 6px 12px); }
 .flight .grd::after { content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: var(--red); }
 .flight .grd.hold::after { width: 100%; transition: width 2s linear; }
-/* the guard cover (physicality pass, 2026-12-07): a striped lid hinged on the key's top edge, drawn exactly over
-   it; lifted, it swings up past the vertical and leaves the key free */
-.flight .gslot { position: relative; display: flex; perspective: 260px; }
-.flight .gslot > .grd { flex: 1; }
-.flight .gcov { position: absolute; inset: 0; z-index: 1; font: inherit; text-transform: uppercase; padding: 0; cursor: pointer; display: grid; place-items: center; font-size: 13px; font-weight: 700; letter-spacing: 1.4px; color: #ff8a8d; border: 1px solid var(--red); border-radius: 2px; background: repeating-linear-gradient(-45deg, rgba(229, 72, 77, 0.6) 0 6px, rgba(242, 165, 58, 0.46) 6px 12px), linear-gradient(#2c1517, #140a0b); box-shadow: 0 2px 0 #050606, 0 4px 7px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.14); transform-origin: 50% 0; transition: transform 0.15s cubic-bezier(0.2, 0.8, 0.3, 1); -webkit-tap-highlight-color: transparent; }
-.flight .gcov::before { content: ""; position: absolute; left: 6px; right: 6px; top: -1px; height: 4px; border-radius: 0 0 2px 2px; background: linear-gradient(#7a8084, #2a2f32); pointer-events: none; }
-.flight .gcov span { padding: 0 7px; background: rgba(12, 7, 7, 0.88); border-radius: 2px; line-height: 1.5; }
-.flight .gcov.open { transform: rotateX(-104deg); }
-.flight .gcov.open span { visibility: hidden; }
-.flight .gcov.pend { color: #ffc15a; border-color: var(--amber); background: repeating-linear-gradient(-45deg, rgba(242, 165, 58, 0.45) 0 6px, transparent 6px 12px), linear-gradient(#2a2012, #140f08); }
-.flight .gcov.pend span { animation: fl-pulse 0.5s steps(1) infinite; }
 /* flight ready: start button with the bus colour on its collar */
 .flight .start { font: inherit; text-transform: uppercase; border: 0; padding: 0; cursor: pointer; margin-left: auto; width: 65px; height: 65px; border-radius: 50%; flex: none; position: relative; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; letter-spacing: 1px; line-height: 1.1; -webkit-tap-highlight-color: transparent; transition: transform var(--fl-travel), box-shadow 0.4s ease-out, background 0.4s ease-out; }
 .flight .start.down { transform: translateY(2px); }
@@ -274,9 +263,7 @@
 .flight .reqsplit .pn { display: flex; align-items: center; }
 .flight .reqsplit .reqs { flex: 1; }
 .flight .reqsplit .grds { flex: 1; gap: 10px; }
-.flight .reqsplit .gslot { flex: 1; }
 .flight .reqsplit .grd { flex: 1; height: 50px; font-size: 15px; letter-spacing: 1.6px; padding: 0 6px; }
-.flight .reqsplit .gcov { font-size: 15px; letter-spacing: 1.6px; }
 .flight .strip .ctx button { font: inherit; text-transform: uppercase; letter-spacing: 2.2px; font-size: 14px; background: none; border: 1px solid var(--hairline); padding: 3px 12px; font-weight: 600; color: var(--fl-dim); cursor: pointer; transition: background 0.2s, color 0.2s; }
 .flight .strip .ctx button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
 /* app additions to the context pair: theme.css paints a hovered button cyan, the prototype does not; the strip is
@@ -351,6 +338,6 @@
 /* reduced motion: every animation and every transition above is off (§9 "all of it"); the transition list names
    the same selectors as the rules that set them, so it wins by order, not by weight */
 @media (prefers-reduced-motion: reduce) {
-  .flight[data-skin] .rock.pend button[data-m], .flight[data-skin] .req.pend .btn .ico, .flight[data-skin] .start.pend span, .flight[data-skin] .scope.pend .ico, .flight[data-skin] .grd.pend, .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap, .flight .gcov.pend span, .flight .dial .scale.out, .flight .dial .scale.in, .flight .beat, .flight .bpm { animation: none; }
-  .flight .grd.hold::after, .flight .start, .flight .scope, .flight .scope.charging, .flight[data-skin="keycaps"] .scope, .flight[data-skin="keycaps"] .scope.charging, .flight[data-skin="tiles"] .scope.charging, .flight[data-skin="keycaps"] .key, .flight[data-skin="keycaps"] .req .btn, .flight[data-skin="tiles"] .req .btn, .flight .key .legend, .flight .rock button, .flight .key .cap, .flight .cell, .flight .key .lampbar, .flight .rock button::after, .flight[data-skin="tiles"] .key, .flight[data-skin="tiles"] .rock button, .flight .req .btn, .flight .dial, .flight .qk .legend, .flight[data-skin="keycaps"] .qk .cap, .flight .strip .ctx button, .flight .qk, .flight .gcov { transition: none; }
+  .flight[data-skin] .rock.pend button[data-m], .flight[data-skin] .req.pend .btn .ico, .flight[data-skin] .start.pend span, .flight[data-skin] .scope.pend .ico, .flight[data-skin] .grd.pend, .flight .key.pend .legend, .flight .key.pend .lampbar, .flight .key.flash .cap, .flight .rock button.flash, .flight .cell.alert, .flight .cell.soft, .flight .cell.flash, .flight .cell.bloom, .flight .cell[data-state$="Flashing"], .flight .req.sent .btn::after, .flight .start.sent::after, .flight .scope.fire i, .flight .qk[data-s="amber"] .legend, .flight .qk.flash .cap, .flight .dial .scale.out, .flight .dial .scale.in, .flight .beat, .flight .bpm { animation: none; }
+  .flight .grd.hold::after, .flight .start, .flight .scope, .flight .scope.charging, .flight[data-skin="keycaps"] .scope, .flight[data-skin="keycaps"] .scope.charging, .flight[data-skin="tiles"] .scope.charging, .flight[data-skin="keycaps"] .key, .flight[data-skin="keycaps"] .req .btn, .flight[data-skin="tiles"] .req .btn, .flight .key .legend, .flight .rock button, .flight .key .cap, .flight .cell, .flight .key .lampbar, .flight .rock button::after, .flight[data-skin="tiles"] .key, .flight[data-skin="tiles"] .rock button, .flight .req .btn, .flight .dial, .flight .qk .legend, .flight[data-skin="keycaps"] .qk .cap, .flight .strip .ctx button, .flight .qk { transition: none; }
 }

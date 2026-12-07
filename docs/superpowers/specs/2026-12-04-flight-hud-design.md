@@ -532,8 +532,7 @@ buttons; an instrument row; a key row; a bottom row. [owner, via prototype]
 - **Quantum:** Destination window, Spool and Calib bars, and a wide ENGAGE key. Dark outside NAV; amber and pulsing
   while spooling or calibrating; green when both are full; while travelling it shows the time left in cyan and QT
   ACTIVE lights; then Cooldown. ENGAGE sends only when green. [owner]
-- **Guarded:** EJECT and EXIT, small red striped keys, 2 s hold with a fill bar. [owner] Each sits under a hinged
-  guard cover that must be lifted first (§9, physicality pass). [owner, 2026-12-07]
+- **Guarded:** EJECT and EXIT, small red striped keys, 2 s hold with a fill bar. [owner]
 
 ## 7. On-foot screen
 
@@ -574,21 +573,17 @@ Same grid. [owner, via prototype]
   short bloom; request buttons emit a ring; dial scale cross-fades. All of it is disabled under
   `prefers-reduced-motion`. [owner]
 - **Physicality pass.** [owner, 2026-12-07, "option A": the feel of ship hardware on the approved layout and look,
-  nothing else changes; inspiration only, no art copied] Four additions, and no other new visual form:
+  nothing else changes; inspiration only, no art copied] Three additions, and no other new visual form:
   - *Travel.* Every pressable control (keycaps, rocker halves, ENGAGE, request, FLIGHT READY, PING and emote buttons)
     sinks about 2 px with a deeper inner shadow while the pointer, or Enter / Space, is down, and springs back on
     release (about 80 ms). A disabled or unknown control never travels.
-  - *Guard cover.* A striped red/amber lid hinged on the top edge of EJECT and of EXIT, drawn exactly over the key.
-    A tap on it (or Enter / Space) lifts it in about 150 ms and only then is the key reachable; the 2 s hold then
-    sends as before. It closes by itself 5 s after it is lifted unless a hold is running, after a press is sent, when
-    the window loses focus or is hidden, and when the key becomes disabled or pending; it cannot be lifted then (so
-    never on a tablet). Its name is "Lift the EJECT guard" (or EXIT) and it reports its state (`aria-expanded`). It
-    only adds a step: the hold, its cancels, the PC-only rule and main's gate are unchanged.
   - *Glass.* The Keycaps display windows (readout windows, wells, the matrices, the shield ring) and the two dial
     faces carry faint horizontal scanlines (under 4% opacity) and a slight inner vignette, still. Tiles stays flat.
   - *LED blink.* The pending pulses are stepped (two states, like an LED) instead of smooth fades, at the same
     periods; alarms already stepped.
-  Under `prefers-reduced-motion` travel and the cover's hinge are instant and the blinking is off, as above.
+  Under `prefers-reduced-motion` travel is instant and the blinking is off, as above.
+  A guard cover (a hinged striped lid over EJECT and EXIT, lifted before the hold) was tried in the same pass and
+  rejected by the owner the same day [owner, 2026-12-07]: the guarded keys stay as in §6.4, with no cover.
 
 ## 10. Settings added
 
