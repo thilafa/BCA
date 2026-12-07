@@ -105,9 +105,10 @@ Connections. Each view fills the screen; the only navigation on it is the **BCA 
   screen you are looking at is tagged **THIS SCREEN**. **PAIR A SCREEN** goes to the pairing settings; on the PC,
   **NEW WINDOW** opens another BCA window, for example to keep the HUD on one monitor and the Route on another.
 - **Each screen keeps its own view.** The PC, every extra window and every tablet have their own view and remember
-  their own start view: opening or reloading BCA on a screen shows its start view (Home until one is set), not the
-  last view it was on. Moving on one screen never moves another. Everything else (contracts, route, hold camera,
-  settings) is shared.
+  it: opening or reloading BCA on a screen comes back to the last CARGO or HUD view it showed (the HUD with its
+  SHIP or ON FOOT pin), so a phone kept as the pilot's HUD reloads straight into it. A screen last on Home, Settings
+  or Connections opens its start view instead (Home until one is set). Moving on one screen never moves another.
+  Everything else (contracts, route, hold camera, settings) is shared.
 
 ## First setup
 

@@ -51,11 +51,14 @@ happened on a different screen; the owner cannot find the way back home.
 - Shared through the host, as today: game, cargo, hold and HUD state, settings, the hold camera direction (turning the
   hold on the tablet turns it in the overlay). [owner]
 - Per screen, never shared: the current module and view, the start view, the drawer state, the HUD's pinned context.
-  [owner]
+  [owner] The last module view (a CARGO view or the HUD) is kept too: a reload comes back to it (§5.1). [owner]
 
 ## 5. Flow
 
-1. **Opening BCA on any screen** shows that screen's start view, edge to edge. [owner]
+1. **Opening BCA on any screen**, a reload included, shows the last module view that screen showed (a CARGO view or
+   the HUD, with its pinned context), edge to edge; a screen last on Home, Settings or Connections shows its start
+   view instead. Settings and Connections are never a start view. [owner: "o telefone sempre é o HUD do piloto;
+   recarregar a página deve abrir direto aquela tela"]
 2. **No start view yet** (first time on that screen): the **home** screen. [owner]
 3. **First run on the host** (no game log found, nothing paired): home shows a SET UP card first (game log, pairing),
    reusing today's first-run guide. [call]

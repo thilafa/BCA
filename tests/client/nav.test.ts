@@ -101,13 +101,26 @@ describe('loadNav / saveNav', () => {
 })
 
 describe('initialView', () => {
-  it('opens the start view when one is set', () => {
-    expect(initialView({ ...EMPTY, start: 'cargo/hold', current: 'settings' })).toBe('cargo/hold')
+  it('opens the last module view this screen showed: a reload comes back to it', () => {
+    expect(initialView({ ...EMPTY, current: 'cargo/route' })).toBe('cargo/route')
+    expect(initialView({ ...EMPTY, current: 'hud', hudContext: 'foot', start: 'cargo/hold' })).toBe('hud')
+    expect(initialView({ ...EMPTY, current: 'cargo/manifest', start: 'hud' })).toBe('cargo/manifest')
   })
 
-  it('opens home when no start view is set, whatever the current view', () => {
+  it('never restores Home, Settings or Connections as the last view: the start view, else home', () => {
+    expect(initialView({ ...EMPTY, start: 'cargo/hold', current: 'settings' })).toBe('cargo/hold')
+    expect(initialView({ ...EMPTY, start: 'hud', current: 'connections' })).toBe('hud')
+    expect(initialView({ ...EMPTY, start: 'cargo/route', current: 'home' })).toBe('cargo/route')
+    expect(initialView({ ...EMPTY, current: 'settings' })).toBe('home')
+  })
+
+  it('opens home the first time', () => {
     expect(initialView(EMPTY)).toBe('home')
-    expect(initialView({ ...EMPTY, current: 'cargo/route' })).toBe('home')
+  })
+
+  it('never opens Settings or Connections as a start view', () => {
+    expect(initialView({ ...EMPTY, start: 'settings' })).toBe('home')
+    expect(initialView({ ...EMPTY, start: 'connections', current: 'settings' })).toBe('home')
   })
 })
 

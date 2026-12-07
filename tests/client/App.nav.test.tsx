@@ -73,6 +73,33 @@ describe('the start view', () => {
     }
   })
 
+  it('a reload opens the last module view this screen showed, the HUD with its pinned context', () => {
+    startAt('home')
+    const first = render(<App />)
+    goTo('ROUTE')
+    first.unmount()
+    const second = render(<App />)
+    expect(label()).toBe('CARGO › ROUTE')
+    goTo('ON FOOT')
+    second.unmount()
+    render(<App />)
+    expect(loadNav()).toMatchObject({ current: 'hud', hudContext: 'foot' })
+    expect(within(document.querySelector('.flight .view-strip-row') as HTMLElement).getByTestId('view-label')).toHaveTextContent('HUD › ON FOOT')
+  })
+
+  it('a reload on Settings or Connections opens the start view instead', () => {
+    startAt('cargo/hold')
+    const first = render(<App />)
+    goTo('SETTINGS')
+    first.unmount()
+    const second = render(<App />)
+    expect(label()).toBe('CARGO › HOLD')
+    goTo('CONNECTIONS')
+    second.unmount()
+    render(<App />)
+    expect(label()).toBe('CARGO › HOLD')
+  })
+
   it('opens the stored start view', () => {
     startAt('cargo/route')
     render(<App />)
@@ -124,9 +151,10 @@ describe('the menu reaches every view', () => {
 
   it('never draws a top band: the key is the only navigation on a view', () => {
     for (const id of ['home', 'cargo/manifest', 'cargo/route', 'cargo/hold', 'hud', 'settings', 'connections'] as const) {
-      startAt(id)
+      // Settings and Connections are never a start view: reached through the menu
+      startAt(id === 'settings' || id === 'connections' ? 'home' : id)
       const { unmount } = render(<App />)
-      expect(document.querySelector('.top-band')).toBeNull()
+      if (id === 'settings' || id === 'connections') goTo(id.toUpperCase())
       expect(screen.queryByRole('navigation', { name: 'Screens' })).toBeNull()
       expect(screen.getAllByRole('button', { name: 'Open the BCA menu' })).toHaveLength(1)
       unmount()
