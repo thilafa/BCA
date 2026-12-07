@@ -1,17 +1,10 @@
 // Every stylesheet's braces close, and no style rule sits inside another one. The app's CSS is concatenated into one
 // bundle: one missing `}` nests every later rule (overlay.css's transparent page among them) inside a selector that
 // never matches, so the in-game overlay painted the whole display opaque (a merge lost the brace).
-import { readdirSync, readFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const root = join(__dirname, '..', '..', 'src', 'client')
-
-function cssFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? cssFiles(join(dir, e.name)) : e.name.endsWith('.css') ? [join(dir, e.name)] : []
-  )
-}
+/** every client stylesheet's text, by its path (Vite's glob: this test project type-checks without Node's types) */
+const sheets = import.meta.glob<string>('../../src/client/**/*.css', { query: '?raw', import: 'default', eager: true })
 
 /** the problems in one stylesheet: an unmatched brace, or a style rule opened inside another style rule */
 export function braceProblems(css: string): string[] {
@@ -46,9 +39,13 @@ describe('client stylesheets', () => {
     expect(braceProblems('@media (x) {\n  .a { color: red; }\n}\n@keyframes k { from { opacity: 0; } }')).toEqual([])
   })
 
-  for (const file of cssFiles(root)) {
-    it(`${relative(root, file)} closes every rule, and nests none`, () => {
-      expect(braceProblems(readFileSync(file, 'utf8'))).toEqual([])
+  it('reads the stylesheets', () => {
+    expect(Object.keys(sheets).length).toBeGreaterThan(0)
+  })
+
+  for (const [file, css] of Object.entries(sheets)) {
+    it(`${file.replace('../../src/client/', '')} closes every rule, and nests none`, () => {
+      expect(braceProblems(css)).toEqual([])
     })
   }
 })
