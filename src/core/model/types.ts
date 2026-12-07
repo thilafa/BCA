@@ -134,6 +134,18 @@ export interface StopCargo {
   boxes: number
 }
 
+/** what moved for one objective (and pickup leg) at a stop (past stops) */
+export interface StopMove {
+  /** the contract the objective belonged to when it moved (the same id as the stop's cargo entry) */
+  contractId: string
+  objectiveId: string
+  /** the pickup leg; null for a delivery, or a pickup whose leg is not known */
+  legId: string | null
+  side: 'pick' | 'drop'
+  scu: number
+  boxes: number
+}
+
 /** one completed stop of a run (Polish 4): recorded by the reducer from the cargo commands that complete it */
 export interface StopRecord {
   /** location id; null: the cargo's place is not known (an unmatched pickup or destination), still counted */
@@ -142,6 +154,8 @@ export interface StopRecord {
   at: string
   /** per contract and side, in the order recorded */
   cargo: StopCargo[]
+  /** per objective, leg and side, in the order recorded; absent on stops recorded before moves existed */
+  moves?: StopMove[]
   /** the quantum jumps from the stop before it (the first: from the START); null: none (same place, off the map) */
   leg: QtLeg | null
 }

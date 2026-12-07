@@ -4,13 +4,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 /**
  * What a list row or a chip stands for: a destination, a commodity (by its `commodityKey`; empty: unknown cargo), a
- * list group, or one box.
+ * list group, one box, or the objectives a done stop loaded (SHOW IN HOLD, past stops §5.3).
  */
 export type Focus =
   | { kind: 'dest'; destId: string | null }
   | { kind: 'cargo'; commodity: string }
   | { kind: 'group'; side: 'unload' | 'load'; key: string }
   | { kind: 'box'; boxId: string }
+  | { kind: 'stop'; objectiveIds: string[] }
 
 export const sameFocus = (a: Focus | null, b: Focus | null): boolean => JSON.stringify(a) === JSON.stringify(b)
 

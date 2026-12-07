@@ -3142,6 +3142,71 @@ button.primary {
   padding: 14px 16px;
 }
 
+/* SHOW IN HOLD (past stops §5.3): the bar names the done stop (amber banner with CLEAR); the side panel lists what it
+   loaded that is still aboard, then what is already delivered (muted). It heads .hold-side, so it stacks under the hold
+   whenever .hold-side does */
+.past-stop-bar button {
+  min-height: var(--touch);
+  padding: 0 24px;
+  color: var(--amber);
+  border-color: var(--amber);
+}
+
+.past-stop-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+  flex-shrink: 0;
+}
+
+.past-stop-title {
+  margin: 0 0 6px;
+  font-size: 18px;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+}
+
+.past-stop-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.past-stop-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 3px 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.past-stop-line .cargo-mark {
+  margin-right: 0;
+}
+
+.past-stop-part {
+  flex-basis: 100%;
+  padding-left: 34px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.past-stop-line.gone {
+  color: var(--text-2);
+}
+
+.past-stop-line.gone .cargo-mark {
+  opacity: 0.5;
+}
+
+.past-stop-none {
+  margin: 0;
+  color: var(--text-2);
+}
+
 @media (max-width: 1100px) {
   .hold-body {
     grid-template-columns: minmax(0, 1fr);
@@ -4801,17 +4866,83 @@ p.red {
   gap: 2px;
 }
 
+/* each done stop is a button that opens it in place (past stops §5.1): one open at a time, a cyan edge while open */
 .done-row {
-  padding: 3px 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 10px;
   font-size: 13px;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
   color: var(--text-2);
+  background: transparent;
+  border: 1px solid transparent;
   border-left: 3px solid var(--hairline);
   overflow-wrap: anywhere;
+}
+
+.done-chevron {
+  margin-left: auto;
+  color: var(--text-2);
+}
+
+.done-row[aria-expanded='true'] {
+  color: var(--text);
+  border-color: var(--cyan);
 }
 
 .done-text {
   text-decoration: line-through;
   text-decoration-color: rgb(125 135 140 / 0.7);
+}
+
+.done-row[aria-expanded='true'] .done-text {
+  text-decoration: none;
+}
+
+.done-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 10px 13px;
+  border: 1px solid var(--cyan);
+  border-top: none;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.done-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.done-line .cargo-mark {
+  margin-right: 0;
+}
+
+.done-side {
+  flex: none;
+  width: 40px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.done-after {
+  margin: 6px 0 0;
+  color: var(--text-2);
+}
+
+.done-show {
+  align-self: flex-start;
+  margin-top: 8px;
+  padding: 0 14px;
+  color: var(--cyan);
+  border-color: var(--cyan);
 }
 
 /* the map's check on a done stop, beside its place */
@@ -4823,6 +4954,48 @@ p.red {
   font-size: 12px;
   color: var(--text-2);
   pointer-events: none;
+}
+
+/* past stops P10: the place of the open done stop, ringed in cyan (still letting the pointer through) */
+.map-done-mark.active {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--cyan);
+  border-radius: 50%;
+  color: var(--cyan);
+}
+
+/* past stops P10: the run's done stops at a place, under its row in a place card or a stop's card */
+.map-done-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-done-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--touch);
+  padding: 0 0 0 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.map-done-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-done-open {
+  flex: none;
+  color: var(--cyan);
 }
 
 /* HISTORY: the archived runs, newest first; one opens its contracts and stops */

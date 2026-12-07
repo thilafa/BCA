@@ -3,7 +3,7 @@
 // (mapIntent), focus by double click or double tap, and the open card itself.
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { bodyCard, systemCard } from '../mapCards'
+import { bodyCard, systemCard, type DoneText } from '../mapCards'
 import { IDLE, close, deadline, hover, tap, tick, type IntentState } from '../mapIntent'
 import { buildTargetTree, pickTarget, resolveSplits, sameSplits, soleStop, targetOf, type Hit, type Splits, type Target } from '../mapLevels'
 import type { MapModel, V3 } from '../mapModel'
@@ -32,14 +32,18 @@ export interface MapTargetsProps {
   onFocus: (bodyId: string) => void
   /** zoom the camera to a place (by location id), the view unchanged (a card row, §11) */
   onZoomTo?: (locationId: string) => void
-  /** the tooltip of a place without a stop (by marker index) */
-  placeTooltip?: (index: number) => ReactNode
+  /** the tooltip of a place without a stop (by marker index); its OPEN on a done stop closes it like a card row */
+  placeTooltip?: (index: number, onOpenDone: (index: number) => void) => ReactNode
   /** where the selected stop's card is anchored, if it is open */
   stopCardAt?: V3 | null
   /** the selected stop: a new selection (from the list too) closes the zoom-level card (M5) */
   selectedStop?: number | null
   /** the element the map's HTML is pinned to (the scene's own, see hold/htmlTarget) */
   htmlTarget?: RefObject<HTMLElement | null>
+  /** a done stop's words by its run.stops index: its row in the place cards (past stops P10); none: no done rows */
+  doneText?: DoneText
+  /** OPEN on a done stop's row: the card closes and the Route list opens that stop */
+  onOpenDone?: (index: number) => void
 }
 
 /** the gap (px) between a target and its card */
@@ -62,7 +66,7 @@ const anchorRef = (target: RefObject<HTMLDivElement | null>, invalidate: () => v
  * never fight. A mouse resting on a target shows its name after the hover intent; a click or tap opens
  * its card, and the same target again, empty map or Esc closes it. Clicks inside a card stay in the card.
  */
-export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, onFocus, onZoomTo, placeTooltip, stopCardAt = null, selectedStop = null, htmlTarget }: MapTargetsProps): { events: TargetEvents; card: ReactNode } {
+export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, onFocus, onZoomTo, placeTooltip, stopCardAt = null, selectedStop = null, htmlTarget, doneText, onOpenDone }: MapTargetsProps): { events: TargetEvents; card: ReactNode } {
   const camera = useThree((s) => s.camera)
   const size = useThree((s) => s.size)
   const get = useThree((s) => s.get)
@@ -323,16 +327,22 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
     onSelectStop: (stop: number) => {
       dispatch(close)
       onSelectStop?.(stop)
+    },
+    onOpenDone: (index: number) => {
+      dispatch(close)
+      onOpenDone?.(index)
     }
   }
+  // done rows only where OPEN leads somewhere
+  const words = onOpenDone ? doneText : undefined
   let content: ReactNode = null
   if (opened?.content === 'system') {
-    const c = systemCard(model, opened.id)
+    const c = systemCard(model, opened.id, words)
     content = c && <SystemCard card={c} {...actions} />
   } else if (opened?.content === 'body') {
-    const c = bodyCard(model, opened.id)
+    const c = bodyCard(model, opened.id, words)
     content = c && <BodyCard card={c} {...actions} />
-  } else if (opened?.content === 'place') content = placeTooltip?.(Number(opened.id)) ?? null
+  } else if (opened?.content === 'place') content = placeTooltip?.(Number(opened.id), actions.onOpenDone) ?? null
   // a new anchor is placed on the next frame (the loop renders on demand)
   const anchor = useMemo(() => anchorRef(anchorEl, invalidate), [invalidate])
   const hintAnchor = useMemo(() => anchorRef(hintEl, invalidate), [invalidate])

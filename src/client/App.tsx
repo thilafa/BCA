@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { PastStopRef, PastStopView } from '@core/model/pastStops'
 import type { ReadResult } from '@core/reader/types'
 import { READ_ALREADY_APPLIED } from '@shared/protocol'
 import { BcaProvider, useBca } from './BcaProvider'
@@ -49,6 +50,16 @@ function Shell(): React.JSX.Element {
   // a request is for one visit: Settings opened again later (its tab, back from CALIBRATE) starts at its top
   useEffect(() => {
     if (screen !== 'settings') setSettingsFocus(undefined)
+  }, [screen])
+  // SHOW IN HOLD on a done stop (past stops §5.3): the Hold lights its boxes; per device, and only for that visit. Held
+  // by identity: the Hold reads the stop live, so later snapshots (a delivery, UNDO) update or end it
+  const [pastStop, setPastStop] = useState<PastStopRef | null>(null)
+  const showInHold = (view: PastStopView): void => {
+    setPastStop({ index: view.index, at: view.at })
+    setScreen('hold')
+  }
+  useEffect(() => {
+    if (screen !== 'hold') setPastStop(null)
   }, [screen])
   const [guideOpen, setGuideOpen] = useState(false)
   /** the guide opens by itself at most once per page load: decided on the first snapshot with state and settings */
@@ -294,7 +305,7 @@ function Shell(): React.JSX.Element {
           <ManifestScreen onOpenSettings={() => setScreen('settings')} />
         ) : screen === 'route' ? (
           // STOP DONE and SCU HERE? stay on the Route screen (its STOP DONE panel, Polish 3); the Hold opens on the next stop
-          <RouteScreen onOpenManifest={() => setScreen('manifest')} />
+          <RouteScreen onOpenManifest={() => setScreen('manifest')} onShowInHold={showInHold} />
         ) : screen === 'calibrate' ? (
           <CalibrateScreen onBack={() => setScreen('settings')} />
         ) : screen === 'calibrate-freight' ? (
@@ -302,7 +313,7 @@ function Shell(): React.JSX.Element {
         ) : screen === 'holo-calibrate' && bca.local ? (
           <HoloCalibrateScreen onBack={() => setScreen('settings')} />
         ) : screen === 'hold' ? (
-          <HoldScreen />
+          <HoldScreen pastStop={pastStop} onClearPastStop={() => setPastStop(null)} />
         ) : (
           <SettingsScreen
             onCalibrate={() => setScreen('calibrate')}

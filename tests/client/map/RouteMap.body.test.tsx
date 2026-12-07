@@ -68,7 +68,7 @@ describe('MC-R15: a station leads to its body', () => {
     ;(map.props!.ref as { current: unknown }).current = { fitRoute: () => {}, resetView: () => {}, frameStop: () => {}, zoomToPlace: () => {}, frameBody: (id: string) => void framed.push(id) }
     expect(map.props!.view).toEqual({ mode: 'system', system: 'stanton' })
     const baijini = map.props!.model.markers.find((m) => m.name === 'Baijini Point')!
-    const tip = render(<>{map.props!.placeTooltip!(baijini)}</>)
+    const tip = render(<>{map.props!.placeTooltip!(baijini, () => {})}</>)
     expect(tip.container.querySelector('.map-tooltip-line')).toHaveTextContent(/^BAIJINI POINT$/)
     expect(tip.container).not.toHaveTextContent(/NO STOP|MAX BOX/)
     const section = expectArcCorp(tip.container)
@@ -92,7 +92,7 @@ describe('MC-R15: a station leads to its body', () => {
     const commands = map.props!.ref as { current: unknown }
     commands.current = { fitRoute: () => {}, resetView: () => {}, frameStop: () => {}, zoomToPlace: (id: string) => void zoomed.push(id), frameBody: () => {} }
     const baijini = map.props!.model.markers.find((m) => m.name === 'Baijini Point')!
-    const tip = render(<>{map.props!.placeTooltip!(baijini)}</>)
+    const tip = render(<>{map.props!.placeTooltip!(baijini, () => {})}</>)
     const section = expectArcCorp(tip.container)
     const rows = within(section).getAllByRole('listitem').map((li) => li.querySelector('button.map-row')!)
     expect(rows.every((b) => b !== null)).toBe(true)
@@ -103,10 +103,42 @@ describe('MC-R15: a station leads to its body', () => {
     expect(map.props!.selectedStop).toBe(1)
   })
 
+  it('past stops P10: a tooltip, its body section and a stop’s card list the done stops there; OPEN opens them', () => {
+    const at = new Date(2026, 11, 7, 13, 21).toISOString()
+    const done = (place: string, scu: number) => ({ place: idOf(place), at, cargo: [{ contractId: 'C1', side: 'pick' as const, scu, boxes: 1 }], leg: null })
+    const withRun = { ...state, run: { id: 'r', startedAt: at, stops: [done('Baijini Point', 8), done('Riker Memorial Spaceport', 16), done('Area18', 32)], contractIds: ['C1'] } }
+    const opened: number[] = []
+    function RunHost(): React.JSX.Element {
+      const sync = useRouteMap(plan, withRun, locations, bodies, true, { open: null, onOpen: (i) => void opened.push(i) })
+      return <RouteMap sync={sync} plan={plan} state={withRun} locations={locations} bodies={bodies} onOpenContract={() => {}} scuHereStop={null} onScuHere={() => {}} onContextLost={() => {}} />
+    }
+    render(<RunHost />)
+    const baijini = map.props!.model.markers.find((m) => m.name === 'Baijini Point')!
+    const closed: number[] = []
+    const tip = render(<>{map.props!.placeTooltip!(baijini, (i) => void closed.push(i))}</>)
+    const texts = (el: HTMLElement): string[] => [...el.querySelectorAll('.map-done-text')].map((e) => e.textContent!)
+    // the place's own, then its body's surface places' (Area18, a stop ahead, first)
+    expect(texts(tip.container)).toEqual(['✓ 13:21 · PICK 8 SCU', '✓ 13:21 · PICK 32 SCU', '✓ 13:21 · PICK 16 SCU'])
+    fireEvent.click(within(tip.container).getByRole('button', { name: 'OPEN ✓ 13:21 · PICK 16 SCU' }))
+    expect(closed).toEqual([1])
+    tip.unmount()
+    // the waypoint card of Area18 (stop 1 ahead) lists its done stop; OPEN closes the card and opens it
+    act(() => map.props!.onSelectStop!(1))
+    const card = render(<>{map.props!.card}</>)
+    const own = [...card.container.querySelector('.map-card')!.children].find((c) => c.classList.contains('map-done-rows'))!
+    expect(texts(own as HTMLElement)).toEqual(['✓ 13:21 · PICK 32 SCU'])
+    // the card's own place is not listed again under its body's surface places (carried (a))
+    expect(texts(card.container)).toEqual(['✓ 13:21 · PICK 32 SCU', '✓ 13:21 · PICK 16 SCU'])
+    act(() => fireEvent.click(within(own as HTMLElement).getByRole('button', { name: /^OPEN/ })))
+    expect(opened).toEqual([2])
+    expect(map.props!.selectedStop).toBeNull()
+    expect(map.props!.doneText!(0)).toBe('✓ 13:21 · PICK 8 SCU')
+  })
+
   it('a place without a body has no body section', () => {
     render(<Host />)
     const free = map.props!.model.markers.find((m) => m.name === 'Checkmate Station' || m.name.startsWith('ARC-L1'))!
-    const tip = render(<>{map.props!.placeTooltip!(free)}</>)
+    const tip = render(<>{map.props!.placeTooltip!(free, () => {})}</>)
     expect(within(tip.container).queryByRole('button', { name: /^FOCUS/ })).toBeNull()
     expect(within(tip.container).queryAllByRole('group')).toEqual([])
   })

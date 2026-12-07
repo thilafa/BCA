@@ -74,6 +74,40 @@ describe('state v3 → v4: the run', () => {
   })
 })
 
+describe('stop moves (past stops)', () => {
+  const move = { contractId: 'X', objectiveId: 'X:0', legId: null, side: 'drop', scu: 8, boxes: 1 }
+  const pickMove = { contractId: 'X', objectiveId: 'X:0', legId: 'X:0~p0', side: 'pick', scu: 2.5, boxes: 0 }
+  const malformed = [
+    5,
+    { ...move, contractId: undefined },
+    { ...move, contractId: 7 },
+    { ...move, objectiveId: 7 },
+    { ...move, legId: 3 },
+    { ...move, side: 'load' },
+    { ...move, scu: -1 },
+    { ...move, scu: 'x' },
+    { ...move, boxes: 1.5 },
+    { ...move, boxes: -2 }
+  ]
+
+  it('keeps valid moves and drops malformed ones on load', () => {
+    const stop = { ...archivedRun.stops[0]!, moves: [move, ...malformed, pickMove] }
+    writeFileSync(file, JSON.stringify({ ...emptyState(), run: { id: 'r', startedAt: '2026-11-27T08:00:00.000Z', stops: [stop], contractIds: [], origin: null } }))
+    expect(loadState(file, NOW).run!.stops[0]!.moves).toEqual([move, pickMove])
+    const hf = historyFileOf(file)
+    writeFileSync(hf, JSON.stringify({ version: 1, runs: [{ ...archivedRun, stops: [stop] }] }))
+    expect(loadHistory(hf).history[0]!.stops[0]!.moves).toEqual([move, pickMove])
+  })
+
+  it('loads a stop without moves', () => {
+    writeFileSync(file, JSON.stringify({ ...emptyState(), run: { id: 'r', startedAt: '2026-11-27T08:00:00.000Z', stops: archivedRun.stops, contractIds: [], origin: null } }))
+    expect(loadState(file, NOW).run!.stops[0]).not.toHaveProperty('moves')
+    const notArray = { ...archivedRun.stops[0]!, moves: 'x' }
+    writeFileSync(file, JSON.stringify({ ...emptyState(), run: { id: 'r', startedAt: '2026-11-27T08:00:00.000Z', stops: [notArray], contractIds: [], origin: null } }))
+    expect(loadState(file, NOW).run!.stops[0]).not.toHaveProperty('moves')
+  })
+})
+
 describe('history.json', () => {
   it('state.json never carries the history; history.json round-trips it with the folded totals', async () => {
     const s: AppState = { ...emptyState(), history: [archivedRun], historyFolded: { ...archivedRun.totals, stops: 40 } }
