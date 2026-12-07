@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useEscClose } from '../../nav/escClaim'
 
 export interface HoldDrawerProps {
   /** heading text */
@@ -9,10 +10,15 @@ export interface HoldDrawerProps {
   children: ReactNode
 }
 
-/** Side drawer of the stop view: takes focus on open; Escape, ✕ or DONE close it. */
+/**
+ * Side drawer of the stop view: takes focus on open; Escape, ✕ or DONE close it. Its Esc is a side panel's
+ * (useEscClose): only the newest panel closes, so a contract detail open under it stays.
+ */
 export function HoldDrawer({ title, label, onClose, children }: HoldDrawerProps): React.JSX.Element {
   const ref = useRef<HTMLElement>(null)
   useEffect(() => ref.current?.focus(), [])
+  // a Stepper cancelling a pending edit stops the Escape before it gets here
+  useEscClose(onClose)
   return (
     <aside
       ref={ref}
@@ -20,10 +26,6 @@ export function HoldDrawer({ title, label, onClose, children }: HoldDrawerProps)
       role="dialog"
       aria-label={label}
       tabIndex={-1}
-      onKeyDown={(e) => {
-        // a Stepper cancelling a pending edit stops the Escape before it gets here
-        if (e.key === 'Escape') onClose()
-      }}
     >
       <header className="drawer-head">
         <h2>{title}</h2>

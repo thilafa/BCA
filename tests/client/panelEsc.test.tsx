@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { App } from '../../src/client/App'
 import { useBca } from '../../src/client/BcaProvider'
+import { HoldDrawer } from '../../src/client/components/hold/HoldDrawer'
 import { ContractDetail } from '../../src/client/components/manifest/ContractDetail'
 import { QuickFix } from '../../src/client/components/QuickFix'
 import { ReadReview } from '../../src/client/components/ReadReview'
@@ -27,6 +28,30 @@ const esc = (target: EventTarget = document, over: KeyboardEventInit = {}): void
   void act(() => void target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...over })))
 
 describe('Esc closes each side panel as its × does', () => {
+  it("a HOLD drawer (PARTIAL TURN-IN) over a contract detail: one Esc closes the drawer only, the next the detail", () => {
+    const onDetail = vi.fn()
+    const onDrawer = vi.fn()
+    const { rerender } = render(<ContractDetail contractId="C1" onClose={onDetail} />)
+    const both = (drawer: boolean): React.JSX.Element => (
+      <>
+        <ContractDetail contractId="C1" onClose={onDetail} />
+        {drawer && (
+          <HoldDrawer title="PARTIAL TURN-IN" label="Partial turn-in" onClose={onDrawer}>
+            <p>rows</p>
+          </HoldDrawer>
+        )}
+      </>
+    )
+    rerender(both(true))
+    // the drawer takes the focus on open: the Esc starts there
+    esc(document.activeElement!)
+    expect(onDrawer).toHaveBeenCalledTimes(1)
+    expect(onDetail).not.toHaveBeenCalled()
+    rerender(both(false))
+    esc()
+    expect(onDetail).toHaveBeenCalledTimes(1)
+  })
+
   it('contract detail', () => {
     const onClose = vi.fn()
     render(<ContractDetail contractId="C1" onClose={onClose} />)
