@@ -1,0 +1,131 @@
+<title>BCA Corner Key</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Layout: one column of three tappable previews, each a 1280×800 HUD scaled to the column width. Single dark look (the app's own). */
+:root {
+  --bg: #0b0e10; --panel: #151a1d; --rail: #11161a; --hair: #2a3236; --ink: #dce0d8; --steel: #8b959a; --dim: #465055; --cyan: #4fd1d9; --green: #5fbf7a; --amber: #f2a53a;
+  --display: 'Barlow Condensed', 'Arial Narrow', sans-serif; --mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--display); }
+.page { max-width: 1320px; margin: 0 auto; padding-block: 24px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 28px; }
+h1 { margin: 0; font-size: clamp(26px, 6vw, 40px); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; text-wrap: balance; }
+.lede { margin: 0; font-family: var(--mono); font-size: 13px; line-height: 1.6; color: var(--steel); max-width: 62ch; }
+.opt { display: flex; flex-direction: column; gap: 10px; }
+.opt h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.opt h2 span { color: var(--cyan); }
+.opt p { margin: 0; font-family: var(--mono); font-size: 12px; line-height: 1.6; color: var(--steel); max-width: 62ch; }
+.frame { position: relative; width: 100%; max-width: 100%; aspect-ratio: 1280 / 800; overflow: hidden; border: 1px solid var(--hair); background: var(--bg); }
+.stage { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0; text-transform: uppercase; }
+.hud { height: 800px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; }
+.row { display: flex; gap: 10px; }
+.pn { background: var(--panel); border: 1px solid var(--hair); padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: var(--steel); }
+.strip { flex-grow: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: var(--panel); border: 1px solid var(--hair); font-size: 14px; letter-spacing: 2.2px; color: var(--steel); }
+.strip strong { font-size: 20px; letter-spacing: 0.06em; color: var(--cyan); }
+.strip .where { font-size: 12px; letter-spacing: 0.16em; color: var(--dim); }
+.strip .sep { width: 1px; height: 22px; background: var(--hair); }
+.seg-on { padding: 4px 12px; background: var(--ink); color: var(--bg); font-weight: 600; }
+.seg { padding: 4px 12px; border: 1px solid var(--hair); }
+.key { all: unset; cursor: pointer; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--ink); background: linear-gradient(#262d31, #14181b); border: 1px solid #343e43; border-radius: 3px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 2px 0 #040506; }
+.key:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.key b { font-size: 17px; font-weight: 700; letter-spacing: 0.2em; }
+.key i { width: 6px; height: 6px; background: var(--green); box-shadow: 0 0 6px var(--green); }
+.key.small { width: 96px; height: 44px; flex: none; gap: 8px; }
+.key.tall { width: 92px; height: 108px; flex: none; flex-direction: column; gap: 6px; }
+.key.tall b { font-size: 20px; }
+.key.tall small { font-size: 12px; letter-spacing: 0.14em; color: var(--steel); }
+.drawer { position: absolute; inset: 0; display: flex; }
+.drawer.right { flex-direction: row-reverse; }
+.drawer aside { width: 330px; height: 800px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 16px; background: var(--rail); border-left: 1px solid var(--hair); border-right: 1px solid var(--hair); box-shadow: 0 0 40px rgba(0,0,0,0.6); }
+.drawer .shade { all: unset; flex-grow: 1; background: rgba(0,0,0,0.45); cursor: pointer; }
+.drawer .head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; font-size: 26px; font-weight: 700; letter-spacing: 0.3em; }
+.drawer .x { all: unset; cursor: pointer; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--hair); background: var(--panel); font-size: 22px; letter-spacing: 0; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.chip { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--hair); font-size: 13px; letter-spacing: 0.12em; color: #c3c9c4; }
+.chip em { width: 7px; height: 7px; display: inline-block; }
+.home { display: flex; align-items: center; height: 46px; padding: 0 12px; border: 1px solid var(--hair); font-size: 18px; font-weight: 600; letter-spacing: 0.14em; }
+.grp { font-size: 14px; letter-spacing: 0.18em; color: var(--steel); padding: 10px 4px 4px; }
+.grp.on { color: var(--cyan); }
+.item { height: 40px; display: flex; align-items: center; padding: 0 16px; font-size: 18px; letter-spacing: 0.1em; color: #c3c9c4; }
+.item.on { font-weight: 600; color: var(--ink); background: rgba(79,209,217,0.12); border-left: 2px solid var(--cyan); }
+.foot { margin-top: auto; display: flex; gap: 6px; }
+.foot span { flex-grow: 1; height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--hair); font-size: 16px; letter-spacing: 0.12em; color: #c3c9c4; }
+.tap { position: absolute; right: 8px; bottom: 8px; padding: 4px 8px; background: rgba(11,14,16,0.85); border: 1px solid var(--hair); font-family: var(--mono); font-size: 11px; color: var(--steel); pointer-events: none; text-transform: none; }
+@media (prefers-reduced-motion: no-preference) { .drawer aside { animation: slide 160ms ease-out; } .drawer.right aside { animation-name: slideR; } }
+@keyframes slide { from { transform: translateX(-24px); opacity: 0.4; } }
+@keyframes slideR { from { transform: translateX(24px); opacity: 0.4; } }
+</style>
+
+<div class="page">
+  <header style="display: flex; flex-direction: column; gap: 10px">
+    <h1>Where the BCA key sits</h1>
+    <p class="lede">Each preview is the 1280×800 HUD shrunk to your screen. Tap the BCA key in it to open the menu; tap outside the menu to close it.</p>
+  </header>
+
+  <section class="opt" data-corner="tl">
+    <h2>1 · Top left <span>recommended</span></h2>
+    <p>The key (menu icon + BCA) starts the NEXT STOP strip and takes 106 px of it. Same place in every module.</p>
+    <div class="frame"><div class="stage"></div><span class="tap">tap the key</span></div>
+  </section>
+
+  <section class="opt" data-corner="tr">
+    <h2>2 · Top right</h2>
+    <p>The key ends the strip, after SHIP / ON FOOT. The menu opens from the right.</p>
+    <div class="frame"><div class="stage"></div><span class="tap">tap the key</span></div>
+  </section>
+
+  <section class="opt" data-corner="bl">
+    <h2>3 · Bottom left</h2>
+    <p>A taller key in the bottom row, with HUD / SHIP inside it. The bottom panels get narrower.</p>
+    <div class="frame"><div class="stage"></div><span class="tap">tap the key</span></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  var burger = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#dce0d8" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>';
+  var keySmall = '<button type="button" class="key small" data-open aria-label="Open the BCA menu">' + burger + '<b>BCA</b><i></i></button>';
+  var keyTall = '<button type="button" class="key tall" data-open aria-label="Open the BCA menu">' + burger + '<span style="display:flex;align-items:center;gap:7px"><b>BCA</b><i></i></span><small>HUD</small><small>Ship</small></button>';
+  var strip = '<div class="strip"><span class="where">HUD › Ship</span><span class="sep"></span><span>Next stop</span><strong>Port Tressler</strong><span style="flex-grow:1"></span><span class="seg-on">Ship</span><span class="seg">On foot</span></div>';
+  function hud(c) {
+    return '<div class="hud">' +
+      '<div class="row" style="height:44px;flex:none">' + (c === 'tl' ? keySmall : '') + strip + (c === 'tr' ? keySmall : '') + '</div>' +
+      '<div style="flex-grow:1;display:grid;grid-template-columns:318px 318px minmax(0,1fr);gap:10px"><div class="pn">Speed</div><div class="pn">Heading · altitude</div>' +
+      '<div style="display:grid;grid-template-rows:150px minmax(0,1fr);gap:10px"><div class="pn">Warnings · status</div><div class="pn">Shields · hull · fuel</div></div></div>' +
+      '<div style="height:134px;flex:none;display:grid;grid-template-columns:378px 384px minmax(0,1fr);gap:10px"><div class="pn">Power</div><div class="pn">Ship</div><div class="pn">Flight</div></div>' +
+      '<div class="row" style="height:108px;flex:none">' + (c === 'bl' ? keyTall : '') +
+      '<div style="flex-grow:1;display:grid;grid-template-columns:1.25fr 0.6fr 1.45fr 0.75fr;gap:10px"><div class="pn">Requests</div><div class="pn">Radar</div><div class="pn">Quantum</div><div class="pn">Guarded</div></div></div>' +
+      '</div>';
+  }
+  function drawer(c) {
+    return '<div class="drawer' + (c === 'tr' ? ' right' : '') + '" hidden><aside>' +
+      '<div class="head"><button type="button" class="x" data-close aria-label="Close the menu">×</button>BCA</div>' +
+      '<div class="chips"><span class="chip"><em style="background:#5fbf7a"></em>Log</span><span class="chip"><em style="background:#f2a53a"></em>Telemetry</span><span class="chip">Drake Ironclad</span></div>' +
+      '<div class="home">Home</div>' +
+      '<div class="grp">Cargo</div><div class="item">Manifest</div><div class="item">Route</div><div class="item">Hold</div>' +
+      '<div class="grp on">HUD</div><div class="item on">Ship</div><div class="item">On foot</div>' +
+      '<div class="foot"><span>Connections</span><span>Settings</span></div>' +
+      '</aside><button type="button" class="shade" data-close aria-label="Close the menu"></button></div>';
+  }
+  var frames = [].slice.call(document.querySelectorAll('.opt'));
+  frames.forEach(function (sec) {
+    var c = sec.getAttribute('data-corner');
+    var stage = sec.querySelector('.stage');
+    stage.innerHTML = hud(c) + drawer(c);
+    var d = stage.querySelector('.drawer');
+    stage.addEventListener('click', function (e) {
+      if (e.target.closest('[data-open]')) d.hidden = false;
+      else if (e.target.closest('[data-close]')) d.hidden = true;
+    });
+  });
+  function fit() {
+    frames.forEach(function (sec) {
+      var f = sec.querySelector('.frame');
+      sec.querySelector('.stage').style.transform = 'scale(' + (f.clientWidth / 1280) + ')';
+    });
+  }
+  fit();
+  window.addEventListener('resize', fit);
+})();
+</script>

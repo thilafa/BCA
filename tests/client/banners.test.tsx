@@ -96,39 +96,39 @@ describe('banners of a pending contract', () => {
   it('NO OBJECTIVES PARSED never goes by itself; DISMISS hides it on this device, across screens, until it gains objectives', () => {
     vi.useFakeTimers()
     mount({ contracts: { C1: contract(), C2: bare } })
-    const { unmount } = render(<ManifestScreen onOpenSettings={() => {}} />)
+    const { unmount } = render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     wait(ERROR_BANNER_MS * 2)
     fireEvent.click(within(noObjectives()!).getByRole('button', { name: 'DISMISS' }))
     expect(noObjectives()).toBeNull()
     // another screen and back
     unmount()
-    const again = render(<ManifestScreen onOpenSettings={() => {}} />)
+    const again = render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(noObjectives()).toBeNull()
     // the contract gains objectives (the banner goes), then loses them again (an UNDO): it shows again
     mount({ contracts: { C1: contract(), C2: { ...bare, objectives: contract().objectives.map((o) => ({ ...o, id: 'C2:0' })) } } })
-    again.rerender(<ManifestScreen onOpenSettings={() => {}} />)
+    again.rerender(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     mount({ contracts: { C1: contract(), C2: bare } })
-    again.rerender(<ManifestScreen onOpenSettings={() => {}} />)
+    again.rerender(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(noObjectives()).not.toBeNull()
   })
 
   it('ALL DELIVERED · MARK COMPLETE? DISMISS holds until it is delivered again after changes', () => {
     mount({ delivered: { 'C1:0': 64 } })
-    const { rerender } = render(<ManifestScreen onOpenSettings={() => {}} />)
+    const { rerender } = render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const offer = (): HTMLElement | null => screen.queryByRole('group', { name: /ALL DELIVERED/ })
     fireEvent.click(within(offer()!).getByRole('button', { name: 'DISMISS' }))
     expect(offer()).toBeNull()
-    rerender(<ManifestScreen onOpenSettings={() => {}} />)
+    rerender(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(offer()).toBeNull()
     // the total was corrected and the rest delivered: another situation
     mount({ contracts: { C1: contract({ objectives: contract().objectives.map((o) => ({ ...o, scuTotal: 80 })) }) }, delivered: { 'C1:0': 80 } })
-    rerender(<ManifestScreen onOpenSettings={() => {}} />)
+    rerender(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(offer()).not.toBeNull()
   })
 
   it('a dismissed banner of one contract leaves the others', () => {
     mount({ contracts: { C1: contract(), C2: bare, C3: { ...bare, id: 'C3', title: 'Second Hauler' } } })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const rows = screen.getAllByRole('group', { name: /NO OBJECTIVES PARSED/ })
     expect(rows).toHaveLength(2)
     fireEvent.click(within(rows[0]!).getByRole('button', { name: 'DISMISS' }))

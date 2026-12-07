@@ -16,6 +16,6 @@
       "@shared/*": ["./src/shared/*"]
     }
   },
-  "include": ["src/client/**/*", "src/core/**/*", "src/shared/**/*", "tests/client/**/*"],
+  "include": ["src/client/**/*", "src/core/**/*", "src/shared/**/*", "tests/client/**/*", "scripts/flight-preview/*.ts", "scripts/flight-preview/*.tsx"],
   "exclude": ["src/core/data/load.ts"]
 }

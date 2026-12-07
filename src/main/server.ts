@@ -18,12 +18,17 @@ import { readLinkTargets } from '../core/model/readLinks'
 import { historyForClients } from '../core/model/run'
 import type { AppState } from '../core/model/types'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { CAPTURE_NOT_KEPT, CAPTURES_FOLDER_LOCAL_ONLY, FIREWALL_LOCAL_ONLY, CAPTURE_SETTINGS_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_FAILED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WORKSPACE_LOCAL_ONLY, type ClientMsg, type FirewallStatus, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { ACTION_UNKNOWN, ACTIONS_OFF, CAPTURE_NOT_KEPT, CAPTURES_FOLDER_LOCAL_ONLY, FIREWALL_LOCAL_ONLY, CAPTURE_SETTINGS_LOCAL_ONLY, DEVICE_FORGET_LOCAL_ONLY, FLIGHT_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_FAILED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WINDOW_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type FirewallStatus, type FlightSound, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ScreenInfo, type ScreenKind, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { isDeviceId, type DeviceStore } from './deviceStore'
+import { isViewId } from '../shared/nav'
 import { parseClientCommand } from './clientCommand'
 import { entryPage, entryPageCsp, HTTP_CHOICE_COOKIE, PROBE_PATH, USE_HTTP_PATH } from './entryPage'
 import { createPairingGuard } from './pairing'
 import { pairingPage, PAIRING_PAGE_CSP, TOO_MANY_TRIES, WRONG_CODE } from './pairingPage'
 import type { HoloRoutes } from './holo/routes'
+import type { ActionLogEntry, FlightView, HudFrame } from '../shared/telemetry'
+import type { ActionPress } from './telemetry/actionGate'
+import { createFanout, type Fanout } from './telemetry/fanout'
 import type { OverlayEvent } from './overlay/machine'
 import { engineOrder, failedRead } from './reader/orchestrator'
 import { createReadQueue } from './reader/readQueue'
@@ -118,6 +123,22 @@ export interface ServerOptions {
     runtime(): OverlayRuntime
     event(e: OverlayEvent): void
   }
+  /** the flight data clients show; absent = no flight message is sent */
+  flight?: {
+    view(): FlightView
+    /** the frame clients show now; null while the stream is not live */
+    frame(): HudFrame | null
+    /** a client's press (the action gate): null when queued or sent, else the ActionError; absent = ACTIONS_OFF */
+    action?(req: ActionPress): string | null
+    /** the action log, oldest first */
+    actionLog?(): ActionLogEntry[]
+  }
+  /** opens another BCA window on this PC (NEW WINDOW); absent = window.open is refused */
+  onOpenWindow?: () => void
+  /** this PC's name on the Connections view; default os.hostname */
+  hostName?: () => string
+  /** the paired LAN devices remembered across restarts (Connections' away rows); absent = none are remembered */
+  devices?: DeviceStore
   /** where read `id`'s capture (`<id>.png`) would be, or null when `id` is no read id; absent = GET /captures/ is 404 */
   captureFile?: (id: string) => string | null
   /** REPORT READ: keeps read `readId`'s capture with a report naming `contractId`; false when it is not kept */
@@ -150,6 +171,14 @@ export interface ServerHandle {
   broadcastView(): void
   /** sends the overlay's runtime to every client (after it changed); nothing without the overlay option */
   broadcastOverlay(): void
+  /** sends the flight view to every client (the telemetry status or the game-log state changed); nothing without the flight option */
+  flightChanged(): void
+  /** pushes the current frame into every subscriber's fan-out (a frame arrived or the telemetry status changed) */
+  telemetryFrame(): void
+  /** how many clients are subscribed to telemetry frames (for tests) */
+  telemetrySubscribers(): number
+  /** tells this PC's main window to play a FLIGHT sound (spec §9); LAN devices and NEW WINDOW's windows are not told */
+  flightSound(sound: FlightSound): void
   /**
    * Captures the game screen now and queues the shot for reading (the hotkey's and auto-scan's path); the result is
    * sent to every client. `target`: a CAPTURE for one contract; the result carries it
@@ -160,11 +189,21 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'overlay.mode', 'overlay.step', 'read.report', 'captures.openFolder', 'firewall.fix']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'telemetry.subscribe', 'telemetry.unsubscribe', 'overlay.mode', 'overlay.step', 'flight.action', 'flight.actionLog', 'screen.view', 'window.open', 'device.forget', 'read.report', 'captures.openFolder', 'firewall.fix']
+const SCREEN_KINDS: readonly string[] = ['window', 'tablet', 'phone', 'browser']
+/** the storage slot of BCA's main window on this PC (src/main/index.ts); NEW WINDOW's take 2, 3… */
+const MAIN_WINDOW_SLOT = 1
+/** a `?window=N` slot: a whole number 1-99, else none */
+function windowSlotOf(raw: string | null): number | null {
+  if (raw === null || !/^[1-9]\d?$/.test(raw)) return null
+  return Number(raw)
+}
 const OVERLAY_MESSAGES: readonly string[] = ['overlay.mode', 'overlay.step']
 /** the ack error for freight.forget from a LAN device */
 export const FORGET_LOCAL_ONLY = 'TAUGHT BOX SIZES CAN ONLY BE FORGOTTEN ON THIS PC'
 const UPDATE_LOCAL_ONLY = 'UPDATES CAN ONLY BE INSTALLED ON THIS PC'
+/** window.open on a PC whose main process opens no windows (tests, a server without the option) */
+const WINDOWS_UNAVAILABLE = 'NEW WINDOWS ARE NOT AVAILABLE'
 const NO_UPDATE_READY = 'NO UPDATE IS READY'
 const UPDATE_CHECK_LOCAL_ONLY = 'UPDATES CAN ONLY BE CHECKED ON THIS PC'
 /** why update.check did not start, by update state; the updater's own messages never reach a client */
@@ -203,7 +242,7 @@ function readTargetOf(raw: unknown): ReadTarget | undefined {
   if (typeof contractId !== 'string' || contractId === '' || !READ_TARGET_MODES.includes(mode as ReadTarget['mode'])) return undefined
   return { contractId, mode: mode as ReadTarget['mode'] }
 }
-const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'logConfirm', 'guideShown', 'overlay']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'logConfirm', 'guideShown', 'overlay', 'flight']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 /** lanError while LAN is on and its port could not be bound (in use, or reserved by Windows) */
 export const portInUse = (port: number): string => `PORT ${port} IS IN USE — CHOOSE ANOTHER`
@@ -253,7 +292,8 @@ const CONTENT_TYPES: Record<string, string> = {
   '.webp': 'image/webp',
   '.map': 'application/json; charset=utf-8',
   '.woff': 'font/woff',
-  '.txt': 'text/plain; charset=utf-8'
+  '.txt': 'text/plain; charset=utf-8',
+  '.wav': 'audio/wav'
 }
 
 /** Parses the request target; null when it is not a valid URL (e.g. `//`). */
@@ -322,7 +362,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v ===
 /**
  * Why a LAN device may not send this patch, or null. These settings decide what this PC does with its screen, its
  * keys, its files and its network: the key setup, the reader (where screen crops are sent, which paid model reads
- * them), the capture (crop, display, stored captures and the capture hotkey), the in-game overlay, the log file it opens, and the LAN's
+ * them), the capture (crop, display, stored captures and the capture hotkey), the in-game overlay, the flight telemetry and actions (not the skin or sounds), the log file it opens, and the LAN's
  * HTTPS and port. Checked before the ack cache, so a cached ack can never let one through.
  */
 function localOnlyError(patch: Record<string, unknown>): string | null {
@@ -335,6 +375,8 @@ function localOnlyError(patch: Record<string, unknown>): string | null {
   if ('reader' in patch) return READER_LOCAL_ONLY
   if ('capture' in patch) return CAPTURE_SETTINGS_LOCAL_ONLY
   if ('overlay' in patch) return OVERLAY_SETTINGS_LOCAL_ONLY
+  // the skin and sounds are cosmetic: any device; a patch with both kinds is refused whole
+  if (isPlainObject(patch.flight) && ('telemetry' in patch.flight || 'allowActions' in patch.flight)) return FLIGHT_LOCAL_ONLY
   if ('logPath' in patch || 'channel' in patch) return LOG_LOCAL_ONLY
   return null
 }
@@ -372,6 +414,10 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
   if ('overlay' in patch) {
     if (!isPlainObject(patch.overlay)) return { error: 'overlay must be an object' }
     out.overlay = patch.overlay as SettingsPatch['overlay'] // field values are validated by the settings controller
+  }
+  if ('flight' in patch) {
+    if (!isPlainObject(patch.flight)) return { error: 'flight must be an object' }
+    out.flight = patch.flight as SettingsPatch['flight'] // field values are validated by the settings controller
   }
   if ('setKey' in patch) {
     const k = patch.setKey
@@ -463,7 +509,8 @@ const toPublic = (s: Settings): PublicSettings => ({
   reader: { provider: s.reader.provider, claudeModel: s.reader.claudeModel, claudeWorkspaceIdSet: s.reader.claudeWorkspaceId !== null, openaiModel: s.reader.openaiModel },
   logConfirm: s.logConfirm,
   guideShown: s.guide.shown,
-  overlay: s.overlay
+  overlay: s.overlay,
+  flight: s.flight
 })
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -486,6 +533,12 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const { store, ref } = opts
   const interfaces = opts.networkInterfaces ?? os.networkInterfaces
   const clients = new Set<WebSocket>()
+  /** clients that asked for telemetry frames, each with its own pacing */
+  const subscribers = new Map<WebSocket, Fanout>()
+  function dropSubscriber(ws: WebSocket): void {
+    subscribers.get(ws)?.dispose()
+    subscribers.delete(ws)
+  }
   const acks = new Map<string, Ack>() // LRU: hits refresh recency
   const pending = new Map<string, Promise<Ack>>()
   /** reads a batch has applied (oldest first): a read is applied once, whichever client sends it */
@@ -830,9 +883,74 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   /** connections from this PC; screenshots are never sent to LAN devices */
   const localSockets = new WeakSet<WebSocket>()
 
-  /** the shutter sound plays in this PC's window only (spec 2026-11-29 §3.2): LAN devices are not told */
+  /** the screens that said what they show (screen.view), in the order they first did; per connection, never saved */
+  const screens = new Map<WebSocket, Omit<ScreenInfo, 'host' | 'slot' | 'you'>>()
+  let screenIds = 0
+  const hostName = opts.hostName ?? os.hostname
+  /** the device id each LAN screen sent (screen.view); PC windows have none */
+  const screenDevices = new Map<WebSocket, string>()
+  const connectionsFor = (ws: WebSocket): ServerMsg => ({
+    type: 'connections',
+    hostName: hostName(),
+    screens: [...screens].map(([s, info]) => ({ ...info, host: localSockets.has(s), slot: windowSlots.get(s) ?? null, you: s === ws })),
+    away: opts.devices?.away(new Set(screenDevices.values())) ?? []
+  })
+  /** every screen gets the list, each with its own row marked `you` */
+  const broadcastConnections = (): void => {
+    for (const ws of clients) send(ws, connectionsFor(ws))
+  }
+  /** a socket went away: its row goes from every list */
+  const dropScreen = (ws: WebSocket): void => {
+    if (!screens.delete(ws)) return
+    leave(ws)
+    broadcastConnections()
+  }
+  /** a LAN screen's device was last seen now (its socket closed) */
+  const leave = (ws: WebSocket): void => {
+    const device = screenDevices.get(ws)
+    if (device === undefined) return
+    screenDevices.delete(ws)
+    // the same device may still be open in another tab
+    if (![...screenDevices.values()].includes(device)) opts.devices?.left(device)
+  }
+  /**
+   * screen.view: what this screen shows now. A view that is not one, or a kind or HUD context that is not one, is
+   * refused and changes nothing, as is a device id that is not one. This PC's connections are its windows; a LAN
+   * device is never one. A LAN device that sends its id is remembered (devices.json); a PC window never is
+   */
+  function screenView(ws: WebSocket, msg: Extract<ClientMsg, { type: 'screen.view' }>): Ack {
+    const requestId = msg.requestId
+    const { kind, view, hud, device } = msg as { kind: unknown; view: unknown; hud: unknown; device: unknown }
+    if (!isViewId(view) || typeof kind !== 'string' || !SCREEN_KINDS.includes(kind) || (hud !== undefined && hud !== 'ship' && hud !== 'foot')) {
+      return { type: 'ack', requestId, ok: false, error: 'screen.view needs a kind and a view' }
+    }
+    if (device !== undefined && !isDeviceId(device)) return { type: 'ack', requestId, ok: false, error: 'screen.view: the device id is not one' }
+    const local = localSockets.has(ws)
+    const shown: ScreenKind = local ? 'window' : kind === 'window' ? 'browser' : (kind as ScreenKind)
+    const id = screens.get(ws)?.id ?? `s${++screenIds}`
+    const shownHud = view === 'hud' ? ((hud as 'ship' | 'foot' | undefined) ?? null) : null
+    screens.set(ws, { id, kind: shown, view, hud: shownHud })
+    if (!local && device !== undefined && opts.devices && shown !== 'window') {
+      // a device that changed its id on this socket (storage cleared) leaves its old one behind
+      if (screenDevices.get(ws) !== device) leave(ws)
+      screenDevices.set(ws, device)
+      opts.devices.seen(device, { kind: shown, view, hud: shownHud })
+    }
+    broadcastConnections()
+    return { type: 'ack', requestId, ok: true }
+  }
+
+  /**
+   * this PC's windows by their storage slot (`?window=N` on the page, passed on to the socket; the main window is 1).
+   * Trusted from loopback sockets only: a LAN device's claim is ignored
+   */
+  const windowSlots = new WeakMap<WebSocket, number>()
+  /** the main window's sockets (normally one): the only ones that play sounds, so the PC hears each once (ruling N6) */
+  const mainSockets = (): WebSocket[] => [...clients].filter((ws) => windowSlots.get(ws) === MAIN_WINDOW_SLOT)
+
+  /** the shutter sound plays in this PC's main window only (spec 2026-11-29 §3.2): LAN devices are not told */
   const captureTaken = (): void => {
-    for (const ws of clients) if (localSockets.has(ws)) send(ws, { type: 'capture.taken' })
+    for (const ws of mainSockets()) send(ws, { type: 'capture.taken' })
   }
 
   /** a failed read for every client's banner; total: it never throws (a broken settings read falls back to OCR) */
@@ -885,6 +1003,22 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       ws.send(JSON.stringify(ws === requester?.ws ? { type: 'read.result', result, requestId: requester.requestId } : { type: 'read.result', result }))
     }
     return outcome
+  }
+
+  /**
+   * A press on a FLIGHT control, checked for shape only: the action gate decides (src/main/telemetry/actionGate.ts).
+   * `local` comes from the socket, never from the message.
+   */
+  function flightAction(ws: WebSocket, msg: Extract<ClientMsg, { type: 'flight.action' }>): Ack {
+    const requestId = msg.requestId
+    const { id, half, holdMs } = msg as { id: unknown; half: unknown; holdMs: unknown }
+    if (typeof id !== 'string' || (half !== undefined && typeof half !== 'string') || (holdMs !== undefined && typeof holdMs !== 'number')) {
+      return { type: 'ack', requestId, ok: false, error: ACTION_UNKNOWN }
+    }
+    const press = opts.flight?.action
+    if (!press) return { type: 'ack', requestId, ok: false, error: ACTIONS_OFF }
+    const error = press({ id, ...(half !== undefined && { half }), ...(holdMs !== undefined && { holdMs }), local: localSockets.has(ws) })
+    return error === null ? { type: 'ack', requestId, ok: true } : { type: 'ack', requestId, ok: false, error }
   }
 
   async function handle(ws: WebSocket, msg: ClientMsg): Promise<void> {
@@ -1010,6 +1144,56 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (opts.onUpdateCheck?.()) return send(ws, { type: 'ack', requestId, ok: true })
       const state = opts.getUpdateStatus?.().state ?? 'disabled'
       return send(ws, { type: 'ack', requestId, ok: false, error: updateCheckRefusal(state) })
+    }
+    if (msg.type === 'telemetry.subscribe' || msg.type === 'telemetry.unsubscribe') {
+      // per connection, so no ack caching: a repeat subscribes again and gets the current frame again
+      if (msg.type === 'telemetry.unsubscribe') {
+        dropSubscriber(ws)
+        return send(ws, { type: 'ack', requestId, ok: true })
+      }
+      if (!opts.flight) return send(ws, { type: 'ack', requestId, ok: false, error: 'telemetry is unavailable' })
+      dropSubscriber(ws)
+      const fanout = createFanout({ send: (frame) => send(ws, { type: 'telemetry', frame }) })
+      subscribers.set(ws, fanout)
+      send(ws, { type: 'ack', requestId, ok: true })
+      fanout.push(opts.flight.frame())
+      return
+    }
+    if (msg.type === 'screen.view') {
+      // per connection, so no ack caching: a screen that reconnects says it again
+      return send(ws, screenView(ws, msg))
+    }
+    if (msg.type === 'device.forget') {
+      // the PC's list: a tablet may not; no ack caching, forgetting twice finds nothing the second time
+      if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: DEVICE_FORGET_LOCAL_ONLY })
+      const id = (msg as { id: unknown }).id
+      if (typeof id !== 'string' || !opts.devices?.forget(id)) return send(ws, { type: 'ack', requestId, ok: false, error: 'NO SUCH DEVICE' })
+      send(ws, { type: 'ack', requestId, ok: true })
+      return broadcastConnections()
+    }
+    if (msg.type === 'window.open') {
+      // the window opens on this PC: a tablet may not; no ack caching, each press is a window
+      if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: WINDOW_LOCAL_ONLY })
+      if (!opts.onOpenWindow) return send(ws, { type: 'ack', requestId, ok: false, error: WINDOWS_UNAVAILABLE })
+      try {
+        opts.onOpenWindow()
+      } catch (e) {
+        return send(ws, { type: 'ack', requestId, ok: false, error: errorText(e) })
+      }
+      return send(ws, { type: 'ack', requestId, ok: true })
+    }
+    if (msg.type === 'flight.actionLog') {
+      // read-only, any paired client
+      return send(ws, { type: 'flight.actionLog', requestId, entries: opts.flight?.actionLog?.() ?? [] })
+    }
+    if (msg.type === 'flight.action') {
+      // a repeated requestId (a client sending again) gets the first ack: one press reaches the gate once
+      const cachedPress = acks.get(requestId)
+      if (cachedPress) return send(ws, cachedPress)
+      const ack = flightAction(ws, msg)
+      acks.set(requestId, ack)
+      if (acks.size > ACK_CACHE_SIZE) acks.delete(acks.keys().next().value as string)
+      return send(ws, ack)
     }
     // the overlay window runs on this PC: a tablet may not drive it
     if (OVERLAY_MESSAGES.includes(msg.type) && (!localSockets.has(ws) || !opts.overlay)) {
@@ -1310,7 +1494,11 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       return
     }
     sockets.handleUpgrade(req, socket, head, (ws) => {
-      ws.on('error', () => clients.delete(ws))
+      ws.on('error', () => {
+        clients.delete(ws)
+        dropSubscriber(ws)
+        dropScreen(ws)
+      })
       const reject = (code: number, reason: string): void => {
         ws.close(code, reason)
         setTimeout(() => ws.terminate(), 1000).unref()
@@ -1320,14 +1508,24 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (mustUpgrade(req)) return reject(4403, 'HTTPS required')
       if (!authorizedBy(req, url)) return reject(4401, 'Unauthorized')
       clients.add(ws)
-      if (isLoopback(req)) localSockets.add(ws)
-      ws.on('close', () => clients.delete(ws))
+      if (isLoopback(req)) {
+        localSockets.add(ws)
+        const slot = windowSlotOf(url.searchParams.get('window'))
+        if (slot !== null) windowSlots.set(ws, slot)
+      }
+      ws.on('close', () => {
+        clients.delete(ws)
+        dropSubscriber(ws)
+        dropScreen(ws)
+      })
       ws.on('message', (data) => onMessage(ws, data.toString()))
       send(ws, snapshot())
       send(ws, { type: 'session', local: localSockets.has(ws) })
       send(ws, { type: 'readQueue', queue: queue?.status ?? IDLE_QUEUE })
       if (opts.view) send(ws, { type: 'view', view: opts.view.state })
       if (opts.overlay) send(ws, { type: 'overlay', overlay: opts.overlay.runtime() })
+      if (opts.flight) send(ws, { type: 'flight', flight: opts.flight.view() })
+      send(ws, connectionsFor(ws))
       sendStatus(ws)
     })
   }
@@ -1465,6 +1663,10 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     if (!front) return
     for (const ws of clients) ws.terminate()
     clients.clear()
+    for (const ws of [...screenDevices.keys()]) leave(ws)
+    screens.clear()
+    for (const fanout of subscribers.values()) fanout.dispose()
+    subscribers.clear()
     sockets?.close()
     // stops their request-timeout timers; the connections themselves are the front's sockets
     plainServer?.close()
@@ -1514,6 +1716,18 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     },
     broadcastOverlay: () => {
       if (opts.overlay) broadcast({ type: 'overlay', overlay: opts.overlay.runtime() })
+    },
+    flightChanged: () => {
+      if (opts.flight) broadcast({ type: 'flight', flight: opts.flight.view() })
+    },
+    telemetryFrame: () => {
+      if (!opts.flight) return
+      const frame = opts.flight.frame()
+      for (const fanout of subscribers.values()) fanout.push(frame)
+    },
+    telemetrySubscribers: () => subscribers.size,
+    flightSound: (sound) => {
+      for (const ws of mainSockets()) send(ws, { type: 'flight.sound', sound })
     },
     requestRead
   }

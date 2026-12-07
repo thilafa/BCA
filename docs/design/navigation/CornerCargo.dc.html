@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cargo route with the BCA key</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#4fd1d9}a:hover{color:#8fe6ec}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; background: #0b0e10; color: #dce0d8; font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; text-transform: uppercase">
+  <div style="height: 44px; flex: none; display: flex; gap: 10px">
+    <button type="button" aria-label="Open the BCA menu" style="width: 96px; height: 44px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0; color: #dce0d8; font-family: inherit; background: linear-gradient(#262d31, #14181b); border: 1px solid #343e43; border-radius: 3px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 2px 0 #040506">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#dce0d8" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg><span style="font-size: 17px; font-weight: 700; letter-spacing: 0.2em">BCA</span><span style="width: 6px; height: 6px; background: #5fbf7a; box-shadow: 0 0 6px #5fbf7a"></span>
+    </button>
+    <div style="flex-grow: 1; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: #151a1d; border: 1px solid #2a3236; font-size: 14px; letter-spacing: 2.2px; color: #8b959a">
+      <span style="font-size: 12px; letter-spacing: 0.16em; color: #465055">Cargo › Route</span>
+      <span style="width: 1px; height: 22px; background: #2a3236"></span>
+      <span>Next stop</span><strong style="font-size: 20px; letter-spacing: 0.06em; color: #4fd1d9">Port Tressler</strong>
+      <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0; color: #8b959a">pick 2 (192 SCU) · drop 1 (64 SCU)</span>
+      <span style="flex-grow: 1"></span>
+      <span style="padding: 4px 12px; border: 1px solid #2a3236">Manifest</span>
+      <span style="padding: 4px 12px; background: #dce0d8; color: #0b0e10; font-weight: 600">Route</span>
+      <span style="padding: 4px 12px; border: 1px solid #2a3236">Hold</span>
+    </div>
+  </div>
+  <div style="flex-grow: 1; display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 10px">
+    <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Route map</div>
+    <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Stops</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

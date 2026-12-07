@@ -1,6 +1,7 @@
 // What the hold screen points at in 3D from its lists, destination legend and cargo chips: a hovered row or chip
 // brightens its boxes while the pointer stays; a selected one is pinned (its boxes bright, the rest faded) until unpinned.
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEscClaim } from '../../nav/escClaim'
 
 /**
  * What a list row or a chip stands for: a destination, a commodity (by its `commodityKey`; empty: unknown cargo), a
@@ -43,6 +44,8 @@ export function useHoldFocus(): HoldFocus {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [])
+  // while pinned, Esc unpins: the BCA menu leaves it alone
+  useEscClaim(pin !== null)
   const togglePin = useCallback((f: Focus) => setPin((p) => (sameFocus(p, f) ? null : f)), [])
   const hoverOn = useCallback((f: Focus, pointerType: string) => {
     if (pointerType === 'touch' || dragging.current) return

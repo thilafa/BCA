@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { App } from '../../src/client/App'
 import { useBca } from '../../src/client/BcaProvider'
 import { DEFAULT_COSTS } from '@core/plan/travel'
-import { bcaApi, OVERLAY_SETTINGS } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, menu, openMenu, OVERLAY_SETTINGS } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
   useBca: vi.fn(),
@@ -20,7 +20,7 @@ const SETTINGS = {
   lanPort: 4787,
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask' as const, guideShown: false, overlay: OVERLAY_SETTINGS
+  logConfirm: 'ask' as const, guideShown: false, overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS
 }
 const SHIPS = [{ name: 'Drake Caterpillar', scu: 576, containerSizes: [1, 2, 4, 8, 16, 24, 32] }]
 
@@ -37,6 +37,7 @@ afterEach(() => {
   HTMLElement.prototype.scrollIntoView = realScroll
 })
 
+// the ship chip lives in the BCA menu since the top band went (spec §7)
 describe('ship chip shortcut', () => {
   for (const [shipName, label] of [
     [null, 'NO SHIP'],
@@ -46,7 +47,8 @@ describe('ship chip shortcut', () => {
       vi.mocked(useBca).mockReturnValue(bcaApi({ settings: SETTINGS, ships: SHIPS }, { shipName }))
       render(<App />)
       expect(screen.getByText('MANIFEST SCREEN')).toBeInTheDocument()
-      const chip = screen.getByTestId('ship-chip')
+      openMenu()
+      const chip = within(menu()).getByTestId('ship-chip')
       expect(chip.tagName).toBe('BUTTON')
       expect(chip).toHaveTextContent(label)
       fireEvent.click(chip)
@@ -59,11 +61,13 @@ describe('ship chip shortcut', () => {
   it('on Settings already, a second click focuses the search again', () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ settings: SETTINGS, ships: SHIPS }))
     render(<App />)
-    fireEvent.click(screen.getByTestId('ship-chip'))
+    openMenu()
+    fireEvent.click(within(menu()).getByTestId('ship-chip'))
     const search = within(screen.getByRole('region', { name: 'SHIP' })).getByRole('searchbox', { name: 'Search ships' })
     search.blur()
     expect(search).not.toHaveFocus()
-    fireEvent.click(screen.getByTestId('ship-chip'))
+    openMenu()
+    fireEvent.click(within(menu()).getByTestId('ship-chip'))
     expect(search).toHaveFocus()
     expect(scrolled).toHaveBeenCalledTimes(2)
   })
@@ -71,7 +75,8 @@ describe('ship chip shortcut', () => {
   it('works the same on a tablet (its own client)', () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ local: false, settings: SETTINGS, ships: SHIPS }))
     render(<App />)
-    fireEvent.click(screen.getByTestId('ship-chip'))
+    openMenu()
+    fireEvent.click(within(menu()).getByTestId('ship-chip'))
     expect(within(screen.getByRole('region', { name: 'SHIP' })).getByRole('searchbox', { name: 'Search ships' })).toHaveFocus()
   })
 })

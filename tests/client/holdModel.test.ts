@@ -26,7 +26,8 @@ const ref: ReferenceData = {
   holdData: {
     grids: { ships: { Test: { layout: 'sccargo', grids: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 16, h: 2, scu: 64 }] } } },
     faces: { gridFaces: [] }
-  }
+  },
+  shipSpeeds: new Map()
 }
 const NOW = '2026-11-27T10:00:00Z'
 

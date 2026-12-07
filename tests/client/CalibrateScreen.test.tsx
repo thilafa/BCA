@@ -5,7 +5,7 @@ import type { PublicSettings } from '@shared/protocol'
 import { cropFromDrag } from '../../src/client/components/cropRect'
 import { CalibrateScreen } from '../../src/client/screens/CalibrateScreen'
 import { useBca } from '../../src/client/BcaProvider'
-import { bcaApi, OVERLAY_SETTINGS } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({ useBca: vi.fn() }))
 
@@ -18,7 +18,7 @@ const settings = (crop: PublicSettings['capture']['crop'] = null): PublicSetting
   lanPort: 4787,
   capture: { displayId: null, crop, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask', guideShown: false, overlay: OVERLAY_SETTINGS
+  logConfirm: 'ask', guideShown: false, overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS
 })
 
 const mock = (over: Parameters<typeof bcaApi>[0] = {}): ReturnType<typeof bcaApi> => {

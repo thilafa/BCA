@@ -6,7 +6,7 @@ import type { PublicSettings } from '@shared/protocol'
 import { guideSteps, isFresh, shouldAutoOpen } from '../../src/client/guide/guideModel'
 import { EXPLAINERS, GUIDE } from '../../src/client/guide/guideText'
 import { HELP } from '../../src/client/help/helpText'
-import { OVERLAY_SETTINGS } from './bcaFixtures'
+import { FLIGHT_SETTINGS, OVERLAY_SETTINGS } from './bcaFixtures'
 
 const SETTINGS: PublicSettings = {
   logPath: null,
@@ -18,7 +18,7 @@ const SETTINGS: PublicSettings = {
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr', claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask',
-  guideShown: false, overlay: OVERLAY_SETTINGS
+  guideShown: false, overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS
 }
 const CROP = { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }
 const withContract = (c: Partial<Contract>): AppState => ({ ...emptyState(), contracts: { c1: { origin: 'log', ...c } as Contract } })
@@ -32,10 +32,10 @@ describe('guideSteps', () => {
     expect(steps.map((s) => s.id)).toEqual(['ship', 'log', 'scan', 'contract'])
     expect(steps.map((s) => s.pcOnly)).toEqual([false, true, true, false])
     expect(steps.map((s) => s.target)).toEqual([
-      { screen: 'settings', section: 'SHIP' },
-      { screen: 'settings', section: 'LOG' },
-      { screen: 'settings', section: 'CAPTURE' },
-      { screen: 'manifest' }
+      { view: 'settings', section: 'SHIP' },
+      { view: 'settings', section: 'LOG' },
+      { view: 'settings', section: 'CAPTURE' },
+      { view: 'cargo/manifest' }
     ])
     expect(steps.every((s) => !s.done && s.value === null)).toBe(true)
   })

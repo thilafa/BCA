@@ -1,0 +1,244 @@
+<title>SC Telemetry Catalogue</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a reference page. Short findings first, then two searchable tables (what the game sends, what it accepts). Single dark look: BCA's own tokens. */
+:root {
+  color-scheme: dark;
+  --bg: #0b0e10; --panel: #151a1d; --hairline: #2a3236; --text: #dce0d8; --steel: #8b959a; --cyan: #4fd1d9; --amber: #f2a53a; --red: #e5484d; --green: #5fbf7a;
+  --font-label: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --font-body: 'Barlow', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+}
+::selection { background: var(--cyan); color: var(--bg); }
+html { scrollbar-color: var(--hairline) var(--bg); }
+body { background: var(--bg); color: var(--text); font-family: var(--font-body); font-size: 17px; line-height: 1.6;
+  padding-block: 40px 80px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 64px; }
+section { display: flex; flex-direction: column; gap: 18px; }
+.col { max-width: 70ch; display: flex; flex-direction: column; gap: 12px; }
+h1, h2, h3 { font-family: var(--font-label); text-transform: uppercase; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(34px, 6vw, 54px); font-weight: 700; letter-spacing: 0.02em; line-height: 1; }
+h2 { font-size: 30px; font-weight: 600; letter-spacing: 0.04em; line-height: 1.1; }
+h3 { font-size: 20px; font-weight: 600; letter-spacing: 0.06em; }
+p { margin: 0; }
+.lede { font-size: 19px; color: var(--steel); }
+a { color: var(--cyan); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+code { font-family: var(--font-mono); font-size: 0.85em; background: var(--panel); padding: 1px 5px; overflow-wrap: anywhere; }
+ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1px; background: var(--hairline); border: 1px solid var(--hairline); }
+.facts > div { background: var(--panel); padding: 14px 16px; min-width: 0; }
+.facts b { display: block; font-family: var(--font-label); font-size: 34px; font-weight: 600; line-height: 1.1; }
+.facts span { color: var(--steel); font-size: 15px; }
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.opt { border: 1px solid var(--hairline); padding: 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 16px; }
+.opt.pick { border-color: var(--cyan); }
+.tagline { font-family: var(--font-label); font-size: 14px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--steel); }
+.opt.pick .tagline { color: var(--cyan); }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tools input { flex: 1 1 240px; min-width: 0; min-height: 44px; background: var(--panel); color: var(--text); border: 1px solid var(--hairline); padding: 0 12px; font: inherit; font-size: 16px; }
+.tools input::placeholder { color: var(--steel); }
+.tools button { font-family: var(--font-label); font-size: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; min-height: 44px; padding: 0 14px; background: none; color: var(--steel); border: 1px solid var(--hairline); cursor: pointer; }
+.tools button:hover { color: var(--text); border-color: var(--steel); }
+.tools button[aria-pressed="true"] { background: var(--cyan); border-color: var(--cyan); color: var(--bg); }
+.count { font-family: var(--font-mono); font-size: 13px; color: var(--steel); }
+.scroll { overflow-x: auto; border: 1px solid var(--hairline); max-height: 640px; overflow-y: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--hairline); }
+th { position: sticky; top: 0; font-family: var(--font-label); text-transform: uppercase; letter-spacing: 0.1em; font-weight: 500; color: var(--steel); font-size: 14px; background: var(--panel); z-index: 1; }
+td.path { font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; }
+td.grp { font-family: var(--font-label); text-transform: uppercase; letter-spacing: 0.08em; color: var(--steel); white-space: nowrap; }
+.chip { font-family: var(--font-label); font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; padding: 0 6px; border: 1px solid currentColor; white-space: nowrap; }
+.c-live { color: var(--green); } .c-50 { color: var(--amber); } .c-risk { color: var(--red); } .c-ok { color: var(--steel); }
+.small { font-size: 14.5px; color: var(--steel); } .small li { overflow-wrap: anywhere; }
+</style>
+
+<div class="wrap">
+<header class="col">
+  <h1>What the game sends and what it accepts</h1>
+  <p class="lede">The full list of Star Citizen's local telemetry, compiled from four community sources on 4 December 2026. None of it comes from CIG documentation, and none was checked against a running game from this PC.</p>
+</header>
+
+<div class="facts">
+  <div><b>152</b><span>readable data points in the stream</span></div>
+  <div><b>113</b><span>of them on LIVE 4.10, by GameGlass's marks</span></div>
+  <div><b>112</b><span>actions the game accepts, 5.0 only</span></div>
+  <div><b>25</b><span>extra facts from Game.log lines</span></div>
+</div>
+
+<section>
+  <h2>What this means for the screens</h2>
+  <div class="col">
+    <p>The stream says where the player is: <code>actor.state.locomotion</code> is ON_FOOT, EVA or SEATED, <code>crewRole</code> is PILOT, GUNNER or CREW, and seat events fire on entering and leaving a seat. The ship block is only present while you are in a vehicle. That is enough to switch screens without a tap.</p>
+  </div>
+  <div class="opts">
+    <div class="opt pick">
+      <span class="tagline">Recommended</span><h3>Contexts that switch by themselves</h3>
+      <p>The FLIGHT tab shows SHIP while seated, ON FOOT when you stand up, EVA outside. A pin button holds the current one. A two-second delay stops flicker when changing seats.</p>
+      <p>Character vitals leave the ship screen. The space goes to quantum travel, landing state and flight assists.</p>
+    </div>
+    <div class="opt">
+      <span class="tagline">Alternative</span><h3>Fixed sub-tabs</h3>
+      <p>SHIP, PILOT and SYSTEM as tabs you pick. Predictable and simple to build. You touch the tablet every time you leave the seat, which is the moment your hands are busy.</p>
+    </div>
+    <div class="opt">
+      <span class="tagline">Alternative</span><h3>One screen, one changing slot</h3>
+      <p>The layout stays and only one portal changes with context. Least movement on screen. On foot, most of the screen would be dead ship instruments.</p>
+    </div>
+  </div>
+  <div class="col">
+    <h3>What each context could hold</h3>
+    <ul>
+      <li><strong>Ship, flying:</strong> speed, heading, altitude, vertical speed, G, fuel, boost, warnings, power flags, shields and hull (5.0), landing gear / VTOL / landed, doors and locks, lights.</li>
+      <li><strong>Ship, quantum (5.0):</strong> drive state, spool and calibration, destination, time and distance left, next to BCA's own next stop.</li>
+      <li><strong>Ship, systems:</strong> the twelve flight assists (coupled, G-safe, ESP, cruise, speed limiter, proximity assist), weapon readiness, countermeasure counts.</li>
+      <li><strong>On foot and EVA:</strong> health, oxygen, hunger, thirst, body temperature, pulse, intoxication, outside temperature, radiation, breathable air, gravity, pressure, location, wallet, crime stat (5.0).</li>
+      <li><strong>Session (5.0):</strong> FPS, frame times, VRAM, ping, packet loss, server FPS, shard.</li>
+    </ul>
+    <h3>What it gives the cargo side of BCA</h3>
+    <ul>
+      <li><strong>Ship class name</strong> on LIVE: BCA can select the ship by itself.</li>
+      <li><strong>Location hierarchy and quantum destination:</strong> where you are and where you are going, which BCA infers from the log today.</li>
+      <li><strong>Tracked contract</strong> (5.0): id, title, giver, objectives done and total, deadline.</li>
+      <li><strong>Wallet balance:</strong> a second confirmation that a contract paid.</li>
+      <li><strong>Still missing:</strong> cargo and hold contents, coordinates. Scanning stays necessary.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <h2>What the game sends</h2>
+  <div class="tools">
+    <input id="fq" type="search" placeholder="Filter fields, for example fuel, shield, contract" aria-label="Filter fields">
+    <button type="button" id="fLive" aria-pressed="false">LIVE 4.10 only</button>
+    <button type="button" id="f50" aria-pressed="false">5.0 only</button>
+    <span class="count" id="fCount"></span>
+  </div>
+  <div class="scroll"><table><thead><tr><th>Group</th><th>Field</th><th>Type</th><th>Unit</th><th>Where</th></tr></thead><tbody id="fBody"></tbody></table></div>
+  <p class="col small">"LIVE" means GameGlass does not mark the field as PTU only. It does not state LIVE support field by field. The schema extracted from an earlier 5.0 build has no location, tracked contract, quantum travel or header fields, so those belong to a later revision.</p>
+</section>
+
+<section>
+  <h2>What the game accepts</h2>
+  <div class="col">
+    <p>Actions are named keybinds sent through <code>TriggerGameAction</code>. They exist only in 5.0. On LIVE 4.10.3 the call answers "unimplemented". Weapons cannot be fired. Only the radar ping can be held. Repeats closer than 200 ms are refused.</p>
+  </div>
+  <div class="tools">
+    <input id="aq" type="search" placeholder="Filter actions, for example power, door, landing" aria-label="Filter actions">
+    <button type="button" id="aRisk" aria-pressed="false">Hard to undo only</button>
+    <span class="count" id="aCount"></span>
+  </div>
+  <div class="scroll"><table><thead><tr><th>Category</th><th>Action</th><th>Note</th></tr></thead><tbody id="aBody"></tbody></table></div>
+  <p class="col small">Four more actions exist in a "player" category whose names the sources do not list, which brings the total to 112. "Hard to undo" is my own marking, not the game's.</p>
+</section>
+
+<section>
+  <h2>Extra facts from Game.log</h2>
+  <div class="scroll"><table style="min-width:620px"><thead><tr><th>Group</th><th>Log line</th><th>Gives</th></tr></thead><tbody id="lBody"></tbody></table></div>
+  <p class="col small">BCA already reads this file. GameGlass notes that CIG changes these lines between builds.</p>
+</section>
+
+<section>
+  <h2>Where the sources disagree</h2>
+  <div class="col">
+    <ul>
+      <li><strong>Action count.</strong> One source says 112 in 11 categories, another says 106 and lists 105.</li>
+      <li><strong>Schema revision.</strong> Sources extracted the schema from different 5.0 builds and their field lists differ.</li>
+      <li><strong>Gravity unit.</strong> G in one source, m/s² in another.</li>
+      <li><strong>Hull health.</strong> 5.0 only and optional in one source, always present in another.</li>
+      <li><strong>Empty values.</strong> Altitude arrives as a huge sentinel number in space and has to be treated as "none". Zero and false are not sent at all.</li>
+      <li><strong>Performance data.</strong> One source says it needs an extra setting, <code>server.game.telemetry.debug.displayinfo = 1</code>.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <h2>Sources</h2>
+  <ul class="small">
+    <li><a href="https://gameglass.gg/games/star-citizen/data">GameGlass Star Citizen data reference</a>: the 152 fields, units, PTU marks, Game.log lines.</li>
+    <li><a href="https://github.com/ROBdk97/star-citizen-local-telemetry">ROBdk97/star-citizen-local-telemetry</a>, docs/actions.md and docs/telemetry.md: action count, holdable actions, LIVE behaviour, sentinel values.</li>
+    <li><a href="https://github.com/magmahindenburg/StarCitizenTelemetry">magmahindenburg/StarCitizenTelemetry</a>: action names by category, reconstructed .proto files.</li>
+  </ul>
+</section>
+</div>
+
+<script>
+(function () {
+  var AVAIL = '{enabled,active}';
+  /* group | path (brace lists expand) | type | unit | L = also LIVE, P = 5.0 only */
+  var F = [
+    'Vitals|actor.vitals.{health,oxygen,hunger,thirst}|gauge current/max||L', 'Vitals|actor.vitals.bodyTemperature|gauge current/max|°C|L', 'Vitals|actor.vitals.heartRate|float|bpm|L',
+    'Vitals|actor.vitals.gravity|float|G or m/s²|L', 'Vitals|actor.vitals.pressure|float||L', 'Vitals|actor.vitals.intoxicationLevel|int||L',
+    'Player|actor.state.locomotion|ON_FOOT / EVA / SEATED||L', 'Player|actor.state.crewRole|PILOT / GUNNER / CREW||L', 'Player|actor.state.seatName|text||L',
+    'Player|actor.state.uecBalance|int|aUEC|L', 'Player|actor.state.playerName|text||L', 'Player|actor.state.operatorMode|FLIGHT / COMBAT / TURRET / MISSILE / SCANNING / MINING / QUANTUM / REFUEL / SALVAGE||P', 'Player|actor.state.crimeStat|int||P',
+    'Location|actor.state.location.hierarchy[]|list of id + name||L', 'Location|actor.state.location.jurisdiction|id + name||L', 'Location|actor.state.location.armisticeZone|yes/no||L',
+    'Contract|actor.state.trackedContract.revision|int||P', 'Contract|actor.state.trackedContract.details.{contractId,title,giverName}|text||P', 'Contract|actor.state.trackedContract.details.{objectivesCompleted,objectivesTotal}|int||P',
+    'Contract|actor.state.trackedContract.details.endsAtUnixMs|int|ms since 1970|P', 'Contract|actor.state.trackedContract.details.currentObjective.text|text||P',
+    'Environment|actor.environment.externalTemperature|float|°C|L', 'Environment|actor.environment.ambientRadiationRate|float||L', 'Environment|actor.environment.breathableAtmosphere|yes/no||L',
+    'Ship|vehicle.state.{name,className,manufacturer}|text||L', 'Ship|vehicle.state.type|SPACESHIP / GROUND / GRAVLEV / BOAT||L', 'Ship|vehicle.state.lightsEnabled|yes/no||L', 'Ship|vehicle.state.health|float|0 to 1|P',
+    'Doors|vehicle.state.doors.openState|OPENED / CLOSED||L', 'Doors|vehicle.state.doors.lockState|UNLOCKED / LOCKED||L',
+    'Warnings|vehicle.state.annunciators.{pwr,wpn,thr,shld,cool,qdrv,radr,prox,hit,misl}|NOMINAL / OFF / MINOR or MAJOR, flashing or on||L',
+    'Flight state|vehicle.state.flight.state.isLanded|yes/no||L', 'Flight state|vehicle.state.flight.state.{gear,vtol,transformation}|RETRACTED / DEPLOYING / DEPLOYED / RETRACTING||L',
+    'Assists|vehicle.state.flight.settings.{ifcsCoupled,ifcsEsp,ifcsGravityCompensation,ifcsGSafe,ifcsCruiseMode,ifcsSpeedLimiter,ifcsProximityAssist,ifcsProximityAssistLanding,ifcsStability,ifcsCore,ifcsWindCompensation,ifcsCommandBehaviour}|' + AVAIL + '||L',
+    'Assists|vehicle.state.flight.settings.{ifcsSpacebreakEnablesBoost,ifcsGSafeDisabledByBoost,advancedHudEnabledScm,advancedHudEnabledNav,advancedHudLabels,coursePrediction,flightLightAmplification}|yes/no||L',
+    'Instruments|vehicle.state.flight.instruments.speed|float|m/s|L', 'Instruments|vehicle.state.flight.instruments.{hydrogenFuel,quantumFuel}|float|0 to 1|L', 'Instruments|vehicle.state.flight.instruments.gMeter|gauge current/max|G|L',
+    'Instruments|vehicle.state.flight.instruments.{altitude,radarAltitude}|float|m|L', 'Instruments|vehicle.state.flight.instruments.verticalSpeedIndicator|float|m/s|L', 'Instruments|vehicle.state.flight.instruments.atmosphericDensity|float|kg/m³|L', 'Instruments|vehicle.state.flight.instruments.heading|float|°|L',
+    'Boost|vehicle.state.flight.instruments.boost.{engaged,critical}|yes/no||L', 'Boost|vehicle.state.flight.instruments.boost.{output,reserves}|float|0 to 1|L',
+    'Power|vehicle.state.power.{powerplants,engines,weapons,coolers,lifeSupport,gravityGenerators,sensors,shieldGenerators,shieldEmitters}|yes/no||L',
+    'Shields|vehicle.state.shields.level|float|0 to 1|P', 'Shields|vehicle.state.shields.faces[]|list of float|0 to 1|P',
+    'Master mode|vehicle.state.masterMode.mode|NAVIGATION / SCM / STEALTH||P', 'Master mode|vehicle.state.masterMode.spooled|yes/no||P',
+    'Quantum|vehicle.state.quantumTravel.state|OFF / IDLE / ALIGNING / TRAVELING / COOLDOWN||P', 'Quantum|vehicle.state.quantumTravel.{spoolRatio,calibrationRatio}|float|0 to 1|P', 'Quantum|vehicle.state.quantumTravel.destination|id + name||L',
+    'Quantum|vehicle.state.quantumTravel.etaSeconds|float|s|P', 'Quantum|vehicle.state.quantumTravel.remainingDistanceM|float|m|P',
+    'Weapons|weapons.presetIndex|int||L', 'Weapons|weapons.presetName|text||L', 'Weapons|weapons.settings.{fallbackConvergenceDistance,magnifiedUi,precisionLines,staggeredFire,useLagPips,useSinglePips,useFadingPips,gimbalsLocked}|yes/no||L',
+    'Weapons|weapons.weapons[].name|text||L', 'Weapons|weapons.weapons[].{isPowered,readyToFire,containedInPreset}|yes/no||L', 'Weapons|weapons.countermeasures[].type|DECOY / NOISE||L', 'Weapons|weapons.countermeasures[].amount|int||L',
+    'Game|game.state|FRONT_END / LOADING / IN_GAME||L', 'Game|game.menuOpen|yes/no||P', 'Game|game.gameMode|text||L',
+    'Performance|game.debug.fps|float|frames/s|P', 'Performance|game.debug.{frameTimeMs,mainThreadMs,renderThreadMs,gpuMs}|float|ms|P', 'Performance|game.debug.universeTimeUnixMs|int|ms since 1970|P', 'Performance|game.debug.{shardId,shardName}|text||P',
+    'Performance|game.debug.vram.{usedMb,budgetMb}|int|MB|P', 'Performance|game.debug.network.pingMs|float|ms|P', 'Performance|game.debug.network.packetLossPercent|float|%|P', 'Performance|game.debug.network.{bitsPerSecondIn,bitsPerSecondOut}|int|bit/s|P',
+    'Performance|game.debug.server.fps|float|frames/s|P', 'Performance|game.debug.server.{minFrameTimeMs,maxFrameTimeMs}|float|ms|P', 'Performance|game.debug.server.hitchCount|int||P',
+    'Events|events.events[].type|SPAWN / DEAD / ENTER_SEAT / LEAVE_SEAT / RESPAWN / DOWNED||L',
+    'Force feedback|forceFeedback.{gunfire,stickShaker}|float||L', 'Force feedback|forceFeedback.angular.{x,y,z}|resistance + damping||L', 'Force feedback|forceFeedback.linear.{x,y,z}|resistance + damping||L',
+    'Turret|turret.lightAmplification|yes/no||L', 'Frame|header.sequence|int||L', 'Frame|header.gameTimeUnixMs|int|ms since 1970|L'
+  ];
+  var A = {
+    'Ship power': 'v_power_set_off! v_power_set_on v_power_toggle! v_power_set_shields_off! v_power_set_shields_on v_power_toggle_shields! v_power_set_thrusters_off! v_power_set_thrusters_on v_power_toggle_thrusters! v_power_set_weapons_off v_power_set_weapons_on v_power_toggle_weapons',
+    'Ship movement': 'v_atc_request v_toggle_landing_system v_deploy_landing_system v_retract_landing_system v_flight_advanced_hud_off v_flight_advanced_hud_on v_flight_advanced_hud_toggle v_ifcs_toggle_gforce_safety v_ifcs_gsafe_on v_ifcs_gsafe_off v_ifcs_proximity_assist_off v_ifcs_proximity_assist_on v_ifcs_proximity_assist_toggle v_ifcs_reset_gmeter_max v_ifcs_toggle_esp v_ifcs_vector_decoupling_off v_ifcs_vector_decoupling_on v_ifcs_vector_decoupling_toggle v_master_mode_cycle v_master_mode_set_nav v_master_mode_set_scm v_transform_cycle v_transform_deploy v_transform_retract v_vtol_off v_vtol_on v_vtol_toggle',
+    'Ship general': 'v_close_all_doors v_flightready v_lock_all_doors v_lock_all_ports v_open_all_doors! v_self_destruct! v_toggle_all_doorlocks! v_toggle_all_doors! v_toggle_all_portlocks! v_unlock_all_doors! v_unlock_all_ports!',
+    'Seat': 'v_eject! v_emergency_exit! v_enter_remote_turret_1 v_enter_remote_turret_2 v_enter_remote_turret_3 v_light_amplification_off v_light_amplification_on v_light_amplification_toggle v_operator_mode_cycle_back v_operator_mode_cycle_forward v_set_flight_mode v_set_guns_mode v_set_mining_mode v_set_quantum_mode v_set_refuel_mode v_set_salvage_mode v_set_scan_mode',
+    'Lights': 'v_lights_on v_lights_off v_lights', 'Quantum': 'v_toggle_qdrive_engagement', 'Radar': 'v_invoke_ping~', 'Docking': 'v_toggle_docking_request', 'Hailing': 'v_target_hail',
+    'Emotes': 'emote_agree emote_angry emote_atease emote_attention emote_blah emote_bored emote_bow emote_burp emote_cheer emote_chicken emote_clap emote_come emote_cry emote_dance emote_disagree emote_failure emote_flex emote_flirt emote_gasp emote_gloat emote_greet emote_laugh emote_launch emote_point emote_rude emote_salute emote_sit emote_sleep emote_smell emote_taunt emote_threaten emote_wait emote_wave emote_whistle'
+  };
+  var L = ['Session|ProductVersion, Init|game version, environment (PUB / PTU / EPTU)', 'Session|AccountLoginCharacterStatus_Character, CLoginSession|character name, account handle', 'Session|Channel Connection Complete|game mode', 'Session|Join PU, Update Shard Id|server address, port, shard',
+    'Session|CContextEstablisherStart, Context Establisher Done|loading started, load time', 'Session|SystemQuit|quit reason', 'Player|AttachmentReceived|equipment per slot', 'Player|[STAMINA] suffocating / depressurization|started or stopped',
+    'Player|RequestLocationInventory|location when an inventory opens', 'Player|SHUDEvent_OnNotification|HUD notification text', 'Combat|Actor Death, Corpse, [ActorState] Dead|victim, killer, weapon, damage type', 'Combat|Vehicle Destroyed, FatalCollision|vehicle, reason, part hit, speed',
+    'Ship|Vehicle Control Flow|control requested, granted or released', 'Ship|Calculate Route, Player Selected Quantum Target|start and destination', 'Ship|Quantum Drive Arrived|arrival at the destination', 'Ship|Jump Drive State Changed|drive state (gone in newer builds)'];
+
+  function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  var fields = [];
+  F.forEach(function (row) {
+    var p = row.split('|'), m = p[1].match(/^(.*)\{([^}]*)\}(.*)$/);
+    (m ? m[2].split(',').map(function (x) { return m[1] + x + m[3]; }) : [p[1]]).forEach(function (path) { fields.push({ g: p[0], path: path, type: p[2], unit: p[3], live: p[4] === 'L' }); });
+  });
+  var actions = [];
+  Object.keys(A).forEach(function (cat) { A[cat].split(' ').forEach(function (n) { actions.push({ c: cat, n: n.replace(/[!~]/g, ''), risk: n.indexOf('!') > 0, hold: n.indexOf('~') > 0 }); }); });
+
+  var fq = document.getElementById('fq'), fLive = document.getElementById('fLive'), f50 = document.getElementById('f50'), aq = document.getElementById('aq'), aRisk = document.getElementById('aRisk');
+  function pressed(b) { return b.getAttribute('aria-pressed') === 'true'; }
+  function drawF() {
+    var q = fq.value.trim().toLowerCase(), rows = fields.filter(function (f) { return (!q || (f.g + ' ' + f.path + ' ' + f.type).toLowerCase().indexOf(q) >= 0) && (!pressed(fLive) || f.live) && (!pressed(f50) || !f.live); });
+    document.getElementById('fBody').innerHTML = rows.map(function (f) { return '<tr><td class="grp">' + esc(f.g) + '</td><td class="path">' + esc(f.path) + '</td><td>' + esc(f.type) + '</td><td>' + esc(f.unit) + '</td><td><span class="chip ' + (f.live ? 'c-live">LIVE + 5.0' : 'c-50">5.0 only') + '</span></td></tr>'; }).join('') || '<tr><td colspan="5">No field matches. Clear the filter to see all ' + fields.length + '.</td></tr>';
+    document.getElementById('fCount').textContent = rows.length + ' of ' + fields.length + ' fields';
+  }
+  function drawA() {
+    var q = aq.value.trim().toLowerCase(), rows = actions.filter(function (a) { return (!q || (a.c + ' ' + a.n).toLowerCase().indexOf(q) >= 0) && (!pressed(aRisk) || a.risk); });
+    document.getElementById('aBody').innerHTML = rows.map(function (a) { return '<tr><td class="grp">' + esc(a.c) + '</td><td class="path">' + esc(a.n) + '</td><td>' + (a.risk ? '<span class="chip c-risk">Hard to undo</span>' : a.hold ? '<span class="chip c-ok">Can be held</span>' : '') + '</td></tr>'; }).join('') || '<tr><td colspan="3">No action matches. Clear the filter to see all ' + actions.length + '.</td></tr>';
+    document.getElementById('aCount').textContent = rows.length + ' of ' + actions.length + ' named actions';
+  }
+  document.getElementById('lBody').innerHTML = L.map(function (r) { var p = r.split('|'); return '<tr><td class="grp">' + esc(p[0]) + '</td><td class="path">' + esc(p[1]) + '</td><td>' + esc(p[2]) + '</td></tr>'; }).join('');
+  fq.addEventListener('input', drawF); aq.addEventListener('input', drawA);
+  [fLive, f50].forEach(function (b) { b.addEventListener('click', function () { var on = !pressed(b); fLive.setAttribute('aria-pressed', 'false'); f50.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-pressed', String(on)); drawF(); }); });
+  aRisk.addEventListener('click', function () { aRisk.setAttribute('aria-pressed', String(!pressed(aRisk))); drawA(); });
+  drawF(); drawA();
+  window.__counts = { fields: fields.length, live: fields.filter(function (f) { return f.live; }).length, actions: actions.length };
+})();
+</script>

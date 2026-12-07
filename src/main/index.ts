@@ -20,7 +20,10 @@ import { loadWin32Foreground, type Foreground } from './overlay/foreground'
 import { createOverlayHotkeys } from './overlay/hotkeys'
 import { OVERLAY_START, overlayAccepts, overlayReduce, type OverlayEvent } from './overlay/machine'
 import { createOverlayWindow } from './overlay/window'
+import { createRecorder } from './telemetry/recorder'
+import { createTelemetryReader } from './telemetry/reader'
 import { createSecretStore, keysUnreadable, keyStatus } from './secrets'
+import { initialLogFlight } from '../core/log/flightLog'
 import { startLogPipeline, type LogPipeline } from './logPipeline'
 import { createQtLearner, createQtStore, seedQtFromBackups } from './qtLearning'
 import { fitForAi, type ImageCodec } from './reader/aiImage'
@@ -33,8 +36,16 @@ import { createFreightTemplateStore } from './reader/freightTemplates'
 import { createPaddleReader, OCR_FILES, type Bitmap } from './reader/paddle'
 import { rememberLastOcr, scanScreen } from './reader/scan'
 import { READ_FAILED, type CaptureSettings, type OverlaySettings } from '../shared/protocol'
+import { createLiveFrame } from './telemetry/liveFrame'
+import { createFlightSpeeds } from './telemetry/flightSpeeds'
+import { createActionGate } from './telemetry/actionGate'
+import { createActionWiring } from './telemetry/actionWiring'
+import { listTriggerableActions, triggerGameAction } from './telemetry/gameActions'
+import type { FlightSound } from '../shared/protocol'
+import type { FlightView, HudFrame, LogFlightState } from '../shared/telemetry'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
+import { createDeviceStore } from './deviceStore'
 import { startServer, type ReadOutcome, type ServerHandle } from './server'
 import { createFirewallMonitor } from './firewall/monitor'
 import { runPowerShell } from './firewall/powershell'
@@ -55,6 +66,10 @@ const describe = (e: unknown): string => {
 }
 
 let mainWindow: BrowserWindow | null = null
+/** NEW WINDOW's windows (Connections), each with its slot (2, 3…): they come and go without quitting BCA */
+const extraWindows = new Map<BrowserWindow, number>()
+/** the main window's slot: WINDOW 1, the one that plays sounds */
+const MAIN_SLOT = 1
 
 /** PNG to raw pixels for the OCR engine (nativeImage bitmaps are BGRA on Windows). */
 function decodeBitmap(png: Uint8Array): Bitmap {
@@ -70,7 +85,11 @@ const nativeCodec: ImageCodec = {
   jpeg: (image, quality) => nativeImage.createFromBuffer(Buffer.from(image)).toJPEG(quality)
 }
 
-function createWindow(url: string): BrowserWindow {
+/**
+ * `partition`: a NEW WINDOW's own storage, so it remembers its own view (spec §4: per screen, never shared); the main
+ * window keeps the default one
+ */
+function createWindow(url: string, partition?: string): BrowserWindow {
   const win = new BrowserWindow({
     width: 1600,
     height: 1000,
@@ -80,7 +99,7 @@ function createWindow(url: string): BrowserWindow {
     backgroundColor: '#0b0e10',
     // the capture shutter sound (Web Audio) plays while the game is in front: no user gesture is needed to start
     // audio. Background throttling stays on (it slows timers and frames, not audio or socket messages)
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, autoplayPolicy: 'no-user-gesture-required' }
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, autoplayPolicy: 'no-user-gesture-required', ...(partition && { partition }) }
   })
   // Keep the title set here instead of letting the page override it.
   win.on('page-title-updated', (e) => e.preventDefault())
@@ -122,6 +141,8 @@ async function main(): Promise<void> {
   let qtSeeding = false
   // the view every screen shares (hold camera, held stop), in userData; clients get it over the socket
   const view = createViewStore({ file: join(userData, 'view.json'), onChange: () => server?.broadcastView(), onError: logError('reading or saving the shared view failed') })
+  // the paired LAN devices Connections lists while they are away, in userData next to settings.json
+  const devices = createDeviceStore({ file: join(userData, 'devices.json'), debounceMs: SAVE_DEBOUNCE_MS, onError: logError('reading or saving the paired devices failed') })
   // Windows Firewall for the LAN port (spec §1): checked when LAN binds and on a slow poll while it is on
   const firewall = createFirewallMonitor({
     platform: process.platform,
@@ -210,6 +231,63 @@ async function main(): Promise<void> {
   let installs: DetectedInstall[] = []
   let pipeline: LogPipeline | null = null
 
+  // flight data: the game's local telemetry service (off unless the owner turns it on) and what Game.log says. Frames
+  // go to the clients that subscribed (server.telemetryFrame), paced per client
+  const live = createLiveFrame()
+  const recordFile = process.env['BCA_FLIGHT_RECORD']
+  const recorder = recordFile ? createRecorder(recordFile) : null
+  // FLIGHT SOUNDS play in this PC's window, whichever client pressed (spec §9)
+  const flightSound = (sound: FlightSound): void => {
+    if (controller.settings.flight.sounds) server?.flightSound(sound)
+  }
+  // the owner's presses to the game (spec §5.6): only through the gate, only to the port the stream is live on
+  const actions = createActionGate({
+    trigger: (action, holdMs) => {
+      const port = telemetry.status.port
+      return port === null ? Promise.resolve('NO PORT') : triggerGameAction(port, action, holdMs)
+    },
+    listActions: () => {
+      const port = telemetry.status.port
+      return port === null ? Promise.resolve(null) : listTriggerableActions(port)
+    },
+    now: () => Date.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (t) => clearTimeout(t),
+    onChange: () => server?.flightChanged(),
+    onSound: flightSound
+  })
+  // the list is asked for once per live connection, a drop or the setting turned off cancels, a new warning chimes
+  const actionWiring = createActionWiring(actions, {
+    onWarning: () => flightSound('warning'),
+    onError: logError('asking the game for its actions failed')
+  })
+  const telemetry = createTelemetryReader({
+    onFrame: (frame) => {
+      live.frame(frame)
+      const shown = live.current()
+      actionWiring.frame(shown)
+      if (speedsChanged()) server?.flightChanged()
+      server?.telemetryFrame()
+    },
+    onStatus: (status) => {
+      live.status(status.state)
+      actionWiring.status(status.state)
+      speedsChanged() // a dropped stream loses the telemetry ship: the log's ship, or none, goes with the status
+      server?.flightChanged()
+      // subscribers get null the moment the stream drops
+      server?.telemetryFrame()
+    },
+    onRaw: recorder ? (bytes) => recorder.write(bytes) : undefined
+  })
+  // what the current log pipeline last reported; kept here because a new pipeline reports during its own start, before `pipeline` is assigned
+  let logFlight: LogFlightState = initialLogFlight()
+  // the current ship's speeds (the dial's scale), from the telemetry class first, then the log's; rematched after every
+  // frame, status change and log update, and broadcast only when the ship is another: never per frame
+  const speeds = createFlightSpeeds(ref.shipSpeeds)
+  const speedsChanged = (): boolean => speeds.update(live.current()?.ship?.className ?? null, logFlight.shipClass)
+  const flightView = (): FlightView => ({ telemetry: telemetry.status, log: logFlight, speeds: speeds.current(), actions: actions.view(controller.settings.flight.allowActions) })
+  const hudFrame = (): HudFrame | null => live.current()
+
   const controller = createSettingsController(initialSettings, {
     save: (s) => (opened.writable ? saveSettings(settingsFile, s) : Promise.reject(new Error(opened.error ?? 'settings not saved'))),
     setCosts: (costs) => store.setCosts(costs),
@@ -235,6 +313,17 @@ async function main(): Promise<void> {
       server?.broadcastStatus()
     },
     overlayChanged,
+    flightChanged: (flight) => {
+      // actions turned off: what is queued is dropped and pending clears before anything else happens
+      actionWiring.allowActions(flight.allowActions)
+      try {
+        if (flight.telemetry) telemetry.start()
+        else telemetry.stop()
+      } catch (e) {
+        logError('switching the telemetry reader failed')(e)
+      }
+      server?.flightChanged()
+    },
     setKey: (provider, key) => secrets.set(provider, key),
     clearKey: (provider) => secrets.clear(provider),
     broadcastStatus: () => server?.broadcastStatus()
@@ -306,6 +395,8 @@ async function main(): Promise<void> {
 
   function startLog(): void {
     pipeline?.stop()
+    logFlight = initialLogFlight()
+    telemetry.setBuild(null) // the previous log's game build is not this log's
     const { logPath, channel } = controller.settings
     const path = logPath ?? installs.find((i) => i.channel === channel)?.logPath ?? null
     pipeline = startLogPipeline({
@@ -330,8 +421,19 @@ async function main(): Promise<void> {
         }
       },
       onLiveArrival: (s) => view.arrived(s),
-      onSignalError: logError('updating the shared view from the game log failed')
+      onSignalError: logError('updating the shared view from the game log failed'),
+      onTelemetryInfo: (info) => {
+        if (info.port !== undefined) telemetry.setPort(info.port)
+        if (info.build !== undefined) telemetry.setBuild(info.build)
+      },
+      onLogFlight: (state) => {
+        logFlight = state
+        speedsChanged()
+        server?.flightChanged()
+      }
     })
+    speedsChanged() // the new log starts with no ship (or already named one during its start)
+    server?.flightChanged() // a log that cannot be opened reports nothing: the clients still drop the old state
     // once per install, in the background: the QT times of the log backups next to the live log (fix round 1)
     if (path !== null && !qtSeeding) {
       qtSeeding = true
@@ -356,8 +458,20 @@ async function main(): Promise<void> {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   /** this PC's window: the core server's page on whichever port it bound (a busy port never stops BCA) */
   const windowUrl = (): string => devUrl ?? `http://127.0.0.1:${server!.port}/`
+  /**
+   * a PC window's page, marked with its storage slot (`?window=N`; the main window is 1). The page passes it to its
+   * socket: the server names the window by it and plays sounds in the main window only (ruling N6)
+   */
+  const slotUrl = (slot: number): string => {
+    const url = new URL(windowUrl())
+    url.searchParams.set('window', String(slot))
+    return url.toString()
+  }
   function followServerPort(): void {
-    if (!devUrl && mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(windowUrl()).catch(logError('reloading the window failed'))
+    if (!devUrl) {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(slotUrl(MAIN_SLOT)).catch(logError('reloading the window failed'))
+      for (const [win, slot] of extraWindows) if (!win.isDestroyed()) win.loadURL(slotUrl(slot)).catch(logError('reloading the window failed'))
+    }
     // the overlay window loads its page again from the new port
     overlayWindow.apply(controller.settings.overlay.enabled, overlayRuntime)
   }
@@ -407,6 +521,12 @@ async function main(): Promise<void> {
     getFirewall: () => firewall.status,
     onFirewallFix: () => firewall.fix(),
     view,
+    flight: {
+      view: flightView,
+      frame: hudFrame,
+      action: (req) => actions.press(req, controller.settings.flight.allowActions, live.current()),
+      actionLog: () => actions.log()
+    },
     logError: (what, e) => logError(what)(e),
     overlay: {
       runtime: () => overlayRuntime,
@@ -429,24 +549,41 @@ async function main(): Promise<void> {
       stateError: persistent.health.saveError,
       warnings: [persistent.health.warning, persistent.health.historyError, opened.error, secrets.warning].filter((w): w is string => w !== null)
     }),
-    allowedOrigins: devUrl ? [new URL(devUrl).origin] : []
+    allowedOrigins: devUrl ? [new URL(devUrl).origin] : [],
+    onOpenWindow: () => openExtraWindow(),
+    devices
   })
   if (hotkey.set(controller.settings.capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
   void firewall.check()
   updater.start()
+  if (controller.settings.flight.telemetry) telemetry.start()
   console.log(`BCA: core server listening on http://127.0.0.1:${server.port}/`)
   overlayChanged(controller.settings.overlay, controller.settings.capture)
 
   /** this PC's window; closing it closes the overlay too, so BCA quits as before (window-all-closed) */
   const openMainWindow = (): BrowserWindow => {
-    const win = createWindow(windowUrl())
+    const win = createWindow(slotUrl(MAIN_SLOT))
     win.on('closed', () => {
       // edit mode ends with the window (blur first, while the overlay window still exists: a later activate opens it
       // playing), then the window goes so window-all-closed can quit BCA
       dispatchOverlay({ type: 'blur' })
       overlayWindow.dispose()
+      // closing BCA here stops every screen: NEW WINDOW's windows go with it
+      for (const extra of extraWindows.keys()) if (!extra.isDestroyed()) extra.close()
     })
     return win
+  }
+  /**
+   * NEW WINDOW: another window on the same page, never `mainWindow` (quitting and restarting follow that one). Each
+   * takes the lowest free slot, whose storage it reuses, so WINDOW 2 opens where WINDOW 2 was
+   */
+  function openExtraWindow(): void {
+    const used = new Set(extraWindows.values())
+    let slot = MAIN_SLOT + 1
+    while (used.has(slot)) slot++
+    const win = createWindow(slotUrl(slot), `persist:bca-window-${slot}`)
+    extraWindows.set(win, slot)
+    win.on('closed', () => extraWindows.delete(win))
   }
   mainWindow = openMainWindow()
   app.on('activate', () => {
@@ -477,6 +614,8 @@ async function main(): Promise<void> {
     quitting = true
     updater.stop()
     pipeline?.stop()
+    telemetry.stop()
+    void recorder?.close()
     autoScan.dispose()
     hotkey.dispose()
     overlayHotkeys.dispose()
@@ -487,6 +626,8 @@ async function main(): Promise<void> {
       .catch(logError('closing the server failed'))
       .then(() => persistent.flush())
       .catch(logError('saving state failed'))
+      .then(() => devices.flush())
+      .catch(logError('saving the paired devices failed'))
       // a read in progress may finish first (a few seconds at most): stopping the worker mid-inference can crash
       // the process, which is harmless now that the state is saved
       .then(() => ocr.close())

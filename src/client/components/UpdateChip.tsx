@@ -23,7 +23,7 @@ export function updateStateWords(u: UpdateStatus): string {
   return u.state === 'disabled' ? 'NO UPDATE CHANNEL' : u.state === 'checking' ? 'CHECKING FOR UPDATES' : 'UP TO DATE'
 }
 
-/** A downloaded update as a top-band chip with a label popover (hover, or tap); nothing for the other states. */
+/** A downloaded update as a status chip (the BCA menu) with a label popover (hover, or tap); nothing for the other states. */
 export function UpdateChip({ update }: { update: UpdateStatus }): React.JSX.Element | null {
   // only a downloaded update waiting for a restart asks something of the owner; downloading and unavailable are
   // passive and SETTINGS › ABOUT says them (updateStateWords), so the top band keeps its room (Polish 5 fix round 1)

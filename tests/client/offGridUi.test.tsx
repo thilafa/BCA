@@ -11,7 +11,7 @@ import { UNMATCHED, holdSegments } from '../../src/client/components/manifest/ma
 import { HoldTimeline } from '../../src/client/components/route/HoldTimeline'
 import { RouteHeader } from '../../src/client/components/route/RouteHeader'
 import { StopList } from '../../src/client/components/route/StopList'
-import { TopBand } from '../../src/client/components/TopBand'
+import { OffGridChip } from '../../src/client/components/StatusChips'
 import { objective } from '../builders'
 import { LOCATIONS, bcaApi, contract, line, planView } from './bcaFixtures'
 
@@ -121,11 +121,11 @@ describe('route header banners', () => {
   })
 })
 
-describe('top band', () => {
+describe('the OFF-GRID chip (the BCA menu)', () => {
   it('shows an OFF-GRID chip in red while cargo is off the grid', () => {
-    const { rerender } = render(<TopBand active="hold" log={null} ship="C2" offGrid />)
+    const { rerender } = render(<OffGridChip offGrid />)
     expect(screen.getByText('OFF-GRID')).toHaveClass('chip', 'bad')
-    rerender(<TopBand active="hold" log={null} ship="C2" offGrid={false} />)
+    rerender(<OffGridChip offGrid={false} />)
     expect(screen.queryByText('OFF-GRID')).toBeNull()
   })
 })

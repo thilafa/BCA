@@ -4,6 +4,7 @@ import { codeOf, commodityCodes } from '@core/model/commodityCodes'
 import { BOX_SIZES, type Contract, type Objective } from '@core/model/types'
 import { isLocationPlaceholder, PLACEHOLDER_ASSUMED_NOTE, PLACEHOLDER_LOCATION } from '@core/reader/normalize'
 import { useBca } from '../../BcaProvider'
+import { useEscClose } from '../../nav/escClaim'
 import { CaptureThumb } from '../CaptureThumb'
 import { CargoMark } from '../CargoMark'
 import type { Track } from '../QuickFix'
@@ -79,6 +80,7 @@ function readAside(read: NonNullable<Contract['reads']>[number]): string | undef
  */
 export function ContractDetail({ contractId, onClose, track = passThrough }: ContractDetailProps): React.JSX.Element {
   const { state, status, locations, send, sendBatch, preview, reportRead } = useBca()
+  useEscClose(onClose)
   const contract = state?.contracts[contractId] ?? null
   const [drafts, setDrafts] = useState<LegDrafts>(() => (contract ? initialDrafts(contract) : {}))
   const [fields, setFields] = useState<FieldDrafts>(emptyFields)

@@ -118,6 +118,15 @@ export function unroutedObjectives(plan: PlanView, state: AppState): UnroutedObj
 
 export const sumScu = (lines: { scu: number }[]): number => lines.reduce((a, l) => a + l.scu, 0)
 
+/** a stop's place name, its id when the place is unknown (the Route header and the CARGO strip) */
+export const stopName = (s: Pick<PlanStop, 'locationId'>, locationById: Map<string, Location>): string => locationById.get(s.locationId)?.name ?? s.locationId
+
+/** a stop's `PICK n (SCU)` and `DROP n (SCU)`: what the Route header and the CARGO strip show for the next stop */
+export const pickDropText = (s: Pick<PlanStop, 'picks' | 'drops'>): { pick: string; drop: string } => ({
+  pick: `PICK ${s.picks.length} (${sumScu(s.picks)} SCU)`,
+  drop: `DROP ${s.drops.length} (${sumScu(s.drops)} SCU)`
+})
+
 /** what a stop moves on one side (its picks or its drops) */
 export interface StopSide {
   scu: number

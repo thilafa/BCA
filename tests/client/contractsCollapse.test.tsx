@@ -35,7 +35,7 @@ const BARE = contract({ id: 'M-1', title: 'Rookie Hauler Needed', reward: null, 
 
 const render3 = () => {
   const api = mockBca({}, { contracts: { C1: contract(), C2: TWO, 'M-1': BARE } })
-  const view = render(<ManifestScreen onOpenSettings={() => {}} />)
+  const view = render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
   return { api, view }
 }
 const header = (title: RegExp): HTMLElement => screen.getByRole('button', { name: title })
@@ -77,7 +77,7 @@ describe('collapsible contracts (CONTRACTS view)', () => {
     expect(api.openContractDetail).toHaveBeenCalledWith('C1')
     expect(stored()).toEqual(['C1'])
     view.unmount()
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(header(/^CX-2291/)).toHaveAttribute('aria-expanded', 'true')
     expect(header(/^A very long/)).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(header(/^CX-2291/))

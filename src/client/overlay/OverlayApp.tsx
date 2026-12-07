@@ -19,8 +19,8 @@ import './overlay.css'
 /** shown in edit mode when the PC refuses an overlay control without saying why */
 export const OVERLAY_REFUSED = 'OVERLAY CONTROL REFUSED'
 
-/** the runtime before the PC has sent one: playing, shown, no steps taken */
-const PLAYING: OverlayRuntime = { mode: 'playing', hidden: false, ticks: 0 }
+/** the runtime before the PC has sent one: as BCA starts (machine.ts OVERLAY_START), playing, hidden, no steps taken */
+const PLAYING: OverlayRuntime = { mode: 'playing', hidden: true, ticks: 0 }
 
 /**
  * The overlay page (§5), drawn at `/overlay` in BCA's transparent window over the game: the next-stop bar, the hold

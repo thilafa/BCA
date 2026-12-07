@@ -9,7 +9,7 @@ import { CalibrateScreen } from '../../src/client/screens/CalibrateScreen'
 import type { Location } from '@core/data/reference'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
-import { bcaApi, OVERLAY_SETTINGS, contract, LOCATIONS } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract, LOCATIONS } from './bcaFixtures'
 import { objective } from '../builders'
 import { freightRead, type GroupSpec } from '../core/reader/freight/freightFixtures'
 
@@ -35,7 +35,7 @@ const settings = (autoAddClean: boolean) => ({
   lanPort: 4787,
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask' as const, guideShown: false, overlay: OVERLAY_SETTINGS
+  logConfirm: 'ask' as const, guideShown: false, overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS
 })
 
 const freight = (groups: GroupSpec[], id = 'F1', panels: Parameters<typeof freightRead>[1] = {}): ReadResult => ({
@@ -89,6 +89,16 @@ describe('freight reads in the app', () => {
     expect(await screen.findByRole('status', { name: 'Freight loaded' })).toHaveTextContent(`LOADED · 280 SCU · ${TITLE}`)
     fireEvent.click(screen.getByRole('button', { name: 'OPEN' }))
     expect(api.openContractDetail).toHaveBeenCalledWith('G')
+  })
+
+  it('Esc closes the freight review as its × does, and does not open the BCA menu', async () => {
+    // the first-run guide (a modal, guideShown false) would take the Esc first
+    mount({ read: CLEAN, settings: { ...settings(true), guideShown: true } }, true, { ...world, currentLocation: 'seraphim' })
+    render(<App />)
+    await review()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Freight review' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'BCA menu' })).toBeNull()
   })
 
   it('UNDO reverts exactly that read, which comes back to review', async () => {

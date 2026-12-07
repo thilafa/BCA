@@ -93,8 +93,11 @@ describe('a list group brightens its boxes in 3D (Polish 3)', () => {
     fireEvent.click(group('A'))
     fireEvent.click(group('B'))
     expect(bright()).toEqual(B)
+    // while pinned the Esc is the hold's (the BCA menu leaves it alone)
+    expect(document.querySelector('[data-esc-claim]')).not.toBeNull()
     act(() => void fireEvent.keyDown(window, { key: 'Escape' }))
     expect(bright()).toEqual([])
+    expect(document.querySelector('[data-esc-claim]')).toBeNull()
     expect(last().fadeOthers).toBe(false)
   })
 

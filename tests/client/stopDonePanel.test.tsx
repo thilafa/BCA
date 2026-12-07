@@ -13,7 +13,7 @@ import { useBca } from '../../src/client/BcaProvider'
 import { StopDonePanel } from '../../src/client/components/route/StopDonePanel'
 import { RouteScreen } from '../../src/client/screens/RouteScreen'
 import { objective } from '../builders'
-import { bcaApi, contract, holdViewOf, line, planView } from './bcaFixtures'
+import { bcaApi, contract, goTo, holdViewOf, line, planView } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({
   useBca: vi.fn(),
@@ -182,14 +182,13 @@ describe('the GAME LOG line opens the same panel, for its part', () => {
 })
 
 describe('never the Hold screen', () => {
-  const tab = (name: string): HTMLElement => within(screen.getByRole('navigation', { name: 'Screens' })).getByRole('button', { name })
 
   it('STOP DONE with an estimate stays on the Route screen, with the panel', () => {
     const api = mock()
     render(<App />)
-    fireEvent.click(tab('ROUTE'))
+    goTo('ROUTE')
     openStopDone()
-    expect(tab('ROUTE')).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByTestId('view-label')).toHaveTextContent('CARGO › ROUTE')
     expect(panel()).toBeInTheDocument()
     expect(api.sendBatch).not.toHaveBeenCalled()
   })
@@ -197,12 +196,12 @@ describe('never the Hold screen', () => {
   it('the Hold screen opens on the next stop, whatever stop it previewed before', () => {
     mock()
     render(<App />)
-    fireEvent.click(tab('HOLD'))
+    goTo('HOLD')
     expect(screen.getByText('STOP 1 / 2')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
     expect(screen.getByText(/STOP 2 \/ 2/)).toBeInTheDocument()
-    fireEvent.click(tab('ROUTE'))
-    fireEvent.click(tab('HOLD'))
+    goTo('ROUTE')
+    goTo('HOLD')
     expect(screen.getByText('STOP 1 / 2')).toBeInTheDocument()
   })
 })

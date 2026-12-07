@@ -156,7 +156,7 @@ export function AboutSection({
   return (
     <section className="panel settings-section" aria-label="ABOUT">
       <h2 className="label">ABOUT</h2>
-      <p>BCA — Beskar Cargo Assistant</p>
+      <p>BCA — Beskar Companion App</p>
       <p className="label">VERSION {appVersion || '—'}</p>
       <div className="settings-row about-update">
         <p className="label" data-testid="update-words" aria-live="polite">

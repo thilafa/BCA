@@ -1,4 +1,4 @@
-# BCA — Beskar Cargo Assistant: Design
+# BCA — Beskar Companion App: Design
 
 Date: 2026-11-26 · Status: draft for approval
 

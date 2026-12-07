@@ -1,4 +1,5 @@
 import { setLocationColors } from './components/locationColors'
+import { flightSound, type FlightSoundPlayer } from './flight/sound'
 import type { Body } from '@core/data/bodies'
 import type { Ship, Location } from '@core/data/reference'
 import type { Command } from '@core/model/commands'
@@ -7,12 +8,21 @@ import type { PlanView } from '@core/plan/buildPlan'
 import type { PlanDiff } from '@core/plan/diff'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
-import type { ClientMsg, OverlayRuntime, PublicSettings, ReadQueueStatus, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
+import type { ActionLogEntry, ControlId, FlightView, Half, HudFrame } from '@shared/telemetry'
+import type { AwayDevice, ClientMsg, OverlayRuntime, PublicSettings, ReadQueueStatus, ScreenInfo, ScreenKind, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
+import type { ViewId } from '@shared/nav'
+import { deviceId } from './nav/deviceId'
 
 export type StatusMsg = ServerMsg & { type: 'status' }
 export type AckResult = { ok: boolean; error?: string }
 /** readNow's answer: the ack, and for a targeted request the read it brought (it arrives just before the ack) */
 export type ReadAck = AckResult & { read?: ReadResult }
+/** what this screen shows, for the Connections view: its kind, its view and, on the HUD, its context */
+export interface ScreenView {
+  kind: ScreenKind
+  view: ViewId
+  hud: 'ship' | 'foot' | null
+}
 
 export interface ConnectionSnapshot {
   connected: boolean
@@ -51,6 +61,10 @@ export interface ConnectionSnapshot {
   view: ViewState | null
   /** the in-game overlay's runtime (playing / editing, hidden, step ticks); null until the PC sends it */
   overlay: OverlayRuntime | null
+  /** the game telemetry connection and the game-log flight state; null until the PC sends it */
+  flight: FlightView | null
+  /** the screens connected to the PC and what each shows, and the paired devices away (Connections); null until the PC sends them */
+  connections: { hostName: string; screens: ScreenInfo[]; away: AwayDevice[] } | null
   /** what the PC's reader is doing (captures waiting, reading, full, a failed capture); null until the PC sends it */
   readQueue: ReadQueueStatus | null
 }
@@ -58,6 +72,8 @@ export interface ConnectionSnapshot {
 export interface ConnectionOptions {
   pageUrl?: string
   WebSocketImpl?: typeof WebSocket
+  /** plays `flight.sound` (default: this page's player, made on the first sound) */
+  sound?: FlightSoundPlayer
 }
 
 /** sendBatch's answer to an empty batch (it is never sent: the server would ack it ok and nothing would change) */
@@ -102,10 +118,21 @@ export class BcaConnection {
     captures: 0,
     view: null,
     overlay: null,
+    flight: null,
+    connections: null,
     readQueue: null
   }
   private listeners = new Set<() => void>()
+  /** the latest telemetry frame: its own store, so ten frames a second never notify the snapshot listeners */
+  private frame: HudFrame | null = null
+  private telemetryListeners = new Set<(f: HudFrame | null) => void>()
+  /** how many holders (open FLIGHT views) want frames; the server hears of the first and the last */
+  private telemetryHolders = 0
   private pending = new Map<string, Pending>()
+  /** what this screen shows; told to the PC on every new socket, since the PC forgets it with the old one */
+  private screenView: ScreenView | null = null
+  /** this screen's device id (its own storage), read on the first screen.view and kept for the page's life */
+  private device: string | null = null
   /** how many targeted read requests of this client still wait for their ack */
   private asking = 0
   /** targeted reads received while this client waits for a targeted request: its ack names which one is its own */
@@ -118,6 +145,7 @@ export class BcaConnection {
   private disposed = false
   private readonly wsUrl: string
   private readonly WS: typeof WebSocket
+  private readonly sound: FlightSoundPlayer | undefined
 
   constructor(options: ConnectionOptions = {}) {
     const page = new URL(options.pageUrl ?? window.location.href)
@@ -125,8 +153,12 @@ export class BcaConnection {
     url.protocol = page.protocol === 'https:' ? 'wss:' : 'ws:'
     const token = page.searchParams.get('token')
     if (token) url.searchParams.set('token', token)
+    // a BCA window on the PC: its storage slot, so the PC knows which window this is (it trusts it from the PC only)
+    const slot = page.searchParams.get('window')
+    if (slot) url.searchParams.set('window', slot)
     this.wsUrl = url.toString()
     this.WS = options.WebSocketImpl ?? WebSocket
+    this.sound = options.sound
   }
 
   getSnapshot = (): ConnectionSnapshot => this.snapshot
@@ -143,6 +175,9 @@ export class BcaConnection {
     socket.onopen = () => {
       this.delay = MIN_DELAY_MS
       this.update({ connected: true })
+      // the server drops a subscriber with its socket: ask again on every new one while held
+      if (this.telemetryHolders > 0) this.sendTelemetry('telemetry.subscribe')
+      if (this.screenView) this.sendScreenView(this.screenView)
     }
     socket.onmessage = (e) => {
       let msg: ServerMsg
@@ -157,6 +192,7 @@ export class BcaConnection {
       if (this.socket !== socket) return
       this.socket = null
       this.rejectAll()
+      this.setFrame(null)
       this.update({ connected: false })
       if (this.disposed) return
       this.timer = setTimeout(() => this.connect(), this.delay)
@@ -171,6 +207,51 @@ export class BcaConnection {
     this.socket = null
     socket?.close()
     this.rejectAll()
+    this.setFrame(null)
+  }
+
+  /** the latest telemetry frame; null = no readings (not subscribed, the stream is down or the socket closed) */
+  get telemetryFrame(): HudFrame | null {
+    return this.frame
+  }
+
+  /** Calls `fn` on every telemetry frame (and on its clearing). Not the snapshot: it never notifies `subscribe` listeners. */
+  onTelemetry = (fn: (f: HudFrame | null) => void): (() => void) => {
+    this.telemetryListeners.add(fn)
+    return () => this.telemetryListeners.delete(fn)
+  }
+
+  /**
+   * Asks the server for telemetry frames while held. Reference-counted: the first holder sends `telemetry.subscribe`,
+   * releasing the last sends `telemetry.unsubscribe`. Returns the release (safe to call twice).
+   */
+  subscribeTelemetry = (): (() => void) => {
+    if (++this.telemetryHolders === 1) this.sendTelemetry('telemetry.subscribe')
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      if (--this.telemetryHolders === 0) {
+        this.sendTelemetry('telemetry.unsubscribe')
+        this.setFrame(null)
+      }
+    }
+  }
+
+  /** Tells the PC what this screen shows now (Connections); kept, and told again on every new socket. */
+  setScreenView(v: ScreenView): void {
+    this.screenView = v
+    if (this.socket?.readyState === OPEN) this.sendScreenView(v)
+  }
+
+  /** Forgets a paired device that is away (Connections' FORGET); the ack refuses it from a LAN device. */
+  forgetDevice(id: string): Promise<AckResult> {
+    return this.ack({ type: 'device.forget', id })
+  }
+
+  /** Opens another BCA window on the PC (NEW WINDOW); the ack refuses it from a LAN device. */
+  openWindow(): Promise<AckResult> {
+    return this.ack({ type: 'window.open' })
   }
 
   send(command: Command): Promise<AckResult> {
@@ -208,6 +289,14 @@ export class BcaConnection {
     return this.ack({ type: 'overlay.step', delta })
   }
 
+  /**
+   * A press on a FLIGHT control: its id (never an action name), the half it aims at and, for ping, the hold time. The
+   * ack is ok when main queued or sent it, else an ActionError.
+   */
+  flightAction(id: ControlId, half?: Half, holdMs?: number): Promise<AckResult> {
+    return this.ack({ type: 'flight.action', id, ...(half === undefined ? {} : { half }), ...(holdMs === undefined ? {} : { holdMs }) })
+  }
+
   async preview(commands: Command[]): Promise<{ plan: PlanView; diff: PlanDiff }> {
     const msg = await this.request({ type: 'preview', commands })
     if (msg.type === 'ack') throw new Error(msg.error ?? 'request failed')
@@ -221,6 +310,14 @@ export class BcaConnection {
     if (msg.type === 'ack') throw new Error(msg.error ?? 'request failed')
     if (msg.type !== 'history.run') throw new Error('unexpected response')
     return msg.run
+  }
+
+  /** the FLIGHT action log (Settings), oldest first: the last 200 presses and what became of them */
+  async actionLog(): Promise<ActionLogEntry[]> {
+    const msg = await this.request({ type: 'flight.actionLog' })
+    if (msg.type === 'ack') throw new Error(msg.error ?? 'request failed')
+    if (msg.type !== 'flight.actionLog') throw new Error('unexpected response')
+    return msg.entries
   }
 
   /** `readId`: revert only the apply of that read, refused once anything else was done since */
@@ -362,8 +459,37 @@ export class BcaConnection {
     })
   }
 
+  /** sends a telemetry (un)subscribe on the open socket; the ack is not awaited, and a closed socket needs none (onopen asks again) */
+  private sendTelemetry(type: 'telemetry.subscribe' | 'telemetry.unsubscribe'): void {
+    this.request({ type }).catch(() => undefined)
+  }
+
+  /** the ack is not awaited: a refused view (none of VIEW_IDS) changes nothing, and a closed socket tells it again on open */
+  private sendScreenView({ kind, view, hud }: ScreenView): void {
+    this.device ??= deviceId()
+    this.request({ type: 'screen.view', kind, view, ...(hud === null ? {} : { hud }), device: this.device }).catch(() => undefined)
+  }
+
+  private setFrame(frame: HudFrame | null): void {
+    if (frame === null && this.frame === null) return
+    this.frame = frame
+    for (const l of this.telemetryListeners) l(frame)
+  }
+
+  /**
+   * The PC with FLIGHT SOUNDS on makes this page's player as soon as it knows, so the press sample is loaded and the
+   * unlock listeners are on before the first `flight.sound` (else the session's first press is silent).
+   */
+  private prepareSound(): void {
+    if (this.sound === undefined && this.snapshot.local && this.snapshot.settings?.flight.sounds === true) flightSound()
+  }
+
   private handle(msg: ServerMsg): void {
     switch (msg.type) {
+      case 'telemetry':
+        // a frame still in flight after the last release must not show as a reading when the tab reopens
+        if (this.telemetryHolders > 0) this.setFrame(msg.frame)
+        break
       case 'snapshot':
         this.update({
           state: msg.state,
@@ -376,15 +502,28 @@ export class BcaConnection {
           historyIndex: msg.historyIndex ?? [],
           undoableArchive: msg.undoableArchive ?? false
         })
+        this.prepareSound()
         break
       case 'session':
         this.update({ local: msg.local })
+        this.prepareSound()
         break
       case 'view':
         this.update({ view: msg.view })
         break
       case 'overlay':
         this.update({ overlay: msg.overlay })
+        break
+      case 'flight':
+        this.update({ flight: msg.flight })
+        break
+      case 'connections':
+        this.update({ connections: { hostName: msg.hostName, screens: msg.screens, away: msg.away ?? [] } })
+        break
+      case 'flight.sound':
+        // played, never stored: a sound does not re-render the app. Main sends it to this PC only; FLIGHT SOUNDS OFF
+        // is checked here too, and a tablet plays only its own presses (LOCAL SOUND, useControl)
+        if (this.snapshot.local && this.snapshot.settings?.flight.sounds !== false) (this.sound ?? flightSound()).play(msg.sound)
         break
       case 'readQueue':
         this.update({ readQueue: msg.queue })
@@ -418,6 +557,7 @@ export class BcaConnection {
       case 'ack':
       case 'preview':
       case 'history.run':
+      case 'flight.actionLog':
       case 'capture.preview': {
         const p = this.pending.get(msg.requestId)
         if (p && (!p.accept || p.accept(msg))) {

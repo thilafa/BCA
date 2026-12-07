@@ -82,6 +82,8 @@ beforeEach(async () => {
   writeFileSync(join(dir, 'index.html'), '<html>spa</html>')
   writeFileSync(join(dir, 'assets', 'app.js'), 'console.log(1)')
   writeFileSync(join(dir, 'manifest.webmanifest'), '{}')
+  mkdirSync(join(dir, 'sounds'))
+  writeFileSync(join(dir, 'sounds', 'click1.wav'), 'RIFF')
   writeFileSync(join(dir, 'secret.txt'), 'outside')
   sockets = []
   store = new Store(emptyState(), ref, DEFAULT_COSTS)
@@ -529,7 +531,7 @@ describe('server websocket', () => {
     const c = await Client.open(server.port)
     const snap = await c.waitFor('snapshot')
     await c.waitFor('status')
-    expect(c.messages.map((m) => m.type)).toEqual(['snapshot', 'session', 'readQueue', 'status'])
+    expect(c.messages.map((m) => m.type)).toEqual(['snapshot', 'session', 'readQueue', 'connections', 'status'])
     expect(c.of('session')[0]).toEqual({ type: 'session', local: true })
     expect(snap.state).toEqual(store.state)
     expect(snap.ships.length).toBe(ref.ships.length)
@@ -897,6 +899,12 @@ describe('server http', () => {
     const res = await fetch(url('/manifest.webmanifest'))
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('application/manifest+json')
+  })
+
+  it('serves the FLIGHT key press sample as audio/wav', async () => {
+    const res = await fetch(url('/sounds/click1.wav'))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('audio/wav')
   })
 
   it('answers HEAD without a body and refuses other methods', async () => {
@@ -1404,7 +1412,8 @@ describe.skipIf(!lanIp())('LAN pairing (socket level)', () => {
     const onReadShot = vi.fn((): Promise<ReadOutcome> => new Promise((r) => (finish = () => r({ result }))))
     server = await startServer({ store, ref, settings: () => settings, staticDir: dir, onSettings, onResync, port: 0, onCapture: async () => ({ shot: 'png' }), onReadShot })
     const lan = await Client.open(server.port, `?token=${TOKEN}`, { host: ip })
-    const local = await Client.open(server.port)
+    // the main window: only it plays the shutter
+    const local = await Client.open(server.port, '?window=1')
     await lan.waitFor('snapshot')
     await local.waitFor('snapshot')
     lan.send({ type: 'read.request', requestId: 'ct1' })

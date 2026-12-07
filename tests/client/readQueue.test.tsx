@@ -5,7 +5,7 @@ import { BcaConnection, MAX_READS } from '../../src/client/connection'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import type { ClientMsg, ServerMsg } from '@shared/protocol'
-import { bcaApi, LOCATIONS, OVERLAY_SETTINGS, planView } from './bcaFixtures'
+import { bcaApi, LOCATIONS, FLIGHT_SETTINGS, OVERLAY_SETTINGS, planView } from './bcaFixtures'
 import { read } from './readFixtures'
 import themeCss from '../../src/client/theme.css?raw'
 import { freightRead } from '../core/reader/freight/freightFixtures'
@@ -46,7 +46,8 @@ const SETTINGS = {
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask' as const,
   guideShown: true,
-  overlay: OVERLAY_SETTINGS
+  overlay: OVERLAY_SETTINGS,
+  flight: FLIGHT_SETTINGS
 }
 
 /** a read of the fixture contract C1 that needs the owner: `path` is uncertain */

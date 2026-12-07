@@ -3,7 +3,7 @@
   "productName": "BCA",
   "version": "0.3.13",
   "license": "MIT",
-  "description": "Beskar Cargo Assistant - Star Citizen hauling planner",
+  "description": "Beskar Companion App - Star Citizen companion: hauling planner and ship HUD",
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
@@ -19,12 +19,17 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "fetch:ocr": "node scripts/fetch-ocr-models.mjs",
     "setup:worktree": "node scripts/setup-worktree.mjs",
-    "eval:reader":"node scripts/eval-reader.mjs",
-    "gen:icon": "electron scripts/gen-icon.mjs"
+    "fetch:ship-speeds": "node scripts/fetch-ship-speeds.mjs",
+    "eval:reader": "node scripts/eval-reader.mjs",
+    "gen:icon": "electron scripts/gen-icon.mjs",
+    "extract:telemetry": "node scripts/extract-telemetry-schema.mjs",
+    "fake:game": "node scripts/fake-game-server.mjs",
+    "preview:flight": "vite --config scripts/flight-preview/vite.config.mts"
   },
   "devDependencies": {
     "@fontsource/barlow-condensed": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
+    "@grpc/grpc-js": "^1.14.7",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@react-three/test-renderer": "^9.1.1",
@@ -59,6 +64,7 @@
     "koffi": "^3.3.8",
     "onnxruntime-node": "^1.31.1",
     "openai": "^7.65.0",
+    "protobufjs": "^8.8.1",
     "qrcode": "^1.5.4",
     "ws": "^8.23.0",
     "zod": "^4.6.7"

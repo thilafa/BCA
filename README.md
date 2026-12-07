@@ -1,4 +1,4 @@
-# BCA — Beskar Cargo Assistant
+# BCA — Beskar Companion App
 
 A Star Citizen hauling assistant for Windows. Take a stack of hauling contracts and BCA plans the delivery route,
 plans where every box goes in your ship's hold, and keeps a live manifest of what is aboard, so every stop is
@@ -14,11 +14,13 @@ second screen: any tablet, phone or other device with a browser.
 
 - [What BCA does](#what-bca-does)
 - [Download and install](#download-and-install)
+- [Getting around](#getting-around)
 - [First setup](#first-setup)
 - [Adding contracts](#adding-contracts)
 - [The Route screen](#the-route-screen)
 - [The Hold screen](#the-hold-screen)
 - [The Manifest screen](#the-manifest-screen)
+- [The HUD](#the-hud)
 - [Pickups with unknown amounts](#pickups-with-unknown-amounts)
 - [Using a second screen](#using-a-second-screen)
 - [In-game overlay](#in-game-overlay)
@@ -41,13 +43,22 @@ second screen: any tablet, phone or other device with a browser.
 - **Second screen.** Any device with a browser on your home network (a tablet, a phone, another PC) can open BCA
   while you play.
 
-**Read-only toward the game.** BCA never touches the game: no injection, no memory reading. It learns about your
-contracts from three sources only:
+**BCA reads the game; it sends only what you press.** BCA never touches the game: no injection, no memory reading,
+no writes to game files. It learns about your contracts from three sources only:
 
 1. the game's own `Game.log` file, which it reads but never changes;
-2. an optional screen capture of the contract screen, taken only when you press the capture hotkey or **SCAN**,
+2. an optional screen capture of the contract screen, taken only when you press the capture hotkey or
+   **+ CONTRACT › CAPTURE SCREEN**,
    and read by local OCR or, if you choose, by an AI model (Claude or OpenAI) with your own API key;
 3. your manual edits.
+
+Separately, BCA can optionally read the game's own local telemetry service on this PC. It is off by default (Settings
+› FLIGHT › GAME TELEMETRY), connects only to your own PC (loopback) and sends nothing to the internet. While it is on,
+BCA asks the game for its telemetry stream and, once per connection, which actions the game accepts (asking sends no
+action to the game). BCA sends an action to the game only when you press its key on the HUD, and
+only while **Settings › FLIGHT › ALLOW BCA TO SEND ACTIONS TO THE GAME** is on (off by default, changed on the PC
+only). It never sends an action you did not press, never sends one twice, and never sends self-destruct. Settings ›
+FLIGHT shows the connection state, what `Game.log` says about your ship and position, and the last actions sent.
 
 ## Download and install
 
@@ -65,15 +76,52 @@ background, and shows **UPDATE READY — RESTART TO APPLY**. It never restarts b
 interrupted. To check right away, use **Settings › About › CHECK FOR UPDATES** on the PC. Your contracts and settings
 are kept across updates.
 
-Your data lives in `%APPDATA%\BCA` (settings, the current run, history, stored captures and the
-second-screen certificate). To remove BCA, uninstall it from Windows Settings › Apps, and delete that folder too if you want
+Your data lives in `%APPDATA%\BCA` (settings, the current run, history, stored captures, the paired screens
+Connections remembers and the second-screen certificate). To remove BCA, uninstall it from Windows Settings › Apps, and delete that folder too if you want
 nothing left behind.
+
+## Getting around
+
+BCA has two modules, **CARGO** (Manifest, Route and Hold) and the **HUD** (Ship and On foot), plus Settings and
+Connections. Each view fills the screen; the only navigation on it is the **BCA key** at the top left.
+
+- **Home.** The first time BCA opens on a screen it shows Home: one card per module with its views and where you were
+  last, and **SETTINGS**. CARGO opens its last view; HUD asks **SHIP** or **ON FOOT**. The card of the module this
+  screen comes back to is lit. On the PC, until the first run is done, a **SET UP** card opens the getting-started
+  guide.
+- **The BCA key** opens the menu. Its dot sums up BCA's state: green all fine, amber something needs a look
+  (telemetry waiting, an update ready, a startup warning, cargo off the grid, a full read queue or a failed capture),
+  red when the PC is not reachable, the game log cannot be read or changes are not being saved. While a capture is
+  being read the dot blinks slowly (steady with reduced motion; hover or a screen reader says `Reading 1 of 3`). A dim label after the
+  key says where you are (`CARGO › ROUTE`, `HUD › SHIP`).
+- **The menu** slides in from the left: the status chips (**LOG**, **TELEMETRY** while game telemetry is on, your
+  ship, and when present the update, off-grid, state, the read queue and startup warnings), **HOME**, each module's
+  views (the one on screen is lit), then **CONNECTIONS**, **SETTINGS**, full screen and **?** (the getting-started
+  guide). Press the ship chip to change ship. Tap outside the menu or **×** to close it. With a keyboard, **Esc** opens
+  and closes it; in a dialog, Esc closes the dialog first.
+- **The CARGO strip** at the top of Manifest, Route and Hold shows the next stop with what to pick and drop, switches
+  between **MANIFEST**, **ROUTE** and **HOLD**, and ends with **+ CONTRACT** (see [Adding contracts](#adding-contracts)).
+- **Connections** lists every screen showing BCA and the view each one is on: the PC first, tagged **HOST** (it reads
+  the game; closing BCA there stops every screen), its windows under it, then the paired tablets and phones. The
+  screen you are looking at is tagged **THIS SCREEN** (on the PC, the window you are in). Tablets and phones that
+  have connected before but are not connected now stay listed, dimmed, as "paired · not connected now" with the view
+  they were last on and when they were last seen; on the PC, **FORGET** removes one from the list (the PC keeps
+  the list in `devices.json`; a device that cannot keep browser storage, such as a private window, shows up as a new
+  one each time). **PAIR A SCREEN** goes to the pairing settings; on the PC, **NEW WINDOW** opens another BCA
+  window, for example to keep the HUD on one monitor and the Route on another.
+- **Each screen keeps its own view.** The PC, every extra window and every tablet have their own view and remember
+  it: opening or reloading BCA on a screen comes back to the last CARGO or HUD view it showed (the HUD with its
+  SHIP or ON FOOT pin), even after a visit to Home, Settings or Connections, so a phone kept as the pilot's HUD
+  reloads straight into it. A screen that never showed a CARGO or HUD view opens Home. There is no separate start
+  view to set. Moving on one screen never moves another.
+  Everything else (contracts, route, hold camera, settings) is shared.
 
 ## First setup
 
-Everything below is under **SETTINGS**. Hover (or focus) any label in BCA for a short help tip.
+Everything below is under **SETTINGS** (in the BCA menu, or the SETTINGS card on Home). Hover (or focus) any label in
+BCA for a short help tip.
 
-1. **Pick your ship** under **SHIP**, or click the ship chip at the top right. The ship's cargo grids decide how much
+1. **Pick your ship** under **SHIP**, or press the ship chip in the BCA menu. The ship's cargo grids decide how much
    fits, the largest box it takes and the hold plan. **CALIBRATE HOLOGRAM** is only needed if the 3D ship model looks
    misaligned with the grids.
 2. **Check the log.** Under **LOG**, BCA lists the Star Citizen installs it found on your drives (**LIVE**, **PTU**…)
@@ -106,21 +154,25 @@ Everything below is under **SETTINGS**. Hover (or focus) any label in BCA for a 
 There are three ways in, and you can mix them:
 
 - **From the game log.** When you accept a contract in game, BCA picks it up from `Game.log` on its own.
-- **SCAN.** With a contract open in the game, press the capture hotkey (or **SCAN** at the top of BCA). BCA reads the
+- **CAPTURE SCREEN.** With a contract open in the game, press the capture hotkey (or **+ CONTRACT › CAPTURE SCREEN**
+  in BCA). BCA reads the
   calibrated area and fills in or checks the contract: reward, largest box size, commodities, amounts and places. A
   clean read is added directly (with UNDO); anything uncertain opens a review first. If a read could belong to more
   than one contract, BCA asks **WHICH CONTRACT?** instead of adding a duplicate. **NOTHING RECOGNIZED — CHECK THE
   CROP** means the calibrated area missed the panel. Every press takes its own picture and the reads run one after
   another. Each picture takes about 1–2 s and pictures are taken one at a time, so wait for the shutter, then change
-  the screen; the top band shows **READING 1/3** while reads wait, and **READ QUEUE FULL** after 10.
-- **+ CONTRACT** on the Manifest screen opens a form: commodity, destination, pickup, reward and max box size. Press
-  **APPLY & RECALCULATE**.
+  the screen; **CAPTURE SCREEN** is free again as soon as its picture is taken. The BCA menu's status chips show
+  **READING 1/3** while reads wait (the BCA key's dot blinks slowly meanwhile), and **READ QUEUE FULL** after 10 (the
+  BCA key's light turns amber for that, steady). If you close the + CONTRACT chooser before the picture is taken and open
+  it again, it stays open; only the chooser you pressed CAPTURE SCREEN in closes by itself.
+- **ENTER BY HAND.** **+ CONTRACT** (at the right end of the CARGO strip, or on the Manifest) then **ENTER BY HAND**
+  opens a form: commodity, destination, pickup, reward and max box size. Press **APPLY & RECALCULATE**.
 
 <img src="docs/images/readme/new-contract.webp" alt="The NEW CONTRACT form" width="480">
 
 ## The Route screen
 
-The top band shows the **NEXT STOP**, what to **PICK** and **DROP** there, the number of stops, total distance and an
+The header shows the **NEXT STOP**, what to **PICK** and **DROP** there, the number of stops, total distance and an
 estimated quantum travel time. **ROUTE · EXACT** means the best order was proven; **HEURISTIC** means there were too
 many stops to check every order, so a very good one was found.
 
@@ -187,6 +239,61 @@ BCA also allows cargo beyond the ship's grids when you need it; those boxes are 
   game log shows the payment; an amber **≈** means it is counted from the contract and the payment has not been seen
   yet. **ARCHIVE RUN** closes the run: finished contracts move to **HISTORY**, active ones stay.
 
+## The HUD
+
+The **HUD** is a ship HUD: speed, heading and altitude, G, the warning and status lamps, shields, hull and fuel, the
+POWER, SHIP and FLIGHT keys, the requests and the quantum state. Its readings come from the game's local telemetry
+service (**Settings › FLIGHT › GAME TELEMETRY**, off by default; the full set needs Star Citizen 5.0) and, where the
+log says it, from `Game.log` (your ship's class, the quantum target, armistice). Every key and button is drawn with
+the state the game reports. BCA never invents a reading: one the game did not send shows `—`, and a key whose state
+is unknown shows its two actions unlit, so with telemetry off, or on today's LIVE build, that is most of the HUD.
+**SHIP / ON FOOT** at the top follows where you are (a change shows after it has held for 2 seconds, so a quick
+seat change does not flicker); press one to pin it. **Settings › FLIGHT › FLIGHT SKIN** picks
+the look, **KEYCAPS** (backlit keys) or **TILES** (flat lit tiles), from any device. While GAME TELEMETRY is on, a
+**TELEMETRY** chip in the BCA menu shows the connection: green connected, amber waiting for the game, red on an error
+or changed game data; the BCA key's dot turns amber while it is not connected.
+
+**Actions.** With **Settings › FLIGHT › ALLOW BCA TO SEND ACTIONS TO THE GAME** on (PC only, off by default), the
+keys and buttons send their action to the game, from the PC or a paired tablet. Each time the telemetry connects BCA
+asks the game once which actions it accepts (it asks even with the setting off; asking only reads), and only the keys
+whose actions the game lists light up for pressing; with the setting off, on today's LIVE build or with telemetry
+off, every key shows its state and stays unavailable. A key whose state the game does not report stays dark with a
+dimmer legend and cannot be pressed (BCA could not tell which way to send it); the NAV / SCM halves still send their
+own mode. A key you set (lights, gear, doors, power…) sends the explicit ON or OFF the game should go to, not a
+toggle, and pulses amber until the game reports the new state, for at most 3 seconds; a second press meanwhile is
+ignored and nothing is retried. **EJECT** and **EXIT** fire only after a 2-second hold, and only from the PC. Holding
+**PING** for 0.7 seconds or more sends a held ping (up to 2 seconds). Self-destruct is not offered anywhere.
+**Settings › FLIGHT › ACTION LOG** lists the last 200 actions (time, key, action, the game's answer, PC or LAN); it
+lives in memory only and is not shown on the HUD. **FLIGHT SOUNDS** (on by default) plays a key click, the game's
+confirmations and new warnings on the PC, whichever device pressed; a tablet plays its own presses only when its
+**LOCAL SOUND** is on.
+
+**On foot.** ON FOOT shows your character instead of the ship: **HEALTH** (a ring with the percentage, a pulse trace
+that follows your heart rate, and the `bpm`), **BODY** (oxygen, food, water and sobriety meters, body temperature,
+and your wallet in aUEC), **OUTSIDE** (temperature, gravity, pressure, radiation, whether the air is breathable, and
+the jurisdiction, from the game or else from `Game.log`), and twelve cells under **WARNINGS · STATUS**: EVA and
+ARMISTICE (green, status), then NO AIR, RADIATION, TOO HOT, TOO COLD, LOW OXYGEN, HUNGRY, THIRSTY, DRUNK, WANTED and
+DOWNED (amber minor, red major). The game sends the readings; when a cell lights is BCA's own choice (for example
+LOW OXYGEN, HUNGRY and THIRSTY under 25 % minor and under 10 % major, TOO HOT from 38.5 °C), listed in the design
+spec and open to change once 5.0 is out. Some units are assumed until 5.0 can be checked: body temperature in °C,
+gravity in g, and an intoxication level out of 100. WANTED follows the game's crime stat on 5.0 and a CrimeStat increase in
+`Game.log` on today's LIVE build. **DOWNED** stays unavailable until it can be checked on 5.0: the game reports
+going down but nothing says when you are back up. As everywhere on the HUD, a reading the game did not send shows
+`—` and its cell stays unlit. The twenty **EMOTES** (greetings, signals, reactions, fun) send like the ship's
+buttons: only with **ALLOW BCA TO SEND ACTIONS TO THE GAME** on, only those the game lists, pending until the game
+answers, in the action log, with the same sounds.
+
+The speed dial is scaled to your ship: in SCM the scale runs to the boosted speed, with a red line at the SCM speed
+and a blue band from there to boost; in NAV it runs to the ship's top speed. The speeds come from a per-ship table
+shipped with BCA (`data/reference/ship-speeds.json`), generated from the
+[Star Citizen Wiki API](https://api.star-citizen.wiki) (credit: api.star-citizen.wiki); BCA never calls the API
+while it runs. A ship the table does not know, by its exact game class name, gets no scale: the dial shows the
+number and `M/S` only. When the game does not report the master mode (today's LIVE build), the dial reads it from the
+QDRV warning lamp: off means SCM, lit in any way means NAV (a community finding: NAV switches the quantum drive's lamp
+on). Without the warnings it infers the mode from the speed: NAV once the speed has stayed above the boosted speed
+for a second, SCM once it has stayed below the SCM speed for two. The NAV / SCM key still shows only what the game
+reports.
+
 ## Pickups with unknown amounts
 
 Some contracts collect cargo from several places, and the game often does not say how much waits at each one. BCA
@@ -229,9 +336,11 @@ settings below are under **Settings › SECOND SCREEN**. In short:
    same over plain HTTP, and the device remembers the choice. A device paired over HTTPS asks for the pairing code
    once more after that choice. If HTTPS is unavailable, devices fall back to plain HTTP.
 
-Settings that only make sense on the PC (keys, capture, log, port, HTTPS, firewall FIX) are shown on second screens
-but can only be changed on the PC. The full guide, with steps for Fire tablets (Silk), Android (Chrome) and iPad, is
-in [docs/SECOND-SCREEN-SETUP.md](docs/SECOND-SCREEN-SETUP.md).
+Each second screen opens on its own view and keeps it, whatever the PC shows; **CONNECTIONS** in the BCA menu lists
+every connected screen and its view, and the paired devices that are away. Settings that only make sense on the PC
+(keys, capture, log, port, HTTPS, firewall FIX) are shown on second screens but can only be changed on the PC. The full
+guide, with steps for Fire tablets (Silk), Android (Chrome) and iPad, is in
+[docs/SECOND-SCREEN-SETUP.md](docs/SECOND-SCREEN-SETUP.md).
 
 ## In-game overlay
 
@@ -245,6 +354,9 @@ It shows two pieces, each of which can be turned off:
 - the **hold card** (lower right by default): the 3D hold for one stop, as a list of steps you walk with ◀ ▶:
   **UNLOAD** for what comes off there, then one step per destination of the cargo picked up there (the destination
   delivered last first), with its commodities, boxes, contracts and SCU, and its boxes lit at their planned spots.
+
+When BCA starts, the two pieces are hidden: press the hide hotkey (`F9` by default) to show them. Turning the overlay
+on in Settings shows them straight away.
 
 While you play, the overlay is see-through and every click outside the small corner symbol (bottom left) goes to the
 game. Four hotkeys work while the game has focus:
@@ -275,8 +387,13 @@ the overlay and on every other device.
 
 ## Privacy and security
 
-- **No telemetry, no accounts.** BCA has no server of its own. Your contracts, captures and settings stay in
-  `%APPDATA%\BCA` on your PC.
+- **No telemetry, no accounts.** BCA has no server of its own and sends no usage data anywhere. Your contracts,
+  captures and settings stay in `%APPDATA%\BCA` on your PC.
+- **The game's telemetry service is a different thing.** BCA can optionally read the game's own local telemetry service
+  on this PC. It is off by default, connects only to `127.0.0.1` and sends nothing to the internet. It reads the
+  telemetry stream and, once per connection, the list of actions the game accepts. It sends an action to the game
+  only when you press its key, and only while **ALLOW BCA TO SEND ACTIONS TO THE GAME** is on (PC only, off by
+  default); EJECT and EXIT need a 2-second hold on the PC, and self-destruct is never sent.
 - **What goes over the internet**, and only this:
   - **AI reads**, only if you chose CLAUDE or OPENAI and set a key: the scanned area of the screen goes to that
     provider with your key. With **OCR ONLY**, scans never leave the PC.
@@ -288,7 +405,8 @@ the overlay and on every other device.
   code (with limits on wrong tries), and HTTPS uses a local certificate that only works for private network
   addresses and whose private key never leaves the PC.
 - **The game.** BCA reads `Game.log` and, when you ask it to, takes a picture of the calibrated screen area. It
-  never writes to game files, injects anything or reads game memory.
+  never writes to game files, injects anything or reads game memory; the only things it sends to the game are the
+  actions you press, through the game's own local service, with the setting above on.
 
 ## FAQ and troubleshooting
 
@@ -304,7 +422,7 @@ The installer is not code-signed. Choose **More info**, then **Run anyway**.
 **HOTKEY … NOT REGISTERED (KEY WATCHER UNAVAILABLE; ALREADY IN USE?)**
 BCA could not watch the keyboard directly, so it tried a Windows shortcut instead, and another program holds that key
 combination. Record another one under **Settings › CAPTURE › CAPTURE HOTKEY**. (Such a shortcut may not fire while the
-game has focus; use **SCAN** there.)
+game has focus; use **+ CONTRACT › CAPTURE SCREEN** there.)
 
 **A scan reads nothing, or the wrong part of the screen.**
 Calibrate again (**Settings › CAPTURE › CALIBRATE**), especially after changing resolution or UI scale. The game
@@ -341,6 +459,19 @@ npm run typecheck
 npm run dist        # build the Windows installer into dist/
 ```
 
+- **Flight data without the game.** `npm run fake:game` starts a stand-in for the game's local telemetry service on
+  `127.0.0.1:2942` (`-- --live` serves a LIVE 4.10-shaped frame and has no action RPCs, `-- --replay <file>` plays a
+  recording), so Settings › FLIGHT › GAME TELEMETRY and the actions can be tried without Star Citizen. Start BCA
+  with `BCA_FLIGHT_RECORD=<file>` set to record every message the real service sends, one JSON line each, for
+  `--replay`; it records only while GAME TELEMETRY is on.
+- **Views without a server.** `npm run preview:flight` serves fixture pages for visual checks: `/` is the HUD alone
+  (its query switches are listed in `scripts/flight-preview/main.tsx`), `/app.html` the whole app with the BCA key and
+  menu (`?view=home|cargo/route|hud|connections…`, `menu=open`, `chooser=open`, `local=0` for a tablet, `reading=3` for a read in progress; see
+  `scripts/flight-preview/app.tsx`).
+- **Ship speeds.** `npm run fetch:ship-speeds` regenerates `data/reference/ship-speeds.json` (the FLIGHT dial's
+  per-ship SCM, boost and top speeds) from the Star Citizen Wiki API; run it by hand after a game version changes the
+  speeds, and commit the file. Raw pages are cached under `.cache/`.
+
 **Git worktrees.** A worktree must be a complete, independent copy. Create it, then set it up from inside it:
 
 ```
@@ -366,6 +497,8 @@ checkout's `node_modules` through it. `npm run setup:worktree -- --check` report
 - [UEX](https://uexcorp.space): location, ship and commodity data, via SuperCargo.
 - [starmap.space](https://starmap.space): planet, moon and station positions for the 3D map.
 - [FleetYards.net](https://fleetyards.net): the ship hologram models.
+- [Star Citizen Wiki API](https://api.star-citizen.wiki) (api.star-citizen.wiki): the per-ship speeds that scale the
+  HUD's speed dial.
 - PaddleOCR models (Apache 2.0) for local OCR, and Lucide for the elevator icon.
 
 Full notices and license texts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), also shown in BCA under
@@ -375,5 +508,5 @@ Full notices and license texts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 [MIT](LICENSE).
 
-BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or Roberts
-Space Industries.
+BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or
+Roberts Space Industries.

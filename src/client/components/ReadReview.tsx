@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
+import { useEscClose } from '../nav/escClaim'
 import { QuickFix } from './QuickFix'
 import { newContractIdOf, readChoice, type Choice } from './readModel'
 
@@ -18,6 +19,7 @@ export interface ReadReviewProps {
  */
 export function ReadReview({ read, onClose }: ReadReviewProps): React.JSX.Element {
   const { state, locations } = useBca()
+  useEscClose(onClose)
   const [choice, setChoice] = useState<Choice>(() => readChoice(read, state))
   const [notice, setNotice] = useState<string | null>(null)
   const choose = (next: Choice): void => {

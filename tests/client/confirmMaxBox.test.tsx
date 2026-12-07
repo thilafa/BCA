@@ -46,7 +46,7 @@ const panels = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLEle
 describe('CONFIRM MAX BOX chip (Manifest CONTRACTS view)', () => {
   it('an active contract without a max box size shows the amber chip in its row', () => {
     mockBca({}, { contracts: { C1: OPEN } })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const card = screen.getByRole('group', { name: new RegExp(`^${TITLE.replace(/[.>]/g, '\\$&')}`) })
     const c = within(card).getByRole('button', { name: /^CONFIRM MAX BOX/ })
     expect(c).toHaveClass('chip', 'amber')
@@ -55,13 +55,13 @@ describe('CONFIRM MAX BOX chip (Manifest CONTRACTS view)', () => {
 
   it('a contract with a value, or one that is not active, shows none', () => {
     mockBca({}, { contracts: { C1: contract({ maxBoxSize: 16 }), C9: contract({ id: 'C9', title: 'DONE-1', maxBoxSize: null, status: 'completed' }) } })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(chip()).toBeNull()
   })
 
   it('tapping the chip opens the size row; 16 sends the edit with value 16', () => {
     const api = mockBca({}, { contracts: { C1: OPEN } })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(screen.queryByRole('button', { name: 'Max box 16 SCU' })).toBeNull()
     fireEvent.click(chip()!)
     const sizes = screen.getByRole('group', { name: `MAX BOX ${TITLE}` })
@@ -80,7 +80,7 @@ describe('CONFIRM MAX BOX chip (Manifest CONTRACTS view)', () => {
 
   it('the chip carries the contract.confirmMaxBox help tip', () => {
     mockBca({}, { contracts: { C1: OPEN } })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(chip()!.closest('[data-help]')).toHaveAttribute('data-help', 'contract.confirmMaxBox')
     expect(HELP['contract.confirmMaxBox']).toEqual({
       title: 'CONFIRM MAX BOX',

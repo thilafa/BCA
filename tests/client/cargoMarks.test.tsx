@@ -38,7 +38,7 @@ function manifest(view: 'contracts' | 'pickups' | 'dropoffs'): void {
   localStorage.setItem('bca.manifestView', view)
   const stops = [stopAt('tressler', { picks: [line()] }), stopAt('everus', { picks: [food, fuel] }), stopAt('seraphim', { drops: [line(), food, fuel] })]
   vi.mocked(useBca).mockReturnValue(bcaApi({ plan: planView({ stops, nextStop: stops[0]!, stopCount: 3 }) }, { contracts }))
-  render(<ManifestScreen onOpenSettings={() => {}} />)
+  render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
 }
 
 /** the badge standing before a commodity name: the name's element holds both */

@@ -135,6 +135,23 @@ describe('BcaConnection', () => {
     expect(s.sent).toHaveLength(0)
   })
 
+  it('flightAction sends the control id, and the half and hold time only when given; the ack is its answer', async () => {
+    const c = make()
+    c.connect()
+    const s = MockSocket.all[0]
+    s.open()
+    const gear = c.flightAction('gear', 'on')
+    void c.flightAction('ping', undefined, 800)
+    void c.flightAction('atc')
+    expect(s.sent.map(({ requestId: _, ...m }) => m)).toEqual([
+      { type: 'flight.action', id: 'gear', half: 'on' },
+      { type: 'flight.action', id: 'ping', holdMs: 800 },
+      { type: 'flight.action', id: 'atc' }
+    ])
+    s.receive({ type: 'ack', requestId: s.sent[0].requestId, ok: false, error: 'WAITING FOR THE GAME' })
+    expect(await gear).toEqual({ ok: false, error: 'WAITING FOR THE GAME' })
+  })
+
   it('marks an auto batch, keeps the shared view, and sends the camera and the release', async () => {
     const c = make()
     c.connect()
@@ -229,6 +246,24 @@ describe('BcaConnection', () => {
     MockSocket.all[0].receive({ type: 'status', log: { connected: true, path: 'p' }, lanUrl: null, pairingCode: null, lanQr: null, codeRotation: null, lanError: null, lanHttps: { state: 'off', reason: null, setupUrl: null, setupQr: null, caName: null, caFingerprint: null, caReplaced: false, caExpiresSoon: false }, installs: [], hotkeyError: null, keys: { claude: 'none', openai: 'none' }, keysUnreadable: { claude: false, openai: false }, stateError: null, warnings: [], update: { state: 'none', version: null, error: null }, appVersion: '0.1.0' })
     expect(cb).toHaveBeenCalled()
     expect(c.getSnapshot().status?.log.connected).toBe(true)
+  })
+
+  it('keeps the flight view the PC sends, and starts without one', () => {
+    const c = make()
+    c.connect()
+    const sock = MockSocket.all[0]!
+    sock.open()
+    expect(c.getSnapshot().flight).toBeNull()
+    const flight = {
+      telemetry: { state: 'waiting', port: 2942, build: null, changed: [], error: null },
+      log: { armistice: true, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null },
+      speeds: { className: 'DRAK_Ironclad', name: 'Ironclad', scm: 110, boost: 290, max: 900 }
+    }
+    sock.receive({ type: 'flight', flight } as unknown as ServerMsg)
+    expect(c.getSnapshot().flight).toEqual(flight)
+    const next = { ...flight, telemetry: { ...flight.telemetry, state: 'connected' } }
+    sock.receive({ type: 'flight', flight: next } as unknown as ServerMsg)
+    expect(c.getSnapshot().flight).toEqual(next)
   })
 
   it('does not reconnect after dispose', () => {

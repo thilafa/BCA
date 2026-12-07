@@ -4,7 +4,7 @@ import { App } from '../../src/client/App'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import type { ClientMsg, ServerMsg } from '@shared/protocol'
-import { bcaApi, OVERLAY_SETTINGS, contract, LOCATIONS, planView } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract, LOCATIONS, planView } from './bcaFixtures'
 import { read } from './readFixtures'
 
 // App with the real BcaProvider and connection over a fake socket: the banner's CAPTURE (an `apply` read) is applied
@@ -45,7 +45,8 @@ const SETTINGS = {
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask' as const,
   guideShown: true,
-  overlay: OVERLAY_SETTINGS
+  overlay: OVERLAY_SETTINGS,
+  flight: FLIGHT_SETTINGS
 }
 
 /** the log's contract with no objectives, and a clean read of it */

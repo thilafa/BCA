@@ -5,14 +5,21 @@ import { useBca } from '../../src/client/BcaProvider'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { CAPTURE_NO_CROP } from '@shared/protocol'
 import { objective } from '../builders'
-import { bcaApi, OVERLAY_SETTINGS, contract } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract, goTo, startAt } from './bcaFixtures'
 import { read } from './readFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
   useBca: vi.fn(),
   BcaProvider: ({ children }: { children: React.ReactNode }) => children
 }))
-vi.mock('../../src/client/screens/ManifestScreen', () => ({ ManifestScreen: () => <div>MANIFEST SCREEN</div> }))
+/** how many times the (mocked) Manifest screen rendered: the shell must not re-render every second for the read queue */
+const manifestRenders = vi.hoisted(() => ({ n: 0 }))
+vi.mock('../../src/client/screens/ManifestScreen', () => ({
+  ManifestScreen: () => {
+    manifestRenders.n++
+    return <div>MANIFEST SCREEN</div>
+  }
+}))
 
 const SETTINGS = {
   logPath: null,
@@ -23,7 +30,7 @@ const SETTINGS = {
   lanPort: 4787,
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
-  logConfirm: 'ask' as const, guideShown: false, overlay: OVERLAY_SETTINGS
+  logConfirm: 'ask' as const, guideShown: false, overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS
 }
 
 beforeEach(() => vi.mocked(useBca).mockReset())
@@ -46,12 +53,32 @@ const LOGGED = contract({
 const withContracts = (...cs: ReturnType<typeof contract>[]) => ({ contracts: Object.fromEntries(cs.map((c) => [c.id, c])) })
 
 describe('App read flow', () => {
-  it('SCAN reads once; a result shows the banner and REVIEW opens Quick Fix prefilled; nothing is applied', async () => {
+  it('+ CONTRACT › CAPTURE SCREEN reads once (SCAN until the top band went, spec §7a)', async () => {
+    const api = bcaApi()
+    vi.mocked(useBca).mockReturnValue(api)
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE SCREEN' }))
+    await waitFor(() => expect(api.readNow).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a contract' })).toBeNull())
+    expect(api.readNow).toHaveBeenCalledTimes(1)
+  })
+
+  it('+ CONTRACT › CAPTURE SCREEN is off while the PC is unreachable, as SCAN was; ENTER BY HAND stays on', () => {
+    const api = bcaApi({ connected: false })
+    vi.mocked(useBca).mockReturnValue(api)
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+    expect(screen.getByRole('button', { name: 'CAPTURE SCREEN' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'ENTER BY HAND' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE SCREEN' }))
+    expect(api.readNow).not.toHaveBeenCalled()
+  })
+
+  it('a result shows the banner and REVIEW opens Quick Fix prefilled; nothing is applied', async () => {
     const api = bcaApi({ read: read({ fields: { ...read().fields, reward: 250000 } }) })
     vi.mocked(useBca).mockReturnValue(api)
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'SCAN' }))
-    await waitFor(() => expect(api.readNow).toHaveBeenCalledTimes(1))
     expect(screen.getByRole('status', { name: 'Screen read' })).toHaveTextContent('MATCHED CX-2291')
     fireEvent.click(screen.getByRole('button', { name: 'REVIEW' }))
     expect(await screen.findByRole('dialog', { name: 'Fix contract CX-2291' })).toBeInTheDocument()
@@ -77,19 +104,26 @@ describe('App read flow', () => {
     expect(api.dismissRead).toHaveBeenCalledWith('R1')
   })
 
-  it('a refused scan with no read result shows the reason in red', async () => {
+  it('a refused CAPTURE SCREEN with no read result shows the reason in red', async () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ readNow: vi.fn().mockResolvedValue({ ok: false, error: 'SCREEN READING IS NOT AVAILABLE' }) }))
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'SCAN' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE SCREEN' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('SCREEN READING IS NOT AVAILABLE')
   })
 
-  // spec §3: SCAN captures at once; the read arrives later through the reads queue, so SCAN is free once its shot is taken
-  describe('SCAN is released when its shot is taken, not when its read ends', () => {
+  // spec §3: CAPTURE SCREEN (the old SCAN) captures at once; the read arrives later through the reads queue, so it is
+  // free once its shot is taken, and the chooser closes then
+  describe('CAPTURE SCREEN is released when its shot is taken, not when its read ends', () => {
     const IDLE = { reading: false, waiting: 0, capturedAt: null, fullAt: null, failed: null }
     const pending = () => vi.fn(() => new Promise<never>(() => undefined))
+    const chooser = () => screen.queryByRole('dialog', { name: 'Add a contract' })
+    const capture = (): void => {
+      fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+      fireEvent.click(within(chooser()!).getByRole('button', { name: 'CAPTURE SCREEN' }))
+    }
 
-    it('a new capture (or a failed one, or a full queue) after the press releases SCAN', () => {
+    it('a new capture (or a failed one, or a full queue) after the press releases CAPTURE SCREEN and closes the chooser', () => {
       for (const after of [
         { ...IDLE, reading: true, capturedAt: '2026-12-06T10:00:05.000Z' },
         { ...IDLE, failed: { error: 'STAR CITIZEN WINDOW NOT FOUND', at: '2026-12-06T10:00:05.000Z' } },
@@ -98,38 +132,85 @@ describe('App read flow', () => {
         const api = bcaApi({ readNow: pending(), readQueue: { ...IDLE, capturedAt: '2026-12-06T10:00:00.000Z' } })
         vi.mocked(useBca).mockReturnValue(api)
         const { rerender, unmount } = render(<App />)
-        fireEvent.click(screen.getByRole('button', { name: 'SCAN' }))
-        expect(screen.getByRole('button', { name: 'READING…' })).toBeDisabled()
+        capture()
+        expect(within(chooser()!).getByRole('button', { name: 'READING…' })).toBeDisabled()
         // reading goes on, nothing new was taken: still held
         vi.mocked(useBca).mockReturnValue({ ...api, readQueue: { ...IDLE, reading: true, capturedAt: '2026-12-06T10:00:00.000Z' } })
         rerender(<App />)
-        expect(screen.getByRole('button', { name: 'READING…' })).toBeDisabled()
+        expect(within(chooser()!).getByRole('button', { name: 'READING…' })).toBeDisabled()
         vi.mocked(useBca).mockReturnValue({ ...api, readQueue: after })
         rerender(<App />)
-        expect(screen.getByRole('button', { name: 'SCAN' })).toBeEnabled()
+        expect(chooser()).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+        expect(within(chooser()!).getByRole('button', { name: 'CAPTURE SCREEN' })).toBeEnabled()
         unmount()
       }
     })
 
-    it('SCAN can never stay stuck: it is released after a timeout when no capture shows up', () => {
+    // review L4, owner ruling 2026-12-07: the chooser closes when the shot is taken, but only the chooser in which
+    // CAPTURE SCREEN was pressed; one opened after it stays open, its CAPTURE SCREEN busy until the release
+    it('a chooser reopened while the shot is pending stays open when the shot is taken', () => {
+      const api = bcaApi({ readNow: pending(), readQueue: { ...IDLE, capturedAt: '2026-12-06T10:00:00.000Z' } })
+      vi.mocked(useBca).mockReturnValue(api)
+      const { rerender } = render(<App />)
+      capture()
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(chooser()).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+      expect(within(chooser()!).getByRole('button', { name: 'READING…' })).toBeDisabled()
+      vi.mocked(useBca).mockReturnValue({ ...api, readQueue: { ...IDLE, reading: true, capturedAt: '2026-12-06T10:00:05.000Z' } })
+      rerender(<App />)
+      expect(chooser()).not.toBeNull()
+      expect(within(chooser()!).getByRole('button', { name: 'CAPTURE SCREEN' })).toBeEnabled()
+    })
+
+    it('CAPTURE SCREEN can never stay stuck: it is released after a timeout when no capture shows up', () => {
       vi.useFakeTimers()
       try {
         vi.mocked(useBca).mockReturnValue(bcaApi({ readNow: pending() }))
         render(<App />)
-        fireEvent.click(screen.getByRole('button', { name: 'SCAN' }))
-        expect(screen.getByRole('button', { name: 'READING…' })).toBeDisabled()
+        capture()
+        expect(within(chooser()!).getByRole('button', { name: 'READING…' })).toBeDisabled()
         act(() => vi.advanceTimersByTime(SCAN_RELEASE_MS))
-        expect(screen.getByRole('button', { name: 'SCAN' })).toBeEnabled()
+        expect(chooser()).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: '+ CONTRACT' }))
+        expect(within(chooser()!).getByRole('button', { name: 'CAPTURE SCREEN' })).toBeEnabled()
       } finally {
         vi.useRealTimers()
       }
     })
   })
 
+  // review L3: the read queue line ticks once a second inside the BCA key and the menu's chip, never in the shell
+  it('a reading queue blinks the BCA key and ticks without re-rendering the current screen', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    try {
+      vi.setSystemTime(Date.parse('2026-12-07T12:00:00.000Z'))
+      startAt('cargo/manifest')
+      const fullAt = new Date().toISOString()
+      vi.mocked(useBca).mockReturnValue(bcaApi({ readQueue: { reading: true, waiting: 2, capturedAt: fullAt, fullAt, failed: null } }))
+      render(<App />)
+      expect(screen.getByText('MANIFEST SCREEN')).toBeInTheDocument()
+      const key = screen.getByRole('button', { name: 'Open the BCA menu' })
+      // READ QUEUE FULL first: amber, steady
+      expect(key.querySelector('.bca-key-dot')).toHaveClass('attention')
+      expect(key.querySelector('.bca-key-dot')).not.toHaveClass('reading')
+      const before = manifestRenders.n
+      act(() => vi.advanceTimersByTime(5000))
+      // the notice aged out: READING 1/3, blinking in the key's own colour
+      expect(key.querySelector('.bca-key-dot')).toHaveClass('ok')
+      expect(key.querySelector('.bca-key-dot')).toHaveClass('reading')
+      expect(key).toHaveAccessibleDescription('Reading 1 of 3')
+      expect(manifestRenders.n).toBe(before)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('the Settings CALIBRATE button opens the calibration screen (a LAN device is told to use the PC)', async () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ local: false, settings: SETTINGS }))
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'SETTINGS' }))
+    goTo('SETTINGS')
     fireEvent.click(screen.getByRole('button', { name: 'CALIBRATE' }))
     expect(await screen.findByText('CALIBRATE ON THE PC RUNNING BCA')).toBeInTheDocument()
   })

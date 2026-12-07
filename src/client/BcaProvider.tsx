@@ -6,7 +6,8 @@ import type { PlanView } from '@core/plan/buildPlan'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
 import type { OverlayRuntime, SettingsPatch } from '@shared/protocol'
-import { BcaConnection, type AckResult, type ConnectionSnapshot, type ReadAck } from './connection'
+import type { ActionLogEntry, ControlId, Half } from '@shared/telemetry'
+import { BcaConnection, type AckResult, type ConnectionSnapshot, type ReadAck, type ScreenView } from './connection'
 
 export interface BcaApi extends ConnectionSnapshot {
   send(cmd: Command): Promise<AckResult>
@@ -44,6 +45,16 @@ export interface BcaApi extends ConnectionSnapshot {
   overlayMode(mode: OverlayRuntime['mode']): Promise<AckResult>
   /** steps the overlay's hold by one, as the previous / next hotkeys do; only the PC running BCA may */
   overlayStep(delta: 1 | -1): Promise<AckResult>
+  /** a press on a FLIGHT control: its id, the half it aims at, a ping's hold time; the ack refuses with an ActionError */
+  flightAction(id: ControlId, half?: Half, holdMs?: number): Promise<AckResult>
+  /** the FLIGHT action log, oldest first (Settings › FLIGHT) */
+  actionLog(): Promise<ActionLogEntry[]>
+  /** tells the PC what this screen shows (Connections); sent again on every reconnect */
+  setScreenView(v: ScreenView): void
+  /** NEW WINDOW: opens another BCA window on the PC; only the PC running BCA may */
+  openWindow(): Promise<AckResult>
+  /** FORGET on an away device (Connections); only the PC running BCA may */
+  forgetDevice(id: string): Promise<AckResult>
   /** drops a read from this client's queue: the one on show, or the read `id` */
   dismissRead(id?: string): void
   /** puts a waiting read on show */
@@ -55,6 +66,8 @@ export interface BcaApi extends ConnectionSnapshot {
   /** opens the contract detail panel (from a manifest row, route stop card, hold list or a map) */
   openContractDetail(contractId: string): void
   closeContractDetail(): void
+  /** the live telemetry frames: their own store, outside the snapshot so they never re-render the app (see flight/useTelemetry) */
+  telemetry: Pick<BcaConnection, 'telemetryFrame' | 'onTelemetry' | 'subscribeTelemetry'>
 }
 
 interface ContractDetailState {
@@ -63,7 +76,7 @@ interface ContractDetailState {
   close(): void
 }
 
-type ConnectionActions = Omit<BcaApi, keyof ConnectionSnapshot | 'contractDetailId' | 'openContractDetail' | 'closeContractDetail'>
+type ConnectionActions = Omit<BcaApi, keyof ConnectionSnapshot | 'contractDetailId' | 'openContractDetail' | 'closeContractDetail' | 'telemetry'>
 
 const ConnectionContext = createContext<BcaConnection | null>(null)
 const ContractDetailContext = createContext<ContractDetailState | null>(null)
@@ -112,6 +125,11 @@ export function useBca(): BcaApi {
       releaseHeld: () => conn.releaseHeld(),
       overlayMode: (mode) => conn.overlayMode(mode),
       overlayStep: (delta) => conn.overlayStep(delta),
+      flightAction: (id, half, holdMs) => conn.flightAction(id, half, holdMs),
+      actionLog: () => conn.actionLog(),
+      setScreenView: (v) => conn.setScreenView(v),
+      openWindow: () => conn.openWindow(),
+      forgetDevice: (id) => conn.forgetDevice(id),
       dismissRead: (id) => conn.dismissRead(id),
       showRead: (id) => conn.showRead(id),
       restoreRead: (read) => conn.restoreRead(read)
@@ -119,8 +137,10 @@ export function useBca(): BcaApi {
     [conn]
   )
   const { id: contractDetailId, open, close } = detail
+  // the connection itself: stable, and its frame is read live, not captured
+  const telemetry = conn
   return useMemo(
-    () => ({ ...snap, ...actions, contractDetailId, openContractDetail: open, closeContractDetail: close }),
-    [snap, actions, contractDetailId, open, close]
+    () => ({ ...snap, ...actions, contractDetailId, openContractDetail: open, closeContractDetail: close, telemetry }),
+    [snap, actions, contractDetailId, open, close, telemetry]
   )
 }

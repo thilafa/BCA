@@ -1,13 +1,22 @@
 // The overlay's runtime state (playing / editing, hidden, step ticks): every decision the window follows.
 import { describe, expect, it } from 'vitest'
-import { OVERLAY_ACTIONS } from '@shared/protocol'
+import { OVERLAY_ACTIONS, type OverlayRuntime } from '@shared/protocol'
 import { OVERLAY_START, overlayAccepts, overlayReduce, type OverlayEvent } from '../../src/main/overlay/machine'
 
-const s = OVERLAY_START
+/** playing with the pieces shown: what the overlay is in once the owner pressed the hide key at start */
+const s: OverlayRuntime = { mode: 'playing', hidden: false, ticks: 0 }
 
 describe('overlayReduce', () => {
-  it('starts playing, shown, at no ticks', () => {
-    expect(OVERLAY_START).toEqual({ mode: 'playing', hidden: false, ticks: 0 })
+  it('starts playing, hidden, at no ticks: the hide key shows the pieces (owner ruling 2026-12-07)', () => {
+    expect(OVERLAY_START).toEqual({ mode: 'playing', hidden: true, ticks: 0 })
+    expect(overlayReduce(OVERLAY_START, { type: 'key', action: 'hide' })).toEqual(s)
+  })
+
+  it('from the start, edit mode shows the pieces and turning the overlay off then on shows them', () => {
+    expect(overlayReduce(OVERLAY_START, { type: 'key', action: 'edit' })).toEqual({ mode: 'editing', hidden: false, ticks: 0 })
+    expect(overlayReduce(OVERLAY_START, { type: 'mode', mode: 'editing' })).toEqual({ mode: 'editing', hidden: false, ticks: 0 })
+    // the 'disabled' event (the overlay turned off, or off when BCA starts) resets hidden: an explicit enable shows them
+    expect(overlayReduce(OVERLAY_START, { type: 'disabled' })).toEqual(s)
   })
 
   it('the edit key toggles the mode, and entering editing shows the pieces', () => {

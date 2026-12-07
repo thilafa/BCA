@@ -1,5 +1,6 @@
 import * as crypto from 'node:crypto'
 import { hotkeyTaken, LOG_CONFIRM_MODES, OVERLAY_ACTIONS, type CaptureSettings, type LogConfirmMode, type OverlayAction, type OverlaySettings, type ReaderSettings } from '../shared/protocol'
+import type { FlightSkin } from '../shared/telemetry'
 import { isValidAccelerator, isValidCrop } from './capture/cropMath'
 import { DEFAULT_COSTS, type CostSettings } from '../core/plan/travel'
 import { isObject, quarantine, readIfExists, UnreadableFileError, writeFileAtomic, writeFileAtomicSync } from './persistence'
@@ -23,6 +24,12 @@ export interface Settings {
   guide: { shown: boolean }
   /** the in-game overlay: on/off, its hotkeys and its layout; this PC only */
   overlay: OverlaySettings
+  /**
+   * flight data: `telemetry` reads the game's local telemetry service and `allowActions` lets BCA send the owner's
+   * presses to the game (both off by default; this PC only); `skin` is the look of the FLIGHT tab and `sounds` FLIGHT
+   * SOUNDS (on by default), shared by every device
+   */
+  flight: { telemetry: boolean; allowActions: boolean; skin: FlightSkin; sounds: boolean }
 }
 
 export const isLogConfirmMode = (v: unknown): v is LogConfirmMode => typeof v === 'string' && (LOG_CONFIRM_MODES as readonly string[]).includes(v)
@@ -51,7 +58,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   updates: Object.freeze({ enabled: true }),
   logConfirm: 'ask',
   guide: Object.freeze({ shown: false }),
-  overlay: DEFAULT_OVERLAY
+  overlay: DEFAULT_OVERLAY,
+  flight: Object.freeze({ telemetry: false, allowActions: false, skin: 'keycaps' as const, sounds: true })
 })
 
 export const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
@@ -71,7 +79,8 @@ export function createDefaultSettings(): Settings {
     updates: { ...DEFAULT_SETTINGS.updates },
     logConfirm: DEFAULT_SETTINGS.logConfirm,
     guide: { ...DEFAULT_SETTINGS.guide },
-    overlay: mergeOverlay(DEFAULT_OVERLAY, undefined)
+    overlay: mergeOverlay(DEFAULT_OVERLAY, undefined),
+    flight: { ...DEFAULT_SETTINGS.flight }
   }
 }
 
@@ -206,6 +215,31 @@ export function applyOverlayPatch(current: OverlaySettings, patch: unknown, capt
   return next
 }
 
+function mergeFlight(base: Settings['flight'], over: unknown): Settings['flight'] {
+  const o = isObject(over) ? over : {}
+  return {
+    telemetry: flag(o.telemetry, base.telemetry),
+    allowActions: flag(o.allowActions, base.allowActions),
+    skin: isFlightSkin(o.skin) ? o.skin : base.skin,
+    sounds: flag(o.sounds, base.sounds)
+  }
+}
+
+const FLIGHT_SKINS: readonly FlightSkin[] = ['keycaps', 'tiles']
+const isFlightSkin = (v: unknown): v is FlightSkin => typeof v === 'string' && (FLIGHT_SKINS as readonly string[]).includes(v)
+const FLIGHT_KEYS = ['telemetry', 'allowActions', 'skin', 'sounds']
+
+/** Returns `current` with the patch applied; throws when a given field is invalid. */
+export function applyFlightPatch(current: Settings['flight'], patch: unknown): Settings['flight'] {
+  if (!isObject(patch)) throw new Error('flight must be an object')
+  for (const k of Object.keys(patch)) if (!FLIGHT_KEYS.includes(k)) throw new Error(`unknown flight setting: ${k}`)
+  if ('telemetry' in patch) checkField('flight.telemetry', patch.telemetry, 'boolean')
+  if ('allowActions' in patch) checkField('flight.allowActions', patch.allowActions, 'boolean')
+  if ('sounds' in patch) checkField('flight.sounds', patch.sounds, 'boolean')
+  if ('skin' in patch && !isFlightSkin(patch.skin)) throw new Error('flight.skin must be keycaps or tiles')
+  return mergeFlight(current, patch)
+}
+
 const PROVIDERS = ['claude', 'openai', 'ocr']
 const MAX_MODEL_LENGTH = 100
 const modelName = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' && v.trim().length <= MAX_MODEL_LENGTH ? v.trim() : null)
@@ -289,7 +323,8 @@ function merge(raw: unknown): Settings {
     updates: mergeKnown(base.updates, raw.updates),
     logConfirm: isLogConfirmMode(raw.logConfirm) ? raw.logConfirm : base.logConfirm,
     guide: { shown: isObject(raw.guide) && raw.guide.shown === true },
-    overlay: mergeOverlay(base.overlay, raw.overlay)
+    overlay: mergeOverlay(base.overlay, raw.overlay),
+    flight: mergeFlight(base.flight, raw.flight)
   }
 }
 

@@ -12,7 +12,7 @@ import { useBca } from '../../src/client/BcaProvider'
 import { HoldScreen } from '../../src/client/screens/HoldScreen'
 import { RouteScreen } from '../../src/client/screens/RouteScreen'
 import { objective } from '../builders'
-import { bcaApi, contract, holdViewOf, line, planView } from './bcaFixtures'
+import { bcaApi, contract, goTo, holdViewOf, line, planView } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', () => ({
   useBca: vi.fn(),
@@ -48,7 +48,6 @@ function mock(legs: PickupLeg[] = LEGS, scu = 100, estimated = true, boxes = EST
   return api
 }
 
-const tab = (name: string): HTMLElement => within(screen.getByRole('navigation', { name: 'Screens' })).getByRole('button', { name })
 const scuInput = (): HTMLInputElement => within(screen.getByRole('region', { name: 'SCU HERE?' })).getByRole('textbox', { name: /SCU here value/i }) as HTMLInputElement
 const typeScu = (value: string): void => {
   fireEvent.change(scuInput(), { target: { value } })
@@ -80,13 +79,13 @@ describe('typed SCU HERE? amounts are kept app-wide (MP-R27)', () => {
   it('survive HOLD → MANIFEST → HOLD, and Route STOP DONE → CONFIRM STOP records them as CONFIRM would', () => {
     const api = mock()
     render(<App />)
-    fireEvent.click(tab('HOLD'))
+    goTo('HOLD')
     typeScu('150')
-    fireEvent.click(tab('MANIFEST'))
+    goTo('MANIFEST')
     expect(screen.getByText('MANIFEST SCREEN')).toBeInTheDocument()
-    fireEvent.click(tab('HOLD'))
+    goTo('HOLD')
     expect(scuInput()).toHaveValue('150')
-    fireEvent.click(tab('ROUTE'))
+    goTo('ROUTE')
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
     // the typed amount stands in for the plan's estimate
     expect(screen.getByRole('dialog', { name: 'STOP DONE' })).toHaveTextContent('PICK 150 SCU')
@@ -101,7 +100,7 @@ describe('typed SCU HERE? amounts are kept app-wide (MP-R27)', () => {
   it('are forgotten once the leg is recorded (here or on another device)', () => {
     mock()
     const view = render(<App />)
-    fireEvent.click(tab('HOLD'))
+    goTo('HOLD')
     typeScu('150')
     // another device records 120 at Tressler: the card goes
     mock([leg('M:0~p0', 'tressler', 120), leg('M:0~p1', 'everus'), leg('M:0~p2', 'seraphim')], 120, false)

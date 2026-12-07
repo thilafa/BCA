@@ -37,6 +37,8 @@ import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 export interface ManifestScreenProps {
   /** opens the SETTINGS screen (used by the NO SHIP SELECTED banner) */
   onOpenSettings: () => void
+  /** + CONTRACT: opens the shell's chooser (CAPTURE SCREEN / ENTER BY HAND, spec §7a) */
+  onAddContract: () => void
 }
 
 const VIEW_KEY = 'bca.manifestView'
@@ -50,7 +52,7 @@ function storedView(): ManifestView {
   }
 }
 
-export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.JSX.Element {
+export function ManifestScreen({ onOpenSettings, onAddContract }: ManifestScreenProps): React.JSX.Element {
   const { state, plan, locations, send, sendBatch, undo, openContractDetail, status, historyIndex, undoableArchive, historyRun, readNow, read, connected } = useBca()
   const { notice, dismiss, track } = useRecalcNotice(plan)
   const [editing, setEditing] = useState<string | null>(null)
@@ -365,7 +367,7 @@ export function ManifestScreen({ onOpenSettings }: ManifestScreenProps): React.J
       </aside>
 
       <footer className="bottom-bar">
-        <button type="button" className="primary touch-target" onClick={() => setFix('new')}>
+        <button type="button" className="primary touch-target" onClick={onAddContract}>
           + CONTRACT
         </button>
         <button type="button" className="touch-target" onClick={() => void doUndo()}>

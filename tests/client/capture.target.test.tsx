@@ -10,7 +10,7 @@ import { ManifestScreen } from '../../src/client/screens/ManifestScreen'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadResult } from '@core/reader/types'
 import { CAPTURE_WINDOW_NOT_FOUND, READ_QUEUE_FULL } from '@shared/protocol'
-import { bcaApi, OVERLAY_SETTINGS, contract, LOCATIONS } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract, LOCATIONS } from './bcaFixtures'
 import { read } from './readFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
@@ -28,7 +28,7 @@ const settings = (autoAddClean: boolean) => ({
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask' as const,
-  guideShown: true, overlay: OVERLAY_SETTINGS
+  guideShown: true, overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS
 })
 
 /** the log's contract with no objectives (the game logged none) */
@@ -52,7 +52,7 @@ afterEach(() => vi.useRealTimers())
 describe('CAPTURE on the NO OBJECTIVES PARSED banner', () => {
   it('sits before FIX as a primary button and asks for a read bound to that contract', async () => {
     const api = mount({}, bareState)
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const row = screen.getByRole('group', { name: /NO OBJECTIVES PARSED/ })
     const buttons = within(row).getAllByRole('button')
     expect(buttons.map((b) => b.textContent)).toEqual(['CAPTURE', 'FIX', 'DISMISS'])
@@ -63,7 +63,7 @@ describe('CAPTURE on the NO OBJECTIVES PARSED banner', () => {
 
   it('a refusal that brings no read (the read queue is full) is shown on the Manifest', async () => {
     mount({ readNow: vi.fn().mockResolvedValue({ ok: false, error: READ_QUEUE_FULL }) }, bareState)
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     fireEvent.click(within(screen.getByRole('group', { name: /NO OBJECTIVES PARSED/ })).getByRole('button', { name: 'CAPTURE' }))
     expect(await screen.findByText(READ_QUEUE_FULL)).toBeInTheDocument()
   })

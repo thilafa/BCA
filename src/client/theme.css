@@ -9,8 +9,11 @@
   --red: #e5484d;
   --route: #d946ef;
   --green: #5fbf7a;
+  /* the HUD's secondary and dim text, shared by the views' strips and the BCA menu */
+  --steel: #8b959a;
+  --dim: #465055;
   --touch: 56px;
-  /* the one height sibling controls share in a bar (the top band, a header's actions): never under --touch */
+  /* the one height sibling controls share in a bar (a header's actions): never under --touch */
   --control-h: var(--touch);
   /* the gap between a screen's panels and cards (a compact layout closes it up) */
   --gap-panel: 16px;
@@ -65,7 +68,8 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled):not([aria-disabled='true']) {
+/* the FLIGHT tab's controls keep the prototype's own borders (a pressable EJECT stays red) */
+button:hover:not(:disabled):not([aria-disabled='true']):not(.flight *) {
   border-color: var(--cyan);
 }
 
@@ -142,120 +146,6 @@ button[aria-disabled='true'] {
   flex: 1;
   padding: 16px;
   overflow: auto;
-}
-
-/* Top band */
-.top-band {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  min-height: 64px;
-  padding: 0 16px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--hairline);
-}
-
-.wordmark {
-  position: relative;
-  font-weight: 700;
-  font-size: 30px;
-  letter-spacing: 0.3em;
-  color: var(--text);
-  padding-right: 4px;
-  /* stencil cuts: thin horizontal gaps through the letters */
-  -webkit-mask-image: linear-gradient(to bottom, #000 0 46%, transparent 46% 54%, #000 54% 100%);
-  mask-image: linear-gradient(to bottom, #000 0 46%, transparent 46% 54%, #000 54% 100%);
-}
-
-.tabs {
-  display: flex;
-  gap: 4px;
-  flex: 1;
-}
-
-/*
- * Real tabs: selecting one never moves or resizes any. Every tab keeps room for the 3 px underline, and
- * its label reserves the width of the bold active form (a hidden bold copy in the same grid cell), so the
- * selected tab changes colours and weight only.
- */
-.tab {
-  flex: none; /* a tab never shrinks under its label: the status chips give way instead */
-  padding: 0 22px;
-  font-weight: 600;
-  background: transparent;
-  border-color: transparent;
-  border-bottom-width: 3px;
-  color: var(--text-2);
-}
-
-.tab[aria-current='page'] {
-  color: var(--cyan);
-  font-weight: 700;
-  border-bottom-color: var(--cyan);
-}
-
-/* one cell: the visible text and the hidden bold copy are both placed in it (a bare text node would be
-   auto-placed after the copy's cell, on a second row) */
-.tab-label {
-  display: inline-grid;
-  justify-items: center;
-}
-
-.tab-text {
-  grid-area: 1 / 1;
-}
-
-.tab-label::after {
-  content: attr(data-label);
-  grid-area: 1 / 1;
-  font-weight: 700;
-  visibility: hidden;
-}
-
-.chips {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-
-/*
- * The top band: every control (tabs, SCAN, full screen, the ship) and every status chip (LOG, update, warnings)
- * shares one height, so their labels share one baseline. Short of room the chips give way, their text
- * ellipsized (full text in the title); a chip that is fine (LOG) keeps its size.
- */
-.top-band button,
-.top-band .chip {
-  height: var(--control-h);
-}
-
-.top-band .chips {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-.top-band .chip {
-  flex: 0 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.top-band .chip-log.ok {
-  flex: none;
-}
-
-/* a chip's status dot never gives way: a squeezed chip loses its text first, and the LOG chip keeps room for its
-   padding, its dot and the gap after it (12 + 1 + 10 + 8 + 1 + 12), so the log's state always shows */
-.top-band .chip .dot {
-  flex: none;
-}
-
-.top-band .chip-log {
-  min-width: 44px;
-}
-
-/* the ship's name stays readable: a few words, ellipsized (the full name in its title) */
-.top-band .chip-ship {
-  min-width: 120px;
 }
 
 .chip {
@@ -1192,11 +1082,16 @@ button.primary {
   min-height: 100%;
 }
 
-/* the screen fills the viewport below the top band; the page itself never scrolls */
+/* the screen fills the viewport below its strip; the page itself never scrolls */
 .screen.screen-fixed {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* the HUD lays out its own edges (CornerHud: the key at 12, 10): its stage gets the window's whole width */
+.screen.screen-hud {
+  padding: 0;
 }
 
 .route-fixed {
@@ -2914,7 +2809,7 @@ button.primary {
   background: color-mix(in srgb, var(--cyan) 45%, transparent);
 }
 
-/* the screen fills the viewport below the top band: the 3D pane keeps the available height, only .hold-side scrolls */
+/* the screen fills the viewport below its strip: the 3D pane keeps the available height, only .hold-side scrolls */
 .hold-fixed {
   flex: 1;
   min-height: 0;
@@ -3212,13 +3107,6 @@ button.primary {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(280px, 3fr) minmax(0, 2fr);
   }
-}
-
-/* Screen reading */
-.scan-btn {
-  min-width: 96px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
 }
 
 /* a read banner on a narrow screen: the text wraps (a long title breaks anywhere) and its buttons drop to the next
@@ -4050,24 +3938,6 @@ p.red {
   gap: 6px;
 }
 
-/* Full-screen toggle (tablet browsers): icon only, label in the shared popover */
-.fullscreen-btn {
-  min-width: var(--touch);
-  font-size: 26px;
-  line-height: 1;
-}
-
-/* "?" in the top band: opens GETTING STARTED; a square of the band's control height, so the band gains no more */
-.guide-btn {
-  flex: none;
-  width: var(--control-h);
-  min-width: var(--control-h);
-  padding: 0;
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1;
-}
-
 /*
  * MC-R13: the Route screen on short viewports (Fire HD 10 in full screen, 1280×800, and with Silk bars,
  * ~1280×690; small tablets, 960×600). Kept last so it wins over the base rules above; every touch
@@ -4076,9 +3946,6 @@ p.red {
 @media (max-height: 820px) {
   .screen {
     padding: 8px 12px;
-  }
-  .top-band {
-    min-height: var(--control-h);
   }
   /* the route screen's panels close up (its map, list and header) */
   .route-screen {
@@ -4222,20 +4089,6 @@ p.red {
 
 /* narrow tablets: no horizontal page scroll from 900 px up */
 @media (max-width: 1100px) {
-  .top-band {
-    gap: 10px;
-    padding: 0 10px;
-  }
-  .wordmark {
-    font-size: 22px;
-    letter-spacing: 0.2em;
-  }
-  .tab {
-    padding: 0 12px;
-  }
-  .chips {
-    gap: 6px;
-  }
   .route-body {
     grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
   }
@@ -4256,38 +4109,9 @@ p.red {
 /*
  * below 900 px (the tablet in portrait): the map above, the list below (no side-by-side squeeze). The map keeps
  * about a third of the viewport and the list the rest, so three stop cards or more show at 800×1280. The NEXT
- * STOP header takes the full width for the stop, its totals and buttons on one row under it. The top band's tabs
- * tighten, so the ship's name keeps a few words.
+ * STOP header takes the full width for the stop, its totals and buttons on one row under it.
  */
 @media (max-width: 899px) {
-  .top-band {
-    gap: 8px;
-  }
-  /*
-   * no room for UPDATE READY beside a readable ship name: the tablet cannot restart the PC's BCA anyway; the
-   * UPDATE READY banner and SETTINGS › ABOUT say it (fix round 1)
-   */
-  .top-band .chip-update {
-    display: none;
-  }
-  /*
-   * the guide's "?" (56 px + a gap) fits at 800 px: the tabs tighten to 4 px a side (HOLD keeps its 56 px), SCAN to
-   * 80 px (READING… still widens it) and the ship's name to 100 px, so a connected LOG chip keeps its full text.
-   * Should the band still run short (READING…, a wider font), LOG gives way only once the ship is at its minimum:
-   * its text ellipsizes (its title has it), never its dot (first-run guide §5, fix round 1)
-   */
-  .top-band .chip-log.ok {
-    flex: 0 0.01 auto;
-  }
-  .top-band .chip-ship {
-    min-width: 100px;
-  }
-  .top-band .scan-btn {
-    min-width: 80px;
-  }
-  .tab {
-    padding: 0 4px;
-  }
   .route-body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(220px, 32vh) minmax(0, 1fr);
@@ -4421,6 +4245,49 @@ p.red {
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* + CONTRACT (spec §7a): a small modal chooser over the dimmed app, in the Quick Fix drawer's look: the panel, its
+   heading, and two buttons the size of the drawer's foot buttons (CAPTURE SCREEN in the primary cyan). */
+.add-contract-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 75%);
+}
+
+.add-contract {
+  width: min(520px, 100%);
+  display: grid;
+  gap: 14px;
+}
+
+.add-contract-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.add-contract-head h2 {
+  margin: 0;
+  font-size: 30px;
+  letter-spacing: 0.1em;
+}
+
+.add-contract-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.add-contract-choices button {
+  min-height: 64px;
+  font-size: 20px;
+  font-weight: 700;
 }
 
 /* GETTING STARTED (first-run guide): a modal over the whole app, rendered into <body> like the notices. Centred, at
@@ -5321,6 +5188,29 @@ p.red {
 .hold-holo-source {
   align-self: center;
   color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+/* Settings › FLIGHT: the ACTION LOG heading with REFRESH beside it, and the log as a short scrolling list */
+.action-log-head {
+  align-items: center;
+}
+
+.action-log-head > h3 {
+  flex: 1 1 auto;
+}
+
+.action-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 12em;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.action-log > li {
   overflow-wrap: anywhere;
 }
 

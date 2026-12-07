@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HUD with a BCA key in a corner</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#4fd1d9}a:hover{color:#8fe6ec}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; position: relative; overflow: hidden; background: #0b0e10; color: #dce0d8; font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; text-transform: uppercase">
+  <div style="height: 800px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px">
+
+    <div style="height: 44px; flex: none; display: flex; gap: 10px">
+      <sc-if value="{{keyTopLeft}}" hint-placeholder-val="{{ true }}">
+        <button type="button" onClick="{{openMenu}}" aria-label="Open the BCA menu" style="all: unset; cursor: pointer; width: 96px; height: 44px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(#262d31, #14181b); border: 1px solid #343e43; border-radius: 3px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 2px 0 #040506">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#dce0d8" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg><span style="font-size: 17px; font-weight: 700; letter-spacing: 0.2em">BCA</span><span style="width: 6px; height: 6px; background: #5fbf7a; box-shadow: 0 0 6px #5fbf7a"></span>
+        </button>
+      </sc-if>
+      <div style="flex-grow: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: #151a1d; border: 1px solid #2a3236; font-size: 14px; letter-spacing: 2.2px; color: #8b959a">
+        <span style="font-size: 12px; letter-spacing: 0.16em; color: #465055">HUD › Ship</span>
+        <span style="width: 1px; height: 22px; background: #2a3236"></span>
+        <span>Next stop</span><strong style="font-size: 20px; letter-spacing: 0.06em; color: #4fd1d9">Port Tressler</strong>
+        <span style="flex-grow: 1"></span>
+        <span style="padding: 4px 12px; background: #dce0d8; color: #0b0e10; font-weight: 600">Ship</span>
+        <span style="padding: 4px 12px; border: 1px solid #2a3236">On foot</span>
+      </div>
+      <sc-if value="{{keyTopRight}}" hint-placeholder-val="{{ false }}">
+        <button type="button" onClick="{{openMenu}}" aria-label="Open the BCA menu" style="all: unset; cursor: pointer; width: 96px; height: 44px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(#262d31, #14181b); border: 1px solid #343e43; border-radius: 3px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 2px 0 #040506">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#dce0d8" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg><span style="font-size: 17px; font-weight: 700; letter-spacing: 0.2em">BCA</span><span style="width: 6px; height: 6px; background: #5fbf7a; box-shadow: 0 0 6px #5fbf7a"></span>
+        </button>
+      </sc-if>
+    </div>
+
+    <div style="flex-grow: 1; display: grid; grid-template-columns: 318px 318px minmax(0, 1fr); gap: 10px">
+      <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Speed</div>
+      <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Heading · altitude</div>
+      <div style="display: grid; grid-template-rows: 150px minmax(0, 1fr); gap: 10px">
+        <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Warnings · status</div>
+        <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Shields · hull · fuel</div>
+      </div>
+    </div>
+
+    <div style="height: 134px; flex: none; display: grid; grid-template-columns: 378px 384px minmax(0, 1fr); gap: 10px">
+      <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Power</div>
+      <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Ship</div>
+      <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Flight</div>
+    </div>
+
+    <div style="height: 108px; flex: none; display: flex; gap: 10px">
+      <sc-if value="{{keyBottomLeft}}" hint-placeholder-val="{{ false }}">
+        <button type="button" onClick="{{openMenu}}" aria-label="Open the BCA menu" style="all: unset; cursor: pointer; width: 92px; height: 108px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: linear-gradient(#262d31, #14181b); border: 1px solid #343e43; border-radius: 3px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 2px 0 #040506">
+          <span style="display: flex; align-items: center; gap: 7px"><span style="font-size: 20px; font-weight: 700; letter-spacing: 0.2em">BCA</span><span style="width: 6px; height: 6px; background: #5fbf7a; box-shadow: 0 0 6px #5fbf7a"></span></span>
+          <span style="font-size: 12px; letter-spacing: 0.14em; color: #8b959a">HUD</span>
+          <span style="font-size: 12px; letter-spacing: 0.14em; color: #8b959a">Ship</span>
+        </button>
+      </sc-if>
+      <div style="flex-grow: 1; display: grid; grid-template-columns: 1.25fr 0.6fr 1.45fr 0.75fr; gap: 10px">
+        <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Requests</div>
+        <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Radar</div>
+        <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Quantum</div>
+        <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Guarded</div>
+      </div>
+    </div>
+  </div>
+
+  <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+  <div style="position: absolute; left: 0; top: 0; width: 1280px; height: 800px; display: flex; flex-direction: {{drawerDirection}}">
+    <aside style="width: 330px; height: 800px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 16px; background: #11161a; border-left: 1px solid #2a3236; border-right: 1px solid #2a3236; box-shadow: 0 0 40px rgba(0,0,0,0.6)">
+      <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 6px">
+        <button type="button" onClick="{{closeMenu}}" aria-label="Close the menu" style="all: unset; cursor: pointer; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #2a3236; background: #151a1d">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#dce0d8" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+        </button>
+        <span style="font-size: 26px; font-weight: 700; letter-spacing: 0.3em">BCA</span>
+      </div>
+      <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px">
+        <span style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid #2a3236; font-size: 13px; letter-spacing: 0.12em; color: #c3c9c4"><span style="width: 7px; height: 7px; background: #5fbf7a"></span>Log</span>
+        <span style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid #2a3236; font-size: 13px; letter-spacing: 0.12em; color: #c3c9c4"><span style="width: 7px; height: 7px; background: #f2a53a"></span>Telemetry</span>
+        <span style="display: flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid #2a3236; font-size: 13px; letter-spacing: 0.12em; color: #c3c9c4">Drake Ironclad</span>
+      </div>
+      <span style="display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 12px; border: 1px solid #2a3236; font-size: 18px; font-weight: 600; letter-spacing: 0.14em">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#dce0d8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7M5 10v10h14V10"></path></svg> Home
+      </span>
+      <div style="font-size: 14px; letter-spacing: 0.18em; color: #8b959a; padding: 10px 4px 4px">Cargo</div>
+      <span style="height: 40px; display: flex; align-items: center; padding: 0 16px; font-size: 18px; letter-spacing: 0.1em; color: #c3c9c4">Manifest</span>
+      <span style="height: 40px; display: flex; align-items: center; padding: 0 16px; font-size: 18px; letter-spacing: 0.1em; color: #c3c9c4">Route</span>
+      <span style="height: 40px; display: flex; align-items: center; padding: 0 16px; font-size: 18px; letter-spacing: 0.1em; color: #c3c9c4">Hold</span>
+      <div style="font-size: 14px; letter-spacing: 0.18em; color: #4fd1d9; padding: 10px 4px 4px">HUD</div>
+      <span style="height: 40px; display: flex; align-items: center; padding: 0 16px; font-size: 18px; font-weight: 600; letter-spacing: 0.1em; color: #dce0d8; background: rgba(79,209,217,0.12); border-left: 2px solid #4fd1d9">Ship</span>
+      <span style="height: 40px; display: flex; align-items: center; padding: 0 16px; font-size: 18px; letter-spacing: 0.1em; color: #c3c9c4">On foot</span>
+      <div style="flex-grow: 1"></div>
+      <div style="display: flex; gap: 6px">
+        <span style="flex-grow: 1; height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #2a3236; font-size: 16px; letter-spacing: 0.12em; color: #c3c9c4">Connections</span>
+        <span style="flex-grow: 1; height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #2a3236; font-size: 16px; letter-spacing: 0.12em; color: #c3c9c4">Settings</span>
+        <span style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #2a3236; font-size: 18px; color: #c3c9c4">?</span>
+      </div>
+    </aside>
+    <button type="button" onClick="{{closeMenu}}" aria-label="Close the menu" style="all: unset; cursor: pointer; flex-grow: 1; background: rgba(0,0,0,0.45)"></button>
+  </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"corner":{"editor":"enum","options":["top-left","top-right","bottom-left"],"default":"top-left"},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { menu: false };
+  }
+  renderVals() {
+    const corner = this.props.corner ?? 'top-left';
+    return {
+      keyTopLeft: corner === 'top-left',
+      keyTopRight: corner === 'top-right',
+      keyBottomLeft: corner === 'bottom-left',
+      drawerDirection: corner === 'top-right' ? 'row-reverse' : 'row',
+      menuOpen: this.state.menu,
+      openMenu: () => this.setState({ menu: true }),
+      closeMenu: () => this.setState({ menu: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

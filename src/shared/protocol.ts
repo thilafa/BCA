@@ -9,6 +9,8 @@ import type { CostSettings } from '@core/plan/travel'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { HeldStop } from '@core/hold/stopWork'
 import type { CameraDirection } from './camera'
+import type { ViewId } from './nav'
+import type { ActionLogEntry, FlightSkin, FlightView, HudFrame } from './telemetry'
 
 /** The undo ack's error when there is no user change left to undo; clients show it as a notice, not an error. */
 /** The ack error for an API key change from a LAN device. */
@@ -29,6 +31,29 @@ export const CAPTURE_SETTINGS_LOCAL_ONLY = 'CAPTURE SETTINGS CAN ONLY BE CHANGED
 export const OVERLAY_SETTINGS_LOCAL_ONLY = 'OVERLAY SETTINGS CAN ONLY BE CHANGED ON THIS PC'
 /** A hotkey refused because the capture hotkey or another overlay action already uses it (compared ignoring case). */
 export const hotkeyTaken = (accelerator: string): string => `HOTKEY ALREADY USED: ${accelerator}`
+/** The ack error for a FLIGHT setting change (the game telemetry on/off) from a LAN device: it opens a connection from this PC. */
+export const FLIGHT_LOCAL_ONLY = 'FLIGHT SETTINGS CAN ONLY BE CHANGED ON THIS PC'
+/** flight.action refused: ALLOW BCA TO SEND ACTIONS TO THE GAME is off. */
+export const ACTIONS_OFF = 'SENDING ACTIONS TO THE GAME IS OFF'
+/** flight.action refused: the game did not list this control's action (or no list), or its state forbids it now. */
+export const ACTION_UNAVAILABLE = 'THE GAME DOES NOT ACCEPT THIS ACTION NOW'
+/** flight.action refused: this control already has an action in flight. */
+export const ACTION_PENDING = 'WAITING FOR THE GAME'
+/** flight.action refused: EJECT and EXIT come from this PC's window only. */
+export const ACTION_GUARDED_LOCAL_ONLY = 'EJECT AND EXIT CAN ONLY BE USED ON THIS PC'
+/** flight.action refused: four actions already wait their turn. */
+export const ACTION_QUEUE_FULL = 'TOO MANY ACTIONS AT ONCE'
+/** flight.action refused: the id is not a control, or the press does not name a valid half. */
+export const ACTION_UNKNOWN = 'UNKNOWN ACTION'
+export type ActionError =
+  | typeof ACTIONS_OFF
+  | typeof ACTION_UNAVAILABLE
+  | typeof ACTION_PENDING
+  | typeof ACTION_GUARDED_LOCAL_ONLY
+  | typeof ACTION_QUEUE_FULL
+  | typeof ACTION_UNKNOWN
+/** What main tells this PC's window to play (spec §9): a press, a confirmation, a request sent, a new warning. */
+export type FlightSound = 'press' | 'confirm' | 'request' | 'warning'
 /** The ack error for a reader change (provider, models) from a LAN device: it decides where this PC's screen goes. */
 export const READER_LOCAL_ONLY = 'THE READER CAN ONLY BE CHANGED ON THIS PC'
 /** The ack error for a log file change (path or install) from a LAN device: it decides which file this PC opens. */
@@ -177,6 +202,12 @@ export interface PublicSettings {
   guideShown: boolean
   /** the in-game overlay; changed on this PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
   overlay: OverlaySettings
+  /**
+   * flight data: whether BCA reads the game's local telemetry service and whether it may send the owner's presses to
+   * the game (both changed on this PC only, FLIGHT_LOCAL_ONLY; actions off by default), the FLIGHT tab's skin and
+   * FLIGHT SOUNDS (any device)
+   */
+  flight: { telemetry: boolean; allowActions: boolean; skin: FlightSkin; sounds: boolean }
 }
 
 /** how a game-log completion confirms its stop part (Polish 2 §1); 'ask' by default */
@@ -189,6 +220,8 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   reader?: Partial<ReaderSettings>
   /** fields to change; validated by the settings controller. This PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
   overlay?: OverlayPatch
+  /** `telemetry` and `allowActions` are this PC only (FLIGHT_LOCAL_ONLY); `skin` and `sounds` may come from any device */
+  flight?: { telemetry?: boolean; allowActions?: boolean; skin?: FlightSkin; sounds?: boolean }
   /** stores an API key encrypted; the key is never echoed back */
   setKey?: { provider: KeyProvider; key: string }
   clearKey?: KeyProvider
@@ -255,6 +288,44 @@ export interface ViewState {
 /** What the game log says about arriving: a quantum jump ended, or the ship is at a place (with its inventory open). */
 export type ArrivalSignal = { kind: 'quantum' } | { kind: 'location'; locationId: string; inventory: boolean }
 
+/** What kind of screen a connection is: a BCA window on the PC, or a LAN device as its browser describes it. */
+export type ScreenKind = 'window' | 'tablet' | 'phone' | 'browser'
+
+/** One screen on the Connections view: what it is and the view it shows (spec §9). Read-only: no screen sets another's. */
+export interface ScreenInfo {
+  id: string
+  /** a connection from this PC (it reads the game) */
+  host: boolean
+  kind: ScreenKind
+  /** a BCA window on this PC: its storage slot, which names it (WINDOW 1 is the main window); null for any other screen */
+  slot: number | null
+  view: ViewId
+  /** the HUD's context while `view` is the HUD (HUD › SHIP / ON FOOT); null otherwise */
+  hud: 'ship' | 'foot' | null
+  /** the screen this message was sent to */
+  you: boolean
+}
+
+/**
+ * A paired LAN device BCA remembers that is not connected now (Connections, "paired · not connected now"). PC windows
+ * are not devices. `id` names it for device.forget only: it is not the id the device keeps.
+ */
+export interface AwayDevice {
+  id: string
+  kind: Exclude<ScreenKind, 'window'>
+  /** the view it showed last, with the HUD's context while that was the HUD */
+  view: ViewId
+  hud: 'ship' | 'foot' | null
+  /** when it was last connected (ISO) */
+  lastSeen: string
+}
+
+/** The ack error for device.forget from a LAN device: the list is the PC's. */
+export const DEVICE_FORGET_LOCAL_ONLY = 'DEVICES CAN ONLY BE FORGOTTEN ON THIS PC'
+
+/** The ack error for window.open from a LAN device: the window opens on this PC. */
+export const WINDOW_LOCAL_ONLY = 'NEW WINDOWS CAN ONLY BE OPENED ON THIS PC'
+
 /** The ack error for a view.camera whose direction is not three finite numbers with a length. */
 export const VIEW_CAMERA_INVALID = 'CAMERA DIRECTION INVALID'
 
@@ -305,10 +376,32 @@ export type ClientMsg =
   | { type: 'view.camera'; requestId: string; direction: CameraDirection }
   /** drops the held stop (the owner dismissed it); any paired client */
   | { type: 'view.release'; requestId: string }
+  /** asks for telemetry frames (the FLIGHT tab is open): the current one at once, then each change; any paired client */
+  | { type: 'telemetry.subscribe'; requestId: string }
+  /** stops the frames; any paired client */
+  | { type: 'telemetry.unsubscribe'; requestId: string }
   /** switches the overlay between playing and editing; this PC only (OVERLAY_LOCAL_ONLY) */
   | { type: 'overlay.mode'; requestId: string; mode: 'playing' | 'editing' }
   /** moves the overlay's step ticks by one, as the previous / next hotkeys do; this PC only */
   | { type: 'overlay.step'; requestId: string; delta: 1 | -1 }
+  /**
+   * a press on a FLIGHT control: a ControlId, the half pressed (`on` / `off` on a split key, `nav` / `scm` on the mode
+   * rocker) and, for ping, how long it was held. Never an action name. Acked ok when queued or sent, else an ActionError
+   */
+  | { type: 'flight.action'; requestId: string; id: string; half?: string; holdMs?: number }
+  /** the action log (Settings); any paired client */
+  | { type: 'flight.actionLog'; requestId: string }
+  /**
+   * what this screen shows, sent on open and on every change (Connections). `view` must be a VIEW_IDS member, else it
+   * is refused; `hud` is the HUD's context while the view is the HUD. A connection from this PC is always a window.
+   * `device`: the id this device keeps in its own storage (8-64 letters, digits, `-` or `_`, else the view is
+   * refused); the PC remembers a LAN device by it (Connections' "paired · not connected now"), never a PC window
+   */
+  | { type: 'screen.view'; requestId: string; kind: ScreenKind; view: ViewId; hud?: 'ship' | 'foot'; device?: string }
+  /** forgets a remembered device that is not connected now (its AwayDevice id); this PC only (DEVICE_FORGET_LOCAL_ONLY) */
+  | { type: 'device.forget'; requestId: string; id: string }
+  /** opens another BCA window on this PC; this PC only (WINDOW_LOCAL_ONLY) */
+  | { type: 'window.open'; requestId: string }
 
 export interface LogStatus {
   connected: boolean
@@ -343,12 +436,26 @@ export type ServerMsg =
       /** ARCHIVE RUN is the latest user action: its banner UNDO reverts it */
       undoableArchive: boolean
     }
+  /**
+   * the screens connected now (those that said what they show), in the order they first did; sent on connect, and to
+   * everyone when a screen comes, goes or changes its view. `you` is set per recipient. `hostName`: this PC's name.
+   * `away`: the remembered LAN devices not connected now, last seen first
+   */
+  | { type: 'connections'; hostName: string; screens: ScreenInfo[]; away: AwayDevice[] }
   /** sent once per connection after the snapshot: whether this connection is from this PC (only those may change API keys) */
   | { type: 'session'; local: boolean }
   /** the shared view, sent after the session message and on every change */
   | { type: 'view'; view: ViewState }
   /** the overlay's runtime, sent after the session message and on every change (only when the PC runs the overlay) */
   | { type: 'overlay'; overlay: OverlayRuntime }
+  /** the telemetry connection and the game-log flight state, sent after the view message and on every change */
+  | { type: 'flight'; flight: FlightView }
+  /** the action log, oldest first: the answer to flight.actionLog */
+  | { type: 'flight.actionLog'; requestId: string; entries: ActionLogEntry[] }
+  /** a sound for this PC's window to play (spec §9); sent to the main window's connection only (ruling N6) */
+  | { type: 'flight.sound'; sound: FlightSound }
+  /** a telemetry frame, only to clients that subscribed; `null` = no readings (the stream is down); never part of the snapshot */
+  | { type: 'telemetry'; frame: HudFrame | null }
   /**
    * `readId`: on a read.request's ack only, the id of the read that answers this request (broadcast just before as
    * read.result), so the requester binds its own read by identity; absent when nothing was read (a refusal)
@@ -369,7 +476,7 @@ export type ServerMsg =
   | { type: 'read.result'; result: ReadResult; requestId?: string }
   /** a read was applied (by any client): its banner and review are done everywhere */
   | { type: 'read.applied'; readId: string }
-  /** this PC took a capture for a read (the shot itself, before the read finishes); sent to this PC's connections only */
+  /** this PC took a capture for a read (the shot itself, before the read finishes); sent to the main window's connection only */
   | { type: 'capture.taken' }
   | {
       type: 'status'

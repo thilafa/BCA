@@ -1,5 +1,7 @@
 import { EPOCH, parseTimestamp } from '../core/log/parser'
+import { initialLogFlight, reduceLogFlight } from '../core/log/flightLog'
 import { parseQtLine } from '../core/log/qtJumps'
+import { parseProductVersion, parseServicesPort } from '../core/log/servicesLine'
 import { autoConfirmBatch } from '../core/log/stopConfirm'
 import { linesToCommands, logContextFor, type LogContext } from '../core/log/toCommands'
 import type { Command } from '../core/model/commands'
@@ -7,6 +9,7 @@ import type { Store } from '../core/model/store'
 import type { AppState } from '../core/model/types'
 import type { PlanView } from '../core/plan/buildPlan'
 import type { ArrivalSignal, LogStatus } from '../shared/protocol'
+import type { LogFlightState } from '../shared/telemetry'
 import { LogWatcher } from './logWatcher'
 
 export const LOG_NOT_FOUND = 'Game.log not found'
@@ -32,10 +35,16 @@ export interface LogPipelineOptions {
   onLiveArrival?: (signal: ArrivalSignal) => void
   /** onAutoBatch or onLiveArrival threw; the log keeps flowing either way */
   onSignalError?: (e: unknown) => void
+  /** a line named the game build or the telemetry port; every pass (startup, resync, live), in file order, one field per call */
+  onTelemetryInfo?: (info: { port?: number; build?: string }) => void
+  /** the flight state Game.log describes: once after the startup pass and after a resync, then after each live line that changed it */
+  onLogFlight?: (state: LogFlightState) => void
 }
 
 export interface LogPipeline {
   readonly status: LogStatus
+  /** what Game.log says about the current game session */
+  readonly logFlight: LogFlightState
   /** Re-reads the whole log with a fresh (store-seeded) context, then keeps tailing with that context. */
   resync(): void
   stop(): void
@@ -50,12 +59,13 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   if (path === null) {
     const status: LogStatus = { connected: false, path: null, error: LOG_NOT_FOUND }
     opts.onStatus?.(status)
-    return { status, resync() {}, stop() {} }
+    return { status, logFlight: initialLogFlight(), resync() {}, stop() {} }
   }
 
   const watcher = (opts.createWatcher ?? ((p: string) => new LogWatcher(p)))(path)
   let ctx: LogContext = logContextFor(store.state)
   let status: LogStatus = { connected: false, path }
+  let logFlight: LogFlightState = initialLogFlight()
 
   /** Records what could not be applied as a parse warning; best effort, the log keeps flowing either way. */
   const warn = (line: string): void => {
@@ -66,17 +76,22 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     }
   }
 
+  /** Reports an error from a best-effort side channel; reporting itself can fail without consequence. */
+  const sideChannelError = (e: unknown): void => {
+    try {
+      opts.onSignalError?.(e)
+    } catch {
+      // nothing more can be done for this signal
+    }
+  }
+
   /** The shared view's signals are best effort: a listener that throws is reported and never stops the log. */
   const signal = (call: () => void): void => {
     try {
       call()
     } catch (e) {
       // the view catches up on the next signal
-      try {
-        opts.onSignalError?.(e)
-      } catch {
-        // nothing more can be done for this signal
-      }
+      sideChannelError(e)
     }
   }
 
@@ -136,7 +151,38 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     }
   }
 
+  /**
+   * Side channel: tells the telemetry reader which game build runs and where its server listens. Best effort like
+   * the listener: a line the parsers cannot take costs only its own information.
+   */
+  const telemetryInfo = (line: string): void => {
+    signal(() => {
+      const build = parseProductVersion(line)
+      if (build !== null) opts.onTelemetryInfo?.({ build })
+    })
+    signal(() => {
+      const port = parseServicesPort(line)
+      if (port !== null) opts.onTelemetryInfo?.({ port })
+    })
+  }
+
+  /** Best effort: a line the reducer cannot take leaves the flight state as it was and never stops the log. */
+  const reduceFlight = (state: LogFlightState, line: string): LogFlightState => {
+    try {
+      return reduceLogFlight(state, line)
+    } catch (e) {
+      sideChannelError(e)
+      return state
+    }
+  }
+
   watcher.on('line', (line) => {
+    telemetryInfo(line)
+    const flight = reduceFlight(logFlight, line)
+    if (flight !== logFlight) {
+      logFlight = flight
+      signal(() => opts.onLogFlight?.(flight))
+    }
     learnQt([line], false)
     if (parseQtLine(line)?.kind === 'arrived') signal(() => opts.onLiveArrival?.({ kind: 'quantum' }))
     const before = store.state.logCompletions
@@ -174,6 +220,9 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     ctx = logContextFor(store.state)
     const { lines, offset } = watcher.readAll()
     learnQt(lines, true)
+    for (const line of lines) telemetryInfo(line)
+    logFlight = lines.reduce(reduceFlight, initialLogFlight())
+    signal(() => opts.onLogFlight?.(logFlight))
     try {
       store.dispatchSettled(linesToCommands(lines, ctx))
     } catch (e) {
@@ -189,6 +238,9 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   return {
     get status() {
       return status
+    },
+    get logFlight() {
+      return logFlight
     },
     resync,
     stop: () => watcher.stop()

@@ -91,7 +91,7 @@ const entries = {
   'capture.section': {
     title: 'CAPTURE',
     body:
-      'Reads contracts from the game screen. On a contract (or the Freight terminal), press the hotkey or SCAN. BCA ' +
+      'Reads contracts from the game screen. On a contract (or the Freight terminal), press the hotkey or + CONTRACT › CAPTURE SCREEN. BCA ' +
       'takes a picture of the calibrated area and reads it.'
   },
   'capture.hotkey': {
@@ -181,6 +181,36 @@ const entries = {
     title: 'HIDE / SHOW',
     body: 'Hides both overlay pieces, leaving a small symbol in a corner; press it again to show them.',
     meta: 'THIS PC ONLY'
+  },
+
+  // ---- Settings › FLIGHT
+  'flight.telemetry': {
+    title: 'GAME TELEMETRY',
+    // enabling as reported by community projects (spec 2026-12-04-flight-hud-design.md §3); the second 5.0 line is unverified
+    body:
+      '4.10: set the user variable GRPC_CLIENT_SERVER_ENABLED=true, then quit the RSI Launcher fully and start it again. ' +
+      '5.0: add server.game.telemetry.enabled = 1 to USER.cfg; actions may also need ' +
+      'server.game.telemetry.trigger.actions.enabled = 1 (unverified).',
+    meta: 'THIS PC ONLY · OFF BY DEFAULT'
+  },
+  'flight.allowActions': {
+    title: 'ALLOW BCA TO SEND ACTIONS TO THE GAME',
+    body:
+      'Lets the FLIGHT keys and buttons send their action to the game, one per press. Off, every key still shows ' +
+      'its state but sends nothing. EJECT and EXIT work from this PC only.',
+    meta: 'THIS PC ONLY · OFF BY DEFAULT'
+  },
+  'flight.sounds': {
+    title: 'FLIGHT SOUNDS',
+    body:
+      'Plays the FLIGHT sounds on this PC: a click for each key or button press, from any screen, a relay when the ' +
+      'game confirms, a soft tone for a request and a chime for a new warning. Second screens stay silent unless their LOCAL SOUND is on.',
+    meta: 'SHARED · ON BY DEFAULT'
+  },
+  'flight.localSound': {
+    title: 'LOCAL SOUND',
+    body: "Plays a click on this second screen for each of its own presses, besides the PC's sounds. Remembered by this browser.",
+    meta: 'THIS DEVICE ONLY · OFF BY DEFAULT'
   },
 
   // ---- Settings › ROUTE COSTS
@@ -329,14 +359,6 @@ const entries = {
   },
 
   // ---- Other screens
-  'top.scan': {
-    title: 'SCAN',
-    body: 'Reads the contract (or Freight terminal) on the game screen now. It does the same as the capture hotkey.'
-  },
-  'top.guide': {
-    title: 'GETTING STARTED',
-    body: 'The setup steps and how a run works. It opens by itself only the first time BCA is opened.'
-  },
   'route.stopDone': {
     title: 'STOP DONE',
     body:
@@ -404,7 +426,7 @@ const entries = {
     body:
       "Reads this contract from the game screen (keep it open in the contract list) and fills it in. A clean read is " +
       'added at once, with UNDO; anything uncertain opens the review.',
-    meta: 'SAME CROP AND READER AS SCAN'
+    meta: 'SAME CROP AND READER AS CAPTURE SCREEN'
   },
   'contract.confirmMaxBox': {
     title: 'CONFIRM MAX BOX',
@@ -417,7 +439,7 @@ const entries = {
     body:
       'Reads this contract from the game screen into the fields below. Nothing is saved until APPLY & RECALCULATE; ' +
       'amber values came from the capture.',
-    meta: 'SAME CROP AND READER AS SCAN'
+    meta: 'SAME CROP AND READER AS CAPTURE SCREEN'
   },
   'fix.addDestination': {
     title: '+ DESTINATION',

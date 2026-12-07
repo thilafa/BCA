@@ -207,11 +207,13 @@ describe('OverlayApp', () => {
     expect(within(card()).getByText('2 / 3')).toBeTruthy()
   })
 
-  it('before the PC sends a runtime, the first one it sends is step 1', () => {
+  it('before the PC sends a runtime the pieces are hidden, as BCA starts; the first runtime it sends is step 1', () => {
     const api = { ...apiFor(), overlay: null }
     vi.mocked(useBca).mockReturnValue(api)
     const { rerender } = render(<OverlayApp />)
-    expect(within(card()).getByText('1 / 3')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'HOLD' })).toBeNull()
+    expect(screen.queryByText(BAR)).toBeNull()
+    expect(symbol()).toBeTruthy()
     vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks: 5 } })
     rerender(<OverlayApp />)
     expect(within(card()).getByText('1 / 3')).toBeTruthy()

@@ -16,6 +16,41 @@ The capture hotkey reads the keyboard's key state with the Windows `GetAsyncKeyS
 `@koromix/koffi-win32-x64` (MIT). They ship as npm packages, so their license terms are in the generated list described
 above.
 
+## Star Citizen telemetry schema
+
+`src/core/telemetry/sc_telemetry.proto` describes the game's local telemetry service. The LIVE 4.10.3 part was
+extracted by BCA from the game's own executable (`npm run extract:telemetry`). The fields, messages and RPCs marked
+"5.0" in that file come from the MIT-licensed reconstruction by ROBdk97 (https://github.com/ROBdk97/star-citizen-local-telemetry), used under the MIT License, whose
+text is below. The schema is read
+with `protobufjs` (BSD-3-Clause, protobuf.js authors), which ships in the installer: its license text, and that of
+its dependency `long` (Apache-2.0), appear in the generated list described above.
+
+### star-citizen-local-telemetry license
+
+Source: https://github.com/ROBdk97/star-citizen-local-telemetry (file `LICENSE`)
+
+MIT License
+
+Copyright (c) 2026 ROBdk97
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## SuperCargo
 
 BCA adapts portions of SuperCargo, used under the MIT License.
@@ -81,6 +116,24 @@ The owner will ask the maintainer to confirm it in writing (open item).
 
 `data/reference/body-parents.json` is BCA's own table of which moon orbits which planet. Only facts are recorded (for example, Pyro IV is a
 moon of Pyro V); they were cross-checked on 2026-11-26 against the Star Citizen Wiki pages https://starcitizen.tools/Stanton_system, /Pyro_system and /Nyx_system. No wiki text or data file is copied.
+
+## Ship flight data (data/reference/ship-speeds.json)
+
+Per-ship SCM, boost and NAV speeds and game class names are generated at data-refresh time by
+`scripts/fetch-ship-speeds.mjs` from the Star Citizen Wiki API (https://api.star-citizen.wiki, index endpoint
+`/api/v2/vehicles`), game version 4.10.3-LIVE.13165946, fetched on 2026-12-05. The script runs by hand only, with the
+User-Agent `BCA-data-script`, and the app never calls the API; the derived file carries the game version and the fetch
+date in its header. Credit: api.star-citizen.wiki, maintained by the Star Citizen Wiki community
+(https://starcitizen.tools). API software: MIT, https://github.com/StarCitizenWiki/API. The API's stated usage terms
+are "Please credit api.star-citizen.wiki in public projects. Commercial use is not permitted under the RSI Fandom FAQ"
+(https://api.star-citizen.wiki/developers). BCA is free, open-source and non-commercial and uses this data under those
+terms.
+
+The underlying figures are extracted from Star Citizen game files and are the property of Cloud Imperium Rights LLC.
+This is an unofficial Star Citizen fan project, not affiliated with the Cloud Imperium group of companies. All content
+not authored by its host or users is property of its respective owners. Official site:
+https://robertsspaceindustries.com. Star Citizen(R), Squadron 42(R), Roberts Space Industries(R), and Cloud Imperium(R)
+are registered trademarks of Cloud Imperium Rights LLC.
 
 ## FleetYards.net (ship hologram models)
 
@@ -150,6 +203,75 @@ airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circl
 The MIT License (MIT) (for the icons listed above)
 
 Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Phosphor Icons
+
+The FLIGHT tab's request, radar and emote icons (airplane-landing, crosshair-simple, chat-circle-dots, broadcast,
+hand-waving, handshake, medal-military, hands-praying, thumbs-up, thumbs-down, arrows-in, hand-palm, hand-pointing,
+confetti, hands-clapping, music-notes, barbell, armchair, bed; regular weight) in
+`src/client/components/flight/icons.ts` are Phosphor Icons (https://phosphoricons.com), copied as inline SVG paths
+from the FLIGHT HUD prototype (`docs/design/flight-hud/prototype.html`). No Phosphor package is a dependency of BCA.
+Source: https://github.com/phosphor-icons/core (file `LICENSE`).
+
+MIT License
+
+Copyright (c) 2023 Phosphor Icons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Kenney UI Audio (FLIGHT key press sound)
+
+The FLIGHT tab's key press sound (`src/client/public/sounds/click1.wav`) is `click1` from Kenney's "UI Audio" pack
+(https://kenney.nl/assets/ui-audio), trimmed and converted to WAV for the FLIGHT HUD prototype
+(`docs/design/flight-hud/prototype.html`) and decoded from it unchanged. Kenney's assets are released under Creative
+Commons CC0 1.0 Universal (public domain, https://creativecommons.org/publicdomain/zero/1.0/): no attribution is
+required; BCA credits Kenney (https://kenney.nl) here. The other FLIGHT sounds are synthesised by BCA with Web Audio.
+
+## Tabler Icons
+
+The FLIGHT HUD prototype (`docs/design/flight-hud/prototype.html`) draws its five on-foot face emotes (mood-cry,
+mood-surprised, mood-tongue, mood-happy, mood-sing; outline) with Tabler Icons (https://tabler.io/icons), copied as
+inline SVG paths; the on-foot screen's emotes use them (`src/client/components/flight/icons.ts`). No Tabler package
+is a dependency of BCA. Source:
+https://github.com/tabler/tabler-icons (file `LICENSE`).
+
+MIT License
+
+Copyright (c) 2020-2026 Paweł Kuna
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

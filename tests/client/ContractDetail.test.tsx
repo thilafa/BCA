@@ -343,7 +343,7 @@ describe('ContractDetail', () => {
 describe('manifest rows', () => {
   const scene = (c = multi([leg(0, 100), leg(1), leg(2)])) => {
     const api = mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0 }) }, { contracts: { [c.id]: c } })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     return api
   }
 

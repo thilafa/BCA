@@ -15,6 +15,7 @@ import { BoxMesh } from './BoxMesh'
 import { boxColorIndex, type ColorBy } from './colorBy'
 import { HoldHtml } from './HoldHtml'
 import { HtmlTarget } from './htmlTarget'
+import { useEscClaim } from '../../nav/escClaim'
 import { estimateHoloEntry } from './holoEstimate'
 import { holoLayout, hullCorners, padTransform } from './holoLayout'
 import { cloneHull, useHoloHull, type HoloStatus, type LoadedHull } from './holoHull'
@@ -544,6 +545,8 @@ export function HoldScene({
     if (move && lastHit.current) snap(lastHit.current, move, false)
   }, [flip, move, snap])
 
+  // a move under way: Esc cancels it, and the BCA menu leaves it alone
+  useEscClaim(move !== null)
   useEffect(() => {
     if (!move) return
     const key = (e: KeyboardEvent): void => {

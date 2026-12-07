@@ -18,6 +18,7 @@
     "electron.vite.config.ts",
     "scripts/bundledLicenses.ts",
     "scripts/packagedCaProbe.ts",
+    "scripts/flight-preview/vite.config.mts",
     "vitest.config.mts",
     "src/main/**/*",
     "src/core/**/*",

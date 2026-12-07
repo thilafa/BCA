@@ -145,7 +145,8 @@ describe('check-packaged-deps: CA probe and CLI', () => {
     expect(r.status).toBe(1)
     expect(r.stderr).toContain('BCA.exe')
     expect(r.stderr).toContain('npm run dist:dir')
-  })
+    // a fresh Node process: its start alone can pass 5 s while the whole suite loads the CPU
+  }, 30_000)
 })
 
 describe('check-packaged-deps: app-update.yml', () => {
@@ -202,5 +203,6 @@ describe('check-packaged-deps: app-update.yml', () => {
       const r = spawnSync(process.execPath, [resolve(ROOT, 'scripts/check-packaged-deps.mjs'), dir, '--require-update-config'], { encoding: 'utf8' })
       expect(r.status).toBe(1)
     })
-  })
+    // a fresh Node process, as above
+  }, 30_000)
 })

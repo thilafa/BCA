@@ -55,7 +55,7 @@ const routed = () => {
 
 const screenWith = (c = multi(), over: Parameters<typeof bcaApi>[0] = {}) => {
   const api = mockBca({ plan: routed(), ...over }, { contracts: { C1: contract(), [c.id]: c } })
-  render(<ManifestScreen onOpenSettings={() => {}} />)
+  render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
   return api
 }
 
@@ -70,14 +70,14 @@ const card = (title: string): HTMLElement => {
 describe('manifest view selector', () => {
   it('defaults to CONTRACTS and remembers the last choice', () => {
     mockBca()
-    const first = render(<ManifestScreen onOpenSettings={() => {}} />)
+    const first = render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const selector = screen.getByRole('group', { name: 'MANIFEST VIEW' })
     expect(within(selector).getByRole('button', { name: 'CONTRACTS' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(selector).getAllByRole('button')).toHaveLength(3)
     fireEvent.click(within(selector).getByRole('button', { name: 'PICKUPS' }))
     expect(localStorage.getItem(KEY)).toBe('pickups')
     first.unmount()
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(screen.getByRole('button', { name: 'PICKUPS' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'CONTRACTS' })).toHaveAttribute('aria-pressed', 'false')
   })
@@ -85,7 +85,7 @@ describe('manifest view selector', () => {
   it('ignores a stored value it does not know', () => {
     localStorage.setItem(KEY, 'nonsense')
     mockBca()
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(screen.getByRole('button', { name: 'CONTRACTS' })).toHaveAttribute('aria-pressed', 'true')
   })
 })
@@ -166,7 +166,7 @@ describe('CONTRACTS view', () => {
 describe('contract status pill', () => {
   const pill = (c: ReturnType<typeof multi>, state: Parameters<typeof bcaApi>[1] = {}) => {
     mockBca({ plan: routed() }, { contracts: { C2: c }, ...state })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     return within(card('CX-3000'))
   }
   const user = { origin: 'user' as const, at: '2026-11-26T11:00:00.000Z' }
@@ -193,7 +193,7 @@ describe('contract status pill', () => {
 describe('CONTRACTS view with the screen state', () => {
   it('shows units on pickups and drop-offs, the recalculation banner after an edit, and UNDO', async () => {
     const api = mockBca({ plan: routed() }, { contracts: { C1: contract(), C2: multi() } })
-    const { rerender } = render(<ManifestScreen onOpenSettings={() => {}} />)
+    const { rerender } = render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const c = card('CX-3000')
     for (const r of [...within(c).getAllByRole('row', { name: /^Pickup / }), ...within(c).getAllByRole('row', { name: /^Drop-off / })]) {
       expect(r).toHaveTextContent(/\d+\s*SCU/)
@@ -206,7 +206,7 @@ describe('CONTRACTS view with the screen state', () => {
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     const next = routed()
     vi.mocked(useBca).mockReturnValue({ ...api, plan: { ...next, stops: [next.stops[1]!, next.stops[0]!, next.stops[2]!], travelGm: next.travelGm + 5 } })
-    rerender(<ManifestScreen onOpenSettings={() => {}} />)
+    rerender(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(screen.getByRole('status')).toHaveTextContent('ROUTE RECALCULATED')
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'UNDO' }))
@@ -262,7 +262,7 @@ describe('PICKUPS view', () => {
 
   it('leaves out cargo that is already collected', () => {
     mockBca({ plan: routed() }, { collected: { 'C1:0~p0': 64 }, aboard: { 'C1:0': 64 } })
-    render(<ManifestScreen onOpenSettings={() => {}} />)
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     expect(screen.queryByRole('region', { name: /Port Tressler/ })).toBeNull()
   })
 })

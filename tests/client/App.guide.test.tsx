@@ -5,7 +5,7 @@ import { DEFAULT_COSTS } from '@core/plan/travel'
 import { App } from '../../src/client/App'
 import { useBca } from '../../src/client/BcaProvider'
 import { GUIDE } from '../../src/client/guide/guideText'
-import { bcaApi, OVERLAY_SETTINGS, contract } from './bcaFixtures'
+import { bcaApi, FLIGHT_SETTINGS, OVERLAY_SETTINGS, contract, goTo, menu, openMenu } from './bcaFixtures'
 
 vi.mock('../../src/client/BcaProvider', async () => ({
   useBca: vi.fn(),
@@ -23,7 +23,7 @@ const SETTINGS = {
   capture: { displayId: null, crop: null, freightCrop: null, hotkey: 'Ctrl+Shift+F9', storeCaptures: true, autoAddClean: true, autoScanOnAccept: true, shutterSound: true },
   reader: { provider: 'ocr' as const, claudeModel: 'm', claudeWorkspaceIdSet: false, openaiModel: null },
   logConfirm: 'ask' as const,
-  guideShown: false, overlay: OVERLAY_SETTINGS
+  guideShown: false, overlay: OVERLAY_SETTINGS, flight: FLIGHT_SETTINGS
 }
 const FRESH: Partial<AppState> = { ...emptyState(), contracts: {} }
 
@@ -41,6 +41,11 @@ afterEach(() => {
 })
 
 const guide = (): HTMLElement | null => screen.queryByRole('dialog', { name: GUIDE.title })
+/** "?" in the BCA menu */
+const openGuide = (): void => {
+  openMenu()
+  fireEvent.click(within(menu()).getByRole('button', { name: 'Getting started' }))
+}
 const goOn = (title: string): void => {
   fireEvent.click(within(screen.getByRole('listitem', { name: title })).getByRole('button', { name: GUIDE.go }))
 }
@@ -134,12 +139,13 @@ describe('guide auto-open', () => {
 })
 
 describe('the "?" button and GO', () => {
-  it('"?" opens it on any screen', () => {
+  it('"?" in the BCA menu opens it on any view', () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ settings: { ...SETTINGS, guideShown: true } }, FRESH))
     render(<App />)
     expect(guide()).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'SETTINGS' }))
-    const btn = screen.getByRole('button', { name: 'Getting started' })
+    goTo('SETTINGS')
+    openMenu()
+    const btn = within(menu()).getByRole('button', { name: 'Getting started' })
     expect(btn).toHaveTextContent('?')
     fireEvent.click(btn)
     expect(guide()).toBeInTheDocument()
@@ -166,24 +172,25 @@ describe('the "?" button and GO', () => {
     }
   })
 
-  it('a section request is for one visit: Settings opened again from its tab starts at its top', () => {
+  it('a section request is for one visit: Settings opened again from the menu starts at its top', () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ settings: SETTINGS }, FRESH))
     render(<App />)
     goOn(GUIDE.steps.log.title)
     expect(scrolled.mock.calls).toEqual([['LOG']])
-    fireEvent.click(screen.getByRole('button', { name: 'MANIFEST' }))
-    fireEvent.click(screen.getByRole('button', { name: 'SETTINGS' }))
+    goTo('MANIFEST')
+    goTo('SETTINGS')
     expect(screen.getByRole('region', { name: 'LOG' })).toBeInTheDocument()
     expect(scrolled.mock.calls).toEqual([['LOG']])
   })
 
-  it('the ship chip request too: a later visit from the tab does not focus the ship search', () => {
+  it('the ship chip request too: a later visit from the menu does not focus the ship search', () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ settings: { ...SETTINGS, guideShown: true } }, FRESH))
     render(<App />)
-    fireEvent.click(screen.getByTestId('ship-chip'))
+    openMenu()
+    fireEvent.click(within(menu()).getByTestId('ship-chip'))
     expect(within(screen.getByRole('region', { name: 'SHIP' })).getByRole('searchbox', { name: 'Search ships' })).toHaveFocus()
-    fireEvent.click(screen.getByRole('button', { name: 'MANIFEST' }))
-    fireEvent.click(screen.getByRole('button', { name: 'SETTINGS' }))
+    goTo('MANIFEST')
+    goTo('SETTINGS')
     expect(within(screen.getByRole('region', { name: 'SHIP' })).getByRole('searchbox', { name: 'Search ships' })).not.toHaveFocus()
     expect(scrolled.mock.calls).toEqual([['SHIP']])
   })
@@ -210,8 +217,8 @@ describe('the "?" button and GO', () => {
   it('GO to the first contract opens the Manifest', () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ settings: SETTINGS }, FRESH))
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'SETTINGS' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Getting started' }))
+    goTo('SETTINGS')
+    openGuide()
     goOn(GUIDE.steps.contract.title)
     expect(guide()).toBeNull()
     expect(screen.getByText('MANIFEST SCREEN')).toBeInTheDocument()
@@ -220,9 +227,9 @@ describe('the "?" button and GO', () => {
   it('GO scrolls the section again when Settings is open', () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ settings: { ...SETTINGS, guideShown: true } }, FRESH))
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'SETTINGS' }))
+    goTo('SETTINGS')
     for (let i = 0; i < 2; i++) {
-      fireEvent.click(screen.getByRole('button', { name: 'Getting started' }))
+      openGuide()
       goOn(GUIDE.steps.scan.title)
       expect(guide()).toBeNull()
     }
@@ -232,7 +239,7 @@ describe('the "?" button and GO', () => {
   it('the SECOND SCREEN explainer GO scrolls Settings to SECOND SCREEN', () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ settings: { ...SETTINGS, guideShown: true } }, FRESH))
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'Getting started' }))
+    openGuide()
     fireEvent.click(within(guide()!).getByRole('button', { name: 'SECOND SCREEN' }))
     fireEvent.click(within(guide()!).getByRole('button', { name: GUIDE.go }))
     expect(guide()).toBeNull()

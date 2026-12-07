@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BCA launcher on a tablet</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#4fd1d9}a:hover{color:#8fe6ec}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; position: relative; overflow: hidden; background: #0b0e10; color: #dce0d8; font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; text-transform: uppercase">
+
+<sc-if value="{{showHome}}" hint-placeholder-val="{{ true }}">
+<div style="height: 800px; display: flex; flex-direction: column">
+  <header style="height: 64px; display: flex; align-items: center; gap: 20px; padding: 0 28px; border-bottom: 1px solid #2a3236; background: #11161a">
+    <div style="font-size: 30px; font-weight: 700; letter-spacing: 0.32em">BCA</div>
+    <div style="flex-grow: 1"></div>
+    <div style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border: 1px solid #2a3236; font-size: 15px; letter-spacing: 0.12em; color: #8b959a">
+      <span style="width: 8px; height: 8px; background: #5fbf7a; display: inline-block"></span> Connected to the PC
+    </div>
+  </header>
+
+  <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 22px; padding: 36px 48px 40px">
+    <div style="display: flex; align-items: baseline; gap: 18px">
+      <h1 style="margin: 0; font-size: 34px; font-weight: 600; letter-spacing: 0.08em">Open on this screen</h1>
+      <span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0; text-transform: none; color: #8b959a">this screen opens at start: HUD › Ship</span>
+    </div>
+
+    <sc-if value="{{showModules}}" hint-placeholder-val="{{ true }}">
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px">
+      <button type="button" onClick="{{openCargo}}" style="all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 16px; height: 300px; box-sizing: border-box; padding: 26px; background: #151a1d; border: 1px solid #2a3236; box-shadow: inset 0 1px 0 rgba(255,255,255,0.05)">
+        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#4fd1d9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"></path><path d="M3 8l9 5 9-5M12 13v8"></path></svg>
+        <div style="font-size: 40px; font-weight: 700; letter-spacing: 0.14em">Cargo</div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <span style="padding: 4px 10px; border: 1px solid #2a3236; font-size: 15px; letter-spacing: 0.1em; color: #8b959a">Manifest</span>
+          <span style="padding: 4px 10px; border: 1px solid #2a3236; font-size: 15px; letter-spacing: 0.1em; color: #8b959a">Route</span>
+          <span style="padding: 4px 10px; border: 1px solid #2a3236; font-size: 15px; letter-spacing: 0.1em; color: #8b959a">Hold</span>
+        </div>
+        <div style="flex-grow: 1"></div>
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; text-transform: none; color: #8b959a">last here: Route</div>
+      </button>
+
+      <button type="button" onClick="{{openHud}}" style="all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 16px; height: 300px; box-sizing: border-box; padding: 26px; background: #151a1d; border: 1px solid #4fd1d9; box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 0 0 1px rgba(79,209,217,0.25)">
+        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#4fd1d9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 13l4-4M7 17h10"></path></svg>
+        <div style="font-size: 40px; font-weight: 700; letter-spacing: 0.14em">HUD</div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <span style="padding: 4px 10px; border: 1px solid #2a3236; font-size: 15px; letter-spacing: 0.1em; color: #8b959a">Ship</span>
+          <span style="padding: 4px 10px; border: 1px solid #2a3236; font-size: 15px; letter-spacing: 0.1em; color: #8b959a">On foot</span>
+        </div>
+        <div style="flex-grow: 1"></div>
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; text-transform: none; color: #8b959a">last here: Ship</div>
+      </button>
+
+      <button type="button" style="all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 16px; height: 300px; box-sizing: border-box; padding: 26px; background: #151a1d; border: 1px solid #2a3236; box-shadow: inset 0 1px 0 rgba(255,255,255,0.05)">
+        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#8b959a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"></path></svg>
+        <div style="font-size: 40px; font-weight: 700; letter-spacing: 0.14em; color: #c3c9c4">Settings</div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <span style="padding: 4px 10px; border: 1px solid #2a3236; font-size: 15px; letter-spacing: 0.1em; color: #8b959a">Game</span>
+          <span style="padding: 4px 10px; border: 1px solid #2a3236; font-size: 15px; letter-spacing: 0.1em; color: #8b959a">Screens</span>
+          <span style="padding: 4px 10px; border: 1px solid #2a3236; font-size: 15px; letter-spacing: 0.1em; color: #8b959a">About</span>
+        </div>
+        <div style="flex-grow: 1"></div>
+      </button>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 14px; margin-top: 6px">
+      <span style="font-size: 15px; letter-spacing: 0.18em; color: #465055">Later</span>
+      <div style="flex-grow: 1; height: 1px; background: #2a3236"></div>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px">
+      <div style="display: flex; align-items: center; gap: 14px; height: 76px; padding: 0 22px; border: 1px dashed #2a3236; color: #465055">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#465055" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-9 9H5v-6zM12 6l6 6"></path></svg>
+        <span style="font-size: 24px; font-weight: 600; letter-spacing: 0.14em">Market</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 14px; height: 76px; padding: 0 22px; border: 1px dashed #2a3236; color: #465055">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#465055" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l7-7M14 4l6 6-3 3-6-6zM9 9l6 6"></path></svg>
+        <span style="font-size: 24px; font-weight: 600; letter-spacing: 0.14em">Crafting</span>
+      </div>
+    </div>
+    </sc-if>
+
+    <sc-if value="{{showHudTypes}}" hint-placeholder-val="{{ false }}">
+    <div style="display: flex; flex-direction: column; gap: 18px">
+      <div style="display: flex; align-items: center; gap: 14px">
+        <button type="button" onClick="{{backModules}}" aria-label="Back to the modules" style="all: unset; cursor: pointer; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border: 1px solid #2a3236; background: #151a1d">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#dce0d8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg>
+        </button>
+        <span style="font-size: 28px; font-weight: 700; letter-spacing: 0.14em">HUD</span>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px">
+        <button type="button" onClick="{{openShip}}" style="all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 14px; height: 330px; box-sizing: border-box; padding: 24px; background: #151a1d; border: 1px solid #4fd1d9">
+          <div style="height: 190px; display: grid; grid-template-columns: 1fr 1fr 1.6fr; grid-template-rows: 1fr 34px 28px; gap: 6px; padding: 10px; background: #0b0e10; border: 1px solid #2a3236">
+            <span style="background: #1b2125"></span><span style="background: #1b2125"></span><span style="background: #1b2125"></span>
+            <span style="grid-column: 1 / 4; background: #1b2125"></span><span style="grid-column: 1 / 4; background: #1b2125"></span>
+          </div>
+          <div style="font-size: 34px; font-weight: 700; letter-spacing: 0.14em">Ship</div>
+        </button>
+        <button type="button" onClick="{{openShip}}" style="all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 14px; height: 330px; box-sizing: border-box; padding: 24px; background: #151a1d; border: 1px solid #2a3236">
+          <div style="height: 190px; display: grid; grid-template-columns: 1fr 1fr 1.6fr; grid-template-rows: 1fr 70px; gap: 6px; padding: 10px; background: #0b0e10; border: 1px solid #2a3236">
+            <span style="background: #1b2125"></span><span style="background: #1b2125"></span><span style="background: #1b2125"></span>
+            <span style="grid-column: 1 / 4; background: #1b2125"></span>
+          </div>
+          <div style="font-size: 34px; font-weight: 700; letter-spacing: 0.14em">On foot</div>
+        </button>
+      </div>
+      <label style="display: flex; align-items: center; gap: 12px; font-size: 17px; letter-spacing: 0.12em; color: #c3c9c4">
+        <input type="checkbox" checked style="width: 22px; height: 22px; accent-color: #4fd1d9"> Open this at start on this screen
+      </label>
+    </div>
+    </sc-if>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{showView}}" hint-placeholder-val="{{ false }}">
+<div style="height: 800px; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; box-sizing: border-box">
+  <div style="height: 40px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px 0 4px; background: #151a1d; border: 1px solid #2a3236; font-size: 14px; letter-spacing: 2.2px; color: #8b959a">
+    <button type="button" onClick="{{toggleRail}}" aria-label="Open the menu" style="all: unset; cursor: pointer; width: 44px; height: 44px; margin: -3px 0; display: flex; align-items: center; justify-content: center; position: relative">
+      <span style="font-size: 15px; font-weight: 700; letter-spacing: 0.18em; color: #dce0d8">BCA</span>
+      <span style="position: absolute; right: 3px; top: 8px; width: 6px; height: 6px; background: #5fbf7a"></span>
+    </button>
+    <span style="width: 1px; height: 22px; background: #2a3236"></span>
+    <span style="font-size: 12px; letter-spacing: 0.16em; color: #465055">HUD › Ship</span>
+    <span style="width: 1px; height: 22px; background: #2a3236"></span>
+    <span>Next stop</span><strong style="font-size: 20px; letter-spacing: 0.06em; color: #4fd1d9">Port Tressler</strong>
+    <span style="flex-grow: 1"></span>
+    <span style="padding: 4px 12px; background: #dce0d8; color: #0b0e10; font-weight: 600">Ship</span>
+    <span style="padding: 4px 12px; border: 1px solid #2a3236">On foot</span>
+  </div>
+  <div style="flex-grow: 1; position: relative; display: grid; grid-template-columns: 318px 318px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 134px 108px; gap: 10px">
+    <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Speed</div>
+    <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Heading · altitude</div>
+    <div style="background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Warnings · status / Shields · hull · fuel</div>
+    <div style="grid-column: 1 / 4; background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Power · Ship · Flight</div>
+    <div style="grid-column: 1 / 4; background: #151a1d; border: 1px solid #2a3236; padding: 12px 14px; font-size: 13px; letter-spacing: 2px; color: #8b959a">Requests · Radar · Quantum · Guarded</div>
+    <div style="position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); font-family: 'JetBrains Mono', monospace; font-size: 13px; text-transform: none; color: #465055">the approved ship HUD, edge to edge: no top band, no side rail</div>
+  </div>
+</div>
+
+<sc-if value="{{railOpen}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; top: 0; width: 1280px; height: 800px; display: flex">
+  <aside style="width: 320px; height: 800px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 16px; background: #11161a; border-right: 1px solid #2a3236; box-shadow: 12px 0 40px rgba(0,0,0,0.55)">
+    <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 8px">
+      <button type="button" onClick="{{toggleRail}}" aria-label="Close the menu" style="all: unset; cursor: pointer; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #2a3236; background: #151a1d">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#dce0d8" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+      </button>
+      <span style="font-size: 26px; font-weight: 700; letter-spacing: 0.3em">BCA</span>
+    </div>
+    <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px">
+      <span style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid #2a3236; font-size: 13px; letter-spacing: 0.12em; color: #c3c9c4"><span style="width: 7px; height: 7px; background: #5fbf7a"></span>PC</span>
+      <span style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid #2a3236; font-size: 13px; letter-spacing: 0.12em; color: #c3c9c4"><span style="width: 7px; height: 7px; background: #5fbf7a"></span>Log</span>
+      <span style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid #2a3236; font-size: 13px; letter-spacing: 0.12em; color: #c3c9c4"><span style="width: 7px; height: 7px; background: #f2a53a"></span>Telemetry</span>
+      <span style="display: flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid #2a3236; font-size: 13px; letter-spacing: 0.12em; color: #c3c9c4">Drake Ironclad</span>
+    </div>
+    <button type="button" onClick="{{goHome}}" style="all: unset; cursor: pointer; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 12px; border: 1px solid #2a3236; font-size: 18px; font-weight: 600; letter-spacing: 0.14em">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#dce0d8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7M5 10v10h14V10"></path></svg> All modules
+    </button>
+    <div style="font-size: 14px; letter-spacing: 0.18em; color: #8b959a; padding: 12px 4px 4px">Cargo</div>
+    <span style="height: 42px; display: flex; align-items: center; padding: 0 16px; font-size: 18px; letter-spacing: 0.1em; color: #c3c9c4">Manifest</span>
+    <span style="height: 42px; display: flex; align-items: center; padding: 0 16px; font-size: 18px; letter-spacing: 0.1em; color: #c3c9c4">Route</span>
+    <span style="height: 42px; display: flex; align-items: center; padding: 0 16px; font-size: 18px; letter-spacing: 0.1em; color: #c3c9c4">Hold</span>
+    <div style="font-size: 14px; letter-spacing: 0.18em; color: #4fd1d9; padding: 10px 4px 4px">HUD</div>
+    <span style="height: 42px; display: flex; align-items: center; padding: 0 16px; font-size: 18px; font-weight: 600; letter-spacing: 0.1em; color: #dce0d8; background: rgba(79,209,217,0.12); border-left: 2px solid #4fd1d9">Ship</span>
+    <span style="height: 42px; display: flex; align-items: center; padding: 0 16px; font-size: 18px; letter-spacing: 0.1em; color: #c3c9c4">On foot</span>
+    <div style="flex-grow: 1"></div>
+    <div style="display: flex; gap: 6px">
+      <span style="flex-grow: 1; height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #2a3236; font-size: 16px; letter-spacing: 0.12em; color: #c3c9c4">Scan</span>
+      <span style="flex-grow: 1; height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #2a3236; font-size: 16px; letter-spacing: 0.12em; color: #c3c9c4">Full screen</span>
+      <span style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #2a3236; font-size: 18px; color: #c3c9c4">?</span>
+    </div>
+    <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; text-transform: none; color: #8b959a; padding: 6px 2px 0">this screen opens at start: HUD › Ship</span>
+  </aside>
+  <button type="button" onClick="{{toggleRail}}" aria-label="Close the menu" style="all: unset; cursor: pointer; flex-grow: 1; background: rgba(0,0,0,0.45)"></button>
+</div>
+</sc-if>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { screen: 'home', rail: false };
+  }
+  renderVals() {
+    const go = (screen) => () => this.setState({ screen: screen, rail: false });
+    const s = this.state.screen;
+    return {
+      showHome: s !== 'view',
+      showModules: s === 'home',
+      showHudTypes: s === 'hud',
+      showView: s === 'view',
+      railOpen: s === 'view' && this.state.rail,
+      openHud: go('hud'),
+      openCargo: go('view'),
+      openShip: go('view'),
+      backModules: go('home'),
+      goHome: go('home'),
+      toggleRail: () => this.setState({ rail: !this.state.rail })
+    };
+  }
+}
+</script>
+</body>
+</html>
