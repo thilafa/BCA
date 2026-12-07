@@ -349,6 +349,9 @@ It shows two pieces, each of which can be turned off:
   **UNLOAD** for what comes off there, then one step per destination of the cargo picked up there (the destination
   delivered last first), with its commodities, boxes, contracts and SCU, and its boxes lit at their planned spots.
 
+When BCA starts, the two pieces are hidden: press the hide hotkey (`F9` by default) to show them. Turning the overlay
+on in Settings shows them straight away.
+
 While you play, the overlay is see-through and every click outside the small corner symbol (bottom left) goes to the
 game. Four hotkeys work while the game has focus:
 

@@ -2,8 +2,11 @@
 // The window module (window.ts) only applies the state this reducer returns.
 import type { OverlayAction, OverlayRuntime } from '../../shared/protocol'
 
-/** BCA starts playing, with the pieces shown (hidden-by-hotkey is not saved). */
-export const OVERLAY_START: OverlayRuntime = { mode: 'playing', hidden: false, ticks: 0 }
+/**
+ * BCA starts playing with the pieces hidden (owner ruling 2026-12-07): the hide hotkey shows them. Hidden-by-hotkey is
+ * not saved. Turning the overlay off resets hidden ('disabled'), so an explicit enable in Settings shows the pieces.
+ */
+export const OVERLAY_START: OverlayRuntime = { mode: 'playing', hidden: true, ticks: 0 }
 
 export type OverlayEvent =
   /** an overlay hotkey was pressed */

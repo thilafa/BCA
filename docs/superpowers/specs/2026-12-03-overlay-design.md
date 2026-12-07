@@ -116,7 +116,9 @@ Positions, card size, visibility, playing opacity are saved and survive a restar
   focus, which is the behaviour the spike showed. The builder must have the owner verify this in game.
 
 **Hidden** — the hide hotkey hides both pieces; only a small symbol stays in a corner. [owner: "just a small symbol"]
-Pressing it again shows them. Hidden-by-hotkey is not saved: BCA starts with the pieces shown. [call]
+Pressing it again shows them. Hidden-by-hotkey is not saved: BCA starts with the pieces hidden, and the hide hotkey
+shows them [owner ruling 2026-12-07; was "starts with the pieces shown"]. Turning the overlay on in Settings after it
+was off shows them.
 
 **The corner symbol** [call, accepted]: always present while the overlay is enabled. Clicking it enters edit mode,
 which can only work when the game has released the mouse cursor; the edit hotkey is the main way in. Whether a
@@ -338,6 +340,7 @@ the settings.
 | Overlay hotkeys fire with modifiers held, unless the combination is another BCA hotkey | designer |
 | Step order is reverse drop order, not measured depth | designer |
 | Overlay off by default; hidden-by-hotkey not saved; hologram toggle in the edit menu | designer |
+| The pieces start hidden at BCA start; the hide hotkey shows them (enabling in Settings shows them) | owner, 2026-12-07 |
 
 ## 9. Amendments after the build review (2026-12-03)
 
