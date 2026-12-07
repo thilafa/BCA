@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ScreenInfo, ScreenKind } from '@shared/protocol'
+import type { AwayDevice, ScreenInfo, ScreenKind } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
 import { viewLabel } from '../nav/nav'
 import '../nav/nav.css'
@@ -9,8 +9,8 @@ export interface ConnectionsScreenProps {
   onPair: () => void
 }
 
-const Icon = ({ d }: { d: React.ReactNode }): React.JSX.Element => (
-  <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--text)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+const Icon = ({ d, dim = false }: { d: React.ReactNode; dim?: boolean }): React.JSX.Element => (
+  <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke={dim ? 'var(--steel)' : 'var(--text)'} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {d}
   </svg>
 )
@@ -38,7 +38,17 @@ const ICONS: Record<Exclude<ScreenKind, 'window'>, React.ReactNode> = {
 }
 const KIND_NAMES: Record<Exclude<ScreenKind, 'window'>, string> = { tablet: 'TABLET', phone: 'PHONE', browser: 'BROWSER' }
 
-const shows = (s: ScreenInfo): string => viewLabel(s.view, s.hud)
+const shows = (s: ScreenInfo | AwayDevice): string => viewLabel(s.view, s.hud)
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+/** when an away device was last seen: the time today, else the day (and the year when it is not this one) */
+export function lastSeenText(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return ''
+  if (at.toDateString() === now.toDateString()) return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+  const day = `${at.getDate()} ${MONTHS[at.getMonth()]}`
+  return at.getFullYear() === now.getFullYear() ? day : `${day} ${at.getFullYear()}`
+}
 
 const ThisScreen = (): React.JSX.Element => <span className="conn-tag">THIS SCREEN</span>
 
@@ -46,26 +56,31 @@ const ThisScreen = (): React.JSX.Element => <span className="conn-tag">THIS SCRE
  * CONNECTIONS (spec §9), from the approved docs/design/navigation/NavConnections.dc.html: the host first, tagged HOST,
  * its windows indented with the view each shows, then the LAN screens; the screen this is tagged THIS SCREEN (on the
  * PC, the window's own row: the server marks the socket it sends to, so each window knows its row).
- * Read-only: no screen sets another's view. NEW WINDOW is the PC's alone.
+ * The paired devices BCA remembers that are not connected now come last, dimmed ("paired · not connected now", their
+ * last view and when they were last seen), as the mockup's PHONE row; on the PC each has FORGET.
+ * Read-only: no screen sets another's view. NEW WINDOW and FORGET are the PC's alone.
  */
 export function ConnectionsScreen({ onPair }: ConnectionsScreenProps): React.JSX.Element {
-  const { local, connections, openWindow } = useBca()
+  const { local, connections, openWindow, forgetDevice } = useBca()
   const screens = connections?.screens ?? []
+  const away = connections?.away ?? []
   // a PC window is named by its storage slot (WINDOW 1 is the main window), so a closed one leaves the others named;
   // a page on this PC that is no BCA window (a browser at 127.0.0.1) comes last, unnumbered
   const windows = screens.filter((s) => s.host).sort((a, b) => (a.slot ?? Infinity) - (b.slot ?? Infinity))
-  /** why the last NEW WINDOW did not open; null once one did */
-  const [windowError, setWindowError] = useState<string | null>(null)
-  const newWindow = (): void => {
-    openWindow().then(
-      (ack) => setWindowError(ack.ok ? null : (ack.error ?? 'THE WINDOW DID NOT OPEN')),
-      (e: unknown) => setWindowError(e instanceof Error ? e.message : 'THE WINDOW DID NOT OPEN')
+  /** why the last NEW WINDOW or FORGET did not go through; null once one did */
+  const [actionError, setActionError] = useState<string | null>(null)
+  const ask = (request: () => Promise<{ ok: boolean; error?: string }>, failed: string): void => {
+    request().then(
+      (ack) => setActionError(ack.ok ? null : (ack.error ?? failed)),
+      (e: unknown) => setActionError(e instanceof Error ? e.message : failed)
     )
   }
+  const newWindow = (): void => ask(openWindow, 'THE WINDOW DID NOT OPEN')
   const lan = screens.filter((s) => !s.host)
-  const count = (kind: ScreenKind): number => lan.filter((s) => s.kind === kind).length
+  // the paired devices away are named with the connected ones: a second phone is PHONE 2 whether here or away
+  const count = (kind: ScreenKind): number => lan.filter((s) => s.kind === kind).length + away.filter((d) => d.kind === kind).length
   const seen = new Map<ScreenKind, number>()
-  const lanName = (s: ScreenInfo): string => {
+  const lanName = (s: ScreenInfo | AwayDevice): string => {
     const kind = s.kind === 'window' ? 'browser' : s.kind
     const n = (seen.get(kind) ?? 0) + 1
     seen.set(kind, n)
@@ -86,9 +101,9 @@ export function ConnectionsScreen({ onPair }: ConnectionsScreenProps): React.JSX
           </button>
         )}
       </div>
-      {windowError !== null && (
+      {actionError !== null && (
         <p className="conn-error red" role="alert">
-          {windowError}
+          {actionError}
         </p>
       )}
 
@@ -128,6 +143,26 @@ export function ConnectionsScreen({ onPair }: ConnectionsScreenProps): React.JSX
             <span className="conn-view">{shows(s)}</span>
           </li>
         ))}
+        {away.map((d) => {
+          const name = lanName(d)
+          return (
+            <li key={d.id} className="conn-row conn-away" data-row="away">
+              <Icon d={ICONS[d.kind]} dim />
+              <div className="conn-main">
+                <div className="conn-name-row">
+                  <span className="conn-name">{name}</span>
+                </div>
+                <span className="conn-line">paired · not connected now · last seen {lastSeenText(d.lastSeen)}</span>
+              </div>
+              <span className="conn-view">{shows(d)}</span>
+              {local && (
+                <button type="button" className="conn-action conn-forget" aria-label={`FORGET ${name}`} onClick={() => ask(() => forgetDevice(d.id), 'THE DEVICE WAS NOT FORGOTTEN')}>
+                  FORGET
+                </button>
+              )}
+            </li>
+          )
+        })}
       </ul>
     </div>
   )

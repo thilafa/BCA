@@ -9,8 +9,9 @@ import type { PlanDiff } from '@core/plan/diff'
 import type { ReadResult, ReadTarget } from '@core/reader/types'
 import type { CameraDirection } from '@shared/camera'
 import type { ActionLogEntry, ControlId, FlightView, Half, HudFrame } from '@shared/telemetry'
-import type { ClientMsg, OverlayRuntime, PublicSettings, ScreenInfo, ScreenKind, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
+import type { AwayDevice, ClientMsg, OverlayRuntime, PublicSettings, ScreenInfo, ScreenKind, ServerMsg, SettingsPatch, ViewState } from '@shared/protocol'
 import type { ViewId } from '@shared/nav'
+import { deviceId } from './nav/deviceId'
 
 export type StatusMsg = ServerMsg & { type: 'status' }
 export type AckResult = { ok: boolean; error?: string }
@@ -57,8 +58,8 @@ export interface ConnectionSnapshot {
   overlay: OverlayRuntime | null
   /** the game telemetry connection and the game-log flight state; null until the PC sends it */
   flight: FlightView | null
-  /** the screens connected to the PC and what each shows (Connections); null until the PC sends them */
-  connections: { hostName: string; screens: ScreenInfo[] } | null
+  /** the screens connected to the PC and what each shows, and the paired devices away (Connections); null until the PC sends them */
+  connections: { hostName: string; screens: ScreenInfo[]; away: AwayDevice[] } | null
 }
 
 export interface ConnectionOptions {
@@ -119,6 +120,8 @@ export class BcaConnection {
   private pending = new Map<string, Pending>()
   /** what this screen shows; told to the PC on every new socket, since the PC forgets it with the old one */
   private screenView: ScreenView | null = null
+  /** this screen's device id (its own storage), read on the first screen.view and kept for the page's life */
+  private device: string | null = null
   /** this client's targeted read requests still waiting for their ack, each with the read that answered it */
   private asks: { target: ReadTarget; read: ReadResult | null }[] = []
   private socket: WebSocket | null = null
@@ -224,6 +227,11 @@ export class BcaConnection {
   setScreenView(v: ScreenView): void {
     this.screenView = v
     if (this.socket?.readyState === OPEN) this.sendScreenView(v)
+  }
+
+  /** Forgets a paired device that is away (Connections' FORGET); the ack refuses it from a LAN device. */
+  forgetDevice(id: string): Promise<AckResult> {
+    return this.ack({ type: 'device.forget', id })
   }
 
   /** Opens another BCA window on the PC (NEW WINDOW); the ack refuses it from a LAN device. */
@@ -401,7 +409,8 @@ export class BcaConnection {
 
   /** the ack is not awaited: a refused view (none of VIEW_IDS) changes nothing, and a closed socket tells it again on open */
   private sendScreenView({ kind, view, hud }: ScreenView): void {
-    this.request({ type: 'screen.view', kind, view, ...(hud === null ? {} : { hud }) }).catch(() => undefined)
+    this.device ??= deviceId()
+    this.request({ type: 'screen.view', kind, view, ...(hud === null ? {} : { hud }), device: this.device }).catch(() => undefined)
   }
 
   private setFrame(frame: HudFrame | null): void {
@@ -452,7 +461,7 @@ export class BcaConnection {
         this.update({ flight: msg.flight })
         break
       case 'connections':
-        this.update({ connections: { hostName: msg.hostName, screens: msg.screens } })
+        this.update({ connections: { hostName: msg.hostName, screens: msg.screens, away: msg.away ?? [] } })
         break
       case 'flight.sound':
         // played, never stored: a sound does not re-render the app. Main sends it to this PC only; FLIGHT SOUNDS OFF

@@ -47,6 +47,8 @@ export interface BcaApi extends ConnectionSnapshot {
   setScreenView(v: ScreenView): void
   /** NEW WINDOW: opens another BCA window on the PC; only the PC running BCA may */
   openWindow(): Promise<AckResult>
+  /** FORGET on an away device (Connections); only the PC running BCA may */
+  forgetDevice(id: string): Promise<AckResult>
   dismissRead(): void
   /** shows an undone read again on this client, to review it */
   restoreRead(read: ReadResult): void
@@ -115,6 +117,7 @@ export function useBca(): BcaApi {
       actionLog: () => conn.actionLog(),
       setScreenView: (v) => conn.setScreenView(v),
       openWindow: () => conn.openWindow(),
+      forgetDevice: (id) => conn.forgetDevice(id),
       dismissRead: () => conn.dismissRead(),
       restoreRead: (read) => conn.restoreRead(read)
     }),

@@ -298,6 +298,7 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
     actionLog: notInPreview,
     setScreenView: () => {},
     openWindow: notInPreview,
+    forgetDevice: notInPreview,
     dismissRead: notInPreview,
     restoreRead: notInPreview,
     contractDetailId: null,

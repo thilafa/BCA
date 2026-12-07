@@ -266,6 +266,7 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
     connections: null,
     setScreenView: vi.fn(),
     openWindow: vi.fn().mockResolvedValue({ ok: true }),
+    forgetDevice: vi.fn().mockResolvedValue({ ok: true }),
     historyRun: vi.fn().mockResolvedValue(null),
     send: vi.fn().mockResolvedValue({ ok: true }),
     sendBatch: vi.fn().mockResolvedValue({ ok: true }),

@@ -44,6 +44,7 @@ import type { FlightSound } from '../shared/protocol'
 import type { FlightView, HudFrame, LogFlightState } from '../shared/telemetry'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
+import { createDeviceStore } from './deviceStore'
 import { READ_FAILED, startServer, type ReadOutcome, type ServerHandle } from './server'
 import { openSettings, saveSettings } from './settings'
 import { createSettingsController } from './settingsController'
@@ -137,6 +138,8 @@ async function main(): Promise<void> {
   let qtSeeding = false
   // the view every screen shares (hold camera, held stop), in userData; clients get it over the socket
   const view = createViewStore({ file: join(userData, 'view.json'), onChange: () => server?.broadcastView(), onError: logError('reading or saving the shared view failed') })
+  // the paired LAN devices Connections lists while they are away, in userData next to settings.json
+  const devices = createDeviceStore({ file: join(userData, 'devices.json'), debounceMs: SAVE_DEBOUNCE_MS, onError: logError('reading or saving the paired devices failed') })
   const persistent = openPersistentStore({
     file: stateFile,
     ref,
@@ -501,7 +504,8 @@ async function main(): Promise<void> {
       warnings: [persistent.health.warning, persistent.health.historyError, opened.error, secrets.warning].filter((w): w is string => w !== null)
     }),
     allowedOrigins: devUrl ? [new URL(devUrl).origin] : [],
-    onOpenWindow: () => openExtraWindow()
+    onOpenWindow: () => openExtraWindow(),
+    devices
   })
   if (hotkey.set(controller.settings.capture.hotkey) !== null) console.error(`BCA: ${hotkey.error}`)
   updater.start()
@@ -574,6 +578,8 @@ async function main(): Promise<void> {
       .catch(logError('closing the server failed'))
       .then(() => persistent.flush())
       .catch(logError('saving state failed'))
+      .then(() => devices.flush())
+      .catch(logError('saving the paired devices failed'))
       // a read in progress may finish first (a few seconds at most): stopping the worker mid-inference can crash
       // the process, which is harmless now that the state is saved
       .then(() => ocr.close())

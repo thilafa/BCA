@@ -10,7 +10,8 @@ import { Store } from '@core/model/store'
 import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import type { ReadOutcome } from '../../src/main/server'
-import { WINDOW_LOCAL_ONLY, type ClientMsg, type ScreenInfo, type ServerMsg } from '@shared/protocol'
+import { DEVICE_FORGET_LOCAL_ONLY, WINDOW_LOCAL_ONLY, type AwayDevice, type ClientMsg, type ScreenInfo, type ServerMsg } from '@shared/protocol'
+import { createDeviceStore, type DeviceStore } from '../../src/main/deviceStore'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
 import { pickLanAddress, startServer, type ServerHandle } from '../../src/main/server'
 
@@ -22,6 +23,9 @@ let dir: string
 let server: ServerHandle | null
 let sockets: Client[]
 let settings: Settings
+/** the remembered devices, in this test's userData */
+let devices: DeviceStore
+const devicesFile = (): string => join(dir, 'devices.json')
 const onOpenWindow = vi.fn<() => void>()
 /** the read's capture callback: the test takes the shot when it wants */
 let captured: (() => void) | null = null
@@ -54,6 +58,11 @@ class Client {
     await until(() => this.lists().some((l) => cond(l.screens)))
     return this.lists().filter((l) => cond(l.screens)).at(-1)!.screens
   }
+  /** the away rows of the last list received, once one passes `cond` */
+  async away(cond: (a: AwayDevice[]) => boolean = () => true): Promise<AwayDevice[]> {
+    await until(() => this.lists().some((l) => cond(l.away)))
+    return this.lists().filter((l) => cond(l.away)).at(-1)!.away
+  }
   async ack(requestId: string): Promise<Extract<ServerMsg, { type: 'ack' }>> {
     const find = () => this.messages.find((m): m is Extract<ServerMsg, { type: 'ack' }> => m.type === 'ack' && m.requestId === requestId)
     await until(() => find() !== undefined)
@@ -79,6 +88,7 @@ async function start(): Promise<ServerHandle> {
     onResync: () => {},
     port: 0,
     onOpenWindow,
+    devices,
     onRead: (c) => {
       captured = c
       return new Promise<ReadOutcome>(() => {})
@@ -97,6 +107,7 @@ beforeEach(async () => {
   settings.lan.token = TOKEN
   onOpenWindow.mockReset()
   captured = null
+  devices = createDeviceStore({ file: devicesFile(), debounceMs: 5, onError: () => {} })
   server = await start()
 })
 afterEach(async () => {
@@ -227,6 +238,26 @@ describe('the connections list', () => {
     expect(await b.ack('u2')).toEqual({ type: 'ack', requestId: 'u2', ok: false, error: 'NO WINDOW FOR YOU' })
   })
 
+  it('never remembers a PC window as a device', async () => {
+    const a = await Client.open(server!.port, '?window=1')
+    view(a, 'hud', { device: 'pc-window-device-id' })
+    await a.list((s) => s.length === 1)
+    a.ws.close()
+    const b = await Client.open(server!.port)
+    expect(b.lists()[0]!.away).toEqual([])
+    await devices.flush()
+    expect(devices.away(new Set())).toEqual([])
+  })
+
+  it('refuses a device id that is not one, and changes nothing', async () => {
+    const a = await Client.open(server!.port)
+    for (const [i, device] of ['short', 'x'.repeat(65), 'has spaces in it', 42].entries()) {
+      a.send({ type: 'screen.view', requestId: `bad-device-${i}`, kind: 'tablet', view: 'home', device } as unknown as ClientMsg)
+      expect(await a.ack(`bad-device-${i}`)).toMatchObject({ ok: false })
+    }
+    expect(a.lists().at(-1)!.screens).toEqual([])
+  })
+
   it('opens a new window from this PC', async () => {
     const a = await Client.open(server!.port)
     a.send({ type: 'window.open', requestId: 'w1' })
@@ -271,6 +302,61 @@ describe.skipIf(!lanIp())('connections from the LAN', () => {
     view(lan, 'settings')
     await lan.list((s) => s[0]?.view === 'settings')
     expect(lan.messages.some((m) => m.type === 'flight.sound' || m.type === 'capture.taken')).toBe(false)
+  })
+
+  it('remembers a LAN device: once it goes, the PC lists it away with its last view, also after a restart', async () => {
+    const pc = await Client.open(server!.port)
+    const phone = await Client.open(server!.port, `?token=${TOKEN}`, ip)
+    view(phone, 'cargo/route', { kind: 'phone', device: 'phone-device-0001' })
+    await pc.list((s) => s.length === 1)
+    view(phone, 'hud', { kind: 'phone', hud: 'foot', device: 'phone-device-0001' })
+    await pc.list((s) => s[0]?.view === 'hud')
+    // connected: a screen row, no away row
+    expect(pc.lists().at(-1)!.away).toEqual([])
+    phone.ws.close()
+    const away = await pc.away((a) => a.length === 1)
+    expect(away[0]).toMatchObject({ kind: 'phone', view: 'hud', hud: 'foot' })
+    expect(away[0]!.id).not.toBe('phone-device-0001')
+    await server!.close()
+    await devices.flush()
+    devices = createDeviceStore({ file: devicesFile(), debounceMs: 5, onError: () => {} })
+    server = await start()
+    const again = await Client.open(server.port)
+    expect(again.lists()[0]!.away).toEqual([expect.objectContaining({ kind: 'phone', view: 'hud', hud: 'foot' })])
+  })
+
+  it('the same device back is a screen again, not an away row', async () => {
+    const pc = await Client.open(server!.port)
+    const t1 = await Client.open(server!.port, `?token=${TOKEN}`, ip)
+    view(t1, 'home', { kind: 'tablet', device: 'tablet-device-01' })
+    await pc.list((s) => s.length === 1)
+    t1.ws.close()
+    await pc.away((a) => a.length === 1)
+    const t2 = await Client.open(server!.port, `?token=${TOKEN}`, ip)
+    view(t2, 'cargo/hold', { kind: 'tablet', device: 'tablet-device-01' })
+    await pc.list((s) => s.length === 1 && s[0]!.view === 'cargo/hold')
+    expect(pc.lists().at(-1)!.away).toEqual([])
+  })
+
+  it('FORGET: the PC forgets an away device; a LAN device may not', async () => {
+    const pc = await Client.open(server!.port)
+    const phone = await Client.open(server!.port, `?token=${TOKEN}`, ip)
+    const tablet = await Client.open(server!.port, `?token=${TOKEN}`, ip)
+    view(phone, 'hud', { kind: 'phone', device: 'phone-device-0002' })
+    view(tablet, 'home', { kind: 'tablet', device: 'tablet-device-02' })
+    await pc.list((s) => s.length === 2)
+    phone.ws.close()
+    const [gone] = await pc.away((a) => a.length === 1)
+    tablet.send({ type: 'device.forget', requestId: 'f1', id: gone!.id })
+    expect(await tablet.ack('f1')).toEqual({ type: 'ack', requestId: 'f1', ok: false, error: DEVICE_FORGET_LOCAL_ONLY })
+    expect(DEVICE_FORGET_LOCAL_ONLY).toBe('DEVICES CAN ONLY BE FORGOTTEN ON THIS PC')
+    pc.send({ type: 'device.forget', requestId: 'f2', id: gone!.id })
+    expect(await pc.ack('f2')).toEqual({ type: 'ack', requestId: 'f2', ok: true })
+    await tablet.away((a) => a.length === 0)
+    pc.send({ type: 'device.forget', requestId: 'f3', id: gone!.id })
+    expect(await pc.ack('f3')).toMatchObject({ ok: false })
+    // the tablet, still connected, is still remembered
+    expect(devices.away(new Set()).map((d) => d.kind)).toEqual(['tablet'])
   })
 
   it('refuses NEW WINDOW from a LAN device', async () => {

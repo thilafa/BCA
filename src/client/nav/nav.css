@@ -816,3 +816,16 @@
   letter-spacing: 0.1em;
   color: var(--steel);
 }
+
+/* a paired device not connected now: dimmed, as the mockup's PHONE row */
+.conn-away .conn-name {
+  color: #c3c9c4;
+}
+
+.conn-away .conn-view {
+  color: var(--dim);
+}
+
+.conn-forget {
+  flex: none;
+}

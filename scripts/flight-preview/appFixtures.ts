@@ -95,14 +95,17 @@ function cargoState(ref: ReferenceData, firstRun: boolean): AppState {
   })
 }
 
-/** the Connections list: the PC (the main window and a second one on the HUD) and a tablet on the Route */
+/**
+ * the Connections list: the PC (the main window and a second one on the HUD), a tablet on the Route, and a phone
+ * paired but away (the mockup's dimmed PHONE row), last seen two hours ago on the HUD
+ */
 function connections(local: boolean, view: ViewId): NonNullable<BcaApi['connections']> {
   const screens: ScreenInfo[] = [
     { id: 'w1', host: true, kind: 'window', slot: 1, view: local ? view : 'cargo/manifest', hud: null, you: local },
     { id: 'w2', host: true, kind: 'window', slot: 2, view: 'hud', hud: 'ship', you: false },
     { id: 't1', host: false, kind: 'tablet', slot: null, view: local ? 'cargo/route' : view, hud: null, you: !local }
   ]
-  return { hostName: 'ARTEMIS-PC', screens }
+  return { hostName: 'ARTEMIS-PC', screens, away: [{ id: 'p1', kind: 'phone', view: 'hud', hud: 'ship', lastSeen: new Date(Date.now() - 2 * 3600_000).toISOString() }] }
 }
 
 const resolved = <T>(value: T) => () => Promise.resolve(value)
@@ -142,6 +145,7 @@ export function appApi(local: boolean, view: ViewId, frame: FrameName, options: 
     releaseHeld: ok,
     actionLog: resolved([]),
     openWindow: ok,
+    forgetDevice: ok,
     historyRun: resolved(null),
     capturePreview: () => new Promise(() => {}),
     dismissRead: () => {},

@@ -16,7 +16,8 @@ import { stopWork } from '../core/hold/stopWork'
 import type { Store } from '../core/model/store'
 import { historyForClients } from '../core/model/run'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { ACTION_UNKNOWN, ACTIONS_OFF, CAPTURE_SETTINGS_LOCAL_ONLY, FLIGHT_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WINDOW_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type FlightSound, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type UpdateStatus, type PublicSettings, type ScreenInfo, type ScreenKind, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { ACTION_UNKNOWN, ACTIONS_OFF, CAPTURE_SETTINGS_LOCAL_ONLY, DEVICE_FORGET_LOCAL_ONLY, FLIGHT_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_BUSY, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WINDOW_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type FlightSound, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type UpdateStatus, type PublicSettings, type ScreenInfo, type ScreenKind, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { isDeviceId, type DeviceStore } from './deviceStore'
 import { isViewId } from '../shared/nav'
 import { parseClientCommand } from './clientCommand'
 import { createPairingGuard } from './pairing'
@@ -132,6 +133,8 @@ export interface ServerOptions {
   onOpenWindow?: () => void
   /** this PC's name on the Connections view; default os.hostname */
   hostName?: () => string
+  /** the paired LAN devices remembered across restarts (Connections' away rows); absent = none are remembered */
+  devices?: DeviceStore
 }
 
 export interface ServerHandle {
@@ -167,7 +170,7 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'telemetry.subscribe', 'telemetry.unsubscribe', 'overlay.mode', 'overlay.step', 'flight.action', 'flight.actionLog', 'screen.view', 'window.open']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'telemetry.subscribe', 'telemetry.unsubscribe', 'overlay.mode', 'overlay.step', 'flight.action', 'flight.actionLog', 'screen.view', 'window.open', 'device.forget']
 const SCREEN_KINDS: readonly string[] = ['window', 'tablet', 'phone', 'browser']
 /** the storage slot of BCA's main window on this PC (src/main/index.ts); NEW WINDOW's take 2, 3… */
 const MAIN_WINDOW_SLOT = 1
@@ -802,10 +805,13 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   const screens = new Map<WebSocket, Omit<ScreenInfo, 'host' | 'slot' | 'you'>>()
   let screenIds = 0
   const hostName = opts.hostName ?? os.hostname
+  /** the device id each LAN screen sent (screen.view); PC windows have none */
+  const screenDevices = new Map<WebSocket, string>()
   const connectionsFor = (ws: WebSocket): ServerMsg => ({
     type: 'connections',
     hostName: hostName(),
-    screens: [...screens].map(([s, info]) => ({ ...info, host: localSockets.has(s), slot: windowSlots.get(s) ?? null, you: s === ws }))
+    screens: [...screens].map(([s, info]) => ({ ...info, host: localSockets.has(s), slot: windowSlots.get(s) ?? null, you: s === ws })),
+    away: opts.devices?.away(new Set(screenDevices.values())) ?? []
   })
   /** every screen gets the list, each with its own row marked `you` */
   const broadcastConnections = (): void => {
@@ -813,22 +819,41 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   }
   /** a socket went away: its row goes from every list */
   const dropScreen = (ws: WebSocket): void => {
-    if (screens.delete(ws)) broadcastConnections()
+    if (!screens.delete(ws)) return
+    leave(ws)
+    broadcastConnections()
+  }
+  /** a LAN screen's device was last seen now (its socket closed) */
+  const leave = (ws: WebSocket): void => {
+    const device = screenDevices.get(ws)
+    if (device === undefined) return
+    screenDevices.delete(ws)
+    // the same device may still be open in another tab
+    if (![...screenDevices.values()].includes(device)) opts.devices?.left(device)
   }
   /**
    * screen.view: what this screen shows now. A view that is not one, or a kind or HUD context that is not one, is
-   * refused and changes nothing. This PC's connections are its windows; a LAN device is never one
+   * refused and changes nothing, as is a device id that is not one. This PC's connections are its windows; a LAN
+   * device is never one. A LAN device that sends its id is remembered (devices.json); a PC window never is
    */
   function screenView(ws: WebSocket, msg: Extract<ClientMsg, { type: 'screen.view' }>): Ack {
     const requestId = msg.requestId
-    const { kind, view, hud } = msg as { kind: unknown; view: unknown; hud: unknown }
+    const { kind, view, hud, device } = msg as { kind: unknown; view: unknown; hud: unknown; device: unknown }
     if (!isViewId(view) || typeof kind !== 'string' || !SCREEN_KINDS.includes(kind) || (hud !== undefined && hud !== 'ship' && hud !== 'foot')) {
       return { type: 'ack', requestId, ok: false, error: 'screen.view needs a kind and a view' }
     }
+    if (device !== undefined && !isDeviceId(device)) return { type: 'ack', requestId, ok: false, error: 'screen.view: the device id is not one' }
     const local = localSockets.has(ws)
     const shown: ScreenKind = local ? 'window' : kind === 'window' ? 'browser' : (kind as ScreenKind)
     const id = screens.get(ws)?.id ?? `s${++screenIds}`
-    screens.set(ws, { id, kind: shown, view, hud: view === 'hud' ? ((hud as 'ship' | 'foot' | undefined) ?? null) : null })
+    const shownHud = view === 'hud' ? ((hud as 'ship' | 'foot' | undefined) ?? null) : null
+    screens.set(ws, { id, kind: shown, view, hud: shownHud })
+    if (!local && device !== undefined && opts.devices && shown !== 'window') {
+      // a device that changed its id on this socket (storage cleared) leaves its old one behind
+      if (screenDevices.get(ws) !== device) leave(ws)
+      screenDevices.set(ws, device)
+      opts.devices.seen(device, { kind: shown, view, hud: shownHud })
+    }
     broadcastConnections()
     return { type: 'ack', requestId, ok: true }
   }
@@ -993,6 +1018,14 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     if (msg.type === 'screen.view') {
       // per connection, so no ack caching: a screen that reconnects says it again
       return send(ws, screenView(ws, msg))
+    }
+    if (msg.type === 'device.forget') {
+      // the PC's list: a tablet may not; no ack caching, forgetting twice finds nothing the second time
+      if (!localSockets.has(ws)) return send(ws, { type: 'ack', requestId, ok: false, error: DEVICE_FORGET_LOCAL_ONLY })
+      const id = (msg as { id: unknown }).id
+      if (typeof id !== 'string' || !opts.devices?.forget(id)) return send(ws, { type: 'ack', requestId, ok: false, error: 'NO SUCH DEVICE' })
+      send(ws, { type: 'ack', requestId, ok: true })
+      return broadcastConnections()
     }
     if (msg.type === 'window.open') {
       // the window opens on this PC: a tablet may not; no ack caching, each press is a window
@@ -1413,6 +1446,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     if (!front) return
     for (const ws of clients) ws.terminate()
     clients.clear()
+    for (const ws of [...screenDevices.keys()]) leave(ws)
     screens.clear()
     for (const fanout of subscribers.values()) fanout.dispose()
     subscribers.clear()

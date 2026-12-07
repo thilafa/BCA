@@ -290,6 +290,23 @@ export interface ScreenInfo {
   you: boolean
 }
 
+/**
+ * A paired LAN device BCA remembers that is not connected now (Connections, "paired · not connected now"). PC windows
+ * are not devices. `id` names it for device.forget only: it is not the id the device keeps.
+ */
+export interface AwayDevice {
+  id: string
+  kind: Exclude<ScreenKind, 'window'>
+  /** the view it showed last, with the HUD's context while that was the HUD */
+  view: ViewId
+  hud: 'ship' | 'foot' | null
+  /** when it was last connected (ISO) */
+  lastSeen: string
+}
+
+/** The ack error for device.forget from a LAN device: the list is the PC's. */
+export const DEVICE_FORGET_LOCAL_ONLY = 'DEVICES CAN ONLY BE FORGOTTEN ON THIS PC'
+
 /** The ack error for window.open from a LAN device: the window opens on this PC. */
 export const WINDOW_LOCAL_ONLY = 'NEW WINDOWS CAN ONLY BE OPENED ON THIS PC'
 
@@ -346,9 +363,13 @@ export type ClientMsg =
   | { type: 'flight.actionLog'; requestId: string }
   /**
    * what this screen shows, sent on open and on every change (Connections). `view` must be a VIEW_IDS member, else it
-   * is refused; `hud` is the HUD's context while the view is the HUD. A connection from this PC is always a window
+   * is refused; `hud` is the HUD's context while the view is the HUD. A connection from this PC is always a window.
+   * `device`: the id this device keeps in its own storage (8-64 letters, digits, `-` or `_`, else the view is
+   * refused); the PC remembers a LAN device by it (Connections' "paired · not connected now"), never a PC window
    */
-  | { type: 'screen.view'; requestId: string; kind: ScreenKind; view: ViewId; hud?: 'ship' | 'foot' }
+  | { type: 'screen.view'; requestId: string; kind: ScreenKind; view: ViewId; hud?: 'ship' | 'foot'; device?: string }
+  /** forgets a remembered device that is not connected now (its AwayDevice id); this PC only (DEVICE_FORGET_LOCAL_ONLY) */
+  | { type: 'device.forget'; requestId: string; id: string }
   /** opens another BCA window on this PC; this PC only (WINDOW_LOCAL_ONLY) */
   | { type: 'window.open'; requestId: string }
 
@@ -387,9 +408,10 @@ export type ServerMsg =
     }
   /**
    * the screens connected now (those that said what they show), in the order they first did; sent on connect, and to
-   * everyone when a screen comes, goes or changes its view. `you` is set per recipient. `hostName`: this PC's name
+   * everyone when a screen comes, goes or changes its view. `you` is set per recipient. `hostName`: this PC's name.
+   * `away`: the remembered LAN devices not connected now, last seen first
    */
-  | { type: 'connections'; hostName: string; screens: ScreenInfo[] }
+  | { type: 'connections'; hostName: string; screens: ScreenInfo[]; away: AwayDevice[] }
   /** sent once per connection after the snapshot: whether this connection is from this PC (only those may change API keys) */
   | { type: 'session'; local: boolean }
   /** the shared view, sent after the session message and on every change */

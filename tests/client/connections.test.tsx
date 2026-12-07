@@ -2,7 +2,7 @@
 // windows, then the LAN screens, marks THIS SCREEN, and offers NEW WINDOW on the PC only (Review Focus 2).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import type { ClientMsg, ScreenInfo, ServerMsg } from '@shared/protocol'
+import type { AwayDevice, ClientMsg, ScreenInfo, ServerMsg } from '@shared/protocol'
 import { App } from '../../src/client/App'
 import { useBca } from '../../src/client/BcaProvider'
 import { BcaConnection } from '../../src/client/connection'
@@ -81,7 +81,11 @@ describe('the connection', () => {
   })
   afterEach(() => vi.useRealTimers())
   const make = (): BcaConnection => new BcaConnection({ pageUrl: 'http://localhost:1/', WebSocketImpl: MockSocket as unknown as typeof WebSocket })
-  const views = (s: MockSocket) => s.sent.filter((m) => m.type === 'screen.view').map(({ requestId: _r, ...m }) => m)
+  const views = (s: MockSocket) =>
+    s.sent.filter((m) => m.type === 'screen.view').map((m) => {
+      const { requestId: _r, device: _d, ...rest } = m as Extract<ClientMsg, { type: 'screen.view' }>
+      return rest
+    })
 
   it('says what this screen shows once open, on every change, and again on a new socket', () => {
     const c = make()
@@ -101,6 +105,40 @@ describe('the connection', () => {
     c.dispose()
   })
 
+  it("sends this screen's device id with every screen.view, the same one on a new socket", () => {
+    localStorage.removeItem('bca.device.v1')
+    const c = make()
+    c.connect()
+    c.setScreenView({ kind: 'phone', view: 'hud', hud: 'ship' })
+    const s1 = MockSocket.all[0]!
+    s1.open()
+    const sent = s1.sent.find((m) => m.type === 'screen.view') as Extract<ClientMsg, { type: 'screen.view' }>
+    expect(sent.device).toBe(localStorage.getItem('bca.device.v1'))
+    expect(sent.device).toMatch(/^[A-Za-z0-9_-]{8,64}$/)
+    s1.close()
+    vi.advanceTimersByTime(500)
+    const s2 = MockSocket.all[1]!
+    s2.open()
+    expect((s2.sent.find((m) => m.type === 'screen.view') as { device?: string }).device).toBe(sent.device)
+    c.dispose()
+  })
+
+  it('keeps the away devices and asks the PC to forget one', async () => {
+    const c = make()
+    c.connect()
+    const s = MockSocket.all[0]!
+    s.open()
+    const away = [{ id: 'f00d', kind: 'phone' as const, view: 'hud' as const, hud: 'ship' as const, lastSeen: '2026-12-06T10:00:00.000Z' }]
+    s.receive({ type: 'connections', hostName: 'pc', screens: [], away })
+    expect(c.getSnapshot().connections).toEqual({ hostName: 'pc', screens: [], away })
+    const forgot = c.forgetDevice('f00d')
+    const msg = s.sent.find((m) => m.type === 'device.forget')!
+    expect(msg).toMatchObject({ type: 'device.forget', id: 'f00d' })
+    s.receive({ type: 'ack', requestId: msg.requestId, ok: true })
+    await expect(forgot).resolves.toEqual({ ok: true, error: undefined })
+    c.dispose()
+  })
+
   it("passes the page's window slot on to its socket", () => {
     new BcaConnection({ pageUrl: 'http://127.0.0.1:4787/?window=2', WebSocketImpl: MockSocket as unknown as typeof WebSocket }).connect()
     expect(MockSocket.all[0]!.url).toBe('ws://127.0.0.1:4787/ws?window=2')
@@ -112,8 +150,8 @@ describe('the connection', () => {
     const s = MockSocket.all[0]!
     s.open()
     const screens: ScreenInfo[] = [{ id: 's1', host: true, kind: 'window', slot: 1, view: 'home', hud: null, you: true }]
-    s.receive({ type: 'connections', hostName: 'GAMING-PC', screens })
-    expect(c.getSnapshot().connections).toEqual({ hostName: 'GAMING-PC', screens })
+    s.receive({ type: 'connections', hostName: 'GAMING-PC', screens, away: [] })
+    expect(c.getSnapshot().connections).toEqual({ hostName: 'GAMING-PC', screens, away: [] })
     const opened = c.openWindow()
     const msg = s.sent.find((m) => m.type === 'window.open')!
     s.receive({ type: 'ack', requestId: msg.requestId, ok: true })
@@ -136,7 +174,7 @@ describe('the CONNECTIONS view', () => {
   })
 
   it('lists the host with its windows indented, then the LAN screens, each with its view', () => {
-    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, connections: { hostName: 'gaming-pc', screens: LIST } }))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, connections: { hostName: 'gaming-pc', screens: LIST, away: [] } }))
     render(<ConnectionsScreen onPair={() => {}} />)
     expect(screen.getByRole('heading', { name: 'CONNECTIONS' })).toBeInTheDocument()
     const rows = screen.getAllByRole('listitem')
@@ -162,7 +200,7 @@ describe('the CONNECTIONS view', () => {
 
   it('in another PC window, tags that window THIS SCREEN and keeps HOST on the host row', () => {
     const mine = LIST.map((s) => ({ ...s, you: s.id === 'c' }))
-    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, connections: { hostName: 'pc', screens: mine } }))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, connections: { hostName: 'pc', screens: mine, away: [] } }))
     render(<ConnectionsScreen onPair={() => {}} />)
     const rows = screen.getAllByRole('listitem')
     expect(within(rows[0]!).getByText('HOST')).toBeInTheDocument()
@@ -174,7 +212,7 @@ describe('the CONNECTIONS view', () => {
   it('on the PC offers NEW WINDOW and PAIR A SCREEN', () => {
     const openWindow = vi.fn().mockResolvedValue({ ok: true })
     const onPair = vi.fn()
-    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, openWindow, connections: { hostName: 'pc', screens: LIST } }))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, openWindow, connections: { hostName: 'pc', screens: LIST, away: [] } }))
     render(<ConnectionsScreen onPair={onPair} />)
     fireEvent.click(screen.getByRole('button', { name: 'NEW WINDOW' }))
     expect(openWindow).toHaveBeenCalledTimes(1)
@@ -184,7 +222,7 @@ describe('the CONNECTIONS view', () => {
 
   it('names PC windows by their slot: the main window is WINDOW 1, and a closed one leaves the others named', () => {
     const left = [row({ id: 'c', host: true, kind: 'window', slot: 3, view: 'hud' }), row({ id: 'a', host: true, kind: 'window', slot: 1, view: 'home' })]
-    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, connections: { hostName: 'pc', screens: left } }))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, connections: { hostName: 'pc', screens: left, away: [] } }))
     render(<ConnectionsScreen onPair={() => {}} />)
     const rows = screen.getAllByRole('listitem').slice(1)
     expect(rows.map((r) => r.querySelector('.conn-window-name')!.textContent)).toEqual(['WINDOW 1', 'WINDOW 3'])
@@ -192,7 +230,7 @@ describe('the CONNECTIONS view', () => {
 
   it('NEW WINDOW shows why it was refused, or that the request failed', async () => {
     const openWindow = vi.fn().mockResolvedValueOnce({ ok: false, error: 'NEW WINDOWS ARE NOT AVAILABLE' }).mockRejectedValueOnce(new Error('disconnected'))
-    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, openWindow, connections: { hostName: 'pc', screens: LIST } }))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, openWindow, connections: { hostName: 'pc', screens: LIST, away: [] } }))
     render(<ConnectionsScreen onPair={() => {}} />)
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'NEW WINDOW' })))
     expect(screen.getByRole('alert')).toHaveTextContent('NEW WINDOWS ARE NOT AVAILABLE')
@@ -202,7 +240,7 @@ describe('the CONNECTIONS view', () => {
 
   it('on a tablet hides NEW WINDOW, and tags its own row THIS SCREEN', () => {
     const mine = LIST.map((s) => ({ ...s, you: s.id === 'b' }))
-    vi.mocked(useBca).mockReturnValue(bcaApi({ local: false, connections: { hostName: 'pc', screens: mine } }))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: false, connections: { hostName: 'pc', screens: mine, away: [] } }))
     render(<ConnectionsScreen onPair={() => {}} />)
     expect(screen.queryByRole('button', { name: 'NEW WINDOW' })).toBeNull()
     expect(screen.getByRole('button', { name: 'PAIR A SCREEN' })).toBeInTheDocument()
@@ -213,11 +251,68 @@ describe('the CONNECTIONS view', () => {
 
   it('numbers screens of one kind when there are several', () => {
     const two = [row({ id: 'a', host: true, kind: 'window', slot: 1 }), row({ id: 'b' }), row({ id: 'c', kind: 'browser' }), row({ id: 'd' })]
-    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, connections: { hostName: 'pc', screens: two } }))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, connections: { hostName: 'pc', screens: two, away: [] } }))
     render(<ConnectionsScreen onPair={() => {}} />)
     const rows = screen.getAllByRole('listitem')
     expect(rows[0]).toHaveTextContent('1 WINDOW')
     expect(rows.slice(2).map((r) => r.querySelector('.conn-name')!.textContent)).toEqual(['TABLET 1', 'BROWSER', 'TABLET 2'])
+  })
+})
+
+const AWAY: AwayDevice[] = [
+  { id: 'aa11', kind: 'phone', view: 'hud', hud: 'foot', lastSeen: '2026-12-06T09:30:00.000Z' },
+  { id: 'bb22', kind: 'tablet', view: 'cargo/hold', hud: null, lastSeen: '2026-12-01T12:00:00.000Z' }
+]
+
+describe('the CONNECTIONS view: paired devices away', () => {
+  beforeEach(() => {
+    vi.mocked(useBca).mockReset()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-06T12:00:00.000Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('lists them after the connected screens, dimmed, with their last view and when they were last seen', () => {
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, connections: { hostName: 'pc', screens: LIST, away: AWAY } }))
+    render(<ConnectionsScreen onPair={() => {}} />)
+    const rows = screen.getAllByRole('listitem')
+    expect(rows.map((r) => r.getAttribute('data-row'))).toEqual(['host', 'window', 'window', 'lan', 'lan', 'away', 'away'])
+    const [phone, tablet] = rows.slice(5)
+    expect(phone).toHaveClass('conn-away')
+    // the connected PHONE is PHONE; the away one is a second phone
+    expect(phone!.querySelector('.conn-name')).toHaveTextContent('PHONE 2')
+    expect(phone).toHaveTextContent('paired · not connected now')
+    expect(phone).toHaveTextContent('HUD › ON FOOT')
+    expect(phone!.querySelector('.conn-line')!.textContent).toMatch(/last seen \d{2}:\d{2}$/)
+    expect(tablet!.querySelector('.conn-name')).toHaveTextContent('TABLET 2')
+    expect(tablet).toHaveTextContent('CARGO › HOLD')
+    expect(tablet!.querySelector('.conn-line')!.textContent).toMatch(/last seen 1 DEC$/)
+    // never THIS SCREEN: this screen is connected
+    expect(within(phone!).queryByText('THIS SCREEN')).toBeNull()
+  })
+
+  it('names an away device by its kind alone when it is the only one of its kind', () => {
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, connections: { hostName: 'pc', screens: [], away: [AWAY[0]!] } }))
+    render(<ConnectionsScreen onPair={() => {}} />)
+    expect(screen.getAllByRole('listitem')[1]!.querySelector('.conn-name')).toHaveTextContent(/^PHONE$/)
+  })
+
+  it('FORGET on the PC asks the PC to forget that device, and shows a refusal', async () => {
+    const forgetDevice = vi.fn().mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, error: 'NO SUCH DEVICE' })
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, forgetDevice, connections: { hostName: 'pc', screens: [], away: AWAY } }))
+    render(<ConnectionsScreen onPair={() => {}} />)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'FORGET TABLET' })))
+    expect(forgetDevice).toHaveBeenCalledWith('bb22')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'FORGET PHONE' })))
+    expect(screen.getByRole('alert')).toHaveTextContent('NO SUCH DEVICE')
+  })
+
+  it('a LAN device sees the away rows but no FORGET', () => {
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: false, connections: { hostName: 'pc', screens: LIST, away: AWAY } }))
+    render(<ConnectionsScreen onPair={() => {}} />)
+    expect(screen.getAllByRole('listitem').filter((r) => r.getAttribute('data-row') === 'away')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /FORGET/ })).toBeNull()
   })
 })
 
@@ -239,7 +334,7 @@ describe('the shell', () => {
   })
 
   it('shows CONNECTIONS from the menu, and PAIR A SCREEN opens Settings at SECOND SCREEN', () => {
-    vi.mocked(useBca).mockReturnValue(bcaApi({ local: false, connections: { hostName: 'pc', screens: LIST } }))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ local: false, connections: { hostName: 'pc', screens: LIST, away: [] } }))
     startAt('home')
     render(<App />)
     goTo('CONNECTIONS')
