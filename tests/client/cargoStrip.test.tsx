@@ -116,6 +116,49 @@ describe('+ CONTRACT', () => {
     expect(screen.queryByRole('dialog', { name: 'Add a contract' })).toBeNull()
   })
 
+  it('takes the focus on open, keeps Tab inside, and gives it back to + CONTRACT on close (M1)', () => {
+    startAt('cargo/route')
+    render(<App />)
+    const add = within(strip()).getByRole('button', { name: '+ CONTRACT' })
+    add.focus()
+    fireEvent.click(add)
+    const chooser = screen.getByRole('dialog', { name: 'Add a contract' })
+    const close = within(chooser).getByRole('button', { name: 'Close' })
+    const capture = within(chooser).getByRole('button', { name: 'CAPTURE SCREEN' })
+    const byHand = within(chooser).getByRole('button', { name: 'ENTER BY HAND' })
+    expect(document.activeElement).toBe(capture)
+    // Tab past the last choice wraps to the first control, Shift+Tab before the first wraps to the last
+    byHand.focus()
+    fireEvent.keyDown(byHand, { key: 'Tab' })
+    expect(document.activeElement).toBe(close)
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(byHand)
+    // Tab between the inner controls is left to the browser (not prevented)
+    capture.focus()
+    expect(fireEvent.keyDown(capture, { key: 'Tab' })).toBe(true)
+    // Esc closes and the focus returns to the button that opened it
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Add a contract' })).toBeNull()
+    expect(document.activeElement).toBe(within(strip()).getByRole('button', { name: '+ CONTRACT' }))
+    // and after ×, from the Manifest's own + CONTRACT
+    goTo('MANIFEST')
+    const own = within(screen.getByRole('main')).getByRole('button', { name: '+ CONTRACT' })
+    own.focus()
+    fireEvent.click(own)
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Add a contract' })).getByRole('button', { name: 'Close' }))
+    expect(document.activeElement).toBe(within(screen.getByRole('main')).getByRole('button', { name: '+ CONTRACT' }))
+  })
+
+  it('with CAPTURE SCREEN off (the PC unreachable) the focus goes to the first control that can take it', () => {
+    vi.mocked(useBca).mockReturnValue(bcaApi({ plan: PLAN, connected: false }))
+    startAt('cargo/route')
+    render(<App />)
+    fireEvent.click(within(strip()).getByRole('button', { name: '+ CONTRACT' }))
+    const chooser = screen.getByRole('dialog', { name: 'Add a contract' })
+    expect(within(chooser).getByRole('button', { name: 'CAPTURE SCREEN' })).toBeDisabled()
+    expect(chooser.contains(document.activeElement)).toBe(true)
+  })
+
   it('there is no SCAN button on any CARGO view', () => {
     startAt('cargo/manifest')
     render(<App />)
