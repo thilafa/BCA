@@ -20,14 +20,9 @@ export interface PastStopPanelProps {
 export function PastStopPanel({ view, boxesAboard, contracts, codes, locationById }: PastStopPanelProps): React.JSX.Element {
   const loadedId = useId()
   const deliveredId = useId()
-  const destinationOf = (objectiveId: string): string | null => {
-    for (const c of Object.values(contracts)) {
-      const o = c.objectives.find((x) => x.id === objectiveId)
-      if (o) return o.destination
-    }
-    return null
-  }
-  const aboard = view.after.filter((a) => (boxesAboard.get(a.objectiveId) ?? 0) > 0)
+  const destinations = new Map(Object.values(contracts).flatMap((c) => c.objectives.map((o) => [o.id, o.destination] as const)))
+  // still aboard: by its boxes, or by its SCU when no box of it is counted (no hold plan for it)
+  const aboard = view.after.filter((a) => (boxesAboard.get(a.objectiveId) ?? 0) > 0 || a.aboardScu > 0)
   const delivered = view.after.flatMap((a) => a.delivered.map((d, k) => ({ a, d, key: `${a.objectiveId}|${k}` })))
   return (
     <div className="panel past-stop-panel">
@@ -44,7 +39,7 @@ export function PastStopPanel({ view, boxesAboard, contracts, codes, locationByI
               return (
                 <li key={a.objectiveId} className="past-stop-line">
                   <CargoMark mark={codeOf(codes, a.commodity)} commodity={a.commodity} />
-                  <span className="mono">{aboardText(boxesAboard.get(a.objectiveId) ?? 0, destinationOf(a.objectiveId), locationById)}</span>
+                  <span className="mono">{aboardText(boxesAboard.get(a.objectiveId) ?? 0, a.aboardScu, destinations.get(a.objectiveId) ?? null, locationById)}</span>
                   {part && <span className="past-stop-part mono">{part}</span>}
                 </li>
               )

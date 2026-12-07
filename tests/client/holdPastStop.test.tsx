@@ -1,8 +1,10 @@
 // SHOW IN HOLD (spec 2026-12-07-past-stops §5.3, P8, P9): the Hold opens on the next stop BEFORE LOADING with the boxes
 // loaded at a done stop lit, a bar naming the stop by place and clock (no stop number) with CLEAR, and a side panel.
+import { useState } from 'react'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Location } from '@core/data/reference'
+import type { HeldStop } from '@core/hold/stopWork'
 import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
 import type { PastStopView } from '@core/model/pastStops'
 import type { PlanStop } from '@core/plan/buildPlan'
@@ -150,5 +152,45 @@ describe('SHOW IN HOLD', () => {
     expect(onClearPastStop).toHaveBeenCalledTimes(1)
     expect(bright()).toEqual(['C3:0#0', 'C3:0#1'])
     expect(screen.queryByText(/^BOXES LOADED AT /)).toBeNull()
+  })
+
+  it('objective aboard with no box counted reads its SCU', () => {
+    const extra: PastStopView = {
+      ...VIEW,
+      after: [...VIEW.after, { objectiveId: 'C3:0', commodity: 'Gold', pickedHereScu: 8, pickedTotalScu: 8, delivered: [], aboardScu: 8 }]
+    }
+    const { stops, hold } = aboard()
+    vi.mocked(useBca).mockReturnValue(api(stops, { ...hold, boxes: hold.boxes.filter((b) => b.objectiveId !== 'C3:0') }))
+    render(<HoldScreen pastStop={extra} onClearPastStop={vi.fn()} />)
+    expect(within(panel()).getByText('8 SCU ABOARD → EVERUS HARBOR')).toBeInTheDocument()
+  })
+
+  it('on a held stop it shows the normal view, lit, with the panel; CLEAR brings the held view back', () => {
+    const held: HeldStop = {
+      locationId: 'everus',
+      at: '2026-12-03T10:00:00.000Z',
+      work: {
+        locationId: 'everus',
+        unload: [],
+        load: [{ id: 'L1#0', size: 8, objectiveId: 'C9:0', contractId: 'C9', destId: 'seraphim', commodity: 'Gold', placement: at('L1#0', 0), offGrid: false }]
+      }
+    }
+    const { stops, hold } = aboard()
+    vi.mocked(useBca).mockReturnValue({ ...api(stops, hold), view: { camera: null, held, arrivedSince: false } })
+    const HOLDING = 'HOLDING EVERUS HARBOR · CONFIRMED FROM THE GAME'
+    function Opener(): React.JSX.Element {
+      const [pastStop, setPastStop] = useState<PastStopView | null>(VIEW)
+      return <HoldScreen pastStop={pastStop} onClearPastStop={() => setPastStop(null)} />
+    }
+    render(<Opener />)
+    expect(screen.queryByText(HOLDING)).toBeNull()
+    expect(bright()).toEqual(STIMS)
+    expect(last().fadeOthers).toBe(true)
+    expect(panel()).toBeInTheDocument()
+    fireEvent.click(within(bar()).getByRole('button', { name: 'CLEAR' }))
+    expect(screen.getByText(HOLDING)).toBeInTheDocument()
+    expect(screen.queryByText(/^BOXES LOADED AT /)).toBeNull()
+    expect(screen.queryByRole('region', { name: 'LOADED HERE' })).toBeNull()
+    expect(bright()).toEqual(['held:L1#0'])
   })
 })

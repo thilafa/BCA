@@ -36,9 +36,12 @@ export function afterText(after: PastAfter, mark: string, locationById: Readonly
 export const loadedAtText = (view: Pick<PastStopView, 'place' | 'at'>, locationById: ReadonlyMap<string, Location>): string =>
   `BOXES LOADED AT ${placeName(view.place, locationById)} · ${logClock(view.at)}`
 
-/** a SHOW IN HOLD side panel line for boxes still aboard: `4 BOXES ABOARD → BAIJINI POINT` */
-export const aboardText = (boxes: number, destination: string | null, locationById: ReadonlyMap<string, Location>): string =>
-  `${boxesText(boxes)} ABOARD → ${placeName(destination, locationById)}`
+/**
+ * a SHOW IN HOLD side panel line for boxes still aboard: `4 BOXES ABOARD → BAIJINI POINT`; with no box counted (no hold
+ * plan for them), by SCU: `32 SCU ABOARD → BAIJINI POINT`
+ */
+export const aboardText = (boxes: number, scu: number, destination: string | null, locationById: ReadonlyMap<string, Location>): string =>
+  `${boxes > 0 ? boxesText(boxes) : `${scu} SCU`} ABOARD → ${placeName(destination, locationById)}`
 
 /** an objective picked up at more than one stop (P2): `PART LOADED HERE (32 OF 64 SCU)`; empty when it all came from here */
 export const partText = (after: PastAfter): string =>

@@ -125,9 +125,12 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   // the row or chip hovered and the one pinned (a box row pinned is the selected box), shared by lists and legend
   const focus = useHoldFocus()
   // SHOW IN HOLD (P9): a done stop given opens the hold as it is now (the next stop, BEFORE LOADING) with its boxes pinned
-  const pastStopKey = pastStop ? `${pastStop.index}|${pastStop.at}` : ''
+  const pastStopKey = pastStop ? `${pastStop.index}|${pastStop.at}|${pastStop.objectiveIds.join(',')}` : ''
+  // the done stop whose highlight ended (CLEAR or another focus choice): it stays given until the opener lets it go
+  const [endedKey, setEndedKey] = useState<string | null>(null)
   useEffect(() => {
     if (!pastStop) return
+    setEndedKey(null)
     setOffset(0)
     setPhase('before')
     focus.setPin({ kind: 'stop', objectiveIds: pastStop.objectiveIds })
@@ -137,13 +140,18 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   const stopPinned = useRef(false)
   const clearPastStop = useRef(onClearPastStop)
   clearPastStop.current = onClearPastStop
+  const currentKey = useRef(pastStopKey)
+  currentKey.current = pastStopKey
   useEffect(() => {
     if (focus.pin?.kind === 'stop') stopPinned.current = true
     else if (stopPinned.current) {
       stopPinned.current = false
+      setEndedKey(currentKey.current)
       clearPastStop.current?.()
     }
   }, [focus.pin])
+  // while it lasts, the normal next-stop view stands in for a held stop: the held view has no stop pin nor panel
+  const pastStopActive = pastStop !== null && endedKey !== pastStopKey
   // what a box's colour means on this device: its destination or its cargo
   const [colorBy, setColorBy] = useColorBy()
   // rows the owner unticked, by box id: a plan change (a contract accepted mid-stop) keeps them while
@@ -257,7 +265,7 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   const nameOf = (id: string): string => locationById.get(id)?.name ?? id
   const letters = holdLetters(stops, plan.hold.boxes, nameOf)
   // a stop the game confirmed on its own stays in place of the next stop until released (§5.7); later stops preview
-  const heldStop = offset === 0 ? (shared?.held ?? null) : null
+  const heldStop = offset === 0 && !pastStopActive ? (shared?.held ?? null) : null
   const heldScene = heldStop ? overlayScene(heldStop, plan) : null
   const badged = (groups: CheckGroup[], badge: (r: BoxInfo, i: number, g: CheckGroup) => string): CheckGroup<ChecklistRow>[] =>
     groups.map((g) => ({ ...g, rows: g.rows.map((r, i) => ({ ...r, badge: badge(r, i, g) })) }))
@@ -433,7 +441,7 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
 
   // SHOW IN HOLD: the bar and the side panel while the done stop's pin holds
-  const shownPastStop = pastStop && focus.pin?.kind === 'stop' ? pastStop : null
+  const shownPastStop = pastStopActive && focus.pin?.kind === 'stop' ? pastStop : null
   const boxesAboard = new Map<string, number>()
   for (const id of toggles.aboard) {
     const objectiveId = objectiveOf.get(id)
