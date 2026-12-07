@@ -468,6 +468,7 @@ npm run dist        # build the Windows installer into dist/
 - **Ship speeds.** `npm run fetch:ship-speeds` regenerates `data/reference/ship-speeds.json` (the FLIGHT dial's
   per-ship SCM, boost and top speeds) from the Star Citizen Wiki API; run it by hand after a game version changes the
   speeds, and commit the file. Raw pages are cached under `.cache/`.
+
 **Git worktrees.** A worktree must be a complete, independent copy. Create it, then set it up from inside it:
 
 ```
