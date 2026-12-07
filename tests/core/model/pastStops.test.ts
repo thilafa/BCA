@@ -17,7 +17,8 @@ const contract = (id: string, objectives: Objective[]): Contract => ({
   objectives, provenance: {}, conflicts: []
 })
 const cargo = (contractId: string, side: 'pick' | 'drop', scu: number, boxes = scu / 16): StopCargo => ({ contractId, side, scu, boxes })
-const move = (objectiveId: string, side: 'pick' | 'drop', scu: number, boxes = scu / 16, legId: string | null = null): StopMove => ({ objectiveId, legId, side, scu, boxes })
+/** the contract defaults to the objective id's prefix (`K:0` → `K`) */
+const move = (objectiveId: string, side: 'pick' | 'drop', scu: number, boxes = scu / 16, legId: string | null = null, contractId = objectiveId.split(':')[0]!): StopMove => ({ contractId, objectiveId, legId, side, scu, boxes })
 const stop = (place: string | null, at: string, c: StopCargo[], moves?: StopMove[]): StopRecord => ({ place, at, cargo: c, ...(moves ? { moves } : {}), leg: null })
 
 function state(contracts: Contract[], stops: StopRecord[], aboard: Record<string, number> = {}): Pick<AppState, 'run' | 'contracts' | 'aboard'> {
@@ -150,22 +151,40 @@ describe('pastStopView', () => {
   })
 
   // controller ruling: a move whose objective no longer exists is skipped
-  it('skips a move whose objective no longer exists', () => {
+  it("a removed contract's moves still count toward the check but show nothing", () => {
     const k = contract('K', [objective('K:0', 'Gold', [P], D)])
-    // a contract missing from state.contracts: its cargo entry is skipped, so the stop's moves stay trusted
+    // contract X is missing from state.contracts: its cargo entry and its (stale) move match, so the stop stays trusted
     const s = state([k], [stop(P, T(0), [cargo('K', 'pick', 32, 2), cargo('X', 'pick', 16, 1)], [move('K:0', 'pick', 32, 2), move('X:0', 'pick', 16, 1)])])
     const view = pastStopView(s, 0)!
     expect(view.lines.map((l) => l.objectiveId)).toEqual(['K:0'])
     expect(view.objectiveIds).toEqual(['K:0'])
   })
 
-  it('an objective deleted from its contract makes the stop fall back to the legacy rule', () => {
-    // K:1 was picked up here and later deleted: K's moves (32) no longer sum to its cargo (48)
+  // controller ruling: a move whose objective no longer exists counts toward its contract's sum but is skipped
+  it('skips a move whose objective was deleted from its contract, keeping the trusted moves', () => {
+    // K:1 was picked up here and later deleted: K's moves (32 + 16) still sum to its cargo (48)
     const k = contract('K', [objective('K:0', 'Gold', [P], D)])
-    const s = state([k], [stop(P, T(0), [cargo('K', 'pick', 48, 3)], [move('K:0', 'pick', 32, 2), move('K:1', 'pick', 16, 1)])])
+    const s = state([k], [stop(P, T(0), [cargo('K', 'pick', 48, 3)], [move('K:0', 'pick', 32, 2), move('K:1', 'pick', 16, 1)])], { 'K:0': 32 })
     const view = pastStopView(s, 0)!
-    expect(view.lines).toEqual([{ side: 'pick', contractId: 'K', objectiveId: 'K:0', commodity: 'Gold', scu: 48, boxes: 3, other: D }])
-    expect(view.lines.some((l) => l.objectiveId === 'K:1')).toBe(false)
+    expect(view.lines).toEqual([{ side: 'pick', contractId: 'K', objectiveId: 'K:0', commodity: 'Gold', scu: 32, boxes: 2, other: D }])
+    expect(view.after.map((a) => [a.objectiveId, a.pickedHereScu, a.pickedTotalScu])).toEqual([['K:0', 32, 32]])
+    expect(view.objectiveIds).toEqual(['K:0'])
+  })
+
+  // controller ruling: fail closed both ways
+  it('a move with no cargo entry for its contract and side uses the legacy rule', () => {
+    const k = contract('K', [objective('K:0', 'Gold', [P], D), objective('K:1', 'Tin', [P], D)])
+    // K's pick sums (32 = 32), but a drop move of K has no drop cargo entry
+    const s = state([k], [stop(P, T(0), [cargo('K', 'pick', 32, 2)], [move('K:0', 'pick', 32, 2), move('K:1', 'drop', 16, 1)])])
+    const view = pastStopView(s, 0)!
+    expect(view.lines).toEqual([{ side: 'pick', contractId: 'K', objectiveId: null, commodity: null, scu: 32, boxes: 2, other: null }])
+    expect(view.objectiveIds).toEqual([])
+  })
+
+  it('a move recorded under another contract than its cargo entry uses the legacy rule', () => {
+    const k = contract('K', [objective('K:0', 'Gold', [P], D), objective('K:1', 'Tin', [P], D)])
+    const s = state([k], [stop(P, T(0), [cargo('K', 'pick', 32, 2)], [move('K:0', 'pick', 32, 2, null, 'OTHER')])])
+    expect(pastStopView(s, 0)!.lines[0]!.objectiveId).toBeNull()
   })
 
   // controller ruling: moves are trusted only when they account for every cargo entry

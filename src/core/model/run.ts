@@ -103,7 +103,7 @@ function cargoOf(before: AppState, cmd: Extract<Command, { type: 'cargo.pickedUp
   return {
     place,
     cargo: { contractId: contract.id, side, scu: cmd.scu, boxes },
-    move: { objectiveId: objective.id, legId, side, scu: cmd.scu, boxes }
+    move: { contractId: contract.id, objectiveId: objective.id, legId, side, scu: cmd.scu, boxes }
   }
 }
 
@@ -315,8 +315,6 @@ export function recordPlan(state: AppState, plan: Pick<PlanView, 'stops'>, at: s
  * contract and no stop goes: THIS RUN reads between runs until a contract is next active.
  */
 export function removeContract(state: AppState, id: string): AppState {
-  // its objectives, read before it leaves the state: their moves go with it
-  const objectives = new Set((state.contracts[id]?.objectives ?? []).map((o) => o.id))
   const next = withoutContracts(state, new Set([id]))
   const removedContracts = [...(state.removedContracts ?? []).filter((x) => x !== id), id]
   const run = state.run
@@ -326,7 +324,7 @@ export function removeContract(state: AppState, id: string): AppState {
     if (!s.cargo.some((c) => c.contractId === id)) return [s]
     const cargo = s.cargo.filter((c) => c.contractId !== id)
     if (cargo.length === 0) return []
-    return [s.moves ? { ...s, cargo, moves: s.moves.filter((m) => !objectives.has(m.objectiveId)) } : { ...s, cargo }]
+    return [s.moves ? { ...s, cargo, moves: s.moves.filter((m) => m.contractId !== id) } : { ...s, cargo }]
   })
   const kept: Run | null = contractIds.length === 0 && stops.length === 0 ? null : { ...run, contractIds, stops }
   return { ...next, removedContracts, run: kept }

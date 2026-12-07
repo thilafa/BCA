@@ -266,6 +266,7 @@ const isCargo = (v: unknown): v is StopCargo =>
 
 const isMove = (v: unknown): v is StopMove =>
   isObject(v) &&
+  typeof v.contractId === 'string' &&
   typeof v.objectiveId === 'string' &&
   (v.legId === null || typeof v.legId === 'string') &&
   (v.side === 'pick' || v.side === 'drop') &&

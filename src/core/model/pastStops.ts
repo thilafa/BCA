@@ -3,9 +3,10 @@
  * cargo picked up there, and which objectives it loaded (the hold's SHOW IN HOLD pin). Pure; derived from `run.stops`
  * and the contracts as they are now.
  *
- * A stop's `moves` (per objective) are trusted only when, for each of its `cargo` entries whose contract still exists,
- * the moves of that contract on that side add up to the entry's SCU. Otherwise (a stop recorded before moves existed,
- * one merged into after the upgrade, or one whose objective was deleted since) it falls back to the legacy rule (P3):
+ * A stop's `moves` (per objective) are trusted only when they and its `cargo` account for each other exactly: per
+ * recorded contract and side, the moves (stale ones included) add up to the cargo entry's SCU, and no move lacks a
+ * cargo entry. A move whose objective no longer exists then counts but shows nothing. Otherwise (a stop recorded before
+ * moves existed, or one merged into after the upgrade) it falls back to the legacy rule (P3):
  * a cargo entry resolves to its contract's only objective with a pickup leg at the stop's place (pick) or its
  * destination there (drop); none or several leave it unresolved, and an unresolved pick hides SHOW IN HOLD.
  */
@@ -76,20 +77,27 @@ function ownersOf(contracts: Record<string, Contract>): Owners {
   return owners
 }
 
-/** the stop's moves of live objectives, or null when they do not account for its cargo (legacy rule applies) */
-function trustedMoves(stop: StopRecord, contracts: Record<string, Contract>, owners: Owners): Entry[] | null {
+/** SCU per recorded contract and side */
+function sums(list: readonly { contractId: string; side: 'pick' | 'drop'; scu: number }[]): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const x of list) out.set(`${x.contractId}/${x.side}`, (out.get(`${x.contractId}/${x.side}`) ?? 0) + x.scu)
+  return out
+}
+
+/**
+ * The stop's moves of objectives that still exist, or null when its moves (all of them, stale ones included, by their
+ * recorded contract and side) and its cargo do not account for each other exactly: the legacy rule applies then.
+ */
+function trustedMoves(stop: StopRecord, owners: Owners): Entry[] | null {
   if (!stop.moves) return null
-  const live: Entry[] = []
-  for (const m of stop.moves) {
+  const moved = sums(stop.moves)
+  const carried = sums(stop.cargo)
+  if (moved.size !== carried.size) return null
+  for (const [key, scu] of carried) if (moved.get(key) !== scu) return null
+  return stop.moves.flatMap((m): Entry[] => {
     const owner = owners.get(m.objectiveId)
-    if (owner) live.push({ side: m.side, contractId: owner.contract.id, objectiveId: m.objectiveId, scu: m.scu, boxes: m.boxes })
-  }
-  for (const c of stop.cargo) {
-    if (!contracts[c.contractId]) continue
-    const sum = live.filter((e) => e.contractId === c.contractId && e.side === c.side).reduce((s, e) => s + e.scu, 0)
-    if (sum !== c.scu) return null
-  }
-  return live
+    return owner ? [{ side: m.side, contractId: owner.contract.id, objectiveId: m.objectiveId, scu: m.scu, boxes: m.boxes }] : []
+  })
 }
 
 /** P3: a cargo entry's objective, when exactly one objective of its contract is at the stop's place on that side */
@@ -106,7 +114,7 @@ function legacyEntries(stop: StopRecord, contracts: Record<string, Contract>): E
 }
 
 function entriesOf(stop: StopRecord, contracts: Record<string, Contract>, owners: Owners): Entry[] {
-  return trustedMoves(stop, contracts, owners) ?? legacyEntries(stop, contracts)
+  return trustedMoves(stop, owners) ?? legacyEntries(stop, contracts)
 }
 
 const sumScu = (entries: readonly Entry[]): number => entries.reduce((s, e) => s + e.scu, 0)

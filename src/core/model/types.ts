@@ -136,6 +136,8 @@ export interface StopCargo {
 
 /** what moved for one objective (and pickup leg) at a stop (past stops) */
 export interface StopMove {
+  /** the contract the objective belonged to when it moved (the same id as the stop's cargo entry) */
+  contractId: string
   objectiveId: string
   /** the pickup leg; null for a delivery, or a pickup whose leg is not known */
   legId: string | null

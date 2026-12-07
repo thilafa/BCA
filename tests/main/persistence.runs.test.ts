@@ -75,10 +75,12 @@ describe('state v3 → v4: the run', () => {
 })
 
 describe('stop moves (past stops)', () => {
-  const move = { objectiveId: 'X:0', legId: null, side: 'drop', scu: 8, boxes: 1 }
-  const pickMove = { objectiveId: 'X:0', legId: 'X:0~p0', side: 'pick', scu: 2.5, boxes: 0 }
+  const move = { contractId: 'X', objectiveId: 'X:0', legId: null, side: 'drop', scu: 8, boxes: 1 }
+  const pickMove = { contractId: 'X', objectiveId: 'X:0', legId: 'X:0~p0', side: 'pick', scu: 2.5, boxes: 0 }
   const malformed = [
     5,
+    { ...move, contractId: undefined },
+    { ...move, contractId: 7 },
     { ...move, objectiveId: 7 },
     { ...move, legId: 3 },
     { ...move, side: 'load' },

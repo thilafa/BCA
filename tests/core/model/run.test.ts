@@ -97,8 +97,8 @@ describe('recording stops from every completion path', () => {
         { contractId: 'M', side: 'pick', scu: pick.planned, boxes: pick.boxes.length }
       ],
       moves: [
-        { objectiveId: 'K:0', legId: null, side: 'drop', scu: 32, boxes: 2 },
-        { objectiveId: 'M:0', legId: 'M:0~p0', side: 'pick', scu: pick.planned, boxes: pick.boxes.length }
+        { contractId: 'K', objectiveId: 'K:0', legId: null, side: 'drop', scu: 32, boxes: 2 },
+        { contractId: 'M', objectiveId: 'M:0', legId: 'M:0~p0', side: 'pick', scu: pick.planned, boxes: pick.boxes.length }
       ],
       leg: qtLeg(ref.locationById.get(B), ref.locationById.get(A), ref.locations)
     })
@@ -191,13 +191,13 @@ describe('stop moves (past stops)', () => {
     ok(store.dispatch({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 48 }))
     const stop = store.state.run!.stops[0]!
     const cargo = stop.cargo.find((c) => c.contractId === 'M' && c.side === 'pick')!
-    expect(stop.moves).toEqual([{ objectiveId: 'M:0', legId: 'M:0~p0', side: 'pick', scu: 48, boxes: cargo.boxes }])
+    expect(stop.moves).toEqual([{ contractId: 'M', objectiveId: 'M:0', legId: 'M:0~p0', side: 'pick', scu: 48, boxes: cargo.boxes }])
   })
 
   it('a delivery records legId null', () => {
     const { store } = setup()
     ok(store.dispatch({ type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 8 }))
-    expect(store.state.run!.stops[0]!.moves).toEqual([{ objectiveId: 'K:0', legId: null, side: 'drop', scu: 8, boxes: 1 }])
+    expect(store.state.run!.stops[0]!.moves).toEqual([{ contractId: 'K', objectiveId: 'K:0', legId: null, side: 'drop', scu: 8, boxes: 1 }])
   })
 
   it('merges moves of the same objective, leg and side within one stop', () => {
@@ -219,8 +219,8 @@ describe('stop moves (past stops)', () => {
     expect(stops).toHaveLength(1)
     expect(stops[0]!.cargo).toEqual([{ contractId: 'N', side: 'pick', scu: 48, boxes: 3 }])
     expect(stops[0]!.moves).toEqual([
-      { objectiveId: 'N:0', legId: 'N:0~p0', side: 'pick', scu: 32, boxes: 2 },
-      { objectiveId: 'N:1', legId: 'N:1~p0', side: 'pick', scu: 16, boxes: 1 }
+      { contractId: 'N', objectiveId: 'N:0', legId: 'N:0~p0', side: 'pick', scu: 32, boxes: 2 },
+      { contractId: 'N', objectiveId: 'N:1', legId: 'N:1~p0', side: 'pick', scu: 16, boxes: 1 }
     ])
   })
 
