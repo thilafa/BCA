@@ -5,6 +5,8 @@ import { createActionGate, type ActionGate } from '../../src/main/telemetry/acti
 import { ACTIONS_OFF, ACTION_GUARDED_LOCAL_ONLY, ACTION_PENDING, ACTION_QUEUE_FULL, ACTION_UNAVAILABLE, ACTION_UNKNOWN, type FlightSound } from '@shared/protocol'
 import type { HudFrame, ShipFrame } from '@shared/telemetry'
 import { ALL_ACTIONS } from '@core/flight/actions'
+import { normalise } from '@core/telemetry/normalise'
+import { encodeFrame, FLYING_50, withUnknownField } from '../builders/telemetry'
 
 function ship(over: Partial<ShipFrame> = {}): ShipFrame {
   return {
@@ -18,6 +20,13 @@ function ship(over: Partial<ShipFrame> = {}): ShipFrame {
   }
 }
 const frame = (over: Partial<ShipFrame> = {}): HudFrame => ({ ship: ship(over), actor: null })
+const quantum = (state: 'idle' | 'aligning' | 'traveling', spool: number, calibration: number): Partial<ShipFrame> => ({ quantum: { state, spool, calibration, destination: null, etaSeconds: null } })
+/** a 5.0 vehicle state whose drive is ready to engage */
+const READY_50: Record<string, unknown> = (() => {
+  const f = structuredClone(FLYING_50) as { vehicle: { state: { quantum_travel: Record<string, unknown> } } }
+  Object.assign(f.vehicle.state.quantum_travel, { state: 'QUANTUM_TRAVEL_STATE_ALIGNING', spool_ratio: 1, calibration_ratio: 1 })
+  return f as unknown as Record<string, unknown>
+})()
 
 let calls: { action: string; holdMs: number | null }[]
 let replies: ((status: string) => void)[]
@@ -199,19 +208,93 @@ describe('the action gate refuses', () => {
     expect(calls).toEqual([{ action: 'v_eject', holdMs: null }])
   })
 
-  it('ENGAGE unless the drive is ready (aligned, spool and calibration full) or its state is unavailable', async () => {
+  it('ENGAGE unless the drive is ready (aligned, spool and calibration full)', async () => {
     await gate.connected()
-    const quantum = (state: 'idle' | 'aligning' | 'traveling', spool: number, calibration: number) => ({ quantum: { state, spool, calibration, destination: null, etaSeconds: null } })
     expect(gate.press({ id: 'engage', ...PC }, true, frame(quantum('aligning', 1, 0.5)))).toBe(ACTION_UNAVAILABLE)
     expect(gate.press({ id: 'engage', ...PC }, true, frame(quantum('idle', 1, 1)))).toBe(ACTION_UNAVAILABLE)
     expect(gate.press({ id: 'engage', ...PC }, true, frame(quantum('traveling', 1, 1)))).toBe(ACTION_UNAVAILABLE)
     await settle()
     expect(calls).toEqual([])
     expect(gate.press({ id: 'engage', ...PC }, true, frame(quantum('aligning', 1, 1)))).toBeNull()
-    await vi.advanceTimersByTimeAsync(3000)
-    expect(gate.press({ id: 'engage', ...PC }, true, frame())).toBeNull() // no quantum reading: the single request form
     await settle()
-    expect(calls.map((c) => c.action)).toEqual(['v_toggle_qdrive_engagement', 'v_toggle_qdrive_engagement'])
+    expect(calls.map((c) => c.action)).toEqual(['v_toggle_qdrive_engagement'])
+  })
+
+  it('ENGAGE without a frame, a ship or a quantum reading (I2): nothing is sent, from the PC or a LAN client', async () => {
+    await gate.connected()
+    for (const from of [PC, LAN]) {
+      expect(gate.press({ id: 'engage', ...from }, true, null)).toBe(ACTION_UNAVAILABLE)
+      expect(gate.press({ id: 'engage', ...from }, true, { ship: null, actor: null })).toBe(ACTION_UNAVAILABLE)
+      expect(gate.press({ id: 'engage', ...from }, true, frame({ quantum: null }))).toBe(ACTION_UNAVAILABLE)
+    }
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(calls).toEqual([])
+    expect(gate.view(true).pending).toEqual([])
+  })
+
+  it('ENGAGE when the quantum message changed (schema mismatch): its reading is unavailable, nothing is sent (I2)', async () => {
+    await gate.connected()
+    const changed = normalise(withUnknownField(encodeFrame(READY_50), ['vehicle', 'state', 'quantum_travel'], 99))
+    expect(changed.changed).toEqual(['VehicleQuantumTravel'])
+    expect(gate.press({ id: 'engage', ...LAN }, true, { ship: changed.ship, actor: null })).toBe(ACTION_UNAVAILABLE)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(calls).toEqual([])
+    // the same frame without the unknown field is ready: the refusal came from the mismatch
+    const intact = normalise(encodeFrame(READY_50))
+    expect(gate.press({ id: 'engage', ...LAN }, true, { ship: intact.ship, actor: null })).toBeNull()
+  })
+})
+
+describe('a queued ENGAGE is checked again just before it leaves (I1)', () => {
+  const ready = (destination: string | null = 'Everus Harbor') => frame({ quantum: { state: 'aligning', spool: 1, calibration: 1, destination, etaSeconds: null } })
+
+  it('travel started before its turn: never sent, logged SKIPPED, pending cleared', async () => {
+    await gate.connected()
+    expect(gate.press({ id: 'atc', ...PC }, true, ready())).toBeNull() // sent at once
+    expect(gate.press({ id: 'engage', ...PC }, true, ready())).toBeNull() // waits for the 250 ms spacing
+    gate.frame(frame({ quantum: { state: 'traveling', spool: 1, calibration: 1, destination: 'Everus Harbor', etaSeconds: 30 } }))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(calls.map((c) => c.action)).toEqual(['v_atc_request'])
+    expect(gate.log().find((e) => e.id === 'engage')).toMatchObject({ action: 'v_toggle_qdrive_engagement', result: 'SKIPPED' })
+    expect(gate.view(true).pending).not.toContain('engage')
+  })
+
+  it('no longer aligning, spool or calibration below full, or the quantum reading gone: never sent', async () => {
+    await gate.connected()
+    const notReady = [
+      frame({ quantum: { state: 'idle', spool: 1, calibration: 1, destination: 'Everus Harbor', etaSeconds: null } }),
+      frame({ quantum: { state: 'aligning', spool: 0.6, calibration: 1, destination: 'Everus Harbor', etaSeconds: null } }),
+      frame({ quantum: { state: 'aligning', spool: 1, calibration: 0.4, destination: 'Everus Harbor', etaSeconds: null } }),
+      frame({ quantum: null }),
+      null
+    ]
+    for (const next of notReady) {
+      gate.press({ id: 'atc', ...PC }, true, ready())
+      expect(gate.press({ id: 'engage', ...PC }, true, ready())).toBeNull()
+      gate.frame(next)
+      await vi.advanceTimersByTimeAsync(3000)
+    }
+    expect(calls.map((c) => c.action)).toEqual(Array(notReady.length).fill('v_atc_request'))
+    expect(gate.log().filter((e) => e.id === 'engage').map((e) => e.result)).toEqual(Array(notReady.length).fill('SKIPPED'))
+  })
+
+  it('the destination changed since the press: never sent', async () => {
+    await gate.connected()
+    gate.press({ id: 'atc', ...PC }, true, ready())
+    expect(gate.press({ id: 'engage', ...PC }, true, ready('Everus Harbor'))).toBeNull()
+    gate.frame(ready('Port Tressler'))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(calls.map((c) => c.action)).toEqual(['v_atc_request'])
+    expect(gate.log().find((e) => e.id === 'engage')).toMatchObject({ result: 'SKIPPED' })
+  })
+
+  it('still ready at its turn: sent once', async () => {
+    await gate.connected()
+    gate.press({ id: 'atc', ...PC }, true, ready())
+    gate.press({ id: 'engage', ...PC }, true, ready())
+    gate.frame(ready())
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(calls.map((c) => c.action)).toEqual(['v_atc_request', 'v_toggle_qdrive_engagement'])
   })
 })
 

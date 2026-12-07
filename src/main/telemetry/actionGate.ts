@@ -68,6 +68,8 @@ interface Pending {
   expected: State
   timer: Timer | null
   sent: boolean
+  /** ENGAGE: the quantum destination the drive was aligned to when it was pressed (checked again before it leaves) */
+  destination?: string | null
 }
 
 const isKey = (id: ControlId): id is KeyId => (KEY_IDS as readonly string[]).includes(id)
@@ -123,6 +125,8 @@ export function createActionGate(deps: ActionGateDeps): ActionGate {
   let drainTimer: Timer | null = null
   let lastSentAt: number | null = null
   const entries: ActionLogEntry[] = []
+  /** the newest frame the gate saw (a press or a telemetry frame): a queued ENGAGE is checked against it */
+  let latest: HudFrame | null = null
 
   const stamp = (): string => new Date(deps.now()).toISOString()
 
@@ -173,13 +177,30 @@ export function createActionGate(deps: ActionGateDeps): ActionGate {
     deps.trigger(p.action, p.holdMs).then(answered, () => answered('FAILED'))
   }
 
+  /**
+   * A queued ENGAGE leaves only if the drive is still ready for the destination it was pressed for: the game has one
+   * toggle, so sent after the jump started (or the drive stopped being ready) it would cancel or misfire (I1).
+   */
+  const stillReady = (p: Pending): boolean => {
+    if (p.id !== 'engage') return true
+    const ship = latest?.ship ?? null
+    return engageReady(ship) && (ship?.quantum?.destination ?? null) === p.destination
+  }
+
+  /** a queued press that may no longer leave: dropped unsent, logged SKIPPED, pending cleared */
+  const skip = (p: Pending): void => {
+    record({ at: p.at, id: p.id, action: p.action, result: 'SKIPPED', from: p.from })
+    if (release(p)) deps.onChange()
+  }
+
   const schedule = (): void => {
     if (drainTimer !== null || queue.length === 0) return
     const wait = lastSentAt === null ? 0 : Math.max(0, lastSentAt + SPACING_MS - deps.now())
     drainTimer = deps.setTimer(() => {
       drainTimer = null
       const next = queue.shift()
-      if (next) send(next)
+      if (next && stillReady(next)) send(next)
+      else if (next) skip(next)
       schedule()
     }, wait)
   }
@@ -201,6 +222,7 @@ export function createActionGate(deps: ActionGateDeps): ActionGate {
   return {
     press(req, allowed, frame) {
       const from = req.local ? 'pc' : 'lan'
+      latest = frame
       const rawId = typeof req.id === 'string' ? req.id : ''
       const control = controlFor(rawId)
       if (!control) return refuse(rawId, from, ACTION_UNKNOWN)
@@ -225,7 +247,8 @@ export function createActionGate(deps: ActionGateDeps): ActionGate {
       const now = canSendNow()
       if (!now && queue.length >= MAX_WAITING) return refuse(id, from, ACTION_QUEUE_FULL, action)
 
-      // the state that confirms it; null (requests, ENGAGE, ESP without a reading): only time ends it
+      // the state that confirms it; null (requests, ENGAGE, ESP without a reading): only time ends it. A queued ENGAGE
+      // is checked again just before it leaves (stillReady)
       const expected = target
       const p: Pending = {
         id,
@@ -235,7 +258,8 @@ export function createActionGate(deps: ActionGateDeps): ActionGate {
         at: stamp(),
         expected,
         timer: null,
-        sent: false
+        sent: false,
+        ...(id === 'engage' ? { destination: frame?.ship?.quantum?.destination ?? null } : {})
       }
       p.timer = deps.setTimer(() => {
         if (!release(p)) return
@@ -269,6 +293,7 @@ export function createActionGate(deps: ActionGateDeps): ActionGate {
 
     disconnected() {
       connection += 1
+      latest = null
       const had = listed !== null
       listed = null
       if (dropAll() || had) deps.onChange()
@@ -279,6 +304,7 @@ export function createActionGate(deps: ActionGateDeps): ActionGate {
     },
 
     frame(frame) {
+      latest = frame
       let changed = false
       for (const p of [...pending.values()]) {
         if (p.expected === null || stateOf(p.id, frame) !== p.expected) continue

@@ -220,15 +220,15 @@ describe('discreteSignature', () => {
 
 describe('engageReady', () => {
   const q = (state: 'off' | 'idle' | 'aligning' | 'traveling' | 'cooldown', spool: number, calibration: number) => ship({ quantum: { state, spool, calibration, destination: null, etaSeconds: null } })
-  it('is true only aligned with both ratios full (the green key), or without a quantum reading', () => {
+  it('is true only aligned with both ratios full (the green key); never without a ship or a quantum reading', () => {
     expect(engageReady(q('aligning', 1, 1))).toBe(true)
     expect(engageReady(q('aligning', 1, 0.99))).toBe(false)
     expect(engageReady(q('aligning', 0.5, 1))).toBe(false)
     expect(engageReady(q('idle', 1, 1))).toBe(false)
     expect(engageReady(q('traveling', 1, 1))).toBe(false)
     expect(engageReady(q('cooldown', 1, 1))).toBe(false)
-    expect(engageReady(ship({ quantum: null }))).toBe(true)
-    expect(engageReady(null)).toBe(true)
+    expect(engageReady(ship({ quantum: null }))).toBe(false)
+    expect(engageReady(null)).toBe(false)
   })
 })
 

@@ -41,12 +41,12 @@ export function masterMode(ship: ShipFrame | null): 'nav' | 'scm' | null {
 }
 
 /**
- * ENGAGE may be sent: the drive is aligned with spool and calibration full (the green key), or the game sends no
- * quantum reading (main's gate lets that through; the client draws ENGAGE inert then, spec §5.6).
+ * ENGAGE may be sent: the drive is aligned with spool and calibration full (the green key). Without a ship or a
+ * quantum reading (absent, or its message changed) it never is: the toggle could disengage a jump (spec §5.6).
  */
 export function engageReady(ship: ShipFrame | null): boolean {
   const q = ship?.quantum
-  if (!q) return true
+  if (!q) return false
   return q.state === 'aligning' && q.spool >= 1 && q.calibration >= 1
 }
 
