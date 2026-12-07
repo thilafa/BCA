@@ -464,11 +464,20 @@ undo" marks in the catalogue are the designer's notes and do not add guards.
   it may also offer to set BCA's ship (not automatic in this project). [call]
 - No match: the dial shows the number and unit with no scale, limit line or band. No auto-ranging. [owner raised the
   concern; call for the fallback]
-- **Master mode not reported** (LIVE 4.10.3 has no `master_mode`, verified in §3). [call, not yet seen by the
-  owner] BCA infers the mode from speed with hysteresis: it switches to the NAV scale when speed stays above the
-  boosted speed for 1 s, and back to the SCM scale when speed stays below the SCM speed for 2 s. The scale therefore
-  still changes only at a mode change, never continuously. The NAV / SCM key itself shows no lit half in this case
-  (state unavailable, §5.6).
+- **Master mode not reported** (LIVE 4.10.3 has no `master_mode`, verified in §3). [owner, 2026-12-06: "pode usar o
+  sinal do QDRV na escala"] The dial's scale takes its mode, in this order:
+  1. the master mode the game reports (5.0);
+  2. else, when the ship's warnings are present, the QDRV annunciator: `off` → SCM; any other known state (nominal,
+     minor, major and their flashing forms) → NAV. An unavailable QDRV lamp (unspecified or unknown value) says
+     nothing. A change between these is immediate (no hold); the scale still cross-fades. Community finding:
+     SpartanWolf observed on 4.10.3 that NAV turns the shields off and QDRV NOMINAL and SCM reverses it, and
+     pinadesign infers NAV from the `qdrv` annunciator not being OFF/UNSPECIFIED
+     (.superpowers/sdd/sc-telemetry-research.md);
+  3. else (no warnings) the speed, with hysteresis: the NAV scale when speed stays above the boosted speed for 1 s,
+     back to the SCM scale when speed stays below the SCM speed for 2 s.
+
+  The scale therefore still changes only at a mode change, never continuously. This rule is for the dial's scale
+  only: the NAV / SCM key itself shows no lit half without a reported mode (state unavailable, §5.6).
 
 ## 6. Ship screen
 

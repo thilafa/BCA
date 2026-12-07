@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import type { ShipSpeeds } from '@core/data/reference'
 import { initialLogFlight } from '@core/log/flightLog'
-import type { HudFrame, ShipFrame } from '@shared/telemetry'
+import { WARNING_IDS, type HudFrame, type ShipFrame, type WarnState } from '@shared/telemetry'
 import { useBca } from '../../src/client/BcaProvider'
 import { SCALE_FADE_MS, SpeedDial } from '../../src/client/components/flight/SpeedDial'
 import { dialScale } from '@core/flight/dial'
@@ -23,6 +23,9 @@ const C2: ShipSpeeds = { className: 'CRUS_Starlifter_C2', name: 'C2 Hercules Sta
 /** the AEGS_Gladius row: a different ship, so the scale is rebuilt */
 const GLADIUS: ShipSpeeds = { className: 'AEGS_Gladius', name: 'Gladius', scm: 226, boost: 520, max: 1193 }
 
+/** the ten lamps nominal, QDRV as given */
+const lamps = (qdrv: WarnState | null): ShipFrame['warnings'] =>
+  ({ ...Object.fromEntries(WARNING_IDS.map((id) => [id, 'nominal'])), qdrv }) as ShipFrame['warnings']
 const frameOf = (over: Partial<ShipFrame> = {}): HudFrame => ({ ship: shipFrame({ className: 'CRUS_Starlifter_C2', masterMode: 'scm', ...over }), actor: null })
 
 /** the dial's BcaApi: `initial` opens a new telemetry store, a store keeps the subscription (no frame is re-sent) */
@@ -98,6 +101,52 @@ describe('the speed dial with the ship speeds known', () => {
     expect(labels()).toEqual(['0', '100', '200', '300', '400'])
     act(() => vi.advanceTimersByTime(1))
     act(() => telemetry.push(frameOf({ speed: 330, masterMode: null })))
+    expect(labels()).toEqual(['0', '200', '400', '600', '800', '1000'])
+  })
+
+  it('QDRV off draws the SCM scale even at a NAV speed, held for long (no reported mode)', () => {
+    vi.useFakeTimers()
+    const telemetry = setup(C2, frameOf({ speed: 900, masterMode: null, warnings: lamps('off') }))
+    render(<SpeedDial />)
+    expect(labels()).toEqual(['0', '100', '200', '300', '400'])
+    act(() => vi.advanceTimersByTime(5000))
+    act(() => telemetry.push(frameOf({ speed: 900, masterMode: null, warnings: lamps('off') })))
+    expect(labels()).toEqual(['0', '100', '200', '300', '400'])
+  })
+
+  it('QDRV lit (nominal) draws the NAV scale even when slow, held for long', () => {
+    vi.useFakeTimers()
+    const telemetry = setup(C2, frameOf({ speed: 20, masterMode: null, warnings: lamps('nominal') }))
+    render(<SpeedDial />)
+    expect(labels()).toEqual(['0', '200', '400', '600', '800', '1000'])
+    act(() => vi.advanceTimersByTime(5000))
+    act(() => telemetry.push(frameOf({ speed: 20, masterMode: null, warnings: lamps('nominal') })))
+    expect(labels()).toEqual(['0', '200', '400', '600', '800', '1000'])
+  })
+
+  it('a QDRV change switches the scale at once, with no hold', () => {
+    const telemetry = setup(C2, frameOf({ speed: 100, masterMode: null, warnings: lamps('off') }))
+    render(<SpeedDial />)
+    expect(labels()).toEqual(['0', '100', '200', '300', '400'])
+    act(() => telemetry.push(frameOf({ speed: 100, masterMode: null, warnings: lamps('minor') })))
+    expect(labels()).toEqual(['0', '200', '400', '600', '800', '1000'])
+    act(() => telemetry.push(frameOf({ speed: 100, masterMode: null, warnings: lamps('off') })))
+    expect(labels()).toEqual(['0', '100', '200', '300', '400'])
+  })
+
+  it('the reported mode wins over QDRV', () => {
+    setup(C2, frameOf({ speed: 100, masterMode: 'scm', warnings: lamps('nominal') }))
+    render(<SpeedDial />)
+    expect(labels()).toEqual(['0', '100', '200', '300', '400'])
+  })
+
+  it('with the warnings unavailable, or the QDRV lamp unavailable, the speed inference decides as before', () => {
+    vi.useFakeTimers()
+    const telemetry = setup(C2, frameOf({ speed: 330, masterMode: null, warnings: lamps(null) }))
+    render(<SpeedDial />)
+    expect(labels()).toEqual(['0', '100', '200', '300', '400'])
+    act(() => vi.advanceTimersByTime(1000))
+    act(() => telemetry.push(frameOf({ speed: 330, masterMode: null, warnings: null })))
     expect(labels()).toEqual(['0', '200', '400', '600', '800', '1000'])
   })
 

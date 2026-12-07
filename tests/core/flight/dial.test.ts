@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { ShipSpeeds } from '@core/data/reference'
+import { WARNING_IDS, type ShipFrame, type WarnState } from '@shared/telemetry'
 import {
   NAV_HOLD_MS,
   SCM_HOLD_MS,
   dialScale,
   effectiveMode,
   initialMode,
+  modeFromQdrv,
   stepMode,
   type ModeState
 } from '@core/flight/dial'
@@ -102,9 +104,26 @@ describe('inferred master mode', () => {
     expect(stepMode(nav, null, C2, 900)).toEqual({ mode: 'nav', candidate: 'nav', since: null })
   })
 
-  it('the reported mode wins over the inferred one', () => {
-    expect(effectiveMode('scm', 'nav')).toBe('scm')
-    expect(effectiveMode('nav', 'scm')).toBe('nav')
-    expect(effectiveMode(null, 'nav')).toBe('nav')
+  it('the reported mode wins over the QDRV lamp, which wins over the inferred one', () => {
+    expect(effectiveMode('scm', 'nav', 'nav')).toBe('scm')
+    expect(effectiveMode('nav', 'scm', 'scm')).toBe('nav')
+    expect(effectiveMode(null, 'scm', 'nav')).toBe('scm')
+    expect(effectiveMode(null, 'nav', 'scm')).toBe('nav')
+    expect(effectiveMode(null, null, 'nav')).toBe('nav')
+  })
+})
+
+describe('the dial mode from the QDRV annunciator', () => {
+  const lamps = (qdrv: WarnState | null): ShipFrame['warnings'] =>
+    ({ ...Object.fromEntries(WARNING_IDS.map((id) => [id, 'nominal'])), qdrv }) as ShipFrame['warnings']
+
+  it('QDRV off is SCM; any other known state (nominal, minor, major, flashing) is NAV', () => {
+    expect(modeFromQdrv(lamps('off'))).toBe('scm')
+    for (const s of ['nominal', 'minor', 'minorFlashing', 'major', 'majorFlashing'] as const) expect(modeFromQdrv(lamps(s))).toBe('nav')
+  })
+
+  it('says nothing without the warnings or with the QDRV lamp unavailable', () => {
+    expect(modeFromQdrv(null)).toBeNull()
+    expect(modeFromQdrv(lamps(null))).toBeNull()
   })
 })

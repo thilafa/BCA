@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ShipSpeeds } from '@core/data/reference'
-import { dialScale, effectiveMode, initialMode, stepMode, type DialMode, type DialScale, type ModeState } from '@core/flight/dial'
+import { dialScale, effectiveMode, initialMode, modeFromQdrv, stepMode, type DialMode, type DialScale, type ModeState } from '@core/flight/dial'
 import { fmtGrouped, NONE } from '@core/flight/format'
 import { masterMode } from '@core/flight/hudModel'
 import { useBca } from '../../BcaProvider'
@@ -76,14 +76,17 @@ interface ShownScale {
  * master mode, the needle (Keycaps) or pointer arc (Tiles) easing to the speed and stopping at the end of the
  * sweep while the number stays exact, and the boost reserve meter under it. With the ship unknown there is no
  * scale: the number and M/S only, as slice 2. The scale is rebuilt only when the ship or the mode changes, the
- * old one fading out; the mode is the one the game reports, else the one inferred from the speed (dial.ts).
+ * old one fading out; the mode is the one the game reports, else the QDRV lamp's, else the one inferred from the
+ * speed (dial.ts).
  */
 export function SpeedDial(): React.JSX.Element {
   const speeds = useBca().flight?.speeds ?? null
   // the reported mode renders as the NAV / SCM key does; the inferred one is state only when it changes
   const reported = useTelemetrySelector((f) => masterMode(f?.ship ?? null))
+  // the QDRV lamp's mode, a render only when it changes; the scale follows it at once (no hold)
+  const fromQdrv = useTelemetrySelector((f) => modeFromQdrv(f?.ship?.warnings ?? null))
   const [inferredMode, setInferredMode] = useState<DialMode>('scm')
-  const mode = effectiveMode(reported, inferredMode)
+  const mode = effectiveMode(reported, fromQdrv, inferredMode)
   // keyed on the ship's class and the mode, not on the `speeds` object: every `flight` message delivers a new one
   const className = speeds?.className ?? null
   const scaleKey = className === null ? '' : `${className}/${mode}`
@@ -155,8 +158,9 @@ export function SpeedDial(): React.JSX.Element {
       // a hold completes on the first frame at or past its mark (≤ 100 ms late at 10 fps), by design: no timer
       inferred.current = stepMode(inferred.current, speed, speeds, Date.now())
       // compared with the rendered state (not the ref before stepping), so a reset on a ship change reaches React;
-      // while the game reports the mode the inferred one draws nothing, so it waits
-      if (masterMode(ship) === null && inferred.current.mode !== inferredMode) setInferredMode(inferred.current.mode)
+      // while the game reports the mode or the QDRV lamp implies one, the inferred one draws nothing, so it waits
+      const decided = masterMode(ship) !== null || modeFromQdrv(ship?.warnings ?? null) !== null
+      if (!decided && inferred.current.mode !== inferredMode) setInferredMode(inferred.current.mode)
     }
     paint(speed)
   })

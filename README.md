@@ -267,9 +267,11 @@ and a blue band from there to boost; in NAV it runs to the ship's top speed. The
 shipped with BCA (`data/reference/ship-speeds.json`), generated from the
 [Star Citizen Wiki API](https://api.star-citizen.wiki) (credit: api.star-citizen.wiki); BCA never calls the API
 while it runs. A ship the table does not know, by its exact game class name, gets no scale: the dial shows the
-number and `M/S` only. When the game does not report the master mode (today's LIVE build), BCA infers it from the
-speed: NAV once the speed has stayed above the boosted speed for a second, SCM once it has stayed below the SCM speed
-for two; the NAV / SCM key still shows only what the game reports.
+number and `M/S` only. When the game does not report the master mode (today's LIVE build), the dial reads it from the
+QDRV warning lamp: off means SCM, lit in any way means NAV (a community finding: NAV switches the quantum drive's lamp
+on). Without the warnings it infers the mode from the speed: NAV once the speed has stayed above the boosted speed
+for a second, SCM once it has stayed below the SCM speed for two. The NAV / SCM key still shows only what the game
+reports.
 
 ## Pickups with unknown amounts
 

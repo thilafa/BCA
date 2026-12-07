@@ -1,4 +1,5 @@
 import type { ShipSpeeds } from '../data/reference'
+import type { ShipFrame } from '@shared/telemetry'
 
 export type DialMode = 'scm' | 'nav'
 
@@ -59,7 +60,21 @@ export function stepMode(s: ModeState, speed: number | null, speeds: ShipSpeeds,
   return s
 }
 
-/** the game's reported mode wins; inference only fills in while it is unknown */
-export function effectiveMode(reported: 'nav' | 'scm' | null, inferred: DialMode): DialMode {
-  return reported ?? inferred
+/**
+ * The mode the QDRV annunciator implies: NAV turns the quantum drive's lamp on and SCM turns it off (community finding,
+ * SpartanWolf on 4.10.3; pinadesign infers NAV the same way). `off` is SCM, any other known state NAV; null without
+ * the warnings or with the lamp unavailable.
+ */
+export function modeFromQdrv(warnings: ShipFrame['warnings']): DialMode | null {
+  const qdrv = warnings?.qdrv ?? null
+  if (qdrv === null) return null
+  return qdrv === 'off' ? 'scm' : 'nav'
+}
+
+/**
+ * The dial's scale mode: the game's reported mode (5.0), else the QDRV annunciator's (immediate, no hold), else the
+ * mode inferred from the speed while both are unknown.
+ */
+export function effectiveMode(reported: 'nav' | 'scm' | null, fromQdrv: DialMode | null, inferred: DialMode): DialMode {
+  return reported ?? fromQdrv ?? inferred
 }
