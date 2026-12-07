@@ -128,8 +128,9 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
     sync.commands.current?.frameBody(id)
   }
   // MC-R15: a station's tooltip and a stop's card lead to the body the place belongs to
-  // `openDone`: OPEN on a done stop's row there (the card or tooltip it sits in closes)
-  const bodySection = (id: string | null | undefined, openDone: (index: number) => void): React.ReactNode => {
+  // `openDone`: OPEN on a done stop's row there (the card or tooltip it sits in closes). `ownPlace`: the card's or
+  // tooltip's own place, whose done rows it lists already: not again under the body's surface places
+  const bodySection = (id: string | null | undefined, openDone: (index: number) => void, ownPlace: string): React.ReactNode => {
     const body = id ? model.bodies.find((b) => b.id === id) : undefined
     return body ? (
       <BodySection
@@ -137,7 +138,7 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
         onFocus={() => focusOn(body.id)}
         onZoomTo={(locationId) => sync.commands.current?.zoomToPlace(locationId)}
         onSelectStop={sync.selectFromMap}
-        doneRows={doneRows}
+        doneRows={(locationId) => (locationId === ownPlace ? [] : doneRows(locationId))}
         onOpenDone={openDone}
       />
     ) : null
@@ -162,7 +163,7 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
         qt={qt[selectedStop - 1] ?? null}
         done={doneRows(stop.locationId)}
         onOpenDone={openDoneFromCard}
-        body={bodySection(model.markers.find((m) => m.stopNumbers.includes(selectedStop))?.body, openDoneFromCard)}
+        body={bodySection(model.markers.find((m) => m.stopNumbers.includes(selectedStop))?.body, openDoneFromCard, stop.locationId)}
       />
     ) : null
 
@@ -178,7 +179,7 @@ export function RouteMap({ sync, plan, state, locations, bodies, onOpenContract,
         done={doneRows(loc.id)}
         onOpenDone={openDone}
       >
-        {bodySection(m.body, openDone)}
+        {bodySection(m.body, openDone, loc.id)}
       </LocationTooltip>
     )
   }

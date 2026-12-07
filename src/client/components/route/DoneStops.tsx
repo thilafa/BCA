@@ -36,6 +36,8 @@ export interface DoneStopsProps {
    * object for every request
    */
   reveal?: { index: number } | null
+  /** the reveal was carried out (shown and scrolled): the opener lets it go, so a remount does not do it again */
+  onRevealed?(): void
 }
 
 /**
@@ -44,7 +46,7 @@ export interface DoneStopsProps {
  * Each row is a button that opens the stop in place (past stops §5.1): its movements, what became of the cargo picked
  * up there, and SHOW IN HOLD. Done stops carry no stop number (P8).
  */
-export function DoneStops({ stops, locationById, openIndex, onToggle, view, marks, onShowInHold, reveal = null }: DoneStopsProps): React.JSX.Element | null {
+export function DoneStops({ stops, locationById, openIndex, onToggle, view, marks, onShowInHold, reveal = null, onRevealed }: DoneStopsProps): React.JSX.Element | null {
   const [show, setShow] = useState(storedShow)
   // P10: a stop opened from the map is shown (this time only, the choice is kept) and scrolled to, once its row is drawn
   const items = useRef(new Map<number, HTMLLIElement>())
@@ -58,6 +60,7 @@ export function DoneStops({ stops, locationById, openIndex, onToggle, view, mark
     if (pending.current === null || !show) return
     items.current.get(pending.current)?.scrollIntoView?.({ block: 'nearest' })
     pending.current = null
+    onRevealed?.()
   })
   if (stops.length === 0) return null
   const toggle = (): void => {
@@ -79,7 +82,7 @@ export function DoneStops({ stops, locationById, openIndex, onToggle, view, mark
       {show && (
         <ol className="done-list">
           {stops.map((s, i) => {
-            const open = openView?.index === i
+            const open = openView !== null && openView.index === i
             const detailId = `done-detail-${i}`
             return (
               <li
@@ -98,8 +101,11 @@ export function DoneStops({ stops, locationById, openIndex, onToggle, view, mark
                   onClick={() => onToggle(i)}
                 >
                   <span className="done-text">{doneStopText(s, locationById)}</span>
+                  <span className="done-chevron" aria-hidden="true">
+                    {open ? '⌄' : '›'}
+                  </span>
                 </button>
-                {open && openView && <DoneDetail id={detailId} view={openView} locationById={locationById} marks={marks} onShowInHold={onShowInHold} />}
+                {open && openView !== null && <DoneDetail id={detailId} view={openView} locationById={locationById} marks={marks} onShowInHold={onShowInHold} />}
               </li>
             )
           })}

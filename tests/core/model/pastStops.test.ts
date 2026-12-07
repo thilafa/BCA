@@ -1,6 +1,6 @@
 // Past stops: the pure view of one completed stop of the current run (lines, AFTER, objectives loaded there).
 import { describe, expect, it } from 'vitest'
-import { pastStopView } from '@core/model/pastStops'
+import { livePastStopView, pastStopView } from '@core/model/pastStops'
 import { emptyState, type AppState, type Contract, type Objective, type StopCargo, type StopMove, type StopRecord } from '@core/model/types'
 
 const P = 'loc-p'
@@ -214,5 +214,25 @@ describe('pastStopView', () => {
     expect(view.place).toBeNull()
     expect(view.lines[0]!.objectiveId).toBeNull()
     expect(view.objectiveIds).toEqual([])
+  })
+})
+
+describe('livePastStopView', () => {
+  const k = contract('K', [objective('K:0', 'Gold', [P], D)])
+  const s = state([k], [
+    stop(P, T(0), [cargo('K', 'pick', 32, 2)], [move('K:0', 'pick', 32, 2)]),
+    stop(D, T(20), [cargo('K', 'drop', 32, 2)], [move('K:0', 'drop', 32, 2)])
+  ])
+
+  it('the view of the stop held, live from the state', () => {
+    expect(livePastStopView(s, { index: 1, at: T(20) })).toEqual(pastStopView(s, 1))
+  })
+
+  it('null once another stop takes that position, the stop is gone, or nothing is held', () => {
+    expect(livePastStopView(s, { index: 0, at: T(20) })).toBeNull()
+    expect(livePastStopView(s, { index: 2, at: T(20) })).toBeNull()
+    expect(livePastStopView({ ...s, run: null }, { index: 1, at: T(20) })).toBeNull()
+    expect(livePastStopView(s, null)).toBeNull()
+    expect(livePastStopView(null, { index: 1, at: T(20) })).toBeNull()
   })
 })

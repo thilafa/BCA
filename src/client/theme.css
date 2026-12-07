@@ -4884,8 +4884,7 @@ p.red {
   overflow-wrap: anywhere;
 }
 
-.done-row::after {
-  content: '›';
+.done-chevron {
   margin-left: auto;
   color: var(--text-2);
 }
@@ -4893,10 +4892,6 @@ p.red {
 .done-row[aria-expanded='true'] {
   color: var(--text);
   border-color: var(--cyan);
-}
-
-.done-row[aria-expanded='true']::after {
-  content: '⌄';
 }
 
 .done-text {

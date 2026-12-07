@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { PastStopView } from '@core/model/pastStops'
+import type { PastStopRef, PastStopView } from '@core/model/pastStops'
 import type { ReadResult } from '@core/reader/types'
 import { READ_ALREADY_APPLIED } from '@shared/protocol'
 import { BcaProvider, useBca } from './BcaProvider'
@@ -51,10 +51,11 @@ function Shell(): React.JSX.Element {
   useEffect(() => {
     if (screen !== 'settings') setSettingsFocus(undefined)
   }, [screen])
-  // SHOW IN HOLD on a done stop (past stops §5.3): the Hold lights its boxes; per device, and only for that visit
-  const [pastStop, setPastStop] = useState<PastStopView | null>(null)
+  // SHOW IN HOLD on a done stop (past stops §5.3): the Hold lights its boxes; per device, and only for that visit. Held
+  // by identity: the Hold reads the stop live, so later snapshots (a delivery, UNDO) update or end it
+  const [pastStop, setPastStop] = useState<PastStopRef | null>(null)
   const showInHold = (view: PastStopView): void => {
-    setPastStop(view)
+    setPastStop({ index: view.index, at: view.at })
     setScreen('hold')
   }
   useEffect(() => {

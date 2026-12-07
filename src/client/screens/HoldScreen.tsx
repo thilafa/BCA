@@ -4,7 +4,7 @@ import { HOLO_SOURCE_ESTIMATE, type HoloEntry } from '@core/hold/holoCalibration
 import type { BoxPlacement, ShipHold } from '@core/hold/types'
 import { commodityCodes, commodityKey } from '@core/model/commodityCodes'
 import { commodityColors } from '@core/model/commodityColors'
-import type { PastStopView } from '@core/model/pastStops'
+import { livePastStopView, type PastStopRef } from '@core/model/pastStops'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { normalizeDirection, sameDirection, type CameraDirection } from '@shared/camera'
 import type { AckResult } from '../connection'
@@ -102,9 +102,10 @@ export interface HoldScreenProps {
   notice?: string | null
   /**
    * SHOW IN HOLD on a done stop (past stops §5.3, P9): the next stop BEFORE LOADING, the boxes it loaded lit, a bar and
-   * a side panel; per device, never sent
+   * a side panel; per device, never sent. Held by identity and read live from the state: once that stop is gone (UNDO,
+   * a contract removed, an archive) the highlight ends (P7)
    */
-  pastStop?: PastStopView | null
+  pastStop?: PastStopRef | null
   /** the stop highlight ended (CLEAR, or another focus choice) */
   onClearPastStop?: () => void
 }
@@ -125,17 +126,26 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   // the row or chip hovered and the one pinned (a box row pinned is the selected box), shared by lists and legend
   const focus = useHoldFocus()
   // SHOW IN HOLD (P9): a done stop given opens the hold as it is now (the next stop, BEFORE LOADING) with its boxes pinned
-  const pastStopKey = pastStop ? `${pastStop.index}|${pastStop.at}|${pastStop.objectiveIds.join(',')}` : ''
+  const pastStopView = useMemo(() => livePastStopView(state, pastStop), [state, pastStop])
+  const pastStopKey = pastStopView ? `${pastStopView.index}|${pastStopView.at}` : ''
   // the done stop whose highlight ended (CLEAR or another focus choice): it stays given until the opener lets it go
   const [endedKey, setEndedKey] = useState<string | null>(null)
   useEffect(() => {
-    if (!pastStop) return
+    if (!pastStopView) return
     setEndedKey(null)
     setOffset(0)
     setPhase('before')
-    focus.setPin({ kind: 'stop', objectiveIds: pastStop.objectiveIds })
+    focus.setPin({ kind: 'stop', objectiveIds: pastStopView.objectiveIds })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pastStopKey stands for the done stop given
   }, [pastStopKey])
+  // a snapshot that changes which objectives the stop loaded (a contract removed) keeps the pin on what is true now
+  const pinnedIds = pastStopView?.objectiveIds.join(',') ?? ''
+  useEffect(() => {
+    if (pastStopView && focus.pin?.kind === 'stop' && focus.pin.objectiveIds.join(',') !== pinnedIds) {
+      focus.setPin({ kind: 'stop', objectiveIds: pastStopView.objectiveIds })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pinnedIds stands for the live view's objectives
+  }, [pinnedIds])
   // the stop pin ends with CLEAR or any other focus choice (a row, a chip, a box, Esc): the opener is told once
   const stopPinned = useRef(false)
   const clearPastStop = useRef(onClearPastStop)
@@ -150,8 +160,17 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
       clearPastStop.current?.()
     }
   }, [focus.pin])
+  // P7: the stop given is gone (UNDO, a contract removed, an archive): its pin, bar and panel end, and the opener is told
+  const pastStopGone = pastStop !== null && pastStopView === null
+  useEffect(() => {
+    if (!pastStopGone) return
+    // a stop pin's end tells the opener (above); otherwise it is told here
+    if (focus.pin?.kind === 'stop') focus.setPin(null)
+    else clearPastStop.current?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the stop going matters
+  }, [pastStopGone])
   // while it lasts, the normal next-stop view stands in for a held stop: the held view has no stop pin nor panel
-  const pastStopActive = pastStop !== null && endedKey !== pastStopKey
+  const pastStopActive = pastStopView !== null && endedKey !== pastStopKey
   // what a box's colour means on this device: its destination or its cargo
   const [colorBy, setColorBy] = useColorBy()
   // rows the owner unticked, by box id: a plan change (a contract accepted mid-stop) keeps them while
@@ -393,7 +412,8 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
     if (f.kind === 'box') return [f.boxId]
     if (f.kind === 'dest') return shownBoxes.filter((p) => (destOf.get(p.boxId) ?? null) === f.destId).map((p) => p.boxId)
     if (f.kind === 'cargo') return shownBoxes.filter((p) => (cargoOf.get(p.boxId) ?? '') === f.commodity).map((p) => p.boxId)
-    if (f.kind === 'stop') return shownBoxes.filter((p) => f.objectiveIds.includes(objectiveOf.get(p.boxId) ?? '')).map((p) => p.boxId)
+    // I2: only boxes aboard now: never one of the objective's boxes loaded at a later stop (AFTER LOADING, a preview)
+    if (f.kind === 'stop') return shownBoxes.filter((p) => toggles.aboard.has(p.boxId) && f.objectiveIds.includes(objectiveOf.get(p.boxId) ?? '')).map((p) => p.boxId)
     return (groupsOf[f.side].find((g) => g.key === f.key)?.rows ?? []).map((r) => r.id)
   }
   const bright = [...new Set([...boxesOf(focus.pin), ...boxesOf(focus.hover)])]
@@ -441,7 +461,7 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
 
   // SHOW IN HOLD: the bar and the side panel while the done stop's pin holds
-  const shownPastStop = pastStopActive && focus.pin?.kind === 'stop' ? pastStop : null
+  const shownPastStop = pastStopActive && focus.pin?.kind === 'stop' ? pastStopView : null
   const boxesAboard = new Map<string, number>()
   for (const id of toggles.aboard) {
     const objectiveId = objectiveOf.get(id)

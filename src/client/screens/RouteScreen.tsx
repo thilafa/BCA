@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { logHints, logNotes, type LogHint } from '@core/log/stopConfirm'
 import { ALREADY_CONFIRMED } from '@core/model/commands'
 import { commodityCodes } from '@core/model/commodityCodes'
-import { pastStopView, type PastStopView } from '@core/model/pastStops'
+import { livePastStopView, type PastStopRef, type PastStopView } from '@core/model/pastStops'
 import { qtFor, routeQt } from '@core/plan/qt'
 import { nextStopIndex } from '@core/plan/buildPlan'
 import { stopDoneCommands, stopDoneRows } from '@core/plan/stopDone'
@@ -52,10 +52,18 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }:
   // Polish 3: STOP DONE, a GAME LOG line and the map card's SCU HERE? open the STOP DONE panel here (never the Hold)
   const [stopDoneOpen, setStopDoneOpen] = useState<StopDoneOpen | null>(null)
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
-  // past stops: the open done stop (its position in run.stops), per device screen state, never sent or persisted
-  const [openDone, setOpenDone] = useState<number | null>(null)
-  const doneView = useMemo(() => (openDone === null || !state ? null : pastStopView(state, openDone)), [state, openDone])
-  // P7: an open stop that disappears (UNDO) closes, and its coming back does not reopen it
+  // past stops: the open done stop (its position in run.stops and its time), per device screen state, never sent or
+  // persisted. The time keeps a shifted position (a contract removed) from naming another stop
+  const [openDone, setOpenDone] = useState<PastStopRef | null>(null)
+  const doneView = useMemo(() => livePastStopView(state, openDone), [state, openDone])
+  const openIndex = doneView?.index ?? null
+  /** the done stop at that position now, as a held identity; null when there is none */
+  const refAt = (index: number): PastStopRef | null => {
+    const at = state?.run?.stops[index]?.at
+    return at === undefined ? null : { index, at }
+  }
+  // P7: an open stop that disappears (UNDO) or is replaced at its position closes, and its coming back does not
+  // reopen it
   useEffect(() => {
     if (openDone !== null && doneView === null) setOpenDone(null)
   }, [openDone, doneView])
@@ -65,12 +73,15 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }:
   const [contextLost, setContextLost] = useState(false)
   const webgl = useMemo(hasWebGL, []) && !contextLost
   // P10: OPEN on a done stop's row on the map opens it in the list, which shows and scrolls to it
+  // it is used once (DoneStops calls onRevealed): a later remount of the list never re-reveals over HIDE or re-scrolls
   const [doneReveal, setDoneReveal] = useState<{ index: number } | null>(null)
   const openDoneFromMap = (index: number): void => {
-    setOpenDone(index)
+    const ref = refAt(index)
+    if (ref === null) return
+    setOpenDone(ref)
     setDoneReveal({ index })
   }
-  const map = useRouteMap(plan, state, locations, bodies, webgl, { open: openDone, onOpen: openDoneFromMap })
+  const map = useRouteMap(plan, state, locations, bodies, webgl, { open: openIndex, onOpen: openDoneFromMap })
   // M2: once another stop is next (this one done elsewhere), its panel is gone for good: a later return there does
   // not reopen it unasked
   const nextAt = plan?.nextStop?.locationId ?? null
@@ -123,12 +134,13 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }:
     <DoneStops
       stops={state.run?.stops ?? []}
       locationById={locationById}
-      openIndex={openDone}
-      onToggle={(i) => setOpenDone((open) => (open === i ? null : i))}
+      openIndex={openIndex}
+      onToggle={(i) => setOpenDone(openIndex === i ? null : refAt(i))}
       view={doneView}
       marks={marks}
       onShowInHold={onShowInHold}
       reveal={doneReveal}
+      onRevealed={() => setDoneReveal(null)}
     />
   )
   const startName = state.currentLocation !== null ? (locationById.get(state.currentLocation)?.name ?? state.currentLocation) : null

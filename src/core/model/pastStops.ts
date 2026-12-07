@@ -172,3 +172,18 @@ export function pastStopView(state: PastState, index: number): PastStopView | nu
   const objectiveIds = picks.some((e) => e.objectiveId === null) ? [] : pickedIds
   return { index, place: stop.place, at: stop.at, lines, after, objectiveIds }
 }
+
+/**
+ * Which done stop a screen holds open (Route detail, SHOW IN HOLD): its position in run.stops and when it was recorded.
+ * The position alone can name another stop once the list shifts (UNDO, a contract removed, an archive).
+ */
+export interface PastStopRef {
+  index: number
+  at: string
+}
+
+/** the view of the done stop a screen holds, live from the state; null once that stop is gone or another took its place */
+export function livePastStopView(state: PastState | null, ref: PastStopRef | null): PastStopView | null {
+  if (!state || !ref || state.run?.stops[ref.index]?.at !== ref.at) return null
+  return pastStopView(state, ref.index)
+}

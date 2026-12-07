@@ -45,7 +45,8 @@ describe('DoneStops (Route)', () => {
   it('lists the done stops in completion order as compact rows', () => {
     render(<DoneStops stops={STOPS} locationById={byId} {...closed} />)
     const rows = within(screen.getByRole('region', { name: 'DONE STOPS' })).getAllByRole('listitem')
-    expect(rows.map((r) => r.textContent)).toEqual(['✓ 13:02 · PORT TRESSLER — PICK 149 SCU', '✓ 13:40 · SERAPHIM STATION — DROP 64 SCU · PICK 8 SCU'])
+    // the row's chevron is an aria-hidden span beside its text
+    expect(rows.map((r) => r.querySelector('.done-text')!.textContent)).toEqual(['✓ 13:02 · PORT TRESSLER — PICK 149 SCU', '✓ 13:40 · SERAPHIM STATION — DROP 64 SCU · PICK 8 SCU'])
     const row = rows[0]!.querySelector('.done-row')!
     expect(row.tagName).toBe('BUTTON')
     expect(row.querySelector('.done-text')).not.toBeNull()

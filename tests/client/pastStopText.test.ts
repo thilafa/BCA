@@ -61,8 +61,13 @@ describe('afterText', () => {
     expect(afterText(after({ commodity: 'Stims', aboardScu: 32 }), 'ST', byId)).toBe('ST STILL ABOARD')
   })
 
-  it('nothing delivered and nothing aboard says nothing', () => {
-    expect(afterText(after(), 'AG', byId)).toBe('')
+  it('nothing delivered and nothing aboard is NO LONGER ABOARD', () => {
+    expect(afterText(after(), 'AG', byId)).toBe('AG NO LONGER ABOARD')
+  })
+
+  it('a partial delivery with SCU still aboard says how much is still aboard', () => {
+    const a = after({ pickedTotalScu: 64, pickedHereScu: 64, aboardScu: 32, delivered: [{ place: 'tressler', at: local(13, 44), scu: 32, boxes: 2 }] })
+    expect(afterText(a, 'AG', byId)).toBe('AG: 32 OF 64 SCU DELIVERED AT PORT TRESSLER 13:44 · 32 SCU STILL ABOARD')
   })
 
   it('several deliveries are joined', () => {

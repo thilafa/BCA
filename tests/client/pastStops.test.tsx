@@ -127,6 +127,25 @@ describe('past stops on the Route list', () => {
     expect(expanded()).toHaveLength(0)
   })
 
+  it('an open stop whose position shifts (a contract removed) closes instead of opening another stop', () => {
+    const { rerender } = mount()
+    fireEvent.click(rows()[1]!)
+    expect(expanded()).toEqual([rows()[1]])
+    // the first stop is gone: position 1 is now Seraphim Station, a different stop
+    vi.mocked(useBca).mockReturnValue(bcaApi({}, stateWith(STOPS.slice(1))))
+    rerender(<RouteScreen onOpenManifest={() => {}} />)
+    expect(expanded()).toHaveLength(0)
+    expect(document.querySelector('.done-detail')).toBeNull()
+  })
+
+  it('the done row chevron is not part of its accessible name', () => {
+    mount()
+    const row = rows()[0]!
+    const chevron = row.querySelector('.done-chevron')!
+    expect(chevron).toHaveAttribute('aria-hidden', 'true')
+    expect(within(row).getByText(/^✓ /).textContent).not.toMatch(/[›⌄]/)
+  })
+
   it('done rows carry no stop number', () => {
     mount()
     expect(rows()).toHaveLength(3)

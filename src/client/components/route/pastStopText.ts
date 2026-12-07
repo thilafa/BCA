@@ -20,16 +20,17 @@ export function lineText(line: PastLine, locationById: ReadonlyMap<string, Locat
 /**
  * What became of an objective picked up here: each later delivery, `AG DELIVERED AT PORT TRESSLER 13:44` when it took
  * the whole objective, else `AG: 32 OF 64 SCU DELIVERED AT …`; with nothing delivered yet and cargo aboard,
- * `AG STILL ABOARD`. Empty when neither applies.
+ * `AG STILL ABOARD`; with neither (an abandoned contract, cargo cleared by ADJUST ABOARD), `AG NO LONGER ABOARD`. A
+ * partial delivery with cargo still aboard ends with `· 32 SCU STILL ABOARD`.
  */
 export function afterText(after: PastAfter, mark: string, locationById: ReadonlyMap<string, Location>): string {
-  if (after.delivered.length === 0) return after.aboardScu > 0 ? `${mark} STILL ABOARD` : ''
-  return after.delivered
-    .map((d) => {
-      const where = `DELIVERED AT ${placeName(d.place, locationById)} ${logClock(d.at)}`
-      return d.scu === after.pickedTotalScu ? `${mark} ${where}` : `${mark}: ${d.scu} OF ${after.pickedTotalScu} SCU ${where}`
-    })
-    .join(' · ')
+  if (after.delivered.length === 0) return after.aboardScu > 0 ? `${mark} STILL ABOARD` : `${mark} NO LONGER ABOARD`
+  const deliveries = after.delivered.map((d) => {
+    const where = `DELIVERED AT ${placeName(d.place, locationById)} ${logClock(d.at)}`
+    return d.scu === after.pickedTotalScu ? `${mark} ${where}` : `${mark}: ${d.scu} OF ${after.pickedTotalScu} SCU ${where}`
+  })
+  if (after.aboardScu > 0) deliveries.push(`${after.aboardScu} SCU STILL ABOARD`)
+  return deliveries.join(' · ')
 }
 
 /** the Hold's SHOW IN HOLD bar (P8: place and clock, no stop number): `BOXES LOADED AT HDMS-EDMOND · 13:21` */

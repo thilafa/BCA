@@ -127,6 +127,8 @@ describe('MC-R15: a station leads to its body', () => {
     const card = render(<>{map.props!.card}</>)
     const own = [...card.container.querySelector('.map-card')!.children].find((c) => c.classList.contains('map-done-rows'))!
     expect(texts(own as HTMLElement)).toEqual(['✓ 13:21 · PICK 32 SCU'])
+    // the card's own place is not listed again under its body's surface places (carried (a))
+    expect(texts(card.container)).toEqual(['✓ 13:21 · PICK 32 SCU', '✓ 13:21 · PICK 16 SCU'])
     act(() => fireEvent.click(within(own as HTMLElement).getByRole('button', { name: /^OPEN/ })))
     expect(opened).toEqual([2])
     expect(map.props!.selectedStop).toBeNull()

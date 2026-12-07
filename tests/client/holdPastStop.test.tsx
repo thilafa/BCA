@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Location } from '@core/data/reference'
 import type { HeldStop } from '@core/hold/stopWork'
 import type { BoxPlacement, HoldView, ShipHold } from '@core/hold/types'
-import type { PastStopView } from '@core/model/pastStops'
+import type { PastStopRef } from '@core/model/pastStops'
+import type { AppState, StopRecord } from '@core/model/types'
 import type { PlanStop } from '@core/plan/buildPlan'
 import { HoldScreen } from '../../src/client/screens/HoldScreen'
 import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanvas'
@@ -67,23 +68,46 @@ function aboard(): { stops: PlanStop[]; hold: HoldView } {
   return { stops, hold }
 }
 
-/** loaded at HDMS-Edmond 13:21: Stims (half of the objective, still aboard) and Agricium (delivered at 13:44) */
-const VIEW: PastStopView = {
-  index: 1,
-  place: 'hdms-edmond',
-  at: local(13, 21),
-  lines: [],
-  objectiveIds: ['C2:0', 'C1:0'],
-  after: [
-    { objectiveId: 'C2:0', commodity: 'Stims', pickedHereScu: 32, pickedTotalScu: 64, delivered: [], aboardScu: 32 },
-    { objectiveId: 'C1:0', commodity: 'Agricium', pickedHereScu: 64, pickedTotalScu: 64, delivered: [{ place: 'tressler', at: local(13, 44), scu: 64, boxes: 2 }], aboardScu: 0 }
-  ]
+type Move = [objectiveId: string, side: 'pick' | 'drop', scu: number, boxes: number]
+/** a done stop with its moves and the cargo entries they add up to */
+const done = (place: string, atTime: string, moves: Move[]): StopRecord => {
+  const cargo = new Map<string, { contractId: string; side: 'pick' | 'drop'; scu: number; boxes: number }>()
+  for (const [objectiveId, side, scu, boxes] of moves) {
+    const contractId = objectiveId.split(':')[0]!
+    const key = contractId + '/' + side
+    const c = cargo.get(key) ?? { contractId, side, scu: 0, boxes: 0 }
+    cargo.set(key, { ...c, scu: c.scu + scu, boxes: c.boxes + boxes })
+  }
+  return {
+    place,
+    at: atTime,
+    cargo: [...cargo.values()],
+    moves: moves.map(([objectiveId, side, scu, boxes]) => ({ contractId: objectiveId.split(':')[0]!, objectiveId, legId: null, side, scu, boxes })),
+    leg: null
+  }
 }
 
-const api = (stops: PlanStop[], hold: HoldView): ReturnType<typeof bcaApi> =>
-  bcaApi({ locations, plan: planView({ stops, nextStop: stops[0] ?? null, hold }) }, { contracts: { C1: contract(), C2, C3 }, aboard: { 'C2:0': 32, 'C3:0': 16 } })
+/**
+ * The run: Stims picked at Everus Harbor 13:00; at HDMS-Edmond 13:21 the other half of the Stims (still aboard) and
+ * Agricium (delivered at Port Tressler 13:44)
+ */
+const EVERUS = done('everus', local(13, 0), [['C2:0', 'pick', 32, 2]])
+const EDMOND = done('hdms-edmond', local(13, 21), [['C2:0', 'pick', 32, 2], ['C1:0', 'pick', 64, 2]])
+const TRESSLER = done('tressler', local(13, 44), [['C1:0', 'drop', 64, 2]])
+const RUN = [EVERUS, EDMOND, TRESSLER]
+/** SHOW IN HOLD on HDMS-Edmond */
+const REF: PastStopRef = { index: 1, at: local(13, 21) }
 
-function mount(pastStop: PastStopView | null = VIEW, onClearPastStop = vi.fn()): ReturnType<typeof render> & { onClearPastStop: typeof onClearPastStop } {
+const stateOf = (run: StopRecord[], aboard: Record<string, number> = { 'C2:0': 32, 'C3:0': 16 }): Partial<AppState> => ({
+  contracts: { C1: contract(), C2, C3 },
+  aboard,
+  run: { id: 'r', startedAt: local(12, 0), stops: run, contractIds: ['C1', 'C2', 'C3'] }
+})
+
+const api = (stops: PlanStop[], hold: HoldView, state: Partial<AppState> = stateOf(RUN)): ReturnType<typeof bcaApi> =>
+  bcaApi({ locations, plan: planView({ stops, nextStop: stops[0] ?? null, hold }) }, state)
+
+function mount(pastStop: PastStopRef | null = REF, onClearPastStop = vi.fn()): ReturnType<typeof render> & { onClearPastStop: typeof onClearPastStop } {
   const { stops, hold } = aboard()
   vi.mocked(useBca).mockReturnValue(api(stops, hold))
   return { ...render(<HoldScreen pastStop={pastStop} onClearPastStop={onClearPastStop} />), onClearPastStop }
@@ -100,7 +124,7 @@ describe('SHOW IN HOLD', () => {
     fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
     expect(screen.getByRole('button', { name: 'AFTER LOADING' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Previous stop' })).not.toBeDisabled()
-    rerender(<HoldScreen pastStop={VIEW} onClearPastStop={clear} />)
+    rerender(<HoldScreen pastStop={REF} onClearPastStop={clear} />)
     expect(screen.getByRole('button', { name: 'BEFORE' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Previous stop' })).toBeDisabled()
     expect(bright()).toEqual(STIMS)
@@ -136,9 +160,9 @@ describe('SHOW IN HOLD', () => {
   it('with no remaining stops the panel still renders', () => {
     const { hold } = aboard()
     const empty: HoldView = { ...hold, initial: { ...hold.initial, placements: [] }, steps: [] }
-    vi.mocked(useBca).mockReturnValue(api([], empty))
-    const done: PastStopView = { ...VIEW, objectiveIds: ['C1:0'], after: [VIEW.after[1]!] }
-    render(<HoldScreen pastStop={done} onClearPastStop={vi.fn()} />)
+    const run = [done('hdms-edmond', local(13, 21), [['C1:0', 'pick', 64, 2]]), TRESSLER]
+    vi.mocked(useBca).mockReturnValue(api([], empty, stateOf(run, {})))
+    render(<HoldScreen pastStop={{ index: 0, at: local(13, 21) }} onClearPastStop={vi.fn()} />)
     expect(bar()).toHaveTextContent('BOXES LOADED AT HDMS-EDMOND · 13:21')
     expect(within(screen.getByRole('region', { name: 'ALREADY DELIVERED' })).getByText('2 BOXES · DELIVERED AT PORT TRESSLER 13:44')).toBeInTheDocument()
     expect(within(panel()).getByText('—')).toBeInTheDocument()
@@ -155,14 +179,61 @@ describe('SHOW IN HOLD', () => {
   })
 
   it('objective aboard with no box counted reads its SCU', () => {
-    const extra: PastStopView = {
-      ...VIEW,
-      after: [...VIEW.after, { objectiveId: 'C3:0', commodity: 'Gold', pickedHereScu: 8, pickedTotalScu: 8, delivered: [], aboardScu: 8 }]
-    }
+    const edmond = done('hdms-edmond', local(13, 21), [['C2:0', 'pick', 32, 2], ['C1:0', 'pick', 64, 2], ['C3:0', 'pick', 16, 2]])
     const { stops, hold } = aboard()
-    vi.mocked(useBca).mockReturnValue(api(stops, { ...hold, boxes: hold.boxes.filter((b) => b.objectiveId !== 'C3:0') }))
-    render(<HoldScreen pastStop={extra} onClearPastStop={vi.fn()} />)
-    expect(within(panel()).getByText('8 SCU ABOARD → EVERUS HARBOR')).toBeInTheDocument()
+    vi.mocked(useBca).mockReturnValue(api(stops, { ...hold, boxes: hold.boxes.filter((b) => b.objectiveId !== 'C3:0') }, stateOf([EVERUS, edmond, TRESSLER])))
+    render(<HoldScreen pastStop={REF} onClearPastStop={vi.fn()} />)
+    expect(within(panel()).getByText('16 SCU ABOARD → EVERUS HARBOR')).toBeInTheDocument()
+  })
+
+  it('reads the stop live: a later delivery updates the panel', () => {
+    const { stops, hold } = aboard()
+    const { rerender } = mount()
+    expect(screen.queryByText(/DELIVERED AT BAIJINI POINT/)).toBeNull()
+    // the Stims delivered at Baijini Point 14:02 (another device, an AUTOMATIC log confirmation)
+    const baijini = done('baijini', local(14, 2), [['C2:0', 'drop', 64, 4]])
+    vi.mocked(useBca).mockReturnValue(api(stops, hold, stateOf([...RUN, baijini], { 'C3:0': 16 })))
+    rerender(<HoldScreen pastStop={REF} onClearPastStop={vi.fn()} />)
+    const delivered = screen.getByRole('region', { name: 'ALREADY DELIVERED' })
+    expect(within(delivered).getByText('4 BOXES · DELIVERED AT BAIJINI POINT 14:02')).toBeInTheDocument()
+  })
+
+  it('the stop gone (UNDO) ends the bar, the panel and the highlight, and tells the opener', () => {
+    const { stops, hold } = aboard()
+    const { rerender, onClearPastStop } = mount()
+    expect(bright()).toEqual(STIMS)
+    vi.mocked(useBca).mockReturnValue(api(stops, hold, stateOf([EVERUS])))
+    rerender(<HoldScreen pastStop={REF} onClearPastStop={onClearPastStop} />)
+    expect(screen.queryByText(/^BOXES LOADED AT /)).toBeNull()
+    expect(screen.queryByRole('region', { name: 'LOADED HERE' })).toBeNull()
+    expect(bright()).toEqual([])
+    expect(onClearPastStop).toHaveBeenCalledTimes(1)
+  })
+
+  it('another stop at its position (a contract removed shifted the list) ends it too', () => {
+    const { stops, hold } = aboard()
+    const { rerender, onClearPastStop } = mount()
+    vi.mocked(useBca).mockReturnValue(api(stops, hold, stateOf([EVERUS, TRESSLER])))
+    rerender(<HoldScreen pastStop={REF} onClearPastStop={onClearPastStop} />)
+    expect(screen.queryByText(/^BOXES LOADED AT /)).toBeNull()
+    expect(onClearPastStop).toHaveBeenCalledTimes(1)
+  })
+
+  it('lights only boxes aboard now: never a box of the objective loaded at a later stop', () => {
+    const { stops, hold } = aboard()
+    // a second Stims leg loads at Baijini Point (the next stop): its box is in AFTER LOADING, not aboard now
+    const waiting = { ...hold.boxes.find((b) => b.objectiveId === 'C2:0')!, id: 'C2:0~p1#0' }
+    const later: HoldView = {
+      ...hold,
+      boxes: [...hold.boxes, waiting],
+      steps: hold.steps.map((s, i) => (i === 0 ? { ...s, placements: [...s.placements, at('C2:0~p1#0', 7)] } : s))
+    }
+    vi.mocked(useBca).mockReturnValue(api(stops, later))
+    render(<HoldScreen pastStop={REF} onClearPastStop={vi.fn()} />)
+    expect(bright()).toEqual(STIMS)
+    fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
+    expect(bar()).toBeInTheDocument()
+    expect(bright()).not.toContain('C2:0~p1#0')
   })
 
   it('on a held stop it shows the normal view, lit, with the panel; CLEAR brings the held view back', () => {
@@ -179,7 +250,7 @@ describe('SHOW IN HOLD', () => {
     vi.mocked(useBca).mockReturnValue({ ...api(stops, hold), view: { camera: null, held, arrivedSince: false } })
     const HOLDING = 'HOLDING EVERUS HARBOR · CONFIRMED FROM THE GAME'
     function Opener(): React.JSX.Element {
-      const [pastStop, setPastStop] = useState<PastStopView | null>(VIEW)
+      const [pastStop, setPastStop] = useState<PastStopRef | null>(REF)
       return <HoldScreen pastStop={pastStop} onClearPastStop={() => setPastStop(null)} />
     }
     render(<Opener />)
