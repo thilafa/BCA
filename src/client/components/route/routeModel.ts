@@ -158,6 +158,13 @@ export function leftOutCargo(plan: PlanView, state: AppState, locationById: Map<
   })
 }
 
+/** The lines of `plan.unfittable` with boxes larger than the hold, with that part's SCU (the rest is left-out cargo). */
+export const oversizedCargo = (plan: PlanView): (CargoLine & { oversized: number })[] =>
+  plan.unfittable.flatMap((l) => {
+    const oversized = oversizedScu(plan, l)
+    return oversized > 0 ? [{ ...l, oversized }] : []
+  })
+
 export const sumScu = (lines: { scu: number }[]): number => lines.reduce((a, l) => a + l.scu, 0)
 
 /** a stop's place name, its id when the place is unknown (the Route header and the CARGO strip) */

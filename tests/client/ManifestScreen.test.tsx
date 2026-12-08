@@ -104,6 +104,23 @@ describe('ManifestScreen', () => {
     expect(banner).toHaveTextContent('YOUR MANUAL ORDER CANNOT LOAD IT ON THE WAY')
   })
 
+  it('oversized and left-out cargo together are two groups, each under its own title (RVF-R7)', () => {
+    mockBca({
+      plan: planView({
+        capacity: 16,
+        unfittable: [line({ commodity: 'Quantanium', scu: 32, boxes: [32] }), line({ objectiveId: 'C1:1', commodity: 'Gold', scu: 8, boxes: [8] })]
+      })
+    })
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
+    const banner = screen.getByRole('alert', { name: 'CARGO OUT OF THE ROUTE' })
+    const oversized = within(banner).getByRole('group', { name: 'UNFITTABLE CARGO' })
+    const left = within(banner).getByRole('group', { name: 'CARGO NOT IN ROUTE' })
+    expect(oversized).toHaveTextContent('Quantanium · 32 SCU')
+    expect(oversized).not.toHaveTextContent('Gold')
+    expect(left).toHaveTextContent('NOT IN ROUTE · 8 SCU GOLD')
+    expect(left).not.toHaveTextContent('QUANTANIUM')
+  })
+
   it('computes the run summary and the hold load', () => {
     mockBca()
     render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)

@@ -34,7 +34,7 @@ import {
 import { NoticeText } from '../components/manifest/NoticeText'
 import { CONFIRMATION_BANNER_MS, ErrorBanner, useAutoHide, useDismissed } from '../components/banners'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
-import { leftOutCargo } from '../components/route/routeModel'
+import { leftOutCargo, oversizedCargo } from '../components/route/routeModel'
 
 export interface ManifestScreenProps {
   /** opens the SETTINGS screen (used by the NO SHIP SELECTED banner) */
@@ -240,23 +240,53 @@ export function ManifestScreen({ onOpenSettings, onAddContract }: ManifestScreen
             {dismissButton('noship')}
           </div>
         )}
-        {plan.unfittable.length > 0 && !pending.isDismissed('unfittable') && (
-          <div className="banner amber" role="alert">
-            {/* cargo that fits but the route leaves out says so and why (RRF-R6); the rest is larger than the hold */}
-            <span>{leftOut.length > 0 ? 'CARGO NOT IN ROUTE' : 'UNFITTABLE CARGO'}</span>
+        {plan.unfittable.length > 0 && !pending.isDismissed('unfittable') && (() => {
+          // cargo that fits but the route leaves out says so and why (RRF-R6); boxes larger than the hold are
+          // UNFITTABLE. Both at once: a neutral title over one group of each (RVF-R7)
+          const oversized = oversizedCargo(plan)
+          const oversizedList = (
             <ul>
-              {plan.unfittable.map((l) => {
-                const out = leftOut.find((x) => x.objectiveId === l.objectiveId && x.legId === l.legId)
-                return (
-                  <li key={`${l.objectiveId}|${l.legId ?? ''}`} className="mono">
-                    {out ? `${out.text} — ${out.reason}` : `${l.commodity} · ${l.scu} SCU`}
-                  </li>
-                )
-              })}
+              {oversized.map((l) => (
+                <li key={`${l.objectiveId}|${l.legId ?? ''}`} className="mono">
+                  {`${l.commodity} · ${l.oversized} SCU`}
+                </li>
+              ))}
             </ul>
-            {dismissButton('unfittable')}
-          </div>
-        )}
+          )
+          const leftOutList = (
+            <ul>
+              {leftOut.map((x) => (
+                <li key={`${x.objectiveId}|${x.legId ?? ''}`} className="mono">
+                  {`${x.text} — ${x.reason}`}
+                </li>
+              ))}
+            </ul>
+          )
+          const both = oversized.length > 0 && leftOut.length > 0
+          const title = both ? 'CARGO OUT OF THE ROUTE' : leftOut.length > 0 ? 'CARGO NOT IN ROUTE' : 'UNFITTABLE CARGO'
+          return (
+            <div className="banner amber" role="alert" aria-label={title}>
+              <span>{title}</span>
+              {both ? (
+                <>
+                  <div role="group" aria-label="UNFITTABLE CARGO">
+                    <span>UNFITTABLE CARGO — BOXES LARGER THAN THE HOLD</span>
+                    {oversizedList}
+                  </div>
+                  <div role="group" aria-label="CARGO NOT IN ROUTE">
+                    <span>CARGO NOT IN ROUTE</span>
+                    {leftOutList}
+                  </div>
+                </>
+              ) : leftOut.length > 0 ? (
+                leftOutList
+              ) : (
+                oversizedList
+              )}
+              {dismissButton('unfittable')}
+            </div>
+          )
+        })()}
         {notice && (
           <div className="banner notice" role="status">
             <span>
