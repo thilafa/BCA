@@ -1,5 +1,5 @@
 import { BOX_DIMS } from './boxGeometry'
-import { bayCtx, beats, cellsClash, holds, markSolo, probeFor, spans, touches, windowsOverlap, laneClash, type BayCtx, type Slot } from './frame'
+import { bayCtx, beats, holds, markSolo, probeFor, spans, touches, windowsOverlap, laneClash, type BayCtx, type Slot } from './frame'
 import type { GridPlan } from './offGrid'
 import { canInsert, inWay, makesSandwich } from './rules'
 import { gridSteps, pinConcessions, seed, windowsOf } from './seeds'
@@ -61,19 +61,20 @@ function gap(a: Bay, b: Bay): number {
  *   fixed or pinned grows inside the bays holding them; then every box still without a spot, group by group.
  * - Inside a group, boxes go in load order, biggest first within one load, so every stop shows each group as one
  *   block (big boxes of all pickups first would pack tighter, but leave a pickup's small boxes apart until later).
- * - Bands (HC-R4): in a bay sharing its room with other bays a box never shares depth rows (along the exit axis) with a
- *   box of another destination aboard at the same time; in a bay alone in its room without a side opening, it never
- *   shares across columns instead, so every destination reaches the door.
+ * - Bands (HC-R4, HC-R11): in a bay sharing its room with other bays a box never shares depth rows (along the exit
+ *   axis) with a box of another destination aboard at the same time. A bay alone in its room has no row or column rule
+ *   (destinations there may share rows; only stacking on another destination's cargo is barred, by the support rule):
+ *   its groups stay together by growth and contact, measured across the bay from the wall when it has no side opening.
  * - A box tries the bays already holding its group (most of it first); only when none has a spot does it open another
  *   bay: one that holds the group's remaining SCU (nearest the group, then the tightest), else the roomiest (nearest).
- * - In a bay: least growth of the group's extent along the band axis, touching its group, fewest boxes of other groups
- *   in its way toward the exit (delivery order as a tie-break, HC-R6), lowest, then the group's first box in a bay at
+ * - In a bay: least growth of the group's extent along the band axis, touching its group, fewest boxes in its way
+ *   toward the exit (other groups', and its own group's delivered at another stop) (delivery order as a tie-break, HC-R6), lowest, then the group's first box in a bay at
  *   the deep end (the exit end when the group leaves before every group aboard with it), later ones toward the exit;
  *   across, the side away from the aisle first.
  * - Strict first (no flank pair around an earlier delivery, no load behind or under cargo aboard), then flank, then
  *   dig; own bays before new bays at each. The band rule gives way only as the last resort. A box placed that way away
- *   from every box its group already has, and a box outside its group's main cluster in a bay, is a separate group
- *   (HC-R5).
+ *   from every box its group already has, and a clump of planned boxes apart from its group's clumps aboard (or, with
+ *   none aboard in that bay, apart from its largest planned clump) is a separate group (HC-R5, HC-R10).
  */
 export function placeInRegions(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 'fixed' | 'pins'>): GridPlan {
   const all = bays.map((b, i) => bayCtx(b, i))
@@ -117,16 +118,46 @@ export function placeInRegions(bays: Bay[], events: HoldEvent[], opts: Pick<Plan
   const concessions: Concession[] = []
   const separate = new Set<string>()
 
-  /** the best legal spot for `probe` (group `g`) in `bay` under `tier`, or null */
-  const bestIn = (bay: BayCtx, probe: Slot, g: Group, tier: Tier): { slot: Slot; late: boolean } | null => {
+  // slots by bay, kept as boxes are placed
+  const inBayOf = new Map<number, Slot[]>(all.map((b) => [b.idx, []]))
+  for (const s of slots) inBayOf.get(s.bay)!.push(s)
+  const add = (s: Slot): void => {
+    slots.push(s)
+    inBayOf.get(s.bay)!.push(s)
+  }
+
+  type Found = { t: Slot; key: number[]; late: boolean }
+  /**
+   * Every legal resting spot for `probe` (group `g`) in `bay`, best first, before the tier checks (canInsert, flank),
+   * with the row rule (`band`) or without it. A per-bay occupancy grid of the boxes aboard with the probe answers each
+   * cell in constant time; a bay without the probe's volume free is skipped at once.
+   */
+  const candidates = (bay: BayCtx, probe: Slot, g: Group, band: boolean): { found: Found[]; rivals: Slot[]; aboardAtLoad: Slot[] } | null => {
     const dims = BOX_DIMS[probe.box.size]
     if (!dims) return null
     if (bay.bay.maxSize !== null && probe.box.size > bay.bay.maxSize) return null
-    const inBay = slots.filter((s) => s.bay === bay.idx)
+    const inBay = inBayOf.get(bay.idx)!
     const rivals = inBay.filter((s) => windowsOverlap(s, probe))
+    const { cw, dl, h } = bay
+    const cells = new Int32Array(cw * dl * h)
+    const at = (c: number, d: number, y: number): number => (y * dl + d) * cw + c
+    let used = 0
+    rivals.forEach((r, i) => {
+      for (let y = r.y; y < r.y + r.h; y++)
+        for (let d = r.d; d < r.d + r.dl; d++)
+          for (let c = r.c; c < r.c + r.cw; c++) {
+            cells[at(c, d, y)] = i + 1
+            used++
+          }
+    })
+    if (cw * dl * h - used < probe.box.size) return null
     const mine = inBay.filter((s) => slotKey(s) === g.key)
-    const foreign = rivals.filter((s) => slotKey(s) !== g.key)
+    // boxes whose order toward the exit counts: other destinations', and this one's delivered at another stop
+    const ordered = rivals.filter((s) => slotKey(s) !== g.key || s.drop !== probe.drop)
     const aboardAtLoad = rivals.filter((r) => r.load < probe.load && r.drop > probe.load)
+    // depth rows another destination uses while the probe is aboard (the row rule, HC-R4)
+    const foreignRow = new Uint8Array(dl + 1)
+    if (band) for (const r of rivals) if (slotKey(r) !== g.key) for (let d = r.d; d < r.d + r.dl; d++) foreignRow[d] = 1
     let lo = Infinity
     let hi = -Infinity
     for (const s of mine) {
@@ -138,45 +169,62 @@ export function placeInRegions(bays: Bay[], events: HoldEvent[], opts: Pick<Plan
     const exitEnd = leavesFirst.get(g.key)!
     const cAxis = bandAxis.get(bay.idx) === 'c'
     const faces: Array<[number, number]> = dims.w === dims.l || bay.cross === 'y' ? [[dims.w, dims.l]] : [[dims.w, dims.l], [dims.l, dims.w]]
-    const found: Array<{ t: Slot; key: number[]; late: boolean }> = []
+    const hf = dims.h
+    const found: Found[] = []
     for (const [cwf, dlf] of faces)
-      for (let c = 0; c + cwf <= bay.cw; c++)
-        for (let d = 0; d + dlf <= bay.dl; d++) {
-          const t: Slot = { ...probe, bay: bay.idx, c, d, y: 0, cw: cwf, dl: dlf, h: dims.h }
-          // the band rule does not depend on the height; a bay alone in its room shares rows and columns (HC-R4)
-          if (!tier.band && !cAxis && foreign.some((r) => spans(d, d + dlf, r.d, r.d + r.dl))) continue
-          const tops = new Set<number>([0])
-          for (const r of rivals) if (spans(c, c + cwf, r.c, r.c + r.cw) && spans(d, d + dlf, r.d, r.d + r.dl)) tops.add(r.y + r.h)
-          for (const y of [...tops].sort((a, b) => a - b)) {
-            if (y + dims.h > bay.h) break
-            t.y = y
-            if (rivals.some((r) => cellsClash(t, r))) continue
-            // never under a box already aboard: what carried it has just left, so it would have hung in the air
-            if (rivals.some((r) => r.load < t.load && r.y === y + dims.h && spans(c, c + cwf, r.c, r.c + r.cw) && spans(d, d + dlf, r.d, r.d + r.dl))) continue
-            if (y > 0) {
-              let held = true
-              for (let dc = 0; dc < cwf && held; dc++)
-                for (let dd = 0; dd < dlf && held; dd++) {
-                  const under = rivals.find((r) => r.y + r.h === y && c + dc >= r.c && c + dc < r.c + r.cw && d + dd >= r.d && d + dd < r.d + r.dl)
-                  held = !!under && holds(under, t)
+      for (let c = 0; c + cwf <= cw; c++)
+        for (let d = 0; d + dlf <= dl; d++) {
+          let banned = false
+          for (let dd = d; dd < d + dlf && !banned; dd++) banned = foreignRow[dd] === 1
+          if (banned) continue
+          for (let y = 0; y + hf <= h; y++) {
+            // the footprint free from y up to the box's top
+            let clash = false
+            for (let yy = y; yy < y + hf && !clash; yy++)
+              for (let dd = d; dd < d + dlf && !clash; dd++)
+                for (let cc = c; cc < c + cwf && !clash; cc++) clash = cells[at(cc, dd, yy)] !== 0
+            if (clash) continue
+            const t: Slot = { ...probe, bay: bay.idx, c, d, y, cw: cwf, dl: dlf, h: hf }
+            // resting on the floor, or every cell under it a box that carries it for its whole stay
+            let held = true
+            if (y > 0)
+              for (let dd = d; dd < d + dlf && held; dd++)
+                for (let cc = c; cc < c + cwf && held; cc++) {
+                  const k = cells[at(cc, dd, y - 1)]!
+                  const under = k ? rivals[k - 1]! : null
+                  held = !!under && under.y + under.h === y && holds(under, t)
                 }
-              if (!held) continue
-            }
+            if (!held) continue
+            // never under a box already aboard: what carried it has just left, so it would have hung in the air
+            let hung = false
+            if (y + hf < h)
+              for (let dd = d; dd < d + dlf && !hung; dd++)
+                for (let cc = c; cc < c + cwf && !hung; cc++) {
+                  const k = cells[at(cc, dd, y + hf)]!
+                  hung = k !== 0 && rivals[k - 1]!.load < t.load && rivals[k - 1]!.y === y + hf
+                }
+            if (hung) continue
             const [a, b] = along(bay, t)
             const growth = first ? 0 : Math.max(hi, b) - Math.min(lo, a) - (hi - lo)
             let contact = 0
             for (const r of mine) if (windowsOverlap(r, t) && touches(t, r)) contact = 1
             let inTheWay = 0
-            for (const r of foreign) if (laneClash(t, r) && inWay(t, r)) inTheWay++
+            for (const r of ordered) if (laneClash(t, r) && inWay(t, r)) inTheWay++
             const dir = cAxis ? -(d + dlf) : first ? (exitEnd ? d : -(d + dlf)) : d
-            found.push({ t: { ...t }, key: [growth, first ? 0 : 1 - contact, inTheWay, y, dir, acrossKey(bay, t), cwf === dims.w ? 0 : 1], late: inTheWay > 0 })
+            found.push({ t, key: [growth, first ? 0 : 1 - contact, inTheWay, y, dir, acrossKey(bay, t), cwf === dims.w ? 0 : 1], late: inTheWay > 0 })
             break
           }
         }
     found.sort((p, q) => (beats(p.key, q.key) ? -1 : beats(q.key, p.key) ? 1 : 0))
-    for (const { t, late } of found) {
-      if (!tier.dig && !canInsert(aboardAtLoad, t)) continue
-      if (!tier.flank && !tier.dig && makesSandwich(rivals, t)) continue
+    return { found, rivals, aboardAtLoad }
+  }
+
+  /** the best spot of `candidates` a tier allows (no load behind or under cargo aboard, no flank pair) */
+  const pick = (got: ReturnType<typeof candidates>, tier: Tier): { slot: Slot; late: boolean } | null => {
+    if (!got) return null
+    for (const { t, late } of got.found) {
+      if (!tier.dig && !canInsert(got.aboardAtLoad, t)) continue
+      if (!tier.flank && !tier.dig && makesSandwich(got.rivals, t)) continue
       return { slot: t, late }
     }
     return null
@@ -227,10 +275,18 @@ export function placeInRegions(bays: Bay[], events: HoldEvent[], opts: Pick<Plan
         return a.idx - b.idx
       })
     }
+    // the spots of a bay depend only on the row rule: computed once per bay for this box, then filtered per tier
+    const cache = new Map<string, ReturnType<typeof candidates>>()
+    const spotsIn = (bay: BayCtx, band: boolean): ReturnType<typeof candidates> => {
+      const k = `${bay.idx}|${band}`
+      if (!cache.has(k)) cache.set(k, candidates(bay, probe, g, band))
+      return cache.get(k)!
+    }
     const tryIn = (list: BayCtx[], tiers: Tier[]): { slot: Slot; tier: Tier; late: boolean } | null => {
       for (const tier of tiers)
         for (const bay of list) {
-          const got = bestIn(bay, probe, g, tier)
+          // a bay alone in its room has no row rule (HC-R4)
+          const got = pick(spotsIn(bay, !tier.band && !bay.solo), tier)
           if (got) return { ...got, tier }
         }
       return null
@@ -246,7 +302,7 @@ export function placeInRegions(bays: Bay[], events: HoldEvent[], opts: Pick<Plan
     // that only shares another destination's rows beside its own boxes)
     if (used.band && slots.some((s) => slotKey(s) === g.key) && !slots.some((s) => slotKey(s) === g.key && s.bay === slot.bay && windowsOverlap(s, slot) && touches(s, slot)))
       separate.add(box.id)
-    slots.push(slot)
+    add(slot)
     byBox.set(box.id, slot)
     keyOfSlot.set(slot, g.key)
     // out of delivery order is a tie-break here, still reported as a peel
@@ -262,7 +318,9 @@ export function placeInRegions(bays: Bay[], events: HoldEvent[], opts: Pick<Plan
   // 2: everything else, largest group first
   for (const g of order) for (const box of g.boxes) if (!byBox.has(box.id)) place(g, box, false)
 
-  // a second cluster of a group inside one bay: the boxes outside its largest cluster there
+  // a second cluster of a group inside one bay, made of planned boxes only: a clump holding a box aboard or pinned is
+  // the owner's (or an earlier plan's) and growing beside it is never a separate group (HC-R10); with no such clump,
+  // the planned clumps other than the largest are
   const byGroupBay = new Map<string, Slot[]>()
   for (const s of slots) {
     const k = `${slotKey(s)}|${s.bay}`
@@ -275,11 +333,16 @@ export function placeInRegions(bays: Bay[], events: HoldEvent[], opts: Pick<Plan
     for (let i = 0; i < list.length; i++)
       for (let j = i + 1; j < list.length; j++) if (touches(list[i]!, list[j]!)) parent[find(i)] = find(j)
     const size = new Map<number, number>()
-    list.forEach((s, i) => size.set(find(i), (size.get(find(i)) ?? 0) + s.box.size))
-    if (size.size < 2) continue
-    const main = [...size.entries()].sort((a, b) => b[1] - a[1])[0]![0]
+    const anchoredClump = new Set<number>()
     list.forEach((s, i) => {
-      if (find(i) !== main && !s.fixed && !s.pinned) separate.add(s.box.id)
+      size.set(find(i), (size.get(find(i)) ?? 0) + s.box.size)
+      if (s.fixed || s.pinned) anchoredClump.add(find(i))
+    })
+    if (size.size < 2) continue
+    const main = anchoredClump.size > 0 ? null : [...size.entries()].sort((a, b) => b[1] - a[1])[0]![0]
+    list.forEach((s, i) => {
+      const clump = find(i)
+      if (!anchoredClump.has(clump) && clump !== main) separate.add(s.box.id)
     })
   }
 

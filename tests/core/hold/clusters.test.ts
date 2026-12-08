@@ -285,3 +285,60 @@ describe('a separate group is the last resort, and the hold says so (HC-R5)', ()
     expect(separateLines({ stops }, r.steps, boxes, ref)).toEqual(['1 BOX FOR HUR-L2 FAITHFUL DREAM STATION SEPARATE FROM THEIR GROUP AT EVERUS HARBOR — NO ROOM BESIDE IT'])
   })
 })
+
+describe('clumps the owner (or an earlier plan) left are not separate groups (HC-R10)', () => {
+  // centre bay 1: a full slice of nine 32s at the deep end and one 32 alone at the exit end, all for R; a new 32 for R
+  // can only go beside the lone one (the four rows between them are too short)
+  it('a pickup growing beside the smaller of two clumps aboard is not flagged', () => {
+    const bay = 'hold-center-1'
+    const big = (i: number, x: number, y: number) => {
+      const b: PlanBox = { id: `R~p0#${i}`, size: 32, dropIndex: 2, group: 'R', dest: 'R' }
+      return { box: b, placement: { boxId: b.id, bayId: bay, x, y, z: 12, w: 2, l: 8, h: 2, rotated: false } }
+    }
+    const fixed = [0, 2, 4].flatMap((x, i) => [0, 2, 4].map((y, j) => big(i * 3 + j, x, y)))
+    const lone: PlanBox = { id: 'R~p1#0', size: 32, dropIndex: 2, group: 'R', dest: 'R' }
+    fixed.push({ box: lone, placement: { boxId: lone.id, bayId: bay, x: 0, y: 0, z: 0, w: 2, l: 8, h: 2, rotated: false } })
+    const fresh: PlanBox = { id: 'R~p2#0', size: 32, dropIndex: 2, group: 'R', dest: 'R' }
+    const events: HoldEvent[] = [
+      { load: [], drop: [] },
+      { load: [fresh], drop: [] },
+      { load: [], drop: [...fixed.map((f) => f.box.id), fresh.id] }
+    ]
+    const r = planHold(IRONCLAD, events, { fixed, pins: [] })
+    const at = r.steps[1]!.placements.find((p) => p.boxId === fresh.id)!
+    expect(at.bayId).toBe(bay)
+    expect(at.z).toBe(0)
+    expect(r.steps.flatMap((s) => s.separate ?? [])).toEqual([])
+  })
+})
+
+describe('one destination delivered at two stops: its later boxes stay out of the way of its earlier ones', () => {
+  // a one-lane bay (2 wide, 6 deep, exit at z 0) beside another bay of the same room; an 8 SCU box for R delivered at the
+  // first R stop sits mid-lane; a new 8 SCU box for R delivered at the second R stop goes behind it, not in front
+  it('the box delivered later goes deeper', () => {
+    const base = IRONCLAD.find((b) => b.id === 'hold-1')!
+    const lane: Bay = { ...base, id: 'lane', x: 0, y: 0, z: 0, w: 2, l: 6, h: 2, scu: 24 }
+    const other: Bay = { ...base, id: 'other', x: 10, y: 0, z: 0, w: 2, l: 6, h: 2, scu: 24 }
+    const early: PlanBox = { id: 'R:0#0', size: 8, dropIndex: 2, group: 'R:0', dest: 'R' }
+    const later: PlanBox = { id: 'R:1~p0#0', size: 8, dropIndex: 3, group: 'R:1', dest: 'R' }
+    const fixed = [{ box: early, placement: { boxId: early.id, bayId: 'lane', x: 0, y: 0, z: 2, w: 2, l: 2, h: 2, rotated: false } }]
+    const events: HoldEvent[] = [{ load: [], drop: [] }, { load: [later], drop: [] }, { load: [], drop: [early.id] }, { load: [], drop: [later.id] }]
+    const r = planHold([lane, other], events, { fixed, pins: [] })
+    expect(r.steps[1]!.placements.find((p) => p.boxId === later.id)).toMatchObject({ bayId: 'lane', z: 4 })
+  })
+})
+
+describe('a bay alone in its room has no row rule (HC-R11)', () => {
+  // one bay, 4 wide and 1 deep, with a side aisle: P aboard in the only row; Q's box shares it without any concession
+  it('another destination shares the row, strictly, without being a separate group', () => {
+    const base = IRONCLAD.find((b) => b.id === 'hold-1')!
+    const solo: Bay = { ...base, id: 'solo', x: 0, y: 0, z: 0, w: 4, l: 1, h: 1, scu: 4, aisles: ['x+'] }
+    const p: PlanBox = { id: 'P#0', size: 1, dropIndex: 2, group: 'P', dest: 'P' }
+    const q: PlanBox = { id: 'Q#0', size: 1, dropIndex: 2, group: 'Q', dest: 'Q' }
+    const fixed = [{ box: p, placement: { boxId: p.id, bayId: 'solo', x: 0, y: 0, z: 0, w: 1, l: 1, h: 1, rotated: false } }]
+    const r = planHold([solo], [{ load: [], drop: [] }, { load: [q], drop: [] }, { load: [], drop: [p.id, q.id] }], { fixed, pins: [] })
+    expect(r.steps[1]!.unplaced).toEqual([])
+    expect(r.steps[1]!.concessions).toEqual([])
+    expect(r.steps[1]!.separate).toBeUndefined()
+  })
+})
