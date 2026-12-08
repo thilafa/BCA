@@ -282,6 +282,8 @@ function Shell(): React.JSX.Element {
     }
     const plan = planAutoApply(read, state, locationMap, new Date().toISOString())
     if (!plan.ok) return false
+    // a CAPTURE whose read went to another contract follows the untargeted rules there, AUTO-ADD included (RVF-R3)
+    if (plan.redirectedFrom !== undefined && !autoAdd) return false
     started()
     sendBatch(plan.commands, read.id)
       .then(
