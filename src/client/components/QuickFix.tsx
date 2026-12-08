@@ -13,6 +13,7 @@ import { addedRowProblems, applyFixEdits, buildFixCommands, fixProblems, message
 import { PickupProposals } from './PickupProposals'
 import { initialSkips, planLegs, skipKey, skippedOf } from './readLegs'
 import { checkReadTarget, draftFromRead, fixFrame, hasReadData, readTargets, type ReadDraft } from './readModel'
+import { planAutoApply } from './autoApply'
 import { Tip } from '../help/Tip'
 import { auecText } from './manifest/runsModel'
 import { selectOnFocusProps } from './selectOnFocus'
@@ -60,8 +61,10 @@ export const FILL_GOT_FREIGHT = 'THE CAPTURE IS THE FREIGHT MANAGER, NOT A CONTR
 /** a row whose destination the game did not name: it is applied, and the destination waits for the owner (RRF-R3) */
 export const DESTINATION_PENDING_NOTE = 'GAME DID NOT NAME THE DESTINATION — APPLY KEEPS THE REST; SET IT WHEN YOU KNOW IT'
 /** a CAPTURE FROM SCREEN that read another contract (its title): nothing is filled, and the read waits in its banner (RRF-R1) */
-export const fillElsewhereNotice = (title: string | null): string =>
-  `READ WAS FOR ${title === null ? 'ANOTHER CONTRACT' : title.toUpperCase()} — NOTHING WAS FILLED; REVIEW IT FROM ITS READ BANNER`
+export const fillElsewhereNotice = (title: string | null, applied = false): string =>
+  `READ WAS FOR ${title === null ? 'ANOTHER CONTRACT' : title.toUpperCase()} — ${applied ? 'APPLIED THERE; NOTHING WAS FILLED HERE' : 'NOTHING WAS FILLED; REVIEW IT FROM ITS READ BANNER'}`
+/** a CAPTURE FROM SCREEN whose title is only near another contract's (a misread): it fills this editor, and says so */
+export const fillNearNotice = (title: string): string => `READ TITLE IS NEAR ${title.toUpperCase()} — CHECK IT IS THIS CONTRACT BEFORE APPLY`
 
 /** the log changed the contract's objectives under rows this edit drafted (CF-R20) */
 const reframedNotice = (read: boolean): string =>
@@ -71,7 +74,8 @@ const reframedNotice = (read: boolean): string =>
 const auecWas = (value: string | null): string => (value !== null && /^\d+$/.test(value) ? auecText(Number(value)) : (value ?? ''))
 
 export function QuickFix({ contractId, onClose, track = passThrough, read, newContractId, onAddAsNew, beforeApply, notice = null, restore = false }: QuickFixProps): React.JSX.Element {
-  const { state, locations, send, sendBatch, preview, openContractDetail, readNow, restoreRead, connected } = useBca()
+  const { state, settings, locations, send, sendBatch, preview, openContractDetail, readNow, restoreRead, connected } = useBca()
+  const autoAdd = settings?.capture.autoAddClean === true
   useEscClose(onClose)
   const isNew = contractId === 'new'
   const [newId] = useState(() => newContractId ?? crypto.randomUUID())
@@ -229,16 +233,24 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     try {
       const ack = await readNow({ contractId, mode: 'fill' })
       const r = ack.read
-      // the screen showed another contract: its read is that contract's, never this editor's (RRF-R1)
+      // the screen showed another contract: its read is that contract's, never this editor's (RRF-R1). Only an exact
+      // title sends it there: an untargeted read never matches a near title, so one only near another contract's would
+      // come back as a new contract (RVF-R2); it fills this editor, amber, with a note
       const elsewhere = r && state && hasReadData(r) ? checkReadTarget(r, state) : null
-      if (r && (elsewhere?.kind === 'other' || elsewhere?.kind === 'others')) {
+      const near = elsewhere?.kind === 'other' || elsewhere?.kind === 'others' ? elsewhere.near === true : false
+      if (r && state && !near && (elsewhere?.kind === 'other' || elsewhere?.kind === 'others')) {
         const { target: _asked, ...untargeted } = r
         restoreRead(untargeted)
-        setError(fillElsewhereNotice(elsewhere.kind === 'other' ? (state?.contracts[elsewhere.id]?.title ?? null) : r.fields.title))
+        // App applies it there on its own when AUTO-ADD CLEAN SCANS is on and the read is clean (the same plan)
+        const applied = autoAdd && planAutoApply(untargeted, state, locationById, new Date().toISOString()).ok
+        setError(fillElsewhereNotice(elsewhere.kind === 'other' ? (state.contracts[elsewhere.id]?.title ?? null) : r.fields.title, applied))
       } else if (r && hasReadData(r)) {
         latest.current.fillFrom(r)
         // the log changed the contract's objectives while the read ran: drafted against them, and the drawer says so
         if (latest.current.shape !== askedOn) setReframed(reframedNotice(true))
+        if (near && elsewhere && (elsewhere.kind === 'other' || elsewhere.kind === 'others')) {
+          setError(fillNearNotice(elsewhere.kind === 'other' ? (state?.contracts[elsewhere.id]?.title ?? r.fields.title ?? '') : (r.fields.title ?? '')))
+        }
       } else if (r?.freight) setError(FILL_GOT_FREIGHT)
       else if (r) setError(`READ FAILED · ${r.error ?? ack.error ?? 'NOTHING RECOGNIZED — CHECK THE CROP'}`)
       else if (!ack.ok) setError(ack.error ?? 'READ FAILED')
