@@ -40,16 +40,51 @@ function homePattern(home: string): RegExp | null {
   return new RegExp(lead + escaped.join('[\\\\/]+') + `(?=[\\\\/'"\\s:;,)\\]]|$)`, 'gi')
 }
 
-/** the first line of an error's message (or of anything thrown), the user's folder as `~`, at most 300 characters */
-export function firstLine(e: unknown, home: string = homedir()): string {
-  const line = (e instanceof Error ? e.message : String(e)).split('\n')[0]!
-  const pattern = homePattern(home)
+/** shown when a thrown value cannot be turned into text (a null-prototype object, a throwing toString) */
+const UNPRINTABLE = '(unprintable)'
+
+/**
+ * the first line of an error's message (or of anything thrown), the user's folder as `~`, at most 300 characters;
+ * never throws: an unreadable user folder leaves paths as they are, an unprintable value gives '(unprintable)'
+ */
+export function firstLine(e: unknown, home: string | (() => string) = homedir): string {
+  let line: string
+  try {
+    line = String(e instanceof Error ? e.message : e).split('\n')[0]!
+  } catch {
+    return UNPRINTABLE
+  }
+  let pattern: RegExp | null = null
+  try {
+    pattern = homePattern(typeof home === 'function' ? home() : home)
+  } catch {
+    // no user folder to hide
+  }
   return (pattern === null ? line : line.replace(pattern, '~')).slice(0, MAX_MESSAGE)
 }
 
-export function createCrashLog(deps: { dir: string; version: string; now?: () => Date; fs?: CrashLogFs }): CrashLog {
+/** wraps an event listener so it never throws into the emitter (Node's process events, Electron's app events) */
+function guard<A extends unknown[]>(fn: (...args: A) => void): (...args: A) => void {
+  return (...args) => {
+    try {
+      fn(...args)
+    } catch {
+      // a diagnostic listener must never add a failure of its own
+    }
+  }
+}
+
+export function createCrashLog(deps: {
+  dir: string
+  version: string
+  now?: () => Date
+  fs?: CrashLogFs
+  homedir?: () => string
+}): CrashLog {
   const fs = deps.fs ?? nodeFs
   const now = deps.now ?? (() => new Date())
+  const home = deps.homedir ?? homedir
+  const message = (e: unknown): string => firstLine(e, home)
   const file = join(deps.dir, 'main.log')
   const old = join(deps.dir, 'main.old.log')
   let dirMade = false
@@ -83,22 +118,36 @@ export function createCrashLog(deps: { dir: string; version: string; now?: () =>
   return {
     log,
     watchApp(app) {
-      app.on('child-process-gone', (_e, d) => log('child-process-gone', { type: d.type, reason: d.reason, exitCode: d.exitCode, name: d.name ?? null }))
-      app.on('will-quit', () => log('quit'))
+      app.on(
+        'child-process-gone',
+        guard((_e, d) => log('child-process-gone', { type: d.type, reason: d.reason, exitCode: d.exitCode, name: d.name ?? null }))
+      )
+      app.on('will-quit', guard(() => log('quit')))
     },
     watchProcess(proc) {
       // the monitor event leaves Node's and Electron's own handling of an uncaught exception as it was
-      proc.on('uncaughtExceptionMonitor', (e) => log('uncaught-exception', { message: firstLine(e) }))
+      proc.on('uncaughtExceptionMonitor', guard((e) => log('uncaught-exception', { message: message(e) })))
       // any listener replaces Node's default warning, so the console keeps seeing it here
-      proc.on('unhandledRejection', (reason) => {
-        console.error('BCA: unhandled rejection:', firstLine(reason))
-        log('unhandled-rejection', { message: firstLine(reason) })
-      })
+      proc.on(
+        'unhandledRejection',
+        guard((reason) => {
+          const text = message(reason)
+          try {
+            console.error('BCA: unhandled rejection:', text)
+          } catch {
+            // a closed console must not stop the line below
+          }
+          log('unhandled-rejection', { message: text })
+        })
+      )
     },
     watchContents(name, wc) {
-      wc.on('render-process-gone', (_e, d) => log('render-process-gone', { window: name, reason: d.reason, exitCode: d.exitCode }))
-      wc.on('unresponsive', () => log('window-unresponsive', { window: name }))
-      wc.on('responsive', () => log('window-responsive', { window: name }))
+      wc.on(
+        'render-process-gone',
+        guard((_e, d) => log('render-process-gone', { window: name, reason: d.reason, exitCode: d.exitCode }))
+      )
+      wc.on('unresponsive', guard(() => log('window-unresponsive', { window: name })))
+      wc.on('responsive', guard(() => log('window-responsive', { window: name })))
     }
   }
 }

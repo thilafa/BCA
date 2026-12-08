@@ -163,6 +163,60 @@ describe('crash log', () => {
     consoleError.mockRestore()
   })
 
+  it('an unhandledRejection whose reason cannot become a string does not throw and still logs a line', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { log, last } = setup()
+    const proc = new EventEmitter()
+    log.watchProcess(proc as never)
+    expect(() => proc.emit('unhandledRejection', Object.create(null))).not.toThrow()
+    expect(last()).toContain('unhandled-rejection {"message":"(unprintable)"}')
+    consoleError.mockRestore()
+  })
+
+  it('listeners do not throw and still log when the user folder cannot be read', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fs = fakeFs()
+    const log = createCrashLog({
+      dir: DIR,
+      version: '0.3.14',
+      now: () => NOW,
+      fs,
+      homedir: () => {
+        throw new Error('ENOENT: no home')
+      }
+    })
+    const proc = new EventEmitter()
+    log.watchProcess(proc as never)
+    expect(() => proc.emit('unhandledRejection', new Error('nope'))).not.toThrow()
+    expect(() => proc.emit('uncaughtExceptionMonitor', new Error('boom'))).not.toThrow()
+    const lines = (fs.files.get(FILE) ?? '').split('\n').filter((l) => l !== '')
+    expect(lines[0]).toContain('unhandled-rejection {"message":"nope"}')
+    expect(lines[1]).toContain('uncaught-exception {"message":"boom"}')
+    consoleError.mockRestore()
+  })
+
+  it('a listener does not throw when the console fails', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {
+      throw new Error('EPIPE')
+    })
+    const { log, last } = setup()
+    const proc = new EventEmitter()
+    log.watchProcess(proc as never)
+    expect(() => proc.emit('unhandledRejection', 'r')).not.toThrow()
+    expect(last()).toContain('unhandled-rejection {"message":"r"}')
+    consoleError.mockRestore()
+  })
+
+  it('app and window listeners do not throw on a missing details object', () => {
+    const { log } = setup()
+    const app = new EventEmitter()
+    const wc = new EventEmitter()
+    log.watchApp(app as never)
+    log.watchContents('main', wc as never)
+    expect(() => app.emit('child-process-gone', {}, undefined)).not.toThrow()
+    expect(() => wc.emit('render-process-gone', {}, undefined)).not.toThrow()
+  })
+
   it('watchProcess does not take over uncaught exceptions (listens on the monitor event only)', () => {
     const { log } = setup()
     const proc = new EventEmitter()
