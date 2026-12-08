@@ -940,6 +940,13 @@ button.primary {
   color: var(--amber);
 }
 
+/* ABANDON CONTRACT and COMPLETE CONTRACT share one row (CC-R1): amber for the abandon, cyan for the completion */
+.drawer-end-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .drawer-foot button.primary {
   background: var(--cyan);
   color: #0b0e10;

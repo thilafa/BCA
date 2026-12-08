@@ -347,7 +347,7 @@ const entries = {
   },
   'finished.restore': {
     title: 'RESTORE',
-    body: 'Bring this abandoned contract back to the route.'
+    body: 'Bring this contract back to the route. One you completed here comes back with its cargo aboard.'
   },
   'finished.remove': {
     title: 'REMOVE',

@@ -41,6 +41,20 @@ describe('FinishedContracts actions', () => {
     }
   })
 
+  // CC-R3: a contract the owner completed may be restored; one the game log completed (or confirmed) may not
+  it('a row the owner completed offers RESTORE; one the log completed does not', () => {
+    const mine = contract({ id: 'U', title: 'MINE-U', status: 'completed', provenance: { status: { origin: 'user', at: '2026-11-27T10:03:00.000Z' } } })
+    const confirmed = contract({ id: 'L', title: 'LOGGED-L', status: 'completed', provenance: { status: { origin: 'user', at: '2026-11-27T10:03:00.000Z', seenIncoming: ['completed'] } } })
+    const logged = contract({ id: 'G', title: 'GAME-G', status: 'completed', provenance: { status: { origin: 'log', at: '2026-11-27T10:03:00.000Z' } } })
+    const onRestore = vi.fn()
+    render(<FinishedContracts contracts={[mine, confirmed, logged]} onOpen={vi.fn()} onRestore={onRestore} onRemove={vi.fn()} />)
+    const rowOf = (id: string): HTMLElement => document.querySelector(`li[data-contract-id="${id}"]`) as HTMLElement
+    fireEvent.click(within(rowOf('U')).getByRole('button', { name: 'RESTORE' }))
+    expect(onRestore).toHaveBeenCalledWith('U')
+    expect(within(rowOf('L')).queryByRole('button', { name: 'RESTORE' })).toBeNull()
+    expect(within(rowOf('G')).queryByRole('button', { name: 'RESTORE' })).toBeNull()
+  })
+
   it('RESTORE calls onRestore and does not open the detail', () => {
     const { row, onRestore, onOpen } = setup()
     fireEvent.click(within(row('ABAN-A')).getByRole('button', { name: 'RESTORE' }))

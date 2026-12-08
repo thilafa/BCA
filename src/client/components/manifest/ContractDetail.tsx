@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Command } from '@core/model/commands'
+import { completionSummary } from '@core/model/complete'
 import { codeOf, commodityCodes } from '@core/model/commodityCodes'
 import { BOX_SIZES, type Contract, type Objective } from '@core/model/types'
 import { isLocationPlaceholder, PLACEHOLDER_ASSUMED_NOTE, PLACEHOLDER_LOCATION } from '@core/reader/normalize'
@@ -96,6 +97,12 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
   const [pv, setPv] = useState<PreviewState>({ status: 'idle' })
   /** ABANDON CONTRACT asks inline before it sends */
   const [confirmAbandon, setConfirmAbandon] = useState(false)
+  /** COMPLETE CONTRACT asks inline before it sends (CC-R1), its CANCEL focused */
+  const [confirmComplete, setConfirmComplete] = useState(false)
+  const completeCancel = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (confirmComplete) completeCancel.current?.focus()
+  }, [confirmComplete])
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   const standIn = useMemo(() => locations.find((l) => l.name === PLACEHOLDER_LOCATION)?.id ?? null, [locations])
   /** the place stands in for the game's location placeholder it was read as: a small amber note */
@@ -176,13 +183,14 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
 
   /**
    * ABANDON CONTRACT: the contract ends as abandoned (contract.ended), so UNDO brings it back and the log can still
-   * match it later; it leaves the route and the hold plan and stays in FINISHED.
+   * match it later; it leaves the route and the hold plan and stays in FINISHED. COMPLETE CONTRACT ends it as completed
+   * the same way (CC-R1); the server records its cargo still aboard as delivered (CC-R2).
    */
-  const abandon = async (): Promise<void> => {
+  const end = async (status: 'abandoned' | 'completed'): Promise<void> => {
     setBusy(true)
     setError(null)
     try {
-      const result = await track(() => send({ type: 'contract.ended', origin: 'user', id: contract.id, status: 'abandoned' }))
+      const result = await track(() => send({ type: 'contract.ended', origin: 'user', id: contract.id, status }))
       if (!result.ok) setError(result.error ?? 'The server rejected the change')
       else onClose()
     } catch (e) {
@@ -192,6 +200,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
     }
   }
   const aboardScu = contract.objectives.reduce((sum, o) => sum + (state.aboard[o.id] ?? 0), 0)
+  const completion = completionSummary(state, contract)
 
   /** REPORT READ: keeps the read's capture with a report naming this contract (allowed from a paired tablet) */
   const report = async (readId: string): Promise<void> => {
@@ -568,13 +577,13 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
           </p>
         )}
         {contract.status === 'active' && (
-          <section className="drawer-abandon" aria-label="Abandon">
+          <section className="drawer-abandon" aria-label="End contract">
             {confirmAbandon ? (
               <div role="group" aria-label="Abandon contract" className="drawer-abandon-ask">
                 <p>{`ABANDON "${contract.title}"? IT LEAVES THE ROUTE AND THE HOLD PLAN AND STAYS IN FINISHED.`}</p>
                 {aboardScu > 0 && <p className="amber">{`${aboardScu} SCU OF IT IS ABOARD — UNLOAD IT IN GAME.`}</p>}
                 <div className="drawer-abandon-actions">
-                  <button type="button" className="abandon-btn touch-target" disabled={busy} onClick={() => void abandon()}>
+                  <button type="button" className="abandon-btn touch-target" disabled={busy} onClick={() => void end('abandoned')}>
                     ABANDON
                   </button>
                   <button type="button" className="touch-target" disabled={busy} onClick={() => setConfirmAbandon(false)}>
@@ -582,10 +591,30 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
                   </button>
                 </div>
               </div>
+            ) : confirmComplete ? (
+              <div role="group" aria-label="Complete contract" className="drawer-abandon-ask drawer-complete-ask">
+                <p>COMPLETE THIS CONTRACT?</p>
+                {completion.aboard > 0 && <p className="mono">{`${completion.aboard} SCU STILL ABOARD → DELIVERED`}</p>}
+                {completion.notPickedUp > 0 && <p className="mono amber">{`${completion.notPickedUp} SCU NOT PICKED UP`}</p>}
+                <p className="mono">{completion.reward === null ? 'REWARD UNKNOWN' : `+${auecText(completion.reward)} aUEC TO THIS RUN`}</p>
+                <div className="drawer-abandon-actions">
+                  <button ref={completeCancel} type="button" className="touch-target" disabled={busy} onClick={() => setConfirmComplete(false)}>
+                    CANCEL
+                  </button>
+                  <button type="button" className="primary touch-target" disabled={busy} onClick={() => void end('completed')}>
+                    COMPLETE
+                  </button>
+                </div>
+              </div>
             ) : (
-              <button type="button" className="abandon-btn touch-target" disabled={busy} onClick={() => setConfirmAbandon(true)}>
-                ABANDON CONTRACT
-              </button>
+              <div className="drawer-end-row">
+                <button type="button" className="abandon-btn touch-target" disabled={busy} onClick={() => setConfirmAbandon(true)}>
+                  ABANDON CONTRACT
+                </button>
+                <button type="button" className="primary touch-target" disabled={busy} onClick={() => setConfirmComplete(true)}>
+                  COMPLETE CONTRACT
+                </button>
+              </div>
             )}
           </section>
         )}

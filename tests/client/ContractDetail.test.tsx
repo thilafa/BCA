@@ -537,6 +537,63 @@ describe('ABANDON CONTRACT', () => {
   })
 })
 
+describe('COMPLETE CONTRACT', () => {
+  const ask = (): HTMLElement => screen.getByRole('group', { name: 'Complete contract' })
+
+  it('sits on the row of ABANDON CONTRACT, cyan, and asks inline first with focus on CANCEL', () => {
+    const { api } = open(multi(), { aboard: { 'C2:0': 160 }, delivered: { 'C2:0': 40 } })
+    const complete = screen.getByRole('button', { name: 'COMPLETE CONTRACT' })
+    expect(complete).toHaveClass('primary', 'touch-target')
+    expect(complete.closest('.drawer-end-row')).toBe(screen.getByRole('button', { name: 'ABANDON CONTRACT' }).closest('.drawer-end-row'))
+    fireEvent.click(complete)
+    expect(ask()).toHaveTextContent('COMPLETE THIS CONTRACT?')
+    expect(within(ask()).getByText('160 SCU STILL ABOARD → DELIVERED')).toBeInTheDocument()
+    expect(within(ask()).getByText('100 SCU NOT PICKED UP')).toHaveClass('amber')
+    expect(within(ask()).getByText('+480,000 aUEC TO THIS RUN')).toBeInTheDocument()
+    expect(within(ask()).getByRole('button', { name: 'CANCEL' })).toHaveFocus()
+    expect(within(ask()).getByRole('button', { name: 'COMPLETE' })).toHaveClass('primary')
+    expect(api.send).not.toHaveBeenCalled()
+  })
+
+  it('leaves out the aboard and not-picked-up lines when they are zero, and says REWARD UNKNOWN', () => {
+    open(contract({ id: 'C2', title: 'CX-3000', reward: null, objectives: [objective({ id: 'C2:0', scuTotal: 10, destination: 'seraphim' })] }), { delivered: { 'C2:0': 10 } })
+    fireEvent.click(screen.getByRole('button', { name: 'COMPLETE CONTRACT' }))
+    expect(ask()).not.toHaveTextContent('ABOARD')
+    expect(ask()).not.toHaveTextContent('NOT PICKED UP')
+    expect(within(ask()).getByText('REWARD UNKNOWN')).toBeInTheDocument()
+  })
+
+  it('CANCEL sends nothing and brings the row back', () => {
+    const { api } = open()
+    fireEvent.click(screen.getByRole('button', { name: 'COMPLETE CONTRACT' }))
+    fireEvent.click(within(ask()).getByRole('button', { name: 'CANCEL' }))
+    expect(screen.queryByRole('group', { name: 'Complete contract' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'COMPLETE CONTRACT' })).toBeInTheDocument()
+    expect(api.send).not.toHaveBeenCalled()
+  })
+
+  it('COMPLETE sends contract.ended completed (CC-R1) and closes the panel', async () => {
+    const { api, onClose } = open(multi(), { aboard: { 'C2:0': 160 } })
+    fireEvent.click(screen.getByRole('button', { name: 'COMPLETE CONTRACT' }))
+    fireEvent.click(within(ask()).getByRole('button', { name: 'COMPLETE' }))
+    expect(api.send).toHaveBeenCalledWith({ type: 'contract.ended', origin: 'user', id: 'C2', status: 'completed' })
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it('a refused completion stays open and says why', async () => {
+    const { onClose } = open(multi(), {}, { send: vi.fn().mockResolvedValue({ ok: false, error: 'unknown contract C2' }) })
+    fireEvent.click(screen.getByRole('button', { name: 'COMPLETE CONTRACT' }))
+    fireEvent.click(within(ask()).getByRole('button', { name: 'COMPLETE' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('unknown contract C2')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('a finished contract shows no COMPLETE CONTRACT button', () => {
+    open(contract({ id: 'C2', title: 'CX-3000', status: 'completed' }))
+    expect(screen.queryByRole('button', { name: 'COMPLETE CONTRACT' })).toBeNull()
+  })
+})
+
 describe('drawer groups (variant B)', () => {
   const group = (name: string): HTMLElement => screen.getByRole('region', { name })
   const local = (h: number, m: number): string => new Date(2026, 11, 6, h, m).toISOString()
