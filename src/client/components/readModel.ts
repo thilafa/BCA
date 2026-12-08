@@ -1,6 +1,7 @@
 import type { AppState, Contract } from '@core/model/types'
 import { endedContractsWithReadTitle, matchReadCandidates } from '@core/reader/normalize'
 import type { ReadResult } from '@core/reader/types'
+import { titleKey } from '@core/reader/titleKey'
 import { draftObjectiveId, fixValuesOf, type FixEdits, type FixObjective, type FixValues } from './manifest/manifestModel'
 import type { ProposedLeg } from './readLegs'
 
@@ -156,12 +157,38 @@ const choiceFor = (candidates: string[]): Choice =>
   candidates.length === 1 ? { kind: 'contract', id: candidates[0]! } : candidates.length === 0 ? { kind: 'new', chosen: false } : { kind: 'pick', candidates }
 
 /**
+ * Whether a targeted read (CAPTURE on one contract) is that contract's, by its title (RRF-R1):
+ * - `target`: the read has the target's title (its rank suffix aside), no title, or the target is gone;
+ * - `other`: the title is another active contract's, the one the read fits (see matchReadCandidates): the screen
+ *   showed that contract, not the one CAPTURE was pressed on;
+ * - `others`: several other active contracts have the title (the owner picks);
+ * - `unmatched`: the title is neither the target's nor any active contract's.
+ */
+export type TargetCheck = { kind: 'target' } | { kind: 'other'; id: string } | { kind: 'others'; ids: string[] } | { kind: 'unmatched' }
+
+export function checkReadTarget(read: ReadResult, state: AppState): TargetCheck {
+  const target = read.target && Object.hasOwn(state.contracts, read.target.contractId) ? state.contracts[read.target.contractId] : undefined
+  const title = read.fields.title === null ? '' : titleKey(read.fields.title)
+  if (!target || !title || titleKey(target.title) === title) return { kind: 'target' }
+  const named = Object.values(state.contracts).filter((c) => c.status === 'active' && c.id !== target.id && titleKey(c.title) === title)
+  if (named.length === 0) return { kind: 'unmatched' }
+  // the same title rule as an untargeted read: the target's title differs, so every candidate is one of `named`
+  const candidates = matchReadCandidates(read.fields, state).filter((id) => named.some((c) => c.id === id))
+  const ids = candidates.length > 0 ? candidates : named.map((c) => c.id)
+  return ids.length === 1 ? { kind: 'other', id: ids[0]! } : { kind: 'others', ids }
+}
+
+/**
  * The owner rule (CF-R1 to CF-R4): an active contract with the read's title, else an abandoned or failed one of
  * this run (restored by APPLY), else the completed ones (a prompt), else a new contract. A targeted read (CAPTURE
- * on one contract) goes to that contract by its status.
+ * on one contract) goes to that contract by its status, unless its title names another active contract (RRF-R1).
  */
 export function readChoice(read: ReadResult, state: AppState | null): Choice {
   if (!state) return { kind: 'new', chosen: false }
+  // a CAPTURE for one contract whose read is another's goes to that one (the screen showed it)
+  const check = read.target ? checkReadTarget(read, state) : null
+  if (check?.kind === 'other') return { kind: 'contract', id: check.id }
+  if (check?.kind === 'others') return { kind: 'pick', candidates: check.ids }
   // a CAPTURE for one contract goes to it, whatever its title (a gone one falls back to matching)
   const target = read.target && Object.hasOwn(state.contracts, read.target.contractId) ? state.contracts[read.target.contractId] : undefined
   if (target?.status === 'active') return { kind: 'contract', id: target.id }

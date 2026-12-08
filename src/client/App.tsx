@@ -235,7 +235,7 @@ function Shell(): React.JSX.Element {
       return next
     })
   /** `own`: this client's batch applied it (another client's banner never offers a second UNDO) */
-  const [added, setAdded] = useState<{ read: ReadResult; kind: 'added' | 'updated' | 'loaded'; title: string; contractId: string; own: boolean } | null>(null)
+  const [added, setAdded] = useState<{ read: ReadResult; kind: 'added' | 'updated' | 'loaded' | 'redirected'; title: string; contractId: string; own: boolean } | null>(null)
   /**
    * whether an apply CAPTURE another device asked for was clean when it arrived, decided once per read id as `judged`
    * is: the store broadcasts the snapshot of its apply before read.applied, and against that there is nothing left to
@@ -287,7 +287,8 @@ function Shell(): React.JSX.Element {
       .then(
         (ack) => {
           // another client added the same clean read first: it sent these same commands, and only it may undo them
-          if (ack.ok || ack.error === READ_ALREADY_APPLIED) setAdded({ read, kind: plan.kind, title: plan.title, contractId: plan.contractId, own: ack.ok })
+          const kind = plan.redirectedFrom !== undefined ? 'redirected' : plan.kind
+          if (ack.ok || ack.error === READ_ALREADY_APPLIED) setAdded({ read, kind, title: plan.title, contractId: plan.contractId, own: ack.ok })
         },
         () => undefined
       )

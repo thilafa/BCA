@@ -84,6 +84,12 @@ describe('a confirmation banner', () => {
     wait(ERROR_BANNER_MS - CONFIRMATION_BANNER_MS)
     expect(later).toHaveBeenCalledTimes(1)
   })
+
+  it('a CAPTURE that read another contract says where it went, with UNDO (RRF-R1)', () => {
+    render(<AutoAddBanner kind="redirected" title="Bulk Haul For Hire" onOpen={() => {}} onUndo={() => Promise.resolve()} onDismiss={() => {}} />)
+    expect(screen.getByRole('status', { name: 'Read applied to another contract' })).toHaveTextContent('READ WAS FOR Bulk Haul For Hire — APPLIED THERE')
+    expect(screen.getByRole('button', { name: 'UNDO' })).toBeInTheDocument()
+  })
 })
 
 describe('banners of a pending contract', () => {

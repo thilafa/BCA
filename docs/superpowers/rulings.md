@@ -308,3 +308,10 @@ Spec `docs/superpowers/specs/2026-12-07-past-stops-design.md` §6 and §6.1, pla
 - Ruling PS-C9 (controller, final review): an open past stop is held by `{ index, at }` and read live on Route and Hold; when `run.stops[index].at` no longer matches (UNDO, removal, archive) it closes — a frozen copy went stale — cost if wrong: none.
 - Ruling PS-C10 (controller, final review): the stop pin lights only boxes aboard now, never a not-yet-loaded box of a multi-pickup objective — cost if wrong: none.
 - Ruling PS-C11 (controller): a move with a fractional SCU (persistence keeps it, cargo validation does not) makes its stop fall back to the legacy rule — safe, rare — cost if wrong: a rare stop hides SHOW IN HOLD.
+
+## Reader and route fixes (2026-12-08)
+
+Branch `reader-route-fixes`; six owner-reported bugs, all fixes owner-approved.
+
+- Ruling RRF-R1: a targeted read (CAPTURE on one contract's banner, or CAPTURE FROM SCREEN in its editor) is checked by title (`checkReadTarget`): the target's title (rank suffix aside) or no title → as before; exactly one other active contract the read fits by title → the read is that contract's (auto-applied there by the untargeted rules, notice `READ WAS FOR <title> — APPLIED THERE` with UNDO, else that contract's review); several → the owner picks; neither → the target's review, never an auto-apply. A fill read of another contract fills nothing and goes back to the read banners, untargeted — the screen, not the button pressed, says which contract the read is — cost if wrong: a CAPTURE whose title the reader misread into another contract's title goes there (UNDO, and the notice names it).
+- Ruling RRF-R2: the server keeps overwriting `matchedContractId` with the target; the client recomputes the title check against the state as it is now, so no new field was needed — cost if wrong: none (an extra field later if a consumer needs the server's match).

@@ -12,7 +12,7 @@ import { LocationPicker } from './manifest/LocationPicker'
 import { addedRowProblems, applyFixEdits, buildFixCommands, fixProblems, messageOf, nextDraftId, rawWhileRead, type FixEdits, type FixObjective, type FixValues } from './manifest/manifestModel'
 import { PickupProposals } from './PickupProposals'
 import { initialSkips, planLegs, skipKey, skippedOf } from './readLegs'
-import { draftFromRead, fixFrame, hasReadData, readTargets, type ReadDraft } from './readModel'
+import { checkReadTarget, draftFromRead, fixFrame, hasReadData, readTargets, type ReadDraft } from './readModel'
 import { Tip } from '../help/Tip'
 import { auecText } from './manifest/runsModel'
 import { selectOnFocusProps } from './selectOnFocus'
@@ -57,6 +57,9 @@ const passThrough: Track = (run) => run()
 
 /** CAPTURE FROM SCREEN found the freight terminal instead of a contract */
 export const FILL_GOT_FREIGHT = 'THE CAPTURE IS THE FREIGHT MANAGER, NOT A CONTRACT — NOTHING WAS FILLED'
+/** a CAPTURE FROM SCREEN that read another contract (its title): nothing is filled, and the read waits in its banner (RRF-R1) */
+export const fillElsewhereNotice = (title: string | null): string =>
+  `READ WAS FOR ${title === null ? 'ANOTHER CONTRACT' : title.toUpperCase()} — NOTHING WAS FILLED; REVIEW IT FROM ITS READ BANNER`
 
 /** the log changed the contract's objectives under rows this edit drafted (CF-R20) */
 const reframedNotice = (read: boolean): string =>
@@ -66,7 +69,7 @@ const reframedNotice = (read: boolean): string =>
 const auecWas = (value: string | null): string => (value !== null && /^\d+$/.test(value) ? auecText(Number(value)) : (value ?? ''))
 
 export function QuickFix({ contractId, onClose, track = passThrough, read, newContractId, onAddAsNew, beforeApply, notice = null, restore = false }: QuickFixProps): React.JSX.Element {
-  const { state, locations, send, sendBatch, preview, openContractDetail, readNow, connected } = useBca()
+  const { state, locations, send, sendBatch, preview, openContractDetail, readNow, restoreRead, connected } = useBca()
   useEscClose(onClose)
   const isNew = contractId === 'new'
   const [newId] = useState(() => newContractId ?? crypto.randomUUID())
@@ -224,7 +227,13 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     try {
       const ack = await readNow({ contractId, mode: 'fill' })
       const r = ack.read
-      if (r && hasReadData(r)) {
+      // the screen showed another contract: its read is that contract's, never this editor's (RRF-R1)
+      const elsewhere = r && state && hasReadData(r) ? checkReadTarget(r, state) : null
+      if (r && (elsewhere?.kind === 'other' || elsewhere?.kind === 'others')) {
+        const { target: _asked, ...untargeted } = r
+        restoreRead(untargeted)
+        setError(fillElsewhereNotice(elsewhere.kind === 'other' ? (state?.contracts[elsewhere.id]?.title ?? null) : r.fields.title))
+      } else if (r && hasReadData(r)) {
         latest.current.fillFrom(r)
         // the log changed the contract's objectives while the read ran: drafted against them, and the drawer says so
         if (latest.current.shape !== askedOn) setReframed(reframedNotice(true))
