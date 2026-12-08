@@ -60,7 +60,7 @@ export function HoldIssues({ blocked, unplaced, nearFull = false }: HoldIssuesPr
     <ul className="hold-issues" aria-label="Hold issues">
       {blocked.map((b) => (
         <li key={`stop|${b.stopIndex}`} className="amber">
-          AT {b.stop.toUpperCase()}: LIFT OUT {boxes(b.liftOut)} FIRST · FOR {cargoOf(b.stuck)}
+          AT {b.stop.toUpperCase()}: LIFT OUT {boxes(b.liftOut)} FIRST · FOR {cargoOf(b.stuck).toUpperCase()}
         </li>
       ))}
       {groupUnplaced(unplaced).map((g) => {
