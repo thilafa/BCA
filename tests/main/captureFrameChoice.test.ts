@@ -152,3 +152,16 @@ describe('pickGameWindowRect (RVF-R6)', () => {
     expect(pickGameWindowRect([{ visible: true, minimized: false, rect: null }, { visible: false, minimized: false, rect: rect(10, 10) }])).toBeNull()
   })
 })
+
+describe('isGameWindow (RVF-R10)', () => {
+  it("never reads the title of BCA's own windows; otherwise compares the title read whole", async () => {
+    const { isGameWindow, GAME_WINDOW_TITLE } = await import('../../src/main/capture/gameWindow')
+    const text = vi.fn((max: number) => GAME_WINDOW_TITLE.slice(0, max - 1))
+    expect(isGameWindow({ pid: 7, text }, 7)).toBe(false)
+    expect(text).not.toHaveBeenCalled()
+    expect(isGameWindow({ pid: 8, text }, 7)).toBe(true)
+    // a longer title, read through the same short buffer, is cut and never equals the game's
+    expect(isGameWindow({ pid: 8, text: (max) => 'Star Citizen Wiki'.slice(0, max - 1) }, 7)).toBe(false)
+    expect(isGameWindow({ pid: 8, text: () => 'Star' }, 7)).toBe(false)
+  })
+})

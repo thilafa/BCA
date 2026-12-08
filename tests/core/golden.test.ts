@@ -36,8 +36,11 @@ const EXPECTED: Record<string, { textOnly: Counts; withMarkers: Counts; planDest
   'run-02.log': { textOnly: { destination: 0, pickup: 4 }, withMarkers: { destination: 0, pickup: 1 }, planDestination: 0, planPickup: 1 },
   'run-03.log': { textOnly: { destination: 0, pickup: 1 }, withMarkers: { destination: 0, pickup: 0 }, planDestination: 0, planPickup: 0 },
   'run-04.log': { textOnly: { destination: 13, pickup: 16 }, withMarkers: { destination: 0, pickup: 0 }, planDestination: 0, planPickup: 0 },
-  'run-05.log': { textOnly: { destination: 6, pickup: 7 }, withMarkers: { destination: 3, pickup: 4 }, planDestination: 0, planPickup: 0 },
-  'run-06.log': { textOnly: { destination: 6, pickup: 0 }, withMarkers: { destination: 3, pickup: 0 }, planDestination: 3, planPickup: 0 },
+  // RVF-R11: run-05's one-to-many contract has six drop-offs (indices 0-5) the log names alike, "Pyro System"; they
+  // were merged into three (half its SCU lost); run-06's later "Pyro System" repeats of drop-offs 0-2 were three
+  // phantom objectives and now land on the drop-offs of their index
+  'run-05.log': { textOnly: { destination: 9, pickup: 10 }, withMarkers: { destination: 6, pickup: 7 }, planDestination: 0, planPickup: 0 },
+  'run-06.log': { textOnly: { destination: 3, pickup: 0 }, withMarkers: { destination: 0, pickup: 0 }, planDestination: 0, planPickup: 0 },
   'run-07.log': { textOnly: { destination: 0, pickup: 3 }, withMarkers: { destination: 0, pickup: 3 }, planDestination: 0, planPickup: 0 },
   'run-08.log': { textOnly: { destination: 0, pickup: 0 }, withMarkers: { destination: 0, pickup: 0 }, planDestination: 0, planPickup: 0 },
   'run-09.log': { textOnly: { destination: 3, pickup: 3 }, withMarkers: { destination: 0, pickup: 3 }, planDestination: 0, planPickup: 0 }
