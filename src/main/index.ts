@@ -369,7 +369,7 @@ async function main(): Promise<void> {
   /** Takes the game screen's crops at once; reading them waits its turn in the server's read queue. */
   async function captureShot(): Promise<{ shot: Shot } | { error: string }> {
     try {
-      const shot = await captureCrops(controller.settings)
+      const shot = await captureCrops(controller.settings, (event, detail) => crashLog?.log(event, detail))
       return 'error' in shot ? shot : { shot }
     } catch (e) {
       logError('capturing the game screen failed')(e)
@@ -499,7 +499,7 @@ async function main(): Promise<void> {
     onResync: () => pipeline?.resync(),
     getLogStatus: () => pipeline?.status ?? { connected: false, path: null },
     getInstalls: () => installs,
-    onCapturePreview: () => capturePreview(controller.settings.capture),
+    onCapturePreview: () => capturePreview(controller.settings.capture, (event, detail) => crashLog?.log(event, detail)),
     onCapture: captureShot,
     onReadShot: (shot) => readShot(shot as Shot),
     captureFile: (id) => captures.file(id),
