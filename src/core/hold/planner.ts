@@ -1,33 +1,13 @@
 // Adapted from SuperCargo (MIT) — src/shared/hold.ts (planHold)
 import { BOX_DIMS } from './boxGeometry'
-import {
-  bayCtx,
-  beats,
-  cellsClash,
-  fromPlacement,
-  holds,
-  markSolo,
-  toPlacement,
-  touches,
-  windowsOverlap,
-  type BayCtx,
-  type Slot
-} from './frame'
+import { bayCtx, beats, markSolo, touches, windowsOverlap, type BayCtx, type Slot } from './frame'
 import { withOffGrid, type GridPlan } from './offGrid'
-import { extractIssues, fits, type Relax } from './rules'
+import { placeInRegions } from './regions'
+import { extractIssues } from './rules'
+import { gridSteps, pinConcessions, seed, windowsOf } from './seeds'
 import { seatBlock, seatConceding, seatUnit } from './seat'
 import { bestFace, scanSpot } from './spots'
-import type {
-  Bay,
-  BoxPlacement,
-  Concession,
-  ConcessionKind,
-  FixedBox,
-  HoldEvent,
-  PlanBox,
-  PlanHoldOpts,
-  PlanHoldResult
-} from './types'
+import type { Bay, Concession, HoldEvent, PlanBox, PlanHoldOpts, PlanHoldResult } from './types'
 
 interface Pass {
   slots: Slot[]
@@ -38,96 +18,6 @@ interface Pass {
   concessions: Concession[]
 }
 
-/** every box's aboard window [load, drop) in event indices */
-interface Windows {
-  boxOf: Map<string, PlanBox>
-  loadOf: (id: string) => number
-  dropOf: (id: string) => number
-}
-
-// a fixed box is aboard before the first event (load -1) and leaves at the first event dropping it
-function windowsOf(events: HoldEvent[], fixed: FixedBox[]): Windows {
-  const boxOf = new Map<string, PlanBox>()
-  const loadAt = new Map<string, number>()
-  const dropAt = new Map<string, number>()
-  for (const { box } of fixed)
-    if (!boxOf.has(box.id)) {
-      boxOf.set(box.id, box)
-      loadAt.set(box.id, -1)
-    }
-  events.forEach((ev, i) => {
-    for (const b of ev.load) {
-      if (!boxOf.has(b.id)) boxOf.set(b.id, b)
-      if (!loadAt.has(b.id)) loadAt.set(b.id, i)
-    }
-    for (const id of ev.drop) if (loadAt.has(id) && !dropAt.has(id)) dropAt.set(id, i)
-  })
-  return { boxOf, loadOf: (id) => loadAt.get(id) ?? 0, dropOf: (id) => dropAt.get(id) ?? events.length }
-}
-
-/**
- * Seeds the hold with physical facts and legal pins. A fixed box keeps its spot whatever
- * it touches, in any bay; one naming an unknown bay is planned like any other aboard box.
- * A pin is honored only inside
- * a loadable bay, at its box's dimensions, within maxSize, clear of every seeded box and
- * resting on the floor or on seeded boxes that carry it for its whole stay.
- */
-function seed(all: BayCtx[], w: Windows, fixed: FixedBox[], pins: BoxPlacement[]): { seeds: Slot[]; fixedAt: Map<string, BoxPlacement> } {
-  const bayById = new Map(all.map((b) => [b.bay.id, b]))
-  const seeds: Slot[] = []
-  const fixedAt = new Map<string, BoxPlacement>()
-  const taken = new Set<string>()
-  for (const { box, placement: p } of fixed) {
-    const bay = bayById.get(p.bayId)
-    if (!bay || taken.has(box.id)) continue
-    const s = fromPlacement(bay, p, w.boxOf.get(box.id)!, w.loadOf(box.id), w.dropOf(box.id))
-    s.pinned = true
-    s.fixed = true
-    seeds.push(s)
-    taken.add(box.id)
-    fixedAt.set(box.id, { ...p, boxId: box.id })
-  }
-  const candidates: Slot[] = []
-  for (const p of pins) {
-    const bay = bayById.get(p.bayId)
-    const box = w.boxOf.get(p.boxId)
-    const dims = box && BOX_DIMS[box.size]
-    if (!bay || !bay.bay.autoLoad || !box || !dims || taken.has(box.id)) continue
-    if (bay.bay.maxSize !== null && box.size > bay.bay.maxSize) continue
-    const t = fromPlacement(bay, p, box, w.loadOf(box.id), w.dropOf(box.id))
-    const canTurn = dims.w !== dims.l && bay.cross !== 'y'
-    const shaped = t.h === dims.h && ((t.cw === dims.w && t.dl === dims.l) || (canTurn && t.cw === dims.l && t.dl === dims.w))
-    const whole = [t.c, t.d, t.y].every(Number.isInteger)
-    const inside = t.c >= 0 && t.d >= 0 && t.y >= 0 && t.c + t.cw <= bay.cw && t.d + t.dl <= bay.dl && t.y + t.h <= bay.h
-    if (!shaped || !whole || !inside) continue
-    candidates.push(t)
-    taken.add(box.id)
-  }
-  // lowest first, so a pin can rest on a pin
-  for (const t of candidates.sort((a, b) => a.y - b.y)) {
-    const rivals = seeds.filter((s) => s.bay === t.bay && windowsOverlap(s, t))
-    if (rivals.some((r) => cellsClash(t, r))) continue
-    let held = true
-    for (let dc = 0; dc < t.cw && held && t.y > 0; dc++)
-      for (let dd = 0; dd < t.dl && held; dd++) {
-        const c = t.c + dc
-        const d = t.d + dd
-        held = rivals.some((r) => r.y + r.h === t.y && c >= r.c && c < r.c + r.cw && d >= r.d && d < r.d + r.dl && holds(r, t))
-      }
-    if (!held) continue
-    t.pinned = true
-    seeds.push(t)
-  }
-  return { seeds, fixedAt }
-}
-
-const TIERS: Array<[Relax, ConcessionKind | null]> = [
-  [{}, null],
-  [{ peel: true }, 'peel'],
-  [{ peel: true, flank: true }, 'flank'],
-  [{ peel: true, flank: true, dig: true }, 'dig']
-]
-
 /**
  * Plans where every box of `events` sits on the grid at every route stop. Units (boxes of one
  * delivery loaded at one stop) are seated in delivery order, so earlier drops claim the space
@@ -135,7 +25,7 @@ const TIERS: Array<[Relax, ConcessionKind | null]> = [
  * dig), and when none exists at all it is listed as unplaced at every step it should be aboard.
  * Also returns the final slots (fixed boxes included), for the MOVE BACK TO GRID search.
  */
-function placeOnGrid(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 'fixed' | 'pins'>): GridPlan {
+export function placeByDelivery(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 'fixed' | 'pins'>): GridPlan {
   const all = bays.map((b, i) => bayCtx(b, i))
   const loadable = all.filter((b) => b.bay.autoLoad)
   markSolo(loadable)
@@ -295,36 +185,22 @@ function placeOnGrid(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 
   tidyTiny(pass, all)
 
   const concessions = pass.concessions.filter((c) => !moved.has(c.boxId))
-  // pins and fixed boxes bind physics only; report the order they break, unless the box on
-  // the other side of the conflict already carries the concession (each box listed once)
-  const conceded = new Set(concessions.map((c) => c.boxId))
-  for (const s of pass.slots) {
-    if (!s.pinned || conceded.has(s.box.id)) continue
-    const rivals = pass.slots.filter((q) => q !== s && q.bay === s.bay && windowsOverlap(q, s) && !conceded.has(q.box.id))
-    const aboardAtLoad = rivals.filter((r) => r.load < s.load && r.drop > s.load)
-    const tier = TIERS.find(([relax]) => fits(all[s.bay]!, rivals, s, aboardAtLoad, false, relax))
-    if (tier?.[1]) {
-      concessions.push({ boxId: s.box.id, kind: tier[1] })
-      conceded.add(s.box.id)
-    }
-  }
+  pinConcessions(all, pass.slots, concessions)
+  return { steps: gridSteps(events, all, w, fixedAt, pass.byBox, concessions), slots: pass.slots }
+}
 
-  const steps: GridPlan['steps'] = events.map((_, i) => {
-    const step: GridPlan['steps'][number] = { placements: [], unplaced: [], concessions: [] }
-    const aboard = new Set<string>()
-    for (const box of boxOf.values()) {
-      if (loadOf(box.id) > i || dropOf(box.id) <= i) continue
-      aboard.add(box.id)
-      const at = fixedAt.get(box.id)
-      const s = pass.byBox.get(box.id)
-      if (at) step.placements.push({ ...at })
-      else if (s) step.placements.push(toPlacement(all[s.bay]!, s))
-      else step.unplaced.push(box.id)
-    }
-    step.concessions = concessions.filter((c) => aboard.has(c.boxId)).map((c) => ({ ...c }))
-    return step
-  })
-  return { steps, slots: pass.slots }
+const homelessIn = (plan: GridPlan): number => new Set(plan.steps.flatMap((s) => s.unplaced)).size
+
+/**
+ * The grid plan (HC-R3): one region per destination (placeInRegions, regions.ts); when it leaves boxes without a spot
+ * (a nearly full hold), the delivery-order planner runs too and its plan is used if it leaves fewer of them.
+ */
+function placeOnGrid(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 'fixed' | 'pins'>): GridPlan {
+  const regions = placeInRegions(bays, events, opts)
+  const homeless = homelessIn(regions)
+  if (homeless === 0) return regions
+  const byDelivery = placeByDelivery(bays, events, opts)
+  return homelessIn(byDelivery) < homeless ? byDelivery : regions
 }
 
 /**
@@ -333,6 +209,11 @@ function placeOnGrid(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 
  */
 export function planHold(bays: Bay[], events: HoldEvent[], opts: PlanHoldOpts): PlanHoldResult {
   return withOffGrid(bays, events, opts, placeOnGrid)
+}
+
+/** planHold with the delivery-order grid planner alone (before hold clusters): the fallback, kept for comparison */
+export function planHoldByDelivery(bays: Bay[], events: HoldEvent[], opts: PlanHoldOpts): PlanHoldResult {
+  return withOffGrid(bays, events, opts, placeByDelivery)
 }
 
 // a stop smeared across bays pulls strays back to its main bay if the whole group fits, else tries evicting a squatter first

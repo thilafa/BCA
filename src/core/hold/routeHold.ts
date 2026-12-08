@@ -156,7 +156,11 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
   drops.forEach((ids, i) => ids.forEach((id) => dropEvent.set(id, i + 1)))
   const eventCount = plan.stops.length + 1
   const objectiveOf = new Map(boxes.map((b) => [b.id, b.objectiveId]))
-  const planBox = (id: string): PlanBox => ({ id, size: sizeOf.get(id)!, dropIndex: dropEvent.get(id) ?? eventCount, group: objectiveOf.get(id)! })
+  const destOf = new Map(boxes.map((b) => [b.id, b.destId]))
+  const planBox = (id: string): PlanBox => {
+    const dest = destOf.get(id)
+    return { id, size: sizeOf.get(id)!, dropIndex: dropEvent.get(id) ?? eventCount, group: objectiveOf.get(id)!, ...(dest ? { dest } : {}) }
+  }
   const fixed: FixedBox[] = fixedAt.map((placement) => ({ box: planBox(placement.boxId), placement }))
   const events: HoldEvent[] = [
     { load: aboardNow.filter((id) => !fixedIds.has(id)).map(planBox), drop: [] },

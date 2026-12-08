@@ -34,6 +34,11 @@ export interface Bay {
    * faces (then nothing is known, and nothing is guessed)
    */
   exits?: HorizontalFace[]
+  /**
+   * the sides authored as an aisle (bay axes): open floor beside the bay that cargo can be pulled into (the Ironclad's
+   * centre aisle); absent when the markup names none. The region planner fills a band from the far side toward it
+   */
+  aisles?: HorizontalFace[]
 }
 
 /**
@@ -72,6 +77,8 @@ export interface PlanBox {
   size: number
   dropIndex: number
   group: string
+  /** the destination it is delivered to: boxes for one destination share one region (HC-R3); absent: keyed by dropIndex */
+  dest?: string
 }
 
 /**
@@ -119,6 +126,8 @@ export interface PlannerStep {
   /** aboard at this step on the grid's share but no physical spot found (the delivery-order layout's limit) */
   unplaced: string[]
   concessions: Concession[]
+  /** aboard at this step on the grid but apart from the rest of its destination's cargo (HC-R5); absent: none */
+  separate?: string[]
 }
 
 export interface PlanHoldResult {
