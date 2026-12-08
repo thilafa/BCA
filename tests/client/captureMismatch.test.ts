@@ -43,6 +43,15 @@ describe("a targeted CAPTURE whose read is another contract's", () => {
     expect(readChoice(targeted('Fragile Freight Run'), STATE)).toEqual({ kind: 'contract', id: 'A-1' })
   })
 
+  it("a misread of the target's title is still the target's; a misread of another's is that one's review", () => {
+    expect(checkReadTarget(targeted('Fragile Freigt Rnu'), STATE)).toEqual({ kind: 'target' })
+    expect(planAutoApply(targeted('Fragile Freigt Rnu'), STATE, locations, AT)).toMatchObject({ ok: true, contractId: 'A-1' })
+    expect(checkReadTarget(targeted('Bulk Haul For Hre'), STATE)).toEqual({ kind: 'other', id: 'B-1' })
+    // an untargeted read never matches on a near title, so it is not auto-applied: B's review
+    expect(planAutoApply(targeted('Bulk Haul For Hre'), STATE, locations, AT)).toMatchObject({ ok: false })
+    expect(readChoice(targeted('Bulk Haul For Hre'), STATE)).toEqual({ kind: 'contract', id: 'B-1' })
+  })
+
   it("a read whose title is neither the target's nor any contract's opens the target's review", () => {
     const r = targeted('Something Else Entirely')
     expect(checkReadTarget(r, STATE)).toEqual({ kind: 'unmatched' })

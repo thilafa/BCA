@@ -1,6 +1,7 @@
 import type { AppState, Contract } from '@core/model/types'
 import { endedContractsWithReadTitle, matchReadCandidates } from '@core/reader/normalize'
 import type { ReadResult } from '@core/reader/types'
+import { similarity } from '@core/data/match'
 import { titleKey } from '@core/reader/titleKey'
 import { draftObjectiveId, fixValuesOf, type FixEdits, type FixObjective, type FixValues } from './manifest/manifestModel'
 import type { ProposedLeg } from './readLegs'
@@ -158,9 +159,10 @@ const choiceFor = (candidates: string[]): Choice =>
 
 /**
  * Whether a targeted read (CAPTURE on one contract) is that contract's, by its title (RRF-R1):
- * - `target`: the read has the target's title (its rank suffix aside), no title, or the target is gone;
- * - `other`: the title is another active contract's, the one the read fits (see matchReadCandidates): the screen
- *   showed that contract, not the one CAPTURE was pressed on;
+ * - `target`: the read has the target's title (its rank suffix aside, or misread: near it), no title, or the target
+ *   is gone;
+ * - `other`: the title is another active contract's, the one the read fits (see matchReadCandidates), or nearest it:
+ *   the screen showed that contract, not the one CAPTURE was pressed on;
  * - `others`: several other active contracts have the title (the owner picks);
  * - `unmatched`: the title is neither the target's nor any active contract's.
  */
@@ -170,13 +172,28 @@ export function checkReadTarget(read: ReadResult, state: AppState): TargetCheck 
   const target = read.target && Object.hasOwn(state.contracts, read.target.contractId) ? state.contracts[read.target.contractId] : undefined
   const title = read.fields.title === null ? '' : titleKey(read.fields.title)
   if (!target || !title || titleKey(target.title) === title) return { kind: 'target' }
-  const named = Object.values(state.contracts).filter((c) => c.status === 'active' && c.id !== target.id && titleKey(c.title) === title)
-  if (named.length === 0) return { kind: 'unmatched' }
-  // the same title rule as an untargeted read: the target's title differs, so every candidate is one of `named`
-  const candidates = matchReadCandidates(read.fields, state).filter((id) => named.some((c) => c.id === id))
-  const ids = candidates.length > 0 ? candidates : named.map((c) => c.id)
-  return ids.length === 1 ? { kind: 'other', id: ids[0]! } : { kind: 'others', ids }
+  const others = Object.values(state.contracts).filter((c) => c.status === 'active' && c.id !== target.id)
+  const named = others.filter((c) => titleKey(c.title) === title)
+  if (named.length > 0) {
+    // the same title rule as an untargeted read: the target's title differs, so every candidate is one of `named`
+    const candidates = matchReadCandidates(read.fields, state).filter((id) => named.some((c) => c.id === id))
+    const ids = candidates.length > 0 ? candidates : named.map((c) => c.id)
+    return ids.length === 1 ? { kind: 'other', id: ids[0]! } : { kind: 'others', ids }
+  }
+  // OCR misreads titles: one near the target's, at least as near as to any other contract's, is the target's; one
+  // nearest another contract's is that contract's (its review: an untargeted read never matches it on a near title)
+  const near = (c: AppState['contracts'][string]): number => similarity(titleKey(c.title), title)
+  const toTarget = near(target)
+  const scored = others.map((c) => ({ id: c.id, score: near(c) })).filter((c) => c.score >= TITLE_SIMILARITY)
+  const best = Math.max(0, ...scored.map((c) => c.score))
+  if (toTarget >= TITLE_SIMILARITY && toTarget >= best) return { kind: 'target' }
+  const nearest = scored.filter((c) => c.score === best).map((c) => c.id)
+  if (nearest.length === 0) return { kind: 'unmatched' }
+  return nearest.length === 1 ? { kind: 'other', id: nearest[0]! } : { kind: 'others', ids: nearest }
 }
+
+/** how near a targeted read's title must be to a contract's to be taken as a misread of it (RRF-R1) */
+const TITLE_SIMILARITY = 0.8
 
 /**
  * The owner rule (CF-R1 to CF-R4): an active contract with the read's title, else an abandoned or failed one of
