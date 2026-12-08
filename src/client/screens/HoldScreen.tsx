@@ -42,7 +42,7 @@ import { PastStopPanel } from '../components/hold/PastStopPanel'
 import { loadedAtText } from '../components/route/pastStopText'
 import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, type RowTarget } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
-import { arrivalOf, boxInfo, holdCargo, holdIssues, holdLegend, nextDrop, type BoxInfo } from '../components/hold/stopView'
+import { arrivalOf, blockedStops, boxInfo, holdCargo, holdLegend, nextDrop, unplacedOf, type BoxInfo } from '../components/hold/stopView'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 import { overlayScene, overlaySteps } from '../overlay/overlayModel'
 
@@ -311,6 +311,18 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   // highlighted; AFTER LOADING shows step.placements (what stays aboard plus this stop's loads at their
   // planned spots) with the loads highlighted. No box carries its group letter: its colour is its destination.
   const arrival = step ? arrivalOf(plan.hold, index) : null
+  // one line per stop from this one on whose unload is really blocked (HWC-R1)
+  const blockedLines = useMemo(
+    () =>
+      blockedStops(plan.hold.hold, plan.hold, index).map((b) => ({
+        stopIndex: b.stopIndex,
+        stop: nameOf(stops[b.stopIndex]?.locationId ?? ''),
+        stuck: b.stuck.map(info),
+        liftOut: b.liftOut.length
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- info and nameOf read the same state and locations
+    [plan.hold, index, stops, state, locationById]
+  )
   const placements: BoxPlacement[] = step ? (phase === 'before' ? arrival!.placements : step.placements) : []
   // BEFORE: the unloads with their pull order (1, 2… as in the UNLOAD rows); AFTER LOADING: the loads, unnumbered
   const highlight: Record<string, string> = Object.fromEntries(
@@ -646,7 +658,7 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>
               )}
             </div>
-            {step && arrival && <HoldIssues issues={holdIssues(arrival, step)} info={info} nearFull={nearFull} />}
+            {step && arrival && <HoldIssues blocked={blockedLines} unplaced={unplacedOf(arrival, step).map(info)} nearFull={nearFull} />}
           </div>
           <div className="hold-side">
             {pastStopPanel}

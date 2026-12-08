@@ -1,5 +1,7 @@
 import type { Location } from '@core/data/reference'
-import type { BoxPlacement, ConcessionKind, HoldBox, HoldStep, HoldView, PlannerStep } from '@core/hold/types'
+import { blockedUnload, type BlockedUnload } from '@core/hold/blocked'
+import { arrivalOf } from '@core/hold/stopWork'
+import type { BoxPlacement, HoldBox, HoldStep, HoldView, PlannerStep, ShipHold } from '@core/hold/types'
 import { codeOf, commodityKey } from '@core/model/commodityCodes'
 import type { AppState } from '@core/model/types'
 import { UNKNOWN_LETTER } from './dropGroups'
@@ -150,24 +152,31 @@ export function achievableScu(boxes: { size: number }[]): number[] {
 
 export { boxesForScu } from '@core/plan/stopCommands'
 
-export interface HoldIssue {
-  boxId: string
-  kind: 'unplaced' | ConcessionKind
-}
-
 export { arrivalOf } from '@core/hold/stopWork'
 
-/** Boxes without a spot and concessions on arrival and after the stop, each box and kind once. */
-export function holdIssues(arrival: PlannerStep, step: HoldStep): HoldIssue[] {
-  const seen = new Set<string>()
-  const out: HoldIssue[] = []
-  const add = (boxId: string, kind: HoldIssue['kind']): void => {
-    const key = `${boxId}|${kind}`
-    if (seen.has(key)) return
-    seen.add(key)
-    out.push({ boxId, kind })
+/** Boxes without a spot on arrival or after the stop, each once (arrival first). */
+export function unplacedOf(arrival: Pick<PlannerStep, 'unplaced'>, step: Pick<HoldStep, 'unplaced'>): string[] {
+  return [...new Set([...arrival.unplaced, ...step.unplaced])]
+}
+
+/** A stop whose unload is really blocked (blockedUnload), by its index in the route. */
+export interface BlockedStop extends BlockedUnload {
+  stopIndex: number
+}
+
+/**
+ * The stops from `from` on whose deliveries cannot physically come out of the hold as it arrives there (arrivalOf):
+ * one entry per such stop, never a box per line (HWC-R1). A seat-time concession (peel, flank, dig) is not a block;
+ * a box the owner moved by hand is never singled out, but an unload it really blocks is still stated for its stop
+ * (HWC-R2). None without a ship.
+ */
+export function blockedStops(hold: ShipHold | null, view: Pick<HoldView, 'initial' | 'steps'>, from: number): BlockedStop[] {
+  if (!hold) return []
+  const out: BlockedStop[] = []
+  for (let i = Math.max(0, from); i < view.steps.length; i++) {
+    const step = view.steps[i]!
+    const got = blockedUnload(hold, arrivalOf(view, i).placements, step.unload.map((u) => u.boxId))
+    if (got) out.push({ stopIndex: i, ...got })
   }
-  for (const s of [arrival, step]) s.unplaced.forEach((id) => add(id, 'unplaced'))
-  for (const s of [arrival, step]) s.concessions.forEach((c) => add(c.boxId, c.kind))
   return out
 }
