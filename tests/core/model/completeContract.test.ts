@@ -1,0 +1,244 @@
+// COMPLETE CONTRACT (2026-12-08, rulings CC-R1..): a contract the owner or the game log completes takes its cargo still
+// aboard as delivered (a final drop, recorded as STOP DONE records one); RESTORE brings a contract the owner completed
+// back with its cargo aboard; a log completion clears phantom cargo.
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { loadReferenceData } from '@core/data/load'
+import { holdFor } from '@core/hold/grids'
+import type { BoxPlacement } from '@core/hold/types'
+import type { Command } from '@core/model/commands'
+import { canRestore, completionSummary } from '@core/model/complete'
+import { earningsFor } from '@core/model/earnings'
+import { Store } from '@core/model/store'
+import { emptyState, type AppState, type PickupLeg } from '@core/model/types'
+import { DEFAULT_COSTS } from '@core/plan/travel'
+
+const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
+const T0 = '2026-12-08T10:00:00.000Z'
+const locId = (name: string): string => ref.locations.find((l) => l.name === name)!.id
+const A = locId('Port Tressler')
+const B = locId('Everus Harbor')
+const SHIP = 'Crusader C2 Hercules Starlifter'
+const bay = holdFor(SHIP, ref.holdData, ref.ships.find((s) => s.name === SHIP)!.scu).bays.find((b) => b.autoLoad)!
+const place = (boxId: string, x = 0): BoxPlacement => ({ boxId, bayId: bay.id, x, y: 0, z: 0, w: 2, l: 2, h: 2, rotated: false })
+
+const ok = (r: { ok: boolean; error?: string }): void => expect(r.ok, r.ok ? '' : r.error).toBe(true)
+const clock = { now: Date.parse('2026-12-08T12:00:00.000Z'), openedAt: null, dayStart: 0 }
+
+function clocked(initial: AppState = emptyState()): { store: Store; at: (min: number) => void } {
+  let now = Date.parse(T0)
+  const store = new Store(initial, ref, DEFAULT_COSTS, () => new Date(now).toISOString())
+  return { store, at: (min) => void (now = Date.parse(T0) + min * 60_000) }
+}
+
+const leg = (id: string, location: string | null, scu: number | null = null): PickupLeg => ({ id, location, rawLocation: null, scu, source: 'user' })
+/** K: 16 Iron from B to A, reward 1000 */
+const manual = (id: string, scuTotal = 16, reward: number | null = 1000): Command => ({
+  type: 'contract.manual',
+  origin: 'user',
+  contract: {
+    id, title: id, status: 'active', origin: 'user', acceptedAt: T0, reward, maxBoxSize: 8,
+    objectives: [{ id: `${id}:0`, commodity: 'Iron', rawCommodity: 'Iron', scuTotal, destination: A, rawDestination: null, pickups: [leg(`${id}:0~p0`, B, scuTotal)] }],
+    provenance: {}, conflicts: []
+  }
+})
+const end = (id: string, status: 'completed' | 'abandoned' | 'failed' = 'completed', origin: 'user' | 'log' = 'user'): Command =>
+  ({ type: 'contract.ended', origin, id, status, ...(origin === 'log' && { at: '2026-12-08T11:00:00.000Z' }) })
+const restore = (id: string): Command => ({ type: 'contract.restore', origin: 'user', id })
+const pick = (id: string, scu: number): Command => ({ type: 'cargo.pickedUp', origin: 'user', objectiveId: `${id}:0`, scu })
+const drop = (id: string, scu: number): Command => ({ type: 'cargo.delivered', origin: 'user', objectiveId: `${id}:0`, scu })
+
+/** K with 16 picked up (two 8s confirmed in the hold) and the ship selected */
+function loaded(): { store: Store; at: (min: number) => void } {
+  const c = clocked()
+  ok(c.store.dispatchAll([{ type: 'ship.select', origin: 'user', name: SHIP }, manual('K'), manual('M'), pick('K', 16)]))
+  ok(c.store.dispatch({ type: 'box.placeConfirmed', origin: 'user', placements: [place('K:0#0'), place('K:0#1', 2)] }))
+  expect(Object.keys(c.store.state.boxPlacements).sort()).toEqual(['K:0#0', 'K:0#1'])
+  return c
+}
+
+describe('COMPLETE CONTRACT (contract.ended completed by the owner)', () => {
+  it('takes the cargo still aboard as delivered, at its destination, and the boxes leave the hold', () => {
+    const { store, at } = loaded()
+    at(30)
+    ok(store.dispatch(end('K')))
+    const s = store.state
+    expect(s.contracts.K!.status).toBe('completed')
+    expect(s.aboard['K:0']).toBe(0)
+    expect(s.delivered['K:0']).toBe(16)
+    expect(s.contracts.K!.completedAboard).toEqual({ 'K:0': 16 })
+    expect(Object.keys(s.boxPlacements)).toEqual([])
+    // recorded as a final drop at the destination, like STOP DONE
+    const last = s.run!.stops.at(-1)!
+    expect(last.place).toBe(A)
+    expect(last.cargo).toEqual([{ contractId: 'K', side: 'drop', scu: 16, boxes: 2 }])
+    expect(last.moves).toEqual([{ contractId: 'K', objectiveId: 'K:0', legId: null, side: 'drop', scu: 16, boxes: 2 }])
+    expect(earningsFor(s, 'run', clock)).toMatchObject({ earned: 1000, earnedEstimated: true, scu: 16 })
+  })
+
+  it('leaves the cargo never picked up uncollected', () => {
+    const { store } = clocked()
+    ok(store.dispatchAll([manual('K', 16), pick('K', 8)]))
+    ok(store.dispatch(end('K')))
+    const s = store.state
+    expect(s.delivered['K:0']).toBe(8)
+    expect(s.collected['K:0~p0']).toBe(8)
+    expect(s.contracts.K!.completedAboard).toEqual({ 'K:0': 8 })
+  })
+
+  it('with nothing aboard records no stop and no completedAboard', () => {
+    const { store } = clocked()
+    ok(store.dispatchAll([manual('K'), pick('K', 16), drop('K', 16)]))
+    const stops = store.state.run!.stops.length
+    ok(store.dispatch(end('K')))
+    expect(store.state.run!.stops).toHaveLength(stops)
+    expect(store.state.contracts.K!.completedAboard).toBeUndefined()
+  })
+
+  it('UNDO restores everything exactly', () => {
+    const { store, at } = loaded()
+    const before = store.state
+    at(30)
+    ok(store.dispatch(end('K')))
+    expect(store.undo()).toBe(true)
+    // the run's planned-route snapshots are diagnosis only, carried over an UNDO on purpose (reader-asks §6)
+    const noPlans = (s: AppState): AppState => ({ ...s, run: s.run && { ...s.run, plans: [] } })
+    expect(noPlans(store.state)).toEqual(noPlans(before))
+  })
+
+  it('ABANDON and FAILED keep the cargo aboard (unload it in game)', () => {
+    for (const [status, origin] of [['abandoned', 'user'], ['failed', 'log'], ['abandoned', 'log']] as const) {
+      const { store } = loaded()
+      ok(store.dispatch(end('K', status, origin)))
+      expect(store.state.aboard['K:0'], `${status} ${origin}`).toBe(16)
+      expect(store.state.delivered['K:0'] ?? 0).toBe(0)
+      expect(store.state.contracts.K!.completedAboard).toBeUndefined()
+    }
+  })
+})
+
+describe('the game log completes a contract', () => {
+  it('its cargo still aboard is delivered (no phantom cargo)', () => {
+    const { store } = loaded()
+    ok(store.dispatch(end('K', 'completed', 'log')))
+    const s = store.state
+    expect(s.aboard['K:0']).toBe(0)
+    expect(s.delivered['K:0']).toBe(16)
+    expect(s.run!.stops.at(-1)).toMatchObject({ place: A, at: '2026-12-08T11:00:00.000Z', cargo: [{ contractId: 'K', side: 'drop', scu: 16 }] })
+  })
+
+  it('after STOP DONE delivered it, nothing is counted twice', () => {
+    const { store } = loaded()
+    ok(store.dispatch(drop('K', 16)))
+    const stops = store.state.run!.stops
+    ok(store.dispatch(end('K', 'completed', 'log')))
+    expect(store.state.delivered['K:0']).toBe(16)
+    expect(store.state.run!.stops).toEqual(stops)
+  })
+
+  it('a pending GAME LOG drop-off line goes with the contract, so a later STOP DONE finds nothing to deliver', () => {
+    const { store } = loaded()
+    ok(store.dispatch({ type: 'log.objectiveCompleted', origin: 'log', missionId: 'K', side: 'dropoff', index: 0, at: T0 }))
+    expect(Object.keys(store.state.logCompletions ?? {})).toHaveLength(1)
+    ok(store.dispatch(end('K', 'completed', 'log')))
+    expect(store.state.logCompletions).toEqual({})
+    expect(store.plan.stops.some((st) => st.drops.some((d) => d.contractId === 'K'))).toBe(false)
+    // a stale tap on the old card: refused, nothing aboard
+    expect(store.dispatch(drop('K', 16)).ok).toBe(false)
+  })
+
+  it('a replay of the completion repairs phantom cargo already saved on a completed contract', () => {
+    const { store } = loaded()
+    const s = store.state
+    // a state saved before this change: completed, with its cargo still aboard
+    const phantom: AppState = { ...s, contracts: { ...s.contracts, K: { ...s.contracts.K!, status: 'completed', provenance: { ...s.contracts.K!.provenance, status: { origin: 'log', at: T0 } } } } }
+    const { store: again } = clocked(phantom)
+    ok(again.dispatch(end('K', 'completed', 'log')))
+    expect(again.state.aboard['K:0']).toBe(0)
+    expect(again.state.delivered['K:0']).toBe(16)
+    // and a second replay changes nothing
+    const repaired = again.state
+    ok(again.dispatch(end('K', 'completed', 'log')))
+    expect(again.state).toBe(repaired)
+  })
+
+  it('a log completion after the owner completed it changes nothing', () => {
+    const { store } = loaded()
+    ok(store.dispatch(end('K')))
+    const s = store.state
+    ok(store.dispatch(end('K', 'completed', 'log')))
+    expect(store.state.delivered).toEqual(s.delivered)
+    expect(store.state.run).toEqual(s.run)
+  })
+})
+
+describe('RESTORE of a completed contract', () => {
+  it('canRestore: abandoned, and completed by the owner only while the log has not confirmed it', () => {
+    const { store } = loaded()
+    ok(store.dispatchAll([end('K'), end('M', 'abandoned')]))
+    expect(canRestore(store.state.contracts.K!)).toBe(true)
+    expect(canRestore(store.state.contracts.M!)).toBe(true)
+    ok(store.dispatch(end('K', 'completed', 'log')))
+    expect(canRestore(store.state.contracts.K!)).toBe(false)
+    const { store: logged } = loaded()
+    ok(logged.dispatch(end('K', 'completed', 'log')))
+    expect(canRestore(logged.state.contracts.K!)).toBe(false)
+    ok(logged.dispatch(end('M', 'failed', 'log')))
+    expect(canRestore(logged.state.contracts.M!)).toBe(false)
+  })
+
+  it('brings a contract the owner completed back, its cargo aboard and its drop out of the run', () => {
+    const { store, at } = loaded()
+    const before = store.state
+    at(30)
+    ok(store.dispatch(end('K')))
+    at(40)
+    ok(store.dispatch(restore('K')))
+    const s = store.state
+    expect(s.contracts.K!.status).toBe('active')
+    expect(s.contracts.K!.endedAt).toBeUndefined()
+    expect(s.contracts.K!.completedAboard).toBeUndefined()
+    expect(s.aboard['K:0']).toBe(16)
+    expect(s.delivered['K:0']).toBe(0)
+    expect(s.run!.stops).toEqual(before.run!.stops)
+    expect(earningsFor(s, 'run', clock)).toMatchObject({ earned: 0, scu: 0 })
+  })
+
+  it('keeps an earlier drop at the same stop when only part was taken back', () => {
+    const { store, at } = loaded()
+    ok(store.dispatch(drop('K', 8)))
+    at(5)
+    ok(store.dispatch(end('K')))
+    expect(store.state.run!.stops.at(-1)!.cargo).toEqual([{ contractId: 'K', side: 'drop', scu: 16, boxes: 2 }])
+    ok(store.dispatch(restore('K')))
+    expect(store.state.aboard['K:0']).toBe(8)
+    expect(store.state.delivered['K:0']).toBe(8)
+    expect(store.state.run!.stops.at(-1)!.cargo).toEqual([{ contractId: 'K', side: 'drop', scu: 8, boxes: 1 }])
+  })
+
+  it('is refused for a contract the log completed', () => {
+    const { store } = loaded()
+    ok(store.dispatch(end('K', 'completed', 'log')))
+    const r = store.dispatch(restore('K'))
+    expect(r.ok ? '' : r.error).toBe('0: contract K was completed by the game')
+  })
+
+  it('a restored contract still completes from the game log', () => {
+    const { store } = loaded()
+    ok(store.dispatchAll([end('K'), restore('K')]))
+    ok(store.dispatch(end('K', 'completed', 'log')))
+    expect(store.state.contracts.K!.status).toBe('completed')
+    expect(store.state.aboard['K:0']).toBe(0)
+    expect(store.state.delivered['K:0']).toBe(16)
+  })
+})
+
+describe('completionSummary (the COMPLETE CONTRACT question)', () => {
+  it('names the SCU aboard, the SCU never picked up and the reward', () => {
+    const { store } = clocked()
+    ok(store.dispatchAll([manual('K', 24, 1691000), pick('K', 16), drop('K', 4)]))
+    expect(completionSummary(store.state, store.state.contracts.K!)).toEqual({ aboard: 12, notPickedUp: 8, reward: 1691000 })
+    ok(store.dispatch(manual('N', 8, null)))
+    expect(completionSummary(store.state, store.state.contracts.N!)).toEqual({ aboard: 0, notPickedUp: 8, reward: null })
+  })
+})

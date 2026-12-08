@@ -9,6 +9,7 @@ import { nextObjectiveId } from './objectiveId'
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { contractSystemHint, matchLocation, normalize } from '../data/match'
 import { completionStop } from '../log/completionParts'
+import { canRestore } from './complete'
 import { archiveRun, awardArchived, findArchived, removeContract, trackRun } from './run'
 import { titleKey } from '../reader/titleKey'
 import { isDestinationPlaceholder } from '../reader/normalize'
@@ -858,6 +859,46 @@ function setOffGrid(state: AppState, boxIds: string[], offGrid: boolean, ref: Re
   return ok({ ...released, boxOffGrid: [...new Set([...state.boxOffGrid, ...ids])] })
 }
 
+/** the SCU of a contract still recorded aboard */
+const aboardOf = (state: AppState, c: Contract): number => c.objectives.reduce((n, o) => n + (state.aboard[o.id] ?? 0), 0)
+
+/**
+ * CC-R2: every objective's cargo still aboard delivered, as cargo.delivered would (its boxes leave the hold model);
+ * `moved`: the SCU delivered per objective. The legs never collected stay as they are.
+ */
+function deliverAboard(state: AppState, c: Contract, origin: Origin, ref: ReferenceData): { state: AppState; moved: Record<string, number> } | string {
+  let next = state
+  const moved: Record<string, number> = {}
+  for (const o of c.objectives) {
+    const scu = next.aboard[o.id] ?? 0
+    if (!Number.isInteger(scu) || scu <= 0) continue
+    const r = moveCargo(next, { type: 'cargo.delivered', origin, objectiveId: o.id, scu }, ref)
+    if (!r.ok) return r.error
+    next = r.state
+    moved[o.id] = scu
+  }
+  return { state: next, moved }
+}
+
+/**
+ * CC-R3: RESTORE of a contract the owner completed: active again (a later log end still applies, see contract.ended),
+ * and the SCU its completion delivered (completedAboard) aboard again; trackRun takes that drop out of the run. The
+ * boxes come back without a confirmed spot (the plan places them again).
+ */
+function restoreCompleted(state: AppState, c: Contract, now: string): AppState {
+  const edited = writeField(c, 'status', c.status, 'active', 'user', now, ({ endedAt: _ended, completedAboard: _moved, ...x }) => ({ ...x, status: 'active' }))
+  const aboard = { ...state.aboard }
+  const delivered = { ...state.delivered }
+  for (const [objectiveId, scu] of Object.entries(c.completedAboard ?? {})) {
+    if (!c.objectives.some((o) => o.id === objectiveId) || !Number.isInteger(scu)) continue
+    const back = Math.min(scu, delivered[objectiveId] ?? 0)
+    if (back <= 0) continue
+    aboard[objectiveId] = (aboard[objectiveId] ?? 0) + back
+    delivered[objectiveId] = (delivered[objectiveId] ?? 0) - back
+  }
+  return withContract({ ...state, aboard, delivered }, edited)
+}
+
 const COMPLETION_SIDES: readonly LogCompletion['side'][] = ['pickup', 'dropoff']
 
 /**
@@ -1014,10 +1055,18 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
             conflicts: c.conflicts.filter((x) => x.path !== 'status')
           }
         : writeField(c, 'status', c.status, cmd.status, cmd.origin, now, (x) => ({ ...x, status: cmd.status }))
-      if (edited === c) return ok(state)
+      // CC-R4: the log's completion of a contract already completed with cargo still aboard (phantom cargo, saved
+      // before CC-R2) delivers that cargo; once delivered, a replay changes nothing again
+      const repair = edited === c && c.status === 'completed' && cmd.status === 'completed' && cmd.origin === 'log' && aboardOf(state, c) > 0
+      if (edited === c && !repair) return ok(state)
       // Polish 4: when it ended (its earnings count then when the log names no payment)
-      const next = END_STATUSES.includes(edited.status) && edited.status !== c.status ? { ...edited, endedAt: timeOr(cmd.at, now) } : edited
-      const written = withContract(state, next)
+      const ended = END_STATUSES.includes(edited.status) && edited.status !== c.status ? { ...edited, endedAt: timeOr(cmd.at, now) } : edited
+      // CC-R2: a completion (the owner's or the game's) takes the cargo still aboard as delivered at its destination, a
+      // final drop like STOP DONE's (trackRun records its stop), before the contract leaves the plan
+      const delivery = ended.status === 'completed' && cmd.status === 'completed' ? deliverAboard(state, c, cmd.origin, ref) : null
+      if (typeof delivery === 'string') return fail(delivery)
+      const next = delivery && Object.keys(delivery.moved).length > 0 ? { ...ended, completedAboard: delivery.moved } : ended
+      const written = withContract(delivery?.state ?? state, next)
       if (!END_STATUSES.includes(next.status)) return ok(written)
       // an ended contract's boxes are no longer planned: drop their placements and pins, and its log completions
       const mine = new Set(next.objectives.map((o) => o.id))
@@ -1057,7 +1106,9 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       if (cmd.origin !== 'user') return fail('restoring a contract is user-only')
       const c = state.contracts[cmd.id]
       if (!c) return fail(`unknown contract ${cmd.id}`)
-      // FINISHED's RESTORE is offered on abandoned rows only (RA-R3); a screen read of a failed contract restores it too (CF-R3)
+      // CC-R3: one the owner completed comes back with the cargo its completion delivered aboard again
+      if (c.status === 'completed') return canRestore(c) ? ok(restoreCompleted(state, c, now)) : fail(`contract ${cmd.id} was completed by the game`)
+      // FINISHED's RESTORE is offered on abandoned rows (RA-R3); a screen read of a failed contract restores it too (CF-R3)
       if (c.status !== 'abandoned' && c.status !== 'failed') return fail(`contract ${cmd.id} is not abandoned or failed`)
       const fromLog = c.provenance.status !== undefined && c.provenance.status.origin !== 'user'
       const edited = writeField(c, 'status', c.status, 'active', 'user', now, ({ endedAt: _ended, ...x }) => ({ ...x, status: 'active' }))

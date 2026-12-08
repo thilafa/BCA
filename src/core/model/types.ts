@@ -122,6 +122,11 @@ export interface Contract {
   awarded?: { amount: number; at: string }
   /** when it ended (completed, abandoned or failed); absent while active, or on contracts ended before it existed */
   endedAt?: string
+  /**
+   * the SCU still aboard that its completion recorded as delivered, by objective (CC-R2): RESTORE of a contract the
+   * owner completed moves it back aboard (CC-R3); absent: its completion delivered nothing
+   */
+  completedAboard?: Record<string, number>
   /** the reads applied to it, oldest first, newest last */
   reads?: ContractRead[]
 }

@@ -136,6 +136,40 @@ function recordStop(run: Run, before: AppState, place: string | null, cargo: Sto
   return { ...run, stops: [...run.stops, record] }
 }
 
+/** a contract's objectives whose delivered SCU went up (`sign` 1) or down (-1) from `before` to `after`, and by how much */
+function deliveredBy(before: AppState, after: AppState, contractId: string, sign: 1 | -1): [string, number][] {
+  const c = after.contracts[contractId]
+  if (!c) return []
+  return c.objectives.flatMap((o): [string, number][] => {
+    const change = sign * ((after.delivered[o.id] ?? 0) - (before.delivered[o.id] ?? 0))
+    return change > 0 ? [[o.id, change]] : []
+  })
+}
+
+/**
+ * Takes `scu` of an objective's drops back out of the run's stops, latest first (CC-R3): a move and its contract's cargo
+ * entry shrink (boxes in proportion) or go, and a stop left with no cargo goes.
+ */
+function unrecordDrop(run: Run, objectiveId: string, scu: number): Run {
+  let left = scu
+  const stops = [...run.stops]
+  for (let i = stops.length - 1; i >= 0 && left > 0; i--) {
+    const stop = stops[i]!
+    const move = (stop.moves ?? []).find((m) => m.objectiveId === objectiveId && m.side === 'drop')
+    if (!move) continue
+    const take = Math.min(left, move.scu)
+    const boxes = take === move.scu ? move.boxes : Math.round((move.boxes * take) / move.scu)
+    left -= take
+    const moves = (stop.moves ?? []).flatMap((m) => (m !== move ? [m] : m.scu - take > 0 ? [{ ...m, scu: m.scu - take, boxes: Math.max(0, m.boxes - boxes) }] : []))
+    const cargo = stop.cargo.flatMap((c) =>
+      c.contractId !== move.contractId || c.side !== 'drop' ? [c] : c.scu - take > 0 ? [{ ...c, scu: c.scu - take, boxes: Math.max(0, c.boxes - boxes) }] : []
+    )
+    if (cargo.length === 0) stops.splice(i, 1)
+    else stops[i] = { ...stop, cargo, moves }
+  }
+  return { ...run, stops }
+}
+
 /**
  * After every applied command: a run starts when there is none and a contract is active; every active contract
  * joins the run; a pickup or a delivery records its stop. Pure and deterministic (replay and UNDO agree).
@@ -153,6 +187,18 @@ export function trackRun(before: AppState, after: AppState, cmd: Command, ref: R
   if (cmd.type === 'cargo.pickedUp' || cmd.type === 'cargo.delivered') {
     const moved = cargoOf(before, cmd, ref)
     if (moved) run = recordStop(run, before, moved.place, moved.cargo, moved.move, ref, now)
+  }
+  // CC-R2: a completion that delivered the cargo still aboard records that final drop, at the log's time when it has one
+  if (cmd.type === 'contract.ended') {
+    const at = typeof cmd.at === 'string' && !Number.isNaN(Date.parse(cmd.at)) ? cmd.at : now
+    for (const [objectiveId, scu] of deliveredBy(before, after, cmd.id, 1)) {
+      const moved = cargoOf(before, { type: 'cargo.delivered', origin: cmd.origin, objectiveId, scu }, ref)
+      if (moved) run = recordStop(run, before, moved.place, moved.cargo, moved.move, ref, at)
+    }
+  }
+  // CC-R3: RESTORE of a contract the owner completed takes that drop back out of the run
+  if (cmd.type === 'contract.restore') {
+    for (const [objectiveId, scu] of deliveredBy(before, after, cmd.id, -1)) run = unrecordDrop(run, objectiveId, scu)
   }
   return run === after.run ? after : { ...after, run }
 }
