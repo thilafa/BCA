@@ -69,11 +69,12 @@ export function loadWin32GameWindow(platform: string = process.platform): GameWi
   const isVisible = user32.func('int __stdcall IsWindowVisible(intptr_t hWnd)') as (h: Handle) => number
   const getRect = user32.func('int __stdcall GetWindowRect(intptr_t hWnd, _Out_ BCA_RECT *rect)') as (h: Handle, out: RectOut) => number
   // the visible frame; without dwmapi, GetWindowRect (which counts ~7 px of invisible borders on a framed window)
-  let frameBounds: ((h: Handle, attr: number, out: RectOut, size: number) => number) | null = null
+  type FrameBounds = (h: Handle, attr: number, out: RectOut, size: number) => number
+  let frameBounds: FrameBounds | null = null
   try {
     frameBounds = koffi
       .load('dwmapi.dll')
-      .func('long __stdcall DwmGetWindowAttribute(intptr_t hWnd, uint32_t attr, _Out_ BCA_RECT *value, uint32_t size)') as typeof frameBounds
+      .func('long __stdcall DwmGetWindowAttribute(intptr_t hWnd, uint32_t attr, _Out_ BCA_RECT *value, uint32_t size)') as FrameBounds
   } catch {
     frameBounds = null
   }
