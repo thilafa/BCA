@@ -22,6 +22,15 @@ interface HistoryEntry {
 
 type Listener = (state: AppState, plan: PlanView) => void
 
+/** REOPEN of a stop whose batch is no longer in this session's history (a restart, or folded away) */
+export const NOT_REOPENABLE = 'THIS STOP CAN NO LONGER BE REOPENED'
+/** REOPEN refused: a later stop's batch depends on this one */
+export const REOPEN_LATER_FIRST = 'REOPEN THE LATER STOPS FIRST'
+
+/** the stop visits an entry records: its cargo commands' tags and its `stop.done` */
+const visitsOf = (entry: HistoryEntry): string[] =>
+  entry.commands.flatMap((c) => (c.type === 'stop.done' ? [c.id] : (c.type === 'cargo.pickedUp' || c.type === 'cargo.delivered') && c.stop ? [c.stop.id] : []))
+
 const MAX_HISTORY = 500
 
 /** Applies a batch to `from` atomically; on failure returns the error prefixed with the failing index. */
@@ -157,6 +166,41 @@ export class Store {
   /** ARCHIVE RUN is the latest user entry: UNDO would revert it (its banner's UNDO shows only then; Polish 4 I3). */
   get undoableArchive(): boolean {
     return this.history[this.lastUserIndex()]?.commands.some((c) => c.type === 'run.archive') ?? false
+  }
+
+  /** The stop visits REOPEN can take back: those a user entry still in this session's history recorded (SA-R8). */
+  get reopenable(): string[] {
+    return [...new Set(this.history.filter((e) => e.user).flatMap(visitsOf))]
+  }
+
+  /**
+   * REOPEN (SA-R8): takes back every user entry that recorded the stop visit `id` (its cargo, its record, its
+   * `stop.done` and START) and replays the rest. Refused, changing nothing, when a later user entry would no longer
+   * apply as it did (a later stop moved the same cargo); log entries replay as for UNDO.
+   */
+  reopen(id: string): { ok: true } | { ok: false; error: string } {
+    const drop = new Set(this.history.flatMap((e, i) => (e.user && visitsOf(e).includes(id) ? [i] : [])))
+    if (drop.size === 0) return { ok: false, error: NOT_REOPENABLE }
+    const history = this.history.filter((_, i) => !drop.has(i))
+    const warnings: string[] = []
+    let state = this.base
+    for (const entry of history) {
+      if (entry.user && entry.settled) {
+        const r = applySettled(state, entry.commands, this.ref, entry.now)
+        if (r.applied.length !== entry.commands.length) return { ok: false, error: REOPEN_LATER_FIRST }
+        state = settle(r.state, entry.dropped ?? [], entry.now)
+        continue
+      }
+      const r = replayEntry(state, entry, this.ref)
+      if (r.ok) state = r.state
+      else if (entry.user) return { ok: false, error: REOPEN_LATER_FIRST }
+      else warnings.push(`skipped on replay: ${entry.commands.map((c) => c.type).join(', ')} (${r.error})`)
+    }
+    this.commit(state, this.costs, () => {
+      this.history = history
+      this.warnings = warnings
+    })
+    return { ok: true }
   }
 
   /** Reverts the apply of `readId` only while it is the latest user entry (see undo); false changes nothing. */

@@ -10,8 +10,6 @@ import { soleLeg } from './legs'
 import { findObjective } from './placement'
 import type { AppState, ArchivedContract, ArchivedRun, Contract, PlanSnapshot, Run, RunSummary, RunTotals, StopCargo, StopMove, StopRecord } from './types'
 
-/** cargo at the same place as the run's last stop within this long joins that stop */
-export const STOP_MERGE_MS = 30 * 60 * 1000
 /** archived runs kept in full; older ones fold into AppState.historyFolded */
 export const MAX_HISTORY_RUNS = 100
 /** planned routes a run keeps (Run.plans); the oldest go first */
@@ -129,27 +127,30 @@ const legBetween = (from: string | null, to: string | null, ref: ReferenceData):
 const startOf = (run: Run, place: string | null): string | null => (run.origin != null && run.origin !== place ? run.origin : null)
 
 /**
- * Records the stop a cargo command belongs to, in time order (CC-R9): a stop at the same place within STOP_MERGE_MS
- * either way joins it (the stop just before it in time, else the one just after); otherwise a new stop goes after
- * every stop not later than it — the end, except for a completion stamped with an older log time — and the stop after
- * it, if any, is measured from it.
+ * Records the stop a cargo command belongs to, in time order (CC-R9). A command of a stop visit (`id`, SA-R2) joins
+ * that visit's record whatever the time; one without joins a record at the same place stamped with the very same time
+ * (one batch, one log event; SA-R3) — never an older record just because it is the same place. Otherwise a new stop
+ * goes after every stop not later than it (a catch-up stamped with its work time goes where it happened), and the
+ * stop after it, if any, is measured from it.
  */
-function recordStop(run: Run, before: AppState, place: string | null, cargo: StopCargo, move: StopMove, ref: ReferenceData, now: string): Run {
+function recordStop(run: Run, before: AppState, place: string | null, cargo: StopCargo, move: StopMove, ref: ReferenceData, now: string, id?: string): Run {
   const stops = run.stops
   const t = Date.parse(now)
+  const join = id !== undefined ? stops.findIndex((s) => s.id === id) : stops.findIndex((s) => s.id === undefined && s.place === place && Date.parse(s.at) === t)
+  if (join >= 0) {
+    const s = stops[join]!
+    const merged: StopRecord = { ...s, cargo: withCargo(s.cargo, cargo), moves: withMove(s.moves ?? [], move) }
+    return { ...run, stops: stops.map((x, j) => (j === join ? merged : x)) }
+  }
   let at = stops.length
   while (at > 0 && Date.parse(stops[at - 1]!.at) > t) at--
-  for (const i of [at - 1, at]) {
-    const s = stops[i]
-    if (s && s.place === place && Math.abs(t - Date.parse(s.at)) <= STOP_MERGE_MS) {
-      const merged: StopRecord = { ...s, cargo: withCargo(s.cargo, cargo), moves: withMove(s.moves ?? [], move) }
-      return { ...run, stops: stops.map((x, j) => (j === i ? merged : x)) }
-    }
-  }
   // the leg flown to it: from the stop before, else (the run's first stop) from where the run started or the START,
-  // whichever differs
-  const from = at > 0 ? stops[at - 1]!.place : stops.length === 0 ? ([run.origin, before.currentLocation].find((id) => id != null && id !== place) ?? null) : startOf(run, place)
-  const record: StopRecord = { place, at: now, cargo: [cargo], moves: [move], leg: legBetween(from, place, ref) }
+  // whichever differs — the START only when it was not set after the work (a START the log moved on later is not
+  // where the ship came from)
+  const set = before.currentLocationSet
+  const startThen = set === undefined || !(Date.parse(set.at) > t) ? before.currentLocation : null
+  const from = at > 0 ? stops[at - 1]!.place : stops.length === 0 ? ([run.origin, startThen].find((x) => x != null && x !== place) ?? null) : startOf(run, place)
+  const record: StopRecord = { ...(id !== undefined && { id }), place, at: now, cargo: [cargo], moves: [move], leg: legBetween(from, place, ref) }
   const next = stops[at]
   const after = next ? [{ ...next, leg: legBetween(place, next.place, ref) }, ...stops.slice(at + 1)] : []
   return { ...run, stops: [...stops.slice(0, at), record, ...after] }
@@ -210,8 +211,13 @@ export function trackRun(before: AppState, after: AppState, cmd: Command, ref: R
   // a cargo command that changed nothing (CC-R8's no-op drop) records no stop
   if ((cmd.type === 'cargo.pickedUp' || cmd.type === 'cargo.delivered') && after !== before) {
     const moved = cargoOf(before, cmd, ref)
-    if (moved) run = recordStop(run, before, moved.place, moved.cargo, moved.move, ref, now)
+    // a stop visit's cargo goes to that visit's record, at the work time it names (SA-R2)
+    const tag = cmd.stop
+    const at = typeof tag?.at === 'string' && !Number.isNaN(Date.parse(tag.at)) ? tag.at : now
+    if (moved) run = recordStop(run, before, moved.place, moved.cargo, moved.move, ref, at, typeof tag?.id === 'string' ? tag.id : undefined)
   }
+  // SA-R4: the visit is finished; the reducer refuses it a second time
+  if (cmd.type === 'stop.done') run = { ...run, doneStops: [...(run.doneStops ?? []), cmd.id] }
   // CC-R2: a completion that delivered the cargo still aboard records that final drop, at the log's time when it has one
   if (cmd.type === 'contract.ended') {
     const at = typeof cmd.at === 'string' && !Number.isNaN(Date.parse(cmd.at)) ? cmd.at : now

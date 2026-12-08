@@ -154,6 +154,12 @@ export interface StopMove {
 
 /** one completed stop of a run (Polish 4): recorded by the reducer from the cargo commands that complete it */
 export interface StopRecord {
+  /**
+   * the visit it records (`<place>#<n>`, plan/stopVisit): the work of one visit joins one record, and a later visit
+   * to the same place is a record of its own (SA-R2); absent: recorded without a visit (a completion's final drop, an
+   * older state)
+   */
+  id?: string
   /** location id; null: the cargo's place is not known (an unmatched pickup or destination), still counted */
   place: string | null
   /** when the stop was recorded (its first cargo command) */
@@ -166,6 +172,21 @@ export interface StopRecord {
   leg: QtLeg | null
 }
 
+/**
+ * The ship left a place with stop work not recorded (the departure card, spec stop-advance §4): asked until the owner
+ * answers DONE, PARTIAL or NOT DONE; never recorded on its own.
+ */
+export interface Departure {
+  /** the stop's place */
+  place: string
+  /** the log time the ship was seen elsewhere */
+  at: string
+  /** the SCU the stop had left to move then */
+  scu: number
+  /** when the log last placed the ship there (its work happened after it); null: not known */
+  since: string | null
+}
+
 /** the current run (Polish 4): from a contract becoming active (or an archive) to the next ARCHIVE RUN */
 export interface Run {
   id: string
@@ -176,6 +197,8 @@ export interface Run {
   contractIds: string[]
   /** where the ship was when the run started (the first stop's leg starts here when no START differs) */
   origin?: string | null
+  /** the visits finished (`stop.done`), in order: a visit is finished once (SA-R4); absent: none */
+  doneStops?: string[]
   /**
    * the planned route each time it changed, oldest first, at most 50 (spec reader-asks §6): for diagnosis only,
    * never shown; absent: none recorded (an older state)
@@ -306,6 +329,8 @@ export interface AppState {
    * otherwise give the boxes wrong sizes
    */
   aboardBoxes?: Record<string, number[]>
+  /** places the ship left with stop work not recorded, one per place (the departure card); absent: none */
+  departures?: Departure[]
   /** the current run; null until a contract becomes active (Polish 4) */
   run: Run | null
   /** archived runs, oldest first (saved in userData/history.json, not state.json) */

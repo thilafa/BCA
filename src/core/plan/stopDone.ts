@@ -12,6 +12,7 @@ import type { AppState, Contract, Objective } from '../model/types'
 import { allowedBoxSizes, maxBoxFor, parseBoxId } from './boxes'
 import { nextStopIndex, type CargoLine, type PlanView } from './buildPlan'
 import { allChecked, arriveCommands, boxesForScu, settledCompletions, stopCompleteCommands, type StopChecks } from './stopCommands'
+import { stopVisit, withVisit } from './stopVisit'
 
 export interface StopDoneContext {
   state: AppState
@@ -26,7 +27,18 @@ export interface StopDoneOptions {
   values?: Readonly<Record<string, number>>
   /** SCU HERE? amounts typed on the Hold screen and not confirmed yet, by leg id: they stand in for the plan's */
   typed?: Readonly<Record<string, number>>
+  /**
+   * the plan stop to finish (default: the next stop). Another stop (a departure card's) has no hold step to tick: it
+   * is recorded by amount (SA-R6)
+   */
+  index?: number
+  /** the Hold's ticks (boxes really pulled and loaded); absent: every box of the stop, or of the GAME LOG part */
+  checks?: StopChecks
 }
+
+/** the stop a STOP DONE option names: `index`, else the next stop; -1 without one */
+const stopIndexOf = (plan: Pick<PlanView, 'stops' | 'nextStop'>, options: Pick<StopDoneOptions, 'index'>): number =>
+  options.index !== undefined ? (plan.stops[options.index] ? options.index : -1) : nextStopIndex(plan)
 
 /** one pickup leg or one drop of the next stop */
 export interface StopDoneRow {
@@ -85,10 +97,10 @@ const inScope = (scope: LogHint | null | undefined, side: 'pick' | 'drop', line:
   ((scope.side === 'pickup') === (side === 'pick') &&
     scope.parts.some((p) => p.objectiveId === line.objectiveId && (side === 'drop' || (p.legId ?? null) === (line.legId ?? null))))
 
-/** The next stop's rows: its pickup legs, then its drops (in the plan's order); a GAME LOG line's part only. */
-export function stopDoneRows(ctx: StopDoneContext, options: Pick<StopDoneOptions, 'scope' | 'typed'> = {}): StopDoneRow[] {
+/** The stop's rows (the next stop's by default): its pickup legs, then its drops (in the plan's order); a GAME LOG line's part only. */
+export function stopDoneRows(ctx: StopDoneContext, options: Pick<StopDoneOptions, 'scope' | 'typed' | 'index'> = {}): StopDoneRow[] {
   const { state, plan, ships } = ctx
-  const stop = plan.nextStop
+  const stop = plan.stops[stopIndexOf(plan, options)]
   if (!stop) return []
   const allowed = allowedBoxSizes(ships.find((s) => s.name === state.shipName) ?? null)
   const sizesFor = (contract: Contract): number[] => {
@@ -234,19 +246,28 @@ const isSettled = (c: Command): boolean => c.type === 'log.completionHandled' &&
  * the GAME LOG line's part) is ticked as planned; a row with an entered amount ticks the boxes that make it up, or,
  * for a leg whose amount was unknown, records the amount as SCU HERE? CONFIRM does. CONFIRM STOP records each
  * estimated leg at its planned (or typed) amount. A row the hold has no boxes for is recorded by amount from the
- * plan's cargo line (byAmount). The stop completes (STOP COMPLETE semantics: the ship arrives, location.setCurrent
- * and the manual order) unless a GAME LOG part leaves other work there. The next stop is found by place as well as
- * identity (nextStopIndex): the client's plan is a JSON copy.
+ * plan's cargo line (byAmount). The stop completes (STOP COMPLETE semantics: the manual order, and the visit's
+ * `stop.done`) unless a GAME LOG part leaves other work there. The next stop is found by place as well as identity
+ * (nextStopIndex): the client's plan is a JSON copy.
+ *
+ * One rule for every opener (SA-R5): Route, Hold (its ticks as `checks`), a GAME LOG line, AUTOMATIC, a departure
+ * card (`index`, by amount). The cargo carries the stop visit and its work time, and a finished stop ends with
+ * `stop.done` (SA-R2, SA-R4).
  */
 export function stopDoneCommands(ctx: StopDoneContext, options: StopDoneOptions = {}): Command[] {
   const { state, plan } = ctx
-  const stop = plan.nextStop
+  const index = stopIndexOf(plan, options)
+  const stop = plan.stops[index]
   const scope = options.scope ?? null
   const handled: Command[] = scope ? scope.keys.map((key) => ({ type: 'log.completionHandled', origin: 'user', key })) : []
   if (!stop) return handled
-  const rows = stopDoneRows(ctx, options)
+  const visit = stopVisit(state, plan, index, scope?.keys ?? [])
+  /** the visit named on the cargo, and `stop.done` when the stop is finished */
+  const visited = (batch: Command[], whole: boolean): Command[] => (visit ? withVisit(batch, visit, whole) : batch)
+  const rows = stopDoneRows(ctx, { ...options, index })
   const valueOf = (r: StopDoneRow): number => options.values?.[r.key] ?? r.initial
-  const step = plan.hold.steps[nextStopIndex(plan)]
+  // only the next stop has a hold step to tick: another one's boxes are not where its step says yet (SA-R6)
+  const step = index === nextStopIndex(plan) ? plan.hold.steps[index] : undefined
   /** this line's own completions come first (`handled`); the batch's settling of them is dropped */
   const withScope = (batch: Command[]): Command[] => {
     if (!scope) return batch
@@ -255,9 +276,9 @@ export function stopDoneCommands(ctx: StopDoneContext, options: StopDoneOptions 
   }
   if (!step) {
     // no hold step at all: the whole part by amount; the stop is done when the part is all it has
-    const whole = !scope || rows.length === stopDoneRows(ctx, { typed: options.typed }).length
+    const whole = !scope || rows.length === stopDoneRows(ctx, { typed: options.typed, index }).length
     const core = [...byAmount(state, rows.map((row) => ({ row, value: valueOf(row) }))), ...(whole ? arriveCommands(state, stop.locationId) : [])]
-    return withScope([...core, ...settledCompletions(state, stop.locationId, core)])
+    return visited(withScope([...core, ...settledCompletions(state, stop.locationId, core)]), whole)
   }
   const all = allChecked(step)
   const rowOfBox = (id: string): string | null => {
@@ -276,7 +297,11 @@ export function stopDoneCommands(ctx: StopDoneContext, options: StopDoneOptions 
       }
     : all
   const whole = scoped.load.length === all.load.length && scoped.unload.length === all.unload.length
-  const checks: StopChecks = { load: [...scoped.load], unload: [...scoped.unload] }
+  // the Hold's ticks stand for the boxes really moved (STOP COMPLETE): an unticked box stays where it was
+  const ticks = options.checks ?? null
+  const checks: StopChecks = ticks
+    ? { load: scoped.load.filter((id) => ticks.load.includes(id)), unload: scoped.unload.filter((id) => ticks.unload.includes(id)) }
+    : { load: [...scoped.load], unload: [...scoped.unload] }
   const sizeOf = new Map(plan.hold.boxes.map((b) => [b.id, b.size]))
   const entered: Record<string, number> = {}
   // rows the hold step has no boxes for (no ship, unplaced): recorded by amount
@@ -296,18 +321,40 @@ export function stopDoneCommands(ctx: StopDoneContext, options: StopDoneOptions 
       unboxed.push({ row: r, value: valueOf(r) })
       continue
     }
-    if (value === undefined || value === r.planned) continue
+    if (ticks || value === undefined || value === r.planned) continue
     const chosen = boxesForScu(ids.map((id) => ({ id, size: sizeOf.get(id) ?? 0 })), value)
     const off = new Set(ids)
     if (r.side === 'pick') checks.load = [...without(checks.load, off), ...chosen]
     else checks.unload = [...without(checks.unload, off), ...chosen]
   }
   const batch = stopCompleteCommands(step, stop, checks, stop.locationId, { state, hold: plan.hold, entered }, { partial: !whole })
-  if (unboxed.length === 0) return withScope(batch)
-  // the unboxed rows by amount, after the boxed cargo and before the ship arrives; then what the whole batch settles
+  if (unboxed.length === 0) return visited(withScope(batch), whole)
+  // the unboxed rows by amount, after the boxed cargo and before the manual order moves on; then what the whole batch
+  // settles
   const core = batch.filter((c) => !isSettled(c))
-  const arrive = core.findIndex((c) => c.type === 'location.setCurrent' && c.id === stop.locationId)
+  const arrive = core.findIndex((c) => c.type === 'route.setManualOrder')
   const at = arrive < 0 ? core.length : arrive
   const full = [...core.slice(0, at), ...byAmount(state, unboxed), ...core.slice(at)]
-  return withScope([...full, ...settledCompletions(state, stop.locationId, full)])
+  return visited(withScope([...full, ...settledCompletions(state, stop.locationId, full)]), whole)
+}
+
+/**
+ * What the Hold's ticks amount to per row (the FINISH check's summary on the Hold): a row's ticked boxes' SCU; a row
+ * the step has no boxes for keeps its planned amount.
+ */
+export function valuesFromChecks(rows: readonly StopDoneRow[], plan: Pick<PlanView, 'hold'>, index: number, checks: StopChecks): Record<string, number> {
+  const step = plan.hold.steps[index]
+  const size = new Map(plan.hold.boxes.map((b) => [b.id, b.size]))
+  const out: Record<string, number> = {}
+  for (const r of rows) {
+    if (!step || r.legAmount) continue
+    const listed =
+      r.side === 'pick'
+        ? step.load.filter((id) => parseBoxId(id)?.legId === r.legId || (parseBoxId(id)?.legId === null && parseBoxId(id)?.objectiveId === r.objectiveId))
+        : step.unload.map((u) => u.boxId).filter((id) => parseBoxId(id)?.objectiveId === r.objectiveId)
+    if (listed.length === 0) continue
+    const ticked = r.side === 'pick' ? checks.load : checks.unload
+    out[r.key] = listed.filter((id) => ticked.includes(id)).reduce((n, id) => n + (size.get(id) ?? 0), 0)
+  }
+  return out
 }

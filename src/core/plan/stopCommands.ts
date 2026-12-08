@@ -9,6 +9,7 @@ import { legsToCollect, soleLeg } from '../model/legs'
 import type { AppState, Objective, PickupLeg } from '../model/types'
 import { parseBoxId } from './boxes'
 import type { PlanStop } from './buildPlan'
+import { withVisit, type StopVisit } from './stopVisit'
 
 /**
  * Whole boxes whose SCU adds up to exactly `scu`, preferring boxes earlier in the given order (a box
@@ -62,6 +63,11 @@ export interface StopContext {
    * records each exactly as CONFIRM would (MP-R26), never the plan's estimate in its place
    */
   entered?: Readonly<Record<string, number>>
+  /**
+   * the stop visit (plan/stopVisit): the cargo commands carry it, and a batch that finishes the stop ends with its
+   * `stop.done` (SA-R2, SA-R4); absent: no visit named (the reducer then records by place and time)
+   */
+  visit?: StopVisit
 }
 
 const sum = (xs: number[]): number => xs.reduce((a, b) => a + b, 0)
@@ -156,7 +162,8 @@ export function stopCompleteCommands(
   options: { partial?: boolean } = {}
 ): Command[] {
   const commands = stopBatch(step, stop, checked, locationId, context, options)
-  return [...commands, ...settledCompletions(context.state, locationId, commands)]
+  const batch = [...commands, ...settledCompletions(context.state, locationId, commands)]
+  return context.visit ? withVisit(batch, context.visit, !options.partial) : batch
 }
 
 /**
@@ -348,16 +355,16 @@ function stopBatch(
   return commands
 }
 
-/** The ship is at `locationId`, its stop done: location.setCurrent and, in manual mode, the order without its first visit. */
+/**
+ * A stop at `locationId` is done: in manual mode, the order without its first visit. START is not moved here: the
+ * visit's `stop.done` moves it only when the owner is at the stop now (SA-R1).
+ */
 export function arriveCommands(state: AppState, locationId: string): Command[] {
-  const commands: Command[] = [{ type: 'location.setCurrent', origin: 'user', id: locationId }]
   const manualOrder = state.manualOrder
-  if (manualOrder !== null) {
-    const at = manualOrder.indexOf(locationId)
-    const rest = at < 0 ? manualOrder : [...manualOrder.slice(0, at), ...manualOrder.slice(at + 1)]
-    commands.push({ type: 'route.setManualOrder', origin: 'user', order: rest.length > 0 ? rest : null })
-  }
-  return commands
+  if (manualOrder === null) return []
+  const at = manualOrder.indexOf(locationId)
+  const rest = at < 0 ? manualOrder : [...manualOrder.slice(0, at), ...manualOrder.slice(at + 1)]
+  return [{ type: 'route.setManualOrder', origin: 'user', order: rest.length > 0 ? rest : null }]
 }
 
 /** Every box of the step checked: the stop went as planned. */
@@ -381,13 +388,15 @@ export function confirmLegCommands(
   context: StopContext & { stop: PlanStop }
 ): Command[] {
   const { objectiveId, legId } = leg
-  const { state, hold, stop } = context
+  const { state, hold, stop, visit } = context
   const done = step !== undefined && step.unload.length === 0 && step.load.every((id) => parseBoxId(id)?.legId === legId)
   // the stop's completion with only this leg, at the owner's amount
-  if (done) return stopCompleteCommands(step, stop, { unload: [], load: [] }, stop.locationId, { state, hold, entered: { [legId]: scu } })
+  if (done) return stopCompleteCommands(step, stop, { unload: [], load: [] }, stop.locationId, { state, hold, entered: { [legId]: scu }, ...(visit && { visit }) })
   const setScu: Command = { type: 'leg.setScu', origin: 'user', objectiveId, legId, scu }
   if (scu <= 0) return [setScu]
   const { boxIds, placements } = legPickupBoxes(step, legId, scu, hold)
   const batch: Command[] = [{ type: 'cargo.pickedUp', origin: 'user', objectiveId, legId, scu, boxIds, placements }, setScu]
-  return [...batch, ...settledCompletions(state, stop.locationId, batch)]
+  const all = [...batch, ...settledCompletions(state, stop.locationId, batch)]
+  // work at the visit before it is finished: its record, not a stop of its own (SA-R2)
+  return visit ? withVisit(all, visit, false) : all
 }

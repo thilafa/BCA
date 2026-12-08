@@ -3,12 +3,12 @@
 // CONFIRM is STOP DONE for that part. Pure: the client builds the batch for a tap, the main process for AUTOMATIC.
 // A completion the mapping cannot tie to a part names the contract only, covers its whole side at the stop, and
 // shows only at the stop it was raised for (LogCompletion.stop): never at the contract's next stop.
+import type { Ship } from '../data/reference'
 import type { Command } from '../model/commands'
 import { legAmounts, legsToCollect } from '../model/legs'
 import type { AppState, LogCompletion, Objective } from '../model/types'
-import { parseBoxId } from '../plan/boxes'
-import { nextStopIndex, type PlanView } from '../plan/buildPlan'
-import { stopCompleteCommands, type StopChecks } from '../plan/stopCommands'
+import type { PlanView } from '../plan/buildPlan'
+import { stopDoneCommands } from '../plan/stopDone'
 import { completionMapping, sideLocations, type LogPart } from './completionParts'
 
 export { completionMapping, completionParts, type LogPart } from './completionParts'
@@ -102,6 +102,8 @@ export interface LogConfirmContext {
   plan: Pick<PlanView, 'stops' | 'nextStop' | 'hold'>
   /** SCU HERE? amounts the owner typed, by leg id; only the hint's legs are used */
   entered?: Readonly<Record<string, number>>
+  /** the ships (box sizes of the rows); absent: none needed */
+  ships?: readonly Ship[]
 }
 
 /**
@@ -112,23 +114,11 @@ export interface LogConfirmContext {
  */
 export function logConfirmCommands(hint: LogHint, context: LogConfirmContext): Command[] {
   const { state, plan } = context
-  const stop = plan.nextStop
-  const step = stop ? plan.hold.steps[nextStopIndex(plan)] : undefined
-  // first: a second confirm (another device) fails on these, never masked by a cargo command's error
-  const handled: Command[] = hint.keys.map((key) => ({ type: 'log.completionHandled', origin: 'user', key }))
-  if (!stop || !step) return handled
+  // one STOP DONE rule (SA-R5): the part's rows, boxed or by amount — with no hold step too (bug 10: the line was marked
+  // done and nothing moved); the cargo carries the visit at the completion's log time, the line's completions first
   const legIds = new Set(hint.parts.flatMap((p) => (p.legId !== null ? [p.legId] : [])))
-  const objectiveIds = new Set(hint.parts.map((p) => p.objectiveId))
-  const checks: StopChecks =
-    hint.side === 'pickup'
-      ? { unload: [], load: step.load.filter((id) => legIds.has(parseBoxId(id)?.legId ?? '')) }
-      : { unload: step.unload.map((u) => u.boxId).filter((id) => objectiveIds.has(parseBoxId(id)?.objectiveId ?? '')), load: [] }
-  const entered = Object.fromEntries(Object.entries(context.entered ?? {}).filter(([legId]) => legIds.has(legId)))
-  const whole = checks.unload.length === step.unload.length && checks.load.length === step.load.length
-  const batch = stopCompleteCommands(step, stop, checks, stop.locationId, { state, hold: plan.hold, entered }, { partial: !whole })
-  // the stop batch settles this line's completions too: once is enough
-  const mine = new Set(hint.keys)
-  return [...handled, ...batch.filter((c) => !(c.type === 'log.completionHandled' && mine.has(c.key)))]
+  const typed = Object.fromEntries(Object.entries(context.entered ?? {}).filter(([legId]) => legIds.has(legId)))
+  return stopDoneCommands({ state, plan, ships: context.ships ?? [] }, { scope: hint, typed })
 }
 
 /**

@@ -351,6 +351,6 @@ describe('planFreight', () => {
     expect(pickup).toMatchObject({ scu: 280 })
     expect(pickup && 'boxIds' in pickup ? [...pickup.boxIds!].sort() : []).toEqual([...ids].sort())
     // the leg was the stop's only work: CONFIRM completes the stop there
-    expect(out.commands.some((c) => c.type === 'location.setCurrent')).toBe(true)
+    expect(out.commands.at(-1)).toMatchObject({ type: 'stop.done', id: 'nyx#1', place: 'nyx' })
   })
 })
