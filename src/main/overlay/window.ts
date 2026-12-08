@@ -124,6 +124,9 @@ export function createOverlayWindow(deps: OverlayWindowDeps): OverlayWindow {
     bounds = display.bounds
     deps.onContents?.(w.webContents)
     w.setAlwaysOnTop(true, 'screen-saver')
+    // out of every screen capture (Windows: WDA_EXCLUDEFROMCAPTURE; it still shows on screen, transparent as before):
+    // a capture of the game's display never reads the overlay's own card (RVF-R4)
+    w.setContentProtection(true)
     passThrough(w)
     watchPointer(w)
     // never another page: no pop-ups, no navigation away from the overlay's own origin
