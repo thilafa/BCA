@@ -588,6 +588,13 @@ describe('COMPLETE CONTRACT', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it('the inline answers are equal widths, 12 px apart, and the focus ring has room inside the scrolling body', () => {
+    expect(decls('.drawer-abandon-actions')).toMatchObject({ display: 'grid', 'grid-template-columns': 'repeat(2, minmax(0, 200px))', gap: '12px' })
+    expect(decls('.drawer-end-row').gap).toBe('12px')
+    // 2 px ring + 2 px offset
+    expect(decls('.drawer-abandon').padding).toBe('12px 4px 4px')
+  })
+
   it('a finished contract shows no COMPLETE CONTRACT button', () => {
     open(contract({ id: 'C2', title: 'CX-3000', status: 'completed' }))
     expect(screen.queryByRole('button', { name: 'COMPLETE CONTRACT' })).toBeNull()
