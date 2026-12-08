@@ -3134,14 +3134,26 @@ button.primary {
   font-weight: 700;
 }
 
+/* over the 3D view's foot, beside the scale legend: lines that come and go with box moves never resize the canvas (the
+   camera keeps its frame, HWC-R7); a drag that starts on them reaches the canvas, like the route's message stack */
 .hold-issues {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 5;
+  width: max(240px, min(720px, calc(100% - 240px)));
+  max-height: 45%;
+  overflow-y: auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: end;
   gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
   font-weight: 600;
   letter-spacing: 0.06em;
+  pointer-events: none;
 }
 
 .hold-issues li {

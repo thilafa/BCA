@@ -287,17 +287,64 @@ describe('HoldScreen', () => {
     expect(screen.getByTestId('hold-canvas')).toBeInTheDocument()
   })
 
-  it('lists unplaced boxes in red and concessions in amber', () => {
+  it('opens on WAITING FOR DATA and then shows the hold when the first snapshot arrives (HWC-R6: no hook after the guard)', () => {
+    mockBca({ state: null, plan: null })
+    const r = render(<HoldScreen />)
+    expect(screen.getByText('WAITING FOR DATA…')).toBeInTheDocument()
     const { stops, hold } = dropThree()
-    const initial = { placements: [box16('C1:0#0', 0)], offGrid: [], moveBack: [], unplaced: ['C1:0#1'], concessions: [{ boxId: 'C1:0#2', kind: 'peel' as const }] }
-    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship, initial } }) }, { aboard: { 'C1:0': 48 } })
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship } }) }, { aboard: { 'C1:0': 48 } })
+    r.rerender(<HoldScreen />)
+    expect(screen.queryByText('WAITING FOR DATA…')).toBeNull()
+    expect(screen.getByRole('region', { name: 'UNLOAD HERE' })).toBeInTheDocument()
+  })
+
+  it('groups boxes without a spot in one red line per contract and destination, with a count (HWC)', () => {
+    const { stops, hold } = dropThree()
+    const initial = { placements: [box16('C1:0#0', 0)], offGrid: [], moveBack: [], unplaced: ['C1:0#1', 'C1:0#2'], concessions: [] }
+    // the stop leaves one of them still without a spot: listed once, not again
+    const steps = [{ ...hold.steps[0]!, unplaced: ['C1:0#2'] }, hold.steps[1]!]
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship, initial, steps } }) }, { aboard: { 'C1:0': 48 } })
     render(<HoldScreen />)
     const issues = screen.getByRole('list', { name: 'Hold issues' })
-    const unplaced = within(issues).getByText(/DOESN'T FIT THE DELIVERY-ORDER LAYOUT/).closest('li')!
-    expect(unplaced).toHaveClass('red')
-    expect(unplaced).toHaveTextContent('16 SCU')
-    const peel = within(issues).getByText(/PEEL/).closest('li')!
-    expect(peel).toHaveClass('amber')
+    const lines = within(issues).getAllByRole('listitem')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toHaveClass('red')
+    expect(lines[0]).toHaveTextContent(/2 BOXES/)
+    expect(lines[0]).toHaveTextContent('32 SCU')
+    expect(lines[0]).toHaveTextContent(/DOESN'T FIT THE DELIVERY-ORDER LAYOUT/)
+  })
+
+  it('a seat-time concession is no warning while every unload can come out (HWC: no PEEL flood)', () => {
+    const { stops, hold } = dropThree()
+    // the planner conceded the boxes (peel, flank, dig), yet nothing rests on them: they all come out
+    const concessions = [{ boxId: 'C1:0#0', kind: 'peel' as const }, { boxId: 'C1:0#1', kind: 'flank' as const }, { boxId: 'C1:0#2', kind: 'dig' as const }]
+    const initial = { placements: [box16('C1:0#0', 0), box16('C1:0#1', 4), box16('C1:0#2', 8)], offGrid: [], moveBack: [], unplaced: [], concessions }
+    const steps = [{ ...hold.steps[0]!, concessions }, hold.steps[1]!]
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship, initial, steps } }) }, { aboard: { 'C1:0': 48 } })
+    render(<HoldScreen />)
+    expect(screen.queryByRole('list', { name: 'Hold issues' })).toBeNull()
+    expect(screen.queryByText(/PEEL|FLANK|DIG ·|OUT OF DELIVERY ORDER/)).toBeNull()
+  })
+
+  it('a really blocked unload is one amber line for its stop: AT <STOP>: LIFT OUT n BOXES FIRST (HWC)', () => {
+    const { stops, hold } = dropThree()
+    const tall: ShipHold = { ...ship, bays: [{ ...ship.bays[0]!, h: 4 }] }
+    // two boxes staying aboard rest on two of the three deliveries
+    const initial = {
+      placements: [box16('C1:0#0', 0), box16('C1:0#1', 4), box16('C1:0#2', 8), { ...box16('X:0#0', 4), y: 2 }, { ...box16('X:0#1', 8), y: 2 }],
+      offGrid: [], moveBack: [], unplaced: [], concessions: []
+    }
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: tall, initial } }) }, { aboard: { 'C1:0': 48 } })
+    render(<HoldScreen />)
+    const lines = within(screen.getByRole('list', { name: 'Hold issues' })).getAllByRole('listitem')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toHaveClass('amber')
+    expect(lines[0]!.textContent).toMatch(/^AT .+: LIFT OUT 2 BOXES FIRST/)
+    // laid over the canvas foot, out of the column's flow: lines coming and going never resize the canvas (HWC-R7)
+    expect(screen.getByRole('list', { name: 'Hold issues' }).closest('.hold-viewport')).not.toBeNull()
+    const rule = /\.hold-issues\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(rule).toMatch(/position:\s*absolute/)
+    expect(rule).toMatch(/pointer-events:\s*none/)
   })
 
   it('3D: BEFORE shows the arrival hold with unload order; AFTER LOADING the planned hold; a tapped row is selected', async () => {

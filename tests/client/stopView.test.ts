@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { HoldStep } from '@core/hold/types'
+import type { BoxPlacement, HoldStep, ShipHold } from '@core/hold/types'
 import { emptyState } from '@core/model/types'
-import { achievableScu, arrivalOf, boxesForScu, boxInfo, holdCargo, holdIssues, holdLegend, nextDrop } from '../../src/client/components/hold/stopView'
+import { achievableScu, arrivalOf, boxesForScu, boxInfo, blockedStops, holdCargo, holdLegend, nextDrop, unplacedOf } from '../../src/client/components/hold/stopView'
 import { contract, LOCATIONS } from './bcaFixtures'
 
 const boxes = (...sizes: number[]) => sizes.map((size, k) => ({ id: `o#${k}`, size }))
@@ -129,24 +129,31 @@ describe('arrivalOf', () => {
   })
 })
 
-describe('holdIssues', () => {
-  it('merges arrival and after-stop issues, each box and kind once', () => {
-    const arrival = { placements: [], offGrid: [], moveBack: [], unplaced: ['a'], concessions: [{ boxId: 'b', kind: 'peel' as const }] }
-    const step: HoldStep = {
-      stopIndex: 0,
-      placements: [],
-      load: [],
-      unload: [],
-      offGrid: [],
-      moveBack: [],
-      unplaced: ['a', 'c'],
-      concessions: [{ boxId: 'b', kind: 'peel' }, { boxId: 'd', kind: 'dig' }]
-    }
-    expect(holdIssues(arrival, step)).toEqual([
-      { boxId: 'a', kind: 'unplaced' },
-      { boxId: 'c', kind: 'unplaced' },
-      { boxId: 'b', kind: 'peel' },
-      { boxId: 'd', kind: 'dig' }
+describe('unplacedOf', () => {
+  it('lists boxes without a spot on arrival and after the stop, each once (no stacking across the two)', () => {
+    expect(unplacedOf({ unplaced: ['a', 'b'] }, { unplaced: ['a', 'c'] })).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('blockedStops', () => {
+  const ship: ShipHold = {
+    ship: 'T', totalScu: 64, loadableScu: 64, layout: 'sccargo', anchored: false,
+    bays: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 8, h: 4, scu: 64, maxSize: null, group: 0, autoLoad: true, moduleId: null, exit: { axis: 'z', dir: -1 }, floor: 'y-', rot: [0, 0, 0] }]
+  }
+  const at = (boxId: string, z: number, y = 0): BoxPlacement => ({ boxId, bayId: 'bay', x: 0, y, z, w: 2, l: 2, h: 2, rotated: false })
+  const step = (i: number, unload: string[], placements: BoxPlacement[]): HoldStep => ({
+    stopIndex: i, placements, load: [], unload: unload.map((boxId, k) => ({ boxId, order: k + 1 })), offGrid: [], moveBack: [], unplaced: [], concessions: []
+  })
+  it('one entry per stop from `from` on whose unload is blocked on arrival there; none without a ship', () => {
+    // stop 0 drops `a` (under `s`); stop 1 drops `b` (under `s`); stop 2 drops `s`
+    const initial = { placements: [at('a', 0), at('b', 2), { ...at('s', 0), y: 2 }], offGrid: [], moveBack: [], unplaced: [], concessions: [] }
+    const steps = [step(0, ['a'], [at('b', 2), { ...at('s', 2), y: 2 }]), step(1, ['b'], [at('s', 4)]), step(2, ['s'], [])]
+    const view = { initial, steps }
+    expect(blockedStops(ship, view, 0)).toEqual([
+      { stopIndex: 0, stuck: ['a'], liftOut: ['s'] },
+      { stopIndex: 1, stuck: ['b'], liftOut: ['s'] }
     ])
+    expect(blockedStops(ship, view, 1).map((b) => b.stopIndex)).toEqual([1])
+    expect(blockedStops(null, view, 0)).toEqual([])
   })
 })

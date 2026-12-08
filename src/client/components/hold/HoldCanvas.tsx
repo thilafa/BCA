@@ -5,7 +5,7 @@ import { BackSide, BoxGeometry, EdgesGeometry, Matrix4, Vector3, type Camera, ty
 import { bayCtx } from '@core/hold/frame'
 import { CELL_METRES, HOLO_SOURCE_ESTIMATE, HOLO_UNAVAILABLE, type HoloEntry, type HoloModelTransform } from '@core/hold/holoCalibration'
 import { isSupported } from '@core/hold/support'
-import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
+import { OFFGRID_BAY, type Bay, type BoxPlacement, type HoldBox, type ShipHold } from '@core/hold/types'
 import { codeOf, UNKNOWN_MARK } from '@core/model/commodityCodes'
 import { normalizeDirection, sameDirection, type CameraDirection } from '@shared/camera'
 import { BayShell } from './BayShell'
@@ -210,10 +210,17 @@ function lookingFrom(camera: Camera, controls: OrbitHandle | null): CameraDirect
   return normalizeDirection([-facing.x, -facing.y, -facing.z])
 }
 
+/** set when the owner starts an orbit, zoom or pan (the orbit controls' start); cleared by each frame */
+export interface TouchedRef {
+  current: boolean
+}
+
 interface CameraRigProps {
   view: HoldCameraView
   /** the shared direction: framed instead of the preset's */
   direction?: CameraDirection | null
+  /** the ship's name: another ship is framed even when its bays share ids with this one's (HWC-R8) */
+  ship: string
   bays: Bay[]
   anchored: boolean
   placed?: PlacedBays
@@ -221,29 +228,63 @@ interface CameraRigProps {
   hull?: Vec3[]
   /** the FRONT and RAMP marks' corners (scene cells): framed with the bays */
   marks?: Vec3[]
+  /** the owner moved the camera since the last frame: a canvas resize then keeps it (HWC-R7) */
+  touched?: TouchedRef
 }
 
 /**
  * Camera preset or shared direction: frames the whole hold when the direction (the shared one, else the preset's), the
- * hold itself, the hologram's arrival or the canvas size changes (not on a new array of the same bays, nor on a grid
- * nudged by the calibration tool); the orbit controls take over after. A new shared direction alone is not framed when
- * the camera already looks from within 1° of it: the owner's own orbit coming back keeps its zoom and pan.
+ * ship (its name, its bays' ids and sizes) or the hologram's arrival change, and once the orbit controls arrive (first
+ * open); never on a new array of the same bays, a grid nudged by the calibration tool, a box move, a selection or the
+ * OFF-GRID pad coming or going (HWC-R4/R5/R8). A canvas resize (a window resized, a tablet turned) frames again only
+ * while the owner has not orbited, zoomed or panned since the last frame; after that it keeps the camera and only the
+ * aspect follows (HWC-R7). A new shared direction alone is not framed when the camera already looks from within 1 degree
+ * of it: the owner's own orbit coming back keeps its zoom and pan.
  */
-function CameraRig({ view, direction, bays, anchored, placed, hull, marks }: CameraRigProps): null {
+function CameraRig({ view, direction, ship, bays, anchored, placed, hull, marks, touched: touchedProp }: CameraRigProps): null {
   const camera = useThree((s) => s.camera)
   const controls = useThree((s) => s.controls) as OrbitHandle | null
   const size = useThree((s) => s.size)
-  const latest = useRef({ bays, anchored, placed, hull, marks, aspect: 1 })
-  latest.current = { bays, anchored, placed, hull, marks, aspect: size.width / Math.max(1, size.height) }
-  const holdKey = `${bays.map((b) => b.id).join('|')}${placed ? ':holo' : ''}${hull ? ':hull' : ''}`
-  const ready = controls !== null
+  const ownTouched = useRef(false)
+  const touched = touchedProp ?? ownTouched
   // as a unit vector off the vertical: compared by angle, and fitCamera cannot look straight down
   const shared = direction ? normalizeDirection(direction) : null
+  const latest = useRef({ bays, anchored, placed, hull, marks, aspect: 1, view, shared })
+  latest.current = { bays, anchored, placed, hull, marks, aspect: size.width / Math.max(1, size.height), view, shared }
+  // the ship and its own bays by id and size (not position: the calibration tool nudges those); the OFF-GRID pad comes
+  // and goes with box moves (HWC-R5)
+  const shipBays = bays
+    .filter((b) => b.id !== OFFGRID_BAY)
+    .map((b) => b.id + ':' + b.w + 'x' + b.l + 'x' + b.h)
+    .join('|')
+  const holdKey = ship + '#' + shipBays + (placed ? ':holo' : '') + (hull ? ':hull' : '')
+  const ready = controls !== null
   const sharedKey = shared ? shared.join(',') : ''
+  // the canvas size of the last frame: a resize frames again only while the owner has not touched the camera since
+  const framedSize = useRef('')
+  const frame = (): void => {
+    const { bays: now, anchored: fixed, placed: at, hull: shell, marks: extra, aspect, view: preset, shared: from } = latest.current
+    const bounds = frameBounds(now, fixed, at, [...(shell ?? []), ...(extra ?? [])])
+    const f = from ? fitCamera(from, bounds, FOV, aspect) : cameraFrame(preset, bounds, FOV, aspect)
+    const clip = cameraClip(f, bounds)
+    camera.position.set(...f.position)
+    camera.near = clip.near
+    camera.far = clip.far
+    camera.updateProjectionMatrix()
+    if (controls) {
+      controls.maxDistance = clip.maxDistance
+      controls.target.set(...f.target)
+      controls.update()
+    } else {
+      camera.lookAt(...f.target)
+    }
+    touched.current = false
+    framedSize.current = size.width + 'x' + size.height
+  }
   // what else framed the hold last time: when only the shared direction changed, its echo may be skipped
   const framedFor = useRef<{ others: string; view: HoldCameraView; shared: boolean } | null>(null)
   useEffect(() => {
-    const others = `${holdKey}|${ready}|${size.width}x${size.height}`
+    const others = holdKey + '|' + ready
     const last = framedFor.current
     // the preset counts only while no direction is shared, before and now: the first shared direction (null before,
     // the owner's first orbit coming back) is a direction change alone
@@ -253,23 +294,20 @@ function CameraRig({ view, direction, bays, anchored, placed, hull, marks }: Cam
       const now = lookingFrom(camera, controls)
       if (now && sameDirection(now, shared)) return
     }
-    const { bays: now, anchored: fixed, placed: at, hull: shell, marks: extra, aspect } = latest.current
-    const bounds = frameBounds(now, fixed, at, [...(shell ?? []), ...(extra ?? [])])
-    const frame = shared ? fitCamera(shared, bounds, FOV, aspect) : cameraFrame(view, bounds, FOV, aspect)
-    const clip = cameraClip(frame, bounds)
-    camera.position.set(...frame.position)
-    camera.near = clip.near
-    camera.far = clip.far
-    camera.updateProjectionMatrix()
-    if (controls) {
-      controls.maxDistance = clip.maxDistance
-      controls.target.set(...frame.target)
-      controls.update()
-    } else {
-      camera.lookAt(...frame.target)
+    frame()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on direction / preset / hold / controls arrival
+  }, [camera, view, sharedKey, holdKey, ready])
+  useEffect(() => {
+    const now = size.width + 'x' + size.height
+    if (framedSize.current === '' || framedSize.current === now) return
+    // the owner's orbit, zoom or pan since the last frame stays: R3F has already fitted the aspect
+    if (touched.current) {
+      framedSize.current = now
+      return
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on direction / preset / hold / size / controls arrival
-  }, [camera, view, sharedKey, holdKey, ready, size.width, size.height])
+    frame()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a real canvas size change
+  }, [size.width, size.height])
   return null
 }
 
@@ -288,6 +326,8 @@ export interface HoldSceneProps extends HoldCanvasProps {
   holo?: HoloSceneData
   /** the canvas's onPointerMissed calls through this (a click or tap that hit no box): set while onPickBox is */
   pointerMissed?: { current: ((e: MouseEvent) => void) | null }
+  /** the owner orbited, zoomed or panned since the last frame (HoldCanvas sets it on the orbit controls' start) */
+  touched?: TouchedRef
 }
 
 /** Plane size [w, h] before it is turned to lie across the bay's up axis. */
@@ -324,7 +364,8 @@ export function HoldScene({
   holo,
   selectedBay = null,
   onPickBox,
-  pointerMissed
+  pointerMissed,
+  touched
 }: HoldSceneProps): React.JSX.Element {
   const [move, setMove] = useState<Move | null>(null)
   const [ghost, setGhost] = useState<SnapResult | null>(null)
@@ -729,7 +770,7 @@ export function HoldScene({
           <meshBasicMaterial visible={false} side={BackSide} />
         </mesh>
       )}
-      <CameraRig view={view} direction={direction} bays={sceneBays} anchored={hold.anchored} placed={placed} hull={hullFrame} marks={compass.corners} />
+      <CameraRig view={view} direction={direction} ship={hold.ship} touched={touched} bays={sceneBays} anchored={hold.anchored} placed={placed} hull={hullFrame} marks={compass.corners} />
       {holo?.hull && <HoloHull hull={holo.hull} model={holo.model} />}
       <HoldMarks compass={compass} />
       {hold.bays.map((bay) => (
@@ -901,6 +942,8 @@ export default function HoldCanvas({ hologram, onHologram, onHologramEntry, onDr
   const wrapper = useRef<HTMLDivElement>(null)
   // a click or tap that hit no box, handed to the scene (set there while onPickBox is)
   const missed = useRef<((e: MouseEvent) => void) | null>(null)
+  // the owner orbited, zoomed or panned since the camera was last framed: a resize then keeps the camera (HWC-R7)
+  const cameraTouched = useRef(false)
   const onDragChange = (d: boolean): void => {
     // switch the controls off at once: the orbit handler already saw this pointer-down
     if (controls.current) controls.current.enabled = !d
@@ -956,7 +999,16 @@ export default function HoldCanvas({ hologram, onHologram, onHologramEntry, onDr
           setCanvasEl(gl.domElement)
         }}
       >
-        <OrbitControls ref={controls as never} makeDefault enabled={!dragging} enableDamping={false} onEnd={orbitEnded} />
+        <OrbitControls
+          ref={controls as never}
+          makeDefault
+          enabled={!dragging}
+          enableDamping={false}
+          onStart={() => {
+            cameraTouched.current = true
+          }}
+          onEnd={orbitEnded}
+        />
         <HoldScene
           {...props}
           hold={shown.hold}
@@ -967,6 +1019,7 @@ export default function HoldCanvas({ hologram, onHologram, onHologramEntry, onDr
           htmlTarget={wrapper}
           onNote={setNote}
           pointerMissed={missed}
+          touched={cameraTouched}
         />
       </Canvas>
       {shown.note && (
