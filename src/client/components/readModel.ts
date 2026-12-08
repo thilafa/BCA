@@ -166,7 +166,12 @@ const choiceFor = (candidates: string[]): Choice =>
  * - `others`: several other active contracts have the title (the owner picks);
  * - `unmatched`: the title is neither the target's nor any active contract's.
  */
-export type TargetCheck = { kind: 'target' } | { kind: 'other'; id: string } | { kind: 'others'; ids: string[] } | { kind: 'unmatched' }
+export type TargetCheck =
+  | { kind: 'target' }
+  /** `near`: the read's title is only near the other contract's (a misread), not that title */
+  | { kind: 'other'; id: string; near?: true }
+  | { kind: 'others'; ids: string[]; near?: true }
+  | { kind: 'unmatched' }
 
 export function checkReadTarget(read: ReadResult, state: AppState): TargetCheck {
   const target = read.target && Object.hasOwn(state.contracts, read.target.contractId) ? state.contracts[read.target.contractId] : undefined
@@ -189,7 +194,7 @@ export function checkReadTarget(read: ReadResult, state: AppState): TargetCheck 
   if (toTarget >= TITLE_SIMILARITY && toTarget >= best) return { kind: 'target' }
   const nearest = scored.filter((c) => c.score === best).map((c) => c.id)
   if (nearest.length === 0) return { kind: 'unmatched' }
-  return nearest.length === 1 ? { kind: 'other', id: nearest[0]! } : { kind: 'others', ids: nearest }
+  return nearest.length === 1 ? { kind: 'other', id: nearest[0]!, near: true } : { kind: 'others', ids: nearest, near: true }
 }
 
 /** how near a targeted read's title must be to a contract's to be taken as a misread of it (RRF-R1) */

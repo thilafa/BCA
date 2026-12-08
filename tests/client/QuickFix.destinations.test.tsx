@@ -248,6 +248,29 @@ describe('+ DESTINATION in Quick Fix', () => {
     expect(vi.mocked(api.restoreRead).mock.calls[0]![0]).toMatchObject({ id: 'R-X', fields: { title: 'Bulk Haul For Hire' } })
   })
 
+  it("a capture whose title is only near another contract's fills this editor, never goes back as an untargeted read (review fix)", async () => {
+    const OTHER = contract({ id: 'B-1', title: 'Bulk Haul For Hire', reward: null, maxBoxSize: null, objectives: [], rawPickup: null })
+    const fill = read({ id: 'R-N', matchedContractId: 'M-1', target: { contractId: 'M-1', mode: 'fill' }, fields: { ...read().fields, title: 'Bulk Haul For Hira' } })
+    const api = mockBca({ readNow: vi.fn().mockResolvedValue({ ok: true, read: fill }) }, { contracts: { [BARE.id]: BARE, [OTHER.id]: OTHER } })
+    render(<QuickFix contractId="M-1" onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
+    await screen.findByText(/FROM SCREEN CAPTURE/)
+    expect(row('DESTINATION 1 · NEW')).toBeInTheDocument()
+    expect(screen.getByText(/READ TITLE IS NEAR BULK HAUL FOR HIRE — CHECK IT IS THIS CONTRACT BEFORE APPLY/)).toBeInTheDocument()
+    expect(api.restoreRead).not.toHaveBeenCalled()
+  })
+
+  it('a capture that read another contract that AUTO-ADD applies says it was applied there (review fix)', async () => {
+    const OTHER = contract({ id: 'B-1', title: 'Bulk Haul For Hire', reward: null, maxBoxSize: null, objectives: [], rawPickup: null })
+    const fill = read({ id: 'R-Y', matchedContractId: 'M-1', target: { contractId: 'M-1', mode: 'fill' }, fields: { ...read().fields, title: 'Bulk Haul For Hire' } })
+    const settings = { capture: { autoAddClean: true } } as unknown as NonNullable<ReturnType<typeof bcaApi>['settings']>
+    const api = mockBca({ settings, readNow: vi.fn().mockResolvedValue({ ok: true, read: fill }) }, { contracts: { [BARE.id]: BARE, [OTHER.id]: OTHER } })
+    render(<QuickFix contractId="M-1" onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
+    expect(await screen.findByText('READ WAS FOR BULK HAUL FOR HIRE — APPLIED THERE; NOTHING WAS FILLED HERE')).toBeInTheDocument()
+    expect(api.restoreRead).toHaveBeenCalled()
+  })
+
   it('a new contract can take a second destination, removable while there are two', () => {
     mockBca()
     render(<QuickFix contractId="new" onClose={() => {}} />)

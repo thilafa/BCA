@@ -11,6 +11,7 @@ import { contractSystemHint, matchLocation, normalize } from '../data/match'
 import { completionStop } from '../log/completionParts'
 import { archiveRun, awardArchived, findArchived, removeContract, trackRun } from './run'
 import { titleKey } from '../reader/titleKey'
+import { isDestinationPlaceholder } from '../reader/normalize'
 import { rememberShip } from './recentShips'
 import { BOX_SIZES, MAX_CONTRACT_READS, completionKey, type AppState, type Contract, type ContractRead, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
@@ -398,6 +399,10 @@ function addObjective(
   const invalid = validate('scuTotal', cmd.scuTotal, ref)
   if (invalid) return fail(invalid)
   if (cmd.logIndex !== undefined && !(Number.isInteger(cmd.logIndex) && cmd.logIndex >= 0)) return fail('logIndex must be an integer >= 0')
+  // a row Quick Fix adds whose destination the game did not name is always its own objective: rows waiting for their
+  // destination all share the game's placeholder text, and merging them by it would lose one's SCU (RVF-R1). The log's
+  // own objectives still merge by their texts, so a replay adds nothing
+  if (cmd.origin === 'user' && isDestinationPlaceholder(cmd.rawDestination)) return addNewObjective(state, c, cmd, ref, now)
   const existing =
     c.objectives.find((o) => o.rawCommodity === cmd.commodity && o.rawDestination === cmd.rawDestination) ??
     // a bound scan's objective, whose texts came from the screen: the same commodity to the same place
@@ -411,7 +416,17 @@ function addObjective(
     const filled = resolveSharedNames(fillFromMarkers(indexed, existing.id, cmd, ref, now, r.state.collected), ref, now)
     return filled === current ? r : ok(withContract(r.state, filled))
   }
+  return addNewObjective(state, c, cmd, ref, now)
+}
 
+/** Adds `cmd` as a new objective of `c` (the first free `<contract>:<n>`). */
+function addNewObjective(
+  state: AppState,
+  c: Contract,
+  cmd: Extract<Command, { type: 'objective.added' }>,
+  ref: ReferenceData,
+  now: string
+): ApplyResult {
   const rawPickup = c.rawPickup ?? null
   const id = nextObjectiveId(c.id, c.objectives.map((o) => o.id))
   const markers = cmd.pickupLegs ?? []
@@ -634,8 +649,9 @@ function setDelivered(state: AppState, objectiveId: string, scu: number, ref: Re
   return ok(rekeyObjective(state, next, objectiveId, ref))
 }
 
-/** Selecting a ship puts it first in the recent ships (also the one already selected), then switches to it. */
+/** Selecting another ship puts it first in the recent ships, then switches to it; the current ship again changes nothing (RVF-R8). */
 function selectShip(state: AppState, name: string | null, ref: ReferenceData, now: string): AppState {
+  if (name === state.shipName) return state
   return rememberShip(switchShip(state, name, ref, now), state.shipName, name)
 }
 

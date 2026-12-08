@@ -141,6 +141,8 @@ export class Store {
     const now = this.clock()
     const r = applyBatch(this.current, cmds, this.ref, now)
     if (!r.ok) return r
+    // choosing the ship already selected changes nothing: no UNDO entry that would undo nothing visible (RVF-R8)
+    if (r.state === this.current && cmds.every((c) => c.type === 'ship.select')) return r
     // commit first: if the plan cannot be built it throws and neither state nor history changes
     this.commit(r.state, this.costs, () => this.history.push({ commands: cmds, user: cmds.some((c) => c.origin === 'user'), now, ...(readId !== undefined && { readId }) }))
     this.foldOverflow()

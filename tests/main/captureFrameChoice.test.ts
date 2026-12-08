@@ -55,6 +55,22 @@ describe('chooseFrame', () => {
     expect(d.log).toHaveBeenCalledWith('capture', { case: 'no-source', result: 'display-fallback' })
   })
 
+  it('no "Star Citizen" source and no game window on screen: no retry wait, the error at once (RVF-R5)', async () => {
+    const wait = vi.fn(async () => {})
+    const windowSources = vi.fn(async () => [])
+    const d = deps([[]], { wait, windowSources, gameWindowRect: () => null })
+    expect(await chooseFrame(null, d)).toEqual({ error: CAPTURE_WINDOW_NOT_FOUND })
+    expect(wait).not.toHaveBeenCalled()
+    expect(windowSources).toHaveBeenCalledTimes(1)
+  })
+
+  it('no "Star Citizen" source while the game window is on screen: tried again once (RVF-R5)', async () => {
+    const wait = vi.fn(async () => {})
+    const d = deps([[], [game()]], { wait })
+    expect(await chooseFrame(null, d)).toEqual({ image: { name: 'window' } })
+    expect(wait).toHaveBeenCalledWith(WINDOW_RETRY_MS)
+  })
+
   it('no game window on screen: the error stays, logged', async () => {
     const d = deps([[]], { gameWindowRect: () => null })
     expect(await chooseFrame(null, d)).toEqual({ error: CAPTURE_WINDOW_NOT_FOUND })
@@ -76,11 +92,12 @@ describe('chooseFrame', () => {
     expect(disp.log).toHaveBeenCalledWith('capture', { case: 'black-frame', result: 'display-fallback' })
   })
 
-  it('a configured display is used as before (no window lookup), logged as the fallback', async () => {
+  it('a configured display is used as before (the window lookup only decides the retry), logged as the fallback', async () => {
     const gameWindowRect = vi.fn(() => null)
-    const d = deps([[]], { gameWindowRect })
+    const displayAt = vi.fn(async () => ({ name: 'display' }))
+    const d = deps([[]], { gameWindowRect, displayAt })
     expect(await chooseFrame('0_0_1920x1080', d)).toEqual({ image: { name: 'configured' } })
-    expect(gameWindowRect).not.toHaveBeenCalled()
+    expect(displayAt).not.toHaveBeenCalled()
     expect(d.log).toHaveBeenCalledWith('capture', { case: 'no-source', result: 'configured-display' })
     const gone = deps([[]], { configuredDisplay: async () => null })
     expect(await chooseFrame('0_0_1920x1080', gone)).toEqual({ error: CAPTURE_WINDOW_NOT_FOUND })
@@ -113,5 +130,25 @@ describe('loadWin32GameWindow', () => {
       expect(rect.width).toBeGreaterThan(0)
       expect(rect.height).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('pickGameWindowRect (RVF-R6)', () => {
+  const rect = (width: number, height: number, x = 0) => ({ x, y: 0, width, height })
+  it('takes the visible, not minimized, largest window with the title: a hidden one never shadows it', async () => {
+    const { pickGameWindowRect } = await import('../../src/main/capture/gameWindow')
+    expect(
+      pickGameWindowRect([
+        { visible: false, minimized: false, rect: rect(3840, 2160) },
+        { visible: true, minimized: false, rect: rect(200, 100) },
+        { visible: true, minimized: false, rect: rect(2560, 1440, 1920) },
+        { visible: true, minimized: true, rect: rect(4000, 3000) }
+      ])
+    ).toEqual(rect(2560, 1440, 1920))
+  })
+  it('none usable: null', async () => {
+    const { pickGameWindowRect } = await import('../../src/main/capture/gameWindow')
+    expect(pickGameWindowRect([])).toBeNull()
+    expect(pickGameWindowRect([{ visible: true, minimized: false, rect: null }, { visible: false, minimized: false, rect: rect(10, 10) }])).toBeNull()
   })
 })

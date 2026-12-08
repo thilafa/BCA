@@ -126,3 +126,43 @@ describe("the banner's CAPTURE through the real connection", () => {
     expect(sentOf(sock, 'batch')[0]).toMatchObject({ readId: 'M1' })
   })
 })
+
+// Review fix RVF-R3: a banner CAPTURE whose read is another contract's goes there by the untargeted rules, the
+// AUTO-ADD CLEAN SCANS setting included; only a read of the pressed contract itself bypasses the setting (CF-R7)
+describe("a banner CAPTURE that read another contract", () => {
+  const OTHER = contract({ id: 'B-1', title: 'Bulk Haul For Hire', reward: null })
+  const elsewhere = (id: string): ReadResult =>
+    read({ id, matchedContractId: 'M-1', target: { contractId: 'M-1', mode: 'apply' }, fields: { ...read().fields, title: 'Bulk Haul For Hire' } })
+  const connectWith = (autoAddClean: boolean): MockSocket => {
+    render(<App />)
+    const sock = MockSocket.all.at(-1)!
+    act(() => {
+      sock.readyState = 1
+      sock.onopen?.()
+    })
+    const { state } = bcaApi({}, { contracts: { [OTHER.id]: OTHER, [BARE.id]: BARE } })
+    sock.receive({ type: 'session', local: true } as ServerMsg)
+    const settings = { ...SETTINGS, capture: { ...SETTINGS.capture, autoAddClean } }
+    sock.receive({ type: 'snapshot', state, plan: planView(), settings, ships: [], locations: LOCATIONS, bodies: [] } as unknown as ServerMsg)
+    return sock
+  }
+
+  it('with AUTO-ADD off it waits for the review', async () => {
+    const sock = connectWith(false)
+    const request = await capture(sock)
+    sock.receive({ type: 'read.result', result: elsewhere('M1'), requestId: request.requestId })
+    sock.receive({ type: 'ack', requestId: request.requestId, ok: true, readId: 'M1' })
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(sentOf(sock, 'batch')).toHaveLength(0)
+    expect(await screen.findByRole('status', { name: 'Screen read' })).toBeInTheDocument()
+  })
+
+  it('with AUTO-ADD on it is applied there, once', async () => {
+    const sock = connectWith(true)
+    const request = await capture(sock)
+    sock.receive({ type: 'read.result', result: elsewhere('M1'), requestId: request.requestId })
+    sock.receive({ type: 'ack', requestId: request.requestId, ok: true, readId: 'M1' })
+    await waitFor(() => expect(sentOf(sock, 'batch')).toHaveLength(1))
+    expect(sentOf(sock, 'batch')[0]!.commands).toEqual(expect.arrayContaining([expect.objectContaining({ contractId: 'B-1' })]))
+  })
+})

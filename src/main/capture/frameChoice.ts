@@ -34,8 +34,8 @@ export interface FrameDeps<I> {
 export type Frame<I> = { image: I } | { error: string }
 
 /**
- * The game window's own frame; tried once more after WINDOW_RETRY_MS when it has no "Star Citizen" source or an empty
- * thumbnail. Then the display the owner configured, else the display the game window is on (cut to the window, so the
+ * The game window's own frame; tried once more after WINDOW_RETRY_MS when it has an empty thumbnail, or no "Star Citizen"
+ * source while the window lookup sees the game window on screen. Then the display the owner configured, else the display the game window is on (cut to the window, so the
  * configured crops still fit). Only the configured crops of the frame are ever read (captureCrops). Every failure, and
  * a frame from a fallback, writes one line saying which case it was.
  */
@@ -45,7 +45,8 @@ export async function chooseFrame<I>(displayId: string | null, deps: FrameDeps<I
     return { game: pickGameWindow(named.filter((s) => !s.empty), (s) => s.area), seen: named.length > 0 }
   }
   let found = await attempt()
-  if (!found.game) {
+  // no "Star Citizen" source at all and no such window on screen either (the game is not open): no retry wait (RVF-R5)
+  if (!found.game && (found.seen || deps.gameWindowRect() !== null)) {
     await deps.wait(WINDOW_RETRY_MS)
     found = await attempt()
   }
