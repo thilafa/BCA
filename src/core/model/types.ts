@@ -262,6 +262,12 @@ export interface AppState {
    */
   userCargoAt?: Record<string, string>
   shipName: string | null
+  /**
+   * the last ships selected (ship.select), distinct, most recent first, at most 3 (recentShips.ts): the HOLD LOAD
+   * ship picker's RECENT group; absent: none recorded yet (a file saved before the list: the next ship.select records
+   * the ship it replaces too)
+   */
+  recentShips?: string[]
   manualOrder: string[] | null
   elevatorOverrides: Record<string, boolean>
   /** location id -> palette index (1..12), assigned by core so every client shows the same colors; see locationColors.ts */
