@@ -7,7 +7,7 @@ class MockSocket {
   readyState = 0
   sent: ClientMsg[] = []
   onopen: (() => void) | null = null
-  onclose: (() => void) | null = null
+  onclose: ((e: { code: number; reason: string }) => void) | null = null
   onmessage: ((e: { data: string }) => void) | null = null
   constructor(public url: string) {
     MockSocket.all.push(this)
@@ -15,9 +15,9 @@ class MockSocket {
   send(data: string): void {
     this.sent.push(JSON.parse(data))
   }
-  close(): void {
+  close(code = 1006, reason = ''): void {
     this.readyState = 3
-    this.onclose?.()
+    this.onclose?.({ code, reason })
   }
   open(): void {
     this.readyState = 1
@@ -104,9 +104,56 @@ describe('BcaConnection', () => {
     vi.advanceTimersByTime(1)
     expect(MockSocket.all).toHaveLength(n + 1)
     MockSocket.all[n].open()
+    MockSocket.all[n].receive(snap('back'))
     MockSocket.all[n].close()
     vi.advanceTimersByTime(500)
     expect(MockSocket.all).toHaveLength(n + 2)
+  })
+
+  // CC-R6: the server accepts the upgrade and then closes a socket it refuses; an open alone is not a link to BCA
+  it('counts as connected only once the first snapshot arrives, and an open alone does not reset the backoff', () => {
+    const c = make()
+    c.connect()
+    MockSocket.all[0].open()
+    expect(c.getSnapshot().connected).toBe(false)
+    MockSocket.all[0].close(4401, 'Unauthorized')
+    vi.advanceTimersByTime(500)
+    MockSocket.all[1].open()
+    MockSocket.all[1].close(4401, 'Unauthorized')
+    // the delay kept doubling: no new attempt after 500 ms
+    vi.advanceTimersByTime(999)
+    expect(MockSocket.all).toHaveLength(2)
+    vi.advanceTimersByTime(1)
+    expect(MockSocket.all).toHaveLength(3)
+    expect(c.getSnapshot().connected).toBe(false)
+    MockSocket.all[2].open()
+    MockSocket.all[2].receive(snap('in'))
+    expect(c.getSnapshot().connected).toBe(true)
+  })
+
+  it('remembers why the server refused the socket until a snapshot arrives', () => {
+    const c = make()
+    c.connect()
+    expect(c.getSnapshot().refused).toBeNull()
+    MockSocket.all[0].open()
+    MockSocket.all[0].close(4401, 'Unauthorized')
+    expect(c.getSnapshot().refused).toBe('unpaired')
+    vi.advanceTimersByTime(1000)
+    MockSocket.all[1].close(4403, 'HTTPS required')
+    expect(c.getSnapshot().refused).toBe('https')
+    vi.advanceTimersByTime(2000)
+    MockSocket.all[2].close(4403, 'Forbidden')
+    expect(c.getSnapshot().refused).toBe('forbidden')
+    vi.advanceTimersByTime(4000)
+    // a plain drop (BCA closed) says nothing about a refusal
+    MockSocket.all[3].close(1006, '')
+    expect(c.getSnapshot().refused).toBeNull()
+    vi.advanceTimersByTime(5000)
+    MockSocket.all[4].close(4401, 'Unauthorized')
+    vi.advanceTimersByTime(5000)
+    MockSocket.all[5].open()
+    MockSocket.all[5].receive(snap('in'))
+    expect(c.getSnapshot().refused).toBeNull()
   })
 
   it('resolves send() and sendBatch() on the matching ack using unique request ids', async () => {
@@ -224,6 +271,7 @@ describe('BcaConnection', () => {
     c.connect()
     const s = MockSocket.all[0]
     s.open()
+    s.receive(snap('in'))
     expect(() => s.onmessage?.({ data: 'not json' })).not.toThrow()
     expect(c.getSnapshot().connected).toBe(true)
   })

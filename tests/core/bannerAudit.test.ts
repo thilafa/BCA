@@ -19,6 +19,10 @@ const INVENTORY: Record<string, { banners: string[]; markers: string[] }> = {
     banners: ['READ TIMED OUT (error: 30 s + DISMISS)', 'READ FAILED (error: 30 s + DISMISS)', 'READ · MATCHED / NEW CONTRACT (a read to review: REVIEW or DISMISS)'],
     markers: ['ERROR_BANNER_MS', 'DISMISS']
   },
+  'components/ServerDownBanner.tsx': {
+    banners: ['BCA IS NOT RUNNING ON THE PC / LOST CONNECTION TO BCA (persistent status: while the link is lost; it goes by itself on reconnect)'],
+    markers: ['useServerDown', 'SERVER_DOWN_GRACE_MS']
+  },
   'components/UpdateBanner.tsx': { banners: ['UPDATE READY (persistent status: ✕ per version, left as is)'], markers: ['DISMISS UPDATE NOTICE', 'ErrorBanner'] },
   'components/banners.tsx': {
     banners: [

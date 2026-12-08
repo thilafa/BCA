@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { canRestore } from '@core/model/complete'
 import { contractEarning } from '@core/model/run'
 import type { Contract } from '@core/model/types'
 import { Tip } from '../../help/Tip'
@@ -9,7 +10,10 @@ export interface FinishedContractsProps {
   contracts: Contract[]
   /** opens the contract detail panel */
   onOpen: (contractId: string) => void
-  /** brings an abandoned contract back to the route; while a returned promise is pending the row's actions wait */
+  /**
+   * brings an abandoned contract, or one the owner completed (CC-R3), back to the route; while a returned promise is
+   * pending the row's actions wait
+   */
   onRestore: (contractId: string) => void | Promise<unknown>
   /** deletes a finished contract for good (after the row's inline confirm); pending like onRestore */
   onRemove: (contractId: string) => void | Promise<unknown>
@@ -18,7 +22,7 @@ export interface FinishedContractsProps {
 /**
  * The contracts this run finished (Polish 4), greyed under the active ones until the run is archived:
  * `DELIVERED ✓`, `FAILED` or `ABANDONED`, with what each earned (≈ in amber without the log's payment).
- * An abandoned one can be RESTOREd; any can be REMOVEd after an inline confirm on the row. A row's RESTORE / REMOVE
+ * An abandoned one, or one the owner completed while the game log has not (CC-R3), can be RESTOREd; any can be REMOVEd after an inline confirm on the row. A row's RESTORE / REMOVE
  * is sent once: its buttons wait while the command is pending.
  */
 export function FinishedContracts({ contracts, onOpen, onRestore, onRemove }: FinishedContractsProps): React.JSX.Element | null {
@@ -106,7 +110,7 @@ export function FinishedContracts({ contracts, onOpen, onRestore, onRemove }: Fi
                   )}
                 </span>
               </button>
-              {c.status === 'abandoned' && (
+              {canRestore(c) && (
                 <Tip help="finished.restore" button>
                   <button type="button" className="touch-target" disabled={busy} onClick={() => runAction(c.id, onRestore)}>
                     RESTORE

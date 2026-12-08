@@ -1,6 +1,6 @@
 import type { ReferenceData } from '../data/reference'
 import type { BoxPlacement } from '../hold/types'
-import { parseBoxId } from '../plan/boxes'
+import { keptSizesValid, parseBoxId } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { rekeyObjective } from './boxIdentity'
 import { withLocationColors } from './locationColors'
@@ -9,6 +9,7 @@ import { nextObjectiveId } from './objectiveId'
 import { boxesIn, findObjective, placementProblem, strandedProblem, supportFixpoint, supportProblem } from './placement'
 import { contractSystemHint, matchLocation, normalize } from '../data/match'
 import { completionStop } from '../log/completionParts'
+import { canRestore } from './complete'
 import { archiveRun, awardArchived, findArchived, removeContract, trackRun } from './run'
 import { titleKey } from '../reader/titleKey'
 import { isDestinationPlaceholder } from '../reader/normalize'
@@ -532,6 +533,11 @@ function moveCargo(
   if (!isIdList(cmd.boxIds)) return fail('boxIds must be a list of box ids')
   const aboard = state.aboard[cmd.objectiveId] ?? 0
   const delivered = state.delivered[cmd.objectiveId] ?? 0
+  // CC-R7: a finished contract takes no cargo aboard (a stale pickup would otherwise be delivered again by CC-R4)
+  if (cmd.type === 'cargo.pickedUp' && found.contract.status !== 'active') return fail(`contract ${found.contract.id} has ended`)
+  // CC-R8: the drop of a contract already completed with nothing aboard (its completion delivered it) is a no-op, so a
+  // STOP DONE batch built before the completion still records the rest of the stop
+  if (cmd.type === 'cargo.delivered' && found.contract.status === 'completed' && aboard === 0) return ok(state)
   if (cmd.type === 'cargo.pickedUp') {
     if (cmd.placements !== undefined && !Array.isArray(cmd.placements)) return fail('placements must be a list')
     if (aboard + delivered + cmd.scu > found.objective.scuTotal) return fail('picked up more than the objective total')
@@ -572,8 +578,14 @@ function releaseBoxes(state: AppState, drop: (boxId: string) => boolean, ref: Re
  * stored placements of boxes not in it, so a box may take a spot another box of the same command
  * leaves (two boxes can swap spots).
  */
-function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: ReferenceData): ApplyResult {
-  if (!Array.isArray(placements)) return fail('placements must be a list')
+function placeConfirmed(state: AppState, given: BoxPlacement[], ref: ReferenceData): ApplyResult {
+  if (!Array.isArray(given)) return fail('placements must be a list')
+  // CC-R8: spots of boxes of a contract no longer active (a batch built before its end) are dropped, not refused
+  const placements = given.filter((p) => {
+    const objectiveId = typeof p?.boxId === 'string' ? parseBoxId(p.boxId)?.objectiveId : undefined
+    const contract = objectiveId === undefined ? undefined : findObjective(state, objectiveId)?.contract
+    return !contract || contract.status === 'active'
+  })
   const replaced = new Set(placements.map((p) => p.boxId))
   const after = [...Object.values(state.boxPlacements).filter((o) => !replaced.has(o.boxId)), ...placements]
   const placed = { ...state.boxPlacements }
@@ -624,6 +636,8 @@ function setAboard(state: AppState, objectiveId: string, scu: number, ref: Refer
   const found = findObjective(state, objectiveId)
   if (!found) return fail(`unknown objective ${objectiveId}`)
   const delivered = state.delivered[objectiveId] ?? 0
+  // CC-R7: lowering what a finished contract has aboard stays possible (unloaded in game), raising it does not
+  if (found.contract.status !== 'active' && scu > (state.aboard[objectiveId] ?? 0)) return fail(`contract ${found.contract.id} has ended`)
   if (!Number.isInteger(scu) || scu < 0 || scu > found.objective.scuTotal - delivered) {
     return fail('aboard must be an integer between 0 and the SCU not yet delivered')
   }
@@ -858,6 +872,61 @@ function setOffGrid(state: AppState, boxIds: string[], offGrid: boolean, ref: Re
   return ok({ ...released, boxOffGrid: [...new Set([...state.boxOffGrid, ...ids])] })
 }
 
+/** the SCU of a contract still recorded aboard */
+const aboardOf = (state: AppState, c: Contract): number => c.objectives.reduce((n, o) => n + (state.aboard[o.id] ?? 0), 0)
+
+/**
+ * CC-R2: every objective's cargo still aboard delivered, as cargo.delivered would (its boxes leave the hold model);
+ * `moved`: the SCU delivered per objective. The legs never collected stay as they are.
+ */
+function deliverAboard(state: AppState, c: Contract, origin: Origin, ref: ReferenceData): { state: AppState; moved: NonNullable<Contract['completedAboard']> } | string {
+  let next = state
+  const moved: NonNullable<Contract['completedAboard']> = {}
+  for (const o of c.objectives) {
+    const scu = next.aboard[o.id] ?? 0
+    if (!Number.isInteger(scu) || scu <= 0) continue
+    // CC-R11: the sizes of the boxes aboard as the hold shows them (kept sizes, HC-R1), for RESTORE
+    const boxes = boxesIn(next, o.id, ref)
+    const sizes = boxes ? boxes.sizes.slice(boxes.aboard[0], boxes.aboard[1]) : []
+    // through cargo.delivered, so rekeyObjective clears the objective's kept sizes with its boxes (HC-R16)
+    const r = moveCargo(next, { type: 'cargo.delivered', origin, objectiveId: o.id, scu }, ref)
+    if (!r.ok) return r.error
+    next = r.state
+    moved[o.id] = { scu, sizes }
+  }
+  return { state: next, moved }
+}
+
+/**
+ * CC-R3: RESTORE of a contract the owner completed: active again (a later log end still applies, see contract.ended),
+ * and the SCU its completion delivered (completedAboard) aboard again; trackRun takes that drop out of the run. The
+ * boxes come back without a confirmed spot (the plan places them again).
+ */
+function restoreCompleted(state: AppState, c: Contract, now: string, ref: ReferenceData): AppState {
+  const edited = writeField(c, 'status', c.status, 'active', 'user', now, ({ endedAt: _ended, completedAboard: _moved, ...x }) => ({ ...x, status: 'active' }))
+  const aboard = { ...state.aboard }
+  const delivered = { ...state.delivered }
+  const kept = { ...state.aboardBoxes }
+  const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
+  for (const [objectiveId, entry] of Object.entries(c.completedAboard ?? {})) {
+    // a state saved while the entry was a bare SCU number (never released) reads as SCU without sizes
+    const scu = typeof entry === 'number' ? entry : entry?.scu
+    if (!c.objectives.some((o) => o.id === objectiveId) || typeof scu !== 'number' || !Number.isInteger(scu)) continue
+    const back = Math.min(scu, delivered[objectiveId] ?? 0)
+    if (back <= 0) continue
+    const was = aboard[objectiveId] ?? 0
+    aboard[objectiveId] = was + back
+    delivered[objectiveId] = (delivered[objectiveId] ?? 0) - back
+    // HC-R16, CC-R11: the boxes come back with their sizes when nothing else is aboard and the sizes still fit the ship
+    // and the box limit; else the objective's kept sizes go and its aboard SCU is split as one total
+    const sizes = typeof entry === 'object' && Array.isArray(entry.sizes) ? entry.sizes : null
+    if (was === 0 && sizes && keptSizesValid(sizes, back, edited, ship)) kept[objectiveId] = [...sizes]
+    else delete kept[objectiveId]
+  }
+  const aboardBoxes = Object.keys(kept).length > 0 || state.aboardBoxes !== undefined ? { aboardBoxes: kept } : {}
+  return withContract({ ...state, aboard, delivered, ...aboardBoxes }, edited)
+}
+
 const COMPLETION_SIDES: readonly LogCompletion['side'][] = ['pickup', 'dropoff']
 
 /**
@@ -884,8 +953,8 @@ function recordCompletion(state: AppState, cmd: Extract<Command, { type: 'log.ob
 type CargoCommand = Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' | 'cargo.setAboard' | 'cargo.setDelivered' }>
 
 /** An applied user cargo command stamps its contract and side (AppState.userCargoAt). */
-function withUserCargo(r: ApplyResult, cmd: CargoCommand, now: string): ApplyResult {
-  if (!r.ok || cmd.origin !== 'user') return r
+function withUserCargo(before: AppState, r: ApplyResult, cmd: CargoCommand, now: string): ApplyResult {
+  if (!r.ok || cmd.origin !== 'user' || r.state === before) return r
   const contractId = findObjective(r.state, cmd.objectiveId)?.contract.id
   if (!contractId) return r
   const side = cmd.type === 'cargo.pickedUp' || cmd.type === 'cargo.setAboard' ? 'pickup' : 'dropoff'
@@ -1014,10 +1083,18 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
             conflicts: c.conflicts.filter((x) => x.path !== 'status')
           }
         : writeField(c, 'status', c.status, cmd.status, cmd.origin, now, (x) => ({ ...x, status: cmd.status }))
-      if (edited === c) return ok(state)
+      // CC-R4: the log's completion of a contract already completed with cargo still aboard (phantom cargo, saved
+      // before CC-R2) delivers that cargo; once delivered, a replay changes nothing again
+      const repair = edited === c && c.status === 'completed' && cmd.status === 'completed' && cmd.origin === 'log' && aboardOf(state, c) > 0
+      if (edited === c && !repair) return ok(state)
       // Polish 4: when it ended (its earnings count then when the log names no payment)
-      const next = END_STATUSES.includes(edited.status) && edited.status !== c.status ? { ...edited, endedAt: timeOr(cmd.at, now) } : edited
-      const written = withContract(state, next)
+      const ended = END_STATUSES.includes(edited.status) && edited.status !== c.status ? { ...edited, endedAt: timeOr(cmd.at, now) } : edited
+      // CC-R2: a completion (the owner's or the game's) takes the cargo still aboard as delivered at its destination, a
+      // final drop like STOP DONE's (trackRun records its stop), before the contract leaves the plan
+      const delivery = ended.status === 'completed' && cmd.status === 'completed' ? deliverAboard(state, c, cmd.origin, ref) : null
+      if (typeof delivery === 'string') return fail(delivery)
+      const next = delivery && Object.keys(delivery.moved).length > 0 ? { ...ended, completedAboard: delivery.moved } : ended
+      const written = withContract(delivery?.state ?? state, next)
       if (!END_STATUSES.includes(next.status)) return ok(written)
       // an ended contract's boxes are no longer planned: drop their placements and pins, and its log completions
       const mine = new Set(next.objectives.map((o) => o.id))
@@ -1057,7 +1134,9 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       if (cmd.origin !== 'user') return fail('restoring a contract is user-only')
       const c = state.contracts[cmd.id]
       if (!c) return fail(`unknown contract ${cmd.id}`)
-      // FINISHED's RESTORE is offered on abandoned rows only (RA-R3); a screen read of a failed contract restores it too (CF-R3)
+      // CC-R3: one the owner completed comes back with the cargo its completion delivered aboard again
+      if (c.status === 'completed') return canRestore(c) ? ok(restoreCompleted(state, c, now, ref)) : fail(`contract ${cmd.id} was completed by the game`)
+      // FINISHED's RESTORE is offered on abandoned rows (RA-R3); a screen read of a failed contract restores it too (CF-R3)
       if (c.status !== 'abandoned' && c.status !== 'failed') return fail(`contract ${cmd.id} is not abandoned or failed`)
       const fromLog = c.provenance.status !== undefined && c.provenance.status.origin !== 'user'
       const edited = writeField(c, 'status', c.status, 'active', 'user', now, ({ endedAt: _ended, ...x }) => ({ ...x, status: 'active' }))
@@ -1076,7 +1155,7 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return editField(state, cmd, ref, now)
     case 'cargo.pickedUp':
     case 'cargo.delivered':
-      return withUserCargo(moveCargo(state, cmd, ref), cmd, now)
+      return withUserCargo(state, moveCargo(state, cmd, ref), cmd, now)
     case 'route.setManualOrder':
       if (cmd.order !== null && cmd.order.some((id) => !ref.locationById.has(id))) return fail('order contains an unknown location')
       return ok({ ...state, manualOrder: cmd.order })
@@ -1124,9 +1203,9 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return ok(releaseBoxes(state, (id) => ids.has(id), ref))
     }
     case 'cargo.setAboard':
-      return cmd.origin === 'user' ? withUserCargo(setAboard(state, cmd.objectiveId, cmd.scu, ref), cmd, now) : fail('cargo corrections are user-only')
+      return cmd.origin === 'user' ? withUserCargo(state, setAboard(state, cmd.objectiveId, cmd.scu, ref), cmd, now) : fail('cargo corrections are user-only')
     case 'cargo.setDelivered':
-      return cmd.origin === 'user' ? withUserCargo(setDelivered(state, cmd.objectiveId, cmd.scu, ref), cmd, now) : fail('cargo corrections are user-only')
+      return cmd.origin === 'user' ? withUserCargo(state, setDelivered(state, cmd.objectiveId, cmd.scu, ref), cmd, now) : fail('cargo corrections are user-only')
     case 'parse.warning':
       // a resync replays the same lines, so an identical warning is not recorded twice
       if (state.parseWarnings.some((w) => w.line === cmd.line && w.at === cmd.at)) return ok(state)
