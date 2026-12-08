@@ -35,11 +35,11 @@ export function checkKeyState(): string {
 }
 
 /**
- * Loads the capture's game-window lookup (koffi, user32 FindWindowW / GetWindowRect) and asks once where a window
+ * Loads the capture's game-window lookup (koffi, user32 EnumWindows, dwmapi DwmGetWindowAttribute / GetWindowRect) and asks once where a window
  * titled "Star Citizen" is; read-only. Returns what it found, as a shape only (no title, no handle).
  */
 export function checkGameWindow(): string {
   const rect = loadWin32GameWindow()()
-  if (rect !== null && !(rect.width > 0 && rect.height > 0)) throw new Error('GetWindowRect gave an empty rect')
+  if (rect !== null && !(rect.width > 0 && rect.height > 0)) throw new Error('the window lookup gave an empty rect')
   return rect === null ? 'no game window open' : 'a game window is open'
 }

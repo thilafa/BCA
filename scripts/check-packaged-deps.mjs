@@ -340,9 +340,9 @@ async function probe(planFile) {
     } catch (e) {
       fail('capture hotkey key-state reader', e)
     }
-    // a capture whose window image is empty falls back to the display the game window is on (FindWindowW, GetWindowRect)
+    // a capture whose window image is empty falls back to the display the game window is on (EnumWindows, DwmGetWindowAttribute or GetWindowRect)
     try {
-      ok(`capture game-window lookup (src/main/capture/gameWindow.ts): koffi loaded user32 FindWindowW and GetWindowRect (${ca.checkGameWindow()})`)
+      ok(`capture game-window lookup (src/main/capture/gameWindow.ts): koffi loaded user32 EnumWindows and the window frame calls (${ca.checkGameWindow()})`)
     } catch (e) {
       fail('capture game-window lookup', e)
     }

@@ -132,3 +132,23 @@ describe('loadWin32GameWindow', () => {
     }
   })
 })
+
+describe('pickGameWindowRect (RVF-R6)', () => {
+  const rect = (width: number, height: number, x = 0) => ({ x, y: 0, width, height })
+  it('takes the visible, not minimized, largest window with the title: a hidden one never shadows it', async () => {
+    const { pickGameWindowRect } = await import('../../src/main/capture/gameWindow')
+    expect(
+      pickGameWindowRect([
+        { visible: false, minimized: false, rect: rect(3840, 2160) },
+        { visible: true, minimized: false, rect: rect(200, 100) },
+        { visible: true, minimized: false, rect: rect(2560, 1440, 1920) },
+        { visible: true, minimized: true, rect: rect(4000, 3000) }
+      ])
+    ).toEqual(rect(2560, 1440, 1920))
+  })
+  it('none usable: null', async () => {
+    const { pickGameWindowRect } = await import('../../src/main/capture/gameWindow')
+    expect(pickGameWindowRect([])).toBeNull()
+    expect(pickGameWindowRect([{ visible: true, minimized: false, rect: null }, { visible: false, minimized: false, rect: rect(10, 10) }])).toBeNull()
+  })
+})

@@ -75,8 +75,14 @@ function gameWindowRect(): PixelRect | null {
       lookup = null
     }
   }
-  const physical = lookup?.() ?? null
-  // GetWindowRect answers in physical pixels; Electron's displays are in DIP
+  let physical: PixelRect | null = null
+  try {
+    physical = lookup?.() ?? null
+  } catch {
+    // a failed Win32 call is no window: the capture says STAR CITIZEN WINDOW NOT FOUND
+    physical = null
+  }
+  // the window lookup answers in physical pixels; Electron's displays are in DIP
   return physical && process.platform === 'win32' ? screen.screenToDipRect(null, physical) : physical
 }
 
