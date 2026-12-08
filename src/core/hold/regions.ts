@@ -57,9 +57,10 @@ function gap(a: Bay, b: Bay): number {
  * The region planner (hold clusters spec §4): every destination gets one region, as few bays as possible, grown from
  * its boxes already aboard (fixed) or pinned; boxes aboard never move.
  *
- * - Groups are placed one after the other, each whole: groups with fixed or pinned boxes first (most of that SCU
- *   first), then by total SCU, largest first, ties by key — never by route order (M7).
- * - Inside a group, boxes go in load order, biggest first within one load.
+ * - Groups are taken largest total SCU first, ties by key — never by route order (M7). First every group with boxes
+ *   fixed or pinned grows inside the bays holding them; then every box still without a spot, group by group.
+ * - Inside a group, boxes go in load order, biggest first within one load, so every stop shows each group as one
+ *   block (big boxes of all pickups first would pack tighter, but leave a pickup's small boxes apart until later).
  * - Bands (HC-R4): in a bay sharing its room with other bays a box never shares depth rows (along the exit axis) with a
  *   box of another destination aboard at the same time; in a bay alone in its room without a side opening, it never
  *   shares across columns instead, so every destination reaches the door.
@@ -196,61 +197,70 @@ export function placeInRegions(bays: Bay[], events: HoldEvent[], opts: Pick<Plan
     return free * (cAxis ? bay.dl : bay.cw) * bay.h
   }
 
-  for (const g of order) {
-    let left = g.boxes.reduce((n, b) => n + b.size, 0)
-    for (const box of g.boxes) {
-      const probe = probeFor(box, loadOf(box.id), dropOf(box.id))
-      const volumeIn = new Map<number, number>()
-      for (const s of slots) if (slotKey(s) === g.key) volumeIn.set(s.bay, (volumeIn.get(s.bay) ?? 0) + s.box.size)
-      const own = loadable.filter((b) => volumeIn.has(b.idx)).sort((a, b) => volumeIn.get(b.idx)! - volumeIn.get(a.idx)! || a.idx - b.idx)
-      // a group's first bay: a whole empty bay that holds it (the tightest), else a shared one, else the roomiest;
-      // a later bay: the nearest that holds the rest (a band in a neighbouring bay), else the roomiest nearest
-      const rank = (): BayCtx[] => {
-        const fresh = loadable.filter((b) => !volumeIn.has(b.idx))
-        const info = new Map(
-          fresh.map((b) => {
-            const free = freeFor(b, g)
-            return [b.idx, { free, empty: free === b.cw * b.dl * b.h, dist: own.length ? Math.min(...own.map((o) => gap(o.bay, b.bay))) : 0 }]
-          })
-        )
-        return fresh.sort((a, b) => {
-          const x = info.get(a.idx)!
-          const y = info.get(b.idx)!
-          const fa = x.free >= left ? 0 : 1
-          const fb = y.free >= left ? 0 : 1
-          if (fa !== fb) return fa - fb
-          if (x.dist !== y.dist) return x.dist - y.dist
-          if (own.length === 0 && fa === 0 && x.empty !== y.empty) return x.empty ? -1 : 1
-          if (x.free !== y.free) return fa === 0 ? x.free - y.free : y.free - x.free
-          return a.idx - b.idx
+  const unplaced = (g: Group): number => g.boxes.reduce((n, b) => (byBox.has(b.id) ? n : n + b.size), 0)
+  /** places one box of `g`: in its own bays only (`ownOnly`), else anywhere by the region rules; false when it found no spot */
+  const place = (g: Group, box: PlanBox, ownOnly: boolean): boolean => {
+    const probe = probeFor(box, loadOf(box.id), dropOf(box.id))
+    const volumeIn = new Map<number, number>()
+    for (const s of slots) if (slotKey(s) === g.key) volumeIn.set(s.bay, (volumeIn.get(s.bay) ?? 0) + s.box.size)
+    const own = loadable.filter((b) => volumeIn.has(b.idx)).sort((a, b) => volumeIn.get(b.idx)! - volumeIn.get(a.idx)! || a.idx - b.idx)
+    const left = unplaced(g)
+    // a group's first bay: a whole empty bay that holds it (the tightest), else a shared one, else the roomiest;
+    // a later bay: the nearest that holds the rest (a band in a neighbouring bay), else the roomiest nearest
+    const rank = (): BayCtx[] => {
+      const fresh = loadable.filter((b) => !volumeIn.has(b.idx))
+      const info = new Map(
+        fresh.map((b) => {
+          const free = freeFor(b, g)
+          return [b.idx, { free, empty: free === b.cw * b.dl * b.h, dist: own.length ? Math.min(...own.map((o) => gap(o.bay, b.bay))) : 0 }]
         })
-      }
-      const tryIn = (list: BayCtx[], tiers: Tier[]): { slot: Slot; tier: Tier; late: boolean } | null => {
-        for (const tier of tiers)
-          for (const bay of list) {
-            const got = bestIn(bay, probe, g, tier)
-            if (got) return { ...got, tier }
-          }
-        return null
-      }
-      let others: BayCtx[] | null = null
-      const rest = (): BayCtx[] => (others ??= rank())
-      const got = tryIn(own, [STRICT, FLANK]) ?? tryIn(rest(), [STRICT, FLANK]) ?? tryIn(own.concat(rest()), [DIG]) ?? tryIn(own.concat(rest()), [ANYWHERE])
-      left -= box.size
-      if (!got) continue
-      const { slot, tier: used, late } = got
-      // the last resort apart from cargo its group already has: a separate group (not a group's first box, nor one
-      // that only shares another destination's rows beside its own boxes)
-      if (used.band && slots.some((s) => slotKey(s) === g.key) && !slots.some((s) => slotKey(s) === g.key && s.bay === slot.bay && windowsOverlap(s, slot) && touches(s, slot)))
-        separate.add(box.id)
-      slots.push(slot)
-      byBox.set(box.id, slot)
-      keyOfSlot.set(slot, g.key)
-      // out of delivery order is a tie-break here, still reported as a peel
-      const kind = kindOf(used) ?? (late ? 'peel' : null)
-      if (kind) concessions.push({ boxId: box.id, kind })
+      )
+      return fresh.sort((a, b) => {
+        const x = info.get(a.idx)!
+        const y = info.get(b.idx)!
+        const fa = x.free >= left ? 0 : 1
+        const fb = y.free >= left ? 0 : 1
+        if (fa !== fb) return fa - fb
+        if (x.dist !== y.dist) return x.dist - y.dist
+        if (own.length === 0 && fa === 0 && x.empty !== y.empty) return x.empty ? -1 : 1
+        if (x.free !== y.free) return fa === 0 ? x.free - y.free : y.free - x.free
+        return a.idx - b.idx
+      })
     }
+    const tryIn = (list: BayCtx[], tiers: Tier[]): { slot: Slot; tier: Tier; late: boolean } | null => {
+      for (const tier of tiers)
+        for (const bay of list) {
+          const got = bestIn(bay, probe, g, tier)
+          if (got) return { ...got, tier }
+        }
+      return null
+    }
+    let others: BayCtx[] | null = null
+    const rest = (): BayCtx[] => (others ??= rank())
+    const got = ownOnly
+      ? tryIn(own, [STRICT, FLANK])
+      : (tryIn(own, [STRICT, FLANK]) ?? tryIn(rest(), [STRICT, FLANK]) ?? tryIn(own.concat(rest()), [DIG]) ?? tryIn(own.concat(rest()), [ANYWHERE]))
+    if (!got) return false
+    const { slot, tier: used, late } = got
+    // the last resort apart from cargo its group already has: a separate group (not a group's first box, nor one
+    // that only shares another destination's rows beside its own boxes)
+    if (used.band && slots.some((s) => slotKey(s) === g.key) && !slots.some((s) => slotKey(s) === g.key && s.bay === slot.bay && windowsOverlap(s, slot) && touches(s, slot)))
+      separate.add(box.id)
+    slots.push(slot)
+    byBox.set(box.id, slot)
+    keyOfSlot.set(slot, g.key)
+    // out of delivery order is a tie-break here, still reported as a peel
+    const kind = kindOf(used) ?? (late ? 'peel' : null)
+    if (kind) concessions.push({ boxId: box.id, kind })
+    return true
   }
+
+  // 1: every group with boxes aboard (fixed) or pinned grows inside the bays holding them, before any group may take
+  // rows next to them (HC-R7)
+  const anchored = new Set(slots.map(slotKey))
+  for (const g of order) if (anchored.has(g.key)) for (const box of g.boxes) place(g, box, true)
+  // 2: everything else, largest group first
+  for (const g of order) for (const box of g.boxes) if (!byBox.has(box.id)) place(g, box, false)
 
   // a second cluster of a group inside one bay: the boxes outside its largest cluster there
   const byGroupBay = new Map<string, Slot[]>()

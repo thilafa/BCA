@@ -83,8 +83,9 @@ from the wall. This is the existing `sharesRow` rule keyed by destination instea
 **Order.** Groups are placed one after the other, each whole, by total SCU, largest first, ties by key — never by what
 is aboard or by route order, so every re-plan gives each destination the same bays (HC-R7; an earlier draft placed
 groups with fixed boxes first, which let a small destination take the big bay a larger one needed at the next
-re-plan). Boxes aboard are seeds either way and never move. Inside a group, boxes go in load order (aboard first, then
-by pickup), biggest first within a pickup.
+re-plan). Boxes aboard are seeds either way and never move. First every destination with boxes aboard or pinned grows
+inside the bays holding them; then every box still without a spot, largest group first. Inside a group, boxes go in
+load order (aboard first, then by pickup), biggest first within a pickup.
 
 **Bays of a group.** A box tries the bays already holding its group first (most of the group first). Only when none
 has a legal spot does it open another bay, chosen to keep the group in as few bays as possible:
