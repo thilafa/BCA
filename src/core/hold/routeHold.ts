@@ -65,7 +65,7 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
   for (const contract of contracts) {
     for (const obj of contract.objectives) {
       active.add(obj.id)
-      const split = objectiveBoxes(obj, contract, ship, state.delivered[obj.id] ?? 0, state.aboard[obj.id] ?? 0, state.collected)
+      const split = objectiveBoxes(obj, contract, ship, state.delivered[obj.id] ?? 0, state.aboard[obj.id] ?? 0, state.collected, state.aboardBoxes?.[obj.id])
       boxSizes[obj.id] = split.sizes
       const destId = obj.destination !== null && ref.locationById.has(obj.destination) ? obj.destination : null
       const add = (ownerId: string, sizes: number[], from: number): string[] =>

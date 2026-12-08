@@ -20,7 +20,7 @@ export const shipOf = (state: AppState, ref: ReferenceData): Ship | null => ref.
 export function boxesIn(state: AppState, objectiveId: string, ref: ReferenceData): ObjectiveBoxes | null {
   const found = findObjective(state, objectiveId)
   if (!found) return null
-  return objectiveBoxes(found.objective, found.contract, shipOf(state, ref), state.delivered[objectiveId] ?? 0, state.aboard[objectiveId] ?? 0, state.collected)
+  return objectiveBoxes(found.objective, found.contract, shipOf(state, ref), state.delivered[objectiveId] ?? 0, state.aboard[objectiveId] ?? 0, state.collected, state.aboardBoxes?.[objectiveId])
 }
 
 /** The selected ship's bays (none without a ship). */
