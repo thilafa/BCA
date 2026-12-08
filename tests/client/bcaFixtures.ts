@@ -246,6 +246,7 @@ export function bcaApi(over: Partial<BcaApi> = {}, state?: Partial<AppState>): B
   setLocationColors(colored.locationColors)
   return {
     connected: true,
+    refused: null,
     state: colored,
     plan: planView(),
     settings: null,

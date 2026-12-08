@@ -24,8 +24,24 @@ export interface ScreenView {
   hud: 'ship' | 'foot' | null
 }
 
+/**
+ * why the server refused this screen's socket (CC-R6): it accepts the upgrade and then closes with 4401 (not paired),
+ * 4403 `HTTPS required` (a LAN page still on plain HTTP) or 4403 `Forbidden` (a host or origin it does not allow)
+ */
+export type SocketRefusal = 'unpaired' | 'https' | 'forbidden'
+
+/** the refusal a close code and reason name; null: a plain drop (BCA closed, the network) */
+export function refusalOf(code: number | undefined, reason: string | undefined): SocketRefusal | null {
+  if (code === 4401) return 'unpaired'
+  if (code === 4403) return reason === 'HTTPS required' ? 'https' : 'forbidden'
+  return null
+}
+
 export interface ConnectionSnapshot {
+  /** BCA sent this socket its snapshot (CC-R6): an open socket alone may still be one the server is refusing */
   connected: boolean
+  /** why the server refused the last socket; null: it did not (cleared by the next snapshot) */
+  refused: SocketRefusal | null
   state: AppState | null
   plan: PlanView | null
   settings: PublicSettings | null
@@ -101,6 +117,7 @@ type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K>
 export class BcaConnection {
   private snapshot: ConnectionSnapshot = {
     connected: false,
+    refused: null,
     state: null,
     plan: null,
     settings: null,
@@ -172,9 +189,8 @@ export class BcaConnection {
     this.disposed = false
     const socket = new this.WS(this.wsUrl)
     this.socket = socket
+    // connected (and the backoff reset) wait for the snapshot: a refused socket opens too, then closes (CC-R6)
     socket.onopen = () => {
-      this.delay = MIN_DELAY_MS
-      this.update({ connected: true })
       // the server drops a subscriber with its socket: ask again on every new one while held
       if (this.telemetryHolders > 0) this.sendTelemetry('telemetry.subscribe')
       if (this.screenView) this.sendScreenView(this.screenView)
@@ -188,12 +204,12 @@ export class BcaConnection {
       }
       this.handle(msg)
     }
-    socket.onclose = () => {
+    socket.onclose = (e?: { code?: number; reason?: string }) => {
       if (this.socket !== socket) return
       this.socket = null
       this.rejectAll()
       this.setFrame(null)
-      this.update({ connected: false })
+      this.update({ connected: false, refused: refusalOf(e?.code, e?.reason) })
       if (this.disposed) return
       this.timer = setTimeout(() => this.connect(), this.delay)
       this.delay = Math.min(this.delay * 2, MAX_DELAY_MS)
@@ -491,7 +507,10 @@ export class BcaConnection {
         if (this.telemetryHolders > 0) this.setFrame(msg.frame)
         break
       case 'snapshot':
+        if (!this.snapshot.connected) this.delay = MIN_DELAY_MS
         this.update({
+          connected: true,
+          refused: null,
           state: msg.state,
           plan: msg.plan,
           settings: msg.settings,

@@ -38,4 +38,11 @@ describe('BCA away', () => {
     act(() => void vi.advanceTimersByTime(SERVER_DOWN_GRACE_MS))
     expect(screen.getByRole('alert', { name: 'BCA not reachable' })).toHaveTextContent('LOST CONNECTION TO BCA — RECONNECTING…')
   })
+
+  it('a tablet the server refused (not paired) is told to pair again, not that BCA is closed', () => {
+    vi.mocked(useBca).mockReturnValue(bcaApi({ connected: false, local: false, refused: 'unpaired' }))
+    render(<App />)
+    act(() => void vi.advanceTimersByTime(SERVER_DOWN_GRACE_MS))
+    expect(screen.getByRole('alert', { name: 'BCA not reachable' })).toHaveTextContent('THIS DEVICE IS NOT PAIRED — PAIR IT AGAIN')
+  })
 })

@@ -363,7 +363,7 @@ function Shell(): React.JSX.Element {
   return (
     <div className="shell">
       <CaptureShutter />
-      {serverDown && <ServerDownBanner local={bca.local} />}
+      {serverDown && <ServerDownBanner local={bca.local} refused={bca.refused} />}
       {/* display: contents; the banners below act on the server, so they wait while it is away */}
       <div className="shell-live" inert={serverDown}>
         {bca.status?.update.state === 'ready' && dismissedUpdate?.version !== bca.status.update.version && (

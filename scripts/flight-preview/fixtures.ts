@@ -245,6 +245,7 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
   const actions = actionsView(options)
   return {
     connected: true,
+    refused: null,
     state: withLocationColors(emptyState()),
     plan: planView(),
     settings: settings(skin, actions.allowed),
