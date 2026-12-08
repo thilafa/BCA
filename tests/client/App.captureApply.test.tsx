@@ -157,6 +157,22 @@ describe("a banner CAPTURE that read another contract", () => {
     expect(await screen.findByRole('status', { name: 'Screen read' })).toBeInTheDocument()
   })
 
+  it("another device's redirected read with AUTO-ADD off stays in the banner here too: nothing applied it (RVF-R9)", async () => {
+    const sock = connectWith(false)
+    sock.receive({ type: 'read.result', result: elsewhere('T1') })
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(sentOf(sock, 'batch')).toHaveLength(0)
+    expect(await screen.findByRole('status', { name: 'Screen read' })).toBeInTheDocument()
+  })
+
+  it("another device's redirected read with AUTO-ADD on is that device's to apply: no banner here", async () => {
+    const sock = connectWith(true)
+    sock.receive({ type: 'read.result', result: elsewhere('T1') })
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(sentOf(sock, 'batch')).toHaveLength(0)
+    expect(screen.queryByRole('status', { name: 'Screen read' })).toBeNull()
+  })
+
   it('with AUTO-ADD on it is applied there, once', async () => {
     const sock = connectWith(true)
     const request = await capture(sock)

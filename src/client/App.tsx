@@ -241,15 +241,18 @@ function Shell(): React.JSX.Element {
    * is: the store broadcasts the snapshot of its apply before read.applied, and against that there is nothing left to
    * apply. That device applies it, so this one shows no banner meanwhile (CF-R16)
    */
-  const cleanOnArrival = useRef(new Map<string, boolean>())
+  const cleanOnArrival = useRef(new Map<string, 'target' | 'redirected' | 'no'>())
   const appliedElsewhere = (r: ReadResult): boolean => {
     if (r.target?.mode !== 'apply' || ownRead === r.id || r.freight || bca.state === null) return false
     let clean = cleanOnArrival.current.get(r.id)
     if (clean === undefined) {
-      clean = planAutoApply(r, bca.state, locationMap, new Date().toISOString()).ok
+      const p = planAutoApply(r, bca.state, locationMap, new Date().toISOString())
+      clean = p.ok ? (p.redirectedFrom === undefined ? 'target' : 'redirected') : 'no'
       cleanOnArrival.current.set(r.id, clean)
     }
-    return clean
+    // a read that went to another contract is applied there only with AUTO-ADD on (RVF-R3): off, it waits in its
+    // banner on the device that asked, and here too (RVF-R9)
+    return clean === 'target' || (clean === 'redirected' && autoAdd)
   }
   const { sendBatch, showRead } = bca
   /**
