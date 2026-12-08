@@ -1,6 +1,6 @@
 import type { ReferenceData } from '../data/reference'
 import type { BoxPlacement } from '../hold/types'
-import { parseBoxId } from '../plan/boxes'
+import { keptSizesValid, parseBoxId } from '../plan/boxes'
 import { locationAt, type MarkerPos } from '../log/markerResolve'
 import { rekeyObjective } from './boxIdentity'
 import { withLocationColors } from './locationColors'
@@ -879,16 +879,20 @@ const aboardOf = (state: AppState, c: Contract): number => c.objectives.reduce((
  * CC-R2: every objective's cargo still aboard delivered, as cargo.delivered would (its boxes leave the hold model);
  * `moved`: the SCU delivered per objective. The legs never collected stay as they are.
  */
-function deliverAboard(state: AppState, c: Contract, origin: Origin, ref: ReferenceData): { state: AppState; moved: Record<string, number> } | string {
+function deliverAboard(state: AppState, c: Contract, origin: Origin, ref: ReferenceData): { state: AppState; moved: NonNullable<Contract['completedAboard']> } | string {
   let next = state
-  const moved: Record<string, number> = {}
+  const moved: NonNullable<Contract['completedAboard']> = {}
   for (const o of c.objectives) {
     const scu = next.aboard[o.id] ?? 0
     if (!Number.isInteger(scu) || scu <= 0) continue
+    // CC-R11: the sizes of the boxes aboard as the hold shows them (kept sizes, HC-R1), for RESTORE
+    const boxes = boxesIn(next, o.id, ref)
+    const sizes = boxes ? boxes.sizes.slice(boxes.aboard[0], boxes.aboard[1]) : []
+    // through cargo.delivered, so rekeyObjective clears the objective's kept sizes with its boxes (HC-R16)
     const r = moveCargo(next, { type: 'cargo.delivered', origin, objectiveId: o.id, scu }, ref)
     if (!r.ok) return r.error
     next = r.state
-    moved[o.id] = scu
+    moved[o.id] = { scu, sizes }
   }
   return { state: next, moved }
 }
@@ -898,18 +902,29 @@ function deliverAboard(state: AppState, c: Contract, origin: Origin, ref: Refere
  * and the SCU its completion delivered (completedAboard) aboard again; trackRun takes that drop out of the run. The
  * boxes come back without a confirmed spot (the plan places them again).
  */
-function restoreCompleted(state: AppState, c: Contract, now: string): AppState {
+function restoreCompleted(state: AppState, c: Contract, now: string, ref: ReferenceData): AppState {
   const edited = writeField(c, 'status', c.status, 'active', 'user', now, ({ endedAt: _ended, completedAboard: _moved, ...x }) => ({ ...x, status: 'active' }))
   const aboard = { ...state.aboard }
   const delivered = { ...state.delivered }
-  for (const [objectiveId, scu] of Object.entries(c.completedAboard ?? {})) {
-    if (!c.objectives.some((o) => o.id === objectiveId) || !Number.isInteger(scu)) continue
+  const kept = { ...state.aboardBoxes }
+  const ship = ref.ships.find((s) => s.name === state.shipName) ?? null
+  for (const [objectiveId, entry] of Object.entries(c.completedAboard ?? {})) {
+    // a state saved while the entry was a bare SCU number (never released) reads as SCU without sizes
+    const scu = typeof entry === 'number' ? entry : entry?.scu
+    if (!c.objectives.some((o) => o.id === objectiveId) || typeof scu !== 'number' || !Number.isInteger(scu)) continue
     const back = Math.min(scu, delivered[objectiveId] ?? 0)
     if (back <= 0) continue
-    aboard[objectiveId] = (aboard[objectiveId] ?? 0) + back
+    const was = aboard[objectiveId] ?? 0
+    aboard[objectiveId] = was + back
     delivered[objectiveId] = (delivered[objectiveId] ?? 0) - back
+    // HC-R16, CC-R11: the boxes come back with their sizes when nothing else is aboard and the sizes still fit the ship
+    // and the box limit; else the objective's kept sizes go and its aboard SCU is split as one total
+    const sizes = typeof entry === 'object' && Array.isArray(entry.sizes) ? entry.sizes : null
+    if (was === 0 && sizes && keptSizesValid(sizes, back, edited, ship)) kept[objectiveId] = [...sizes]
+    else delete kept[objectiveId]
   }
-  return withContract({ ...state, aboard, delivered }, edited)
+  const aboardBoxes = Object.keys(kept).length > 0 || state.aboardBoxes !== undefined ? { aboardBoxes: kept } : {}
+  return withContract({ ...state, aboard, delivered, ...aboardBoxes }, edited)
 }
 
 const COMPLETION_SIDES: readonly LogCompletion['side'][] = ['pickup', 'dropoff']
@@ -1120,7 +1135,7 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       const c = state.contracts[cmd.id]
       if (!c) return fail(`unknown contract ${cmd.id}`)
       // CC-R3: one the owner completed comes back with the cargo its completion delivered aboard again
-      if (c.status === 'completed') return canRestore(c) ? ok(restoreCompleted(state, c, now)) : fail(`contract ${cmd.id} was completed by the game`)
+      if (c.status === 'completed') return canRestore(c) ? ok(restoreCompleted(state, c, now, ref)) : fail(`contract ${cmd.id} was completed by the game`)
       // FINISHED's RESTORE is offered on abandoned rows (RA-R3); a screen read of a failed contract restores it too (CF-R3)
       if (c.status !== 'abandoned' && c.status !== 'failed') return fail(`contract ${cmd.id} is not abandoned or failed`)
       const fromLog = c.provenance.status !== undefined && c.provenance.status.origin !== 'user'

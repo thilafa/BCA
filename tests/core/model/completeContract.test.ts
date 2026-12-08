@@ -69,7 +69,7 @@ describe('COMPLETE CONTRACT (contract.ended completed by the owner)', () => {
     expect(s.contracts.K!.status).toBe('completed')
     expect(s.aboard['K:0']).toBe(0)
     expect(s.delivered['K:0']).toBe(16)
-    expect(s.contracts.K!.completedAboard).toEqual({ 'K:0': 16 })
+    expect(s.contracts.K!.completedAboard).toEqual({ 'K:0': { scu: 16, sizes: [8, 8] } })
     expect(Object.keys(s.boxPlacements)).toEqual([])
     // recorded as a final drop at the destination, like STOP DONE
     const last = s.run!.stops.at(-1)!
@@ -86,7 +86,7 @@ describe('COMPLETE CONTRACT (contract.ended completed by the owner)', () => {
     const s = store.state
     expect(s.delivered['K:0']).toBe(8)
     expect(s.collected['K:0~p0']).toBe(8)
-    expect(s.contracts.K!.completedAboard).toEqual({ 'K:0': 8 })
+    expect(s.contracts.K!.completedAboard).toEqual({ 'K:0': { scu: 8, sizes: [8] } })
   })
 
   it('with nothing aboard records no stop and no completedAboard', () => {
@@ -347,5 +347,49 @@ describe('the stops a completion records keep the run in time order (CC-R9)', ()
     ok(store.dispatch(restore('K')))
     expect(places(store.state)).toEqual([B, C])
     expect(store.state.run!.stops[1]!.leg).toEqual(legOf(B, C))
+  })
+})
+
+describe('box sizes across COMPLETE and RESTORE (hold clusters HC-R1, CC-R11)', () => {
+  /** K's 16 SCU picked up as 4 + 4 + 8: kept as [4, 4, 8], where a fresh split would be [8, 8] */
+  function picked(): Store {
+    const { store } = clocked()
+    ok(store.dispatchAll([{ type: 'ship.select', origin: 'user', name: SHIP }, manual('K'), pick('K', 4), pick('K', 4), pick('K', 8)]))
+    expect(store.state.aboardBoxes?.['K:0']).toEqual([4, 4, 8])
+    return store
+  }
+
+  it('COMPLETE keeps the sizes on the contract and leaves no sizes aboard; RESTORE puts them back', () => {
+    const store = picked()
+    ok(store.dispatch(end('K')))
+    expect(store.state.aboardBoxes?.['K:0']).toBeUndefined()
+    expect(store.state.contracts.K!.completedAboard).toEqual({ 'K:0': { scu: 16, sizes: [4, 4, 8] } })
+    ok(store.dispatch(restore('K')))
+    expect(store.state.aboard['K:0']).toBe(16)
+    expect(store.state.aboardBoxes?.['K:0']).toEqual([4, 4, 8])
+    expect(store.plan.hold.boxes.filter((b) => b.objectiveId === 'K:0').map((b) => b.size)).toEqual([4, 4, 8])
+  })
+
+  it('a log completion leaves no sizes aboard, and so does the CC-R4 repair of phantom cargo', () => {
+    const store = picked()
+    ok(store.dispatch(end('K', 'completed', 'log')))
+    expect(store.state.aboard['K:0']).toBe(0)
+    expect(store.state.aboardBoxes?.['K:0']).toBeUndefined()
+    const s = picked().state
+    const phantom: AppState = { ...s, contracts: { ...s.contracts, K: { ...s.contracts.K!, status: 'completed', provenance: { ...s.contracts.K!.provenance, status: { origin: 'log', at: T0 } } } } }
+    const { store: again } = clocked(phantom)
+    ok(again.dispatch(end('K', 'completed', 'log')))
+    expect(again.state.delivered['K:0']).toBe(16)
+    expect(again.state.aboardBoxes?.['K:0']).toBeUndefined()
+  })
+
+  it('RESTORE after a ship switch that takes no 4 SCU boxes re-splits the cargo', () => {
+    const store = picked()
+    ok(store.dispatch(end('K')))
+    ok(store.dispatch({ type: 'ship.select', origin: 'user', name: 'Gatac Hyun' }))
+    ok(store.dispatch(restore('K')))
+    expect(store.state.aboard['K:0']).toBe(16)
+    expect(store.state.aboardBoxes?.['K:0']).toBeUndefined()
+    expect(store.plan.hold.boxes.filter((b) => b.objectiveId === 'K:0').map((b) => b.size)).toEqual([8, 8])
   })
 })
