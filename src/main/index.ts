@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { networkInterfaces } from 'node:os'
 import { dirname, join } from 'node:path'
-import { app, BrowserWindow, dialog, nativeImage, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, crashReporter, dialog, nativeImage, safeStorage, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { loadReferenceData } from '../core/data/load'
 import { stopWork, type StopWork } from '../core/hold/stopWork'
@@ -51,6 +51,7 @@ import { createFirewallMonitor } from './firewall/monitor'
 import { runPowerShell } from './firewall/powershell'
 import { openSettings, saveSettings } from './settings'
 import { createSettingsController } from './settingsController'
+import { createCrashLog, firstLine, type CrashLog } from './crashLog'
 import { openTls } from './tls'
 import { openPersistentStore } from './stateStore'
 import { createUpdater } from './updater'
@@ -58,7 +59,12 @@ import { createViewStore } from './viewStore'
 
 const SAVE_DEBOUNCE_MS = 250
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
-const logError = (what: string) => (e: unknown) => console.error(`BCA: ${what}:`, errorText(e))
+/** userData/logs/main.log, from app ready on */
+let crashLog: CrashLog | null = null
+const logError = (what: string) => (e: unknown) => {
+  console.error(`BCA: ${what}:`, errorText(e))
+  crashLog?.log('error', { what, message: firstLine(e) })
+}
 /** "Name: message", with the cause's message when there is one (reader errors carry only scrubbed messages) */
 const describe = (e: unknown): string => {
   if (!(e instanceof Error)) return 'unknown error'
@@ -89,7 +95,7 @@ const nativeCodec: ImageCodec = {
  * `partition`: a NEW WINDOW's own storage, so it remembers its own view (spec §4: per screen, never shared); the main
  * window keeps the default one
  */
-function createWindow(url: string, partition?: string): BrowserWindow {
+function createWindow(url: string, partition?: string, onContents?: (wc: Electron.WebContents) => void): BrowserWindow {
   const win = new BrowserWindow({
     width: 1600,
     height: 1000,
@@ -101,6 +107,7 @@ function createWindow(url: string, partition?: string): BrowserWindow {
     // audio. Background throttling stays on (it slows timers and frames, not audio or socket messages)
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, autoplayPolicy: 'no-user-gesture-required', ...(partition && { partition }) }
   })
+  onContents?.(win.webContents)
   // Keep the title set here instead of letting the page override it.
   win.on('page-title-updated', (e) => e.preventDefault())
   const openExternal = (target: string): void => {
@@ -124,6 +131,10 @@ async function main(): Promise<void> {
   const startedAt = new Date().toISOString()
   await app.whenReady()
   const userData = app.getPath('userData')
+  crashLog = createCrashLog({ dir: join(userData, 'logs'), version: app.getVersion() })
+  crashLog.watchApp(app)
+  crashLog.watchProcess(process)
+  crashLog.log('start', { pid: process.pid })
   const settingsFile = join(userData, 'settings.json')
   const stateFile = join(userData, 'state.json')
   const secrets = createSecretStore(join(userData, 'secrets.json'), safeStorage)
@@ -201,7 +212,8 @@ async function main(): Promise<void> {
     displayId: () => controller.settings.capture.displayId,
     foreground,
     onBlur: () => dispatchOverlay({ type: 'blur' }),
-    onError: (what, e) => logError(what)(e)
+    onError: (what, e) => logError(what)(e),
+    onContents: (wc) => crashLog?.watchContents('overlay', wc)
   })
   function dispatchOverlay(e: OverlayEvent): void {
     if (!overlayAccepts(controller.settings.overlay.enabled, e)) return
@@ -562,7 +574,7 @@ async function main(): Promise<void> {
 
   /** this PC's window; closing it closes the overlay too, so BCA quits as before (window-all-closed) */
   const openMainWindow = (): BrowserWindow => {
-    const win = createWindow(slotUrl(MAIN_SLOT))
+    const win = createWindow(slotUrl(MAIN_SLOT), undefined, (wc) => crashLog?.watchContents('main', wc))
     win.on('closed', () => {
       // edit mode ends with the window (blur first, while the overlay window still exists: a later activate opens it
       // playing), then the window goes so window-all-closed can quit BCA
@@ -581,7 +593,7 @@ async function main(): Promise<void> {
     const used = new Set(extraWindows.values())
     let slot = MAIN_SLOT + 1
     while (used.has(slot)) slot++
-    const win = createWindow(slotUrl(slot), `persist:bca-window-${slot}`)
+    const win = createWindow(slotUrl(slot), `persist:bca-window-${slot}`, (wc) => crashLog?.watchContents(`window-${slot}`, wc))
     extraWindows.set(win, slot)
     win.on('closed', () => extraWindows.delete(win))
   }
@@ -642,6 +654,8 @@ async function main(): Promise<void> {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  // crash dumps stay on this PC (Electron's crashDumps folder in userData); nothing is ever uploaded
+  crashReporter.start({ uploadToServer: false })
   app.on('second-instance', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return
     if (mainWindow.isMinimized()) mainWindow.restore()
