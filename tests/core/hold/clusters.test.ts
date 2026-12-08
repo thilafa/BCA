@@ -133,6 +133,27 @@ describe('hold clusters on the Ironclad: the owner-shaped run through STOP COMPL
   })
 })
 
+describe('a smaller destination aboard keeps the rows beside its boxes', () => {
+  // the smoke run (HC-R7): M aboard in one bay; R, larger, comes later; M's next pickup still joins M's bay
+  it('its next pickup grows from its boxes aboard, not into a second bay', () => {
+    const c = new Cycle(emptyState())
+    c.op('setup', [
+      { type: 'ship.select', origin: 'user', name: SHIP },
+      { type: 'location.setCurrent', origin: 'user', id: A },
+      contract('M', 1, [['M:0', M, [[A, 172], [B, 173], [D, 172]]]]),
+      contract('N', 2, [['N:0', N, [[A, 222], [C, 222]]]]),
+      contract('R', 3, [['R:0', R, [[B, 179], [C, 280], [D, 179]]]]),
+      { type: 'route.setManualOrder', origin: 'user', order: [A, B, C, N, D, M, R] }
+    ])
+    c.completeStop('A')
+    c.completeStop('B')
+    const m = groups(Object.values(c.state.boxPlacements), destOf).get('M')!
+    expect(m.scu).toBe(345)
+    expect([...m.bays]).toHaveLength(1)
+    expect(m.clusters).toBe(1)
+  })
+})
+
 // planner-level cases: events built by hand (event 0 = aboard before the route, stop i = event i + 1)
 function box(prefix: string, size: number, i: number, dropIndex: number, dest: string): PlanBox {
   return { id: `${prefix}#${i}`, size, dropIndex, group: prefix.split('~')[0]!, dest }
