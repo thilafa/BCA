@@ -33,6 +33,7 @@ import {
 import { NoticeText } from '../components/manifest/NoticeText'
 import { CONFIRMATION_BANNER_MS, ErrorBanner, useAutoHide, useDismissed } from '../components/banners'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
+import { leftOutCargo } from '../components/route/routeModel'
 
 export interface ManifestScreenProps {
   /** opens the SETTINGS screen (used by the NO SHIP SELECTED banner) */
@@ -87,6 +88,7 @@ export function ManifestScreen({ onOpenSettings, onAddContract }: ManifestScreen
     for (const c of active) if (c.objectives.length === 0) live[`noobj:${c.id}`] = 'no objectives'
   }
   const pending = useDismissed('manifest', live)
+  const leftOut = state && plan ? leftOutCargo(plan, state, locationById) : []
   const dismissButton = (key: string): React.JSX.Element => (
     <button type="button" className="touch-target" onClick={() => pending.dismiss(key)}>
       DISMISS
@@ -239,13 +241,17 @@ export function ManifestScreen({ onOpenSettings, onAddContract }: ManifestScreen
         )}
         {plan.unfittable.length > 0 && !pending.isDismissed('unfittable') && (
           <div className="banner amber" role="alert">
-            <span>UNFITTABLE CARGO</span>
+            {/* cargo that fits but the route leaves out says so and why (RRF-R6); the rest is larger than the hold */}
+            <span>{leftOut.length > 0 ? 'CARGO NOT IN ROUTE' : 'UNFITTABLE CARGO'}</span>
             <ul>
-              {plan.unfittable.map((l) => (
-                <li key={l.objectiveId} className="mono">
-                  {l.commodity} · {l.scu} SCU
-                </li>
-              ))}
+              {plan.unfittable.map((l) => {
+                const out = leftOut.find((x) => x.objectiveId === l.objectiveId && x.legId === l.legId)
+                return (
+                  <li key={`${l.objectiveId}|${l.legId ?? ''}`} className="mono">
+                    {out ? `${out.text} — ${out.reason}` : `${l.commodity} · ${l.scu} SCU`}
+                  </li>
+                )
+              })}
             </ul>
             {dismissButton('unfittable')}
           </div>
