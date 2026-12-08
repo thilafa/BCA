@@ -159,3 +159,73 @@ describe('the shared hold camera', () => {
     expect(cam.position.toArray()).not.toEqual([0.5, 0.2, 7])
   })
 })
+
+// Bug: the camera reset while boxes were moved. A move changes the issues list under the canvas (its height), may
+// bring the OFF-GRID pad in or out, and always brings new placements: none of these may reframe the owner's camera.
+describe('a box move keeps the owner camera (HWC)', () => {
+  type SetSize = (width: number, height: number) => void
+  const mount = async (): Promise<{
+    cam: () => PerspectiveCamera
+    setSize: () => SetSize
+    update: (over: Partial<React.ComponentProps<typeof HoldScene>>) => Promise<void>
+  }> => {
+    let camera: PerspectiveCamera | null = null
+    let resize: SetSize | null = null
+    const Grab = (): null => {
+      camera = useThree((s) => s.camera) as PerspectiveCamera
+      resize = useThree((s) => s.setSize) as SetSize
+      return null
+    }
+    const scene = (over: Partial<React.ComponentProps<typeof HoldScene>>): React.JSX.Element => (
+      <>
+        <HoldScene {...props} direction={[1, 0.3, 0.2]} {...over} />
+        <Grab />
+      </>
+    )
+    const r = await ReactThreeTestRenderer.create(scene({}), { width: 800, height: 600 })
+    return { cam: () => camera!, setSize: () => resize!, update: (over) => r.update(scene(over)) }
+  }
+  /** the owner orbits and zooms off the framed view */
+  const ownerMoves = (cam: PerspectiveCamera): number[] => {
+    cam.position.set(3, 9, -4)
+    cam.lookAt(0, 0, 0)
+    return cam.position.toArray()
+  }
+
+  it('(h1) a canvas size change from the panels around it does not reframe', async () => {
+    const m = await mount()
+    const kept = ownerMoves(m.cam())
+    // the issues list under the canvas grew by three lines
+    await ReactThreeTestRenderer.act(async () => m.setSize()(800, 520))
+    expect(m.cam().position.toArray()).toEqual(kept)
+  })
+
+  it('(h2) the OFF-GRID pad coming or going does not reframe', async () => {
+    const m = await mount()
+    const kept = ownerMoves(m.cam())
+    const off = [{ boxId: 'o#0', bayId: 'offgrid', x: 0, y: 0, z: 0, w: 1, l: 1, h: 1, rotated: false }]
+    await m.update({ offGrid: off })
+    expect(m.cam().position.toArray()).toEqual(kept)
+    await m.update({ offGrid: [] })
+    expect(m.cam().position.toArray()).toEqual(kept)
+  })
+
+  it('(h3/h4) new placements, a new hold object with the same bays, and a selection do not reframe', async () => {
+    const m = await mount()
+    const kept = ownerMoves(m.cam())
+    const moved = [{ boxId: 'a#0', bayId: 'b1', x: 1, y: 0, z: 2, w: 1, l: 1, h: 1, rotated: false }]
+    await m.update({ placements: moved, hold: { ...hold, bays: hold.bays.map((b) => ({ ...b })) }, selected: 'a#0' })
+    expect(m.cam().position.toArray()).toEqual(kept)
+  })
+
+  it('still frames on a preset change and on another ship', async () => {
+    const m = await mount()
+    const kept = ownerMoves(m.cam())
+    await m.update({ direction: [0, 1, 0.01] })
+    expect(m.cam().position.toArray()).not.toEqual(kept)
+    const kept2 = ownerMoves(m.cam())
+    const other: ShipHold = { ...hold, ship: 'Other', bays: [{ ...hold.bays[0]!, id: 'b2', w: 6 }] }
+    await m.update({ direction: [0, 1, 0.01], hold: other })
+    expect(m.cam().position.toArray()).not.toEqual(kept2)
+  })
+})

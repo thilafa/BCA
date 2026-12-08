@@ -5,7 +5,7 @@ import { BackSide, BoxGeometry, EdgesGeometry, Matrix4, Vector3, type Camera, ty
 import { bayCtx } from '@core/hold/frame'
 import { CELL_METRES, HOLO_SOURCE_ESTIMATE, HOLO_UNAVAILABLE, type HoloEntry, type HoloModelTransform } from '@core/hold/holoCalibration'
 import { isSupported } from '@core/hold/support'
-import type { Bay, BoxPlacement, HoldBox, ShipHold } from '@core/hold/types'
+import { OFFGRID_BAY, type Bay, type BoxPlacement, type HoldBox, type ShipHold } from '@core/hold/types'
 import { codeOf, UNKNOWN_MARK } from '@core/model/commodityCodes'
 import { normalizeDirection, sameDirection, type CameraDirection } from '@shared/camera'
 import { BayShell } from './BayShell'
@@ -225,9 +225,11 @@ interface CameraRigProps {
 
 /**
  * Camera preset or shared direction: frames the whole hold when the direction (the shared one, else the preset's), the
- * hold itself, the hologram's arrival or the canvas size changes (not on a new array of the same bays, nor on a grid
- * nudged by the calibration tool); the orbit controls take over after. A new shared direction alone is not framed when
- * the camera already looks from within 1° of it: the owner's own orbit coming back keeps its zoom and pan.
+ * ship's bays or the hologram's arrival change, and once the orbit controls arrive (first open); never on a new array of
+ * the same bays, a grid nudged by the calibration tool, a box move, a selection, the OFF-GRID pad coming or going, or a
+ * canvas resize (HWC-R4/R5: R3F keeps the aspect right, the owner's orbit, zoom and pan stay). A new shared direction
+ * alone is not framed when the camera already looks from within 1° of it: the owner's own orbit coming back keeps its
+ * zoom and pan.
  */
 function CameraRig({ view, direction, bays, anchored, placed, hull, marks }: CameraRigProps): null {
   const camera = useThree((s) => s.camera)
@@ -235,7 +237,8 @@ function CameraRig({ view, direction, bays, anchored, placed, hull, marks }: Cam
   const size = useThree((s) => s.size)
   const latest = useRef({ bays, anchored, placed, hull, marks, aspect: 1 })
   latest.current = { bays, anchored, placed, hull, marks, aspect: size.width / Math.max(1, size.height) }
-  const holdKey = `${bays.map((b) => b.id).join('|')}${placed ? ':holo' : ''}${hull ? ':hull' : ''}`
+  // the ship's own bays: the OFF-GRID pad comes and goes with box moves (HWC-R5)
+  const holdKey = `${bays.filter((b) => b.id !== OFFGRID_BAY).map((b) => b.id).join('|')}${placed ? ':holo' : ''}${hull ? ':hull' : ''}`
   const ready = controls !== null
   // as a unit vector off the vertical: compared by angle, and fitCamera cannot look straight down
   const shared = direction ? normalizeDirection(direction) : null
@@ -243,7 +246,7 @@ function CameraRig({ view, direction, bays, anchored, placed, hull, marks }: Cam
   // what else framed the hold last time: when only the shared direction changed, its echo may be skipped
   const framedFor = useRef<{ others: string; view: HoldCameraView; shared: boolean } | null>(null)
   useEffect(() => {
-    const others = `${holdKey}|${ready}|${size.width}x${size.height}`
+    const others = `${holdKey}|${ready}`
     const last = framedFor.current
     // the preset counts only while no direction is shared, before and now: the first shared direction (null before,
     // the owner's first orbit coming back) is a direction change alone
@@ -268,8 +271,8 @@ function CameraRig({ view, direction, bays, anchored, placed, hull, marks }: Cam
     } else {
       camera.lookAt(...frame.target)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on direction / preset / hold / size / controls arrival
-  }, [camera, view, sharedKey, holdKey, ready, size.width, size.height])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on direction / preset / hold / controls arrival
+  }, [camera, view, sharedKey, holdKey, ready])
   return null
 }
 
