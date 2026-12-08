@@ -65,7 +65,7 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
   for (const contract of contracts) {
     for (const obj of contract.objectives) {
       active.add(obj.id)
-      const split = objectiveBoxes(obj, contract, ship, state.delivered[obj.id] ?? 0, state.aboard[obj.id] ?? 0, state.collected)
+      const split = objectiveBoxes(obj, contract, ship, state.delivered[obj.id] ?? 0, state.aboard[obj.id] ?? 0, state.collected, state.aboardBoxes?.[obj.id])
       boxSizes[obj.id] = split.sizes
       const destId = obj.destination !== null && ref.locationById.has(obj.destination) ? obj.destination : null
       const add = (ownerId: string, sizes: number[], from: number): string[] =>
@@ -156,7 +156,11 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
   drops.forEach((ids, i) => ids.forEach((id) => dropEvent.set(id, i + 1)))
   const eventCount = plan.stops.length + 1
   const objectiveOf = new Map(boxes.map((b) => [b.id, b.objectiveId]))
-  const planBox = (id: string): PlanBox => ({ id, size: sizeOf.get(id)!, dropIndex: dropEvent.get(id) ?? eventCount, group: objectiveOf.get(id)! })
+  const destOf = new Map(boxes.map((b) => [b.id, b.destId]))
+  const planBox = (id: string): PlanBox => {
+    const dest = destOf.get(id)
+    return { id, size: sizeOf.get(id)!, dropIndex: dropEvent.get(id) ?? eventCount, group: objectiveOf.get(id)!, ...(dest ? { dest } : {}) }
+  }
   const fixed: FixedBox[] = fixedAt.map((placement) => ({ box: planBox(placement.boxId), placement }))
   const events: HoldEvent[] = [
     { load: aboardNow.filter((id) => !fixedIds.has(id)).map(planBox), drop: [] },
@@ -213,6 +217,8 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     )
   })
 
+  warnings.push(...separateLines(plan, planned, boxes, ref))
+
   return {
     hold,
     boxes,
@@ -224,3 +230,38 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     ...(droppedPins.length > 0 && { droppedPins })
   }
 }
+
+/**
+ * HC-R5: boxes the planner had to set apart from the rest of their destination's cargo (PlannerStep.separate), one line
+ * per destination at the first stop where they are aboard (boxes aboard now: the first stop), at most three lines and a
+ * fourth `+N MORE …` (HC-R15). Boxes without a known destination are one destination here, as in the planner (whose
+ * group key for them is their drop stop, the same for all of them: they stay aboard to the route's end).
+ */
+export function separateLines(plan: Pick<PlanView, 'stops'>, planned: readonly PlannerStep[], boxes: readonly HoldBox[], ref: ReferenceData): string[] {
+  const byId = new Map(boxes.map((b) => [b.id, b]))
+  const said = new Set<string>()
+  const lines: string[] = []
+  plan.stops.forEach((stop, i) => {
+    const ids = new Set([...(i === 0 ? (planned[0]?.separate ?? []) : []), ...(planned[i + 1]?.separate ?? [])])
+    const count = new Map<string, number>()
+    for (const id of ids) {
+      const dest = byId.get(id)?.destId ?? null
+      const key = dest ?? ''
+      if (said.has(key)) continue
+      count.set(key, (count.get(key) ?? 0) + 1)
+    }
+    const at = (ref.locationById.get(stop.locationId)?.name ?? stop.locationId).toUpperCase()
+    for (const [key, n] of count) {
+      said.add(key)
+      const name = key ? (ref.locationById.get(key)?.name ?? key).toUpperCase() : 'AN UNKNOWN DESTINATION'
+      lines.push(`${plural(n, 'BOX', 'BOXES')} FOR ${name} SEPARATE FROM THEIR GROUP AT ${at} — NO ROOM BESIDE IT`)
+    }
+  })
+  // at most the first MAX_SEPARATE_LINES destinations, the rest as one line (as the blocked lines, HWC-R10)
+  if (lines.length <= MAX_SEPARATE_LINES) return lines
+  const more = lines.length - MAX_SEPARATE_LINES
+  return [...lines.slice(0, MAX_SEPARATE_LINES), `+${more} MORE ${more === 1 ? 'DESTINATION' : 'DESTINATIONS'} WITH BOXES SEPARATE FROM THEIR GROUP`]
+}
+
+/** separate-group lines shown before the rest are folded into one (HC-R15) */
+export const MAX_SEPARATE_LINES = 3

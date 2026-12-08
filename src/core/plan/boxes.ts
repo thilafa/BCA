@@ -42,6 +42,23 @@ export function maxBoxFor(contract: Contract, allowed: readonly number[]): numbe
 }
 
 /**
+ * Whether the kept sizes of an objective's boxes aboard (AppState.aboardBoxes) still describe them: they sum to the
+ * aboard SCU and every size is one the ship accepts within the contract's box limit (HC-R1). Otherwise the aboard SCU
+ * is split as one total (a file saved before the list, a count edit the list no longer matches, a ship switch or a box
+ * limit edit that makes a size illegal).
+ */
+export function keptSizesValid(sizes: readonly number[], aboardScu: number, contract: Contract, ship: Ship | null): boolean {
+  const allowed = allowedBoxSizes(ship)
+  const max = maxBoxFor(contract, allowed)
+  let sum = 0
+  for (const size of sizes) {
+    if (!allowed.includes(size) || size > max) return false
+    sum += size
+  }
+  return sum === aboardScu
+}
+
+/**
  * An objective's boxes. Delivered and aboard boxes are the objective's own, ids
  * `${objectiveId}#${k}` with k indexing `sizes`; waiting boxes belong to a pickup leg, ids
  * `${legId}#${k}` with k indexing that leg's `sizes`.
@@ -60,7 +77,9 @@ export interface ObjectiveBoxes {
  * The one rule mapping an objective's SCU counts onto boxes, shared by the route plan, the hold view
  * and the reducer: delivered SCU, aboard SCU and each leg's waiting SCU (legsToCollect) are split on
  * their own with the same size rule (splitIntoBoxes), so every segment lies on box boundaries and the
- * route plan's aboard and waiting lines are exactly the hold's boxes.
+ * route plan's aboard and waiting lines are exactly the hold's boxes. The aboard segment takes the kept
+ * sizes (`aboardSizes`, AppState.aboardBoxes) instead when they are valid (keptSizesValid): boxes aboard
+ * never change size (HC-R1).
  *
  * Ids are positional (delivered boxes first, then aboard; each leg's waiting boxes from 0), so they
  * change when the counts do: the reducer re-keys confirmed placements and pins onto the new ids
@@ -72,13 +91,14 @@ export function objectiveBoxes(
   ship: Ship | null,
   deliveredScu: number,
   aboardScu: number,
-  collected: Readonly<Record<string, number>>
+  collected: Readonly<Record<string, number>>,
+  aboardSizes?: readonly number[]
 ): ObjectiveBoxes {
   const allowed = allowedBoxSizes(ship)
   const max = maxBoxFor(contract, allowed)
   const split = (scu: number): number[] => splitIntoBoxes(scu, max, allowed)
   const delivered = split(deliveredScu)
-  const aboard = split(aboardScu)
+  const aboard = aboardSizes && keptSizesValid(aboardSizes, aboardScu, contract, ship) ? [...aboardSizes] : split(aboardScu)
   const d = delivered.length
   const a = d + aboard.length
   const waitingByLeg = legsToCollect(objective, collected, deliveredScu + aboardScu).map((l) => ({ legId: l.leg.id, sizes: split(l.scu) }))

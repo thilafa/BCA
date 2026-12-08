@@ -295,6 +295,16 @@ export interface AppState {
   lostPins?: string[]
   /** aboard box ids the owner keeps off the grid */
   boxOffGrid: string[]
+  /**
+   * the sizes (SCU) of each objective's boxes aboard, in box index order (the aboard segment of objectiveBoxes),
+   * keyed by objective id: boxes already aboard never change size (hold clusters F0, HC-R1). Kept by rekeyObjective;
+   * absent (a file saved before it) or no longer valid for the counts, ship or box limit: the aboard SCU is split as
+   * one total, as before.
+   * MERGE SAFETY (HC-R16): any code that writes `aboard` or `delivered` of an objective directly must either go through
+   * rekeyObjective or delete `aboardBoxes[objectiveId]`; a stale list that still sums to the new aboard SCU would
+   * otherwise give the boxes wrong sizes
+   */
+  aboardBoxes?: Record<string, number[]>
   /** the current run; null until a contract becomes active (Polish 4) */
   run: Run | null
   /** archived runs, oldest first (saved in userData/history.json, not state.json) */

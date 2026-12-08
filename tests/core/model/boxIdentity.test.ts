@@ -72,9 +72,9 @@ describe('box identity across amount changes (rekeyObjective)', () => {
     // the 32 was not handed out: only the 8 (~p0#1 of the waiting 32 + 8) came aboard
     let s = run(setup(40), pick(8, ['c1:0~p0#1'], [{ ...at('c1:0~p0#1', 0, 8) }]))
     expect(spots(s)).toEqual({ 'c1:0#0': spot(at('x', 0, 8)) })
-    // later the 32 (waiting ~p0#0 now) comes aboard: aboard [32, 8] = #0, #1
+    // later the 32 (waiting ~p0#0 now) comes aboard after the 8: aboard [8, 32] = #0, #1 (HC-R1: a pickup appends)
     s = run(s, pick(32, ['c1:0~p0#0'], [at('c1:0~p0#0', 2, 32)]))
-    expect(spots(s)).toEqual({ 'c1:0#0': spot(at('x', 2, 32)), 'c1:0#1': spot(at('x', 0, 8)) })
+    expect(spots(s)).toEqual({ 'c1:0#0': spot(at('x', 0, 8)), 'c1:0#1': spot(at('x', 2, 32)) })
   })
 
   it('a pickup spot that is not legal is not confirmed, and the pickup still applies', () => {
@@ -82,7 +82,8 @@ describe('box identity across amount changes (rekeyObjective)', () => {
     // the 32 (waiting ~p0#0 now): its planned spot overlaps the 8 (the owner did not move it)
     const s = run(s0, pick(32, ['c1:0~p0#0'], [at('c1:0~p0#0', 0, 32)]))
     expect(s.aboard['c1:0']).toBe(40)
-    expect(spots(s)).toEqual({ 'c1:0#1': spot(at('x', 0, 8)) })
+    // HC-R1: the 8 aboard keeps #0; the 32 is appended as #1 without a spot
+    expect(spots(s)).toEqual({ 'c1:0#0': spot(at('x', 0, 8)) })
   })
 
   it('ADJUST ABOARD off a former boundary keeps the boxes that still exist', () => {

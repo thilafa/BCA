@@ -412,6 +412,7 @@ function withoutContracts(state: AppState, gone: ReadonlySet<string>): AppState 
     contracts: keep(state.contracts, (id) => gone.has(id)),
     aboard: keep(state.aboard, (id) => objectives.has(id)),
     delivered: keep(state.delivered, (id) => objectives.has(id)),
+    ...(state.aboardBoxes && { aboardBoxes: keep(state.aboardBoxes, (id) => objectives.has(id)) }),
     collected: keep(state.collected, (id) => legs.has(id)),
     boxPlacements: keep(state.boxPlacements, boxGone),
     boxPins: keep(state.boxPins, boxGone),

@@ -292,7 +292,7 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
         if (estimated) est.jobs.push(id)
       }
       // the same boxes the hold view and the reducer use: aboard SCU and each leg's waiting SCU split on their own
-      const boxes = objectiveBoxes(obj, contract, ship, delivered, aboard, state.collected)
+      const boxes = objectiveBoxes(obj, contract, ship, delivered, aboard, state.collected, state.aboardBoxes?.[obj.id])
       // one drop-only job for the cargo aboard, one pickup job per leg (a leg larger than the hold: per hold-sized chunk)
       if (aboard > 0) add(obj.id, null, null, boxes.sizes.slice(...boxes.aboard), false)
       unmatchedPickups()
