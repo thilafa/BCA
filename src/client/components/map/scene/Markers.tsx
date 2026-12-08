@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'rea
 import { Color, Object3D, Quaternion, Vector3, type BufferGeometry, type InstancedMesh } from 'three'
 import { noRaycast } from '../../hold/holdGeometry'
 import { KIND_COLOR, markerLook, type MarkerModel } from '../mapKinds'
+import { messageKeepOut } from '../messageKeepOut'
 import { overlayPlacement } from '../mapPointer'
 import { localOf } from '../mapZoom'
 import type { V3 } from '../mapGeometry'
@@ -103,6 +104,7 @@ function ModelMesh({ model, count, meshRef }: { model: MarkerModel; count: numbe
 export function Markers({ markers, selectedStop, card, events, origin = ORIGIN }: MarkersProps): React.JSX.Element {
   const camera = useThree((s) => s.camera)
   const size = useThree((s) => s.size)
+  const canvas = useThree((s) => s.gl.domElement) as HTMLElement | undefined
   const invalidate = useThree((s) => s.invalidate)
   // an overlay that just mounted is positioned on the next frame
   useEffect(() => invalidate(), [card, selectedStop, invalidate])
@@ -172,7 +174,7 @@ export function Markers({ markers, selectedStop, card, events, origin = ORIGIN }
     }
     const el = cardEl.current
     if (el && cardAt) {
-      const { side, dy } = overlayPlacement(toScreen(cardAt.world, camera), { w: el.offsetWidth, h: el.offsetHeight }, size, CARD_GAP)
+      const { side, dy } = overlayPlacement(toScreen(cardAt.world, camera), { w: el.offsetWidth, h: el.offsetHeight }, size, CARD_GAP, undefined, messageKeepOut(canvas))
       el.dataset.side = side
       el.style.setProperty('--dy', `${dy}px`)
     }

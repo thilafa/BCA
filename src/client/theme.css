@@ -1099,16 +1099,11 @@ button.primary {
   min-height: 0;
 }
 
-/* a long banner scrolls inside itself instead of squeezing the chart and the list */
-.route-fixed > .banner {
-  flex-shrink: 0;
-  max-height: 18vh;
-  overflow-y: auto;
-}
-
+/* the NEXT STOP header: one row of one height from 900 px wide; it never wraps a variable row in (route layout spec) */
 .route-header {
+  flex: none;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 20px;
   padding: 12px 20px;
@@ -1124,7 +1119,8 @@ button.primary {
 }
 
 .next-name {
-  font-size: 44px;
+  /* 38 px: the name and its FROM line under it fit the 56 px row STOP DONE sets (route layout spec) */
+  font-size: 38px;
   line-height: 1;
   font-weight: 700;
   color: var(--cyan);
@@ -1221,6 +1217,58 @@ button.primary {
 /* the map zone is always rendered; it anchors the message stack over the map */
 .route-map-zone {
   position: relative;
+}
+
+/*
+ * The message stack (route layout spec): every variable message over the map zone's top left, so no zone moves.
+ * From 1280 px wide it sits beside the map's system tabs (STANTON PYRO NYX ALL, about 330 px at the top right, plus
+ * the zone's 14 px padding): 380 px keep it clear. The wrapper lets the map take a drag that starts under it.
+ */
+.route-messages {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: min(560px, calc(100% - 380px));
+  max-height: 60%;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.route-messages:empty {
+  display: none;
+}
+
+.route-messages > * {
+  pointer-events: auto;
+}
+
+/* STOP DONE is exempt from the 60 % cap: up to the zone's height, the stack scrolls and its action row stays in view */
+.route-messages:has(.stop-done-panel) {
+  max-height: calc(100% - 24px);
+}
+
+.route-messages .stop-done-panel {
+  max-height: none;
+  overflow: visible;
+}
+
+/* the panel's CONFIRM / CANCEL row: sticky at the foot of the scrolling stack, opaque over the rows under it */
+.stop-done-panel .sticky-actions {
+  position: sticky;
+  bottom: 0;
+  padding: 8px 0 2px;
+  background: var(--panel);
+}
+
+/* GAME LOG notes over the map: a muted plate, so the map does not show through the text */
+.route-messages > .log-notes {
+  padding: 6px 12px;
+  border: 1px solid var(--hairline);
+  background: var(--panel);
 }
 
 /* no stops and no known position: the zone keeps its size and says so, muted and centred */
@@ -1549,10 +1597,6 @@ button.primary {
   min-width: 0;
 }
 
-.route-header .log-hints {
-  flex-basis: 100%;
-}
-
 .log-hint {
   display: grid;
   justify-items: start;
@@ -1572,7 +1616,6 @@ button.primary {
 .log-notes {
   display: grid;
   gap: 2px;
-  flex-basis: 100%;
   min-width: 0;
 }
 
@@ -3977,32 +4020,10 @@ p.red {
 }
 
 /*
- * MC-R13: the Route screen on short viewports (Fire HD 10 in full screen, 1280×800, and with Silk bars,
- * ~1280×690; small tablets, 960×600). Kept last so it wins over the base rules above; every touch
- * target keeps its 56 px.
+ * The one-row NEXT STOP header's give-way (route layout spec): at every height from 900 px wide, and on short screens
+ * (the short narrow window keeps it on its rows). Totals and buttons never shrink.
  */
-@media (max-height: 820px) {
-  .screen {
-    padding: 8px 12px;
-  }
-  /* the route screen's panels close up (its map, list and header) */
-  .route-screen {
-    --gap-panel: 8px;
-  }
-  .route-fixed > .banner {
-    max-height: 12vh;
-  }
-  /* the NEXT STOP header on one row */
-  .route-header {
-    flex-wrap: nowrap;
-    gap: 12px;
-    padding: 4px 12px;
-  }
-  /* its GAME LOG lines take a row of their own under it */
-  .route-header.has-log {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
+@media (min-width: 900px), (max-height: 820px) {
   .next-stop {
     flex-wrap: nowrap;
     min-width: 0;
@@ -4048,7 +4069,6 @@ p.red {
   .next-name {
     flex: none;
     max-width: 100%;
-    font-size: 28px;
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;
@@ -4056,6 +4076,48 @@ p.red {
   }
   .route-totals {
     flex: none;
+  }
+  .order-toggle {
+    flex: none;
+  }
+}
+
+/* below 1280 px wide the map zone is too narrow beside the system tabs: the stack sits under them, the zone's width */
+@media (max-width: 1279px) {
+  .route-messages {
+    /* the tabs' row: the zone's padding (14) + 56 + a gap */
+    top: 78px;
+    width: min(560px, calc(100% - 24px));
+    /* clear of FIT ROUTE / RESET VIEW at the bottom too */
+    max-height: min(60%, calc(100% - 156px));
+  }
+  .route-messages:has(.stop-done-panel) {
+    max-height: calc(100% - 90px);
+  }
+}
+
+/*
+ * MC-R13: the Route screen on short viewports (Fire HD 10 in full screen, 1280×800, and with Silk bars,
+ * ~1280×690; small tablets, 960×600). Kept last so it wins over the base rules above; every touch
+ * target keeps its 56 px.
+ */
+@media (max-height: 820px) {
+  .screen {
+    padding: 8px 12px;
+  }
+  /* the route screen's panels close up (its map, list and header) */
+  .route-screen {
+    --gap-panel: 8px;
+  }
+  /* the NEXT STOP header, compact */
+  .route-header {
+    gap: 12px;
+    padding: 4px 12px;
+  }
+  .next-name {
+    font-size: 28px;
+  }
+  .route-totals {
     gap: 14px;
   }
   .total-value {
@@ -4067,9 +4129,6 @@ p.red {
   .stop-done {
     min-width: 128px;
     font-size: 18px;
-  }
-  .order-toggle {
-    flex: none;
   }
   .route-chart {
     padding: 6px;

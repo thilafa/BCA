@@ -258,8 +258,8 @@ describe('fix round 2', () => {
   const portrait = atBlock('@media (max-width: 899px)')
 
   it('a short narrow window (800×700) gets the two-row header too, with the short type', () => {
-    // the short block sets the one-row header; the narrow block comes after it in the file and wraps it again
-    expect(decls('.route-header', atBlock('@media (max-height: 820px)'))['flex-wrap']).toBe('nowrap')
+    // the header is one row at its base (route layout); the narrow block comes after the short one and wraps it again
+    expect(decls('.route-header')['flex-wrap']).toBe('nowrap')
     expect(noComments.indexOf('@media (max-width: 899px) {')).toBeGreaterThan(noComments.indexOf('@media (max-height: 820px) {'))
     expect(decls('.route-header', portrait)['flex-wrap']).toBe('wrap')
     expect(decls('.next-stop', portrait)['flex-basis']).toBe('100%')

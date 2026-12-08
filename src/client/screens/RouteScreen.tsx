@@ -17,8 +17,9 @@ import { NoticeText } from '../components/manifest/NoticeText'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 import { DoneStops } from '../components/route/DoneStops'
 import { HoldTimeline } from '../components/route/HoldTimeline'
-import { RouteHeader } from '../components/route/RouteHeader'
-import { reorderedLocationIds, unroutedObjectives } from '../components/route/routeModel'
+import { RouteHeader, RouteWarnings } from '../components/route/RouteHeader'
+import { RouteMessages } from '../components/route/RouteMessages'
+import { logNoteText, reorderedLocationIds, unroutedObjectives } from '../components/route/routeModel'
 import { StartRow } from '../components/route/StartRow'
 import { NOTHING_TO_RECORD_HERE, StopDonePanel } from '../components/route/StopDonePanel'
 import { StopList } from '../components/route/StopList'
@@ -164,6 +165,8 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
   // (or typed) amount — the owner accepts it by confirming, overriding MP-R27 here; ADJUST SCU records the owner's
   // amounts. A GAME LOG line opens the same panel for its part. One batch each: UNDO reverts it in one step.
   const hints = logHints(state, plan)
+  // the game log's completions that belong to no stop: muted notes in the message stack, nothing to tap (Polish 2 §1)
+  const notes = logNotes(state)
   const ctx = { state, plan, ships }
   // the panel needs no hold plan: without one CONFIRM STOP records the cargo lines by amount
   const panelOpen = stopDoneOpen !== null && next !== null && stopDoneOpen.at === next.locationId
@@ -213,60 +216,69 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
         onStopDone={() => openStopDone(null)}
         onAuto={() => void setOrder(null)}
         onManual={() => void setOrder(plan.stops.map((s) => s.locationId))}
-        logHints={hints}
-        onConfirmHint={(hint) => openStopDone(hint)}
-        logNotes={logNotes(state)}
         start={{ name: startName, set: startSet }}
         qtTotal={qt?.total ?? null}
         qtPartial={qt?.partial ?? false}
         onSetStart={() => setStartOpen(true)}
       />
-      {panelOpen && stopDoneOpen && next && panelRows.length + (stopDoneOpen.scope ? 0 : 1) > 0 && (
-        <StopDonePanel
-          key={panelKey}
-          place={locationById.get(next.locationId)?.name ?? next.locationId}
-          scopeText={stopDoneOpen.scope ? scopeText(stopDoneOpen.scope) : null}
-          rows={panelRows}
-          startAdjusting={stopDoneOpen.adjust}
-          busy={busy}
-          nothingToRecord={nothingToRecord}
-          onConfirm={confirmStopDone}
-          onCancel={() => setStopDoneOpen(null)}
-        />
-      )}
-      <ErrorBanner text={error} onDismiss={() => setError(null)} />
-      {unrouted.length > 0 && (
-        <div className="banner amber" role="alert">
-          <span>
-            {unrouted.length} {unrouted.length === 1 ? 'OBJECTIVE' : 'OBJECTIVES'} NOT ROUTED · FIX IN MANIFEST
-          </span>
-          <ul>
-            {unrouted.map((u) => (
-              <li key={u.objectiveId} className="mono">
-                {u.commodity} · {u.reasons.join(' · ')}
-              </li>
-            ))}
-          </ul>
-          <button type="button" className="touch-target" onClick={onOpenManifest}>
-            OPEN MANIFEST
-          </button>
-          <button type="button" className="touch-target" onClick={() => pending.dismiss('unrouted')}>
-            DISMISS
-          </button>
-        </div>
-      )}
-      {notice && (
-        <div className="banner notice" role="status">
-          <span>
-            <NoticeText text={notice} />
-          </span>
-          <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={dismiss}>
-            ✕
-          </button>
-        </div>
-      )}
       <div className="route-body">
         <div className="route-map-zone route-chart panel">
+          <RouteMessages>
+            {panelOpen && stopDoneOpen && next && panelRows.length + (stopDoneOpen.scope ? 0 : 1) > 0 && (
+              <StopDonePanel
+                key={panelKey}
+                place={locationById.get(next.locationId)?.name ?? next.locationId}
+                scopeText={stopDoneOpen.scope ? scopeText(stopDoneOpen.scope) : null}
+                rows={panelRows}
+                startAdjusting={stopDoneOpen.adjust}
+                busy={busy}
+                nothingToRecord={nothingToRecord}
+                onConfirm={confirmStopDone}
+                onCancel={() => setStopDoneOpen(null)}
+              />
+            )}
+            <ErrorBanner text={error} onDismiss={() => setError(null)} />
+            <RouteWarnings plan={plan} manual={state.manualOrder !== null} />
+            {unrouted.length > 0 && (
+              <div className="banner amber" role="alert">
+                <span>
+                  {unrouted.length} {unrouted.length === 1 ? 'OBJECTIVE' : 'OBJECTIVES'} NOT ROUTED · FIX IN MANIFEST
+                </span>
+                <ul>
+                  {unrouted.map((u) => (
+                    <li key={u.objectiveId} className="mono">
+                      {u.commodity} · {u.reasons.join(' · ')}
+                    </li>
+                  ))}
+                </ul>
+                <button type="button" className="touch-target" onClick={onOpenManifest}>
+                  OPEN MANIFEST
+                </button>
+                <button type="button" className="touch-target" onClick={() => pending.dismiss('unrouted')}>
+                  DISMISS
+                </button>
+              </div>
+            )}
+            {notes.length > 0 && (
+              <div className="log-notes">
+                {notes.map((note) => (
+                  <p key={note.keys.join(' ')} className="log-note" title={note.commodities.join(' · ')}>
+                    {logNoteText(note)}
+                  </p>
+                ))}
+              </div>
+            )}
+            {notice && (
+              <div className="banner notice" role="status">
+                <span>
+                  <NoticeText text={notice} />
+                </span>
+                <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={dismiss}>
+                  ✕
+                </button>
+              </div>
+            )}
+          </RouteMessages>
           {!showChart ? (
             <p className="label map-empty">NO POSITION YET</p>
           ) : webgl ? (

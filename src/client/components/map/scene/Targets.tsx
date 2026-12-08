@@ -7,6 +7,7 @@ import { bodyCard, systemCard, type DoneText } from '../mapCards'
 import { IDLE, close, deadline, hover, tap, tick, type IntentState } from '../mapIntent'
 import { buildTargetTree, pickTarget, resolveSplits, sameSplits, soleStop, targetOf, type Hit, type Splits, type Target } from '../mapLevels'
 import type { MapModel, V3 } from '../mapModel'
+import { messageKeepOut } from '../messageKeepOut'
 import { FocusGate, TAP_DRIFT_PX, isClick, nearestOnScreen, overlayPlacement, type Px } from '../mapPointer'
 import { BodyCard, SystemCard } from '../MapTargetCards'
 import { PLANET_BONUS_PX, useScreenPx, useScreenScale, type WorldBody, type WorldMarker } from './kit'
@@ -301,7 +302,7 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
   const place = (el: HTMLElement | null, world: V3 | undefined): void => {
     if (!el || !world) return
     const at = toScreen(world, camera)
-    const placement = overlayPlacement(at, { w: el.offsetWidth, h: el.offsetHeight }, size, CARD_GAP)
+    const placement = overlayPlacement(at, { w: el.offsetWidth, h: el.offsetHeight }, size, CARD_GAP, undefined, messageKeepOut(canvas))
     // beside the open stop card at (about) the same place it takes the card's other side (M5: a station a
     // pixel off its planet counts as the same place)
     const near = stopCardAt ? Math.hypot(...(toScreen(stopCardAt, camera).map((v, k) => v - at[k]!) as [number, number])) < SAME_PLACE_PX : false

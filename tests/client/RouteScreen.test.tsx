@@ -257,6 +257,57 @@ describe('RouteScreen', () => {
   })
 })
 
+describe('RouteScreen: the message stack over the map (route layout spec)', () => {
+  const unroutedPlan = () =>
+    planView({
+      stops: [],
+      nextStop: null,
+      stopCount: 0,
+      travelGm: 0,
+      method: 'empty',
+      unmatched: [{ contractId: 'C1', objectiveId: 'C1:0', field: 'destination', raw: 'Stanton System' }]
+    })
+
+  it('banners render inside the message stack, not around the header', () => {
+    mockBca({ plan: unroutedPlan() })
+    const { container } = render(<RouteScreen onOpenManifest={() => {}} />)
+    const alert = screen.getByRole('alert')
+    expect(alert.closest('.route-map-zone .route-messages')).not.toBeNull()
+    // nothing variable sits between the header and the body: the screen holds exactly these two
+    const screenEl = container.querySelector('.route-screen')!
+    expect([...screenEl.children].map((c) => c.className.split(' ')[0])).toEqual(['route-header', 'route-body'])
+  })
+
+  it('shows no message when there is none (an empty stack is hidden by .route-messages:empty)', () => {
+    mockBca()
+    const { container } = render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(container.querySelector('.route-messages')?.childElementCount ?? 0).toBe(0)
+  })
+
+  it('STOP DONE opens inside the message stack, first', () => {
+    mockBca({ plan: planView({ unmatched: unroutedPlan().unmatched }) })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
+    const dialog = screen.getByRole('dialog', { name: 'STOP DONE' })
+    const stack = document.querySelector('.route-map-zone .route-messages')!
+    expect(stack.firstElementChild).toBe(dialog)
+    // the NOT ROUTED banner still shows, under it
+    expect(within(stack as HTMLElement).getByRole('alert')).toHaveTextContent('NOT ROUTED')
+  })
+
+  it('header has no GAME LOG lines or log notes; the next stop card still shows the line', () => {
+    const LEG = 'C1:0~p0'
+    const plan = planView({ stops: planView().stops.map((s, i) => (i === 0 ? { ...s, picks: [line({ legId: LEG })] } : s)) })
+    mockBca({ plan }, { logCompletions: { 'C1/pickup/0': { missionId: 'C1', side: 'pickup', index: 0, at: '2026-11-27T01:30:00.000Z', handled: false, stop: 'tressler' } } })
+    const { container } = render(<RouteScreen onOpenManifest={() => {}} />)
+    const header = screen.getByRole('banner')
+    expect(within(header).queryByText(/GAME LOG/)).toBeNull()
+    expect(header).not.toHaveClass('has-log')
+    const card = container.querySelector('.route-side .stop-card.next') as HTMLElement
+    expect(within(card).getByRole('button', { name: /GAME LOG: PICKUP DONE ✓ — CONFIRM/ })).toBeInTheDocument()
+  })
+})
+
 describe('StopList drag', () => {
   it('dropping the dragged handle over another card calls onReorder(from, to)', () => {
     const onReorder = vi.fn()

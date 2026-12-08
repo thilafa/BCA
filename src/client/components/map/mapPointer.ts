@@ -87,13 +87,36 @@ export const isClick = (delta: number | undefined, pointerType: string | undefin
 /**
  * Where a card or tooltip beside a marker goes so it stays inside the canvas: to the right of the
  * marker unless only the left has room, and shifted vertically (dy, px) off the top or bottom edge,
- * the top edge winning when it is taller than the canvas.
+ * the top edge winning when it is taller than the canvas. With the Route screen's message stack showing (keepOut),
+ * a card that would sit under it moves down below it when it fits there.
  */
-export function overlayPlacement(at: Px, box: { w: number; h: number }, view: { width: number; height: number }, gap: number, margin = 8): { side: 'right' | 'left'; dy: number } {
+export function overlayPlacement(
+  at: Px,
+  box: { w: number; h: number },
+  view: { width: number; height: number },
+  gap: number,
+  margin = 8,
+  keepOut: KeepOut | null = null
+): { side: 'right' | 'left'; dy: number } {
   const fitsRight = at[0] + gap + box.w <= view.width - margin
   const fitsLeft = at[0] - gap - box.w >= margin
   const top = at[1] - box.h / 2
   const down = margin - top
   const up = view.height - margin - (top + box.h)
-  return { side: fitsRight || !fitsLeft ? 'right' : 'left', dy: Math.max(down, Math.min(0, up)) }
+  const side = fitsRight || !fitsLeft ? 'right' : 'left'
+  const dy = Math.max(down, Math.min(0, up))
+  if (keepOut) {
+    // route layout: a card under the message stack (the map zone's top left) moves down below it, when it fits there
+    const left = side === 'right' ? at[0] + gap : at[0] - gap - box.w
+    const under = left < keepOut.right && top + dy < keepOut.bottom
+    const below = keepOut.bottom + margin - top
+    if (under && top + below + box.h <= view.height - margin) return { side, dy: below }
+  }
+  return { side, dy }
+}
+
+/** the message stack's area over the map, from the canvas's top left (px): its right and bottom edges */
+export interface KeepOut {
+  right: number
+  bottom: number
 }

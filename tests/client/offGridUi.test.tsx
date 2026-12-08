@@ -9,7 +9,7 @@ import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanva
 import { HoldLoad } from '../../src/client/components/manifest/SidePanels'
 import { UNMATCHED, holdSegments } from '../../src/client/components/manifest/manifestModel'
 import { HoldTimeline } from '../../src/client/components/route/HoldTimeline'
-import { RouteHeader } from '../../src/client/components/route/RouteHeader'
+import { RouteWarnings } from '../../src/client/components/route/RouteHeader'
 import { StopList } from '../../src/client/components/route/StopList'
 import { OffGridChip } from '../../src/client/components/StatusChips'
 import { objective } from '../builders'
@@ -83,11 +83,8 @@ describe('hold bar', () => {
   })
 })
 
-describe('route header banners', () => {
-  const header = (over: Parameters<typeof planView>[0]) =>
-    render(
-      <RouteHeader plan={planView(over)} locationById={locations} manual={false} busy={false} emptyText="" onStopDone={vi.fn()} onAuto={vi.fn()} onManual={vi.fn()} />
-    )
+describe('route warnings (in the message stack over the map)', () => {
+  const header = (over: Parameters<typeof planView>[0]) => render(<RouteWarnings plan={planView(over)} manual={false} />)
 
   it('OFF-GRID — DROP FIRST in red while cargo is off the grid', () => {
     header({ offGridScu: 64 })
@@ -103,9 +100,7 @@ describe('route header banners', () => {
   })
 
   it('in MANUAL mode the forced banner names the owner order as the cause (M-6)', () => {
-    render(
-      <RouteHeader plan={planView({ offGridScu: 64, overflowForced: true, method: 'manual' })} locationById={locations} manual busy={false} emptyText="" onStopDone={vi.fn()} onAuto={vi.fn()} onManual={vi.fn()} />
-    )
+    render(<RouteWarnings plan={planView({ offGridScu: 64, overflowForced: true, method: 'manual' })} manual />)
     const banner = screen.getByText('NO ROUTE WITHOUT LOADING OVER THE GRID').closest('.banner')
     expect(banner).toHaveTextContent('YOUR ORDER LOADS OVER THE GRID')
   })
