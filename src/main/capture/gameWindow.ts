@@ -31,6 +31,17 @@ export function pickGameWindowRect(candidates: readonly GameWindowCandidate[]): 
   return best
 }
 
+/**
+ * Whether a top-level window is the game's by its title (RVF-R10): never one of BCA's own windows (its title is not
+ * read: GetWindowText sends a message to a window of the calling process, and this runs on BCA's main thread); else
+ * the title read through a buffer two characters longer than the game's (`text(max)` reads at most max - 1 characters)
+ * equals it exactly, so a longer title is cut and never matches.
+ */
+export function isGameWindow(win: { pid: number; text: (max: number) => string }, ownPid: number): boolean {
+  if (win.pid === ownPid) return false
+  return win.text(GAME_WINDOW_TITLE.length + 2) === GAME_WINDOW_TITLE
+}
+
 type Handle = number | bigint
 type RectOut = { left?: number; top?: number; right?: number; bottom?: number }
 
@@ -63,7 +74,7 @@ export function loadWin32GameWindow(platform: string = process.platform): GameWi
     /* already declared */
   }
   const enumWindows = user32.func('int __stdcall EnumWindows(BCA_EnumWindowsProc *cb, intptr_t lParam)') as (cb: (h: Handle, l: Handle) => number, l: number) => number
-  const textLength = user32.func('int __stdcall GetWindowTextLengthW(intptr_t hWnd)') as (h: Handle) => number
+  const threadProcess = user32.func('uint32_t __stdcall GetWindowThreadProcessId(intptr_t hWnd, _Out_ uint32_t *pid)') as (h: Handle, out: number[]) => number
   const getText = user32.func('int __stdcall GetWindowTextW(intptr_t hWnd, void *buf, int max)') as (h: Handle, buf: Buffer, max: number) => number
   const isIconic = user32.func('int __stdcall IsIconic(intptr_t hWnd)') as (h: Handle) => number
   const isVisible = user32.func('int __stdcall IsWindowVisible(intptr_t hWnd)') as (h: Handle) => number
@@ -100,11 +111,13 @@ export function loadWin32GameWindow(platform: string = process.platform): GameWi
   return () => {
     const handles: Handle[] = []
     enumWindows((h) => {
-      // the title's length first: only windows that could be the game's have their title read
-      if (textLength(h) === title.length) {
-        const n = getText(h, buf, title.length + 2)
-        if (n === title.length && buf.toString('utf16le', 0, n * 2) === title) handles.push(h)
+      const pid = [0]
+      threadProcess(h, pid)
+      const text = (max: number): string => {
+        const n = getText(h, buf, max)
+        return n > 0 ? buf.toString('utf16le', 0, Math.min(n, max - 1) * 2) : ''
       }
+      if (isGameWindow({ pid: pid[0] ?? 0, text }, process.pid)) handles.push(h)
       return 1
     }, 0)
     return pickGameWindowRect(
