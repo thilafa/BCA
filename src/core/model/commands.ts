@@ -11,6 +11,7 @@ import { contractSystemHint, matchLocation, normalize } from '../data/match'
 import { completionStop } from '../log/completionParts'
 import { archiveRun, awardArchived, findArchived, removeContract, trackRun } from './run'
 import { titleKey } from '../reader/titleKey'
+import { rememberShip } from './recentShips'
 import { BOX_SIZES, MAX_CONTRACT_READS, completionKey, type AppState, type Contract, type ContractRead, type ContractStatus, type LogCompletion, type Objective, type Origin, type PickupLeg, type Provenance } from './types'
 
 export { placementProblem } from './placement'
@@ -633,8 +634,13 @@ function setDelivered(state: AppState, objectiveId: string, scu: number, ref: Re
   return ok(rekeyObjective(state, next, objectiveId, ref))
 }
 
-/** Switching ship drops placements and pins that are no longer a legal spot on the new ship. */
+/** Selecting a ship puts it first in the recent ships (also the one already selected), then switches to it. */
 function selectShip(state: AppState, name: string | null, ref: ReferenceData, now: string): AppState {
+  return rememberShip(switchShip(state, name, ref, now), state.shipName, name)
+}
+
+/** Switching ship drops placements and pins that are no longer a legal spot on the new ship. */
+function switchShip(state: AppState, name: string | null, ref: ReferenceData, now: string): AppState {
   if (name === state.shipName) return state
   // the new ship's box sizes can split the cargo differently: carry the spots over first
   const objectives = Object.values(state.contracts).flatMap((c) => c.objectives)

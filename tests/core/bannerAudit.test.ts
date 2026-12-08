@@ -54,7 +54,7 @@ const INVENTORY: Record<string, { banners: string[]; markers: string[] }> = {
     ],
     markers: ['useDismissed', 'CONFIRMATION_BANNER_MS', 'useRecalcNotice', 'ErrorBanner', 'DISMISS']
   },
-  'screens/SettingsScreen.tsx': { banners: ['the LAN error, e.g. PORT <n> IS IN USE — CHOOSE ANOTHER (persistent status: shown while the server reports it)'], markers: ['status.lanError', 'ErrorBanner'] },
+  'screens/SettingsScreen.tsx': { banners: ['the LAN error, e.g. PORT <n> IS IN USE — CHOOSE ANOTHER (persistent status: shown while the server reports it)'], markers: ['status.lanError', 'InlineError'] },
   'screens/RouteScreen.tsx': { banners: ['N OBJECTIVES NOT ROUTED (pending: DISMISS until it changes)', 'ROUTE RECALCULATED (confirmation, useRecalcNotice: 10 s + ✕)'], markers: ['useDismissed', 'useRecalcNotice', 'ErrorBanner'] }
 }
 

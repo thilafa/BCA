@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import type { BoxPlacement } from '../core/hold/types'
 import { legPath, singleLeg } from '../core/model/legs'
 import { sanitizeLocationColors, withLocationColors } from '../core/model/locationColors'
+import { recentShipsOf } from '../core/model/recentShips'
 import { migratedRun } from '../core/model/run'
 import { emptyState, MAX_CONTRACT_READS, type AppState, type ArchivedRun, type Contract, type ContractRead, type PlanSnapshot, type Run, type RunTotals, type StopCargo, type StopMove, type StopRecord } from '../core/model/types'
 
@@ -467,7 +468,8 @@ export function loadState(file: string, now: string = new Date().toISOString()):
         currentLocationSet: locationSetOf((parsed as Partial<AppState>).currentLocationSet),
         logCompletions: completionsOf((parsed as Partial<AppState>).logCompletions),
         userCargoAt: stampsOf((parsed as Partial<AppState>).userCargoAt),
-        removedContracts: removedContractsOf((parsed as Partial<AppState>).removedContracts)
+        removedContracts: removedContractsOf((parsed as Partial<AppState>).removedContracts),
+        recentShips: recentShipsOf((parsed as Partial<AppState>).recentShips)
       })
     }
   } catch {
