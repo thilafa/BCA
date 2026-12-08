@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Location } from '@core/data/reference'
 import { RouteScreen } from '../../src/client/screens/RouteScreen'
@@ -36,6 +36,9 @@ describe('RouteScreen', () => {
     expect(screen.getAllByText('NO ACTIVE CONTRACTS').length).toBeGreaterThan(0)
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('button', { name: 'STOP DONE' })).toBeDisabled()
+    // no stops: STOPS and DISTANCE are missing values, — like the ROUTE method, never a 0 or 0.0 Gm
+    const values = Array.from(screen.getByRole('banner').querySelectorAll('.total-value')).map((t) => t.textContent)
+    expect(values).toEqual(['—', '—', '—'])
   })
 
   it('renders the side column, the START row and the timeline with zero stops', () => {
@@ -46,9 +49,8 @@ describe('RouteScreen', () => {
     expect(side!.contains(screen.getByRole('region', { name: 'START' }))).toBe(true)
     expect(side!.querySelector('.stop-scroll + .hold-timeline')).not.toBeNull()
     expect(screen.getAllByTestId('hold-bar-placeholder')).toHaveLength(4)
-    for (const p of Array.from(container.querySelectorAll('.placeholder'))) {
-      if (p.matches('.panel')) expect(p.closest('.route-body')).not.toBeNull()
-    }
+    // the old whole-screen placeholder panel is gone
+    expect(container.querySelector('.route-screen > .panel.placeholder')).toBeNull()
     expect(container.querySelector('.route-body > .route-map-zone.panel')).not.toBeNull()
   })
 
@@ -61,6 +63,15 @@ describe('RouteScreen', () => {
     expect(side).toHaveTextContent('ACCEPT A CONTRACT IN GAME, OR')
     fireEvent.click(within(side).getByRole('button', { name: '+ CONTRACT' }))
     expect(onAddContract).toHaveBeenCalledTimes(1)
+  })
+
+  it('empty state without + CONTRACT does not end on a dangling OR', () => {
+    mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' }) }, { contracts: {} })
+    const { container } = render(<RouteScreen onOpenManifest={() => {}} />)
+    const empty = container.querySelector<HTMLElement>('.route-side .route-empty')!
+    expect(empty).toHaveTextContent('NO ACTIVE CONTRACTS')
+    expect(empty).not.toHaveTextContent(/, OR/)
+    expect(within(empty).queryByRole('button')).toBeNull()
   })
 
   it('map zone shows NO POSITION YET when there are no stops and no known position', () => {
@@ -309,6 +320,34 @@ describe('RouteScreen: the message stack over the map (route layout spec)', () =
     fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'CANCEL' }))
     expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull()
     expect(container.querySelector('.route-sheet-backdrop')).toBeNull()
+  })
+
+  describe('the portrait sheet makes what is behind it inert (keyboard)', () => {
+    const portrait = (yes: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 899px)' ? yes : false, addEventListener() {}, removeEventListener() {} }))
+    afterEach(() => vi.unstubAllGlobals())
+    const behind = (c: HTMLElement): Element[] => [c.querySelector('.route-header')!, c.querySelector('.route-side')!, c.querySelector('.route-map-zone > .map-empty, .route-map-zone > .map-canvas, .route-map-zone > :not(.route-messages):not(.route-sheet-backdrop)')!]
+
+    it('below 900 px: header, side column and map are inert while STOP DONE is open, and not after CANCEL', () => {
+      portrait(true)
+      mockBca()
+      const { container } = render(<RouteScreen onOpenManifest={() => {}} />)
+      for (const el of behind(container)) expect(el).not.toHaveAttribute('inert')
+      fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
+      for (const el of behind(container)) expect(el).toHaveAttribute('inert')
+      // the sheet itself stays reachable
+      expect(container.querySelector('.route-messages')).not.toHaveAttribute('inert')
+      expect(screen.getByRole('dialog', { name: 'STOP DONE' }).closest('[inert]')).toBeNull()
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'CANCEL' }))
+      for (const el of behind(container)) expect(el).not.toHaveAttribute('inert')
+    })
+
+    it('from 900 px wide STOP DONE is no sheet: nothing is inert', () => {
+      portrait(false)
+      mockBca()
+      const { container } = render(<RouteScreen onOpenManifest={() => {}} />)
+      fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
+      expect(container.querySelector('[inert]')).toBeNull()
+    })
   })
 
   it('header has no GAME LOG lines or log notes; the next stop card still shows the line', () => {

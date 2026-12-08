@@ -76,6 +76,8 @@ export function RouteWarnings({ plan, manual }: { plan: PlanView; manual: boolea
 export function RouteHeader({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, start, onSetStart, qtTotal = null, qtPartial = false }: RouteHeaderProps): React.JSX.Element {
   const next = plan.nextStop
   const moves = next ? pickDropText(next) : null
+  // no stops: STOPS and DISTANCE are missing values, so they show — like the ROUTE method (route layout spec)
+  const noStops = plan.stops.length === 0
   return (
     <header className="route-header panel">
       <div className="next-stop">
@@ -109,11 +111,17 @@ export function RouteHeader({ plan, locationById, manual, busy, emptyText, onSto
       </div>
       <div className="route-totals mono">
         <span className="total">
-          <span className="total-value">{plan.stopCount}</span> <span className="total-label label">STOPS</span>
+          <span className="total-value">{noStops ? '—' : plan.stopCount}</span> <span className="total-label label">STOPS</span>
         </span>
         <span className="total">
           <span className="total-value">
-            {plan.travelGm.toFixed(1)} <span className="run-unit">Gm</span>
+            {noStops ? (
+              '—'
+            ) : (
+              <>
+                {plan.travelGm.toFixed(1)} <span className="run-unit">Gm</span>
+              </>
+            )}
           </span>
           <span className="total-label label">DISTANCE</span>
         </span>

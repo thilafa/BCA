@@ -1111,11 +1111,8 @@ button.primary {
 
 .next-stop {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 16px;
   flex: 1;
-  min-width: 260px;
 }
 
 .next-name {
@@ -1232,6 +1229,8 @@ button.primary {
   max-height: 60%;
   overflow-y: auto;
   display: grid;
+  /* one column the stack's width: a message's widest word or button never widens it past the stack (and clips it) */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 8px;
   pointer-events: none;
@@ -1244,6 +1243,26 @@ button.primary {
 
 .route-messages > * {
   pointer-events: auto;
+  min-width: 0;
+}
+
+/*
+ * A banner in the stack: its message and its list take the full width and wrap normally; its buttons go on a row
+ * of their own at the right (56 px touch targets kept). Nothing in it is wider than the stack.
+ */
+.route-messages > .banner {
+  flex-wrap: wrap;
+}
+
+.route-messages > .banner > span,
+.route-messages > .banner > ul {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.route-messages > .banner > :is(span, ul) + button {
+  margin-left: auto;
 }
 
 /* STOP DONE is exempt from the 60 % cap: up to the zone's height, the stack scrolls and its action row stays in view */
@@ -1851,6 +1870,8 @@ button.primary {
   padding: 0;
   list-style: none;
   overflow-x: auto;
+  /* a thin scrollbar (Chromium 121+, Silk): it stays inside the timeline's 12 px allowance for it */
+  scrollbar-width: thin;
 }
 
 .hold-bar {
@@ -4219,26 +4240,41 @@ p.red {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(220px, 32vh) minmax(0, 1fr);
   }
-  /* the header's first row: the stop alone, on one line (the give-way above ellipsizes it), never a second */
+  /*
+   * the header's first row: the stop alone, on one line (the give-way above ellipsizes it), never a second. One
+   * height in every state (no contract, a stop with its FROM line, START NOT SET's 56 px SET): the body below never
+   * moves when the first contract arrives or the run ends
+   */
   .next-stop {
     flex-basis: 100%;
     flex-wrap: nowrap;
+    height: var(--control-h);
   }
   /*
    * Fix round 1: the header in two rows: the stop, then the totals (compact, as on short viewports) with STOP DONE,
    * AUTO-ORDER and MANUAL together at the right. It wraps at every height: this block comes after the short one's
    * one-row header (flex-wrap: nowrap), so a small window (800×700) gets the two rows too (fix round 2). Two rows
-   * only (route layout spec): the totals take a zero basis, so they never push the buttons to a third row; on a
-   * window too narrow for them all, the last total is cut at the row's end instead
+   * only (route layout spec): the totals take a zero basis, so they never push the buttons to a third row.
    */
   .route-header {
     flex-wrap: wrap;
   }
+  /*
+   * Never a cut number: the totals wrap inside a box one total high, so a total that does not fit drops to a hidden
+   * second line whole. The last ones go first: QT, then DISTANCE; STOPS stays.
+   */
   .route-totals {
+    /* a total's value (20 px), its gap and its 11 px label, with a little room */
+    --total-h: 38px;
     flex: 1 1 0;
+    flex-wrap: wrap;
     min-width: 0;
+    height: var(--total-h);
     overflow: hidden;
-    gap: 14px;
+    gap: 0 14px;
+  }
+  .route-totals .total {
+    height: var(--total-h);
   }
   /*
    * STOP DONE as a sheet over the whole body (route layout spec): the stack, with the panel first, is fixed at the

@@ -56,6 +56,8 @@ const short = media('(max-height: 820px)')
  * screens, the portrait header's first row (Task 4). Unconditional rules, kept in place after the base header rules
  */
 const giveWay = css.slice(css.indexOf("The NEXT STOP header's give-way"), css.indexOf('below 1280 px wide the map zone is too narrow'))
+// the slice hangs on two comments: if either moves, indexOf gives -1 and the slice silently becomes another region
+if (!giveWay.includes('.next-title') || !giveWay.includes('.next-stop .chip-row')) throw new Error("routeLayout.test: the give-way slice lost its anchors")
 /** below 1280 px wide the map zone is too narrow beside the system tabs: the message stack goes under them */
 const underTabs = media('(max-width: 1279px)')
 const narrow = media('(max-width: 1100px)')
@@ -238,6 +240,21 @@ describe('the message stack over the map (route layout spec)', () => {
     expect(rule(underTabs, '.route-messages')).toMatchObject({ top: '78px', width: 'min(560px, calc(100% - 24px))' })
   })
 
+  it("nothing in the stack is wider than the stack: one column the stack's width, its messages free to shrink", () => {
+    expect(rule(css, '.route-messages')['grid-template-columns']).toBe('minmax(0, 1fr)')
+    expect(rule(css, '.route-messages > *')['min-width']).toBe('0')
+  })
+
+  it("a banner in the stack: message and list at full width, wrapping; its buttons on their own row at the right", () => {
+    expect(rule(css, '.route-messages > .banner')['flex-wrap']).toBe('wrap')
+    // the message's span and its list share one rule (the selector list ends in the list)
+    expect(css).toMatch(/\.route-messages > \.banner > span,\s*\.route-messages > \.banner > ul \{/)
+    expect(rule(css, '.route-messages > .banner > ul')).toMatchObject({ flex: '1 1 100%', 'min-width': '0', 'overflow-wrap': 'anywhere' })
+    expect(rule(css, '.route-messages > .banner > :is(span, ul) + button')['margin-left']).toBe('auto')
+    // the STOP DONE panel's summary, actions and rows wrap within it
+    for (const sel of ['.stop-done-summary', '.stop-done-actions', '.stop-done-row', '.stop-done-boxes']) expect(rule(css, sel)['flex-wrap'], sel).toBe('wrap')
+  })
+
   it('STOP DONE takes up to the map zone height, its action row sticky (Review Focus 1)', () => {
     expect(rule(css, '.route-messages:has(.stop-done-panel)')['max-height']).toBe('calc(100% - 24px)')
     expect(rule(css, '.route-messages .stop-done-panel')).toMatchObject({ 'max-height': 'none', overflow: 'visible' })
@@ -264,6 +281,27 @@ describe('the message stack over the map (route layout spec)', () => {
     expect(rule(giveWay, '.next-name')['text-overflow']).toBe('ellipsis')
     // the totals take a zero basis on the second row: they never push STOP DONE / the order toggle to a third
     expect(rule(narrowest, '.route-totals')).toMatchObject({ flex: '1 1 0', 'min-width': '0', overflow: 'hidden' })
+  })
+
+  it('the portrait header has one height in every state: its first row is one control high, no contract, a stop or START NOT SET', () => {
+    expect(rule(narrowest, '.next-stop').height).toBe('var(--control-h)')
+    // the second row: 56 px buttons and totals one total high, so neither row changes with what it shows
+    expect(rule(narrowest, '.route-totals').height).toBe('var(--total-h)')
+  })
+
+  it('portrait totals are never cut mid-number: one total high, a total that does not fit wraps out of view whole (QT, then DISTANCE)', () => {
+    const totals = rule(narrowest, '.route-totals')
+    expect(totals).toMatchObject({ 'flex-wrap': 'wrap', overflow: 'hidden', height: 'var(--total-h)' })
+    expect(parseFloat(totals['--total-h']!)).toBeGreaterThanOrEqual(20 + 2 + 11)
+    expect(rule(narrowest, '.route-totals .total').height).toBe('var(--total-h)')
+    // the totals' order puts QT last, then DISTANCE: the last ones wrap away first (RouteHeader)
+  })
+
+  it('the base .next-stop keeps no declaration the give-way always overrides', () => {
+    const base = rule(css, '.next-stop')
+    expect(base['flex-wrap']).toBeUndefined()
+    expect(base['min-width']).toBeUndefined()
+    expect(base.gap).toBeUndefined()
   })
 
   it('the header never wraps on wide screens and no banner sits in the page flow', () => {

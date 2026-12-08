@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { messageKeepOut } from '../../../src/client/components/map/messageKeepOut'
 
 const rect = (left: number, top: number, width: number, height: number): DOMRect =>
@@ -21,8 +21,22 @@ function zone(messages: number): { canvas: HTMLElement; stack: HTMLElement } {
 }
 
 describe('messageKeepOut (route layout: the map cards keep out of the message stack)', () => {
-  it("gives the stack's right and bottom edges from the canvas's top left", () => {
-    expect(messageKeepOut(zone(2).canvas)).toEqual({ right: 458, bottom: 178 })
+  it("gives the stack's whole rectangle from the canvas's top left", () => {
+    expect(messageKeepOut(zone(2).canvas)).toEqual({ left: -2, top: -2, right: 458, bottom: 178 })
+  })
+
+  it('reads the stack once per frame: later calls in the same tick reuse it, the next tick reads again', async () => {
+    const { canvas, stack } = zone(1)
+    const read = vi.spyOn(stack, 'getBoundingClientRect')
+    const style = vi.spyOn(window, 'getComputedStyle')
+    expect(messageKeepOut(canvas)).toEqual(messageKeepOut(canvas))
+    messageKeepOut(canvas)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(style).toHaveBeenCalledTimes(1)
+    await Promise.resolve()
+    messageKeepOut(canvas)
+    expect(read).toHaveBeenCalledTimes(2)
+    style.mockRestore()
   })
 
   it('is null with no message, outside the Route screen, or without a canvas', () => {

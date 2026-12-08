@@ -108,15 +108,18 @@ export function overlayPlacement(
   if (keepOut) {
     // route layout: a card under the message stack (the map zone's top left) moves down below it, when it fits there
     const left = side === 'right' ? at[0] + gap : at[0] - gap - box.w
-    const under = left < keepOut.right && top + dy < keepOut.bottom
+    // a real overlap with the stack's whole rectangle: a card wholly above, beside or below it stays put
+    const under = left < keepOut.right && left + box.w > keepOut.left && top + dy < keepOut.bottom && top + dy + box.h > keepOut.top
     const below = keepOut.bottom + margin - top
     if (under && top + below + box.h <= view.height - margin) return { side, dy: below }
   }
   return { side, dy }
 }
 
-/** the message stack's area over the map, from the canvas's top left (px): its right and bottom edges */
+/** the message stack's area over the map, from the canvas's top left (px): its whole rectangle */
 export interface KeepOut {
+  left: number
+  top: number
   right: number
   bottom: number
 }

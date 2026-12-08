@@ -18,7 +18,7 @@ import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 import { DoneStops } from '../components/route/DoneStops'
 import { HoldTimeline } from '../components/route/HoldTimeline'
 import { RouteHeader, RouteWarnings } from '../components/route/RouteHeader'
-import { RouteMessages } from '../components/route/RouteMessages'
+import { RouteMessages, SheetBackdrop } from '../components/route/RouteMessages'
 import { logNoteText, reorderedLocationIds, unroutedObjectives } from '../components/route/routeModel'
 import { StartRow } from '../components/route/StartRow'
 import { NOTHING_TO_RECORD_HERE, StopDonePanel } from '../components/route/StopDonePanel'
@@ -225,8 +225,8 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
       />
       <div className="route-body">
         <div className="route-map-zone route-chart panel">
-          {/* below 900 px STOP DONE is a sheet over the body: this dims it and swallows taps (CSS; hidden wider) */}
-          {panelShown && <div className="route-sheet-backdrop" />}
+          {/* below 900 px STOP DONE is a sheet over the body: this dims it, swallows taps and makes the rest inert */}
+          {panelShown && <SheetBackdrop />}
           <RouteMessages>
             {panelShown && stopDoneOpen && next && (
               <StopDonePanel
@@ -309,11 +309,14 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
             {plan.stops.length === 0 ? (
               <section className="route-empty" aria-label={emptyText}>
                 <p className="label">{emptyText}</p>
-                <p className="label">ACCEPT A CONTRACT IN GAME, OR</p>
+                {/* the line leads to + CONTRACT: without the button it would end on a dangling OR */}
                 {onAddContract && (
-                  <button type="button" className="primary touch-target" onClick={onAddContract}>
-                    + CONTRACT
-                  </button>
+                  <>
+                    <p className="label">ACCEPT A CONTRACT IN GAME, OR</p>
+                    <button type="button" className="primary touch-target" onClick={onAddContract}>
+                      + CONTRACT
+                    </button>
+                  </>
                 )}
               </section>
             ) : (
