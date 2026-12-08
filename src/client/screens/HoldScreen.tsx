@@ -42,7 +42,7 @@ import { PastStopPanel } from '../components/hold/PastStopPanel'
 import { loadedAtText } from '../components/route/pastStopText'
 import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, type RowTarget } from '../components/hold/StopChecklist'
 import { StopHeader } from '../components/hold/StopHeader'
-import { arrivalOf, boxInfo, holdCargo, holdIssues, holdLegend, nextDrop, type BoxInfo } from '../components/hold/stopView'
+import { arrivalOf, blockedStops, boxInfo, holdCargo, holdLegend, nextDrop, unplacedOf, type BoxInfo } from '../components/hold/stopView'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 import { overlayScene, overlaySteps } from '../overlay/overlayModel'
 
@@ -212,6 +212,12 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   // the hold plan's warnings: DISMISS hides one on this device while it still says the same
   const pending = useDismissed('hold', Object.fromEntries((plan?.hold.warnings ?? []).map((w) => [w, w])))
 
+  // the stops whose unload is really blocked, from the stop on view on (HWC-R1); a hook, so above the data guard (HWC-R6)
+  const blocked = useMemo(
+    () => (plan && plan.stops.length > 0 ? blockedStops(plan.hold.hold, plan.hold, Math.min(offset, plan.stops.length - 1)) : []),
+    [plan, offset]
+  )
+
   if (!state || !plan) {
     return (
       <section className="panel placeholder" aria-label="HOLD">
@@ -311,6 +317,13 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   // highlighted; AFTER LOADING shows step.placements (what stays aboard plus this stop's loads at their
   // planned spots) with the loads highlighted. No box carries its group letter: its colour is its destination.
   const arrival = step ? arrivalOf(plan.hold, index) : null
+  // one line per stop from this one on whose unload is really blocked (HWC-R1); the check runs above the data guard
+  const blockedLines = blocked.map((b) => ({
+    stopIndex: b.stopIndex,
+    stop: stops[b.stopIndex] ? nameOf(stops[b.stopIndex]!.locationId) : '—',
+    stuck: b.stuck.map(info),
+    liftOut: b.liftOut.length
+  }))
   const placements: BoxPlacement[] = step ? (phase === 'before' ? arrival!.placements : step.placements) : []
   // BEFORE: the unloads with their pull order (1, 2… as in the UNLOAD rows); AFTER LOADING: the loads, unnumbered
   const highlight: Record<string, string> = Object.fromEntries(
@@ -645,8 +658,9 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
               ) : (
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>
               )}
+              {/* over the canvas foot: the lines coming and going with box moves never resize the canvas (HWC-R7) */}
+              {step && arrival && <HoldIssues blocked={blockedLines} unplaced={unplacedOf(arrival, step).map(info)} nearFull={nearFull} />}
             </div>
-            {step && arrival && <HoldIssues issues={holdIssues(arrival, step)} info={info} nearFull={nearFull} />}
           </div>
           <div className="hold-side">
             {pastStopPanel}

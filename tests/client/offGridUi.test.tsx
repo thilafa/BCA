@@ -231,14 +231,14 @@ describe('layout misses near full (MP-R9)', () => {
   const info = () => ({ id: 'b', objectiveId: 'o', contractId: 'c', size: 16, commodity: 'Gold', contract: 'CX', destination: null, destId: null })
 
   it('below 90% a box without a spot is the red layout warning', () => {
-    render(<HoldIssues issues={[{ boxId: 'b', kind: 'unplaced' }]} info={info} nearFull={false} />)
-    const li = screen.getByText(/DOESN'T FIT THE DELIVERY-ORDER LAYOUT/)
+    render(<HoldIssues blocked={[]} unplaced={[info()]} nearFull={false} />)
+    const li = screen.getByText(/DOESN'T FIT THE DELIVERY-ORDER LAYOUT/).closest('li')!
     expect(li).toHaveClass('red')
   })
 
   it('at 90% or more it is amber: NO PLANNED SPOT — PLACE WHERE IT FITS', () => {
-    render(<HoldIssues issues={[{ boxId: 'b', kind: 'unplaced' }]} info={info} nearFull />)
-    const li = screen.getByText(/NO PLANNED SPOT — PLACE WHERE IT FITS/)
+    render(<HoldIssues blocked={[]} unplaced={[info()]} nearFull />)
+    const li = screen.getByText(/NO PLANNED SPOT — PLACE WHERE IT FITS/).closest('li')!
     expect(li).toHaveClass('amber')
     expect(screen.queryByText(/DELIVERY-ORDER LAYOUT/)).toBeNull()
   })
