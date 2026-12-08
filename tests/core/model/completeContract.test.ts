@@ -11,6 +11,7 @@ import { canRestore, completionSummary } from '@core/model/complete'
 import { earningsFor } from '@core/model/earnings'
 import { Store } from '@core/model/store'
 import { emptyState, type AppState, type PickupLeg } from '@core/model/types'
+import { qtLeg } from '@core/plan/qt'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
@@ -18,6 +19,8 @@ const T0 = '2026-12-08T10:00:00.000Z'
 const locId = (name: string): string => ref.locations.find((l) => l.name === name)!.id
 const A = locId('Port Tressler')
 const B = locId('Everus Harbor')
+const C = locId('Baijini Point')
+const legOf = (from: string, to: string) => qtLeg(ref.locationById.get(from), ref.locationById.get(to), ref.locations)
 const SHIP = 'Crusader C2 Hercules Starlifter'
 const bay = holdFor(SHIP, ref.holdData, ref.ships.find((s) => s.name === SHIP)!.scu).bays.find((b) => b.autoLoad)!
 const place = (boxId: string, x = 0): BoxPlacement => ({ boxId, bayId: bay.id, x, y: 0, z: 0, w: 2, l: 2, h: 2, rotated: false })
@@ -33,12 +36,12 @@ function clocked(initial: AppState = emptyState()): { store: Store; at: (min: nu
 
 const leg = (id: string, location: string | null, scu: number | null = null): PickupLeg => ({ id, location, rawLocation: null, scu, source: 'user' })
 /** K: 16 Iron from B to A, reward 1000 */
-const manual = (id: string, scuTotal = 16, reward: number | null = 1000): Command => ({
+const manual = (id: string, scuTotal = 16, reward: number | null = 1000, destination = A): Command => ({
   type: 'contract.manual',
   origin: 'user',
   contract: {
     id, title: id, status: 'active', origin: 'user', acceptedAt: T0, reward, maxBoxSize: 8,
-    objectives: [{ id: `${id}:0`, commodity: 'Iron', rawCommodity: 'Iron', scuTotal, destination: A, rawDestination: null, pickups: [leg(`${id}:0~p0`, B, scuTotal)] }],
+    objectives: [{ id: `${id}:0`, commodity: 'Iron', rawCommodity: 'Iron', scuTotal, destination, rawDestination: null, pickups: [leg(`${id}:0~p0`, B, scuTotal)] }],
     provenance: {}, conflicts: []
   }
 })
@@ -265,7 +268,7 @@ describe('cargo commands on a contract that is no longer active (CC-R7, CC-R8)',
     // M waits at B; K is aboard for A
     ok(store.dispatch(end('K', 'completed', 'log')))
     const stops = store.state.run!.stops.length
-    at(5)
+    at(90)
     // built from the hold view before the completion: K's boxes settled, then delivered, then M picked up
     ok(store.dispatchAll([
       { type: 'box.placeConfirmed', origin: 'user', placements: [place('K:0#0'), place('K:0#1', 2)] },
@@ -279,5 +282,61 @@ describe('cargo commands on a contract that is no longer active (CC-R7, CC-R8)',
     // only M's pickup was recorded
     expect(s.run!.stops).toHaveLength(stops + 1)
     expect(s.run!.stops.at(-1)!.cargo).toEqual([{ contractId: 'M', side: 'pick', scu: 16, boxes: 2 }])
+  })
+})
+
+describe('the stops a completion records keep the run in time order (CC-R9)', () => {
+  /** K (B→A) and N (B→C) picked up at B at T0, N delivered at C at T0+120 */
+  function twoRuns(): Store {
+    const { store, at } = clocked()
+    ok(store.dispatchAll([manual('K'), manual('N', 16, 1000, C), pick('K', 16), pick('N', 16)]))
+    at(120)
+    ok(store.dispatch(drop('N', 16)))
+    return store
+  }
+  const places = (s: AppState): (string | null)[] => s.run!.stops.map((x) => x.place)
+
+  it('a log completion stamped before the last stop goes in its place, and the next stop’s leg starts there', () => {
+    const store = twoRuns()
+    ok(store.dispatch({ type: 'contract.ended', origin: 'log', id: 'K', status: 'completed', at: '2026-12-08T11:00:00.000Z' }))
+    const stops = store.state.run!.stops
+    expect(places(store.state)).toEqual([B, A, C])
+    expect(stops[1]!.at).toBe('2026-12-08T11:00:00.000Z')
+    expect(stops[1]!.leg).toEqual(legOf(B, A))
+    expect(stops[2]!.leg).toEqual(legOf(A, C))
+  })
+
+  it('an earlier stop at the same place joins only within STOP_MERGE_MS, either way in time', () => {
+    const { store, at } = clocked()
+    ok(store.dispatchAll([manual('K'), manual('L'), pick('K', 16), pick('L', 16)]))
+    at(120)
+    ok(store.dispatch(drop('L', 16)))
+    // K's completion logged 90 min before L's drop at the same place: its own stop, before it
+    ok(store.dispatch({ type: 'contract.ended', origin: 'log', id: 'K', status: 'completed', at: '2026-12-08T10:30:00.000Z' }))
+    expect(places(store.state)).toEqual([B, A, A])
+    expect(store.state.run!.stops[1]!.cargo).toEqual([{ contractId: 'K', side: 'drop', scu: 16, boxes: 2 }])
+  })
+
+  it('a completion logged a few minutes before the last stop there joins it', () => {
+    const { store, at } = clocked()
+    ok(store.dispatchAll([manual('K'), manual('L'), pick('K', 16), pick('L', 16)]))
+    at(120)
+    ok(store.dispatch(drop('L', 16)))
+    ok(store.dispatch({ type: 'contract.ended', origin: 'log', id: 'K', status: 'completed', at: '2026-12-08T11:50:00.000Z' }))
+    expect(places(store.state)).toEqual([B, A])
+    expect(store.state.run!.stops[1]!.cargo.map((c) => c.contractId)).toEqual(['L', 'K'])
+  })
+
+  it('RESTORE that takes out a stop in the middle measures the next stop’s leg from the one before (CC-R3)', () => {
+    const { store, at } = clocked()
+    ok(store.dispatchAll([manual('K'), manual('N', 16, 1000, C), pick('K', 16), pick('N', 16)]))
+    at(30)
+    ok(store.dispatch(end('K')))
+    at(120)
+    ok(store.dispatch(drop('N', 16)))
+    expect(places(store.state)).toEqual([B, A, C])
+    ok(store.dispatch(restore('K')))
+    expect(places(store.state)).toEqual([B, C])
+    expect(store.state.run!.stops[1]!.leg).toEqual(legOf(B, C))
   })
 })

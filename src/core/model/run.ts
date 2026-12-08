@@ -121,19 +121,38 @@ function withMove(list: StopMove[], move: StopMove): StopMove[] {
   return list.map((m, i) => (i === at ? { ...m, scu: m.scu + move.scu, boxes: m.boxes + move.boxes } : m))
 }
 
-/** records the stop a cargo command belongs to: the run's last stop when it is the same place and recent, else a new one */
+/** the quantum jumps between two places; none to or from an unknown place */
+const legBetween = (from: string | null, to: string | null, ref: ReferenceData): StopRecord['leg'] =>
+  from !== null && to !== null ? qtLeg(ref.locationById.get(from), ref.locationById.get(to), ref.locations) : null
+
+/** the place the run started from for its first stop at `place`: where it started, unless that is `place` */
+const startOf = (run: Run, place: string | null): string | null => (run.origin != null && run.origin !== place ? run.origin : null)
+
+/**
+ * Records the stop a cargo command belongs to, in time order (CC-R9): a stop at the same place within STOP_MERGE_MS
+ * either way joins it (the stop just before it in time, else the one just after); otherwise a new stop goes after
+ * every stop not later than it — the end, except for a completion stamped with an older log time — and the stop after
+ * it, if any, is measured from it.
+ */
 function recordStop(run: Run, before: AppState, place: string | null, cargo: StopCargo, move: StopMove, ref: ReferenceData, now: string): Run {
-  const last = run.stops[run.stops.length - 1]
-  if (last && last.place === place && Date.parse(now) - Date.parse(last.at) <= STOP_MERGE_MS) {
-    const merged: StopRecord = { ...last, cargo: withCargo(last.cargo, cargo), moves: withMove(last.moves ?? [], move) }
-    return { ...run, stops: [...run.stops.slice(0, -1), merged] }
+  const stops = run.stops
+  const t = Date.parse(now)
+  let at = stops.length
+  while (at > 0 && Date.parse(stops[at - 1]!.at) > t) at--
+  for (const i of [at - 1, at]) {
+    const s = stops[i]
+    if (s && s.place === place && Math.abs(t - Date.parse(s.at)) <= STOP_MERGE_MS) {
+      const merged: StopRecord = { ...s, cargo: withCargo(s.cargo, cargo), moves: withMove(s.moves ?? [], move) }
+      return { ...run, stops: stops.map((x, j) => (j === i ? merged : x)) }
+    }
   }
-  // the leg flown to it: from the stop before, else from where the run started or the START, whichever differs;
-  // none to or from an unknown place
-  const from = last ? last.place : ([run.origin, before.currentLocation].find((id) => id != null && id !== place) ?? null)
-  const leg = from !== null && place !== null ? qtLeg(ref.locationById.get(from), ref.locationById.get(place), ref.locations) : null
-  const record: StopRecord = { place, at: now, cargo: [cargo], moves: [move], leg }
-  return { ...run, stops: [...run.stops, record] }
+  // the leg flown to it: from the stop before, else (the run's first stop) from where the run started or the START,
+  // whichever differs
+  const from = at > 0 ? stops[at - 1]!.place : stops.length === 0 ? ([run.origin, before.currentLocation].find((id) => id != null && id !== place) ?? null) : startOf(run, place)
+  const record: StopRecord = { place, at: now, cargo: [cargo], moves: [move], leg: legBetween(from, place, ref) }
+  const next = stops[at]
+  const after = next ? [{ ...next, leg: legBetween(place, next.place, ref) }, ...stops.slice(at + 1)] : []
+  return { ...run, stops: [...stops.slice(0, at), record, ...after] }
 }
 
 /** a contract's objectives whose delivered SCU went up (`sign` 1) or down (-1) from `before` to `after`, and by how much */
@@ -148,9 +167,9 @@ function deliveredBy(before: AppState, after: AppState, contractId: string, sign
 
 /**
  * Takes `scu` of an objective's drops back out of the run's stops, latest first (CC-R3): a move and its contract's cargo
- * entry shrink (boxes in proportion) or go, and a stop left with no cargo goes.
+ * entry shrink (boxes in proportion) or go, and a stop left with no cargo goes (the stop after it measured anew).
  */
-function unrecordDrop(run: Run, objectiveId: string, scu: number): Run {
+function unrecordDrop(run: Run, objectiveId: string, scu: number, ref: ReferenceData): Run {
   let left = scu
   const stops = [...run.stops]
   for (let i = stops.length - 1; i >= 0 && left > 0; i--) {
@@ -164,8 +183,12 @@ function unrecordDrop(run: Run, objectiveId: string, scu: number): Run {
     const cargo = stop.cargo.flatMap((c) =>
       c.contractId !== move.contractId || c.side !== 'drop' ? [c] : c.scu - take > 0 ? [{ ...c, scu: c.scu - take, boxes: Math.max(0, c.boxes - boxes) }] : []
     )
-    if (cargo.length === 0) stops.splice(i, 1)
-    else stops[i] = { ...stop, cargo, moves }
+    if (cargo.length === 0) {
+      stops.splice(i, 1)
+      // the stop after it is measured from the one before it now (CC-R9)
+      const next = stops[i]
+      if (next) stops[i] = { ...next, leg: legBetween(i > 0 ? stops[i - 1]!.place : startOf(run, next.place), next.place, ref) }
+    } else stops[i] = { ...stop, cargo, moves }
   }
   return { ...run, stops }
 }
@@ -199,7 +222,7 @@ export function trackRun(before: AppState, after: AppState, cmd: Command, ref: R
   }
   // CC-R3: RESTORE of a contract the owner completed takes that drop back out of the run
   if (cmd.type === 'contract.restore') {
-    for (const [objectiveId, scu] of deliveredBy(before, after, cmd.id, -1)) run = unrecordDrop(run, objectiveId, scu)
+    for (const [objectiveId, scu] of deliveredBy(before, after, cmd.id, -1)) run = unrecordDrop(run, objectiveId, scu, ref)
   }
   return run === after.run ? after : { ...after, run }
 }
