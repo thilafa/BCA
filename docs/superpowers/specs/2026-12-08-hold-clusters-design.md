@@ -76,22 +76,25 @@ form one group.
 
 **Bands.** In a bay that is one of several in its room (the Ironclad's four bays), destinations share it by bands
 along the depth from the exit: a box never shares depth rows with a box of another destination aboard at the same
-time. On the Ironclad every such band touches the side aisle ("columns along the aisle"). In a bay alone in its room,
-the bands run across (full-depth columns from the wall), so every destination reaches the door. This is the existing
-`sharesRow` rule keyed by destination instead of by delivery stop.
+time. On the Ironclad every such band touches the side aisle ("columns along the aisle"). In a bay alone in its room
+there is no row rule (as before, only stacking on another destination's cargo is barred) and a group grows across,
+from the wall. This is the existing `sharesRow` rule keyed by destination instead of by delivery stop (HC-R4).
 
-**Order.** Groups are placed one after the other, each whole: groups with boxes already fixed or pinned first (largest
-fixed volume first), then by total SCU, largest first, ties by key. This order does not depend on the route order.
-Inside a group, boxes go in load order (aboard first, then by pickup), biggest first within a pickup.
+**Order.** Groups are placed one after the other, each whole, by total SCU, largest first, ties by key — never by what
+is aboard or by route order, so every re-plan gives each destination the same bays (HC-R7; an earlier draft placed
+groups with fixed boxes first, which let a small destination take the big bay a larger one needed at the next
+re-plan). Boxes aboard are seeds either way and never move. Inside a group, boxes go in load order (aboard first, then
+by pickup), biggest first within a pickup.
 
 **Bays of a group.** A box tries the bays already holding its group first (most of the group first). Only when none
 has a legal spot does it open another bay, chosen to keep the group in as few bays as possible:
 - a bay that can take the whole remainder of the group (free volume during the group's stay, rows used by other
-  groups excluded), nearest the group's other bays first, then the tightest fit (a band in a shared bay before a whole
-  empty one);
+  groups excluded), nearest the group's other bays first; for a group's first bay a whole empty bay before a shared
+  one; then the tightest fit (for a remainder, a band in a shared neighbouring bay);
 - else the bay with the most free volume (a whole bay), nearest first.
 
-**Spot in a bay.** Among legal spots (no clash, support as today, bay box limit, band rule): least growth of the
+**Spot in a bay.** Among legal spots (no clash, support as today, bay box limit, band rule, never directly under a box
+already aboard when it loads, HC-R9): least growth of the
 group's extent along the band axis, then touching a box of its group, then fewer boxes of other groups in its way
 toward the exit (delivery order as a **tie-break**), then lowest, then direction: a group's first box in a bay goes to
 the deep end unless the group leaves first of the groups aboard with it (then the exit end); later boxes grow toward
