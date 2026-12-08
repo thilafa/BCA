@@ -169,7 +169,7 @@ describe('the GAME LOG line opens the same panel, for its part', () => {
   it('scoped to the part; CONFIRM STOP records it with the line confirmed, the stop stays next', () => {
     const api = mock(PICKUP)
     render(<RouteScreen onOpenManifest={() => {}} />)
-    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /GAME LOG: PICKUP DONE/ }))
+    fireEvent.click(within(document.querySelector('.route-side .stop-card.next') as HTMLElement).getByRole('button', { name: /GAME LOG: PICKUP DONE/ }))
     expect(panel()).toHaveTextContent('PICK 100 SCU · 7 BOX (EST)')
     expect(panel()).toHaveTextContent('DROP —')
     expect(api.sendBatch).not.toHaveBeenCalled()
@@ -228,6 +228,16 @@ describe('fix round 1 minors', () => {
     expect(within(panel()).queryByRole('button', { name: 'ADJUST SCU' })).toBeNull()
   })
 
+  it('route layout: both action rows (CONFIRM STOP and CONFIRM & NEXT) carry the sticky action row class', () => {
+    renderPanel([row()])
+    const actions = () => within(panel()).getByRole('button', { name: 'CANCEL' }).parentElement!
+    expect(actions()).toHaveClass('stop-done-actions', 'sticky-actions')
+    expect(within(actions()).getByRole('button', { name: 'CONFIRM STOP' })).toBeInTheDocument()
+    fireEvent.click(within(panel()).getByRole('button', { name: 'ADJUST SCU' }))
+    expect(actions()).toHaveClass('stop-done-actions', 'sticky-actions')
+    expect(within(actions()).getByRole('button', { name: 'CONFIRM & NEXT' })).toBeInTheDocument()
+  })
+
   it('M5: box counts of a known amount say the planned boxes making that total are recorded', () => {
     renderPanel([row({ key: 'drop:C1:0', side: 'drop', legId: null, objectiveId: 'C1:0', commodity: 'Agricium', planned: 16, boxes: [16], estimated: false, initial: 16, legAmount: false, max: 16 })])
     fireEvent.click(within(panel()).getByRole('button', { name: 'ADJUST SCU' }))
@@ -275,7 +285,7 @@ describe('owner bug: CONFIRM STOP on the plan the client gets (JSON: nextStop is
   it('a GAME LOG line on the same plan records its part', () => {
     const api = onWire(mock({ 'M/pickup/0': { missionId: 'M', side: 'pickup', index: 0, at: '2026-11-27T01:30:00.000Z', handled: false, stop: 'tressler' } }))
     render(<RouteScreen onOpenManifest={() => {}} />)
-    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /GAME LOG: PICKUP DONE/ }))
+    fireEvent.click(within(document.querySelector('.route-side .stop-card.next') as HTMLElement).getByRole('button', { name: /GAME LOG: PICKUP DONE/ }))
     fireEvent.click(within(panel()).getByRole('button', { name: 'CONFIRM STOP' }))
     expect(sent(api)).toContainEqual(expect.objectContaining({ type: 'cargo.pickedUp', legId: 'M:0~p0', scu: 100 }))
   })

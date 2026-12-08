@@ -42,9 +42,24 @@ describe('HoldTimeline', () => {
     expect(bars[0]!.querySelector('.hold-fill')).toHaveStyle({ height: '100%' })
   })
 
-  it('shows empty bars and a note when no ship is selected', () => {
-    render(<HoldTimeline stops={stops()} capacity={null} />)
-    expect(screen.getByText('NO SHIP SELECTED')).toBeInTheDocument()
-    for (const bar of screen.getAllByTestId('hold-bar')) expect(bar.querySelector('.hold-fill')).toHaveStyle({ height: '0%' })
+  it('NO SHIP SELECTED replaces the bars inside the section', () => {
+    const { container } = render(<HoldTimeline stops={stops()} capacity={null} />)
+    const section = container.querySelector('section[aria-label="Hold timeline"]')!
+    expect(section.querySelector('ol')).toBeNull()
+    const note = section.querySelector('p.hold-noship')
+    expect(note).toHaveTextContent('NO SHIP SELECTED')
+    expect(note).toHaveClass('label', 'amber')
+    expect(screen.queryAllByTestId('hold-bar')).toHaveLength(0)
+  })
+
+  it('with no stops shows 4 empty placeholder bars', () => {
+    render(<HoldTimeline stops={[]} capacity={696} />)
+    const bars = screen.getAllByTestId('hold-bar-placeholder')
+    expect(bars).toHaveLength(4)
+    for (const bar of bars) {
+      expect(bar).toHaveClass('hold-bar', 'placeholder')
+      expect(bar.querySelector('.hold-fill')).toBeNull()
+    }
+    expect(screen.queryAllByTestId('hold-bar')).toHaveLength(0)
   })
 })

@@ -1099,16 +1099,11 @@ button.primary {
   min-height: 0;
 }
 
-/* a long banner scrolls inside itself instead of squeezing the chart and the list */
-.route-fixed > .banner {
-  flex-shrink: 0;
-  max-height: 18vh;
-  overflow-y: auto;
-}
-
+/* the NEXT STOP header: one row of one height from 900 px wide; it never wraps a variable row in (route layout spec) */
 .route-header {
+  flex: none;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 20px;
   padding: 12px 20px;
@@ -1116,15 +1111,13 @@ button.primary {
 
 .next-stop {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 16px;
   flex: 1;
-  min-width: 260px;
 }
 
 .next-name {
-  font-size: 44px;
+  /* 38 px: the name and its FROM line under it fit the 56 px row STOP DONE sets (route layout spec) */
+  font-size: 38px;
   line-height: 1;
   font-weight: 700;
   color: var(--cyan);
@@ -1201,8 +1194,8 @@ button.primary {
 
 .route-body {
   display: grid;
-  /* the map takes about 65 % and the stop list about 35 % */
-  grid-template-columns: minmax(0, 65fr) minmax(340px, 35fr);
+  /* the map zone fills; the side column has one fixed width, rendered in every state (route layout spec) */
+  grid-template-columns: minmax(0, 1fr) 400px;
   grid-template-rows: minmax(0, 1fr);
   gap: var(--gap-panel);
   flex: 1;
@@ -1216,6 +1209,106 @@ button.primary {
   min-height: 0;
   padding: 14px;
   overflow: hidden;
+}
+
+/* the map zone is always rendered; it anchors the message stack over the map */
+.route-map-zone {
+  position: relative;
+}
+
+/*
+ * The message stack (route layout spec): every variable message over the map zone's top left, so no zone moves.
+ * From 1280 px wide it sits beside the map's system tabs (STANTON PYRO NYX ALL, about 330 px at the top right, plus
+ * the zone's 14 px padding): 380 px keep it clear. The wrapper lets the map take a drag that starts under it.
+ */
+.route-messages {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: min(560px, calc(100% - 380px));
+  max-height: 60%;
+  overflow-y: auto;
+  display: grid;
+  /* one column the stack's width: a message's widest word or button never widens it past the stack (and clips it) */
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.route-messages:empty {
+  display: none;
+}
+
+.route-messages > * {
+  pointer-events: auto;
+  min-width: 0;
+}
+
+/*
+ * A banner in the stack: its message and its list take the full width and wrap normally; its buttons go on a row
+ * of their own at the right (56 px touch targets kept). Nothing in it is wider than the stack.
+ */
+.route-messages > .banner {
+  flex-wrap: wrap;
+}
+
+.route-messages > .banner > span,
+.route-messages > .banner > ul {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.route-messages > .banner > :is(span, ul) + button {
+  margin-left: auto;
+}
+
+/* STOP DONE is exempt from the 60 % cap: up to the zone's height, the stack scrolls and its action row stays in view */
+.route-messages:has(.stop-done-panel) {
+  max-height: calc(100% - 24px);
+}
+
+.route-messages .stop-done-panel {
+  max-height: none;
+  overflow: visible;
+}
+
+/* the panel's CONFIRM / CANCEL row: sticky at the foot of the scrolling stack, opaque over the rows under it */
+.stop-done-panel .sticky-actions {
+  position: sticky;
+  bottom: 0;
+  padding: 8px 0 2px;
+  background: var(--panel);
+}
+
+/* the portrait STOP DONE sheet's backdrop (below 900 px); wider, STOP DONE opens in the stack and needs none */
+.route-sheet-backdrop {
+  display: none;
+}
+
+/* GAME LOG notes over the map: a muted plate, so the map does not show through the text */
+.route-messages > .log-notes {
+  padding: 6px 12px;
+  border: 1px solid var(--hairline);
+  background: var(--panel);
+}
+
+/* no stops and no known position: the zone keeps its size and says so, muted and centred */
+.map-empty {
+  margin: auto;
+  text-align: center;
+  color: var(--text-2);
+}
+
+/* no stops: the side column's empty state, under the START row */
+.route-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px 0;
 }
 
 .route-side {
@@ -1528,10 +1621,6 @@ button.primary {
   min-width: 0;
 }
 
-.route-header .log-hints {
-  flex-basis: 100%;
-}
-
 .log-hint {
   display: grid;
   justify-items: start;
@@ -1551,7 +1640,6 @@ button.primary {
 .log-notes {
   display: grid;
   gap: 2px;
-  flex-basis: 100%;
   min-width: 0;
 }
 
@@ -1761,6 +1849,13 @@ button.primary {
 .hold-timeline {
   /* every bar's height; a compact layout makes them shorter, never squashes them into a chip */
   --hold-bar-h: 64px;
+  /*
+   * one fixed block size in every state: no stops, NO SHIP SELECTED or many stops never change the column. Around
+   * the bars: padding 16 + heading 17 + list margins 16 + percent 18 + index 17 + gaps 8 = 92, and 12 for the
+   * horizontal scrollbar many stops bring
+   */
+  height: calc(var(--hold-bar-h) + 104px);
+  flex: none;
   padding: 8px 0;
 }
 
@@ -1775,6 +1870,8 @@ button.primary {
   padding: 0;
   list-style: none;
   overflow-x: auto;
+  /* a thin scrollbar (Chromium 121+, Silk): it stays inside the timeline's 12 px allowance for it */
+  scrollbar-width: thin;
 }
 
 .hold-bar {
@@ -1822,6 +1919,16 @@ button.primary {
 .hold-bar.may-not-fit .hold-track {
   outline: 2px dashed var(--amber);
   outline-offset: 2px;
+}
+
+/* no stops: empty bars keep the timeline's frame */
+.hold-bar.placeholder .hold-track {
+  border: 1px dashed var(--hairline);
+}
+
+.hold-bar.placeholder .hold-pct,
+.hold-bar.placeholder .hold-index {
+  color: var(--text-2);
 }
 
 .hold-index {
@@ -3939,6 +4046,82 @@ p.red {
 }
 
 /*
+ * The NEXT STOP header's give-way (route layout spec), at every size: the one-row header from 900 px wide and on
+ * short screens, and the portrait header's first row (the stop alone: it never wraps into a second). Totals and
+ * buttons never shrink. Kept here, after the base header rules, so it wins over them.
+ */
+.next-stop {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  gap: 10px;
+}
+/*
+ * Short of room the name's FROM line gives way first (ellipsized, down to a floor that keeps the name readable),
+ * then the PICK/DROP chips, each ellipsized whole (full text in its title), never clipped mid-glyph. A zero
+ * chip (DROP 0, muted) carries nothing here: the one-row header leaves it out.
+ */
+.next-stop .chip-row {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  white-space: nowrap;
+}
+.next-stop .chip-row > .zero {
+  display: none;
+}
+.next-stop .chip-pick,
+.next-stop .chip-drop {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 8px;
+  font-size: 15px;
+}
+/*
+ * the name and its FROM line under it take the room the chips leave (basis 0, up to their own width), never
+ * under a floor: past it the chips give way instead (a basis-0 item does not shrink)
+ */
+.next-title {
+  flex: 1 1 0;
+  min-width: 180px;
+  max-width: fit-content;
+}
+/* NEXT / STOP stacked on two lines: the name keeps that room */
+.next-stop > .label {
+  flex: none;
+  width: min-content;
+}
+.next-name {
+  flex: none;
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.route-totals {
+  flex: none;
+}
+.order-toggle {
+  flex: none;
+}
+
+/* below 1280 px wide the map zone is too narrow beside the system tabs: the stack sits under them, the zone's width */
+@media (max-width: 1279px) {
+  .route-messages {
+    /* the tabs' row: the zone's padding (14) + 56 + a gap */
+    top: 78px;
+    width: min(560px, calc(100% - 24px));
+    /* clear of FIT ROUTE / RESET VIEW at the bottom too */
+    max-height: min(60%, calc(100% - 156px));
+  }
+  .route-messages:has(.stop-done-panel) {
+    max-height: calc(100% - 90px);
+  }
+}
+
+/*
  * MC-R13: the Route screen on short viewports (Fire HD 10 in full screen, 1280×800, and with Silk bars,
  * ~1280×690; small tablets, 960×600). Kept last so it wins over the base rules above; every touch
  * target keeps its 56 px.
@@ -3951,73 +4134,15 @@ p.red {
   .route-screen {
     --gap-panel: 8px;
   }
-  .route-fixed > .banner {
-    max-height: 12vh;
-  }
-  /* the NEXT STOP header on one row */
+  /* the NEXT STOP header, compact */
   .route-header {
-    flex-wrap: nowrap;
     gap: 12px;
     padding: 4px 12px;
   }
-  /* its GAME LOG lines take a row of their own under it */
-  .route-header.has-log {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-  .next-stop {
-    flex-wrap: nowrap;
-    min-width: 0;
-    overflow: hidden;
-    gap: 10px;
-  }
-  /*
-   * Short of room the name's FROM line gives way first (ellipsized, down to a floor that keeps the name readable),
-   * then the PICK/DROP chips, each ellipsized whole (full text in its title), never clipped mid-glyph. A zero
-   * chip (DROP 0, muted) carries nothing here: the one-row header leaves it out.
-   */
-  .next-stop .chip-row {
-    flex: 0 1 auto;
-    flex-wrap: nowrap;
-    min-width: 0;
-    white-space: nowrap;
-  }
-  .next-stop .chip-row > .zero {
-    display: none;
-  }
-  .next-stop .chip-pick,
-  .next-stop .chip-drop {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    padding: 2px 8px;
-    font-size: 15px;
-  }
-  /*
-   * the name and its FROM line under it take the room the chips leave (basis 0, up to their own width), never
-   * under a floor: past it the chips give way instead (a basis-0 item does not shrink)
-   */
-  .next-title {
-    flex: 1 1 0;
-    min-width: 180px;
-    max-width: fit-content;
-  }
-  /* NEXT / STOP stacked on two lines: the name keeps that room */
-  .next-stop > .label {
-    flex: none;
-    width: min-content;
-  }
   .next-name {
-    flex: none;
-    max-width: 100%;
     font-size: 28px;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .route-totals {
-    flex: none;
     gap: 14px;
   }
   .total-value {
@@ -4029,9 +4154,6 @@ p.red {
   .stop-done {
     min-width: 128px;
     font-size: 18px;
-  }
-  .order-toggle {
-    flex: none;
   }
   .route-chart {
     padding: 6px;
@@ -4066,6 +4188,8 @@ p.red {
   }
   .hold-timeline {
     --hold-bar-h: 36px;
+    /* no heading, no index row, no padding: the percent (16) and its gap (2), and 12 for the scrollbar */
+    height: calc(var(--hold-bar-h) + 32px);
     padding: 0;
   }
   .hold-timeline > h2 {
@@ -4090,7 +4214,7 @@ p.red {
 /* narrow tablets: no horizontal page scroll from 900 px up */
 @media (max-width: 1100px) {
   .route-body {
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
+    grid-template-columns: minmax(0, 1fr) 340px;
   }
   /* the ROUTE method label: room for the next stop's name */
   .route-totals .total:nth-child(3) {
@@ -4116,19 +4240,66 @@ p.red {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(220px, 32vh) minmax(0, 1fr);
   }
+  /*
+   * the header's first row: the stop alone, on one line (the give-way above ellipsizes it), never a second. One
+   * height in every state (no contract, a stop with its FROM line, START NOT SET's 56 px SET): the body below never
+   * moves when the first contract arrives or the run ends
+   */
   .next-stop {
     flex-basis: 100%;
+    flex-wrap: nowrap;
+    height: var(--control-h);
   }
   /*
    * Fix round 1: the header in two rows: the stop, then the totals (compact, as on short viewports) with STOP DONE,
    * AUTO-ORDER and MANUAL together at the right. It wraps at every height: this block comes after the short one's
-   * one-row header (flex-wrap: nowrap), so a small window (800×700) gets the two rows too (fix round 2)
+   * one-row header (flex-wrap: nowrap), so a small window (800×700) gets the two rows too (fix round 2). Two rows
+   * only (route layout spec): the totals take a zero basis, so they never push the buttons to a third row.
    */
   .route-header {
     flex-wrap: wrap;
   }
+  /*
+   * Never a cut number: the totals wrap inside a box one total high, so a total that does not fit drops to a hidden
+   * second line whole. The last ones go first: QT, then DISTANCE; STOPS stays.
+   */
   .route-totals {
-    gap: 14px;
+    /* a total's value (20 px), its gap and its 11 px label, with a little room */
+    --total-h: 38px;
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    min-width: 0;
+    height: var(--total-h);
+    overflow: hidden;
+    gap: 0 14px;
+  }
+  .route-totals .total {
+    height: var(--total-h);
+  }
+  /*
+   * STOP DONE as a sheet over the whole body (route layout spec): the stack, with the panel first, is fixed at the
+   * viewport's foot over a backdrop that dims everything and takes every tap until CONFIRM or CANCEL. Both stay in
+   * the map zone's DOM; while open the zone lifts its clip-path (it would clip them to the zone) and stacks over the
+   * side column. Nothing underneath moves: no zone changes size or place.
+   */
+  .route-map-zone:has(> .route-sheet-backdrop) {
+    clip-path: none;
+    z-index: 8;
+  }
+  .route-sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+    background: rgb(0 0 0 / 60%);
+    pointer-events: auto;
+  }
+  .route-messages:has(.stop-done-panel) {
+    position: fixed;
+    inset: auto 0 0 0;
+    width: auto;
+    max-height: 75vh;
+    padding: 12px;
   }
   .total-value {
     font-size: 20px;

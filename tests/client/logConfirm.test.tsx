@@ -30,19 +30,19 @@ const legPlan = () =>
     stops: planView().stops.map((s, i) => (i === 0 ? { ...s, picks: [line({ legId: LEG })] } : s))
   })
 const PICKUP_LINE = /GAME LOG: PICKUP DONE ✓ — CONFIRM/
+/** the next stop's card in the side column: the GAME LOG lines live there (route layout spec) */
+const nextCard = (): HTMLElement => document.querySelector('.route-side .stop-card.next') as HTMLElement
 
 beforeEach(() => vi.mocked(useBca).mockReset())
 
 describe('the GAME LOG line', () => {
-  it('shows on the NEXT STOP panel and on the next stop card, cyan-outlined, 56 px', () => {
+  it('shows on the next stop card only (route layout: not in the NEXT STOP header), cyan-outlined, 56 px', () => {
     mockBca({ plan: legPlan() }, { logCompletions: completion('pickup') })
     render(<RouteScreen onOpenManifest={() => {}} />)
-    const header = screen.getByRole('banner')
-    const inHeader = within(header).getByRole('button', { name: PICKUP_LINE })
-    expect(inHeader).toHaveClass('log-hint', 'touch-target')
-    expect(inHeader).toHaveTextContent('Agricium · CX-2291')
-    const card = document.querySelector('.stop-card.next') as HTMLElement
-    expect(within(card).getByRole('button', { name: PICKUP_LINE })).toHaveClass('log-hint')
+    expect(within(screen.getByRole('banner')).queryByRole('button', { name: PICKUP_LINE })).toBeNull()
+    const inCard = within(nextCard()).getByRole('button', { name: PICKUP_LINE })
+    expect(inCard).toHaveClass('log-hint', 'touch-target')
+    expect(inCard).toHaveTextContent('Agricium · CX-2291')
     // only the next stop asks
     expect(document.querySelectorAll('.stop-card:not(.next) .log-hint')).toHaveLength(0)
   })
@@ -56,7 +56,7 @@ describe('the GAME LOG line', () => {
   it('a tap opens the STOP DONE panel for that part; CONFIRM STOP sends one batch with the pickup and the completion confirmed', async () => {
     const api = mockBca({ plan: legPlan() }, { logCompletions: completion('pickup') })
     render(<RouteScreen onOpenManifest={() => {}} />)
-    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE }))
+    fireEvent.click(within(nextCard()).getByRole('button', { name: PICKUP_LINE }))
     expect(api.sendBatch).not.toHaveBeenCalled()
     fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'CONFIRM STOP' }))
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
@@ -68,7 +68,7 @@ describe('the GAME LOG line', () => {
         { type: 'location.setCurrent', origin: 'user', id: 'tressler' }
       ])
     )
-    await waitFor(() => expect(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE })).toBeEnabled())
+    await waitFor(() => expect(within(nextCard()).getByRole('button', { name: PICKUP_LINE })).toBeEnabled())
   })
 
   it('a leg with only an estimate opens the same panel (Polish 3: never the Hold screen)', () => {
@@ -79,7 +79,7 @@ describe('the GAME LOG line', () => {
     const c = contract({ objectives: [objective({ id: 'C1:0', commodity: 'Agricium', scuTotal: 64, pickups: legs, destination: 'seraphim' })] })
     const api = mockBca({ plan: planView({ stops: planView().stops.map((s, i) => (i === 0 ? { ...s, picks: [line({ legId: LEG, scu: 32, boxes: [16, 16], estimated: true })] } : s)) }) }, { contracts: { C1: c }, logCompletions: completion('pickup') })
     render(<RouteScreen onOpenManifest={() => {}} />)
-    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE }))
+    fireEvent.click(within(nextCard()).getByRole('button', { name: PICKUP_LINE }))
     expect(screen.getByRole('dialog', { name: 'STOP DONE' })).toHaveTextContent('PICK 32 SCU · 2 BOX (EST)')
     expect(api.sendBatch).not.toHaveBeenCalled()
   })
@@ -90,7 +90,7 @@ describe('the GAME LOG line', () => {
     mockBca({ plan: legPlan() }, { contracts: { C1: { ...c, objectives: [c.objectives[0]!, second] } }, logCompletions: completion('pickup') })
     render(<RouteScreen onOpenManifest={() => {}} />)
     // the commodities tell two contracts with the same title apart
-    const line = within(screen.getByRole('banner')).getByRole('button', { name: /^GAME LOG: PICKUP DONE FOR CX-2291 — CONFIRM/ })
+    const line = within(nextCard()).getByRole('button', { name: /^GAME LOG: PICKUP DONE FOR CX-2291 — CONFIRM/ })
     expect(line.querySelector('.log-hint-detail')).toHaveTextContent('Agricium')
   })
 
@@ -102,12 +102,13 @@ describe('the GAME LOG line', () => {
     expect(screen.queryByRole('button', { name: /GAME LOG/ })).toBeNull()
   })
 
-  it('an unbound contract-only completion is a muted note on the NEXT STOP panel only: nothing to tap', () => {
+  it('an unbound contract-only completion is a muted note in the message stack over the map only: nothing to tap', () => {
     const c = contract()
     const second = objective({ ...c.objectives[0]!, pickups: undefined, id: 'C1:1', commodity: 'Gold', pickup: 'tressler' })
     const api = mockBca({ plan: legPlan() }, { contracts: { C1: { ...c, objectives: [c.objectives[0]!, second] } }, logCompletions: completion('pickup', 0, false, null) })
     render(<RouteScreen onOpenManifest={() => {}} />)
-    const note = within(screen.getByRole('banner')).getByText('GAME LOG: A PICKUP FOR CX-2291 FINISHED')
+    const note = within(document.querySelector('.route-map-zone .route-messages') as HTMLElement).getByText('GAME LOG: A PICKUP FOR CX-2291 FINISHED')
+    expect(within(screen.getByRole('banner')).queryByText(/GAME LOG/)).toBeNull()
     expect(note).toHaveClass('log-note')
     expect(note.closest('button')).toBeNull()
     expect(screen.queryByRole('button', { name: /GAME LOG/ })).toBeNull()
@@ -118,17 +119,17 @@ describe('the GAME LOG line', () => {
   it('a line another device already confirmed fails quietly: no red banner', async () => {
     const api = mockBca({ plan: legPlan(), sendBatch: vi.fn().mockResolvedValue({ ok: false, error: '0: ALREADY CONFIRMED' }) }, { logCompletions: completion('pickup') })
     render(<RouteScreen onOpenManifest={() => {}} />)
-    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE }))
+    fireEvent.click(within(nextCard()).getByRole('button', { name: PICKUP_LINE }))
     fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'CONFIRM STOP' }))
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE })).toBeEnabled())
+    await waitFor(() => expect(within(nextCard()).getByRole('button', { name: PICKUP_LINE })).toBeEnabled())
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('any other refusal still shows in the red banner', async () => {
     mockBca({ plan: legPlan(), sendBatch: vi.fn().mockResolvedValue({ ok: false, error: '2: delivered more than is aboard' }) }, { logCompletions: completion('pickup') })
     render(<RouteScreen onOpenManifest={() => {}} />)
-    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: PICKUP_LINE }))
+    fireEvent.click(within(nextCard()).getByRole('button', { name: PICKUP_LINE }))
     fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'CONFIRM STOP' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('delivered more than is aboard')
   })
@@ -137,7 +138,7 @@ describe('the GAME LOG line', () => {
     const stops = planView().stops
     mockBca({ plan: planView({ stops: [stops[1]!], nextStop: stops[1]! }) }, { aboard: { 'C1:0': 64 }, logCompletions: completion('dropoff') })
     render(<RouteScreen onOpenManifest={() => {}} />)
-    expect(within(screen.getByRole('banner')).getByRole('button', { name: /GAME LOG: DROP-OFF DONE ✓ — CONFIRM/ })).toBeInTheDocument()
+    expect(within(nextCard()).getByRole('button', { name: /GAME LOG: DROP-OFF DONE ✓ — CONFIRM/ })).toBeInTheDocument()
   })
 })
 

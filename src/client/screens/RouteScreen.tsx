@@ -17,8 +17,9 @@ import { NoticeText } from '../components/manifest/NoticeText'
 import { useRecalcNotice } from '../components/manifest/useRecalcNotice'
 import { DoneStops } from '../components/route/DoneStops'
 import { HoldTimeline } from '../components/route/HoldTimeline'
-import { RouteHeader } from '../components/route/RouteHeader'
-import { reorderedLocationIds, unroutedObjectives } from '../components/route/routeModel'
+import { RouteHeader, RouteWarnings } from '../components/route/RouteHeader'
+import { RouteMessages, SheetBackdrop } from '../components/route/RouteMessages'
+import { logNoteText, reorderedLocationIds, unroutedObjectives } from '../components/route/routeModel'
 import { StartRow } from '../components/route/StartRow'
 import { NOTHING_TO_RECORD_HERE, StopDonePanel } from '../components/route/StopDonePanel'
 import { StopList } from '../components/route/StopList'
@@ -29,6 +30,8 @@ export interface RouteScreenProps {
   onOpenManifest: () => void
   /** SHOW IN HOLD on an open done stop: the Hold lights the boxes loaded there (past stops §5.3) */
   onShowInHold?: (view: PastStopView) => void
+  /** + CONTRACT in the empty side column: opens the same chooser as the CARGO strip's (route layout spec) */
+  onAddContract?: () => void
 }
 
 const ignoreShowInHold = (): void => {}
@@ -41,7 +44,7 @@ interface StopDoneOpen {
   at: string
 }
 
-export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }: RouteScreenProps): React.JSX.Element {
+export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, onAddContract }: RouteScreenProps): React.JSX.Element {
   const { state, plan, locations, bodies, ships, send, sendBatch, openContractDetail, status } = useBca()
   const drafts = useScuHereDrafts(state)
   const { notice, dismiss, track } = useRecalcNotice(plan)
@@ -154,7 +157,7 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }:
   const nextIndex = next ? Math.max(0, nextStopIndex(plan)) : -1
   const unrouted = pending.isDismissed('unrouted') ? [] : unroutedNow
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
-  // after the last stop the chart still shows where the ship is
+  // after the last stop the chart still shows where the ship is; with nothing to draw the zone says NO POSITION YET
   const current = state.currentLocation ? locationById.get(state.currentLocation) : undefined
   const showChart = plan.stops.length > 0 || (current?.pos != null && current.system !== null)
 
@@ -162,6 +165,8 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }:
   // (or typed) amount — the owner accepts it by confirming, overriding MP-R27 here; ADJUST SCU records the owner's
   // amounts. A GAME LOG line opens the same panel for its part. One batch each: UNDO reverts it in one step.
   const hints = logHints(state, plan)
+  // the game log's completions that belong to no stop: muted notes in the message stack, nothing to tap (Polish 2 §1)
+  const notes = logNotes(state)
   const ctx = { state, plan, ships }
   // the panel needs no hold plan: without one CONFIRM STOP records the cargo lines by amount
   const panelOpen = stopDoneOpen !== null && next !== null && stopDoneOpen.at === next.locationId
@@ -199,6 +204,8 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }:
   }
   const scopeText = (hint: LogHint): string => `GAME LOG: ${hint.side === 'pickup' ? 'PICKUP' : 'DROP-OFF'} · ${hint.title}`
   const panelKey = stopDoneOpen && next ? `${next.locationId}|${stopDoneOpen.scope?.keys.join(',') ?? ''}|${stopDoneOpen.adjust}` : ''
+  // the panel shows: the whole stop always has its summary; a GAME LOG part needs a row of its own
+  const panelShown = panelOpen && stopDoneOpen !== null && next !== null && panelRows.length + (stopDoneOpen.scope ? 0 : 1) > 0
 
   return (
     <div className="route-screen route-fixed">
@@ -211,115 +218,132 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }:
         onStopDone={() => openStopDone(null)}
         onAuto={() => void setOrder(null)}
         onManual={() => void setOrder(plan.stops.map((s) => s.locationId))}
-        logHints={hints}
-        onConfirmHint={(hint) => openStopDone(hint)}
-        logNotes={logNotes(state)}
         start={{ name: startName, set: startSet }}
         qtTotal={qt?.total ?? null}
         qtPartial={qt?.partial ?? false}
         onSetStart={() => setStartOpen(true)}
       />
-      {panelOpen && stopDoneOpen && next && panelRows.length + (stopDoneOpen.scope ? 0 : 1) > 0 && (
-        <StopDonePanel
-          key={panelKey}
-          place={locationById.get(next.locationId)?.name ?? next.locationId}
-          scopeText={stopDoneOpen.scope ? scopeText(stopDoneOpen.scope) : null}
-          rows={panelRows}
-          startAdjusting={stopDoneOpen.adjust}
-          busy={busy}
-          nothingToRecord={nothingToRecord}
-          onConfirm={confirmStopDone}
-          onCancel={() => setStopDoneOpen(null)}
-        />
-      )}
-      <ErrorBanner text={error} onDismiss={() => setError(null)} />
-      {unrouted.length > 0 && (
-        <div className="banner amber" role="alert">
-          <span>
-            {unrouted.length} {unrouted.length === 1 ? 'OBJECTIVE' : 'OBJECTIVES'} NOT ROUTED · FIX IN MANIFEST
-          </span>
-          <ul>
-            {unrouted.map((u) => (
-              <li key={u.objectiveId} className="mono">
-                {u.commodity} · {u.reasons.join(' · ')}
-              </li>
-            ))}
-          </ul>
-          <button type="button" className="touch-target" onClick={onOpenManifest}>
-            OPEN MANIFEST
-          </button>
-          <button type="button" className="touch-target" onClick={() => pending.dismiss('unrouted')}>
-            DISMISS
-          </button>
-        </div>
-      )}
-      {notice && (
-        <div className="banner notice" role="status">
-          <span>
-            <NoticeText text={notice} />
-          </span>
-          <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={dismiss}>
-            ✕
-          </button>
-        </div>
-      )}
-      {plan.stops.length === 0 && (
-        <section className="panel placeholder" aria-label={emptyText}>
-          <p className="label">{emptyText}</p>
-          {doneStops}
-          {startRow}
-        </section>
-      )}
-      {showChart && (
-        <div className="route-body">
-          <div className="route-chart panel">
-            {webgl ? (
-              <RouteMap
-                sync={map}
-                plan={plan}
-                state={state}
-                locations={locations}
-                bodies={bodies}
-                onOpenContract={openContractDetail}
-                scuHereStop={next ? nextIndex + 1 : null}
-                onScuHere={() => openStopDone(null, true)}
-                onContextLost={() => setContextLost(true)}
-                qt={qt?.legs}
+      <div className="route-body">
+        <div className="route-map-zone route-chart panel">
+          {/* below 900 px STOP DONE is a sheet over the body: this dims it, swallows taps and makes the rest inert */}
+          {panelShown && <SheetBackdrop />}
+          <RouteMessages>
+            {panelShown && stopDoneOpen && next && (
+              <StopDonePanel
+                key={panelKey}
+                place={locationById.get(next.locationId)?.name ?? next.locationId}
+                scopeText={stopDoneOpen.scope ? scopeText(stopDoneOpen.scope) : null}
+                rows={panelRows}
+                startAdjusting={stopDoneOpen.adjust}
+                busy={busy}
+                nothingToRecord={nothingToRecord}
+                onConfirm={confirmStopDone}
+                onCancel={() => setStopDoneOpen(null)}
               />
-            ) : (
-              <SystemChart plan={plan} locations={locations} currentLocation={state.currentLocation} />
             )}
-          </div>
-          {plan.stops.length > 0 && (
-            <div className="route-side">
-              <div className="stop-scroll">
-                {doneStops}
-                {startRow}
-                <StopList
-                  stops={plan.stops}
-                  locationById={locationById}
-                  nextIndex={nextIndex}
-                  contractTitle={(id) => state.contracts[id]?.title ?? id}
-                  onOpenContract={openContractDetail}
-                  selectedIndex={webgl && map.selectedStop !== null ? map.selectedStop - 1 : null}
-                  unplaced={webgl ? map.model.unplaced : undefined}
-                  onSelect={webgl ? (i) => map.selectFromList(i + 1) : undefined}
-                  onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
-                  logHints={hints}
-                  onConfirmHint={(hint) => openStopDone(hint)}
-                  busy={busy}
-                  qt={qt?.legs}
-                  needsMaxBox={(id) => needsMaxBoxAtPickup(state, id)}
-                  onToggleElevator={(id, has) =>
-                    void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')
-                  }
-                />
+            <ErrorBanner text={error} onDismiss={() => setError(null)} />
+            <RouteWarnings plan={plan} manual={state.manualOrder !== null} />
+            {unrouted.length > 0 && (
+              <div className="banner amber" role="alert">
+                <span>
+                  {unrouted.length} {unrouted.length === 1 ? 'OBJECTIVE' : 'OBJECTIVES'} NOT ROUTED · FIX IN MANIFEST
+                </span>
+                <ul>
+                  {unrouted.map((u) => (
+                    <li key={u.objectiveId} className="mono">
+                      {u.commodity} · {u.reasons.join(' · ')}
+                    </li>
+                  ))}
+                </ul>
+                <button type="button" className="touch-target" onClick={onOpenManifest}>
+                  OPEN MANIFEST
+                </button>
+                <button type="button" className="touch-target" onClick={() => pending.dismiss('unrouted')}>
+                  DISMISS
+                </button>
               </div>
-              <HoldTimeline stops={plan.stops} capacity={plan.capacity} />
-            </div>
+            )}
+            {notes.length > 0 && (
+              <div className="log-notes">
+                {notes.map((note) => (
+                  <p key={note.keys.join(' ')} className="log-note" title={note.commodities.join(' · ')}>
+                    {logNoteText(note)}
+                  </p>
+                ))}
+              </div>
+            )}
+            {notice && (
+              <div className="banner notice" role="status">
+                <span>
+                  <NoticeText text={notice} />
+                </span>
+                <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={dismiss}>
+                  ✕
+                </button>
+              </div>
+            )}
+          </RouteMessages>
+          {!showChart ? (
+            <p className="label map-empty">NO POSITION YET</p>
+          ) : webgl ? (
+            <RouteMap
+              sync={map}
+              plan={plan}
+              state={state}
+              locations={locations}
+              bodies={bodies}
+              onOpenContract={openContractDetail}
+              scuHereStop={next ? nextIndex + 1 : null}
+              onScuHere={() => openStopDone(null, true)}
+              onContextLost={() => setContextLost(true)}
+              qt={qt?.legs}
+            />
+          ) : (
+            <SystemChart plan={plan} locations={locations} currentLocation={state.currentLocation} />
           )}
         </div>
-      )}
+        <div className="route-side">
+          <div className="stop-scroll">
+            {doneStops}
+            {startRow}
+            {plan.stops.length === 0 ? (
+              <section className="route-empty" aria-label={emptyText}>
+                <p className="label">{emptyText}</p>
+                {/* the line leads to + CONTRACT: without the button it would end on a dangling OR */}
+                {onAddContract && (
+                  <>
+                    <p className="label">ACCEPT A CONTRACT IN GAME, OR</p>
+                    <button type="button" className="primary touch-target" onClick={onAddContract}>
+                      + CONTRACT
+                    </button>
+                  </>
+                )}
+              </section>
+            ) : (
+              <StopList
+                stops={plan.stops}
+                locationById={locationById}
+                nextIndex={nextIndex}
+                contractTitle={(id) => state.contracts[id]?.title ?? id}
+                onOpenContract={openContractDetail}
+                selectedIndex={webgl && map.selectedStop !== null ? map.selectedStop - 1 : null}
+                unplaced={webgl ? map.model.unplaced : undefined}
+                onSelect={webgl ? (i) => map.selectFromList(i + 1) : undefined}
+                onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
+                logHints={hints}
+                onConfirmHint={(hint) => openStopDone(hint)}
+                busy={busy}
+                qt={qt?.legs}
+                needsMaxBox={(id) => needsMaxBoxAtPickup(state, id)}
+                onToggleElevator={(id, has) =>
+                  void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')
+                }
+              />
+            )}
+          </div>
+          <HoldTimeline stops={plan.stops} capacity={plan.capacity} />
+        </div>
+      </div>
     </div>
   )
 }

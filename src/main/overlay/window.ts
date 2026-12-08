@@ -40,6 +40,8 @@ export interface OverlayWindowDeps {
   /** the window lost focus while editing */
   onBlur: () => void
   onError: (what: string, e: unknown) => void
+  /** each new overlay window's contents (the crash log watches them) */
+  onContents?: (wc: Electron.WebContents) => void
 }
 
 export function createOverlayWindow(deps: OverlayWindowDeps): OverlayWindow {
@@ -120,6 +122,7 @@ export function createOverlayWindow(deps: OverlayWindowDeps): OverlayWindow {
     // once more after creation it keeps the whole display, which a borderless game covers too
     w.setBounds(display.bounds)
     bounds = display.bounds
+    deps.onContents?.(w.webContents)
     w.setAlwaysOnTop(true, 'screen-saver')
     passThrough(w)
     watchPointer(w)

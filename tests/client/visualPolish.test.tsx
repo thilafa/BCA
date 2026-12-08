@@ -261,9 +261,10 @@ describe('Route screen scrolling', () => {
     expect(container.querySelector('.route-header')!.closest('.stop-scroll')).toBeNull()
   })
 
-  it('caps a banner and keeps the list from collapsing', () => {
-    expect(rule('.route-fixed > .banner')).toMatch(/max-height:/)
-    expect(rule('.route-fixed > .banner')).toMatch(/overflow-y:\s*auto/)
+  it('caps the message stack over the map and keeps the list from collapsing', () => {
+    // route layout: banners live in the stack over the map, which scrolls inside itself
+    expect(rule('.route-messages')).toMatch(/max-height:/)
+    expect(rule('.route-messages')).toMatch(/overflow-y:\s*auto/)
     expect(rule('.stop-scroll')).toMatch(/min-height:\s*[1-9]\d*px/)
     expect(rule('.screen.screen-fixed')).toMatch(/overflow:\s*hidden/)
   })

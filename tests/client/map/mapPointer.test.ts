@@ -97,4 +97,28 @@ describe('overlayPlacement (a card or tooltip stays inside the canvas)', () => {
     expect(overlayPlacement([100, 580], { w: 100, h: 200 }, view, 18).dy).toBe(-88)
     expect(overlayPlacement([100, 300], { w: 100, h: 800 }, view, 18).dy).toBe(108)
   })
+  it('route layout: a card that would sit under the message stack (top left) moves down below it, inside the canvas', () => {
+    const stack = { left: 0, top: 0, right: 400, bottom: 200 }
+    // right of the marker, under the stack: 8 px below the stack's foot
+    expect(overlayPlacement([300, 100], { w: 300, h: 100 }, view, 28, 8, stack)).toEqual({ side: 'right', dy: 158 })
+    // left of the marker (no room on the right), under a wider stack: the same
+    expect(overlayPlacement([900, 100], { w: 300, h: 100 }, view, 28, 8, { left: 0, top: 0, right: 700, bottom: 200 })).toEqual({ side: 'left', dy: 158 })
+    // clear of the stack: unchanged
+    expect(overlayPlacement([500, 100], { w: 300, h: 100 }, view, 28, 8, stack)).toEqual({ side: 'right', dy: 0 })
+    expect(overlayPlacement([300, 400], { w: 300, h: 100 }, view, 28, 8, stack)).toEqual({ side: 'right', dy: 0 })
+    // no room under the stack: it stays where it was
+    expect(overlayPlacement([300, 100], { w: 300, h: 500 }, view, 28, 8, stack)).toEqual(overlayPlacement([300, 100], { w: 300, h: 500 }, view, 28))
+    // an empty stack (null) changes nothing
+    expect(overlayPlacement([300, 100], { w: 300, h: 100 }, view, 28, 8, null)).toEqual({ side: 'right', dy: 0 })
+  })
+  it("route layout: only a real overlap with the stack's whole rectangle moves a card (the stack under the tabs)", () => {
+    // below 1280 px the stack starts under the system tabs, 64 px down the canvas
+    const stack = { left: 0, top: 64, right: 400, bottom: 200 }
+    // wholly above the stack, on its left: it stays by its marker
+    expect(overlayPlacement([100, 30], { w: 200, h: 40 }, view, 28, 8, stack)).toEqual({ side: 'right', dy: 0 })
+    // overlapping its top edge: below it
+    expect(overlayPlacement([100, 70], { w: 200, h: 40 }, view, 28, 8, stack)).toEqual({ side: 'right', dy: 158 })
+    // a stack that does not reach the left edge: a card wholly left of it stays put
+    expect(overlayPlacement([20, 100], { w: 60, h: 40 }, view, 8, 8, { left: 120, top: 0, right: 400, bottom: 200 })).toEqual({ side: 'right', dy: 0 })
+  })
 })

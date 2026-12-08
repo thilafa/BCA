@@ -89,7 +89,7 @@ export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = 
               {p}
             </p>
           ))}
-          <div className="stop-done-actions">
+          <div className="stop-done-actions sticky-actions">
             <button ref={first} type="button" className="primary touch-target" disabled={busy || planProblems.length > 0} onClick={() => onConfirm(null)}>
               CONFIRM STOP
             </button>
@@ -167,7 +167,7 @@ export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = 
               )
             })}
           </ul>
-          <div className="stop-done-actions">
+          <div className="stop-done-actions sticky-actions">
             <button type="button" className="primary touch-target" disabled={busy || blocked} onClick={confirmAdjusted}>
               CONFIRM &amp; NEXT
             </button>

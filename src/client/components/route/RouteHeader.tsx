@@ -1,13 +1,11 @@
 import type { Location } from '@core/data/reference'
-import type { LogHint, LogNote } from '@core/log/stopConfirm'
 import type { PlanView } from '@core/plan/buildPlan'
 import { qtText, type QtEstimate } from '@core/plan/qt'
 import { Tip } from '../../help/Tip'
 import { useDismissed } from '../banners'
 import { ElevatorBadge } from '../ElevatorBadge'
 import { stopColor } from '../manifest/manifestModel'
-import { LogHintLines } from './LogHintLines'
-import { logNoteText, pickDropText, startSource, stopName } from './routeModel'
+import { pickDropText, startSource, stopName } from './routeModel'
 import { useNow } from './useNow'
 
 const METHOD_LABEL: Record<PlanView['method'], string> = { exact: 'EXACT', heuristic: 'HEURISTIC', manual: 'MANUAL', empty: '—' }
@@ -22,11 +20,6 @@ export interface RouteHeaderProps {
   onStopDone: () => void
   onAuto: () => void
   onManual: () => void
-  /** the next stop's GAME LOG lines (Polish 2 §1) */
-  logHints?: LogHint[]
-  onConfirmHint?: (hint: LogHint) => void
-  /** the game log's completions that belong to no stop: muted notes, nothing to tap (Polish 2 §1) */
-  logNotes?: LogNote[]
   /** where the route starts (Polish 3): its name (null: not set) and who set it (AppState.currentLocationSet) */
   start?: { name: string | null; set: { origin: 'log' | 'user'; at: string } | null }
   /** START NOT SET · SET: opens the START row's picker */
@@ -37,33 +30,37 @@ export interface RouteHeaderProps {
   qtPartial?: boolean
 }
 
-/** The next stop, the run's totals and the order controls; red banners while cargo is off the grid. */
-export function RouteHeader(props: RouteHeaderProps): React.JSX.Element {
-  const { plan } = props
+/**
+ * The route warnings while cargo is off the grid, red: OFF-GRID — DROP FIRST and NO ROUTE WITHOUT LOADING OVER THE
+ * GRID. They render in the Route screen's message stack over the map (route layout spec), not around the header.
+ */
+export function RouteWarnings({ plan, manual }: { plan: PlanView; manual: boolean }): React.JSX.Element | null {
   // route warnings: DISMISS hides one on this device until it changes (useDismissed)
   const live: Record<string, string> = {}
   if (plan.offGridScu > 0) live.offGrid = String(plan.offGridScu)
-  if (plan.overflowForced) live.overflow = props.manual ? 'manual' : 'auto'
+  if (plan.overflowForced) live.overflow = manual ? 'manual' : 'auto'
   const pending = useDismissed('route-header', live)
   const dismiss = (key: string): React.JSX.Element => (
     <button type="button" className="touch-target" onClick={() => pending.dismiss(key)}>
       DISMISS
     </button>
   )
+  const offGrid = plan.offGridScu > 0 && !pending.isDismissed('offGrid')
+  const overflow = plan.overflowForced && !pending.isDismissed('overflow')
+  if (!offGrid && !overflow) return null
   return (
     <>
-      <RouteHeaderBody {...props} />
-      {plan.offGridScu > 0 && !pending.isDismissed('offGrid') && (
+      {offGrid && (
         <div className="banner red" role="alert">
           <span>OFF-GRID — DROP FIRST</span>
           {dismiss('offGrid')}
         </div>
       )}
-      {plan.overflowForced && !pending.isDismissed('overflow') && (
+      {overflow && (
         <div className="banner red" role="alert">
           <span>NO ROUTE WITHOUT LOADING OVER THE GRID</span>
           {/* in MANUAL mode the owner's order is the cause, not the absence of a route */}
-          {props.manual && <span className="banner-note">YOUR ORDER LOADS OVER THE GRID</span>}
+          {manual && <span className="banner-note">YOUR ORDER LOADS OVER THE GRID</span>}
           {dismiss('overflow')}
         </div>
       )}
@@ -71,11 +68,18 @@ export function RouteHeader(props: RouteHeaderProps): React.JSX.Element {
   )
 }
 
-function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, logHints = [], onConfirmHint, logNotes = [], start, onSetStart, qtTotal = null, qtPartial = false }: RouteHeaderProps): React.JSX.Element {
+/**
+ * The next stop, the run's totals and the order controls: one fixed row from 900 px wide (route layout spec). Its
+ * variable messages (route warnings, GAME LOG notes) live in the message stack; the GAME LOG lines on the next stop's
+ * card.
+ */
+export function RouteHeader({ plan, locationById, manual, busy, emptyText, onStopDone, onAuto, onManual, start, onSetStart, qtTotal = null, qtPartial = false }: RouteHeaderProps): React.JSX.Element {
   const next = plan.nextStop
   const moves = next ? pickDropText(next) : null
+  // no stops: STOPS and DISTANCE are missing values, so they show — like the ROUTE method (route layout spec)
+  const noStops = plan.stops.length === 0
   return (
-    <header className={`route-header panel${logHints.length + logNotes.length > 0 ? ' has-log' : ''}`}>
+    <header className="route-header panel">
       <div className="next-stop">
         <span className="label">NEXT STOP</span>
         {next && moves ? (
@@ -107,11 +111,17 @@ function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDo
       </div>
       <div className="route-totals mono">
         <span className="total">
-          <span className="total-value">{plan.stopCount}</span> <span className="total-label label">STOPS</span>
+          <span className="total-value">{noStops ? '—' : plan.stopCount}</span> <span className="total-label label">STOPS</span>
         </span>
         <span className="total">
           <span className="total-value">
-            {plan.travelGm.toFixed(1)} <span className="run-unit">Gm</span>
+            {noStops ? (
+              '—'
+            ) : (
+              <>
+                {plan.travelGm.toFixed(1)} <span className="run-unit">Gm</span>
+              </>
+            )}
           </span>
           <span className="total-label label">DISTANCE</span>
         </span>
@@ -147,16 +157,6 @@ function RouteHeaderBody({ plan, locationById, manual, busy, emptyText, onStopDo
           </button>
         </Tip>
       </div>
-      {next && onConfirmHint && <LogHintLines hints={logHints} busy={busy} onConfirm={onConfirmHint} />}
-      {logNotes.length > 0 && (
-        <div className="log-notes">
-          {logNotes.map((note) => (
-            <p key={note.keys.join(' ')} className="log-note" title={note.commodities.join(' · ')}>
-              {logNoteText(note)}
-            </p>
-          ))}
-        </div>
-      )}
     </header>
   )
 }

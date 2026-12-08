@@ -7,7 +7,8 @@ import { bodyCard, systemCard, type DoneText } from '../mapCards'
 import { IDLE, close, deadline, hover, tap, tick, type IntentState } from '../mapIntent'
 import { buildTargetTree, pickTarget, resolveSplits, sameSplits, soleStop, targetOf, type Hit, type Splits, type Target } from '../mapLevels'
 import type { MapModel, V3 } from '../mapModel'
-import { FocusGate, TAP_DRIFT_PX, isClick, nearestOnScreen, overlayPlacement, type Px } from '../mapPointer'
+import { messageKeepOut } from '../messageKeepOut'
+import { FocusGate, TAP_DRIFT_PX, isClick, nearestOnScreen, overlayPlacement, type KeepOut, type Px } from '../mapPointer'
 import { BodyCard, SystemCard } from '../MapTargetCards'
 import { PLANET_BONUS_PX, useScreenPx, useScreenScale, type WorldBody, type WorldMarker } from './kit'
 import { MapHtml } from './MapHtml'
@@ -298,10 +299,10 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
     return m ? { world: m.world, name: m.name } : null
   }, [hintKey, bodyById, markers])
   /** keeps an anchor beside `world` and inside the canvas */
-  const place = (el: HTMLElement | null, world: V3 | undefined): void => {
+  const place = (el: HTMLElement | null, world: V3 | undefined, keepOut: KeepOut | null): void => {
     if (!el || !world) return
     const at = toScreen(world, camera)
-    const placement = overlayPlacement(at, { w: el.offsetWidth, h: el.offsetHeight }, size, CARD_GAP)
+    const placement = overlayPlacement(at, { w: el.offsetWidth, h: el.offsetHeight }, size, CARD_GAP, undefined, keepOut)
     // beside the open stop card at (about) the same place it takes the card's other side (M5: a station a
     // pixel off its planet counts as the same place)
     const near = stopCardAt ? Math.hypot(...(toScreen(stopCardAt, camera).map((v, k) => v - at[k]!) as [number, number])) < SAME_PLACE_PX : false
@@ -320,8 +321,10 @@ export function useMapTargets({ model, bodies, markers, viewKey, onSelectStop, o
       const key = cardKey(targetAt(rest.hits, rest.pointer, camera))
       dispatch((s) => hover(s, key, performance.now()))
     }
-    place(anchorEl.current, opened?.world)
-    place(hintEl.current, hinted?.world)
+    // the message stack is read once, before either placement writes a style (no forced layout between them)
+    const keepOut = (anchorEl.current && opened) || (hintEl.current && hinted) ? messageKeepOut(canvas) : null
+    place(anchorEl.current, opened?.world, keepOut)
+    place(hintEl.current, hinted?.world, keepOut)
   })
 
   const actions = {

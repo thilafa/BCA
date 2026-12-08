@@ -161,7 +161,7 @@ describe('past stops P10: the map opens a done stop', () => {
     expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1)).toBe(doneItems()[1])
   })
 
-  it('a reveal is used once: a remount of the list (the last stop done) keeps HIDE and does not scroll again', () => {
+  it('a reveal is used once: the last stop done keeps the list in the side column, keeps HIDE and does not scroll again', () => {
     mockBca({ locations: PLACED }, withRun())
     const { rerender } = render(<RouteScreen onOpenManifest={() => {}} />)
     act(() => map.props!.onOpenDone!(1))
@@ -169,10 +169,12 @@ describe('past stops P10: the map opens a done stop', () => {
     fireEvent.click(screen.getByRole('button', { name: /^HIDE DONE/ }))
     expect(doneItems()).toHaveLength(0)
     vi.mocked(Element.prototype.scrollIntoView).mockClear()
-    // no stop left: the done list moves to the placeholder (a new mount)
+    const toggle = screen.getByRole('button', { name: /^SHOW DONE/ })
+    // no stop left: the done list stays where it was, in the side column (route layout: fixed zones)
     mockBca({ locations: PLACED, plan: planView({ stops: [], nextStop: null }) }, withRun())
     rerender(<RouteScreen onOpenManifest={() => {}} />)
-    expect(screen.getByRole('button', { name: /^SHOW DONE/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^SHOW DONE/ })).toBe(toggle)
+    expect(toggle.closest('.route-side .stop-scroll')).not.toBeNull()
     expect(document.querySelectorAll('.done-item')).toHaveLength(0)
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
   })

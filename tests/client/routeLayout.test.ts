@@ -51,6 +51,15 @@ function merged(selector: string): Record<string, string> {
 }
 
 const short = media('(max-height: 820px)')
+/**
+ * the NEXT STOP header's give-way (route layout spec): at every size — the one-row header from 900 px wide and on short
+ * screens, the portrait header's first row (Task 4). Unconditional rules, kept in place after the base header rules
+ */
+const giveWay = css.slice(css.indexOf("The NEXT STOP header's give-way"), css.indexOf('below 1280 px wide the map zone is too narrow'))
+// the slice hangs on two comments: if either moves, indexOf gives -1 and the slice silently becomes another region
+if (!giveWay.includes('.next-title') || !giveWay.includes('.next-stop .chip-row')) throw new Error("routeLayout.test: the give-way slice lost its anchors")
+/** below 1280 px wide the map zone is too narrow beside the system tabs: the message stack goes under them */
+const underTabs = media('(max-width: 1279px)')
 const narrow = media('(max-width: 1100px)')
 const narrowest = media('(max-width: 899px)')
 /** the Route side column wherever height is scarce: short viewports and the portrait tablet (Polish 5) */
@@ -60,25 +69,28 @@ describe('short viewports (max-height: 820px: the Fire HD 10 in full screen and 
   it('exist', () => expect(short).not.toBe(''))
 
   it('keep the NEXT STOP header on one row: the name ellipsizes, totals and buttons never shrink', () => {
-    expect(rule(short, '.route-header')['flex-wrap']).toBe('nowrap')
-    expect(rule(short, '.next-stop')).toMatchObject({ 'flex-wrap': 'nowrap', 'min-width': '0' })
-    expect(rule(short, '.next-name')).toMatchObject({ 'white-space': 'nowrap', overflow: 'hidden', 'text-overflow': 'ellipsis', 'min-width': '0' })
-    for (const sel of ['.route-totals', '.order-toggle']) expect(rule(short, sel).flex, sel).toBe('none')
+    // route layout: the one-row header and its give-way hold at every height from 900 px wide (and on short screens)
+    expect(merged('.route-header')['flex-wrap']).toBe('nowrap')
+    expect(rule(giveWay, '.next-stop')).toMatchObject({ 'flex-wrap': 'nowrap', 'min-width': '0' })
+    expect(rule(giveWay, '.next-name')).toMatchObject({ 'white-space': 'nowrap', overflow: 'hidden', 'text-overflow': 'ellipsis', 'min-width': '0' })
+    for (const sel of ['.route-totals', '.order-toggle']) expect(rule(giveWay, sel).flex, sel).toBe('none')
     // STOP DONE is the row's item through its help tip's anchor (Polish 6), which never shrinks at any size
     expect(merged('.tip-anchor:has(> .stop-done)').flex).toBe('none')
-    expect(rule(short, '.next-name').flex).toBe('none')
+    expect(rule(giveWay, '.next-name').flex).toBe('none')
+    // the short screens keep their compact type
+    expect(rule(short, '.next-name')['font-size']).toBe('28px')
   })
 
   it('give way in order: the FROM line first, down to a floor for the name, then the PICK/DROP chips, each ellipsized whole (Polish 5)', () => {
     // basis 0 and a floor: the title takes the room the chips leave, and never shrinks under the floor
-    expect(rule(short, '.next-title')).toMatchObject({ flex: '1 1 0', 'max-width': 'fit-content' })
-    expect(parseFloat(rule(short, '.next-title')['min-width']!)).toBeGreaterThanOrEqual(150)
+    expect(rule(giveWay, '.next-title')).toMatchObject({ flex: '1 1 0', 'max-width': 'fit-content' })
+    expect(parseFloat(rule(giveWay, '.next-title')['min-width']!)).toBeGreaterThanOrEqual(150)
     // the chips shrink with an ellipsis (title on each chip), never clipped mid-glyph by their row
-    expect(rule(short, '.next-stop .chip-row')).toMatchObject({ 'min-width': '0', 'white-space': 'nowrap' })
-    expect(rule(short, '.next-stop .chip-row').overflow).toBeUndefined()
-    expect(rule(short, '.next-stop .chip-drop')).toMatchObject({ 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis' })
+    expect(rule(giveWay, '.next-stop .chip-row')).toMatchObject({ 'min-width': '0', 'white-space': 'nowrap' })
+    expect(rule(giveWay, '.next-stop .chip-row').overflow).toBeUndefined()
+    expect(rule(giveWay, '.next-stop .chip-drop')).toMatchObject({ 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis' })
     // a zero chip (muted DROP 0) is left out of the one-row header
-    expect(rule(short, '.next-stop .chip-row > .zero').display).toBe('none')
+    expect(rule(giveWay, '.next-stop .chip-row > .zero').display).toBe('none')
   })
 
   it('give the map no height floor (the canvas fills the pane, the controls line up with it)', () => {
@@ -192,8 +204,9 @@ describe('the compact stop card (Polish 1 §7): number | name, PICK | DROP, link
 describe('narrow viewports (max-width: 1100px): no horizontal page scroll down to 900 px', () => {
   it('exist', () => expect(narrow).not.toBe(''))
 
-  it('give the stop list about 38 % and wrap the legend between its hints (its copy kept)', () => {
-    expect(rule(narrow, '.route-body')['grid-template-columns']).toMatch(/38%/)
+  it('give the side column a fixed 340 px (400 px wider) and wrap the legend between its hints (its copy kept)', () => {
+    expect(rule(css, '.route-body')['grid-template-columns']).toBe('minmax(0, 1fr) 400px')
+    expect(rule(narrow, '.route-body')['grid-template-columns']).toBe('minmax(0, 1fr) 340px')
     expect(rule(narrow, '.map-legend')['min-width']).toBe('0')
     expect(rule(narrow, '.map-legend')['white-space']).toBeUndefined()
     expect(rule(css, '.map-legend-hint')['white-space']).toBe('nowrap')
@@ -201,12 +214,106 @@ describe('narrow viewports (max-width: 1100px): no horizontal page scroll down t
 
   it('stack the map over the list below 900 px', () => {
     expect(rule(narrowest, '.route-body')['grid-template-columns']).toBe('minmax(0, 1fr)')
+    expect(rule(narrowest, '.route-body')['grid-template-rows']).toBe('minmax(220px, 32vh) minmax(0, 1fr)')
+  })
+
+  it('the hold timeline has one fixed block size and the map zone anchors the message stack', () => {
+    expect(rule(css, '.hold-timeline')).toMatchObject({ height: 'calc(var(--hold-bar-h) + 104px)', flex: 'none' })
+    expect(rule(scarce, '.hold-timeline').height).toBe('calc(var(--hold-bar-h) + 32px)')
+    expect(rule(css, '.route-map-zone').position).toBe('relative')
+    expect(rule(css, '.hold-bar.placeholder .hold-track').border).toMatch(/dashed var\(--hairline\)/)
+  })
+})
+
+describe('the message stack over the map (route layout spec)', () => {
+  it('lets the map take pointer events (Review Focus 2): only the messages take them', () => {
+    const stack = rule(css, '.route-messages')
+    expect(stack['pointer-events']).toBe('none')
+    expect(stack.position).toBe('absolute')
+    expect(rule(css, '.route-messages > *')['pointer-events']).toBe('auto')
+  })
+
+  it('sits at the top left, clear of the system tabs, at most 60 % of the map zone, scrolling inside itself', () => {
+    expect(rule(css, '.route-messages')).toMatchObject({ top: '12px', left: '12px', width: 'min(560px, calc(100% - 380px))', 'max-height': '60%', 'overflow-y': 'auto' })
+    // a narrower map zone: under the tabs, the zone's width
+    expect(underTabs).not.toBe('')
+    expect(rule(underTabs, '.route-messages')).toMatchObject({ top: '78px', width: 'min(560px, calc(100% - 24px))' })
+  })
+
+  it("nothing in the stack is wider than the stack: one column the stack's width, its messages free to shrink", () => {
+    expect(rule(css, '.route-messages')['grid-template-columns']).toBe('minmax(0, 1fr)')
+    expect(rule(css, '.route-messages > *')['min-width']).toBe('0')
+  })
+
+  it("a banner in the stack: message and list at full width, wrapping; its buttons on their own row at the right", () => {
+    expect(rule(css, '.route-messages > .banner')['flex-wrap']).toBe('wrap')
+    // the message's span and its list share one rule (the selector list ends in the list)
+    expect(css).toMatch(/\.route-messages > \.banner > span,\s*\.route-messages > \.banner > ul \{/)
+    expect(rule(css, '.route-messages > .banner > ul')).toMatchObject({ flex: '1 1 100%', 'min-width': '0', 'overflow-wrap': 'anywhere' })
+    expect(rule(css, '.route-messages > .banner > :is(span, ul) + button')['margin-left']).toBe('auto')
+    // the STOP DONE panel's summary, actions and rows wrap within it
+    for (const sel of ['.stop-done-summary', '.stop-done-actions', '.stop-done-row', '.stop-done-boxes']) expect(rule(css, sel)['flex-wrap'], sel).toBe('wrap')
+  })
+
+  it('STOP DONE takes up to the map zone height, its action row sticky (Review Focus 1)', () => {
+    expect(rule(css, '.route-messages:has(.stop-done-panel)')['max-height']).toBe('calc(100% - 24px)')
+    expect(rule(css, '.route-messages .stop-done-panel')).toMatchObject({ 'max-height': 'none', overflow: 'visible' })
+    expect(rule(css, '.stop-done-panel .sticky-actions')).toMatchObject({ position: 'sticky', bottom: '0' })
+  })
+
+  it('below 900 px STOP DONE is a sheet over the whole body, over a dimming backdrop that takes the taps', () => {
+    // fixed over the viewport's foot: the map zone's clip-path and its stacking context are lifted while it is open
+    expect(rule(narrowest, '.route-messages:has(.stop-done-panel)')).toMatchObject({ position: 'fixed', inset: 'auto 0 0 0', width: 'auto', 'max-height': '75vh' })
+    expect(rule(narrowest, '.route-map-zone:has(> .route-sheet-backdrop)')).toMatchObject({ 'clip-path': 'none', 'z-index': '8' })
+    expect(rule(css, '.route-sheet-backdrop').display).toBe('none')
+    const backdrop = rule(narrowest, '.route-sheet-backdrop')
+    expect(backdrop).toMatchObject({ display: 'block', position: 'fixed', inset: '0', 'pointer-events': 'auto' })
+    expect(backdrop.background).toMatch(/^rgb\(0 0 0 \/ \d+%\)$/)
+    // under the sheet (the stack's z-index 5), over the map's controls (1) and loading cover (inside the canvas)
+    expect(Number(backdrop['z-index'])).toBeLessThan(Number(rule(css, '.route-messages')['z-index']))
+  })
+
+  it('the portrait header keeps two fixed rows: the stop on one, totals and buttons on the other', () => {
+    expect(rule(narrowest, '.route-header')['flex-wrap']).toBe('wrap')
+    expect(rule(narrowest, '.next-stop')).toMatchObject({ 'flex-basis': '100%', 'flex-wrap': 'nowrap' })
+    // the give-way (name and chips ellipsize) holds at every size, the portrait first row too
+    expect(css).not.toMatch(/@media \(min-width: 900px\), \(max-height: 820px\)/)
+    expect(rule(giveWay, '.next-name')['text-overflow']).toBe('ellipsis')
+    // the totals take a zero basis on the second row: they never push STOP DONE / the order toggle to a third
+    expect(rule(narrowest, '.route-totals')).toMatchObject({ flex: '1 1 0', 'min-width': '0', overflow: 'hidden' })
+  })
+
+  it('the portrait header has one height in every state: its first row is one control high, no contract, a stop or START NOT SET', () => {
+    expect(rule(narrowest, '.next-stop').height).toBe('var(--control-h)')
+    // the second row: 56 px buttons and totals one total high, so neither row changes with what it shows
+    expect(rule(narrowest, '.route-totals').height).toBe('var(--total-h)')
+  })
+
+  it('portrait totals are never cut mid-number: one total high, a total that does not fit wraps out of view whole (QT, then DISTANCE)', () => {
+    const totals = rule(narrowest, '.route-totals')
+    expect(totals).toMatchObject({ 'flex-wrap': 'wrap', overflow: 'hidden', height: 'var(--total-h)' })
+    expect(parseFloat(totals['--total-h']!)).toBeGreaterThanOrEqual(20 + 2 + 11)
+    expect(rule(narrowest, '.route-totals .total').height).toBe('var(--total-h)')
+    // the totals' order puts QT last, then DISTANCE: the last ones wrap away first (RouteHeader)
+  })
+
+  it('the base .next-stop keeps no declaration the give-way always overrides', () => {
+    const base = rule(css, '.next-stop')
+    expect(base['flex-wrap']).toBeUndefined()
+    expect(base['min-width']).toBeUndefined()
+    expect(base.gap).toBeUndefined()
+  })
+
+  it('the header never wraps on wide screens and no banner sits in the page flow', () => {
+    expect(merged('.route-header')['flex-wrap']).toBe('nowrap')
+    expect(css).not.toMatch(/\.route-fixed > \.banner/)
+    expect(css).not.toMatch(/\.route-header\.has-log/)
   })
 })
 
 describe('touch targets stay 56 px in the compact layouts', () => {
   it('no compact rule sets a height on a touch target', () => {
-    for (const block of [short, narrow, narrowest]) {
+    for (const block of [short, narrow, narrowest, giveWay, underTabs]) {
       for (const sel of ['.touch-target', '.tab', '.stop-done', '.map-row', '.map-controls button', '.stop-number', '.stop-move', '.stop-contracts .chip', '.elevator-badge']) {
         const r = rule(block, sel)
         expect(r['min-height'], sel).toBeUndefined()
