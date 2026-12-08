@@ -5530,3 +5530,13 @@ p.red {
 .label.fw-public {
   color: var(--text-2);
 }
+
+/* CC §4: wraps the shell's server-bound banners and dialogs so they go inert together while BCA is away; no box of its own */
+.shell-live {
+  display: contents;
+}
+
+/* the screen waits while BCA is away: dimmed under the BCA NOT REACHABLE banner */
+.shell main[inert] {
+  opacity: 0.45;
+}

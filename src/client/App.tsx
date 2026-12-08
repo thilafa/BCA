@@ -16,6 +16,7 @@ import type { StatusSnapshot } from './components/StatusChips'
 import { ContractDetail } from './components/manifest/ContractDetail'
 import { ReadReview } from './components/ReadReview'
 import { ScuHereDraftsProvider } from './components/hold/scuHereDrafts'
+import { ServerDownBanner, useServerDown } from './components/ServerDownBanner'
 import { hasReadData, readChoice } from './components/readModel'
 import { messageOf } from './components/manifest/manifestModel'
 import { NoticeText } from './components/manifest/NoticeText'
@@ -76,6 +77,8 @@ export const SCAN_RELEASE_MS = 15_000
 
 function Shell(): React.JSX.Element {
   const bca = useBca()
+  /** CC §4: the link to BCA stayed lost: a persistent banner, and the screen, its banners and dialogs inert meanwhile */
+  const serverDown = useServerDown(bca.connected)
   useHttpsUpgrade({ local: bca.local, httpsOn: bca.status?.lanHttps?.state === 'on' })
   const { nav, go, pressHud } = useNavMemory()
   const view = nav.current
@@ -360,63 +363,67 @@ function Shell(): React.JSX.Element {
   return (
     <div className="shell">
       <CaptureShutter />
-      {bca.status?.update.state === 'ready' && dismissedUpdate?.version !== bca.status.update.version && (
-        <UpdateBanner
-          version={bca.status.update.version}
-          statusError={bca.status.update.error}
-          onRestart={bca.local ? () => bca.installUpdate() : undefined}
-          onDismiss={() => setDismissedUpdate({ version: bca.status?.update.version ?? null })}
-        />
-      )}
-      <ErrorBanner text={scanError} onDismiss={() => setScanError(null)} />
-      {panel.notice && (
-        <div className="banner notice" role="status">
-          <span>
-            <NoticeText text={panel.notice} />
-          </span>
-          <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={panel.dismiss}>
-            ✕
-          </button>
-        </div>
-      )}
-      {added && (
-        <AutoAddBanner
-          key={added.read.id}
-          kind={added.kind}
-          title={added.title}
-          onOpen={() => bca.openContractDetail(added.contractId)}
-          // only while this apply is still the latest user action on the PC
-          onUndo={
-            added.own && bca.undoableRead === added.read.id
-              ? async () => {
-                  await bca.undo(added.read.id)
-                  // the read comes back here, to review it instead
-                  bca.restoreRead(added.read)
-                }
-              : undefined
-          }
-          onDismiss={() => setAdded((a) => (a?.read.id === added.read.id ? null : a))}
-        />
-      )}
-      {read?.freight && <FreightBanner read={read} queue={queue} onReview={() => setReviewing(read.id)} onDismiss={() => discard(read.id)} />}
-      {read && !read.freight && (
-        <ReadBanner
-          read={read}
-          matchedTitle={matchedTitle}
-          choices={choice?.kind === 'pick' ? choice.candidates.length : 0}
-          ended={endedContract ? { title: endedContract.title, status: endedContract.status } : null}
-          queue={queue}
-          onReview={() => setReviewing(read.id)}
-          onCalibrate={bca.local ? () => calibrate('contract') : undefined}
-          onDismiss={() => discard(read.id)}
-        />
-      )}
+      {serverDown && <ServerDownBanner local={bca.local} />}
+      {/* display: contents; the banners below act on the server, so they wait while it is away */}
+      <div className="shell-live" inert={serverDown}>
+        {bca.status?.update.state === 'ready' && dismissedUpdate?.version !== bca.status.update.version && (
+          <UpdateBanner
+            version={bca.status.update.version}
+            statusError={bca.status.update.error}
+            onRestart={bca.local ? () => bca.installUpdate() : undefined}
+            onDismiss={() => setDismissedUpdate({ version: bca.status?.update.version ?? null })}
+          />
+        )}
+        <ErrorBanner text={scanError} onDismiss={() => setScanError(null)} />
+        {panel.notice && (
+          <div className="banner notice" role="status">
+            <span>
+              <NoticeText text={panel.notice} />
+            </span>
+            <button type="button" className="touch-target" aria-label="Dismiss notice" onClick={panel.dismiss}>
+              ✕
+            </button>
+          </div>
+        )}
+        {added && (
+          <AutoAddBanner
+            key={added.read.id}
+            kind={added.kind}
+            title={added.title}
+            onOpen={() => bca.openContractDetail(added.contractId)}
+            // only while this apply is still the latest user action on the PC
+            onUndo={
+              added.own && bca.undoableRead === added.read.id
+                ? async () => {
+                    await bca.undo(added.read.id)
+                    // the read comes back here, to review it instead
+                    bca.restoreRead(added.read)
+                  }
+                : undefined
+            }
+            onDismiss={() => setAdded((a) => (a?.read.id === added.read.id ? null : a))}
+          />
+        )}
+        {read?.freight && <FreightBanner read={read} queue={queue} onReview={() => setReviewing(read.id)} onDismiss={() => discard(read.id)} />}
+        {read && !read.freight && (
+          <ReadBanner
+            read={read}
+            matchedTitle={matchedTitle}
+            choices={choice?.kind === 'pick' ? choice.candidates.length : 0}
+            ended={endedContract ? { title: endedContract.title, status: endedContract.status } : null}
+            queue={queue}
+            onReview={() => setReviewing(read.id)}
+            onCalibrate={bca.local ? () => calibrate('contract') : undefined}
+            onDismiss={() => discard(read.id)}
+          />
+        )}
+      </div>
       {view.startsWith('cargo/') ? (
         <CargoStrip navKey={navKey} view={view} onGo={goView} onAddContract={openAddContract} />
       ) : (
         view !== 'hud' && <ViewStrip navKey={navKey} label={calibrating !== null ? CALIBRATE_LABEL : viewLabel(view, nav.hudContext)} />
       )}
-      <main className={view === 'hud' ? 'screen screen-fixed screen-hud' : view === 'home' ? 'screen screen-home' : view === 'connections' ? 'screen screen-connections' : view === 'cargo/route' || view === 'cargo/hold' ? 'screen screen-fixed' : 'screen'}>
+      <main inert={serverDown} className={view === 'hud' ? 'screen screen-fixed screen-hud' : view === 'home' ? 'screen screen-home' : view === 'connections' ? 'screen screen-connections' : view === 'cargo/route' || view === 'cargo/hold' ? 'screen screen-fixed' : 'screen'}>
         {view === 'cargo/manifest' ? (
           <ManifestScreen onOpenSettings={() => goView('settings')} onAddContract={openAddContract} />
         ) : view === 'cargo/route' ? (
@@ -460,22 +467,24 @@ function Shell(): React.JSX.Element {
         onGuide={() => setGuideOpen(true)}
         onShip={openShip}
       />
-      {bca.contractDetailId && <ContractDetail key={bca.contractDetailId} contractId={bca.contractDetailId} onClose={bca.closeContractDetail} track={panel.track} />}
-      {addingContract && (
-        <AddContract
-          onClose={closeAddContract}
-          onCapture={() => {
-            capturingIn.current = chooserSession.current
-            void scan()
-          }}
-          capturing={scanning}
-          connected={bca.connected}
-          track={panel.track}
-        />
-      )}
-      {review?.freight && <FreightReview key={review.id} read={review} onClose={closeReview} />}
-      {review && !review.freight && hasReadData(review) && <ReadReview key={review.id} read={review} onClose={closeReview} />}
-      {guideOpen && <GuideDialog onClose={closeGuide} onGo={guideGo} />}
+      <div className="shell-live" inert={serverDown}>
+        {bca.contractDetailId && <ContractDetail key={bca.contractDetailId} contractId={bca.contractDetailId} onClose={bca.closeContractDetail} track={panel.track} />}
+        {addingContract && (
+          <AddContract
+            onClose={closeAddContract}
+            onCapture={() => {
+              capturingIn.current = chooserSession.current
+              void scan()
+            }}
+            capturing={scanning}
+            connected={bca.connected}
+            track={panel.track}
+          />
+        )}
+        {review?.freight && <FreightReview key={review.id} read={review} onClose={closeReview} />}
+        {review && !review.freight && hasReadData(review) && <ReadReview key={review.id} read={review} onClose={closeReview} />}
+        {guideOpen && <GuideDialog onClose={closeGuide} onGo={guideGo} />}
+      </div>
     </div>
   )
 }
