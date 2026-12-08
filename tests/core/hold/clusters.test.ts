@@ -342,3 +342,15 @@ describe('a bay alone in its room has no row rule (HC-R11)', () => {
     expect(r.steps[1]!.separate).toBeUndefined()
   })
 })
+
+describe('separate-group lines are capped like the blocked lines (HC-R15)', () => {
+  it('three destinations, then one +N MORE line', async () => {
+    const { separateLines } = await import('@core/hold/routeHold')
+    const dests = [R, M, N, B, C]
+    const boxes = dests.map((d, i) => ({ id: `x${i}#0`, size: 1, objectiveId: `x${i}`, contractId: `x${i}`, destId: d, commodity: 'Iron' }))
+    const step = { placements: [], offGrid: [], moveBack: [], unplaced: [], concessions: [], separate: boxes.map((b) => b.id) }
+    const lines = separateLines({ stops: [{ locationId: A }] as never }, [{ ...step, separate: [] }, step], boxes, ref)
+    expect(lines).toHaveLength(4)
+    expect(lines[3]).toBe('+2 MORE DESTINATIONS WITH BOXES SEPARATE FROM THEIR GROUP')
+  })
+})

@@ -69,9 +69,39 @@ function exactSubset(items: Box[], target: number): Box[] | null {
 }
 
 /**
+ * The boxes of `items` whose sizes sum to the least total that is at least `target` (the earliest such combination in
+ * their order), so as few SCU as possible come back re-split (HC-R14); null when the search would be too large.
+ */
+function leastCovering(items: Box[], target: number): Box[] | null {
+  const total = sumOf(items)
+  if (total <= target) return items
+  if (items.length * (total + 1) > 4_000_000) return null
+  // by[s]: the item that first made sum s reachable, from items before it
+  const by = new Int32Array(total + 1).fill(-1)
+  const reached = new Uint8Array(total + 1)
+  reached[0] = 1
+  items.forEach((b, i) => {
+    for (let s = total; s >= b.size; s--)
+      if (!reached[s] && reached[s - b.size]) {
+        reached[s] = 1
+        by[s] = i
+      }
+  })
+  let s = target
+  while (!reached[s]) s++
+  const out: Box[] = []
+  while (s > 0) {
+    const b = items[by[s]!]!
+    out.push(b)
+    s -= b.size
+  }
+  return out
+}
+
+/**
  * The boxes of `boxes` that left a segment when it shrank by `scu`: the hinted ids first; when they
  * cover less, more boxes in `order` — the first combination summing to exactly the rest, else the
- * first boxes until it is covered.
+ * combination with the least total that covers it (HC-R14), else the first boxes until it is covered.
  */
 function leaving(boxes: Box[], hinted: readonly string[] | undefined, scu: number, order: Box[]): Set<string> {
   const byId = new Map(boxes.map((b) => [b.id, b]))
@@ -85,7 +115,7 @@ function leaving(boxes: Box[], hinted: readonly string[] | undefined, scu: numbe
   }
   if (sum >= scu) return out
   const rest = order.filter((b) => !out.has(b.id))
-  let pick = exactSubset(rest, scu - sum)
+  let pick = exactSubset(rest, scu - sum) ?? leastCovering(rest, scu - sum)
   if (!pick) {
     pick = []
     for (const b of rest) {

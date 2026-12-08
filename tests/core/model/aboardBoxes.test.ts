@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import { applyCommand, type Command } from '@core/model/commands'
+import { Store } from '@core/model/store'
 import { emptyState, type AppState } from '@core/model/types'
 import { buildPlan } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
@@ -102,6 +103,22 @@ describe('boxes aboard keep their sizes (F0)', () => {
     expect(s.aboardBoxes?.['c1:0']).toEqual([8, 2])
   })
 
+  it('ADJUST ABOARD down takes the boxes with the least SCU covering the change, so the rest keep their spots (HC-R14)', () => {
+    // aboard [32, 8] with spots; 6 SCU less: only the 8 covers it with the least SCU, the 32 keeps its spot
+    let s = run(setup(40), pick(40))
+    s = run(s, { type: 'box.placeConfirmed', origin: 'user', placements: buildPlan(s, ref, DEFAULT_COSTS).hold.initial.placements })
+    const spot32 = s.boxPlacements['c1:0#0']!
+    expect(spot32.w * spot32.l * spot32.h).toBe(32)
+    const down6 = run(s, setAboard(34))
+    expect(down6.aboardBoxes?.['c1:0']).toEqual([32, 2])
+    expect(down6.boxPlacements['c1:0#0']).toEqual(spot32)
+    // 10 SCU less: the 32 alone covers it with less SCU than both boxes; the 8 keeps its spot, 22 come back re-split
+    const spot8 = s.boxPlacements['c1:0#1']!
+    const down10 = run(s, setAboard(30))
+    expect(down10.aboardBoxes?.['c1:0']).toEqual([8, 16, 4, 2])
+    expect(down10.boxPlacements['c1:0#0']).toEqual({ ...spot8, boxId: 'c1:0#0' })
+  })
+
   it('everything delivered leaves no list behind', () => {
     const s = run(run(setup(19), pick(19)), deliver(19))
     expect(s.aboardBoxes?.['c1:0']).toBeUndefined()
@@ -140,5 +157,71 @@ describe('boxes aboard keep their sizes (F0)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('boxes aboard keep their sizes (F0): review cases', () => {
+  const spotOf = (s: AppState, id: string): string => {
+    const p = s.boxPlacements[id]!
+    return `${p.bayId}:${p.x},${p.y},${p.z}`
+  }
+
+  it('a ship switch keeps the sizes when the new ship takes them, and re-splits when it does not', () => {
+    const s = runAll(setup(38), [pick(19), pick(19)])
+    const ironclad = run(s, { type: 'ship.select', origin: 'user', name: 'Drake Ironclad' })
+    expect(ironclad.aboardBoxes?.['c1:0']).toEqual([16, 2, 1, 16, 2, 1])
+    // the Caterpillar takes no 32: 32 + 8 re-split as 24 + 16
+    const big = run(setup(40), pick(40))
+    expect(big.aboardBoxes?.['c1:0']).toEqual([32, 8])
+    expect(run(big, { type: 'ship.select', origin: 'user', name: 'Drake Caterpillar' }).aboardBoxes?.['c1:0']).toEqual([24, 16])
+  })
+
+  it('UNDO replays the commands and gives back the same list', () => {
+    const store = new Store(setup(38), ref, DEFAULT_COSTS, () => NOW)
+    expect(store.dispatch(pick(19)).ok).toBe(true)
+    const once = store.state.aboardBoxes
+    expect(store.dispatch(pick(19)).ok).toBe(true)
+    expect(store.state.aboardBoxes?.['c1:0']).toEqual([16, 2, 1, 16, 2, 1])
+    expect(store.undo()).toBe(true)
+    expect(store.state.aboardBoxes).toEqual(once)
+  })
+
+  it('a middle box delivered: the others keep spots and off-grid toggles, and pins of waiting boxes stay', () => {
+    // 57 = 19 + 19 aboard, 19 still waiting with a pin on its 16
+    let s = runAll(setup(57), [pick(19), pick(19)])
+    const plan = buildPlan(s, ref, DEFAULT_COSTS).hold
+    s = run(s, { type: 'box.placeConfirmed', origin: 'user', placements: plan.initial.placements.filter((p) => p.boxId !== 'c1:0#4') })
+    s = run(s, { type: 'box.setOffGrid', origin: 'user', boxIds: ['c1:0#4'], offGrid: true })
+    const pinAt = plan.steps.flatMap((st) => st.placements).find((p) => p.boxId === 'c1:0~p0#0')!
+    s = run(s, { type: 'box.move', origin: 'user', placement: pinAt })
+    expect(s.boxPins['c1:0~p0#0']).toBeDefined()
+    const kept = ['c1:0#0', 'c1:0#1', 'c1:0#2', 'c1:0#5'].map((id) => spotOf(s, id))
+    s = run(s, deliver(16, ['c1:0#3']))
+    // delivered [16] = #0; aboard [16, 2, 1, 2, 1] = #1..#5 in their order
+    expect(s.aboardBoxes?.['c1:0']).toEqual([16, 2, 1, 2, 1])
+    expect(['c1:0#1', 'c1:0#2', 'c1:0#3', 'c1:0#5'].map((id) => spotOf(s, id))).toEqual(kept)
+    expect(s.boxOffGrid).toEqual(['c1:0#4'])
+    expect(s.boxPins['c1:0~p0#0']).toEqual(pinAt)
+  })
+
+  it('a partial pickup at one leg, then another leg: each pickup keeps its own boxes', () => {
+    const legs: Command = {
+      type: 'contract.manual', origin: 'user',
+      contract: {
+        id: 'm', title: 'Legs', status: 'active', origin: 'user', acceptedAt: '2026-12-08T09:30:00Z', reward: null, maxBoxSize: null,
+        objectives: [{ id: 'm:0', commodity: 'Iron', rawCommodity: 'Iron', scuTotal: 459, destination: 'Seraphim', rawDestination: null, pickups: [
+          { id: 'm:0~p0', location: 'Everus Harbor', rawLocation: null, scu: 179, source: 'user' },
+          { id: 'm:0~p1', location: 'Port Tressler', rawLocation: null, scu: 280, source: 'user' }
+        ] }],
+        provenance: {}, conflicts: []
+      }
+    }
+    let s = runAll(emptyState(), [legs, { type: 'ship.select', origin: 'user', name: SHIP }])
+    s = run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'm:0', legId: 'm:0~p0', scu: 100 })
+    expect(s.aboardBoxes?.['m:0']).toEqual([32, 32, 32, 4])
+    s = run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'm:0', legId: 'm:0~p1', scu: 280 })
+    expect(s.aboardBoxes?.['m:0']).toEqual([32, 32, 32, 4, 32, 32, 32, 32, 32, 32, 32, 32, 24])
+    s = run(s, { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'm:0', legId: 'm:0~p0', scu: 79 })
+    expect(s.aboardBoxes?.['m:0']).toEqual([32, 32, 32, 4, 32, 32, 32, 32, 32, 32, 32, 32, 24, 32, 32, 8, 4, 2, 1])
   })
 })

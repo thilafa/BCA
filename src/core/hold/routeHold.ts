@@ -233,7 +233,9 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
 
 /**
  * HC-R5: boxes the planner had to set apart from the rest of their destination's cargo (PlannerStep.separate), one line
- * per destination at the first stop where they are aboard (boxes aboard now: the first stop).
+ * per destination at the first stop where they are aboard (boxes aboard now: the first stop), at most three lines and a
+ * fourth `+N MORE …` (HC-R15). Boxes without a known destination are one destination here, as in the planner (whose
+ * group key for them is their drop stop, the same for all of them: they stay aboard to the route's end).
  */
 export function separateLines(plan: Pick<PlanView, 'stops'>, planned: readonly PlannerStep[], boxes: readonly HoldBox[], ref: ReferenceData): string[] {
   const byId = new Map(boxes.map((b) => [b.id, b]))
@@ -255,5 +257,11 @@ export function separateLines(plan: Pick<PlanView, 'stops'>, planned: readonly P
       lines.push(`${plural(n, 'BOX', 'BOXES')} FOR ${name} SEPARATE FROM THEIR GROUP AT ${at} — NO ROOM BESIDE IT`)
     }
   })
-  return lines
+  // at most the first MAX_SEPARATE_LINES destinations, the rest as one line (as the blocked lines, HWC-R10)
+  if (lines.length <= MAX_SEPARATE_LINES) return lines
+  const more = lines.length - MAX_SEPARATE_LINES
+  return [...lines.slice(0, MAX_SEPARATE_LINES), `+${more} MORE ${more === 1 ? 'DESTINATION' : 'DESTINATIONS'} WITH BOXES SEPARATE FROM THEIR GROUP`]
 }
+
+/** separate-group lines shown before the rest are folded into one (HC-R15) */
+export const MAX_SEPARATE_LINES = 3
