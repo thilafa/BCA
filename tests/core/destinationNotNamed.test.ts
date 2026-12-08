@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import { applyCommand } from '@core/model/commands'
 import { emptyState } from '@core/model/types'
+import { Store } from '@core/model/store'
+import { nextObjectiveId } from '@core/model/objectiveId'
+import { DEFAULT_COSTS } from '@core/plan/travel'
 import { normalizeRead, readNotes } from '@core/reader/normalize'
 import type { RawRead, ReadResult } from '@core/reader/types'
 import { planAutoApply } from '../../src/client/components/autoApply'
@@ -130,5 +133,92 @@ describe('a read whose destination the game did not name', () => {
     const plan = { unmatched: [{ contractId: 'L-1', objectiveId: 'L-1:0', field: 'destination', raw: 'DestinationAddress.' }], unfittable: [] } as unknown as PlanView
     const state = { ...emptyState(), contracts: {} }
     expect(unroutedObjectives(plan, state)).toEqual([{ objectiveId: 'L-1:0', commodity: 'L-1:0', reasons: ['GAME DID NOT NAME THE DESTINATION — SET IT'] }])
+  })
+})
+
+// Review fix RVF-R1: the store merged an `objective.added` into any objective with the same commodity and raw
+// destination text, and pending rows all share the game's placeholder text: a second Potassium row was merged into the
+// first (its SCU lost) and its leg commands named an objective never added (the whole batch refused).
+describe('several rows whose destination the game did not name', () => {
+  const RAW2: RawRead = {
+    ...RAW,
+    objectives: [
+      { commodity: 'Potassium', scu: '0/222', pickup: null, destination: 'DestinationAddress.', pickups: [{ location: 'Gaslight', scu: null }, { location: 'Orbituary', scu: null }] },
+      { commodity: 'Potassium', scu: '0/300', pickup: null, destination: 'DestinationAddress.', pickups: [{ location: 'Gaslight', scu: null }, { location: 'Orbituary', scu: null }] }
+    ],
+    confidence: {
+      ...RAW.confidence,
+      'objectives.1.commodity': C,
+      'objectives.1.scu': C,
+      'objectives.1.destination': C,
+      'objectives.1.pickups.0.location': C,
+      'objectives.1.pickups.1.location': C
+    }
+  }
+  const fields2 = normalizeRead(RAW2, ref, { ...ship, containerSizes: [1, 2, 4, 8, 16, 24, 32] })
+  const read2: ReadResult = { ...read, id: 'R-DN2', fields: fields2, error: readNotes(fields2).join('; ') }
+
+  const logged = (): Store => {
+    const store = new Store(emptyState(), ref, DEFAULT_COSTS, () => AT)
+    expect(store.dispatch({ type: 'contract.accepted', origin: 'log', id: 'L-2', title: 'Gaslight, Orbituary > Destinationname', acceptedAt: AT, rawPickup: null }).ok).toBe(true)
+    return store
+  }
+  const apply = (store: Store, r: ReadResult): void => {
+    const contract = store.state.contracts['L-2']!
+    const { base, objectiveIds } = fixFrame(contract, false, 'x', r.fields.objectives.length)
+    const draft = draftFromRead(r, readTargets(r, contract, objectiveIds))
+    const now = applyFixEdits(base, draft.edits, objectiveIds)
+    const rows = contract.objectives.length === 0 ? objectiveIds : [...contract.objectives.map((o) => o.id), ...objectiveIds.filter((id) => !contract.objectives.some((o) => o.id === id))]
+    expect(addedRowProblems({ contract, now, rows, locations, raw: draft.raw })).toEqual({})
+    const added = contract.objectives.length === 0 ? undefined : rows.filter((id) => !contract.objectives.some((o) => o.id === id))
+    const commands = buildFixCommands({ contract, newId: 'x', acceptedAt: AT, now, edits: draft.edits, locations, title: draft.title, legs: draft.legs, skipped: initialSkips(draft.legs), raw: draft.raw, ...(added && { added }) })
+    expect(store.dispatchAll(commands)).toMatchObject({ ok: true })
+  }
+
+  it('two same-commodity rows on a bare contract each become their own objective, no SCU lost', () => {
+    const store = logged()
+    apply(store, read2)
+    const o = store.state.contracts['L-2']!.objectives
+    expect(o.map((x) => [x.commodity, x.scuTotal, x.destination, x.rawDestination])).toEqual([
+      ['Potassium', 222, null, 'DestinationAddress.'],
+      ['Potassium', 300, null, 'DestinationAddress.']
+    ])
+    expect(o.map((x) => x.pickups.map((l) => l.location))).toEqual([
+      [idOf('Gaslight'), idOf('Orbituary')],
+      [idOf('Gaslight'), idOf('Orbituary')]
+    ])
+  })
+
+  it('a pending row added next to a live objective left pending by an earlier apply keeps both', () => {
+    const store = logged()
+    apply(store, read)
+    expect(store.state.contracts['L-2']!.objectives.map((x) => x.scuTotal)).toEqual([444])
+    const contract = store.state.contracts['L-2']!
+    const newRow = nextObjectiveId('L-2', contract.objectives.map((o) => o.id))
+    const now = {
+      maxBoxSize: null,
+      reward: '',
+      objectives: {
+        'L-2:0': { commodity: 'Potassium', scuTotal: 444, pickup: null, destination: null },
+        [newRow]: { commodity: 'Potassium', scuTotal: 100, pickup: idOf('Gaslight'), destination: null }
+      }
+    }
+    const raw = { [newRow]: { pickup: null, destination: 'DestinationAddress.' } }
+    const rows = ['L-2:0', newRow]
+    expect(addedRowProblems({ contract, now, rows, locations, raw })).toEqual({})
+    const commands = buildFixCommands({ contract, newId: 'x', acceptedAt: AT, now, edits: { objectives: {} }, locations, raw, added: [newRow] })
+    expect(store.dispatchAll(commands)).toMatchObject({ ok: true })
+    expect(store.state.contracts['L-2']!.objectives.map((x) => [x.scuTotal, x.destination])).toEqual([
+      [444, null],
+      [100, null]
+    ])
+  })
+
+  it('the log replaying its own objective with the placeholder text still merges (idempotent)', () => {
+    const store = logged()
+    const cmd = { type: 'objective.added', origin: 'log', contractId: 'L-2', commodity: 'Potassium', scuTotal: 222, rawDestination: 'DestinationAddress.' } as const
+    expect(store.dispatch(cmd).ok).toBe(true)
+    expect(store.dispatch(cmd).ok).toBe(true)
+    expect(store.state.contracts['L-2']!.objectives).toHaveLength(1)
   })
 })
