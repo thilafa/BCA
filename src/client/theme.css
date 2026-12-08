@@ -1264,6 +1264,11 @@ button.primary {
   background: var(--panel);
 }
 
+/* the portrait STOP DONE sheet's backdrop (below 900 px); wider, STOP DONE opens in the stack and needs none */
+.route-sheet-backdrop {
+  display: none;
+}
+
 /* GAME LOG notes over the map: a muted plate, so the map does not show through the text */
 .route-messages > .log-notes {
   padding: 6px 12px;
@@ -4020,66 +4025,65 @@ p.red {
 }
 
 /*
- * The one-row NEXT STOP header's give-way (route layout spec): at every height from 900 px wide, and on short screens
- * (the short narrow window keeps it on its rows). Totals and buttons never shrink.
+ * The NEXT STOP header's give-way (route layout spec), at every size: the one-row header from 900 px wide and on
+ * short screens, and the portrait header's first row (the stop alone: it never wraps into a second). Totals and
+ * buttons never shrink. Kept here, after the base header rules, so it wins over them.
  */
-@media (min-width: 900px), (max-height: 820px) {
-  .next-stop {
-    flex-wrap: nowrap;
-    min-width: 0;
-    overflow: hidden;
-    gap: 10px;
-  }
-  /*
-   * Short of room the name's FROM line gives way first (ellipsized, down to a floor that keeps the name readable),
-   * then the PICK/DROP chips, each ellipsized whole (full text in its title), never clipped mid-glyph. A zero
-   * chip (DROP 0, muted) carries nothing here: the one-row header leaves it out.
-   */
-  .next-stop .chip-row {
-    flex: 0 1 auto;
-    flex-wrap: nowrap;
-    min-width: 0;
-    white-space: nowrap;
-  }
-  .next-stop .chip-row > .zero {
-    display: none;
-  }
-  .next-stop .chip-pick,
-  .next-stop .chip-drop {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    padding: 2px 8px;
-    font-size: 15px;
-  }
-  /*
-   * the name and its FROM line under it take the room the chips leave (basis 0, up to their own width), never
-   * under a floor: past it the chips give way instead (a basis-0 item does not shrink)
-   */
-  .next-title {
-    flex: 1 1 0;
-    min-width: 180px;
-    max-width: fit-content;
-  }
-  /* NEXT / STOP stacked on two lines: the name keeps that room */
-  .next-stop > .label {
-    flex: none;
-    width: min-content;
-  }
-  .next-name {
-    flex: none;
-    max-width: 100%;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .route-totals {
-    flex: none;
-  }
-  .order-toggle {
-    flex: none;
-  }
+.next-stop {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  gap: 10px;
+}
+/*
+ * Short of room the name's FROM line gives way first (ellipsized, down to a floor that keeps the name readable),
+ * then the PICK/DROP chips, each ellipsized whole (full text in its title), never clipped mid-glyph. A zero
+ * chip (DROP 0, muted) carries nothing here: the one-row header leaves it out.
+ */
+.next-stop .chip-row {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  white-space: nowrap;
+}
+.next-stop .chip-row > .zero {
+  display: none;
+}
+.next-stop .chip-pick,
+.next-stop .chip-drop {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 8px;
+  font-size: 15px;
+}
+/*
+ * the name and its FROM line under it take the room the chips leave (basis 0, up to their own width), never
+ * under a floor: past it the chips give way instead (a basis-0 item does not shrink)
+ */
+.next-title {
+  flex: 1 1 0;
+  min-width: 180px;
+  max-width: fit-content;
+}
+/* NEXT / STOP stacked on two lines: the name keeps that room */
+.next-stop > .label {
+  flex: none;
+  width: min-content;
+}
+.next-name {
+  flex: none;
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.route-totals {
+  flex: none;
+}
+.order-toggle {
+  flex: none;
 }
 
 /* below 1280 px wide the map zone is too narrow beside the system tabs: the stack sits under them, the zone's width */
@@ -4215,19 +4219,51 @@ p.red {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(220px, 32vh) minmax(0, 1fr);
   }
+  /* the header's first row: the stop alone, on one line (the give-way above ellipsizes it), never a second */
   .next-stop {
     flex-basis: 100%;
+    flex-wrap: nowrap;
   }
   /*
    * Fix round 1: the header in two rows: the stop, then the totals (compact, as on short viewports) with STOP DONE,
    * AUTO-ORDER and MANUAL together at the right. It wraps at every height: this block comes after the short one's
-   * one-row header (flex-wrap: nowrap), so a small window (800×700) gets the two rows too (fix round 2)
+   * one-row header (flex-wrap: nowrap), so a small window (800×700) gets the two rows too (fix round 2). Two rows
+   * only (route layout spec): the totals take a zero basis, so they never push the buttons to a third row; on a
+   * window too narrow for them all, the last total is cut at the row's end instead
    */
   .route-header {
     flex-wrap: wrap;
   }
   .route-totals {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
     gap: 14px;
+  }
+  /*
+   * STOP DONE as a sheet over the whole body (route layout spec): the stack, with the panel first, is fixed at the
+   * viewport's foot over a backdrop that dims everything and takes every tap until CONFIRM or CANCEL. Both stay in
+   * the map zone's DOM; while open the zone lifts its clip-path (it would clip them to the zone) and stacks over the
+   * side column. Nothing underneath moves: no zone changes size or place.
+   */
+  .route-map-zone:has(> .route-sheet-backdrop) {
+    clip-path: none;
+    z-index: 8;
+  }
+  .route-sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+    background: rgb(0 0 0 / 60%);
+    pointer-events: auto;
+  }
+  .route-messages:has(.stop-done-panel) {
+    position: fixed;
+    inset: auto 0 0 0;
+    width: auto;
+    max-height: 75vh;
+    padding: 12px;
   }
   .total-value {
     font-size: 20px;

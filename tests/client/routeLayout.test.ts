@@ -51,8 +51,11 @@ function merged(selector: string): Record<string, string> {
 }
 
 const short = media('(max-height: 820px)')
-/** the one-row NEXT STOP header's give-way: every height from 900 px wide, and short screens (route layout spec) */
-const giveWay = media('(min-width: 900px), (max-height: 820px)')
+/**
+ * the NEXT STOP header's give-way (route layout spec): at every size — the one-row header from 900 px wide and on short
+ * screens, the portrait header's first row (Task 4). Unconditional rules, kept in place after the base header rules
+ */
+const giveWay = css.slice(css.indexOf("The NEXT STOP header's give-way"), css.indexOf('below 1280 px wide the map zone is too narrow'))
 /** below 1280 px wide the map zone is too narrow beside the system tabs: the message stack goes under them */
 const underTabs = media('(max-width: 1279px)')
 const narrow = media('(max-width: 1100px)')
@@ -239,6 +242,28 @@ describe('the message stack over the map (route layout spec)', () => {
     expect(rule(css, '.route-messages:has(.stop-done-panel)')['max-height']).toBe('calc(100% - 24px)')
     expect(rule(css, '.route-messages .stop-done-panel')).toMatchObject({ 'max-height': 'none', overflow: 'visible' })
     expect(rule(css, '.stop-done-panel .sticky-actions')).toMatchObject({ position: 'sticky', bottom: '0' })
+  })
+
+  it('below 900 px STOP DONE is a sheet over the whole body, over a dimming backdrop that takes the taps', () => {
+    // fixed over the viewport's foot: the map zone's clip-path and its stacking context are lifted while it is open
+    expect(rule(narrowest, '.route-messages:has(.stop-done-panel)')).toMatchObject({ position: 'fixed', inset: 'auto 0 0 0', width: 'auto', 'max-height': '75vh' })
+    expect(rule(narrowest, '.route-map-zone:has(> .route-sheet-backdrop)')).toMatchObject({ 'clip-path': 'none', 'z-index': '8' })
+    expect(rule(css, '.route-sheet-backdrop').display).toBe('none')
+    const backdrop = rule(narrowest, '.route-sheet-backdrop')
+    expect(backdrop).toMatchObject({ display: 'block', position: 'fixed', inset: '0', 'pointer-events': 'auto' })
+    expect(backdrop.background).toMatch(/^rgb\(0 0 0 \/ \d+%\)$/)
+    // under the sheet (the stack's z-index 5), over the map's controls (1) and loading cover (inside the canvas)
+    expect(Number(backdrop['z-index'])).toBeLessThan(Number(rule(css, '.route-messages')['z-index']))
+  })
+
+  it('the portrait header keeps two fixed rows: the stop on one, totals and buttons on the other', () => {
+    expect(rule(narrowest, '.route-header')['flex-wrap']).toBe('wrap')
+    expect(rule(narrowest, '.next-stop')).toMatchObject({ 'flex-basis': '100%', 'flex-wrap': 'nowrap' })
+    // the give-way (name and chips ellipsize) holds at every size, the portrait first row too
+    expect(css).not.toMatch(/@media \(min-width: 900px\), \(max-height: 820px\)/)
+    expect(rule(giveWay, '.next-name')['text-overflow']).toBe('ellipsis')
+    // the totals take a zero basis on the second row: they never push STOP DONE / the order toggle to a third
+    expect(rule(narrowest, '.route-totals')).toMatchObject({ flex: '1 1 0', 'min-width': '0', overflow: 'hidden' })
   })
 
   it('the header never wraps on wide screens and no banner sits in the page flow', () => {

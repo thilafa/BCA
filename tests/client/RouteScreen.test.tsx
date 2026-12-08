@@ -295,6 +295,22 @@ describe('RouteScreen: the message stack over the map (route layout spec)', () =
     expect(within(stack as HTMLElement).getByRole('alert')).toHaveTextContent('NOT ROUTED')
   })
 
+  it('the sheet backdrop exists only while STOP DONE is open, just before the stack; it closes nothing itself', () => {
+    mockBca()
+    const { container } = render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(container.querySelector('.route-sheet-backdrop')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
+    const backdrop = container.querySelector('.route-map-zone > .route-sheet-backdrop')!
+    expect(backdrop).not.toBeNull()
+    expect(backdrop.nextElementSibling).toBe(container.querySelector('.route-messages'))
+    // a tap on the backdrop is swallowed: no new close path, only CONFIRM / CANCEL close the sheet
+    fireEvent.click(backdrop)
+    expect(screen.getByRole('dialog', { name: 'STOP DONE' })).toBeInTheDocument()
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'CANCEL' }))
+    expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull()
+    expect(container.querySelector('.route-sheet-backdrop')).toBeNull()
+  })
+
   it('header has no GAME LOG lines or log notes; the next stop card still shows the line', () => {
     const LEG = 'C1:0~p0'
     const plan = planView({ stops: planView().stops.map((s, i) => (i === 0 ? { ...s, picks: [line({ legId: LEG })] } : s)) })

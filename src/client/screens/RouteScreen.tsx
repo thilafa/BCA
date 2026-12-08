@@ -204,6 +204,8 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
   }
   const scopeText = (hint: LogHint): string => `GAME LOG: ${hint.side === 'pickup' ? 'PICKUP' : 'DROP-OFF'} · ${hint.title}`
   const panelKey = stopDoneOpen && next ? `${next.locationId}|${stopDoneOpen.scope?.keys.join(',') ?? ''}|${stopDoneOpen.adjust}` : ''
+  // the panel shows: the whole stop always has its summary; a GAME LOG part needs a row of its own
+  const panelShown = panelOpen && stopDoneOpen !== null && next !== null && panelRows.length + (stopDoneOpen.scope ? 0 : 1) > 0
 
   return (
     <div className="route-screen route-fixed">
@@ -223,8 +225,10 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
       />
       <div className="route-body">
         <div className="route-map-zone route-chart panel">
+          {/* below 900 px STOP DONE is a sheet over the body: this dims it and swallows taps (CSS; hidden wider) */}
+          {panelShown && <div className="route-sheet-backdrop" />}
           <RouteMessages>
-            {panelOpen && stopDoneOpen && next && panelRows.length + (stopDoneOpen.scope ? 0 : 1) > 0 && (
+            {panelShown && stopDoneOpen && next && (
               <StopDonePanel
                 key={panelKey}
                 place={locationById.get(next.locationId)?.name ?? next.locationId}

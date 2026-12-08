@@ -30,4 +30,10 @@ describe('messageKeepOut (route layout: the map cards keep out of the message st
     expect(messageKeepOut(document.createElement('canvas'))).toBeNull()
     expect(messageKeepOut(null)).toBeNull()
   })
+
+  it('is null while the stack is the portrait STOP DONE sheet (fixed over the body; the map is covered anyway)', () => {
+    const { canvas, stack } = zone(1)
+    stack.style.position = 'fixed'
+    expect(messageKeepOut(canvas)).toBeNull()
+  })
 })
