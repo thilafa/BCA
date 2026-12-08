@@ -287,6 +287,17 @@ describe('HoldScreen', () => {
     expect(screen.getByTestId('hold-canvas')).toBeInTheDocument()
   })
 
+  it('opens on WAITING FOR DATA and then shows the hold when the first snapshot arrives (HWC-R6: no hook after the guard)', () => {
+    mockBca({ state: null, plan: null })
+    const r = render(<HoldScreen />)
+    expect(screen.getByText('WAITING FOR DATA…')).toBeInTheDocument()
+    const { stops, hold } = dropThree()
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: { ...hold, hold: ship } }) }, { aboard: { 'C1:0': 48 } })
+    r.rerender(<HoldScreen />)
+    expect(screen.queryByText('WAITING FOR DATA…')).toBeNull()
+    expect(screen.getByRole('region', { name: 'UNLOAD HERE' })).toBeInTheDocument()
+  })
+
   it('groups boxes without a spot in one red line per contract and destination, with a count (HWC)', () => {
     const { stops, hold } = dropThree()
     const initial = { placements: [box16('C1:0#0', 0)], offGrid: [], moveBack: [], unplaced: ['C1:0#1', 'C1:0#2'], concessions: [] }
@@ -329,6 +340,11 @@ describe('HoldScreen', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toHaveClass('amber')
     expect(lines[0]!.textContent).toMatch(/^AT .+: LIFT OUT 2 BOXES FIRST/)
+    // laid over the canvas foot, out of the column's flow: lines coming and going never resize the canvas (HWC-R7)
+    expect(screen.getByRole('list', { name: 'Hold issues' }).closest('.hold-viewport')).not.toBeNull()
+    const rule = /\.hold-issues\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(rule).toMatch(/position:\s*absolute/)
+    expect(rule).toMatch(/pointer-events:\s*none/)
   })
 
   it('3D: BEFORE shows the arrival hold with unload order; AFTER LOADING the planned hold; a tapped row is selected', async () => {

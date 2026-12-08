@@ -1,9 +1,12 @@
-import type { BoxInfo } from './stopView'
+import { UNKNOWN_CARGO, type BoxInfo } from './stopView'
 
 /** a box without a planned spot, below 90 % of the ship */
 const UNPLACED = "DOESN'T FIT THE DELIVERY-ORDER LAYOUT"
 /** a box without a planned spot while the hold is nearly full: put it where it fits */
 const NEAR_FULL = 'NO PLANNED SPOT — PLACE WHERE IT FITS'
+
+/** blocked stops listed by name; the rest are counted in one line (HWC-R11) */
+export const MAX_BLOCKED_LINES = 3
 
 const boxes = (n: number): string => `${n} BOX${n === 1 ? '' : 'ES'}`
 
@@ -24,10 +27,14 @@ export interface HoldIssuesProps {
   nearFull?: boolean
 }
 
-/** `GOLD ×2, AGRICIUM` from the boxes' commodities, in first-seen order */
+/** `Gold ×2, Agricium` from the boxes' commodities, in first-seen order; UNKNOWN CARGO for a box the view does not list */
 function cargoOf(list: BoxInfo[]): string {
   const counts = new Map<string, number>()
-  for (const b of list) counts.set(b.commodity, (counts.get(b.commodity) ?? 0) + 1)
+  for (const b of list) {
+    // a box the hold view does not list has no commodity (boxInfo shows its id there)
+    const name = b.contractId === '' ? UNKNOWN_CARGO : b.commodity
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
   return [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ')
 }
 
@@ -58,11 +65,16 @@ export function HoldIssues({ blocked, unplaced, nearFull = false }: HoldIssuesPr
   if (blocked.length === 0 && unplaced.length === 0) return null
   return (
     <ul className="hold-issues" aria-label="Hold issues">
-      {blocked.map((b) => (
+      {blocked.slice(0, MAX_BLOCKED_LINES).map((b) => (
         <li key={`stop|${b.stopIndex}`} className="amber">
           AT {b.stop.toUpperCase()}: LIFT OUT {boxes(b.liftOut)} FIRST · FOR {cargoOf(b.stuck).toUpperCase()}
         </li>
       ))}
+      {blocked.length > MAX_BLOCKED_LINES && (
+        <li key="stop|more" className="amber">
+          +{blocked.length - MAX_BLOCKED_LINES} MORE STOP{blocked.length - MAX_BLOCKED_LINES === 1 ? '' : 'S'}
+        </li>
+      )}
       {groupUnplaced(unplaced).map((g) => {
         const scu = g.list.reduce((n, b) => n + b.size, 0)
         return (
