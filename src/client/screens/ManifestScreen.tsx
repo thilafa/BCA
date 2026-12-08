@@ -15,6 +15,7 @@ import { HistoryPanel } from '../components/manifest/HistoryPanel'
 import { useNow } from '../components/route/useNow'
 import { PickupsView } from '../components/manifest/PickupsView'
 import { HoldLoad, RunPanel } from '../components/manifest/SidePanels'
+import { HoldShipPicker } from '../components/manifest/HoldShipPicker'
 import {
   MANIFEST_VIEWS,
   activeContracts,
@@ -361,6 +362,7 @@ export function ManifestScreen({ onOpenSettings, onAddContract }: ManifestScreen
             locations={locationById}
             range={plan.nextStop?.loadRange}
             mayNotFit={plan.nextStop?.mayNotFit ?? false}
+            ship={<HoldShipPicker />}
           />
         )}
         <RunPanel summary={summary} next={plan.nextStop} locations={locationById} />

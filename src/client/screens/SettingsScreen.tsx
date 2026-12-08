@@ -3,8 +3,7 @@ import type { Ship } from '@core/data/reference'
 import { DEFAULT_COSTS, type CostSettings } from '@core/plan/travel'
 import { CA_EXPIRES_SOON_NOTICE, CA_REPLACED_NOTICE, CHANGE_ON_PC, CODE_CHANGED_NOTICE, CODE_ON_PC, LAN_HTTPS_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type KeyProvider, type OverlayAction, type KeySource, type LogConfirmMode, type PublicSettings, type ReaderProvider, type SettingsPatch } from '@shared/protocol'
 import { useBca } from '../BcaProvider'
-import { ErrorBanner } from '../components/banners'
-import type { AckResult, StatusMsg } from '../connection'
+import type { StatusMsg } from '../connection'
 import { selectOnFocusProps } from '../components/selectOnFocus'
 import { Stepper } from '../components/Stepper'
 import { AboutSection } from '../components/AboutSection'
@@ -13,69 +12,14 @@ import { comboOf } from '../components/hotkeyCombo'
 import { holoFor, useHoloCalibration } from '../components/hold/holoClient'
 import { messageOf } from '../components/manifest/manifestModel'
 import { useIncrementalList } from '../components/useIncrementalList'
+import { ShipLine, filterShips } from '../components/ShipLine'
+import { InlineError, useAction } from '../components/useAction'
 import { Tip } from '../help/Tip'
 import type { HelpId } from '../help/helpText'
 import type { SettingsSection } from '../guide/guideModel'
 import type { ActionLogEntry, FlightSkin, LogFlightState } from '@shared/telemetry'
 import { telemetryStateText } from '../flight/statusText'
 import { readLocalSound, writeLocalSound } from '../flight/sound'
-
-/** Ships whose name contains every word of the query (case-insensitive). */
-export function filterShips(query: string, ships: Ship[]): Ship[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  return ships.filter((s) => words.every((w) => s.name.toLowerCase().includes(w)))
-}
-
-/**
- * One ship as the picker lists it, on two lines: the name with the row's full width, then capacity · largest
- * container (MAX BOX). The settings columns are narrow: side columns next to the name cut it to a few letters.
- */
-function ShipLine({ ship, tips = false }: { ship: Ship; tips?: boolean }): React.JSX.Element {
-  const maxBox = ship.containerSizes.length ? Math.max(...ship.containerSizes) : null
-  return (
-    <span className="ship-line">
-      <span className="ship-name" title={ship.name}>
-        {ship.name}
-      </span>
-      <span className="ship-meta">
-        <span className="ship-scu mono">{ship.scu} SCU</span>
-        {' · '}
-        {tips ? (
-          <Tip help="ship.maxBox">
-            <span className={`ship-maxbox${maxBox === null ? ' amber' : ''}`}>{maxBox === null ? 'NO SIZE DATA' : `MAX BOX ${maxBox}`}</span>
-          </Tip>
-        ) : (
-          <span className={`ship-maxbox${maxBox === null ? ' amber' : ''}`}>{maxBox === null ? 'NO SIZE DATA' : `MAX BOX ${maxBox}`}</span>
-        )}
-      </span>
-    </span>
-  )
-}
-
-/** Runs one request at a time and keeps its error text for inline display. */
-function useAction(ignoreError?: (message: string) => boolean) {
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const run = async (action: () => Promise<AckResult | void>, fallback = 'The server rejected the change'): Promise<void> => {
-    setError(null)
-    setBusy(true)
-    try {
-      const r = await action()
-      if (r && !r.ok) setError(r.error ?? fallback)
-    } catch (e) {
-      const message = messageOf(e)
-      if (!ignoreError?.(message)) setError(message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return { error, busy, run }
-}
-
-/** A refused setting change: DISMISS, and it goes by itself (an error banner). The LAN error is persistent status. */
-function InlineError({ text }: { text: string | null | undefined }): React.JSX.Element | null {
-  return <ErrorBanner text={text} />
-}
 
 const LOG_CONFIRM_LABELS: { id: LogConfirmMode; label: string }[] = [
   { id: 'ask', label: 'ASK' },
