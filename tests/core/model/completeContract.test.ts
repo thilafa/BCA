@@ -193,6 +193,15 @@ describe('RESTORE of a completed contract', () => {
     expect(canRestore(logged.state.contracts.M!)).toBe(false)
   })
 
+  it('a payment the log reports means the game finished it: no RESTORE (CC-R10)', () => {
+    const { store } = loaded()
+    ok(store.dispatch(end('K')))
+    ok(store.dispatch({ type: 'contract.reward', origin: 'log', id: 'K', amount: 1000, at: T0 }))
+    expect(canRestore(store.state.contracts.K!)).toBe(false)
+    const r = store.dispatch(restore('K'))
+    expect(r.ok ? '' : r.error).toBe('0: contract K was completed by the game')
+  })
+
   it('brings a contract the owner completed back, its cargo aboard and its drop out of the run', () => {
     const { store, at } = loaded()
     const before = store.state

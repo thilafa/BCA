@@ -7,11 +7,12 @@ const seenOn = (p: Provenance | undefined): unknown[] => (p ? (p.seenIncoming ??
 
 /**
  * RESTORE in FINISHED (RA-R3, CC-R3): an abandoned contract, or one the owner completed (COMPLETE CONTRACT, MARK
- * COMPLETE) while the game log has not reported that completion: when the log completed it, the log is the truth.
+ * COMPLETE) while the game log has reported neither that completion nor a payment for it: then the log is the truth.
  */
-export function canRestore(c: Pick<Contract, 'status' | 'provenance'>): boolean {
+export function canRestore(c: Pick<Contract, 'status' | 'provenance' | 'awarded'>): boolean {
   if (c.status === 'abandoned') return true
-  if (c.status !== 'completed') return false
+  // a payment the log reports means the game finished it too (CC-R10)
+  if (c.status !== 'completed' || c.awarded) return false
   const p = c.provenance.status
   return p?.origin === 'user' && !seenOn(p).includes('completed')
 }
