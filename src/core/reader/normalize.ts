@@ -49,6 +49,8 @@ const clean = (s: string | null): string | null => s?.trim() || null
 /** The game's placeholder for a destination it failed to name ("DestinationAddress", "Destinationname"). */
 const PLACEHOLDER = /\bdestination\s*\d*\s*(?:address|name)\b/i
 const isPlaceholder = (text: string): boolean => /^destination ?[0-9]* ?(?:address|name)$/.test(normalize(text))
+/** The whole text is the game's destination placeholder ("DestinationAddress.", "Destinationname"): no place is named. */
+export const isDestinationPlaceholder = (text: string | null | undefined): boolean => text != null && isPlaceholder(text)
 
 /**
  * The game's placeholder for a place it failed to name ("location.", "Locationname", "LocationAddress", and the

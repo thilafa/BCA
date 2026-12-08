@@ -3,6 +3,7 @@ import type { HoldStep } from '@core/hold/types'
 import type { LogHint } from '@core/log/stopConfirm'
 import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
+import { DESTINATION_NOT_NAMED, isDestinationPlaceholder } from '@core/reader/normalize'
 import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
 import { allChecked, stopCompleteCommands, type StopContext } from '../hold/holdModel'
 
@@ -110,7 +111,9 @@ export function unroutedObjectives(plan: PlanView, state: AppState): UnroutedObj
   }
   for (const u of plan.unmatched) {
     const what = u.field === 'destination' ? 'NO DESTINATION MATCH' : 'NO PICKUP MATCH'
-    add(u.objectiveId, commodityOf(u.contractId, u.objectiveId), u.raw ? `${what}: ${u.raw}` : what)
+    // the game's own placeholder names no place: say so, not the template words (RRF-R3)
+    const unnamed = u.field === 'destination' && isDestinationPlaceholder(u.raw)
+    add(u.objectiveId, commodityOf(u.contractId, u.objectiveId), unnamed ? `${DESTINATION_NOT_NAMED} — SET IT` : u.raw ? `${what}: ${u.raw}` : what)
   }
   for (const l of plan.unfittable) add(l.objectiveId, l.commodity, `UNFITTABLE ${l.scu} SCU`)
   return [...byId.values()]
