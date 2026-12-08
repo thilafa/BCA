@@ -1,4 +1,5 @@
 import * as nodeFs from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 /**
@@ -29,8 +30,22 @@ export interface CrashLog {
   watchContents(name: string, wc: Pick<Electron.WebContents, 'on'>): void
 }
 
-/** the first line of an error's message (or of anything thrown), at most 300 characters */
-export const firstLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0]!.slice(0, MAX_MESSAGE)
+/** the user's folder in either slash style and any case, so a path in a message shows as `~` */
+function homePattern(home: string): RegExp | null {
+  const parts = home.split(/[\\/]+/).filter((p) => p !== '')
+  if (parts.length === 0) return null
+  const escaped = parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const lead = /^[\\/]/.test(home) ? '[\\\\/]+' : ''
+  // only the whole folder name: C:\Users\Pilot is not the start of C:\Users\Pilots
+  return new RegExp(lead + escaped.join('[\\\\/]+') + `(?=[\\\\/'"\\s:;,)\\]]|$)`, 'gi')
+}
+
+/** the first line of an error's message (or of anything thrown), the user's folder as `~`, at most 300 characters */
+export function firstLine(e: unknown, home: string = homedir()): string {
+  const line = (e instanceof Error ? e.message : String(e)).split('\n')[0]!
+  const pattern = homePattern(home)
+  return (pattern === null ? line : line.replace(pattern, '~')).slice(0, MAX_MESSAGE)
+}
 
 export function createCrashLog(deps: { dir: string; version: string; now?: () => Date; fs?: CrashLogFs }): CrashLog {
   const fs = deps.fs ?? nodeFs
@@ -51,7 +66,13 @@ export function createCrashLog(deps: { dir: string; version: string; now?: () =>
       } catch {
         // no file yet
       }
-      if (size > MAX_LOG_BYTES) fs.renameSync(file, old)
+      if (size > MAX_LOG_BYTES) {
+        try {
+          fs.renameSync(file, old)
+        } catch {
+          // a briefly locked file (a viewer, antivirus): keep appending, the next line tries again
+        }
+      }
       const json = detail === undefined ? '' : ` ${JSON.stringify(detail)}`
       fs.appendFileSync(file, `${now().toISOString()} ${deps.version} ${event}${json}\n`)
     } catch {
@@ -68,7 +89,11 @@ export function createCrashLog(deps: { dir: string; version: string; now?: () =>
     watchProcess(proc) {
       // the monitor event leaves Node's and Electron's own handling of an uncaught exception as it was
       proc.on('uncaughtExceptionMonitor', (e) => log('uncaught-exception', { message: firstLine(e) }))
-      proc.on('unhandledRejection', (reason) => log('unhandled-rejection', { message: firstLine(reason) }))
+      // any listener replaces Node's default warning, so the console keeps seeing it here
+      proc.on('unhandledRejection', (reason) => {
+        console.error('BCA: unhandled rejection:', firstLine(reason))
+        log('unhandled-rejection', { message: firstLine(reason) })
+      })
     },
     watchContents(name, wc) {
       wc.on('render-process-gone', (_e, d) => log('render-process-gone', { window: name, reason: d.reason, exitCode: d.exitCode }))

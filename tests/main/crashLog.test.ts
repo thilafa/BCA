@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { createCrashLog, MAX_LOG_BYTES, type CrashLogFs } from '../../src/main/crashLog'
+import { describe, expect, it, vi } from 'vitest'
+import { createCrashLog, firstLine, MAX_LOG_BYTES, type CrashLogFs } from '../../src/main/crashLog'
 
 const DIR = join('C:', 'data', 'logs')
 const FILE = join(DIR, 'main.log')
@@ -124,7 +124,29 @@ describe('crash log', () => {
     expect(lines()[1]).toContain('window-responsive {"window":"overlay"}')
   })
 
+  it('keeps appending when the rotation rename fails (a locked file)', () => {
+    const { fs, log } = setup()
+    fs.statSync = () => ({ size: MAX_LOG_BYTES + 1 })
+    fs.renameSync = () => {
+      throw new Error('EBUSY')
+    }
+    log.log('a')
+    log.log('b')
+    expect(fs.files.get(FILE)).toMatch(/ a\n.* b\n$/)
+  })
+
+  it('firstLine shows the user folder as ~, in either slash style and any case', () => {
+    const home = 'C:\\Users\\Pilot'
+    expect(firstLine(new Error("ENOENT: open 'C:\\Users\\Pilot\\AppData\\x.json'"), home)).toBe("ENOENT: open '~\\AppData\\x.json'")
+    expect(firstLine(new Error('EACCES c:/users/pilot/AppData/y'), home)).toBe('EACCES ~/AppData/y')
+    expect(firstLine(new Error("open 'C:\\Users\\Pilot'"), home)).toBe("open '~'")
+    // another user whose name starts the same stays as it is
+    expect(firstLine(new Error('C:\\Users\\Pilots\\z'), home)).toBe('C:\\Users\\Pilots\\z')
+    expect(firstLine('no path here', home)).toBe('no path here')
+  })
+
   it('watchProcess records uncaughtException and unhandledRejection by message only (no stack values beyond the first line)', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { log, lines } = setup()
     const proc = new EventEmitter()
     log.watchProcess(proc as never)
@@ -136,6 +158,9 @@ describe('crash log', () => {
     expect(lines()[1]).toContain('unhandled-rejection')
     expect(lines()[1]).toContain(`"message":"${'x'.repeat(300)}"`)
     expect(lines()[1]).not.toContain('more')
+    // an unhandled rejection still reaches the console, as Node's default warning would
+    expect(consoleError).toHaveBeenCalledWith('BCA: unhandled rejection:', 'x'.repeat(300))
+    consoleError.mockRestore()
   })
 
   it('watchProcess does not take over uncaught exceptions (listens on the monitor event only)', () => {

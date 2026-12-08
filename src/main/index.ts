@@ -666,6 +666,7 @@ if (!app.requestSingleInstanceLock()) {
   })
   main().catch((e) => {
     console.error('BCA: startup failed:', e)
+    crashLog?.log('startup-failed', { message: firstLine(e) })
     dialog.showErrorBox('BCA could not start', errorText(e))
     app.exit(1)
   })
