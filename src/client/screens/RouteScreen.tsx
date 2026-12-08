@@ -19,7 +19,7 @@ import { DoneStops } from '../components/route/DoneStops'
 import { HoldTimeline } from '../components/route/HoldTimeline'
 import { RouteHeader, RouteWarnings } from '../components/route/RouteHeader'
 import { RouteMessages, SheetBackdrop } from '../components/route/RouteMessages'
-import { logNoteText, reorderedLocationIds, unroutedObjectives } from '../components/route/routeModel'
+import { leftOutCargo, logNoteText, reorderedLocationIds, unroutedObjectives } from '../components/route/routeModel'
 import { StartRow } from '../components/route/StartRow'
 import { NOTHING_TO_RECORD_HERE, StopDonePanel } from '../components/route/StopDonePanel'
 import { StopList } from '../components/route/StopList'
@@ -91,7 +91,12 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
   useEffect(() => setStopDoneOpen((open) => (open && open.at !== nextAt ? null : open)), [nextAt])
   // NOT ROUTED: DISMISS hides it on this device until the objectives or their reasons change
   const unroutedNow = state && plan ? unroutedObjectives(plan, state) : []
-  const pending = useDismissed('route', unroutedNow.length > 0 ? { unrouted: JSON.stringify(unroutedNow.map((u) => [u.objectiveId, u.reasons])) } : {})
+  // NOT IN ROUTE: cargo that fits but the route leaves out (RRF-R6); DISMISS holds until it changes
+  const leftOutNow = state && plan ? leftOutCargo(plan, state, locationById) : []
+  const pending = useDismissed('route', {
+    ...(unroutedNow.length > 0 && { unrouted: JSON.stringify(unroutedNow.map((u) => [u.objectiveId, u.reasons])) }),
+    ...(leftOutNow.length > 0 && { leftOut: JSON.stringify(leftOutNow.map((l) => [l.text, l.reason])) })
+  })
 
   if (!state || !plan) {
     return (
@@ -156,6 +161,9 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
   // by place too: this plan is the snapshot's JSON, where nextStop is a copy of stops[0] (owner bug)
   const nextIndex = next ? Math.max(0, nextStopIndex(plan)) : -1
   const unrouted = pending.isDismissed('unrouted') ? [] : unroutedNow
+  const leftOut = pending.isDismissed('leftOut') ? [] : leftOutNow
+  // the stored order is what the plan follows only when the plan is manual: a stale one (RRF-R5) plans automatically
+  const manual = plan.method === 'manual'
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
   // after the last stop the chart still shows where the ship is; with nothing to draw the zone says NO POSITION YET
   const current = state.currentLocation ? locationById.get(state.currentLocation) : undefined
@@ -212,7 +220,7 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
       <RouteHeader
         plan={plan}
         locationById={locationById}
-        manual={state.manualOrder !== null}
+        manual={manual}
         busy={busy}
         emptyText={emptyText}
         onStopDone={() => openStopDone(null)}
@@ -242,7 +250,26 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
               />
             )}
             <ErrorBanner text={error} onDismiss={() => setError(null)} />
-            <RouteWarnings plan={plan} manual={state.manualOrder !== null} />
+            <RouteWarnings plan={plan} manual={manual} />
+            {leftOut.length > 0 && (
+              <div className="banner red" role="alert" aria-label="Cargo not in route">
+                <ul>
+                  {leftOut.map((l) => (
+                    <li key={`${l.objectiveId}|${l.legId ?? ''}`}>
+                      <strong>{l.text}</strong> <span className="banner-note">{l.reason}</span>
+                    </li>
+                  ))}
+                </ul>
+                {leftOut.some((l) => l.autoOrder) && (
+                  <button type="button" className="touch-target primary" disabled={busy} onClick={() => void setOrder(null)}>
+                    AUTO-ORDER
+                  </button>
+                )}
+                <button type="button" className="touch-target" onClick={() => pending.dismiss('leftOut')}>
+                  DISMISS
+                </button>
+              </div>
+            )}
             {unrouted.length > 0 && (
               <div className="banner amber" role="alert">
                 <span>

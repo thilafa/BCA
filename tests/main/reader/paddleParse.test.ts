@@ -223,8 +223,8 @@ describe('parseOcrLines', () => {
     expect(fields.objectives[0]).toMatchObject({ commodity: 'Waste', scuTotal: 512, destinationId: null, rawDestination: 'DestinationAddress' })
     // "Stanton Gateway" is in Nyx and in Pyro; the contract's other places are all in Pyro
     expect(fields.objectives[0]!.pickups!.map((p) => p.locationId)).toEqual([idOf('Stanton Gateway (Pyro)'), idOf("Rat's Nest"), idOf('Patch City')])
-    // the Pyro gateway is inferred from the other places, so it is a guess too
-    expect(fields.uncertain).toEqual(['objectives.0.pickups.0.location', 'objectives.0.destination'])
+    // the Pyro gateway is the only Stanton Gateway in the system of the other places: certain (RRF-R4)
+    expect(fields.uncertain).toEqual(['objectives.0.destination'])
     expect(readNotes(fields)).toEqual(['GAME DID NOT NAME THE DESTINATION'])
   })
 

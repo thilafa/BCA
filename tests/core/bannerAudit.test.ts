@@ -46,7 +46,7 @@ const INVENTORY: Record<string, { banners: string[]; markers: string[] }> = {
   'screens/ManifestScreen.tsx': {
     banners: [
       'NO SHIP SELECTED (pending: DISMISS until a ship is chosen)',
-      'UNFITTABLE CARGO (pending: DISMISS until it changes)',
+      'UNFITTABLE CARGO / CARGO NOT IN ROUTE (pending: DISMISS until it changes)',
       'ROUTE RECALCULATED (confirmation, useRecalcNotice: 10 s + ✕)',
       'NOTHING TO UNDO (confirmation: 10 s + ✕)',
       'ALL DELIVERED · MARK COMPLETE? (pending: DISMISS until delivered again after changes)',
@@ -55,7 +55,14 @@ const INVENTORY: Record<string, { banners: string[]; markers: string[] }> = {
     markers: ['useDismissed', 'CONFIRMATION_BANNER_MS', 'useRecalcNotice', 'ErrorBanner', 'DISMISS']
   },
   'screens/SettingsScreen.tsx': { banners: ['the LAN error, e.g. PORT <n> IS IN USE — CHOOSE ANOTHER (persistent status: shown while the server reports it)'], markers: ['status.lanError', 'InlineError'] },
-  'screens/RouteScreen.tsx': { banners: ['N OBJECTIVES NOT ROUTED (pending: DISMISS until it changes)', 'ROUTE RECALCULATED (confirmation, useRecalcNotice: 10 s + ✕)'], markers: ['useDismissed', 'useRecalcNotice', 'ErrorBanner'] }
+  'screens/RouteScreen.tsx': {
+    banners: [
+      'NOT IN ROUTE · <SCU> <COMMODITY> AT <PLACE> (pending: DISMISS until it changes; AUTO-ORDER when the manual order leaves it out)',
+      'N OBJECTIVES NOT ROUTED (pending: DISMISS until it changes)',
+      'ROUTE RECALCULATED (confirmation, useRecalcNotice: 10 s + ✕)'
+    ],
+    markers: ['useDismissed', 'useRecalcNotice', 'ErrorBanner', 'AUTO-ORDER']
+  }
 }
 
 const ROOT = join(__dirname, '../../src/client')

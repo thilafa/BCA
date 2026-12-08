@@ -6,8 +6,11 @@ import { messageOf } from './manifest/manifestModel'
 export const AUTO_ADD_BANNER_MS = CONFIRMATION_BANNER_MS
 
 export interface AutoAddBannerProps {
-  /** `loaded`: a clean freight terminal read recorded its pickups (`title` is "<n> SCU · <contract>") */
-  kind: 'added' | 'updated' | 'loaded'
+  /**
+   * `loaded`: a clean freight terminal read recorded its pickups (`title` is "<n> SCU · <contract>"). `redirected`: a
+   * CAPTURE on one contract read another one, and the read was applied to that one (`title`, RRF-R1)
+   */
+  kind: 'added' | 'updated' | 'loaded' | 'redirected'
   title: string
   /** opens the contract detail panel */
   onOpen: () => void
@@ -22,7 +25,8 @@ export interface AutoAddBannerProps {
 const KINDS: Record<AutoAddBannerProps['kind'], { label: string; word: string }> = {
   added: { label: 'Contract added', word: 'ADDED' },
   updated: { label: 'Contract updated', word: 'UPDATED' },
-  loaded: { label: 'Freight loaded', word: 'LOADED' }
+  loaded: { label: 'Freight loaded', word: 'LOADED' },
+  redirected: { label: 'Read applied to another contract', word: 'READ WAS FOR' }
 }
 
 /**
@@ -51,7 +55,7 @@ export function AutoAddBanner({ kind, title, onOpen, onUndo, onDismiss }: AutoAd
   return (
     <div className="banner notice" role="status" aria-label={label}>
       <span>
-        {word} · {title}
+        {kind === 'redirected' ? `${word} ${title} — APPLIED THERE` : `${word} · ${title}`}
         {refused && <small className="read-chain mono">{refused}</small>}
       </span>
       <button type="button" className="touch-target" onClick={onOpen}>

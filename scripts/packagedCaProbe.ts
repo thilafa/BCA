@@ -3,6 +3,7 @@
 // (src/main/tls.ts, with its Reflect metadata shim) from the packages in app.asar, and the capture hotkey's key-state
 // reader (src/main/capture/keyState.ts) loads koffi and user32 GetAsyncKeyState the way the app does.
 import { VK } from '../src/main/capture/keyCombo'
+import { loadWin32GameWindow } from '../src/main/capture/gameWindow'
 import { loadWin32KeyState } from '../src/main/capture/keyState'
 import { certLibs, createCa } from '../src/main/tls'
 
@@ -31,4 +32,14 @@ export function checkKeyState(): string {
   if (typeof state !== 'boolean') throw new Error(`GetAsyncKeyState gave ${typeof state}, not a key state`)
   const native = Object.keys(require.cache).find((f) => f.endsWith('koffi.node'))
   return native ?? 'koffi.node (not in require.cache)'
+}
+
+/**
+ * Loads the capture's game-window lookup (koffi, user32 FindWindowW / GetWindowRect) and asks once where a window
+ * titled "Star Citizen" is; read-only. Returns what it found, as a shape only (no title, no handle).
+ */
+export function checkGameWindow(): string {
+  const rect = loadWin32GameWindow()()
+  if (rect !== null && !(rect.width > 0 && rect.height > 0)) throw new Error('GetWindowRect gave an empty rect')
+  return rect === null ? 'no game window open' : 'a game window is open'
 }

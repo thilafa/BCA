@@ -4,7 +4,7 @@ import { legAmounts, legsToCollect, objectivePickup, singleLeg, type LegAmount }
 import { nextObjectiveId } from '@core/model/objectiveId'
 import type { AppState, Contract, Objective, PickupLeg } from '@core/model/types'
 import type { CargoLine, PlanView } from '@core/plan/buildPlan'
-import { isLocationPlaceholder } from '@core/reader/normalize'
+import { isDestinationPlaceholder, isLocationPlaceholder } from '@core/reader/normalize'
 import type { HelpId } from '../../help/helpText'
 import { locationColorVar } from '../locationColors'
 import { planLegs, skippedOf, type ProposedLeg } from '../readLegs'
@@ -483,6 +483,16 @@ type RawTexts = Readonly<Record<string, { pickup: string | null; destination: st
 const placeholderText = (text: string | null | undefined): string | null => (text != null && isLocationPlaceholder(text) ? text : null)
 
 /**
+ * The read's destination text when it is the game's destination placeholder ("DestinationAddress"): the game named no
+ * place, so the row is applied with its destination pending (null, amber, NO DESTINATION MATCH) instead of blocking
+ * everything else the read found (RRF-R3)
+ */
+const pendingDestination = (raw: RawTexts, draftId: string): string | null => {
+  const text = raw[draftId]?.destination
+  return text != null && isDestinationPlaceholder(text) ? text : null
+}
+
+/**
  * The read's own texts, each kept only while its field still holds the value the read gave it (`read`): a place the
  * owner picked instead is named by its own name, never by the game's placeholder text the read had there, which two
  * rows can share and the store would merge them on (CF-R18).
@@ -534,12 +544,13 @@ export function addedRowProblems({
     if (!o) return
     const commodity = o.commodity.trim()
     if (!contract && !commodity && !o.scuTotal && !o.destination && !o.pickup) return
-    const missing = [!commodity && 'COMMODITY', !o.scuTotal && 'SCU', !o.destination && 'DESTINATION'].filter((x): x is string => x !== false)
+    const pending = !o.destination && pendingDestination(raw, id) !== null
+    const missing = [!commodity && 'COMMODITY', !o.scuTotal && 'SCU', !o.destination && !pending && 'DESTINATION'].filter((x): x is string => x !== false)
     if (missing.length > 0) {
       problems[id] = `NEEDS ${missing.join(', ')} — FILL IT IN OR REMOVE IT`
       return
     }
-    if (!contract) return
+    if (!contract || !o.destination) return
     const rawDestination = addedRawDestination(id, o.destination!, locations, raw)
     const same = rows.slice(0, i).findIndex((other) => {
       const live = contract.objectives.find((x) => x.id === other)
@@ -582,18 +593,19 @@ function addedObjectives(
     const o = now.objectives[draftId]
     if (!o) continue
     const commodity = o.commodity.trim()
-    if (!commodity || !o.scuTotal || !o.destination) continue
+    const pending = o.destination ? null : pendingDestination(raw, draftId)
+    if (!commodity || !o.scuTotal || (!o.destination && pending === null)) continue
     const id = nextObjectiveId(contract.id, taken)
     taken.push(id)
     const read = raw[draftId]
-    const rawDestination = addedRawDestination(draftId, o.destination, locations, raw)
+    const rawDestination = o.destination ? addedRawDestination(draftId, o.destination, locations, raw) : pending!
     const pin = (field: 'pickup' | 'destination', value: string): Command => {
       const text = placeholder(read?.[field])
       return { type: 'field.edit', origin: 'user', contractId: contract.id, objectiveId: id, field, value, ...(text !== null && { rawText: text }) }
     }
     out.push({ type: 'objective.added', origin: 'user', contractId: contract.id, commodity, scuTotal: o.scuTotal, rawDestination })
-    // the raw name resolves to the destination; these pin the picked locations exactly
-    out.push(pin('destination', o.destination))
+    // the raw name resolves to the destination; these pin the picked locations exactly (a pending one stays null)
+    if (o.destination) out.push(pin('destination', o.destination))
     const proposals = legs[draftId]
     if (proposals) {
       // the objective as the store adds it: one single leg for the whole total (its place, if the contract's pickup text
@@ -621,7 +633,7 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
     const placeholder = placeholderText
     // an objective left entirely blank is not part of the draft; a started one has to be complete
     const started = Object.entries(now.objectives).filter(([, o]) => o.commodity.trim() || o.scuTotal || o.destination || o.pickup)
-    if (started.length === 0 || started.some(([, o]) => !o.commodity.trim() || !o.scuTotal || !o.destination)) return []
+    if (started.length === 0 || started.some(([draftId, o]) => !o.commodity.trim() || !o.scuTotal || (!o.destination && pendingDestination(raw, draftId) === null))) return []
     // numbered in order (a removed or blank draft row leaves no gap): the store names a later added one `<id>:<count>`
     const objectives = started.map(([draftId, o], i) => {
       const id = `${newId}:${i}`
@@ -634,13 +646,13 @@ export function buildFixCommands({ contract, newId, acceptedAt, now, edits, loca
           proposedPickups(id, o.scuTotal!, legs[draftId], skippedOf(skipped, draftId)) ??
           [singleLeg(id, o.pickup, placeholder(raw[draftId]?.pickup) ?? name(o.pickup), o.scuTotal!)],
         destination: o.destination,
-        rawDestination: placeholder(raw[draftId]?.destination) ?? name(o.destination)
+        rawDestination: o.destination ? (placeholder(raw[draftId]?.destination) ?? name(o.destination)) : pendingDestination(raw, draftId)
       }
     })
     const first = objectives[0]!
     const draft: ManualContract = {
       id: newId,
-      title: title?.trim() || `${first.commodity} to ${name(first.destination)}`,
+      title: title?.trim() || `${first.commodity} to ${name(first.destination) ?? first.rawDestination}`,
       status: 'active',
       origin: 'user',
       acceptedAt,

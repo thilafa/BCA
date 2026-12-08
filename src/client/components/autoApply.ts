@@ -5,7 +5,7 @@ import { endedContractsWithReadTitle, matchReadCandidates } from '@core/reader/n
 import type { ReadResult } from '@core/reader/types'
 import { applyFixEdits, buildFixCommands, fixProblems, type FixObjective, type FixValues } from './manifest/manifestModel'
 import { initialSkips, planLegs, skippedOf } from './readLegs'
-import { draftFromRead, fixFrame, hasReadData, newContractIdOf, readTargets, type ReadDraft } from './readModel'
+import { checkReadTarget, draftFromRead, fixFrame, hasReadData, newContractIdOf, readTargets, type ReadDraft } from './readModel'
 
 /** Why a read is not added on its own and opens the review instead. */
 export type AutoApplyBlock =
@@ -35,9 +35,12 @@ export type AutoApplyBlock =
   | 'ended'
   /** a CAPTURE that fills an open contract editor: never applied from anywhere else */
   | 'fill'
+  /** a CAPTURE on one contract whose read's title is neither that contract's nor another active contract's (RRF-R1) */
+  | 'mismatch'
 
+/** `redirectedFrom`: the contract CAPTURE was pressed on, when the read was another contract's and went there (RRF-R1) */
 export type AutoApplyPlan =
-  | { ok: true; kind: 'added' | 'updated'; contractId: string; title: string; commands: Command[] }
+  | { ok: true; kind: 'added' | 'updated'; contractId: string; title: string; commands: Command[]; redirectedFrom?: string }
   | { ok: false; reason: AutoApplyBlock }
 
 const blocked = (reason: AutoApplyBlock): AutoApplyPlan => ({ ok: false, reason })
@@ -78,10 +81,21 @@ export function planAutoApply(read: ReadResult, state: AppState, locations: Map<
   if (state.contracts[newId]) return blocked('already-applied')
   let contract: Contract | null
   if (read.target) {
-    // a CAPTURE for one contract: no title matching, the contract is given (and it must still be active)
+    // a CAPTURE for one contract: the contract is given (and it must still be active)
     if (read.target.mode === 'fill') return blocked('fill')
     const given = Object.hasOwn(state.contracts, read.target.contractId) ? state.contracts[read.target.contractId] : undefined
     if (!given) return blocked('invalid')
+    // unless the read's title names another contract: the screen showed that one (RRF-R1). It goes there by the rules
+    // of an untargeted read, and only when they pick that same contract
+    const check = checkReadTarget(read, state)
+    if (check.kind === 'others') return blocked('ambiguous')
+    if (check.kind === 'unmatched') return blocked('mismatch')
+    if (check.kind === 'other') {
+      const { target: _asked, ...untargeted } = read
+      const there = planAutoApply(untargeted, state, locations, acceptedAt)
+      if (!there.ok) return there
+      return there.contractId === check.id ? { ...there, redirectedFrom: given.id } : blocked('mismatch')
+    }
     if (given.status !== 'active') return blocked('ended')
     contract = given
   } else {

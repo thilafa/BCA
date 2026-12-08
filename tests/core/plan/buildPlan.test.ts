@@ -142,15 +142,16 @@ describe('buildPlan', () => {
     const s = stateOf([contract('c1', [obj('o1', 'A', 'D', 4)])], { manualOrder: ['D', 'E', 'A'] })
     const plan = buildPlan(s, ref, DEFAULT_COSTS)
     expect(plan.method).toBe('manual')
-    // E has no event; D stays before A as the user ordered, so the cargo cannot be delivered
-    expect(order(plan)).toEqual(['D', 'A'])
-    expect(plan.unfittable.map((l) => l.objectiveId)).toEqual(['o1'])
+    // E has no event; D stays before A as the user ordered, and the cargo is still delivered, never left out: A is
+    // visited before D too (the cheaper extra visit, RRF-R5); a visit with nothing to do is no stop
+    expect(order(plan)).toEqual(['A', 'D'])
+    expect(plan.unfittable).toEqual([])
   })
 
-  it('inserts every needed location when the manual order has none of them', () => {
+  it('a manual order none of whose places the route needs is stale: the route is planned automatically (RRF-R5)', () => {
     const s = stateOf([contract('c1', [obj('o1', 'A', 'B', 4)])], { manualOrder: ['E'] })
     const plan = buildPlan(s, ref, DEFAULT_COSTS)
-    expect(plan.method).toBe('manual')
+    expect(plan.method).not.toBe('manual')
     expect(order(plan)).toEqual(['A', 'B'])
   })
 

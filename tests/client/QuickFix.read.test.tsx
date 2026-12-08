@@ -339,14 +339,19 @@ describe('QuickFix from a read with a pickup list', () => {
     expect(await batchOf(api)).toEqual([{ type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'seraphim' }])
   })
 
-  it('a pickup the reader was unsure of starts skipped, and KEEP brings it back', async () => {
+  it('a pickup the reader was unsure of starts included, amber, and SKIP leaves it out (RRF-R4: never silently dropped)', async () => {
     const api = mockBca({}, withLegs(60, leg(0, 'tressler')))
     const r = listRead(60, pk('tressler'), pk('everus'))
-    render(<QuickFix contractId="C1" read={{ ...r, fields: { ...r.fields, uncertain: ['objectives.0.pickups.1.location'] } }} onClose={() => {}} />)
-    expect(screen.getByRole('button', { name: /^KEEP Everus Harbor/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'APPLY & RECALCULATE' })).toBeDisabled() // nothing kept
-    fireEvent.click(screen.getByRole('button', { name: /^KEEP Everus Harbor/ }))
+    const { unmount } = render(<QuickFix contractId="C1" read={{ ...r, fields: { ...r.fields, uncertain: ['objectives.0.pickups.1.location'] } }} onClose={() => {}} />)
+    const row = screen.getByRole('list', { name: 'Pickups from screen' }).querySelectorAll('li')[1]!
+    expect(row).toHaveClass('amber')
+    expect(screen.getByRole('button', { name: /^SKIP Everus Harbor/ })).toBeInTheDocument()
     expect(await batchOf(api)).toEqual([{ type: 'leg.add', origin: 'user', objectiveId: 'C1:0', location: 'everus' }])
+    unmount()
+    mockBca({}, withLegs(60, leg(0, 'tressler')))
+    render(<QuickFix contractId="C1" read={{ ...r, fields: { ...r.fields, uncertain: ['objectives.0.pickups.1.location'] } }} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /^SKIP Everus Harbor/ }))
+    expect(screen.getByRole('button', { name: 'APPLY & RECALCULATE' })).toBeDisabled() // nothing kept
   })
 
   it('a place listed twice is one proposal, and a place the contract has gets no new leg', async () => {

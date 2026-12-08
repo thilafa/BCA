@@ -3,6 +3,7 @@ import type { HoldStep } from '@core/hold/types'
 import type { LogHint } from '@core/log/stopConfirm'
 import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
+import { DESTINATION_NOT_NAMED, isDestinationPlaceholder } from '@core/reader/normalize'
 import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
 import { allChecked, stopCompleteCommands, type StopContext } from '../hold/holdModel'
 
@@ -110,10 +111,51 @@ export function unroutedObjectives(plan: PlanView, state: AppState): UnroutedObj
   }
   for (const u of plan.unmatched) {
     const what = u.field === 'destination' ? 'NO DESTINATION MATCH' : 'NO PICKUP MATCH'
-    add(u.objectiveId, commodityOf(u.contractId, u.objectiveId), u.raw ? `${what}: ${u.raw}` : what)
+    // the game's own placeholder names no place: say so, not the template words (RRF-R3)
+    const unnamed = u.field === 'destination' && isDestinationPlaceholder(u.raw)
+    add(u.objectiveId, commodityOf(u.contractId, u.objectiveId), unnamed ? `${DESTINATION_NOT_NAMED} — SET IT` : u.raw ? `${what}: ${u.raw}` : what)
   }
-  for (const l of plan.unfittable) add(l.objectiveId, l.commodity, `UNFITTABLE ${l.scu} SCU`)
+  // only boxes larger than the hold are unfittable; cargo the route leaves out has its own notice (leftOutCargo)
+  for (const l of plan.unfittable) {
+    const scu = oversizedScu(plan, l)
+    if (scu > 0) add(l.objectiveId, l.commodity, `UNFITTABLE ${scu} SCU`)
+  }
   return [...byId.values()]
+}
+
+/** the SCU of a line's boxes larger than the hold: those no route can carry */
+const oversizedScu = (plan: Pick<PlanView, 'capacity'>, l: CargoLine): number =>
+  plan.capacity === null ? 0 : sumOf(l.boxes.filter((b) => b > plan.capacity!))
+const sumOf = (xs: number[]): number => xs.reduce((a, b) => a + b, 0)
+
+/** Cargo that fits the hold but the route leaves out: never silently (RRF-R6). */
+export interface LeftOutCargo {
+  objectiveId: string
+  legId: string | null
+  /** e.g. "NOT IN ROUTE · 222 SCU POTASSIUM AT GASLIGHT" */
+  text: string
+  /** why, in plain words */
+  reason: string
+  /** AUTO-ORDER fixes it: the owner's manual order leaves it out */
+  autoOrder: boolean
+}
+
+/**
+ * The pickups the plan leaves out although their boxes fit the hold (`plan.unfittable` less the oversized boxes): a
+ * manual order that cannot load them on its way, or no room left on the route. Each names its SCU, commodity and
+ * pickup place.
+ */
+export function leftOutCargo(plan: PlanView, state: AppState, locationById: Map<string, Location>): LeftOutCargo[] {
+  const manual = plan.method === 'manual'
+  return plan.unfittable.flatMap((l) => {
+    const scu = l.scu - oversizedScu(plan, l)
+    if (scu <= 0) return []
+    const leg = state.contracts[l.contractId]?.objectives.find((o) => o.id === l.objectiveId)?.pickups.find((p) => p.id === l.legId)
+    const place = leg ? (leg.location !== null ? (locationById.get(leg.location)?.name ?? leg.location) : leg.rawLocation) : null
+    const text = `NOT IN ROUTE · ${scu} SCU ${l.commodity.toUpperCase()}${place ? ` AT ${place.toUpperCase()}` : ''}`
+    const reason = manual ? 'YOUR MANUAL ORDER CANNOT LOAD IT ON THE WAY' : 'NO ROOM IN THE HOLD ON THIS ROUTE'
+    return [{ objectiveId: l.objectiveId, legId: l.legId, text, reason, autoOrder: manual }]
+  })
 }
 
 export const sumScu = (lines: { scu: number }[]): number => lines.reduce((a, l) => a + l.scu, 0)
