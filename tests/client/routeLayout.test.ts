@@ -192,8 +192,9 @@ describe('the compact stop card (Polish 1 §7): number | name, PICK | DROP, link
 describe('narrow viewports (max-width: 1100px): no horizontal page scroll down to 900 px', () => {
   it('exist', () => expect(narrow).not.toBe(''))
 
-  it('give the stop list about 38 % and wrap the legend between its hints (its copy kept)', () => {
-    expect(rule(narrow, '.route-body')['grid-template-columns']).toMatch(/38%/)
+  it('give the side column a fixed 340 px (400 px wider) and wrap the legend between its hints (its copy kept)', () => {
+    expect(rule(css, '.route-body')['grid-template-columns']).toBe('minmax(0, 1fr) 400px')
+    expect(rule(narrow, '.route-body')['grid-template-columns']).toBe('minmax(0, 1fr) 340px')
     expect(rule(narrow, '.map-legend')['min-width']).toBe('0')
     expect(rule(narrow, '.map-legend')['white-space']).toBeUndefined()
     expect(rule(css, '.map-legend-hint')['white-space']).toBe('nowrap')
@@ -201,6 +202,14 @@ describe('narrow viewports (max-width: 1100px): no horizontal page scroll down t
 
   it('stack the map over the list below 900 px', () => {
     expect(rule(narrowest, '.route-body')['grid-template-columns']).toBe('minmax(0, 1fr)')
+    expect(rule(narrowest, '.route-body')['grid-template-rows']).toBe('minmax(220px, 32vh) minmax(0, 1fr)')
+  })
+
+  it('the hold timeline has one fixed block size and the map zone anchors the message stack', () => {
+    expect(rule(css, '.hold-timeline')).toMatchObject({ height: 'calc(var(--hold-bar-h) + 104px)', flex: 'none' })
+    expect(rule(scarce, '.hold-timeline').height).toBe('calc(var(--hold-bar-h) + 32px)')
+    expect(rule(css, '.route-map-zone').position).toBe('relative')
+    expect(rule(css, '.hold-bar.placeholder .hold-track').border).toMatch(/dashed var\(--hairline\)/)
   })
 })
 

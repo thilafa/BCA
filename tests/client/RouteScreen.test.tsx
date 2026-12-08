@@ -38,6 +38,52 @@ describe('RouteScreen', () => {
     expect(screen.getByRole('button', { name: 'STOP DONE' })).toBeDisabled()
   })
 
+  it('renders the side column, the START row and the timeline with zero stops', () => {
+    mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' }) }, { contracts: {} })
+    const { container } = render(<RouteScreen onOpenManifest={() => {}} />)
+    const side = container.querySelector('.route-body > .route-side')
+    expect(side).not.toBeNull()
+    expect(side!.contains(screen.getByRole('region', { name: 'START' }))).toBe(true)
+    expect(side!.querySelector('.stop-scroll + .hold-timeline')).not.toBeNull()
+    expect(screen.getAllByTestId('hold-bar-placeholder')).toHaveLength(4)
+    for (const p of Array.from(container.querySelectorAll('.placeholder'))) {
+      if (p.matches('.panel')) expect(p.closest('.route-body')).not.toBeNull()
+    }
+    expect(container.querySelector('.route-body > .route-map-zone.panel')).not.toBeNull()
+  })
+
+  it('empty state inside the side column offers + CONTRACT', () => {
+    mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' }) }, { contracts: {} })
+    const onAddContract = vi.fn()
+    const { container } = render(<RouteScreen onOpenManifest={() => {}} onAddContract={onAddContract} />)
+    const side = container.querySelector<HTMLElement>('.route-side')!
+    expect(side).toHaveTextContent('NO ACTIVE CONTRACTS')
+    expect(side).toHaveTextContent('ACCEPT A CONTRACT IN GAME, OR')
+    fireEvent.click(within(side).getByRole('button', { name: '+ CONTRACT' }))
+    expect(onAddContract).toHaveBeenCalledTimes(1)
+  })
+
+  it('map zone shows NO POSITION YET when there are no stops and no known position', () => {
+    mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' }) }, { contracts: {}, currentLocation: null })
+    const { container } = render(<RouteScreen onOpenManifest={() => {}} />)
+    const zone = container.querySelector<HTMLElement>('.route-map-zone')!
+    expect(within(zone).getByText('NO POSITION YET')).toHaveClass('map-empty')
+  })
+
+  it('the side column and timeline stay mounted when the first contract arrives', () => {
+    mockBca({ plan: planView({ stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' }) }, { contracts: {} })
+    const { container, rerender } = render(<RouteScreen onOpenManifest={() => {}} />)
+    const side = container.querySelector('.route-side')!
+    const timeline = container.querySelector('.hold-timeline')!
+    mockBca()
+    rerender(<RouteScreen onOpenManifest={() => {}} />)
+    expect(screen.getAllByTestId('hold-bar')).toHaveLength(2)
+    expect(side.isConnected && container.contains(side)).toBe(true)
+    expect(timeline.isConnected && container.contains(timeline)).toBe(true)
+    expect(container.querySelector('.route-side')).toBe(side)
+    expect(container.querySelector('.hold-timeline')).toBe(timeline)
+  })
+
   it('lists unmatched and unfittable objectives in an amber banner that opens the Manifest', () => {
     const empty = { stops: [], nextStop: null, stopCount: 0, travelGm: 0, method: 'empty' as const }
     const api = mockBca({

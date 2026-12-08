@@ -415,7 +415,7 @@ function Shell(): React.JSX.Element {
           <ManifestScreen onOpenSettings={() => goView('settings')} onAddContract={openAddContract} />
         ) : view === 'cargo/route' ? (
           // STOP DONE and SCU HERE? stay on the Route screen (its STOP DONE panel, Polish 3); the Hold opens on the next stop
-          <RouteScreen onOpenManifest={() => goView('cargo/manifest')} onShowInHold={showInHold} />
+          <RouteScreen onOpenManifest={() => goView('cargo/manifest')} onShowInHold={showInHold} onAddContract={openAddContract} />
         ) : view === 'cargo/hold' ? (
           <HoldScreen pastStop={pastStop} onClearPastStop={() => setPastStop(null)} />
         ) : view === 'hud' ? (

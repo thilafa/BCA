@@ -1201,8 +1201,8 @@ button.primary {
 
 .route-body {
   display: grid;
-  /* the map takes about 65 % and the stop list about 35 % */
-  grid-template-columns: minmax(0, 65fr) minmax(340px, 35fr);
+  /* the map zone fills; the side column has one fixed width, rendered in every state (route layout spec) */
+  grid-template-columns: minmax(0, 1fr) 400px;
   grid-template-rows: minmax(0, 1fr);
   gap: var(--gap-panel);
   flex: 1;
@@ -1216,6 +1216,27 @@ button.primary {
   min-height: 0;
   padding: 14px;
   overflow: hidden;
+}
+
+/* the map zone is always rendered; it anchors the message stack over the map */
+.route-map-zone {
+  position: relative;
+}
+
+/* no stops and no known position: the zone keeps its size and says so, muted and centred */
+.map-empty {
+  margin: auto;
+  text-align: center;
+  color: var(--text-2);
+}
+
+/* no stops: the side column's empty state, under the START row */
+.route-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px 0;
 }
 
 .route-side {
@@ -1761,6 +1782,13 @@ button.primary {
 .hold-timeline {
   /* every bar's height; a compact layout makes them shorter, never squashes them into a chip */
   --hold-bar-h: 64px;
+  /*
+   * one fixed block size in every state: no stops, NO SHIP SELECTED or many stops never change the column. Around
+   * the bars: padding 16 + heading 17 + list margins 16 + percent 18 + index 17 + gaps 8 = 92, and 12 for the
+   * horizontal scrollbar many stops bring
+   */
+  height: calc(var(--hold-bar-h) + 104px);
+  flex: none;
   padding: 8px 0;
 }
 
@@ -1822,6 +1850,16 @@ button.primary {
 .hold-bar.may-not-fit .hold-track {
   outline: 2px dashed var(--amber);
   outline-offset: 2px;
+}
+
+/* no stops: empty bars keep the timeline's frame */
+.hold-bar.placeholder .hold-track {
+  border: 1px dashed var(--hairline);
+}
+
+.hold-bar.placeholder .hold-pct,
+.hold-bar.placeholder .hold-index {
+  color: var(--text-2);
 }
 
 .hold-index {
@@ -4066,6 +4104,8 @@ p.red {
   }
   .hold-timeline {
     --hold-bar-h: 36px;
+    /* no heading, no index row, no padding: the percent (16) and its gap (2), and 12 for the scrollbar */
+    height: calc(var(--hold-bar-h) + 32px);
     padding: 0;
   }
   .hold-timeline > h2 {
@@ -4090,7 +4130,7 @@ p.red {
 /* narrow tablets: no horizontal page scroll from 900 px up */
 @media (max-width: 1100px) {
   .route-body {
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
+    grid-template-columns: minmax(0, 1fr) 340px;
   }
   /* the ROUTE method label: room for the next stop's name */
   .route-totals .total:nth-child(3) {

@@ -29,6 +29,8 @@ export interface RouteScreenProps {
   onOpenManifest: () => void
   /** SHOW IN HOLD on an open done stop: the Hold lights the boxes loaded there (past stops §5.3) */
   onShowInHold?: (view: PastStopView) => void
+  /** + CONTRACT in the empty side column: opens the same chooser as the CARGO strip's (route layout spec) */
+  onAddContract?: () => void
 }
 
 const ignoreShowInHold = (): void => {}
@@ -41,7 +43,7 @@ interface StopDoneOpen {
   at: string
 }
 
-export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }: RouteScreenProps): React.JSX.Element {
+export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, onAddContract }: RouteScreenProps): React.JSX.Element {
   const { state, plan, locations, bodies, ships, send, sendBatch, openContractDetail, status } = useBca()
   const drafts = useScuHereDrafts(state)
   const { notice, dismiss, track } = useRecalcNotice(plan)
@@ -154,7 +156,7 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }:
   const nextIndex = next ? Math.max(0, nextStopIndex(plan)) : -1
   const unrouted = pending.isDismissed('unrouted') ? [] : unroutedNow
   const emptyText = activeContracts(state).length > 0 ? 'NO ROUTABLE STOPS' : 'NO ACTIVE CONTRACTS'
-  // after the last stop the chart still shows where the ship is
+  // after the last stop the chart still shows where the ship is; with nothing to draw the zone says NO POSITION YET
   const current = state.currentLocation ? locationById.get(state.currentLocation) : undefined
   const showChart = plan.stops.length > 0 || (current?.pos != null && current.system !== null)
 
@@ -263,63 +265,66 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold }:
           </button>
         </div>
       )}
-      {plan.stops.length === 0 && (
-        <section className="panel placeholder" aria-label={emptyText}>
-          <p className="label">{emptyText}</p>
-          {doneStops}
-          {startRow}
-        </section>
-      )}
-      {showChart && (
-        <div className="route-body">
-          <div className="route-chart panel">
-            {webgl ? (
-              <RouteMap
-                sync={map}
-                plan={plan}
-                state={state}
-                locations={locations}
-                bodies={bodies}
-                onOpenContract={openContractDetail}
-                scuHereStop={next ? nextIndex + 1 : null}
-                onScuHere={() => openStopDone(null, true)}
-                onContextLost={() => setContextLost(true)}
-                qt={qt?.legs}
-              />
-            ) : (
-              <SystemChart plan={plan} locations={locations} currentLocation={state.currentLocation} />
-            )}
-          </div>
-          {plan.stops.length > 0 && (
-            <div className="route-side">
-              <div className="stop-scroll">
-                {doneStops}
-                {startRow}
-                <StopList
-                  stops={plan.stops}
-                  locationById={locationById}
-                  nextIndex={nextIndex}
-                  contractTitle={(id) => state.contracts[id]?.title ?? id}
-                  onOpenContract={openContractDetail}
-                  selectedIndex={webgl && map.selectedStop !== null ? map.selectedStop - 1 : null}
-                  unplaced={webgl ? map.model.unplaced : undefined}
-                  onSelect={webgl ? (i) => map.selectFromList(i + 1) : undefined}
-                  onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
-                  logHints={hints}
-                  onConfirmHint={(hint) => openStopDone(hint)}
-                  busy={busy}
-                  qt={qt?.legs}
-                  needsMaxBox={(id) => needsMaxBoxAtPickup(state, id)}
-                  onToggleElevator={(id, has) =>
-                    void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')
-                  }
-                />
-              </div>
-              <HoldTimeline stops={plan.stops} capacity={plan.capacity} />
-            </div>
+      <div className="route-body">
+        <div className="route-map-zone route-chart panel">
+          {!showChart ? (
+            <p className="label map-empty">NO POSITION YET</p>
+          ) : webgl ? (
+            <RouteMap
+              sync={map}
+              plan={plan}
+              state={state}
+              locations={locations}
+              bodies={bodies}
+              onOpenContract={openContractDetail}
+              scuHereStop={next ? nextIndex + 1 : null}
+              onScuHere={() => openStopDone(null, true)}
+              onContextLost={() => setContextLost(true)}
+              qt={qt?.legs}
+            />
+          ) : (
+            <SystemChart plan={plan} locations={locations} currentLocation={state.currentLocation} />
           )}
         </div>
-      )}
+        <div className="route-side">
+          <div className="stop-scroll">
+            {doneStops}
+            {startRow}
+            {plan.stops.length === 0 ? (
+              <section className="route-empty" aria-label={emptyText}>
+                <p className="label">{emptyText}</p>
+                <p className="label">ACCEPT A CONTRACT IN GAME, OR</p>
+                {onAddContract && (
+                  <button type="button" className="primary touch-target" onClick={onAddContract}>
+                    + CONTRACT
+                  </button>
+                )}
+              </section>
+            ) : (
+              <StopList
+                stops={plan.stops}
+                locationById={locationById}
+                nextIndex={nextIndex}
+                contractTitle={(id) => state.contracts[id]?.title ?? id}
+                onOpenContract={openContractDetail}
+                selectedIndex={webgl && map.selectedStop !== null ? map.selectedStop - 1 : null}
+                unplaced={webgl ? map.model.unplaced : undefined}
+                onSelect={webgl ? (i) => map.selectFromList(i + 1) : undefined}
+                onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
+                logHints={hints}
+                onConfirmHint={(hint) => openStopDone(hint)}
+                busy={busy}
+                qt={qt?.legs}
+                needsMaxBox={(id) => needsMaxBoxAtPickup(state, id)}
+                onToggleElevator={(id, has) =>
+                  void run(() => send({ type: 'location.setElevatorOverride', origin: 'user', id, value: !has }), 'The server rejected the override')
+                }
+              />
+            )}
+          </div>
+          <HoldTimeline stops={plan.stops} capacity={plan.capacity} />
+        </div>
+      </div>
     </div>
   )
 }
