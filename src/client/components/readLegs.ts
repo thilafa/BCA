@@ -116,9 +116,13 @@ function planWith(
   return { rows, commands }
 }
 
-/** The keys of the proposals the owner skips: "<objectiveId>|<index>"; a proposal the reader was unsure of starts skipped. */
+/** The keys of the proposals the owner skips: "<objectiveId>|<index>". */
 export const skipKey = (objectiveId: string, index: number): string => `${objectiveId}|${index}`
-export const initialSkips = (legs: Readonly<Record<string, readonly ProposedLeg[]>>): Set<string> =>
-  new Set(Object.entries(legs).flatMap(([id, ps]) => ps.flatMap((p, j) => (p.uncertain && p.location !== null ? [skipKey(id, j)] : []))))
+/**
+ * The proposals skipped before the owner touches anything: none. A pickup the reader was unsure of starts included,
+ * shown amber, and the owner can SKIP it: a pickup left out unasked is cargo silently dropped (RRF-R4, replacing the
+ * earlier unsure-starts-skipped rule)
+ */
+export const initialSkips = (_legs: Readonly<Record<string, readonly ProposedLeg[]>>): Set<string> => new Set()
 export const skippedOf = (keys: ReadonlySet<string>, objectiveId: string): Set<number> =>
   new Set([...keys].flatMap((k) => (k.startsWith(`${objectiveId}|`) ? [Number(k.slice(objectiveId.length + 1))] : [])))

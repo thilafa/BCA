@@ -86,13 +86,13 @@ describe('a station name read in full', () => {
     expect(fieldsOf(read({ destination: 'Port Tress' }, ['objectives.0.destination'])).uncertain).toContain('objectives.0.destination')
   })
 
-  it('a guessed place stays uncertain', () => {
+  it("a name unique in the system of the read's other places is certain (RRF-R4)", () => {
     const raw = read({ destination: 'Ruin Station', pickupLocation: 'Stanton Gateway' })
     raw.objectives[0]!.pickups!.push({ location: "Rat's Nest", scu: null })
     raw.confidence['objectives.0.pickups.1.location'] = 1
     const f = fieldsOf(raw)
     expect(f.objectives[0]!.pickups![0]!.locationId).toBe(idOf('Stanton Gateway (Pyro)'))
-    expect(f.uncertain).toEqual(['objectives.0.pickups.0.location'])
+    expect(f.uncertain).toEqual([])
   })
 })
 
