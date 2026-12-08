@@ -8,6 +8,9 @@ import { applyCommand } from '@core/model/commands'
 import { MAX_RECENT_SHIPS, recentShipsOf, withRecentShip } from '@core/model/recentShips'
 import { emptyState, type AppState } from '@core/model/types'
 import { loadState, saveState } from '../../../src/main/persistence'
+import { Store } from '@core/model/store'
+import { DEFAULT_COSTS } from '@core/plan/travel'
+import type { ManualContract } from '@core/model/commands'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
 const NOW = '2026-12-08T10:00:00.000Z'
@@ -17,6 +20,19 @@ function select(state: AppState, name: string | null): AppState {
   const r = applyCommand(state, { type: 'ship.select', origin: 'user', name }, ref, NOW)
   if (!r.ok) throw new Error(r.error)
   return r.state
+}
+const manual: ManualContract = {
+  id: 'M-RS',
+  title: 'Made-up haul',
+  status: 'active',
+  origin: 'user',
+  acceptedAt: NOW,
+  reward: null,
+  maxBoxSize: null,
+  objectives: [{ id: 'M-RS:0', commodity: 'Waste', rawCommodity: 'Waste', scuTotal: 4, destination: null, rawDestination: null }],
+  rawPickup: null,
+  provenance: {},
+  conflicts: []
 }
 const selectAll = (names: (string | null)[]): AppState => names.reduce(select, emptyState())
 
@@ -43,9 +59,18 @@ describe('ship.select keeps the recent ships', () => {
     expect(selectAll([A, B, C, D]).recentShips).toEqual([D, C, B])
   })
 
-  it('records the current ship when it is chosen again and the list lacks it', () => {
+  it('choosing the current ship again changes nothing, also when the list lacks it (RVF-R8)', () => {
     const old = { ...selectAll([A]), recentShips: undefined }
-    expect(select(old, A).recentShips).toEqual([A])
+    expect(select(old, A)).toBe(old)
+  })
+
+  it('choosing the current ship again makes no UNDO entry (RVF-R8)', () => {
+    const store = new Store({ ...selectAll([A]), recentShips: undefined }, ref, DEFAULT_COSTS, () => NOW)
+    expect(store.dispatch({ type: 'contract.manual', origin: 'user', contract: manual }).ok).toBe(true)
+    expect(store.dispatch({ type: 'ship.select', origin: 'user', name: A }).ok).toBe(true)
+    // UNDO takes back the contract, not an invisible ship entry
+    expect(store.undo()).toBe(true)
+    expect(store.state.contracts['M-RS']).toBeUndefined()
   })
 
   it('a state saved before the list keeps the ship it replaces right behind the new one', () => {

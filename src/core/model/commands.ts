@@ -649,8 +649,9 @@ function setDelivered(state: AppState, objectiveId: string, scu: number, ref: Re
   return ok(rekeyObjective(state, next, objectiveId, ref))
 }
 
-/** Selecting a ship puts it first in the recent ships (also the one already selected), then switches to it. */
+/** Selecting another ship puts it first in the recent ships, then switches to it; the current ship again changes nothing (RVF-R8). */
 function selectShip(state: AppState, name: string | null, ref: ReferenceData, now: string): AppState {
+  if (name === state.shipName) return state
   return rememberShip(switchShip(state, name, ref, now), state.shipName, name)
 }
 
