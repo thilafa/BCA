@@ -228,15 +228,19 @@ describe('region planner (Ironclad)', () => {
 })
 
 describe('a separate group is the last resort, and the hold says so (HC-R5)', () => {
-  // two 2×2×1 bays in one room; bay b is full of Q, bay a holds P's row and one Q box: a new P box has only Q's row left
+  // bay a (2×3×1) holds P's row and three Q boxes, bay b (2×2×1) is full of Q: a new P box has only a cell in Q's rows,
+  // away from P's boxes
   const base = IRONCLAD.find((b) => b.id === 'hold-1')!
-  const bayA: Bay = { ...base, id: 'a', x: 0, y: 0, z: 0, w: 2, l: 2, h: 1, scu: 4 }
+  const bayA: Bay = { ...base, id: 'a', x: 0, y: 0, z: 0, w: 2, l: 3, h: 1, scu: 6 }
   const bayB: Bay = { ...base, id: 'b', x: 4, y: 0, z: 0, w: 2, l: 2, h: 1, scu: 4 }
   const one = (id: string, dest: string, dropIndex: number): PlanBox => ({ id, size: 1, dropIndex, group: dest, dest })
   const at = (b: PlanBox, bayId: string, x: number, z: number) => ({ box: b, placement: { boxId: b.id, bayId, x, y: 0, z, w: 1, l: 1, h: 1, rotated: false } })
   const P = [one('P#0', 'P', 2), one('P#1', 'P', 2)]
-  const Q = [one('Q#0', 'Q', 3), one('Q#1', 'Q', 3), one('Q#2', 'Q', 3), one('Q#3', 'Q', 3), one('Q#4', 'Q', 3)]
-  const fixed = [at(P[0]!, 'a', 0, 0), at(P[1]!, 'a', 1, 0), at(Q[0]!, 'a', 0, 1), at(Q[1]!, 'b', 0, 0), at(Q[2]!, 'b', 1, 0), at(Q[3]!, 'b', 0, 1), at(Q[4]!, 'b', 1, 1)]
+  const Q = Array.from({ length: 7 }, (_, i) => one(`Q#${i}`, 'Q', 3))
+  const fixed = [
+    at(P[0]!, 'a', 0, 0), at(P[1]!, 'a', 1, 0), at(Q[0]!, 'a', 0, 1), at(Q[1]!, 'a', 1, 1), at(Q[2]!, 'a', 0, 2),
+    at(Q[3]!, 'b', 0, 0), at(Q[4]!, 'b', 1, 0), at(Q[5]!, 'b', 0, 1), at(Q[6]!, 'b', 1, 1)
+  ]
   const late = one('P~p1#0', 'P', 2)
   const events: HoldEvent[] = [
     { load: [], drop: [] },
@@ -245,7 +249,7 @@ describe('a separate group is the last resort, and the hold says so (HC-R5)', ()
     { load: [], drop: Q.map((b) => b.id) }
   ]
 
-  it('the box that can only go into another destination\'s rows is placed, and marked separate', () => {
+  it("a box that can only go away from its group, into another destination's rows, is placed and marked separate", () => {
     const r = planHold([bayA, bayB], events, { fixed, pins: [] })
     expect(homeless(r)).toBe(0)
     expect(r.steps[1]!.separate).toEqual([late.id])

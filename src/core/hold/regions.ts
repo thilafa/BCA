@@ -70,8 +70,9 @@ function gap(a: Bay, b: Bay): number {
  *   the deep end (the exit end when the group leaves before every group aboard with it), later ones toward the exit;
  *   across, the side away from the aisle first.
  * - Strict first (no flank pair around an earlier delivery, no load behind or under cargo aboard), then flank, then
- *   dig; own bays before new bays at each. The band rule gives way only as the last resort: such a box, and one that
- *   touches none of its group while its group has other boxes in that bay, is a separate group (HC-R5).
+ *   dig; own bays before new bays at each. The band rule gives way only as the last resort. A box placed that way away
+ *   from every box its group already has, and a box outside its group's main cluster in a bay, is a separate group
+ *   (HC-R5).
  */
 export function placeInRegions(bays: Bay[], events: HoldEvent[], opts: Pick<PlanHoldOpts, 'fixed' | 'pins'>): GridPlan {
   const all = bays.map((b, i) => bayCtx(b, i))
@@ -238,13 +239,16 @@ export function placeInRegions(bays: Bay[], events: HoldEvent[], opts: Pick<Plan
       left -= box.size
       if (!got) continue
       const { slot, tier: used, late } = got
+      // the last resort apart from cargo its group already has: a separate group (not a group's first box, nor one
+      // that only shares another destination's rows beside its own boxes)
+      if (used.band && slots.some((s) => slotKey(s) === g.key) && !slots.some((s) => slotKey(s) === g.key && s.bay === slot.bay && windowsOverlap(s, slot) && touches(s, slot)))
+        separate.add(box.id)
       slots.push(slot)
       byBox.set(box.id, slot)
       keyOfSlot.set(slot, g.key)
       // out of delivery order is a tie-break here, still reported as a peel
       const kind = kindOf(used) ?? (late ? 'peel' : null)
       if (kind) concessions.push({ boxId: box.id, kind })
-      if (used.band) separate.add(box.id)
     }
   }
 
