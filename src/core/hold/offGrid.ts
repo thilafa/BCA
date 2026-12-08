@@ -6,7 +6,7 @@ import { OFFGRID_BAY, type Bay, type BoxPlacement, type HoldEvent, type PlanBox,
 
 /** The grid plan of the boxes left on the grid: each event's placements, and the final slots. */
 export interface GridPlan {
-  steps: Pick<PlannerStep, 'placements' | 'unplaced' | 'concessions'>[]
+  steps: Pick<PlannerStep, 'placements' | 'unplaced' | 'concessions' | 'separate'>[]
   slots: Slot[]
 }
 
@@ -166,7 +166,14 @@ export function withOffGrid(
 
   const steps: PlannerStep[] = grid.steps.map((step, e) => {
     const here = offBoxes.filter(aboardAt(e)).sort((a, b) => slotOf.get(a.id)! - slotOf.get(b.id)!)
-    return { placements: step.placements, offGrid: here.map(padAt), moveBack: moveBackAt(e, here), unplaced: step.unplaced, concessions: step.concessions }
+    return {
+      placements: step.placements,
+      offGrid: here.map(padAt),
+      moveBack: moveBackAt(e, here),
+      unplaced: step.unplaced,
+      concessions: step.concessions,
+      ...(step.separate && step.separate.length > 0 && { separate: step.separate })
+    }
   })
   return { steps }
 }

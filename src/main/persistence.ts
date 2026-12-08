@@ -5,7 +5,7 @@ import { legPath, singleLeg } from '../core/model/legs'
 import { sanitizeLocationColors, withLocationColors } from '../core/model/locationColors'
 import { recentShipsOf } from '../core/model/recentShips'
 import { migratedRun } from '../core/model/run'
-import { emptyState, MAX_CONTRACT_READS, type AppState, type ArchivedRun, type Contract, type ContractRead, type PlanSnapshot, type Run, type RunTotals, type StopCargo, type StopMove, type StopRecord } from '../core/model/types'
+import { BOX_SIZES, emptyState, MAX_CONTRACT_READS, type AppState, type ArchivedRun, type Contract, type ContractRead, type PlanSnapshot, type Run, type RunTotals, type StopCargo, type StopMove, type StopRecord } from '../core/model/types'
 
 const chains = new Map<string, Promise<void>>()
 
@@ -234,6 +234,15 @@ function removedContractsOf(v: unknown): string[] | undefined {
   if (!Array.isArray(v)) return undefined
   const ids = v.filter((x): x is string => typeof x === 'string')
   return ids.length > 0 ? ids : undefined
+}
+
+/** The kept sizes of the boxes aboard (HC-R1), an entry dropped unless it is a list of known box sizes. */
+function aboardBoxesOf(v: unknown): AppState['aboardBoxes'] {
+  if (!isObject(v)) return undefined
+  const sizes = new Set<number>(BOX_SIZES)
+  return Object.fromEntries(
+    Object.entries(v).filter((e): e is [string, number[]] => Array.isArray(e[1]) && e[1].length > 0 && e[1].every((n) => typeof n === 'number' && sizes.has(n)))
+  )
 }
 
 /** The owner's last cargo move per contract and side, malformed entries dropped. */
@@ -469,7 +478,8 @@ export function loadState(file: string, now: string = new Date().toISOString()):
         logCompletions: completionsOf((parsed as Partial<AppState>).logCompletions),
         userCargoAt: stampsOf((parsed as Partial<AppState>).userCargoAt),
         removedContracts: removedContractsOf((parsed as Partial<AppState>).removedContracts),
-        recentShips: recentShipsOf((parsed as Partial<AppState>).recentShips)
+        recentShips: recentShipsOf((parsed as Partial<AppState>).recentShips),
+        aboardBoxes: aboardBoxesOf((parsed as Partial<AppState>).aboardBoxes)
       })
     }
   } catch {

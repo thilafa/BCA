@@ -83,6 +83,7 @@ function toBay(g: RawGrid, m: RawBayMarkup | undefined): Bay {
   const floor = deriveFloor(faces)
   const maxSize = m?.maxSize ?? g.maxSize
   const exits = faces ? HORIZONTAL.filter((d) => faces[d] === 'exit') : undefined
+  const aisles = faces ? HORIZONTAL.filter((d) => faces[d] === 'aisle') : []
   return {
     id: g.id,
     name: m?.name ?? g.name,
@@ -100,7 +101,8 @@ function toBay(g: RawGrid, m: RawBayMarkup | undefined): Bay {
     exit: deriveExit(faces, floor),
     floor,
     rot: m?.rot ?? [0, 0, 0],
-    ...(exits ? { exits } : {})
+    ...(exits ? { exits } : {}),
+    ...(aisles.length > 0 ? { aisles } : {})
   }
 }
 
