@@ -184,7 +184,8 @@ export function trackRun(before: AppState, after: AppState, cmd: Command, ref: R
     const joining = active.filter((id) => !run!.contractIds.includes(id))
     if (joining.length > 0) run = { ...run, contractIds: [...run.contractIds, ...joining] }
   }
-  if (cmd.type === 'cargo.pickedUp' || cmd.type === 'cargo.delivered') {
+  // a cargo command that changed nothing (CC-R8's no-op drop) records no stop
+  if ((cmd.type === 'cargo.pickedUp' || cmd.type === 'cargo.delivered') && after !== before) {
     const moved = cargoOf(before, cmd, ref)
     if (moved) run = recordStop(run, before, moved.place, moved.cargo, moved.move, ref, now)
   }

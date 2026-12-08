@@ -136,15 +136,18 @@ describe('the game log completes a contract', () => {
     expect(store.state.run!.stops).toEqual(stops)
   })
 
-  it('a pending GAME LOG drop-off line goes with the contract, so a later STOP DONE finds nothing to deliver', () => {
+  it('a pending GAME LOG drop-off line goes with the contract, and a later STOP DONE delivers nothing twice', () => {
     const { store } = loaded()
     ok(store.dispatch({ type: 'log.objectiveCompleted', origin: 'log', missionId: 'K', side: 'dropoff', index: 0, at: T0 }))
     expect(Object.keys(store.state.logCompletions ?? {})).toHaveLength(1)
     ok(store.dispatch(end('K', 'completed', 'log')))
     expect(store.state.logCompletions).toEqual({})
     expect(store.plan.stops.some((st) => st.drops.some((d) => d.contractId === 'K'))).toBe(false)
-    // a stale tap on the old card: refused, nothing aboard
-    expect(store.dispatch(drop('K', 16)).ok).toBe(false)
+    // a stale tap on the old card changes nothing (CC-R8): nothing aboard, nothing delivered twice
+    const s = store.state
+    ok(store.dispatch(drop('K', 16)))
+    expect(store.state.delivered).toEqual(s.delivered)
+    expect(store.state.run!.stops).toEqual(s.run!.stops)
   })
 
   it('a replay of the completion repairs phantom cargo already saved on a completed contract', () => {
@@ -240,5 +243,41 @@ describe('completionSummary (the COMPLETE CONTRACT question)', () => {
     expect(completionSummary(store.state, store.state.contracts.K!)).toEqual({ aboard: 12, notPickedUp: 8, reward: 1691000 })
     ok(store.dispatch(manual('N', 8, null)))
     expect(completionSummary(store.state, store.state.contracts.N!)).toEqual({ aboard: 0, notPickedUp: 8, reward: null })
+  })
+})
+
+describe('cargo commands on a contract that is no longer active (CC-R7, CC-R8)', () => {
+  it('a pickup or a raised ADJUST ABOARD is refused, so a stale tap never puts cargo aboard a finished contract', () => {
+    for (const status of ['completed', 'abandoned', 'failed'] as const) {
+      const { store } = clocked()
+      ok(store.dispatchAll([manual('K'), pick('K', 8), end('K', status)]))
+      expect(store.dispatch(pick('K', 8)).ok, status).toBe(false)
+      expect(store.dispatch({ type: 'cargo.setAboard', origin: 'user', objectiveId: 'K:0', scu: 16 }).ok, status).toBe(false)
+    }
+    // lowering what an abandoned contract has aboard (unloaded in game) stays possible
+    const { store } = clocked()
+    ok(store.dispatchAll([manual('K'), pick('K', 8), end('K', 'abandoned')]))
+    ok(store.dispatch({ type: 'cargo.setAboard', origin: 'user', objectiveId: 'K:0', scu: 0 }))
+  })
+
+  it('a stale STOP DONE batch: the drop of a contract the log just completed is a no-op and the rest lands', () => {
+    const { store, at } = loaded()
+    // M waits at B; K is aboard for A
+    ok(store.dispatch(end('K', 'completed', 'log')))
+    const stops = store.state.run!.stops.length
+    at(5)
+    // built from the hold view before the completion: K's boxes settled, then delivered, then M picked up
+    ok(store.dispatchAll([
+      { type: 'box.placeConfirmed', origin: 'user', placements: [place('K:0#0'), place('K:0#1', 2)] },
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 16, boxIds: ['K:0#0', 'K:0#1'] },
+      pick('M', 16)
+    ]))
+    const s = store.state
+    expect(s.delivered['K:0']).toBe(16)
+    expect(s.aboard['M:0']).toBe(16)
+    expect(Object.keys(s.boxPlacements).some((id) => id.startsWith('K:'))).toBe(false)
+    // only M's pickup was recorded
+    expect(s.run!.stops).toHaveLength(stops + 1)
+    expect(s.run!.stops.at(-1)!.cargo).toEqual([{ contractId: 'M', side: 'pick', scu: 16, boxes: 2 }])
   })
 })

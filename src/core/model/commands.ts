@@ -533,6 +533,11 @@ function moveCargo(
   if (!isIdList(cmd.boxIds)) return fail('boxIds must be a list of box ids')
   const aboard = state.aboard[cmd.objectiveId] ?? 0
   const delivered = state.delivered[cmd.objectiveId] ?? 0
+  // CC-R7: a finished contract takes no cargo aboard (a stale pickup would otherwise be delivered again by CC-R4)
+  if (cmd.type === 'cargo.pickedUp' && found.contract.status !== 'active') return fail(`contract ${found.contract.id} has ended`)
+  // CC-R8: the drop of a contract already completed with nothing aboard (its completion delivered it) is a no-op, so a
+  // STOP DONE batch built before the completion still records the rest of the stop
+  if (cmd.type === 'cargo.delivered' && found.contract.status === 'completed' && aboard === 0) return ok(state)
   if (cmd.type === 'cargo.pickedUp') {
     if (cmd.placements !== undefined && !Array.isArray(cmd.placements)) return fail('placements must be a list')
     if (aboard + delivered + cmd.scu > found.objective.scuTotal) return fail('picked up more than the objective total')
@@ -573,8 +578,14 @@ function releaseBoxes(state: AppState, drop: (boxId: string) => boolean, ref: Re
  * stored placements of boxes not in it, so a box may take a spot another box of the same command
  * leaves (two boxes can swap spots).
  */
-function placeConfirmed(state: AppState, placements: BoxPlacement[], ref: ReferenceData): ApplyResult {
-  if (!Array.isArray(placements)) return fail('placements must be a list')
+function placeConfirmed(state: AppState, given: BoxPlacement[], ref: ReferenceData): ApplyResult {
+  if (!Array.isArray(given)) return fail('placements must be a list')
+  // CC-R8: spots of boxes of a contract no longer active (a batch built before its end) are dropped, not refused
+  const placements = given.filter((p) => {
+    const objectiveId = typeof p?.boxId === 'string' ? parseBoxId(p.boxId)?.objectiveId : undefined
+    const contract = objectiveId === undefined ? undefined : findObjective(state, objectiveId)?.contract
+    return !contract || contract.status === 'active'
+  })
   const replaced = new Set(placements.map((p) => p.boxId))
   const after = [...Object.values(state.boxPlacements).filter((o) => !replaced.has(o.boxId)), ...placements]
   const placed = { ...state.boxPlacements }
@@ -625,6 +636,8 @@ function setAboard(state: AppState, objectiveId: string, scu: number, ref: Refer
   const found = findObjective(state, objectiveId)
   if (!found) return fail(`unknown objective ${objectiveId}`)
   const delivered = state.delivered[objectiveId] ?? 0
+  // CC-R7: lowering what a finished contract has aboard stays possible (unloaded in game), raising it does not
+  if (found.contract.status !== 'active' && scu > (state.aboard[objectiveId] ?? 0)) return fail(`contract ${found.contract.id} has ended`)
   if (!Number.isInteger(scu) || scu < 0 || scu > found.objective.scuTotal - delivered) {
     return fail('aboard must be an integer between 0 and the SCU not yet delivered')
   }
@@ -925,8 +938,8 @@ function recordCompletion(state: AppState, cmd: Extract<Command, { type: 'log.ob
 type CargoCommand = Extract<Command, { type: 'cargo.pickedUp' | 'cargo.delivered' | 'cargo.setAboard' | 'cargo.setDelivered' }>
 
 /** An applied user cargo command stamps its contract and side (AppState.userCargoAt). */
-function withUserCargo(r: ApplyResult, cmd: CargoCommand, now: string): ApplyResult {
-  if (!r.ok || cmd.origin !== 'user') return r
+function withUserCargo(before: AppState, r: ApplyResult, cmd: CargoCommand, now: string): ApplyResult {
+  if (!r.ok || cmd.origin !== 'user' || r.state === before) return r
   const contractId = findObjective(r.state, cmd.objectiveId)?.contract.id
   if (!contractId) return r
   const side = cmd.type === 'cargo.pickedUp' || cmd.type === 'cargo.setAboard' ? 'pickup' : 'dropoff'
@@ -1127,7 +1140,7 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return editField(state, cmd, ref, now)
     case 'cargo.pickedUp':
     case 'cargo.delivered':
-      return withUserCargo(moveCargo(state, cmd, ref), cmd, now)
+      return withUserCargo(state, moveCargo(state, cmd, ref), cmd, now)
     case 'route.setManualOrder':
       if (cmd.order !== null && cmd.order.some((id) => !ref.locationById.has(id))) return fail('order contains an unknown location')
       return ok({ ...state, manualOrder: cmd.order })
@@ -1175,9 +1188,9 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return ok(releaseBoxes(state, (id) => ids.has(id), ref))
     }
     case 'cargo.setAboard':
-      return cmd.origin === 'user' ? withUserCargo(setAboard(state, cmd.objectiveId, cmd.scu, ref), cmd, now) : fail('cargo corrections are user-only')
+      return cmd.origin === 'user' ? withUserCargo(state, setAboard(state, cmd.objectiveId, cmd.scu, ref), cmd, now) : fail('cargo corrections are user-only')
     case 'cargo.setDelivered':
-      return cmd.origin === 'user' ? withUserCargo(setDelivered(state, cmd.objectiveId, cmd.scu, ref), cmd, now) : fail('cargo corrections are user-only')
+      return cmd.origin === 'user' ? withUserCargo(state, setDelivered(state, cmd.objectiveId, cmd.scu, ref), cmd, now) : fail('cargo corrections are user-only')
     case 'parse.warning':
       // a resync replays the same lines, so an identical warning is not recorded twice
       if (state.parseWarnings.some((w) => w.line === cmd.line && w.at === cmd.at)) return ok(state)
