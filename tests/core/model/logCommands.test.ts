@@ -57,10 +57,9 @@ describe('objective.added logIndex', () => {
     expect(s.contracts[MID]!.objectives.map((o) => o.logIndex)).toEqual([2, undefined])
   })
 
-  it('fills it in on an objective that arrived without one, and keeps the first one', () => {
-    const s = run(withContract(), added('Iron'), added('Iron', 1), added('Iron', 4))
-    expect(s.contracts[MID]!.objectives).toHaveLength(1)
-    expect(s.contracts[MID]!.objectives[0]!.logIndex).toBe(1)
+  it('fills it in on an objective that arrived without one; another index with the same texts is another drop-off (RVF-R11)', () => {
+    const s = run(withContract(), added('Iron'), added('Iron', 1), added('Iron', 4), added('Iron', 1))
+    expect(s.contracts[MID]!.objectives.map((o) => o.logIndex)).toEqual([1, 4])
   })
 
   it('refuses an index that is not a whole number >= 0', () => {

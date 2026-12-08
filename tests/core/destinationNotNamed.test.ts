@@ -222,3 +222,35 @@ describe('several rows whose destination the game did not name', () => {
     expect(store.state.contracts['L-2']!.objectives).toHaveLength(1)
   })
 })
+
+// RVF-R11: the log names each drop-off by its index (`dropoff_<mission>_N`); two of them with the same commodity and
+// the same text (e.g. the game's placeholder) are two objectives, never one merged into the other
+describe('log objectives with the same texts and different indices', () => {
+  const objective = (scuTotal: number, logIndex: number) =>
+    ({ type: 'objective.added', origin: 'log', contractId: 'L-3', commodity: 'Potassium', scuTotal, rawDestination: 'DestinationAddress.', logIndex }) as const
+  const logged = (): Store => {
+    const store = new Store(emptyState(), ref, DEFAULT_COSTS, () => AT)
+    expect(store.dispatch({ type: 'contract.accepted', origin: 'log', id: 'L-3', title: 'Haul', acceptedAt: AT, rawPickup: null }).ok).toBe(true)
+    return store
+  }
+
+  it('each index is its own objective, and a replay adds nothing', () => {
+    const store = logged()
+    for (const cmd of [objective(222, 0), objective(300, 1), objective(222, 0), objective(300, 1)]) expect(store.dispatch(cmd).ok).toBe(true)
+    expect(store.state.contracts['L-3']!.objectives.map((o) => [o.scuTotal, o.logIndex])).toEqual([
+      [222, 0],
+      [300, 1]
+    ])
+  })
+
+  it('an objective added without an index takes the first index the log gives it, by its texts', () => {
+    const store = logged()
+    expect(store.dispatch({ ...objective(222, 0), logIndex: undefined }).ok).toBe(true)
+    expect(store.dispatch(objective(222, 0)).ok).toBe(true)
+    expect(store.dispatch(objective(300, 1)).ok).toBe(true)
+    expect(store.state.contracts['L-3']!.objectives.map((o) => [o.scuTotal, o.logIndex])).toEqual([
+      [222, 0],
+      [300, 1]
+    ])
+  })
+})

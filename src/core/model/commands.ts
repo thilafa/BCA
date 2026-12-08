@@ -403,8 +403,13 @@ function addObjective(
   // destination all share the game's placeholder text, and merging them by it would lose one's SCU (RVF-R1). The log's
   // own objectives still merge by their texts, so a replay adds nothing
   if (cmd.origin === 'user' && isDestinationPlaceholder(cmd.rawDestination)) return addNewObjective(state, c, cmd, ref, now)
+  // the log names each drop-off by its index: the objective with that index first, then by the texts one that has no
+  // index yet or the same; never one the log gave another index, which is another drop-off (RVF-R11)
+  const byIndex = cmd.logIndex === undefined ? undefined : c.objectives.find((o) => o.logIndex === cmd.logIndex)
+  const sameIndex = (o: Objective): boolean => cmd.logIndex === undefined || o.logIndex === undefined || o.logIndex === cmd.logIndex
   const existing =
-    c.objectives.find((o) => o.rawCommodity === cmd.commodity && o.rawDestination === cmd.rawDestination) ??
+    byIndex ??
+    c.objectives.find((o) => sameIndex(o) && o.rawCommodity === cmd.commodity && o.rawDestination === cmd.rawDestination) ??
     // a bound scan's objective, whose texts came from the screen: the same commodity to the same place
     (c.boundFrom === undefined ? undefined : scannedObjective(c, cmd, ref))
   if (existing) {
