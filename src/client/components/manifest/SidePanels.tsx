@@ -14,20 +14,25 @@ export interface HoldLoadProps {
   range?: { min: number; max: number }
   /** the worst case would not fit (PlanStop.mayNotFit) */
   mayNotFit?: boolean
+  /** the title row's right end: the ship button (HoldShipPicker) */
+  ship?: React.ReactNode
 }
 
 /**
  * The hold after the next stop, by destination. Over the grid the bar is full and outlined red, with
  * the SCU off it below.
  */
-export function HoldLoad({ load, capacity, segments, locations, range, mayNotFit = false }: HoldLoadProps): React.JSX.Element {
+export function HoldLoad({ load, capacity, segments, locations, range, mayNotFit = false, ship }: HoldLoadProps): React.JSX.Element {
   const over = Math.max(0, load - capacity)
   // over the grid the segments share the whole bar
   const scale = Math.max(capacity, load)
   const pct = (scu: number): number => (scale > 0 ? Math.min(100, (scu / scale) * 100) : 0)
   return (
     <section className="panel side-panel" aria-label="HOLD LOAD">
-      <h2 className="label">HOLD LOAD</h2>
+      <div className="hold-load-head">
+        <h2 className="label">HOLD LOAD</h2>
+        {ship}
+      </div>
       <p className="big mono">
         <strong className="load-picked">{load}</strong>
         <span className="load-cap"> / {capacity} SCU</span>

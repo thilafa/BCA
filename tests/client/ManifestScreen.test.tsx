@@ -88,11 +88,20 @@ describe('ManifestScreen', () => {
   })
 
   it('lists unfittable cargo in an amber banner', () => {
-    mockBca({ plan: planView({ unfittable: [line({ commodity: 'Quantanium', scu: 32, boxes: [32] })] }) })
+    // a box larger than the hold
+    mockBca({ plan: planView({ capacity: 16, unfittable: [line({ commodity: 'Quantanium', scu: 32, boxes: [32] })] }) })
     render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
     const banner = screen.getByText(/UNFITTABLE/).closest('[role="alert"]') as HTMLElement
     expect(banner).toHaveClass('amber')
     expect(banner).toHaveTextContent('Quantanium')
+  })
+
+  it('cargo that fits but the route leaves out is CARGO NOT IN ROUTE, with its reason (RRF-R6)', () => {
+    mockBca({ plan: planView({ method: 'manual', unfittable: [line({ commodity: 'Quantanium', scu: 32, boxes: [32] })] }) })
+    render(<ManifestScreen onOpenSettings={() => {}} onAddContract={() => {}} />)
+    const banner = screen.getByText('CARGO NOT IN ROUTE').closest('[role="alert"]') as HTMLElement
+    expect(banner).toHaveTextContent('NOT IN ROUTE · 32 SCU QUANTANIUM')
+    expect(banner).toHaveTextContent('YOUR MANUAL ORDER CANNOT LOAD IT ON THE WAY')
   })
 
   it('computes the run summary and the hold load', () => {

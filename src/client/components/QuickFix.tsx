@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Command } from '@core/model/commands'
 import { soleLeg } from '@core/model/legs'
 import { BOX_SIZES, type Objective } from '@core/model/types'
-import { PLACEHOLDER_ASSUMED_NOTE } from '@core/reader/normalize'
+import { isDestinationPlaceholder, PLACEHOLDER_ASSUMED_NOTE } from '@core/reader/normalize'
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
 import { useEscClose } from '../nav/escClaim'
@@ -12,7 +12,7 @@ import { LocationPicker } from './manifest/LocationPicker'
 import { addedRowProblems, applyFixEdits, buildFixCommands, fixProblems, messageOf, nextDraftId, rawWhileRead, type FixEdits, type FixObjective, type FixValues } from './manifest/manifestModel'
 import { PickupProposals } from './PickupProposals'
 import { initialSkips, planLegs, skipKey, skippedOf } from './readLegs'
-import { draftFromRead, fixFrame, hasReadData, readTargets, type ReadDraft } from './readModel'
+import { checkReadTarget, draftFromRead, fixFrame, hasReadData, readTargets, type ReadDraft } from './readModel'
 import { Tip } from '../help/Tip'
 import { auecText } from './manifest/runsModel'
 import { selectOnFocusProps } from './selectOnFocus'
@@ -57,6 +57,11 @@ const passThrough: Track = (run) => run()
 
 /** CAPTURE FROM SCREEN found the freight terminal instead of a contract */
 export const FILL_GOT_FREIGHT = 'THE CAPTURE IS THE FREIGHT MANAGER, NOT A CONTRACT — NOTHING WAS FILLED'
+/** a row whose destination the game did not name: it is applied, and the destination waits for the owner (RRF-R3) */
+export const DESTINATION_PENDING_NOTE = 'GAME DID NOT NAME THE DESTINATION — APPLY KEEPS THE REST; SET IT WHEN YOU KNOW IT'
+/** a CAPTURE FROM SCREEN that read another contract (its title): nothing is filled, and the read waits in its banner (RRF-R1) */
+export const fillElsewhereNotice = (title: string | null): string =>
+  `READ WAS FOR ${title === null ? 'ANOTHER CONTRACT' : title.toUpperCase()} — NOTHING WAS FILLED; REVIEW IT FROM ITS READ BANNER`
 
 /** the log changed the contract's objectives under rows this edit drafted (CF-R20) */
 const reframedNotice = (read: boolean): string =>
@@ -66,7 +71,7 @@ const reframedNotice = (read: boolean): string =>
 const auecWas = (value: string | null): string => (value !== null && /^\d+$/.test(value) ? auecText(Number(value)) : (value ?? ''))
 
 export function QuickFix({ contractId, onClose, track = passThrough, read, newContractId, onAddAsNew, beforeApply, notice = null, restore = false }: QuickFixProps): React.JSX.Element {
-  const { state, locations, send, sendBatch, preview, openContractDetail, readNow, connected } = useBca()
+  const { state, locations, send, sendBatch, preview, openContractDetail, readNow, restoreRead, connected } = useBca()
   useEscClose(onClose)
   const isNew = contractId === 'new'
   const [newId] = useState(() => newContractId ?? crypto.randomUUID())
@@ -224,7 +229,13 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
     try {
       const ack = await readNow({ contractId, mode: 'fill' })
       const r = ack.read
-      if (r && hasReadData(r)) {
+      // the screen showed another contract: its read is that contract's, never this editor's (RRF-R1)
+      const elsewhere = r && state && hasReadData(r) ? checkReadTarget(r, state) : null
+      if (r && (elsewhere?.kind === 'other' || elsewhere?.kind === 'others')) {
+        const { target: _asked, ...untargeted } = r
+        restoreRead(untargeted)
+        setError(fillElsewhereNotice(elsewhere.kind === 'other' ? (state?.contracts[elsewhere.id]?.title ?? null) : r.fields.title))
+      } else if (r && hasReadData(r)) {
         latest.current.fillFrom(r)
         // the log changed the contract's objectives while the read ran: drafted against them, and the drawer says so
         if (latest.current.shape !== askedOn) setReframed(reframedNotice(true))
@@ -446,6 +457,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
                       onChange={(v) => editObjective(id, { destination: v })}
                     />
                     {assumedNote(`${id}.destination`)}
+                    {o.destination === null && isDestinationPlaceholder(rawNow?.[id]?.destination) && <span className="amber">{DESTINATION_PENDING_NOTE}</span>}
                   </div>
                   <div className="fix-row">
                     <span className="label">PICKUP</span>

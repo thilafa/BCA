@@ -595,10 +595,10 @@ describe('places the game did not name, and names shared by several locations', 
     expect(unknown.objectives[0]!.pickups![0]).toEqual({ locationId: null, rawLocation: 'Location Nine', scu: null })
   })
 
-  it("an ambiguous name takes the system of the contract's other matched places, as a guess (amber)", () => {
+  it("an ambiguous name takes the system of the contract's other matched places; unique there, it is certain (RRF-R4)", () => {
     const f = normalizeRead(read('Ruin Station', ['Stanton Gateway', "Rat's Nest"]), ref, ship)
     expect(f.objectives[0]!.pickups!.map((p) => p.locationId)).toEqual([idOf('Stanton Gateway (Pyro)'), idOf("Rat's Nest")])
-    expect(f.uncertain).toEqual(['objectives.0.pickups.0.location'])
+    expect(f.uncertain).toEqual([])
     // the places of every objective count
     const two = raw({
       objectives: [
@@ -607,6 +607,12 @@ describe('places the game did not name, and names shared by several locations', 
       ]
     })
     expect(normalizeRead(two, ref, ship).objectives[0]!.pickups![0]!.locationId).toBe(idOf('Stanton Gateway (Pyro)'))
+  })
+
+  it('the owner read of 2026-12-08: Stanton Gateway with Starlight Service Station and Orbituary is the Pyro one, certain', () => {
+    const f = normalizeRead(read('Ruin Station', ['Stanton Gateway', 'Starlight Service Station', 'Orbituary']), ref, ship)
+    expect(f.objectives[0]!.pickups!.map((p) => p.locationId)).toEqual([idOf('Stanton Gateway (Pyro)'), idOf('Starlight Service Station'), idOf('Orbituary')])
+    expect(f.uncertain).toEqual([])
   })
 
   it('an ambiguous name stays null and amber when the other places are in several systems, or there are none', () => {

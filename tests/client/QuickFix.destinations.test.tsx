@@ -236,6 +236,18 @@ describe('+ DESTINATION in Quick Fix', () => {
     expect(cmds).toEqual(expect.arrayContaining([{ type: 'field.edit', origin: 'user', contractId: 'M-1', objectiveId: 'M-1:1', field: 'destination', value: 'tressler' }]))
   })
 
+  it("a capture that read another contract fills nothing here and waits in that contract's read banner (RRF-R1)", async () => {
+    const OTHER = contract({ id: 'B-1', title: 'Bulk Haul For Hire', reward: null, maxBoxSize: null, objectives: [], rawPickup: null })
+    const fill = read({ id: 'R-X', matchedContractId: 'M-1', target: { contractId: 'M-1', mode: 'fill' }, fields: { ...read().fields, title: 'Bulk Haul For Hire' } })
+    const api = mockBca({ readNow: vi.fn().mockResolvedValue({ ok: true, read: fill }) }, { contracts: { [BARE.id]: BARE, [OTHER.id]: OTHER } })
+    render(<QuickFix contractId="M-1" onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'CAPTURE FROM SCREEN' }))
+    expect(await screen.findByText(/READ WAS FOR BULK HAUL FOR HIRE — NOTHING WAS FILLED/)).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'NO DESTINATIONS YET' })).toBeInTheDocument()
+    expect(api.restoreRead).toHaveBeenCalledWith(expect.not.objectContaining({ target: expect.anything() }))
+    expect(vi.mocked(api.restoreRead).mock.calls[0]![0]).toMatchObject({ id: 'R-X', fields: { title: 'Bulk Haul For Hire' } })
+  })
+
   it('a new contract can take a second destination, removable while there are two', () => {
     mockBca()
     render(<QuickFix contractId="new" onClose={() => {}} />)

@@ -653,6 +653,74 @@ button.primary {
   margin-bottom: 8px;
 }
 
+/*
+ * HOLD LOAD's title row: the title, then the ship button at the right end, the name ellipsizing on one line. A
+ * panel too narrow for both (the two-column side panels on a phone) puts the button on its own line under the title
+ * instead of cutting it to its chevron.
+ */
+.hold-load-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+  margin-bottom: 8px;
+}
+
+.side-panel .hold-load-head h2 {
+  flex: none;
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+
+/* a 120 px basis decides the wrap; it then grows to its name (max-content) and ellipsizes when short of room */
+.hold-ship {
+  flex: 1 1 120px;
+  min-width: 0;
+  max-width: max-content;
+  margin-left: auto;
+  justify-content: space-between;
+  color: var(--cyan);
+  border-color: var(--cyan);
+  background: transparent;
+}
+
+.hold-ship-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hold-ship-chevron {
+  flex: none;
+}
+
+/* the ship picker: fixed to the viewport (the panel's chamfer clip would cut it), placed by HoldShipPicker */
+.hold-ship-pop {
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: min(340px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--cyan);
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+
+.hold-ship-pop .picker-list {
+  max-height: 240px;
+}
+
+.hold-ship-pop .hold-ship-recent {
+  max-height: none;
+}
+
 .big {
   margin: 0 0 10px;
   font-size: 30px;

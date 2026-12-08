@@ -164,9 +164,12 @@ function worstLoads(stops: RouteResult['stops'], jobScu: Map<string, number>, un
 }
 
 /**
- * Manual order made complete: entries with no pending event are dropped, then each needed location
+ * Manual order made complete: entries with no pending event are dropped (none left: empty, no manual order), then each needed location
  * missing from the order is inserted where it adds the least travel plus stop cost (a job's
- * pickup before its destination). Existing entries keep their relative order.
+ * pickup before its destination). Existing entries keep their relative order. Every job's pickup then
+ * comes before some visit of its destination: a pickup already in the order (the owner's, or placed for
+ * another job) after its destination's last visit gets a later visit of the destination, or an earlier
+ * visit of the pickup, whichever adds less (RRF-R5) — a walk of the order never strands a pickup.
  */
 function completeManualOrder(
   order: number[],
@@ -180,10 +183,12 @@ function completeManualOrder(
     jobs.flatMap((p) => [nodeIndex.get(p.destId)!, ...(p.pickupId ? [nodeIndex.get(p.pickupId)!] : [])])
   )
   const result = order.filter((n) => wanted.has(n))
+  // an order none of whose places this route still needs is stale (an earlier run's): no order, it plans
+  // automatically (RRF-R5)
+  if (result.length === 0) return []
   const present = new Set(result)
-  /** insert at the cheapest position in [lo, hi] (indices into the current order) */
-  const insert = (node: number, lo: number, hi: number): void => {
-    if (present.has(node)) return
+  /** the cheapest position in [lo, hi] (indices into the current order) for one more visit of `node`, and its cost */
+  const cheapest = (node: number, lo: number, hi: number): { at: number; cost: number } => {
     let bestPos = hi
     let bestCost = Infinity
     for (let p = lo; p <= hi; p++) {
@@ -196,7 +201,12 @@ function completeManualOrder(
         bestPos = p
       }
     }
-    result.splice(bestPos, 0, node)
+    return { at: bestPos, cost: bestCost }
+  }
+  /** insert at the cheapest position in [lo, hi] (indices into the current order) */
+  const insert = (node: number, lo: number, hi: number): void => {
+    if (present.has(node)) return
+    result.splice(cheapest(node, lo, hi).at, 0, node)
     present.add(node)
   }
   for (const p of jobs) {
@@ -210,6 +220,21 @@ function completeManualOrder(
     // a new destination goes after the last stop that already loads it
     const lastPickup = p.pickupId ? result.lastIndexOf(nodeIndex.get(p.pickupId)!) : -1
     insert(dest, lastPickup + 1, result.length)
+  }
+  // precedence: both nodes were already there (the owner's order, or placed for another job) in the wrong order
+  for (const p of jobs) {
+    if (!p.pickupId) continue
+    const pickup = nodeIndex.get(p.pickupId)!
+    const dest = nodeIndex.get(p.destId)!
+    const firstPickup = result.indexOf(pickup)
+    const lastDest = result.lastIndexOf(dest)
+    // picked up and delivered at one place: the same visit does both
+    if (pickup === dest || firstPickup < 0 || lastDest > firstPickup) continue
+    // one more visit: of the destination after the first pickup visit, or of the pickup before the last destination visit
+    const later = cheapest(dest, firstPickup + 1, result.length)
+    const earlier = cheapest(pickup, 0, lastDest)
+    if (later.cost <= earlier.cost) result.splice(later.at, 0, dest)
+    else result.splice(earlier.at, 0, pickup)
   }
   return result
 }
@@ -365,11 +390,13 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
     const here = new Set(jobIds)
     return linesOf(jobIds, false).map((l) => ({ ...l, estimated: dropEstimated(l.objectiveId, here) }))
   }
-  const worst = worstLoads(result.stops, new Map(planned.map((p) => [p.job.id, p.job.scu])), unknownLegs)
+  // a visit of the manual order with nothing to load or drop is no stop (a place passed again once its work is done)
+  const routeStops = result.method === 'manual' ? result.stops.filter((s) => s.pick.length > 0 || s.drop.length > 0) : result.stops
+  const worst = worstLoads(routeStops, new Map(planned.map((p) => [p.job.id, p.job.scu])), unknownLegs)
 
   let at = start
   let travelGm = 0
-  const stops: PlanStop[] = result.stops.map((s, i) => {
+  const stops: PlanStop[] = routeStops.map((s, i) => {
     const legGm = travel[at][s.node]
     at = s.node
     travelGm += legGm
@@ -380,7 +407,7 @@ function planRoute(state: AppState, ref: ReferenceData, costs: CostSettings): Om
     const flags: PlanStop['flags'] = []
     if (ship) {
       if (loadPct >= costs.nearFullPct) flags.push('near-full')
-      const last = i === result.stops.length - 1
+      const last = i === routeStops.length - 1
       if ((loadPct > 0 && loadPct <= costs.nearEmptyPct) || (loadPct === 0 && !last)) flags.push('near-empty')
     }
     return {

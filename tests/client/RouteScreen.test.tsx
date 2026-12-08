@@ -104,7 +104,9 @@ describe('RouteScreen', () => {
           { contractId: 'C1', objectiveId: 'C1:0', field: 'destination', raw: 'Stanton System' },
           { contractId: 'C1', objectiveId: 'C1:0', field: 'pickup', raw: null }
         ],
-        unfittable: [line({ contractId: 'C2', objectiveId: 'C2:0', commodity: 'Quantanium', scu: 40, boxes: [32, 8] })]
+        // boxes larger than the hold: unfittable
+        capacity: 16,
+        unfittable: [line({ contractId: 'C2', objectiveId: 'C2:0', commodity: 'Quantanium', scu: 64, boxes: [32, 32] })]
       })
     })
     const onOpenManifest = vi.fn()
@@ -120,6 +122,35 @@ describe('RouteScreen', () => {
     fireEvent.click(within(banner).getByRole('button', { name: 'OPEN MANIFEST' }))
     expect(onOpenManifest).toHaveBeenCalled()
     expect(api.send).not.toHaveBeenCalled()
+  })
+
+  it('cargo that fits but the manual order leaves out is a loud NOT IN ROUTE with its place, reason and AUTO-ORDER (RRF-R6)', () => {
+    const legs = [
+      { id: 'C1:0~p0', location: 'tressler', rawLocation: 'Port Tressler', scu: 42, source: 'log' as const },
+      { id: 'C1:0~p1', location: 'everus', rawLocation: 'Everus Harbor', scu: 222, source: 'log' as const }
+    ]
+    const base = bcaApi().state!
+    const c1 = { ...base.contracts.C1!, objectives: [{ ...base.contracts.C1!.objectives[0]!, commodity: 'Potassium', scuTotal: 264, pickups: legs }] }
+    const api = mockBca(
+      { plan: planView({ method: 'manual', unfittable: [line({ objectiveId: 'C1:0', legId: 'C1:0~p1', commodity: 'Potassium', scu: 222, boxes: [32, 32, 32, 32, 32, 32, 24, 4, 2] })] }) },
+      { contracts: { C1: c1 }, manualOrder: ['seraphim', 'everus'] }
+    )
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    const banner = screen.getByRole('alert', { name: 'Cargo not in route' })
+    expect(banner).toHaveClass('red')
+    expect(banner).toHaveTextContent('NOT IN ROUTE · 222 SCU POTASSIUM AT EVERUS HARBOR')
+    expect(banner).toHaveTextContent('YOUR MANUAL ORDER CANNOT LOAD IT ON THE WAY')
+    // it is not called unfittable: it fits
+    expect(screen.queryByText(/UNFITTABLE/)).toBeNull()
+    fireEvent.click(within(banner).getByRole('button', { name: 'AUTO-ORDER' }))
+    expect(api.send).toHaveBeenCalledWith({ type: 'route.setManualOrder', origin: 'user', order: null })
+  })
+
+  it('a stored manual order the plan does not follow (stale) shows the route as automatic', () => {
+    mockBca({}, { manualOrder: ['nowhere'] })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    expect(screen.getByRole('banner')).toHaveTextContent('EXACT')
+    expect(screen.queryByRole('alert', { name: 'Cargo not in route' })).toBeNull()
   })
 
   it('the stop list starts with START · NOT SET in amber and a SET action when there is no start point', () => {
@@ -240,7 +271,8 @@ describe('RouteScreen', () => {
   })
 
   it('AUTO-ORDER sends order null and MANUAL sends the current order', async () => {
-    const api = mockBca({}, { manualOrder: ['tressler', 'seraphim'] })
+    // the plan follows the stored order (RRF-R5: the mode shown is the plan's)
+    const api = mockBca({ plan: planView({ method: 'manual' }) }, { manualOrder: ['tressler', 'seraphim'] })
     render(<RouteScreen onOpenManifest={() => {}} />)
     expect(screen.getByRole('button', { name: 'MANUAL' })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'AUTO-ORDER' }))

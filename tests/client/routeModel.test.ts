@@ -144,3 +144,13 @@ describe('buildChartModel', () => {
     expect(m.current).toBeNull()
   })
 })
+
+describe('leftOutCargo (RRF-R6)', () => {
+  it('splits a line into its oversized boxes (unfittable) and the rest (not in route), with the reason of the plan', async () => {
+    const { leftOutCargo, unroutedObjectives } = await import('../../src/client/components/route/routeModel')
+    const state = { ...emptyState(), contracts: {} } as AppState
+    const plan = planView({ capacity: 24, method: 'heuristic', unfittable: [line({ objectiveId: 'O', legId: null, commodity: 'Gold', scu: 40, boxes: [32, 8] })] })
+    expect(unroutedObjectives(plan, state)).toEqual([{ objectiveId: 'O', commodity: 'Gold', reasons: ['UNFITTABLE 32 SCU'] }])
+    expect(leftOutCargo(plan, state, new Map())).toEqual([{ objectiveId: 'O', legId: null, text: 'NOT IN ROUTE · 8 SCU GOLD', reason: 'NO ROOM IN THE HOLD ON THIS ROUTE', autoOrder: false }])
+  })
+})
