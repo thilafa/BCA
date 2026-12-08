@@ -121,6 +121,7 @@ describe('hold clusters on the Ironclad: the owner-shaped run through STOP COMPL
       seen.clear()
       for (const q of now) seen.set(q.boxId, { size: q.w * q.l * q.h, spot: spot(q) })
       expectClustered(now, destOf, `after stop ${i}`)
+      expect(c.plan().hold.warnings.filter((w) => w.includes('SEPARATE')), `after stop ${i}`).toEqual([])
       // no new bay for a destination while the bays it had still held enough free cells for what it loaded
       for (const [k, g] of groups(now, destOf)) {
         const had = bays.get(k) ?? 0
@@ -188,6 +189,7 @@ describe('region planner (Ironclad)', () => {
     const r = planHold(IRONCLAD, events, NONE)
     expect(homeless(r)).toBe(0)
     r.steps.forEach((s, i) => expectClustered(s.placements, destKey(events), `step ${i}`))
+    expect(r.steps.flatMap((s) => s.separate ?? [])).toEqual([])
   })
 
   it('a reordered route keeps each destination in the same bays (M7)', () => {
@@ -222,5 +224,39 @@ describe('region planner (Ironclad)', () => {
     const legacy = planHoldByDelivery(IRONCLAD, events, NONE)
     expect(homeless(both)).toBeLessThanOrEqual(homeless(legacy))
     expect(fullest(both).length).toBeGreaterThan(0)
+  })
+})
+
+describe('a separate group is the last resort, and the hold says so (HC-R5)', () => {
+  // two 2×2×1 bays in one room; bay b is full of Q, bay a holds P's row and one Q box: a new P box has only Q's row left
+  const base = IRONCLAD.find((b) => b.id === 'hold-1')!
+  const bayA: Bay = { ...base, id: 'a', x: 0, y: 0, z: 0, w: 2, l: 2, h: 1, scu: 4 }
+  const bayB: Bay = { ...base, id: 'b', x: 4, y: 0, z: 0, w: 2, l: 2, h: 1, scu: 4 }
+  const one = (id: string, dest: string, dropIndex: number): PlanBox => ({ id, size: 1, dropIndex, group: dest, dest })
+  const at = (b: PlanBox, bayId: string, x: number, z: number) => ({ box: b, placement: { boxId: b.id, bayId, x, y: 0, z, w: 1, l: 1, h: 1, rotated: false } })
+  const P = [one('P#0', 'P', 2), one('P#1', 'P', 2)]
+  const Q = [one('Q#0', 'Q', 3), one('Q#1', 'Q', 3), one('Q#2', 'Q', 3), one('Q#3', 'Q', 3), one('Q#4', 'Q', 3)]
+  const fixed = [at(P[0]!, 'a', 0, 0), at(P[1]!, 'a', 1, 0), at(Q[0]!, 'a', 0, 1), at(Q[1]!, 'b', 0, 0), at(Q[2]!, 'b', 1, 0), at(Q[3]!, 'b', 0, 1), at(Q[4]!, 'b', 1, 1)]
+  const late = one('P~p1#0', 'P', 2)
+  const events: HoldEvent[] = [
+    { load: [], drop: [] },
+    { load: [late], drop: [] },
+    { load: [], drop: ['P#0', 'P#1', late.id] },
+    { load: [], drop: Q.map((b) => b.id) }
+  ]
+
+  it('the box that can only go into another destination\'s rows is placed, and marked separate', () => {
+    const r = planHold([bayA, bayB], events, { fixed, pins: [] })
+    expect(homeless(r)).toBe(0)
+    expect(r.steps[1]!.separate).toEqual([late.id])
+    expect(r.steps[0]!.separate).toBeUndefined()
+  })
+
+  it('one hold line per destination, at the first stop it is aboard', async () => {
+    const { separateLines } = await import('@core/hold/routeHold')
+    const r = planHold([bayA, bayB], events, { fixed, pins: [] })
+    const stops = [{ locationId: A }, { locationId: R }, { locationId: M }] as never
+    const boxes = [late, ...P, ...Q].map((b) => ({ id: b.id, size: 1, objectiveId: b.group, contractId: b.group, destId: b.dest === 'P' ? R : M, commodity: 'Iron' }))
+    expect(separateLines({ stops }, r.steps, boxes, ref)).toEqual(['1 BOX FOR HUR-L2 FAITHFUL DREAM STATION SEPARATE FROM THEIR GROUP AT EVERUS HARBOR — NO ROOM BESIDE IT'])
   })
 })

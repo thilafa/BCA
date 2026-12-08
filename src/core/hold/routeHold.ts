@@ -217,6 +217,8 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     )
   })
 
+  warnings.push(...separateLines(plan, planned, boxes, ref))
+
   return {
     hold,
     boxes,
@@ -227,4 +229,31 @@ export function buildHoldView(plan: Pick<PlanView, 'stops' | 'unfittable'>, stat
     warnings,
     ...(droppedPins.length > 0 && { droppedPins })
   }
+}
+
+/**
+ * HC-R5: boxes the planner had to set apart from the rest of their destination's cargo (PlannerStep.separate), one line
+ * per destination at the first stop where they are aboard (boxes aboard now: the first stop).
+ */
+export function separateLines(plan: Pick<PlanView, 'stops'>, planned: readonly PlannerStep[], boxes: readonly HoldBox[], ref: ReferenceData): string[] {
+  const byId = new Map(boxes.map((b) => [b.id, b]))
+  const said = new Set<string>()
+  const lines: string[] = []
+  plan.stops.forEach((stop, i) => {
+    const ids = new Set([...(i === 0 ? (planned[0]?.separate ?? []) : []), ...(planned[i + 1]?.separate ?? [])])
+    const count = new Map<string, number>()
+    for (const id of ids) {
+      const dest = byId.get(id)?.destId ?? null
+      const key = dest ?? ''
+      if (said.has(key)) continue
+      count.set(key, (count.get(key) ?? 0) + 1)
+    }
+    const at = (ref.locationById.get(stop.locationId)?.name ?? stop.locationId).toUpperCase()
+    for (const [key, n] of count) {
+      said.add(key)
+      const name = key ? (ref.locationById.get(key)?.name ?? key).toUpperCase() : 'AN UNKNOWN DESTINATION'
+      lines.push(`${plural(n, 'BOX', 'BOXES')} FOR ${name} SEPARATE FROM THEIR GROUP AT ${at} — NO ROOM BESIDE IT`)
+    }
+  })
+  return lines
 }
