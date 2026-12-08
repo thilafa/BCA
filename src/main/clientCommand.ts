@@ -1,4 +1,4 @@
-import type { Command, EditableField, ManualContract, ManualObjective } from '../core/model/commands'
+import type { Command, EditableField, ManualContract, ManualObjective, StopTag } from '../core/model/commands'
 import type { BoxPlacement } from '../core/hold/types'
 import { pickupsProblem } from '../core/model/legs'
 import type { PickupLeg } from '../core/model/types'
@@ -98,6 +98,21 @@ function idList(o: Fields, key: string): string[] {
 /** the optional box hints of a cargo command (which boxes moved, ids as the client saw them) */
 const boxIds = (o: Fields): { boxIds?: string[] } => (o.boxIds === undefined ? {} : { boxIds: idList(o, 'boxIds') })
 
+/** an optional time field, kept only when it reads as a time */
+function time(o: Fields, key: string): { at?: string } {
+  if (o[key] === undefined) return {}
+  const v = str(o, key)
+  if (Number.isNaN(Date.parse(v))) throw new Error(`${key} must be a timestamp`)
+  return { at: v }
+}
+
+/** the optional stop visit of a cargo command (spec stop-advance §1) */
+function stopTag(o: Fields): { stop?: StopTag } {
+  if (o.stop === undefined) return {}
+  if (!isObject(o.stop)) throw new Error('stop must be an object')
+  return { stop: { id: str(o.stop, 'id'), ...time(o.stop, 'at') } }
+}
+
 function contract(raw: unknown): ManualContract {
   if (!isObject(raw)) throw new Error('contract must be an object')
   if (!Array.isArray(raw.objectives)) throw new Error('objectives must be an array')
@@ -152,13 +167,19 @@ function build(raw: unknown): Command {
     }
     case 'cargo.pickedUp': {
       const legId = raw.legId === undefined ? {} : { legId: str(raw, 'legId') }
-      const cmd: Command = { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu'), ...boxIds(raw), ...legId }
+      const cmd: Command = { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu'), ...boxIds(raw), ...legId, ...stopTag(raw) }
       if (raw.placements === undefined) return cmd
       if (!Array.isArray(raw.placements)) throw new Error('placements must be an array')
       return { ...cmd, placements: raw.placements.map(placement) }
     }
     case 'cargo.delivered':
-      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu'), ...boxIds(raw) }
+      return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu'), ...boxIds(raw), ...stopTag(raw) }
+    case 'stop.done': {
+      if (raw.start !== undefined && typeof raw.start !== 'boolean') throw new Error('start must be a boolean')
+      return { type: raw.type, origin, id: str(raw, 'id'), place: str(raw, 'place'), ...time(raw, 'at'), ...(raw.start === true && { start: true }) }
+    }
+    case 'departure.dismiss':
+      return { type: raw.type, origin, place: str(raw, 'place') }
     case 'route.setManualOrder': {
       const order = raw.order
       if (order !== null && !(Array.isArray(order) && order.every((id) => typeof id === 'string'))) throw new Error('order must be a list of ids or null')

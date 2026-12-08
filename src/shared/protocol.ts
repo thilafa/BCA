@@ -340,6 +340,8 @@ export type ClientMsg =
   | { type: 'preview'; requestId: string; commands: Command[] }
   /** `readId`: revert only the apply of that read, and only while it is the latest user action */
   | { type: 'undo'; requestId: string; readId?: string }
+  /** REOPEN of a done stop: takes back every batch that recorded stop visit id (SA-R8); any paired client */
+  | { type: 'stop.reopen'; requestId: string; id: string }
   | { type: 'settings.update'; requestId: string; patch: SettingsPatch }
   | { type: 'log.resync'; requestId: string }
   | { type: 'capture.preview'; requestId: string }
@@ -435,6 +437,8 @@ export type ServerMsg =
       historyIndex: RunSummary[]
       /** ARCHIVE RUN is the latest user action: its banner UNDO reverts it */
       undoableArchive: boolean
+      /** the done stop visits REOPEN can take back (recorded since BCA opened, SA-R8); absent from an older PC: none */
+      reopenable?: string[]
     }
   /**
    * the screens connected now (those that said what they show), in the order they first did; sent on connect, and to

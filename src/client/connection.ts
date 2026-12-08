@@ -71,6 +71,8 @@ export interface ConnectionSnapshot {
   historyIndex: RunSummary[]
   /** ARCHIVE RUN is the latest user action on the PC: its banner UNDO reverts it */
   undoableArchive: boolean
+  /** the done stop visits REOPEN can take back (recorded since BCA opened, SA-R8) */
+  reopenable: string[]
   /** how many captures the PC took since this client connected (capture.taken; this PC's connections only) */
   captures: number
   /** the view every screen shares (hold camera, held stop); null until the PC sends it */
@@ -132,6 +134,7 @@ export class BcaConnection {
     undoableRead: null,
     historyIndex: [],
     undoableArchive: false,
+    reopenable: [],
     captures: 0,
     view: null,
     overlay: null,
@@ -288,6 +291,11 @@ export class BcaConnection {
   /** Turns the shared hold camera (every screen follows); the ack refuses a direction with no length. */
   setCamera(direction: CameraDirection): Promise<AckResult> {
     return this.ack({ type: 'view.camera', direction })
+  }
+
+  /** REOPEN: takes back the batches that recorded a done stop visit (SA-R8). */
+  reopenStop(id: string): Promise<AckResult> {
+    return this.ack({ type: 'stop.reopen', id })
   }
 
   /** Drops the held stop on every screen. */
@@ -519,7 +527,8 @@ export class BcaConnection {
           bodies: msg.bodies,
           undoableRead: msg.undoableRead ?? null,
           historyIndex: msg.historyIndex ?? [],
-          undoableArchive: msg.undoableArchive ?? false
+          undoableArchive: msg.undoableArchive ?? false,
+          reopenable: msg.reopenable ?? []
         })
         this.prepareSound()
         break
