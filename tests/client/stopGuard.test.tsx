@@ -56,7 +56,7 @@ const typeScu = (value: string): void => {
 
 const confirmStop = (): void => {
   fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
-  fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'CONFIRM STOP' }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'DONE AS PLANNED' }))
 }
 
 describe('Route STOP DONE → CONFIRM STOP', () => {
@@ -64,7 +64,7 @@ describe('Route STOP DONE → CONFIRM STOP', () => {
     const api = mock([leg('M:0~p0', 'tressler', 100), leg('M:0~p1', 'everus'), leg('M:0~p2', 'seraphim')], 100, false)
     render(<RouteScreen onOpenManifest={() => {}} />)
     confirmStop()
-    expect(vi.mocked(api.sendBatch).mock.calls[0]![0].map((c) => c.type)).toEqual(['cargo.delivered', 'cargo.pickedUp', 'location.setCurrent'])
+    expect(vi.mocked(api.sendBatch).mock.calls[0]![0].map((c) => c.type)).toEqual(['cargo.delivered', 'cargo.pickedUp', 'stop.done'])
   })
 
   it('a deduced amount is not an estimate: CONFIRM STOP records it', () => {
@@ -89,10 +89,10 @@ describe('typed SCU HERE? amounts are kept app-wide (MP-R27)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
     // the typed amount stands in for the plan's estimate
     expect(screen.getByRole('dialog', { name: 'STOP DONE' })).toHaveTextContent('PICK 150 SCU')
-    fireEvent.click(screen.getByRole('button', { name: 'CONFIRM STOP' }))
+    fireEvent.click(screen.getByRole('button', { name: 'DONE AS PLANNED' }))
     const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
     expect(cmds.filter((c) => c.type === 'cargo.pickedUp' || c.type === 'leg.setScu')).toEqual([
-      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150, boxIds, placements: [] },
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150, boxIds, placements: [], stop: { id: 'tressler#1' } },
       { type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150 }
     ] satisfies Command[])
   })
@@ -113,13 +113,14 @@ describe('typed SCU HERE? amounts are kept app-wide (MP-R27)', () => {
   })
 })
 
-describe('Hold STOP COMPLETE never records an estimate as known (MP-R27)', () => {
-  it('with an untouched estimate it sends nothing, says ENTER SCU HERE FIRST and focuses the card', () => {
+describe('Hold and Route share one STOP DONE rule for estimates (SA-R5)', () => {
+  it('Hold STOP COMPLETE with an untouched estimate asks FINISH naming it (EST) and sends nothing until DONE AS PLANNED', () => {
     const api = mock()
     render(<HoldScreen />)
     fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
     expect(api.sendBatch).not.toHaveBeenCalled()
-    expect(screen.getAllByRole('alert').some((a) => a.querySelector('span')?.textContent === 'ENTER SCU HERE FIRST')).toBe(true)
-    expect(document.activeElement).toBe(scuInput())
+    const check = screen.getByRole('dialog', { name: 'STOP DONE' })
+    expect(check).toHaveTextContent('FINISH PORT TRESSLER?')
+    expect(within(check).getByText('(EST)')).toHaveClass('amber')
   })
 })

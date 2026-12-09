@@ -23,10 +23,8 @@ import { HoldLegend } from '../components/hold/HoldLegend'
 import {
   allChecked,
   confirmLegCommands,
-  ENTER_SCU_HERE,
   legsAwaitingScu,
   scuHereLegs,
-  stopCompleteCommands,
   typedFor,
   typedInvalid,
   type ScuHereLeg,
@@ -44,7 +42,13 @@ import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, typ
 import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, blockedStops, boxInfo, holdCargo, holdLegend, nextDrop, unplacedOf, type BoxInfo } from '../components/hold/stopView'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
+import { DepartureCards, LeftAtLines, UndoButton, UndoNotice, useUndo } from '../components/route/StopAdvance'
+import { leftAtLines, openDepartures, type OpenDeparture } from '../components/route/stopAdvanceModel'
+import { NOTHING_TO_RECORD_HERE, StopDonePanel } from '../components/route/StopDonePanel'
 import { overlayScene, overlaySteps } from '../overlay/overlayModel'
+import { STOP_ALREADY_DONE, type Command } from '@core/model/commands'
+import { stopDoneCommands, stopDoneRows, valuesFromChecks } from '@core/plan/stopDone'
+import { stopVisit, visitKey } from '@core/plan/stopVisit'
 
 const VIEWS: { id: HoldCameraView; label: string; direction: CameraDirection }[] = (
   [
@@ -62,6 +66,11 @@ const presetOf = (camera: CameraDirection | null): HoldCameraView | null =>
 export const CAMERA_NOT_SHARED = 'CAMERA ANGLE NOT SHARED'
 /** shown when the server refuses NEXT STOP on a held stop without saying why */
 export const HELD_NOT_RELEASED = 'HELD STOP NOT RELEASED'
+
+/** how long STOP COMPLETE and ▶ wait after a confirm (SA-R9) */
+export const DISARM_MS = 1500
+/** how long after the FINISH check opens on the Hold its actions answer (SA-R9) */
+export const FINISH_ARM_MS = 400
 
 /** the hold on arrival (this stop's unloads) or after it (this stop's loads in their planned spots) */
 type Phase = 'before' | 'after'
@@ -115,10 +124,25 @@ export interface HoldScreenProps {
  * there, and STOP COMPLETE, which sends what was ticked as one batch.
  */
 export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: HoldScreenProps = {}): React.JSX.Element {
-  const { state, plan, locations, ships, send, sendBatch, openContractDetail, view: shared, setCamera, releaseHeld } = useBca()
+  const { state, plan, locations, ships, send, sendBatch, openContractDetail, view: shared, setCamera, releaseHeld, undo } = useBca()
   const locationById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
   // stops after the next one; > 0 is a read-only preview
   const [offset, setOffset] = useState(0)
+  // a preview follows the next stop: once it changes (finished here or anywhere) the view is back on it (spec §2.6)
+  const nextVisit = state && plan ? visitKey(state, plan, 0) : null
+  useEffect(() => setOffset(0), [nextVisit])
+  // the FINISH check (spec §3.1): its plan stop and whether it opened on ADJUST
+  const [finish, setFinish] = useState<{ index: number; adjust: boolean } | null>(null)
+  useEffect(() => setFinish(null), [nextVisit])
+  // SA-R9: after a confirm STOP COMPLETE and ▶ wait a moment, so a double tap never reaches the next stop
+  const [disarmed, setDisarmed] = useState(false)
+  const disarmTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const disarm = (): void => {
+    setDisarmed(true)
+    if (disarmTimer.current) clearTimeout(disarmTimer.current)
+    disarmTimer.current = setTimeout(() => setDisarmed(false), DISARM_MS)
+  }
+  useEffect(() => () => void (disarmTimer.current && clearTimeout(disarmTimer.current)), [])
   // the camera is shared by every client: a preset is marked while the shared direction is its own
   const camera = shared?.camera ?? null
   const preset = presetOf(camera)
@@ -178,6 +202,8 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   const [unticked, setUnticked] = useState<StopChecks>(NO_CHECKS)
   const [drawer, setDrawer] = useState<'partial' | 'aboard' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // UNDO here as on the Manifest (spec §3.3)
+  const undoing = useUndo(undo, setError)
   /** the last camera error put in the banner: a camera turn that goes through clears that one only */
   const cameraError = useRef<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -336,32 +362,60 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   const awaiting = stop ? legsAwaitingScu(asks, stop, typed) : []
   const asking = ask !== null && awaiting.length > 0 && ask.place === (stops[0]?.locationId ?? null) ? ask : null
 
+  /**
+   * STOP COMPLETE and ▶ on the next stop open the FINISH check (spec §3.1): one STOP DONE rule with Route (SA-R5).
+   * Without a hold step the stop is recorded by amount; an estimate is recorded only by the check's DONE AS PLANNED,
+   * whose summary names it (EST).
+   */
   const complete = (): void => {
-    if (!stop || !step) {
-      setError('NO HOLD PLAN FOR THIS STOP')
-      return
-    }
+    if (!stop || disarmed) return
     // a typed amount the reducer would refuse is fixed first, never replaced by the estimate
     if (asks.some((l) => typedInvalid(l, typedHere[l.legId]))) {
       setError('FIX SCU HERE FIRST')
       return
     }
-    // an estimate is never recorded as the leg's amount (MP-R27)
-    if (awaiting.length > 0) {
-      setAsk((a) => ({ text: ENTER_SCU_HERE, n: (a?.n ?? 0) + 1, place: stop.locationId }))
+    setError(null)
+    setFinish({ index: nextIndex, adjust: false })
+  }
+  const ctx = { state, plan, ships }
+  // the check's stop: the next one (its ticks apply), or a departure card's (PARTIAL)
+  const finishStop = finish ? (stops[finish.index] ?? null) : null
+  const finishTicks = finish && finish.index === nextIndex && step && index === nextIndex ? checks : undefined
+  const finishRows = finishStop ? stopDoneRows(ctx, { typed, index: finish!.index }) : []
+  const finishShown = finishTicks ? valuesFromChecks(finishRows, plan, finish!.index, finishTicks) : {}
+  /** sends a stop batch; STOP ALREADY DONE (another device, a double tap) is nothing wrong */
+  const sendStop = (batch: Command[], legs: string[]): void => {
+    if (batch.length === 0) {
+      setError(NOTHING_TO_RECORD_HERE)
       return
     }
     focus.setPin(null)
     void run(async () => {
-      const r = await sendBatch(stopCompleteCommands(step, stop, checks, stop.locationId, { state, hold: plan.hold, entered: typedHere }))
-      // the next stop starts with every row ticked and nothing typed
-      if (r.ok) {
+      const r = await sendBatch(batch)
+      const done = r.ok || (r.error?.endsWith(STOP_ALREADY_DONE) ?? false)
+      if (done) {
+        // the next stop starts with every row ticked and nothing typed; STOP COMPLETE and ▶ wait a moment (SA-R9)
+        setFinish(null)
         setUnticked(NO_CHECKS)
-        drafts.forget(asks.map((l) => l.legId))
+        drafts.forget(legs)
+        disarm()
       }
-      return r
+      return done ? { ok: true } : r
     }, 'The server rejected the stop')
   }
+  const confirmFinish = (values: Record<string, number> | null): void => {
+    if (!finish || !finishStop) return
+    const batch = stopDoneCommands(ctx, { typed, index: finish.index, ...(values ? { values } : finishTicks ? { checks: finishTicks } : {}) })
+    sendStop(batch, finishRows.flatMap((r) => (r.legId !== null ? [r.legId] : [])))
+  }
+  // SKIP: nothing recorded; the view previews the stop after it
+  const skipFinish = (): void => {
+    const following = (finish?.index ?? nextIndex) + 1
+    setFinish(null)
+    if (stops[following]) setOffset(following - nextIndex)
+  }
+  // the YOU LEFT cards (spec §4), as on Route
+  const departures = openDepartures(state, plan)
   // BEFORE: a box aboard is confirmed where the owner put it
   const moveBox = (placement: BoxPlacement): void => void run(() => send({ type: 'box.move', origin: 'user', placement }), 'The server rejected the move')
   // AFTER LOADING: a load still waits, so a move is a pin (the planner's target, kept for its whole stay). One
@@ -388,7 +442,9 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
 
   const confirmLeg = (leg: ScuHereLeg, scu: number, at: PlanStop): void =>
     void run(async () => {
-      const r = await sendBatch(confirmLegCommands(step, leg, scu, { state, hold: plan.hold, stop: at }))
+      // the next stop's visit: the pickup joins its record, and a CONFIRM that finishes the stop closes it (SA-R2)
+      const visit = stopVisit(state, plan, nextIndex)
+      const r = await sendBatch(confirmLegCommands(step, leg, scu, { state, hold: plan.hold, stop: at, ...(visit && { visit }) }))
       if (r.ok) drafts.forget([leg.legId])
       return r
     }, 'The server rejected the amount')
@@ -493,6 +549,8 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
           nextIndex={nextIndex}
           locationById={locationById}
           heldAt={heldStop?.locationId ?? null}
+          // ▶ on the next stop is STOP DONE behind the FINISH check (spec §3.1); a held stop was recorded already
+          onFinish={heldStop || disarmed ? undefined : complete}
           onSelect={(i) => {
             setOffset(i - nextIndex)
             setError(null)
@@ -503,6 +561,30 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
         />
       )}
       <ErrorBanner text={error} onDismiss={() => setError(null)} />
+      <UndoNotice text={undoing.info} onDismiss={undoing.clearInfo} />
+      <DepartureCards
+        departures={departures}
+        nameOf={nameOf}
+        busy={busy}
+        onDone={(d: OpenDeparture) => sendStop(stopDoneCommands(ctx, { typed, index: d.index }), [])}
+        onPartial={(d: OpenDeparture) => setFinish({ index: d.index, adjust: true })}
+        onNotDone={(d: OpenDeparture) => void run(() => send({ type: 'departure.dismiss', origin: 'user', place: d.place }), 'The server rejected the answer')}
+      />
+      <LeftAtLines lines={leftAtLines(state, plan)} nameOf={nameOf} />
+      {finish && finishStop && (
+        <StopDonePanel
+          key={`${finish.index}|${finishStop.locationId}|${finish.adjust}`}
+          place={nameOf(finishStop.locationId)}
+          rows={finishRows.map((r) => (finishShown[r.key] !== undefined ? { ...r, initial: finishShown[r.key]! } : r))}
+          startAdjusting={finish.adjust}
+          busy={busy}
+          nothingToRecord={stopDoneCommands(ctx, { typed, index: finish.index, ...(finishTicks && { checks: finishTicks }) }).length === 0}
+          onConfirm={confirmFinish}
+          onCancel={() => setFinish(null)}
+          onSkip={skipFinish}
+          armMs={FINISH_ARM_MS}
+        />
+      )}
       {shownPastStop && (
         <div className="banner amber past-stop-bar" role="status">
           <span>{loadedAtText(shownPastStop, locationById)}</span>
@@ -709,8 +791,9 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
         <button type="button" className="touch-target" onClick={() => setDrawer('aboard')}>
           ADJUST ABOARD
         </button>
+        <UndoButton onUndo={undoing.run} busy={undoing.busy} />
         {stop && !preview && !heldStop && (
-          <button type="button" className="primary touch-target stop-complete" disabled={busy} onClick={complete}>
+          <button type="button" className="primary touch-target stop-complete" disabled={busy || disarmed || finish !== null} onClick={complete}>
             STOP COMPLETE →
           </button>
         )}

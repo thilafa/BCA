@@ -4970,6 +4970,18 @@ p.red {
   color: var(--green);
 }
 
+/* UNDO at the head of the Route's side column (stop advance §3.3), the same button as the Manifest's */
+.route-side-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
+.route-side-tools .undo-button {
+  padding: 0 14px;
+  font-size: 14px;
+}
+
 /* the Route screen's done stops: compact, muted and struck through, above the remaining stops */
 .done-stops {
   display: flex;

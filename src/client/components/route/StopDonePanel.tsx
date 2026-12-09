@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { boxTotal, splitIntoBoxes, stopDoneProblem, stopDoneSummary, type StopDoneRow } from '@core/plan/stopDone'
 import { selectOnFocusProps } from '../selectOnFocus'
 import { useEscClose } from '../../nav/escClaim'
+import { Tip } from '../../help/Tip'
 
 export interface StopDonePanelProps {
   /** the stop's name */
@@ -14,9 +15,14 @@ export interface StopDonePanelProps {
   busy: boolean
   /** CONFIRM STOP would record nothing at all: said in amber, and it waits (never an empty batch) */
   nothingToRecord?: boolean
-  /** null: CONFIRM STOP (as planned); else CONFIRM & NEXT with the owner's amounts by row key */
+  /** null: DONE AS PLANNED; else CONFIRM & NEXT with the owner's amounts by row key */
   onConfirm: (values: Record<string, number> | null) => void
+  /** Esc, and CANCEL on the ADJUST list: closes, nothing recorded */
   onCancel: () => void
+  /** SKIP: moves the view on without recording; the stop stays pending (absent: CANCEL stands in) */
+  onSkip?: () => void
+  /** the actions answer only this long after the check opens, so a double tap never confirms (SA-R9) */
+  armMs?: number
 }
 
 type Mode = 'total' | 'boxes'
@@ -36,8 +42,16 @@ const valueOf = (entry: RowEntry, mode: Mode): number => (mode === 'total' ? (en
  * `DROP —`); ADJUST SCU lists each pickup leg and drop to enter what really moved, as a total in SCU or as box
  * counts per size (a toggle), the total live; problems in amber hold CONFIRM & NEXT back. CANCEL changes nothing.
  */
-export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = false, busy, nothingToRecord = false, onConfirm, onCancel }: StopDonePanelProps): React.JSX.Element {
+export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = false, busy, nothingToRecord = false, onConfirm, onCancel, onSkip, armMs = 0 }: StopDonePanelProps): React.JSX.Element {
   const [adjusting, setAdjusting] = useState(startAdjusting)
+  // SA-R9: armed a moment after opening, so the tap that opened it (or a second one) never lands on an action
+  const [armed, setArmed] = useState(armMs <= 0)
+  useEffect(() => {
+    if (armMs <= 0) return
+    const timer = setTimeout(() => setArmed(true), armMs)
+    return () => clearTimeout(timer)
+  }, [armMs])
+  const idle = busy || !armed
   useEscClose(onCancel)
   const [mode, setMode] = useState<Mode>('total')
   const [entries, setEntries] = useState<Record<string, RowEntry>>(() =>
@@ -64,7 +78,9 @@ export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = 
   const planProblems = [...new Set([...rows.flatMap((r) => stopDoneProblem(r, r.initial) ?? []), ...(nothingToRecord ? [NOTHING_TO_RECORD_HERE] : [])])]
   // M6: an inline panel, so the focus moves to its first action as it opens
   const first = useRef<HTMLButtonElement>(null)
-  useEffect(() => first.current?.focus(), [])
+  useEffect(() => {
+    if (armed) first.current?.focus()
+  }, [armed])
   const problems = rows.map((r) => stopDoneProblem(r, valueOf(entryOf(r), mode)))
   const blocked = problems.some((p) => p !== null)
   const confirmAdjusted = (): void => {
@@ -75,14 +91,14 @@ export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = 
   return (
     <section className="stop-done-panel panel" role="dialog" aria-label="STOP DONE">
       <header className="stop-done-head">
-        <span className="label">STOP DONE · {place.toUpperCase()}</span>
+        <span className="label">FINISH {place.toUpperCase()}?</span>
         {scopeText && <span className="label stop-done-scope">{scopeText}</span>}
       </header>
       {!adjusting ? (
         <>
           <p className="stop-done-summary mono">
-            <span>{summary.pick}</span>
-            <span>{summary.drop}</span>
+            <SummaryLine text={summary.pick} />
+            <SummaryLine text={summary.drop} />
           </p>
           {planProblems.map((p) => (
             <p key={p} className="amber stop-done-problem">
@@ -90,16 +106,18 @@ export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = 
             </p>
           ))}
           <div className="stop-done-actions sticky-actions">
-            <button ref={first} type="button" className="primary touch-target" disabled={busy || planProblems.length > 0} onClick={() => onConfirm(null)}>
-              CONFIRM STOP
-            </button>
+            <Tip help="stops.finish" button>
+              <button ref={first} type="button" className="primary touch-target" disabled={idle || planProblems.length > 0} onClick={() => onConfirm(null)}>
+                DONE AS PLANNED
+              </button>
+            </Tip>
             {rows.length > 0 && (
-              <button type="button" className="touch-target" disabled={busy} onClick={() => setAdjusting(true)}>
-                ADJUST SCU
+              <button type="button" className="touch-target" disabled={idle} onClick={() => setAdjusting(true)}>
+                ADJUST
               </button>
             )}
-            <button type="button" className="touch-target" onClick={onCancel}>
-              CANCEL
+            <button type="button" className="touch-target" onClick={onSkip ?? onCancel}>
+              {onSkip ? 'SKIP' : 'CANCEL'}
             </button>
           </div>
         </>
@@ -168,7 +186,7 @@ export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = 
             })}
           </ul>
           <div className="stop-done-actions sticky-actions">
-            <button type="button" className="primary touch-target" disabled={busy || blocked} onClick={confirmAdjusted}>
+            <button type="button" className="primary touch-target" disabled={idle || blocked} onClick={confirmAdjusted}>
               CONFIRM &amp; NEXT
             </button>
             <button type="button" className="touch-target" onClick={onCancel}>
@@ -179,4 +197,11 @@ export function StopDonePanel({ place, scopeText = null, rows, startAdjusting = 
       )}
     </section>
   )
+}
+
+
+/** a summary side; an estimate's (EST) in amber, so the tap that records it names it (SA-R5) */
+function SummaryLine({ text }: { text: string }): React.JSX.Element {
+  const est = text.endsWith(' (EST)')
+  return <span>{est ? <>{text.slice(0, -' (EST)'.length)} <span className="amber">(EST)</span></> : text}</span>
 }

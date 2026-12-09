@@ -54,7 +54,23 @@ function dropThree(): { stops: PlanStop[]; hold: HoldView } {
   return { stops, hold: holdViewOf(stops) }
 }
 
-const commandsOf = (api: ReturnType<typeof bcaApi>): Command[] => vi.mocked(api.sendBatch).mock.calls[0]![0]
+/** the batch sent, its cargo commands without the stop visit tag (spec stop-advance §1) */
+const commandsOf = (api: ReturnType<typeof bcaApi>): Command[] =>
+  vi.mocked(api.sendBatch).mock.calls[0]![0].map((c) => (c.type === 'cargo.pickedUp' || c.type === 'cargo.delivered' ? (({ stop: _stop, ...rest }) => rest)(c) : c) as Command)
+/** STOP COMPLETE asks FINISH first (spec stop-advance §3.1): DONE AS PLANNED, once armed, sends what is ticked */
+async function stopComplete(): Promise<void> {
+  fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+  const done = within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'DONE AS PLANNED' })
+  await waitFor(() => expect(done).toBeEnabled())
+  fireEvent.click(done)
+}
+/** ▶: on the next stop it asks FINISH, whose SKIP previews the stop after; on a preview it moves on */
+function previewNext(): void {
+  const finish = screen.queryByRole('button', { name: 'Finish this stop' })
+  if (!finish) return void fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+  fireEvent.click(finish)
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'SKIP' }))
+}
 const region = (name: string): HTMLElement => screen.getByRole('region', { name })
 /** opens every collapsed group of a list */
 const openGroups = (name: string): void => {
@@ -88,13 +104,13 @@ describe('HoldScreen', () => {
     const rows = checkboxes('UNLOAD HERE')
     expect(rows).toHaveLength(3)
     fireEvent.click(rows[1]!)
-    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    await stopComplete()
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     const cmds = commandsOf(api)
     expect(cmds.filter((c) => c.type === 'cargo.delivered')).toEqual([
       { type: 'cargo.delivered', origin: 'user', objectiveId: 'C1:0', scu: 32, boxIds: ['C1:0#0', 'C1:0#2'] }
     ])
-    expect(cmds).toContainEqual({ type: 'location.setCurrent', origin: 'user', id: 'seraphim' })
+    expect(vi.mocked(api.sendBatch).mock.calls[0]![0].at(-1)).toMatchObject({ type: 'stop.done', place: 'seraphim' })
     await screen.findByRole('button', { name: /STOP COMPLETE/ })
   })
 
@@ -106,7 +122,7 @@ describe('HoldScreen', () => {
     expect(rows.every((r) => r.checked)).toBe(true)
     fireEvent.click(rows[3]!)
     expect(rows[3]!.checked).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    await stopComplete()
     expect(commandsOf(api).filter((c) => c.type === 'cargo.pickedUp')).toEqual([
       { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'C1:0', scu: 48, boxIds: ['C1:0#0', 'C1:0#1', 'C1:0#2'], placements: [] }
     ])
@@ -124,7 +140,7 @@ describe('HoldScreen', () => {
     vi.mocked(useBca).mockReturnValue({ ...api, plan: planView({ stops, nextStop: more, hold: holdViewOf(stops) }) })
     rerender(<HoldScreen />)
     expect(checkboxes('LOAD HERE').map((r) => r.checked)).toEqual([true, false, true, true, true, true])
-    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    await stopComplete()
     expect(commandsOf(api).filter((c) => c.type === 'cargo.pickedUp').map((c) => (c as { boxIds?: string[] }).boxIds)).toEqual([
       ['C1:0#0', 'C1:0#2', 'C1:0#3'],
       ['C2:0#0', 'C2:0#1']
@@ -168,7 +184,7 @@ describe('HoldScreen', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'DONE' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(checkboxes('UNLOAD HERE').map((r) => r.checked)).toEqual([true, true, false])
-    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    await stopComplete()
     expect(commandsOf(api).filter((c) => c.type === 'cargo.delivered')).toEqual([
       { type: 'cargo.delivered', origin: 'user', objectiveId: 'C1:0', scu: 32, boxIds: ['C1:0#0', 'C1:0#1'] }
     ])
@@ -482,7 +498,7 @@ describe('HoldScreen', () => {
     openGroups('LOAD HERE')
     fireEvent.click(screen.getByRole('checkbox', { name: 'Loaded box B1 Gold' }))
     expect(b!.indeterminate).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    await stopComplete()
     expect(commandsOf(api).filter((c) => c.type === 'cargo.pickedUp').map((c) => [c.objectiveId, (c as { boxIds?: string[] }).boxIds])).toEqual([
       ['C1:0', ['C1:0#0', 'C1:0#2', 'C1:0#3']],
       ['C2:0', ['C2:0#1', 'C2:0#2']]
@@ -509,7 +525,7 @@ describe('HoldScreen', () => {
     const left = [box16('C1:0#0', 0), box16('C1:0#1', 4)]
     mockBca({ plan: planView({ hold: { ...base, hold: ship, steps: [{ ...base.steps[0]!, placements: left }, base.steps[1]!] } }) })
     render(<HoldScreen />)
-    fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+    previewNext()
     expect(lastCanvas().placements).toEqual(left)
   })
 
@@ -585,7 +601,7 @@ describe('HoldScreen', () => {
       expect(screen.getByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
       expect(screen.getByText('DRAG A BOX TO WHERE YOU PUT IT')).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+      previewNext()
       expect(screen.queryByText(/DRAG A BOX|TAP A BOX/)).toBeNull()
       unmount()
       fine(false)
@@ -598,33 +614,48 @@ describe('HoldScreen', () => {
     mockBca({ plan: planView({ hold: { ...holdViewOf(planView().stops), hold: ship } }) })
     render(<HoldScreen />)
     expect(screen.queryByText('PREVIEW')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+    previewNext()
     expect(screen.getByRole('banner')).toHaveTextContent('STOP 2 / 2')
     expect(screen.getByText('PREVIEW')).toBeInTheDocument()
     expect(checkboxes('UNLOAD HERE').every((r) => r.disabled)).toBe(true)
     expect(screen.queryByRole('button', { name: /STOP COMPLETE/ })).toBeNull()
     expect(screen.getByRole('button', { name: 'PARTIAL TURN-IN' })).toBeDisabled()
     expect(lastCanvas().onMoveBox).toBeUndefined()
-    fireEvent.click(screen.getByRole('button', { name: 'Previous stop' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Previous stop (view only)' }))
     expect(screen.getByRole('banner')).toHaveTextContent('STOP 1 / 2')
   })
 
   it('shows the server error when STOP COMPLETE is rejected', async () => {
     mockBca({ sendBatch: vi.fn().mockResolvedValue({ ok: false, error: 'aboard would go negative' }) })
     render(<HoldScreen />)
-    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    await stopComplete()
     expect(await screen.findByText('aboard would go negative')).toBeInTheDocument()
     // moving to another stop clears it
-    fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+    previewNext()
     expect(screen.queryByText('aboard would go negative')).toBeNull()
   })
 
-  it('shows an error instead of doing nothing when the stop has no hold step', () => {
+  it('without a hold step the stop is recorded by amount, as on Route (one STOP DONE rule, SA-R5)', async () => {
     const api = mockBca({ plan: planView({ hold: { ...holdViewOf(planView().stops), steps: [] } }) })
     render(<HoldScreen />)
-    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
-    expect(screen.getByRole('alert')).toHaveTextContent('NO HOLD PLAN FOR THIS STOP')
-    expect(api.sendBatch).not.toHaveBeenCalled()
+    await stopComplete()
+    expect(commandsOf(api).filter((c) => c.type === 'cargo.pickedUp')).toEqual([{ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'C1:0', scu: 64 }])
+  })
+
+  it('after a confirm STOP COMPLETE and ▶ wait a moment, so a double tap never reaches the next stop (SA-R9)', async () => {
+    const api = mockBca()
+    render(<HoldScreen />)
+    await stopComplete()
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: /STOP COMPLETE/ })).toBeDisabled())
+    expect(screen.queryByRole('button', { name: 'Finish this stop' })).toBeNull()
+  })
+
+  it('the stop strip never paints earlier stops as done while previewing (spec §2.6)', () => {
+    mockBca({ plan: planView({ hold: { ...holdViewOf(planView().stops), hold: ship } }) })
+    const { container } = render(<HoldScreen />)
+    previewNext()
+    expect(container.querySelectorAll('.stop-strip li.past')).toHaveLength(0)
   })
 
   it('shows a calm empty state without stops', () => {

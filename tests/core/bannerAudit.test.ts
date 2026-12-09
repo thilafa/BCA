@@ -38,6 +38,14 @@ const INVENTORY: Record<string, { banners: string[]; markers: string[] }> = {
     banners: ['HOLDING <PLACE> · CONFIRMED FROM THE GAME (persistent status: while the server holds the stop; NEXT STOP or an arrival elsewhere releases it)'],
     markers: ['NEXT STOP', 'onRelease']
   },
+  'components/route/StopAdvance.tsx': {
+    banners: [
+      'YOU LEFT <STOP> · <n> SCU NOT RECORDED (pending: until DONE, PARTIAL or NOT DONE answers it; never recorded on its own)',
+      'LEFT AT <PLACE> · <n> SCU (pending: DISMISS until it changes)',
+      'NOTHING TO UNDO on Route and Hold (confirmation: 10 s + ✕)'
+    ],
+    markers: ['NOT DONE', 'useDismissed', 'DISMISS', 'CONFIRMATION_BANNER_MS', 'Dismiss notice']
+  },
   'components/route/RouteHeader.tsx': { banners: ['OFF-GRID — DROP FIRST (pending: DISMISS until it changes)', 'NO ROUTE WITHOUT LOADING OVER THE GRID (pending: DISMISS until it changes)'], markers: ['useDismissed', 'DISMISS'] },
   'screens/HoldScreen.tsx': {
     banners: [

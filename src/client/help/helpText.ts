@@ -362,8 +362,28 @@ const entries = {
   'route.stopDone': {
     title: 'STOP DONE',
     body:
-      'Opens the panel to finish the next stop. CONFIRM STOP records the pickups and drop-offs as planned. ADJUST SCU ' +
-      'lets you enter the amounts that really moved.'
+      'Asks FINISH <STOP>? for the next stop. DONE AS PLANNED records it as planned, estimates included; ADJUST lets ' +
+      'you enter what really moved; SKIP moves on without recording it.'
+  },
+  'route.departure': {
+    title: 'YOU LEFT',
+    body:
+      'The game log saw your ship leave a stop whose work was never recorded. DONE records it as planned, PARTIAL lets ' +
+      'you enter what moved, NOT DONE keeps it in the route. Nothing is recorded on its own.'
+  },
+  'stops.finish': {
+    title: 'DONE AS PLANNED',
+    body: 'Records every pickup and drop-off of this stop as planned. An amount marked (EST) is an estimate: this tap records it as loaded.'
+  },
+  'stops.undo': {
+    title: 'UNDO',
+    body: 'Reverts the last change made on any screen, a stop included. The Manifest has the same UNDO.'
+  },
+  'stops.reopen': {
+    title: 'REOPEN',
+    body:
+      'Takes this stop back: its cargo, its record and the START it set, as if it was never done. Only for stops done ' +
+      'since BCA opened; a later stop that moved the same cargo is reopened first.'
   },
   'route.autoOrder': {
     title: 'AUTO-ORDER',

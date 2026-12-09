@@ -3,6 +3,7 @@ import type { Location } from '@core/data/reference'
 import { codeOf } from '@core/model/commodityCodes'
 import type { PastStopView } from '@core/model/pastStops'
 import type { StopRecord } from '@core/model/types'
+import { Tip } from '../../help/Tip'
 import { CargoMark } from '../CargoMark'
 import { doneStopText } from '../manifest/runsModel'
 import { afterText, lineText } from './pastStopText'
@@ -38,6 +39,11 @@ export interface DoneStopsProps {
   reveal?: { index: number } | null
   /** the reveal was carried out (shown and scrolled): the opener lets it go, so a remount does not do it again */
   onRevealed?(): void
+  /** the stop visits REOPEN can take back (SA-R8); absent: none */
+  reopenable?: readonly string[]
+  /** REOPEN on an open done stop: its visit id */
+  onReopen?(id: string): void
+  busy?: boolean
 }
 
 /**
@@ -46,7 +52,7 @@ export interface DoneStopsProps {
  * Each row is a button that opens the stop in place (past stops §5.1): its movements, what became of the cargo picked
  * up there, and SHOW IN HOLD. Done stops carry no stop number (P8).
  */
-export function DoneStops({ stops, locationById, openIndex, onToggle, view, marks, onShowInHold, reveal = null, onRevealed }: DoneStopsProps): React.JSX.Element | null {
+export function DoneStops({ stops, locationById, openIndex, onToggle, view, marks, onShowInHold, reveal = null, onRevealed, reopenable = [], onReopen, busy = false }: DoneStopsProps): React.JSX.Element | null {
   const [show, setShow] = useState(storedShow)
   // P10: a stop opened from the map is shown (this time only, the choice is kept) and scrolled to, once its row is drawn
   const items = useRef(new Map<number, HTMLLIElement>())
@@ -105,7 +111,17 @@ export function DoneStops({ stops, locationById, openIndex, onToggle, view, mark
                     {open ? '⌄' : '›'}
                   </span>
                 </button>
-                {open && openView !== null && <DoneDetail id={detailId} view={openView} locationById={locationById} marks={marks} onShowInHold={onShowInHold} />}
+                {open && openView !== null && (
+                  <DoneDetail
+                    id={detailId}
+                    view={openView}
+                    locationById={locationById}
+                    marks={marks}
+                    onShowInHold={onShowInHold}
+                    onReopen={s.id !== undefined && onReopen && reopenable.includes(s.id) ? () => onReopen(s.id!) : undefined}
+                    busy={busy}
+                  />
+                )}
               </li>
             )
           })}
@@ -121,10 +137,13 @@ interface DoneDetailProps {
   locationById: ReadonlyMap<string, Location>
   marks: ReadonlyMap<string, string>
   onShowInHold(view: PastStopView): void
+  /** REOPEN: given only while this stop's visit can still be taken back (SA-R8) */
+  onReopen?: () => void
+  busy?: boolean
 }
 
 /** an open done stop: one line per movement, the AFTER line, then SHOW IN HOLD when the stop loaded known objectives */
-function DoneDetail({ id, view, locationById, marks, onShowInHold }: DoneDetailProps): React.JSX.Element {
+function DoneDetail({ id, view, locationById, marks, onShowInHold, onReopen, busy = false }: DoneDetailProps): React.JSX.Element {
   const after = view.after.map((a) => afterText(a, codeOf(marks, a.commodity), locationById)).filter((t) => t !== '')
   return (
     <div id={id} className="done-detail">
@@ -140,6 +159,13 @@ function DoneDetail({ id, view, locationById, marks, onShowInHold }: DoneDetailP
         <button type="button" className="done-show touch-target" onClick={() => onShowInHold(view)}>
           SHOW IN HOLD
         </button>
+      )}
+      {onReopen && (
+        <Tip help="stops.reopen" button>
+          <button type="button" className="done-show touch-target" disabled={busy} onClick={onReopen}>
+            REOPEN
+          </button>
+        </Tip>
       )}
     </div>
   )

@@ -67,20 +67,17 @@ describe('stopDoneCommands', () => {
       { type: 'cargo.delivered', origin: 'user', objectiveId: 'A', scu: 4, boxIds: ['A#0'] },
       { type: 'cargo.delivered', origin: 'user', objectiveId: 'B', scu: 16, boxIds: ['B#0'] },
       { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'A', scu: 8, boxIds: ['A#1'], placements: [] },
-      { type: 'location.setCurrent', origin: 'user', id: 'seraphim' }
     ])
   })
   it('in manual mode also drops the first visit of the stop from the manual order (stops with no events advance)', () => {
     const idle = { ...planView().stops[0]!, locationId: 'a', picks: [], drops: [] }
     expect(done(idle, { manualOrder: ['b', 'a', 'c', 'a'] })).toEqual([
-      { type: 'location.setCurrent', origin: 'user', id: 'a' },
       { type: 'route.setManualOrder', origin: 'user', order: ['b', 'c', 'a'] }
     ])
     expect(done(idle, { manualOrder: ['a'] })).toEqual([
-      { type: 'location.setCurrent', origin: 'user', id: 'a' },
       { type: 'route.setManualOrder', origin: 'user', order: null }
     ])
-    expect(done(idle)).toEqual([{ type: 'location.setCurrent', origin: 'user', id: 'a' }])
+    expect(done(idle)).toEqual([])
   })
 })
 
