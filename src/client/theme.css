@@ -3,10 +3,11 @@
   --panel: #151a1d;
   --hairline: #2a3236;
   --text: #dce0d8;
+  --text-1: #c3c9c4;
   --text-2: #7d878c;
   --cyan: #4fd1d9;
   --amber: #f2a53a;
-  --red: #e5484d;
+  --red: #ea5257;
   --route: #d946ef;
   --green: #5fbf7a;
   /* the HUD's secondary and dim text, shared by the views' strips and the BCA menu */
@@ -41,6 +42,26 @@ body {
   font-family: var(--font-label);
   font-weight: 500;
   font-size: 18px;
+}
+
+/* text for a screen reader only: in the accessibility tree, never drawn */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* the browser's default placeholder grey is under 4.5:1 on --bg */
+::placeholder {
+  color: var(--text-2);
+  opacity: 1;
 }
 
 .mono {
@@ -706,6 +727,8 @@ button.primary {
   gap: 8px;
   width: min(340px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
+  /* the visible height on a phone (its browser bars); the vh line above stays for a browser without dvh */
+  max-height: calc(100dvh - 16px);
   overflow: auto;
   padding: 12px;
   border: 1px solid var(--cyan);
@@ -751,7 +774,7 @@ button.primary {
 .load-seg {
   display: grid;
   place-items: center;
-  color: #0b0e10;
+  color: var(--bg);
   font-weight: 700;
   min-width: 0;
   overflow: hidden;
@@ -952,7 +975,7 @@ button.primary {
 
 .drawer-foot button.primary {
   background: var(--cyan);
-  color: #0b0e10;
+  color: var(--bg);
 }
 
 .fix-objective {
@@ -1554,8 +1577,17 @@ button.primary {
   margin-bottom: -4px;
 }
 
-.start-row-line > button {
+/*
+ * SET / CHANGE and the Route's UNDO: one group at the line's right end, never wrapping or shrinking (the label
+ * ellipsizes first); 8 px apart as sibling buttons are, the same 56 px height, type and padding (UNDO has no override)
+ */
+.start-row-actions {
   flex: none;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .start-place {
@@ -1805,6 +1837,17 @@ button.primary {
   text-transform: uppercase;
 }
 
+/* the name as a button (a stop list that selects on the map): drawn exactly as the plain name */
+button.stop-name {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  line-height: inherit;
+}
+
 /* PICK | DROP: two equal blocks, the SCU large, the boxes muted below */
 .stop-sides {
   display: grid;
@@ -1879,11 +1922,12 @@ button.primary {
 }
 
 /*
- * a small underlined link. Its tap area is the exception to the 56 px rule (spec §7): it fills the link row,
- * plus the body gap above (the box line sits just above it) and the card's bottom padding below, so it stays
- * inside its own card without growing it (about 35-40 px)
+ * a small underlined link. It fills the link row, plus the body gap above and the card's bottom padding below,
+ * so it stays inside its own card without growing it (about 35-40 px); its ::before makes the tap area 56 px by
+ * reaching up over the PICK | DROP text (nothing to tap there), never down onto the panels and chips below it
  */
 .stop-link {
+  position: relative;
   align-self: stretch;
   display: flex;
   align-items: flex-end;
@@ -1897,6 +1941,15 @@ button.primary {
   font-size: 12px;
   letter-spacing: 0.08em;
   color: var(--cyan);
+}
+
+.stop-link::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: max(100%, var(--touch));
 }
 
 .stop-link-text {
@@ -2380,6 +2433,8 @@ button.primary {
 .map-target-card {
   display: inline-flex;
   flex-direction: column;
+  /* never wider than a phone: a long name ellipsizes in its row (.map-row-name, full name in its title) */
+  max-width: min(360px, 90vw);
   max-height: 420px;
   background: color-mix(in srgb, var(--panel) 94%, transparent);
   border: 1px solid var(--hairline);
@@ -2678,16 +2733,6 @@ button.primary {
 
 .map-card-chooser {
   flex-direction: column;
-}
-
-/* a place's tooltip (no stop there) */
-.map-tip-anchor {
-  pointer-events: auto;
-  transform: translate(18px, calc(-50% + var(--dy, 0px)));
-}
-
-.map-tip-anchor[data-side='left'] {
-  transform: translate(calc(-100% - 18px), calc(-50% + var(--dy, 0px)));
 }
 
 .map-tooltip {
@@ -3224,7 +3269,7 @@ button.primary {
   z-index: 5;
 }
 
-/* the side column's head: UNDO and MORE ▾, right-aligned (as Route's .route-side-tools) */
+/* the side column's head: UNDO and MORE ▾, right-aligned */
 .hold-side-tools {
   display: flex;
   justify-content: flex-end;
@@ -3613,7 +3658,7 @@ button.primary {
 .crop-box {
   position: absolute;
   border: 2px solid var(--cyan);
-  background: rgb(79 209 217 / 0.14);
+  background: color-mix(in srgb, var(--cyan) 14%, transparent);
   pointer-events: none;
 }
 
@@ -4201,6 +4246,12 @@ p.red {
   padding: 2px 10px;
   border: 1px solid var(--tag);
   white-space: nowrap;
+  /* a long name ellipsizes inside its cell (the full name is in the chip's title); top: a clipped inline-block's
+     baseline is its bottom edge, so it would ride up from where the text baseline held it */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
 }
 
 .dest-chip.amber {
@@ -4355,7 +4406,7 @@ p.red {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   padding: 3px 8px;
-  background: rgba(11, 14, 16, 0.82);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
   border: 1px solid currentColor;
   border-radius: 3px;
   white-space: nowrap;
@@ -5235,18 +5286,6 @@ p.red {
   gap: 8px;
 }
 
-/* UNDO at the head of the Route's side column (stop advance §3.3), the same button as the Manifest's */
-.route-side-tools {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 4px;
-}
-
-.route-side-tools .undo-button {
-  padding: 0 14px;
-  font-size: 14px;
-}
-
 /* the Route screen's done stops: compact, muted and struck through, above the remaining stops */
 .done-stops {
   display: flex;
@@ -5301,7 +5340,7 @@ p.red {
 
 .done-text {
   text-decoration: line-through;
-  text-decoration-color: rgb(125 135 140 / 0.7);
+  text-decoration-color: color-mix(in srgb, var(--text-2) 70%, transparent);
 }
 
 .done-row[aria-expanded='true'] .done-text {

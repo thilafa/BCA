@@ -5,11 +5,13 @@ import { useLabelPopover } from './LabelPopover'
 const LONG_PRESS_MS = 500
 const HAS_LABEL = 'EXTERNAL FREIGHT ELEVATOR'
 const NONE_LABEL = 'NO EXTERNAL ELEVATOR — LONG-PRESS TO OVERRIDE'
+/** the button's name without an elevator: the keyboard's way (Enter or Space) beside the long press */
+const NONE_BUTTON_LABEL = 'NO EXTERNAL ELEVATOR — LONG-PRESS OR ENTER TO OVERRIDE'
 
 export interface ElevatorBadgeProps {
   has: boolean
   /**
-   * When provided the badge is a button: long-press, right-click or Enter toggles the override, and a
+   * When provided the badge is a button: long-press, right-click, Enter or Space toggles the override, and a
    * location without an elevator shows a faint dashed slot instead of nothing.
    */
   onToggle?: () => void
@@ -56,7 +58,7 @@ export function ElevatorBadge({ has, onToggle, compact = false }: ElevatorBadgeP
       <button
         type="button"
         className={`${cls} touch-target`}
-        aria-label={label}
+        aria-label={has ? HAS_LABEL : NONE_BUTTON_LABEL}
         {...hover}
         onClick={() => {
           if (!longPressFired.current) setOpen(true)
@@ -81,7 +83,8 @@ export function ElevatorBadge({ has, onToggle, compact = false }: ElevatorBadgeP
           onToggle()
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.repeat) onToggle()
+          // Space does what Enter does (its click, on keyup, then opens the label as Enter's does)
+          if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) onToggle()
         }}
       >
         {has && icon}

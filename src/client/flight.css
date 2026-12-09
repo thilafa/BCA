@@ -225,7 +225,7 @@
 .flight .req.sent .btn::after { animation: fl-ring 0.55s cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes fl-ring { 0% { opacity: 0.9; transform: scale(0.9); } 100% { opacity: 0; transform: scale(1.75); } }
 .flight .req .btn { transition: background 0.5s ease-out, box-shadow 0.5s ease-out, color 0.3s, transform var(--fl-travel); }
-.flight .dial { transition: opacity 0.18s ease-out; } .flight .dial.swap { opacity: 0; }
+.flight .dial { transition: opacity 0.18s ease-out; }
 /* the dial's scale (app): a ship or mode change cross-fades the old scale out while the new one comes in (the
    prototype swaps the whole dial through .swap); the fade's length is SCALE_FADE_MS in SpeedDial.tsx */
 .flight .dial .scale.out { animation: fl-dial-out 0.3s ease-out forwards; } .flight .dial .scale.in { animation: fl-dial-in 0.3s ease-out; }

@@ -104,7 +104,9 @@ describe('P2: no text cut mid-word or pushing its container wide', () => {
     // on the place, not on the line: the START tip's anchor sits in the line, and a native title there showed too
     expect(row.getByTitle('START · Port Tressler · SET BY YOU')).toHaveClass('start-place')
     expect(row.getByText('START').closest('[title]')).toBeNull()
-    expect(decls('.start-row-line > button').flex).toBe('none')
+    // its buttons sit in one group that never shrinks or wraps: the label ellipsizes first
+    expect(decls('.start-row-actions')).toMatchObject({ flex: 'none', display: 'flex', 'flex-wrap': 'nowrap', gap: '8px' })
+    expect(row.getByRole('button', { name: 'CHANGE' }).parentElement).toHaveClass('start-row-actions')
   })
 
   it('M2: the clipped START line and MAX BOX line leave room under the text for a tip underline, at the same size', () => {

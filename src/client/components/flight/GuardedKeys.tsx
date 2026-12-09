@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { classes, useControl } from './useControl'
 
 /** The hold a guarded key needs before it sends (§6.4). */
@@ -6,21 +6,27 @@ export const GUARD_HOLD_MS = 2000
 
 /** GUARDED: EJECT and EXIT, the small red striped keys. Pressable on this PC only. */
 export function GuardedKeys(): React.JSX.Element {
+  const hintId = useId()
   return (
     <div className="grds">
-      <GuardedKey id="eject" label="EJECT" />
-      <GuardedKey id="exit" label="EXIT" />
+      <GuardedKey id="eject" label="EJECT" hintId={hintId} />
+      <GuardedKey id="exit" label="EXIT" hintId={hintId} />
+      {/* the keys' description for a screen reader (never drawn; out of the flex row, being absolute) */}
+      <span id={hintId} className="visually-hidden">
+        HOLD 2 S
+      </span>
     </div>
   )
 }
 
 /**
  * A guarded key: held, its bar fills over 2 s (`.hold`) and the press is sent when it completes; released or left
- * before, nothing is sent. A click (or the keyboard) alone never sends. Pending, it pulses amber and no hold starts (R27).
- * The hold is abandoned when its continuity is lost: the window loses focus or is hidden, the key loses its pointer
- * capture, or it becomes disabled or pending. Only a new pointer down starts another (I3).
+ * before, nothing is sent. A pointer or Space/Enter holds it (an auto-repeated key starts nothing); a click alone never
+ * sends. Pending, it pulses amber and no hold starts (R27). The hold is abandoned when its continuity is lost: the
+ * window loses focus or is hidden, the key loses its pointer capture or the focus, or it becomes disabled or pending.
+ * Only a new pointer down or key press starts another (I3).
  */
-function GuardedKey({ id, label }: { id: 'eject' | 'exit'; label: string }): React.JSX.Element {
+function GuardedKey({ id, label, hintId }: { id: 'eject' | 'exit'; label: string; hintId: string }): React.JSX.Element {
   const control = useControl(id)
   // the timer fires after renders the closure did not see: it presses with the control as it is then
   const latest = useRef(control)
@@ -74,6 +80,14 @@ function GuardedKey({ id, label }: { id: 'eject' | 'exit'; label: string }): Rea
       onPointerLeave={cancel}
       onPointerCancel={cancel}
       onLostPointerCapture={cancel}
+      onKeyDown={(e) => {
+        if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) start()
+      }}
+      onKeyUp={(e) => {
+        if (e.key === ' ' || e.key === 'Enter') cancel()
+      }}
+      onBlur={cancel}
+      aria-describedby={hintId}
     >
       {label}
     </button>

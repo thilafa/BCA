@@ -50,6 +50,14 @@ describe('update chip (the BCA menu)', () => {
     fireEvent.mouseEnter(chip()!)
     expect(screen.getByRole('tooltip')).toHaveTextContent('RESTART BCA ON THE PC')
   })
+
+  it('is a button, so a keyboard reaches it and its click opens the label', () => {
+    render(<UpdateChip update={update('ready', { version: '1.2.0' })} />)
+    expect(chip()!.tagName).toBe('BUTTON')
+    expect(chip()).toHaveAttribute('type', 'button')
+    fireEvent.click(chip()!)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('RESTART BCA ON THE PC')
+  })
 })
 
 describe('update banner', () => {

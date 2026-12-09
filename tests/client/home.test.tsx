@@ -76,7 +76,8 @@ describe('home', () => {
     const group = screen.getByRole('group', { name: 'MODULES' })
     expect(within(group).getAllByRole('button')).toHaveLength(3)
     for (const gone of ['OPEN ON THIS SCREEN', 'LATER', 'MARKET', 'CRAFTING']) expect(screen.queryByText(gone)).toBeNull()
-    expect(screen.queryByRole('heading')).toBeNull()
+    // the strip's label is the screen's one heading (an h1); the home body adds none
+    expect(screen.getAllByRole('heading')).toEqual([screen.getByTestId('view-label')])
   })
 
   it('says where each module was last, and nothing about a start view', () => {

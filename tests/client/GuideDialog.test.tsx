@@ -142,6 +142,26 @@ describe('GuideDialog checklist', () => {
     expect(onClose).toHaveBeenCalledTimes(3)
   })
 
+  it('Tab stays inside the dialog, and the focus goes back to where it was when the dialog closes', () => {
+    mockHalfDone()
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    opener.focus()
+    const { rerender } = render(<GuideDialog onClose={vi.fn()} onGo={vi.fn()} />)
+    const close = within(dialog()).getByRole('button', { name: GUIDE.close })
+    expect(close).toHaveFocus()
+    // Shift+Tab on the first control wraps to the last
+    expect(fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })).toBe(false)
+    const buttons = within(dialog()).getAllByRole('button')
+    expect(buttons.at(-1)).toHaveFocus()
+    // Tab on the last wraps to the first
+    expect(fireEvent.keyDown(buttons.at(-1)!, { key: 'Tab' })).toBe(false)
+    expect(close).toHaveFocus()
+    rerender(<></>)
+    expect(opener).toHaveFocus()
+    opener.remove()
+  })
+
   it('is rendered into <body>', () => {
     mockHalfDone()
     const { container } = render(<GuideDialog onClose={vi.fn()} onGo={vi.fn()} />)

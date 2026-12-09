@@ -154,7 +154,16 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
   }
   const startSet = state.currentLocationSet ?? null
   const startRow = (
-    <StartRow current={state.currentLocation} locations={locations} onChange={setStart} set={startSet} open={startOpen} onOpenChange={setStartOpen} />
+    <StartRow
+      current={state.currentLocation}
+      locations={locations}
+      onChange={setStart}
+      set={startSet}
+      open={startOpen}
+      onOpenChange={setStartOpen}
+      // UNDO beside SET / CHANGE (owner, 2026-12-08): the row shows in every state, the empty one too
+      actions={<UndoButton onUndo={undoing.run} busy={undoing.busy} />}
+    />
   )
   // Polish 4: the run's completed stops stay visible, above the START and the remaining stops
   const doneStops = (
@@ -413,9 +422,6 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
         </div>
         <div className="route-side">
           <div className="stop-scroll">
-            <div className="route-side-tools">
-              <UndoButton onUndo={undoing.run} busy={undoing.busy} />
-            </div>
             {doneStops}
             {startRow}
             {plan.stops.length === 0 ? (

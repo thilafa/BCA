@@ -86,6 +86,23 @@ describe('AboutSection', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
+
+  it('holds the focus while open (Tab wraps on CLOSE) and gives it back to NOTICES on close', async () => {
+    fetchMock.mockResolvedValue({ ok: true, text: async () => 'TEXT' })
+    render(<AboutSection appVersion="0.1.0" update={update('none')} />)
+    const opener = screen.getByRole('button', { name: 'THIRD-PARTY NOTICES' })
+    opener.focus()
+    fireEvent.click(opener)
+    const close = within(screen.getByRole('dialog')).getByRole('button', { name: 'CLOSE' })
+    expect(close).toHaveFocus()
+    // CLOSE is the dialog's only control: Tab and Shift+Tab stay on it
+    expect(fireEvent.keyDown(close, { key: 'Tab' })).toBe(false)
+    expect(fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })).toBe(false)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(opener).toHaveFocus()
+    await act(async () => {})
+  })
 })
 
 describe('CHECK FOR UPDATES', () => {

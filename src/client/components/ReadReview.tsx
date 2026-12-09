@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
 import { useEscClose } from '../nav/escClaim'
+import { useDrawerFocus } from '../nav/modalFocus'
 import { QuickFix } from './QuickFix'
 import { newContractIdOf, readChoice, type Choice } from './readModel'
 
@@ -20,6 +21,8 @@ export interface ReadReviewProps {
 export function ReadReview({ read, onClose }: ReadReviewProps): React.JSX.Element {
   const { state, locations } = useBca()
   useEscClose(onClose)
+  // the focus moves into the drawer on open and back to its opener on close (QuickFix moves its own)
+  const drawerRef = useDrawerFocus()
   const [choice, setChoice] = useState<Choice>(() => readChoice(read, state))
   const [notice, setNotice] = useState<string | null>(null)
   const choose = (next: Choice): void => {
@@ -51,7 +54,7 @@ export function ReadReview({ read, onClose }: ReadReviewProps): React.JSX.Elemen
   if (choice.kind === 'pick') {
     const nameOf = (id: string | null): string => (id === null ? '?' : (locations.find((l) => l.id === id)?.name ?? id))
     return (
-      <aside className="drawer panel" role="dialog" aria-label="Which contract?">
+      <aside ref={drawerRef} className="drawer panel" role="dialog" tabIndex={-1} aria-label="Which contract?">
         <header className="drawer-head">
           <div>
             <h2>WHICH CONTRACT?</h2>
@@ -94,7 +97,7 @@ export function ReadReview({ read, onClose }: ReadReviewProps): React.JSX.Elemen
   if (choice.kind === 'completed') {
     const titles = [...new Set(choice.ids.map((id) => state?.contracts[id]?.title ?? id))]
     return (
-      <aside className="drawer panel" role="dialog" aria-label="Completed contract">
+      <aside ref={drawerRef} className="drawer panel" role="dialog" tabIndex={-1} aria-label="Completed contract">
         <header className="drawer-head">
           <div>
             <h2>ALREADY COMPLETED</h2>

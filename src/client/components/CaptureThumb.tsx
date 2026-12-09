@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { CAPTURE_NOT_KEPT } from '@shared/protocol'
+import { trapTab, useModalFocus } from '../nav/modalFocus'
 
 /** the PC's authenticated route for a read's stored capture (404 when it was not kept) */
 export const captureUrl = (readId: string): string => `/captures/${encodeURIComponent(readId)}.png`
@@ -11,7 +12,8 @@ export const captureUrl = (readId: string): string => `/captures/${encodeURIComp
  */
 function CaptureDialog({ src, onClose, onLost }: { src: string; onClose: () => void; onLost: () => void }): React.JSX.Element {
   const closeRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => closeRef.current?.focus(), [])
+  // focus on CLOSE while open, back to VIEW after; Tab stays inside (trapTab)
+  useModalFocus(true, { initial: () => closeRef.current })
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') onClose()
@@ -26,7 +28,7 @@ function CaptureDialog({ src, onClose, onLost }: { src: string; onClose: () => v
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="notices-dialog" role="dialog" aria-modal="true" aria-label="CAPTURE">
+      <div className="notices-dialog" role="dialog" aria-modal="true" aria-label="CAPTURE" onKeyDown={trapTab}>
         <div className="notices-head">
           <h2 className="label">CAPTURE</h2>
           <button ref={closeRef} type="button" className="touch-target primary notices-close" onClick={onClose}>

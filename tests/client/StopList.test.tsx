@@ -206,6 +206,35 @@ describe('stop card: reorder', () => {
     fireEvent.click(cards()[1]!.querySelector('.stop-sides')!)
     expect(onSelect).toHaveBeenCalledWith(1)
   })
+
+  it('the stop name is a button that selects the stop, so a keyboard reaches it (no button inside a button)', () => {
+    const onSelect = vi.fn()
+    renderList({ onSelect })
+    // its name is the stop's own name (what the card shows), so a screen reader says what a sighted user reads
+    const name = within(cards()[1]!).getByRole('button', { name: cards()[1]!.querySelector('.stop-name')!.textContent! })
+    expect(name).toHaveClass('stop-name')
+    expect(name.querySelector('button')).toBeNull()
+    expect(name.closest('button')).toBe(name)
+    fireEvent.click(name)
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledWith(1)
+  })
+
+  it('without onSelect the stop name stays plain text', () => {
+    renderList()
+    expect(cards()[0]!.querySelector('.stop-name')!.tagName).toBe('SPAN')
+  })
+
+  it('a drag that loses its pointer capture ends like a cancelled one', () => {
+    const onReorder = vi.fn()
+    renderList({ stops: three(), onReorder })
+    const handle = screen.getByRole('button', { name: 'Drag stop 1 to reorder' })
+    fireEvent.pointerDown(handle, { pointerId: 1 })
+    expect(cards()[0]).toHaveClass('dragging')
+    fireEvent.lostPointerCapture(handle, { pointerId: 1 })
+    expect(cards()[0]).not.toHaveClass('dragging')
+    expect(onReorder).not.toHaveBeenCalled()
+  })
 })
 
 describe('stop card: kept', () => {

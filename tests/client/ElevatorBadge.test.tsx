@@ -55,6 +55,22 @@ describe('ElevatorBadge', () => {
     expect(onToggle).not.toHaveBeenCalled()
   })
 
+  it('toggles with Space as with Enter (once per press, never on auto-repeat)', () => {
+    const onToggle = vi.fn()
+    render(<ElevatorBadge has onToggle={onToggle} />)
+    fireEvent.keyDown(screen.getByRole('button'), { key: ' ' })
+    expect(onToggle).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(screen.getByRole('button'), { key: ' ', repeat: true })
+    expect(onToggle).toHaveBeenCalledTimes(1)
+  })
+
+  it('the button without an elevator names Enter beside the long press; its popover keeps the visible words', () => {
+    render(<ElevatorBadge has={false} onToggle={() => {}} />)
+    const button = screen.getByRole('button', { name: 'NO EXTERNAL ELEVATOR — LONG-PRESS OR ENTER TO OVERRIDE' })
+    fireEvent.click(button)
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/^NO EXTERNAL ELEVATOR — LONG-PRESS TO OVERRIDE$/)
+  })
+
   it('toggles with Enter', () => {
     const onToggle = vi.fn()
     render(<ElevatorBadge has onToggle={onToggle} />)

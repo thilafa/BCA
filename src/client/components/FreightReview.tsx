@@ -4,6 +4,7 @@ import { FREIGHT_BOX_SIZES, type FreightTileRead } from '@core/reader/freight/ty
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
 import { useEscClose } from '../nav/escClaim'
+import { useDrawerFocus } from '../nav/modalFocus'
 import { messageOf } from './manifest/manifestModel'
 import { queueCount, ReadQueueNav, type ReadQueuePosition } from './ReadBanner'
 import { ENGINE_LABELS } from './readModel'
@@ -81,6 +82,8 @@ export function FreightReview({ read, onClose }: FreightReviewProps): React.JSX.
   const freight = planOf(read, bca, places, choices)
   // shown only when the read has a freight plan (below)
   useEscClose(onClose, Boolean(freight && read.freight && state))
+  // the focus moves into the drawer while it shows and back to its opener after
+  const drawerRef = useDrawerFocus(Boolean(freight && read.freight && state))
   if (!freight || !read.freight || !state) return null
 
   const placeName = (id: string | null): string => (id === null ? 'UNKNOWN PLACE' : (locations.find((l) => l.id === id)?.name ?? id))
@@ -115,7 +118,7 @@ export function FreightReview({ read, onClose }: FreightReviewProps): React.JSX.
     row.skipped ? (row.title ?? 'SKIPPED') : row.blocks.includes('unmatched') ? 'NOT IN BCA?' : row.blocks.includes('ambiguous') ? 'WHICH CONTRACT?' : (row.title ?? '?')
 
   return (
-    <aside className="drawer panel" role="dialog" aria-label="Freight review">
+    <aside ref={drawerRef} className="drawer panel" role="dialog" tabIndex={-1} aria-label="Freight review">
       <header className="drawer-head">
         <div>
           <h2>FREIGHT READ</h2>

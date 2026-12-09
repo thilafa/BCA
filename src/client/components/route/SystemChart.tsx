@@ -22,13 +22,12 @@ export function SystemChart({ plan, locations, system, currentLocation }: System
 
   return (
     <section className="system-chart" aria-label="System chart">
-      <div className="system-tabs" role="tablist">
+      <div className="system-tabs" role="group" aria-label="System">
         {SYSTEM_TABS.map((s) => (
           <button
             key={s}
             type="button"
-            role="tab"
-            aria-selected={s === active}
+            aria-pressed={s === active}
             className={`touch-target ${s === active ? 'on' : ''}`}
             onClick={() => setPicked(s)}
           >

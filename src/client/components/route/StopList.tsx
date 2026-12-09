@@ -143,15 +143,24 @@ export function StopList({
                 setDrag(null)
               }}
               onPointerCancel={() => setDrag(null)}
+              onLostPointerCapture={() => setDrag(null)}
             >
               {i + 1}
             </button>
             <div className="stop-body">
               <div className="stop-title">
                 {/* the compact card ellipsizes the name: the full text stays at hand */}
-                <span className="stop-name" title={name}>
-                  {name}
-                </span>
+                {/* with a map to show it on, the name is the card's keyboard way to select the stop (the card's own
+                    click is pointer-only, and a button around the whole card would hold its other buttons) */}
+                {onSelect ? (
+                  <button type="button" className="stop-name" title={name} onClick={() => onSelect(i)}>
+                    {name}
+                  </button>
+                ) : (
+                  <span className="stop-name" title={name}>
+                    {name}
+                  </span>
+                )}
                 <ElevatorBadge has={s.hasElevator} compact onToggle={() => onToggleElevator(s.locationId, s.hasElevator)} />
               </div>
               <div className="stop-sides mono">

@@ -23,9 +23,9 @@ export function ViewStrip({ navKey, label, children, style, stripClassName }: Vi
     <div className="view-strip-row" style={style}>
       {navKey}
       <div className={stripClassName ? `view-strip ${stripClassName}` : 'view-strip'}>
-        <span className="view-strip-label" data-testid="view-label">
+        <h1 className="view-strip-label" data-testid="view-label">
           {label}
-        </span>
+        </h1>
         {children !== undefined && (
           <>
             <span className="view-strip-sep" aria-hidden="true" />

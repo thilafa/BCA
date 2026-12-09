@@ -6,6 +6,7 @@ import { isDestinationPlaceholder, PLACEHOLDER_ASSUMED_NOTE } from '@core/reader
 import type { ReadResult } from '@core/reader/types'
 import { useBca } from '../BcaProvider'
 import { useEscClose } from '../nav/escClaim'
+import { useDrawerFocus } from '../nav/modalFocus'
 import { ConflictList } from './manifest/ConflictList'
 import { ImpactPreview, type PreviewState } from './manifest/ImpactPreview'
 import { LocationPicker } from './manifest/LocationPicker'
@@ -77,6 +78,8 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   const { state, settings, locations, send, sendBatch, preview, openContractDetail, readNow, restoreRead, connected } = useBca()
   const autoAdd = settings?.capture.autoAddClean === true
   useEscClose(onClose)
+  // the focus moves into the drawer on open and back to its opener on close
+  const drawerRef = useDrawerFocus()
   const isNew = contractId === 'new'
   const [newId] = useState(() => newContractId ?? crypto.randomUUID())
   const [acceptedAt] = useState(() => new Date().toISOString())
@@ -336,7 +339,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
 
   if (!isNew && !contract) {
     return (
-      <aside className="drawer panel" role="dialog" aria-label="Fix contract">
+      <aside ref={drawerRef} className="drawer panel" role="dialog" tabIndex={-1} aria-label="Fix contract">
         <p className="amber">This contract no longer exists.</p>
         <button type="button" className="touch-target" onClick={onClose}>
           CLOSE
@@ -361,7 +364,7 @@ export function QuickFix({ contractId, onClose, track = passThrough, read, newCo
   )
   const shownRead = read ?? source
   return (
-    <aside className="drawer panel" role="dialog" aria-label={isNew ? 'New contract' : `Fix contract ${contract?.title ?? ''}`}>
+    <aside ref={drawerRef} className="drawer panel" role="dialog" tabIndex={-1} aria-label={isNew ? 'New contract' : `Fix contract ${contract?.title ?? ''}`}>
       <header className="drawer-head">
         <div>
           <h2>{isNew ? 'NEW CONTRACT' : 'FIX CONTRACT'}</h2>

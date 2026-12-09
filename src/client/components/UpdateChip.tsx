@@ -28,10 +28,12 @@ export function UpdateChip({ update }: { update: UpdateStatus }): React.JSX.Elem
   // only a downloaded update waiting for a restart asks something of the owner; downloading and unavailable are
   // passive and SETTINGS › ABOUT says them (updateStateWords), so the top band keeps its room (Polish 5 fix round 1)
   const d = update.state === 'ready' ? describeUpdate(update) : null
-  const { root, setOpen, popover } = useLabelPopover(d?.label ?? '')
+  const { root, setOpen, popover } = useLabelPopover<HTMLButtonElement>(d?.label ?? '')
   if (!d) return null
   return (
-    <span
+    // a button (a tap or a key opens the label), drawn as the chip it always was
+    <button
+      type="button"
       ref={root}
       className={`chip chip-update ${d.tone === 'plain' ? '' : d.tone}`}
       title={d.text}
@@ -42,6 +44,6 @@ export function UpdateChip({ update }: { update: UpdateStatus }): React.JSX.Elem
     >
       <span className="ellipsis">{d.text}</span>
       {popover}
-    </span>
+    </button>
   )
 }

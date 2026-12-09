@@ -52,7 +52,7 @@ describe('the CARGO strip', () => {
   it('MANIFEST / ROUTE / HOLD: the current view is pressed and a press goes to that view', () => {
     const onGo = vi.fn()
     render(<CargoStrip view="cargo/route" onGo={onGo} onAddContract={() => {}} />)
-    const views = screen.getByRole('group', { name: 'Cargo view' })
+    const views = screen.getByRole('navigation', { name: 'Cargo views' })
     expect(within(views).getByRole('button', { name: 'ROUTE' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(views).getByRole('button', { name: 'MANIFEST' })).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(within(views).getByRole('button', { name: 'HOLD' }))
@@ -62,9 +62,9 @@ describe('the CARGO strip', () => {
   it('the segmented control switches the shell between the CARGO views', async () => {
     startAt('cargo/manifest')
     render(<App />)
-    fireEvent.click(within(screen.getByRole('group', { name: 'Cargo view' })).getByRole('button', { name: 'ROUTE' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Cargo views' })).getByRole('button', { name: 'ROUTE' }))
     expect(screen.getByTestId('view-label')).toHaveTextContent('CARGO › ROUTE')
-    fireEvent.click(within(screen.getByRole('group', { name: 'Cargo view' })).getByRole('button', { name: 'HOLD' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Cargo views' })).getByRole('button', { name: 'HOLD' }))
     expect(screen.getByTestId('view-label')).toHaveTextContent('CARGO › HOLD')
   })
 })
@@ -187,5 +187,34 @@ describe('the narrow CARGO strip (CSS)', () => {
     expect(narrow).not.toBeNull()
     expect(Number(narrow![1])).toBeGreaterThanOrEqual(880)
     for (const sel of ['.cargo-nav-next', '.cargo-nav-name', '.cargo-nav-moves']) expect(narrow![2]).toContain(sel)
+  })
+
+  it("lets the views' 56 px hit areas out of the strip up and down (still cut sideways), stacked above the screen", () => {
+    const strip = rule('.view-strip')
+    // measured in the packaged build: `overflow: hidden` clipped the 57 px areas to the 42 px inside the strip
+    expect(strip).not.toMatch(/(^|[\s;])overflow:\s*hidden/)
+    expect(strip).toMatch(/overflow-x:\s*clip/)
+    expect(strip).toMatch(/overflow-y:\s*visible/)
+    expect(strip).toMatch(/position:\s*relative/)
+    expect(strip).toMatch(/z-index:\s*[1-9]/)
+    const area = rule('.cargo-nav .cargo-nav-views button::before,\n.cargo-nav .cargo-nav-add::before')
+    const top = Number(/inset:\s*-(\d+)px/.exec(area)?.[1])
+    // the buttons draw ~27 px: 2 x 15 more is 57
+    expect(27 + 2 * top).toBeGreaterThanOrEqual(56)
+  })
+
+  it('the menu: the ship chip and the views have a hit area of 56 px or more, never reaching a neighbour', () => {
+    const inset = (sel: string): number => Number(/inset:\s*-(\d+)px/.exec(rule(sel))?.[1])
+    const ship = inset('.bca-menu .chip-ship::after')
+    expect(28 + 2 * ship).toBeGreaterThanOrEqual(56)
+    // the room above and below the chips: the head's 6 px margin / HOME, the drawer's 6 px gap, the row's margins
+    const chips = rule('.bca-menu-chips')
+    expect(6 + 6 + Number(/margin-top:\s*(\d+)px/.exec(chips)?.[1])).toBeGreaterThanOrEqual(ship)
+    expect(6 + Number(/margin-bottom:\s*(\d+)px/.exec(chips)?.[1])).toBeGreaterThanOrEqual(ship)
+    const item = inset('.bca-menu-item::after')
+    expect(40 + 2 * item).toBeGreaterThanOrEqual(56)
+    // two views: the module's 6 px gap plus the margin between them holds both areas
+    const between = /\.bca-menu-item \+ \.bca-menu-item\s*\{[^}]*margin-top:\s*(\d+)px/.exec(noComments)
+    expect(6 + Number(between?.[1])).toBeGreaterThanOrEqual(2 * item)
   })
 })

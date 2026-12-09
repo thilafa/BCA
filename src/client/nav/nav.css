@@ -142,7 +142,9 @@
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
+  /* 16 px clear above and below: the ship chip's 60 px hit area stops short of the close button and HOME */
+  margin-top: 4px;
+  margin-bottom: 10px;
 }
 
 .bca-menu .chip {
@@ -159,7 +161,7 @@
   font-weight: 500;
   letter-spacing: 0.12em;
   white-space: nowrap;
-  color: #c3c9c4;
+  color: var(--text-1);
 }
 
 .bca-menu .chip .dot {
@@ -186,9 +188,11 @@
   text-overflow: ellipsis;
 }
 
-/* the ship chip is a button: it looks like its neighbours, with a 44 px hit area around it */
+/* the ship chip is a button: it looks like its neighbours, with a 60 px hit area around it (56 with room for
+   sub-pixel rows), above the passive chips beside it */
 .bca-menu .chip-ship {
   position: relative;
+  z-index: 1;
   min-width: 0;
   background: none;
 }
@@ -196,7 +200,15 @@
 .bca-menu .chip-ship::after {
   content: '';
   position: absolute;
-  inset: -8px 0;
+  inset: -16px 0;
+}
+
+/* the update chip (a button after the ship chip) paints over the ship's hit area where a wrapped row meets it */
+.bca-menu .chip-update {
+  position: relative;
+  z-index: 2;
+  /* a button drawn as its neighbours: no button panel fill */
+  background: none;
 }
 
 .bca-menu-home {
@@ -231,7 +243,8 @@
   color: var(--cyan);
 }
 
-/* a view: 40 px drawn, its hit area reaching into the 6 px gaps around it (46 px) */
+/* a view: 40 px drawn, its hit area 9 px above and below (58 px: 56 with room for sub-pixel rows); views sit 18 px
+   apart so the areas never meet */
 .bca-menu-item {
   all: unset;
   cursor: pointer;
@@ -243,19 +256,23 @@
   padding: 0 16px;
   font-size: 18px;
   letter-spacing: 0.1em;
-  color: #c3c9c4;
+  color: var(--text-1);
 }
 
 .bca-menu-item::after {
   content: '';
   position: absolute;
-  inset: -3px 0;
+  inset: -9px 0;
+}
+
+.bca-menu-item + .bca-menu-item {
+  margin-top: 12px;
 }
 
 .bca-menu-item.lit {
   font-weight: 600;
   color: var(--text);
-  background: rgba(79, 209, 217, 0.12);
+  background: color-mix(in srgb, var(--cyan) 12%, transparent);
   border-left: 2px solid var(--cyan);
 }
 
@@ -278,7 +295,7 @@
   align-items: center;
   justify-content: center;
   border: 1px solid var(--hairline);
-  color: #c3c9c4;
+  color: var(--text-1);
 }
 
 .bca-menu-foot-btn {
@@ -330,14 +347,22 @@
   text-transform: uppercase;
   color: var(--steel);
   white-space: nowrap;
-  overflow: hidden;
+  /* sideways a narrow screen still cuts the row at the panel (no sideways scroll); up and down the views' 56 px hit
+     areas reach out of the 44 px strip, and the strip stacks above the screen below it (later in the page) */
+  overflow-x: clip;
+  overflow-y: visible;
+  position: relative;
+  z-index: 1;
 }
 
 .view-strip-label {
   flex: none;
+  /* an h1 (each screen's one heading) drawn as the strip's label: no heading margins or type */
+  margin: 0;
+  font: inherit;
   font-size: 12px;
   letter-spacing: 0.16em;
-  color: var(--dim);
+  color: var(--steel);
 }
 
 .view-strip-sep {
@@ -428,7 +453,8 @@
 .cargo-nav .cargo-nav-add::before {
   content: '';
   position: absolute;
-  inset: -10px -3px;
+  /* ~27 px drawn: 15 px above and below make a 57 px hit area (vertical only; 3 px sideways meets the 6 px gap) */
+  inset: -15px -3px;
 }
 
 /*
@@ -449,6 +475,14 @@
   text-transform: uppercase;
 }
 
+/* a phone: the 16 px gutter */
+@media (max-width: 480px) {
+  .home {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
 .home-foot {
   font-family: var(--font-mono);
   font-size: 12px;
@@ -459,7 +493,8 @@
 
 .home-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  /* a column never wider than the room: no sideways scroll on a phone */
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 20px;
 }
 
@@ -481,7 +516,7 @@
   border-color: var(--cyan);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 0 0 1px rgba(79, 209, 217, 0.25);
+    0 0 0 1px color-mix(in srgb, var(--cyan) 25%, transparent);
 }
 
 .home-card svg {
@@ -496,7 +531,7 @@
 }
 
 .home-card-name.muted {
-  color: #c3c9c4;
+  color: var(--text-1);
 }
 
 .home-chips {
@@ -550,7 +585,7 @@
 
 .home-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 20px;
 }
 
@@ -749,7 +784,7 @@
 .conn-count {
   font-size: 18px;
   letter-spacing: 0.1em;
-  color: #c3c9c4;
+  color: var(--text-1);
 }
 
 .conn-window-main {
@@ -773,11 +808,11 @@
 
 /* a paired device not connected now: dimmed, as the mockup's PHONE row */
 .conn-away .conn-name {
-  color: #c3c9c4;
+  color: var(--text-1);
 }
 
 .conn-away .conn-view {
-  color: var(--dim);
+  color: var(--text-2);
 }
 
 .conn-forget {

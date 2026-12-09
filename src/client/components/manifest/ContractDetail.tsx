@@ -6,6 +6,7 @@ import { BOX_SIZES, type Contract, type Objective } from '@core/model/types'
 import { isLocationPlaceholder, PLACEHOLDER_ASSUMED_NOTE, PLACEHOLDER_LOCATION } from '@core/reader/normalize'
 import { useBca } from '../../BcaProvider'
 import { useEscClose } from '../../nav/escClaim'
+import { useDrawerFocus } from '../../nav/modalFocus'
 import { CaptureThumb } from '../CaptureThumb'
 import { CargoMark } from '../CargoMark'
 import type { Track } from '../QuickFix'
@@ -82,6 +83,8 @@ function readAside(read: NonNullable<Contract['reads']>[number]): string | undef
 export function ContractDetail({ contractId, onClose, track = passThrough }: ContractDetailProps): React.JSX.Element {
   const { state, status, locations, send, sendBatch, preview, reportRead } = useBca()
   useEscClose(onClose)
+  // the focus moves into the drawer on open and back to its opener on close
+  const drawerRef = useDrawerFocus()
   const contract = state?.contracts[contractId] ?? null
   const [drafts, setDrafts] = useState<LegDrafts>(() => (contract ? initialDrafts(contract) : {}))
   const [fields, setFields] = useState<FieldDrafts>(emptyFields)
@@ -131,7 +134,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
 
   if (!contract || !state) {
     return (
-      <aside className="drawer panel" role="dialog" aria-label="Contract">
+      <aside ref={drawerRef} className="drawer panel" role="dialog" tabIndex={-1} aria-label="Contract">
         <p className="amber">This contract no longer exists.</p>
         <button type="button" className="touch-target" onClick={onClose}>
           CLOSE
@@ -550,7 +553,7 @@ export function ContractDetail({ contractId, onClose, track = passThrough }: Con
   )
 
   return (
-    <aside className="drawer panel" role="dialog" aria-label={`Contract ${contract.title}`}>
+    <aside ref={drawerRef} className="drawer panel" role="dialog" tabIndex={-1} aria-label={`Contract ${contract.title}`}>
       <header className="drawer-head">
         <div>
           <h2>CONTRACT</h2>
