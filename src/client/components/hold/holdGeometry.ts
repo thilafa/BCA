@@ -409,7 +409,26 @@ export const VIEW_DIR: Record<HoldCameraView, Vec3> = {
 }
 
 /** Share of the half-viewport kept clear around the framed hold (NDC units). */
-const FIT_MARGIN = 0.1
+export const FIT_MARGIN = 0.1
+/** the Hold cockpit's margin: FIT_MARGIN plus 7%, so bays and the FRONT / RAMP label never touch the canvas edges */
+export const COCKPIT_FIT_MARGIN = FIT_MARGIN + 0.07
+
+/**
+ * Hold cockpit: the part of a canvas (`width` × `height` px, vertical fov `fovDeg`) left free below a top band of
+ * `inset` px that floats over it (the toolbar). The camera is fitted with the free part's own vertical fov and aspect,
+ * then its projection is shifted down by `offsetY` px (Camera.setViewOffset(width, height, 0, offsetY, width,
+ * height), a negative offset) so the frame's centre sits in the middle of the free part. No band: the canvas itself.
+ */
+export function insetView(fovDeg: number, width: number, height: number, inset: number): { fovDeg: number; aspect: number; offsetY: number } {
+  const h = Math.max(1, height)
+  const top = Math.min(Math.max(0, inset), h * 0.8)
+  const free = h - top
+  return {
+    fovDeg: (2 * Math.atan(Math.tan((fovDeg * DEG) / 2) * (free / h))) / DEG,
+    aspect: Math.max(1, width) / free,
+    offsetY: -top / 2
+  }
+}
 
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
@@ -458,12 +477,12 @@ function fitAxis(xs: number[], zs: number[], slope: number): { distance: number;
  * FIT_MARGIN border for this aspect, centred on the hold's projection. The camera basis matches
  * three's lookAt with world up +Y.
  */
-export function cameraFrame(view: HoldCameraView, bounds: HoldBounds, fovDeg: number, aspect: number): CameraFrame {
-  return fitCamera(VIEW_DIR[view], bounds, fovDeg, aspect)
+export function cameraFrame(view: HoldCameraView, bounds: HoldBounds, fovDeg: number, aspect: number, margin = FIT_MARGIN): CameraFrame {
+  return fitCamera(VIEW_DIR[view], bounds, fovDeg, aspect, margin)
 }
 
 /** cameraFrame for any view direction (toward the camera; need not be unit length, must not be vertical) */
-export function fitCamera(direction: Vec3, bounds: HoldBounds, fovDeg: number, aspect: number): CameraFrame {
+export function fitCamera(direction: Vec3, bounds: HoldBounds, fovDeg: number, aspect: number, margin = FIT_MARGIN): CameraFrame {
   const tanV = Math.tan((fovDeg * DEG) / 2)
   const tanH = tanV * aspect
   const dir = unit(direction)
@@ -474,7 +493,7 @@ export function fitCamera(direction: Vec3, bounds: HoldBounds, fovDeg: number, a
   if (bounds.corners.length === 0) return at(bounds.center, bounds.radius / Math.sin(Math.min(Math.atan(tanV), Math.atan(tanH))))
   const right = unit(cross3([0, 1, 0], dir))
   const up = cross3(dir, right)
-  const k = 1 - FIT_MARGIN
+  const k = 1 - margin
   const qs = bounds.corners.map((c) => [c[0] - bounds.center[0], c[1] - bounds.center[1], c[2] - bounds.center[2]] as Vec3)
   const zs = qs.map((q) => dot(q, dir))
   const across = fitAxis(qs.map((q) => dot(q, right)), zs, tanH * k)

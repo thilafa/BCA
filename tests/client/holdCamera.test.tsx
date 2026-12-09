@@ -1,7 +1,7 @@
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { useThree } from '@react-three/fiber'
 import { render } from '@testing-library/react'
-import { Vector3, type PerspectiveCamera } from 'three'
+import { Raycaster, Vector2, Vector3, type PerspectiveCamera } from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShipHold } from '@core/hold/types'
 import { normalizeDirection, sameDirection, type CameraDirection } from '../../src/shared/camera'
@@ -262,5 +262,82 @@ describe('a box move keeps the owner camera (HWC)', () => {
     const other: ShipHold = { ...hold, ship: 'Other', bays: [{ ...hold.bays[0]!, id: 'b2', w: 6 }] }
     await m.update({ direction: [0, 1, 0.01], hold: other })
     expect(m.cam().position.toArray()).not.toEqual(kept2)
+  })
+})
+
+// Hold cockpit: the toolbar band floats over the canvas top; the hold is framed in the part below it
+describe('the cockpit band over the canvas top (insetTop)', () => {
+  type SetSize = (width: number, height: number) => void
+  const mount = async (insetTop?: number) => {
+    let camera: PerspectiveCamera | null = null
+    let resize: SetSize | null = null
+    const touched = { current: false }
+    const Grab = (): null => {
+      camera = useThree((s) => s.camera) as PerspectiveCamera
+      resize = useThree((s) => s.setSize) as SetSize
+      return null
+    }
+    const scene = (over: Partial<React.ComponentProps<typeof HoldScene>>): React.JSX.Element => (
+      <>
+        <HoldScene {...props} touched={touched} {...(insetTop !== undefined && { insetTop })} {...over} />
+        <Grab />
+      </>
+    )
+    const r = await ReactThreeTestRenderer.create(scene({}), { width: 800, height: 600 })
+    return { cam: () => camera!, setSize: () => resize!, touched, update: (over: Partial<React.ComponentProps<typeof HoldScene>>) => r.update(scene(over)) }
+  }
+  const bayCorners = (): Vector3[] => {
+    const out: Vector3[] = []
+    for (const x of [-2, 2]) for (const y of [-2, 2]) for (const z of [-4, 4]) out.push(new Vector3(x, y, z))
+    return out
+  }
+
+  it('without a band (held view, calibration tool) the projection is not shifted', async () => {
+    const m = await mount()
+    expect(m.cam().view?.enabled ?? false).toBe(false)
+  })
+
+  it('frames the bays below the band, centred in the free part, clear of every edge; picks still hit what is drawn', async () => {
+    const m = await mount(150)
+    const cam = m.cam()
+    expect(cam.view?.enabled).toBe(true)
+    expect(cam.view?.offsetY).toBeCloseTo(-75)
+    cam.updateMatrixWorld(true)
+    // the bay sits at the scene origin, sized 4 x 4 x 8 (sccargo, not anchored: centred)
+    const ndc = bayCorners().map((c) => c.clone().project(cam))
+    // the band covers NDC y from 1 down to 1 - 2 * 150 / 600 = 0.5
+    const top = Math.max(...ndc.map((p) => p.y))
+    const bottom = Math.min(...ndc.map((p) => p.y))
+    expect(top).toBeLessThan(0.5)
+    expect(bottom).toBeGreaterThan(-1)
+    // centred in the free part (y from -1 to 0.5)
+    expect((top + bottom) / 2).toBeCloseTo(-0.25, 1)
+    for (const p of ndc) expect(Math.abs(p.x)).toBeLessThan(0.9)
+    // r3f's pointer events cast a ray from the pointer's NDC through this projection: it passes through the point drawn
+    const raycaster = new Raycaster()
+    for (const c of bayCorners()) {
+      const p = c.clone().project(cam)
+      raycaster.setFromCamera(new Vector2(p.x, p.y), cam)
+      expect(raycaster.ray.distanceToPoint(c)).toBeLessThan(1e-6)
+    }
+  })
+
+  it('(HWC-R7) the band changing reframes only while the owner has not touched the camera; touched, the camera stays', async () => {
+    const m = await mount(60)
+    const framed = m.cam().position.toArray()
+    await m.update({ insetTop: 140 })
+    expect(m.cam().position.toArray()).not.toEqual(framed)
+    expect(m.cam().view?.offsetY).toBeCloseTo(-70)
+    // the owner orbits: a line coming or going, or a resize, keeps the camera and the band it was framed for
+    m.touched.current = true
+    m.cam().position.set(3, 9, -4)
+    const kept = m.cam().position.toArray()
+    await m.update({ insetTop: 60 })
+    expect(m.cam().position.toArray()).toEqual(kept)
+    expect(m.cam().view?.offsetY).toBeCloseTo(-70)
+    await ReactThreeTestRenderer.act(async () => m.setSize()(700, 500))
+    expect(m.cam().position.toArray()).toEqual(kept)
+    expect(m.cam().view?.fullHeight).toBe(500)
+    expect(m.cam().view?.offsetY).toBeCloseTo(-70)
   })
 })

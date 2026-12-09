@@ -14,6 +14,7 @@ import {
   faceLabelPlanes,
   frameBounds,
   rigBounds,
+  insetView,
   floorGridSegments,
   heightRuler,
   holdBounds,
@@ -715,5 +716,17 @@ describe('framing with the ship hologram (Polish 2 §3, controller check)', () =
       // the limit leaves room to step back from the framed view
       expect(clip.maxDistance, view).toBeGreaterThan(2 * dist(frame.position, frame.target))
     }
+  })
+})
+
+describe('insetView (hold cockpit band)', () => {
+  it('no band: the canvas itself; a band: the free part below it, its frame shifted down by half the band', () => {
+    expect(insetView(45, 800, 600, 0)).toEqual({ fovDeg: 45, aspect: 800 / 600, offsetY: -0 })
+    const v = insetView(45, 800, 600, 150)
+    expect(Math.tan((v.fovDeg * Math.PI) / 360)).toBeCloseTo(Math.tan((45 * Math.PI) / 360) * 0.75)
+    expect(v.aspect).toBeCloseTo(800 / 450)
+    expect(v.offsetY).toBe(-75)
+    // a band taller than the canvas never leaves less than a fifth of it
+    expect(insetView(45, 800, 600, 900).offsetY).toBeCloseTo(-240)
   })
 })

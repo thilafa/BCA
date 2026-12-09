@@ -22,6 +22,7 @@ import { useHologramToggle, useShipHologram } from '../components/hold/holoClien
 import { HoldIssues } from '../components/hold/HoldIssues'
 import { HoldLegend } from '../components/hold/HoldLegend'
 import { HoldSideTools } from '../components/hold/HoldSideTools'
+import { useBandHeight } from '../components/hold/bandHeight'
 import {
   allChecked,
   confirmLegCommands,
@@ -250,6 +251,9 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
     () => (plan && plan.stops.length > 0 ? blockedStops(plan.hold.hold, plan.hold, Math.min(offset, plan.stops.length - 1)) : []),
     [plan, offset]
   )
+
+  // the toolbar band floating over the 3D view's top: the camera frames the hold in the part below it
+  const [bandHeight, bandRef] = useBandHeight()
 
   if (!state || !plan) {
     return (
@@ -682,13 +686,14 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
                   colorBy={colorBy}
                   cargoColors={cargoColors}
                   onPickBox={pickBox}
+                  insetTop={bandHeight ?? 0}
                 />
               ) : (
                 <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>
               )}
               {/* the overlay lets drags through to the canvas; only its controls take the pointer */}
               <div className="hold-overlay">
-                <div className="hold-overlay-head">
+                <div className="hold-overlay-head" ref={bandRef}>
                   <div className="hold-toolbar">
                     <div className="segmented hold-float" role="group" aria-label="Camera">
                       {VIEWS.map((v) => (

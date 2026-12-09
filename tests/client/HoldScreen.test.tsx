@@ -1027,6 +1027,8 @@ describe('hold cockpit: the side column tools and STOP COMPLETE', () => {
     expect([...toolbar.children].map((c) => c.getAttribute('aria-label') ?? c.textContent)).toEqual(['Camera', 'Hold phase', 'COLOR BYLOCATIONCARGO'])
     for (const group of toolbar.children) expect(group).toHaveClass('hold-float')
     expect(container.querySelector('.hold-overlay .hold-legend')).not.toBeNull()
+    // the camera frames the hold below the toolbar band: its height (offsetTop + offsetHeight; 0 in jsdom) is given
+    expect(lastCanvas().insetTop).toBe(0)
     expect(rule('.hold-stage.hold-cockpit')).toMatch(/padding:\s*1px/)
     expect(rule('.hold-cockpit .hold-canvas')).toMatch(/inset:\s*0/)
     expect(rule('.hold-overlay')).toMatch(/pointer-events:\s*none/)

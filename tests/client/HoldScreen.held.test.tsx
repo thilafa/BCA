@@ -87,6 +87,8 @@ describe('HoldScreen with a held stop', () => {
     expect(props.onMoveBox).toBeUndefined()
     // no letter badge on the pads (LCC-R20)
     expect(props).not.toHaveProperty('pads')
+    // the held view keeps its old layout: framed on the whole canvas (no cockpit band)
+    expect(props.insetTop).toBeUndefined()
   })
 
   it('prints the cargo marks on live and held boxes, and before the commodity in the steps', () => {
