@@ -1036,7 +1036,7 @@ describe('ship hologram (Polish 2 §3)', () => {
     expect(new Raycaster(new Vector3(0, 50, 0), new Vector3(0, -1, 0)).intersectObject(group, true)).toEqual([])
   })
 
-  it('once the hull is shown the camera frames all of it, and near/far hold it; without it, the grids alone', async () => {
+  it('hold cockpit: with the hull shown the camera frames the grids, not the hull; near/far still hold the whole hull', async () => {
     // a hull far larger than the bay (metres): 40 x 10 x 200 around the origin
     const big = { placed, hull: prepareHull(new Mesh(new BoxGeometry(40, 10, 200))), model }
     let camera: PerspectiveCamera | null = null
@@ -1046,12 +1046,15 @@ describe('ship hologram (Polish 2 §3)', () => {
     }
     const corners: Vector3[] = []
     for (const x of [-20, 20]) for (const y of [-5, 5]) for (const z of [-100, 100]) corners.push(new Vector3(x, y, z).divideScalar(1.25))
-    const seen = (c: Vector3): boolean => {
+    const inView = (c: Vector3): boolean => {
       const cam = camera!
       cam.updateMatrixWorld(true)
       const p = c.clone().project(cam)
-      const d = c.distanceTo(cam.position)
-      return Math.abs(p.x) <= 1.0001 && Math.abs(p.y) <= 1.0001 && d > cam.near && d < cam.far
+      return Math.abs(p.x) <= 1.0001 && Math.abs(p.y) <= 1.0001
+    }
+    const clipped = (c: Vector3): boolean => {
+      const d = c.distanceTo(camera!.position)
+      return d <= camera!.near || d >= camera!.far
     }
     await ReactThreeTestRenderer.create(
       <>
@@ -1059,15 +1062,9 @@ describe('ship hologram (Polish 2 §3)', () => {
         <Grab />
       </>
     )
-    expect(corners.every(seen)).toBe(true)
-    await ReactThreeTestRenderer.create(
-      <>
-        <HoldScene {...props} holo={{ ...big, hull: null }} />
-        <Grab />
-      </>
-    )
-    // the grids alone: the hull's far ends fall outside the view
-    expect(corners.every(seen)).toBe(false)
+    // the hull bleeds out of the view, and no corner of it is cut by a clip plane
+    expect(corners.every(inView)).toBe(false)
+    expect(corners.some(clipped)).toBe(false)
   })
 
   it('draws no hull until the model has loaded, the grids already placed', async () => {

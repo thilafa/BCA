@@ -1,7 +1,7 @@
 import { OrbitControls } from '@react-three/drei'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { BackSide, BoxGeometry, EdgesGeometry, Matrix4, Vector3, type Camera, type Group, type Ray } from 'three'
+import { BackSide, BoxGeometry, EdgesGeometry, Matrix4, Vector3, type Camera, type Group, type PerspectiveCamera, type Ray } from 'three'
 import { bayCtx } from '@core/hold/frame'
 import { CELL_METRES, HOLO_SOURCE_ESTIMATE, HOLO_UNAVAILABLE, type HoloEntry, type HoloModelTransform } from '@core/hold/holoCalibration'
 import { isSupported } from '@core/hold/support'
@@ -27,7 +27,10 @@ import {
   cameraClip,
   cameraFrame,
   fitCamera,
-  frameBounds,
+  rigBounds,
+  insetView,
+  FIT_MARGIN,
+  COCKPIT_FIT_MARGIN,
   dimmedFill,
   noRaycast,
   offGridPad,
@@ -90,6 +93,11 @@ export interface HoldCanvasProps {
    * pointer beyond moving (the calibration tool, the overlay card)
    */
   onPickBox?: (boxId: string | null) => void
+  /**
+   * Hold cockpit: the height (px) of the overlay band floating over the canvas top (the toolbar and its lines). The
+   * hold is framed in the part below it (CameraRig); absent (the held view, the calibration tool), the whole canvas
+   */
+  insetTop?: number
   /**
    * per box on view, the index of the stop it leaves at (Infinity: never). When given, a box rests only
    * on carriers listed here that stay aboard at least as long as it does: the planner's rule for a pin
@@ -224,12 +232,17 @@ interface CameraRigProps {
   bays: Bay[]
   anchored: boolean
   placed?: PlacedBays
-  /** the hologram's hull corners (scene cells) while it is shown: framed with the bays */
+  /** the hologram's hull corners (scene cells) while it is shown: kept inside the clip planes, not framed (the view frames the cargo) */
   hull?: Vec3[]
   /** the FRONT and RAMP marks' corners (scene cells): framed with the bays */
   marks?: Vec3[]
   /** the owner moved the camera since the last frame: a canvas resize then keeps it (HWC-R7) */
   touched?: TouchedRef
+  /**
+   * Hold cockpit: the height (px) of the band the toolbar floats over at the canvas top. Given, the hold is framed in
+   * the part below it with COCKPIT_FIT_MARGIN (insetView); absent, the whole canvas with FIT_MARGIN, as before
+   */
+  insetTop?: number
 }
 
 /**
@@ -239,9 +252,10 @@ interface CameraRigProps {
  * OFF-GRID pad coming or going (HWC-R4/R5/R8). A canvas resize (a window resized, a tablet turned) frames again only
  * while the owner has not orbited, zoomed or panned since the last frame; after that it keeps the camera and only the
  * aspect follows (HWC-R7). A new shared direction alone is not framed when the camera already looks from within 1 degree
- * of it: the owner's own orbit coming back keeps its zoom and pan.
+ * of it: the owner's own orbit coming back keeps its zoom and pan. The cockpit's top band (insetTop) changing counts as
+ * a resize: framed again only while untouched; touched, the view keeps the band it was framed for.
  */
-function CameraRig({ view, direction, ship, bays, anchored, placed, hull, marks, touched: touchedProp }: CameraRigProps): null {
+function CameraRig({ view, direction, ship, bays, anchored, placed, hull, marks, touched: touchedProp, insetTop }: CameraRigProps): null {
   const camera = useThree((s) => s.camera)
   const controls = useThree((s) => s.controls) as OrbitHandle | null
   const size = useThree((s) => s.size)
@@ -249,8 +263,9 @@ function CameraRig({ view, direction, ship, bays, anchored, placed, hull, marks,
   const touched = touchedProp ?? ownTouched
   // as a unit vector off the vertical: compared by angle, and fitCamera cannot look straight down
   const shared = direction ? normalizeDirection(direction) : null
-  const latest = useRef({ bays, anchored, placed, hull, marks, aspect: 1, view, shared })
-  latest.current = { bays, anchored, placed, hull, marks, aspect: size.width / Math.max(1, size.height), view, shared }
+  const inset = insetTop === undefined ? null : Math.max(0, Math.round(insetTop))
+  const latest = useRef({ bays, anchored, placed, hull, marks, width: 1, height: 1, inset, view, shared })
+  latest.current = { bays, anchored, placed, hull, marks, width: size.width, height: size.height, inset, view, shared }
   // the ship and its own bays by id and size (not position: the calibration tool nudges those); the OFF-GRID pad comes
   // and goes with box moves (HWC-R5)
   const shipBays = bays
@@ -260,16 +275,34 @@ function CameraRig({ view, direction, ship, bays, anchored, placed, hull, marks,
   const holdKey = ship + '#' + shipBays + (placed ? ':holo' : '') + (hull ? ':hull' : '')
   const ready = controls !== null
   const sharedKey = shared ? shared.join(',') : ''
-  // the canvas size of the last frame: a resize frames again only while the owner has not touched the camera since
+  // the canvas size (and cockpit band) of the last frame: a resize frames again only while the owner has not touched
+  // the camera since
   const framedSize = useRef('')
+  const sizeKey = size.width + 'x' + size.height + '|' + (inset ?? '')
+  // the band (px) the projection is shifted for: kept through a resize once the owner has touched the camera
+  const framedInset = useRef(0)
+  /** the projection shifted down by half the band, so the frame sits in the middle of the free part (or not shifted) */
+  const applyOffset = (): void => {
+    const cam = camera as PerspectiveCamera
+    if (typeof cam.setViewOffset !== 'function') return
+    const { width, height } = latest.current
+    if (framedInset.current > 0) cam.setViewOffset(width, height, 0, insetView(FOV, width, height, framedInset.current).offsetY, width, height)
+    else cam.clearViewOffset()
+  }
   const frame = (): void => {
-    const { bays: now, anchored: fixed, placed: at, hull: shell, marks: extra, aspect, view: preset, shared: from } = latest.current
-    const bounds = frameBounds(now, fixed, at, [...(shell ?? []), ...(extra ?? [])])
-    const f = from ? fitCamera(from, bounds, FOV, aspect) : cameraFrame(preset, bounds, FOV, aspect)
-    const clip = cameraClip(f, bounds)
+    const { bays: now, anchored: fixed, placed: at, hull: shell, marks: extra, width, height, inset: band, view: preset, shared: from } = latest.current
+    // framed on the cargo (bays and marks), clipped around the hull too: the hull may bleed out of the view, never be cut
+    const bounds = rigBounds(now, fixed, at, shell, extra)
+    // the cockpit frames in the part below its toolbar band, with a wider margin
+    const fit = band === null ? { fovDeg: FOV, aspect: width / Math.max(1, height) } : insetView(FOV, width, height, band)
+    const margin = band === null ? FIT_MARGIN : COCKPIT_FIT_MARGIN
+    const f = from ? fitCamera(from, bounds.fit, fit.fovDeg, fit.aspect, margin) : cameraFrame(preset, bounds.fit, fit.fovDeg, fit.aspect, margin)
+    const clip = cameraClip(f, bounds.clip)
     camera.position.set(...f.position)
     camera.near = clip.near
     camera.far = clip.far
+    framedInset.current = band ?? 0
+    applyOffset()
     camera.updateProjectionMatrix()
     if (controls) {
       controls.maxDistance = clip.maxDistance
@@ -279,7 +312,7 @@ function CameraRig({ view, direction, ship, bays, anchored, placed, hull, marks,
       camera.lookAt(...f.target)
     }
     touched.current = false
-    framedSize.current = size.width + 'x' + size.height
+    framedSize.current = sizeKey
   }
   // what else framed the hold last time: when only the shared direction changed, its echo may be skipped
   const framedFor = useRef<{ others: string; view: HoldCameraView; shared: boolean } | null>(null)
@@ -298,16 +331,18 @@ function CameraRig({ view, direction, ship, bays, anchored, placed, hull, marks,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on direction / preset / hold / controls arrival
   }, [camera, view, sharedKey, holdKey, ready])
   useEffect(() => {
-    const now = size.width + 'x' + size.height
-    if (framedSize.current === '' || framedSize.current === now) return
-    // the owner's orbit, zoom or pan since the last frame stays: R3F has already fitted the aspect
+    if (framedSize.current === '' || framedSize.current === sizeKey) return
+    // the owner's orbit, zoom or pan since the last frame stays: R3F has already fitted the aspect; the projection keeps
+    // the band it was framed for, at the new size
     if (touched.current) {
-      framedSize.current = now
+      framedSize.current = sizeKey
+      applyOffset()
+      camera.updateProjectionMatrix()
       return
     }
     frame()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a real canvas size change
-  }, [size.width, size.height])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a real canvas size (or cockpit band) change
+  }, [sizeKey])
   return null
 }
 
@@ -365,7 +400,8 @@ export function HoldScene({
   selectedBay = null,
   onPickBox,
   pointerMissed,
-  touched
+  touched,
+  insetTop
 }: HoldSceneProps): React.JSX.Element {
   const [move, setMove] = useState<Move | null>(null)
   const [ghost, setGhost] = useState<SnapResult | null>(null)
@@ -770,7 +806,7 @@ export function HoldScene({
           <meshBasicMaterial visible={false} side={BackSide} />
         </mesh>
       )}
-      <CameraRig view={view} direction={direction} ship={hold.ship} touched={touched} bays={sceneBays} anchored={hold.anchored} placed={placed} hull={hullFrame} marks={compass.corners} />
+      <CameraRig view={view} direction={direction} ship={hold.ship} touched={touched} bays={sceneBays} anchored={hold.anchored} placed={placed} hull={hullFrame} marks={compass.corners} insetTop={insetTop} />
       {holo?.hull && <HoloHull hull={holo.hull} model={holo.model} />}
       <HoldMarks compass={compass} />
       {hold.bays.map((bay) => (

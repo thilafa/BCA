@@ -31,6 +31,8 @@ export interface HeldStopViewProps {
   /** for the destination chips: places by id and the drop-off letters (holdLetters) */
   locationById: Map<string, Location>
   letters: ReadonlyMap<string, string>
+  /** the Hold screen's side tools row (UNDO, MORE ▾), heading the side column */
+  sideTools?: React.ReactNode
 }
 
 /**
@@ -38,7 +40,7 @@ export interface HeldStopViewProps {
  * the stop's steps (UNLOAD, then one per destination) and the hold for the step selected. Display-only: nothing to
  * tick, no box to move, no STOP COMPLETE.
  */
-export function HeldStopView({ scene, steps, placeName, onRelease, codes, canvas, colorBy, onColorBy, cargoColors, locationById, letters }: HeldStopViewProps): React.JSX.Element {
+export function HeldStopView({ scene, steps, placeName, onRelease, codes, canvas, colorBy, onColorBy, cargoColors, locationById, letters, sideTools }: HeldStopViewProps): React.JSX.Element {
   const [picked, setPicked] = useState(0)
   // the steps can shrink under the selection (work confirmed elsewhere): the last one stays selected
   const selected = Math.min(picked, Math.max(0, steps.length - 1))
@@ -123,6 +125,7 @@ export function HeldStopView({ scene, steps, placeName, onRelease, codes, canvas
           </div>
         </div>
         <section className="hold-side" aria-label="HELD STOP">
+          {sideTools}
           {steps.length === 0 ? (
             <p className="label panel held-none">NOTHING TO MOVE HERE</p>
           ) : (

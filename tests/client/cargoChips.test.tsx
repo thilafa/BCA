@@ -90,23 +90,28 @@ describe('CARGO strip above the 3D hold', () => {
     expect(cargo().querySelector('.hold-chip-swatch')).toBeNull()
   })
 
-  it('is a strip of its own between the toolbar (and its hint) and the 3D view, never over the canvas', () => {
+  it('hold cockpit: floats over the 3D view below the toolbar row (and its hint); the canvas still fills the view', () => {
     open()
     const strip = cargo()
     expect(strip).toHaveClass('cargo-strip')
-    const stage = strip.parentElement!
-    expect(stage).toHaveClass('hold-stage')
-    const order = [...stage.children].map((n) => n.className.split(' ')[0])
-    expect(order.slice(0, 4)).toEqual(['hold-toolbar', 'label', 'cargo-strip', 'hold-viewport'])
-    const viewport = stage.querySelector('.hold-viewport')!
-    expect(viewport.contains(strip)).toBe(false)
+    const head = strip.parentElement!
+    expect(head).toHaveClass('hold-overlay-head')
+    const order = [...head.children].map((n) => n.className.split(' ')[0])
+    expect(order).toEqual(['hold-toolbar', 'label', 'cargo-strip'])
+    // COLOR BY sits in the toolbar row, not in the strip
+    expect(within(head.querySelector('.hold-toolbar') as HTMLElement).getByRole('group', { name: 'Color by' })).toBeInTheDocument()
+    expect(within(strip).queryByRole('group', { name: 'Color by' })).toBeNull()
+    const viewport = document.querySelector('.hold-stage .hold-viewport')!
+    expect(viewport.querySelector('.hold-overlay')!.contains(strip)).toBe(true)
     expect(viewport.contains(screen.getByTestId('hold-canvas'))).toBe(true)
+    expect(viewport.querySelector('.hold-overlay')!.contains(screen.getByTestId('hold-canvas'))).toBe(false)
   })
 
-  it('leaves the destination chips where they were: their own overlay in the 3D view', () => {
+  it('the destination chips float on the right of the 3D view, in the overlay', () => {
     open()
     const destinations = screen.getByRole('navigation', { name: 'Destinations' })
-    expect(destinations.parentElement).toHaveClass('hold-viewport')
+    expect(destinations.parentElement).toHaveClass('hold-overlay-right')
+    expect(destinations.closest('.hold-viewport')).not.toBeNull()
     expect(destinations).toHaveClass('hold-chips')
     expect(document.querySelector('.hold-chip-rows')).toBeNull()
   })
@@ -123,11 +128,11 @@ describe('CARGO strip above the 3D hold', () => {
     expect(chips()[0]).toHaveAttribute('title', 'AG · Agricium · 64 SCU · 4 BOXES')
   })
 
-  it('shows the switch alone while no box is on view', () => {
+  it('is gone while no box is on view; the switch stays in the toolbar', () => {
     open('BEFORE')
     // BEFORE: the loads are not aboard yet
-    expect(chips()).toHaveLength(0)
-    expect(within(cargo()).getByRole('group', { name: 'Color by' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Cargo' })).toBeNull()
+    expect(within(document.querySelector('.hold-toolbar') as HTMLElement).getByRole('group', { name: 'Color by' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
     expect(chips()).toHaveLength(2)
   })
