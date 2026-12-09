@@ -171,7 +171,8 @@ describe('+ CONTRACT', () => {
 })
 
 describe('the narrow CARGO strip (CSS)', () => {
-  const noComments = navCss.replace(/\/\*[\s\S]*?\*\//g, '')
+  // CRLF checkouts (CI, autocrlf): selectors below are written with \n
+  const noComments = navCss.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
   /** the declarations of the first top-level rule for exactly `selector` */
   const rule = (selector: string): string => {
     const at = noComments.search(new RegExp(`(^|\\})\\s*${selector.replace(/\./g, '\\.')}\\s*\\{`))
