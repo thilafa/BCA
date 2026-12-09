@@ -4970,6 +4970,35 @@ p.red {
   color: var(--green);
 }
 
+/* the YOU LEFT card (stop advance §4): the place, then what is not recorded under it, and its three answers in a row */
+.departure-card {
+  align-items: center;
+}
+
+.departure-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.departure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Hold's UNDO sits in the bottom bar like its neighbours: its tip anchor takes the button's share of the row */
+.bottom-bar > .tip-anchor {
+  display: flex;
+  flex: 1;
+}
+
+.bottom-bar > .tip-anchor > button {
+  flex: 1;
+}
+
 /* UNDO at the head of the Route's side column (stop advance §3.3), the same button as the Manifest's */
 .route-side-tools {
   display: flex;

@@ -31,20 +31,23 @@ export function DepartureCards({ departures, nameOf, busy, onDone, onPartial, on
         const text = departureText(nameOf(d.place), d.pending)
         return (
           <div key={d.place} className="banner amber departure-card" role="alert" aria-label={text.title}>
-            <span>
-              <strong>{text.title}</strong> <span className="banner-note">{text.note}</span>
+            <span className="departure-text">
+              <Tip help="route.departure">
+                <strong>{text.title}</strong>
+              </Tip>
+              <span className="banner-note">{text.note}</span>
             </span>
-            <Tip help="route.departure" button>
+            <span className="departure-actions">
               <button type="button" className="primary touch-target" disabled={busy} onClick={() => onDone(d)}>
                 DONE
               </button>
-            </Tip>
-            <button type="button" className="touch-target" disabled={busy} onClick={() => onPartial(d)}>
-              PARTIAL
-            </button>
-            <button type="button" className="touch-target" disabled={busy} onClick={() => onNotDone(d)}>
-              NOT DONE
-            </button>
+              <button type="button" className="touch-target" disabled={busy} onClick={() => onPartial(d)}>
+                PARTIAL
+              </button>
+              <button type="button" className="touch-target" disabled={busy} onClick={() => onNotDone(d)}>
+                NOT DONE
+              </button>
+            </span>
           </div>
         )
       })}
