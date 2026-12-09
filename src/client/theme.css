@@ -1886,11 +1886,12 @@ button.primary {
 }
 
 /*
- * a small underlined link. Its tap area is the exception to the 56 px rule (spec §7): it fills the link row,
- * plus the body gap above (the box line sits just above it) and the card's bottom padding below, so it stays
- * inside its own card without growing it (about 35-40 px)
+ * a small underlined link. It fills the link row, plus the body gap above and the card's bottom padding below,
+ * so it stays inside its own card without growing it (about 35-40 px); its ::before makes the tap area 56 px by
+ * reaching up over the PICK | DROP text (nothing to tap there), never down onto the panels and chips below it
  */
 .stop-link {
+  position: relative;
   align-self: stretch;
   display: flex;
   align-items: flex-end;
@@ -1904,6 +1905,15 @@ button.primary {
   font-size: 12px;
   letter-spacing: 0.08em;
   color: var(--cyan);
+}
+
+.stop-link::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: max(100%, var(--touch));
 }
 
 .stop-link-text {

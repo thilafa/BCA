@@ -142,7 +142,9 @@
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
+  /* 14 px clear above and below: the ship chip's 56 px hit area stops short of the close button and HOME */
+  margin-top: 2px;
+  margin-bottom: 8px;
 }
 
 .bca-menu .chip {
@@ -186,7 +188,7 @@
   text-overflow: ellipsis;
 }
 
-/* the ship chip is a button: it looks like its neighbours, with a 44 px hit area around it */
+/* the ship chip is a button: it looks like its neighbours, with a 56 px hit area around it */
 .bca-menu .chip-ship {
   position: relative;
   min-width: 0;
@@ -196,7 +198,12 @@
 .bca-menu .chip-ship::after {
   content: '';
   position: absolute;
-  inset: -8px 0;
+  inset: -14px 0;
+}
+
+/* the update chip (a button after the ship chip) paints over the ship's hit area where a wrapped row meets it */
+.bca-menu .chip-update {
+  position: relative;
 }
 
 .bca-menu-home {
@@ -231,7 +238,7 @@
   color: var(--cyan);
 }
 
-/* a view: 40 px drawn, its hit area reaching into the 6 px gaps around it (46 px) */
+/* a view: 40 px drawn, its hit area 8 px above and below (56 px); views sit 16 px apart so the areas never meet */
 .bca-menu-item {
   all: unset;
   cursor: pointer;
@@ -249,7 +256,11 @@
 .bca-menu-item::after {
   content: '';
   position: absolute;
-  inset: -3px 0;
+  inset: -8px 0;
+}
+
+.bca-menu-item + .bca-menu-item {
+  margin-top: 10px;
 }
 
 .bca-menu-item.lit {
@@ -431,7 +442,8 @@
 .cargo-nav .cargo-nav-add::before {
   content: '';
   position: absolute;
-  inset: -10px -3px;
+  /* ~27 px drawn: 15 px above and below make a 57 px hit area (vertical only; 3 px sideways meets the 6 px gap) */
+  inset: -15px -3px;
 }
 
 /*
