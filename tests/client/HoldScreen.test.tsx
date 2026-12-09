@@ -11,6 +11,7 @@ import type { HoldCanvasProps } from '../../src/client/components/hold/HoldCanva
 import { VIEW_DIR } from '../../src/client/components/hold/holdGeometry'
 import { normalizeDirection, sameDirection, type CameraDirection } from '../../src/shared/camera'
 import { useBca } from '../../src/client/BcaProvider'
+import { useEscClose } from '../../src/client/nav/escClaim'
 import { locationColorVar } from '../../src/client/components/locationColors'
 import { objective } from '../builders'
 import { bcaApi, contract, holdViewOf, line, planView } from './bcaFixtures'
@@ -26,6 +27,12 @@ vi.mock('../../src/client/components/hold/LazyHoldCanvas', () => ({
   }
 }))
 const lastCanvas = (): HoldCanvasProps => canvas.props[canvas.props.length - 1]!
+
+/** MORE ▾ at the head of the side column (hold cockpit), opened, and one of its items */
+const moreItem = (name: string): HTMLElement => {
+  if (!screen.queryByRole('menu', { name: 'More' })) fireEvent.click(screen.getByRole('button', { name: 'MORE ▾' }))
+  return screen.getByRole('menuitem', { name })
+}
 
 const mockBca = (...args: Parameters<typeof bcaApi>): ReturnType<typeof bcaApi> => {
   const api = bcaApi(...args)
@@ -160,13 +167,13 @@ describe('HoldScreen', () => {
     expect(checkboxes('LOAD HERE').every((r) => r.checked)).toBe(true)
   })
 
-  it('shows the header: stop number, location, system and elevator', () => {
+  it('shows the slim header: stop number, location and elevator; no system line (hold cockpit)', () => {
     mockBca()
     render(<HoldScreen />)
     const header = screen.getByRole('banner')
     expect(header).toHaveTextContent('STOP 1 / 2')
     expect(header).toHaveTextContent('Port Tressler')
-    expect(header).toHaveTextContent('STANTON')
+    expect(header).not.toHaveTextContent('STANTON')
     expect(within(header).getByLabelText('EXTERNAL FREIGHT ELEVATOR')).toBeInTheDocument()
   })
 
@@ -174,7 +181,7 @@ describe('HoldScreen', () => {
     const { stops, hold } = dropThree()
     const api = mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold }) }, { aboard: { 'C1:0': 48 } })
     render(<HoldScreen />)
-    fireEvent.click(screen.getByRole('button', { name: 'PARTIAL TURN-IN' }))
+    fireEvent.click(moreItem('PARTIAL TURN-IN'))
     const drawer = screen.getByRole('dialog', { name: 'Partial turn-in' })
     const delivered = within(drawer).getByRole('group', { name: /Delivered SCU/ })
     expect(within(delivered).getByTestId('stepper-value')).toHaveValue('48')
@@ -196,7 +203,7 @@ describe('HoldScreen', () => {
     const stops = [{ ...dropStop, drops: [line({ scu: 40, boxes: [32, 8] })] }]
     mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: holdViewOf(stops) }) }, { aboard: { 'C1:0': 40 } })
     render(<HoldScreen />)
-    fireEvent.click(screen.getByRole('button', { name: 'PARTIAL TURN-IN' }))
+    fireEvent.click(moreItem('PARTIAL TURN-IN'))
     const delivered = within(screen.getByRole('dialog', { name: 'Partial turn-in' })).getByRole('group', { name: /Delivered SCU/ })
     const dec = within(delivered).getByRole('button', { name: 'Decrease' })
     fireEvent.click(dec)
@@ -211,7 +218,7 @@ describe('HoldScreen', () => {
   it('ADJUST ABOARD sends cargo.setAboard for the objective right away', async () => {
     const api = mockBca({}, { aboard: { 'C1:0': 32 } })
     render(<HoldScreen />)
-    fireEvent.click(screen.getByRole('button', { name: 'ADJUST ABOARD' }))
+    fireEvent.click(moreItem('ADJUST ABOARD'))
     const drawer = screen.getByRole('dialog', { name: 'Adjust aboard' })
     const stepper = within(drawer).getByRole('group', { name: /Aboard SCU Agricium/ })
     expect(within(stepper).getByTestId('stepper-value')).toHaveValue('32')
@@ -225,7 +232,7 @@ describe('HoldScreen', () => {
   it('ADJUST ABOARD lists every open objective, so a missed pickup can be entered from 0', async () => {
     const api = mockBca()
     render(<HoldScreen />)
-    fireEvent.click(screen.getByRole('button', { name: 'ADJUST ABOARD' }))
+    fireEvent.click(moreItem('ADJUST ABOARD'))
     const drawer = screen.getByRole('dialog', { name: 'Adjust aboard' })
     const stepper = within(drawer).getByRole('group', { name: /Aboard SCU Agricium/ })
     expect(within(stepper).getByTestId('stepper-value')).toHaveValue('0')
@@ -238,7 +245,7 @@ describe('HoldScreen', () => {
   it('ADJUST ABOARD keeps a row set to 0 visible while the drawer is open', async () => {
     const api = mockBca({}, { aboard: { 'C1:0': 1 } })
     const { rerender } = render(<HoldScreen />)
-    fireEvent.click(screen.getByRole('button', { name: 'ADJUST ABOARD' }))
+    fireEvent.click(moreItem('ADJUST ABOARD'))
     const stepper = within(screen.getByRole('dialog', { name: 'Adjust aboard' })).getByRole('group', { name: /Aboard SCU Agricium/ })
     fireEvent.click(within(stepper).getByRole('button', { name: 'Decrease' }))
     fireEvent.click(within(stepper).getByRole('button', { name: 'Confirm' }))
@@ -255,7 +262,7 @@ describe('HoldScreen', () => {
     mockBca()
     render(<HoldScreen />)
     for (const [button, name] of [['ADJUST ABOARD', 'Adjust aboard'], ['PARTIAL TURN-IN', 'Partial turn-in']] as const) {
-      fireEvent.click(screen.getByRole('button', { name: button }))
+      fireEvent.click(moreItem(button))
       const drawer = screen.getByRole('dialog', { name })
       expect(drawer.contains(document.activeElement)).toBe(true)
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
@@ -266,7 +273,7 @@ describe('HoldScreen', () => {
   it('Escape in a stepper with a pending edit cancels the edit, not the drawer', () => {
     mockBca()
     render(<HoldScreen />)
-    fireEvent.click(screen.getByRole('button', { name: 'ADJUST ABOARD' }))
+    fireEvent.click(moreItem('ADJUST ABOARD'))
     const stepper = within(screen.getByRole('dialog', { name: 'Adjust aboard' })).getByRole('group', { name: /Aboard SCU Agricium/ })
     fireEvent.click(within(stepper).getByRole('button', { name: 'Increase' }))
     fireEvent.keyDown(within(stepper).getByRole('button', { name: 'Increase' }), { key: 'Escape' })
@@ -356,10 +363,13 @@ describe('HoldScreen', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toHaveClass('amber')
     expect(lines[0]!.textContent).toMatch(/^AT .+: LIFT OUT 2 BOXES FIRST/)
-    // laid over the canvas foot, out of the column's flow: lines coming and going never resize the canvas (HWC-R7)
-    expect(screen.getByRole('list', { name: 'Hold issues' }).closest('.hold-viewport')).not.toBeNull()
-    const rule = /\.hold-issues\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
-    expect(rule).toMatch(/position:\s*absolute/)
+    // over the canvas in the cockpit overlay (absolute, lets drags through): never resizing the canvas (HWC-R7)
+    expect(screen.getByRole('list', { name: 'Hold issues' }).closest('.hold-viewport .hold-overlay .hold-overlay-foot')).not.toBeNull()
+    const overlay = /\n\.hold-overlay\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(overlay).toMatch(/position:\s*absolute/)
+    expect(overlay).toMatch(/inset:\s*0/)
+    expect(overlay).toMatch(/pointer-events:\s*none/)
+    const rule = /\n\.hold-issues\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
     expect(rule).toMatch(/pointer-events:\s*none/)
   })
 
@@ -619,7 +629,7 @@ describe('HoldScreen', () => {
     expect(screen.getByText('PREVIEW')).toBeInTheDocument()
     expect(checkboxes('UNLOAD HERE').every((r) => r.disabled)).toBe(true)
     expect(screen.queryByRole('button', { name: /STOP COMPLETE/ })).toBeNull()
-    expect(screen.getByRole('button', { name: 'PARTIAL TURN-IN' })).toBeDisabled()
+    expect(moreItem('PARTIAL TURN-IN')).toBeDisabled()
     expect(lastCanvas().onMoveBox).toBeUndefined()
     fireEvent.click(screen.getByRole('button', { name: 'Previous stop (view only)' }))
     expect(screen.getByRole('banner')).toHaveTextContent('STOP 1 / 2')
@@ -910,5 +920,117 @@ describe('the shared hold camera', () => {
     render(<HoldScreen />)
     expect(pressed()).toEqual(['ISO'])
     expect(lastCanvas().direction).toBeNull()
+  })
+})
+
+describe('hold cockpit: the side column tools and STOP COMPLETE', () => {
+  const rule = (selector: string): string => new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+
+  it('has no bottom bar: UNDO and MORE ▾ head the side column, STOP COMPLETE is its sticky foot', () => {
+    mockBca()
+    const { container } = render(<HoldScreen />)
+    expect(container.querySelector('.bottom-bar')).toBeNull()
+    const side = container.querySelector('.hold-side')!
+    const tools = side.firstElementChild!
+    expect(tools).toHaveClass('hold-side-tools')
+    expect(within(tools as HTMLElement).getByRole('button', { name: 'UNDO' })).toHaveClass('undo-button')
+    expect(within(tools as HTMLElement).getByRole('button', { name: 'MORE ▾' })).toHaveAttribute('aria-expanded', 'false')
+    const foot = side.lastElementChild!
+    expect(foot).toHaveClass('hold-side-foot')
+    expect(within(foot as HTMLElement).getByRole('button', { name: /STOP COMPLETE/ })).toHaveClass('primary', 'stop-complete', 'touch-target')
+    expect(rule('.hold-side-foot')).toMatch(/position:\s*sticky/)
+    expect(rule('.hold-side-foot')).toMatch(/bottom:\s*0/)
+    expect(rule('.hold-side-foot .stop-complete')).toMatch(/width:\s*100%/)
+    // the menu's buttons are touch targets
+    expect(rule('.hold-more-menu button')).toMatch(/min-height:\s*var\(--touch\)/)
+  })
+
+  it('MORE ▾ opens a menu with PARTIAL TURN-IN and ADJUST ABOARD; a choice opens its drawer and closes the menu', () => {
+    mockBca()
+    render(<HoldScreen />)
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'MORE ▾' }))
+    const menu = screen.getByRole('menu', { name: 'More' })
+    expect(screen.getByRole('button', { name: 'MORE ▾' })).toHaveAttribute('aria-expanded', 'true')
+    expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['PARTIAL TURN-IN', 'ADJUST ABOARD'])
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'PARTIAL TURN-IN' }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Partial turn-in' })).toBeInTheDocument()
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    fireEvent.click(moreItem('ADJUST ABOARD'))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Adjust aboard' })).toBeInTheDocument()
+  })
+
+  it('MORE ▾ again, a press outside it and Esc close the menu; its Esc is claimed (no BCA menu, no side panel closed)', () => {
+    mockBca()
+    const panelClose = vi.fn()
+    const Panel = (): null => {
+      useEscClose(panelClose)
+      return null
+    }
+    render(
+      <>
+        <Panel />
+        <HoldScreen />
+      </>
+    )
+    const more = screen.getByRole('button', { name: 'MORE ▾' })
+    fireEvent.click(more)
+    fireEvent.click(more)
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(more)
+    fireEvent.pointerDown(screen.getByRole('banner'))
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(more)
+    // a press inside the menu keeps it
+    fireEvent.pointerDown(screen.getByRole('menuitem', { name: 'ADJUST ABOARD' }))
+    expect(screen.getByRole('menu')).toHaveAttribute('data-esc-claim')
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    act(() => {
+      more.dispatchEvent(esc)
+    })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(esc.defaultPrevented).toBe(true)
+    expect(panelClose).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(more)
+    // closed, the next Esc is the panel's again
+    fireEvent.keyDown(more, { key: 'Escape' })
+    expect(panelClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('PARTIAL TURN-IN is disabled with nothing to turn in at the stop; ADJUST ABOARD stays', () => {
+    const stops = [{ ...dropStop, drops: [] }]
+    mockBca({ plan: planView({ stops, nextStop: stops[0]!, hold: holdViewOf(stops) }) })
+    render(<HoldScreen />)
+    expect(moreItem('PARTIAL TURN-IN')).toBeDisabled()
+    expect(moreItem('ADJUST ABOARD')).toBeEnabled()
+  })
+
+  it('with no stop the empty screen keeps UNDO and MORE ▾ (ADJUST ABOARD only) and no STOP COMPLETE', () => {
+    mockBca({ plan: planView({ stops: [], nextStop: null, hold: holdViewOf([]) }) })
+    render(<HoldScreen />)
+    expect(screen.getByRole('button', { name: 'UNDO' })).toBeInTheDocument()
+    expect(moreItem('ADJUST ABOARD')).toBeEnabled()
+    expect(screen.queryByRole('menuitem', { name: 'PARTIAL TURN-IN' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /STOP COMPLETE/ })).toBeNull()
+  })
+
+  it('the toolbar floats over the full-bleed canvas: one overlay that lets drags through; groups take the pointer', () => {
+    mockBca({ plan: planView({ hold: { ...holdViewOf(planView().stops), hold: ship } }) })
+    const { container } = render(<HoldScreen />)
+    const stage = container.querySelector('.hold-stage')!
+    expect(stage).toHaveClass('hold-cockpit')
+    // the viewport is the stage's only child: no toolbar row, strip or legend column beside or above the canvas
+    expect([...stage.children].map((c) => c.className)).toEqual(['hold-viewport'])
+    const toolbar = container.querySelector('.hold-viewport .hold-overlay .hold-overlay-head .hold-toolbar')!
+    expect([...toolbar.children].map((c) => c.getAttribute('aria-label') ?? c.textContent)).toEqual(['Camera', 'Hold phase', 'COLOR BYLOCATIONCARGO'])
+    for (const group of toolbar.children) expect(group).toHaveClass('hold-float')
+    expect(container.querySelector('.hold-overlay .hold-legend')).not.toBeNull()
+    expect(rule('.hold-stage.hold-cockpit')).toMatch(/padding:\s*1px/)
+    expect(rule('.hold-cockpit .hold-canvas')).toMatch(/inset:\s*0/)
+    expect(rule('.hold-overlay')).toMatch(/pointer-events:\s*none/)
+    expect(rule('.hold-overlay :is(button, input, select, .tip-anchor)')).toMatch(/pointer-events:\s*auto/)
+    expect(rule('.hold-float,\n.hold-float-line,\n.hold-overlay .cargo-strip,\n.hold-grids-source')).toMatch(/backdrop-filter/)
   })
 })

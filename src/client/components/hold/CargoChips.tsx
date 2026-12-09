@@ -18,19 +18,23 @@ export interface CargoChipsProps {
   /** the run's commodity colours (commodityColors) */
   colors: ReadonlyMap<string, number>
   onColorBy: (next: ColorBy) => void
+  /** false: the COLOR BY switch sits elsewhere (the Hold's toolbar row) and the strip holds the chips only */
+  colorSwitch?: boolean
 }
 
 /**
- * The strip between the hold toolbar and the 3D view (never over the canvas): the COLOR BY switch, then what is inside
+ * The strip between the hold toolbar and the 3D view (the Hold screen floats it over the canvas, below its toolbar, and
+ * puts COLOR BY in the toolbar row): the COLOR BY switch, then what is inside
  * the boxes on view, a chip per commodity with its cargo mark, name, SCU total and box count (none while no box is on
  * view). In COLOR BY CARGO each chip leads with its commodity's colour swatch (the legend); in LOCATION it has none,
  * colour means destination. Hovering a chip brightens its boxes; a click pins them. Chips that do not fit are reached
  * by scrolling the strip sideways; it never wraps.
  */
-export function CargoChips({ entries, pinned, onHover, onToggle, colorBy, colors, onColorBy }: CargoChipsProps): React.JSX.Element {
+export function CargoChips({ entries, pinned, onHover, onToggle, colorBy, colors, onColorBy, colorSwitch = true }: CargoChipsProps): React.JSX.Element | null {
+  if (!colorSwitch && entries.length === 0) return null
   return (
     <nav className="cargo-strip" aria-label="Cargo">
-      <ColorBySwitch value={colorBy} onChange={onColorBy} />
+      {colorSwitch && <ColorBySwitch value={colorBy} onChange={onColorBy} />}
       {entries.length > 0 && (
         <Tip help="hold.cargo">
           <span className="label cargo-strip-label">CARGO</span>

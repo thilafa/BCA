@@ -24,6 +24,12 @@ vi.mock('../../src/client/components/hold/LazyHoldCanvas', () => ({
 }))
 const lastCanvas = (): HoldCanvasProps => canvas.props[canvas.props.length - 1]!
 
+/** MORE ▾ at the head of the side column (hold cockpit), opened, and one of its items */
+const moreItem = (name: string): HTMLElement => {
+  if (!screen.queryByRole('menu', { name: 'More' })) fireEvent.click(screen.getByRole('button', { name: 'MORE ▾' }))
+  return screen.getByRole('menuitem', { name })
+}
+
 const ship: ShipHold = {
   ship: 'Test', totalScu: 64, loadableScu: 64, layout: 'sccargo', anchored: false,
   bays: [{ id: 'bay', name: 'Bay', x: 0, y: 0, z: 0, w: 2, l: 16, h: 2, scu: 64, maxSize: null, group: 0, autoLoad: true, moduleId: null, exit: { axis: 'z', dir: -1 }, floor: 'y-', rot: [0, 0, 0] }]
@@ -212,7 +218,7 @@ describe('HoldScreen with a held stop', () => {
   it('PARTIAL TURN-IN is disabled while a stop is held', () => {
     mockBca(held)
     render(<HoldScreen />)
-    expect((screen.getByRole('button', { name: 'PARTIAL TURN-IN' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((moreItem('PARTIAL TURN-IN') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('shows the held stop when no stop is left on the route', () => {
@@ -224,7 +230,10 @@ describe('HoldScreen with a held stop', () => {
     expect(screen.getByText('Gold · 1 × 16 SCU')).toBeTruthy()
     expect(screen.queryByText('NO ACTIVE CONTRACTS')).toBeNull()
     expect(screen.queryByRole('button', { name: /STOP COMPLETE/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'PARTIAL TURN-IN' })).toBeNull()
+    // the side column keeps UNDO and MORE ▾; with no stop on the route MORE has ADJUST ABOARD only
+    expect(screen.getByRole('button', { name: 'UNDO' })).toBeTruthy()
+    expect(moreItem('ADJUST ABOARD')).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: 'PARTIAL TURN-IN' })).toBeNull()
     expect(screen.getByRole('button', { name: 'NEXT STOP' })).toBeTruthy()
   })
 

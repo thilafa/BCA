@@ -20,8 +20,8 @@ export interface StopHeaderProps {
 }
 
 /**
- * STOP n / N, the location, its system, a strip of the remaining stops and arrows to browse them. ◀ is view only; ▶ on
- * the next stop finishes it (behind the FINISH check), on a preview it previews the stop after. Every stop in the
+ * STOP n / N, the location (no system line: the hold cockpit's slim header), a strip of the remaining stops and
+ * arrows to browse them. ◀ is view only; ▶ on the next stop finishes it (behind the FINISH check), on a preview it previews the stop after. Every stop in the
  * strip is still ahead: only the one on view is marked, never earlier ones as done (spec §2.6).
  */
 export function StopHeader({ stops, index, nextIndex, locationById, heldAt = null, onSelect, onFinish }: StopHeaderProps): React.JSX.Element {
@@ -44,7 +44,6 @@ export function StopHeader({ stops, index, nextIndex, locationById, heldAt = nul
           {held && <span className="preview-tag">HELD</span>}
         </span>
         <strong className="stop-heading-name">{location?.name ?? shownId}</strong>
-        <span className="label">{location?.system?.toUpperCase() ?? 'UNKNOWN SYSTEM'}</span>
       </div>
       <ol className="stop-strip" aria-label="Stops">
         {stops.map((s, i) => (

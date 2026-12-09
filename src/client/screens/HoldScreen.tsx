@@ -12,6 +12,7 @@ import { useBca } from '../BcaProvider'
 import { ErrorBanner, useDismissed } from '../components/banners'
 import { AdjustAboard } from '../components/hold/AdjustAboard'
 import { CargoChips } from '../components/hold/CargoChips'
+import { ColorBySwitch } from '../components/hold/ColorBySwitch'
 import { useColorBy, type ColorBy } from '../components/hold/colorBy'
 import { DestinationChips } from '../components/hold/DestinationChips'
 import { HeldStopView } from '../components/hold/HeldStopView'
@@ -20,6 +21,7 @@ import { VIEW_DIR, type HoldCameraView } from '../components/hold/holdGeometry'
 import { useHologramToggle, useShipHologram } from '../components/hold/holoClient'
 import { HoldIssues } from '../components/hold/HoldIssues'
 import { HoldLegend } from '../components/hold/HoldLegend'
+import { HoldSideTools } from '../components/hold/HoldSideTools'
 import {
   allChecked,
   confirmLegCommands,
@@ -42,7 +44,7 @@ import { OffGridList, StopChecklist, type ChecklistRow, type OffGridToggles, typ
 import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, blockedStops, boxInfo, holdCargo, holdLegend, nextDrop, unplacedOf, type BoxInfo } from '../components/hold/stopView'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
-import { DepartureCards, LeftAtLines, UndoButton, UndoNotice, useUndo } from '../components/route/StopAdvance'
+import { DepartureCards, LeftAtLines, UndoNotice, useUndo } from '../components/route/StopAdvance'
 import { finishedAlready, leftAtLines, openDepartures, type OpenDeparture } from '../components/route/stopAdvanceModel'
 import { NOTHING_TO_RECORD_HERE, StopDonePanel } from '../components/route/StopDonePanel'
 import { overlayScene, overlaySteps } from '../overlay/overlayModel'
@@ -545,6 +547,18 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
     <PastStopPanel view={shownPastStop} boxesAboard={boxesAboard} contracts={state.contracts} codes={codes} locationById={locationById} />
   )
 
+  // UNDO and MORE ▾ (PARTIAL TURN-IN, ADJUST ABOARD) head the side column, in every state of the screen
+  const sideTools = (
+    <HoldSideTools
+      onUndo={undoing.run}
+      undoBusy={undoing.busy}
+      {...(stop && {
+        partial: { disabled: preview || !!heldStop || !step || unloadRows.length + loadRows.length === 0, onOpen: () => setDrawer('partial') }
+      })}
+      onAboard={() => setDrawer('aboard')}
+    />
+  )
+
   return (
     <div className="hold-screen hold-fixed">
       {stop && (
@@ -630,9 +644,11 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
           locationById={locationById}
           letters={letters}
           canvas={plan.hold.hold ? { hold: shownHold ?? plan.hold.hold, view: preset ?? 'iso', direction: camera, onDirection: turnCamera, hologram: holoDrawn } : null}
+          sideTools={sideTools}
         />
       ) : !stop ? (
         <>
+          {sideTools}
           <section className="panel placeholder" aria-label={emptyText}>
             <p className="label">{emptyText}</p>
           </section>
@@ -640,116 +656,135 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
         </>
       ) : (
         <div className="hold-body">
-          <div className="hold-stage panel">
-            <div className="hold-toolbar">
-              <div className="segmented" role="group" aria-label="Camera">
-                {VIEWS.map((v) => (
-                  <button key={v.id} type="button" className={`touch-target ${preset === v.id ? 'on' : ''}`} aria-pressed={preset === v.id} onClick={() => turnCamera(v.direction)}>
-                    {v.label}
-                  </button>
-                ))}
-              </div>
-              <div className="segmented" role="group" aria-label="Hold phase">
-                <Tip help="hold.before" button>
-                  <button type="button" className={`touch-target ${phase === 'before' ? 'on' : ''}`} aria-pressed={phase === 'before'} onClick={() => setPhase('before')}>
-                    BEFORE
-                  </button>
-                </Tip>
-                <Tip help="hold.after" button>
-                  <button type="button" className={`touch-target ${phase === 'after' ? 'on' : ''}`} aria-pressed={phase === 'after'} onClick={() => setPhase('after')}>
-                    AFTER LOADING
-                  </button>
-                </Tip>
-              </div>
-              {holoEntry && (
-                <button type="button" className={`touch-target ${hologramOn ? 'on' : ''}`} aria-pressed={hologramOn} onClick={() => setHologramOn(!hologramOn)}>
-                  HOLOGRAM · {hologramOn ? 'ON' : 'OFF'}
-                </button>
-              )}
-              {holoEntry && hologramOn && holoEntry.source === HOLO_SOURCE_ESTIMATE && (
-                <span className="label amber hold-holo-tag" role="status">
-                  {HOLO_ESTIMATED}
-                </span>
-              )}
-              {holoEntry && hologramOn && holoEntry.source === HOLO_SOURCE_FLEETYARDS && (
-                <span className="label hold-holo-source" role="status">
-                  {fleetyardsTag(holoEntry, shipHold)}
-                </span>
-              )}
-              {holoNote && (
-                <span className="label hold-holo-source" role="status">
-                  {holoNote}
-                </span>
-              )}
-              {fleetyards?.status === 'ok' && fleetyards.conflict && (
-                // the FRONT mark keeps the markup's bow, in every hologram state
-                <span className="label hold-holo-source" role="status">
-                  {FLEETYARDS_BOW_CONFLICT}
-                </span>
-              )}
-              {!holoEntry && holoCalibration && plan.hold.hold && (
-                <span className="label hold-holo-none" role="status">
-                  {NO_HOLOGRAM}
-                </span>
-              )}
-            </div>
-            {!preview && plan.hold.hold && canMoveSome && <p className="label hold-hint">{touchOnly ? 'TAP A BOX, THEN ITS NEW SPOT' : 'DRAG A BOX TO WHERE YOU PUT IT'}</p>}
-            {/* COLOR BY and what is inside the boxes on view: one line above the 3D view, never over it; none without a ship */}
-            {plan.hold.hold && (
-              <CargoChips
-                entries={holdCargo(shownBoxes, plan.hold.boxes, codes)}
-                pinned={focus.pin?.kind === 'cargo' ? focus.pin.commodity : undefined}
-                onHover={(commodity, on, pointerType) => (on ? focus.hoverOn({ kind: 'cargo', commodity }, pointerType) : focus.hoverOff({ kind: 'cargo', commodity }))}
-                onToggle={(commodity) => focus.togglePin({ kind: 'cargo', commodity })}
-                colorBy={colorBy}
-                colors={cargoColors}
-                onColorBy={changeColorBy}
-              />
-            )}
+          {/* hold cockpit: the 3D view fills the panel edge to edge; everything else floats over it and never resizes it (HWC-R7) */}
+          <div className="hold-stage hold-cockpit panel">
             <div className="hold-viewport">
               {plan.hold.hold ? (
-                <>
-                  <LazyHoldCanvas
-                    hold={shownHold ?? plan.hold.hold}
-                    placements={placements}
-                    offGrid={offGridShown}
-                    boxes={plan.hold.boxes}
-                    codes={codes}
-                    highlight={highlight}
-                    dimOthers
-                    selected={selected}
-                    bright={bright}
-                    fadeOthers={fadeOthers}
-                    onDragging={focus.setDragging}
-                    view={preset ?? 'iso'}
-                    direction={camera}
-                    onDirection={turnCamera}
-                    onMoveBox={preview ? undefined : phase === 'before' ? moveBox : moveLoad}
-                    movable={phase === 'after' ? (step?.load ?? []) : undefined}
-                    stays={phase === 'after' ? stays : undefined}
-                    hologram={holoDrawn}
-                    colorBy={colorBy}
-                    cargoColors={cargoColors}
-                    onPickBox={pickBox}
-                  />
-                  {/* the destination legend only while colour means destination */}
-                  {colorBy === 'location' && (
+                <LazyHoldCanvas
+                  hold={shownHold ?? plan.hold.hold}
+                  placements={placements}
+                  offGrid={offGridShown}
+                  boxes={plan.hold.boxes}
+                  codes={codes}
+                  highlight={highlight}
+                  dimOthers
+                  selected={selected}
+                  bright={bright}
+                  fadeOthers={fadeOthers}
+                  onDragging={focus.setDragging}
+                  view={preset ?? 'iso'}
+                  direction={camera}
+                  onDirection={turnCamera}
+                  onMoveBox={preview ? undefined : phase === 'before' ? moveBox : moveLoad}
+                  movable={phase === 'after' ? (step?.load ?? []) : undefined}
+                  stays={phase === 'after' ? stays : undefined}
+                  hologram={holoDrawn}
+                  colorBy={colorBy}
+                  cargoColors={cargoColors}
+                  onPickBox={pickBox}
+                />
+              ) : (
+                <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>
+              )}
+              {/* the overlay lets drags through to the canvas; only its controls take the pointer */}
+              <div className="hold-overlay">
+                <div className="hold-overlay-head">
+                  <div className="hold-toolbar">
+                    <div className="segmented hold-float" role="group" aria-label="Camera">
+                      {VIEWS.map((v) => (
+                        <button key={v.id} type="button" className={`touch-target ${preset === v.id ? 'on' : ''}`} aria-pressed={preset === v.id} onClick={() => turnCamera(v.direction)}>
+                          {v.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="segmented hold-float" role="group" aria-label="Hold phase">
+                      <Tip help="hold.before" button>
+                        <button type="button" className={`touch-target ${phase === 'before' ? 'on' : ''}`} aria-pressed={phase === 'before'} onClick={() => setPhase('before')}>
+                          BEFORE
+                        </button>
+                      </Tip>
+                      <Tip help="hold.after" button>
+                        <button type="button" className={`touch-target ${phase === 'after' ? 'on' : ''}`} aria-pressed={phase === 'after'} onClick={() => setPhase('after')}>
+                          AFTER LOADING
+                        </button>
+                      </Tip>
+                    </div>
+                    {holoEntry && (
+                      <div className="hold-float">
+                        <button type="button" className={`touch-target ${hologramOn ? 'on' : ''}`} aria-pressed={hologramOn} onClick={() => setHologramOn(!hologramOn)}>
+                          HOLOGRAM · {hologramOn ? 'ON' : 'OFF'}
+                        </button>
+                      </div>
+                    )}
+                    {plan.hold.hold && (
+                      <div className="hold-float">
+                        <ColorBySwitch value={colorBy} onChange={changeColorBy} />
+                      </div>
+                    )}
+                  </div>
+                  {holoEntry && hologramOn && holoEntry.source === HOLO_SOURCE_ESTIMATE && (
+                    <span className="label amber hold-holo-tag hold-float-line" role="status">
+                      {HOLO_ESTIMATED}
+                    </span>
+                  )}
+                  {holoNote && (
+                    <span className="label hold-holo-source hold-float-line" role="status">
+                      {holoNote}
+                    </span>
+                  )}
+                  {fleetyards?.status === 'ok' && fleetyards.conflict && (
+                    // the FRONT mark keeps the markup's bow, in every hologram state
+                    <span className="label hold-holo-source hold-float-line" role="status">
+                      {FLEETYARDS_BOW_CONFLICT}
+                    </span>
+                  )}
+                  {!holoEntry && holoCalibration && plan.hold.hold && (
+                    <span className="label hold-holo-none hold-float-line" role="status">
+                      {NO_HOLOGRAM}
+                    </span>
+                  )}
+                  {!preview && plan.hold.hold && canMoveSome && (
+                    <p className="label hold-hint hold-float-line">{touchOnly ? 'TAP A BOX, THEN ITS NEW SPOT' : 'DRAG A BOX TO WHERE YOU PUT IT'}</p>
+                  )}
+                  {/* what is inside the boxes on view; none without a ship */}
+                  {plan.hold.hold && (
+                    <CargoChips
+                      entries={holdCargo(shownBoxes, plan.hold.boxes, codes)}
+                      pinned={focus.pin?.kind === 'cargo' ? focus.pin.commodity : undefined}
+                      onHover={(commodity, on, pointerType) => (on ? focus.hoverOn({ kind: 'cargo', commodity }, pointerType) : focus.hoverOff({ kind: 'cargo', commodity }))}
+                      onToggle={(commodity) => focus.togglePin({ kind: 'cargo', commodity })}
+                      colorBy={colorBy}
+                      colors={cargoColors}
+                      onColorBy={changeColorBy}
+                      colorSwitch={false}
+                    />
+                  )}
+                </div>
+                {/* the destination legend, on the right, only while colour means destination */}
+                <div className="hold-overlay-right">
+                  {plan.hold.hold && colorBy === 'location' && (
                     <DestinationChips
                       entries={holdLegend(shownBoxes, plan.hold.boxes, locationById, letters, nextDrop(stops, plan.hold.steps, index, shownIds))}
                       pinned={focus.pin?.kind === 'dest' ? focus.pin.destId : undefined}
                       {...destinationFocus}
                     />
                   )}
-                  <HoldLegend />
-                </>
-              ) : (
-                <p className="label hold-none">NO SHIP · CHECKLISTS ONLY</p>
-              )}
-              {/* over the canvas foot: the lines coming and going with box moves never resize the canvas (HWC-R7) */}
-              {step && arrival && <HoldIssues blocked={blockedLines} unplaced={unplacedOf(arrival, step).map(info)} nearFull={nearFull} />}
+                </div>
+                <div className="hold-overlay-foot">
+                  {/* the lines coming and going with box moves never resize the canvas (HWC-R7) */}
+                  {step && arrival && <HoldIssues blocked={blockedLines} unplaced={unplacedOf(arrival, step).map(info)} nearFull={nearFull} />}
+                  {holoEntry && hologramOn && holoEntry.source === HOLO_SOURCE_FLEETYARDS && (
+                    <span className="label hold-holo-source hold-grids-source" role="status">
+                      {fleetyardsTag(holoEntry, shipHold)}
+                    </span>
+                  )}
+                </div>
+                {plan.hold.hold && <HoldLegend />}
+              </div>
             </div>
           </div>
           <div className="hold-side">
+            {sideTools}
             {pastStopPanel}
             {asks.map((leg) => (
               <ScuHereCard
@@ -784,25 +819,17 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
               )
             })}
             <OffGridList rows={offGridRows} moveBack={moveBackRows} codes={codes} selected={selected} onSelect={select} toggles={toggles} />
+            {!preview && (
+              // at the foot of the side column, always on view while the lists scroll
+              <div className="hold-side-foot">
+                <button type="button" className="primary touch-target stop-complete" disabled={busy || disarmed || finish !== null} onClick={complete}>
+                  STOP COMPLETE →
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
-      <div className="bottom-bar">
-        {stop && (
-          <button type="button" className="touch-target" disabled={preview || !!heldStop || !step || unloadRows.length + loadRows.length === 0} onClick={() => setDrawer('partial')}>
-            PARTIAL TURN-IN
-          </button>
-        )}
-        <button type="button" className="touch-target" onClick={() => setDrawer('aboard')}>
-          ADJUST ABOARD
-        </button>
-        <UndoButton onUndo={undoing.run} busy={undoing.busy} />
-        {stop && !preview && !heldStop && (
-          <button type="button" className="primary touch-target stop-complete" disabled={busy || disarmed || finish !== null} onClick={complete}>
-            STOP COMPLETE →
-          </button>
-        )}
-      </div>
       {drawer === 'partial' && <PartialTurnIn unload={unloadRows} load={loadRows} checks={checks} onChange={setChecks} onClose={() => setDrawer(null)} />}
       {drawer === 'aboard' && <AdjustAboard state={state} locationById={locationById} onSet={setAboard} onClose={() => setDrawer(null)} />}
     </div>
