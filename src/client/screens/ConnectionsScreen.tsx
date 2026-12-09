@@ -90,7 +90,7 @@ export function ConnectionsScreen({ onPair }: ConnectionsScreenProps): React.JSX
   return (
     <div className="conn">
       <div className="conn-head">
-        <h1 className="conn-title">CONNECTIONS</h1>
+        <h2 className="conn-title">CONNECTIONS</h2>
         <span className="conn-fill" />
         <button type="button" className="conn-action lit" onClick={onPair}>
           PAIR A SCREEN

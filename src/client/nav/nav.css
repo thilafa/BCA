@@ -159,7 +159,7 @@
   font-weight: 500;
   letter-spacing: 0.12em;
   white-space: nowrap;
-  color: #c3c9c4;
+  color: var(--text-1);
 }
 
 .bca-menu .chip .dot {
@@ -243,7 +243,7 @@
   padding: 0 16px;
   font-size: 18px;
   letter-spacing: 0.1em;
-  color: #c3c9c4;
+  color: var(--text-1);
 }
 
 .bca-menu-item::after {
@@ -255,7 +255,7 @@
 .bca-menu-item.lit {
   font-weight: 600;
   color: var(--text);
-  background: rgba(79, 209, 217, 0.12);
+  background: color-mix(in srgb, var(--cyan) 12%, transparent);
   border-left: 2px solid var(--cyan);
 }
 
@@ -278,7 +278,7 @@
   align-items: center;
   justify-content: center;
   border: 1px solid var(--hairline);
-  color: #c3c9c4;
+  color: var(--text-1);
 }
 
 .bca-menu-foot-btn {
@@ -335,9 +335,12 @@
 
 .view-strip-label {
   flex: none;
+  /* an h1 (each screen's one heading) drawn as the strip's label: no heading margins or type */
+  margin: 0;
+  font: inherit;
   font-size: 12px;
   letter-spacing: 0.16em;
-  color: var(--dim);
+  color: var(--steel);
 }
 
 .view-strip-sep {
@@ -481,7 +484,7 @@
   border-color: var(--cyan);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 0 0 1px rgba(79, 209, 217, 0.25);
+    0 0 0 1px color-mix(in srgb, var(--cyan) 25%, transparent);
 }
 
 .home-card svg {
@@ -496,7 +499,7 @@
 }
 
 .home-card-name.muted {
-  color: #c3c9c4;
+  color: var(--text-1);
 }
 
 .home-chips {
@@ -749,7 +752,7 @@
 .conn-count {
   font-size: 18px;
   letter-spacing: 0.1em;
-  color: #c3c9c4;
+  color: var(--text-1);
 }
 
 .conn-window-main {
@@ -773,11 +776,11 @@
 
 /* a paired device not connected now: dimmed, as the mockup's PHONE row */
 .conn-away .conn-name {
-  color: #c3c9c4;
+  color: var(--text-1);
 }
 
 .conn-away .conn-view {
-  color: var(--dim);
+  color: var(--text-2);
 }
 
 .conn-forget {

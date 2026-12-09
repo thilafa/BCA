@@ -176,7 +176,7 @@ describe('the CONNECTIONS view', () => {
   it('lists the host with its windows indented, then the LAN screens, each with its view', () => {
     vi.mocked(useBca).mockReturnValue(bcaApi({ local: true, connections: { hostName: 'gaming-pc', screens: LIST, away: [] } }))
     render(<ConnectionsScreen onPair={() => {}} />)
-    expect(screen.getByRole('heading', { name: 'CONNECTIONS' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'CONNECTIONS', level: 2 })).toBeInTheDocument()
     const rows = screen.getAllByRole('listitem')
     expect(rows.map((r) => r.getAttribute('data-row'))).toEqual(['host', 'window', 'window', 'lan', 'lan'])
     const host = rows[0]!
@@ -338,7 +338,7 @@ describe('the shell', () => {
     startAt('home')
     render(<App />)
     goTo('CONNECTIONS')
-    expect(screen.getByRole('heading', { name: 'CONNECTIONS' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'CONNECTIONS', level: 2 })).toBeInTheDocument()
     expect(screen.getByTestId('view-label')).toHaveTextContent('CONNECTIONS')
     expect(screen.queryByRole('button', { name: 'NEW WINDOW' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'PAIR A SCREEN' }))

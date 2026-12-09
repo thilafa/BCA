@@ -3,10 +3,11 @@
   --panel: #151a1d;
   --hairline: #2a3236;
   --text: #dce0d8;
+  --text-1: #c3c9c4;
   --text-2: #7d878c;
   --cyan: #4fd1d9;
   --amber: #f2a53a;
-  --red: #e5484d;
+  --red: #ea5257;
   --route: #d946ef;
   --green: #5fbf7a;
   /* the HUD's secondary and dim text, shared by the views' strips and the BCA menu */
@@ -41,6 +42,12 @@ body {
   font-family: var(--font-label);
   font-weight: 500;
   font-size: 18px;
+}
+
+/* the browser's default placeholder grey is under 4.5:1 on --bg */
+::placeholder {
+  color: var(--text-2);
+  opacity: 1;
 }
 
 .mono {
@@ -751,7 +758,7 @@ button.primary {
 .load-seg {
   display: grid;
   place-items: center;
-  color: #0b0e10;
+  color: var(--bg);
   font-weight: 700;
   min-width: 0;
   overflow: hidden;
@@ -952,7 +959,7 @@ button.primary {
 
 .drawer-foot button.primary {
   background: var(--cyan);
-  color: #0b0e10;
+  color: var(--bg);
 }
 
 .fix-objective {
@@ -3367,7 +3374,7 @@ button.primary {
 .crop-box {
   position: absolute;
   border: 2px solid var(--cyan);
-  background: rgb(79 209 217 / 0.14);
+  background: color-mix(in srgb, var(--cyan) 14%, transparent);
   pointer-events: none;
 }
 
@@ -4109,7 +4116,7 @@ p.red {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   padding: 3px 8px;
-  background: rgba(11, 14, 16, 0.82);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
   border: 1px solid currentColor;
   border-radius: 3px;
   white-space: nowrap;
@@ -5065,7 +5072,7 @@ p.red {
 
 .done-text {
   text-decoration: line-through;
-  text-decoration-color: rgb(125 135 140 / 0.7);
+  text-decoration-color: color-mix(in srgb, var(--text-2) 70%, transparent);
 }
 
 .done-row[aria-expanded='true'] .done-text {
