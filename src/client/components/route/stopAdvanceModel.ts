@@ -1,6 +1,6 @@
 // Stop advance (spec 2026-12-08) on Route and Hold: the open departure cards, the LEFT AT lines and the FINISH
 // check's batch. Pure.
-import { workableScu } from '@core/log/departure'
+import { lineKey, workableScu } from '@core/log/departure'
 import type { Command } from '@core/model/commands'
 import type { Departure, AppState } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
@@ -20,13 +20,16 @@ export interface OpenDeparture extends Departure {
  * The departure cards still open: one per place left whose plan still has work there and whose stay is not over (the
  * ship placed back there since); else it is stale and hidden (SA-R16).
  */
-export function openDepartures(state: Pick<AppState, 'departures' | 'aboard' | 'currentLocation' | 'currentLocationSet'>, plan: Pick<PlanView, 'stops'>): OpenDeparture[] {
+export function openDepartures(state: Pick<AppState, 'departures' | 'aboard' | 'contracts' | 'currentLocation' | 'currentLocationSet'>, plan: Pick<PlanView, 'stops'>): OpenDeparture[] {
   return (state.departures ?? []).flatMap((d) => {
     const index = plan.stops.findIndex((s) => s.locationId === d.place)
     const stop = plan.stops[index]
-    const pending = stop ? stopScu(stop) : 0
-    if (pending <= 0 || !liveCard(state, d)) return []
-    return [{ ...d, index, pending, workable: workableScu(state, stop!) }]
+    if (!stop || d.notDone || !liveCard(state, d)) return []
+    // only the work the card asked about when it was raised (SA-R24): a contract accepted since is not in it
+    const asked = d.parts
+    const sub = asked ? { picks: stop.picks.filter((l) => asked.includes(lineKey(state, l, 'pick') ?? '')), drops: stop.drops.filter((l) => asked.includes(lineKey(state, l, 'drop') ?? '')) } : stop
+    const pending = stopScu(sub)
+    return pending > 0 ? [{ ...d, index, pending, workable: workableScu(state, sub) }] : []
   })
 }
 

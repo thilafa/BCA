@@ -275,6 +275,15 @@ describe('RouteScreen', () => {
     await screen.findByRole('button', { name: 'STOP DONE' })
   })
 
+  it('moving the next stop down, then DONE AS PLANNED: the stop is recorded, then the rest of the order applies (SA-R26)', async () => {
+    const api = mockBca()
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Move stop 1 down' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'DONE AS PLANNED' }))
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(api.send).toHaveBeenCalledWith({ type: 'route.setManualOrder', origin: 'user', order: ['seraphim'] }))
+  })
+
   it('AUTO-ORDER sends order null and MANUAL sends the current order', async () => {
     // the plan follows the stored order (RRF-R5: the mode shown is the plan's)
     const api = mockBca({ plan: planView({ method: 'manual' }) }, { manualOrder: ['tressler', 'seraphim'] })

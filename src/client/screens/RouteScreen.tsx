@@ -50,6 +50,8 @@ interface StopDoneOpen {
   index?: number
   /** a reorder that moves the next stop away (owner, 2026-12-08): SKIP applies it without recording; absent: none */
   pendingOrder?: string[]
+  /** a YOU LEFT card's work as it was raised (SA-R24): only these rows */
+  only?: string[]
 }
 
 export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, onAddContract }: RouteScreenProps): React.JSX.Element {
@@ -97,6 +99,10 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
   // not reopen it unasked
   const nextAt = plan?.nextStop?.locationId ?? null
   useEffect(() => setStopDoneOpen((open) => (open && open.index === undefined && open.at !== nextAt ? null : open)), [nextAt])
+  // a reorder waiting on the FINISH check is dropped once the route changes some other way (another reorder, another
+  // device): SKIP then never applies a stale order over it (SA-R26)
+  const routeKey = plan?.stops.map((s) => s.locationId).join('|') ?? ''
+  useEffect(() => setStopDoneOpen((open) => (open?.pendingOrder ? { ...open, pendingOrder: undefined } : open)), [routeKey])
   // UNDO here as on the Manifest (spec §3.3): a refusal in the error banner, NOTHING TO UNDO as a passing notice
   const undoing = useUndo(undo, setError)
   // the state as the latest snapshot has it, read when an ack comes back (SA-R14)
@@ -206,7 +212,7 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
           : -1
   const panelStop = plan.stops[panelIndex] ?? null
   const panelOpen = stopDoneOpen !== null && panelStop !== null
-  const panelOptions = { scope: stopDoneOpen?.scope ?? null, typed: drafts.typed, index: panelIndex }
+  const panelOptions = { scope: stopDoneOpen?.scope ?? null, typed: drafts.typed, index: panelIndex, ...(stopDoneOpen?.only && { only: stopDoneOpen.only }) }
   const panelRows = panelOpen ? stopDoneRows(ctx, panelOptions) : []
   /** sends a stop batch; STOP ALREADY DONE (another device, a double tap) and ALREADY CONFIRMED are nothing wrong */
   const sendStop = (batch: ReturnType<typeof stopDoneCommands>, legs: string[], fallback: string, done: () => void): void => {
@@ -233,7 +239,14 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
     if (!panelOpen || !stopDoneOpen) return
     const batch = stopDoneCommands(ctx, { ...panelOptions, values: values ?? undefined })
     const legs = panelRows.flatMap((r) => (r.legId !== null ? [r.legId] : []))
-    sendStop(batch, legs, stopDoneOpen.scope ? 'The server rejected the confirmation' : 'The server rejected the stop', () => setStopDoneOpen(null))
+    // a reorder that opened the check: once the stop is done, the rest of the order as asked, without that visit (SA-R26)
+    const order = stopDoneOpen.pendingOrder
+    const place = panelStop?.locationId
+    const rest = order && place !== undefined ? order.filter((id, i) => id !== place || order.indexOf(place) !== i) : null
+    sendStop(batch, legs, stopDoneOpen.scope ? 'The server rejected the confirmation' : 'The server rejected the stop', () => {
+      setStopDoneOpen(null)
+      if (rest && rest.length > 0) void setOrder(rest)
+    })
   }
   // what DONE AS PLANNED would send: nothing at all is said in the panel, never sent
   const nothingToRecord = panelOpen && stopDoneCommands(ctx, panelOptions).length === 0
@@ -254,10 +267,10 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
   // the YOU LEFT cards (spec §4): DONE records that stop as planned (by amount off the next stop), START untouched
   const departures = openDepartures(state, plan)
   const departureDone = (d: OpenDeparture): void =>
-    sendStop(stopDoneCommands(ctx, { typed: drafts.typed, index: d.index }), [], 'The server rejected the stop', () => {})
+    sendStop(stopDoneCommands(ctx, { typed: drafts.typed, index: d.index, ...(d.parts && { only: d.parts }) }), [], 'The server rejected the stop', () => {})
   const departurePartial = (d: OpenDeparture): void => {
     setError(null)
-    setStopDoneOpen({ scope: null, adjust: true, at: d.place, index: d.index })
+    setStopDoneOpen({ scope: null, adjust: true, at: d.place, index: d.index, ...(d.parts && { only: d.parts }) })
   }
   const departureNotDone = (d: OpenDeparture): void =>
     void run(() => send({ type: 'departure.dismiss', origin: 'user', place: d.place }), 'The server rejected the answer')

@@ -134,7 +134,7 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   const nextVisit = state && plan ? visitKey(state, plan, 0) : null
   useEffect(() => setOffset(0), [nextVisit])
   // the FINISH check (spec §3.1): its plan stop and whether it opened on ADJUST
-  const [finish, setFinish] = useState<{ index: number; adjust: boolean } | null>(null)
+  const [finish, setFinish] = useState<{ index: number; adjust: boolean; only?: string[] } | null>(null)
   useEffect(() => setFinish(null), [nextVisit])
   // SA-R9: after a confirm STOP COMPLETE and ▶ wait a moment, so a double tap never reaches the next stop
   const [disarmed, setDisarmed] = useState(false)
@@ -386,7 +386,7 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   // the check's stop: the next one (its ticks apply), or a departure card's (PARTIAL)
   const finishStop = finish ? (stops[finish.index] ?? null) : null
   const finishTicks = finish && finish.index === nextIndex && step && index === nextIndex ? checks : undefined
-  const finishRows = finishStop ? stopDoneRows(ctx, { typed, index: finish!.index }) : []
+  const finishRows = finishStop ? stopDoneRows(ctx, { typed, index: finish!.index, ...(finish!.only && { only: finish!.only }) }) : []
   const finishShown = finishTicks ? valuesFromChecks(finishRows, plan, finish!.index, finishTicks) : {}
   /** sends a stop batch; STOP ALREADY DONE (another device, a double tap) is nothing wrong */
   const sendStop = (batch: Command[], legs: string[]): void => {
@@ -410,7 +410,7 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   }
   const confirmFinish = (values: Record<string, number> | null): void => {
     if (!finish || !finishStop) return
-    const batch = stopDoneCommands(ctx, { typed, index: finish.index, ...(values ? { values } : finishTicks ? { checks: finishTicks } : {}) })
+    const batch = stopDoneCommands(ctx, { typed, index: finish.index, ...(finish.only && { only: finish.only }), ...(values ? { values } : finishTicks ? { checks: finishTicks } : {}) })
     sendStop(batch, finishRows.flatMap((r) => (r.legId !== null ? [r.legId] : [])))
   }
   // SKIP: nothing recorded; the view previews the stop after it
@@ -571,8 +571,8 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
         departures={departures}
         nameOf={nameOf}
         busy={busy}
-        onDone={(d: OpenDeparture) => sendStop(stopDoneCommands(ctx, { typed, index: d.index }), [])}
-        onPartial={(d: OpenDeparture) => setFinish({ index: d.index, adjust: true })}
+        onDone={(d: OpenDeparture) => sendStop(stopDoneCommands(ctx, { typed, index: d.index, ...(d.parts && { only: d.parts }) }), [])}
+        onPartial={(d: OpenDeparture) => setFinish({ index: d.index, adjust: true, ...(d.parts && { only: d.parts }) })}
         onNotDone={(d: OpenDeparture) => void run(() => send({ type: 'departure.dismiss', origin: 'user', place: d.place }), 'The server rejected the answer')}
       />
       <LeftAtLines lines={leftAtLines(state, plan)} nameOf={nameOf} />
@@ -583,7 +583,7 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
           rows={finishRows.map((r) => (finishShown[r.key] !== undefined ? { ...r, initial: finishShown[r.key]! } : r))}
           startAdjusting={finish.adjust}
           busy={busy}
-          nothingToRecord={stopDoneCommands(ctx, { typed, index: finish.index, ...(finishTicks && { checks: finishTicks }) }).length === 0}
+          nothingToRecord={stopDoneCommands(ctx, { typed, index: finish.index, ...(finish.only && { only: finish.only }), ...(finishTicks && { checks: finishTicks }) }).length === 0}
           onConfirm={confirmFinish}
           onCancel={() => setFinish(null)}
           onSkip={skipFinish}
