@@ -7,7 +7,8 @@ import { buildPlan, type PlanStop } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { objective } from '../builders'
 import { allChecked, stopCompleteCommands, type StopContext } from '../../src/client/components/hold/holdModel'
-import { stopDoneCommands } from '../../src/client/components/route/routeModel'
+/** STOP COMPLETE with every box checked (the old routeModel helper, kept here for these tests) */
+const stopDoneCommands = (step: HoldStep, stop: PlanStop, context: StopContext): Command[] => stopCompleteCommands(step, stop, allChecked(step), stop.locationId, context)
 
 // synthetic world: three stations on a line and a ship with one 2x16x2 bay (exit at z = 0)
 const GM = 1e9
@@ -124,7 +125,6 @@ describe('stopCompleteCommands on the real plan', () => {
     const cmds = stopDoneCommands(step, plan.stops[0]!, ctx(state, plan.hold))
     expect(cmds).toEqual([
       { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'o1', scu: 64, boxIds: step.load, placements: expect.any(Array) },
-      { type: 'location.setCurrent', origin: 'user', id: 'A' }
     ])
     const placed = (cmds[0] as Extract<Command, { type: 'cargo.pickedUp' }>).placements!
     expect(spotsOf(placed)).toEqual(spotsOf(step.placements))
@@ -177,7 +177,6 @@ describe('stopCompleteCommands on the real plan', () => {
     const cmds = stopCompleteCommands(step, plan.stops[0]!, { unload: ['o1#2'], load: [] }, 'B', ctx(state, plan.hold))
     expect(cmds).toEqual([
       { type: 'cargo.delivered', origin: 'user', objectiveId: 'o1', scu: 16, boxIds: ['o1#2'] },
-      { type: 'location.setCurrent', origin: 'user', id: 'B' }
     ])
 
     const after = applyAll(state, cmds)
@@ -202,7 +201,7 @@ describe('stopCompleteCommands on the real plan', () => {
     const settled = plan.hold.initial.placements.filter((p) => p.boxId !== 'o1#2')
     expect(settled.map((p) => p.boxId).sort()).toEqual(['o1#0', 'o1#1'])
     expect(cmds[0]).toEqual({ type: 'box.placeConfirmed', origin: 'user', placements: settled })
-    expect(types(cmds)).toEqual(['box.placeConfirmed', 'cargo.delivered', 'location.setCurrent'])
+    expect(types(cmds)).toEqual(['box.placeConfirmed', 'cargo.delivered'])
 
     const after = applyAll(state, cmds)
     expect(spotsOf(Object.values(after.boxPlacements))).toEqual(spotsOf(settled))
@@ -213,8 +212,7 @@ describe('stopCompleteCommands on the real plan', () => {
     const state = stateOf([contract('c1', [obj('o1', 'A', 'B', 16)])], { manualOrder: ['A', 'B'] })
     const plan = buildPlan(state, ref, DEFAULT_COSTS)
     const cmds = stopDoneCommands(plan.hold.steps[0]!, plan.stops[0]!, ctx(state, plan.hold))
-    expect(cmds.slice(-2)).toEqual([
-      { type: 'location.setCurrent', origin: 'user', id: 'A' },
+    expect(cmds.slice(-1)).toEqual([
       { type: 'route.setManualOrder', origin: 'user', order: ['B'] }
     ])
   })
@@ -253,7 +251,6 @@ describe('stopCompleteCommands batch shape', () => {
       { type: 'cargo.delivered', origin: 'user', objectiveId: 'X', scu: 16, boxIds: ['X#0'] },
       { type: 'cargo.delivered', origin: 'user', objectiveId: 'Y', scu: 16, boxIds: ['Y#0'] },
       { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'Y', scu: 16, boxIds: ['Y#1'], placements: [box16('Y#1', 0)] },
-      { type: 'location.setCurrent', origin: 'user', id: 'A' }
     ])
   })
 
@@ -265,7 +262,6 @@ describe('stopCompleteCommands batch shape', () => {
     const cmds = stopCompleteCommands(step, stopAt('B'), { unload: ['M#1'], load: [] }, 'B', ctx(state, view({ M: [32, 16, 16] }, current)))
     expect(cmds).toEqual([
       { type: 'cargo.delivered', origin: 'user', objectiveId: 'M', scu: 16, boxIds: ['M#1'] },
-      { type: 'location.setCurrent', origin: 'user', id: 'B' }
     ])
   })
 
@@ -295,7 +291,7 @@ describe('stopCompleteCommands batch shape', () => {
     const state = { ...emptyState(), aboard: { X: 16 } }
     const step = stepOf({ unload: order(['X#0']) })
     const cmds = stopCompleteCommands(step, stopAt('A'), { unload: ['X#0', 'X#9', 'Q#0'], load: ['X#1'] }, 'A', ctx(state, view({ X: [16, 16] })))
-    expect(types(cmds)).toEqual(['cargo.delivered', 'location.setCurrent'])
+    expect(types(cmds)).toEqual(['cargo.delivered'])
   })
 })
 

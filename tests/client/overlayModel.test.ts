@@ -9,6 +9,7 @@ import { dropLetters } from '../../src/client/components/hold/dropGroups'
 import {
   barPlaces,
   barText,
+  cardSlot,
   CARD_MAX,
   CARD_MIN,
   CARD_SIZES,
@@ -245,23 +246,42 @@ describe('stepIndex', () => {
   })
 })
 
+describe('cardSlot: F7 / F8 never wrap; one press past the last step is the FINISH check', () => {
+  it('stays at the first step going back, and drops the extra presses', () => {
+    expect(cardSlot(-2, 0, 3, true)).toEqual({ index: 0, finish: false, base: -2, confirm: false })
+  })
+  it('one press past the last step is the check; a press past it is DONE AS PLANNED, and the slot stays', () => {
+    expect(cardSlot(2, 0, 3, true)).toEqual({ index: 2, finish: false, base: 0, confirm: false })
+    expect(cardSlot(3, 0, 3, true)).toEqual({ index: 2, finish: true, base: 0, confirm: false })
+    expect(cardSlot(4, 0, 3, true)).toEqual({ index: 2, finish: true, base: 1, confirm: true })
+  })
+  it('a held stop (recorded already) has no check: the last step stays', () => {
+    expect(cardSlot(5, 0, 3, false)).toEqual({ index: 2, finish: false, base: 3, confirm: false })
+  })
+  it('with no steps, the check is one press away', () => {
+    expect(cardSlot(0, 0, 0, true)).toMatchObject({ finish: false })
+    expect(cardSlot(1, 0, 0, true)).toMatchObject({ finish: true, confirm: false })
+  })
+})
+
 describe('the next-stop bar', () => {
   const base = planView().stops[0]!
   const stops = (...ids: string[]): Pick<PlanView, 'stops'> => ({ stops: ids.map((locationId) => ({ ...base, locationId })) })
   const view = (over: Partial<ViewState> = {}): ViewState => ({ camera: null, held: null, arrivedSince: false, ...over })
   const state = { currentLocation: 'everus' }
 
-  it('held: AT is the held stop, NEXT the first stop elsewhere', () => {
-    expect(barPlaces(state, stops('tressler', 'ruin'), view({ held: held('tressler', {}) }))).toEqual({ at: 'tressler', next: 'ruin' })
+  it('NEXT is the route’s next stop, as Route names it (spec stop-advance §2.6); AT is left out when it is that stop', () => {
+    expect(barPlaces(state, stops('tressler', 'ruin'), view({ held: held('tressler', {}) }))).toEqual({ at: null, next: 'tressler' })
+    expect(barPlaces(state, stops('ruin'), view({ held: held('tressler', {}) }))).toEqual({ at: 'tressler', next: 'ruin' })
   })
 
   it('after a quantum arrival there is no AT', () => {
     expect(barPlaces(state, stops('ruin'), view({ arrivedSince: true }))).toEqual({ at: null, next: 'ruin' })
   })
 
-  it('at the first stop: NEXT is the one after', () => {
-    expect(barPlaces(state, stops('everus', 'ruin'), null)).toEqual({ at: 'everus', next: 'ruin' })
-    expect(barPlaces(state, stops('everus', 'ruin'), view())).toEqual({ at: 'everus', next: 'ruin' })
+  it('at the first stop: NEXT is that stop, never the one after (the old NEXT skipped the stop the ship was at)', () => {
+    expect(barPlaces(state, stops('everus', 'ruin'), null)).toEqual({ at: null, next: 'everus' })
+    expect(barPlaces(state, stops('tressler', 'ruin'), view())).toEqual({ at: 'everus', next: 'tressler' })
   })
 
   it('no stops: no NEXT', () => {

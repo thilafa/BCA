@@ -112,7 +112,8 @@ export function createViewStore(opts: { file: string; onChange: () => void; onEr
       commit({
         ...state,
         held: releasesHold(commands) ? null : state.held,
-        arrivedSince: commands.some((c) => c.type === 'location.setCurrent') ? false : state.arrivedSince
+        // a START change, or STOP DONE of the stop the owner is at (SA-R1): the ship is somewhere known again
+        arrivedSince: commands.some((c) => c.type === 'location.setCurrent' || (c.type === 'stop.done' && (c as { start?: unknown }).start === true)) ? false : state.arrivedSince
       })
     },
     afterUndo() {

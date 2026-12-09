@@ -2,6 +2,7 @@ import { EPOCH, parseTimestamp } from '../core/log/parser'
 import { initialLogFlight, reduceLogFlight } from '../core/log/flightLog'
 import { parseQtLine } from '../core/log/qtJumps'
 import { parseProductVersion, parseServicesPort } from '../core/log/servicesLine'
+import { departureCommands } from '../core/log/departure'
 import { autoConfirmBatch } from '../core/log/stopConfirm'
 import { linesToCommands, logContextFor, type LogContext } from '../core/log/toCommands'
 import type { Command } from '../core/model/commands'
@@ -110,6 +111,25 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   }
 
   /**
+   * The departure card (spec stop-advance §4): a live line that shows the ship moved — a quantum arrival, or a log
+   * location the store took at another place — asks about the stops it was working at with work not recorded. Best
+   * effort: a failure costs only the card.
+   */
+  const departures = (stateBefore: AppState, planBefore: PlanView, quantum: boolean, commands: Command[], at: string): void => {
+    try {
+      const from = stateBefore.currentLocation
+      const to = store.state.currentLocation
+      const moved = quantum || (commands.some((c) => c.type === 'location.fromLog') && to !== from)
+      if (!moved) return
+      // the plan before the move: its next stop is the visit the ship was at (SA-R15)
+      const left = departureCommands(stateBefore, planBefore, from, quantum ? null : to, at)
+      if (left.length > 0) store.dispatchSettled(left)
+    } catch (e) {
+      sideChannelError(e)
+    }
+  }
+
+  /**
    * AUTOMATIC: the completions this live line recorded apply their GAME LOG CONFIRM batch, one line at a time
    * (each batch changes the plan), as user entries UNDO reverts like STOP DONE. Only these fresh completions and
    * their parts: older open ones (startup pass, resync, ASK, reverted by UNDO) wait for the owner's tap.
@@ -184,9 +204,12 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
       signal(() => opts.onLogFlight?.(flight))
     }
     learnQt([line], false)
-    if (parseQtLine(line)?.kind === 'arrived') signal(() => opts.onLiveArrival?.({ kind: 'quantum' }))
+    const quantum = parseQtLine(line)?.kind === 'arrived'
+    if (quantum) signal(() => opts.onLiveArrival?.({ kind: 'quantum' }))
     const before = store.state.logCompletions
     const contractsBefore = store.state.contracts
+    const stateBefore = store.state
+    const planBefore = store.plan
     let commands: Command[]
     try {
       commands = linesToCommands([line], ctx)
@@ -196,6 +219,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
       return
     }
     liveLocations(commands)
+    departures(stateBefore, planBefore, quantum, commands, parseTimestamp(line) ?? ctx.lastTimestamp ?? new Date().toISOString())
     try {
       autoConfirm(before)
     } catch {

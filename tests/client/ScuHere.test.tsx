@@ -58,6 +58,14 @@ const typeScu = (value: string): void => {
   fireEvent.keyDown(valueInput(), { key: 'Enter' })
 }
 
+/** STOP COMPLETE (or not, when the check is open already), then the FINISH check's DONE AS PLANNED once it is armed */
+async function finishOnHold(open = true): Promise<void> {
+  if (open) fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+  const done = within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'DONE AS PLANNED' })
+  await waitFor(() => expect(done).toBeEnabled())
+  fireEvent.click(done)
+}
+
 describe('SCU HERE?', () => {
   it('shows the commodity, the contract and the estimate prefilled in amber', () => {
     mountAt(undefined, [pick('M:0~p0', 100, EST_100, true)])
@@ -84,7 +92,7 @@ describe('SCU HERE?', () => {
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     const boxIds = EST_100.map((_, k) => `M:0~p0#${k}`)
     expect(vi.mocked(api.sendBatch).mock.calls[0]![0]).toEqual([
-      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150, boxIds, placements: [] },
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150, boxIds, placements: [], stop: { id: 'tressler#1' } },
       { type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150 }
     ] satisfies Command[])
   })
@@ -94,9 +102,9 @@ describe('SCU HERE?', () => {
     typeScu('150')
     fireEvent.click(within(card()).getByRole('button', { name: 'CONFIRM' }))
     expect(vi.mocked(api.sendBatch).mock.calls[0]![0]).toEqual([
-      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150, boxIds: EST_100.map((_, k) => `M:0~p0#${k}`), placements: [] },
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150, boxIds: EST_100.map((_, k) => `M:0~p0#${k}`), placements: [], stop: { id: 'tressler#1' } },
       { type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150 },
-      { type: 'location.setCurrent', origin: 'user', id: 'tressler' }
+      { type: 'stop.done', origin: 'user', id: 'tressler#1', place: 'tressler', start: true }
     ] satisfies Command[])
   })
 
@@ -104,8 +112,8 @@ describe('SCU HERE?', () => {
     const api = mountAt(undefined, [pick('M:0~p0', 100, EST_100, true)], { manualOrder: ['tressler', 'seraphim'] })
     fireEvent.click(within(card()).getByRole('button', { name: 'CONFIRM' }))
     expect(vi.mocked(api.sendBatch).mock.calls[0]![0].slice(2)).toEqual([
-      { type: 'location.setCurrent', origin: 'user', id: 'tressler' },
-      { type: 'route.setManualOrder', origin: 'user', order: ['seraphim'] }
+      { type: 'route.setManualOrder', origin: 'user', order: ['seraphim'] },
+      { type: 'stop.done', origin: 'user', id: 'tressler#1', place: 'tressler', start: true }
     ] satisfies Command[])
   })
 
@@ -182,8 +190,8 @@ describe('SCU HERE?', () => {
     fireEvent.click(within(card()).getByRole('button', { name: 'NONE HERE' }))
     expect(vi.mocked(api.sendBatch).mock.calls[0]![0]).toEqual([
       { type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 0 },
-      { type: 'location.setCurrent', origin: 'user', id: 'tressler' },
-      { type: 'route.setManualOrder', origin: 'user', order: ['seraphim'] }
+      { type: 'route.setManualOrder', origin: 'user', order: ['seraphim'] },
+      { type: 'stop.done', origin: 'user', id: 'tressler#1', place: 'tressler', start: true }
     ] satisfies Command[])
     expect(api.send).not.toHaveBeenCalled()
   })
@@ -233,18 +241,18 @@ describe('SCU HERE?', () => {
 })
 
 describe('STOP COMPLETE on a pickup with several legs', () => {
-  it('credits the leg (legId) and records its deduced amount after the pickup (an estimate is never recorded: MP-R27)', () => {
+  it('credits the leg (legId) and records its deduced amount after the pickup', async () => {
     const DEDUCED_30 = [16, 8, 4, 2]
     const api = mountAt([leg('M:0~p0', 'tressler'), leg('M:0~p1', 'everus', 150), leg('M:0~p2', 'seraphim', 120)], [pick('M:0~p0', 30, DEDUCED_30, false)])
-    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    await finishOnHold()
     const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
     const types = cmds.map((c) => c.type)
     expect(cmds.filter((c) => c.type === 'cargo.pickedUp')).toEqual([
-      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 30, boxIds: DEDUCED_30.map((_, k) => `M:0~p0#${k}`), placements: [] }
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 30, boxIds: DEDUCED_30.map((_, k) => `M:0~p0#${k}`), placements: [], stop: { id: 'tressler#1' } }
     ])
     expect(cmds).toContainEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 30 })
     expect(types.indexOf('cargo.pickedUp')).toBeLessThan(types.indexOf('leg.setScu'))
-    expect(types.indexOf('leg.setScu')).toBeLessThan(types.indexOf('location.setCurrent'))
+    expect(types.indexOf('leg.setScu')).toBeLessThan(types.indexOf('stop.done'))
   })
 
   it('a partly loaded leg is credited but keeps its amount open', () => {
@@ -281,18 +289,18 @@ describe('STOP COMPLETE with a typed SCU HERE? amount (MP-R26)', () => {
     return { api, view, stops }
   }
 
-  it('records the typed 150, not the estimate 100, exactly as CONFIRM would; the last leg is then DEDUCED 30', () => {
+  it('records the typed 150, not the estimate 100, exactly as CONFIRM would; the last leg is then DEDUCED 30', async () => {
     const { api } = mountWithUnload()
     typeScu('150')
-    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    await finishOnHold()
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
     expect(cmds.filter((c) => c.type === 'cargo.pickedUp')).toEqual([
-      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150, boxIds: EST_100.map((_, k) => `M:0~p0#${k}`), placements: [] }
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150, boxIds: EST_100.map((_, k) => `M:0~p0#${k}`), placements: [], stop: { id: 'tressler#1' } }
     ])
     expect(cmds.filter((c) => c.type === 'leg.setScu')).toEqual([{ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150 }])
     const types = cmds.map((c) => c.type)
-    expect(types).toEqual(['cargo.delivered', 'cargo.pickedUp', 'leg.setScu', 'location.setCurrent'])
+    expect(types).toEqual(['cargo.delivered', 'cargo.pickedUp', 'leg.setScu', 'stop.done'])
     // with 150 recorded here and 120 at Everus, the last pickup is deduced 30 (not 80 from the estimate)
     const recorded = cmds.find((c) => c.type === 'leg.setScu')!
     const o = multi([leg('M:0~p0', 'tressler', recorded.type === 'leg.setScu' ? recorded.scu : null), leg('M:0~p1', 'everus', 120), leg('M:0~p2', 'seraphim')]).objectives[0]!
@@ -312,26 +320,30 @@ describe('STOP COMPLETE with a typed SCU HERE? amount (MP-R26)', () => {
     expect(banner).toHaveClass('red')
   })
 
-  it('a typed 0 records NONE HERE in the STOP COMPLETE batch: no pickup for that leg', () => {
+  it('a typed 0 records NONE HERE in the STOP COMPLETE batch: no pickup for that leg', async () => {
     const { api } = mountWithUnload()
     typeScu('0')
-    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    await finishOnHold()
     const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
-    expect(cmds.map((c) => c.type)).toEqual(['cargo.delivered', 'leg.setScu', 'location.setCurrent'])
+    expect(cmds.map((c) => c.type)).toEqual(['cargo.delivered', 'leg.setScu', 'stop.done'])
     expect(cmds[1]).toEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 0 })
   })
 
-  it('without a typed amount the estimate is never recorded: STOP COMPLETE sends nothing (MP-R27)', () => {
+  it('without a typed amount STOP COMPLETE asks FINISH naming the estimate (EST); only DONE AS PLANNED records it (SA-R5)', async () => {
     const { api } = mountWithUnload()
     fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
     expect(api.sendBatch).not.toHaveBeenCalled()
-    expect(screen.getAllByRole('alert').some((a) => a.querySelector('span')?.textContent === 'ENTER SCU HERE FIRST')).toBe(true)
+    const check = screen.getByRole('dialog', { name: 'STOP DONE' })
+    expect(within(check).getByText('(EST)')).toHaveClass('amber')
+    await finishOnHold(false)
+    const cmds = vi.mocked(api.sendBatch).mock.calls[0]![0]
+    expect(cmds).toContainEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 100 })
   })
 
   it('a typed amount is forgotten once STOP COMPLETE sent it', async () => {
     const { api } = mountWithUnload()
     typeScu('150')
-    fireEvent.click(screen.getByRole('button', { name: /STOP COMPLETE/ }))
+    await finishOnHold()
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     // the mock state does not move: the card is back on the estimate, not the sent amount
     await waitFor(() => expect(valueInput()).toHaveValue('100'))

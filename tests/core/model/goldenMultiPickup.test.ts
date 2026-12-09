@@ -143,7 +143,8 @@ describe('golden multi-pickup cycle on the C2', () => {
     const beforeFirst = c.state
     const atA = c.plan()
     const confirm150 = confirmLegCommands(atA.hold.steps[0], { objectiveId: 'M:0', legId: 'M:0~p0' }, 150, { state: c.state, hold: atA.hold, stop: atA.stops[0]! })
-    expect(confirm150.map((cmd) => cmd.type)).toEqual(['box.placeConfirmed', 'cargo.pickedUp', 'leg.setScu', 'location.setCurrent'])
+    // no START move in the batch any more (SA-R1): START is already A here
+    expect(confirm150.map((cmd) => cmd.type)).toEqual(['box.placeConfirmed', 'cargo.pickedUp', 'leg.setScu'])
     c.apply('confirm 150 at the first pickup', confirm150)
     c.checkSpots('confirm 150 at the first pickup', beforeFirst, new Set(), new Set([...atA.hold.initial.placements, ...atA.hold.steps[0]!.placements].map(spotKey)))
     c.check('confirm 150 at the first pickup')

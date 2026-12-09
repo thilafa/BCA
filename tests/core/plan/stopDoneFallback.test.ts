@@ -91,14 +91,14 @@ describe('CONFIRM STOP on the client (the plan after JSON)', () => {
     const server = stopDoneCommands(ctxOf(store.state, store.plan))
     const client = stopDoneCommands(ctxOf(wire(store.state), wire(store.plan)))
     expect(client).toEqual(server)
-    expect(types(client)).toEqual(['cargo.delivered', 'location.setCurrent'])
+    expect(types(client)).toEqual(['stop.run', 'cargo.delivered', 'stop.done'])
     applyAndCheck(store, client, false)
   })
 
   it('a stop with both a drop and a pickup', () => {
     const store = setup()
     const client = stopDoneCommands(ctxOf(wire(store.state), wire(store.plan)))
-    expect(types(client)).toEqual(['cargo.delivered', 'cargo.pickedUp', 'location.setCurrent'])
+    expect(types(client)).toEqual(['stop.run', 'cargo.delivered', 'cargo.pickedUp', 'stop.done'])
     applyAndCheck(store, client)
   })
 
@@ -108,8 +108,8 @@ describe('CONFIRM STOP on the client (the plan after JSON)', () => {
     expect(adjusted.some((c) => c.type === 'cargo.delivered')).toBe(true)
     const hint: LogHint = { keys: [], side: 'dropoff', contractId: 'K', title: 'K-TITLE', specific: true, automatic: true, commodities: ['Iron'], parts: [{ objectiveId: 'K:0', legId: null }] }
     const scoped = stopDoneCommands(ctxOf(wire(store.state), wire(store.plan)), { scope: hint })
-    expect(types(scoped)).toEqual(['cargo.delivered'])
-    expect(types(logConfirmCommands(hint, { state: wire(store.state), plan: wire(store.plan) }))).toEqual(['cargo.delivered'])
+    expect(types(scoped)).toEqual(['stop.run', 'cargo.delivered'])
+    expect(types(logConfirmCommands(hint, { state: wire(store.state), plan: wire(store.plan) }))).toEqual(['stop.run', 'cargo.delivered'])
   })
 })
 
@@ -125,10 +125,10 @@ describe('CONFIRM STOP without hold boxes: by amount from the cargo lines', () =
     const plan = wire(store.plan)
     const bare = { ...plan, hold: { ...plan.hold, steps: plan.hold.steps.map((s) => ({ ...s, load: [], unload: [], placements: [] })) } }
     const batch = stopDoneCommands(ctxOf(wire(store.state), bare))
-    expect(batch.filter((c) => c.type !== 'box.placeConfirmed')).toEqual([
-      { type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 64 },
-      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', scu: 32 },
-      { type: 'location.setCurrent', origin: 'user', id: A }
+    expect(batch.filter((c) => c.type !== 'box.placeConfirmed' && c.type !== 'stop.run')).toEqual([
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 64, stop: expect.objectContaining({ id: `${A}#1` }) },
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', scu: 32, stop: expect.objectContaining({ id: `${A}#1` }) },
+      expect.objectContaining({ type: 'stop.done', origin: 'user', id: `${A}#1`, place: A, start: true })
     ])
     applyAndCheck(store, batch)
   })
@@ -137,10 +137,10 @@ describe('CONFIRM STOP without hold boxes: by amount from the cargo lines', () =
     const store = setup()
     const plan = wire(store.plan)
     const batch = stopDoneCommands(ctxOf(wire(store.state), { ...plan, hold: { ...plan.hold, steps: [] } }))
-    expect(batch).toEqual([
-      { type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 64 },
-      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', scu: 32 },
-      { type: 'location.setCurrent', origin: 'user', id: A }
+    expect(batch.filter((c) => c.type !== 'stop.run')).toEqual([
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 64, stop: expect.objectContaining({ id: `${A}#1` }) },
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'M:0', scu: 32, stop: expect.objectContaining({ id: `${A}#1` }) },
+      expect.objectContaining({ type: 'stop.done', origin: 'user', id: `${A}#1`, place: A, start: true })
     ])
     applyAndCheck(store, batch)
   })
@@ -151,10 +151,10 @@ describe('CONFIRM STOP without hold boxes: by amount from the cargo lines', () =
     // the plan still drops 64, but the state says nothing is aboard (the pickup was never recorded)
     const state: AppState = { ...wire(store.state), aboard: {} }
     const batch = stopDoneCommands(ctxOf(state, { ...plan, hold: { ...plan.hold, steps: [] } }))
-    expect(batch).toEqual([
+    expect(batch.filter((c) => c.type !== 'stop.run')).toEqual([
       { type: 'cargo.setAboard', origin: 'user', objectiveId: 'K:0', scu: 64 },
-      { type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 64 },
-      { type: 'location.setCurrent', origin: 'user', id: A }
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 64, stop: expect.objectContaining({ id: `${A}#1` }) },
+      expect.objectContaining({ type: 'stop.done', origin: 'user', id: `${A}#1`, place: A, start: true })
     ])
   })
 })

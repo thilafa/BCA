@@ -86,7 +86,8 @@ const mockBca = (setup: Setup = {}): BcaApi => {
   return api
 }
 
-const BAR = 'AT EVERUS HARBOR · NEXT ▸ RUIN STATION'
+// the ship is at the next stop: NEXT names it, as Route does (spec stop-advance §2.6)
+const BAR = 'NEXT ▸ EVERUS HARBOR'
 const card = (): HTMLElement => screen.getByRole('region', { name: 'HOLD' })
 const bar = (): HTMLElement => screen.getByRole('region', { name: 'NEXT STOP' })
 const symbol = (): HTMLElement => screen.getByRole('button', { name: 'BCA OVERLAY' })
@@ -135,7 +136,7 @@ describe('OverlayApp', () => {
     expect(within(card()).getByRole('button', { name: 'NEXT STEP' })).toBeTruthy()
   })
 
-  it('follows the step ticks and wraps', () => {
+  it('follows the step ticks and never wraps; one press past the last step asks FINISH', () => {
     const api = mockBca()
     const { rerender } = render(<OverlayApp />)
     expect(within(card()).getByText('1 / 3')).toBeTruthy()
@@ -146,10 +147,98 @@ describe('OverlayApp', () => {
     expect(within(card()).getByText('C · SERAPHIM STATION')).toBeTruthy()
     expect(within(card()).getByText('Titanium · 2 × 32 SCU')).toBeTruthy()
     expect(within(card()).getByText('1 CONTRACT · 64 SCU')).toBeTruthy()
-    vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks: -1 } })
+    vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks: 2 } })
     rerender(<OverlayApp />)
     expect(within(card()).getByText('3 / 3')).toBeTruthy()
     expect(within(card()).getByText('B · RUIN STATION')).toBeTruthy()
+    vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks: 3 } })
+    rerender(<OverlayApp />)
+    expect(within(card()).getByRole('dialog', { name: 'STOP DONE' })).toHaveTextContent('FINISH EVERUS HARBOR?')
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('presses while the overlay is hidden neither move the card nor reach the check (SA-R18)', () => {
+    const api = mockBca({ overlay: { hidden: true } })
+    const { rerender } = render(<OverlayApp />)
+    const at = (ticks: number, hidden: boolean): void => {
+      vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden, ticks } })
+      rerender(<OverlayApp />)
+    }
+    at(5, true)
+    at(5, false)
+    expect(within(card()).getByText('1 / 3')).toBeTruthy()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('a press past the check more than five seconds later asks again instead of recording (SA-R18)', () => {
+    vi.useFakeTimers()
+    try {
+      const api = mockBca()
+      const { rerender } = render(<OverlayApp />)
+      const at = (ticks: number): void => {
+        vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks } })
+        rerender(<OverlayApp />)
+      }
+      at(3)
+      vi.advanceTimersByTime(6000)
+      at(4)
+      expect(api.sendBatch).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1100)
+      at(5)
+      expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a stop with an estimate is not recorded from the overlay: the check says to finish on Route or Hold (SA-R18)', () => {
+    vi.useFakeTimers()
+    try {
+      const base = everusPlan()
+      const stops = [{ ...base.stops[0]!, picks: base.stops[0]!.picks.map((l) => ({ ...l, estimated: true })) }, ...base.stops.slice(1)]
+      const api = mockBca({ plan: { ...base, stops, nextStop: stops[0]! } })
+      const { rerender } = render(<OverlayApp />)
+      const at = (ticks: number): void => {
+        vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks } })
+        rerender(<OverlayApp />)
+      }
+      at(3)
+      expect(within(card()).getByRole('dialog', { name: 'STOP DONE' })).toHaveTextContent('FINISH ON ROUTE OR HOLD')
+      vi.advanceTimersByTime(1500)
+      at(4)
+      expect(api.sendBatch).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('F7 before the first step stays on it', () => {
+    const api = mockBca()
+    const { rerender } = render(<OverlayApp />)
+    vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks: -1 } })
+    rerender(<OverlayApp />)
+    expect(within(card()).getByText('1 / 3')).toBeTruthy()
+  })
+
+  it('a press past the check is DONE AS PLANNED only once it has shown for a second', () => {
+    vi.useFakeTimers()
+    try {
+      const api = mockBca()
+      const { rerender } = render(<OverlayApp />)
+      const at = (ticks: number): void => {
+        vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks } })
+        rerender(<OverlayApp />)
+      }
+      at(3)
+      at(4)
+      expect(api.sendBatch).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1100)
+      at(5)
+      expect(api.sendBatch).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(api.sendBatch).mock.calls[0]![0].at(-1)).toMatchObject({ type: 'stop.done', place: 'everus' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a new stop starts on step 1', () => {
@@ -312,7 +401,7 @@ describe('OverlayApp', () => {
     const withGold = { ...api, state: { ...api.state!, contracts: { C1: contract(), C9: gold } } }
     vi.mocked(useBca).mockReturnValue(withGold)
     const { rerender } = render(<OverlayApp />)
-    vi.mocked(useBca).mockReturnValue({ ...withGold, overlay: { mode: 'playing', hidden: false, ticks: -1 } })
+    vi.mocked(useBca).mockReturnValue({ ...withGold, overlay: { mode: 'playing', hidden: false, ticks: 2 } })
     rerender(<OverlayApp />)
     const props = lastCanvas()
     const markOf = (id: string): string => codeOf(props.codes!, props.boxes.find((b) => b.id === id)!.commodity)

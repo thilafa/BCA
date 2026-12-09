@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { Location } from '@core/data/reference'
 import { emptyState, type AppState } from '@core/model/types'
 import type { PlanStop } from '@core/plan/buildPlan'
-import { buildChartModel, defaultSystem, projectSystem, reorder, reorderedLocationIds, stopDoneCommands, stopSides } from '../../src/client/components/route/routeModel'
+import { buildChartModel, defaultSystem, projectSystem, reorder, reorderedLocationIds, stopSides } from '../../src/client/components/route/routeModel'
+import { allChecked, stopCompleteCommands, type StopContext } from '../../src/client/components/hold/holdModel'
+import type { HoldStep } from '@core/hold/types'
+/** STOP COMPLETE with every box checked (the old routeModel helper, kept here for these tests) */
+const stopDoneCommands = (step: HoldStep, stop: PlanStop, context: StopContext) => stopCompleteCommands(step, stop, allChecked(step), stop.locationId, context)
 import { holdViewOf, line, planView } from './bcaFixtures'
 
 const place = (id: string, system: Location['system'], x: number, y: number, over: Partial<Location> = {}): Location => ({
@@ -67,20 +71,17 @@ describe('stopDoneCommands', () => {
       { type: 'cargo.delivered', origin: 'user', objectiveId: 'A', scu: 4, boxIds: ['A#0'] },
       { type: 'cargo.delivered', origin: 'user', objectiveId: 'B', scu: 16, boxIds: ['B#0'] },
       { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'A', scu: 8, boxIds: ['A#1'], placements: [] },
-      { type: 'location.setCurrent', origin: 'user', id: 'seraphim' }
     ])
   })
   it('in manual mode also drops the first visit of the stop from the manual order (stops with no events advance)', () => {
     const idle = { ...planView().stops[0]!, locationId: 'a', picks: [], drops: [] }
     expect(done(idle, { manualOrder: ['b', 'a', 'c', 'a'] })).toEqual([
-      { type: 'location.setCurrent', origin: 'user', id: 'a' },
       { type: 'route.setManualOrder', origin: 'user', order: ['b', 'c', 'a'] }
     ])
     expect(done(idle, { manualOrder: ['a'] })).toEqual([
-      { type: 'location.setCurrent', origin: 'user', id: 'a' },
       { type: 'route.setManualOrder', origin: 'user', order: null }
     ])
-    expect(done(idle)).toEqual([{ type: 'location.setCurrent', origin: 'user', id: 'a' }])
+    expect(done(idle)).toEqual([])
   })
 })
 

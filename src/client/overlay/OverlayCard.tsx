@@ -29,6 +29,8 @@ export interface OverlayCardProps {
   measure: (el: HTMLElement | null) => void
   /** the edit-mode grips (DRAG, S / M / L, the corner), null while playing */
   chrome: ReactNode
+  /** one press past the last step: the FINISH check of the next stop, in place of the step's text (spec stop-advance §3.1) */
+  finish?: { title: string; lines: string[]; footer: string } | null
 }
 
 /** A destination step's title takes its destination's colour; UNLOAD stays in the text colour. */
@@ -38,7 +40,7 @@ const titleColor = (step: OverlayStep): string | undefined => (step.kind === 'lo
  * The hold card (§5.5): the selected step's title with ◀ ▶ and `n / N` (both only with two steps or more), its lines
  * and footer, then the hold in 3D with that step lit. With no steps, only the hold.
  */
-export function OverlayCard({ scene, steps, index, box, editing, opacity, codes, canvas, onStep, onDirection, measure, chrome }: OverlayCardProps): React.JSX.Element {
+export function OverlayCard({ scene, steps, index, box, editing, opacity, codes, canvas, onStep, onDirection, measure, chrome, finish = null }: OverlayCardProps): React.JSX.Element {
   const step = steps[index]
   const many = steps.length > 1
   const drawn = stepCanvas(scene, steps, index)
@@ -50,7 +52,23 @@ export function OverlayCard({ scene, steps, index, box, editing, opacity, codes,
       style={{ left: `${(box.x - box.width / 2) * 100}%`, top: `${box.y * 100}%`, width: `${box.width * 100}%`, opacity }}
     >
       {chrome}
-      {step && (
+      {finish && (
+        <div className="overlay-card-text" role="dialog" aria-label="STOP DONE">
+          <div className="overlay-card-head">
+            <button type="button" className="overlay-step" aria-label="PREVIOUS STEP" onClick={() => onStep(-1)}>
+              ◀
+            </button>
+            <h2 className="overlay-card-title">{finish.title}</h2>
+          </div>
+          {finish.lines.map((l) => (
+            <p key={l} className="overlay-card-line mono">
+              {l.endsWith(' (EST)') ? <>{l.slice(0, -' (EST)'.length)} <span className="amber">(EST)</span></> : l}
+            </p>
+          ))}
+          <p className="label overlay-card-footer">{finish.footer}</p>
+        </div>
+      )}
+      {!finish && step && (
         <div className="overlay-card-text">
           <div className="overlay-card-head">
             {many && (

@@ -182,13 +182,37 @@ export function stepIndex(ticks: number, base: number, count: number): number {
 }
 
 /**
- * AT: the held stop, else the current location unless a quantum arrival came after it. NEXT: the first stop of the
- * route not at AT.
+ * Where the card is (spec stop-advance §2.6, §3.1): a step, or — one press past the last step — the FINISH check of
+ * the next stop (`canFinish`: there is one, and it is not a held stop already recorded). Presses never wrap: past the
+ * first step or the check they are dropped by moving `base` (the anchor to store). `confirm`: a press past the check,
+ * its DONE AS PLANNED. With no steps, slot 0 shows none and slot 1 is the check.
+ */
+export function cardSlot(ticks: number, base: number, count: number, canFinish: boolean): { index: number; finish: boolean; base: number; confirm: boolean } {
+  const check = Math.max(count, 1)
+  const last = canFinish ? check : Math.max(count - 1, 0)
+  let pos = ticks - base
+  let anchor = base
+  let confirm = false
+  if (pos < 0) {
+    anchor = ticks
+    pos = 0
+  } else if (pos > last) {
+    confirm = canFinish
+    anchor = ticks - last
+    pos = last
+  }
+  const finish = canFinish && pos === check
+  return { index: Math.min(pos, Math.max(count - 1, 0)), finish, base: anchor, confirm }
+}
+
+/**
+ * AT: the held stop, else the current location unless a quantum arrival came after it. NEXT: the route's next stop, as
+ * Route names it (spec stop-advance §2.6); AT is left out when it is that stop.
  */
 export function barPlaces(state: Pick<AppState, 'currentLocation'>, plan: Pick<PlanView, 'stops'>, view: ViewState | null): { at: string | null; next: string | null } {
-  const at = view?.held?.locationId ?? (view?.arrivedSince ? null : state.currentLocation)
-  const next = plan.stops.find((s) => s.locationId !== at)?.locationId ?? null
-  return { at, next }
+  const here = view?.held?.locationId ?? (view?.arrivedSince ? null : state.currentLocation)
+  const next = plan.stops[0]?.locationId ?? null
+  return { at: here === next ? null : here, next }
 }
 
 /** `AT EVERUS HARBOR · NEXT ▸ RUIN STATION`, `NEXT ▸ RUIN STATION` or `NO ROUTE`, from display names. */

@@ -1,11 +1,8 @@
 import type { Location, SystemId } from '@core/data/reference'
-import type { HoldStep } from '@core/hold/types'
 import type { LogHint } from '@core/log/stopConfirm'
-import type { Command } from '@core/model/commands'
 import type { AppState } from '@core/model/types'
 import { DESTINATION_NOT_NAMED, isDestinationPlaceholder } from '@core/reader/normalize'
 import type { CargoLine, PlanStop, PlanView } from '@core/plan/buildPlan'
-import { allChecked, stopCompleteCommands, type StopContext } from '../hold/holdModel'
 
 export const SYSTEM_TABS: SystemId[] = ['stanton', 'pyro', 'nyx']
 export const DEFAULT_SYSTEM: SystemId = 'pyro'
@@ -32,10 +29,6 @@ export const reorderedLocationIds = (plan: PlanView, from: number, to: number): 
     from,
     to
   )
-
-/** Plan 1's STOP DONE: completes the next stop as planned, every box checked (see stopCompleteCommands). */
-export const stopDoneCommands = (step: HoldStep, stop: PlanStop, context: StopContext): Command[] =>
-  stopCompleteCommands(step, stop, allChecked(step), stop.locationId, context)
 
 /**
  * A GAME LOG line's words: what the game log reports done at the stop, then CONFIRM, with the commodities under

@@ -4,6 +4,7 @@ import type { Command } from '../../model/commands'
 import type { AppState } from '../../model/types'
 import type { PlanStop, PlanView } from '../../plan/buildPlan'
 import { confirmLegCommands } from '../../plan/stopCommands'
+import { stopVisit } from '../../plan/stopVisit'
 import type { ReadResult } from '../types'
 import { combineFreight, type FreightAlternative, type FreightEdits, type FreightTotals } from './combine'
 import { extraWords, matchFreightHeader, placeVocabulary } from './match'
@@ -253,7 +254,9 @@ export function planFreight(read: ReadResult, state: AppState, plan: PlanView | 
       const { stop, index } = stopOf(plan, leg)
       const step = index === null ? undefined : plan?.hold.steps[index]
       const hold = plan?.hold ?? { boxes: [], current: [], initial: { placements: [], offGrid: [], unplaced: [] }, hold: null }
-      commands.push(...confirmLegCommands(step, leg, scu, { state, hold: hold as PlanView['hold'], stop }))
+      // the read names the stop visit, so its pickup joins that visit's record and a finishing read closes it (SA-R2)
+      const visit = plan && index !== null ? stopVisit(state, plan, index) : null
+      commands.push(...confirmLegCommands(step, leg, scu, { state, hold: hold as PlanView['hold'], stop, ...(visit && { visit }) }))
     }
     const title = share.contractId ? (state.contracts[share.contractId]?.title ?? null) : (groups.find((g) => g.title !== null)?.title ?? null)
     return {

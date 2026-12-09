@@ -41,6 +41,8 @@ export interface BcaApi extends ConnectionSnapshot {
   setCamera(d: CameraDirection): Promise<AckResult>
   /** drops the held stop on every screen */
   releaseHeld(): Promise<AckResult>
+  /** REOPEN: takes back the batches that recorded a done stop visit (SA-R8) */
+  reopenStop(id: string): Promise<AckResult>
   /** switches the overlay between playing and editing; only the PC running BCA may */
   overlayMode(mode: OverlayRuntime['mode']): Promise<AckResult>
   /** steps the overlay's hold by one, as the previous / next hotkeys do; only the PC running BCA may */
@@ -123,6 +125,7 @@ export function useBca(): BcaApi {
       capturePreview: () => conn.capturePreview(),
       setCamera: (d) => conn.setCamera(d),
       releaseHeld: () => conn.releaseHeld(),
+      reopenStop: (id) => conn.reopenStop(id),
       overlayMode: (mode) => conn.overlayMode(mode),
       overlayStep: (delta) => conn.overlayStep(delta),
       flightAction: (id, half, holdMs) => conn.flightAction(id, half, holdMs),

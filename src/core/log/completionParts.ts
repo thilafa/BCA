@@ -40,8 +40,12 @@ export function completionMapping(state: AppState, completion: LogCompletion): C
   }
   // a multi-pickup contract: its legs are the log's pickup markers, and N is the marker
   if (c.objectives.some((o) => o.pickups.some((l) => l.source === 'log'))) {
-    const legs = c.objectives.flatMap((o) => o.pickups.filter((l) => l.id === `${o.id}~p${completion.index}`).map((l) => ({ objectiveId: o.id, legId: l.id })))
-    return legs.length === 1 ? { parts: legs, automatic: true } : null
+    const legs = c.objectives.flatMap((o) => o.pickups.filter((l) => l.id === `${o.id}~p${completion.index}`).map((l) => ({ objectiveId: o.id, legId: l.id, location: l.location })))
+    // SA-R11: objectives that share marker N (two commodities picked at one place) are all that pickup, when the
+    // marker names one known place for every one of them; else it stays ambiguous
+    const place = legs[0]?.location ?? null
+    if (legs.length === 0 || (legs.length > 1 && (place === null || legs.some((l) => l.location !== place)))) return null
+    return { parts: legs.map(({ objectiveId, legId }) => ({ objectiveId, legId })), automatic: true }
   }
   const found = objectiveNumbered(c, completion.index)
   const leg = found ? soleLeg(found.objective) : null

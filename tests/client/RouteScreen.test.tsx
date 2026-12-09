@@ -230,26 +230,26 @@ describe('RouteScreen', () => {
     const api = mockBca({ plan: planView({ stops: [idle, stops[1]!], nextStop: idle, method: 'manual' }) }, { manualOrder: ['tressler', 'seraphim'] })
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
-    fireEvent.click(screen.getByRole('button', { name: 'CONFIRM STOP' }))
+    fireEvent.click(screen.getByRole('button', { name: 'DONE AS PLANNED' }))
     expect(api.sendBatch).toHaveBeenCalledWith([
-      { type: 'location.setCurrent', origin: 'user', id: 'tressler' },
-      { type: 'route.setManualOrder', origin: 'user', order: ['seraphim'] }
+      { type: 'route.setManualOrder', origin: 'user', order: ['seraphim'] },
+      { type: 'stop.done', origin: 'user', id: 'tressler#1', place: 'tressler', start: true }
     ])
     await screen.findByRole('button', { name: 'STOP DONE' })
   })
 
-  it('STOP DONE sends one batch of deliveries, pickups and setCurrent', async () => {
+  it('STOP DONE sends one batch of deliveries and pickups of the stop visit, closed by stop.done (no setCurrent: SA-R1)', async () => {
     const stops = planView().stops
     const both = { ...stops[0]!, picks: [line({ objectiveId: 'C1:0', scu: 64 })], drops: [line({ objectiveId: 'C2:0', scu: 8, boxes: [8] })] }
     const api = mockBca({ plan: planView({ stops: [both, stops[1]!], nextStop: both }) }, { aboard: { 'C2:0': 8 } })
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
-    fireEvent.click(screen.getByRole('button', { name: 'CONFIRM STOP' }))
+    fireEvent.click(screen.getByRole('button', { name: 'DONE AS PLANNED' }))
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     expect(api.sendBatch).toHaveBeenCalledWith([
-      { type: 'cargo.delivered', origin: 'user', objectiveId: 'C2:0', scu: 8, boxIds: ['C2:0#0'] },
-      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'C1:0', scu: 64, boxIds: ['C1:0#0', 'C1:0#1', 'C1:0#2', 'C1:0#3'], placements: [] },
-      { type: 'location.setCurrent', origin: 'user', id: 'tressler' }
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'C2:0', scu: 8, boxIds: ['C2:0#0'], stop: { id: 'tressler#1' } },
+      { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'C1:0', scu: 64, boxIds: ['C1:0#0', 'C1:0#1', 'C1:0#2', 'C1:0#3'], placements: [], stop: { id: 'tressler#1' } },
+      { type: 'stop.done', origin: 'user', id: 'tressler#1', place: 'tressler', start: true }
     ])
     await screen.findByRole('button', { name: 'STOP DONE' })
   })
@@ -258,16 +258,30 @@ describe('RouteScreen', () => {
     mockBca({ sendBatch: vi.fn().mockResolvedValue({ ok: false, error: 'delivered more than is aboard' }) })
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
-    fireEvent.click(screen.getByRole('button', { name: 'CONFIRM STOP' }))
+    fireEvent.click(screen.getByRole('button', { name: 'DONE AS PLANNED' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('delivered more than is aboard')
   })
 
-  it('moving a card down sends the reordered location ids', async () => {
+  it('moving the next stop down asks FINISH first (SA-R19); SKIP sends the reordered location ids, recording nothing', async () => {
     const api = mockBca()
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Move stop 1 down' }))
+    expect(api.send).not.toHaveBeenCalled()
+    const check = screen.getByRole('dialog', { name: 'STOP DONE' })
+    expect(check).toHaveTextContent('FINISH PORT TRESSLER?')
+    fireEvent.click(within(check).getByRole('button', { name: 'SKIP' }))
+    expect(api.sendBatch).not.toHaveBeenCalled()
     expect(api.send).toHaveBeenCalledWith({ type: 'route.setManualOrder', origin: 'user', order: ['seraphim', 'tressler'] })
     await screen.findByRole('button', { name: 'STOP DONE' })
+  })
+
+  it('moving the next stop down, then DONE AS PLANNED: the stop is recorded, then the rest of the order applies (SA-R26)', async () => {
+    const api = mockBca()
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Move stop 1 down' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'DONE AS PLANNED' }))
+    expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(api.send).toHaveBeenCalledWith({ type: 'route.setManualOrder', origin: 'user', order: ['seraphim'] }))
   })
 
   it('AUTO-ORDER sends order null and MANUAL sends the current order', async () => {
@@ -286,7 +300,8 @@ describe('RouteScreen', () => {
   it('shows the server text when a reorder is rejected', async () => {
     mockBca({ send: vi.fn().mockResolvedValue({ ok: false, error: 'order is invalid' }) })
     render(<RouteScreen onOpenManifest={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Move stop 1 down' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Move stop 2 up' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'SKIP' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('order is invalid')
   })
 
@@ -349,7 +364,7 @@ describe('RouteScreen: the message stack over the map (route layout spec)', () =
     // a tap on the backdrop is swallowed: no new close path, only CONFIRM / CANCEL close the sheet
     fireEvent.click(backdrop)
     expect(screen.getByRole('dialog', { name: 'STOP DONE' })).toBeInTheDocument()
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'CANCEL' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'SKIP' }))
     expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull()
     expect(container.querySelector('.route-sheet-backdrop')).toBeNull()
   })
@@ -369,7 +384,7 @@ describe('RouteScreen: the message stack over the map (route layout spec)', () =
       // the sheet itself stays reachable
       expect(container.querySelector('.route-messages')).not.toHaveAttribute('inert')
       expect(screen.getByRole('dialog', { name: 'STOP DONE' }).closest('[inert]')).toBeNull()
-      fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'CANCEL' }))
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'SKIP' }))
       for (const el of behind(container)) expect(el).not.toHaveAttribute('inert')
     })
 

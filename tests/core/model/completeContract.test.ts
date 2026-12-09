@@ -224,10 +224,13 @@ describe('RESTORE of a completed contract', () => {
     ok(store.dispatch(drop('K', 8)))
     at(5)
     ok(store.dispatch(end('K')))
-    expect(store.state.run!.stops.at(-1)!.cargo).toEqual([{ contractId: 'K', side: 'drop', scu: 16, boxes: 2 }])
+    // SA-R3: the completion five minutes later is a record of its own (no same-place merge window any more)
+    const count = store.state.run!.stops.length
+    expect(store.state.run!.stops.slice(-2).map((s) => s.cargo)).toEqual([[{ contractId: 'K', side: 'drop', scu: 8, boxes: 1 }], [{ contractId: 'K', side: 'drop', scu: 8, boxes: 1 }]])
     ok(store.dispatch(restore('K')))
     expect(store.state.aboard['K:0']).toBe(8)
     expect(store.state.delivered['K:0']).toBe(8)
+    expect(store.state.run!.stops).toHaveLength(count - 1)
     expect(store.state.run!.stops.at(-1)!.cargo).toEqual([{ contractId: 'K', side: 'drop', scu: 8, boxes: 1 }])
   })
 
@@ -315,7 +318,7 @@ describe('the stops a completion records keep the run in time order (CC-R9)', ()
     expect(stops[2]!.leg).toEqual(legOf(A, C))
   })
 
-  it('an earlier stop at the same place joins only within STOP_MERGE_MS, either way in time', () => {
+  it('an earlier completion at the same place is a stop of its own, before the later one (SA-R3)', () => {
     const { store, at } = clocked()
     ok(store.dispatchAll([manual('K'), manual('L'), pick('K', 16), pick('L', 16)]))
     at(120)
@@ -326,14 +329,15 @@ describe('the stops a completion records keep the run in time order (CC-R9)', ()
     expect(store.state.run!.stops[1]!.cargo).toEqual([{ contractId: 'K', side: 'drop', scu: 16, boxes: 2 }])
   })
 
-  it('a completion logged a few minutes before the last stop there joins it', () => {
+  it('a completion logged a few minutes before the last stop there is a record of its own (SA-R3), the later one with no leg', () => {
     const { store, at } = clocked()
     ok(store.dispatchAll([manual('K'), manual('L'), pick('K', 16), pick('L', 16)]))
     at(120)
     ok(store.dispatch(drop('L', 16)))
     ok(store.dispatch({ type: 'contract.ended', origin: 'log', id: 'K', status: 'completed', at: '2026-12-08T11:50:00.000Z' }))
-    expect(places(store.state)).toEqual([B, A])
-    expect(store.state.run!.stops[1]!.cargo.map((c) => c.contractId)).toEqual(['L', 'K'])
+    expect(places(store.state)).toEqual([B, A, A])
+    expect(store.state.run!.stops.slice(1).map((s) => s.cargo.map((c) => c.contractId))).toEqual([['K'], ['L']])
+    expect(store.state.run!.stops[2]!.leg).toBeNull()
   })
 
   it('RESTORE that takes out a stop in the middle measures the next stop’s leg from the one before (CC-R3)', () => {

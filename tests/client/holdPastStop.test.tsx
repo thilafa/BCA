@@ -120,13 +120,15 @@ describe('SHOW IN HOLD', () => {
   it('opens on the next stop BEFORE LOADING', () => {
     const clear = vi.fn()
     const { rerender } = mount(null, clear)
-    fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+    // ▶ on the next stop asks FINISH; SKIP previews the stop after it (spec stop-advance §3.1)
+    fireEvent.click(screen.getByRole('button', { name: 'Finish this stop' }))
+    fireEvent.click(screen.getByRole('button', { name: 'SKIP' }))
     fireEvent.click(screen.getByRole('button', { name: 'AFTER LOADING' }))
     expect(screen.getByRole('button', { name: 'AFTER LOADING' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Previous stop' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Previous stop (view only)' })).not.toBeDisabled()
     rerender(<HoldScreen pastStop={REF} onClearPastStop={clear} />)
     expect(screen.getByRole('button', { name: 'BEFORE' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Previous stop' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Previous stop (view only)' })).toBeDisabled()
     expect(bright()).toEqual(STIMS)
   })
 

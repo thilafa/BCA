@@ -194,7 +194,7 @@ describe('HoldScreen with a held stop', () => {
     expect(screen.getByRole('region', { name: 'UNLOAD HERE' })).toBeTruthy()
     expect(lastCanvas().bright).not.toContain('held:L1#0')
     // back on the first position the held stop shows again
-    fireEvent.click(screen.getByRole('button', { name: 'Previous stop' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Previous stop (view only)' }))
     expect(screen.getByText(BANNER)).toBeTruthy()
   })
 

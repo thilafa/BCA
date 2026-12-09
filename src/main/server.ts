@@ -189,7 +189,7 @@ export interface ServerHandle {
 type Ack = Extract<ServerMsg, { type: 'ack' }>
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'telemetry.subscribe', 'telemetry.unsubscribe', 'overlay.mode', 'overlay.step', 'flight.action', 'flight.actionLog', 'screen.view', 'window.open', 'device.forget', 'read.report', 'captures.openFolder', 'firewall.fix']
+const MESSAGE_TYPES = ['command', 'batch', 'preview', 'undo', 'settings.update', 'log.resync', 'capture.preview', 'read.request', 'freight.teach', 'freight.forget', 'update.install', 'update.check', 'history.run', 'view.camera', 'view.release', 'stop.reopen', 'telemetry.subscribe', 'telemetry.unsubscribe', 'overlay.mode', 'overlay.step', 'flight.action', 'flight.actionLog', 'screen.view', 'window.open', 'device.forget', 'read.report', 'captures.openFolder', 'firewall.fix']
 const SCREEN_KINDS: readonly string[] = ['window', 'tablet', 'phone', 'browser']
 /** the storage slot of BCA's main window on this PC (src/main/index.ts); NEW WINDOW's take 2, 3… */
 const MAIN_WINDOW_SLOT = 1
@@ -686,7 +686,8 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       bodies: ref.bodies,
       undoableRead: store.undoableRead,
       historyIndex: index,
-      undoableArchive: store.undoableArchive
+      undoableArchive: store.undoableArchive,
+      reopenable: store.reopenable
     }
   }
   const lanIp = (): string | null => (lanBound ? pickLanAddress(interfaces()) : null)
@@ -833,6 +834,19 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
           // undone, the read can be applied again from its review
           appliedReads.delete(readId)
           undoView()
+          return { type: 'ack', requestId, ok: true }
+        }
+        case 'stop.reopen': {
+          const id: unknown = msg.id
+          if (typeof id !== 'string' || id === '') return { type: 'ack', requestId, ok: false, error: 'id must be a non-empty string' }
+          const r = store.reopen(id)
+          if (!r.ok) return { type: 'ack', requestId, ok: false, error: r.error }
+          // the stop is pending again: a held view of it (an AUTOMATIC confirm) goes like after any manual change
+          try {
+            opts.view?.afterManual([{ type: 'cargo.pickedUp' }])
+          } catch (e) {
+            logError('updating the shared view failed', e)
+          }
           return { type: 'ack', requestId, ok: true }
         }
         case 'settings.update': {

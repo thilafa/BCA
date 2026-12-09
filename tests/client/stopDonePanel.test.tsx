@@ -59,9 +59,9 @@ describe('STOP DONE opens the panel', () => {
     openStopDone()
     expect(panel()).toHaveTextContent('PICK 100 SCU · 7 BOX (EST)')
     expect(panel()).toHaveTextContent('DROP 16 SCU · 1 BOX')
-    const confirm = within(panel()).getByRole('button', { name: 'CONFIRM STOP' })
+    const confirm = within(panel()).getByRole('button', { name: 'DONE AS PLANNED' })
     expect(confirm).toHaveClass('primary', 'touch-target')
-    expect(within(panel()).getByRole('button', { name: 'ADJUST SCU' })).toHaveClass('touch-target')
+    expect(within(panel()).getByRole('button', { name: 'ADJUST' })).toHaveClass('touch-target')
     expect(api.sendBatch).not.toHaveBeenCalled()
   })
 
@@ -69,13 +69,13 @@ describe('STOP DONE opens the panel', () => {
     const api = mock()
     render(<RouteScreen onOpenManifest={() => {}} />)
     openStopDone()
-    fireEvent.click(within(panel()).getByRole('button', { name: 'CONFIRM STOP' }))
+    fireEvent.click(within(panel()).getByRole('button', { name: 'DONE AS PLANNED' }))
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     const batch = sent(api)
     expect(batch).toContainEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 100 })
     expect(batch).toContainEqual(expect.objectContaining({ type: 'cargo.pickedUp', objectiveId: 'M:0', legId: 'M:0~p0', scu: 100 }))
     expect(batch).toContainEqual(expect.objectContaining({ type: 'cargo.delivered', objectiveId: 'C1:0', scu: 16 }))
-    expect(batch.at(-1)).toEqual({ type: 'location.setCurrent', origin: 'user', id: 'tressler' })
+    expect(batch.at(-1)).toEqual(expect.objectContaining({ type: 'stop.done', place: 'tressler' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull())
   })
 
@@ -83,7 +83,7 @@ describe('STOP DONE opens the panel', () => {
     const api = mock()
     render(<RouteScreen onOpenManifest={() => {}} />)
     openStopDone()
-    fireEvent.click(within(panel()).getByRole('button', { name: 'CANCEL' }))
+    fireEvent.click(within(panel()).getByRole('button', { name: 'SKIP' }))
     expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull()
     expect(api.sendBatch).not.toHaveBeenCalled()
     expect(api.send).not.toHaveBeenCalled()
@@ -93,7 +93,7 @@ describe('STOP DONE opens the panel', () => {
 describe('ADJUST SCU', () => {
   const adjust = (): void => {
     openStopDone()
-    fireEvent.click(within(panel()).getByRole('button', { name: 'ADJUST SCU' }))
+    fireEvent.click(within(panel()).getByRole('button', { name: 'ADJUST' }))
   }
   const field = (name: RegExp): HTMLInputElement => within(panel()).getByRole('textbox', { name }) as HTMLInputElement
 
@@ -117,7 +117,7 @@ describe('ADJUST SCU', () => {
     const batch = sent(api)
     expect(batch).toContainEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 150 })
     expect(batch).toContainEqual(expect.objectContaining({ type: 'cargo.pickedUp', legId: 'M:0~p0', scu: 150 }))
-    expect(batch.at(-1)).toEqual({ type: 'location.setCurrent', origin: 'user', id: 'tressler' })
+    expect(batch.at(-1)).toEqual(expect.objectContaining({ type: 'stop.done', place: 'tressler' }))
   })
 
   it('by box counts: a stepper per box size the contract allows, the SCU total live', () => {
@@ -173,7 +173,7 @@ describe('the GAME LOG line opens the same panel, for its part', () => {
     expect(panel()).toHaveTextContent('PICK 100 SCU · 7 BOX (EST)')
     expect(panel()).toHaveTextContent('DROP —')
     expect(api.sendBatch).not.toHaveBeenCalled()
-    fireEvent.click(within(panel()).getByRole('button', { name: 'CONFIRM STOP' }))
+    fireEvent.click(within(panel()).getByRole('button', { name: 'DONE AS PLANNED' }))
     const batch = sent(api)
     expect(batch[0]).toEqual({ type: 'log.completionHandled', origin: 'user', key: 'M/pickup/0' })
     expect(batch).toContainEqual({ type: 'leg.setScu', origin: 'user', objectiveId: 'M:0', legId: 'M:0~p0', scu: 100 })
@@ -198,7 +198,9 @@ describe('never the Hold screen', () => {
     render(<App />)
     goTo('HOLD')
     expect(screen.getByText('STOP 1 / 2')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Next stop' }))
+    // ▶ on the next stop asks FINISH first; SKIP previews the stop after it (spec stop-advance §3.1)
+    fireEvent.click(screen.getByRole('button', { name: 'Finish this stop' }))
+    fireEvent.click(screen.getByRole('button', { name: 'SKIP' }))
     expect(screen.getByText(/STOP 2 \/ 2/)).toBeInTheDocument()
     goTo('ROUTE')
     goTo('HOLD')
@@ -217,30 +219,30 @@ describe('fix round 1 minors', () => {
 
   it('M1: CONFIRM STOP waits while what it would record is refused (a typed amount over the leg), saying why in amber', () => {
     renderPanel([row({ initial: 350 })])
-    expect(within(panel()).getByRole('button', { name: 'CONFIRM STOP' })).toBeDisabled()
+    expect(within(panel()).getByRole('button', { name: 'DONE AS PLANNED' })).toBeDisabled()
     expect(within(panel()).getByText('MORE THAN THE 300 SCU THIS LEG CAN HOLD (CONTRACT TOTAL 300 SCU)')).toHaveClass('amber')
-    expect(within(panel()).getByRole('button', { name: 'ADJUST SCU' })).toBeEnabled()
+    expect(within(panel()).getByRole('button', { name: 'ADJUST' })).toBeEnabled()
   })
 
   it('M6: the panel takes the focus on CONFIRM STOP; with nothing to adjust there is no ADJUST SCU', () => {
     renderPanel([])
-    expect(document.activeElement).toBe(within(panel()).getByRole('button', { name: 'CONFIRM STOP' }))
-    expect(within(panel()).queryByRole('button', { name: 'ADJUST SCU' })).toBeNull()
+    expect(document.activeElement).toBe(within(panel()).getByRole('button', { name: 'DONE AS PLANNED' }))
+    expect(within(panel()).queryByRole('button', { name: 'ADJUST' })).toBeNull()
   })
 
   it('route layout: both action rows (CONFIRM STOP and CONFIRM & NEXT) carry the sticky action row class', () => {
     renderPanel([row()])
     const actions = () => within(panel()).getByRole('button', { name: 'CANCEL' }).parentElement!
     expect(actions()).toHaveClass('stop-done-actions', 'sticky-actions')
-    expect(within(actions()).getByRole('button', { name: 'CONFIRM STOP' })).toBeInTheDocument()
-    fireEvent.click(within(panel()).getByRole('button', { name: 'ADJUST SCU' }))
+    expect(within(actions()).getByRole('button', { name: 'DONE AS PLANNED' })).toBeInTheDocument()
+    fireEvent.click(within(panel()).getByRole('button', { name: 'ADJUST' }))
     expect(actions()).toHaveClass('stop-done-actions', 'sticky-actions')
     expect(within(actions()).getByRole('button', { name: 'CONFIRM & NEXT' })).toBeInTheDocument()
   })
 
   it('M5: box counts of a known amount say the planned boxes making that total are recorded', () => {
     renderPanel([row({ key: 'drop:C1:0', side: 'drop', legId: null, objectiveId: 'C1:0', commodity: 'Agricium', planned: 16, boxes: [16], estimated: false, initial: 16, legAmount: false, max: 16 })])
-    fireEvent.click(within(panel()).getByRole('button', { name: 'ADJUST SCU' }))
+    fireEvent.click(within(panel()).getByRole('button', { name: 'ADJUST' }))
     fireEvent.click(within(panel()).getByRole('button', { name: 'BOX COUNT' }))
     expect(within(panel()).getByRole('group', { name: 'DROP Agricium' })).toHaveTextContent('THE PLANNED BOXES MAKING THIS TOTAL ARE RECORDED')
   })
@@ -274,11 +276,11 @@ describe('owner bug: CONFIRM STOP on the plan the client gets (JSON: nextStop is
     expect(api.plan!.nextStop).not.toBe(api.plan!.stops[0])
     render(<RouteScreen onOpenManifest={() => {}} />)
     openStopDone()
-    fireEvent.click(within(panel()).getByRole('button', { name: 'CONFIRM STOP' }))
+    fireEvent.click(within(panel()).getByRole('button', { name: 'DONE AS PLANNED' }))
     const batch = sent(api)
     expect(batch.length).toBeGreaterThan(0)
     expect(batch).toContainEqual(expect.objectContaining({ type: 'cargo.delivered', objectiveId: 'C1:0', scu: 16 }))
-    expect(batch.at(-1)).toEqual({ type: 'location.setCurrent', origin: 'user', id: 'tressler' })
+    expect(batch.at(-1)).toEqual(expect.objectContaining({ type: 'stop.done', place: 'tressler' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull())
   })
 
@@ -286,13 +288,13 @@ describe('owner bug: CONFIRM STOP on the plan the client gets (JSON: nextStop is
     const api = onWire(mock({ 'M/pickup/0': { missionId: 'M', side: 'pickup', index: 0, at: '2026-11-27T01:30:00.000Z', handled: false, stop: 'tressler' } }))
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(within(document.querySelector('.route-side .stop-card.next') as HTMLElement).getByRole('button', { name: /GAME LOG: PICKUP DONE/ }))
-    fireEvent.click(within(panel()).getByRole('button', { name: 'CONFIRM STOP' }))
+    fireEvent.click(within(panel()).getByRole('button', { name: 'DONE AS PLANNED' }))
     expect(sent(api)).toContainEqual(expect.objectContaining({ type: 'cargo.pickedUp', legId: 'M:0~p0', scu: 100 }))
   })
 
   it('with nothing to record the panel says so in amber and CONFIRM STOP waits', () => {
     render(<StopDonePanel place="Port Tressler" rows={[]} busy={false} nothingToRecord onConfirm={vi.fn()} onCancel={vi.fn()} />)
     expect(within(panel()).getByText('NOTHING TO RECORD AT THIS STOP')).toHaveClass('amber')
-    expect(within(panel()).getByRole('button', { name: 'CONFIRM STOP' })).toBeDisabled()
+    expect(within(panel()).getByRole('button', { name: 'DONE AS PLANNED' })).toBeDisabled()
   })
 })

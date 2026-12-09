@@ -61,6 +61,25 @@ export type ManualContract = Omit<Contract, 'objectives'> & { objectives: Manual
 
 export type EditableField = 'title' | 'reward' | 'maxBoxSize' | 'commodity' | 'scuTotal' | 'pickup' | 'destination'
 
+/** a cargo command's stop visit (`<place>#<n>`, plan/stopVisit) and the work time (absent: the store's clock) */
+export interface StopTag {
+  id: string
+  at?: string
+  /** the run the visit belongs to (visit numbers restart with each run): a batch of another run is refused (SA-R29) */
+  run?: string
+}
+
+/** a stop batch built for a run that has since been archived (a delayed second device): refused whole (SA-R29) */
+export const STOP_FROM_ANOTHER_RUN = 'STOP FROM AN ARCHIVED RUN'
+
+/** a stop batch names a run that is not the current one */
+const wrongRun = (state: AppState, run: unknown): boolean => run !== undefined && run !== (state.run?.id ?? null)
+
+/** the refusal of a second `stop.done` for one visit (a double tap, another tablet, a stale screen): nothing is wrong */
+export const STOP_ALREADY_DONE = 'STOP ALREADY DONE'
+/** a log START this recent at another place wins over STOP DONE's (SA-R1) */
+export const LOG_START_FRESH_MS = 30 * 60_000
+
 export type Command =
   /** `reward`: when the accepted event names one, a scanned contract with another reward is not bound to it */
   | { type: 'contract.accepted'; origin: Origin; id: string; title: string; acceptedAt: string; rawPickup: string | null; reward?: number | null }
@@ -103,6 +122,8 @@ export type Command =
       placements?: BoxPlacement[]
       /** the pickup leg the cargo came from (default: the objective's only leg); adds to its `collected` */
       legId?: string
+      /** the stop visit it belongs to and the real work time (spec stop-advance §1); absent: none named */
+      stop?: StopTag
     }
   | {
       type: 'cargo.delivered'
@@ -111,7 +132,23 @@ export type Command =
       scu: number
       /** which aboard boxes left (ids before the command); without it they are guessed in pull order */
       boxIds?: string[]
+      /** the stop visit it belongs to and the real work time (spec stop-advance §1); absent: none named */
+      stop?: StopTag
     }
+  /**
+   * a stop visit finished (STOP DONE, the FINISH check, a departure answer): refused when the run already finished
+   * that visit (SA-R4). `start`: the owner is at the stop now, so START may move there (SA-R1); `at`: the work time
+   */
+  | { type: 'stop.done'; origin: Origin; id: string; place: string; at?: string; start?: boolean; run?: string }
+  /** the game log saw the ship leave a place with stop work not recorded (the departure card); one per place */
+  | { type: 'stop.left'; origin: 'log'; place: string; at: string; scu: number; since?: string | null; visit?: string; parts?: string[] }
+  /**
+   * first in every stop batch (plan/stopVisit withVisit): the run the batch was built in. Refused when another run is
+   * current, so the whole batch is refused before any command of it applies, whatever kinds it holds (SA-R31)
+   */
+  | { type: 'stop.run'; origin: Origin; run: string }
+  /** NOT DONE on the departure card: the work stays pending, the card goes */
+  | { type: 'departure.dismiss'; origin: 'user'; place: string }
   | { type: 'route.setManualOrder'; origin: 'user'; order: string[] | null }
   | { type: 'location.setCurrent'; origin: Origin; id: string | null }
   | { type: 'location.setElevatorOverride'; origin: 'user'; id: string; value: boolean | null }
@@ -1000,7 +1037,7 @@ function locationFromLog(state: AppState, cmd: Extract<Command, { type: 'locatio
   if (id === null || !ref.locationById.has(id)) return fail('not a known place')
   const set = state.currentLocationSet
   if (set && cmd.at <= set.at) return ok(state)
-  return ok({ ...state, currentLocation: id, currentLocationSet: { origin: 'log', at: cmd.at } })
+  return ok(leftElsewhere({ ...state, currentLocation: id, currentLocationSet: { origin: 'log', at: cmd.at } }, id))
 }
 
 /**
@@ -1014,6 +1051,87 @@ export function applyCommand(state: AppState, cmd: Command, ref: ReferenceData, 
 
 /** a log time when it is one, else `now` */
 const timeOr = (at: unknown, now: string): string => (typeof at === 'string' && !Number.isNaN(Date.parse(at)) ? at : now)
+
+/** the departures without the one at `place` (the field goes when none is left) */
+function withoutDeparture(state: AppState, place: string): AppState {
+  const left = (state.departures ?? []).filter((d) => d.place !== place)
+  if (left.length === (state.departures ?? []).length) return state
+  if (left.length > 0) return { ...state, departures: left }
+  const { departures: _gone, ...rest } = state
+  return rest
+}
+
+/**
+ * STOP DONE moves START to the stop (the owner is there) unless START is there already, or the game log placed the
+ * ship at another place within LOG_START_FRESH_MS (SA-R1): a catch-up confirm never pulls START back.
+ */
+function startMoves(state: AppState, place: string, now: string): boolean {
+  if (state.currentLocation === place) return false
+  const set = state.currentLocationSet
+  return !(set?.origin === 'log' && Date.parse(now) - Date.parse(set.at) <= LOG_START_FRESH_MS)
+}
+
+/** `stop.done`: a visit is finished once (SA-R4); its departure card goes; START moves only by startMoves */
+function finishStop(state: AppState, cmd: Extract<Command, { type: 'stop.done' }>, ref: ReferenceData, now: string): ApplyResult {
+  if (typeof cmd.id !== 'string' || !cmd.id.includes('#')) return fail('id must be a stop visit')
+  if (typeof cmd.place !== 'string' || !ref.locationById.has(cmd.place)) return fail(`unknown location ${String(cmd.place)}`)
+  if (wrongRun(state, cmd.run)) return fail(STOP_FROM_ANOTHER_RUN)
+  if (state.run?.doneStops?.includes(cmd.id)) return fail(STOP_ALREADY_DONE)
+  const next = withoutDeparture(state, cmd.place)
+  if (cmd.start !== true || !startMoves(state, cmd.place, now)) return ok(next)
+  // START moves to the stop: the open visits elsewhere were left, as with any START change (SA-R28)
+  return ok(leftElsewhere({ ...next, currentLocation: cmd.place, currentLocationSet: { origin: 'user', at: now } }, cmd.place))
+}
+
+/** `stop.left`: the log saw the ship leave a place with work not recorded; one card per place, the first kept */
+function recordDeparture(state: AppState, cmd: Extract<Command, { type: 'stop.left' }>, ref: ReferenceData): ApplyResult {
+  if (cmd.origin !== 'log') return fail('departures come from the game log')
+  if (typeof cmd.place !== 'string' || !ref.locationById.has(cmd.place)) return fail(`unknown location ${String(cmd.place)}`)
+  if (typeof cmd.at !== 'string' || Number.isNaN(Date.parse(cmd.at))) return fail('at must be a timestamp')
+  if (typeof cmd.scu !== 'number' || !Number.isFinite(cmd.scu) || cmd.scu < 0) return fail('scu must be a number >= 0')
+  const visit = typeof cmd.visit === 'string' && cmd.visit.includes('#') ? cmd.visit : undefined
+  const since = typeof cmd.since === 'string' && !Number.isNaN(Date.parse(cmd.since)) ? cmd.since : null
+  // one card per place: the same stay's card stays as first raised; a card from an earlier stay (the ship came back
+  // after it) or about another visit is replaced (SA-R16)
+  const old = state.departures?.find((d) => d.place === cmd.place)
+  const laterStay = old !== undefined && since !== null && Date.parse(since) > Date.parse(old.at)
+  if (old && !laterStay && (visit === undefined || old.visit === visit)) return ok(state)
+  const others = (state.departures ?? []).filter((d) => d.place !== cmd.place)
+  const parts = Array.isArray(cmd.parts) ? cmd.parts.filter((p) => typeof p === 'string') : undefined
+  const card = { place: cmd.place, at: cmd.at, scu: cmd.scu, since, ...(visit !== undefined && { visit }), ...(parts && { parts }) }
+  // the visit the card asks about was left: later work there starts a new one (SA-R22)
+  return ok(markLeft({ ...state, departures: [...others, card] }, visit !== undefined ? [visit] : []))
+}
+
+/**
+ * NOT DONE on a YOU LEFT card: the card goes and the visit it asked about is closed unfinished (`Run.closedStops`), so
+ * work there later is a visit of its own, never that visit's old record (SA-R17).
+ */
+function dismissDeparture(state: AppState, place: string): ApplyResult {
+  const card = state.departures?.find((d) => d.place === place && !d.notDone)
+  if (!card) return fail('NO DEPARTURE TO ANSWER THERE')
+  // kept, answered, so the same stay never asks again (SA-R23); a new stay replaces it
+  const next: AppState = { ...state, departures: (state.departures ?? []).map((d) => (d === card ? { ...d, notDone: true as const } : d)) }
+  const run = next.run
+  const visit = card.visit
+  // a visit with no work recorded under it is not closed: it burns no number (SA-R23)
+  const worked = visit !== undefined && (run?.stops ?? []).some((s) => s.id === visit)
+  if (!run || visit === undefined || !worked || run.doneStops?.includes(visit) || run.closedStops?.includes(visit)) return ok(next)
+  return ok({ ...next, run: { ...run, closedStops: [...(run.closedStops ?? []), visit] } })
+}
+
+/** the visits recorded under some ids, still open (not finished, closed or left), marked left (SA-R22) */
+function markLeft(state: AppState, ids: readonly string[]): AppState {
+  const run = state.run
+  if (!run || ids.length === 0) return state
+  const ended = new Set([...(run.doneStops ?? []), ...(run.closedStops ?? []), ...(run.leftStops ?? [])])
+  const fresh = [...new Set(ids)].filter((id) => !ended.has(id) && run.stops.some((s) => s.id === id))
+  return fresh.length === 0 ? state : { ...state, run: { ...run, leftStops: [...(run.leftStops ?? []), ...fresh] } }
+}
+
+/** the ship is now at place (a log location, a START change): the open visits elsewhere were left (SA-R22) */
+const leftElsewhere = (state: AppState, place: string | null): AppState =>
+  markLeft(state, (state.run?.stops ?? []).flatMap((s) => (s.id !== undefined && s.place !== place ? [s.id] : [])))
 
 /** the contract a command from the game log's lines names */
 function loggedContract(cmd: Command): string | null {
@@ -1155,6 +1273,8 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return editField(state, cmd, ref, now)
     case 'cargo.pickedUp':
     case 'cargo.delivered':
+      // a stop batch of an archived run is refused before any cargo moves (SA-R29)
+      if (wrongRun(state, cmd.stop?.run)) return fail(STOP_FROM_ANOTHER_RUN)
       return withUserCargo(state, moveCargo(state, cmd, ref), cmd, now)
     case 'route.setManualOrder':
       if (cmd.order !== null && cmd.order.some((id) => !ref.locationById.has(id))) return fail('order contains an unknown location')
@@ -1162,10 +1282,20 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
     case 'location.setCurrent':
       if (cmd.id !== null && !ref.locationById.has(cmd.id)) return fail(`unknown location ${cmd.id}`)
       // a manual change wins until the next log location event (see locationFromLog)
-      if (cmd.origin === 'user') return ok({ ...state, currentLocation: cmd.id, currentLocationSet: { origin: 'user', at: now } })
-      return ok({ ...state, currentLocation: cmd.id })
+      if (cmd.origin === 'user') return ok(leftElsewhere({ ...state, currentLocation: cmd.id, currentLocationSet: { origin: 'user', at: now } }, cmd.id))
+      return ok(leftElsewhere({ ...state, currentLocation: cmd.id }, cmd.id))
     case 'location.fromLog':
       return locationFromLog(state, cmd, ref)
+    case 'stop.done':
+      return finishStop(state, cmd, ref, now)
+    case 'stop.run':
+      return typeof cmd.run === 'string' && !wrongRun(state, cmd.run) ? ok(state) : fail(STOP_FROM_ANOTHER_RUN)
+    case 'stop.left':
+      return recordDeparture(state, cmd, ref)
+    case 'departure.dismiss': {
+      if (cmd.origin !== 'user') return fail('answering a departure is user-only')
+      return dismissDeparture(state, cmd.place)
+    }
     case 'log.objectiveCompleted':
       return recordCompletion(state, cmd, ref)
     case 'log.completionHandled':

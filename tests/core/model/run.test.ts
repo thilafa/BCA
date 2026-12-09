@@ -5,8 +5,8 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadReferenceData } from '@core/data/load'
 import { autoConfirmBatch, logConfirmCommands, logHints } from '@core/log/stopConfirm'
-import type { Command } from '@core/model/commands'
-import { MAX_HISTORY_RUNS, NOTHING_TO_ARCHIVE, STOP_MERGE_MS, contractEarning, migratedRun } from '@core/model/run'
+import { STOP_ALREADY_DONE, type Command } from '@core/model/commands'
+import { MAX_HISTORY_RUNS, NOTHING_TO_ARCHIVE, contractEarning, migratedRun } from '@core/model/run'
 import { Store } from '@core/model/store'
 import { completionKey, emptyState, type AppState, type PickupLeg } from '@core/model/types'
 import { nextStopIndex } from '@core/plan/buildPlan'
@@ -90,6 +90,7 @@ describe('recording stops from every completion path', () => {
     const stops = store.state.run!.stops
     expect(stops).toHaveLength(1)
     expect(stops[0]).toEqual({
+      id: `${A}#1`,
       place: A,
       at: '2026-11-27T10:05:00.000Z',
       cargo: [
@@ -161,18 +162,48 @@ describe('recording stops from every completion path', () => {
     expect(store.state.run!.stops).toEqual([expect.objectContaining({ place: A, cargo: [{ contractId: 'K', side: 'drop', scu: 8, boxes: 1 }] })])
   })
 
-  it('joins cargo at the same place within the merge window; a later visit is a stop of its own with its own leg', () => {
+  it('untagged cargo joins a record only at the same place and the very same time; later is a stop of its own (SA-R3)', () => {
     const { store, at } = setup()
-    ok(store.dispatch({ type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 8 }))
-    at(10)
-    ok(store.dispatch({ type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 8 }))
+    ok(store.dispatchAll([
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 8 },
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 8 }
+    ]))
     expect(store.state.run!.stops).toHaveLength(1)
     expect(store.state.run!.stops[0]!.cargo).toEqual([{ contractId: 'K', side: 'drop', scu: 16, boxes: 2 }])
-    at(10 + STOP_MERGE_MS / 60_000 + 1)
+    at(10)
     ok(store.dispatch({ type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 8 }))
     expect(store.state.run!.stops).toHaveLength(2)
     // the same place again: no leg flown
     expect(store.state.run!.stops[1]!.leg).toBeNull()
+  })
+
+  it('a visit’s work joins its record whatever the time; the next visit to the place is its own (SA-R2)', () => {
+    const { store, at } = setup()
+    ok(store.dispatch({ type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 8, stop: { id: `${A}#1` } }))
+    at(45)
+    ok(store.dispatchAll([
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 8, stop: { id: `${A}#1` } },
+      { type: 'stop.done', origin: 'user', id: `${A}#1`, place: A }
+    ]))
+    expect(store.state.run!.stops).toEqual([expect.objectContaining({ id: `${A}#1`, at: T0, cargo: [{ contractId: 'K', side: 'drop', scu: 16, boxes: 2 }] })])
+    expect(store.state.run!.doneStops).toEqual([`${A}#1`])
+    // the same visit again is refused whole (SA-R4)
+    const again = store.dispatchAll([
+      { type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 8, stop: { id: `${A}#1` } },
+      { type: 'stop.done', origin: 'user', id: `${A}#1`, place: A }
+    ])
+    expect(again).toEqual({ ok: false, error: `1: ${STOP_ALREADY_DONE}` })
+    at(50)
+    ok(store.dispatch({ type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 8, stop: { id: `${A}#2` } }))
+    expect(store.state.run!.stops.map((s) => s.id)).toEqual([`${A}#1`, `${A}#2`])
+  })
+
+  it('a catch-up record goes where its work time puts it, its leg from where the ship was then', () => {
+    const { store, at } = setup()
+    at(60)
+    // stamped at minute 5 (the work time), recorded at minute 60
+    ok(store.dispatch({ type: 'cargo.delivered', origin: 'user', objectiveId: 'K:0', scu: 8, stop: { id: `${A}#1`, at: '2026-11-27T10:05:00.000Z' } }))
+    expect(store.state.run!.stops[0]).toMatchObject({ id: `${A}#1`, at: '2026-11-27T10:05:00.000Z', leg: qtLeg(ref.locationById.get(B), ref.locationById.get(A), ref.locations) })
   })
 
   it('UNDO takes the stop record back with its cargo', () => {
@@ -211,10 +242,11 @@ describe('stop moves (past stops)', () => {
         ])
       ])
     )
-    ok(store.dispatch({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'N:0', legId: 'N:0~p0', scu: 16 }))
+    const stop = { id: `${A}#1` }
+    ok(store.dispatch({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'N:0', legId: 'N:0~p0', scu: 16, stop }))
     at(5)
-    ok(store.dispatch({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'N:0', legId: 'N:0~p0', scu: 16 }))
-    ok(store.dispatch({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'N:1', legId: 'N:1~p0', scu: 16 }))
+    ok(store.dispatch({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'N:0', legId: 'N:0~p0', scu: 16, stop }))
+    ok(store.dispatch({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'N:1', legId: 'N:1~p0', scu: 16, stop }))
     const stops = store.state.run!.stops
     expect(stops).toHaveLength(1)
     expect(stops[0]!.cargo).toEqual([{ contractId: 'N', side: 'pick', scu: 48, boxes: 3 }])

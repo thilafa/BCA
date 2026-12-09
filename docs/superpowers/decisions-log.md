@@ -177,3 +177,17 @@ Owner decisions, in plain words. Spec `docs/superpowers/specs/2026-12-06-lan-cap
   Fire HD 10, and that the 12 cargo colours in COLOR BY · CARGO tell apart in game light.
 - **REVIEW — contract drawer on the Fire HD 10.** Groups, MAX BOX buttons, the capture thumbnail and VIEW in
   landscape and portrait.
+
+## Stop advance (2026-12-08)
+
+The owner chose model A (advancing is STOP DONE behind FINISH <STOP>?) plus model B's YOU LEFT card, after the record
+fixes of model C, in one release (spec `docs/superpowers/specs/2026-12-08-stop-advance-design.md`, rulings SA-R1..R13).
+
+- **REVIEW — YOU LEFT in game.** Leave a stop without confirming it and quantum away: the Route (and Hold) shows
+  YOU LEFT <STOP> · <n> SCU NOT RECORDED; DONE records it without moving START; NOT DONE keeps it in the route.
+- **REVIEW — overlay FINISH.** Press NEXT STEP past the last step: the card asks FINISH <STOP>?; a second press after
+  a second records the stop as planned (SA-R13).
+- **REVIEW — estimates on Hold.** STOP COMPLETE no longer asks ENTER SCU HERE FIRST: the FINISH check names the
+  estimate (EST) and DONE AS PLANNED records it (SA-R5). Say if Hold should keep refusing estimates.
+- **REVIEW — REOPEN.** Open a done stop on Route and press REOPEN: its cargo goes back and the stop is pending again;
+  with a later stop that moved the same cargo it asks to reopen that one first (SA-R8).

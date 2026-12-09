@@ -5,7 +5,7 @@ import { legPath, singleLeg } from '../core/model/legs'
 import { sanitizeLocationColors, withLocationColors } from '../core/model/locationColors'
 import { recentShipsOf } from '../core/model/recentShips'
 import { migratedRun } from '../core/model/run'
-import { BOX_SIZES, emptyState, MAX_CONTRACT_READS, type AppState, type ArchivedRun, type Contract, type ContractRead, type PlanSnapshot, type Run, type RunTotals, type StopCargo, type StopMove, type StopRecord } from '../core/model/types'
+import { BOX_SIZES, emptyState, MAX_CONTRACT_READS, type AppState, type ArchivedRun, type Contract, type ContractRead, type Departure, type PlanSnapshot, type Run, type RunTotals, type StopCargo, type StopMove, type StopRecord } from '../core/model/types'
 
 const chains = new Map<string, Promise<void>>()
 
@@ -314,6 +314,7 @@ const isLeg = (v: unknown): boolean =>
 function stopOf(v: unknown): StopRecord | null {
   if (!isObject(v) || !(typeof v.place === 'string' || v.place === null) || !isTime(v.at) || !Array.isArray(v.cargo) || !isLeg(v.leg ?? null)) return null
   return {
+    ...(typeof v.id === 'string' && { id: v.id }),
     place: v.place,
     at: v.at,
     cargo: v.cargo.filter(isCargo),
@@ -344,8 +345,23 @@ function runOf(v: unknown): Run | null | undefined {
     stops: stopsOf(v.stops),
     contractIds: v.contractIds.filter((id) => typeof id === 'string'),
     origin: typeof v.origin === 'string' ? v.origin : null,
+    ...(Array.isArray(v.doneStops) && { doneStops: v.doneStops.filter((id) => typeof id === 'string') }),
+    ...(Array.isArray(v.closedStops) && { closedStops: v.closedStops.filter((id) => typeof id === 'string') }),
+    ...(Array.isArray(v.leftStops) && { leftStops: v.leftStops.filter((id) => typeof id === 'string') }),
     ...plansOf(v.plans)
   }
+}
+
+/** the departure cards as saved (spec stop-advance §4); malformed ones dropped, absent when none is left */
+function departuresOf(v: unknown): Pick<AppState, 'departures'> {
+  if (!Array.isArray(v)) return {}
+  const kept = v.filter(
+    (d): d is Departure =>
+      isObject(d) && typeof d.place === 'string' && isTime(d.at) && amount(d.scu) && (d.since === null || isTime(d.since)) && (d.visit === undefined || typeof d.visit === 'string') &&
+      (d.parts === undefined || (Array.isArray(d.parts) && d.parts.every((p) => typeof p === 'string'))) &&
+      (d.notDone === undefined || d.notDone === true)
+  )
+  return kept.length > 0 ? { departures: kept } : {}
 }
 
 const isTotals = (v: unknown): v is RunTotals =>
@@ -457,7 +473,7 @@ export function loadState(file: string, now: string = new Date().toISOString()):
               boxOffGrid: Array.isArray(parsed.boxOffGrid) ? parsed.boxOffGrid.filter((id) => typeof id === 'string') : []
             }
           : { ...withLegs(parsed), boxOffGrid: [] }
-      const { history: _history, historyFolded: _folded, ...saved } = parsed as AppState
+      const { history: _history, historyFolded: _folded, departures: _departures, ...saved } = parsed as AppState
       // v4 (Polish 4) keeps the run; an older file (or a malformed run) starts one as of its active contracts
       const run = parsed.version === 4 ? runOf((parsed as Partial<AppState>).run) : undefined
       // the archived runs state.json carries only while history.json could not be written (I2); merged by the caller
@@ -479,7 +495,8 @@ export function loadState(file: string, now: string = new Date().toISOString()):
         userCargoAt: stampsOf((parsed as Partial<AppState>).userCargoAt),
         removedContracts: removedContractsOf((parsed as Partial<AppState>).removedContracts),
         recentShips: recentShipsOf((parsed as Partial<AppState>).recentShips),
-        aboardBoxes: aboardBoxesOf((parsed as Partial<AppState>).aboardBoxes)
+        aboardBoxes: aboardBoxesOf((parsed as Partial<AppState>).aboardBoxes),
+        ...departuresOf((parsed as Partial<AppState>).departures)
       })
     }
   } catch {

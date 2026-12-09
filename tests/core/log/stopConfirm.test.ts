@@ -7,6 +7,7 @@ import { ALREADY_CONFIRMED, applyCommand, type Command } from '@core/model/comma
 import { completionKey, emptyState, type AppState, type PickupLeg } from '@core/model/types'
 import { buildPlan, type PlanView } from '@core/plan/buildPlan'
 import { allChecked, settledCompletions, stopCompleteCommands } from '@core/plan/stopCommands'
+import { stopVisit, withVisit } from '@core/plan/stopVisit'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
@@ -151,10 +152,23 @@ describe('logConfirmCommands: STOP DONE for the part the log covered', () => {
     // the completions first (a second device fails on them), then STOP DONE itself, which would settle them quietly
     const mine = [completionKey('L', 'pickup', 0), completionKey('L', 'pickup', 1)]
     expect(stopDone.filter((c) => c.type === 'log.completionHandled').map((c) => (c as { key: string }).key)).toEqual(mine)
-    expect(logConfirmCommands(hint!, { state: s, plan: p })).toEqual([
-      ...mine.map((key) => ({ type: 'log.completionHandled', origin: 'user', key })),
-      ...stopDone.filter((c) => c.type !== 'log.completionHandled')
-    ])
+    // the cargo names the visit at the completions' log time, and the finished visit closes the batch (SA-R2, SA-R4)
+    const visit = stopVisit(s, p, 0, mine)!
+    expect(visit.at).toBe(s.logCompletions![mine[1]!]!.at)
+    expect(logConfirmCommands(hint!, { state: s, plan: p })).toEqual(
+      withVisit([...mine.map((key): Command => ({ type: 'log.completionHandled', origin: 'user', key })), ...stopDone.filter((c) => c.type !== 'log.completionHandled')], visit, true)
+    )
+  })
+
+  it('records the part by amount when there is no hold step (bug 10: it marked the line done and moved nothing)', () => {
+    const s = run(logContract(), [done('L', 'pickup', 0)])
+    const p = plan(s)
+    const [hint] = logHints(s, p)
+    const bare = { ...p, hold: { ...p.hold, steps: [] } }
+    const batch = logConfirmCommands(hint!, { state: s, plan: bare })
+    const [o0] = objectiveIds(s, 'L')
+    expect(batch.filter((c) => c.type === 'cargo.pickedUp').map((c) => (c as { objectiveId: string }).objectiveId)).toEqual([o0])
+    expect(run(s, batch).aboard[o0!]).toBe(16)
   })
 
   it('loads only that part otherwise: no arrival, the stop stays next', () => {
